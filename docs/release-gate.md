@@ -14,6 +14,13 @@ file. A sibling change that needs a new check (the bundle-size check after
 | `commit` | typecheck, build, bundle-size, boot-built (the built app booted headless on a scratch home and every Work pillar read, scripts/boot-built-probe.ts, about 2 s), sheet-typing (the pinned work-kit's sheet grid typed into with real keys in headless Chromium, ten ways a person types, a paste among them: scripts/sheet-typing-guard.ts, about 11 s; it fails with no Chromium to drive, Playwright's headless shell on Linux or Chrome for Testing on a Mac), guards (the tests that hold a repo rule, `GUARD_TESTS` in scripts/gate.ts, 11 s); vitest only under `--full` or `--only vitest` | in the post-commit hook, on every commit on master, and as a batch's gate step. The vitest row is `whenAsked` (scripts/gate.ts `whenAskedSkips`): a plain tier run skips it with a note. The whole suite is the building thread's job, in its own worktree, before it lands; it holds the prompt budgets too (scripts/claudeMdBudget.test.ts: CLAUDE.md at most 40,000 bytes with every docs/agents file linked once; src/main/server/promptBudget.test.ts: the host-written prompt parts against src/shared/promptBudget.ts) |
 | `publish` | renderer-soak, renderer-soak-chat, renderer-soak-typing, renderer-soak-scroll, e2e-remote-fence, e2e-addons, e2e-addon-grants, e2e-skills-store, e2e-skills-drivers, hub, ios, ios-client, computer-swift, e2e-tc-computer, e2e-computer-bridge, e2e-computer-preview, computer-bench | in `release:publish` after the feed serves the release (`--after-release <last v1.0.N>`: only the rows whose paths changed, each red row once more alone, a red row a notice that never fails the release; "Proofs after the release" below), or beside the build and blocking under `--gated`; and in the hook when a commit touches a guarded path, all but computer-bench. The four soaks, hub, ios, ios-client, computer-swift, e2e-tc-computer, e2e-computer-bridge, e2e-computer-preview and computer-bench are `mac: true`: a host off macOS (the box's merge gate) skips them with a note, since `release:publish` runs them on the Mac; the four store proofs run on both hosts |
 
+The four screen rows (e2e-tc-computer, e2e-computer-bridge,
+e2e-computer-preview, computer-bench) run only when asked for, with
+`--computer` or an `--only` that names one: they open TC Probe, a scratch
+Chrome and the bench's apps on his screen, and a publish's proofs say in one
+line when the computer code changed and they were due (gate.ts `askedSkips`,
+`computerDueLine`).
+
 The `computer` lane starts only once the `build` lane has finished
 (`LANE_AFTER` in scripts/gate.ts), so the four renderer soaks and the
 computer rows never share the screen: the soaks open windowed instances that

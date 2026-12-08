@@ -65,7 +65,16 @@ for an older release shows “No release notes for this version”.
     `last-run.json` beside it. docs/release-gate.md has the measured
     times on the Mac and the box.
   - Publish rows e2e-tc-computer, e2e-computer-bridge, e2e-computer-preview
-    and computer-bench need the screen: the gate checks once on macOS and
+    and computer-bench drive his screen (TC Probe, a scratch Chrome, the
+    bench's desktop apps), so they run only when asked for: `--computer`,
+    or an `--only` that names one (`askedSkips`). A publish's proofs, a
+    commit whose paths pull the tier in, and a plain `--tier publish` leave
+    them out, each "not run, ask with --computer". When the computer code
+    itself changed since the last publish (native/tc-computer,
+    src/main/server/computer, src/shared/computer: `COMPUTER_CODE`), the
+    proofs say so in one line, `proof – computer-proofs due and not run: …;
+    ask with --computer` (`computerDueLine`), and still run nothing; a
+    master or he asks for them. Asked for, they need the screen: the gate checks once on macOS and
     skips them if locked, asleep or unreadable; computer-swift still runs.
     Direct `--gate` runs also skip with exit 0 before work; run the skipped
     proofs by hand when unlocked (scripts/lib/macScreen.ts).

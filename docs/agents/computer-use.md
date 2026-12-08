@@ -378,6 +378,9 @@ The service uses physical pixels for window geometry and input at every Windows 
 - **The proofs.** Every one needs an unlocked, awake screen, and only one
   runs on the Mac at a time (scripts/lib/proofOrder.ts: a proof waits for
   an older one, judged by its `bun run` wrapper). The publish gate's rows,
+  run only when asked for (`bun run gate --tier publish --computer`, or
+  `--only <row>`; a publish's proofs leave them out and say in one line
+  when the computer code changed and they were due: releases.md),
   unattended on TC Probe (scripts/mac/computer-probe-app.swift: its window
   is never key and takes no keystrokes): `computer-swift`, `bun run
   script:e2e-tc-computer -- --gate`, `bun run script:e2e-computer-bridge

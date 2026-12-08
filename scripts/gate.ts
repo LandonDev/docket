@@ -1,6 +1,6 @@
 /**
  * The release gate: `bun run gate [--tier commit|publish|all] [--since <ref>]
- * [--full] [--only a,b] [--skip a,b] [--after-release <ref>] [--verbose]`.
+ * [--full] [--only a,b] [--skip a,b] [--after-release <ref>] [--computer] [--verbose]`.
  *
  * One implementation for both callers. The post-commit train
  * (scripts/release.ts) runs the `commit` tier, plus the `publish` tier when
@@ -18,7 +18,11 @@
  * names it as `capMs`: past it the gate kills the step and fails it. A step
  * marked `onlyAtPublish` runs only when its tier was asked for, never when
  * changed paths alone pulled the tier into a commit's gate (the computer
- * bench's model threads). A step marked `whenAsked` (vitest) runs only under
+ * bench's model threads). A step marked `screen` (the computer proofs: TC
+ * Probe, a scratch Chrome, the bench's desktop apps) drives windows on the
+ * person's screen, so it runs only when asked for: `--computer`, or an `--only`
+ * that names it (askedSkips); a publish's proofs say in one line when the
+ * computer code changed and they were due (computerDueLine). A step marked `whenAsked` (vitest) runs only under
  * `--full` or an `--only` that names it: the whole suite is the building
  * thread's job before it lands, not every landing's; the `guards` row runs
  * the tests that hold a repo rule (GUARD_TESTS) in its own lane instead.
@@ -71,7 +75,8 @@ export interface Step {
    *  tree): skipped elsewhere with a note, since release:publish runs the
    *  publish tier on the Mac before anything ships. */
   mac?: boolean
-  /** Needs an unlocked, awake Mac; skipped when the screen cannot be read or used. */
+  /** Needs an unlocked, awake Mac; skipped when the screen cannot be read or used. It drives windows on his screen,
+   *  so it runs only when asked for (`--computer`, or an `--only` that names it; askedSkips). */
   screen?: boolean
   /** The step's hard cap from its start: past it the gate kills its process
    *  group (SIGTERM, SIGKILL 5 s later) and fails it "passed its cap". */
@@ -669,17 +674,21 @@ export function storeRowsGreen(dir: string, head: string, results: readonly Step
  * its second try, skipped for the host or the screen), or the one line that
  * says no row ran.
  */
-export function proofLines(report: Report, logDir: string, release: string, pathSkipped: ReadonlySet<string>): string[] {
+export function proofLines(report: Report, logDir: string, release: string, pathSkipped: ReadonlySet<string>, due: string | null = null): string[] {
+  // A screen row left for asking needs no word of its own: the due line says it when its code changed.
+  const quiet = (r: StepResult): boolean => pathSkipped.has(r.name) || (r.outcome === 'skipped' && r.note === ASK_COMPUTER)
   const ran = report.results.filter((r) => r.outcome !== 'skipped')
-  if (ran.length === 0 && report.results.every((r) => pathSkipped.has(r.name))) {
-    return [`proof – no row's paths changed since ${release || 'the last release'}`]
+  if (ran.length === 0 && report.results.every(quiet)) {
+    // The computer rows' code changed, so a row's paths did: the due line says that alone.
+    return [due ?? `proof – no row's paths changed since ${release || 'the last release'}`]
   }
   const lines: string[] = []
   for (const r of report.results) {
     if (r.outcome === 'failed' || r.outcome === 'stopped') lines.push(`proof ✗ ${r.name} ${r.note ?? `exit ${r.exitCode ?? 'by signal'}`}, log ${join(logDir, `${r.name}.log`)}`)
     else if (r.outcome === 'passed' && r.note?.startsWith(SECOND_TRY_PASSED)) lines.push(`proof ✓ ${r.name} ${r.note}`)
-    else if (r.outcome === 'skipped' && !pathSkipped.has(r.name)) lines.push(`proof – ${r.name} ${r.note ?? 'skipped'}`)
+    else if (r.outcome === 'skipped' && !quiet(r)) lines.push(`proof – ${r.name} ${r.note ?? 'skipped'}`)
   }
+  if (due) lines.push(due)
   return lines
 }
 
@@ -915,6 +924,30 @@ export function storeHash(dir: string, hash: string): void {
 /** Skip only when not forced and the tree's hash equals the last green run's. */
 export function shouldSkipTypecheck(opts: { full: boolean; hash: string; stored: string | undefined }): boolean {
   return !opts.full && opts.stored !== undefined && opts.stored === opts.hash
+}
+
+/** The skip note of a screen row nobody asked for. */
+export const ASK_COMPUTER = 'not run, ask with --computer'
+
+/** The `screen` steps a run leaves out: they open TC Probe, a scratch Chrome or the bench's apps on his screen, so
+ *  every one of them unless `--computer`, or an `--only` that names it. Changed paths, a publish's proofs and the
+ *  tier alone never run them. */
+export function askedSkips(steps: readonly Step[], opts: { computer?: boolean; only?: string[] }): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const s of steps) if (s.screen && !opts.computer && !opts.only?.includes(s.name)) out.set(s.name, ASK_COMPUTER)
+  return out
+}
+
+/** The computer-use code itself: a change here since the last publish makes the computer proofs due. */
+export const COMPUTER_CODE = ['native/tc-computer/**', 'src/main/server/computer/**', 'src/shared/computer/**'] as const
+
+/** The publish's one line when the computer code changed since `release` and its proofs were left for asking; null
+ *  when nothing of it changed, or a ref git cannot read. The proofs are a master's or his to ask for: never run here. */
+export function computerDueLine(release: string, changed: readonly string[] | null): string | null {
+  const hits = (changed ?? []).filter((path) => COMPUTER_CODE.some((p) => matchPath(p, path)))
+  if (!hits.length) return null
+  const what = hits.length === 1 ? hits[0] : `${hits[0]} and ${hits.length - 1} more`
+  return `proof – computer-proofs due and not run: ${what} changed since ${release || 'the last release'}; ask with --computer`
 }
 
 /** The `whenAsked` steps a run leaves out: all of them, unless `--full` or an `--only` names one. */
@@ -1321,6 +1354,8 @@ export interface GateOptions {
    *  paths changed since this ref ('' runs them all), a failed row retried
    *  once alone, nothing stopped, and the proofs phase's lines. */
   afterRelease?: string
+  /** `--computer`: run the screen rows (the computer proofs) that a run otherwise leaves for asking (askedSkips). */
+  computer?: boolean
   /** The step list; STEPS unless a test names its own. */
   steps?: readonly Step[]
   /** Host and screen seams for runner tests. */
@@ -1345,11 +1380,12 @@ export function parseArgs(argv: string[]): Omit<GateOptions, 'repo'> {
     else if (a === '--verbose' || a === '-v') opts.verbose = true
     else if (a === '--after-release') opts.afterRelease = value()
     else if (a.startsWith('--after-release=')) opts.afterRelease = a.slice(16)
+    else if (a === '--computer') opts.computer = true
     else if (a === '--only') opts.only = value().split(',').filter(Boolean)
     else if (a === '--skip') opts.skip = value().split(',').filter(Boolean)
     else if (a === '--help' || a === '-h') {
       console.log(
-        'usage: bun run gate [--tier commit|publish|all] [--since <ref>] [--after-release <ref>] [--full] [--only a,b] [--skip a,b] [--verbose]'
+        'usage: bun run gate [--tier commit|publish|all] [--since <ref>] [--after-release <ref>] [--full] [--only a,b] [--skip a,b] [--computer] [--verbose]'
       )
       process.exit(0)
     } else throw new Error(`unknown argument ${a}`)
@@ -1392,7 +1428,7 @@ export async function gate(opts: GateOptions): Promise<Report> {
   if (barrier) rmSync(barrier.file, { force: true })
   const pathSkipped = after ? rowSkips(steps, opts.afterRelease!, readRowsGreen(dir), (sha) => isAncestor(opts.repo, sha), changedSinceOrNull(opts.repo)) : new Map<string, string>()
   // a row left out for its paths says so, whatever else would skip it
-  const skipped = new Map([...macOnlySkips(steps, opts.platform), ...atPublishSkips(steps, pulled), ...whenAskedSkips(steps, opts), ...pathSkipped])
+  const skipped = new Map([...macOnlySkips(steps, opts.platform), ...atPublishSkips(steps, pulled), ...whenAskedSkips(steps, opts), ...askedSkips(steps, opts), ...pathSkipped])
   for (const [name, note] of screenOnlySkips(
     steps.filter((s) => !skipped.has(s.name)),
     opts.readScreen ?? (() => readMacScreen(join(dir, 'logs'))),
@@ -1462,7 +1498,10 @@ export async function gate(opts: GateOptions): Promise<Report> {
   )
   if (head) storeRowsGreen(dir, head, report.results, steps)
   if (after) {
-    for (const line of proofLines(report, join(dir, 'logs'), opts.afterRelease!, new Set(pathSkipped.keys()))) console.log(line)
+    // Due only where a screen row was left for asking: `--computer`, or an `--only` naming them all, ran them.
+    const left = [...askedSkips(steps, opts).keys()].some((name) => report.results.find((r) => r.name === name)?.note === ASK_COMPUTER)
+    const due = left ? computerDueLine(opts.afterRelease!, opts.afterRelease ? changedSinceOrNull(opts.repo)(opts.afterRelease) : null) : null
+    for (const line of proofLines(report, join(dir, 'logs'), opts.afterRelease!, new Set(pathSkipped.keys()), due)) console.log(line)
     console.log(proofsPhaseLine(report))
   }
   if (report.ok && hash && hashStep && (report.results.find((r) => r.name === hashStep.name)?.outcome === 'passed')) {
