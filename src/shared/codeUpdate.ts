@@ -88,6 +88,10 @@ export type OfferDecision =
   /** not taken, with the line the app shows */
   | { kind: 'refuse'; line: string }
 
+/** The refusal of a commit that did not start on this Mac (its log line), and the notice he sees for it
+ *  (`refusedLine`); the packaged proof waits for the notice (scripts/lib/codeUpdateProofWords.ts). */
+export const NOT_STARTED_HERE = 'this code did not start here'
+
 /** What a Mac does with a host's offer. Who may offer comes first, before anything of the offer is read. */
 export function decideOffer(f: OfferFacts): OfferDecision {
   if (!f.chosen) return { kind: 'skip', why: 'not the host this Mac takes code from' }
@@ -96,7 +100,7 @@ export function decideOffer(f: OfferFacts): OfferDecision {
   if (f.running && f.release <= f.running.release) return { kind: 'skip', why: 'older than the code running' }
   if (f.staged && f.release < f.staged.release) return { kind: 'skip', why: 'older than the code staged' }
   if (f.refusal) return /already$/.test(f.refusal) ? { kind: 'skip', why: f.refusal } : { kind: 'refuse', line: f.refusal }
-  if (f.failed === f.commit) return { kind: 'refuse', line: 'this code did not start here' }
+  if (f.failed === f.commit) return { kind: 'refuse', line: NOT_STARTED_HERE }
   return { kind: 'take' }
 }
 
@@ -126,5 +130,5 @@ export function fellBackLine(bundleVersion: string): string {
  *  changed") stays in the log, never in the toast. */
 export function refusedLine(line: string): string {
   if (line.startsWith('needs ')) return 'This update needs a full release.'
-  return line === 'this code did not start here' ? 'This update did not start last time.' : 'This update was not taken.'
+  return line === NOT_STARTED_HERE ? 'This update did not start last time.' : 'This update was not taken.'
 }

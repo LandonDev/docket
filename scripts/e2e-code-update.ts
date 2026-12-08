@@ -45,6 +45,7 @@ import { join } from 'node:path'
 import { CODE_DIR, MANIFEST_FILE, STATE_FILE, type CodeState } from '../src/main/codeChoice'
 import { fellBackLine, versionLine, type CodeUpdateStatus } from '../src/shared/codeUpdate'
 import { packCode } from './lib/codePack'
+import { REFUSED_AGAIN_NOTICE } from './lib/codeUpdateProofWords'
 import {
   attach as attachTo,
   builtApp as builtAppAt,
@@ -310,8 +311,9 @@ async function drive(): Promise<void> {
   check('throws: the failed tree is removed', !!swept)
   await rpc(cdp, 'code.announce', { dir: packs.throws })
   await rpc(cdp, 'code.settings.set', { host: 'harness' })
-  const refused = await until('the refusal', 30_000, async () => ((await statusOf(cdp)).code?.notice ?? '').includes('did not start here'))
-  check('throws: the same commit is not taken twice', !!refused && !state().current, String((await statusOf(cdp)).code?.notice))
+  const refused = await until('the refusal', 30_000, async () => (await statusOf(cdp)).code?.notice === REFUSED_AGAIN_NOTICE)
+  check('throws: the same commit is refused again, in the words he sees', !!refused, String((await statusOf(cdp)).code?.notice))
+  check('throws: the refused commit is staged no more', !state().current, JSON.stringify(state()))
 
   // 4. DIES: the process ends in its trial; the next launch runs the bundle's code. The Restart here
   // starts from the launch boot made with --tempcode-bundle-code, which must not ride along.
