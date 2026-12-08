@@ -6,8 +6,8 @@ import type { SessionMeta } from '@shared/events'
 import type { ProjectMeta } from '@shared/domain'
 import { designSystemPointer, designSystemWords, type DesignSystem } from '@shared/designSystem'
 import { mirrorRelPath } from './mirror'
-import { hasAppBridge } from './apptools'
-import { awayNow, isMasterSession, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels } from './orchestration'
+import { computerMechanicsFor, hasAppBridge, reachesAppTools } from './apptools'
+import { awayNow, isMasterSession, masterMechanicsFor, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels } from './orchestration'
 import { awayMechanics } from './awayPrompts'
 import { likeLine } from './eta/like'
 
@@ -93,25 +93,45 @@ ${spawnableModels(rulesFor(session), policyRole(session))}`
  *  thread lands its branch through merge_branch and never by hand — the
  *  tool is where the review runs and where the verdict comes back. */
 export function mergeNote(session: SessionMeta): string {
-  const has = session.provider === 'claude' || ((session.provider === 'codex' || session.provider === 'muse') && hasAppBridge())
-  if (!has || !reviewsBeforeMerge(session)) return ''
+  if (!reachesAppTools(session.provider) || !reviewsBeforeMerge(session)) return ''
   return `Merging: this project reviews every merge with a second model. When your gate is green, land your branch by calling the merge_branch app tool (it fast-forwards the project branch and pushes) — NEVER run git merge, git push or a fast-forward of the project branch yourself, in any form. The tool answers merged, or HELD with findings: address them, commit, and call merge_branch again. The user can merge past a hold from the review card; you cannot.
 `
 }
 
+/**
+ * Whether the harness reads the standing mechanics (notes, steer, away, computer use, a master's block) in its
+ * system prompt, where a compaction never drops them and every start reads them again: claude (mechanicsFor) and
+ * agy (`systemPromptMechanics`, drivers/antigravity.ts). Codex and Muse read them in their first message.
+ */
+export const mechanicsInSystemPrompt = (provider: SessionMeta['provider']): boolean => provider === 'claude' || provider === 'antigravity'
+
+/** The notes, steer and away mechanics a harness with the app tools reads: in its first message, or agy's system prompt. */
+const bridgeMechanics = (session: SessionMeta): string =>
+  `${notesMechanicsFor(session)}\n\n${STEER_MECHANICS}\n\n${awayMechanics(awayNow(session), isMasterSession(session))}`
+
+/**
+ * What agy appends to its own system prompt for this thread (`_meta.antigravity.systemPrompt.append`): what a
+ * codex or Muse thread reads in its first message beside its type's words, as claude reads mechanicsFor. The
+ * notes, steer and away mechanics go to a typed thread with the app tools (an orchestrator's own preamble
+ * carries them, a subagent reads none), the computer rules where it has the tools, a master's block to a master.
+ */
+export function systemPromptMechanics(session: SessionMeta): string | null {
+  const typed = !!session.threadType && session.threadType !== 'orchestration' && reachesAppTools(session.provider)
+  const parts = [typed ? bridgeMechanics(session) : '', computerMechanicsFor(session), isMasterSession(session) ? masterMechanicsFor(session) : '']
+  return parts.filter(Boolean).join('\n\n') || null
+}
+
 /** claude reaches the app tools in-process, codex and muse via the stdio
- *  bridge (muse mounts it on session/start), cursor not yet (cursor-agent
- *  has no per-run MCP config). */
+ *  bridge (muse mounts it on session/start), agy over loopback HTTP, cursor
+ *  not yet (cursor-agent has no per-run MCP config). */
 function appToolsNote(session: SessionMeta): string {
-  const available =
-    session.provider === 'claude' || ((session.provider === 'codex' || session.provider === 'muse') && hasAppBridge())
-  if (!available) {
+  if (!reachesAppTools(session.provider)) {
     return `You run inside the temp-code app, but its app tools (listing/reading/starting threads) do not reach this harness — for a handoff to another thread, ask the user to start it. ${QUESTION_RULE}`
   }
-  // claude's system prompt already carries the notes mechanics
-  // (orchestration.ts, so a compaction never drops them); every other
-  // harness learns them here, in its first message.
-  const notes = session.provider === 'claude' ? '' : `\n${notesMechanicsFor(session)}\n\n${STEER_MECHANICS}\n\n${awayMechanics(awayNow(session), isMasterSession(session))}`
+  // claude's and agy's system prompts already carry the notes mechanics
+  // (so a compaction never drops them); codex and Muse learn them here, in
+  // their first message.
+  const notes = mechanicsInSystemPrompt(session.provider) ? '' : `\n${bridgeMechanics(session)}`
   const planning =
     session.threadType === 'planning'
       ? ' plan_complete marks this thread\'s plan as finished (planning threads only).'

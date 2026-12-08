@@ -10,7 +10,8 @@ import type { DriverHandle } from './drivers/types'
  * COMPUTER_MECHANICS reaches every thread that has the computer tools exactly
  * once (the plan's §2): claude in its system prompt (mechanicsFor on a typed
  * or orchestration thread, the driver's fallback for a subagent with no
- * thread type), codex and Muse in their first message; never a thread
+ * thread type), agy in its system-prompt append (systemPromptMechanics), codex
+ * and Muse in their first message; never a thread
  * without the tools, and never a cursor thread.
  */
 
@@ -37,7 +38,7 @@ vi.mock('./drivers', () => {
       dispose: async () => {}
     })
   })
-  return { BUILT_IN_DRIVERS: { claude: driver('claude'), codex: driver('codex'), muse: driver('muse'), cursor: driver('cursor') } }
+  return { BUILT_IN_DRIVERS: { claude: driver('claude'), codex: driver('codex'), muse: driver('muse'), cursor: driver('cursor'), antigravity: driver('antigravity') } }
 })
 
 const { claudeDriver } = await import('./drivers/claude')
@@ -48,6 +49,7 @@ const { offersComputerTools, setAppBridge } = await import('./apptools')
 const { mechanicsFor, setOrchestrationRegistry } = await import('./orchestration')
 const { openDb, Store } = await import('./db')
 const { SessionRegistry } = await import('./sessions')
+const { systemPromptMechanics } = await import('./threads')
 const { cancelMirrors } = await import('./mirror')
 
 const HEADING = '## Computer use'
@@ -200,6 +202,13 @@ describe('codex and Muse read it once, in their first message', () => {
 
   it('claude carries none in its first message', async () => {
     expect(count(await firstMessage({ threadType: 'implementation', provider: 'claude' }))).toBe(0)
+  })
+
+  it('agy reads it once, in its system-prompt append, and none in its first message', async () => {
+    const s = await registry.create({ projectId: 'p1', threadType: 'implementation', provider: 'antigravity', model: 'gemini-4-carbon' })
+    expect(count(systemPromptMechanics(registry.get(s.id)!) ?? '')).toBe(1)
+    expect(count(await firstMessage({ threadType: 'implementation', provider: 'antigravity', model: 'gemini-4-carbon' }))).toBe(0)
+    expect(offersComputerTools({ provider: 'antigravity' })).toBe(true)
   })
 
   it('a cursor thread on an available Mac gets neither the section nor the tools', async () => {

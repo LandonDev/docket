@@ -313,6 +313,11 @@ export function hasAppBridge(): boolean {
   return bridge !== null
 }
 
+/** Whether a thread of this provider reaches the app tools: claude in process, codex, Muse and agy through the app bridge (agy over loopback HTTP), cursor not yet. */
+export function reachesAppTools(provider: SessionMeta['provider']): boolean {
+  return provider === 'claude' || ((provider === 'codex' || provider === 'muse' || provider === 'antigravity') && hasAppBridge())
+}
+
 /**
  * Why an app.* request is refused, or null. Every app.* method answers as the
  * thread its `sessionId` names, so the request must carry that thread's own
@@ -344,7 +349,7 @@ function farDesktopOk(sessionId: string): boolean {
  * Does this thread get the computer tools, and COMPUTER_MECHANICS with them?
  * Computer use runs on this host, or the thread's Mac bridge names a Mac that
  * offers it, and the thread's harness reaches the app server: claude in
- * process, codex and Muse through the app bridge. A cursor thread gets neither.
+ * process, codex, Muse and agy through the app bridge. A cursor thread gets neither.
  */
 export function offersComputerTools(
   session: Pick<SessionMeta, 'provider'> & { id?: string },
@@ -354,7 +359,7 @@ export function offersComputerTools(
   // Never a marked code thread's (docs/agents/workspace-links.md): it is not given his desktop.
   if (session.id && markedId(session.id)) return false
   if (!host?.available() && !bridged(session)) return false
-  return session.provider === 'claude' || ((session.provider === 'codex' || session.provider === 'muse') && hasAppBridge())
+  return reachesAppTools(session.provider)
 }
 
 /**

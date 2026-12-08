@@ -33,6 +33,15 @@ export const PROMPT_BUDGET = {
    */
   'bridge.tools': 34_304,
   'bridge.tools.macAndAddons': 41_984,
+  /**
+   * agy's system-prompt append per thread (`_meta.antigravity.systemPrompt.append`, threads.ts systemPromptMechanics):
+   * the notes, steer, away and computer mechanics and a master's block. Measured 2026-12-08.
+   */
+  'antigravity.implementation': 3_072,
+  'antigravity.master': 6_144,
+  'antigravity.implementation.away': 4_096,
+  /** An agy thread's first message (threads.ts threadPreamble): its type's words, the mechanics left to the append. Measured 2026-12-08. */
+  'firstMessage.antigravity.implementation': 6_144,
   /** What the host wraps around a codex thread's first message (threads.ts threadPreamble) and the house preamble (projectPreamble.ts). */
   'firstMessage.codex.implementation': 5_120,
   'firstMessage.codex.chat': 3_072,

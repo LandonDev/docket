@@ -24,9 +24,11 @@ vi.mock('./binaries', async () => ({
   resolveAgyBinary: async () => ({ path: fakeBin, version: '1.5.26' }),
   harnessEnv: async () => {
     const transcript = play.transcripts[Math.min(play.starts, play.transcripts.length - 1)]
-    return { PATH: process.env.PATH, FAKE_AGY_TRANSCRIPT: fixture(transcript), FAKE_AGY_SEEN: `${play.seen}.${play.starts++}` }
+    return { PATH: process.env.PATH, FAKE_AGY_TRANSCRIPT: transcript.startsWith('/') ? transcript : fixture(transcript), FAKE_AGY_SEEN: `${play.seen}.${play.starts++}` }
   }
 }))
+// The app's tools need the server's bridge process; here agy runs without them, while the host still counts the thread as reaching them.
+vi.mock('./harness/antigravityTools', () => ({ startAppTools: async () => null }))
 vi.mock('./index', async () => ({ BUILT_IN_DRIVERS: { antigravity: (await import('./antigravity')).antigravityDriver } }))
 
 const { openDb, Store } = await import('../db')
@@ -35,6 +37,8 @@ const { setOrchestrationRegistry } = await import('../orchestration')
 const { cancelMirrors } = await import('../mirror')
 const { configureAntigravityProfiles, profileDir } = await import('../antigravityProfiles')
 const { AGY_SESSION_LOST } = await import('./antigravity')
+const { setAppBridge } = await import('../apptools')
+const { STEER_MECHANICS } = await import('../notesPrompts')
 
 const SID = '5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11'
 let root = ''
@@ -63,6 +67,7 @@ beforeEach(() => {
   profileDir('spare')
 })
 afterEach(async () => {
+  setAppBridge(null)
   await registry.close()
   cancelMirrors()
   db.close()
@@ -174,4 +179,55 @@ describe('the registry over the real antigravity driver', () => {
     expect(prompt).toContain('Hello from Gemini.')
     expect(prompt).toContain('<continue-run>')
   }, 40_000)
+
+  it("agy's system prompt carries the standing mechanics and the first message leaves them out", async () => {
+    setAppBridge({ port: 1, scriptPath: '/bridge.mjs', command: 'node', env: {} })
+    const id = await thread('edits', ['1.5.26/turn-stream.jsonl'])
+    await registry.send(id, 'say hello')
+    await waitFor(() => said(id).includes('Hello from Gemini.') && store.getSession(id)?.status === 'idle', 'the turn')
+    const opened = sent().find((f) => f.method === 'session/new')?.params as { _meta?: { antigravity?: { systemPrompt?: { append?: string } } } }
+    const append = opened._meta?.antigravity?.systemPrompt?.append ?? ''
+    expect(append).toContain(STEER_MECHANICS)
+    expect(append).toContain('update_notes')
+    const prompt = (sent().find((f) => f.method === 'session/prompt')?.params?.prompt as Array<{ text: string }>)[0].text
+    expect(prompt).toContain('<thread-instructions>')
+    expect(prompt).toContain('say hello')
+    expect(prompt).not.toContain(STEER_MECHANICS)
+  })
+
+  it('an agy that offers no append reads the mechanics ahead of its first prompt', async () => {
+    setAppBridge({ port: 1, scriptPath: '/bridge.mjs', command: 'node', env: {} })
+    const plain = join(root, 'no-append.jsonl')
+    const lines = readFileSync(fixture('1.5.26/open.jsonl'), 'utf8').replace(/"systemPrompt":\{"append":true\}/, '"systemPrompt":{"append":false}')
+    expect(lines).toContain('"append":false')
+    writeFileSync(plain, lines)
+    const stream = readFileSync(fixture('1.5.26/turn-stream.jsonl'), 'utf8').replace('"file":"open.jsonl"', '"file":"no-append.jsonl"')
+    writeFileSync(join(root, 'turn-no-append.jsonl'), stream)
+    const id = await thread('edits', [join(root, 'turn-no-append.jsonl')])
+    await registry.send(id, 'say hello')
+    await waitFor(() => said(id).includes('Hello from Gemini.'), 'the turn')
+    expect(sent().find((f) => f.method === 'session/new')?.params?._meta).toBeUndefined()
+    const prompt = (sent().find((f) => f.method === 'session/prompt')?.params?.prompt as Array<{ text: string }>)[0].text
+    expect(prompt).toContain(STEER_MECHANICS)
+    expect(prompt.indexOf(STEER_MECHANICS)).toBeLessThan(prompt.indexOf('say hello'))
+  })
+
+  it('a host line starts no turn: held through a turn waiting on his card, it rides his next message', async () => {
+    const id = await thread('safe', ['1.5.26/turn-approval.jsonl'])
+    await registry.send(id, 'clean the build folder')
+    await waitFor(() => of(id, 'approval-request').length === 1, 'the card')
+    registry.whisper(id, '<host-line>Your notes are stale.</host-line>')
+    await registry.approve(id, of(id, 'approval-request')[0].requestId, false)
+    await waitFor(() => store.getSession(id)?.status === 'idle', 'idle')
+    await new Promise((r) => setTimeout(r, 200))
+    const prompts = (): Array<{ params?: Record<string, unknown> }> => sent().filter((f) => f.method === 'session/prompt')
+    expect(prompts()).toHaveLength(1)
+    expect(JSON.stringify(prompts()[0].params)).not.toContain('Your notes are stale.')
+    // The fake has played its transcript; the frame it records is what agy would read.
+    void registry.send(id, 'what next?').catch(() => undefined)
+    await waitFor(() => prompts().length === 2, 'the next prompt')
+    const text = (prompts()[1].params?.prompt as Array<{ text: string }>)[0].text
+    expect(text).toContain('Your notes are stale.')
+    expect(text).toContain('what next?')
+  })
 })

@@ -3,6 +3,7 @@ import type { Attachment, SessionMeta } from '@shared/events'
 import { version as appVersion } from '../../../../package.json'
 import { AGY_APP_DATA, agyAcpArgs, agyEnv, profileDir, profileSlots } from '../antigravityProfiles'
 import { guardInstanceEnv, THREAD_MARK } from '../processGuard'
+import { systemPromptMechanics } from '../threads'
 import { harnessEnv, resolveAgyBinary } from './binaries'
 import { AgySessionLost, startAgyEngine, type AgyEngine, type AgyTurnEnd } from './harness/antigravityEngine'
 import { AGY_SIGNED_OUT, agyToolName, editsAllow, optionFor, promptBlocks, type AgyPermission } from './harness/antigravityProtocol'
@@ -50,10 +51,13 @@ export const antigravityDriver: HarnessDriver = { id: 'antigravity', start }
 /**
  * What is appended to agy's own system prompt for a thread
  * (`_meta.antigravity.systemPrompt.append`, sent only where agy advertises
- * it). Nothing yet: the preamble and its byte budget are G10's.
+ * it, on new, resume and load): the standing mechanics claude reads in its
+ * own (threads.ts `systemPromptMechanics`), held to PROMPT_BUDGET's
+ * `antigravity.*` rows. An agy that does not advertise it reads the same
+ * words ahead of its first prompt after each start.
  */
-export function antigravitySystemPrompt(_session: SessionMeta): string | null {
-  return null
+export function antigravitySystemPrompt(session: SessionMeta): string | null {
+  return systemPromptMechanics(session)
 }
 
 /**
@@ -266,6 +270,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   }
   emit({ type: 'phase', phase: null })
   const live = engine
+  // An agy with no system-prompt append reads the mechanics with its first prompt instead.
+  let unread = live.handshake.systemPromptAppend ? null : antigravitySystemPrompt(session)
 
   /** Opens a turn with these blocks; `squeeze` marks it agy's `/compact`. */
   const openTurn = async (text: string, attachments: Attachment[], squeeze: boolean): Promise<void> => {
@@ -275,7 +281,9 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     emit({ type: 'phase', phase: 'waiting-provider' })
     try {
       await live.select(session.model ?? '', session.reasoning)
-      const blocks = await promptBlocks(text, attachments, live.handshake)
+      const said = unread && !squeeze ? `<thread-instructions>\n${unread}\n</thread-instructions>\n\n${text}` : text
+      if (!squeeze) unread = null
+      const blocks = await promptBlocks(said, attachments, live.handshake)
       if (squeeze) {
         compacting = { before: live.state.contextTokens, startedAt: Date.now() }
         emit({ type: 'compaction', phase: 'start', trigger: 'manual' })

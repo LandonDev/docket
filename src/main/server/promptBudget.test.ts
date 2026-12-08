@@ -11,8 +11,8 @@ import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { DEFAULT_RULES } from '@shared/rules'
 import { chatSpawnPrompt, implementerSpawnPrompt, orchestratorPrompt, planningSpawnPrompt, prototypeSpawnPrompt, researchSpawnPrompt, setOrchestrationRegistry } from './orchestration'
-import { appToolsMcp, setAppToolsRegistry } from './apptools'
-import { threadPreamble } from './threads'
+import { appToolsMcp, setAppBridge, setAppToolsRegistry } from './apptools'
+import { systemPromptMechanics, threadPreamble } from './threads'
 import { HOUSE_PREAMBLE } from './projectPreamble'
 import { cancelMirrors } from './mirror'
 import { listedTools } from '../../../scripts/app-mcp-bridge.mjs'
@@ -117,6 +117,19 @@ beforeAll(async () => {
   withDesign.set('firstMessage.codex.prototype', bytes(threadPreamble(codexProto, { designSystem: DESIGN }) ?? ''))
   atCaps.set('firstMessage.codex.implementation', bytes(threadPreamble(codexImpl, { designSystem: FULLEST }) ?? ''))
   atCaps.set('firstMessage.codex.prototype', bytes(threadPreamble(codexProto, { designSystem: FULLEST }) ?? ''))
+
+  // agy reaches the app tools over the bridge: its system-prompt append and first message as a live thread has them.
+  setAppBridge({ port: 1, scriptPath: '/bridge.mjs', command: 'node', env: {} })
+  const agy = { provider: 'antigravity' as const, model: 'gemini-4-carbon' }
+  const agyImpl = await make({ ...agy, threadType: 'implementation' })
+  const agyMaster = await make({ ...agy, threadType: 'chat', master: true })
+  measured.set('antigravity.implementation', bytes(systemPromptMechanics(agyImpl) ?? ''))
+  measured.set('antigravity.master', bytes(systemPromptMechanics(registry.get(agyMaster.id)!) ?? ''))
+  measured.set('firstMessage.antigravity.implementation', bytes(threadPreamble(agyImpl) ?? ''))
+  ;(registry as unknown as { away: { on: () => boolean } | null }).away = { on: () => true }
+  measured.set('antigravity.implementation.away', bytes(systemPromptMechanics(agyImpl) ?? ''))
+  ;(registry as unknown as { away: unknown }).away = null
+  setAppBridge(null)
 
   // Saved rules put his Routing table into every claude spawner's mechanics: the parts that carry it stay inside their budgets.
   registry.setOrchestrationRules(null, DEFAULT_RULES)

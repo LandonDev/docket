@@ -180,10 +180,12 @@ import { isProjectPlanPath, projectPlanPathFor } from '@shared/projectPlan'
 import { inheritMilestoneLink } from './projectPlan'
 import {
   isReportPath,
+  mechanicsInSystemPrompt,
   planPathFor,
   planSeed,
   projectContext,
   reportPathFor,
+  systemPromptMechanics,
   threadPreamble
 } from './threads'
 import { computerMechanicsFor } from './apptools'
@@ -4140,10 +4142,11 @@ export class SessionRegistry {
       // The workspace's design system, where it names one: a prototype builds from it, a build reads its one line.
       const parts = [threadPreamble(meta, meta.parentId ? undefined : { designSystem: this.designSystemOf(meta) })]
       // COMPUTER_MECHANICS, as its own part, for every codex and Muse thread that has the tools,
-      // whatever its type (a subagent's threadPreamble is null); claude reads it in its system prompt
-      if (meta.provider !== 'claude') parts.push(computerMechanicsFor(meta))
-      // A Codex or Muse master reads the master block here; claude reads it in its system prompt (mechanicsFor).
-      if (meta.provider !== 'claude' && isMasterSession(meta)) parts.push(masterMechanicsFor(meta))
+      // whatever its type (a subagent's threadPreamble is null); claude and agy read it in their system prompt
+      const own = !mechanicsInSystemPrompt(meta.provider)
+      if (own) parts.push(computerMechanicsFor(meta))
+      // A Codex or Muse master reads the master block here; claude and agy read it in their system prompt.
+      if (own && isMasterSession(meta)) parts.push(masterMechanicsFor(meta))
       // Planning and research threads WRITE their planPath file (plan /
       // report) — only executing types read it as a brief. A subagent's
       // planPath is its findings file (a research explorer's angle file),
@@ -6443,9 +6446,11 @@ export class SessionRegistry {
       .then(() => {
         if (this.closed) throw new BootStopped()
         // claude reads the away state into its system prompt at this spawn
-        // (mechanicsFor); every other harness reads it in its first message,
-        // or not at all on a resume, so its next turn catches up.
-        if (meta.provider === 'claude') this.awayToldAs.set(sessionId, this.awayFor(sessionId))
+        // (mechanicsFor), agy where its append carries the away mechanics
+        // (systemPromptMechanics); every other harness reads it in its first
+        // message, or not at all on a resume, so its next turn catches up.
+        if (meta.provider === 'claude' || (meta.provider === 'antigravity' && systemPromptMechanics(meta)?.includes(AWAY_MECHANICS)))
+          this.awayToldAs.set(sessionId, this.awayFor(sessionId))
         else this.awayToldAs.delete(sessionId)
         return driver.start({
           // Drivers seed goal state from here (resume dedup, watcher init).
