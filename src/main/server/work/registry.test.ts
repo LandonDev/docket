@@ -176,10 +176,11 @@ describe('with the Work switch on', () => {
     // Codex and Muse are offered: the bridge answers only as its own thread (docs/agents/app-bridge.md), and each harness is fenced
     expect(await registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'codex', model: 'gpt-6.1-sol' })).toMatchObject({ scope: 'work', provider: 'codex' })
     expect(await registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'muse', model: 'muse-wonder-full-1.0' })).toMatchObject({ scope: 'work', provider: 'muse' })
-    // Antigravity has the app's tools over HTTP but no fence: refused for Work even where agy is installed and signed in
+    // Antigravity is fenced too (antigravityWork.ts), offered only where agy is installed and signed in
+    await expect(registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'antigravity', model: 'gemini-4-carbon' })).rejects.toThrow(/Antigravity is not offered for Work: agy is not installed and signed in/)
     setAntigravityHost({ installed: true, signedIn: true })
     try {
-      await expect(registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'antigravity', model: 'gemini-4-carbon' })).rejects.toThrow(/Antigravity is not offered for Work/)
+      expect(await registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'antigravity', model: 'gemini-4-carbon' })).toMatchObject({ scope: 'work', provider: 'antigravity' })
     } finally {
       setAntigravityHost({ installed: false, signedIn: false })
     }

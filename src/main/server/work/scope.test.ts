@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
+import { setAntigravityHost } from '@shared/antigravity'
 import { WORK_HOME } from '@shared/work'
 import {
   mentionReachOf,
@@ -187,10 +188,20 @@ describe('the fence between threads', () => {
 })
 
 describe('the harnesses offered for Work', () => {
-  it('Claude Code, Codex and Muse Code, each fenced at the harness and bound to its own thread on the app side; no other', () => {
-    expect([...WORK_PROVIDERS]).toEqual(['claude', 'codex', 'muse'])
-    for (const provider of WORK_PROVIDERS) expect(workProviderRefusal(provider)).toBeNull()
-    for (const provider of ['cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'antigravity'] as const) expect(workProviderRefusal(provider)).toMatch(/^refused: Work threads run on Claude, Codex or Muse Code\. .+ is not offered for Work/)
+  it('Claude Code, Codex, Muse Code and Antigravity, each fenced at the harness and bound to its own thread on the app side; no other', () => {
+    expect([...WORK_PROVIDERS]).toEqual(['claude', 'codex', 'muse', 'antigravity'])
+    for (const provider of ['claude', 'codex', 'muse'] as const) expect(workProviderRefusal(provider)).toBeNull()
+    for (const provider of ['cursor', 'grok', 'opencode', 'pi', 'omp', 'fx'] as const) expect(workProviderRefusal(provider)).toMatch(/^refused: Work threads run on Claude, Codex or Muse Code\. .+ is not offered for Work: it cannot yet be kept inside a Work thread's fence\.$/)
+  })
+  it('Antigravity only where agy is installed and signed in', () => {
+    expect(workProviderRefusal('antigravity')).toBe('refused: Work threads run on Claude, Codex or Muse Code. Antigravity is not offered for Work: agy is not installed and signed in on this computer.')
+    setAntigravityHost({ installed: true, signedIn: true })
+    try {
+      expect(workProviderRefusal('antigravity')).toBeNull()
+      expect(workProviderRefusal('cursor')).toMatch(/^refused: Work threads run on Claude, Codex, Muse Code or Antigravity\. /)
+    } finally {
+      setAntigravityHost({ installed: false, signedIn: false })
+    }
   })
   it('the bridge sends its own thread and token after whatever a tool was given: no tool argument names another thread', async () => {
     const bridge = (await import(resolve(import.meta.dirname, '..', '..', '..', '..', 'scripts', 'app-mcp-bridge.mjs'))) as {
@@ -224,7 +235,7 @@ describe('the rule is the host\'s own, not a pillar', () => {
     [...readFileSync(resolve(import.meta.dirname, file), 'utf8').matchAll(/^import (type )?[^\n]*? from '([^']+)'/gm)].filter((m) => !m[1]).map((m) => m[2])
   it('scope.ts and preamble.ts load only node, the shared types, two host files, the link rows and the row read', () => {
     // links/rule.ts is pure, and links/rows.ts (the read of the link rows apart from their writers in store.ts) imports only types and never throws (docs/agents/workspace-links.md).
-    expect(eager('scope.ts').sort()).toEqual(['../addons/scope', '../workRoot', './links/rows', './links/rule', './sessionRow', '@shared/catalog', '@shared/work', '@shared/work/providers', 'node:fs', 'node:path'])
+    expect(eager('scope.ts').sort()).toEqual(['../addons/scope', '../workRoot', './links/rows', './links/rule', './sessionRow', '@shared/antigravity', '@shared/catalog', '@shared/work', '@shared/work/providers', 'node:fs', 'node:path'])
     expect(eager('sessionRow.ts')).toEqual([])
     expect(eager('links/rule.ts')).toEqual([])
     expect(eager('links/rows.ts')).toEqual([])

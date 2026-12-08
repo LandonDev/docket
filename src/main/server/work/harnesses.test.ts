@@ -297,3 +297,47 @@ describe('Codex and Muse', () => {
     expect(bridge.requests.map((r) => r.method)).toEqual(['app.workTools'])
   })
 })
+
+describe('Antigravity', () => {
+  // The thread's bridge as the driver starts it (harness/antigravityTools.ts): the same script in its HTTP mode, on loopback.
+  it("a Work thread's HTTP bridge lists the tool and runs it through app.workCall with its token; a code thread's lists none", async () => {
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+    await once(server, 'listening')
+    const requests: { method: string; params: Record<string, unknown> }[] = []
+    server.on('connection', (ws: WebSocket) => {
+      ws.on('message', (data) => {
+        const request = JSON.parse(String(data)) as { id: string; method: string; params: { sessionId: string; token: string; tool?: string; args?: { query: string } } }
+        requests.push(request)
+        const ok = mount.checkToken(request.params.sessionId, request.params.token)
+        const result =
+          request.method === 'app.workTools' ? { tools: ok ? mount.listing(sessions[request.params.sessionId]) : [] }
+          : request.method === 'app.workCall' ? (ran.push({ session: request.params.sessionId, name: request.params.tool!, args: request.params.args }), { content: [{ type: 'text', text: `found for ${request.params.args!.query}` }] })
+          : 'ok'
+        ws.send(JSON.stringify({ id: request.id, ok: true, result }))
+      })
+    })
+    onTestFinished(async () => {
+      for (const ws of server.clients) ws.terminate()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    })
+    setAppBridge({ port: (server.address() as { port: number }).port, scriptPath: bridgePath, command: process.execPath, env: {}, tokens: new MacThreadTokens(null, 'app-bridge') })
+    mounted()
+    const { startAppTools } = await import('../drivers/harness/antigravityTools')
+    const post = async (server: { url: string; headers: { value: string }[] }, id: number, method: string, params: Record<string, unknown> = {}) =>
+      (await (await fetch(server.url, { method: 'POST', headers: { authorization: server.headers[0]!.value, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) })).json()) as McpReply
+    type McpReply = { result: { tools: { name: string }[]; content: unknown } }
+    const work = await startAppTools('t-work')
+    const code = await startAppTools('t-code')
+    try {
+      expect((await post(work!.servers[0]!, 1, 'tools/list')).result.tools.map((t) => t.name)).toContain('mail_fake_search')
+      const answer = await post(work!.servers[0]!, 2, 'tools/call', { name: 'mail_fake_search', arguments: { query: 'budget' } })
+      expect(answer.result.content).toEqual([{ type: 'text', text: 'found for budget' }])
+      expect(requests.find((r) => r.method === 'app.workCall')).toMatchObject({ params: { sessionId: 't-work', token: 'token-of-t-work', tool: 'mail_fake_search' } })
+      expect(ran).toEqual([{ session: 't-work', name: 'mail_fake_search', args: { query: 'budget' } }])
+      expect((await post(code!.servers[0]!, 1, 'tools/list')).result.tools.map((t) => t.name)).not.toContain('mail_fake_search')
+    } finally {
+      work?.close()
+      code?.close()
+    }
+  })
+})

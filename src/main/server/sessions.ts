@@ -228,7 +228,7 @@ import { MasterRules } from './masterRules'
 import { fencedSession, sessionScopeOf, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
 import { batchMayHold, checkLinked, hostOf, linkedWorkspaceName, marked, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type ScopeFacts } from './work/scope'
-import { composeWorkPreambled, linkPreambleHead, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
+import { composeWorkPreambled, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
   newWorkspaceLinkId,
@@ -5538,7 +5538,7 @@ export class SessionRegistry {
     }
     // A code thread started it across a link: its first paragraph says so (docs/agents/workspace-links.md).
     const fromCode = meta.linkFrom?.by === 'thread' ? linkedWorkspaceName(this.scopeFacts(), meta.linkFrom, 'code') : null
-    return workPreamble({ workspace: workspace?.name ?? null, sector: workspace?.sector ?? null, child: from || !!fromCode, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING), folder: meta.provider === 'muse' ? meta.cwd : null, ...(fromCode ? { fromCode } : {}) }, parts)
+    return workPreamble({ workspace: workspace?.name ?? null, sector: workspace?.sector ?? null, child: from || !!fromCode, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING), folder: shellStartsElsewhere(meta.provider) ? meta.cwd : null, ...(fromCode ? { fromCode } : {}) }, parts)
   }
 
   /** The person's message as its user row. `stamp` is undefined for a

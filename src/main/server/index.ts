@@ -1167,8 +1167,9 @@ export async function startServer(
   configureClaudeSkillRoots({ scopeOf: skillScopeOf, pointers: skillScopePointers, root: join(options.dataDir ?? dirname(dbPath), 'harness') })
   configureCodexSkills({ scopeOf: skillScopeOf, pointers: skillScopePointers })
   configureMuseSkills({ scopeOf: skillScopeOf, pointers: skillScopePointers })
-  // agy reads one skills folder per account's profile, so the global view: `<profile>/config/skills` (antigravityProfiles.ts).
-  configureAntigravitySkills(skillScopePointers.path('antigravity', null))
+  // agy reads one skills folder per account's profile, so the global view: `<profile>/config/skills` (antigravityProfiles.ts);
+  // a Work thread's own config dir links its workspace's (antigravityWork.ts).
+  configureAntigravitySkills(skillScopePointers.path('antigravity', null), (session) => skillScopePointers.path('antigravity', skillScopeOf(session)))
   // His own MCP servers (userServers.ts): which of them a thread of each workspace starts on this computer.
   const userServers = new UserServerRules({
     claudeJson: personClaudeJson,

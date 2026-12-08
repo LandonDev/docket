@@ -704,8 +704,17 @@ before it reads `mcpServers`, whatever they hold.
 - **Asks.** agy's asks to run one of the app's tools arrive in `onPermission`
   like any other and take a card under Supervised and Auto-accept edits; Full
   access and Away pass them. Their shape is unseen until a signed-in run (G8).
-- **Not for Work.** Antigravity is not in `WORK_PROVIDERS`: a Work thread is
-  refused on it even where agy is installed and signed in (work/registry.test.ts).
+- **Work.** A Work thread's bridge carries its Work token, so its Work tools
+  come the same way (work/harnesses.test.ts).
+
+## Work threads (G13)
+
+Antigravity is offered for Work where agy is installed and signed in. A
+Work thread's agy runs fenced: its own gemini dir and an empty root, put
+back before every start, every built-in plugin off by name, checked when
+the session opens and watched while it runs (src/main/server/antigravityWork.ts).
+The account, the sources table, the proof on the real agy offline and what
+stands are in [work-scope.md](work-scope.md) "Antigravity".
 
 ## The slices and who builds them
 
@@ -725,4 +734,6 @@ Slice numbers are the report's §4 table.
 | G10 | 13 | Prompts, skills, notes and ETA |
 | G11 | 10, 11 | Switching accounts and the desktop UI |
 
-Work threads (slice 14) wait for a fence proof and have no thread yet.
+| G13 | 14 | Work threads, fenced |
+
+Left for after his Google sign-in: a real Work turn (G8's live half).

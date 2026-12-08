@@ -869,7 +869,7 @@ edits none of these.
 | Database | `ensureWorkTables(db)` | `ensure` of its module |
 | Modules | `PILLAR_LOADERS` and `WORK_MODULES` (work/modules.ts) | `src/main/server/work/<pillar>/index.ts` |
 | Search | `runSearch` (work/search/run.ts) reads every module's `search`, and its `mentions` where it has no `search` of a kind | `search: [source]` on its module ([work-search.md](work-search.md)) |
-| Tools | `withWorkTools(options, session)` beside `withMacTools` for Claude; `app.workTools`, `app.workCall` and `app.workCancel` on the bridge for Codex and Muse | `tools` of its module |
+| Tools | `withWorkTools(options, session)` beside `withMacTools` for Claude; `app.workTools`, `app.workCall` and `app.workCancel` on the bridge for Codex, Muse and Antigravity (its HTTP mode) | `tools` of its module |
 | Path fence | `workSources` in `fenceRequest` (remote/fence.ts; [by the host a source names](remote-access.md#the-work-fence-by-the-host-a-source-names)) | none: it names files inside a `CanvasSource` |
 | Moves between hosts | `registerMoveModule(db, module)` and `tableMoveModule` (src/main/server/sessionMove.ts), called from a part at boot | the part's own file (the canvas: work/canvas/move.ts) |
 | Canvas kinds | `CANVAS` (src/renderer/src/work/canvas/registry.ts) | `src/renderer/src/work/<pillar>/canvas.ts` |
@@ -1120,7 +1120,7 @@ is [work-connections.md](work-connections.md).
 
 ## Tools
 
-One tool set serves Claude, Codex and Muse. `work.tools.of(session)`
+One tool set serves Claude, Codex, Muse and Antigravity. `work.tools.of(session)`
 returns a thread's tools: none while Work is off, none unless the row says
 `scope: 'work'`, then whatever each module's `tools(scope)` answers for the
 scope `ctx.scopeOf` gives. A tool with a bad name, a name used twice or an
@@ -1133,7 +1133,7 @@ input that is not a `z.object` is left out and logged.
   handed a loose object drawn as that JSON schema (`claudeInputOf`,
   work/toolInput.ts): it checks nothing, and the mount's words below answer
   a bad input.
-- **Codex and Muse**: `bridgeMcpConfig` gives the bridge
+- **Codex, Muse and Antigravity** (the bridge in its HTTP mode): `bridgeMcpConfig` gives the bridge
   `TEMP_CODE_WORK_TOKEN` only for a thread that has Work tools at spawn. The
   bridge lists them once from `app.workTools` (a list that failed is asked
   again), runs one through `app.workCall` and passes the harness's cancel on

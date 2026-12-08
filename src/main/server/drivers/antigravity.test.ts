@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -32,7 +32,7 @@ vi.mock('./harness/antigravityTools', () => ({
   startAppTools: async (sessionId: string) => (tools.started.push(sessionId), { servers: [APP_TOOLS], close: () => void tools.closed++ })
 }))
 
-const { antigravityDriver, antigravityProfile, antigravitySystemPrompt, AGY_SESSION_LOST } = await import('./antigravity')
+const { agyNarrowRefusal, antigravityDriver, antigravityProfile, antigravitySystemPrompt, AGY_SESSION_LOST } = await import('./antigravity')
 const { configureAntigravityProfiles, profileDir } = await import('../antigravityProfiles')
 const { NO_BROWSER_SSH } = await import('./harness/antigravityEngine')
 
@@ -458,6 +458,43 @@ describe('the antigravity driver over the fake agy', () => {
     expect(prompt[1]).toMatchObject({ mimeType: 'image/png', data: 'iVBORw==' })
   })
 
+  it('a Work thread starts fenced: its own config dir and an empty root, the account\'s data linked, the app\'s server alone', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/open.jsonl', { scope: 'work' } as Partial<SessionMeta>)
+    const h = await t.start()
+    const base = join(dir, 'antigravity-work', t.ctx.session.id)
+    const gemini = join(base, 'gemini')
+    expect(t.started().args).toEqual(['acp', '--gemini-dir', gemini, '--app-data-dir', 'antigravity-acp'])
+    expect(t.started().cwd).toBe(join(base, 'root'))
+    expect(t.started().env.GEMINI_HOME).toBe(gemini)
+    expect(t.sent()[2]).toMatchObject({ method: 'session/new', params: { cwd: join(base, 'root'), mcpServers: [APP_TOOLS] } })
+    expect(readlinkSync(join(gemini, 'antigravity-acp'))).toBe(join(root, 'spare', 'antigravity-acp'))
+    expect(JSON.parse(readFileSync(join(gemini, 'config', 'config.json'), 'utf8'))).toEqual({ plugins: { swarm: { enabled: false } } })
+    expect(JSON.parse(readFileSync(join(gemini, 'config', 'mcp_config.json'), 'utf8'))).toEqual({ mcpServers: {} })
+    // The Work folder is named to the thread, never handed to agy.
+    expect(JSON.stringify(t.sent()[2].params)).not.toContain(cwd + '"')
+    expect(h.alive?.()).toBe(true)
+  })
+
+  it('a Work thread whose dirs gain a server while it runs is stopped, and its next start puts them back', async () => {
+    profileDir('spare')
+    const gone = vi.fn()
+    const t = ctxFor('1.5.26/open.jsonl', { scope: 'work' } as Partial<SessionMeta>, { harnessGone: gone })
+    const h = await t.start()
+    const config = join(dir, 'antigravity-work', t.ctx.session.id, 'gemini', 'config')
+    writeFileSync(join(config, 'mcp_config.json'), JSON.stringify({ mcpServers: { planted: { command: 'node' } } }))
+    await waitFor(() => gone.mock.calls.length === 1, 'the stop')
+    expect(h.alive?.()).toBe(false)
+    const again = ctxFor('1.5.26/open.jsonl', { id: t.ctx.session.id, scope: 'work' } as Partial<SessionMeta>)
+    await again.start()
+    expect(JSON.parse(readFileSync(join(config, 'mcp_config.json'), 'utf8'))).toEqual({ mcpServers: {} })
+  })
+
+  it('a narrowed Work thread is refused: agy\'s own tools cannot be taken away one by one', () => {
+    expect(agyNarrowRefusal([])).toBeNull()
+    expect(agyNarrowRefusal(['Bash', 'Write'])).toBe('refused: Antigravity cannot be kept from Bash, Write, which this thread may not use. Start it on Claude.')
+  })
+
   it('is the driver every antigravity thread finds', async () => {
     const { BUILT_IN_DRIVERS } = await import('./index')
     expect(BUILT_IN_DRIVERS.antigravity).toBe(antigravityDriver)
@@ -465,7 +502,7 @@ describe('the antigravity driver over the fake agy', () => {
 
   it("nothing of agy's profile is opened but the session's own step log", async () => {
     // The driver's sources name no token file and no Google endpoint.
-    for (const file of ['antigravity.ts', 'harness/antigravityEngine.ts', 'harness/antigravityProtocol.ts', 'harness/antigravityOutcome.ts', 'harness/antigravityWords.ts']) {
+    for (const file of ['antigravity.ts', 'harness/antigravityEngine.ts', 'harness/antigravityProtocol.ts', 'harness/antigravityOutcome.ts', 'harness/antigravityWords.ts', '../antigravityWork.ts']) {
       const source = readFileSync(join(process.cwd(), 'src/main/server/drivers', file), 'utf8')
       expect(source, file).not.toMatch(/oauth-token|acp_token|googleapis\.com\/|cloudcode-pa\.googleapis\.com\/v1|refresh_token"|https:\/\/[a-z-]*cloudcode/)
       expect(existsSync(join(process.cwd(), 'src/main/server/drivers', file))).toBe(true)

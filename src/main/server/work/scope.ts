@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { antigravityOfferedHere } from '@shared/antigravity'
 import { CATALOG, type ProviderId } from '@shared/catalog'
 import type { ProjectMeta, ThreadType, WorkspaceMeta } from '@shared/domain'
 import type { WorkspaceLink } from '@shared/contract-work-links'
@@ -167,15 +168,24 @@ export const notWorkTypeWords = (type: string): string => `refused: a Work threa
  *  - **Muse Code**: every source cut and shown cut the same way
  *    (work/fence-muse.proof.test.ts), a real turn's subagent shown not to
  *    read a `.mcp.json` the agent wrote (F1), and it shares the bridge.
+ *  - **Antigravity**: its own config dir and an empty root put back before
+ *    every start, every built-in plugin off by name, checked when the session
+ *    opens and watched while it runs (antigravityWork.ts); every source shown
+ *    cut on the real agy, offline (work/fence-antigravity.proof.test.ts); the
+ *    bridge in its HTTP mode. Only where agy is installed and signed in.
  *  - No other harness has a fence at all.
  *
- * The list itself is src/shared/work/providers.ts, so the window's model picker offers the same three.
+ * The list itself is src/shared/work/providers.ts, so the window's model picker offers the same four.
  */
 export { WORK_PROVIDERS }
-export const workProviderRefusal = (provider: ProviderId): string | null =>
-  WORK_PROVIDERS.includes(provider)
-    ? null
-    : `refused: Work threads run on ${orList(WORK_PROVIDERS.map((p) => CATALOG[p]?.label ?? p))}. ${CATALOG[provider]?.label ?? provider} is not offered for Work: it cannot yet be kept inside a Work thread's fence.`
+/** The Work harnesses this host can run now: Antigravity only where agy is installed and signed in. */
+const workProvidersHere = (): ProviderId[] => WORK_PROVIDERS.filter((p) => p !== 'antigravity' || antigravityOfferedHere())
+export const workProviderRefusal = (provider: ProviderId): string | null => {
+  const here = workProvidersHere()
+  if (here.includes(provider)) return null
+  const why = WORK_PROVIDERS.includes(provider) ? 'agy is not installed and signed in on this computer.' : "it cannot yet be kept inside a Work thread's fence."
+  return `refused: Work threads run on ${orList(here.map((p) => CATALOG[p]?.label ?? p))}. ${CATALOG[provider]?.label ?? provider} is not offered for Work: ${why}`
+}
 /** "a", "a or b", "a, b or c". */
 const orList = (names: readonly string[]): string => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`)
 

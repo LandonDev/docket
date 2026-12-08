@@ -1,10 +1,13 @@
 import { join } from 'node:path'
 import type { Attachment, SessionMeta } from '@shared/events'
+import { fencedSession } from '@shared/work/ids'
 import { version as appVersion } from '../../../../package.json'
-import { AGY_APP_DATA, agyAcpArgs, agyEnv, profileDir, profileSlots } from '../antigravityProfiles'
+import { AGY_APP_DATA, agyAcpArgs, agyEnv, agySkillsFor, antigravityWorkBase, profileDir, profileSlots } from '../antigravityProfiles'
+import { agyWorkBreach, agyWorkDirs, watchAgyWork, type AgyWorkDirs } from '../antigravityWork'
 import { guardInstanceEnv, THREAD_MARK } from '../processGuard'
 import { expandSlashRefs } from '../slash'
 import { systemPromptMechanics } from '../threads'
+import { harnessDeniedOf } from '../work/narrowing'
 import { harnessEnv, resolveAgyBinary } from './binaries'
 import { AgySessionLost, startAgyEngine, type AgyEngine, type AgyTurnEnd } from './harness/antigravityEngine'
 import { AGY_SIGNED_OUT, agyToolName, editsAllow, optionFor, promptBlocks, type AgyPermission } from './harness/antigravityProtocol'
@@ -45,7 +48,12 @@ import { SendRefused, SendStoodDown, type DriverCtx, type DriverHandle, type Har
  *              choices that are answers: a question card, never an approval.
  *   app tools  the app bridge in its HTTP mode, one per thread on loopback
  *              (harness/antigravityTools.ts), given in `mcpServers` on new,
- *              resume and load; it ends with agy.
+ *              resume and load; it ends with agy. A Work thread's carries
+ *              its Work tools (the bridge's `app.workTools`).
+ *   Work       a Work thread (or a code thread a Work thread started) runs
+ *              fenced (antigravityWork.ts): its own config dir and an empty
+ *              root, put back before every start, checked once the session
+ *              opens and watched while it runs; a breach stops it.
  */
 export const antigravityDriver: HarnessDriver = { id: 'antigravity', start }
 
@@ -79,6 +87,14 @@ export function antigravityProfile(route: DriverCtx['route']): string {
 /** The row's words for a session agy has no record of; the registry then replays the thread's transcript into a fresh one. */
 export const AGY_SESSION_LOST = "this computer's Antigravity profile has no record of the thread's session; a fresh one starts with the thread's own history as context"
 
+/** A narrowed Work thread (a mail chat) may not run on agy: its built-in tools cannot be taken away one by one. */
+export function agyNarrowRefusal(denied: readonly string[]): string | null {
+  return denied.length ? `refused: Antigravity cannot be kept from ${denied.join(', ')}, which this thread may not use. Start it on Claude.` : null
+}
+
+/** The row's words when a Work thread's fence no longer holds. */
+export const agyFenceWords = (why: string): string => `Antigravity stopped: this Work thread's fence broke (${why}). Your next message starts it again inside the fence.`
+
 /** A reply agy began by itself, silent this long with nothing running, is over. */
 export const OWN_REPLY_QUIET_MS = 2 * 60_000
 const TOOL_ENDED = new Set(['completed', 'failed', 'cancelled', 'canceled'])
@@ -91,6 +107,15 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   const translator = createTranslator(ctx, { toolName: agyToolName })
   const binary = await resolveAgyBinary()
   const profile = antigravityProfile(ctx.route)
+  // A Work thread, or a code thread a Work thread started, runs inside the fence (antigravityWork.ts).
+  const work = fencedSession(session)
+  const narrowRefusal = work ? agyNarrowRefusal(harnessDeniedOf(session.id)) : null
+  if (narrowRefusal) throw new Error(narrowRefusal)
+  const fence: AgyWorkDirs | null = work ? agyWorkDirs(antigravityWorkBase(), session.id, profile, agySkillsFor(session)) : null
+  const home = fence?.geminiDir ?? profile
+  /** Set when the fence broke: the turn has been ended in these words, and agy's own end of it says nothing more. */
+  let breached: string | null = null
+  let unwatch: (() => void) | null = null
 
   let disposed = false
   let engine: AgyEngine | null = null
@@ -198,7 +223,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   }
 
   const onTurnEnd = (end: AgyTurnEnd): void => {
-    if (disposed) return
+    if (disposed || breached) return
     sawFrame()
     if (end.usage) emit({ type: 'usage', inputTokens: end.usage.inputTokens, outputTokens: end.usage.outputTokens })
     const squeeze = compacting
@@ -230,11 +255,11 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     tools = await startAppTools(session.id)
     engine = await startAgyEngine({
       threadId: session.id,
-      cwd: session.cwd,
+      cwd: fence?.root ?? session.cwd,
       binary: binary.path,
-      args: agyAcpArgs(profile),
+      args: agyAcpArgs(home),
       // The login PATH and none of this server's build variables, the guard's marks, then the profile's own scrubbed environment.
-      env: agyEnv(profile, { ...(await harnessEnv()), ...guardInstanceEnv(), [THREAD_MARK]: session.id }),
+      env: agyEnv(home, { ...(await harnessEnv()), ...guardInstanceEnv(), [THREAD_MARK]: session.id }),
       appVersion,
       nativeId: session.nativeId ?? null,
       session: { mcpServers: tools?.servers ?? [], systemPromptAppend: antigravitySystemPrompt(session) },
@@ -244,8 +269,9 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       onExit: (words, inTurn) => {
         // The app's tools end with agy: a new child gets a new endpoint.
         tools?.close()
+        unwatch?.()
         // A prompt in flight ends with these words as its failure (onTurnEnd).
-        if (disposed || inTurn) return
+        if (disposed || inTurn || breached) return
         if (turnOpen) {
           emit({ type: 'error', message: words })
           settle()
@@ -268,12 +294,33 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     ctx.nativeSessionLost?.()
     throw new Error(AGY_SESSION_LOST)
   }
+  if (fence) {
+    // What agy read at its start is what the dirs hold now: anything planted in the start's race shows here.
+    const why = agyWorkBreach(fence)
+    if (why) {
+      await engine.close()
+      tools?.close()
+      emit({ type: 'phase', phase: null })
+      throw new Error(agyFenceWords(why))
+    }
+  }
   if (engine.opened === 'new') {
     session.nativeId = engine.nativeId
     ctx.setNativeId(engine.nativeId)
   }
   emit({ type: 'phase', phase: null })
   const live = engine
+  if (fence)
+    unwatch = watchAgyWork(fence, (why) => {
+      if (disposed || breached) return
+      breached = agyFenceWords(why)
+      console.error(`[agy] ${session.id}: the Work fence broke: ${why}`)
+      if (turnOpen) {
+        emit({ type: 'error', message: breached })
+        settle()
+      }
+      void live.close().then(() => ctx.harnessGone?.())
+    })
   // An agy with no system-prompt append reads the mechanics with its first prompt instead.
   let unread = live.handshake.systemPromptAppend ? null : antigravitySystemPrompt(session)
 
@@ -368,6 +415,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       disposed = true
       if (ownReplyEnd) clearTimeout(ownReplyEnd)
       cards.abort()
+      unwatch?.()
       await live.close()
       tools?.close()
     }

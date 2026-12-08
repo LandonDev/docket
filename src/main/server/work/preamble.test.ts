@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { WorkScope } from '@shared/work'
 import { decidePreamble } from '../projectPreamble'
-import { composeWorkPreambled, modulePreambles, WORK_PREAMBLE_HEADING, WORK_STANDING_RULE, WORK_TASK_HEADING, workPreamble, workPreambleHead } from './preamble'
+import { composeWorkPreambled, modulePreambles, shellStartsElsewhere, WORK_PREAMBLE_HEADING, WORK_STANDING_RULE, WORK_TASK_HEADING, workPreamble, workPreambleHead } from './preamble'
 
 /**
  * The Work preamble's text and how it is joined: the fixed head says whose
@@ -66,6 +66,8 @@ describe('the fixed head', () => {
     // A harness whose shell starts elsewhere (Muse's fence) is told where its folder is, last.
     expect(workPreambleHead({ workspace: 'Purdue RecWell', sector: 'purdue', child: false, folder: '/w/job' })).toBe(`${head}\n\nYour work folder is /w/job; your shell starts elsewhere, so cd there or use absolute paths.`)
     expect(workPreambleHead({ workspace: 'Purdue RecWell', sector: 'purdue', child: false, folder: null })).toBe(head)
+    // Named for the harnesses whose fence starts the shell elsewhere.
+    expect(['claude', 'codex', 'muse', 'antigravity'].filter(shellStartsElsewhere)).toEqual(['muse', 'antigravity'])
   })
 
   it('has no figure of speech to misread and no line a model could take as optional', () => {

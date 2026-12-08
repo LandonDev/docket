@@ -281,8 +281,8 @@ describe('the mount', () => {
   })
   it('lists work_search to a Work thread as Claude registers it and as the bridge lists it to Codex and Muse, and nothing to a code thread', () => {
     scopes.set('t-work', { sessionId: 't-work', workspaceId: PURDUE, sector: 'purdue', host: 'env_test', away: false, routineRunId: null, shared: () => false })
-    // one mount for the three harnesses: Claude's `work` server registers `of`, the bridge lists `listing` to Codex and to Muse
-    for (const provider of ['claude', 'codex', 'muse'] as const) {
+    // one mount for the four harnesses: Claude's `work` server registers `of`, the bridge lists `listing` to Codex, Muse and Antigravity
+    for (const provider of ['claude', 'codex', 'muse', 'antigravity'] as const) {
       const session = { id: 't-work', provider, scope: 'work' } as SessionMeta
       expect(work.tools.of(session)!.tools.map((t) => t.name), provider).toContain('work_search')
       const listed = work.tools.listing(session).find((t) => t.name === 'work_search')!

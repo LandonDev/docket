@@ -1,5 +1,5 @@
 import { chmodSync, lstatSync, mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { linkEntry, linkTargetOf } from './skills/links'
 import { museAccountDirName } from '@shared/museSettings'
 import { AGY_NO_UPDATE } from './drivers/binaries'
@@ -59,10 +59,19 @@ function rootOrThrow(): string {
 
 /** The store's scope pointer agy's skills link names (skills/pointers.ts, the global scope); null with no store. */
 let skillsPointer: string | null = null
+/** The pointer for a thread's own scope, for a Work thread's config dir (antigravityWork.ts). */
+let scopedPointer: ((session: { workspaceId: string | null; projectId: string | null; cwd: string }) => string | null) | null = null
 
-export function configureAntigravitySkills(pointer: string | null): void {
+export function configureAntigravitySkills(pointer: string | null, forSession: typeof scopedPointer = null): void {
   skillsPointer = pointer
+  scopedPointer = forSession
 }
+
+/** The store's pointer for a thread's scope; null with no store. */
+export const agySkillsFor = (session: { workspaceId: string | null; projectId: string | null; cwd: string }): string | null => scopedPointer?.(session) ?? null
+
+/** `<userData>/antigravity-work`: Work threads' fenced dirs (antigravityWork.ts), beside the accounts' profiles. */
+export const antigravityWorkBase = (): string => join(dirname(rootOrThrow()), 'antigravity-work')
 
 /** An account's profile folder, made 0700 (its root too) when missing, its skills linked. */
 export function profileDir(account: string): string {

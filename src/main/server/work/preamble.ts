@@ -31,7 +31,7 @@ export interface WorkPreambleFacts {
   child: boolean
   /** The owner's name, when the host knows it (`work.ownerName`); the rules read the same without it. */
   owner?: string | null
-  /** The thread's folder, named when the harness's shell starts elsewhere (Muse Code's fence: museConfigDirs.ts museWorkDirs). */
+  /** The thread's folder, named when the harness's shell starts elsewhere (the fences of Muse Code, museConfigDirs.ts museWorkDirs, and Antigravity, antigravityWork.ts). */
   folder?: string | null
   /** A code thread of this workspace started it across a link (docs/agents/workspace-links.md): the workspace's name. */
   fromCode?: string | null
@@ -39,6 +39,9 @@ export interface WorkPreambleFacts {
 
 /** The setting that holds the owner's name for the preamble. Nothing sets it yet: the LifeOS sign-in or Settings → Work may. */
 export const WORK_OWNER_NAME_SETTING = 'work.ownerName'
+
+/** Whether a harness's Work thread starts its shell outside its folder (the fences of Muse Code and Antigravity), so the preamble names the folder. */
+export const shellStartsElsewhere = (provider: string): boolean => provider === 'muse' || provider === 'antigravity'
 
 const who = (name: string | null, child: boolean, fromCode?: string | null): string => {
   const person = name ? `${name}, the owner of this app` : 'the owner of this app'

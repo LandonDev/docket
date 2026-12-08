@@ -41,7 +41,7 @@ refused. It is never made a code thread.
 | a Work parent or starter asking `scope: 'code'` | `a thread a Work thread starts is a Work thread` |
 | `scope: 'work'` naming a code workspace or project | `… is not a Work workspace` |
 | a root Work thread that is not a chat, research, planning or implementation thread | `a Work thread is a chat, a research, a planning or an implementation thread` |
-| a Work thread on a harness that is not offered | `Work threads run on Claude, Codex or Muse Code. … is not offered for Work …` |
+| a Work thread on a harness that is not offered | `Work threads run on Claude, Codex or Muse Code. … is not offered for Work …` (Antigravity named among them where agy is installed and signed in) |
 
 Code branches on the row (`session.scope === 'work'`), never on the switch.
 A Work row made while the switch was on keeps its fence with the switch
@@ -255,9 +255,10 @@ window sends and how each picks its host.
 
 A harness is offered for Work only when every way out of the fence is shut
 for it (`WORK_PROVIDERS`, work/scope.ts). Today that is **Claude Code,
-Codex and Muse Code** (Codex and Muse since F1, below). A Work row on any
-other harness is refused at create, at a provider switch and again before a
-process is made.
+Codex, Muse Code and Antigravity** (Codex and Muse since F1, Antigravity
+since G13 and only where agy is installed and signed in, below). A Work row
+on any other harness is refused at create, at a provider switch and again
+before a process is made.
 
 `src/main/server/work/fence.proof.test.ts` is the proof for the sources,
 kept so a new one fails it (Muse's is its sibling, fence-muse.proof.test.ts). For Claude Code and for Codex it plants one
@@ -460,13 +461,99 @@ reach it; none was seen (the subagent and the reminder child of a real turn
 did not). A Muse update that adds one would show in fence-muse.proof.test.ts
 only if it ran there.
 
+### Antigravity: fenced at the harness, offered where agy is signed in
+
+Antigravity is in `WORK_PROVIDERS` since G13 (2026-12-08), offered on a
+host only where agy is installed and signed in (`antigravityOffered`): the
+Work picker hides it elsewhere (`harnessOffered`) and `workProviderRefusal`
+refuses it in words. agy 1.5.26 has **no switch** that shuts its MCP
+sources: no strict-config flag, `--include-default-customizations=false`
+still lists the built-in skills, and the admin setting that stops plugins
+(`pluginControls.pluginsDisabled`) lives in `/etc/antigravity` or
+`/Library/Application Support/Antigravity`, outranks every user, and since
+1.5.x leaves built-ins on. So the fence is the folders agy reads, as for
+Muse.
+
+agy reads servers, hooks and plugins from its config dir
+(`<gemini-dir>/config`: `mcp_config.json`, `hooks.json`, `plugins/`,
+`plugins.json`), and from `.agents`, `.agent`, `_agents` and `_agent` in the
+cwd, in every added directory and up to their repo roots. It mounts built-in
+plugins (1.5.26: `swarm`; a Drive one sits behind a server flag) from its
+app-data dir by the names its agent config gives, each on unless
+`config.json` says `"enabled": false` under the plugin's folder name. It
+watches its config and loads a plant written while a session runs.
+
+| Source | Loads for a code thread | Cut for a Work thread by |
+|---|---|---|
+| the person's `~/.gemini/config` | no: every thread has a gemini dir of Docket's | the same |
+| the account profile's config (servers, hooks, plugins, a declared plugin), which a code thread's agent can write | yes | its own gemini dir |
+| `.agents` and its spellings in the folder and up to its repo root | yes | the cwd is an empty root of its own, a git repo so agy's walk stops there; the folder is never an added directory |
+| built-in plugins | on | `config.json` turns off every folder under the account's `builtin/plugins`, and `swarm` before agy unpacks it |
+| servers, hooks or a plugin an agent left in the Work dirs, a plugin it turned on, the root's repo removed | n/a | the dirs are removed and made again before every start |
+| inherited `GEMINI_*`, `GOOGLE_*`, `AGY_*` | no | `agyEnv`, as for a code thread |
+
+In code (`agyWorkDirs`, src/main/server/antigravityWork.ts), before every
+`agy acp` of a Work row (or a code row a Work thread started):
+
+- `<userData>/antigravity-work/<thread>/` is removed (never through a link)
+  and made again: `gemini/` is `--gemini-dir` and `GEMINI_HOME`;
+  `gemini/config/config.json` names every built-in off and
+  `mcp_config.json` no server (both opened with `wx`); `config/skills`
+  links the store's skills for the thread's workspace (`agySkillsFor`);
+  `gemini/antigravity-acp` is a link to the account's app-data dir, where
+  agy keeps its conversations and its own sign-in (agy refuses an absolute
+  `--app-data-dir`). Docket links the folder and opens nothing in it.
+- `root/` is empty and `git init`ed (`--template=`); it is the process cwd
+  and the session's `cwd`. The shell starts there, so the Work preamble
+  names the folder (`shellStartsElsewhere`, work/preamble.ts).
+- After the session opens, `agyWorkBreach` checks the dirs: the link still
+  the account's, nothing in config but `config.json`, `mcp_config.json`,
+  `.migrated`, `projects` and `skills`, no server named, every plugin off,
+  no customization dir in the root, the root still a repo. Any breach, or a
+  file it cannot read, fails the start in words.
+- While it runs, `watchAgyWork` watches the config dir, the root and the
+  built-in plugins; the moment a change is a breach the driver ends the turn
+  in words (`agyFenceWords`) and stops agy. The next message starts it again
+  inside the fence.
+- A narrowed thread (a mail chat) is refused (`agyNarrowRefusal`): agy's own
+  tools cannot be taken away one by one.
+- The Work tools come over the same HTTP bridge as the app's
+  (harness/antigravityTools.ts): `bridgeMcpConfig` adds the thread's Work
+  token, so `app.workTools` and `app.workCall` serve it as for Codex and
+  Muse (work/harnesses.test.ts). Approvals and held acts are as for every
+  provider.
+
+`src/main/server/work/fence-antigravity.proof.test.ts` is the kept proof on
+the real agy, signed out and offline: agy runs in a network namespace with
+loopback alone (`unshare -rn`) against a fake Gemini-format model gateway on
+127.0.0.1 (`AGY_LLM_GATEWAY_URL`), which is all a session needs to open and
+run a turn, and the app's server is a fake on the same port. A code thread
+loads every plant (but a project's `plugins.json`, which 1.5.26 reads only in
+its config dir) and not a plugin turned off by folder name; the Work dirs as
+an agent left them load the agent's plants; a Work thread loads only `app`
+and the store's skill. A folder planted among the built-ins is never mounted
+(agy mounts them by name), so the built-in cut stands on agy's documented
+rule that `config.json` wins, shown here for a discovered plugin. It needs
+`unshare`, so it runs on Linux; elsewhere it says NOT PROVEN.
+
+What stands, as the Codex home race stands for Codex: agy takes up a server
+written into its config or root while it runs, before the watch stops it.
+The proof's last case shows both: the plant loads and the watch names it.
+What the race buys is a program the thread's own shell wrote and could have
+started itself. A Work start also removes the data dirs agy keeps for plugins
+the account's code threads installed, since the Work config does not list
+them (agy's own cleanup). Unproven until a Google account signs in: a real
+Work turn, the Drive built-in's folder name, and whether a server-flagged
+built-in appears in the middle of a session's boot (the check after the
+session opens is there for it).
+
 ### What the fence does not do
 
 - It does not fence the shell. A Work thread at full access (his default); `curl`, a
   script, or a program the agent starts itself are outside it. The owner
   chose that (§6.8); the preamble is the rule in its place.
-- A file the agent writes into the owner's real `~/.claude` or `~/.codex`
-  changes what a **code** thread loads. A Work thread's roots are the
+- A file the agent writes into the owner's real `~/.claude` or `~/.codex`,
+  or into an agy profile's config, changes what a **code** thread loads. A Work thread's roots are the
   app's own, put back at every start, so it does not widen a Work thread.
 - A machine-wide policy file (`/etc/codex`, Claude's managed settings)
   outranks everything here. Codex is refused where one exists.
