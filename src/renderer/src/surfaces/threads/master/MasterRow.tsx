@@ -1,4 +1,4 @@
-import { memo, useContext, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { memo, useContext, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react";
 import { BusyLabel, Button } from "../../../components/ui/button";
 import { linkMay } from "../../../lib/linkMayCore";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, DISCLOSURE_CHEVRON } from "../../../components/ui/collapsible";
@@ -32,6 +32,7 @@ import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agent
 import { barShape, boardLine, ownStatusLine, rowClock, rowDue, rowFact, statusWhen, taskDues, taskList, taskTally } from "./rowBody";
 import { useTaskFold } from "./taskFold";
 import { DONE_BY, waitOf, type BoardGroupId } from "./boardModel";
+import { useLiveFade } from "./boardMotion";
 import type { PickHow } from "./boardSelection";
 import { SeenMarkContext, typeWord, useBoardDigest, useRowMeta, type BoardRowRef, type RowHost } from "./useMasterModel";
 import { CutTip } from "../../../components/cutTip";
@@ -404,6 +405,11 @@ export function MasterRowView({
         {fact.text}
       </span>
     ) : null;
+  // A status that changes while he looks, and a finish that moves, fade their new words in, in place: no row moves
+  // for them, and a tick of an age or of an elapsed clock is no change (boardMotion.ts). Only the words that changed
+  // fade: the status and its age, never the count or the fact beside them.
+  const statusLine = useLiveFade(ownStatus ? detail : "", "[data-line-age], [data-bar-aside], [data-slot=status-mark]");
+  const finishClock = useLiveFade(due ? clock : "");
   const tally = dense || progress || group === "landed" ? null : taskTally(tasks);
   const fresher = newLine && ownStatus;
   // A row of a host that is away, and a landing he has seen, read muted by the title.
@@ -467,7 +473,8 @@ export function MasterRowView({
       </span>
       <span className={cn(CLOCK_COLUMN_CLASS, YIELDS, ask && "leading-5", due && (fact?.warn ? DUE_UNSURE_CLASS : DUE_CLOCK_CLASS))} data-clock data-due={due || undefined} data-unsure={(due && fact?.warn) || undefined} aria-description={group === "landed" ? pastDescription(digest.past, now) : undefined}>
         {due && clock ? <span className="sr-only">{DONE_BY} </span> : null}
-        {clock}
+        {/* The fade of a finish that moved is the words' own: the column's opacity is what yields it to the hover actions. */}
+        <span ref={finishClock}>{clock}</span>
       </span>
     </>
   );
@@ -599,9 +606,9 @@ export function MasterRowView({
         {glyph}
       </span>
       {progress ? (
-        <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} aside={detail} asideNew={fresher} asideLead={whenMark} asideEnd={lineEnd} barEnd={factEnd} eta={due && !host?.offline ? digest.eta : undefined} now={now || undefined} />
+        <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} aside={detail} asideNew={fresher} asideLead={whenMark} asideEnd={lineEnd} asideRef={statusLine} barEnd={factEnd} eta={due && !host?.offline ? digest.eta : undefined} now={now || undefined} />
       ) : (
-        <span className="flex min-h-4 min-w-0 items-center gap-x-2 @max-[32rem]:flex-wrap @max-[32rem]:items-start" data-row-status>
+        <span ref={statusLine} className="flex min-h-4 min-w-0 items-center gap-x-2 @max-[32rem]:flex-wrap @max-[32rem]:items-start" data-row-status>
           {whenMark}
           <CutTip text={detail}>
             <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} aria-label={statusLabel} className={cn("min-w-0", lineEnd ? "@max-[32rem]:flex-1" : "flex-1", toned && TONED, fresher && NEW_LINE, when ? WHOLE_STATUS_LINE : WHOLE_LINE)} />
@@ -686,10 +693,13 @@ function TaskBar({
   asideNew = false,
   asideLead,
   asideEnd,
+  asideRef,
   barEnd,
   eta,
   now,
 }: {
+  /** The line under the bar, for the fade of a status that changed (boardMotion.ts `useLiveFade`). */
+  asideRef?: Ref<HTMLDivElement>;
   bar: { done: number; total: number };
   /** The thread's times, where its row shows them: each task not done ends its line with when it is expected done. */
   eta?: BoardDigest["eta"];
@@ -731,7 +741,7 @@ function TaskBar({
       {aside || asideEnd || !open ? (
         // A count wraps under the words of what the thread runs in a narrow pane; a status keeps its time beside it.
         // The glyph's label names the row's status for a reader: the words on this line are the eye's alone.
-        <div aria-hidden className={cn("flex min-h-4 min-w-0 items-center gap-x-2 @max-[32rem]:items-start", asideEnd ? "@max-[32rem]:flex-wrap" : undefined)} data-row-status>
+        <div ref={asideRef} aria-hidden className={cn("flex min-h-4 min-w-0 items-center gap-x-2 @max-[32rem]:items-start", asideEnd ? "@max-[32rem]:flex-wrap" : undefined)} data-row-status>
           {aside ? asideLead : null}
           {aside ? (
             <CutTip text={aside}>

@@ -1,4 +1,4 @@
-import { useCallback, useState, type ComponentProps, type ReactNode, type Ref } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import type { MasterStatus } from "@server/shared/contract-batch";
 import { ArrowDownLong, ArrowUpLong, ChevronRight, PanelLeft } from "../../../chrome/icons";
 import { Region } from "../../../components/bones";
@@ -12,6 +12,7 @@ import { StatusMark } from "../../../components/ui/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { cn } from "../../../lib/cn";
 import { ageWords, isStale, nextSort, SORT_NAME, type WorkingSort } from "./boardModel";
+import { arrive, riseIn } from "./boardMotion";
 import { CutTip } from "../../../components/cutTip";
 
 /**
@@ -126,9 +127,33 @@ export function StatusHead({
   // four in the narrowest, so it is never cut.
   const CLAMP = "line-clamp-2 @max-[32rem]/head:line-clamp-3 @max-[22rem]/head:line-clamp-4";
   const at = status?.at;
-  const seenWhenShown = useCallback((el: HTMLDivElement | null) => (el && unseen && watch && at !== undefined ? watch(el, at) : undefined), [watch, unseen, at]);
+  const root = useRef<HTMLDivElement | null>(null);
+  const seenWhenShown = useCallback(
+    (el: HTMLDivElement | null) => {
+      root.current = el;
+      const off = el && unseen && watch && at !== undefined ? watch(el, at) : undefined;
+      return () => {
+        root.current = null;
+        off?.();
+      };
+    },
+    [watch, unseen, at],
+  );
+  // A new update arriving while he looks is the one change on the board allowed to be noticed across the room: the
+  // sentence comes in on the one entrance and the head wears the arrival mark, which fades by itself (boardMotion.ts).
+  // Nothing at the head's first paint, for an update that came while he was away, or for one his own press brought;
+  // and the status as it is first read from the host is where the head starts, however late that answer came.
+  const saidAt = useRef<number | null | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!loaded) return;
+    const was = saidAt.current;
+    saidAt.current = at ?? null;
+    if (was === undefined || at === undefined || was === at || !root.current) return;
+    riseIn(root.current.querySelector("[data-status-words]"));
+    arrive(root.current);
+  }, [at, loaded]);
   return (
-    <div ref={seenWhenShown} className="@container/head shrink-0 border-b border-border px-3 pt-3 pb-2.5" data-status-head data-stale={stale || undefined}>
+    <div ref={seenWhenShown} className="@container/head relative shrink-0 border-b border-border px-3 pt-3 pb-2.5" data-status-head data-stale={stale || undefined}>
       {loaded && failed ? (
         <BoardReadFailed onRetry={onRetry} />
       ) : (

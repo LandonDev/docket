@@ -15,6 +15,7 @@ import { cn } from "../../../lib/cn";
 import { tallyRender } from "../../../lib/devRenders";
 import { useNow } from "../../../lib/duration";
 import { clockOf, DONE_BY, type LimitRow } from "./boardModel";
+import { useLiveFade } from "./boardMotion";
 import { CLOCK_COLUMN_CLASS, DUE_CLOCK_CLASS, useBusy } from "./MasterRow";
 import { consoleLines, hasConsole, nearBottom, stepDetail, stepState, stepTime, stepWord, type LiveStep } from "./steps";
 import type { Rules } from "./useMasterModel";
@@ -94,6 +95,8 @@ export const StepRow = memo(function StepRow({ step, rules, onStop, onRerun, hel
   tallyRender("stepRow");
   const running = step.status === "running";
   const failed = step.status === "failed";
+  // A running step's finish that moves while he looks fades its new time in, as a row's does (boardMotion.ts).
+  const dueWords = useLiveFade(running ? (due ?? "") : "");
   const liveNow = useNow(clock === undefined);
   const now = clock ?? (liveNow || Date.now());
   const detail = stepDetail(step, rules);
@@ -138,7 +141,7 @@ export const StepRow = memo(function StepRow({ step, rules, onStop, onRerun, hel
         {running && due !== undefined ? (
           <span className={cn(CLOCK_COLUMN_CLASS, DUE_CLOCK_CLASS)} data-clock data-due>
             {due ? <span className="sr-only">{DONE_BY} </span> : null}
-            {due}
+            <span ref={dueWords}>{due}</span>
           </span>
         ) : (
           <span className={CLOCK_COLUMN_CLASS} data-clock>

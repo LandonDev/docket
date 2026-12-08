@@ -2373,6 +2373,62 @@ switch in the head; the diagram below still shows that head.)
   it has posted one: the status is its account and what it runs is
   detail, one press away in the thread. No row says "Watching"; "Paused"
   stands before a paused thread's line.
+  **Motion.** Landon: "I want the updates area and ETA and timeline and
+  working and everything to animate smoothly when they change, something
+  that catches my attention… everything needs to be smooth and live."
+  One module holds it, master/boardMotion.ts. A change moves only when it
+  is live (`liveChange`): it arrived by itself, on a board that has stood
+  1.2 s, in a window he can see and has been looking at for 1.5 s, with
+  no press, key or scroll of his in the last 400 ms and no request of his
+  out with the host (`ownRequest`: Mark seen, whose answer may come
+  later than that) (`BOARD_LIVE` in lib/ease.ts). So nothing moves at a board's first paint (he opens it
+  many times a day: no stagger-in), for anything he does himself (a
+  press, a key, the sort, Mark seen, a fold: answered in the same frame),
+  or for what arrived while the window was hidden (the "You last looked"
+  rule says that; it is not replayed). What moves, by how often it
+  happens: (1) a new update of the master's, a few an hour, arrives in
+  the head, the one change allowed to be noticed across the room: the
+  new sentence comes in on the app's one entrance (a fade up 4px over
+  `--dur-base` on `--ease-out`) and the head wears the arrival mark, a
+  wash of a row's own hover fill over its band that holds 1.6 s and
+  fades over 0.6 s by itself (`arrive`, `WRITTEN`'s times: the one thing
+  longer than 300 ms, because its job is to be found a second later by
+  an eye that was elsewhere; no glow, no colour bar, no badge). The
+  status as it is first read from the host is where the head starts,
+  however late that answer came. (2) The update the head held joins
+  Updates on the same entrance, and the rows under it move down as one
+  motion; it wears no mark, for he saw it arrive in the head. A thread's
+  line joining Updates comes in the same way. (3) A finish, a row's, a
+  running step's or a planned start's "Done by" time, tens of times a
+  day: the new time fades in over `--dur-fast` in place and nothing
+  travels (`useLiveFade`, keyed by the words he reads, so a time that
+  moved within its minute is no change; the fade is on the words alone,
+  so a clock hidden under the hover actions stays hidden). (4) A row
+  that changes group or place (Working to Waiting to Landed, or a sort's
+  re-order when a time moved): the list places each row by a transform
+  and keys it by item, so while the order has just changed that
+  transform has a transition (`useListMotion`: `--dur-slow` on
+  `--ease-in-out`) and the row travels to its place while its neighbours
+  close the gap; a row whose new place is outside the rows drawn leaves
+  at once and the rest close up; a second change retargets the first,
+  so a burst is one motion. Sizes are measured as before; the transition
+  is off except for that one length of time, and his scroll ends it at
+  once, so a scroll never glides and a heading that sticks or lets go
+  never flies. On a board of two columns a row that crosses from one
+  column to the other leaves its place and comes in at the new one on
+  the entrance: each column clips its own rows, so nothing can travel
+  between them. (5) A task bar's fill slides to its new length
+  (Progress's own transform on `--dur-slow`). (6) A row's own status
+  that changes: its words and their age fade in over `--dur-fast` (not
+  the count or the fact beside them), and the ink for "new since you
+  looked" does the rest. More than three new items in one commit is a
+  page read, not an arrival: it comes in still and nothing under it
+  glides. Reduced
+  motion keeps the fades and the mark and drops every movement. Every
+  animation is finite, of transform and opacity alone; the mark's layer
+  is removed when its fade ends, and a mark that is replaced, or whose
+  host has left the page, has its fade cut: nothing runs when nothing
+  changed.
   **A status and when.** Landon: "separate the latest status from the
   rest of the stuff on the board and make it easier what time it came
   in, it kind of just clumps together." Where a Working row's line is

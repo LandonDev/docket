@@ -50,6 +50,7 @@ import { OrderDialog } from "./master/OrderDialog";
 import { SelectionBar } from "./master/SelectionBar";
 import { useBoardView } from "./master/boardView";
 import { useHeldOrder } from "./master/heldOrder";
+import { ownRequest, useBoardMotion, useListMotion, type Entering } from "./master/boardMotion";
 import { MasterRulesDialog } from "./master/MasterRulesDialog";
 import { taskFoldKey, taskFoldOpen } from "./master/taskFold";
 import { reaches } from "./master/timelineModel";
@@ -399,6 +400,10 @@ const BoardList = memo(function BoardList({
   leave: RefObject<ListLeave>;
 }) {
   const getItemKey = useCallback((i: number) => items[i]?.key ?? i, [items]);
+  // A change that arrives by itself moves: rows travel to their new places and what is new comes in (boardMotion.ts).
+  const listOrder = useMemo(() => items.map((item) => item.key).join("\n"), [items]);
+  const entering = useCallback((): Entering[] => items.map((item) => ({ key: item.key, move: item.kind === "thread" || (item.kind === "account" && (item.item.kind === "update" || item.item.kind === "said")) })), [items]);
+  const moving = useListMotion(listOrder, scroller, entering);
   // The heading that stays on top, set as the virtualizer reads its range.
   const sticky = useRef(0);
   const rangeExtractor = useCallback(
@@ -525,7 +530,8 @@ const BoardList = memo(function BoardList({
                 data-item-key={item.key}
                 data-group={item.kind === "thread" ? item.row.group : item.kind === "header" || item.kind === "step" ? item.group : item.kind === "coming" ? "waiting" : undefined}
                 ref={virtualizer.measureElement}
-                className={stuck ? "sticky top-0 z-10 w-full" : "absolute top-0 left-0 w-full"}
+                className={stuck ? "sticky top-0 z-10 w-full" : moving ? "absolute top-0 left-0 w-full transition-transform duration-(--dur-slow) ease-(--ease-in-out)" : "absolute top-0 left-0 w-full"}
+                data-moving={moving && !stuck ? true : undefined}
                 style={stuck ? undefined : { transform: `translateY(${v.start}px)` }}
               >
                 {item.kind === "header" ? (
@@ -854,6 +860,7 @@ function MasterBoardView(props: ThreadViewProps) {
   const hasBoard = boardShown(layout, view.running, needs.length, planned) || ran || ((past || everLooked) && !!status?.line);
   // How he left this board: its reading, its fold, the two folds he opened, and when he last looked at its rows.
   const [boardView, setBoardView] = useBoardView(session.id);
+  useBoardMotion();
   const showBoard = hasBoard && boardView.board;
   // A board wide enough is two columns. The column comes and goes with the board's fold, so it is held as state.
   const [boardEl, setBoardEl] = useState<HTMLDivElement | null>(null);
@@ -1545,7 +1552,8 @@ function MasterBoardView(props: ThreadViewProps) {
       onRetry: () => timelineStore.head(),
       onMarkSeen: markSeen
         ? (newest) =>
-            markSeen(newest).then(
+            // The split folding away is the answer to his own press, however late it comes: nothing glides for it.
+            ownRequest(markSeen(newest)).then(
               // The rule leaves with its press: the keyboard goes on to what he has seen, or to the section's own press.
               () =>
                 void requestAnimationFrame(() => {

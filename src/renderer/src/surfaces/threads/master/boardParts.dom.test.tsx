@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { MasterStatus } from "@server/shared/contract-batch";
 import { resetTooltips, tooltipChunk, TooltipProvider, warmTooltips } from "../../../components/ui/tooltip";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
+import { settleBoardMotionForTest } from "./boardMotion";
 import { LimitRowView, NeedRow } from "./BoardRows";
 
 afterEach(() => {
@@ -723,5 +724,82 @@ describe("a model's limit", () => {
     expect(fixButton()!.closest("[data-held]")).not.toBeNull();
     fireEvent.click(fixButton()!);
     expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe("the head when a new update arrives", () => {
+  type Played = { el: Element; keyframes: Keyframe[] };
+  let played: Played[] = [];
+  beforeEach(() => {
+    played = [];
+    (HTMLElement.prototype as unknown as { animate: unknown }).animate = function (this: Element, keyframes: Keyframe[]) {
+      played.push({ el: this, keyframes });
+      const fake = { onfinish: null, oncancel: null as (() => void) | null, cancel: () => fake.oncancel?.() };
+      return fake;
+    };
+  });
+  afterEach(() => {
+    settleBoardMotionForTest(false);
+    delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate;
+  });
+  const later = (line: string): MasterStatus => ({ line, at: NOW - MIN, movedAt: null, stale: false });
+
+  it("brings the new sentence in and wears the arrival mark, on a board he is watching", () => {
+    settleBoardMotionForTest(true);
+    const view = draw(<StatusHead status={fresh()} now={NOW} />);
+    // Nothing at the head's first paint.
+    expect(played).toEqual([]);
+    expect(document.querySelector("[data-status-head] [data-arrival]")).toBeNull();
+    view.rerender(
+      <TooltipProvider>
+        <StatusHead status={later("Search is done; the tests run.")} now={NOW} />
+      </TooltipProvider>,
+    );
+    expect(played[0].el).toBe(words());
+    expect(played[0].keyframes[0]).toMatchObject({ opacity: 0 });
+    const mark = document.querySelector<HTMLElement>("[data-status-head] > [data-arrival]")!;
+    expect(mark).not.toBeNull();
+    // A band edge to edge in the row's own hover fill: no glow, no colour, no bar.
+    expect(mark.className).toContain("bg-foreground/5");
+    expect(mark.className).not.toMatch(/rounded|shadow|ring|border/);
+    // The same update drawn again (a tick of its age) moves nothing more.
+    view.rerender(
+      <TooltipProvider>
+        <StatusHead status={later("Search is done; the tests run.")} now={NOW + MIN} />
+      </TooltipProvider>,
+    );
+    expect(played).toHaveLength(2);
+  });
+
+  it("starts from the status as it is first read, however late the host answered", () => {
+    settleBoardMotionForTest(true);
+    const view = draw(<StatusHead status={null} now={NOW} loaded={false} />);
+    view.rerender(
+      <TooltipProvider>
+        <StatusHead status={fresh()} now={NOW} />
+      </TooltipProvider>,
+    );
+    expect(played).toEqual([]);
+    expect(document.querySelector("[data-arrival]")).toBeNull();
+    // The next one is an arrival.
+    view.rerender(
+      <TooltipProvider>
+        <StatusHead status={later("Search is done; the tests run.")} now={NOW} />
+      </TooltipProvider>,
+    );
+    expect(played[0].el).toBe(words());
+  });
+
+  it("changes at once, with no mark, when the change is not live (his own press, a board just opened, a window that was hidden)", () => {
+    settleBoardMotionForTest(false);
+    const view = draw(<StatusHead status={fresh()} now={NOW} />);
+    view.rerender(
+      <TooltipProvider>
+        <StatusHead status={later("Search is done; the tests run.")} now={NOW} />
+      </TooltipProvider>,
+    );
+    expect(played).toEqual([]);
+    expect(document.querySelector("[data-arrival]")).toBeNull();
+    expect(words()?.textContent).toBe("Search is done; the tests run.");
   });
 });

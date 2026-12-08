@@ -1,5 +1,5 @@
 import type { BatchEta, Eta } from "@server/shared/contract-eta";
-import { dueClock, etaHover, etaLive, etaTitle, noFinishParts, noFinishWords } from "@shared/etaWords";
+import { dueClock, etaHover, etaLive, etaTitle, etaWords, noFinishParts, noFinishWords } from "@shared/etaWords";
 import { FinishLate, FinishWords } from "../../../components/finishWords";
 import { CircleDashed, Terminal } from "../../../chrome/icons";
 import { CutTip } from "../../../components/cutTip";
@@ -7,6 +7,7 @@ import { Item } from "../../../components/ui/item";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { cn } from "../../../lib/cn";
 import { DONE_BY, type ComingRow } from "./boardModel";
+import { useLiveFade } from "./boardMotion";
 import { CLOCK_COLUMN_CLASS, DUE_CLOCK_CLASS, MODEL_COLUMN_CLASS, TITLE_COLUMN_CLASS } from "./MasterRow";
 
 /**
@@ -35,8 +36,10 @@ const HOVER = "max-w-72 text-pretty";
 export function FinishLine({ finish, now, tip = false }: { finish: Eta; now: number; tip?: boolean }) {
   const hover = etaTitle(finish, now);
   const time = "shrink-0 whitespace-nowrap text-foreground";
+  // A finish that moves while he looks fades its new time in, in place (boardMotion.ts): nothing travels.
+  const line = useLiveFade(etaWords(finish.at, now));
   return (
-    <span className="flex min-w-0 items-baseline text-xs tabular-nums" data-finish-line>
+    <span ref={line} className="flex min-w-0 items-baseline text-xs tabular-nums" data-finish-line>
       {tip ? (
         <Tooltip>
           {/* The range and what the time rests on are a screen reader's too: a hover is the pointer's alone. */}
@@ -88,6 +91,7 @@ export function HeadFinish({ eta, now }: { eta: BatchEta; now: number }) {
 export function ComingRowView({ coming, now }: { coming: ComingRow; now: number }) {
   const eta = etaLive(coming.eta, now) ? coming.eta : undefined;
   const due = eta ? dueClock(eta.at, now) : "";
+  const dueWords = useLiveFade(due);
   return (
     // A waiting thread row's own box (Item, as MasterRow lays it out), so the glyphs, the titles and the lines stand
     // under each other at every width.
@@ -116,7 +120,7 @@ export function ComingRowView({ coming, now }: { coming: ComingRow; now: number 
           <Tooltip>
             <TooltipTrigger render={<span className={cn(CLOCK_COLUMN_CLASS, DUE_CLOCK_CLASS)} aria-description={etaHover(eta, now)} data-clock data-due />}>
               <span className="sr-only">{DONE_BY} </span>
-              {due}
+              <span ref={dueWords}>{due}</span>
             </TooltipTrigger>
             <TooltipContent className={HOVER}>{etaHover(eta, now)}</TooltipContent>
           </Tooltip>
