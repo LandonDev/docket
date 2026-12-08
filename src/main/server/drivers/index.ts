@@ -1,5 +1,6 @@
 import type { ProviderId } from '@shared/catalog'
 import type { HarnessDriver } from './types'
+import { antigravityPlaceholderDriver } from './antigravity'
 import { claudeDriver } from './claude'
 import { codexDriver } from './codex'
 import { cursorDriver } from './cursor'
@@ -19,5 +20,6 @@ export const BUILT_IN_DRIVERS: Record<ProviderId, HarnessDriver> = {
   pi: piDriver,
   omp: ompDriver,
   fx: fxDriver,
-  muse: museDriver
+  muse: museDriver,
+  antigravity: antigravityPlaceholderDriver
 }

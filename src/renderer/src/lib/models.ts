@@ -319,6 +319,7 @@ export const DEFAULT_MODEL_ID: Record<HarnessId, string> = {
   omp: "omp:default",
   fx: "fx:zai/glm-5.2-fast",
   muse: "muse:muse-wonder-1.0",
+  antigravity: "",
 };
 
 const FAVORITES_KEY = "docket.favoriteModels";
@@ -345,6 +346,7 @@ const HARNESS_ORDER: HarnessId[] = [
   "omp",
   "fx",
   "muse",
+  "antigravity",
 ];
 
 const EMPTY_MODELS: AgentModel[] = [];
@@ -460,6 +462,20 @@ function baseModelsFor(harness: HarnessId): AgentModel[] {
 
 export function modelsFor(harness: HarnessId, environmentId?: string): AgentModel[] {
   return overlayOf(environmentId)?.models[harness] ?? baseModelsFor(harness);
+}
+
+/**
+ * Whether a list may show this harness: every one but Antigravity always; Antigravity only once
+ * its host lists models for it, which the host does only while it offers the provider (`agy`
+ * installed and signed in there: `antigravityOffered`, shared/antigravity.ts).
+ */
+export function harnessOffered(harness: HarnessId, environmentId?: string): boolean {
+  return harness !== "antigravity" || modelsFor(harness, environmentId).length > 0;
+}
+
+/** The harnesses a picker, a settings row or a provider select may list, in order. */
+export function offeredHarnesses(environmentId?: string): HarnessId[] {
+  return HARNESSES.filter((harness) => harnessOffered(harness, environmentId));
 }
 
 export function allModels(environmentId?: string): AgentModel[] {

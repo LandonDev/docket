@@ -21,7 +21,7 @@ import { DEFAULT_THREAD_DEFAULTS } from "@server/shared/defaults";
 import { titleSeed } from "@server/shared/titleSeed";
 
 export type HarnessId =
-  "claude" | "codex" | "cursor" | "grok" | "opencode" | "pi" | "omp" | "fx" | "muse";
+  "claude" | "codex" | "cursor" | "grok" | "opencode" | "pi" | "omp" | "fx" | "muse" | "antigravity";
 
 export const HARNESSES: HarnessId[] = [
   "claude",
@@ -33,6 +33,7 @@ export const HARNESSES: HarnessId[] = [
   "omp",
   "fx",
   "muse",
+  "antigravity",
 ];
 
 export type BlockRole =
@@ -526,6 +527,7 @@ export const HARNESS_LABEL: Record<HarnessId, string> = {
   omp: "omp",
   fx: "fx",
   muse: "muse",
+  antigravity: "antigravity",
 };
 
 export const HARNESS_TITLE: Record<HarnessId, string> = {
@@ -538,6 +540,7 @@ export const HARNESS_TITLE: Record<HarnessId, string> = {
   omp: "omp",
   fx: "fx",
   muse: "Muse Code",
+  antigravity: "Antigravity",
 };
 
 /** fx and Grok Build ACP reject image and audio blocks. */

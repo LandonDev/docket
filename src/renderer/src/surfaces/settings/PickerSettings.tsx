@@ -5,8 +5,8 @@ import { PageRowsSkeleton } from "../../components/page";
 import { registry } from "../../lib/connection";
 import { useHostRead, type HostRead } from "../../lib/connection/hostRead";
 import { hasProbedHarnessAvailability, isHarnessAvailable, readHarnessAvailability, type HarnessAvailability } from "../../lib/harness/availability";
-import { isPickerProviderVisible, savePickerProviderVisible } from "../../lib/models";
-import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../../lib/session";
+import { isPickerProviderVisible, offeredHarnesses, savePickerProviderVisible } from "../../lib/models";
+import { HARNESS_TITLE, type HarnessId } from "../../lib/session";
 import { SettingRow } from "./parts/SettingRow";
 import { SwitchListDialog } from "./parts/SwitchListDialog";
 
@@ -23,8 +23,9 @@ export function namesInLine(names: readonly string[]): string {
 export function useInstalledApps(): HostRead<HarnessAvailability> & { installed: HarnessId[] | undefined } {
   const link = registry.primary();
   const read = useHostRead(link, () => readHarnessAvailability({ environmentId: link.environmentId }));
-  const heard = hasProbedHarnessAvailability(link.environmentId) ? HARNESSES.filter((harness) => isHarnessAvailable(harness, link.environmentId)) : undefined;
-  return { ...read, installed: read.value ? HARNESSES.filter((harness) => read.value![harness]) : heard };
+  const offered = offeredHarnesses(link.environmentId);
+  const heard = hasProbedHarnessAvailability(link.environmentId) ? offered.filter((harness) => isHarnessAvailable(harness, link.environmentId)) : undefined;
+  return { ...read, installed: read.value ? offered.filter((harness) => read.value![harness]) : heard };
 }
 
 /**
@@ -34,7 +35,7 @@ export function useInstalledApps(): HostRead<HarnessAvailability> & { installed:
  */
 export function PickerRow() {
   const apps = useInstalledApps();
-  const [hidden, setHidden] = useState(() => new Set(HARNESSES.filter((harness) => !isPickerProviderVisible(harness))));
+  const [hidden, setHidden] = useState(() => new Set(offeredHarnesses().filter((harness) => !isPickerProviderVisible(harness))));
   const [open, setOpen] = useState(false);
   if (apps.installed?.length === 0) return null;
   // Until the computer says which apps it has, the row is its shape; a refusal is its one line with Retry.

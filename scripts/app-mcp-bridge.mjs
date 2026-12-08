@@ -9,6 +9,8 @@
  *
  *   TEMP_CODE_PORT     the app's WS port (localhost-only)
  *   TEMP_CODE_SESSION  the calling thread's session id
+ *   TEMP_CODE_PROVIDERS  the providers its tools may name, comma-separated
+ *                      (catalog.ts offeredProviders: Antigravity only once offered)
  *   TEMP_CODE_APP_TOKEN  that thread's own token: every app.* call carries
  *                      it as `appToken`, and the server answers a call only
  *                      for the thread the token was made for
@@ -124,7 +126,10 @@ async function appRequest(method, params, timeoutMs = 120_000) {
 
 // ── the MCP tool surface (mirrors src/main/server/apptools.ts) ───────
 
-const PROVIDERS = ['claude', 'codex', 'cursor']
+// The providers the app offers on this host (TEMP_CODE_PROVIDERS, the catalog's offeredProviders);
+// an older app that sends none leaves the field free and the app refuses a name it does not run.
+const PROVIDERS = (process.env.TEMP_CODE_PROVIDERS || '').split(',').filter(Boolean)
+const providerField = (description) => ({ type: 'string', ...(PROVIDERS.length ? { enum: PROVIDERS } : {}), ...(description ? { description } : {}) })
 
 // Copies of src/shared/htmlRender.ts's descriptions (this script has no
 // imports); app-bridge.test.ts keeps them equal.
@@ -176,11 +181,7 @@ const HOST_PARAM = {
 
 /** Fields a single spawn_agent and each batch entry share. */
 const SPAWN_SPEC = {
-  provider: {
-    type: 'string',
-    enum: PROVIDERS,
-    description: 'Which harness runs the agent (omit to derive from the model)'
-  },
+  provider: providerField('Which harness runs the agent (omit to derive from the model)'),
   model: {
     type: 'string',
     description:
@@ -283,7 +284,7 @@ export const TOOLS = [
           type: 'string',
           enum: ['chat', 'planning', 'project-plan', 'implementation', 'orchestration', 'research', 'prototype']
         },
-        provider: { type: 'string', enum: PROVIDERS },
+        provider: providerField(),
         model: { type: 'string' },
         reasoning: { type: 'string', enum: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
         context1m: {

@@ -9,6 +9,7 @@ import { harnessInstallCommand, probeHarnessAvailability } from "../../../lib/ha
 import { refreshHarnessCatalogs } from "../../../lib/harness/registry";
 import { refusalWords } from "../../../lib/settingsHome";
 import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../../../lib/session";
+import { offeredHarnesses } from "../../../lib/models";
 import type { Doctor, DoctorRow } from "../../../lib/tcserver/catalog";
 import { CopyButton } from "../hosts/CopyButton";
 import type { Host } from "../parts/hostRpc";
@@ -42,8 +43,9 @@ export function AgentApps({ host, rows }: { host: Host; rows: "here" | "pc" }) {
       <SectionRead read={doctor} computer={host.environmentId} rows={HARNESSES.slice(0, 3).map(() => ({ description: true, media: true, control: "none" as const }))}>
         {(value) => {
           // The apps it has, each a row; the rest, which most never install, behind one row that opens their commands.
-          const has = HARNESSES.filter((harness) => value[harness]?.found);
-          const missing = HARNESSES.filter((harness) => !value[harness]?.found);
+          const offered = offeredHarnesses(host.environmentId);
+          const has = offered.filter((harness) => value[harness]?.found);
+          const missing = offered.filter((harness) => !value[harness]?.found);
           return (
             <>
               {has.length === 0 ? <PageEmpty>None installed</PageEmpty> : null}

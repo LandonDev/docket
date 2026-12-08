@@ -19,7 +19,7 @@ export const THREAD_TITLES = {
   prototype: 'New prototype'
 } as const
 
-const HARNESS_LABELS = ['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse']
+const HARNESS_LABELS = ['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse', 'antigravity']
 
 const PLACEHOLDERS = new Set<string>([...Object.values(THREAD_TITLES), ...HARNESS_LABELS])
 

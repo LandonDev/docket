@@ -461,7 +461,7 @@ export type LiveAgents = { working: number; waiting: number; queued: number; pro
 
 /** The order the cue draws provider marks in: fixed, so a mark never moves
  *  because the agent that brought it settled before another. */
-const MARK_ORDER: readonly MarkId[] = ["claude", "codex", "muse", "cursor", "meta", "grok", "opencode", "pi", "omp", "fx"];
+const MARK_ORDER: readonly MarkId[] = ["claude", "codex", "muse", "cursor", "meta", "grok", "opencode", "pi", "omp", "fx", "antigravity"];
 
 /** The most marks the cue draws; the rest are "+N". */
 export const CUE_MARKS = 4;

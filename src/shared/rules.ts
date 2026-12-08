@@ -37,7 +37,7 @@ export const RoutingRuleSchema = z.object({
   id: z.string(),
   /** when this rule applies — shown to the orchestrator verbatim */
   task: z.string(),
-  provider: z.enum(['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse']),
+  provider: z.enum(['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse', 'antigravity']),
   /** model id; '' = the provider's default */
   model: z.string().default(''),
   reasoning: ReasoningEnum.default('medium'),
@@ -68,7 +68,7 @@ export const OrchestrationRulesSchema = z.object({
   routing: z.array(RoutingRuleSchema)
 })
 
-const ProviderEnum = z.enum(['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse'])
+const ProviderEnum = z.enum(['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse', 'antigravity'])
 
 /** One row of a master's model recipe (standingRules.ts RolePick). */
 export const RolePickSchema = z.object({

@@ -20,6 +20,7 @@ import {
   CATALOG,
   REASONING_LEVELS,
   modelInfo,
+  offeredProviders,
   resolveModel,
   supportsContext1m,
   visibleCatalog,
@@ -158,7 +159,9 @@ export function recipePickProblem(pick: RolePick): string | null {
   return null
 }
 
-const providerIds = Object.keys(CATALOG) as [ProviderId, ...ProviderId[]]
+/** The providers the tools name, read when a thread's tools are built: Antigravity joins only once
+ *  this host offers it (`offeredProviders`, docs/agents/antigravity.md). */
+const providerIds = (): [ProviderId, ...ProviderId[]] => offeredProviders() as [ProviderId, ...ProviderId[]]
 
 /** Writing subagents get a git worktree by default so parallel edits
  *  can't collide. Falls back to the parent cwd outside a git repo. */
@@ -1404,16 +1407,16 @@ export const AGENT_TITLE_DESCRIPTION =
   'A short name for this agent, 3 to 6 plain words, the way a thread is titled ("Review the payment flow"). The transcript, the rail and the Agents list name the agent by it. Omitted, the app titles it from the task.'
 
 /** Fields a single spawn and each batch entry share. */
-const spawnSpecShape = {
+const spawnSpecShape = () => ({
   provider: z
-    .enum(providerIds)
+    .enum(providerIds())
     .optional()
     .describe('Which harness runs the agent (omit to derive from the model)'),
   model: z
     .string()
     .optional()
     .describe(
-      `Model id. Defaults per provider: ${providerIds.map((p) => `${p}=${CATALOG[p].defaultModel}`).join(', ')}`
+      `Model id. Defaults per provider: ${providerIds().map((p) => `${p}=${CATALOG[p].defaultModel}`).join(', ')}`
     ),
   reasoning: z
     .enum(REASONING_LEVELS)
@@ -1436,7 +1439,7 @@ const spawnSpecShape = {
       'Isolate a writing agent in its own git worktree (default true; ignored outside a git repo)'
     ),
   title: z.string().optional().describe(AGENT_TITLE_DESCRIPTION)
-}
+})
 /** The host field a single spawn (not a batch entry) and app_start_thread take. */
 export const HOST_PARAM_DESCRIPTION = "Which host runs it: omit for this machine; `mac` for this thread's Mac (or the only Mac linked here), `box` for the one host linked from here, or a host's environment id. Use the Mac for anything that needs Xcode, the iOS simulator, a Mac app, computer use, or files that live on the Mac; use the box for its checkouts and services. The thread runs there as an ordinary thread of that host, and its agent id comes back as `<host>:<id>` so every later call reaches it. Work meant for the Mac is a child ON the Mac (`environmentId: \"mac\"`), never a child here that reaches the Mac through mac_* tools. If the Mac refuses at its thread cap, wait for one of its threads to finish and retry; never start the work on this host instead."
 
@@ -1457,14 +1460,14 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
         'spawn_agent',
         `Spawn a subagent session and send it its task. Returns the agent id. The agent works asynchronously — use wait_for_agent to collect its result. To fan out, pass \`agents\` (up to ${SPAWN_BATCH_MAX} entries, each with its own task) instead of \`task\`: one call starts the whole batch and returns every agent id; the top-level fields are defaults each entry may override. Give each agent a \`title\` of 3 to 6 plain words: the person sees it by that name.`,
         {
-          ...spawnSpecShape,
+          ...spawnSpecShape(),
           environmentId: z.string().optional().describe(hostParamDescription()),
           task: z
             .string()
             .optional()
             .describe('The complete, self-contained task prompt (one agent; omit when passing agents)'),
           agents: z
-            .array(z.object({ ...spawnSpecShape, task: z.string().describe('This agent\'s task') }))
+            .array(z.object({ ...spawnSpecShape(), task: z.string().describe('This agent\'s task') }))
             .max(SPAWN_BATCH_MAX)
             .optional()
             .describe(

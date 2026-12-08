@@ -25,6 +25,7 @@ const CLI: Record<HarnessId, { name: string; install?: string }> = {
   omp: { name: "omp CLI", install: "curl -fsSL https://omp.sh/install | sh" },
   fx: { name: "fx CLI", install: "curl -fsSL https://fx.sh/setup.sh | bash" },
   muse: { name: "Muse Code CLI", install: "curl -fsSL https://dev.meta.ai/install.sh | sh" },
+  antigravity: { name: "Antigravity CLI" },
 };
 
 const NONE: HarnessAvailability = Object.fromEntries(HARNESSES.map((id) => [id, false])) as HarnessAvailability;

@@ -38,6 +38,12 @@ tokens (`TEMP_CODE_MAC_TOKEN`, `TEMP_CODE_COMPUTER_TOKEN`,
 `TEMP_CODE_WORK_TOKEN`) beside the app token; each is a different purpose in
 the HMAC, so one never opens another.
 
+The `provider` enum of `spawn_agent` and `app_start_thread` comes from the
+app in `TEMP_CODE_PROVIDERS` (`offeredProviders()`, src/shared/catalog.ts), so
+the bridge lists what Claude's own tools list, Antigravity only once its host
+offers it; app-bridge.test.ts holds them equal. An older app that sets no list
+gets a plain string field.
+
 Before F1 the bridge sent `{ sessionId: SESSION, ...params }`: a tool
 argument named `sessionId` replaced the thread's own, and any Codex or Muse
 thread could list, read, start, message, wait on, answer and interrupt

@@ -13,7 +13,8 @@ import type { HarnessId } from "../lib/session";
 /** A harness, or a model maker whose rows a harness serves (catalog `vendor`). */
 export type MarkId = HarnessId | "meta";
 
-export const HARNESS_ICONS: Record<MarkId, string> = {
+/** Antigravity has no mark until its desktop slice draws one (docs/agents/antigravity.md); no list shows it before then. */
+export const HARNESS_ICONS: Record<Exclude<MarkId, "antigravity">, string> = {
   claude,
   codex,
   cursor,
@@ -139,6 +140,7 @@ export function HarnessIcon({
       </MonoIcon>
     );
   }
+  if (harness === "antigravity") return null;
   return (
     <img
       src={HARNESS_ICONS[harness]}

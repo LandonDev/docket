@@ -13,6 +13,7 @@ import {
 } from '@anthropic-ai/claude-agent-sdk'
 import {
   CATALOG,
+  offeredProviders,
   resolveModel,
   supportsContext1m,
   REASONING_LEVELS,
@@ -425,6 +426,8 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       TEMP_CODE_SESSION: sessionId,
       // The thread's own token: the server answers an app.* call only for the thread it was made for (bridgeCallRefusal).
       TEMP_CODE_APP_TOKEN: bridge.tokens.tokenFor(sessionId),
+      // The providers its tools may name, fixed at spawn: the catalog's, less any this host does not offer (offeredProviders).
+      TEMP_CODE_PROVIDERS: offeredProviders().join(','),
       // The Mac bridge's per-thread token, only while the thread's bridge is on (macTools.ts).
       ...(desktop ? (macToolsHooks.current?.bridgeEnv(sessionId) ?? {}) : {}),
       // Fixed at spawn: a scope that gains its first add-on or loses its last reboots the harness at its next turn (addons/scopeFlip.ts).
@@ -451,7 +454,9 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
   }
 }
 
-const providerIds = Object.keys(CATALOG) as [ProviderId, ...ProviderId[]]
+/** The providers the tools name, read when a thread's tools are built: Antigravity joins only once
+ *  this host offers it (`offeredProviders`, docs/agents/antigravity.md). */
+const providerIds = (): [ProviderId, ...ProviderId[]] => offeredProviders() as [ProviderId, ...ProviderId[]]
 
 const threadRow = (s: SessionMeta): Record<string, unknown> => ({
   threadId: s.id,
@@ -1485,12 +1490,12 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
         'Create a new thread and send its first message — it starts working immediately, visibly. Use ONLY when the user asked for a handoff or agreed to one (e.g. plan approved → implementation thread; chat crystallized → planning thread seeded from it; a research-shaped ask → research thread, which runs on claude). A thread is the person\'s choice: any catalog model may run one, whatever the subagent model policy says.',
         {
           threadType: ThreadTypeSchema,
-          provider: z.enum(providerIds),
+          provider: z.enum(providerIds()),
           model: z
             .string()
             .optional()
             .describe(
-              `Defaults per provider: ${providerIds.map((p) => `${p}=${CATALOG[p].defaultModel}`).join(', ')}`
+              `Defaults per provider: ${providerIds().map((p) => `${p}=${CATALOG[p].defaultModel}`).join(', ')}`
             ),
           reasoning: z
             .enum(REASONING_LEVELS)

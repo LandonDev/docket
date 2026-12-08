@@ -10,6 +10,8 @@
  * Reasoning is PER MODEL — ladders differ within one provider.
  */
 
+import { antigravityOfferedHere } from './antigravity'
+
 export type ProviderId =
   | 'claude'
   | 'codex'
@@ -20,6 +22,7 @@ export type ProviderId =
   | 'omp'
   | 'fx'
   | 'muse'
+  | 'antigravity'
 
 /** Providers whose model list comes from probing the installed CLI at
  *  boot (and on `catalog.get {refresh}`), not from this file. */
@@ -323,7 +326,19 @@ export const CATALOG: Record<ProviderId, ProviderInfo> = {
   // Protocol (drivers/muse.ts); the rows come from `model/list` at boot
   // (harness/museCatalog.ts). The default names the model the CLI itself
   // defaults to until the probe says otherwise.
-  muse: { id: 'muse', label: 'Muse Code', models: [], defaultModel: 'muse-spark-1.3', experimental: true }
+  muse: { id: 'muse', label: 'Muse Code', models: [], defaultModel: 'muse-spark-1.3', experimental: true },
+  // Antigravity (Google): one unmodified `agy acp` per thread over ACP
+  // (docs/agents/antigravity.md). Its models keep their Gemini names and
+  // come from a live probe; until this host offers it (`antigravityOffered`)
+  // no reader lists it.
+  antigravity: { id: 'antigravity', label: 'Antigravity', models: [], defaultModel: '', experimental: true }
+}
+
+/** The providers this host offers: every catalog provider, less Antigravity
+ *  until `agy` is installed and signed in here. Tool enums, the bridge's
+ *  list and the pickers read this, never `Object.keys(CATALOG)`. */
+export function offeredProviders(): ProviderId[] {
+  return (Object.keys(CATALOG) as ProviderId[]).filter((p) => p !== 'antigravity' || antigravityOfferedHere())
 }
 
 /**
@@ -348,8 +363,10 @@ export function compareVersions(a: string, b: string): number {
   return 0
 }
 
-/** Whether the installed CLI can run this row (see minCodexVersion). */
+/** Whether the installed CLI can run this row (see minCodexVersion); no
+ *  Antigravity row runs on a host that does not offer it. */
 export function runnableHere(provider: ProviderId, model: ModelInfo): boolean {
+  if (provider === 'antigravity' && !antigravityOfferedHere()) return false
   if (provider !== 'codex' || !model.minCodexVersion || !installedCodexVersion) return true
   return compareVersions(installedCodexVersion, model.minCodexVersion) >= 0
 }

@@ -13,8 +13,10 @@ import {
   loadLastModelSettings,
   mergeModelSettings,
   modelPickerTabs,
+  harnessOffered,
   modelsFor,
   nativeModelId,
+  offeredHarnesses,
   preferredModelId,
   preferredModelSettings,
   resetHarnessModelOverlays,
@@ -331,6 +333,24 @@ describe("live catalog overlays", () => {
     ]);
     expect(hasLiveCatalog("pi")).toBe(true);
     expect(hasLiveCatalog("omp")).toBe(false);
+  });
+});
+
+describe("Antigravity until its host offers it", () => {
+  afterEach(() => {
+    resetHarnessModelOverlays();
+  });
+
+  it("is in no picker, settings row or provider list until the host lists its models", () => {
+    expect(modelsFor("antigravity")).toEqual([]);
+    expect(harnessOffered("antigravity")).toBe(false);
+    expect(offeredHarnesses()).not.toContain("antigravity");
+    expect(offeredHarnesses()).toContain("claude");
+    setHarnessModels("antigravity", [
+      { id: "antigravity:gemini-test", harness: "antigravity", name: "Gemini Test", nativeId: "gemini-test" },
+    ]);
+    expect(harnessOffered("antigravity")).toBe(true);
+    expect(offeredHarnesses()).toContain("antigravity");
   });
 });
 

@@ -110,7 +110,7 @@ export const CrossHostCallerSchema = z.object({
 })
 export type CrossHostCaller = z.infer<typeof CrossHostCallerSchema>
 
-const providerArg = z.enum(['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse'])
+const providerArg = z.enum(['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse', 'antigravity'])
 const reasoningArg = z.enum(REASONING_LEVELS)
 
 // ── Work across hosts (docs/agents/work.md "Scope") ─────────────────────

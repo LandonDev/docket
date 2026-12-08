@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { CATALOG, supportsContext1m, type ProviderId } from '@shared/catalog'
 import { DEFAULT_RULES, type OrchestrationRules } from '@shared/rules'
+import { setAntigravityHost } from '@shared/antigravity'
 import type { SessionMeta } from '@shared/events'
 import type { SessionRegistry } from './sessions'
 import {
@@ -143,6 +144,23 @@ it('the spawnable table marks the claude rows +1m and explains the marker once',
     expect(table).not.toContain(`${model.id} (low|medium|high|xhigh|max|ultra) +1m`)
   }
   expect(table.match(/context1m: false/g)).toHaveLength(1)
+})
+
+it('the spawnable table lists no Antigravity row until this host offers it', () => {
+  const gemini = { id: 'gemini-test', name: 'Gemini Test', reasoning: [] } as unknown as (typeof CATALOG)['antigravity']['models'][number]
+  const rules: OrchestrationRules = {
+    ...DEFAULT_RULES,
+    models: { ...DEFAULT_RULES.models, 'antigravity:gemini-test': { approved: true } }
+  }
+  CATALOG.antigravity.models = [gemini]
+  try {
+    expect(spawnableModels(rules)).not.toContain('antigravity')
+    setAntigravityHost({ installed: true, signedIn: true })
+    expect(spawnableModels(rules)).toContain('- antigravity:\n    gemini-test')
+  } finally {
+    setAntigravityHost({ installed: false, signedIn: false })
+    CATALOG.antigravity.models = []
+  }
 })
 
 it('the spawnable table lists the Meta rows under both harnesses, minimal on the codex ones, never +1m', () => {

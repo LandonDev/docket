@@ -35,6 +35,8 @@ import {
 } from '@shared/gate'
 import { PLAN_THREADS_SHAPE, NOTE_DECISION_SHAPE, POST_STATUS_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, NEEDS_YOU_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
 import * as addons from '@shared/addons'
+import { offeredProviders } from '@shared/catalog'
+import { setAntigravityHost } from '@shared/antigravity'
 import { BUILD_LOOK_PARAMS, BUILD_LOOK_TOOL_DESCRIPTION, BUILD_LOOK_TOOL_NAME, PIN_LOOK_PARAMS, PIN_LOOK_TOOL_DESCRIPTION, PIN_LOOK_TOOL_NAME } from '@shared/looks'
 import { BUILD_LOOK_SHAPE, PIN_LOOK_SHAPE, bridgeMcpConfig, setAppAddons, setAppBridge } from './apptools'
 import { computerBridgeHooks, type ComputerBridge } from './computer/bridge'
@@ -216,6 +218,29 @@ describe('app-mcp-bridge computer tools over stdio', () => {
     const code = await startBridge((request, ws) => reply(ws, request, 'ok'))
     const all = (await code.request(1, 'tools/list')).result.tools.map((t) => t.name)
     expect([...hidden, 'plan_complete'].filter((n) => all.includes(n))).toEqual([...hidden, 'plan_complete'])
+  })
+
+  it("lists the providers the app offers, from the env bridgeMcpConfig gives it: Antigravity only once offered", async () => {
+    const enums = async (env: Record<string, string>) => {
+      const tools = (await (await startBridge((request, ws) => reply(ws, request, 'ok'), env)).request(1, 'tools/list')).result.tools
+      const props = (name: string) => tools.find((t) => t.name === name)!.inputSchema.properties as Record<string, { enum?: string[] }>
+      return [props('spawn_agent').provider.enum, props('app_start_thread').provider.enum]
+    }
+    const providersEnv = (): Record<string, string> => ({ TEMP_CODE_PROVIDERS: (bridgeMcpConfig('t')!.env as Record<string, string>).TEMP_CODE_PROVIDERS })
+    setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
+    try {
+      expect(await enums(providersEnv())).toEqual([offeredProviders(), offeredProviders()])
+      expect(offeredProviders()).not.toContain('antigravity')
+      expect(offeredProviders()).toEqual(expect.arrayContaining(['claude', 'codex', 'cursor', 'muse']))
+      setAntigravityHost({ installed: true, signedIn: true })
+      expect(await enums(providersEnv())).toEqual([offeredProviders(), offeredProviders()])
+      expect(offeredProviders()).toContain('antigravity')
+    } finally {
+      setAntigravityHost({ installed: false, signedIn: false })
+      setAppBridge(null)
+    }
+    // An older app sends no list: the field is left free and the app refuses a name it does not run.
+    expect(await enums({ TEMP_CODE_PROVIDERS: '' })).toEqual([undefined, undefined])
   })
 
   it('will not start without its thread and token', async () => {

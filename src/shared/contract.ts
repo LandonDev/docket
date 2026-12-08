@@ -85,7 +85,7 @@ const ProjectCleanupSchema = z.object({
  * updates, which are cheap and drive the sidebar).
  */
 
-const providerEnum = z.enum(['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse'])
+const providerEnum = z.enum(['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse', 'antigravity'])
 const reasoningEnum = z.enum(REASONING_LEVELS)
 
 /** The longest folder name a successor's new worktree project takes. */

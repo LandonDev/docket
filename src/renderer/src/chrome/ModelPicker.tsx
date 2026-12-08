@@ -31,6 +31,7 @@ import {
   saveFavoriteModels,
   saveModelPickerTab,
   showProviderInModelPicker,
+  harnessOffered,
   stepModelPickerTab,
   subscribeModels,
   subscribePickerVisibility,
@@ -141,6 +142,7 @@ export function ModelPicker({
   const available = (id: HarnessId) => isHarnessAvailable(id, environmentId);
   const shownInPicker = (id: HarnessId) =>
     (!providers || providers.includes(id)) &&
+    harnessOffered(id, environmentId) &&
     showProviderInModelPicker(
       id,
       available(id),

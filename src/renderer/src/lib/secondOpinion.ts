@@ -1,8 +1,8 @@
 import { isEditTool } from "./harness/preview";
 import { limitSection } from "./jsonText";
 import { displayPath } from "./paths";
+import { offeredHarnesses } from "./models";
 import {
-  HARNESSES,
   HARNESS_TITLE,
   type Block,
   type HarnessId,
@@ -79,7 +79,7 @@ export function secondOpinionTargets(
     probed: boolean;
   },
 ): HarnessId[] {
-  return HARNESSES.filter((id) => {
+  return offeredHarnesses().filter((id) => {
     if (id === from) return false;
     if (!options.visible(id)) return false;
     if (!options.probed) return true;

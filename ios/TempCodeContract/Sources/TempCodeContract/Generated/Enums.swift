@@ -11,6 +11,7 @@ public enum ProviderId: RawRepresentable, Codable, Hashable, Sendable {
     case omp
     case fx
     case muse
+    case antigravity
     /// A value this build does not know; `rawValue` keeps it.
     case unknown(String)
 
@@ -25,6 +26,7 @@ public enum ProviderId: RawRepresentable, Codable, Hashable, Sendable {
         case "omp": self = .omp
         case "fx": self = .fx
         case "muse": self = .muse
+        case "antigravity": self = .antigravity
         default: self = .unknown(rawValue)
         }
     }
@@ -40,6 +42,7 @@ public enum ProviderId: RawRepresentable, Codable, Hashable, Sendable {
         case .omp: "omp"
         case .fx: "fx"
         case .muse: "muse"
+        case .antigravity: "antigravity"
         case .unknown(let value): value
         }
     }

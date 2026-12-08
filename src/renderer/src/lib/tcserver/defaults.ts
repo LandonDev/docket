@@ -1,7 +1,7 @@
 import { DEFAULT_THREAD_DEFAULTS, type StartOn } from "@server/shared/defaults";
 import { REASONING_LEVELS as LEVELS } from "@server/shared/catalog";
 import { HARNESSES, HARNESS_TITLE, RUNTIME_MODE_HINT, RUNTIME_MODE_LABEL, type HarnessId, type ModelSeed, type RuntimeMode } from "../session";
-import { loadLastModelSettings, mergeModelSettings, modelsFor, resolveModel, type AgentModel } from "../models";
+import { loadLastModelSettings, mergeModelSettings, modelsFor, offeredHarnesses, resolveModel, type AgentModel } from "../models";
 import { modeForPolicy } from "./access";
 import type { ThreadDefaults, ThreadType } from "./types";
 import { readHome, type SettingsHome } from "../settingsHome";
@@ -132,7 +132,7 @@ export function normalizeDefaults(d: ThreadDefaults, environmentId?: string): Th
 }
 
 export const providerOptions = (): { value: HarnessId; label: string }[] =>
-  HARNESSES.map((id) => ({ value: id, label: HARNESS_TITLE[id] }));
+  offeredHarnesses().map((id) => ({ value: id, label: HARNESS_TITLE[id] }));
 
 /** Catalog models for the provider, keyed by the native id the server stores. */
 export const modelOptions = (provider: string, environmentId?: string): { value: string; label: string }[] =>

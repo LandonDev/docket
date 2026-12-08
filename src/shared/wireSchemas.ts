@@ -252,7 +252,8 @@ export const ProviderIdSchema = z.enum([
   'pi',
   'omp',
   'fx',
-  'muse'
+  'muse',
+  'antigravity'
 ])
 export const ReasoningSchema = z.enum(REASONING_LEVELS)
 export const AgentTypeSchema = z.enum(AGENT_TYPES)
