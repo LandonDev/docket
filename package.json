@@ -284,7 +284,7 @@
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^5.1.1",
     "@xterm/xterm": "^6.0.0",
-    "aliax-core": "github:LandonDev/aliax-core#a517e3c369c610f27bcd6353b89113c0afbaf8a6",
+    "aliax-core": "github:LandonDev/aliax-core#661030a86237198274d35f6bfda9eb0d29aff390",
     "babel-plugin-react-compiler": "1.0.0",
     "class-variance-authority": "0.7.1",
     "clsx": "^2.1.1",

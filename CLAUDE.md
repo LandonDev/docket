@@ -177,6 +177,10 @@ Read the file a task touches before changing that subject.
 - **Muse Code** — provider `muse`, one `muse serve` per thread over the Muse
   Session Protocol (src/main/server/drivers/muse.ts), config dirs per account
   and skills scope. [docs/agents/muse-code.md](docs/agents/muse-code.md)
+- **Antigravity** — provider `antigravity`, Google's unmodified `agy acp` per thread; agy holds the
+  Google token and we never read, sync or log it. aliax-core's `antigravity` rows are host-local
+  metadata with no secret (`<slot>@<host>`, `NoSecretError` refusals).
+  [docs/agents/antigravity.md](docs/agents/antigravity.md)
 - **The giver** — `give`, `device` (devices/). [docs/agents/pc-setup.md](docs/agents/pc-setup.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
   pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's
