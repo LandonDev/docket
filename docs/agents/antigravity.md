@@ -96,6 +96,22 @@ keeps only rows that name and place each account.
   (`{model: '<group>'}` from "limit reached for Gemini Pro"), and capacity
   or 503 as transient.
 
+## The phone (G6)
+
+The phone shows Antigravity only where its host does: its model pickers list
+a provider only while the host's catalog has models for it, and Antigravity
+comes last in the order (`providerOrder` in ComposerStyles.swift and
+ProjectSettings.swift), with the generic chip glyph until the desktop has a
+mark. The accounts snapshot's `providers` is a record keyed by provider id
+(src/shared/wireSchemas.ts), so the phone reads `providers.antigravity` with no
+type of its own, and `AccountProfile.host` names a login's host. The account
+chip and menu (`PickedProvider`, Client/Accounts.swift) list only the logins
+whose `host` is the thread's host, and offer This thread alone until the
+host's pins (`AccountPinsSchema`, contract-m3a.ts) name `antigravity`. The phone
+gets a row's name, nickname, host, colour and usage windows, never a token,
+and it signs in to nothing. For the menu to show logins, the host must fill
+`providers.antigravity` with its rows and their `host` (G5, G11).
+
 A pin bump of aliax-core changes the code-only base: his Mac takes it only
 with a signed release.
 

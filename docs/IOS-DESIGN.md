@@ -1916,6 +1916,14 @@ refused it ("key revoked"). Pins at Project and Workspace carry `meta` beside
 the harnesses' own. A snapshot from a host that predates Meta reads as no
 keys.
 
+Any other provider whose accounts the host's snapshot lists gets the same
+chip and menu (Muse, Antigravity; never Cursor), with no phone edit for the
+next one (`PickedProvider`). Its bar reads every window it reports. A login
+that names a host (`AccountProfile.host`, Antigravity's) is listed only on a
+thread of that host: a login on another computer never shows. Project and
+Workspace appear only once the host's pins can name the provider; until
+then the menu has This thread alone.
+
 ### Implementation: the board is the hero
 
 Segments: **Board** (default) and **Chat**.
