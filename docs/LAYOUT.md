@@ -866,33 +866,38 @@ it is on screen. It opens and closes with no motion.
 ```
 ┌ ☆ Masters                                                                    ┐
 ├──────────────────────────────────────────────────────────────────────────────┤
-│  ⊙  iOS batch 2                                              ▣ Docket        │
-│     Design tokens landed and the gate runs on the merged tree.     2 min ago │
-│     Enter Apple's code  Push notifications, on the Mac                       │
-│     Pricing survey  Needs your answer                                        │
-│     Screenshot pass failed                                         Run again │
+│  ⊙                iOS batch 2                             ▣ Docket           │
+│  2 min ago        Design tokens landed and the gate runs on the merged tree. │
+│                   Enter Apple's code  Push notifications, on the Mac         │
+│                   Pricing survey  Needs your answer                          │
+│                   Screenshot pass failed                           Run again │
 │                                                                              │
-│  ⊙  Release train                                            ▣ cosmicweb     │
-│     Two of four landed; the gate waits on Watch app.               6 min ago │
-│       ⊙  Watch app                                                           │
-│          Pick one of the three watch faces                                   │
+│  ⊙                Release train                           ▣ cosmicweb        │
+│  6 min ago        Two of four landed; the gate waits on Watch app.           │
+│                   ⊙  Watch app                                               │
+│                      Pick one of the three watch faces                       │
 │                                                                              │
-│  •  Docket Philosophy                                        ▣ Docket        │
-│     Twenty-one lanes have landed. A3 is on its last review round.  4 min ago │
-│  ⓘ  SkyV3 Master                                             ▣ CosmicSky     │
-│     Personal hit its 5-hour limit                                            │
-│  ‖  Work workspaces                                          ▣ Docket        │
-│     Paused until the Mac is back; nothing is lost.            1 hr 35 min ago │
-│  ✓  Mobile follow up                                         ▣ NorthCentral… │
-│     Landed Assignments sheet, Game day checklist and 4 more        2 hr ago  │
+│  •                Docket Philosophy                       ▣ Docket           │
+│  4 min ago        Twenty-one lanes have landed. A3 is o…  Done about 3:10 AM │
+│                                                           45 min late        │
+│  ⓘ                SkyV3 Master                            ▣ CosmicSky        │
+│                   Personal hit its 5-hour limit                              │
+│  ‖                Work workspaces                         ▣ Docket           │
+│  1 hr 35 min ago  Paused until the Mac is back; nothing is lost.             │
+│  ✓                Mobile follow up                        ▣ NorthCentralRefs │
+│  2 hr ago         Landed Assignments sheet, Game day checklist and 4 more    │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
 One list, grouped by nothing and sorted by need: the masters with
 something only he can do, then those at work, then those standing still,
 then a batch that finished since he last looked (it stays until he opens
-it, a day at most). A master with nothing for him is two lines, its title
-and its status in its own words with that status's age, at every width.
+it, a day at most). A master with nothing for him and no finish is two lines, its title
+and its status in its own words, at every width. Every text stands on an
+edge it shares: the status's age under the row's mark, the batch's finish
+under its workspace, and how late that is under the finish (a third line,
+only for a late one). Under 480px the age ends the status's line and the
+finish and its lateness go under the status.
 Under a master that needs him, only those things, one line each with one
 press: the line opens the master, or the batch thread that asks; a failed
 step's line is Run again and nothing else. A batch nobody works on that
@@ -901,7 +906,7 @@ in the status's place. A sub-master shows under its master, one step in, only wh
 it needs him. A press on a row opens that master. No counts, no thread
 lists, no bars: the board is one press away. A host out of reach keeps its
 masters as last heard, the title and the lead muted and "No link to the
-box" where the age stood. The list is one tab stop: the first line takes the focus as the
+box" under its workspace, with no age. The list is one tab stop: the first line takes the focus as the
 page opens, ↑↓ walk every line, Enter opens. Before any host has answered
 the list is bones; with no master at work it is one `Empty`, "No masters
 at work". The rows are the main process's, the ones the menu bar item

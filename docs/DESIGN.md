@@ -1252,18 +1252,27 @@ second board.
   closes with no motion: it is opened by a key many times a day.
 - **One column**, 720px at most, 24px in, 24px above the first row and
   under the last. One list, grouped by nothing and sorted by need.
-- **One grid for every line**: a 16px lead, the words, then what stands at
-  the line's end, 12px between them, 12px inside the line's ends, 6px
-  radius. Every title starts at one left edge. Hover is `foreground/5`, a
+- **One grid for every line**: a 104px lead, the words, then what stands
+  at the line's end, 12px between them, 12px inside the line's ends, 6px
+  radius. Every title starts at one left edge. Every text stands on an
+  edge it shares with another ("Grounded text"): nothing on a row is held
+  beside another text by a gap alone. Hover is `foreground/5`, a
   press `foreground/12`, at once (`ROW_HOLDS`); the whole line is its open
   control and the ring draws round it.
-- **A master's row** is 48px, two lines. Line one: the lead, the title in
-  13px medium foreground, then the workspace in a 160px column the eye can
-  run down (its 14px glyph, its name in 12px muted, its host's glyph at the
-  column's end while the rows span hosts). Line two runs the row's whole
-  width under the title: the status in its own words in 12px muted on one
-  line, then its age at the line's end in 12px muted tabular ("4 min
-  ago"). The lead is one `StatusMark` glyph, no word: the amber waiting
+- **A master's row** is 48px, two lines, in three columns. The lead: the
+  row's mark, and under it the status's age in 12px muted tabular ("4 min
+  ago"), so the ages run down the page's left edge. The words: the title
+  in 13px medium foreground, and under it the status in its own words in
+  12px muted on one line. The end, a 160px column the eye can run down:
+  the workspace (its 14px glyph, its name in 12px muted, its host's glyph
+  at the column's end while the rows span hosts), and under it, on the
+  glyph's edge, when the batch will be done in 12px foreground tabular,
+  the time in medium ("Done about 3:10 AM"). How late that is stands
+  under the finish in 12px muted, in a board row's words ("45 min late"),
+  never cut: a late master's row is three lines, and a finish too long
+  for the column (a day and a zone) wraps in it. A status with no finish
+  beside it runs to the row's end. The lead is one `StatusMark` glyph, no
+  word: the amber waiting
   mark when it needs him; else the failed mark for a failure that shows; a
   check for a finished batch; the still working dot while it works, never
   a spinner, since twenty of them would turn the page into motion; else
@@ -1289,8 +1298,11 @@ second board.
   press it (his key may not send, the host is out of reach) the line opens
   the master like the others. A question is "Needs your answer", the
   status vocabulary's word.
-- **A sub-master** that needs him is one step in (28px) under its master:
-  its own amber mark, its title in 13px medium, its lines under it. With
+- **A sub-master** that needs him is one step in under its master: its
+  own amber mark on its master's title's edge (the block steps in by the
+  lead and its gap, 116px, 24px under 480px), its title in 13px medium
+  one mark and one gap further in (28px, 24px under 480px), its lines
+  under it. With
   its own host out of reach its mark, its title and its lines take the
   muted ink and its title's line ends in "No link to the box", as a
   master's row does.
@@ -1299,17 +1311,22 @@ second board.
 - **A host out of reach**: its masters stay as last heard, the title and
   the lead in the muted ink, never the row's opacity and never the lead's
   own colour (the page cannot vouch for it), and "No link to the box"
-  where the age stood. A batch thread that asks from such a host says the
+  under its workspace, where a finish would stand, whole (a long host's
+  name wraps in the column), with no age. A batch thread that asks from such a host says the
   same where "Needs your answer" stood.
 - **Cut words** are whole in a tooltip only while they are cut: the title,
   the status and the workspace on a row (the workspace's name written out
   there, wrapping, never in its 160px column), the title and detail on a
   line.
 - **Under 480px** (the window at its least) the inset is 12px, the gaps
-  8px and the workspace its glyph alone (its name stays for a screen
-  reader and the tooltip). Every line is still one line: a status or a
-  need that does not fit is cut with an ellipsis, never wrapped, so a
-  master with nothing for him is two lines at every width.
+  8px, the lead the mark alone (16px) and the workspace its glyph alone
+  (its name stays for a screen reader and the tooltip). The status's age
+  then stands at the end of the status's line, and what stood under the
+  workspace (a finish and how late it is, or the link's words) goes under
+  the status, on the title's edge, a line each. A title, a status and a
+  need are still one line each: one that does not fit is cut with an
+  ellipsis, never wrapped, so a master with nothing for him and no finish
+  is two lines at every width.
 - **Keys.** The list is one tab stop. The first line takes the focus as
   the page opens, so Enter opens what needs him most; ↑↓ walk every line,
   Home and End go to the ends, Escape closes the page. When the focused

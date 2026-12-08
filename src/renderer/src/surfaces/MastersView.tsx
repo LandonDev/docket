@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ageWords, finishWords } from "@shared/mastersMenu";
-import { FinishLate, FinishWords } from "../components/finishWords";
-import { etaLive, laterWords } from "@shared/etaWords";
+import { FinishWords } from "../components/finishWords";
+import { etaLive, lateFact } from "@shared/etaWords";
 import { pageRows, type PageNeed, type PageRow, type PageSub } from "@shared/mastersPage";
 import { heldOf, type MastersState } from "@shared/mastersRules";
 import { BusyLabel, Button } from "@renderer/components/ui/button";
@@ -47,6 +47,10 @@ import { runAgainWords } from "./threads/master/boardModel";
  * its own words; one that needs him lists only those things under it, each
  * a press. No counts, no thread lists, no bars: the board is one press away.
  *
+ * Every text stands on an edge it shares (DESIGN.md "Grounded text"): the
+ * status under its title, that status's age under the row's mark, the
+ * batch's finish under its workspace and how late it is under the finish.
+ *
  * The rows come from the main process's watch (lib/masters.ts), which the
  * menu bar item reads too; this page asks no host and opens no board.
  */
@@ -54,8 +58,18 @@ import { runAgainWords } from "./threads/master/boardModel";
 /** The page's column: the container its rows measure. Under 480px the insets and gaps narrow and a workspace is its glyph alone; every line is still one line. */
 const COLUMN = "@container/masters";
 const INSET = "mx-auto w-full max-w-[720px] px-6 @max-[30rem]/masters:px-3";
-/** One grid for every line: the 16px lead, the words, then what stands at the line's end. Every title starts at one left edge. */
-const LINE = "grid grid-cols-[16px_minmax(0,1fr)_auto] gap-x-3 rounded-md px-3 @max-[30rem]/masters:gap-x-2";
+/** What every line shares: its gaps, its ends and its radius. */
+const LINE_BOX = "grid gap-x-3 rounded-md px-3 @max-[30rem]/masters:gap-x-2";
+/** One grid for a master's lines: the 104px lead (its mark, its status's age under it), the words, then what stands at the line's end. Every title starts at one left edge. Under 480px the lead is the mark alone, 16px. */
+const LINE = cn(LINE_BOX, "grid-cols-[6.5rem_minmax(0,1fr)_auto] @max-[30rem]/masters:grid-cols-[16px_minmax(0,1fr)_auto]");
+/** A master's own row: its end is the 160px column its workspace, its finish and how late that is share. */
+const MASTER_LINE = cn(LINE_BOX, "grid-cols-[6.5rem_minmax(0,1fr)_10rem] @max-[30rem]/masters:grid-cols-[16px_minmax(0,1fr)_auto]");
+/** A sub-master's lines, which start at its master's title: a 16px lead for its mark, then its words. */
+const SUB_LINE = cn(LINE_BOX, "grid-cols-[16px_minmax(0,1fr)_auto]");
+/** A sub-master's step in: the lead and its gap, so its mark stands on its master's title's edge. */
+const SUB_IN = "ps-[7.25rem] @max-[30rem]/masters:ps-6";
+/** Under 480px a fact of the row's end column goes under the status instead, on the title's edge. */
+const UNDER_WORDS = "@max-[30rem]/masters:col-span-2 @max-[30rem]/masters:col-start-2";
 /** A word button in a 20px line: 20px tall, so a line with one keeps its 28px. */
 const LINE_BUTTON = "h-5 shrink-0";
 
@@ -108,7 +122,7 @@ function useCut(text: string): { measure: (el: HTMLElement | null) => void; cut:
 function OpenControl({ rovingKey, tabIndex, label, describedBy, onOpen, cut, children }: { rovingKey: string; tabIndex: number; label: string; describedBy?: string; onOpen: () => void; cut: boolean; children: ReactNode }) {
   return (
     <Tooltip disabled={!cut}>
-      <TooltipTrigger render={<ItemButton data-row-open data-roving-key={rovingKey} tabIndex={tabIndex} aria-label={label} aria-describedby={describedBy} onClick={onOpen} className={ROW_OPEN} />} />
+      <TooltipTrigger render={<ItemButton data-row-open data-row-cut={cut || undefined} data-roving-key={rovingKey} tabIndex={tabIndex} aria-label={label} aria-describedby={describedBy} onClick={onOpen} className={ROW_OPEN} />} />
       <TooltipContent side="top" align="start">
         {children}
       </TooltipContent>
@@ -121,7 +135,7 @@ function OpenControl({ rovingKey, tabIndex, label, describedBy, onOpen, cut, chi
  * asks; a failed step's line is Run again, and nothing else, where he may press it. A batch thread on a host out of
  * reach asks as last heard, and its line says so where its detail stood.
  */
-function NeedLine({ need, owner, hostOf, stop, onOpen, press }: { need: PageNeed; owner: Target & { title: string }; hostOf: MastersPageProps["hostOf"]; stop: string | null; onOpen: MastersPageProps["onOpen"]; press?: MastersPageProps["press"] }) {
+function NeedLine({ need, owner, hostOf, stop, onOpen, press, line = LINE }: { need: PageNeed; owner: Target & { title: string }; hostOf: MastersPageProps["hostOf"]; stop: string | null; onOpen: MastersPageProps["onOpen"]; press?: MastersPageProps["press"]; /** the line's grid: a sub-master's lines have their own */ line?: string }) {
   const failed = need.kind === "step" || need.kind === "failure";
   const key = `${owner.hostId}:${owner.id}:${need.key}`;
   const tabIndex = key === stop ? 0 : -1;
@@ -139,7 +153,7 @@ function NeedLine({ need, owner, hostOf, stop, onOpen, press }: { need: PageNeed
     </span>
   );
   return (
-    <div data-need={need.key} data-need-kind={need.kind} data-host-offline={far?.down || undefined} className={cn("min-h-7 items-center py-1", LINE, control ? "relative" : ROW_HOLDS)}>
+    <div data-need={need.key} data-need-kind={need.kind} data-host-offline={far?.down || undefined} className={cn("min-h-7 items-center py-1", line, control ? "relative" : ROW_HOLDS)}>
       {control ? null : (
         <OpenControl rovingKey={key} tabIndex={tabIndex} label={detail ? `${need.title}, ${detail}` : need.title} onOpen={() => onOpen(need.open, need.kind !== "thread")} cut={cut}>
           {need.title}
@@ -160,8 +174,8 @@ function SubBlock({ sub, host, hostOf, stop, onOpen, press }: { sub: PageSub; ho
   const key = `${sub.hostId}:${sub.id}`;
   const down = host.down ? noLink(host) : "";
   return (
-    <div data-sub-master={sub.id} data-host-offline={host.down || undefined} className="flex flex-col gap-0.5 ps-7">
-      <div className={cn("min-h-7 items-center py-1", LINE, ROW_HOLDS)}>
+    <div data-sub-master={sub.id} data-host-offline={host.down || undefined} className={cn("flex flex-col gap-0.5", SUB_IN)}>
+      <div className={cn("min-h-7 items-center py-1", SUB_LINE, ROW_HOLDS)}>
         <OpenControl rovingKey={key} tabIndex={key === stop ? 0 : -1} label={[sub.title, "needs you", down].filter(Boolean).join(", ")} onOpen={() => onOpen(sub, true)} cut={cut}>
           {sub.title}
         </OpenControl>
@@ -179,7 +193,7 @@ function SubBlock({ sub, host, hostOf, stop, onOpen, press }: { sub: PageSub; ho
         ) : null}
       </div>
       {sub.needs.map((need) => (
-        <NeedLine key={need.key} need={need} owner={sub} hostOf={hostOf} stop={stop} onOpen={onOpen} press={press} />
+        <NeedLine key={need.key} need={need} owner={sub} hostOf={hostOf} stop={stop} onOpen={onOpen} press={press} line={SUB_LINE} />
       ))}
     </div>
   );
@@ -194,11 +208,12 @@ const noLink = (host: HostFacts): string => `No link to ${nameInLine(host.name)}
 const MARK_WORD: Record<PageRow["mark"], string> = { waiting: "needs you", failed: "failed", done: "finished", working: "working", paused: "paused", queued: "queued", stopped: "stopped", idle: "" };
 
 /**
- * One master: its title with its workspace at the line's end, then its
- * status in its own words with that status's age. Under it, only what only
- * he can do, and a sub-master that needs him. A host out of reach keeps its
- * masters as last heard: muted by the title, never by opacity, with the
- * link's words where the age stood.
+ * One master: its mark, its title and its workspace on the first line; under
+ * each, on that one's own edge, the status's age, the status in its own
+ * words, and when its batch will be done, with how late that is under it.
+ * Under the row, only what only he can do, and a sub-master that needs him.
+ * A host out of reach keeps its masters as last heard: muted by the title,
+ * never by opacity, with the link's words under its workspace and no age.
  */
 type BlockProps = { row: PageRow; now: number; host: HostFacts; hostOf: MastersPageProps["hostOf"]; /** the line that holds the list's one tab stop */ stop: string | null } & Pick<MastersPageProps, "project" | "onOpen" | "press">;
 
@@ -207,56 +222,64 @@ const sameBlock = (a: BlockProps, b: BlockProps): boolean =>
   a.now === b.now && a.stop === b.stop && a.host === b.host && a.hostOf === b.hostOf && a.project === b.project && a.onOpen === b.onOpen && a.press === b.press && sameData(a.row, b.row);
 
 const MasterBlock = memo(function MasterBlock({ row, now, host, hostOf, stop, project, onOpen, press }: BlockProps) {
-  const { measure, cut } = useCut(`${row.title}\n${row.line}`);
   const key = `${row.hostId}:${row.id}`;
   const projectId = useId();
-  const when = host.down ? noLink(host) : row.at !== null ? ageWords(now - row.at) : "";
-  // A host out of reach says its rows as last heard: a finish from then would be a wrong time.
-  // One whose moment has passed with no new one is no time either.
+  // A host out of reach says its rows as last heard: the link's words under its workspace, and no age.
+  const down = host.down ? noLink(host) : "";
+  const when = !down && row.at !== null ? ageWords(now - row.at) : "";
+  // A finish from when it was last heard would be a wrong time. One whose moment has passed with no new one is no time either.
   const finish = row.eta && !host.down && etaLive(row.eta, now) ? row.eta : null;
-  const slipped = !!finish && !!laterWords(finish);
-  const said = [row.title, MARK_WORD[row.mark], row.line, finish ? finishWords(finish, now) : "", when].filter(Boolean).join(", ");
+  const late = lateFact(finish);
+  // A fact that comes or goes under the workspace narrows the status without resizing the row: read the cut again then.
+  const { measure, cut } = useCut(`${row.title}\n${row.line}\n${finish ? "finish" : ""}\n${down}`);
+  const said = [row.title, MARK_WORD[row.mark], row.line, finish ? finishWords(finish, now) : "", down || when].filter(Boolean).join(", ");
   return (
     // A master with lines under it stands 8px further from the next: the lines are its own.
     <div role="listitem" data-master={row.id} data-tier={row.tier} data-host-offline={host.down || undefined} className={cn("flex flex-col gap-0.5", (row.needs.length > 0 || row.subs.length > 0) && "pb-2")}>
-      <div className={cn("min-h-12 items-start py-1.5", LINE, ROW_HOLDS)}>
+      <div ref={measure} className={cn("min-h-12 items-start py-1.5", MASTER_LINE, ROW_HOLDS)}>
         <OpenControl rovingKey={key} tabIndex={key === stop ? 0 : -1} label={said} describedBy={project ? projectId : undefined} onOpen={() => onOpen(row, true)} cut={cut}>
           {row.title}
           <span className="block">{row.line}</span>
           {/* The workspace too, written out: its name is cut in its column, and is its glyph alone in the narrow one. */}
           {project ? <span className="mt-1 flex">{project(row, true)}</span> : null}
         </OpenControl>
-        <span className={cn("flex h-5 items-center justify-center", ROW_SHOWS)}>
+        <span className={cn("col-start-1 row-start-1 flex h-5 items-center", ROW_SHOWS)}>
           <StatusMark state={row.mark} still word={false} aria-hidden className={host.down ? AS_LAST_HEARD : undefined} />
         </span>
-        <span ref={measure} className={cn("col-span-2 grid min-w-0 grid-cols-subgrid", ROW_SHOWS)}>
-          <span data-row-title aria-hidden className={cn("truncate text-[13px] leading-5 font-medium", host.down ? "text-muted-foreground" : "text-foreground")}>
-            {row.title}
-          </span>
-          <span id={projectId} className="flex h-5 min-w-0 items-center">
-            {project?.(row)}
-          </span>
-          {/* A finish that says how late it is has no room beside the status in a narrow page: it goes under it, whole. */}
-          <span aria-hidden className={cn("col-span-2 flex min-w-0 items-baseline gap-3 @max-[30rem]/masters:gap-2", slipped && "flex-wrap")}>
-            <span data-row-line className={cn("min-w-0 flex-1 truncate text-xs leading-4 text-muted-foreground", slipped && "basis-[14rem]")}>
-              {row.line}
-            </span>
-            {/* When its batch will be done, ahead of the status's age, as the board's head says it. */}
-            {finish ? (
-              <span className="flex max-w-full min-w-0 items-baseline text-xs leading-4 tabular-nums">
-                <span data-row-finish className="shrink-0 whitespace-nowrap text-foreground">
-                  <FinishWords at={finish.at} now={now} />
-                </span>
-                <FinishLate eta={finish} />
-              </span>
-            ) : null}
-            {when ? (
-              <span data-row-when className="shrink-0 text-xs leading-4 text-muted-foreground tabular-nums">
-                {when}
-              </span>
-            ) : null}
-          </span>
+        <span data-row-title aria-hidden className={cn("col-start-2 row-start-1 truncate text-[13px] leading-5 font-medium", ROW_SHOWS, host.down ? "text-muted-foreground" : "text-foreground")}>
+          {row.title}
         </span>
+        <span id={projectId} className={cn("col-start-3 row-start-1 flex h-5 min-w-0 items-center", ROW_SHOWS)}>
+          {project?.(row)}
+        </span>
+        {/* The status under its title and its age under the mark, each on its own column's edge. Under 480px the lead is the mark alone, so the two share the second line: the status, then its age at the line's end. */}
+        <span aria-hidden className={cn("pointer-events-none contents @max-[30rem]/masters:row-start-2 @max-[30rem]/masters:flex @max-[30rem]/masters:min-w-0 @max-[30rem]/masters:items-baseline @max-[30rem]/masters:gap-2", UNDER_WORDS)}>
+          <span data-row-line className={cn("relative col-start-2 row-start-2 min-w-0 truncate text-xs leading-4 text-muted-foreground @max-[30rem]/masters:flex-1", !finish && !down && "col-span-2")}>
+            {row.line}
+          </span>
+          {when ? (
+            <span data-row-when className="relative col-start-1 row-start-2 min-w-0 truncate text-xs leading-4 text-muted-foreground tabular-nums @max-[30rem]/masters:shrink-0">
+              {when}
+            </span>
+          ) : null}
+        </span>
+        {/* Under its workspace, on that column's edge: the link's words for a host out of reach, whole (a long name wraps), where a finish would stand. */}
+        {down ? (
+          <span aria-hidden data-row-when className={cn("col-start-3 row-start-2 min-w-0 text-xs leading-4 break-words text-muted-foreground @max-[30rem]/masters:row-start-3", UNDER_WORDS, ROW_SHOWS)}>
+            {down}
+          </span>
+        ) : null}
+        {/* When its batch will be done, under its workspace on that column's edge, and how late that is under it. A long one (a day, a zone) wraps in its column. */}
+        {finish ? (
+          <span aria-hidden data-row-finish className={cn("col-start-3 row-start-2 min-w-0 text-xs leading-4 text-foreground tabular-nums @max-[30rem]/masters:row-start-3", UNDER_WORDS, ROW_SHOWS)}>
+            <FinishWords at={finish.at} now={now} />
+          </span>
+        ) : null}
+        {late ? (
+          <span aria-hidden data-row-late className={cn("col-start-3 row-start-3 text-xs leading-4 whitespace-nowrap text-muted-foreground tabular-nums @max-[30rem]/masters:row-start-4", UNDER_WORDS, ROW_SHOWS)}>
+            {late}
+          </span>
+        ) : null}
       </div>
       {row.needs.map((need) => (
         <NeedLine key={need.key} need={need} owner={row} hostOf={hostOf} stop={stop} onOpen={onOpen} press={press} />

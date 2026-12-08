@@ -56,6 +56,15 @@ describe("the Masters page", () => {
     expect(part(first, "title")).toBe("Docket Philosophy");
     expect(part(first, "line")).toBe("A3 is in its last review round and F4 is landing; twenty-one lanes are in.");
     expect(part(first, "when")).toBe("4 min ago");
+    // Grounded: the status is under its title, and its age under the row's mark, each in its own column's second line.
+    const col = (el: Element, name: string): string => el.querySelector(`[data-row-${name}]`)!.className;
+    expect(col(first, "title")).toMatch(/\bcol-start-2 row-start-1\b/);
+    expect(col(first, "line")).toMatch(/\bcol-start-2 row-start-2\b/);
+    expect(col(first, "when")).toMatch(/\bcol-start-1\b/);
+    expect(col(first, "when")).toMatch(/\brow-start-2\b/);
+    // Nothing shares the status's line but its own column neighbours: a status with no finish beside it runs to the row's end.
+    expect(col(second, "line")).toContain("col-span-2");
+    expect(col(first, "line")).not.toContain("col-span-2");
     expect(part(first, "project")).toBe("Docket");
     expect(part(second, "title")).toBe("Update 39 Master");
     // nothing under either: no need, no count, no thread
@@ -63,7 +72,7 @@ describe("the Masters page", () => {
     expect(first.querySelectorAll("button").length).toBe(1);
   });
 
-  it("says when a working master's batch will be done, ahead of its status's age, the time in medium weight; a master with no time says none", () => {
+  it("says when a working master's batch will be done under its workspace, on that column's edge, the time in medium weight; a master with no time says none", () => {
     render(<MastersPage {...fixture("Two masters").props} />);
     const [first, second] = masters();
     const finish = first.querySelector("[data-row-finish]")!;
@@ -71,29 +80,59 @@ describe("the Masters page", () => {
     expect(finish.textContent).toBe("Done about 3:10 AM");
     expect(finish.querySelector(".font-medium")?.textContent).toBe("3:10 AM");
     expect(finish.className).toContain("text-foreground");
-    expect(finish.compareDocumentPosition(first.querySelector("[data-row-when]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The workspace's column, one line down: never on the status's line beside its age.
+    expect(first.querySelector("[data-row-project]")!.parentElement!.className).toMatch(/\bcol-start-3 row-start-1\b/);
+    expect(finish.className).toMatch(/\bcol-start-3 row-start-2\b/);
+    expect(finish.parentElement).toBe(first.querySelector("[data-row-title]")!.parentElement);
     expect(within(first).getByRole("button", { name: "Docket Philosophy, working, A3 is in its last review round and F4 is landing; twenty-one lanes are in., Done about 3:10 AM, 4 min ago" })).toBeTruthy();
     expect(second.querySelector("[data-row-finish]")).toBeNull();
   });
 
-  it("says how far a finish has slipped after it, muted, as the board's head does, and no finish once its moment has passed", () => {
+  it("says how late a finish is under it, muted, in a board row's words, and no finish once its moment has passed", () => {
     const two = fixture("Two masters").props;
     const with_ = (eta: (was: NonNullable<(typeof two.rows)[number]["eta"]>) => NonNullable<(typeof two.rows)[number]["eta"]>) => ({ ...two, rows: two.rows.map((row) => (row.eta ? { ...row, eta: eta(row.eta) } : row)) });
     render(<MastersPage {...with_((eta) => ({ ...eta, slip: 45 * 60_000 }))} />);
     const [first] = masters();
     expect(first.querySelector("[data-row-finish]")!.textContent).toBe("Done about 3:10 AM");
-    const late = first.querySelector("[data-finish-late]")!;
-    expect(late.textContent).toBe(", 45 min later than planned");
+    const late = first.querySelector("[data-row-late]")!;
+    expect(late.textContent).toBe("45 min late");
     expect(late.className).toContain("text-muted-foreground");
-    expect(late.className).not.toMatch(/warning|destructive|hidden/);
-    // With no room beside the status the finish goes under it, whole: the slip is on screen at every width.
-    expect(first.querySelector("[data-row-line]")!.parentElement!.className).toContain("flex-wrap");
+    expect(late.className).not.toMatch(/warning|destructive|hidden|truncate/);
+    // Under the finish, on the same edge: the slip is whole on screen at every width, and never beside the time.
+    expect(late.className).toMatch(/\bcol-start-3 row-start-3\b/);
+    expect(first.querySelector("[data-row-finish]")!.className).not.toMatch(/truncate|whitespace-nowrap/);
     expect(within(first).getByRole("button", { name: /, Done about 3:10 AM, 45 min later than planned, 4 min ago$/ })).toBeTruthy();
     cleanup();
     // A time from before a sleep: nothing is said until the host answers.
     render(<MastersPage {...with_((eta) => ({ ...eta, at: FIXTURE_NOW - 15 * 60_000 }))} />);
     expect(masters()[0].querySelector("[data-row-finish]")).toBeNull();
     expect(within(masters()[0]).getByRole("button").getAttribute("aria-label") ?? "").not.toContain("Done about");
+  });
+
+  it("reads a row's cut again when a finish comes to stand under its workspace: the status has less room in a row no wider or narrower", () => {
+    const two = fixture("Two masters").props;
+    const bare = { ...two, rows: two.rows.map(({ eta: _eta, ...row }) => row) };
+    // jsdom lays nothing out: the status is cut only while a finish stands in the end column beside it.
+    const wide = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-row-line") && this.closest("[data-master]")?.querySelector("[data-row-finish]") ? 500 : 0;
+    });
+    const room = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-row-line") ? 300 : 0;
+    });
+    try {
+      const view = render(<MastersPage {...bare} />);
+      const open = () => masters()[0].querySelector<HTMLElement>("[data-row-open]")!;
+      expect(open().dataset.rowCut).toBeUndefined();
+      view.rerender(<MastersPage {...two} />);
+      expect(masters()[0].querySelector("[data-row-finish]")).toBeTruthy();
+      // The tooltip that says the status whole is on from that render.
+      expect(open().dataset.rowCut).toBe("true");
+      view.rerender(<MastersPage {...bare} />);
+      expect(open().dataset.rowCut).toBeUndefined();
+    } finally {
+      wide.mockRestore();
+      room.mockRestore();
+    }
   });
 
   it("says no finish for a master on a host out of reach: its time is from when it was last heard", () => {
@@ -158,6 +197,11 @@ describe("the Masters page", () => {
     const train = masters()[1];
     const sub = train.querySelector<HTMLElement>("[data-sub-master]")!;
     expect(sub.dataset.subMaster).toBe("watch");
+    // Its mark stands on its master's title's edge: the block steps in by the lead and its gap, and its own lead is the mark alone.
+    expect(sub.className).toContain("ps-[7.25rem]");
+    expect(sub.querySelector(":scope > div")!.className).toContain("grid-cols-[16px_minmax(0,1fr)_auto]");
+    expect(sub.querySelector("[data-need]")!.className).toContain("grid-cols-[16px_minmax(0,1fr)_auto]");
+    expect(train.querySelector(":scope > [data-need]")!.className).toContain("grid-cols-[6.5rem_minmax(0,1fr)_auto]");
     expect(within(sub).getByRole("button", { name: "Watch app, needs you" })).toBeTruthy();
     expect(text(sub.querySelector("[data-need]"))).toBe("Pick one of the three watch faces");
     // it is no row of its own
@@ -268,17 +312,24 @@ describe("the Masters page", () => {
     expect(document.activeElement).toBe(elsewhere);
   });
 
-  it("a host out of reach keeps its masters as last heard: title and lead muted, never by opacity, with the link's words where the age stood", () => {
+  it("a host out of reach keeps its masters as last heard: title and lead muted, never by opacity, with the link's words under its workspace and no age", () => {
     render(<MastersPage {...fixture("A host out of reach").props} />);
     const far = masters().find((m) => m.dataset.master === "mac1")!;
     expect(far.dataset.hostOffline).toBe("true");
     expect(part(far, "when")).toBe("No link to this Mac");
+    // One place for them, a fact of the end column like a finish: under the workspace, whole (a long host's name wraps), and under the status in a narrow page.
+    expect(far.querySelectorAll(":scope > div:first-child [data-row-when]").length).toBe(1);
+    const words = far.querySelector("[data-row-when]")!;
+    expect(words.className).toMatch(/\bcol-start-3 row-start-2\b/);
+    expect(words.className).not.toMatch(/truncate|whitespace-nowrap/);
+    expect(words.parentElement).toBe(far.querySelector("[data-row-title]")!.parentElement);
     expect(far.querySelector("[data-row-title]")!.className).toContain("text-muted-foreground");
     expect(far.querySelector('[data-slot="status-mark"]')!.className).toContain("text-muted-foreground");
     expect(far.className).not.toContain("opacity");
     const near = masters().find((m) => m.dataset.master === "u39")!;
     expect(near.dataset.hostOffline).toBeUndefined();
     expect(near.querySelector(":scope > div [data-row-when]")!.textContent).toBe("11 min ago");
+    expect(near.querySelector(":scope > div [data-row-when]")!.className).toMatch(/\bcol-start-1\b/);
     expect(near.querySelector('[data-slot="status-mark"]')!.className).not.toContain("text-muted-foreground");
   });
 

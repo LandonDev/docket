@@ -106,6 +106,8 @@ const MORE = [
 const DOZEN = MORE.map(([id, title, workspace, line, minutes]) => on(workspace, brief(id, title, { ...said(line, minutes) })));
 
 const TWO = stateOf(onBox(PHILOSOPHY, UPDATE));
+/** The same two, the first one's finish an hour and twenty-five minutes later than it first said. */
+const LATE = stateOf(onBox({ ...PHILOSOPHY, eta: { ...PHILOSOPHY.eta!, slip: 85 * MIN } }, UPDATE));
 const EIGHT = stateOf([...onBox(PHILOSOPHY, IOS, UPDATE, WORK, REFS, RELEASE, WATCH, SKY, STUCK)]);
 const TWENTY = stateOf([...onBox(PHILOSOPHY, IOS, UPDATE, WORK, REFS, RELEASE, WATCH, SKY, LIFE, STATS, BOT, ...DOZEN.slice(0, 9)), { hostId: "mac", brief: MAC }]);
 const FAR_SUB = on("temp-code", brief("far-sub", "Packaged proof", { parent: "u39", status: "waiting" }));
@@ -161,6 +163,8 @@ const fixtures: MastersFixture[] = [
   { name: "Eight in the window at its least", width: 400, height: 760, props: props(EIGHT) },
   { name: "A host out of reach: its master as last heard, and its sub-master under a master in reach", width: 864, height: 440, props: props(DOWN) },
   { name: "A title, a status and a workspace that are cut", width: 864, height: 320, props: props(CUT) },
+  { name: "A finish that has slipped: how late it is, under the finish", width: 864, height: 220, props: props(LATE) },
+  { name: "A finish that has slipped, in the window at its least", width: 400, height: 240, props: props(LATE) },
   { name: "Before any host has answered", width: 864, height: 220, props: props(stateOf([], HOSTS, false)) },
   { name: "No masters at work", width: 864, height: 220, props: props(stateOf([])) },
 ];
