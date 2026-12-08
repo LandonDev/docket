@@ -398,7 +398,7 @@ describe('the choice', () => {
     expect(lines.join('\n')).toMatch(/running the bundle's/)
   })
 
-  it('a full release wins: a bundle as new as the tree, or on another base, drops it', async () => {
+  it('a full release wins: a bundle as new as the tree, or on another base, drops it', () => {
     makeTree(A)
     writeState(dir, { v: 1, current: { commit: A, state: 'good' } })
     makeBundle(11)
@@ -413,7 +413,7 @@ describe('the choice', () => {
     expect(pick.out).toBe(join(bundle, 'out'))
     expect(readState(dir).current).toBeUndefined()
     // the sweep then removes the tree itself
-    await pick.boot.sweep()
+    pick.boot.sweep()
     expect(existsSync(join(dir, A))).toBe(false)
   })
 
@@ -438,7 +438,7 @@ describe('the choice', () => {
     expect(pickCode(input()).out).toBe(join(bundle, 'out'))
   })
 
-  it('a second process beside a live one runs the bundle and changes nothing', async () => {
+  it('a second process beside a live one runs the bundle and changes nothing', () => {
     makeTree(A)
     makeTree(B)
     writeState(dir, { v: 1, current: { commit: B, state: 'staged', armed: true }, runner: 100 })
@@ -450,7 +450,7 @@ describe('the choice', () => {
     expect(() => pick.boot.offer(A)).toThrow('another process holds the staged code')
     pick.boot.arm()
     pick.boot.forget()
-    await pick.boot.sweep()
+    pick.boot.sweep()
     expect(existsSync(join(dir, A))).toBe(true)
     expect(readState(dir)).toEqual({ v: 1, current: { commit: B, state: 'staged', armed: true }, runner: 100 })
     // the first process quit and this one holds the lock now: it may write again
@@ -482,7 +482,7 @@ describe('what the app asks of boot', () => {
     expect(readState(dir).current).toEqual({ commit: A, state: 'staged' })
   })
 
-  it('a newer offer takes the place of an older one, and the running tree stays until the sweep after it', async () => {
+  it('a newer offer takes the place of an older one, and the running tree stays until the sweep after it', () => {
     makeTree(A)
     writeState(dir, { v: 1, current: { commit: A, state: 'good' } })
     const boot = pickCode(input()).boot
@@ -491,7 +491,7 @@ describe('what the app asks of boot', () => {
     expect(readState(dir).current).toEqual({ commit: B, state: 'staged' })
     mkdirSync(join(dir, 'c'.repeat(40)))
     mkdirSync(join(dir, 'incoming'))
-    await boot.sweep(['incoming'])
+    boot.sweep(['incoming'])
     expect(existsSync(join(dir, A))).toBe(true)
     expect(existsSync(join(dir, B))).toBe(true)
     expect(existsSync(join(dir, 'incoming'))).toBe(true)
@@ -499,7 +499,7 @@ describe('what the app asks of boot', () => {
     expect(existsSync(join(dir, STATE_FILE))).toBe(true)
   })
 
-  it('forget names no tree: the next launch runs the bundle, and the sweep after it removes the tree', async () => {
+  it('forget names no tree: the next launch runs the bundle, and the sweep after it removes the tree', () => {
     makeTree(A)
     writeState(dir, { v: 1, current: { commit: A, state: 'good' } })
     const pick = pickCode(input())
@@ -507,12 +507,12 @@ describe('what the app asks of boot', () => {
     pick.boot.forget()
     expect(readState(dir)).toEqual({ v: 1, runner: 100 })
     // this process still runs the tree: the sweep leaves it
-    await pick.boot.sweep()
+    pick.boot.sweep()
     expect(existsSync(join(dir, A))).toBe(true)
     const next = pickCode(input({ pid: 200 }))
     expect(next.out).toBe(join(bundle, 'out'))
     expect(next.boot.fellBack).toBeNull()
-    await next.boot.sweep()
+    next.boot.sweep()
     expect(existsSync(join(dir, A))).toBe(false)
   })
 

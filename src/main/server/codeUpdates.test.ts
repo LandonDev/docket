@@ -317,8 +317,6 @@ describe('the Mac', () => {
     m.updates.setHost(null)
     expect(m.statuses.at(-1)?.offer).toBeUndefined()
     expect(readState(join(userData, CODE_DIR)).current).toBeUndefined()
-    // the old tree goes off the loop: once the sweep is done
-    await m.updates.idle()
     expect(existsSync(join(userData, CODE_DIR, A))).toBe(false)
     expect(pickCode({ packaged: true, platform: 'darwin', bundleRoot: bundle, userData, pid: 300, alive: () => false }).out).toBe(join(bundle, 'out'))
   })
@@ -590,8 +588,6 @@ describe('the Mac', () => {
     const m = mac(h.request, { boot: after.boot })
     m.updates.start()
     expect(m.statuses.at(-1)).toEqual({ notice: 'The last update did not start. Running 1.0.10.' })
-    // the old tree goes off the loop: once the sweep is done
-    await m.updates.idle()
     expect(existsSync(join(userData, CODE_DIR, A))).toBe(false)
     m.updates.linkUp(BOX)
     await m.updates.idle()
@@ -613,18 +609,18 @@ describe('the Mac', () => {
 })
 
 describe('treeProblem', () => {
-  it('passes one out/ of plain files and refuses anything else', async () => {
+  it('passes one out/ of plain files and refuses anything else', () => {
     const dest = join(root, 'tree')
     mkdirSync(join(dest, 'out', 'main'), { recursive: true })
     writeFileSync(join(dest, 'out', 'main', 'index.js'), '')
-    expect(await treeProblem(dest)).toBeNull()
+    expect(treeProblem(dest)).toBeNull()
     symlinkSync('/etc/hosts', join(dest, 'out', 'main', 'link.js'))
-    expect(await treeProblem(dest)).toBe('out/main/link.js is not a plain file')
+    expect(treeProblem(dest)).toBe('out/main/link.js is not a plain file')
     rmSync(join(dest, 'out', 'main', 'link.js'))
     writeFileSync(join(dest, 'extra.txt'), '')
-    expect(await treeProblem(dest)).toBe('the pack holds extra.txt, out, not one out/')
+    expect(treeProblem(dest)).toBe('the pack holds extra.txt, out, not one out/')
     rmSync(join(dest, 'out'), { recursive: true })
     rmSync(join(dest, 'extra.txt'))
-    expect(await treeProblem(dest)).toBe('the pack holds nothing, not one out/')
+    expect(treeProblem(dest)).toBe('the pack holds nothing, not one out/')
   })
 })
