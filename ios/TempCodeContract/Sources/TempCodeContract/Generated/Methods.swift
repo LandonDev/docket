@@ -1705,6 +1705,117 @@ public enum Methods {
         }
     }
 
+    public enum EtaReport: ContractMethod {
+        public static let name = "eta.report"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public init() {}
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public struct Report: Codable, Hashable, Sendable {
+                public struct Own: Codable, Hashable, Sendable {
+                    public let family: String
+                    public let harness: String
+                    public let words: Int
+                    public let builds: Int
+                    public let gave: Int
+                    public let ratio: Double?
+                    public let low: Double?
+                    public let high: Double?
+                    public let within: Double?
+                    public let corrected: Double?
+
+                    public init(family: String, harness: String, words: Int, builds: Int, gave: Int, ratio: Double?, low: Double?, high: Double?, within: Double?, corrected: Double?) {
+                        self.family = family
+                        self.harness = harness
+                        self.words = words
+                        self.builds = builds
+                        self.gave = gave
+                        self.ratio = ratio
+                        self.low = low
+                        self.high = high
+                        self.within = within
+                        self.corrected = corrected
+                    }
+
+                    private enum CodingKeys: String, CodingKey {
+                        case family, harness, words, builds, gave, ratio, low, high, within, corrected
+                    }
+
+                    public func encode(to encoder: any Encoder) throws {
+                        var container = encoder.container(keyedBy: CodingKeys.self)
+                        try container.encode(family, forKey: .family)
+                        try container.encode(harness, forKey: .harness)
+                        try container.encode(words, forKey: .words)
+                        try container.encode(builds, forKey: .builds)
+                        try container.encode(gave, forKey: .gave)
+                        try container.encode(ratio, forKey: .ratio)
+                        try container.encode(low, forKey: .low)
+                        try container.encode(high, forKey: .high)
+                        try container.encode(within, forKey: .within)
+                        try container.encode(corrected, forKey: .corrected)
+                    }
+                }
+                public struct Board: Codable, Hashable, Sendable {
+                    public let runs: Int
+                    public let heldFirst: Double
+                    public let heldLast: Double
+                    public let ratio: Double?
+
+                    public init(runs: Int, heldFirst: Double, heldLast: Double, ratio: Double?) {
+                        self.runs = runs
+                        self.heldFirst = heldFirst
+                        self.heldLast = heldLast
+                        self.ratio = ratio
+                    }
+
+                    private enum CodingKeys: String, CodingKey {
+                        case runs, heldFirst, heldLast, ratio
+                    }
+
+                    public func encode(to encoder: any Encoder) throws {
+                        var container = encoder.container(keyedBy: CodingKeys.self)
+                        try container.encode(runs, forKey: .runs)
+                        try container.encode(heldFirst, forKey: .heldFirst)
+                        try container.encode(heldLast, forKey: .heldLast)
+                        try container.encode(ratio, forKey: .ratio)
+                    }
+                }
+
+                public let days: Int
+                public let own: [Own]
+                public let board: Board?
+                public let bootsPerDay: Double?
+
+                public init(days: Int, own: [Own], board: Board?, bootsPerDay: Double?) {
+                    self.days = days
+                    self.own = own
+                    self.board = board
+                    self.bootsPerDay = bootsPerDay
+                }
+
+                private enum CodingKeys: String, CodingKey {
+                    case days, own, board, bootsPerDay
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(days, forKey: .days)
+                    try container.encode(own, forKey: .own)
+                    try container.encode(board, forKey: .board)
+                    try container.encode(bootsPerDay, forKey: .bootsPerDay)
+                }
+            }
+
+            public let reports: [Report]
+
+            public init(reports: [Report]) {
+                self.reports = reports
+            }
+        }
+    }
+
     public enum BatchSetRules: ContractMethod {
         public static let name = "batch.setRules"
 

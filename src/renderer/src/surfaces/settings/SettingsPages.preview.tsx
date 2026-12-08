@@ -35,6 +35,7 @@ import { WinvmPage, WinvmView } from "./computers/Winvm";
 import type { WinvmPoint, WinvmState } from "@shared/contract-work-winvm";
 import { tellSettingsList } from "../../lib/settings/useListWindow";
 import { ComputerLine, OtherComputerPage } from "./computers/ComputerPage";
+import { SAMPLE_REPORTS } from "./computers/ExpectedTimes";
 import { deployDriftStore } from "../../lib/deployDrift";
 import { SharingPage } from "./computers/SharingPage";
 import { MayBody } from "./computers/MaySheet";
@@ -382,6 +383,7 @@ Object.assign(ANSWERS, {
   "env_box:remote.pairings.list": [],
   "env_box:host.deployStatus": { phase: "idle", installed: true, installHint: "", version: "1.0.397" },
   "env_box:work.get": { enabled: true },
+  "env_box:eta.report": { reports: SAMPLE_REPORTS },
   "remote.environments.list": [
     { id: "env_box", name: "The box", routes: [{ url: "wss://docket.landonhale.com/ws", kind: "tunnel" }, { url: "ws://10.0.0.5:7677/ws", kind: "lan" }], addedAt: 1, caps: ["admin"], keyName: "MacBook Pro" },
     { id: "env_pc", name: "PURDUE-LT", routes: [{ url: "wss://docket.landonhale.com/relay/env_pc/ws", kind: "tunnel" }], addedAt: 1, caps: ["read", "operate"], keyName: "MacBook Pro" },

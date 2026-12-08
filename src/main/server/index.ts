@@ -4608,6 +4608,9 @@ export async function startServer(
           case 'eta.usual':
             sendFrame({ id: req.id, ok: true, result: { usual: etas.usual(req.params.kind) } })
             break
+          case 'eta.report':
+            sendFrame({ id: req.id, ok: true, result: { reports: etas.report() } })
+            break
           case 'app.planThreads': {
             const caller = registry.get(req.params.sessionId)
             if (!caller) throw new Error(`unknown session: ${req.params.sessionId}`)

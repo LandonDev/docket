@@ -899,9 +899,10 @@ a clock time he can read off the board. Read this before changing
   (the Masters page, the menu bar): `MasterBrief.eta`, as the host last
   showed it (`finishShown`: a read that settles nothing). Reads: `eta.get {
   sessionId }` (any root thread, for its own header), `eta.board { masterId
-  }`, `eta.usual { kind }` (how long a `gate`, a `landing`, a `step/<kind>`
+  }`, `eta.report {}` (how good the times have been: "The report"),
+  `eta.usual { kind }` (how long a `gate`, a `landing`, a `step/<kind>`
   or a `command/<the command>` has been taking: for a running command's
-  "usually 8 min"; "Commands"). All three are `read`, and relayed over a link.
+  "usually 8 min"; "Commands"). All four are `read`, and relayed over a link.
 
 - **His timezone** (`src/main/server/zone.ts`). The desktop sends its IANA
   zone with `session.focus` when a thread is in focus; the host keeps the
@@ -1265,10 +1266,18 @@ a clock time he can read off the board. Read this before changing
   of a moved time: `<eta-moved>` already tells the master, with the clock
   time in his zone.
 
-- **The report** (`eta/report.ts`, `bun scripts/eta-report.ts [--db
-  <docket.db>] [--days 7]`; thread-estimates.md §8). How good the times
-  are, in lines he can read, over the last 7 and 30 days, from what the
-  host kept and nothing else (read only; numbers, no word of a thread):
+- **The report** (thread-estimates.md §8). How good the times are, in
+  lines he can read, on each computer's page in Settings (Settings →
+  Computers → a computer, "Expected times": that host's own record, asked
+  when the page opens). The host answers numbers alone (`eta.report {}` →
+  `{ reports }`, the last 7 days then the last 30: `Etas.report`,
+  `eta/report.ts` `etaReport`, `EtaReport` in contract-eta.ts; a read,
+  relayed over a link; no NaN crosses the wire, a number there is none of
+  is null), and every reader says them with one function
+  (`reportWords`, src/shared/etaReportWords.ts): the page, and the
+  command `bun scripts/eta-report.ts [--db <docket.db>] [--days 7]`. A
+  host from before the method draws no section. From what the host kept
+  and nothing else (numbers, no word of a thread):
   "Threads' own minutes, the last 7 days: Opus on Claude Code ran 1.4
   times long (a run took 0.70 of what its thread said, 0.50 to 3.0 for 8
   in 10; 4 runs). Within twice as said 8 times in 10; 8 times in 10

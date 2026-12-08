@@ -1,6 +1,8 @@
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { etaReport, reportWords } from './report'
+import { EtaReportSchema } from '@shared/contract-eta'
+import { reportWords } from '@shared/etaReportWords'
+import { etaReport } from './report'
 
 const MIN = 60_000
 const DAY = 24 * 60 * MIN
@@ -56,6 +58,9 @@ describe('the report of how good the times are', () => {
     expect(lines.some((l) => l.includes('GPT on Codex ran 1.5 times short (a run took 1.5 times what its thread said'))).toBe(true)
     expect(lines.some((l) => l.includes('Opus on Claude Code ran 3.3 times long') && l.endsWith('1 of 1 builds gave minutes (asked with the first wording).'))).toBe(true)
     expect(lines).toContain('Fable on Claude Code: none of 1 builds gave minutes for every step (asked with the wording of 2026-12-07).')
+    // What crosses the wire is numbers the contract takes: a group with no minutes has none, never a NaN.
+    const sent = JSON.parse(JSON.stringify(etaReport(d, NOW, 7)))
+    expect(EtaReportSchema.parse(sent).own.find((o) => o.family === 'fable')).toMatchObject({ gave: 0, ratio: null, within: null })
     // A run that took what its thread said is said so.
     const even = db()
     run(even, { id: 'e1', daysAgo: 1, worked: 60, said: 60 })

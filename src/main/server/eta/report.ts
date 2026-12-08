@@ -4,54 +4,25 @@
  * model (`eta_runs`, written at each run's end: host.ts `learned`), and
  * the board's times against when threads finished (`eta_history`: the
  * time first said, the time last said, the finish). Numbers only: no
- * title, no word of a thread. Pure over a database handle, so the command
- * (scripts/eta-report.ts, read only) and a test read the same thing.
+ * title, no word of a thread; the reader says them (src/shared/
+ * etaReportWords.ts). Pure over a database handle, so the host's read
+ * (`eta.report`), the command (scripts/eta-report.ts, read only) and a
+ * test read the same thing.
  */
+
+import type { EtaReport, EtaReportOwn } from '@shared/contract-eta'
 
 /** The part of a SQLite handle this reads through: node:sqlite's and bun:sqlite's both have it. */
 export interface ReportDb {
   prepare(sql: string): { all(...params: (string | number)[]): unknown[] }
 }
 
-/** One model's own minutes over the window: the runs that gave minutes for every step, set against what they took. */
-export interface OwnRow {
-  family: string
-  harness: string
-  /** which words asked for the minutes (track.ts ESTIMATE_WORDS_VERSION) */
-  words: number
-  /** first runs of builds of five minutes or more that came to a clean end, and how many of them gave minutes */
-  builds: number
-  gave: number
-  /** what a run took over what its thread said: the middle, and the 10th and 90th point */
-  ratio: number
-  low: number
-  high: number
-  /** the share within twice as said either way, as said and after the host's level as it stood at the run's end */
-  within: number
-  corrected: number
-}
-
-export interface EtaReport {
-  days: number
-  own: OwnRow[]
-  /** the runs whose times the board kept and that finished in the window (a thread taken up again is two); null with none */
-  board: {
-    runs: number
-    /** the share done by the time first said, and by the time last said before the end */
-    heldFirst: number
-    heldLast: number
-    /** what a thread took from the first time said, over what that time allowed: the middle */
-    ratio: number
-  } | null
-  /** how often the host started, a day (`eta_boots`); null where nothing was kept over a day or more */
-  bootsPerDay: number | null
-}
-
 const DAY = 24 * 3_600_000
 const MIN = 60_000
 
-const point = (sorted: readonly number[], p: number): number => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : NaN)
-const share = (xs: readonly boolean[]): number => (xs.length ? xs.filter(Boolean).length / xs.length : NaN)
+/** A point of a sorted list, and a share of a list: null for an empty one (the wire carries no NaN). */
+const point = (sorted: readonly number[], p: number): number | null => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : null)
+const share = (xs: readonly boolean[]): number | null => (xs.length ? xs.filter(Boolean).length / xs.length : null)
 
 /** A read that answers nothing where the table is not there yet (a host from before it kept the record). Any other fault is the caller's to hear: a busy or damaged file is not "nothing kept". */
 function rows<T>(db: ReportDb, sql: string, ...params: (string | number)[]): T[] {
@@ -78,7 +49,7 @@ export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
     const key = `${r.family}\u0000${r.harness ?? ''}\u0000${r.words}`
     groups.set(key, [...(groups.get(key) ?? []), r])
   }
-  const own: OwnRow[] = [...groups.entries()]
+  const own: EtaReportOwn[] = [...groups.entries()]
     .map(([key, of]) => {
       const [family, harness, words] = key.split('\u0000')
       const gave = of.filter((r) => r.said !== null && r.said > 0)
@@ -120,8 +91,8 @@ export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
   const board = ended.length
     ? {
         runs: ended.length,
-        heldFirst: share(ended.map((e) => e.finish <= e.first)),
-        heldLast: share(ended.map((e) => e.finish <= e.last)),
+        heldFirst: share(ended.map((e) => e.finish <= e.first)) ?? 0,
+        heldLast: share(ended.map((e) => e.finish <= e.last)) ?? 0,
         ratio: point(allowed.map((e) => (e.finish - e.firstAt) / (e.first - e.firstAt)).sort((a, b) => a - b), 0.5)
       }
     : null
@@ -130,36 +101,4 @@ export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
   const kept = rows<{ at: number }>(db, `SELECT MIN(at) AS at FROM eta_boots`)[0]?.at
   const span = kept ? (now - Math.max(kept, since)) / DAY : 0
   return { days, own, board, bootsPerDay: span >= 1 ? boots.length / span : null }
-}
-
-const FAMILY: Record<string, string> = { opus: 'Opus', fable: 'Fable', gpt: 'GPT', sonnet: 'Sonnet', muse: 'Muse' }
-const HARNESS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', muse: 'Muse Code' }
-const times = (x: number): string => (x >= 10 ? x.toFixed(0) : x >= 1 ? x.toFixed(1) : x.toFixed(2))
-const inTen = (x: number): string => `${Math.round(x * 10)} times in 10`
-/** Which sentence asked for the minutes (track.ts ESTIMATE_WORDS_VERSION): a level is one wording's. */
-const wording = (words: number): string => (words <= 1 ? 'asked with the first wording' : words === 2 ? 'asked with the wording of 2026-12-07' : `asked with wording ${words}`)
-
-/** The report as the lines he reads: one a model, the board's, the restarts. Says so where nothing was kept. */
-export function reportWords(r: EtaReport): string[] {
-  const span = `the last ${r.days} days`
-  const lines: string[] = []
-  const gave = r.own.filter((o) => o.gave > 0)
-  if (!gave.length) lines.push(`Threads' own minutes, ${span}: no build that gave minutes for every step has finished.`)
-  for (const o of gave) {
-    const who = `${FAMILY[o.family] ?? o.family}${o.harness ? ` on ${HARNESS[o.harness] ?? o.harness}` : ''}`
-    const long =
-      o.ratio >= 0.95 && o.ratio <= 1.05
-        ? `ran as said (a run took ${times(o.ratio)} times what its thread said`
-        : o.ratio < 1
-          ? `ran ${times(1 / o.ratio)} times long (a run took ${times(o.ratio)} of what its thread said`
-          : `ran ${times(o.ratio)} times short (a run took ${times(o.ratio)} times what its thread said`
-    lines.push(
-      `Threads' own minutes, ${span}: ${who} ${long}, ${times(o.low)} to ${times(o.high)} for 8 in 10; ${o.gave} run${o.gave === 1 ? '' : 's'}). Within twice as said ${inTen(o.within)}; ${inTen(o.corrected)} after the host's correction. ${o.gave} of ${o.builds} builds gave minutes (${wording(o.words)}).`
-    )
-  }
-  for (const o of r.own.filter((x) => x.gave === 0)) lines.push(`${FAMILY[o.family] ?? o.family}${o.harness ? ` on ${HARNESS[o.harness] ?? o.harness}` : ''}: none of ${o.builds} builds gave minutes for every step (${wording(o.words)}).`)
-  if (r.board) lines.push(`The board's times, ${span}: ${r.board.runs} finished run${r.board.runs === 1 ? '' : 's'}. Done by the time first said ${inTen(r.board.heldFirst)}, by the time last said ${inTen(r.board.heldLast)}${Number.isFinite(r.board.ratio) ? `; in the middle a run took ${times(r.board.ratio)} times what the first time allowed` : ''}.`)
-  else lines.push(`The board's times, ${span}: no run with a kept time has finished.`)
-  if (r.bootsPerDay !== null) lines.push(`The host started ${times(r.bootsPerDay)} times a day.`)
-  return lines
 }

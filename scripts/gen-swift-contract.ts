@@ -36,6 +36,7 @@ import {
   EtaSchema,
   EtaStepSchema,
   EtaUsualResultSchema,
+  EtaReportResultSchema,
   EtaWaitSchema,
   ThreadEtaSchema,
   UsualSchema
@@ -413,6 +414,7 @@ export const SUBSET: SubsetEntry[] = [
   method('eta.get', EtaGetResultSchema),
   method('eta.board', EtaBoardResultSchema),
   method('eta.usual', EtaUsualResultSchema),
+  method('eta.report', EtaReportResultSchema),
   method('batch.setRules', BatchStateSchema),
   method('batch.stopStep', W.BatchStoppedSchema),
   method('batch.adopt', BatchAdoptResultSchema),

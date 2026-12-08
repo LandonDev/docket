@@ -217,6 +217,49 @@ export type EtaBoardResult = z.infer<typeof EtaBoardResultSchema>
 export const EtaUsualResultSchema = z.object({ usual: UsualSchema.nullable() })
 export type EtaUsualResult = z.infer<typeof EtaUsualResultSchema>
 
+/** One model's own minutes over a window of the report (`eta.report`): the builds that gave minutes for every step, set against what they took. */
+export const EtaReportOwnSchema = z.object({
+  family: z.string(),
+  harness: z.string(),
+  /** which words asked for the minutes (the host's ESTIMATE_WORDS_VERSION) */
+  words: z.number().int(),
+  /** first runs of builds of five minutes or more that came to a clean end, and how many of them gave minutes */
+  builds: z.number().int(),
+  gave: z.number().int(),
+  /** what a run took over what its thread said: the middle, and the 10th and 90th point; null where none gave minutes */
+  ratio: z.number().nullable(),
+  low: z.number().nullable(),
+  high: z.number().nullable(),
+  /** the share within twice as said either way, as said and after the host's level as it stood at the run's end */
+  within: z.number().nullable(),
+  corrected: z.number().nullable()
+})
+export type EtaReportOwn = z.infer<typeof EtaReportOwnSchema>
+
+/** How good the times were over the last `days` days, from what the host kept: numbers only (the reader says them: etaReportWords.ts). */
+export const EtaReportSchema = z.object({
+  days: z.number().int(),
+  own: z.array(EtaReportOwnSchema),
+  /** the runs whose times the board kept and that finished in the window (a thread taken up again is two); null with none */
+  board: z
+    .object({
+      runs: z.number().int(),
+      /** the share done by the time first said, and by the time last said before the end */
+      heldFirst: z.number(),
+      heldLast: z.number(),
+      /** what a run took from the first time said, over what that time allowed: the middle */
+      ratio: z.number().nullable()
+    })
+    .nullable(),
+  /** how often the host started, a day; null where nothing was kept over a day or more */
+  bootsPerDay: z.number().nullable()
+})
+export type EtaReport = z.infer<typeof EtaReportSchema>
+
+/** What `eta.report` answers: the last 7 days, then the last 30. */
+export const EtaReportResultSchema = z.object({ reports: z.array(EtaReportSchema) })
+export type EtaReportResult = z.infer<typeof EtaReportResultSchema>
+
 const request = <M extends string, P extends z.ZodType>(method: M, params: P) => z.object({ id: z.string(), method: z.literal(method), params })
 
 export const EtaRequestSchemas = [
@@ -227,6 +270,8 @@ export const EtaRequestSchemas = [
   // → EtaUsualResult: how long a thing of a known kind has been taking here: `gate`, `landing`, `review-round`,
   //   `step/<kind>` (a batch step), `command/<its first words>`.
   request('eta.usual', z.object({ kind: z.string().min(1).max(200) })),
+  // → EtaReportResult: how good this host's times have been, over 7 and 30 days (Settings, a computer's page).
+  request('eta.report', z.object({})),
   // The bridge's plan_threads (scripts/app-mcp-bridge.mjs): the same body as the claude tool.
   request(
     'app.planThreads',

@@ -208,6 +208,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'eta.get': 'link',
   'eta.board': 'link',
   'eta.usual': 'link',
+  'eta.report': 'link',
   'looks.get': 'link',
   'looks.list': 'link',
   'resources.list': 'link',

@@ -366,6 +366,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'eta.get': 'read',
   'eta.board': 'read',
   'eta.usual': 'read',
+  'eta.report': 'read',
   'batch.children': 'read',
   'batch.masters': 'read',
   'batch.setRules': 'operate',

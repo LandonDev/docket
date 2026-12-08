@@ -3116,6 +3116,10 @@ describe('the start, and a thread own minutes on the host', () => {
     r.db.exec(`DROP INDEX eta_runs_run; INSERT INTO eta_runs (session_id, ended_at, started_at, worked, type, family, batch, first, clean, tasks, words, steers, rounds) SELECT session_id, ended_at + 1, started_at, worked, type, family, batch, first, clean, tasks, words, steers, rounds FROM eta_runs WHERE session_id = 're'`)
     rig({}, r.db)
     expect((r.db.prepare(`SELECT count(*) AS n FROM eta_runs WHERE session_id = 're'`).get() as { n: number }).n).toBe(1)
+    // The host's read gives the report over 7 and 30 days, from what it kept.
+    const [week, month] = r.etas.report()
+    expect([week.days, month.days]).toEqual([7, 30])
+    expect(week.own.find((o) => o.harness === 'codex' && o.words === 2)).toMatchObject({ family: 'gpt', builds: 1, gave: 1, ratio: 2, within: 1, corrected: 1 })
     // And each start of the host is one row of the restart ledger.
     expect((r.db.prepare(`SELECT count(*) AS n FROM eta_boots`).get() as { n: number }).n).toBe(3)
     // The run is a first run of a batch thread of an hour: the start table has it. One of three minutes is in neither.

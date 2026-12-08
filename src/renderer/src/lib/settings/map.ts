@@ -219,6 +219,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("pc.jobs", "computer:*", "Access for each job's new threads", "Access for each job's new threads", "workspace", "box", ["Settings › Work › Access for each job's new threads"], "list"),
   e("pc.setup", "computer:*", "Set up from {mac}", "Accounts it was given", "computer", "box", ["Hosts › Computers"]),
   e("pc.setupRemove", "computer:*", "Set up from {mac}", "{mac}'s setup of it", "computer", "box", ["Hosts › Computers › Remove"], "act"),
+  e("pc.times", "computer:*", "Expected times", "Expected times", "computer", "host", [], "list"),
   e("pc.reach", "computer:*", "Advanced", "Let other devices reach {computer}", "computer", "host", ["Hosts › {computer} › Remote access"]),
   e("pc.port", "computer:*", "Advanced", "Port", "computer", "host", ["Hosts › {computer} › Port"]),
   e("pc.address", "computer:*", "Advanced", "Web address", "computer", "host", ["Hosts › {computer} › Public origin"]),

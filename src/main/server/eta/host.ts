@@ -9,8 +9,7 @@ import {
   type MetaEta,
   type PlannedThread,
   type ThreadEta,
-  type Usual
-} from '@shared/contract-eta'
+  type Usual, type EtaReport } from '@shared/contract-eta'
 import { clockWords, durationWords, etaLine, etaMoveWords, etaWords, moveCause, rangeWords, statusTimeClash } from '@shared/etaWords'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { earliest, moved, settle, threadEta, whyMoved, type Glance, type KnownWaits, type Shown, type Told } from './estimate'
@@ -20,6 +19,7 @@ import { ESTIMATE_MAX_MINUTES, kindOf, whoOf, type Who } from './kinds'
 import { classifyCommand, commandKey } from './commands'
 import { STEP_DEFAULT_MS, halfLifeOf, loadStretch, seedOperations } from './operations'
 import { setLikeLine } from './like'
+import { etaReport } from './report'
 import { leftOf, Model, phiInv, type Stats } from './model'
 import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, type OutlookChild, type OutlookInput } from './outlook'
 import { factsOf, learn, REPLAY_MIN_MS } from './replay'
@@ -52,6 +52,8 @@ export const LOOK_CHAIN_MS = 200
 export const TICK_SLOW_MS = 100
 /** The newest samples kept on disk; older ones have long been outweighed. */
 const SAMPLES_KEPT = 20_000
+/** The windows the report is made over, in days. */
+const REPORT_DAYS = [7, 30] as const
 /** The newest runs and host starts kept for the report (`eta_runs`, `eta_boots`). */
 const RUNS_KEPT = 20_000
 const BOOTS_KEPT = 2_000
@@ -2152,6 +2154,16 @@ export class Etas {
   /** A file under a checkout changed, or its tree moved: its next whole typecheck is the slow kind. The checkouts known are those a typecheck ran in. */
   private treeMoved(path: string): void {
     for (const dir of this.treeChanged.keys()) if (path === dir || path.startsWith(`${dir}/`)) this.treeChanged.set(dir, true)
+  }
+
+  /**
+   * How good this host's times have been (`eta.report`): the last 7 days, then the last 30, as numbers the reader
+   * says (report.ts, src/shared/etaReportWords.ts). A few indexed reads of what the host kept; asked when he opens
+   * a computer's page in Settings, never on a tick.
+   */
+  report(): EtaReport[] {
+    const now = this.now()
+    return REPORT_DAYS.map((days) => etaReport(this.deps.db, now, days))
   }
 
   /** How long a thing of a known kind has been taking (`eta.usual`); null until it has ended three times here, or for a kind nothing is known of. */

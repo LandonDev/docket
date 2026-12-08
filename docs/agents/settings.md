@@ -217,7 +217,9 @@ through `useSaved`.
   when last seen" from the last answer, kept in `docket.settings.workSeen`, or no state), opening the Work page at its
   switch (`work.on`), the switch's one home; Set up from this Mac for a computer set up with a link (`SetUpHere.tsx`:
   what it was given with Stop… or Start, then "This Mac's setup of it" with Remove…; its shape held while read, a
-  failure said with Retry); Advanced; On this Mac: What <computer> may do on this Mac (the sheet, opened only once the policy is read),
+  failure said with Retry); Expected times (`ExpectedTimes.tsx`, row `pc.times`: how good that computer's times have been, the lines
+  of `reportWords` for 7 then 30 days from one `eta.report` read as the page opens, bones while it is read, no section for a computer
+  that does not answer the method; docs/agents/etas.md "The report"); Advanced; On this Mac: What <computer> may do on this Mac (the sheet, opened only once the policy is read),
   Name (a field, `remote.environments.update`) and Addresses this Mac tries (`RoutesDialog`), held in their shape and
   said once with Retry on a failure ("This Mac did not answer."), and "This Mac's link to the box" with Forget… (asks first; this Mac drops its link and the
   computer still lets it in until removed there). At /ui the one computer is the one serving the page: no version and

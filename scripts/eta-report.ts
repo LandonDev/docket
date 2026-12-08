@@ -7,7 +7,8 @@
  * Run:  bun scripts/eta-report.ts [--db <docket.db>] [--days 7]
  */
 import { Database } from 'bun:sqlite'
-import { etaReport, reportWords } from '../src/main/server/eta/report'
+import { etaReport } from '../src/main/server/eta/report'
+import { reportWords } from '../src/shared/etaReportWords'
 
 const arg = (name: string, fallback: string): string => {
   const i = process.argv.indexOf(`--${name}`)
