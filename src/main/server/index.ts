@@ -1843,7 +1843,7 @@ export async function startServer(
     registry.onMeta((m) => sessions.onMeta(m))
     registry.onRemoved((ids) => void sessions.end(ids))
     // A removed thread's history goes at once, wired on its own: sessions.end also runs for an archive and an idle
-    // close, which keep it. A box thread's history on this Mac goes by its 30 days alone.
+    // close, which keep it. A box thread's history on this Mac goes by its 90 days alone.
     registry.onRemoved((ids) => {
       for (const id of ids) void history.remove(id)
     })

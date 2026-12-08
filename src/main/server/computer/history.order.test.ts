@@ -162,7 +162,7 @@ describe.each(['prune', 'switch off', 'delete', 'compaction'] satisfies Job[])('
         return
       }
       if (job === 'prune' && op === 'picture' && memory.length === 0) {
-        // the one case the prune may take the call: its end was 30 days ago and nothing of it was open or starting
+        // the one case the prune may take the call: its end was 90 days ago and nothing of it was open or starting
         // when the prune decided; then the whole history went, and its picture was never written
         expect(files).toEqual([])
         return

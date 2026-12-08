@@ -467,7 +467,7 @@ describe('removal, the switch and the prune', () => {
     expect(again.lines('t1')).toHaveLength(3)
   })
 
-  it('a history whose log was not written for 30 days goes; a newer one and one in flight stay', async () => {
+  it('a history whose log was not written for 90 days goes; a newer one and one in flight stay', async () => {
     const j = journal()
     for (const key of ['old', 'new', 'busy']) await j.history.begin(key, start()).end(end())
     j.history.begin('busy', start())
@@ -484,6 +484,17 @@ describe('removal, the switch and the prune', () => {
     await j.history.prune(Date.now())
     expect(readdirSync(j.root).sort()).toEqual(['busy', 'new'])
     expect(j.changes).toContainEqual({ key: 'old', gone: true })
+  })
+
+  it('keeps 90 days: a history last written 60 days ago stays', async () => {
+    expect(HISTORY_KEEP_MS).toBe(90 * 24 * 60 * 60 * 1000)
+    const j = journal()
+    await j.history.begin('t1', start()).end(end())
+    await j.history.close()
+    const sixtyDays = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000)
+    utimesSync(join(j.dir('t1'), 'log.jsonl'), sixtyDays, sixtyDays)
+    await j.history.prune(Date.now())
+    expect(readdirSync(j.root)).toEqual(['t1'])
   })
 })
 

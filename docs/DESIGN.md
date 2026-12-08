@@ -535,7 +535,7 @@ minute, 12-hour with AM/PM where it writes it so ("Landed 12:08 PM",
 "Finished 2:02 PM"), never a hand-padded "14:02"; `tabular-nums` where it
 sits in a column. Where a time can be another day's (the Computer
 section's group headings, its "As it was at" lines and a step's time in
-its facts: the journal keeps 30 days) it names its day, `dayTime`:
+its facts: the journal keeps 90 days) it names its day, `dayTime`:
 "2:02 PM" today, "Mon 2:02 PM" within the week, "Nov 3, 2:02 PM" before.
 A time he sets is a `TimeField` (components/ui/time-field.tsx), never
 `<Input type="time">`, which writes "06:00 PM" beside Chromium's clock

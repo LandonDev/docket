@@ -51,7 +51,7 @@ export const HISTORY_KEEP_LINES = 2_000
 /** How far past the bound a log may run inside one host run before it is written again. */
 export const HISTORY_COMPACT_SLACK = 200
 /** A history whose log was last written this long ago is removed. */
-export const HISTORY_KEEP_MS = 30 * 24 * 60 * 60 * 1000
+export const HISTORY_KEEP_MS = 90 * 24 * 60 * 60 * 1000
 export const HISTORY_PRUNE_EVERY_MS = 24 * 60 * 60 * 1000
 /** Calls a read answers: the newest, or the ones under `before`. */
 export const HISTORY_PAGE = 200
@@ -478,7 +478,7 @@ export class ComputerHistory {
     }
   }
 
-  /** Histories whose log was last written 30 days ago go; one with a call in flight stays. */
+  /** Histories whose log was last written 90 days ago go; one with a call in flight stays. */
   async prune(now = this.now()): Promise<void> {
     const old = async (dir: string): Promise<boolean> => {
       const info = (await stat(join(dir, 'log.jsonl')).catch(() => null)) ?? (await stat(dir).catch(() => null))

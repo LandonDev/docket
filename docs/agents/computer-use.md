@@ -136,7 +136,7 @@ The service uses physical pixels for window geometry and input at every Windows 
   thread, or a moved epoch. A write that fails is logged once and dropped:
   the journal changes no answer. The newest 400 calls of a thread keep
   their picture and text; a log past 2,000 calls is written again with
-  its newest when it is loaded; a history not written for 30 days goes at
+  its newest when it is loaded; a history not written for 90 days goes at
   boot and daily; a Mac thread's goes when the thread is removed. `fsMedia` and
   the path fence refuse every path under the history root, so the one way
   to a picture the app serves is the `local` read (the fence also refuses
