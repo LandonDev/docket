@@ -443,8 +443,10 @@ this is the short one.
   release-N tagged" or "FAILED on <head> at …" with the log tail) once the gating is
   released; a call while the batch's steps run answers where they stand
   (`runWords`) and starts nothing. It fetches origin first when a far
-  thread landed, and tags only the head its gate judged (a branch landed
-  between: nothing tagged, call it again). A landing while the end runs
+  thread landed, and tags only the head its gate judged: the gate and its
+  release are one turn at the queue, so no landing goes between them, and a
+  head moved from outside the queue sends the gate round again by itself
+  (twice at most, then the report says so). A landing while the end runs
   makes the end give way to the cycle it armed (`landedLate`,
   `deferForLanding`), as a hold does. `deploy_watch` (master only, code
   scope) does the same for a box deploy the master started outside the

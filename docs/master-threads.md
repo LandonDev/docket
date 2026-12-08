@@ -560,7 +560,11 @@ and judges whatever is there. A branch another host held, and the plain
 merge the end falls back to, take a turn of their own at the queue, so no
 batch's end moves the checkout under another batch's gate or release. The
 end waits for a thread's landing that is still out before it calls the
-batch done (one that lands arms the next cycle). An each-landing step waits
+batch done, and looks again after it archived (one that lands arms the
+next cycle). A publish ships the commit its release left (read in the
+release's own turn, `StoredBatch.released`): a landing that waited behind
+the release and moved the branch since sends the gate and the release
+round again first, so nothing is published that no gate judged. An each-landing step waits
 its turn behind a release like anything else. Left as it was: a push that
 reaches origin alone from another host between the gate and the release's
 own push (the release script's part). The call does not

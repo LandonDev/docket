@@ -39,7 +39,7 @@ import { STALE_WATCH_MS } from '@shared/watch'
 import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
 import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, NEEDS_YOU_TOOL_NAME, logTail } from '@shared/gate'
 import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, redProofsNotice } from '@shared/releasePhases'
-import { gateQueue, Kept, type GateQueue, type GateWait } from './gateQueue'
+import { gateQueue, Kept, LeftQueue, type GateQueue, type GateWait } from './gateQueue'
 import { runGateStep, type GateRunResult } from './gateRun'
 import { commandShell, posixShell, shellLine, type ShellSpec } from './loginShell'
 import { adoptTree, killTree, treeSpawnOptions } from './procTree'
@@ -146,6 +146,8 @@ export const stepRunKey = (masterId: string, stepId: string): string => `${maste
 export const MOVED_ROUNDS = 2
 /** How often the end looks again while a thread's landing is still out. */
 const FLIGHT_POLL_MS = 250
+/** A held branch withdrawn while its merge waited its turn at the queue. */
+class HoldGone extends Error {}
 
 /** Whether a thread of this type lands a branch of its own: the land step
  *  counts these; a planning thread has no branch, a chat or research
@@ -229,6 +231,8 @@ export interface StoredBatch {
   holds: Record<string, HeldLanding>
   /** the release this cycle cut: "1.0.N" */
   version: string | null
+  /** the branch's head as that release left it, read in the release's own turn at the queue: what a publish ships */
+  released?: string
   /** the ref the deploy trigger was fired with, until the step closes */
   deployRef: string | null
   /** the id that deploy was asked for under, written with deployRef before the trigger fires: its follower closes on that deploy's statuses alone */
@@ -1840,24 +1844,41 @@ export class Batches {
             row.holds[id] = h
             this.save(row)
           }
-          this.merging.add(`${master.id}\0${id}`)
+          const key = `${master.id}\0${id}`
           try {
             // A merge that moves the project branch takes its turn at the queue like any landing, so it cannot move the
             // checkout under another batch's gate or release (`landHeld` takes its own turn).
+            // Until its turn comes the hold can still be withdrawn (his Stop, the thread taken out): read again then.
             const held = h
-            const turn = <T>(fn: () => Promise<T>): Promise<T> => this.queue.run(`land ${held.branch}`, fn, undefined, undefined, undefined, undefined, { what: 'land' })
+            const turn = <T>(fn: () => Promise<T>): Promise<T> =>
+              this.queue.run(
+                `land ${held.branch}`,
+                () => {
+                  if (row.holds[id] !== held) throw new HoldGone()
+                  this.merging.add(key)
+                  return fn()
+                },
+                undefined,
+                undefined,
+                this.closing.signal,
+                undefined,
+                { what: 'land' }
+              )
+            if (!h.host && this.deps.landHeld && thread) this.merging.add(key)
             result = h.host
               ? await turn(() => this.mergeFromOrigin(project.cwd, held.branch, held.target, held.push, held.head, this.closing.signal))
               : this.deps.landHeld && thread
                 ? await this.deps.landHeld(thread, { ...h, head: h.head }, { checked, rebased, signal: this.closing.signal })
                 : await turn(() => this.merge(held.cwd, held.branch, held.target, held.push, held.head))
           } finally {
-            this.merging.delete(`${master.id}\0${id}`)
+            this.merging.delete(key)
           }
         } catch (err) {
           // The host closing (this engine, or the landing's own close before it): no merge failed. The land step stays
           // running, so the next boot runs the end again, and a merge is safe to make twice.
-          if (this.disposed || err instanceof ShuttingDown) return
+          if (this.disposed || err instanceof ShuttingDown || err instanceof LeftQueue) return
+          // Withdrawn while it waited its turn: no longer the batch's to land.
+          if (err instanceof HoldGone) continue
           const why = err instanceof Error ? err.message : String(err)
           this.logLine(row, land, `✗ ${h.branch}: ${why}`)
           out.push({ branch: h.branch, why })
@@ -2092,6 +2113,8 @@ export class Batches {
           // publish or deploy after it takes the existing v1.0.N.
           const out = releaseOutcome(release.log)
           row.version = out ? versionOf(out.tag) : null
+          if (release.tip) row.released = release.tip
+          else delete row.released
           this.save(row)
           break
         }
@@ -2113,10 +2136,19 @@ export class Batches {
             this.fail(master, row, spec.id, `The batch's publish cannot run: ${err instanceof Error ? err.message : String(err)}`)
             return 'failed'
           }
-          const sha = await this.revParse(project.cwd, target!)
+          const now = await this.revParse(project.cwd, target!)
           if (this.disposed) return 'failed'
           // Held while the head was read: the publish would ship a commit that lacks the branch.
           if (this.deferForLanding(row)) return 'deferred'
+          // A landing that waited behind the release has moved the branch since: the gate did not judge that head.
+          // The gate and the release go again on it (the same rounds as a moved head), and the publish ships what
+          // they pass; with no round left, the publish names the release's own commit, which the Mac checks.
+          if (row.released && now !== row.released && gateAt >= 0 && specs[gateAt + 1]?.kind === 'release' && rounds < MOVED_ROUNDS) {
+            rounds++
+            i = gateAt - 1
+            continue
+          }
+          const sha = row.released ?? now
           this.begin(row, spec.id, `v${row.version} on ${mac === 'this Mac' ? 'this Mac' : 'the Mac'}`)
           const phases = new PhaseTracker(PUBLISH_PHASES)
           this.progress(row, spec.id, { done: 0, total: PUBLISH_PHASES.length, label: 'pulling' })
@@ -2331,14 +2363,20 @@ export class Batches {
   }
 
   /** `then`: the done row and the wake, the children archived when asked. */
+  /** Waits while a thread of the batch has a landing out on this host; false when the engine closed meanwhile. */
+  private async landingsEnd(row: StoredBatch): Promise<boolean> {
+    while (batchChildren(this.deps.registry, row.masterId).some((s) => this.deps.landing?.(s.id))) {
+      await new Promise((r) => setTimeout(r, FLIGHT_POLL_MS))
+      if (this.disposed) return false
+    }
+    return !this.disposed
+  }
+
   private async thenPhase(master: SessionMeta, row: StoredBatch): Promise<void> {
     if (this.disposed) return
     // A thread of the batch whose landing is still out (it waited its turn behind the gate and the release): the
     // batch is not done until that landing has ended; one that landed arms the next cycle (below).
-    while (batchChildren(this.deps.registry, row.masterId).some((s) => this.deps.landing?.(s.id))) {
-      await new Promise((r) => setTimeout(r, FLIGHT_POLL_MS))
-      if (this.disposed) return
-    }
+    if (!(await this.landingsEnd(row))) return
     // A branch held while the last step ran: the batch is not done, and its thread is not archived with its hold out.
     if (this.deferForLanding(row)) return
     const outcome = (s: BatchStep): string | null => {
@@ -2377,6 +2415,8 @@ export class Batches {
         if (this.disposed || this.deferForLanding(row)) return
       }
     }
+    // A landing that began while the done threads were archived: the batch is still not done.
+    if (!(await this.landingsEnd(row)) || this.deferForLanding(row)) return
     row.finishedAt = this.now()
     delete row.afterDeploy
     this.save(row)
@@ -2760,7 +2800,7 @@ export class Batches {
       keep?: Kept
       follow?: Kept
     }
-  ): Promise<{ ok: boolean; log: string; ms: number; waited: string; deferred?: true; head?: string; moved?: string; off?: string; advanced?: true }> {
+  ): Promise<{ ok: boolean; log: string; ms: number; waited: string; deferred?: true; head?: string; moved?: string; off?: string; advanced?: true; tip?: string }> {
     const id = spec.id
     const kind = spec.kind as 'gate' | 'release'
     const started = this.now()
@@ -2780,6 +2820,8 @@ export class Batches {
     let off: string | undefined
     /** a gate whose branch gained a commit while it ran */
     let advanced = false
+    /** a release: the branch's head once it ran */
+    let tip = ''
     const result = await this.queue.run(
       `${spec.name} ${master.title}`,
       async () => {
@@ -2843,6 +2885,8 @@ export class Batches {
           // Still on the branch, at another commit: the branch moved under the gate, it was not switched away.
           if (now === opts.branch && at && at !== head) advanced = true
         }
+        // The branch as the release left it, read before the line moves on: a landing behind it comes after this.
+        if (kind === 'release' && ran.ok) tip = await this.revParse(opts.cwd, opts.branch).catch(() => '')
         return ran
       },
       (w) => {
@@ -2890,7 +2934,7 @@ export class Batches {
           : failure!
     this.end(row, id, result.ok ? 'passed' : 'failed', detail)
     this.save(row)
-    return { ...result, waited, ...(head ? { head } : {}) }
+    return { ...result, waited, ...(head ? { head } : {}), ...(tip ? { tip } : {}) }
   }
 
   /** A shell step on the queue: `run` through the login shell in its cwd

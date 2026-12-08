@@ -3915,6 +3915,27 @@ describe('Batches: batch_gate and the head it judged (R1-O1, R1-O2, R1-O11)', ()
     expect(w.reports.find((r) => r.text.includes('The batch is done'))!.text).toContain('2 of 2 landed')
   })
 
+  it("a publish ships the commit its release left, and a landing that moved master since sends the gate and the release round first", async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm', status: 'idle' })] })
+    w.registry.hasCompletedTurn = () => true
+    // master: h1 at the gate and the release; the release leaves r1 (its own read in its turn); a landing behind
+    // it then moves master to x1 before the publish reads; the second release leaves r2.
+    let reads = ['h1aaaaaaaaaa']
+    let releases = 0
+    w.setOutcome((o) => {
+      if (o.step === 'release') reads = ++releases === 1 ? ['r1bbbbbbbbbb', 'x1cccccccccc'] : ['r2dddddddddd']
+      return {}
+    })
+    const b = w.make({ revParse: async () => (reads.length > 1 ? reads.shift()! : reads[0]) })
+    b.attach()
+    b.setRules('m', { steps: [S.land, S.gate, S.release, S.publish] })
+    b.landed(w.landed('a'))
+    await until(() => w.publish.calls.length === 1)
+    // The gate and the release went again on the head the landing left, and the publish names what THAT release left.
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release', 'gate', 'release'])
+    expect(w.publish.calls[0].args.sha).toBe('r2dddddddddd')
+  })
+
   it('master moved between the gate and the release, from outside the queue: the gate goes again on the new head by itself and that head is tagged', async () => {
     const w = world()
     // The gate's checkout is at the head it read; a commit made by hand moves master to h2 before the release's turn.
