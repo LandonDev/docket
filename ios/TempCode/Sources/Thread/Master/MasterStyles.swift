@@ -44,6 +44,9 @@ enum MasterLayout {
     /// How many lines a thread's own status may take beside its time column: the column narrows the sentence, and a
     /// status of the cap's hundred characters is still whole.
     static let postedLines = 4
+    /// The longest his Stop of a step holds the board still while its process ends; a step that stops sooner, or a
+    /// refusal, lets go at once.
+    static let stopGrace: Duration = .seconds(60)
     /// How long a moved time must hold still before Working, sorted by finish, is ordered again.
     static let orderSettle: Duration = .milliseconds(400)
     /// The board's head: 14 pt over the sentence, 6 pt to its quiet line, 10 pt under that. More room over it than
@@ -55,6 +58,122 @@ enum MasterLayout {
     static let updateLines = 3
     /// What the heading that stays at the list's top covers of it: a row under it cannot be read.
     static let stickyHeading: CGFloat = 32
+}
+
+// MARK: - motion when something changes while he looks
+
+private struct BoardMotionKey: EnvironmentKey {
+    static let defaultValue: BoardFeed? = nil
+}
+
+extension EnvironmentValues {
+    /// The board whose changes may move, for the views under it to ask at the moment a change reaches them
+    /// (`BoardFeed.live`, `BoardLive`; docs/IOS-DESIGN.md "Master: the batch is the hero", "Motion"). The answer is
+    /// never handed down as a value: a view drawn again by a change of its own would read one as old as its
+    /// parent's last draw. nil off the board: nothing there moves for a change.
+    var boardMotion: BoardFeed? {
+        get { self[BoardMotionKey.self] }
+        set { self[BoardMotionKey.self] = newValue }
+    }
+}
+
+/// A time or a line that changed in place: the new words fade in over `Motion.crossFade` and nothing travels. It
+/// is the words' opacity alone, a pulse from clear to whole: no animation is set on the subtree, so a line that
+/// wraps differently, a clock or a tally beside it takes its new place at once. Only for a change that arrived by
+/// itself (`BoardFeed.live`, asked as the change reaches the view); `value` is what the host said (a finish's
+/// time, a line's words), never the words drawn from it, so a clock's own tick is no change and never fades.
+private struct LiveFade<Value: Equatable>: ViewModifier {
+    let value: Value
+    @Environment(\.boardMotion) private var board
+    /// Bumped at each live change: one pulse a bump, and nothing between.
+    @State private var pulse = 0
+
+    private enum Phase { case rest, clear, whole }
+
+    func body(content: Content) -> some View {
+        content
+            .phaseAnimator([Phase.rest, .clear, .whole], trigger: pulse) { view, phase in
+                view.opacity(phase == .clear ? 0 : 1)
+            } animation: { phase in
+                phase == .whole ? Motion.crossFade : nil
+            }
+            .onChange(of: value) {
+                if board?.live() == true { pulse &+= 1 }
+            }
+    }
+}
+
+extension View {
+    func liveFade(_ value: some Equatable) -> some View {
+        modifier(LiveFade(value: value))
+    }
+}
+
+/// The entrance of the update the head held as it joins Updates: the head's own fade up (`Motion.rowAppear`, 4 pt;
+/// under reduced motion the fade alone), with no wash, since he saw it arrive in the head. `active`: the row was
+/// made by a live arrival; any other row is whole from its first frame. A row made for an arrival that he scrolls
+/// to only later comes in still.
+struct ArrivalRise: ViewModifier {
+    let active: Bool
+    @State private var shown: Bool
+    @State private var born = Date()
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    init(active: Bool) {
+        self.active = active
+        _shown = State(initialValue: !active)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown || reduced ? 0 : Motion.travel)
+            .onAppear {
+                guard !shown else { return }
+                if Date().timeIntervalSince(born) < MotionValues.base {
+                    withAnimation(Motion.rowAppear) { shown = true }
+                } else {
+                    shown = true
+                }
+            }
+    }
+}
+
+/// The arrival mark: a soft wash of a row's own pressed fill behind what has just arrived, which stands
+/// `Motion.arrivalHold` and then fades by itself, so his eye finds the change a second later. No glow, no colour,
+/// no badge; the one wash on the board. `arrivals` is bumped at each arrival; a second one while the wash stands
+/// starts its hold again. It ends by itself and leaves nothing running.
+struct ArrivalWash: ViewModifier {
+    let arrivals: Int
+    @State private var on = false
+    /// The arrival the wash now stands for.
+    @State private var current = 0
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if on {
+                    Surface.press
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .task(id: arrivals) {
+                guard arrivals > 0, arrivals != current else { return }
+                let mine = arrivals
+                current = mine
+                on = true
+                try? await Task.sleep(for: Motion.arrivalHold)
+                // A newer arrival keeps the wash; this one's hold is over, or the head left the screen.
+                guard current == mine else { return }
+                if Task.isCancelled {
+                    on = false
+                } else {
+                    withAnimation(Motion.arrivalFade) { on = false }
+                }
+            }
+    }
 }
 
 /// A step's state in the mark column, the desktop's status table: a check

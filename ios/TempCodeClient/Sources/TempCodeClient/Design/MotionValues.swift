@@ -143,6 +143,10 @@ public enum MotionValues {
     public static let foldHold: Double = 0.6
     /// `COPIED_MS`: a Copy's check.
     public static let copied: Double = 1.2
+    /// `WRITTEN.holdMs`: an arrival's wash stands this long, to be found a second after the change.
+    public static let writtenHold: Double = 1.6
+    /// `WRITTEN.fadeMs`: then it fades by itself.
+    public static let writtenFade: Double = 0.6
 
     // MARK: Loops (SHIMMER, MARK, SPINNER_TURN)
 

@@ -47,6 +47,11 @@
  *   POST /notes { sessionId, text }      → writes a thread's notes.md (the `notes` push follows)
  *   POST /night-seen            → puts his seen mark on "Ship the offline mode" back at eight hours ago (the board
  *                                 set, before each launch: the phone's own look moves it)
+ *   POST /night-live { sessionId?, text?, shift? }  → a change that arrives by itself while the board is open (the
+ *                                 board set's motion proof): `text` is posted as that thread's status through
+ *                                 post_status's own path (the master's when no thread is named: the head's new
+ *                                 update); `shift` adds minutes to that thread's seeded finish, which its next
+ *                                 digest carries (post a status with it, and its row's "Done by" moves)
  *   POST /work-held { rows }   → writes held acts into the hold as it writes them (milestone 46's work set; a row's
  *                                 `outcomeUnknown: true` marks a failed send that may have gone);
  *                                 `forms` and `dashboards` write the rows behind a form's and a dashboard's item, and
@@ -1664,11 +1669,14 @@ const nightEta = (now: number, inMin: number, extra: Partial<ThreadEta> = {}): T
   const at = now + inMin * MIN
   return { at, low: Math.max(now, at - 10 * MIN), high: at + 15 * MIN, asOf: now, basis: { from: 'history', samples: 8 }, ...extra }
 }
+// Minutes added to a thread's seeded finish while the server runs (`POST /night-live { shift }`).
+const nightShift = new Map<string, number>()
+const shifted = (id: string, inMin: number): number => inMin + (nightShift.get(id) ?? 0)
 const nightTimes = (now: number): Map<string, ThreadEta | null> =>
   new Map<string, ThreadEta | null>([
-    [NIGHT_WRITES, nightEta(now, 40, { basis: { from: 'estimates', samples: 6, ratio: 1.2 }, step: { name: 'Replay queued writes', at: now + 25 * MIN } })],
-    [NIGHT_IPAD, nightEta(now, 55, { slip: 20 * MIN, step: { name: 'Rotation', at: now + 30 * MIN } })],
-    [NIGHT_SEARCH, nightEta(now, 35)],
+    [NIGHT_WRITES, nightEta(now, shifted(NIGHT_WRITES, 40), { basis: { from: 'estimates', samples: 6, ratio: 1.2 }, step: { name: 'Replay queued writes', at: now + 25 * MIN } })],
+    [NIGHT_IPAD, nightEta(now, shifted(NIGHT_IPAD, 55), { slip: 20 * MIN, step: { name: 'Rotation', at: now + 30 * MIN } })],
+    [NIGHT_SEARCH, nightEta(now, shifted(NIGHT_SEARCH, 35))],
     [NIGHT_CONFLICT, nightEta(now, 50, { basis: { from: 'history', samples: 8, waits: [{ kind: 'gate-queue', ms: 20 * MIN, ahead: 2 }] } })],
     [NIGHT_SYNC_LOG, nightEta(now, 85, { startAt: now + 40 * MIN })],
     ['ios-night-held-sizes', nightEta(now, 30)],
@@ -2989,6 +2997,15 @@ const control = createServer((req, res) => {
       // The board set: his seen mark on "Ship the offline mode" back at eight hours ago, before each launch.
       case '/night-seen':
         return answer(200, seedNightSeen())
+      // The board set's motion proof: a status posted, a finish moved, while the phone's board is open.
+      case '/night-live': {
+        const id = String(body.sessionId ?? THREAD_NIGHT)
+        const meta = server.registry.get(id)
+        if (!meta) return answer(404, { error: `no thread ${id}` })
+        if (typeof body.shift === 'number') nightShift.set(id, body.shift)
+        const posted = typeof body.text === 'string' ? appPostStatus(server.registry, meta, { status: body.text }) : null
+        return answer(200, { posted, shift: nightShift.get(id) ?? 0 })
+      }
       case '/notes': {
         const doc = server.registry.notes.write(String(body.sessionId ?? THREAD_NOTES_FIVE), String(body.text ?? ''))
         return answer(200, { updatedAt: doc.updatedAt })

@@ -42,6 +42,7 @@ struct BoardThreadRow: View {
     /// When he last looked at the board (the drawn mark's); nil on a host that keeps no mark.
     var lookedAt: Int?
     @State private var failure: String?
+    @Environment(\.boardMotion) private var board
 
     var body: some View {
         let row = placed.row
@@ -57,7 +58,7 @@ struct BoardThreadRow: View {
         let press: (title: String, action: () -> Void)? = verb.map { verb in (title: verb.rawValue, action: { act(verb) }) }
         let label = Group {
             if dense {
-                DenseRowLabel(row: row, group: placed.group, cause: [line.detail, fact?.text ?? ""].filter { !$0.isEmpty }.joined(separator: ", "), clock: clock, due: due != nil, fresh: fresh)
+                DenseRowLabel(row: row, group: placed.group, cause: [line.detail, fact?.text ?? ""].filter { !$0.isEmpty }.joined(separator: ", "), clock: clock, due: due != nil, dueAt: placed.digest?.eta?.at ?? 0, fresh: fresh)
             } else {
                 LiveRowLabel(
                     row: row,
@@ -67,6 +68,7 @@ struct BoardThreadRow: View {
                     clock: clock,
                     // A finish reads in `foreground`; one whose command has gone quiet stays muted, so two signals on a row do not disagree.
                     due: due != nil && fact?.warn != true,
+                    dueAt: placed.digest?.eta?.at ?? 0,
                     timed: due != nil,
                     fact: fact,
                     when: when,
@@ -120,6 +122,9 @@ struct BoardThreadRow: View {
         guard let client else { return }
         let id = placed.row.sessionId
         Task {
+            // What the answer changes is his own act: the row takes its new place at once.
+            board?.asking()
+            defer { board?.answered() }
             do {
                 switch verb {
                 case .start: try await client.start(id)
@@ -221,6 +226,11 @@ private struct UnderWords: ViewModifier {
     }
 }
 
+/// The phases of a status line's fade: at rest, clear for an instant, whole again.
+private enum WordsPhase: CaseIterable {
+    case rest, clear, whole
+}
+
 /// A live row: the type glyph and the title with its clock, then the status
 /// mark and its line, and its one verb at the row's end.
 private struct LiveRowLabel: View {
@@ -232,6 +242,9 @@ private struct LiveRowLabel: View {
     let clock: String
     /// The clock is the row's finish: said in `foreground`.
     var due = false
+    /// The host's time for the row's finish, 0 with none, whether or not the clock shows it: what a fade of the
+    /// clock answers to. A finish that only passed, or a tick that rounds it anew, is no change of it.
+    var dueAt = 0
     /// The row stands under "Done by": its clock keeps its column even with no time, so the model never stands
     /// under that word.
     var timed = false
@@ -251,6 +264,9 @@ private struct LiveRowLabel: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .caption) private var clockColumn = MasterLayout.clockColumn
     @ScaledMetric(relativeTo: .caption) private var whenColumn = MasterLayout.timeColumn
+    @Environment(\.boardMotion) private var board
+    /// Bumped when the line's words change by themselves while he looks: one fade of the words a bump.
+    @State private var wordsPulse = 0
 
     /// A line's glyph sits on its one line of text; where the text may wrap (an accessibility size), at its top.
     private var lineAlignment: VerticalAlignment { typeSize.isAccessibilitySize ? .top : .center }
@@ -268,7 +284,14 @@ private struct LiveRowLabel: View {
                 HStack(alignment: .top, spacing: Layout.rowGap) {
                     Lead { AgentStatusMark(status: markStatus(line.state), weight: .medium) }
                         .padding(.top, MasterLayout.lineGap)
-                    statusLine
+                    // The fade's phases stand above the line's layouts, so a line that changes its layout with its
+                    // words (a first status, which gains its time column) fades as any other: clear at once, then
+                    // whole over `crossFade`. Opacity is all a phase changes, and only the sentence takes it.
+                    PhaseAnimator(WordsPhase.allCases, trigger: wordsPulse) { phase in
+                        statusLine(wordsOpacity: phase == .clear ? 0 : 1)
+                    } animation: { phase in
+                        phase == .whole ? Motion.crossFade : nil
+                    }
                 }
                 if !thumbs.isEmpty, let client {
                     LookStrip(client: client, thumbs: thumbs)
@@ -292,6 +315,10 @@ private struct LiveRowLabel: View {
         .padding(.vertical, Layout.rowVertical)
         .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
         .contentShape(Rectangle())
+        // The line's words changed by themselves while he looks: one fade of the words (`statusLine`).
+        .onChange(of: line.plain) {
+            if board?.live() == true { wordsPulse &+= 1 }
+        }
     }
 
     private var title: some View {
@@ -305,6 +332,9 @@ private struct LiveRowLabel: View {
             Text(clock)
                 .textStep(.stamp, tint: due ? Ink.foreground : nil)
                 .lineLimit(1)
+                // A finish that moved fades in place, by the host's time for it; a tick that only rounds it again,
+                // and an elapsed clock, never do.
+                .liveFade(dueAt)
                 .frame(minWidth: timed && !typeSize.isAccessibilitySize ? clockColumn : nil, alignment: .trailing)
                 .accessibilityLabel(due ? "\(MasterBoard.doneBy) \(clock)" : clock)
         } else if timed, !typeSize.isAccessibilitySize {
@@ -375,14 +405,17 @@ private struct LiveRowLabel: View {
     /// it does not (a phone). A count or a sign of life belongs to the line
     /// of what the thread runs and is one comma sentence with it; such a
     /// line has no time before it.
-    private var statusLine: some View {
+    private func statusLine(wordsOpacity: Double) -> some View {
         let ink: Color = line.toned ? (line.state == .failed ? Tint.destructiveText : Ink.foreground) : newLine ? Ink.foreground : Ink.muted
         let detail = Text(line.detail).font(TextStep.meta.font).foregroundStyle(ink)
         let lead = Text(line.word ?? line.state.word).font(TextStep.meta.font.weight(.medium)).foregroundStyle(line.state == .failed ? Tint.destructiveText : Ink.muted)
         let stated: Text = line.word != nil ? (line.detail.isEmpty ? lead : Text("\(lead) \(detail)")) : (line.detail.isEmpty ? lead : detail)
         let run = fact.flatMap { $0.run ? $0 : nil }
         // What it runs and its count are two facts of a kind: one sentence.
-        let words: Text = run.map { Text("\(stated)\(Text(", \($0.text)").font(TextStep.meta.font).foregroundStyle(Ink.muted))") } ?? stated
+        let sentence: Text = run.map { Text("\(stated)\(Text(", \($0.text)").font(TextStep.meta.font).foregroundStyle(Ink.muted))") } ?? stated
+        // A line that changed while he looks fades in place: its words alone, never the time, the tally or the
+        // fact beside them.
+        let words = sentence.opacity(wordsOpacity)
         let large = typeSize.isAccessibilitySize
         // At an accessibility size the fact stands under the row's clock, with the title (`titleLine`).
         let apart = large ? nil : apartFact
@@ -429,7 +462,7 @@ private struct LiveRowLabel: View {
 
     /// The thread's own status: its time, then its sentence, and the row's fact apart from both.
     @ViewBuilder
-    private func posted(_ words: Text, when: String, apart: MasterBoard.RowFact?, large: Bool) -> some View {
+    private func posted(_ words: some View, when: String, apart: MasterBoard.RowFact?, large: Bool) -> some View {
         // Muted whatever the sentence's ink, never wrapped: it is when, not what.
         let time = Text(when).textStep(.stamp).lineLimit(1)
         if large {
@@ -498,6 +531,8 @@ private struct DenseRowLabel: View {
     let clock: String
     /// The clock is the row's finish, under "Done by": said in `foreground`.
     var due = false
+    /// The host's time for that finish, 0 with none.
+    var dueAt = 0
     let fresh: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -584,6 +619,7 @@ private struct DenseRowLabel: View {
         Text(clock)
             .textStep(.stamp, tint: due ? Ink.foreground : nil)
             .lineLimit(1)
+            .liveFade(dueAt)
             .accessibilityLabel(due && !clock.isEmpty ? "\(MasterBoard.doneBy) \(clock)" : clock)
     }
 }
@@ -667,6 +703,7 @@ struct BoardComingRow: View {
             Text(due)
                 .textStep(.stamp, tint: Ink.foreground)
                 .lineLimit(1)
+                .liveFade(coming.eta?.at ?? 0)
                 .accessibilityLabel("\(MasterBoard.doneBy) \(due)")
         }
     }
@@ -836,6 +873,8 @@ struct BoardStepRow: View {
     let onRunAgain: () -> Void
     /// Under a heading that says "Done by": the step's finish ("" with none), in place of how long it has run.
     var due: String?
+    /// The host's time for that finish: what a fade of it answers to.
+    var dueAt: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var markHeight = Layout.markWidth
@@ -869,6 +908,7 @@ struct BoardStepRow: View {
                                         Text(due)
                                             .textStep(.stamp, tint: Ink.foreground)
                                             .lineLimit(1)
+                                            .liveFade(dueAt ?? 0)
                                             .accessibilityLabel("\(MasterBoard.doneBy) \(due)")
                                     }
                                 } else if !failed, let since = step.startedAt {
@@ -982,6 +1022,7 @@ private struct RowActions: ViewModifier {
     /// The thread is in a review and his key may tell the master: End review and land sends these words.
     var review: ((String) -> Void)?
     @Environment(AppModel.self) private var app
+    @Environment(\.boardMotion) private var board
     @State private var failure: String?
 
     func body(content: Content) -> some View {
@@ -1008,7 +1049,11 @@ private struct RowActions: ViewModifier {
                         // A thread a limit holds has that limit's press for itself: its host moves it, not the master.
                         ForEach(limitPresses(meta), id: \.self) { press in
                             Button {
-                                Task { await LimitPresses.run(press, [LimitStrip.Target(environmentId: nil, sessionId: meta.id, title: meta.title)], home: client, registry: app.registry) }
+                                Task {
+                                    board?.asking()
+                                    await LimitPresses.run(press, [LimitStrip.Target(environmentId: nil, sessionId: meta.id, title: meta.title)], home: client, registry: app.registry)
+                                    board?.answered()
+                                }
                             } label: {
                                 Label(LimitStrip.pressLabel(press, count: 1), icon: .play)
                             }
@@ -1040,6 +1085,8 @@ private struct RowActions: ViewModifier {
 
     private func act(_ body: @escaping () async throws -> Void) {
         Task {
+            board?.asking()
+            defer { board?.answered() }
             do {
                 try await body()
             } catch {

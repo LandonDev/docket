@@ -31,8 +31,17 @@ public final class BoardTimelineReader {
     @ObservationIgnored private var drawn: Int?
     /// The timeline is off screen: no read asks the host until the next call for one.
     @ObservationIgnored private var resting = false
+    /// Bumped by `owe`: a read of the newest page pays a debt only when it was asked after the debt was made.
+    @ObservationIgnored private var debt = 0
+    /// Called when a read of the newest page asked since the last `owe` has answered and been laid in, whoever
+    /// ran it: a call of its own, or one queued behind an older-pages read.
+    @ObservationIgnored public var onCaughtUp: (() -> Void)?
 
     public init() {}
+
+    /// The newest page must be read again before the timeline is caught up (the host back in reach, the board back
+    /// in front): a read already out when this is called does not count.
+    public func owe() { debt &+= 1 }
 
     /// The board draws its split from `mark` now: the pages reach back to it, starting with the next read.
     public func drawFrom(_ mark: Int?) { drawn = mark }
@@ -59,19 +68,24 @@ public final class BoardTimelineReader {
     }
 
     /// The newest page laid over what is held, then older pages until the unseen side is whole. A call while a
-    /// read is out is owed a read of its own, which follows at once.
-    public func refresh(_ client: EnvironmentClient, masterId: String) async {
+    /// read is out is owed a read of its own, which follows at once. True when a read of the newest page asked by
+    /// this call answered and was laid in: false for a read that failed, and for a call that only queued behind
+    /// another's read (that one answers for itself).
+    @discardableResult
+    public func refresh(_ client: EnvironmentClient, masterId: String) async -> Bool {
         resting = false
         guard !busy else {
             again = true
-            return
+            return false
         }
         busy = true
         defer { busy = false }
+        var answered = false
         repeat {
             again = false
-            await readHead(client, masterId)
+            answered = await readHead(client, masterId)
         } while again && !resting && !Task.isCancelled
+        return answered
     }
 
     /// The timeline left the screen: a read that is out ends, and no page is asked for after it. What has arrived
@@ -83,9 +97,11 @@ public final class BoardTimelineReader {
 
     /// One read of the newest page. The head's update is confirmed by a read asked after the head showed it: the
     /// head is sampled as each read is sent, never once for a run of them.
-    private func readHead(_ client: EnvironmentClient, _ masterId: String) async {
+    @discardableResult
+    private func readHead(_ client: EnvironmentClient, _ masterId: String) async -> Bool {
         let first = !pages.read
         let head = headAt(client, masterId) ?? 0
+        let owed = debt
         do {
             pages = BoardTimeline.withHead(pages, try await page(client, masterId))
             failed = false
@@ -93,7 +109,7 @@ public final class BoardTimelineReader {
         } catch {
             // A read that fails after one answered keeps what is held: the next one settles it.
             if first { failed = true }
-            return
+            return false
         }
         // Each page is kept as it arrives: one that fails loses nothing.
         var asked = 1
@@ -105,6 +121,10 @@ public final class BoardTimelineReader {
             pages = BoardTimeline.withOlder(pages, older)
             asked += 1
         }
+        // Caught up: the newest page and every older one this read went on to are laid in. A debt made while it
+        // was out is paid by the next read.
+        if owed == debt { onCaughtUp?() }
+        return true
     }
 
     /// Older: older pages until some ten more lines show and the pages reach what he has seen, or the timeline's

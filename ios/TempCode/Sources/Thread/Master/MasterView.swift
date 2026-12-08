@@ -41,6 +41,7 @@ struct MasterView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @State private var opened: MasterBoard.Opened
     /// The master's account: its pages, its seen and unseen split, its folds.
     @State private var feed: BoardFeed
@@ -122,7 +123,7 @@ struct MasterView: View {
                 eta: client.status.transport == .open ? board?.eta : nil,
                 onShowUnseen: hidden.map { target in { showUnseen(target) } },
                 unseenWords: unseenWords(account),
-                onRetry: { Task { await client.loadBoard(sessionId) } }
+                onRetry: { Task { if await client.loadBoard(sessionId) { feed.boardRead() } } }
             ) {
                 BoardMenu(
                     block: client.operateBlock,
@@ -152,25 +153,37 @@ struct MasterView: View {
                 threads(rows: rows, placed: placed, state: state, board: board, account: account, input: input, hostNames: hostNames, now: Int(tick.timeIntervalSince1970 * 1000), head: large ? AnyView(head) : nil)
             }
         }
+        // A change that arrives by itself while he looks may move; nothing else does (`BoardLive`).
+        .environment(\.boardMotion, feed)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { feed.cameForward() }
+        }
         .tcGround()
-        .task(id: BoardAsk(open: client.status.transport == .open, onScreen: onScreen, far: farOpen)) {
-            guard onScreen else { return }
+        // Both reads run while the board is on screen in an app in front; coming forward again reads both anew.
+        .task(id: BoardAsk(open: client.status.transport == .open, onScreen: onScreen && scenePhase == .active, far: farOpen)) {
+            // The host back in reach, the board back on screen or the app back in front: what the next read
+            // brings is catching up, not news, and nothing moves until it has answered.
+            feed.boardOwed()
+            guard onScreen, scenePhase == .active else { return }
             while !Task.isCancelled {
-                await client.loadBoard(sessionId)
+                if await client.loadBoard(sessionId) { feed.boardRead() }
                 for env in far { await app.registry.client(env)?.loadBoard(sessionId, far: true) }
                 try? await Task.sleep(for: .seconds(EnvironmentClient.boardRenewSeconds))
             }
         }
         // The account's newest page at once, again a moment after the batch moves (a new status, a landing, a step
         // changing state; never a log line), and at the board's own renewal.
-        .task(id: FeedAsk(open: client.status.transport == .open, onScreen: onScreen, moved: MasterView.movedKey(state: state, status: board?.status))) {
-            guard onScreen, client.status.transport == .open else {
+        .task(id: FeedAsk(open: client.status.transport == .open, onScreen: onScreen && scenePhase == .active, moved: MasterView.movedKey(state: state, status: board?.status))) {
+            // A read under a new reach is catching up; one because the batch moved is the news itself.
+            feed.timelineOwed(reach: "\(client.status.transport == .open)|\(onScreen && scenePhase == .active)")
+            guard onScreen, scenePhase == .active, client.status.transport == .open else {
                 // The board left the screen: a read that is out ends, and no page is asked for after it.
                 feed.reader.rest()
                 return
             }
             if feed.reader.pages.read { try? await Task.sleep(for: MasterLayout.feedSettle) }
             while !Task.isCancelled {
+                // The reader pays the gate's debt itself when a read asked after it answers (`onCaughtUp`).
                 await feed.reader.refresh(client, masterId: sessionId)
                 try? await Task.sleep(for: .seconds(EnvironmentClient.boardRenewSeconds))
             }
@@ -396,6 +409,14 @@ struct MasterView: View {
             now: now,
             order: feed.held(wanted)
         )
+        let places = sections.flatMap { section in section.items.map { BoardLive.Place(section: section.id, id: $0.id) } }
+        // An arrival: a live change of no more than three new rows. Reduce Motion drops the travel and keeps the
+        // entrance's fade.
+        let arrival = feed.travels(to: places)
+        let travels = !reducedMotion && arrival
+        // The update the head held, as a newer one arrives while he looks: its row comes in on the head's entrance.
+        let rising = arrival ? feed.rising(headAt: input.headAt) : []
+        let heldUpdates = Set(input.entries.filter { $0.kind == .status }.map(\.at))
         let agents = MasterBoard.waitingAgents(rows) { env in env.map { app.registry.client($0)?.listedSessions ?? [] } ?? client.listedSessions }
         // The threads a tick can reach are the rows drawn: none folded away.
         let tickable = MasterBoard.tickable(sections)
@@ -428,7 +449,7 @@ struct MasterView: View {
                 ForEach(sections) { section in
                     Section {
                         ForEach(section.items) { item in
-                            row(item, in: section, agents: agents, hostNames: hostNames, rows: rows, lookedAt: lookedAt, stepDue: stepDue, now: now)
+                            row(item, in: section, agents: agents, hostNames: hostNames, rows: rows, lookedAt: lookedAt, stepDue: stepDue, now: now, rising: rising)
                                 // Rows of navigation have no rules between them; the one fill is the row a notice opened, neutral and brief.
                                 .listRowInsets(EdgeInsets())
                                 .listRowSeparator(.hidden)
@@ -455,7 +476,17 @@ struct MasterView: View {
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting || phase == .tracking { TouchClock.shared.touched() }
                 fingerDown = phase == .interacting || phase == .tracking
+                feed.scrolled(finger: phase == .interacting || phase == .tracking)
             }
+            // A row that changes group or place travels there, its neighbours closing the gap, as the list's own
+            // animation and one motion for a burst; a fold he opens keeps its own. Reduce Motion drops the travel.
+            .transaction(value: places) { transaction in
+                if travels, transaction.animation == nil, !transaction.disablesAnimations { transaction.animation = Motion.boardTravel }
+            }
+            .onChange(of: places, initial: true) { feed.drew(places) }
+            // An entrance owed to a displaced update is spent once the timeline holds its row, drawn or folded.
+            .onChange(of: heldUpdates, initial: true) { feed.rose(heldUpdates) }
+            .onChange(of: input.headAt, initial: true) { feed.headDrew(input.headAt, held: heldUpdates) }
             // His own press on "Done by", and the board's first draw, are ordered at once. A time that moved
             // re-orders Working once it has held still, and never under his finger.
             .task(id: orderKey) {
@@ -558,7 +589,7 @@ struct MasterView: View {
     }
 
     @ViewBuilder
-    private func row(_ item: MasterBoard.Item, in section: MasterBoard.Section, agents: [String: [MasterBoard.AgentLine]], hostNames: [String: String], rows: [MasterBoard.Row], lookedAt: Int?, stepDue: [String: Int?], now: Int) -> some View {
+    private func row(_ item: MasterBoard.Item, in section: MasterBoard.Section, agents: [String: [MasterBoard.AgentLine]], hostNames: [String: String], rows: [MasterBoard.Row], lookedAt: Int?, stepDue: [String: Int?], now: Int, rising: Set<Int> = []) -> some View {
         switch item {
         case .thread(let placed, let dense, let fresh, let times):
             BoardThreadRow(
@@ -589,7 +620,8 @@ struct MasterView: View {
                 onToggle: { toggle(step.id) },
                 onStop: { stop(step.id) },
                 onRunAgain: { tell(MasterBoard.runAgainWords(step.name)) },
-                due: times ? MasterBoard.due(stepDue[step.id] ?? nil, now: now) : nil
+                due: times ? MasterBoard.due(stepDue[step.id] ?? nil, now: now) : nil,
+                dueAt: stepDue[step.id] ?? nil
             )
         case .coming(let coming):
             BoardComingRow(coming: coming, now: now)
@@ -607,6 +639,7 @@ struct MasterView: View {
                 item: line,
                 feed: feed,
                 now: now,
+                rising: line.at.map(rising.contains) ?? false,
                 link: { id, seq in
                     guard let row = rows.first(where: { $0.sessionId == id || $0.batchKey == id }) else { return nil }
                     return .thread(environmentId: row.environmentId ?? client.environment.id, sessionId: row.sessionId, seq: seq)
@@ -622,10 +655,19 @@ struct MasterView: View {
                 },
                 onMarkSeen: { markSeen($0) },
                 onOlder: { retry in
-                    Task { await feed.reader.older(client, masterId: sessionId, retry: retry) }
+                    // The pages he asked for come in still, however long the read takes.
+                    Task {
+                        feed.asking()
+                        await feed.reader.older(client, masterId: sessionId, retry: retry)
+                        feed.answered()
+                    }
                 },
                 onRetry: {
-                    Task { await feed.reader.refresh(client, masterId: sessionId) }
+                    Task {
+                        feed.asking()
+                        await feed.reader.refresh(client, masterId: sessionId)
+                        feed.answered()
+                    }
                 }
             )
         }
@@ -692,6 +734,9 @@ struct MasterView: View {
 
     private func act(_ body: @escaping () async throws -> Void) {
         Task {
+            // What the answer changes is his own act: nothing moves for it.
+            feed.asking()
+            defer { feed.answered() }
             do {
                 try await body()
             } catch {
@@ -711,7 +756,23 @@ struct MasterView: View {
     }
 
     private func stop(_ stepId: String) {
-        act { try await client.stopBatchStep(sessionId, stepId: stepId) }
+        // The reply only says the signal went: the step's row moves when its process ends, and that is his act
+        // too. Nothing moves until the step has left its running state, the host refused, or a minute has passed.
+        feed.asking()
+        Task {
+            defer { feed.answered() }
+            do {
+                // false: the host had nothing to stop, and no row will move for this press.
+                guard try await client.stopBatchStep(sessionId, stepId: stepId) else { return }
+            } catch {
+                failure = ActionError.wrap(error).message
+                return
+            }
+            let until = ContinuousClock.now + MasterLayout.stopGrace
+            while ContinuousClock.now < until, MasterBoard.stepRows(BatchSteps.liveSteps(client.batchState(sessionId) ?? .empty(masterId: sessionId))).working.contains(where: { $0.id == stepId }) {
+                try? await Task.sleep(for: MasterLayout.orderSettle)
+            }
+        }
     }
 
     /// A limit's press, the limits strip's own (Shell/LimitStripRows.swift `LimitPresses`): the threads the press
@@ -721,8 +782,10 @@ struct MasterView: View {
         pressing.insert(limit.id)
         let targets = press.rows.map { LimitStrip.Target(environmentId: $0.environmentId, sessionId: $0.sessionId, title: $0.title) }
         Task {
+            feed.asking()
             await LimitPresses.run(press.press, targets, stamped: limit.targets != nil, home: client, registry: app.registry)
             pressing.remove(limit.id)
+            feed.answered()
         }
     }
 
@@ -732,6 +795,8 @@ struct MasterView: View {
         let ids = BoardActions.localIds(rows)
         guard !ids.isEmpty else { return }
         Task {
+            feed.asking()
+            defer { feed.answered() }
             do {
                 let result = try await client.sessionBatch(action, ids: ids)
                 if let first = result.failed.first {

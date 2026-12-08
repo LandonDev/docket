@@ -92,6 +92,15 @@ enum Motion {
     /// The jump-to-latest pill.
     static let jump: Animation = fast
 
+    // MARK: The master board, live
+
+    /// A row travelling to its new place on the board: `--dur-slow` on ease-in-out, as one motion with its neighbours.
+    static let boardTravel: Animation = curve(MotionValues.easeInOut, MotionValues.slow)
+    /// An arrival's wash stands this long, to be found a second after the change (`WRITTEN.holdMs`), then lets go
+    /// over `arrivalFade` by itself.
+    static let arrivalHold: Duration = .milliseconds(Int(MotionValues.writtenHold * 1000))
+    static let arrivalFade: Animation = .linear(duration: MotionValues.writtenFade)
+
     // MARK: The working line
 
     /// The word morph's lift: the old words rise this far as they leave, the new from this far below.
@@ -170,6 +179,15 @@ enum Motion {
         reduced
             ? .opacity.animation(crossFade)
             : .modifier(active: Swap(blur: crossFadeBlur, opacity: 0), identity: Swap(blur: 0, opacity: 1)).animation(crossFade)
+    }
+
+    /// What has just arrived in place of what stood there (the board's head): the row's entrance, a fade up over
+    /// `rowAppear`, and nothing for the words it replaced. Under reduced motion the fade alone.
+    static func arrive(reduced: Bool) -> AnyTransition {
+        .asymmetric(
+            insertion: reduced ? .opacity.animation(rowAppear) : .opacity.combined(with: .offset(y: travel)).animation(rowAppear),
+            removal: .identity
+        )
     }
 
     /// The jump pill and anything else that rises in and sinks out the same way.

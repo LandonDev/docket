@@ -16,6 +16,8 @@ struct BoardAccountRow: View {
     let item: BoardAccount.Item
     let feed: BoardFeed
     let now: Int
+    /// The update the head held a moment ago, joining Updates as a newer one arrives while he looks.
+    var rising = false
     /// Where a thread line's thread opens, at the row of its post or its decision where the host names one; nil
     /// when the board no longer lists it.
     let link: (String, Int?) -> Route?
@@ -55,6 +57,8 @@ struct BoardAccountRow: View {
                     row
                 }
             }
+            // The head's own entrance, for the update it held; no wash: he saw it arrive there.
+            .modifier(ArrivalRise(active: rising))
             .modifier(SeenWatch(at: unseen ? at : nil, feed: feed))
             .accessibilityIdentifier(unseen ? "board-update-unseen" : "board-update")
         case .said(_, let at, let who, let text, let mark, let sessionId, let seq):

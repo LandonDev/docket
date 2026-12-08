@@ -34,6 +34,10 @@ struct BoardHead<Menu: View>: View {
     let onRetry: () -> Void
     @ViewBuilder let menu: Menu
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.boardMotion) private var board
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    /// The updates that arrived while he looked: each raises the wash.
+    @State private var arrivals = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: MasterLayout.leadGap) {
@@ -46,6 +50,15 @@ struct BoardHead<Menu: View>: View {
         .padding(.top, MasterLayout.leadTop)
         // The list starts under the head's last line, never against it.
         .padding(.bottom, MasterLayout.leadFoot)
+        // A new update that arrives while he looks: the sentence fades up, and the head wears a soft wash that
+        // stands a moment and fades by itself. Nothing moves at the board's first appearance or for an act of his.
+        .animation(board?.live() == true ? Motion.rowAppear : nil, value: status?.at)
+        .modifier(ArrivalWash(arrivals: arrivals))
+        .onChange(of: status?.at) { old, new in
+            // A master's first post arrives as any other: the gate, not an older post, says the head had been drawn.
+            guard board?.live() == true, let new, new > (old ?? 0) else { return }
+            arrivals &+= 1
+        }
         .accessibilityIdentifier("board-head")
     }
 
@@ -75,6 +88,9 @@ struct BoardHead<Menu: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel(unseen ? "\(BoardAccount.unseenLabel). \(line)" : line)
                 .accessibilityIdentifier("board-status")
+                // Each update is a sentence of its own: a new one comes in on the row's entrance.
+                .id(status?.at)
+                .transition(Motion.arrive(reduced: reduced))
         } else {
             Text("No status yet")
                 .textStep(.screen, weight: .regular, tint: Ink.muted)
@@ -147,6 +163,8 @@ struct BoardHead<Menu: View>: View {
             .monospacedDigit()
             .lineLimit(lines)
             .fixedSize(horizontal: lines != nil, vertical: true)
+            // A finish that moved fades in place: by the host's time and slip, never by the words a tick redraws.
+            .liveFade([eta?.finish?.at ?? 0, eta?.finish?.slip ?? 0])
             .accessibilityLabel(finish?.plain ?? "")
             .accessibilityIdentifier("board-finish")
         case .held(let lead, let title, let tail)?:

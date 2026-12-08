@@ -765,6 +765,11 @@
   BoardTimelineTests, BatchClientTests, FleetTests, LinePhaseTests,
   ThreadRowModelTests, StatusWordsTests, MastersPageTests and
   PushTargetTests; the pure ones run on the box in a scratch package.
+  Motion: `Rendering/BoardLive.swift` is the gate (when a change that just arrived may move; the desktop's
+  boardMotion.ts `liveChange`), held by `BoardFeed` and asked through the environment (`boardMotion`) at the
+  moment a change is drawn, never handed down as a value; `liveFade`, `ArrivalWash` and the list's
+  `.transaction(value:)` in MasterView draw it. The test server's `POST /night-live` posts a status or moves a
+  finish while the board is open.
   Proof: `TC_PROOF_SET=board` (the test server's `ios-night` "Ship the
   offline mode", a batch left eight hours ago, and `ios-night-held`, one
   with no finish), on the phone and under `TC_PAD`, light, dark and the

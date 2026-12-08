@@ -37,6 +37,18 @@ final class BoardFeed {
     /// The sort the held order was taken under. Under another (his press, the board's first draw) the order
     /// wanted is drawn at once.
     @ObservationIgnored private var orderOf: MasterBoard.WorkingSort?
+    /// When a change that has just arrived may move (`BoardLive`).
+    @ObservationIgnored private var motion = BoardLive()
+    /// The list's rows as last drawn, each in its section: what an arrival is measured against.
+    @ObservationIgnored private var drawn: [BoardLive.Place]?
+    /// The update the head last drew, by its time.
+    @ObservationIgnored private var headDrawn: Int?
+    /// The displaced updates still owed their entrance in Updates.
+    @ObservationIgnored private var risers = Set<Int>()
+    /// The reach (host open, board on screen) the timeline was last read under.
+    @ObservationIgnored private var timelineReach: String?
+    /// His finger is on the list.
+    @ObservationIgnored private var fingerOn = false
     /// The rule under the unseen updates can be read on screen.
     private(set) var ruleShown = false
 
@@ -100,6 +112,8 @@ final class BoardFeed {
             whole: { reader.reaches($0) },
             now: { Self.nowMs }
         ))
+        // The timeline's debt to the motion gate is paid by a read asked after it, whoever ran that read.
+        reader.onCaughtUp = { [weak self] in self?.motion.caught(.timeline, now: Self.nowMs) }
     }
 
     /// He touched the app inside the active window.
@@ -117,6 +131,8 @@ final class BoardFeed {
         guard on != visiting else { return false }
         visiting = on
         guard on else {
+            motion.closed()
+            risers.removeAll()
             dueTask?.cancel()
             stillTask?.cancel()
             if let touches { TouchClock.shared.stop(touches) }
@@ -127,6 +143,7 @@ final class BoardFeed {
             sight.visit(false, now: Self.nowMs)
             return false
         }
+        motion.opened(now: Self.nowMs)
         let fresh = visit.attend(true)
         if fresh {
             more = false
@@ -304,6 +321,70 @@ final class BoardFeed {
         visit.see(at)
     }
 
+    // MARK: motion
+
+    /// Whether a change that has just arrived may move: it is no act of his, the board has stood a moment, and he
+    /// has been looking. Asked at the moment the change is drawn, and it reads nothing a view is drawn again for.
+    func live() -> Bool {
+        !fingerOn && motion.live(now: Self.nowMs, touchedAt: TouchClock.shared.lastMs)
+    }
+
+    /// Whether the list's rows may travel for the change to `places`: a live change with something drawn before
+    /// it, and no more than three new rows (a page read comes in still).
+    func travels(to places: [BoardLive.Place]) -> Bool {
+        live() && BoardLive.arrival(old: drawn, new: places)
+    }
+
+    /// The list drew these rows.
+    func drew(_ places: [BoardLive.Place]) { drawn = places }
+
+    /// The updates whose rows join Updates on the head's own entrance in this draw: the one the head held as a
+    /// newer one arrives while he looks, and any displaced earlier whose row the timeline had not handed over yet
+    /// (two posts in quick succession). None while the gate is shut: a row that first shows because he opened a
+    /// fold comes in still. Read in the body: it writes nothing.
+    func rising(headAt: Int?) -> Set<Int> {
+        guard live() else { return [] }
+        guard let headAt, let old = headDrawn, headAt > old else { return risers }
+        return risers.union([old])
+    }
+
+    /// The head drew this update. The one it held before, displaced while he looked, stays owed its entrance
+    /// only while the timeline does not hold its row yet (`held`: the updates it holds); one it holds was drawn,
+    /// or folded away, in this same pass.
+    func headDrew(_ at: Int?, held: Set<Int>) {
+        if let at, let old = headDrawn, at > old, !held.contains(old), live() { risers.insert(old) }
+        headDrawn = at
+    }
+
+    /// The timeline holds these updates now: an entrance owed to one of them is spent, drawn or not.
+    func rose(_ held: Set<Int>) {
+        if !risers.isDisjoint(with: held) { risers.subtract(held) }
+    }
+
+    /// The board's read is owed again (its host back in reach, the board back in front), and has answered.
+    func boardOwed() { motion.owe(.board) }
+    func boardRead() { motion.caught(.board, now: Self.nowMs) }
+    /// The timeline is read under `reach`: owed again when the reach changed, never because the batch moved.
+    /// The debt is paid by the reader itself, when a read asked after it answers (`onCaughtUp`), whoever ran it.
+    func timelineOwed(reach: String) {
+        guard reach != timelineReach else { return }
+        timelineReach = reach
+        motion.owe(.timeline)
+        reader.owe()
+    }
+
+    /// A request of his own is out (a row's verb, Dismiss, older pages): what its answer changes is his act,
+    /// however late it comes, and nothing moves for it.
+    func asking() { motion.asked() }
+    func answered() { motion.answered(now: Self.nowMs) }
+    /// The app came to the front: what arrives now is catching up.
+    func cameForward() { motion.shown(now: Self.nowMs) }
+    /// The list scrolled, by his hand (`finger`: it is on the list) or the board's own.
+    func scrolled(finger: Bool) {
+        fingerOn = finger
+        motion.input(now: Self.nowMs)
+    }
+
     // MARK: Working by finish
 
     private static func sortKey(_ client: EnvironmentClient, _ masterId: String) -> String {
@@ -335,7 +416,12 @@ final class BoardFeed {
     func markSeen(_ newest: Int) async throws {
         guard !marking else { return }
         marking = true
-        defer { marking = false }
+        // What the answer changes is his own act, however late it comes: nothing moves for it.
+        motion.asked()
+        defer {
+            marking = false
+            motion.answered(now: Self.nowMs)
+        }
         try await visit.markSeen(newest)
         reader.drawFrom(visit.drawn?.at)
     }

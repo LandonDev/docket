@@ -2598,6 +2598,62 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   line is behind a fold, the press opens the fold that holds the newest
   one too. The first read is bones; a read that never answered is
   "Couldn't load the updates" in red with Retry.
+- **Motion.** Landon: "I want the updates area and ETA and timeline and
+  working and everything to animate smoothly when they change, something
+  that catches my attention… smooth and live." The board moves when
+  something changes while he looks, and at no other time. The gate is one
+  rule (`BoardLive`, the twin of the desktop's master/boardMotion.ts
+  `liveChange`; `BoardFeed.live`, asked at the moment a change is drawn):
+  a change may move only when it arrived by itself, on a board that has
+  stood 1.2 s, with no touch or scroll of his in the last 400 ms, no
+  request of his own out (Mark seen, a row's verb, Dismiss, older pages:
+  however late the answer, `BoardFeed.asking`), and the app in front for
+  1.5 s. Time alone is no proof the board has caught up, so the gate also
+  stays shut until the reads the board is drawn from (the batch's board
+  and the timeline) have answered since it was made, since its host came
+  back in reach, since the board came back on screen or the app came
+  forward (each of which reads both anew), and through the drawing of
+  what they brought; only a read that was asked then and laid in pays
+  the debt, never a failed one or one that queued behind another. A read
+  that was not owed (the batch moved, a renewal) is the news itself. His
+  Stop of a step holds the gate until the step has left its running
+  state: the reply only says the signal went. So nothing moves at the board's first
+  appearance (he opens it many times a day), for his own tap (a sort, a
+  fold's own opening aside), or as a replay of what happened while the
+  app was in the back: the "You last looked" rule says that. What moves:
+  - **A new update of the master's** arrives in the head: the sentence
+    comes in on the row's entrance (a fade up 4 pt over `base`,
+    `Motion.arrive`) and the head wears a soft wash of a row's own
+    pressed fill that stands 1.6 s and fades over 0.6 s by itself
+    (`ArrivalWash`, the one wash view; no glow, no colour, no badge), so
+    an eye that was elsewhere finds it a second later. A master's first
+    post arrives the same way. The update the head held joins Updates on
+    the head's own entrance (`ArrivalRise`: the fade up; under reduced
+    motion the fade alone), the rows under it moving down as one motion,
+    and wears no wash: he saw it arrive. An update displaced before the
+    timeline has handed its row over (two posts in quick succession)
+    stays owed that entrance until its row is first drawn
+    (`BoardFeed.rising`).
+  - **A finish or a row's "Done by" time** that moved, and **a status
+    line** that changed, fade in place over `fast` (`liveFade`): the
+    changed words' opacity alone, from clear to whole, with no animation
+    on anything beside them, so a line that wraps differently takes its
+    new place at once, the time, the tally and the fact beside a status
+    never blink, and nothing travels. The fade answers to what the host
+    said (a finish's time and slip, a line's words), never to the words
+    drawn from it: a clock's own tick ("4 min ago" becoming "5 min ago",
+    an elapsed "14m", a finish rounded anew) is no change and never
+    fades.
+  - **A row that changes group or place** (a landing, a new order under
+    a sort by finish) travels there over `slow` on ease-in-out, its
+    neighbours closing the gap, as the list's own animation
+    (`Motion.boardTravel`); a burst is one motion. A row is placed by its
+    section as well as its order, so the board's only Working row
+    landing still moves. More than three new rows at once are a page read
+    and come in still (`BoardLive.arrival`).
+  Reduce Motion keeps the fades and the wash and drops every movement.
+  Every animation is finite and ends by itself: nothing runs when
+  nothing changed.
 - **What he has seen** is the host's to keep (`batch.seen`, `FeedSeen`),
   so the phone and the desktop draw one split; `BoardFeed` (one a master
   for the app's run) decides when the phone moves it, by the desktop's
@@ -5311,6 +5367,7 @@ left in a view.
 | The step console opening and closing | spring `duration 0.35, bounce 0` in with opacity and a short drop from the step; 200 ms ease-out out; reduced motion: opacity | `Motion.expand`, `Motion.collapse` |
 | A step's progress bar | width linear 200 ms | `.linear(duration: 0.2)`, the one linear curve |
 | A console line arriving | none; the scroll to the tail runs without a transaction | `Motion.withoutAnimation` |
+| The master board, a change that arrives while he looks | the head's new sentence fades up 4 pt on 180 ms and the head wears a wash that stands 1.6 s and fades 0.6 s; a time or a status line fades in place on 120 ms; a row travels on 240 ms ease-in-out; nothing at first appearance, for his own tap, or on return to the app; reduced motion: the fades and the wash | `BoardLive`, `Motion.arrive`, `ArrivalWash`, `liveFade` (`Motion.crossFade`), `Motion.boardTravel` |
 | A board row's tasks folding | the row expand above; the tally chevron turns 90° on 150 ms | `Motion.expand`, `Motion.collapse`, `Motion.crossFade` |
 | Stop ↔ Hide on the console's step | the glyph-trading row above | `.iconSwapTransition()` |
 | Reduced motion | cross-fades replace every translate and spring | every `Motion.*(reduced:)` and the four transition modifiers read it themselves |

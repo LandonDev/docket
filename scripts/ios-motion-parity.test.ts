@@ -1,10 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { BONES, DUR, EASE_DRAWER, EASE_EXIT, EASE_IN_OUT, EASE_OUT, EASE_SWAP, FOLD_HOLD_MS, MARK, REVEAL, SHIMMER, SPINNER_TURN, SPRING_GLIDE, SPRING_LAYOUT, springEasing } from "../src/renderer/src/lib/ease";
+import { BONES, DUR, EASE_DRAWER, EASE_EXIT, EASE_IN_OUT, EASE_OUT, EASE_SWAP, FOLD_HOLD_MS, MARK, REVEAL, SHIMMER, SPINNER_TURN, SPRING_GLIDE, SPRING_LAYOUT, WRITTEN, springEasing } from "../src/renderer/src/lib/ease";
 import { WORD_HOLD_MS } from "../src/renderer/src/lib/heldWord";
 import { COPIED_MS } from "../src/renderer/src/lib/clipboard";
-import { STALE_WATCH_MS } from "../src/shared/watch";
 
 /* The phone holds the desktop's motion numbers once, in the client
  * package's MotionValues.swift (docs/IOS-DESIGN.md "Motion"). This reads
@@ -105,7 +104,8 @@ describe("the phone's motion values", () => {
     expect(phone.wordHold).toBe(WORD_HOLD_MS / 1000);
     expect(phone.foldHold).toBe(FOLD_HOLD_MS / 1000);
     expect(phone.copied).toBe(COPIED_MS / 1000);
-    expect(phone.staleWatch).toBe(STALE_WATCH_MS / 1000);
+    expect(phone.writtenHold).toBe(WRITTEN.holdMs / 1000);
+    expect(phone.writtenFade).toBe(WRITTEN.fadeMs / 1000);
   });
 
   it("take the loops: the shimmer, the working mark and the spinner", () => {
