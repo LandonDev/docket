@@ -1070,6 +1070,18 @@ Muse settings `.config/muse/settings.json` and Muse hooks
 name and never crosses. `muse serve` costs about 120 MiB idle plus 40 MiB per loaded
 session (admission's median covers it).
 
+### Antigravity's agy on the box
+
+`scripts/box/85-temp-code.sh` installs Google's Antigravity CLI as agents at
+`~/.local/bin/agy`, pinned: the one release (1.5.26) Google's own
+`install.sh` would fetch, from the URL and sha512 its manifest gave
+(`manifests/linux_amd64.json`, `linux_arm64.json`), the tarball's one binary
+copied in, no `agy install` (it edits shell profiles) and no self-update
+(`AGY_CLI_DISABLE_AUTO_UPDATE=true`, on every run Docket starts too). A new
+agy reaches the box only by a change to that pin. Nothing signs in here; each
+host signs in on its own and Docket never holds the token
+(docs/agents/antigravity.md).
+
 ### Routing by headroom: both hosts pick from one picture
 
 A thread in auto mode spends from the account with the most headroom for
@@ -2512,7 +2524,9 @@ no SSH key, no DNS, nothing public, and the box dials only its own loopback.
   proxies by process name (postgres, redis, docker-proxy, sshd, cloudflared,
   ngrok, nginx, caddy, socat, electron, claude, codex…), a command line
   naming an MCP server or a proxy (`@modelcontextprotocol/…`,
-  `chrome-devtools-mcp`, `mcp-server…`), a test run, typecheck or the gate
+  `chrome-devtools-mcp`, `mcp-server…`), Antigravity's `agy acp` (by name or
+  command line: its in-process language server binds two random loopback
+  ports per thread, which were forwarded to every peer before), a test run, typecheck or the gate
   anywhere above the listener (`scripts/gate.ts`, vitest, jest, `bun test`,
   their workers), one of this repository's own proofs the same way
   (`scripts/e2e-*`, their esbuild output under `scripts/.out/`, a run under

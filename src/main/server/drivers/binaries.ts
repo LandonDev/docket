@@ -227,6 +227,88 @@ export async function resolveAppBridgeLaunch(): Promise<AppBridgeLaunch> {
   }
 }
 
+// ── antigravity: Google's `agy`, found and gated ─────────────────────
+//
+// Docket runs the unmodified `agy acp` (docs/agents/antigravity.md). The
+// lookup: his path setting, then where Google's installer puts it
+// (`~/.local/bin/agy`; win32 `%LOCALAPPDATA%\agy\bin\agy.exe`), then the
+// login PATH. A binary outside the gate counts as not installed, with the
+// reason the Doctor row shows. Every run of it carries
+// AGY_CLI_DISABLE_AUTO_UPDATE: the version we proved is the version that runs.
+
+/** The versions proven: 1.5.22 is the first with `agy usage`; 2 may move the ACP shape again. */
+export const AGY_MIN_VERSION = [1, 5, 22] as const
+export const AGY_BELOW_MAJOR = 2
+/** Keeps agy from replacing itself in the background during a run. */
+export const AGY_NO_UPDATE = { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } as const
+
+let agyPathSetting: () => string | null = () => null
+/** The host's `antigravity.binaryPath` setting, read at each lookup (server boot wires it to the settings table). */
+export function configureAgyPath(read: () => string | null): void {
+  agyPathSetting = read
+  agyP = null
+}
+
+/** `1.5.26`, `v1.5.26` or `agy_acp_server_1.5.26` → `1.5.26`; null when the text names no version. */
+export function agyVersionOf(text: string): string | null {
+  return text.match(/(?:^|[\sv_])(\d+\.\d+\.\d+)\b/)?.[1] ?? null
+}
+
+/** Why a binary that printed this version and this `acp --help` cannot run threads; null when it can. */
+export function agyGateRefusal(version: string | null, acpHelp: string): string | null {
+  if (!version) return 'agy did not say its version'
+  const v = version.split('.').map(Number)
+  const min = AGY_MIN_VERSION.join('.')
+  if (v[0] >= AGY_BELOW_MAJOR) return `agy ${version} is newer than Docket supports (${min} up to 2)`
+  for (let i = 0; i < 3; i++) {
+    if (v[i] === AGY_MIN_VERSION[i]) continue
+    if (v[i] < AGY_MIN_VERSION[i]) return `agy ${version} is too old: Docket needs ${min} or newer`
+    break
+  }
+  if (!/--gemini-dir/.test(acpHelp) || !/--app-data-dir/.test(acpHelp)) return `agy ${version} has no acp command Docket can use`
+  return null
+}
+
+/** Where to look, in order: the setting, the installer's own place, then the login PATH's `agy` (resolved by the caller). */
+export function agyCandidates(setting: string | null, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, home = homedir()): string[] {
+  const own = platform === 'win32' ? (env.LOCALAPPDATA ? join(env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe') : null) : join(home, '.local', 'bin', 'agy')
+  return [setting?.trim() || null, own].filter((p): p is string => !!p)
+}
+
+export interface AgyBinary {
+  path: string
+  version: string
+}
+
+let agyP: Promise<AgyBinary> | null = null
+/** The `agy` threads run, inside the gate. Throws with the reason a Doctor row shows; a failure is not cached. */
+export function resolveAgyBinary(): Promise<AgyBinary> {
+  agyP ??= (async () => {
+    const onPath = await resolveBinary('agy')
+    return firstAgyInGate([...agyCandidates(agyPathSetting()), ...(onPath ? [onPath] : [])], { ...(await harnessEnv()), ...AGY_NO_UPDATE })
+  })()
+  agyP.catch(() => (agyP = null))
+  return agyP
+}
+
+/** The first of these paths that runs and passes the gate; else throws the first refusal heard. */
+export async function firstAgyInGate(paths: readonly string[], env: NodeJS.ProcessEnv): Promise<AgyBinary> {
+  let first: string | null = null
+  for (const path of new Set(paths)) {
+    if (!(await executable(path))) continue
+    const out = (args: string[]): Promise<string> =>
+      execFileP(path, args, { env, timeout: 20_000 }).then(
+        (r) => `${r.stdout}\n${r.stderr}`,
+        (e: { stdout?: string; stderr?: string }) => `${e.stdout ?? ''}\n${e.stderr ?? ''}`
+      )
+    const version = agyVersionOf(await out(['--version']))
+    const refusal = agyGateRefusal(version, await out(['acp', '--help']))
+    if (!refusal && version) return { path, version }
+    first ??= refusal
+  }
+  throw new Error(first ?? 'agy not found')
+}
+
 export interface DoctorReport {
   found: boolean
   path?: string
@@ -426,6 +508,7 @@ export async function updateProvider(provider: ProviderId): Promise<DoctorReport
   }
   // paths and versions may have moved — re-resolve everything
   binCache.clear()
+  agyP = null
   claudeChoiceP = null
   doctorCache = null
   return checkProvider(provider)

@@ -100,6 +100,97 @@ keeps only rows that name and place each account.
 A pin bump of aliax-core changes the code-only base: his Mac takes it only
 with a signed release.
 
+## Finding agy, and the version gate
+
+`resolveAgyBinary` (src/main/server/drivers/binaries.ts) looks in order at:
+
+1. the path his setting names (settings key `antigravity.binaryPath`, read through
+   `configureAgyPath`, wired in src/main/server/index.ts; no screen sets it yet);
+2. `~/.local/bin/agy`, where Google's installer puts it (`%LOCALAPPDATA%\agy\bin\agy.exe`
+   on Windows);
+3. `agy` on the login shell's PATH.
+
+Each candidate runs `--version` and `acp --help` with
+`AGY_CLI_DISABLE_AUTO_UPDATE=true` (`AGY_NO_UPDATE`). It passes when the version is
+`>=1.5.22 <2` (`AGY_MIN_VERSION`, `AGY_BELOW_MAJOR`) and `acp --help` lists
+`--gemini-dir` and `--app-data-dir`. A candidate that fails gives way to the next.
+When none passes, agy counts as not installed, and the reason is the first
+candidate's in plain words (`agyGateRefusal`: "agy 1.4.5 is too old: Docket needs
+1.5.22 or newer"). A failed lookup is not cached, so an install is seen at the next ask.
+
+## On the box
+
+`scripts/box/85-temp-code.sh` installs agy 1.5.26 as agents at `~/.local/bin/agy`:
+the tarball Google's `install.sh` would fetch, from the URL and sha512 its
+manifest gave, with no `agy install` and no self-update (docs/box.md "Antigravity's
+agy on the box"). Moving the pin is a change to that script.
+
+## agy's own ports stay private
+
+Each `agy acp` runs an in-process language server on two random loopback ports.
+The box's dev-server forwarding filed them as dev servers and forwarded them to
+every peer. `agy` and `antigravity` are infrastructure names, and `agy acp` or
+`antigravity acp` (any path, `.exe` too) is a refused command line, in
+`NOT_DEV_NAMES` and `NOT_DEV_COMMAND` (src/shared/devServerRules.ts). Proven on
+2026-12-08 against the real signed-out 1.5.26: after `session/new` it listened on two
+loopback ports, and the sweep's `skipReason` refused both as "infrastructure
+(antigravity)". The box running the code from before this change forwarded them.
+
+## One profile folder per Google account
+
+src/main/server/antigravityProfiles.ts, set up at boot by
+`configureAntigravityProfiles({ root: <userData>/antigravity-accounts })`:
+
+- `profileDir(account)`: `<userData>/antigravity-accounts/<account>/`, the account
+  named safely (`museAccountDirName`), made 0700 with its root. It is both
+  `GEMINI_HOME` and `--gemini-dir`.
+- `agyAcpArgs(dir)`: `acp --gemini-dir <dir> --app-data-dir antigravity-acp`
+  (`AGY_APP_DATA`).
+- `agyEnv(dir, base, platform)`: `base` with every inherited `GEMINI_*`, `GOOGLE_*`
+  and `AGY_*` dropped (an API key, ADC, a Vertex switch, `AGY_ACCOUNT` or an
+  enterprise gateway would point agy elsewhere), then `GEMINI_HOME`,
+  `AGY_CLI_DISABLE_AUTO_UPDATE=true`, and file token storage under both names
+  (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, which 1.5.26 reads, and T3 Code's
+  `AGY_ACP_FORCE_FILE_STORAGE=1`). HOME is left alone, so a thread's tools see the
+  real home.
+- On macOS only, `SSH_CONNECTION` is set to `MAC_FAKE_SSH_CONNECTION` unless a real
+  one is inherited: agy 1.5 keeps every profile's sign-in in one keyring entry unless
+  it believes it runs over SSH. G8 proves, signed in, whether 1.5.26 still needs it
+  and removes it if not.
+- `removeProfile(account)` deletes the folder and everything agy kept there.
+  Signing out first (ACP `logout`) is G5's.
+
+What a signed-out `agy acp` writes (1.5.26, `initialize` then `session/new`, which
+answered "Authentication required"): `<profile>/config/` (config.json,
+mcp_config.json, projects) and `<profile>/antigravity-acp/` (installation_id,
+brain, implicit, crashes, builtin, jetski_state.pbtxt, log, conversations,
+conversation_summaries.db). Nothing lands in `$HOME`: no `~/.gemini`, no
+`~/.cache`, no `~/.config`. The one path known to follow HOME rather than the
+profile is plugin secrets, `$HOME/.config/antigravity/plugin-secrets.json`. agy
+writes it only when an agy plugin stores a secret the person typed. It holds no
+Google token, it was not written in this run, and moving it would mean
+changing HOME or XDG_CONFIG_HOME for the thread's own tools, so it stays where agy
+puts it.
+
+## Quota: `agy usage` ignores the profile
+
+`agy usage --json` takes no `--gemini-dir`, ignores `GEMINI_HOME`, and reads
+`$HOME/.gemini/antigravity-cli` (proven signed out: it wrote there under a scratch
+HOME and left the profile empty). T3 Code runs it with a private HOME holding a
+copy of the token; Docket must not copy it. `agyUsageRun(dir)` instead returns
+`usage --json` with `HOME=<profile>/usage-home` and makes two links:
+`usage-home/.gemini` to the profile, and `<profile>/antigravity-cli` to
+`antigravity-acp`. agy then finds its own folder, and Docket opens no file in it.
+Whether agy reads its sign-in through the links can be proven only signed in, and
+parsing the output, are G9's.
+
+## Not yet proven (needs a Google account)
+
+- Two accounts signed in side by side, each in its own profile.
+- The Mac's Keychain left untouched with file storage forced (and whether the fake
+  `SSH_CONNECTION` is still needed).
+- `agy usage` reading the sign-in through `agyUsageRun`'s links.
+
 ## The slices and who builds them
 
 Slice numbers are the report's §4 table.

@@ -1,0 +1,121 @@
+import { chmodSync, lstatSync, mkdirSync, rmSync, symlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import { museAccountDirName } from '@shared/museSettings'
+import { AGY_NO_UPDATE } from './drivers/binaries'
+
+/**
+ * Where an Antigravity thread's `agy acp` keeps its state: one folder per
+ * Google account under the app's data, handed to the child as both
+ * `GEMINI_HOME` and `--gemini-dir`:
+ *
+ *   <root>/<account>/                    the profile (0700)
+ *   <root>/<account>/config/             agy's settings, MCP config, projects
+ *   <root>/<account>/antigravity-acp/    `--app-data-dir`: brain, conversations,
+ *                                        logs, cache and, once signed in, agy's
+ *                                        own token file
+ *
+ * Docket makes the folder and deletes it at removal; it never opens a file
+ * agy writes in it. agy itself talks to Google, signs in and keeps the token
+ * (docs/agents/antigravity.md). File token storage is forced, so two accounts
+ * on one computer never share the OS keychain's single entry.
+ */
+export interface AntigravityProfileDeps {
+  /** `<userData>/antigravity-accounts`. */
+  root: string
+}
+
+export const ANTIGRAVITY_ACCOUNTS = 'antigravity-accounts'
+/** agy's `--app-data-dir` for every Docket thread, as T3 Code names it. */
+export const AGY_APP_DATA = 'antigravity-acp'
+/** Where `agy usage` reads, whatever `--app-data-dir` the threads use: `$HOME/.gemini/antigravity-cli`. */
+const AGY_USAGE_APP_DATA = 'antigravity-cli'
+const USAGE_HOME = 'usage-home'
+
+/**
+ * agy 1.5.x keeps every profile's sign-in in one OS keyring entry unless it
+ * believes it runs over SSH, and 1.5.26's strings hold no
+ * `AGY_ACP_FORCE_FILE_STORAGE`. T3 Code sets this fake `SSH_CONNECTION` for
+ * that reason; Docket sets it on macOS only, the one host with a keyring in
+ * the way (Linux with no D-Bus already uses a file). G8 proves whether 1.5.26
+ * still needs it once a Google account is signed in, and removes it if not.
+ */
+export const MAC_FAKE_SSH_CONNECTION = '127.0.0.1 0 127.0.0.1 0'
+
+/** Inherited settings that would point agy at another login, key, project or gateway. */
+const SCRUBBED = /^(?:GEMINI_|GOOGLE_|AGY_)/
+
+let deps: AntigravityProfileDeps | null = null
+
+export function configureAntigravityProfiles(next: AntigravityProfileDeps | null): void {
+  deps = next
+}
+
+function rootOrThrow(): string {
+  if (!deps) throw new Error('antigravity profiles are not configured')
+  return deps.root
+}
+
+/** An account's profile folder, made 0700 (its root too) when missing. */
+export function profileDir(account: string): string {
+  const root = rootOrThrow()
+  const dir = join(root, museAccountDirName(account))
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  chmodSync(root, 0o700)
+  chmodSync(dir, 0o700)
+  return dir
+}
+
+/** Deletes an account's profile folder and all agy kept in it. Sign-out first is G5's (ACP `logout`). */
+export function removeProfile(account: string): void {
+  rmSync(join(rootOrThrow(), museAccountDirName(account)), { recursive: true, force: true })
+}
+
+/**
+ * The child's environment: `base` with every inherited `GEMINI_*`, `GOOGLE_*`
+ * and `AGY_*` dropped, then the profile, no self-update, and file token
+ * storage (both names: 1.5.26 reads the first, T3 sets the second).
+ */
+export function agyEnv(dir: string, base: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {}
+  for (const [key, value] of Object.entries(base)) if (!SCRUBBED.test(key)) env[key] = value
+  Object.assign(env, AGY_NO_UPDATE, {
+    GEMINI_HOME: dir,
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+    AGY_ACP_FORCE_FILE_STORAGE: '1'
+  })
+  if (platform === 'darwin') env.SSH_CONNECTION = base.SSH_CONNECTION || MAC_FAKE_SSH_CONNECTION
+  return env
+}
+
+/** `agy acp`'s arguments for a profile. */
+export function agyAcpArgs(dir: string): string[] {
+  return ['acp', '--gemini-dir', dir, '--app-data-dir', AGY_APP_DATA]
+}
+
+/**
+ * How to run `agy usage --json` for a profile. `agy usage` takes no
+ * `--gemini-dir` and ignores `GEMINI_HOME`: it reads `$HOME/.gemini/antigravity-cli`.
+ * So it runs with a private `HOME`, `<profile>/usage-home`, whose `.gemini` links
+ * to the profile, and the profile's `antigravity-cli` links to `antigravity-acp`:
+ * agy finds its own folder through two links Docket made, and Docket never
+ * copies or opens the token (T3 Code copies it). Whether agy reads its sign-in
+ * through the links is proven only signed in (G9). Never pass this `HOME` to a
+ * thread: its tools would see a strange home.
+ */
+export function agyUsageRun(dir: string, base: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): { args: string[]; env: NodeJS.ProcessEnv } {
+  const home = join(dir, USAGE_HOME)
+  mkdirSync(home, { recursive: true, mode: 0o700 })
+  linkOnce(dir, join(home, '.gemini'))
+  linkOnce(join(dir, AGY_APP_DATA), join(dir, AGY_USAGE_APP_DATA))
+  return { args: ['usage', '--json'], env: { ...agyEnv(dir, base, platform), HOME: home, USERPROFILE: home } }
+}
+
+function linkOnce(target: string, at: string): void {
+  try {
+    if (lstatSync(at).isSymbolicLink()) return
+    rmSync(at, { recursive: true, force: true })
+  } catch {
+    // nothing there yet
+  }
+  symlinkSync(target, at, process.platform === 'win32' ? 'junction' : 'dir')
+}

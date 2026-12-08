@@ -25,3 +25,23 @@ describe("the repository's own proofs are never dev servers", () => {
     }
   })
 })
+
+describe("Antigravity's agy acp keeps its language server's ports to itself", () => {
+  it('is never a dev server, by its command line or its process name', () => {
+    for (const line of [
+      'agy acp',
+      '/srv/agents/home/.local/bin/agy acp --gemini-dir /data/antigravity-accounts/a --app-data-dir antigravity-acp',
+      '/tmp/agy-probe/bin/antigravity acp',
+      'C:\\Users\\x\\AppData\\Local\\agy\\bin\\agy.exe acp --gemini-dir C:\\x'
+    ]) {
+      expect(notDevServer(38211, null, line), line).not.toBeNull()
+    }
+    expect(notDevServer(38211, 'agy', null)).toBe('infrastructure (agy)')
+    expect(notDevServer(38211, 'antigravity', null)).toBe('infrastructure (antigravity)')
+  })
+  it('leaves a command that only mentions it alone', () => {
+    for (const line of ['bun run dev -- --name agy', 'node scripts/serve.mjs agy acp', 'vite --open agy']) {
+      expect(notDevServer(5173, 'node', line), line).toBeNull()
+    }
+  })
+})

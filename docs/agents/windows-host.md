@@ -197,7 +197,9 @@ desktop it is, with that platform's rules. The tool names stay `mac_*`.
   enough for Codex to trust the gateway's https port (M13's Codex turn ran on it; nothing is added
   to the user's certificate store). Muse ships a Windows exe in its release manifest
   (`x86_windows`), but its launcher refuses Windows: Muse is offered on a Windows host only when
-  `muse.exe` is on the PATH or in `~\.local\bin`, and was not tried.
+  `muse.exe` is on the PATH or in `~\.local\bin`, and was not tried. Antigravity's agy is looked for at his
+  path setting, then `%LOCALAPPDATA%\agy\bin\agy.exe`, then the PATH (binaries.ts `agyCandidates`),
+  and was not tried either.
 - **Accounts.** aliax-core's process probes (`procs.ts`: `ps`, `pgrep`, `lsof`) find nothing on
   Windows, so an account switch there does not find or restart the person's own terminal CLIs.
   When a sync push adds a profile, TempCode rebuilds its routing snapshot and sends the new

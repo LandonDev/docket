@@ -57,6 +57,33 @@ if ! as_agents test -x "$AGENTS_HOME/.local/bin/muse"; then
     changed "muse $(as_agents "$AGENTS_HOME/.local/bin/muse" --version 2>/dev/null | head -1)"
   else echo 'WARN: muse did not install; the muse driver stays unavailable'; fi
 else skip "muse $(as_agents "$AGENTS_HOME/.local/bin/muse" --version 2>/dev/null | head -1)"; fi
+# Antigravity (Google): the release Google's own install.sh would fetch, pinned
+# to one version with the sha512 its manifest gives
+# (manifests/linux_<arch>.json), so a new agy lands here only by a change to
+# this script. The tarball's one binary goes to ~/.local/bin/agy as agents; no
+# `agy install` (it edits shell profiles) and no self-update
+# (AGY_CLI_DISABLE_AUTO_UPDATE, also on every run Docket starts). Nothing signs
+# in here (docs/agents/antigravity.md).
+AGY_VERSION=1.5.26
+agy_version() { as_agents env AGY_CLI_DISABLE_AUTO_UPDATE=true "$AGENTS_HOME/.local/bin/agy" --version 2>/dev/null | head -1; }
+case "$(uname -m)" in
+  x86_64) agy_arch=linux-x64/cli_linux_x64
+    agy_sha=329e6075826b130477140cc53d19c51dc92336d417283902d33414a0bef4e3fbc9c504c93d8c3174ed5e2449d9378edffefbaeaca0c0a1c40a4b2fb74fb7fe81 ;;
+  aarch64) agy_arch=linux-arm/cli_linux_arm64
+    agy_sha=e4c21ab9f2d4e201f987eac13a57a984874d5ac5baea8f8aed7a976bd218f1a691c6cb6ac67aa9316f1653c4da83bc1df2d44748d00b4748cfe507ee5f0c7f4a ;;
+  *) agy_arch= ;;
+esac
+if [[ $(agy_version) == "$AGY_VERSION" ]]; then skip "agy $AGY_VERSION"
+elif [[ -z $agy_arch ]]; then echo "WARN: no agy build for $(uname -m); the antigravity driver stays unavailable"
+elif curl -fsSL "https://storage.googleapis.com/antigravity-public/antigravity-cli/$AGY_VERSION-5842117080252416/$agy_arch.tar.gz" -o "$STATE/agy.tar.gz" &&
+     echo "$agy_sha  $STATE/agy.tar.gz" | sha512sum -c --status &&
+     rm -rf "$STATE/agy" && install -d -o agents -g agents -m 700 "$STATE/agy" &&
+     chmod 644 "$STATE/agy.tar.gz" && as_agents tar -xzf "$STATE/agy.tar.gz" -C "$STATE/agy" antigravity &&
+     as_agents install -m 755 "$STATE/agy/antigravity" "$AGENTS_HOME/.local/bin/agy" &&
+     [[ $(agy_version) == "$AGY_VERSION" ]]; then
+  changed "agy $AGY_VERSION"
+else echo "WARN: agy $AGY_VERSION did not install; the antigravity driver stays unavailable"; fi
+rm -rf "$STATE/agy" "$STATE/agy.tar.gz"
 
 # Builds are agents-owned; the directory containing current/previous is root-owned
 # so an app process cannot change the next service target.

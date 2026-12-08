@@ -145,6 +145,18 @@ describe('PortTail', () => {
     expect(r.whispers).toEqual([])
   })
 
+  it("never announces agy acp's language-server ports", async () => {
+    const r = rig()
+    const agy = { ...row('a1', 41871, 'c1'), label: '/srv/agents/home/.local/bin/agy acp --gemini-dir /tmp/p --app-data-dir antigravity-acp' }
+    r.rows.set('a1', agy)
+    r.forwards.set('a1', [{ environmentId: MAC, hostName: 'Mac', macPort: 41871, error: null }])
+    r.settle([agy])
+    expect(await r.tail.tail('root', 'c1', '')).toBeNull()
+    r.tail.bound(['a1'])
+    r.fire()
+    expect(r.whispers).toEqual([])
+  })
+
   it('tells a thread that already runs a dev server to keep one, unless this one is for a different feature', async () => {
     const r = rig((p) => (p.id === 'r2' ? [5173] : []))
     const second = row('r2', 3000, 'c2')

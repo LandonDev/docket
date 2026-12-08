@@ -214,7 +214,8 @@ import { localThreadOf, userTextByOf } from './userTextBy'
 import { deliverOnRecord, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
-import { harnessEnv, resolveAppBridgeLaunch, runDoctor, updateProvider } from './drivers/binaries'
+import { configureAgyPath, harnessEnv, resolveAppBridgeLaunch, runDoctor, updateProvider } from './drivers/binaries'
+import { configureAntigravityProfiles } from './antigravityProfiles'
 import { probeCatalogs } from './drivers/catalogProbe'
 import { codexTiersReady, probeCodexTiers, startCodexTiers } from './drivers/codexTiers'
 import { forgetClaudeTiers, startClaudeTiers } from './drivers/claudeTiers'
@@ -850,6 +851,11 @@ export async function startServer(
   } catch (err) {
     console.warn(`[muse] the old config dirs were not migrated: ${err instanceof Error ? err.message : String(err)}`)
   }
+  // An Antigravity thread's `agy acp` keeps its state in a profile folder per
+  // Google account (antigravityProfiles.ts); agy is looked for first where
+  // the person's setting names it (binaries.ts resolveAgyBinary).
+  configureAntigravityProfiles({ root: join(options.dataDir ?? dirname(dbPath), 'antigravity-accounts') })
+  configureAgyPath(() => store.getSetting('antigravity.binaryPath'))
   // An account gone from the vault explains a thread's 401 outright; with
   // no snapshot yet the host cannot say either way.
   registry.accountKnown = (provider, name) => {

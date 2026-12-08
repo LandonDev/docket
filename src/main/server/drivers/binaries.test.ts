@@ -93,3 +93,63 @@ describe('withGitBash', () => {
     expect(withGitBash({ LOCALAPPDATA: 'x' }, 'linux', () => true).CLAUDE_CODE_GIT_BASH_PATH).toBeUndefined()
   })
 })
+
+describe("Antigravity's agy: where it is looked for and the version gate", () => {
+  const help = 'Usage: antigravity acp [flags]\n  --app-data-dir  Path\n  --gemini-dir  Path\n'
+
+  it('reads the version agy prints, bare or with a prefix', async () => {
+    const { agyVersionOf } = await import('./binaries')
+    expect(agyVersionOf('1.5.26\n')).toBe('1.5.26')
+    expect(agyVersionOf('v1.5.26')).toBe('1.5.26')
+    expect(agyVersionOf('agy_acp_server_1.1.1')).toBe('1.1.1')
+    expect(agyVersionOf('no version here')).toBeNull()
+  })
+
+  it('takes 1.5.22 up to 2, and says why another version is refused', async () => {
+    const { agyGateRefusal } = await import('./binaries')
+    expect(agyGateRefusal('1.5.22', help)).toBeNull()
+    expect(agyGateRefusal('1.5.26', help)).toBeNull()
+    expect(agyGateRefusal('1.9.0', help)).toBeNull()
+    expect(agyGateRefusal('1.5.21', help)).toBe('agy 1.5.21 is too old: Docket needs 1.5.22 or newer')
+    expect(agyGateRefusal('1.4.30', help)).toMatch(/too old/)
+    expect(agyGateRefusal('0.9.0', help)).toMatch(/too old/)
+    expect(agyGateRefusal('2.0.0', help)).toBe('agy 2.0.0 is newer than Docket supports (1.5.22 up to 2)')
+    expect(agyGateRefusal(null, help)).toBe('agy did not say its version')
+    expect(agyGateRefusal('1.5.26', 'Usage: antigravity acp')).toBe('agy 1.5.26 has no acp command Docket can use')
+  })
+
+  it('looks at his setting first, then where the installer puts it', async () => {
+    const { agyCandidates } = await import('./binaries')
+    expect(agyCandidates('/opt/agy', 'linux', {}, '/home/x')).toEqual(['/opt/agy', '/home/x/.local/bin/agy'])
+    expect(agyCandidates(null, 'darwin', {}, '/Users/x')).toEqual(['/Users/x/.local/bin/agy'])
+    expect(agyCandidates('  ', 'win32', { LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local' }, 'C:\\Users\\x')).toEqual([
+      join('C:\\Users\\x\\AppData\\Local', 'agy', 'bin', 'agy.exe')
+    ])
+  })
+
+  it.skipIf(process.platform === 'win32')('finds a binary inside the gate at the setting, with the update switch on every run', async () => {
+    const { configureAgyPath, resolveAgyBinary } = await import('./binaries')
+    const dir = mkdtempSync(join(tmpdir(), 'agy-'))
+    const bin = join(dir, 'agy')
+    const seen = join(dir, 'seen')
+    writeFileSync(
+      bin,
+      `#!/bin/sh\necho "$AGY_CLI_DISABLE_AUTO_UPDATE" >> ${seen}\nif [ "$1" = "--version" ]; then echo 1.5.26; else echo "--gemini-dir --app-data-dir"; fi\n`
+    )
+    chmodSync(bin, 0o755)
+    configureAgyPath(() => bin)
+    await expect(resolveAgyBinary()).resolves.toEqual({ path: bin, version: '1.5.26' })
+    const { readFileSync } = await import('node:fs')
+    expect(readFileSync(seen, 'utf8')).toBe('true\ntrue\n')
+  })
+
+  it.skipIf(process.platform === 'win32')('counts a binary outside the gate as not installed, with the reason', async () => {
+    const { firstAgyInGate } = await import('./binaries')
+    const dir = mkdtempSync(join(tmpdir(), 'agy-old-'))
+    const bin = join(dir, 'agy')
+    writeFileSync(bin, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 1.4.5; else echo "--gemini-dir --app-data-dir"; fi\n')
+    chmodSync(bin, 0o755)
+    await expect(firstAgyInGate([join(dir, 'absent'), bin], {})).rejects.toThrow('agy 1.4.5 is too old: Docket needs 1.5.22 or newer')
+    await expect(firstAgyInGate([], {})).rejects.toThrow('agy not found')
+  })
+})
