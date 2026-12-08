@@ -1313,16 +1313,21 @@ checks `stays` again under `pressed`, so a delete, a send or a share under
 the mark waits as ever, and a way back that no longer stays (who can open
 the place changed since) is held for his press and said. A thing that
 changed since is left as it is. What was left ends the row's summary
-("Not undone: …", `NOT_UNDONE`), which the window reads to say "Partly
-undone". A way back the disk refused for now (a co-author took the old name
+("Not undone: …", `NOT_UNDONE`), and the row marks it as data
+(`ref.notUndone`), which the window reads first to say "Partly undone"; the
+row's own words are cut to leave the Undo's their room (`fitSaid`, 2,000
+characters in all), so an older reader of the words still sees them. A way back the disk refused for now (a co-author took the old name
 between the Undo's checks and its rename) comes back as data (the act's
 `result.ref.refused`, the tool's `refused`), is named there, and keeps the
-row's Undo (`again`: `undone_at` stays empty, `ref.partly`, and no later act
+row's Undo, as does a way back refused whole for now (an identity the
+writer cannot read yet, a name taken, one that landed unproved; never a
+thing that is not the one the change moved) (`again`: `undone_at` stays empty, `ref.partly`, and no later act
 joins the batch). The tool names the acts still to go back (`rest`), and the
 row's way back becomes those alone: pressed again, it runs only them, so a
 folder renamed twice in the batch, back at its first name, is not looked for
 again at its second. Within an act, a thing an earlier press put back is
-found where it was and not said again (`backAlready`). `work.outbox.undo` takes `shown`, how many acts the batch held as
+skipped only because that press recorded it (`rest.back`, by act and key);
+nothing is taken as back from what lies at a path. `work.outbox.undo` takes `shown`, how many acts the batch held as
 his window drew it: a batch is undone only as it was seen, so one that grew
 since is refused (`BATCH_GREW`), and so is a press that names no count
 (`BATCH_UNSEEN`; the phone sends its count too, `WorkHost.undo`). The batch's words count

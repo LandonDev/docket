@@ -34,6 +34,10 @@ removes a link. Nothing reaches a workspace that is not linked. The plan was `.t
   host's own "not linked" ends the wait at once. Only then does the refusal say the host could not be asked
   (`unaskedWords`), never that he must link them. Why: on 2026-11-29 his Work master's first 12 starts were refused
   over 13 minutes while he typed "Try again"; the copy then came only on the five-minute pull.
+- A copy's "linked" is not enough for a start: a marked thread's own start for a job of another host (sessions.ts
+  `create`) and every start across a link (crossHostThreads.ts `startLinkedCode`) confirm it with the job's host
+  (`checkLinked` with `confirm`), so his unlink the copy missed, or a start already on its way when he unlinked,
+  starts nothing; a job host that cannot be asked refuses the start (`unaskedWords`).
 - `linked()` in `rule.ts` is the one check every rule below asks; the refusal names the missing link: "refused:
   Site is not linked to Purdue; he links them in the job's settings."
 - A linked code workspace's LifeOS key holds every linked job's sector and none of its own (`keySectorsOf`, read by

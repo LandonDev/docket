@@ -1717,9 +1717,17 @@ anything else. Then:
   it back through this same door, the way back bound to that thing and that
   folder by identity (the origin's `things[].id` and `intoId`, checked at
   each thing's own write, under its lock, by `boundThing` and `boundInto`,
-  and proved after the rename by `provedAt`: one that landed in another
-  folder put at that path in the moment between is moved back and refused).
-  A held rest of an Undo keeps each thing's own identity. It deletes nothing (a folder the
+  and proved after the rename by `provedAt`). An Undo acts only on what it
+  can prove at the write and never repairs by path: one that landed in
+  another folder put at that path in the moment between, or that is not the
+  thing the change moved, stays where it landed, what hangs on it follows
+  it there, and the row says where ("A.txt is now in Old, which is not the
+  folder it left, so it was not undone.", `NOT_ITS_FOLDER`, `NOT_ITS_THING`)
+  and keeps its Undo. A held rest of an Undo keeps each thing's own
+  identity. A thing moved and then taken elsewhere by another before it
+  could be listed keeps its receipt from the write (its row from a look just
+  before its rename, `rowOfStats`; `FileDone.unlisted`): the Result says it
+  "could not be found where it went", and his Undo names it as not undone. It deletes nothing (a folder the
   batch made is left and said), a thing that is no longer the one the change
   left is left as it is ("B.txt changed since, so it was left as it is."), a
   folder put at that path since, or one made again under the old folder's
@@ -1820,11 +1828,14 @@ contract-work-files.ts; pillar `files`). Verbs `make`, `rename`, `move`,
   `provedOrBack`): a thing moved or renamed that was not that version, put at
   its name in the moment between the stat and the change, is moved back where
   it was and refused, so the press never moves another file. His Undo's way
-  back is proved the same way by identity: the guest does not compare
-  identities itself, so the host reads the thing's and the destination
-  folder's (`created`) just before each guest move and again after it, and
-  one that differs, or that the helper cannot say, goes back and is refused
-  (`boundGuest`, `boundGuestInto`, `provedOrBack`). A Drive's verbs read each thing from Drive just before the
+  back is proved by identity instead: the guest does not compare identities
+  itself, so the host reads the thing's and the destination folder's
+  (`created`) just before each guest move and again after it, and one that
+  differs, or that the helper cannot say, is refused; one already moved
+  stays where it landed, said, never moved back by path (`boundGuest`,
+  `boundGuestInto`, `provedOrBack`). The folder a thing left is read just
+  before its own move, under its lock, so a folder sync puts at that path
+  after it is never recorded as the one it left (`vmMove`, `vmRename`). A Drive's verbs read each thing from Drive just before the
   call that changes it and hold it to the card's key, version and sharing
   (`boundDrive`, driveVerbs.ts; `origin.things[].shared`): an edit, a move or
   a share since the press's check is refused. The version word a card binds
