@@ -11,12 +11,15 @@
  *
  * Exits 1 with the pillar and its error, or the instance's last lines when it
  * never came up; 0 with the times. Nothing of the real host is read or held.
+ * First, before any launch: boot.js shares no chunk or module with index.js
+ * (scripts/lib/bootIsolation.ts), the packaged proof's own check.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { localCaller, probeWork } from './box/probe-work.mjs'
+import { bootSharesWithIndex } from './lib/bootIsolation'
 
 const REPO = join(import.meta.dir, '..')
 const BOOT_MS = 90_000
@@ -24,6 +27,13 @@ const keep = process.argv.includes('--keep')
 
 if (!existsSync(join(REPO, 'out', 'main', 'index.js'))) {
   console.error('boot-built: out/main/index.js is missing; run the build first')
+  process.exit(1)
+}
+// boot.js judges and chooses the code before any app code loads: it shares no chunk or module with index.js
+// (scripts/lib/bootIsolation.ts; the Mac's packaged proof, scripts/e2e-code-update.ts, checks the same).
+const alone = bootSharesWithIndex(join(REPO, 'out', 'main'))
+if (alone) {
+  console.error(`boot-built: ${alone}`)
   process.exit(1)
 }
 const root = mkdtempSync(join(tmpdir(), 'tc-boot-built-'))

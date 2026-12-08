@@ -204,7 +204,12 @@ changed", a file name) go to the log alone.
 ## boot.js picks the code
 
 `package.json` `main` is `out/main/boot.js`. It enables the compile cache,
-asks `pickCode` and requires `<picked out>/main/index.js`. The staged tree
+asks `pickCode` and requires `<picked out>/main/index.js`. boot.js shares no
+chunk or module with index.js: it chooses a tree before any app code loads, so
+anything index's side imports from `codeChoice.ts` turns it into a shared
+chunk (2026-12-08: 36d9f13a7, reverted after the packaged proof failed on two
+signed releases). The commit tier's `boot-built` row checks the built
+out/main/boot.js first (scripts/lib/bootIsolation.ts), in the proof's words. The staged tree
 runs only when all of this holds:
 
 - the build can take code: packaged, not Windows, with a base stamp;
