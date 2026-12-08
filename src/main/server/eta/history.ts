@@ -24,6 +24,7 @@ interface Row {
   step: string | null
   on_step: string | null
   late: number
+  pct: number | null
 }
 
 /** The most rows kept in memory for a table that will not take them. */
@@ -49,16 +50,26 @@ export class EtaHistory {
       CREATE TABLE IF NOT EXISTS eta_history (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, eta INTEGER, was INTEGER, why TEXT, step TEXT, on_step TEXT, late INTEGER NOT NULL DEFAULT 0);
       CREATE INDEX IF NOT EXISTS eta_history_session ON eta_history(session_id, id);
     `)
+    // The percent a time was said with (2026-12-08): a table from before it gains the column, and its rows say none.
+    const has = (): boolean => (db.prepare(`SELECT name FROM pragma_table_info('eta_history')`).all() as { name: string }[]).some((c) => c.name === 'pct')
+    if (!has()) {
+      try {
+        db.exec(`ALTER TABLE eta_history ADD COLUMN pct INTEGER`)
+      } catch (err) {
+        // Another process that opened the same file added it between the look and the change: then it is there.
+        if (!has()) throw err
+      }
+    }
   }
 
   private rows(sessionId: string): Row[] {
-    return this.db.prepare(`SELECT at, kind, eta, was, why, step, on_step, late FROM eta_history WHERE session_id = ? ORDER BY id`).all(sessionId) as unknown as Row[]
+    return this.db.prepare(`SELECT at, kind, eta, was, why, step, on_step, late, pct FROM eta_history WHERE session_id = ? ORDER BY id`).all(sessionId) as unknown as Row[]
   }
 
-  private insert(sessionId: string, at: number, kind: Kind, o: { eta?: number; was?: number; why?: string; step?: string; on?: string; late?: boolean } = {}): void {
+  private insert(sessionId: string, at: number, kind: Kind, o: { eta?: number; was?: number; why?: string; step?: string; on?: string; late?: boolean; pct?: number } = {}): void {
     this.db
-      .prepare(`INSERT INTO eta_history (session_id, at, kind, eta, was, why, step, on_step, late) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(sessionId, at, kind, o.eta ?? null, o.was ?? null, o.why ?? null, o.step ?? null, o.on ?? null, o.late ? 1 : 0)
+      .prepare(`INSERT INTO eta_history (session_id, at, kind, eta, was, why, step, on_step, late, pct) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(sessionId, at, kind, o.eta ?? null, o.was ?? null, o.why ?? null, o.step ?? null, o.on ?? null, o.late ? 1 : 0, o.pct ?? null)
   }
 
   private write(sessionId: string, at: number, kind: Kind, o: Parameters<EtaHistory['insert']>[3] = {}): void {
@@ -116,16 +127,16 @@ export class EtaHistory {
     return plan
   }
 
-  /** A time is said for a thread with no run open: its run's first. */
-  first(sessionId: string, at: number, eta: number, late: boolean, on?: string): void {
+  /** A time is said for a thread with no run open: its run's first. `pct`: the percent done it was said with, where one was. */
+  first(sessionId: string, at: number, eta: number, late: boolean, on?: string, pct?: number): void {
     this.plans.set(sessionId, { at: eta, asOf: at, late })
-    this.write(sessionId, at, 'first', { eta, late, on })
+    this.write(sessionId, at, 'first', { eta, late, on, pct })
   }
 
   /** A told move of the open run's time. */
-  move(sessionId: string, at: number, was: number, eta: number, why: EtaMoveWhy, late: boolean, step?: string, on?: string): void {
+  move(sessionId: string, at: number, was: number, eta: number, why: EtaMoveWhy, late: boolean, step?: string, on?: string, pct?: number): void {
     this.plans.set(sessionId, { at: eta, asOf: at, late })
-    this.write(sessionId, at, 'move', { eta, was, why, late, step, on })
+    this.write(sessionId, at, 'move', { eta, was, why, late, step, on, pct })
   }
 
   /**
@@ -171,8 +182,8 @@ export class EtaHistory {
           const shown = moves.slice(-PAST_MOVES_MAX)
           past = {
             kept: true,
-            first: { at: first.at, eta: first.eta!, ...(first.on_step ? { on: first.on_step } : {}) },
-            moves: shown.map((r): EtaPastMove => ({ at: r.at, was: r.was!, eta: r.eta!, why: (r.why ?? 'other') as EtaMoveWhy, ...(r.step ? { step: r.step } : {}), ...(r.on_step ? { on: r.on_step } : {}) })),
+            first: { at: first.at, eta: first.eta!, ...(first.on_step ? { on: first.on_step } : {}), ...(first.pct !== null ? { percent: first.pct } : {}) },
+            moves: shown.map((r): EtaPastMove => ({ at: r.at, was: r.was!, eta: r.eta!, why: (r.why ?? 'other') as EtaMoveWhy, ...(r.step ? { step: r.step } : {}), ...(r.on_step ? { on: r.on_step } : {}), ...(r.pct !== null ? { percent: r.pct } : {}) })),
             ...(moves.length > shown.length ? { more: moves.length - shown.length } : {}),
             finish: rows[end].at
           }

@@ -189,3 +189,70 @@ describe('minutes kept true, in the report', () => {
   })
 })
 
+describe('the percent, in the report', () => {
+  const kept = (): DatabaseSync => {
+    const d = db()
+    d.exec(`CREATE TABLE eta_percent (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, said INTEGER NOT NULL, truth INTEGER NOT NULL);`)
+    return d
+  }
+  const look = (d: DatabaseSync, id: string, daysAgo: number, said: number, truth: number, started = 0): void =>
+    void d.prepare(`INSERT INTO eta_percent (session_id, started_at, ended_at, said, truth) VALUES (?, ?, ?, ?, ?)`).run(id, started, NOW - daysAgo * DAY, said, truth)
+
+  it('says where a run truly was when the percent read about 25, 50 and 75', () => {
+    const d = kept()
+    // Three runs, looked at near each mark: said 50, they were truly at 40, 55 and 70.
+    for (const [i, truths] of [[15, 40, 70], [25, 55, 75], [30, 70, 90]].entries()) {
+      look(d, `r${i}`, 1, 22 + i, truths[0])
+      look(d, `r${i}`, 1, 48 + i, truths[1])
+      look(d, `r${i}`, 1, 76 + i, truths[2])
+    }
+    // Two more near 50, to make five; a look from before the window; and a look far from every mark.
+    look(d, 'r0', 1, 55, 50)
+    look(d, 'r1', 1, 45, 60)
+    look(d, 'old', 20, 50, 5)
+    look(d, 'r2', 1, 5, 2)
+    const week = etaReport(d, NOW, 7)
+    expect(EtaReportSchema.safeParse(week).success).toBe(true)
+    expect(week.percent).toMatchObject({ runs: 3, looks: 12 })
+    expect(week.percent!.marks).toEqual([
+      { said: 25, looks: 3, truth: 25, low: 15, high: 30 },
+      { said: 50, looks: 5, truth: 55, low: 40, high: 70 },
+      { said: 75, looks: 3, truth: 75, low: 70, high: 90 }
+    ])
+    // Only a mark five looks or more stand behind is said.
+    const lines = reportWords(week)
+    expect(lines).toContain('The percent done, the last 7 days: said 50, a thread was truly 55% through in the middle (40 to 70 for 8 in 10). Off by 6 points in the middle; 12 looks at 3 finished runs.')
+    expect(etaReport(d, NOW, 30).percent!.looks).toBe(13)
+  })
+
+  it('says so where nothing was kept, where too little was, and nothing for a host from before the record', () => {
+    expect(reportWords(etaReport(kept(), NOW, 7))).toContain('The percent done, the last 7 days: no run that was said a percent has finished.')
+    const few = kept()
+    look(few, 'a', 1, 50, 60)
+    expect(reportWords(etaReport(few, NOW, 7))).toContain('The percent done, the last 7 days: off by 10 points in the middle over 1 look at 1 finished run; too few near 25, 50 or 75 to say where a thread truly was.')
+    // Looks that all fall outside the three bands still say how far off the percent was.
+    const far = kept()
+    for (let i = 0; i < 100; i++) look(far, `r${i % 4}`, 1, 95, 80)
+    expect(reportWords(etaReport(far, NOW, 7))).toContain('The percent done, the last 7 days: off by 15 points in the middle over 100 looks at 4 finished runs; too few near 25, 50 or 75 to say where a thread truly was.')
+    // Two runs of one thread that ended at one recorded instant are two runs.
+    const twin = kept()
+    look(twin, 'a', 1, 50, 60, 1)
+    look(twin, 'a', 1, 50, 60, 2)
+    expect(etaReport(twin, NOW, 7).percent).toMatchObject({ runs: 2, looks: 2 })
+    expect(etaReport(db(), NOW, 7).percent).toBeUndefined()
+    expect(reportWords(etaReport(db(), NOW, 7)).some((l) => l.startsWith('The percent done'))).toBe(false)
+  })
+
+  it('says each mark it can, the first in full and the rest short', () => {
+    const d = kept()
+    for (let i = 0; i < 5; i++) {
+      look(d, `r${i}`, 1, 25, 10 + i * 5)
+      look(d, `r${i}`, 1, 50, 40 + i * 5)
+      look(d, `r${i}`, 1, 75, 60 + i * 5)
+    }
+    expect(reportWords(etaReport(d, NOW, 7))).toContain(
+      'The percent done, the last 7 days: said 25, a thread was truly 20% through in the middle (10 to 30 for 8 in 10); said 50, truly 50% through (40 to 60); said 75, truly 70% through (60 to 80). Off by 5 points in the middle; 15 looks at 5 finished runs.'
+    )
+  })
+})
+

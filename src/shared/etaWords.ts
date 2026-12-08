@@ -360,11 +360,13 @@ export interface PastLine {
 export function pastLines(past: EtaPast, now: number, zone?: string): PastLine[] {
   const { first, finish } = past
   if (!first || finish === undefined) return []
-  const lines: PastLine[] = [{ when: clockWords(first.at, finish, zone), text: `First said ${`about ${saidClock(first.eta, first.at, finish, zone)}`}` }]
+  // The percent done a time was said with, where the host kept one: what the thread looked like when it said so.
+  const through = (said: { percent?: number }): string => (said.percent !== undefined ? `, ${said.percent}% done` : '')
+  const lines: PastLine[] = [{ when: clockWords(first.at, finish, zone), text: `First said ${`about ${saidClock(first.eta, first.at, finish, zone)}`}${through(first)}` }]
   if (past.more) lines.push({ when: '', text: `${past.more} more ${past.more === 1 ? 'move' : 'moves'}` })
   for (const move of past.moves) {
     const cause = WHY_PAST[move.why]?.(move.step) ?? ''
-    lines.push({ when: clockWords(move.at, finish, zone), text: `Moved to about ${saidClock(move.eta, move.at, finish, zone)}${cause ? `: ${cause}` : ''}` })
+    lines.push({ when: clockWords(move.at, finish, zone), text: `Moved to about ${saidClock(move.eta, move.at, finish, zone)}${through(move)}${cause ? `: ${cause}` : ''}` })
   }
   lines.push({ when: clockWords(finish, now, zone), text: finishedWords(past, zone), end: true })
   return lines

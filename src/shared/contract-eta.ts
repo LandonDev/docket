@@ -214,7 +214,7 @@ export const PLAN_THREADS_PARAMS = {
 export const PAST_MOVES_MAX = 4
 
 /** A time that was said: when, and the time. `on`: the step the thread was on then. */
-export const EtaSaidSchema = z.object({ at: z.number().int(), eta: z.number().int(), on: z.string().optional() })
+export const EtaSaidSchema = z.object({ at: z.number().int(), eta: z.number().int(), on: z.string().optional(), /** the percent done the time was said with, where one was said (etaPercent.ts) */ percent: z.number().int().optional() })
 
 /** A told move of a thread's time: when, from what to what, and why (`step` names the step where one is the cause). */
 export const EtaPastMoveSchema = EtaSaidSchema.extend({ was: z.number().int(), why: EtaMoveWhySchema, step: z.string().optional() })
@@ -315,7 +315,21 @@ export const EtaReportSchema = z.object({
   /** how often the host started, a day; null where nothing was kept over a day or more */
   bootsPerDay: z.number().nullable(),
   /** how each model kept its minutes true, the most asked first; absent from a host that keeps no such record */
-  restate: z.array(EtaReportRestateSchema).optional()
+  restate: z.array(EtaReportRestateSchema).optional(),
+  /**
+   * How true the percent done was, on the runs that ended in the window and were said one: of the looks at which
+   * it read near each of `marks` (within ten points), how far through its run the thread truly was (the middle,
+   * and the 10th and 90th point); `miss`: the middle distance, in points, over every look. Absent from a host
+   * that keeps no such record.
+   */
+  percent: z
+    .object({
+      runs: z.number().int(),
+      looks: z.number().int(),
+      miss: z.number().nullable(),
+      marks: z.array(z.object({ said: z.number().int(), looks: z.number().int(), truth: z.number().nullable(), low: z.number().nullable(), high: z.number().nullable() }))
+    })
+    .optional()
 })
 export type EtaReport = z.infer<typeof EtaReportSchema>
 

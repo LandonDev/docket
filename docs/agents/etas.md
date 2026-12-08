@@ -1628,6 +1628,57 @@ a clock time he can read off the board. Read this before changing
   line in the report of how true the percent has been on live threads
   (the table above is that measure on history).
 
+- **The percent scored on live threads** (2026-12-08; so drift shows
+  without a study). **Kept with each time said**: a thread's history
+  row carries the percent done its time was said with (`eta_history.pct`,
+  a column a table from before gains at boot; `EtaPast.first.percent`,
+  `EtaPastMove.percent`), and `pastLines` says it ("First said about
+  2:10 AM, 8% done"; "Moved to about 3:00 AM, 41% done: the tests failed
+  once and ran again"), so a Landed row's list shows what the thread
+  looked like each time it gave a time. **Scored at each run's end**
+  (`Etas.scorePercent`, table `eta_percent`): each answer the host keeps
+  along a run (`shoot`: each a fifth again as far in as the last, 48 at
+  most) carries the percent a reader was said with it, to the point
+  (`Shot.pct`: `percentOf` of the progress sent, before any hold; worked
+  out again from the time, it once read 80 where a reader ten seconds
+  from a held finish read 96). At the end of a run of five minutes or
+  more that truly ended (every task done, its turn over, no failure: a
+  stop after the last task closed is no finish) each is set beside the
+  truth, the work behind it over what the run took. Only answers that
+  said a percent count: none is said for a thread with no task list, nor
+  for a master's own turn. A run's looks go down in one statement, so a
+  fault never leaves a run sampled only early, and a run is its thread
+  and when it began (`started_at`). The newest
+  60,000 looks are kept. **The report** (`EtaReport.percent`,
+  `reportWords`): of the looks at which the percent read within ten
+  points of 25, 50 and 75, where the run truly was, in the middle and
+  for 8 in 10, and the middle distance over every look: "The percent
+  done, the last 7 days: said 25, a thread was truly 20% through in the
+  middle (10 to 45 for 8 in 10); said 50, truly 55% through (25 to 85);
+  said 75, truly 70% through (40 to 95). Off by 13 points in the middle;
+  412 looks at 18 finished runs." A mark fewer than five looks stand
+  behind is left out; where no mark has enough, the distance over every
+  look is still said ("off by 15 points in the middle over 100 looks at
+  4 finished runs; too few near 25, 50 or 75 to say where a thread truly
+  was"); with no look, the line says so; a host from before the record
+  says nothing. It is the live twin of the replay's
+  table ("The percent": said 50, truly 55 in the middle over the
+  history), read off what was shown and not worked out again, so a
+  change to the fit or to how threads keep their minutes shows here
+  first. Not scored: a batch's percent (its truth needs every thread's
+  end), and a percent held at a floor is scored as the unheld one (what
+  the estimator said, not what a hold kept on the row).
+  **The review** (GPT-6.2 Sol, one read: 6, two blockers and five more,
+  the cap): the score worked the percent out again from a time rounded
+  up to a minute; a stop after the last task closed scored as a finish;
+  a master's own turn scored though it is said none; two processes
+  adding the column at once; two runs with one end counted as one; no
+  distance said where no mark had enough looks; a fault part way
+  through a run's looks. Each is fixed with a test (host.test.ts "the
+  percent scored on live threads", report.test.ts "the percent, in the
+  report") but the column's race, which is a catch and a second look;
+  the fixes are unread.
+
 - **The report** (thread-estimates.md §8). How good the times are, in
   lines he can read, on each computer's page in Settings (Settings →
   Computers → a computer, "Expected times": that host's own record, asked

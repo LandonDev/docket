@@ -447,6 +447,11 @@ describe("a finished thread's times, said afterwards", () => {
     ])
   })
 
+  it('says the percent done each time was said with, where the host kept one', () => {
+    const lines = pastLines({ ...moved, first: { ...moved.first!, percent: 8 }, moves: [{ ...moved.moves[0], percent: 41 }, moved.moves[1]] }, at(9, 0), CT)
+    expect(lines.slice(0, 3).map((l) => l.text)).toEqual(['First said about 2:10 AM, 8% done', 'Moved to about 3:00 AM, 41% done: the tests failed once and ran again', 'Moved to about 3:30 AM: "Large files" took longer than expected'])
+  })
+
   it('says the times in the reader zone, never the host own', () => {
     expect(pastLines(moved, at(9, 0), 'Europe/London').map((l) => l.when)).toEqual(['7:10 AM', '8:05 AM', '8:50 AM', '9:20 AM', '9:34 AM'])
   })

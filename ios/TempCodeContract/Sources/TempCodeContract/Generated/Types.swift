@@ -3447,11 +3447,13 @@ public struct BoardDigest: Codable, Hashable, Sendable {
             public let at: Int
             public let eta: Int
             public let on: String?
+            public let percent: Int?
 
-            public init(at: Int, eta: Int, on: String? = nil) {
+            public init(at: Int, eta: Int, on: String? = nil, percent: Int? = nil) {
                 self.at = at
                 self.eta = eta
                 self.on = on
+                self.percent = percent
             }
         }
         public struct Move: Codable, Hashable, Sendable {
@@ -3511,14 +3513,16 @@ public struct BoardDigest: Codable, Hashable, Sendable {
             public let at: Int
             public let eta: Int
             public let on: String?
+            public let percent: Int?
             public let was: Int
             public let why: Why
             public let step: String?
 
-            public init(at: Int, eta: Int, on: String? = nil, was: Int, why: Why, step: String? = nil) {
+            public init(at: Int, eta: Int, on: String? = nil, percent: Int? = nil, was: Int, why: Why, step: String? = nil) {
                 self.at = at
                 self.eta = eta
                 self.on = on
+                self.percent = percent
                 self.was = was
                 self.why = why
                 self.step = step

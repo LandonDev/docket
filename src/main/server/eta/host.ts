@@ -58,6 +58,8 @@ const SAMPLES_KEPT = 20_000
 const REPORT_DAYS = [7, 30] as const
 /** The newest runs and host starts kept for the report (`eta_runs`, `eta_boots`). */
 const RUNS_KEPT = 20_000
+/** The looks kept for the percent's score: fifty a run at most, so some thousand runs. */
+const PERCENTS_KEPT = 60_000
 const BOOTS_KEPT = 2_000
 /** The newest samples kept of one command key: commands end by the thousand a day, and would else push out everything a thread's time rests on. */
 const COMMAND_SAMPLES_KEPT = 300
@@ -79,6 +81,12 @@ export const TRACK_PAYLOAD_SQL = `CASE json_extract(payload, '$.type')
 export const TRACK_ROWS_MAX = 50_000
 /** The newest gate runs kept for "how long a check has been taking tonight". */
 const GATE_RUNS_KEPT = 5
+/** The percent done a thread's time is said with at this instant, where it carries one (`ThreadEta.progress`). */
+function saidPercent(eta: Pick<Eta, 'at'>, now: number): number | undefined {
+  const t = eta as Partial<Pick<ThreadEta, 'progress' | 'asOf'>>
+  return t.progress && t.asOf !== undefined ? percentOf(t.progress, t.asOf, now) : undefined
+}
+
 /** The calls that write a thread's task list: a restatement comes by one of them. */
 const TASK_TOOLS: ReadonlySet<string> = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite', 'update_plan'])
 /** A restatement answers an ask that went out this lately. */
@@ -234,6 +242,8 @@ interface Shot {
   /** what was added to the reading for a review with no round limit */
   more?: number
   key: string
+  /** the percent done a reader was said with it, before any hold (`percentOf` of the progress sent, its floor left off); absent where none was said */
+  pct?: number
 }
 
 export class Etas {
@@ -374,6 +384,8 @@ export class Etas {
       CREATE TABLE IF NOT EXISTS eta_restates (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, run_started INTEGER NOT NULL, at INTEGER NOT NULL, asked INTEGER NOT NULL,
         family TEXT NOT NULL, harness TEXT, words INTEGER NOT NULL, before_eta INTEGER, after_eta INTEGER);
       CREATE INDEX IF NOT EXISTS eta_restates_at ON eta_restates(at);
+      CREATE TABLE IF NOT EXISTS eta_percent (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, said INTEGER NOT NULL, truth INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS eta_percent_at ON eta_percent(ended_at);
     `)
     // The newest landings, as far as the kept samples know them (a landing's call to answer, where the call's
     // answer said it landed): the line's reading starts from them after a restart.
@@ -904,6 +916,9 @@ export class Etas {
       // judged by the next one's end.
       if (fact.clean && fact.took >= REPLAY_MIN_MS && kept?.run === fact.startedAt) {
         for (const shot of marksOf(kept.shots, fact.took)) calibrate((key, value) => this.sample(key, value), shot.key, shot, fact.took - shot.worked)
+        // Only of a run that truly ended: its turn over and no failure, as its history's finish is (`ended`). A
+        // stop after the last task closed is no finish.
+        if (fact.turned && !meta.failure) this.scorePercent(sessionId, fact, kept.shots)
       }
       const minutes = this.plannedMinutes.get(sessionId)
       if (fact.clean && minutes) this.sample(`planRatio/${ctx.type}`, Math.max(fact.took, 5_000) / (minutes * MIN))
@@ -912,6 +927,26 @@ export class Etas {
         this.shown.delete(sessionId)
         this.plannedMinutes.delete(sessionId)
       }
+    }
+  }
+
+  /**
+   * The percent a run was said along its way, set beside where it truly was, now that its length is known
+   * (`eta_percent`: what the report's "said 50: truly where" is read from, so drift shows without a study). Each
+   * answer kept along the run (`shoot`) carries the percent a reader was said with it, to the point (`Shot.pct`:
+   * `percentOf` of the progress sent, before any hold); the truth is the work behind it over what the run took.
+   * Only answers that said one count: none is said for a thread with no task list, nor for a master's own turn.
+   * A run's looks go down together or not at all, so a fault never leaves a run sampled only early.
+   */
+  private scorePercent(sessionId: string, fact: Extract<TrackFact, { fact: 'run' }>, shots: readonly Pick<Shot, 'worked' | 'pct'>[]): void {
+    const said = shots.filter((s): s is { worked: number; pct: number } => s.pct !== undefined && s.worked > 0 && s.worked <= fact.took && fact.took > 0)
+    if (!said.length) return
+    try {
+      this.deps.db
+        .prepare(`INSERT INTO eta_percent (session_id, started_at, ended_at, said, truth) VALUES ${said.map(() => '(?, ?, ?, ?, ?)').join(', ')}`)
+        .run(...said.flatMap((s) => [sessionId, fact.startedAt, fact.at, Math.min(Math.max(Math.round(s.pct), 0), 99), Math.min(Math.round((100 * s.worked) / fact.took), 100)]))
+    } catch (err) {
+      this.failed(err)
     }
   }
 
@@ -993,6 +1028,7 @@ export class Etas {
       DELETE FROM eta_boots WHERE rowid NOT IN (SELECT rowid FROM eta_boots ORDER BY at DESC LIMIT ${BOOTS_KEPT});
       DELETE FROM eta_asks WHERE id NOT IN (SELECT id FROM eta_asks ORDER BY at DESC, id DESC LIMIT ${RUNS_KEPT});
       DELETE FROM eta_restates WHERE id NOT IN (SELECT id FROM eta_restates ORDER BY at DESC, id DESC LIMIT ${RUNS_KEPT});
+      DELETE FROM eta_percent WHERE id NOT IN (SELECT id FROM eta_percent ORDER BY ended_at DESC, id DESC LIMIT ${PERCENTS_KEPT});
       DELETE FROM eta_samples WHERE key NOT LIKE 'cmd/%' AND rowid NOT IN (SELECT rowid FROM eta_samples WHERE key NOT LIKE 'cmd/%' ORDER BY at DESC LIMIT ${SAMPLES_KEPT});
       DELETE FROM eta_samples WHERE key LIKE 'cmd/%' AND rowid NOT IN (
         SELECT rowid FROM (SELECT rowid, row_number() OVER (PARTITION BY key ORDER BY at DESC) AS place FROM eta_samples WHERE key LIKE 'cmd/%') WHERE place <= ${COMMAND_SAMPLES_KEPT});
@@ -1319,7 +1355,10 @@ export class Etas {
     // The answer is remembered as it was shown (held, and past the gate's floor): that is what the range is judged
     // around. One shown for a thread at rest on a limit counts a wait, not work, and is not remembered.
     const out = settled && track.run ? this.withProgress(meta, track, facts, work, settled.eta, now) : (settled?.eta ?? null)
-    if (work && settled && track.run && isWorking(meta.status)) this.shoot(meta.id, track.run.startedAt, facts, { raw: work.raw, left: Math.max(settled.eta.at - now, MIN), ...(work.more ? { more: work.more } : {}) })
+    // With it, the percent this very answer says, where it says one to a reader (a master's own turn is said none:
+    // its row is its batch's): what the percent's live score is read from, to the point a reader was shown.
+    const pct = out?.progress && !meta.isMaster ? percentOf({ ...out.progress, floor: undefined }, out.asOf, now) : undefined
+    if (work && settled && track.run && isWorking(meta.status)) this.shoot(meta.id, track.run.startedAt, facts, { raw: work.raw, left: Math.max(settled.eta.at - now, MIN), ...(work.more ? { more: work.more } : {}), ...(pct !== undefined ? { pct } : {}) })
     return out
   }
 
@@ -1468,7 +1507,7 @@ export class Etas {
   }
 
   /** A few answers along a run are remembered, each further on than the last, and judged when the run ends. */
-  private shoot(sessionId: string, run: number, facts: WorkFacts, work: { raw: number; left: number; more?: number }): void {
+  private shoot(sessionId: string, run: number, facts: WorkFacts, work: { raw: number; left: number; more?: number; pct?: number }): void {
     let kept = this.shots.get(sessionId)
     // A new run starts its own: what a run that was given up left behind goes.
     if (kept?.run !== run) {
@@ -1479,7 +1518,7 @@ export class Etas {
     // fifth of any mark of a run of five minutes or of two days.
     const last = kept.shots[kept.shots.length - 1]
     if (kept.shots.length >= SHOTS_MAX || (last && facts.worked < Math.max(last.worked * 1.2, last.worked + 15_000))) return
-    kept.shots.push({ worked: facts.worked, raw: work.raw, left: work.left, ...(work.more ? { more: work.more } : {}), key: calibKey(facts) })
+    kept.shots.push({ worked: facts.worked, raw: work.raw, left: work.left, ...(work.more ? { more: work.more } : {}), key: calibKey(facts), ...(work.pct !== undefined ? { pct: work.pct } : {}) })
   }
 
   // ── a batch's outlook ───────────────────────────────────────────────
@@ -2403,7 +2442,7 @@ export class Etas {
     if (!moved(plan, eta)) return null
     const { why, text: step } = sessionId ? whyMoved(held?.glance, glance, eta.at > plan.at) : { why: (eta.slip && !plan.late ? 'late' : 'other') as EtaMoveWhy, text: undefined }
     this.told.set(key, { told: { at: eta.at, asOf: now, late }, glance })
-    if (sessionId) this.history.move(sessionId, now, plan.at, eta.at, why, late, step, glance.step)
+    if (sessionId) this.history.move(sessionId, now, plan.at, eta.at, why, late, step, glance.step, saidPercent(eta, now))
     if (quiet) return null
     // The entry's text is the cause alone: a clock time written here would be in this host's zone, not his screen's.
     const text = moveCause(why, step)
@@ -2415,7 +2454,7 @@ export class Etas {
   /** A thread with no run open is given a time: its run's first, and what it looked like then (for the cause of its first move). */
   private firstSaid(masterId: string, sessionId: string, eta: Pick<Eta, 'at' | 'slip'>, glance: Glance, now: number): void {
     this.told.set(`${masterId}:${sessionId}`, { told: { at: eta.at, asOf: now, late: !!eta.slip }, glance })
-    this.history.first(sessionId, now, eta.at, !!eta.slip, glance.step)
+    this.history.first(sessionId, now, eta.at, !!eta.slip, glance.step, saidPercent(eta, now))
   }
 
   /**

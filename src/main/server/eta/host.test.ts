@@ -3596,7 +3596,10 @@ describe("the history of a thread's times (what was said beside what came true)"
     expect(past.kept).toBe(true)
     expect(past.first).toMatchObject({ at: said, on: 'Build the estimator' })
     expect(past.first!.eta).toBe(fact.entry.was)
-    expect(past.moves).toEqual([{ at: said + MIN, was: fact.entry.was, eta: fact.entry.eta, why: 'estimate', on: 'Build the estimator' }])
+    expect(past.moves).toEqual([{ at: said + MIN, was: fact.entry.was, eta: fact.entry.eta, why: 'estimate', on: 'Build the estimator', percent: expect.any(Number) }])
+    // Each time is kept with the percent done it was said with: a few points in when first said, and fewer once four hours were left.
+    expect(past.first!.percent).toBeGreaterThan(0)
+    expect(past.moves[0].percent!).toBeLessThan(past.first!.percent!)
     // The moment counted is when it came to rest after its turn, the one its row's clock says.
     expect(past.finish).toBe(T0 + 30 * MIN)
   })
@@ -4259,3 +4262,98 @@ describe('minutes kept true on the host', () => {
     expect(percentOf(next.progress!, next.asOf, r.clock.now)).toBeGreaterThanOrEqual(held)
   })
 })
+
+describe('the percent scored on live threads', () => {
+  const pairs = (r: Rig) => r.db.prepare(`SELECT session_id, said, truth FROM eta_percent ORDER BY id`).all() as { session_id: string; said: number; truth: number }[]
+
+  it('sets each percent said along a run beside where the run truly was, once its length is known', () => {
+    const r = rig()
+    const meta = started(r, 'a')
+    estimate(r, 'a', [30, 20, 10])
+    // Looked at along the way, as a board looks: each answer is kept with the percent it said.
+    const shown: number[] = []
+    for (const minute of [2, 5, 10, 20, 30, 40]) {
+      r.clock.now = T0 + minute * MIN
+      const eta = r.etas.eta(meta)!
+      shown.push(percentOf({ ...eta.progress!, floor: undefined }, eta.asOf, r.clock.now))
+    }
+    expect(pairs(r)).toEqual([])
+    for (const [i, id] of ['1', '2', '3'].entries()) r.row('a', 45 + i, { type: 'tool-call', callId: `done${id}`, name: 'TaskUpdate', input: { taskId: id, status: 'completed' } })
+    r.row('a', 50, { type: 'turn-complete' })
+    r.row('a', 50, { type: 'status', status: 'idle' })
+    const kept = pairs(r)
+    // One pair a look: the truth is the work behind it over the fifty minutes the run took.
+    expect(kept.map((p) => p.truth)).toEqual([4, 10, 20, 40, 60, 80])
+    // And what is kept as said is the percent a reader was shown at that look, to the point.
+    expect(kept.map((p) => p.said)).toEqual(shown)
+    // The percent said rose along the run.
+    expect(kept.map((p) => p.said)).toEqual([...kept.map((p) => p.said)].sort((a, b) => a - b))
+    // And the report reads them.
+    expect(r.etas.report()[0].percent).toMatchObject({ runs: 1, looks: 6 })
+  })
+
+  it('keeps the percent a reader saw close to the finish shown, never one worked out again from a time rounded up to a minute', () => {
+    const r = rig()
+    const meta = started(r, 'a')
+    estimate(r, 'a', [3, 1, 1])
+    const eta = r.etas.eta(meta)!
+    // Ten seconds before the finish first shown: whatever the reader reads then is what is kept, to the point.
+    r.clock.now = eta.at - 10_000
+    const late = r.etas.eta(meta)!
+    const shown = percentOf({ ...late.progress!, floor: undefined }, late.asOf, r.clock.now)
+    const at = Math.round((r.clock.now - T0) / MIN)
+    for (const id of ['1', '2', '3']) r.row('a', at + 3, { type: 'tool-call', callId: `done${id}`, name: 'TaskUpdate', input: { taskId: id, status: 'completed' } })
+    r.row('a', at + 4, { type: 'turn-complete' })
+    r.row('a', at + 4, { type: 'status', status: 'idle' })
+    expect(pairs(r).at(-1)!.said).toBe(shown)
+  })
+
+  it('scores no run that did not truly end: a stop after the last task closed, or a turn that failed', () => {
+    for (const end of ['stopped', 'failed'] as const) {
+      const r = rig()
+      const meta = started(r, 'a')
+      estimate(r, 'a', [30, 20, 10])
+      for (const minute of [2, 5]) {
+        r.clock.now = T0 + minute * MIN
+        r.etas.eta(meta)
+      }
+      for (const id of ['1', '2', '3']) r.row('a', 6, { type: 'tool-call', callId: `done${id}`, name: 'TaskUpdate', input: { taskId: id, status: 'completed' } })
+      if (end === 'failed') {
+        r.set('a', { failure: { kind: 'crash', message: 'x' } } as unknown as Partial<SessionMeta>)
+        r.row('a', 7, { type: 'turn-complete' })
+      }
+      // Stopped before its turn finished, or finished with a failure: the list is done, the run is not.
+      r.row('a', 7, { type: 'status', status: 'idle' })
+      expect(pairs(r), end).toEqual([])
+    }
+  })
+
+  it('scores nothing of a master own turn, which is said no percent', () => {
+    const r = rig()
+    const meta = started(r, 'a', { isMaster: true } as Partial<SessionMeta>)
+    estimate(r, 'a', [30, 20, 10])
+    for (const minute of [2, 5, 10]) {
+      r.clock.now = T0 + minute * MIN
+      r.etas.thread(meta)
+    }
+    for (const id of ['1', '2', '3']) r.row('a', 11, { type: 'tool-call', callId: `done${id}`, name: 'TaskUpdate', input: { taskId: id, status: 'completed' } })
+    r.row('a', 12, { type: 'turn-complete' })
+    r.row('a', 12, { type: 'status', status: 'idle' })
+    expect(pairs(r)).toEqual([])
+  })
+
+  it('scores nothing for a thread that was said no percent: one with no task list', () => {
+    const r = rig()
+    const meta = r.meta('a')
+    r.row('a', 0, { type: 'user-text', text: 'x'.repeat(1_200) })
+    r.row('a', 0, { type: 'status', status: 'running' })
+    for (const minute of [2, 5, 10]) {
+      r.clock.now = T0 + minute * MIN
+      r.etas.eta(meta)
+    }
+    r.row('a', 12, { type: 'turn-complete' })
+    r.row('a', 12, { type: 'status', status: 'idle' })
+    expect(pairs(r)).toEqual([])
+  })
+})
+

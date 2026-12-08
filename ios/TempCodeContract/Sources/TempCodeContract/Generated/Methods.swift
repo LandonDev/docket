@@ -1541,11 +1541,13 @@ public enum Methods {
                     public let at: Int
                     public let eta: Int
                     public let on: String?
+                    public let percent: Int?
 
-                    public init(at: Int, eta: Int, on: String? = nil) {
+                    public init(at: Int, eta: Int, on: String? = nil, percent: Int? = nil) {
                         self.at = at
                         self.eta = eta
                         self.on = on
+                        self.percent = percent
                     }
                 }
                 public struct Move: Codable, Hashable, Sendable {
@@ -1605,14 +1607,16 @@ public enum Methods {
                     public let at: Int
                     public let eta: Int
                     public let on: String?
+                    public let percent: Int?
                     public let was: Int
                     public let why: Why
                     public let step: String?
 
-                    public init(at: Int, eta: Int, on: String? = nil, was: Int, why: Why, step: String? = nil) {
+                    public init(at: Int, eta: Int, on: String? = nil, percent: Int? = nil, was: Int, why: Why, step: String? = nil) {
                         self.at = at
                         self.eta = eta
                         self.on = on
+                        self.percent = percent
                         self.was = was
                         self.why = why
                         self.step = step
@@ -1836,23 +1840,79 @@ public enum Methods {
                         try container.encode(after, forKey: .after)
                     }
                 }
+                public struct Percent: Codable, Hashable, Sendable {
+                    public struct Mark: Codable, Hashable, Sendable {
+                        public let said: Int
+                        public let looks: Int
+                        public let truth: Double?
+                        public let low: Double?
+                        public let high: Double?
+
+                        public init(said: Int, looks: Int, truth: Double?, low: Double?, high: Double?) {
+                            self.said = said
+                            self.looks = looks
+                            self.truth = truth
+                            self.low = low
+                            self.high = high
+                        }
+
+                        private enum CodingKeys: String, CodingKey {
+                            case said, looks, truth, low, high
+                        }
+
+                        public func encode(to encoder: any Encoder) throws {
+                            var container = encoder.container(keyedBy: CodingKeys.self)
+                            try container.encode(said, forKey: .said)
+                            try container.encode(looks, forKey: .looks)
+                            try container.encode(truth, forKey: .truth)
+                            try container.encode(low, forKey: .low)
+                            try container.encode(high, forKey: .high)
+                        }
+                    }
+
+                    public let runs: Int
+                    public let looks: Int
+                    public let miss: Double?
+                    public let marks: [Mark]
+
+                    public init(runs: Int, looks: Int, miss: Double?, marks: [Mark]) {
+                        self.runs = runs
+                        self.looks = looks
+                        self.miss = miss
+                        self.marks = marks
+                    }
+
+                    private enum CodingKeys: String, CodingKey {
+                        case runs, looks, miss, marks
+                    }
+
+                    public func encode(to encoder: any Encoder) throws {
+                        var container = encoder.container(keyedBy: CodingKeys.self)
+                        try container.encode(runs, forKey: .runs)
+                        try container.encode(looks, forKey: .looks)
+                        try container.encode(miss, forKey: .miss)
+                        try container.encode(marks, forKey: .marks)
+                    }
+                }
 
                 public let days: Int
                 public let own: [Own]
                 public let board: Board?
                 public let bootsPerDay: Double?
                 public let restate: [Restate]?
+                public let percent: Percent?
 
-                public init(days: Int, own: [Own], board: Board?, bootsPerDay: Double?, restate: [Restate]? = nil) {
+                public init(days: Int, own: [Own], board: Board?, bootsPerDay: Double?, restate: [Restate]? = nil, percent: Percent? = nil) {
                     self.days = days
                     self.own = own
                     self.board = board
                     self.bootsPerDay = bootsPerDay
                     self.restate = restate
+                    self.percent = percent
                 }
 
                 private enum CodingKeys: String, CodingKey {
-                    case days, own, board, bootsPerDay, restate
+                    case days, own, board, bootsPerDay, restate, percent
                 }
 
                 public func encode(to encoder: any Encoder) throws {
@@ -1862,6 +1922,7 @@ public enum Methods {
                     try container.encode(board, forKey: .board)
                     try container.encode(bootsPerDay, forKey: .bootsPerDay)
                     try container.encodeIfPresent(restate, forKey: .restate)
+                    try container.encodeIfPresent(percent, forKey: .percent)
                 }
             }
 

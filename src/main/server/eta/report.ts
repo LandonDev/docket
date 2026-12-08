@@ -17,6 +17,9 @@ export interface ReportDb {
   prepare(sql: string): { all(...params: (string | number)[]): unknown[] }
 }
 
+/** The percents the report reads back (said about each, within ten points either way). */
+const PERCENT_MARKS = [25, 50, 75] as const
+const PERCENT_BAND = 10
 const DAY = 24 * 3_600_000
 const MIN = 60_000
 
@@ -145,7 +148,20 @@ export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
   const boots = rows<{ at: number }>(db, `SELECT at FROM eta_boots WHERE at >= ? AND at <= ? ORDER BY at`, since, now)
   const kept = rows<{ at: number }>(db, `SELECT MIN(at) AS at FROM eta_boots`)[0]?.at
   const span = kept ? (now - Math.max(kept, since)) / DAY : 0
-  // A host from before it kept asks and restatements says nothing of them, which is not "none".
-  const keeps = rows<{ n: number }>(db, `SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('eta_asks', 'eta_restates')`)[0]?.n === 2
-  return { days, own, board, bootsPerDay: span >= 1 ? boots.length / span : null, ...(keeps ? { restate } : {}) }
+  // The percent: each look at which a run was said one, beside where the run truly was.
+  const looks = rows<{ session_id: string; started_at: number; said: number; truth: number }>(db, `SELECT session_id, started_at, said, truth FROM eta_percent WHERE ended_at >= ? AND ended_at <= ?`, since, now)
+  const percent = {
+    // A run is a thread and when it began: two of one thread may end at one recorded instant.
+    runs: new Set(looks.map((l) => `${l.session_id}\u0000${l.started_at}`)).size,
+    looks: looks.length,
+    miss: point(looks.map((l) => Math.abs(l.said - l.truth)).sort((a, b) => a - b), 0.5),
+    marks: PERCENT_MARKS.map((said) => {
+      const near = looks.filter((l) => Math.abs(l.said - said) <= PERCENT_BAND).map((l) => l.truth).sort((a, b) => a - b)
+      return { said, looks: near.length, truth: point(near, 0.5), low: point(near, 0.1), high: point(near, 0.9) }
+    })
+  }
+
+  // A host from before it kept a record says nothing of it, which is not "none".
+  const has = (...tables: string[]): boolean => rows<{ n: number }>(db, `SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${tables.map(() => '?').join(', ')})`, ...tables)[0]?.n === tables.length
+  return { days, own, board, bootsPerDay: span >= 1 ? boots.length / span : null, ...(has('eta_asks', 'eta_restates') ? { restate } : {}), ...(has('eta_percent') ? { percent } : {}) }
 }
