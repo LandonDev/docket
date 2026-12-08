@@ -1,21 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import {
-  chmodSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmdirSync,
-  rmSync,
-  statSync,
-  unlinkSync,
-  utimesSync,
-  watch,
-  writeFileSync,
-  type FSWatcher
-} from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { existsSync, watch, type FSWatcher } from 'node:fs'
+import { chmod, lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, sep } from 'node:path'
 import type { ClientRequest } from '@shared/contract'
@@ -31,7 +16,7 @@ import {
 } from '@shared/contract-harness'
 import historyMap from '../../../../scripts/box/history-map.json'
 import { parseMapping, remapper, stripSlash, type HistoryMapping } from '../pathMap'
-import { realSpelling } from './fence'
+import { hostPressure, once, PRESSURE_MARK, realSpellingOf, slicer, type Probe } from './offLoop'
 import {
   CLAUDE_JSON,
   HARNESS_CLAUDE_KEYS,
@@ -41,7 +26,6 @@ import {
   isMachO,
   isSecretPath,
   missingHookExecutables,
-  pruneEmptyDirs,
   isRetired,
   ruleFor,
   ruleRoot,
@@ -101,6 +85,11 @@ const WATCH_DEBOUNCE_MS = 2_000
 const CHUNK_TIMEOUT_MS = 120_000
 const MANIFEST_TIMEOUT_MS = 120_000
 const LEDGER_VERSION = 1
+/** The most files one manifest takes: a set past it is refused whole, never checked on the host's loop. */
+export const HARNESS_MAX_ENTRIES = 20_000
+/** A receiver that will not take a sync now (one is under way, the disk or memory is under pressure) says this, and
+ *  the sender tries again at its next round with no error shown. */
+export const HARNESS_LATER = 'harness.manifest: later'
 
 export const DEFAULT_PATH_MAP: HistoryMapping = parseMapping(JSON.stringify(historyMap))
 
@@ -161,6 +150,8 @@ export interface HarnessSyncDeps {
   now?: () => number
   /** The PATH the receiver checks hook executables against. */
   pathEnv?: () => string | undefined
+  /** The host's disk and memory pressure, percent (tests); /proc/pressure otherwise. */
+  pressure?: () => Promise<number | null>
 }
 
 const within = (path: string, root: string): boolean => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep)
@@ -440,6 +431,11 @@ export class HarnessSync {
     } catch (err) {
       const message = (err as Error).message
       this.lastDigest.delete(environmentId)
+      // A receiver that cannot take it now: the next round goes as usual, and nothing failed.
+      if (message.includes(HARNESS_LATER)) {
+        this.log(`${link.env.name}: later (${message.slice(message.indexOf(HARNESS_LATER) + HARNESS_LATER.length + 2)})`)
+        return
+      }
       this.record(environmentId, { error: message })
       this.log(`${link.env.name}: sync failed (${message})`)
     }
@@ -451,9 +447,9 @@ export class HarnessSync {
     return join(this.deps.dataDir, 'harness-sync')
   }
 
-  private loadLedger(): Ledger {
+  private async loadLedger(): Promise<Ledger> {
     try {
-      const parsed = JSON.parse(readFileSync(join(this.syncDir, 'ledger.json'), 'utf8')) as Ledger
+      const parsed = JSON.parse(await readFile(join(this.syncDir, 'ledger.json'), 'utf8')) as Ledger
       if (parsed.version === LEDGER_VERSION && parsed.files) return { ...parsed, claudeKeys: parsed.claudeKeys ?? [], from: parsed.from ?? null }
     } catch {
       /* none yet */
@@ -461,12 +457,12 @@ export class HarnessSync {
     return { version: LEDGER_VERSION, from: null, files: {}, claudeKeys: [] }
   }
 
-  private saveLedger(ledger: Ledger): void {
-    mkdirSync(this.syncDir, { recursive: true, mode: 0o700 })
+  private async saveLedger(ledger: Ledger): Promise<void> {
+    await mkdir(this.syncDir, { recursive: true, mode: 0o700 })
     const path = join(this.syncDir, 'ledger.json')
     const tmp = `${path}.${randomBytes(4).toString('hex')}`
-    writeFileSync(tmp, JSON.stringify(ledger), { mode: 0o600 })
-    renameSync(tmp, path)
+    await writeFile(tmp, JSON.stringify(ledger), { mode: 0o600 })
+    await rename(tmp, path)
   }
 
   /** The map a sender's files land under: the setting (or the shipped map), plus its home, IdeaProjects and Desktop/Websites. */
@@ -489,13 +485,15 @@ export class HarnessSync {
   }
 
   /** The destination of a relPath, or why it may not land: outside the set, a secret, or a real parent outside the real rule root. */
-  private destination(relPath: string): { path: string; root: string } | { refused: string } {
+  /** `memo`: one pass's answers about the directories, shared by every file of the pass. */
+  private async destination(relPath: string, memo?: Probe): Promise<{ path: string; root: string } | { refused: string }> {
     const rule = ruleFor(relPath, this.rules)
     if (!rule) return { refused: isSecretPath(relPath) ? 'a secret' : 'outside the set' }
     const home = this.home()
     const root = join(home, ruleRoot(rule))
     const path = join(home, relPath)
-    if (!within(realSpelling(dirname(path)), realSpelling(root))) return { refused: 'a symlink out of the set' }
+    const real = (dir: string): Promise<string> => once(memo, dir, () => realSpellingOf(dir))
+    if (!within(await real(dirname(path)), await real(root))) return { refused: 'a symlink out of the set' }
     return { path, root }
   }
 
@@ -505,8 +503,20 @@ export class HarnessSync {
     return run
   }
 
-  handleManifest(params: HarnessManifestParams): Promise<HarnessManifestAnswer> {
-    return this.serial(() => this.manifest(params))
+  /** A manifest under way here: one at a time, and a second is asked to come back later. */
+  private receiving = false
+
+  async handleManifest(params: HarnessManifestParams): Promise<HarnessManifestAnswer> {
+    if (params.entries.length > HARNESS_MAX_ENTRIES) throw new Error(`harness.manifest: ${params.entries.length} files is over the ${HARNESS_MAX_ENTRIES} one sync takes`)
+    if (this.receiving) throw new Error(`${HARNESS_LATER}: another sync is under way`)
+    this.receiving = true
+    try {
+      const pressure = await (this.deps.pressure ?? hostPressure)()
+      if (pressure !== null && pressure >= PRESSURE_MARK) throw new Error(`${HARNESS_LATER}: the disk or memory is under pressure (${pressure}%)`)
+      return await this.serial(() => this.manifest(params))
+    } finally {
+      this.receiving = false
+    }
   }
 
   /**
@@ -514,31 +524,34 @@ export class HarnessSync {
    * stays where it is: nothing deletes a skill folder, and with no entry a
    * later manifest can never list it for removal.
    */
-  private dropRetired(): Ledger {
-    const ledger = this.loadLedger()
+  private async dropRetired(): Promise<Ledger> {
+    const ledger = await this.loadLedger()
     const gone = Object.keys(ledger.files).filter(isRetired)
     if (gone.length === 0) return ledger
     for (const relPath of gone) delete ledger.files[relPath]
-    this.saveLedger(ledger)
+    await this.saveLedger(ledger)
     this.log(`forgot ${gone.length} landed files under the retired skill roots; they stay on disk (skills come from the store)`)
     return ledger
   }
 
-  private manifest(params: HarnessManifestParams): HarnessManifestAnswer {
+  private async manifest(params: HarnessManifestParams): Promise<HarnessManifestAnswer> {
     if (!params.home.startsWith('/')) throw new Error('harness.manifest: home must be absolute')
-    this.discardGeneration()
-    const ledger = this.dropRetired()
+    await this.discardGeneration()
+    const ledger = await this.dropRetired()
+    const memo: Probe = new Map()
+    const slice = slicer()
     const tx = sha256(JSON.stringify(this.translationFor(params.home)))
     const entries = new Map<string, HarnessEntry>()
     let refused = 0
     let retired = 0
     for (const entry of params.entries) {
+      await slice()
       // An older sender still lists its skill folders: neither needed nor refused, said once below.
       if (isRetired(entry.relPath)) {
         retired++
         continue
       }
-      const dest = this.destination(entry.relPath)
+      const dest = await this.destination(entry.relPath, memo)
       if ('refused' in dest) {
         refused++
         this.log(`refused ${JSON.stringify(entry.relPath)} from ${params.from}: ${dest.refused}`)
@@ -548,9 +561,10 @@ export class HarnessSync {
     }
     const need: string[] = []
     for (const [relPath, entry] of entries) {
+      await slice()
       const had = ledger.files[relPath]
       const wantTx = translatable(relPath, entry.size) ? tx : ''
-      if (!had || had.src !== entry.sha256 || had.mode !== (entry.mode & 0o777) || (wantTx && had.tx !== wantTx) || !this.intact(relPath, had)) need.push(relPath)
+      if (!had || had.src !== entry.sha256 || had.mode !== (entry.mode & 0o777) || (wantTx && had.tx !== wantTx) || !(await this.intact(relPath, had))) need.push(relPath)
     }
     if (retired) this.log(`${retired} files under retired skill roots ignored (skills come from the store)`)
     const remove = Object.keys(ledger.files).filter((relPath) => !entries.has(relPath))
@@ -560,28 +574,28 @@ export class HarnessSync {
   }
 
   /** Whether the file the ledger says landed is still on disk as it landed (size and mtime, else its hash). */
-  private intact(relPath: string, had: LedgerEntry): boolean {
+  private async intact(relPath: string, had: LedgerEntry): Promise<boolean> {
     let st
     try {
-      st = lstatSync(join(this.home(), relPath))
+      st = await lstat(join(this.home(), relPath))
     } catch {
       return false
     }
     if (!st.isFile()) return false
     if (st.size === had.size && Math.floor(st.mtimeMs) === Math.floor(had.mtimeMs)) return true
     try {
-      return sha256(readFileSync(join(this.home(), relPath))) === had.landed
+      return sha256(await readFile(join(this.home(), relPath))) === had.landed
     } catch {
       return false
     }
   }
 
-  private discardGeneration(): void {
-    rmSync(join(this.syncDir, 'staging'), { recursive: true, force: true })
+  private async discardGeneration(): Promise<void> {
     this.generation = null
+    await rm(join(this.syncDir, 'staging'), { recursive: true, force: true })
   }
 
-  handleFile(params: HarnessFileParams): { received: number } {
+  async handleFile(params: HarnessFileParams): Promise<{ received: number }> {
     const g = this.generation
     if (!g || g.id !== params.generation) throw new Error('harness.file: not the current generation')
     if (!g.need.has(params.relPath)) throw new Error('harness.file: not a file this generation needs')
@@ -590,8 +604,8 @@ export class HarnessSync {
     if (state.total !== params.chunks) throw new Error('harness.file: chunk count changed')
     const data = Buffer.from(params.dataBase64, 'base64')
     const fileDir = join(g.dir, sha256(params.relPath))
-    mkdirSync(fileDir, { recursive: true, mode: 0o700 })
-    writeFileSync(join(fileDir, String(params.chunkIndex)), data, { mode: 0o600 })
+    await mkdir(fileDir, { recursive: true, mode: 0o700 })
+    await writeFile(join(fileDir, String(params.chunkIndex)), data, { mode: 0o600 })
     state.got.add(params.chunkIndex)
     g.chunks.set(params.relPath, state)
     return { received: state.got.size }
@@ -601,30 +615,34 @@ export class HarnessSync {
     return this.serial(() => this.commit(params.generation))
   }
 
-  private commit(generation: string): HarnessCommitAnswer {
+  private async commit(generation: string): Promise<HarnessCommitAnswer> {
     const g = this.generation
     if (!g || g.id !== generation) throw new Error('harness.commit: not the current generation')
+    const slice = slicer()
+    const memo: Probe = new Map()
     try {
       // Every file whole and matching its hash before anything is swapped in.
       const ready = new Map<string, Buffer>()
       for (const relPath of g.need) {
+        await slice()
         const state = g.chunks.get(relPath)
         if (!state || state.got.size !== state.total) throw new Error(`harness.commit: ${relPath} is incomplete`)
         const fileDir = join(g.dir, sha256(relPath))
-        const data = Buffer.concat(Array.from({ length: state.total }, (_, i) => readFileSync(join(fileDir, String(i)))))
+        const data = Buffer.concat(await Promise.all(Array.from({ length: state.total }, (_, i) => readFile(join(fileDir, String(i))))))
         const entry = g.entries.get(relPath)!
         if (data.length !== entry.size || sha256(data) !== entry.sha256) throw new Error(`harness.commit: ${relPath} does not match its hash`)
         ready.set(relPath, data)
       }
-      const ledger = this.loadLedger()
+      const ledger = await this.loadLedger()
       const mapping = this.translationFor(g.home)
       const tx = sha256(JSON.stringify(mapping))
       const remap = remapper(mapping)
       let written = 0
       const failed: string[] = []
       for (const [relPath, data] of ready) {
+        await slice()
         const entry = g.entries.get(relPath)!
-        const dest = this.destination(relPath)
+        const dest = await this.destination(relPath, memo)
         if ('refused' in dest) {
           this.log(`refused ${JSON.stringify(relPath)} from ${g.from}: ${dest.refused}`)
           continue
@@ -659,58 +677,64 @@ export class HarnessSync {
         const mode = entry.mode & 0o777
         const tmp = join(dirname(dest.path), `.${basename(dest.path)}.tc-sync-${randomBytes(4).toString('hex')}`)
         try {
-          mkdirSync(dirname(dest.path), { recursive: true, mode: 0o755 })
-          writeFileSync(tmp, out, { mode })
-          chmodSync(tmp, mode)
+          await mkdir(dirname(dest.path), { recursive: true, mode: 0o755 })
+          await writeFile(tmp, out, { mode })
+          await chmod(tmp, mode)
           const mtime = new Date(entry.mtime)
-          utimesSync(tmp, mtime, mtime)
-          renameSync(tmp, dest.path)
+          await utimes(tmp, mtime, mtime)
+          await rename(tmp, dest.path)
         } catch (err) {
           // One file in the way (a dir where the sender has a file) does not hold the rest back.
-          rmSync(tmp, { force: true })
+          await rm(tmp, { force: true })
           failed.push(relPath)
           this.log(`could not land ${JSON.stringify(relPath)} (${(err as Error).message})`)
           continue
         }
-        const st = statSync(dest.path)
+        const st = await stat(dest.path)
         ledger.files[relPath] = { src: entry.sha256, landed: sha256(out), size: st.size, mtimeMs: st.mtimeMs, mode, tx: usedTx }
         written++
         if (relPath === '.claude/settings.json') this.reportHooks(out.toString('utf8'))
       }
       let deleted = 0
       for (const relPath of g.remove) {
+        await slice()
         delete ledger.files[relPath]
-        const dest = this.destination(relPath)
+        const dest = await this.destination(relPath)
         if ('refused' in dest) continue
         try {
-          const st = lstatSync(dest.path)
+          const st = await lstat(dest.path)
           if (!st.isFile() && !st.isSymbolicLink()) continue
-          unlinkSync(dest.path)
+          await unlink(dest.path)
           deleted++
-          pruneEmptyDirs(dirname(dest.path), dest.root, rmdirSync)
+          // The dirs it leaves empty go too, up to its root (harnessSet.ts `pruneEmptyDirs`, off the loop).
+          for (let dir = dirname(dest.path); within(dir, dest.root) && dir !== dest.root; dir = dirname(dir)) {
+            if ((await readdir(dir)).length > 0) break
+            await rmdir(dir)
+          }
         } catch {
           /* already gone */
         }
       }
-      const claudeJson = g.claudeJson ? this.mergeClaudeJson(g.claudeJson, remap.text, ledger) : false
+      const claudeJson = g.claudeJson ? await this.mergeClaudeJson(g.claudeJson, remap.text, ledger) : false
       ledger.from = g.from
-      this.saveLedger(ledger)
+      await this.saveLedger(ledger)
       if (failed.length) throw new Error(`harness.commit: ${failed.length} file(s) did not land here, first ${failed[0]}`)
       if (written || deleted || claudeJson) this.log(`from ${g.from}: ${written} written, ${deleted} deleted${claudeJson ? ', ~/.claude.json keys merged' : ''}`)
       return { files: g.entries.size, written, deleted, claudeJson }
     } finally {
-      this.discardGeneration()
+      await this.discardGeneration()
     }
   }
 
   /** The two keys into this host's own ~/.claude.json (paths translated), and a key the sender dropped out of it; every other key stays as it is. */
-  private mergeClaudeJson(keys: HarnessClaudeJson, translate: (text: string) => string, ledger: Ledger): boolean {
+  private async mergeClaudeJson(keys: HarnessClaudeJson, translate: (text: string) => string, ledger: Ledger): Promise<boolean> {
     const path = join(this.home(), CLAUDE_JSON)
     let current: Record<string, unknown> = {}
     let raw: string | null = null
-    if (existsSync(path)) {
+    const was = await stat(path).catch(() => null)
+    if (was) {
       try {
-        raw = readFileSync(path, 'utf8')
+        raw = await readFile(path, 'utf8')
         const parsed = JSON.parse(raw) as unknown
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object')
         current = parsed as Record<string, unknown>
@@ -729,10 +753,10 @@ export class HarnessSync {
     }
     ledger.claudeKeys = wrote
     if (JSON.stringify(next) === JSON.stringify(current) && raw !== null) return false
-    const mode = existsSync(path) ? statSync(path).mode & 0o777 : 0o600
+    const mode = was ? was.mode & 0o777 : 0o600
     const tmp = `${path}.tc-sync-${randomBytes(4).toString('hex')}`
-    writeFileSync(tmp, JSON.stringify(next, null, 2), { mode })
-    renameSync(tmp, path)
+    await writeFile(tmp, JSON.stringify(next, null, 2), { mode })
+    await rename(tmp, path)
     return true
   }
 
@@ -753,7 +777,7 @@ export async function handleHarness(req: ClientRequest, sync: HarnessSync): Prom
     case 'harness.manifest':
       return { handled: true, result: await sync.handleManifest(req.params) }
     case 'harness.file':
-      return { handled: true, result: sync.handleFile(req.params) }
+      return { handled: true, result: await sync.handleFile(req.params) }
     case 'harness.commit':
       return { handled: true, result: await sync.handleCommit(req.params) }
     case 'harness.status':

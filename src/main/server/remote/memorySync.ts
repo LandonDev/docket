@@ -21,6 +21,7 @@ import { LIVE_STATUSES } from '@shared/session-lifecycle'
 import { remapper, stripSlash, type HistoryMapping } from '../pathMap'
 import { noteRequest } from '../stalls'
 import { decodeText, manifestHash, type HashEntry } from './harnessSet'
+import { exists, hostPressure, once, PRESSURE_MARK, realSpellingOf, slicer, type Probe } from './offLoop'
 import { decide, pruneTombstones, unionIndex, type Decision, type LedgerRow } from './memoryMerge'
 import {
   MEMORY_INDEX,
@@ -90,61 +91,7 @@ export const MEMORY_EXCHANGE_MAX_ENTRIES = 20_000
 export const MEMORY_LATER = 'memory.exchange: later'
 /** The share of the last ten seconds some task waited on the disk or on memory (/proc/pressure) past which an
  *  exchange waits: on 2026-12-07 one held the box's loop 27.5 s at a load of 100. */
-export const MEMORY_PRESSURE_MARK = 40
-/** How long a pass over the files works before it gives the loop a turn. */
-const SLICE_MS = 20
-
-/** A turn of the loop once `SLICE_MS` of work has gone by: sockets and timers run between the slices of a long pass. */
-function slicer(): () => Promise<void> {
-  let at = performance.now()
-  return async () => {
-    if (performance.now() - at < SLICE_MS) return
-    await new Promise((resolve) => setImmediate(resolve))
-    at = performance.now()
-  }
-}
-
-const exists = (path: string): Promise<boolean> => stat(path).then(() => true, () => false)
-
-/** A path's real spelling, its missing tail kept as written (fence.ts `realSpelling`, off the loop). */
-async function realSpellingOf(path: string): Promise<string> {
-  const tail: string[] = []
-  let head = path
-  for (;;) {
-    try {
-      return join(await realpath(head), ...tail.reverse())
-    } catch {
-      const parent = dirname(head)
-      if (parent === head) return path
-      tail.push(basename(head))
-      head = parent
-    }
-  }
-}
-
-/** One pass's answers about directories, by path: a pass over thousands of files asks each directory once. */
-type Probe = Map<string, Promise<unknown>>
-function once<T>(memo: Probe | undefined, key: string, ask: () => Promise<T>): Promise<T> {
-  if (!memo) return ask()
-  let answer = memo.get(key) as Promise<T> | undefined
-  if (!answer) memo.set(key, (answer = ask()))
-  return answer
-}
-
-/** The worst of the disk's and memory's pressure (`some avg10`, percent) on Linux; null where there is none to read. */
-async function hostPressure(): Promise<number | null> {
-  if (process.platform !== 'linux') return null
-  let worst: number | null = null
-  for (const kind of ['io', 'memory']) {
-    try {
-      const some = /^some avg10=([\d.]+)/m.exec(await readFile(`/proc/pressure/${kind}`, 'utf8'))
-      if (some) worst = Math.max(worst ?? 0, Number(some[1]))
-    } catch {
-      /* no pressure file here */
-    }
-  }
-  return worst
-}
+export const MEMORY_PRESSURE_MARK = PRESSURE_MARK
 
 type Why = 'manual' | 'periodic' | 'link-up' | 'idle' | 'nudge' | 'again'
 

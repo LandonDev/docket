@@ -1202,6 +1202,20 @@ journal say what landed. Proof:
 `bun run script:e2e-harness-sync` (two headless instances with their own
 HOMEs, paired over the fixed port; runs on the box under `xvfb-run`).
 
+**Off the loop.** The receiver does no synchronous file work for a
+manifest, a chunk or a commit: every real-path check, the "still as it
+landed" check, the chunks, the landings, the deletions, ~/.claude.json and
+the ledger go through `fs/promises` (the helpers are remote/offLoop.ts, the
+memory exchange's own), a pass gives the loop a turn every 20 ms, and a pass
+asks each directory once. It checked each of the Mac's files (about 1,500 on
+the box) with three synchronous calls or more, the shape that held the box's
+loop 27.5 s through the memory exchange on 2026-12-07. One sync at a time: a
+second, or one while /proc/pressure is at 40% or more, is answered
+`harness.manifest: later`, which the sender logs and tries again at its
+next round with no error shown; a manifest over 20,000 files is refused.
+harnessSyncLoop.test.ts: 20,000 landed files, every synchronous file call
+costing 1 ms, no block of 100 ms (the old code made 60,002 such calls).
+
 ### Memory: synced both ways
 
 The notes the harnesses write for themselves are the one part of the
