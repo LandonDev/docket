@@ -189,9 +189,10 @@ describe('a prototype thread on a real registry', () => {
     expect(state.steps.find((s) => s.kind === 'land')).toMatchObject({ status: 'passed', detail: 'nothing landed' })
     // Archive done leaves it while it shows looks he has not picked from.
     expect(state.done).toEqual([])
-    // The master is told the batch is done, and at its next settle that the thread is showing looks, with their pictures.
-    expect(sends.get(master)!.some((text) => text.includes('The batch is done: nothing landed'))).toBe(true)
+    // The master is told the batch is done and that the thread is showing looks, with their pictures: whichever
+    // report its harness took first, the other at its next settle.
     await drain(master)
+    expect(sends.get(master)!.some((text) => text.includes('The batch is done: nothing landed'))).toBe(true)
     const report = sends.get(master)!.find((text) => text.includes('It is showing him 3 looks'))
     expect(report).toContain('A "Head": Head note Picture: ')
   })
