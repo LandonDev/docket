@@ -148,7 +148,7 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
           if (args.expectId && `f${f.fid}` !== args.expectId) throw new Error(`${from.slice(from.lastIndexOf('\\') + 1)} is not the one the change moved, so nothing was done.`)
           const parent = disk.get(dirOf(from).toLowerCase()) as { fid?: string } | undefined
           disk.delete(from.toLowerCase())
-          disk.set(to.toLowerCase(), { ...(f as never), path: to })
+          disk.set(to.toLowerCase(), { ...(f as object), path: to } as never)
           return { entry: entryOf(to), ...(saysCreated && parent?.fid ? { fromId: `f${parent.fid}` } : {}) }
         }
         case 'files.recycle': {
