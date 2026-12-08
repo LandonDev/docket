@@ -3315,7 +3315,8 @@ switch in the head; the diagram below still shows that head.)
   picker with the effort and the window at its foot and a Clear cross, or
   in a quiet "Set a model" that gives the row the master's own model and
   opens the picker at once; a model the master's host does not list is
-  named in words with its Clear, never as the nearest model; a row a
+  named in words, after its provider's mark when the row names one, with
+  its Clear, never as the nearest model; a row a
   master above sets has no Clear, and Clear leaves focus on the row's Set a
   model. Each picker sits in a group named by its role. Then one group of
   `FieldRow`s: Review rounds (None, 1 to 5, and a larger number the master
