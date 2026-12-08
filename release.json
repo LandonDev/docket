@@ -1,5 +1,5 @@
 {
-  "n": 477,
-  "notes": "Docket Philosophy: a percent done for every thread and batch, made from the expected-times system (work done over work expected), shown beside a thread's finish time. The board's new rows draw it in the next release.",
-  "ts": 1796713406054
+  "n": 478,
+  "notes": "Docket Philosophy: the board's rows and head show the real percent done from the expected-times system, not tasks ticked; review rounds and the merge queue are counted in a thread's first expected time; every release says whether it is a quick update or needs Publish; the thread strip and Prototypes header re-laid; Summarize on the phone's board.",
+  "ts": 1796720433908
 }
