@@ -245,6 +245,17 @@ public static class Proof {
     got = Ask("files.rename", Args("path", renamed, "name", "TempCode proof proven 3", "op", Op(), "expectId", id), out no);
     Say("a folder made in its place is refused by its id, nothing renamed (whatever its creation time)", got == null && no != null && no.EndsWith("is not the one the change moved, so nothing was done.") && Directory.Exists(renamed) && !Directory.Exists(Path.Combine(root, "TempCode proof proven 3")), new object[] { no, sameTime });
 
+    // A file deleted and made again at once at its name: NTFS's tunnelling gives the new one the old one's creation time.
+    var t = Path.Combine(root, "TempCode proof tunnel.txt");
+    File.WriteAllText(t, "first");
+    var tid = Field(Ask("files.stat", Args("path", t), out no), "fileId") as string;
+    var born = File.GetCreationTimeUtc(t);
+    File.Delete(t);
+    File.WriteAllText(t, "second");
+    var tunnelled = File.GetCreationTimeUtc(t) == born;
+    got = Ask("files.rename", Args("path", t, "name", "TempCode proof tunnel 2.txt", "op", Op(), "expectId", tid), out no);
+    Say("a file made again at its name, with the old one's creation time, is refused by its file id", tunnelled && got == null && no != null && no.EndsWith("is not the one the change moved, so nothing was done.") && File.Exists(t), new object[] { tunnelled, no });
+
     // A move into a folder by its id: the right folder takes it; another at that name refuses it.
     var f = Path.Combine(root, "TempCode proof proven.txt");
     File.WriteAllText(f, "proven");

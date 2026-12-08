@@ -1791,19 +1791,20 @@ public static class Guest {
     }
   }
 
-  // Renames or moves the thing open on `h` to `name` inside the folder open on `dir`: through the two handles, never a
-  // path, so what was checked on them is what changes. Never over anything (ReplaceIfExists false).
-  static bool RenameByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle h, Microsoft.Win32.SafeHandles.SafeFileHandle dir, string name) {
-    // FILE_RENAME_INFO: a 4-byte flag, the root directory's handle (pointer-aligned), the name's length in bytes, the name.
-    var chars = Encoding.Unicode.GetBytes(name);
-    var rootAt = IntPtr.Size;
-    var lengthAt = rootAt + IntPtr.Size;
+  // Renames or moves the thing open on `h` to `to`, through that handle: what was checked on it is what changes, never
+  // another at its path. Never over anything (ReplaceIfExists false). Windows takes the full path here and refuses a
+  // name relative to a folder's handle (87, proven in the rig); the folder `to` lies in is held by the caller with no
+  // delete sharing, so nothing can be put at its path in the meantime.
+  static bool RenameByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle h, string to) {
+    // FILE_RENAME_INFO: a 4-byte flag, the root directory's handle (pointer-aligned, none), the name's length in bytes, the name.
+    var chars = Encoding.Unicode.GetBytes(Long(to));
+    var lengthAt = IntPtr.Size * 2;
     var nameAt = lengthAt + 4;
-    var size = nameAt + chars.Length + 2;
+    // Never less than sizeof(FILE_RENAME_INFO) (its one WCHAR and padding) plus the name's bytes.
+    var size = Math.Max(nameAt + chars.Length + 2, IntPtr.Size * 3 + chars.Length);
     var buf = Marshal.AllocHGlobal(size);
     try {
       for (var i = 0; i < size; i++) Marshal.WriteByte(buf, i, 0);
-      Marshal.WriteIntPtr(buf, rootAt, dir.DangerousGetHandle());
       Marshal.WriteInt32(buf, lengthAt, chars.Length);
       Marshal.Copy(chars, 0, IntPtr.Add(buf, nameAt), chars.Length);
       return SetFileInformationByHandle(h, FILE_RENAME_INFO, buf, (uint)size);
@@ -1815,6 +1816,8 @@ public static class Guest {
   // not the one named refuses, nothing written; one whose identity cannot be read refuses the same, for now. A moment's
   // sharing violation is tried again on a fresh open, checked again.
   static void MoveProven(string path, Held into, string name, string expectId, string intoId, string what) {
+    // A folder another program holds for its own delete is held shared here, so its path is not pinned: not for an Undo.
+    if (into.Shared) throw new Refusal("busy", BaseOf(into.Dir) + " is held by another program just now, so nothing was done.");
     if (intoId != null) {
       var at = into.Id;
       if (at == null) throw new Refusal("failed", BaseOf(into.Dir) + " could not be checked as the one that moved, so nothing was done.");
@@ -1828,7 +1831,7 @@ public static class Guest {
           var id = IdOf(h);
           if (id == null) throw new Refusal("failed", BaseOf(path) + " could not be checked as the one that moved, so nothing was done.");
           if (expectId != null && id != expectId) throw new Refusal("refused", BaseOf(path) + " is not the one the change moved, so nothing was done.");
-          if (RenameByHandle(h, into.Handle, name)) return;
+          if (RenameByHandle(h, into.Dir + "\\" + name)) return;
           err = Marshal.GetLastWin32Error();
         }
       }
