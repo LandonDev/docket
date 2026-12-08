@@ -29,7 +29,10 @@
  */
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { commitsSince, nothingLine, nothingToRelease, parseReleaseArgs } from './releaseCheck'
+import { boxLine, hostChangedSince, reachLine, reachOf } from './lib/releaseReach'
+import { BASE_FILE, parseBase } from '../src/main/codeChoice'
 
 // The post-commit hook exports GIT_AUTHOR_*, GIT_INDEX_FILE and friends.
 // Leaked into the gate they make every git command in a test act as the
@@ -41,9 +44,9 @@ const env = Object.fromEntries(
 const run = (cmd: string, args: string[]): string =>
   execFileSync(cmd, args, { encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'], env })
 
-const { notes, full, push, expect } = parseReleaseArgs(process.argv.slice(2), (path) => readFileSync(path, 'utf8'))
+const { notes, full, push, expect, boxVersion } = parseReleaseArgs(process.argv.slice(2), (path) => readFileSync(path, 'utf8'))
 if (!notes) {
-  console.error('usage: bun scripts/release.ts "one-line release notes" | --notes-file <path> [--full] [--push] [--expect <branch>@<sha>]')
+  console.error('usage: bun scripts/release.ts "one-line release notes" | --notes-file <path> [--full] [--push] [--expect <branch>@<sha>] [--box-version 1.0.N]')
   process.exit(1)
 }
 
@@ -129,9 +132,53 @@ if (push) {
 // the push, so a Mac never runs a release that did not reach origin. It never
 // fails the release, and its lines come before the last one, which batch.ts
 // reads.
+let packed = ''
 try {
-  execFileSync('bun', ['scripts/code-pack.ts', '--commit', built, '--release', String(n), '--announce'], { stdio: 'inherit', env })
-} catch {
+  packed = execFileSync('bun', ['scripts/code-pack.ts', '--commit', built, '--release', String(n), '--announce'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], env })
+} catch (err) {
   // the script said why in its own line
+  packed = String((err as { stdout?: unknown }).stdout ?? '')
+}
+process.stdout.write(packed)
+// What it takes to reach him (scripts/lib/releaseReach.ts): one line a batch carries onto its board and into the
+// master's report, and one more when the box runs an older host. Words only: Publish and the box's Update stay his.
+const base = (() => {
+  try {
+    return parseBase(JSON.parse(readFileSync(join('out', BASE_FILE), 'utf8')))
+  } catch {
+    return null
+  }
+})()
+try {
+  const { reach, against } = await reachOf({ root: process.cwd(), built, base })
+  const offered = /offered to the linked Macs/.test(packed)
+  const lastPack = packed.split('\n').filter((l) => l.trim()).at(-1)?.replace(/^code-only update: /, '') ?? 'the pack said nothing'
+  console.log(`compared with ${against}`)
+  console.log(reachLine(`release-${n}`, reach.kind === 'quick' && !offered ? { kind: 'unoffered', why: lastPack } : reach))
+} catch (err) {
+  console.log(`release-${n}: cannot tell whether the Mac takes it as a quick update (${err instanceof Error ? err.message : String(err)})`)
+}
+try {
+  const box = boxLine(boxVersion ?? hostVersionHere(), n, (since) => hostChangedSince(process.cwd(), since, cut.sha))
+  if (box) console.log(box)
+} catch {
+  // the box's line is advice; with no answer there is none
 }
 console.log(`released v${n} (tag release-${n}, package.json 1.0.${n}) — publish it with: bun run release:publish`)
+
+/** The version the host on this machine runs, asked as deploy_watch asks it (`host.deployStatus`), for a release
+ *  made with no `--box-version` (the post-commit train on the box). Undefined with no host here or no answer. */
+function hostVersionHere(): string | undefined {
+  try {
+    const out = execFileSync(process.execPath, ['scripts/box/tc-local.mjs', 'host.deployStatus'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      env: { ...env, TC_LOCAL_TIMEOUT_MS: '5000' },
+      timeout: 10_000
+    })
+    const version = (JSON.parse(out) as { version?: unknown }).version
+    return typeof version === 'string' ? version : undefined
+  } catch {
+    return undefined
+  }
+}

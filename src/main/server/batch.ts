@@ -2776,7 +2776,7 @@ export class Batches {
     const out = releaseOutcome(release.log)
     row.version = out ? versionOf(out.tag) : null
     this.save(row)
-    return { ok: true, text: `${passed}, ${!out ? lastLine(release.log) : out.fresh ? `${out.tag} tagged` : `nothing to release since ${out.tag}`}` }
+    return { ok: true, text: `${passed}, ${!out ? lastLine(release.log) : out.fresh ? (releaseReach(release.log) ?? `${out.tag} tagged`) : `nothing to release since ${out.tag}`}` }
   }
 
   /** A gate or release step on the queue: its detail follows the queue
@@ -2822,6 +2822,8 @@ export class Batches {
     let advanced = false
     /** a release: the branch's head once it ran */
     let tip = ''
+    // A release names the box's version to release.ts, for its line on the host half.
+    const asked = kind === 'release' ? this.boxVersion() : Promise.resolve(undefined)
     const result = await this.queue.run(
       `${spec.name} ${master.title}`,
       async () => {
@@ -2856,6 +2858,9 @@ export class Batches {
         }
         this.detail(row, id, kind === 'gate' ? 'running' : 'tagging')
         this.save(row)
+        // Asked before the turn came (below), so the queue waits on it only if it is still out.
+        const boxVersion = await asked
+        if (this.disposed) return closed
         const ran = await this.runGate({
           cwd: opts.cwd,
           step: kind,
@@ -2863,6 +2868,7 @@ export class Batches {
           notes: opts.notes,
           // release.ts reads the checkout again before and after its own gate, and tags and pushes only that commit's release.
           ...(kind === 'release' && head ? { expect: head } : {}),
+          ...(boxVersion ? { boxVersion } : {}),
           push: kind === 'release',
           onLine: (line) => {
             this.logLine(row, id, line)
@@ -2928,7 +2934,7 @@ export class Batches {
     this.deps.registry.append(master.id, { type: 'notice', kind: 'gate', message: gateLine(notice), gate: notice })
     const detail =
       kind === 'release' && result.ok
-        ? `${releaseTag(result.log) ?? lastLine(result.log)} tagged`
+        ? (releaseReach(result.log) ?? `${releaseTag(result.log) ?? lastLine(result.log)} tagged`)
         : result.ok
           ? `passed in ${fmtMs(result.ms)}`
           : failure!
@@ -2998,6 +3004,25 @@ export class Batches {
     this.end(row, id, ok ? 'passed' : 'failed', detail)
     this.save(row)
     return ok
+  }
+
+  /** The version the box runs, as deploy_watch reads it (`deploy.status`), for the release's line on its host half;
+   *  undefined with no deploy trigger here or no answer within five seconds. */
+  private async boxVersion(): Promise<string | undefined> {
+    const deploy = this.deps.deploy
+    if (!deploy) return undefined
+    let stop = (): void => {}
+    const late = new Promise<undefined>((resolve) => {
+      const timer = setTimeout(resolve, BOX_VERSION_WAIT_MS)
+      stop = () => clearTimeout(timer)
+    })
+    try {
+      return (await Promise.race([Promise.resolve().then(() => deploy.status()).then((s) => s.version || undefined), late])) ?? undefined
+    } catch {
+      return undefined
+    } finally {
+      stop()
+    }
   }
 
   /** The `deploy_watch` tool: where the box's deploy stands now and, while
@@ -3326,19 +3351,45 @@ export function boundNotes(title: string, subjects: readonly string[], max = REL
   return parts.join('; ')
 }
 
-/** release.ts's last line names the tag: "released v277 (tag release-277, …)". */
+/** How long a release step waits for the box's version before it runs without it. */
+const BOX_VERSION_WAIT_MS = 5000
+
+/** release.ts's words on what the release takes to reach him (scripts/lib/releaseReach.ts): the line that begins
+ *  with its tag ("release-477: needs a full release (Publish): scripts/app-mcp-bridge.mjs changed"), then the box's
+ *  ("the box runs 1.0.473: Update it for the host half") when it said one. Null when it said neither: an older
+ *  release.ts, whose step still says "release-N tagged". */
+export function releaseReach(log: string): string | null {
+  const tag = releaseTag(log)
+  if (!tag) return null
+  const lines = log.split('\n').map((l) => l.trim())
+  const reach = lines.find((l) => l.startsWith(`${tag}: `))
+  if (!reach) return null
+  const box = lines.find((l) => l.startsWith('the box runs '))
+  return box ? `${reach}; ${box}` : reach
+}
+
+/** release.ts's own answer: its last whole line that says it released ("released v277 (tag release-277, …)") or
+ *  that nothing was new ("nothing to release since release-276 (…)"). Read from whole lines, the last one, so a file
+ *  the line before it names (the line on what the release takes) never stands in for it. */
+function releaseAnswer(log: string): { tag: string; fresh: boolean } | null {
+  for (const line of log.split('\n').reverse()) {
+    const m = /^(?:released v\d+ \(tag (release-\d+)|nothing to release since (release-\d+))/.exec(line.trim())
+    if (m) return m[1] ? { tag: m[1], fresh: true } : { tag: m[2], fresh: false }
+  }
+  return null
+}
+
+/** The tag release.ts cut: "released v277 (tag release-277, …)". */
 export function releaseTag(log: string): string | null {
-  return /tag (release-\d+)/.exec(log)?.[1] ?? null
+  const answer = releaseAnswer(log)
+  return answer?.fresh ? answer.tag : null
 }
 
 /** What release.ts answered: the tag it cut (`fresh`), or the tag nothing
  *  new followed ("nothing to release since release-N", scripts/releaseCheck.ts);
  *  null when the log names neither. */
 export function releaseOutcome(log: string): { tag: string; fresh: boolean } | null {
-  const none = /nothing to release since (release-\d+)/.exec(log)
-  if (none) return { tag: none[1], fresh: false }
-  const tag = releaseTag(log)
-  return tag ? { tag, fresh: true } : null
+  return releaseAnswer(log)
 }
 
 const versionOf = (tag: string): string => `1.0.${tag.slice('release-'.length)}`

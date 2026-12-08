@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_WATCH_MS, type BatchBoard, type BatchPushState, type BatchState } from '@shared/contract-batch'
 import type { DeployStatus, HostLogPush } from '@shared/contract-host'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
-import { Batches, RELEASE_NOTES_MAX, boundNotes, freshRow, handleBatch, releaseOutcome, releaseTag, spawnShellStep, type BatchesDeps, type PublishRun } from './batch'
+import { Batches, RELEASE_NOTES_MAX, boundNotes, freshRow, handleBatch, releaseOutcome, releaseReach, releaseTag, spawnShellStep, type BatchesDeps, type PublishRun } from './batch'
 import { BoardDigests, type BoardPush } from './boardDigest'
 import { BoardWatch } from './boardWatch'
 import { FocusSet } from './focus'
@@ -516,6 +516,45 @@ describe('Batches: the end of the batch', () => {
     // A second review runs nothing again.
     await b.review('m')
     expect(w.runs).toHaveLength(2)
+  })
+
+  it("the release step says what it takes to reach him: release.ts's line on the board and in the report, the box's version handed in", async () => {
+    const w = world()
+    const b = w.make()
+    w.setOutcome((o) =>
+      o.step === 'release'
+        ? {
+            log: [
+              'code-only update: offered to the linked Macs in 12 ms',
+              'compared with v1.0.469, the version the feed serves',
+              'release-277: needs a full release (Publish): scripts/app-mcp-bridge.mjs changed',
+              'the box runs 1.0.1: Update it for the host half',
+              'released v277 (tag release-277, package.json 1.0.277) — publish it with: bun run release:publish'
+            ].join('\n')
+          }
+        : {}
+    )
+    b.landed(w.landed('a', 'feat-a', ['a: one']))
+    w.set('b', { status: 'idle' })
+    b.landed(w.landed('b', 'feat-b', ['b: two']))
+    await b.review('m')
+    // The version deploy_watch reads (the fake trigger's) goes to release.ts, which says the box's line.
+    expect(w.runs.find((r) => r.step === 'release')?.boxVersion).toBe('1.0.1')
+    const said = 'release-277: needs a full release (Publish): scripts/app-mcp-bridge.mjs changed; the box runs 1.0.1: Update it for the host half'
+    expect(steps(b.get('m')).release).toEqual(['passed', said])
+    expect(w.reports).toEqual([{ to: 'm', status: 'done', text: expect.stringContaining(`gate passed in 1m 12s, ${said} in 0s.`) }])
+  })
+
+  it('a release step with no deploy trigger runs release.ts with no box version', async () => {
+    const w = world()
+    const b = w.make({ deploy: undefined })
+    b.landed(w.landed('a', 'feat-a', ['a: one']))
+    w.set('b', { status: 'idle' })
+    b.landed(w.landed('b', 'feat-b', ['b: two']))
+    await b.review('m')
+    const release = w.runs.find((r) => r.step === 'release')
+    expect(release).toBeDefined()
+    expect(release?.boxVersion).toBeUndefined()
   })
 
   it('a release of 60 paragraph-long subjects: the spawn names a notes file, the file holds the bounded notes, and it is removed after', async () => {
@@ -2226,6 +2265,27 @@ describe('Batches: batch_gate', () => {
     letRelease()
     await until(() => w.reports.some((r) => r.text.includes('batch_gate: passed')))
     await until(() => !!steps(b.get('m')).hook?.[1]?.startsWith('passed'), 3000)
+  })
+
+  it("helpers: releaseReach reads release.ts's line for its own tag, the box's after it, and nothing from an older release.ts", () => {
+    const last = 'released v477 (tag release-477, package.json 1.0.477) — publish it with: bun run release:publish'
+    expect(releaseReach(`release-477: a quick update for the Mac on 1.0.476 (Restart to update)\n${last}`)).toBe('release-477: a quick update for the Mac on 1.0.476 (Restart to update)')
+    expect(releaseReach(`release-477: needs a full release (Publish): bun.lock changed\nthe box runs 1.0.473: Update it for the host half\n${last}`)).toBe(
+      'release-477: needs a full release (Publish): bun.lock changed; the box runs 1.0.473: Update it for the host half'
+    )
+    // Another tag's line is not this release's; an older release.ts said only its last line.
+    expect(releaseReach(`release-476: a quick update for the Mac on 1.0.475 (Restart to update)\n${last}`)).toBeNull()
+    expect(releaseReach(last)).toBeNull()
+    expect(releaseReach('nothing to release since release-476')).toBeNull()
+  })
+
+  it("helpers: releaseTag reads release.ts's own last line, never a file the line before it names", () => {
+    const log = ['release-478: needs a full release (Publish): resources/tag release-469.png changed', 'released v478 (tag release-478, package.json 1.0.478) — publish it with: bun run release:publish'].join('\n')
+    expect(releaseTag(log)).toBe('release-478')
+    expect(releaseOutcome(log)).toEqual({ tag: 'release-478', fresh: true })
+    expect(releaseReach(log)).toBe('release-478: needs a full release (Publish): resources/tag release-469.png changed')
+    const odd = ['release-478: needs a full release (Publish): resources/nothing to release since release-469.png changed', log.split('\n')[1]].join('\n')
+    expect(releaseOutcome(odd)).toEqual({ tag: 'release-478', fresh: true })
   })
 
   it('helpers: releaseTag', () => {

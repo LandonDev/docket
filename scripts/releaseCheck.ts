@@ -61,6 +61,9 @@ export interface ReleaseArgs {
   /** `--expect <branch>@<sha>` (a batch's release step): the checkout must be on that branch at that commit, the one
    *  its gate judged, and the tag and the push name the release commit made on it; a hand run passes none */
   expect?: { branch: string; sha: string }
+  /** `--box-version 1.0.N` (a batch's release step, from the deploy status deploy_watch reads): the version the box
+   *  runs, for the line that says whether its host half waits on his Update (scripts/lib/releaseReach.ts) */
+  boxVersion?: string
 }
 
 /** release.ts's arguments: the notes positionally (the post-commit train, a
@@ -72,9 +75,13 @@ export function parseReleaseArgs(args: readonly string[], readFile: (path: strin
   const file = at >= 0 ? args[at + 1] : undefined
   const ex = args.indexOf('--expect')
   const named = ex >= 0 ? (args[ex + 1] ?? '') : null
-  const rest = args.filter((_, i) => (at < 0 || (i !== at && i !== at + 1)) && (ex < 0 || (i !== ex && i !== ex + 1)))
+  const bx = args.indexOf('--box-version')
+  const valued = (i: number): boolean => [at, ex, bx].some((o) => o >= 0 && (i === o || i === o + 1))
+  const rest = args.filter((_, i) => !valued(i))
   const raw = file ? readFile(file) : rest.find((a) => !a.startsWith('--'))
   const out: ReleaseArgs = { notes: raw?.trim() || null, full: rest.includes('--full'), push: rest.includes('--push') }
+  const box = bx >= 0 ? args[bx + 1] : undefined
+  if (box && /^1\.0\.\d+$/.test(box)) out.boxVersion = box
   if (named === null) return out
   const cut = named.lastIndexOf('@')
   // A malformed --expect binds to nothing a checkout can be: the release refuses rather than run unbound.

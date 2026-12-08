@@ -86,6 +86,9 @@ describe('releaseCheck', () => {
     const read = (p: string): string => files[p]!
     expect(parseReleaseArgs(['hand notes', '--full'], read)).toEqual({ notes: 'hand notes', full: true, push: false })
     expect(parseReleaseArgs(['--notes-file', '/tmp/n.txt', '--push'], read)).toEqual({ notes: 'a long note; b', full: false, push: true })
+    // The box's version, from a batch's release step: kept out of the notes, and only as a version.
+    expect(parseReleaseArgs(['--notes-file', '/tmp/n.txt', '--box-version', '1.0.473', '--push'], read)).toEqual({ notes: 'a long note; b', full: false, push: true, boxVersion: '1.0.473' })
+    expect(parseReleaseArgs(['hand notes', '--box-version', 'soon'], read)).toEqual({ notes: 'hand notes', full: false, push: false })
     expect(parseReleaseArgs(['--push', '--notes-file', '/tmp/n.txt'], read).notes).toBe('a long note; b')
     expect(parseReleaseArgs(['--push'], read).notes).toBeNull()
     expect(parseReleaseArgs(['--notes-file', '/tmp/n.txt', '--expect', 'master@abc', '--push'], read)).toEqual({ notes: 'a long note; b', full: false, push: true, expect: { branch: 'master', sha: 'abc' } })

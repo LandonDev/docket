@@ -98,7 +98,8 @@ Read the file a task touches before changing that subject.
 - **Releases** — `bun run gate` (scripts/gate.ts: `commit` and `publish`
   tiers, `TIER_PATHS`); a post-commit hook tags `release-N` on every green
   master commit (`bun scripts/release.ts`); `bun run release:publish`
-  (scripts/release-publish.sh) ships HEAD's 1.0.N to the feed; both are
+  (scripts/release-publish.sh) ships HEAD's 1.0.N to the feed; release.ts's line says what a release
+  takes to reach him, quick or Publish, and the box's Update (scripts/lib/releaseReach.ts); both are
   buttons in Settings (a computer's Update…, Publish), pressed by him. The build runs
   itself again with an 8 GB heap (scripts/lib/buildHeap.ts, from
   electron.vite.config.ts). The app's node_modules is

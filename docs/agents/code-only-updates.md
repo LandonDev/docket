@@ -71,6 +71,43 @@ Only the newest pack is kept.
 (`code.announce { dir }`, the loopback socket only). With no host running
 there (a Mac's own post-commit train) it says so and packs nothing.
 
+### What a release takes to reach him
+
+After the pack, release.ts says in one line what the release takes to reach
+him (scripts/lib/releaseReach.ts), and a batch's release step carries that
+line onto the board and into the master's report (batch.ts `releaseReach`):
+
+- `release-477: a quick update for the Mac on 1.0.476 (Restart to update)`
+- `release-477: needs a full release (Publish): scripts/app-mcp-bridge.mjs changed`
+- `release-477: not offered to the Mac as a quick update (<the pack's words>): Publish brings it`
+- `release-477: cannot tell whether the Mac takes it as a quick update (<why>)`
+
+The Mac's bundle is the newest published release once he has installed it, so
+the pack's base stamp is held to that release's, and the quick line names it:
+a Mac still on an older bundle may refuse the update until he installs that
+one (the box cannot see which bundle his Mac runs). The version is the one
+the feed serves (latest-mac.yml, what Check for updates reads); nothing else
+says what is published, since release-publish.sh pushes its `v1.0.N` tag
+before it builds, so with the feed out of reach the line says it cannot tell.
+The tree is that tag as origin has it now, fetched with force each time (a
+publish tried again moves its tag; the copy here only when origin is out of
+reach, and none when origin answers without it), read from git (`codeBaseAt`: the same
+parts as `codeBase`, Electron as that tree's bun.lock pins it, each git call
+under 30 seconds and killed outright past it; a test holds the two equal on one tree). A part that
+differs is named by its files (`git diff` between the tag and the built
+commit, sorted into parts by `partOf`; package.json only when a field the
+stamp holds changed), or by its versions for Electron. batch.ts reads the
+tag from release.ts's own last whole line (`releaseTag`, `releaseOutcome`),
+so a file the line names never stands in for it.
+
+A second line follows when the box runs an older version than the release
+and `src/main` or `src/shared` changed since that version's tag:
+`the box runs 1.0.473: Update it for the host half`. The box's version is the
+one deploy_watch reads (`deploy.status`), asked by the batch before its
+release step's turn and handed in as `--box-version`; with none (the post-commit train on the box) release.ts asks
+the host on its own machine (`host.deployStatus` through tc-local). These are
+words only: Publish and the box's Update stay his presses.
+
 ### The base stamp
 
 The stamp names what the code needs under it and cannot carry. The build

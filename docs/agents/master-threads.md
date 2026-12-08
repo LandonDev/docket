@@ -378,7 +378,12 @@ this is the short one.
   title then each landed subject's first line, cut at whole subjects to
   16 KiB with "… and N more" (`boundNotes`, `RELEASE_NOTES_MAX` in batch.ts),
   written to a file under the tmp dir that gateRun.ts removes when the run
-  ends: the tag, and master with it pushed to origin; with nothing new since the last
+  ends: the tag, and master with it pushed to origin; the step's detail, on the board and in the
+  master's report, is release.ts's line on what it takes to reach him ("release-N: a quick update
+  for the Mac on 1.0.M (Restart to update)" or "release-N: needs a full release (Publish): <file> changed",
+  then "; the box runs 1.0.M: Update it for the host half" when the box is behind; batch.ts
+  `releaseReach`, the box's version handed in as `--box-version` from the same `deploy.status`
+  deploy_watch reads; code-only-updates.md "What a release takes to reach him"); with nothing new since the last
   tag the step is skipped as "nothing to release since release-N" and a
   publish or deploy after it takes that version); `publish` (the Mac's publish job
   for that commit over the peer link, "Releases" above; a person's
@@ -443,7 +448,7 @@ this is the short one.
   master's turn: it answers at once with the run's place ("Started: Gate
   queued, 2nd in line behind …"), runs on (`gateRun`), and tells the
   outcome as a `<batch-report>` ("batch_gate: passed on <head> in 4m 12s,
-  release-N tagged" or "FAILED on <head> at …" with the log tail) once the gating is
+  release-N: a quick update for the Mac on 1.0.M (Restart to update)" or "FAILED on <head> at …" with the log tail) once the gating is
   released; a call while the batch's steps run answers where they stand
   (`runWords`) and starts nothing. It fetches origin first when a far
   thread landed, and tags only the head its gate judged: the gate and its

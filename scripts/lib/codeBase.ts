@@ -62,20 +62,68 @@ function tracked(root: string, ...paths: string[]): string[] {
   return out.split('\0').filter(Boolean)
 }
 
+/** A tree to stamp: the files git lists under some paths, and a file's bytes by its path from the root. */
+interface Tree {
+  list(...paths: string[]): string[]
+  read(path: string): Buffer
+}
+
+function stamp(tree: Tree, electron: string | undefined): CodeBase | null {
+  const beside = [...tree.list('resources'), ...tree.list('scripts').filter(isBesideScript), ...BUNDLE_SHAPE]
+  const native = [...tree.list('native/tc-computer'), 'scripts/lib/tcComputerBuild.ts']
+  if (typeof electron !== 'string' || !electron || beside.length === 0 || native.length < 2) return null
+  const read = (path: string): Buffer => tree.read(path)
+  return {
+    electron,
+    lock: sha256(tree.read('bun.lock')),
+    beside: sha256(`${hashFiles('', beside, read)}\n${sha256(stablePackage(tree.read('package.json').toString('utf8')))}`),
+    native: hashFiles('', native, read),
+    boot: hashFiles('', BOOT_SOURCES, read)
+  }
+}
+
 /** The stamp of the tree at `root`, or null when it cannot be told (no git, no node_modules). */
 export function codeBase(root: string): CodeBase | null {
   try {
     const electron = (JSON.parse(readFileSync(join(root, 'node_modules/electron/package.json'), 'utf8')) as { version: string }).version
-    const beside = [...tracked(root, 'resources'), ...tracked(root, 'scripts').filter(isBesideScript), ...BUNDLE_SHAPE]
-    const native = [...tracked(root, 'native/tc-computer'), 'scripts/lib/tcComputerBuild.ts']
-    if (typeof electron !== 'string' || beside.length === 0 || native.length < 2) return null
-    return {
-      electron,
-      lock: sha256(readFileSync(join(root, 'bun.lock'))),
-      beside: sha256(`${hashFiles(root, beside)}\n${sha256(stablePackage(readFileSync(join(root, 'package.json'), 'utf8')))}`),
-      native: hashFiles(root, native),
-      boot: hashFiles(root, BOOT_SOURCES)
+    return stamp({ list: (...paths) => tracked(root, ...paths), read: (path) => readFileSync(join(root, path)) }, electron)
+  } catch {
+    return null
+  }
+}
+
+/** The Electron version bun.lock pins, which is what node_modules/electron holds once installed from it. */
+export function lockedElectron(lock: string): string | undefined {
+  return /"electron": \["electron@([^"]+)"/.exec(lock)?.[1]
+}
+
+/** The stamp of a commit as git keeps it (a published release's tag, scripts/lib/releaseReach.ts): its files read from
+ *  git in one `cat-file --batch`, and Electron as its bun.lock pins it. Null when it cannot be told. */
+export function codeBaseAt(root: string, ref: string): CodeBase | null {
+  try {
+    const git = (args: string[], input?: string): Buffer =>
+      execFileSync('git', ['-C', root, ...args], { maxBuffer: 512 * 1024 * 1024, timeout: 30_000, killSignal: 'SIGKILL', ...(input !== undefined ? { input } : {}), stdio: ['pipe', 'pipe', 'ignore'] })
+    const list = (...paths: string[]): string[] => git(['ls-tree', '-r', '-z', '--name-only', ref, '--', ...paths]).toString('utf8').split('\0').filter(Boolean)
+    const files = new Map<string, Buffer>()
+    const want = [...new Set([...list('resources'), ...list('scripts'), ...list('native/tc-computer'), ...BUNDLE_SHAPE, ...BOOT_SOURCES, 'bun.lock', 'package.json'])]
+    const out = git(['cat-file', '--batch'], want.map((path) => `${ref}:${path}\n`).join(''))
+    // Each answer: "<sha> blob <size>\n<bytes>\n", or "<name> missing\n".
+    let at = 0
+    for (const path of want) {
+      const end = out.indexOf(10, at)
+      const header = out.subarray(at, end).toString('utf8')
+      at = end + 1
+      const size = /^\S+ blob (\d+)$/.exec(header)?.[1]
+      if (size === undefined) continue
+      files.set(path, out.subarray(at, at + Number(size)))
+      at += Number(size) + 1
     }
+    const read = (path: string): Buffer => {
+      const bytes = files.get(path)
+      if (!bytes) throw new Error(`${path} is not in ${ref}`)
+      return bytes
+    }
+    return stamp({ list, read }, lockedElectron(read('bun.lock').toString('utf8')))
   } catch {
     return null
   }

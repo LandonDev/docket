@@ -117,6 +117,13 @@ for an older release shows “No release notes for this version”.
      `out/` that is not the gated commit's clean build and says why in one
      line (`code-only update: not packed: …`). Its lines come before
      release.ts's last one, which batch.ts reads.
+   - Then one line says what the release takes to reach him: "release-N: a
+     quick update for the Mac on 1.0.M (Restart to update)" or "release-N: needs a
+     full release (Publish): <file> changed", held to the newest published
+     release's base, and "the box runs 1.0.M: Update it for the host half"
+     when the box is behind and the host's code changed
+     ([code-only-updates.md](code-only-updates.md) "What a release takes to
+     reach him"). Words only: nothing presses Publish or the box's Update.
    - Worker log: /tmp/temp-code-auto-release.log, with the per-step times.
    - Never commit with a broken typecheck "to fix later" — that blocks the
      train.
