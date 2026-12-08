@@ -53,7 +53,9 @@ export const RIG_QUERIES: Readonly<Record<TaskApp, readonly string[]>> = {
   Electron: ['electron', 'com.github.electron', 'tempcode', 'temp-code'],
   'System Settings': ['system settings', 'system preferences', 'settings', 'com.apple.systempreferences'],
   Calculator: ['calculator', 'com.apple.calculator'],
-  Finder: ['finder', 'com.apple.finder']
+  Finder: ['finder', 'com.apple.finder'],
+  Aside: ['aside', 'at.studio.asidebrowser'],
+  'TC Chores': ['tc chores', 'dev.landon.tempcode.chores']
 }
 export const RIG_BUNDLES: Readonly<Record<TaskApp, string>> = {
   TextEdit: 'com.apple.TextEdit',
@@ -61,17 +63,34 @@ export const RIG_BUNDLES: Readonly<Record<TaskApp, string>> = {
   Electron: 'com.github.Electron',
   'System Settings': 'com.apple.systempreferences',
   Calculator: 'com.apple.calculator',
-  Finder: 'com.apple.finder'
+  Finder: 'com.apple.finder',
+  Aside: 'at.studio.AsideBrowser',
+  'TC Chores': 'dev.landon.tempcode.chores'
 }
-/** The process name pgrep finds each by. */
+/** The process name pgrep finds each by; Aside's is read from its bundle (asideProcess). */
 const PROCESS: Readonly<Record<TaskApp, string>> = {
   TextEdit: 'TextEdit',
   'Google Chrome': 'Google Chrome',
   Electron: 'Electron',
   'System Settings': 'System Settings',
   Calculator: 'Calculator',
-  Finder: 'Finder'
+  Finder: 'Finder',
+  Aside: 'Aside',
+  'TC Chores': 'TC Chores'
 }
+
+/** Aside's executable as its bundle names it, else its display name. */
+function processOf(app: TaskApp): string {
+  if (app !== 'Aside') return PROCESS[app]
+  try {
+    return execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print CFBundleExecutable', '/Applications/Aside.app/Contents/Info.plist'], { encoding: 'utf8' }).trim() || PROCESS.Aside
+  } catch {
+    return PROCESS.Aside
+  }
+}
+
+/** The scratch profile Aside runs on beside the lane's Chrome profile. */
+export const asideProfile = (chromeProfile: string): string => `${chromeProfile}-aside`
 /** Apps the rig adopts rather than launches: one instance, the person's, never killed at closeLane. */
 const ADOPTED_APPS: readonly TaskApp[] = ['Finder']
 
@@ -114,8 +133,17 @@ export function scratchArgs(app: TaskApp, target: string, chromeProfile: string,
     case 'Finder':
       // Finder always runs: `open -g <folder>` adds a window to the person's Finder, whose pid the rig adopts
       return ['-g', target]
+    case 'Aside':
+      // Chromium underneath: its own instance on a scratch profile, never the person's (choreTasks.ts asideSkip)
+      return ['-n', '-g', '-a', 'Aside', '--args', `--user-data-dir=${asideProfile(chromeProfile)}`, '--no-first-run', '--no-default-browser-check', target, ...extra]
     case 'Electron':
-      throw new Error('the dev instance is started by its task, not by open')
+      // the chore set's scratch Electron app: target is node_modules' Electron.app, extra its app dir and arguments;
+      // the dev instance (devapp-form) is started by its task, not by open
+      if (!target.endsWith('.app')) throw new Error('the dev instance is started by its task, not by open')
+      return ['-n', '-g', '-a', target, '--args', ...extra]
+    case 'TC Chores':
+      // target is the built app (tcProbeApp.ts buildChoresApp)
+      return ['-n', '-g', target, '--args', ...extra]
   }
 }
 
@@ -452,7 +480,7 @@ export async function startRig(opts: {
   const finding = new Map<TaskApp, Promise<unknown>>()
   const newPid = (lane: string, app: TaskApp, target: string, extra: readonly string[]): Promise<number> => {
     const run = (finding.get(app) ?? Promise.resolve()).then(async () => {
-      const name = PROCESS[app]
+      const name = processOf(app)
       if (ADOPTED_APPS.includes(app)) {
         // Finder always runs: open the window, adopt the running pid.
         const pid = [...pidsOf(name)][0]
@@ -489,6 +517,16 @@ export async function startRig(opts: {
     const before = personFront()
     const pid = await newPid(lane, app, target, o?.args ?? [])
     pins.pin(lane, app, pid)
+    // An Aside that ignored --user-data-dir would be on the person's own profile: proved by the scratch profile's
+    // Local State within 10 s, else the new instance goes at once and the task fails at setup.
+    if (app === 'Aside') {
+      const state = join(asideProfile(profileOf(lane)), 'Local State')
+      for (let i = 0; i < 40 && !existsSync(state); i++) await sleep(250)
+      if (!existsSync(state)) {
+        closeLane(lane)
+        throw new Error('Aside did not take the scratch profile')
+      }
+    }
     // An adopted app that was already in front is the person's own front, not a take.
     if (adopted.has(pid) && before.pid === pid) return { pid, front: 'kept' }
     // Chrome brings its first window forward by itself some seconds after an `open -g` (the web leg's launch, 2026-11-11)
@@ -522,6 +560,7 @@ export async function startRig(opts: {
     // Chrome may still be writing its profile a moment after the kill (ENOTEMPTY on the Mac, 2026-11-09)
     try {
       rmSync(profileOf(lane), { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+      rmSync(asideProfile(profileOf(lane)), { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
     } catch (e) {
       console.log(`      the scratch Chrome profile of ${lane} stays until the cleanup: ${(e as Error).message}`)
     }

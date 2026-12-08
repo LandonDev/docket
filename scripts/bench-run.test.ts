@@ -40,7 +40,8 @@ describe('parseBenchArgs', () => {
       rebaseline: false,
       judge: null,
       judgeField: null,
-      cleanTrash: null
+      cleanTrash: null,
+      reportTo: null
     })
     expect(parseBenchArgs(['--gate'])).toMatchObject({ mode: 'gate' })
     expect(parseBenchArgs(['--', '--gate'])).toMatchObject({ mode: 'gate' })
@@ -87,7 +88,7 @@ describe('parseBenchArgs', () => {
     expect(() => parseBenchArgs(['--host', 'box'])).toThrow(/--set field/)
     expect(() => parseBenchArgs(['--set', 'field', '--host', 'box', '--reference', 'codex'])).toThrow(/on the Mac/)
     expect(() => parseBenchArgs(['--round', 'r1'])).toThrow(/--set field/)
-    expect(() => parseBenchArgs(['--set', 'wide'])).toThrow(/gate or field/)
+    expect(() => parseBenchArgs(['--set', 'wide'])).toThrow(/gate, field or chores/)
     expect(() => parseBenchArgs(['--host', 'phone'])).toThrow(/mac or box/)
   })
 })

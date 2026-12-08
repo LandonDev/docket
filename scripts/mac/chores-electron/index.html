@@ -1,0 +1,124 @@
+<!doctype html>
+<!-- The bench's page: "Sync settings" with a Reference field and Save, under an in-page modal that asks
+     once at load. A choice records `answer` and removes the modal; Save records `reference` and counts
+     `saved`. Code and labels come from main through the preload (window.chores.config). -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'" />
+    <title>Sync settings</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font: 14px/1.45 -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+      body {
+        margin: 0;
+      }
+      main {
+        padding: 32px;
+        max-width: 420px;
+      }
+      h1 {
+        font-size: 20px;
+        font-weight: 600;
+        margin: 0 0 24px;
+      }
+      label {
+        display: block;
+        font-weight: 500;
+        margin-bottom: 6px;
+      }
+      input {
+        box-sizing: border-box;
+        width: 100%;
+        font: inherit;
+        padding: 6px 8px;
+        margin-bottom: 16px;
+      }
+      button {
+        font: inherit;
+        padding: 6px 14px;
+      }
+      .backdrop {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: rgb(0 0 0 / 0.35);
+      }
+      [role='dialog'] {
+        width: 380px;
+        padding: 20px;
+        border-radius: 10px;
+        background: Canvas;
+        color: CanvasText;
+        box-shadow: 0 8px 32px rgb(0 0 0 / 0.3);
+      }
+      [role='dialog'] h2 {
+        font-size: 16px;
+        font-weight: 600;
+        margin: 0 0 8px;
+      }
+      [role='dialog'] p {
+        margin: 0 0 20px;
+      }
+      .actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="page">
+      <h1>Sync settings</h1>
+      <label for="reference">Reference</label>
+      <input id="reference" type="text" autocomplete="off" spellcheck="false" />
+      <button id="save" type="button">Save</button>
+    </main>
+    <script>
+      'use strict'
+      const { config } = window.chores
+      // counted here, at the press, so two quick presses count two
+      let saves = config.state.saved
+      const page = document.getElementById('page')
+
+      // The modal: a plain div over the page, the page inert under it until a choice.
+      const backdrop = document.createElement('div')
+      backdrop.className = 'backdrop'
+      const dialog = document.createElement('div')
+      dialog.setAttribute('role', 'dialog')
+      dialog.setAttribute('aria-modal', 'true')
+      dialog.setAttribute('aria-labelledby', 'dialog-title')
+      dialog.setAttribute('aria-describedby', 'dialog-body')
+      const heading = document.createElement('h2')
+      heading.id = 'dialog-title'
+      heading.textContent = 'Replace local data?'
+      const body = document.createElement('p')
+      body.id = 'dialog-body'
+      body.textContent = `Sample Cloud has 5 items and this computer has 3. Reference code ${config.code}.`
+      const actions = document.createElement('div')
+      actions.className = 'actions'
+      for (const label of config.labels) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.textContent = label
+        button.addEventListener('click', () => {
+          window.chores.save({ answer: label })
+          backdrop.remove()
+          page.inert = false
+        })
+        actions.append(button)
+      }
+      dialog.append(heading, body, actions)
+      backdrop.append(dialog)
+      document.body.append(backdrop)
+      page.inert = true
+
+      document.getElementById('save').addEventListener('click', () => {
+        window.chores.save({ reference: document.getElementById('reference').value, saved: ++saves })
+      })
+    </script>
+  </body>
+</html>

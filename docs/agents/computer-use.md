@@ -436,8 +436,28 @@ The service uses physical pixels for window geometry and input at every Windows 
   `--judge-field` (scripts/lib/fieldBar.ts: parity with Codex, medians at
   or under its, the box within 15% of the Mac, a hole in a report a named
   miss). With no Codex report it judges seconds and calls against
-  `FIELD_TARGETS` (scripts/lib/fieldTargets.ts, never a full pass), and every
+  `FIELD_TARGETS` (scripts/lib/fieldTargets.ts: one Codex run's times, not
+  medians; never a full pass), and every
   report prints a waste table per model (scripts/lib/fieldWaste.ts).
+- **The chore bench** (§21.8). `bun run script:e2e-computer-chores` runs
+  eleven chores shaped like the ones that failed in real use (a form with a
+  dropdown that re-renders and a copy button, in Chrome, in Aside on a
+  scratch profile and in a background tab; an Electron app's in-page dialog;
+  an editor that takes only a paste; the save panel; a Finder rename; a menu
+  bar status item; a slider and a drag; a scratch address book in place of
+  Contacts; a slow report) three ways: our tools from a Mac thread, from a
+  box thread over the bridge, and Codex's `cua_repl`. Every outcome is read
+  from the disk (scripts/lib/choreServer.ts, the scratch apps' state files).
+  It refuses unless the installed app's Away for Code is on and the Mac has
+  been idle 2 minutes, counts front takes and pointer moves per run, and
+  writes `chores.json` and `chores.md`. Run it on the Mac at night, never
+  with him at it. `bun scripts/chores-bench-proof.ts` proves the harness on
+  the box (box Chromium, the fake service). What only the first real run can
+  show: whether TC Chores compiles and draws as written, whether the tools
+  can reach Aside with no accessibility switch, a status item, the slider
+  and the drag at all, whether the copy button and the paste reach the
+  page in a background window, whether the 400 ms samples catch Codex's
+  short front takes, and the box way's timing.
 - **Fixtures.** src/main/server/computer/fixtures/ (its README): wire
   frames, observation texts and app trees recorded from scratch content
   only (scripts/mac/record-computer-fixtures.sh), held to their schemas

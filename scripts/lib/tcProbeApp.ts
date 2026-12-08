@@ -82,6 +82,18 @@ export const STEAL_PLIST_KEYS = `  <key>TCProbeSteal</key><true/>
   </array>
 `
 
+/**
+ * "TC Chores" (scripts/mac/chores-app.swift): the computer-use bench's scratch app for chores modelled on the
+ * person's own, `--mode slider|menubar|people`, each writing its state to the JSON file `--state` names.
+ * Built and signed as TC Probe is; menubar mode makes itself an accessory in code, so no plist key.
+ */
+export const CHORES_APP_NAME = 'TC Chores'
+export const CHORES_BUNDLE_ID = 'dev.landon.tempcode.chores'
+
+export function buildChoresApp(root: string, dir: string): ProbeAppBuild {
+  return buildApp(root, dir, CHORES_APP_NAME, CHORES_BUNDLE_ID, '', 'chores-app.swift')
+}
+
 /** The Info.plist of a probe build; `extra` goes in before the dict closes. */
 export function probePlist(name: string, bundleId: string, extra: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -101,12 +113,12 @@ ${extra}</dict>
 `
 }
 
-/** scripts/mac/computer-probe-app.swift compiled into `<dir>/<name>.app`, signed ad hoc. */
-function buildApp(root: string, dir: string, name: string, bundleId: string, extra: string): ProbeAppBuild {
+/** scripts/mac/<source> (the probe's by default) compiled into `<dir>/<name>.app`, signed ad hoc. */
+function buildApp(root: string, dir: string, name: string, bundleId: string, extra: string, source = 'computer-probe-app.swift'): ProbeAppBuild {
   const app = join(dir, `${name}.app`)
   const binary = join(app, 'Contents/MacOS', name)
   mkdirSync(join(app, 'Contents/MacOS'), { recursive: true })
-  execFileSync('xcrun', ['swiftc', '-O', '-o', binary, join(root, 'scripts/mac/computer-probe-app.swift')], { stdio: 'pipe' })
+  execFileSync('xcrun', ['swiftc', '-O', '-o', binary, join(root, 'scripts/mac', source)], { stdio: 'pipe' })
   writeFileSync(join(app, 'Contents/Info.plist'), probePlist(name, bundleId, extra))
   execFileSync('codesign', ['-s', '-', '--force', app], { stdio: 'pipe' })
   return { app, binary, bundleId }

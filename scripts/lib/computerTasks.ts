@@ -32,7 +32,8 @@ import {
 } from './benchChecks'
 
 export type TaskId = 'textedit-write' | 'chrome-read' | 'chrome-form' | 'chrome-delete' | 'devapp-form' | 'settings-toggle' | 'save-dialog'
-export type TaskApp = 'TextEdit' | 'Google Chrome' | 'Electron' | 'System Settings' | 'Calculator' | 'Finder'
+/** 'Aside' and 'TC Chores' (the scratch app, scripts/mac/chores-app.swift) are the chore set's (choreTasks.ts). */
+export type TaskApp = 'TextEdit' | 'Google Chrome' | 'Electron' | 'System Settings' | 'Calculator' | 'Finder' | 'Aside' | 'TC Chores'
 
 export interface TaskContext {
   /** a fresh word that names the run's window */

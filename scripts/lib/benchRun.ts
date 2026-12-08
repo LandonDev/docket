@@ -16,9 +16,9 @@ import { answerHeadOf, bareToolName, stepsOf, toolKind, type BenchCall, type Ben
 
 export interface BenchArgs {
   mode: 'gate' | 'report-only' | 'hand' | 'reference'
-  /** the gate's tasks, or the field set (scripts/lib/fieldTasks.ts, hand run only) */
-  set: 'gate' | 'field'
-  /** where the model threads run: this Mac, or an isolated box instance over the Mac bridge (field only) */
+  /** the gate's tasks, the field set (scripts/lib/fieldTasks.ts) or the chore set (choreTasks.ts), the last two hand run only */
+  set: 'gate' | 'field' | 'chores'
+  /** where the model threads run: this Mac, or an isolated box instance over the Mac bridge (field and chores only) */
   host: 'mac' | 'box'
   /** the field report's round label, so saved reports compare across fix rounds */
   round: string | null
@@ -36,10 +36,12 @@ export interface BenchArgs {
   judgeField: string[] | null
   /** remove the bench's own items from the Trash through Finder: a run's nonce (or its prefix), or 'all-bench' */
   cleanTrash: string | null
+  /** also write the report's JSON here (the chore bench's one command collects its three ways this way) */
+  reportTo: string | null
 }
 
 export const BENCH_USAGE =
-  'usage: bun run script:e2e-computer-bench -- [--gate | --report-only | --reference codex | --judge <report.json> | --judge-field <report.json>… | --clean-trash <nonce|all-bench>] [--set gate|field] [--host mac|box] [--round <label>] [--models a,b] [--tasks a,b] [--runs n] [--session] [--cover] [--rebaseline]'
+  'usage: bun run script:e2e-computer-bench -- [--gate | --report-only | --reference codex | --judge <report.json> | --judge-field <report.json>… | --clean-trash <nonce|all-bench>] [--set gate|field|chores] [--host mac|box] [--round <label>] [--report-to <path>] [--models a,b] [--tasks a,b] [--runs n] [--session] [--cover] [--rebaseline]'
 
 export function parseBenchArgs(argv: readonly string[]): BenchArgs {
   const out: BenchArgs = {
@@ -55,7 +57,8 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
     rebaseline: false,
     judge: null,
     judgeField: null,
-    cleanTrash: null
+    cleanTrash: null,
+    reportTo: null
   }
   const modes = new Set<string>()
   for (let i = 0; i < argv.length; i++) {
@@ -84,13 +87,14 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
       out.cleanTrash = what
     } else if (a === '--set') {
       const what = value()
-      if (what !== 'gate' && what !== 'field') throw new Error(`--set takes gate or field (got ${what})`)
+      if (what !== 'gate' && what !== 'field' && what !== 'chores') throw new Error(`--set takes gate, field or chores (got ${what})`)
       out.set = what
     } else if (a === '--host') {
       const what = value()
       if (what !== 'mac' && what !== 'box') throw new Error(`--host takes mac or box (got ${what})`)
       out.host = what
     } else if (a === '--round') out.round = value()
+    else if (a === '--report-to') out.reportTo = value()
     else if (a === '--models') out.models = list()
     else if (a === '--tasks') out.tasks = list()
     else if (a === '--runs') {
@@ -105,17 +109,17 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
   if (modes.size > 1) throw new Error(`--gate, --report-only and --reference go alone (got ${[...modes].join(', ')})`)
   if (out.mode === 'gate' && out.runs !== null) throw new Error('--runs is for a hand run; --gate runs each task once and reruns a breach')
   if (out.cover && (out.set !== 'field' || !['hand', 'reference'].includes(out.mode))) throw new Error('--cover is for a hand run with --set field')
-  if (out.set === 'field') {
-    if (out.mode === 'gate' || out.mode === 'report-only') throw new Error('--set field is a hand run (or --reference codex); the gate’s run and tasks stay as they are')
-    if (out.rebaseline) throw new Error('--set field never writes the gate’s baseline')
+  if (out.set !== 'gate') {
+    if (out.mode === 'gate' || out.mode === 'report-only') throw new Error(`--set ${out.set} is a hand run (or --reference codex); the gate’s run and tasks stay as they are`)
+    if (out.rebaseline) throw new Error(`--set ${out.set} never writes the gate’s baseline`)
     // The field set runs whatever tier the host's scheduler grants: every task runs, session-tier ones included.
     out.session = true
   }
   if (out.host === 'box') {
-    if (out.set !== 'field') throw new Error('--host box runs the field set: pass --set field')
+    if (out.set === 'gate') throw new Error('--host box runs the field or chore set: pass --set field or --set chores')
     if (out.mode === 'reference') throw new Error('--reference runs on the Mac: Codex’s own computer use lives in the Mac thread’s plugin')
   }
-  if (out.round && out.set !== 'field') throw new Error('--round labels a field report: pass --set field')
+  if (out.round && out.set === 'gate') throw new Error('--round labels a field or chore report: pass --set field or --set chores')
   if ((out.mode === 'gate' || out.mode === 'report-only') && out.session) throw new Error('--session never runs in the gate: the session tier takes the person’s Mac')
   if (out.mode === 'reference' && out.rebaseline) throw new Error('--reference never writes the baseline')
   if (out.mode === 'report-only' && out.rebaseline) throw new Error('--report-only never writes the baseline')
@@ -143,6 +147,18 @@ export const FIELD_MODELS: readonly BenchModel[] = [
   { model: 'claude-sonnet-5-5', provider: 'claude', effort: 'medium' },
   { model: 'gpt-6.1-sol', provider: 'codex', effort: 'medium' }
 ]
+
+/**
+ * The chore set's model (choreTasks.ts): the model Codex's own computer use runs as, so the three ways
+ * (our tools from the Mac, our tools from the box, Codex's cua_repl) differ in the tools alone.
+ * `--models` adds a lane of another model for our two ways.
+ */
+export const CHORE_MODELS: readonly BenchModel[] = [
+  { model: 'gpt-6.1-sol', provider: 'codex', effort: 'medium' },
+  { model: 'claude-opus-5-5', provider: 'claude', effort: 'medium' }
+]
+/** The lanes a chore run takes when `--models` names none. */
+export const CHORE_DEFAULT_MODELS: readonly string[] = ['gpt-6.1-sol']
 
 /** A lane's task order: the list turned by twice its index, so the lanes rarely reach a shared task at once. */
 export function laneOrder<T>(tasks: readonly T[], laneIndex: number): T[] {

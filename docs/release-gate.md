@@ -400,6 +400,7 @@ otherwise.
 | `script:spike-config-dirs -- --host mac` | Mac | the same | 298 s | 26 ok, 11 partial, 2 fail (C2a found no credential to start a turn, X5 no custom-prompt expansion), 1 skip (M0b needs `--upstream`); the secret sweep clean |
 | `script:e2e-harness-sync` | box | none | 8 s | failed 3 of 40: its expectations predate Codex regenerating `.codex/skills/.system` and Muse writing `serve-exit.jsonl` in the scratch HOME; the fix is the drivers build's |
 | `script:e2e-computer-images` | box | real Claude and Codex turns (a fake service) | 82 s | passed, 8 cases |
+| `script:e2e-computer-chores` | Mac (and the box way over the bridge, `TC_BOX_CLONE`) | Away on for Code, 2 idle minutes, an unlocked screen; never with the person at the Mac | about an hour, estimated | not run yet; `bun scripts/chores-bench-proof.ts` (box, no Mac) passed 42 of 42 on 2026-12-08 |
 | `script:e2e-computer-images` | Mac | the same on the real service | — | not run: the Mac was locked, the person away (2026-11-09) |
 | `script:e2e-tc-computer` (whole) | Mac | 5 idle minutes (TextEdit and the paste come forward) | — | not run: the Mac was locked, the person away (2026-11-09) |
 | `script:e2e-computer` | Mac | real Sonnet turns | — | not run: the Mac was locked, the person away (2026-11-09) |

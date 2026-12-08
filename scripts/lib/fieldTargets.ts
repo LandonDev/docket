@@ -1,4 +1,4 @@
-/** Codex's Mac medians from the 2026-11-10 field test (§27.14). */
+/** Codex's seconds and calls from ONE Mac run in the 2026-11-10 field test (§27.14): a single sample, not medians. */
 export const FIELD_TARGETS = {
   version: '2026-11-10',
   targets: [

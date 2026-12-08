@@ -168,6 +168,7 @@
     "script:e2e-video-viewer": "bun scripts/bundle-server.ts scripts/e2e-video-viewer.ts && node scripts/.out/e2e-video-viewer.mjs",
     "script:e2e-computer-ui": "bun scripts/e2e-computer-ui.ts",
     "script:e2e-computer-schedule": "bun scripts/bundle-server.ts scripts/e2e-computer-schedule.ts && node scripts/.out/e2e-computer-schedule.mjs",
+    "script:e2e-computer-chores": "bun scripts/e2e-computer-chores.ts",
     "script:e2e-computer-bench": "bun scripts/bundle-server.ts scripts/e2e-computer-bench.ts && TEMP_CODE_DIRECT_PROVIDERS=codex node scripts/.out/e2e-computer-bench.mjs",
     "script:e2e-computer-ax": "bash scripts/mac/ax-reader-proof.sh",
     "script:e2e-computer-input": "bash scripts/mac/input-proof.sh",

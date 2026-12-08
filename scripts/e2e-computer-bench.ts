@@ -46,6 +46,8 @@ import { exec } from './lib/benchChecks'
 import {
   BENCH_MODELS,
   BENCH_UNGATED_ENV,
+  CHORE_DEFAULT_MODELS,
+  CHORE_MODELS,
   callRecords,
   FIELD_MODELS,
   isSettleEvent,
@@ -85,6 +87,9 @@ import { COMPUTER_ONLY_LINE, COMPUTER_TASKS, gateTasks, taskById, type CheckResu
 import { FIELD_TASKS, benchTrashNames, finderDeleteTrashItems, finderTrashNames } from './lib/fieldTasks'
 import { fieldBar } from './lib/fieldBar'
 import { FIELD_TARGETS } from './lib/fieldTargets'
+import { CHORE_TASKS, closeChores, useChoreServer } from './lib/choreTasks'
+import { startChoreServer } from './lib/choreServer'
+import { ScreenTally } from './lib/choreBench'
 import { buildIsCurrent, type BuildStamp } from './lib/soakJudge'
 
 const ROOT = repoRoot()
@@ -149,11 +154,15 @@ if (screenSkip) {
 // ── the run's places and its report ─────────────────────────────────────
 
 const STARTED = Date.now()
-/** The field set (fieldTasks.ts): the field test's tasks, three ways to run them (docs/computer-protocol.md §21.7). */
-const FIELD = args.set === 'field'
+/**
+ * The field set (fieldTasks.ts) and the chore set (choreTasks.ts): hand runs, three ways each, run alike
+ * (Away on, one lane at a time, every tier the scheduler grants; docs/computer-protocol.md §21.7, §21.8).
+ */
+const FIELD = args.set !== 'gate'
+const CHORES = args.set === 'chores'
 const BOX = args.host === 'box'
 /** One fault rule for every run of this invocation, stamped on the runs so `summarize` and the runner say one thing (C1). */
-const FAULT_RULE: FaultRule = FIELD ? (args.mode === 'reference' ? 'field-reference' : 'field') : args.mode === 'reference' ? 'reference' : 'gate'
+const FAULT_RULE: FaultRule = CHORES ? 'chores' : FIELD ? (args.mode === 'reference' ? 'field-reference' : 'field') : args.mode === 'reference' ? 'reference' : 'gate'
 const judged = args.mode === 'gate' || args.mode === 'report-only'
 /** The script's own deadline holds for the gate's plan alone (one run a task, reruns on a breach); `--runs n` takes as long as it takes. */
 const DEADLINE = judged && args.runs === null ? STARTED + BENCH_TIMING.budgetMs : Infinity
@@ -187,7 +196,7 @@ const report: BenchReport = {
   commit: git('rev-parse', 'HEAD'),
   clean: git('status', '--porcelain', '--untracked-files=no') === '',
   mode: args.mode,
-  ...(FIELD ? { set: 'field' as const, fieldTargetsVersion: FIELD_TARGETS.version } : {}),
+  ...(CHORES ? { set: 'chores' as const } : FIELD ? { set: 'field' as const, fieldTargetsVersion: FIELD_TARGETS.version } : {}),
   ...(BOX ? { hostKind: 'box' as const } : {}),
   ...(args.round ? { round: args.round } : {}),
   ...(UNGATED ? { ungated: true } : {}),
@@ -201,6 +210,7 @@ function writeReports(): string {
   report.endedAt = Date.now()
   const json = JSON.stringify(report, null, 2) + '\n'
   writeFileSync(join(WORK, 'report.json'), json)
+  if (args.reportTo) writeFileSync(args.reportTo, json)
   const table = renderBenchTable(report, judgeBench(report, baseline))
   writeFileSync(join(WORK, 'report.md'), table)
   if (judged) keepReport(join(GATE_DIR, 'computer-bench'), json, STAMP)
@@ -234,6 +244,7 @@ async function cleanup(): Promise<void> {
   rig?.closeLanes()
   await within(2_000, Promise.all([...pending].map((undo) => undo())))
   await rig?.close().catch(() => undefined)
+  if (CHORES) await closeChores()
   for (const name of existsSync(WORK) ? readdirSync(WORK) : []) if (!KEEP.has(name)) rmSync(join(WORK, name), { recursive: true, force: true })
 }
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
@@ -268,9 +279,10 @@ if (UNGATED) log(`${BENCH_UNGATED_ENV}=1: no idle wait before a launch; only a l
 // ── lanes and tasks ─────────────────────────────────────────────────────
 
 await Promise.all([probeCatalogs(), installedCodexVersion()])
-const MODEL_SET: readonly BenchModel[] = FIELD ? FIELD_MODELS : BENCH_MODELS
+const MODEL_SET: readonly BenchModel[] = CHORES ? CHORE_MODELS : FIELD ? FIELD_MODELS : BENCH_MODELS
+const LANE_MODELS = args.models ?? (CHORES ? CHORE_DEFAULT_MODELS : null)
 const wanted: BenchModel[] =
-  args.mode === 'reference' ? [MODEL_SET.find((m) => m.provider === 'codex')!] : MODEL_SET.filter((m) => !args.models || args.models.includes(m.model))
+  args.mode === 'reference' ? [MODEL_SET.find((m) => m.provider === 'codex')!] : MODEL_SET.filter((m) => !LANE_MODELS || LANE_MODELS.includes(m.model))
 for (const name of args.models ?? []) if (!MODEL_SET.some((m) => m.model === name)) throw new Error(`no ${args.set} model ${name} (models: ${MODEL_SET.map((m) => m.model).join(', ')})`)
 /**
  * Muse's preflight (benchRun.ts musePreflightSkip): one `muse serve` started as a thread's, with the bridge a
@@ -322,7 +334,7 @@ const lanes = wanted.flatMap((m, index) => {
 })
 type Lane = (typeof lanes)[number]
 
-const SET_TASKS: readonly ComputerTask[] = FIELD ? FIELD_TASKS : COMPUTER_TASKS
+const SET_TASKS: readonly ComputerTask[] = CHORES ? CHORE_TASKS : FIELD ? FIELD_TASKS : COMPUTER_TASKS
 const asked: ComputerTask[] = args.tasks ? args.tasks.map((id) => taskById(id, SET_TASKS)) : [...SET_TASKS]
 // The field set runs every task, whatever tier the host's scheduler grants (args.session is forced on).
 const runnable = args.session ? asked : gateTasks(asked)
@@ -707,6 +719,38 @@ function heldSampler(key: string, maxMs = 15 * 60_000): { take(): number } {
   }
 }
 
+/**
+ * Samples the front app and the pointer every 400 ms from the send to the settle (choreBench.ts
+ * ScreenTally): each time the front went to another app than the person's, each time the pointer moved.
+ * The rig's probe answers synchronously, so the interval is wider than the held sampler's. `take()` stops
+ * it and answers the counts, idempotently.
+ */
+function screenSampler(maxMs = 15 * 60_000): { take(): NonNullable<BenchRun['screen']> } {
+  const tally = new ScreenTally()
+  const everyMs = 400
+  let sampled = 0
+  const read = (): void => {
+    try {
+      const front = R.mac.frontmost()
+      const at = R.mac.pointer()
+      tally.sample({ front: front.pid, x: at.x, y: at.y })
+    } catch {
+      /* a probe that timed out is one sample fewer */
+    }
+  }
+  read()
+  const timer = setInterval(() => {
+    if ((sampled += everyMs) > maxMs) return clearInterval(timer)
+    read()
+  }, everyMs)
+  return {
+    take: () => {
+      clearInterval(timer)
+      return tally.result()
+    }
+  }
+}
+
 /** The thread's turns, then the checks, read through the rig and never through the thread. */
 async function drive(lane: Lane, task: ComputerTask, start: TaskStart, run: BenchRun, made: (id: string) => void): Promise<BenchRun> {
   const before = R.mac.frontmost()
@@ -729,6 +773,7 @@ async function drive(lane: Lane, task: ComputerTask, start: TaskStart, run: Benc
     queueMicrotask(() => void registry.approve(id, requestId, allow))
   })
   const held = heldSampler(id)
+  const screen = screenSampler()
   try {
     let after = lastSeq(id)
     const sent = Date.now()
@@ -775,6 +820,7 @@ async function drive(lane: Lane, task: ComputerTask, start: TaskStart, run: Benc
       wallMs: facts.wallMs,
       thinkMs: facts.thinkMs,
       heldMs: held.take(),
+      screen: screen.take(),
       calls: facts.calls,
       otherTools: facts.otherTools,
       toolSearches: facts.toolSearches,
@@ -794,6 +840,7 @@ async function drive(lane: Lane, task: ComputerTask, start: TaskStart, run: Benc
   } finally {
     offCards()
     held.take()
+    screen.take()
   }
 }
 
@@ -827,6 +874,7 @@ async function driveBox(lane: Lane, task: ComputerTask, start: TaskStart, run: B
   const key = `${B.envId}:${id}`
   R.pins.bind(key, lane.name)
   const held = heldSampler(key)
+  const screen = screenSampler()
   const rowsOf = async (): Promise<EventRow[]> => {
     const out = await B.call<EventRow[] | { rows: EventRow[] }>('session.events', { sessionId: id, afterSeq: 0 })
     return Array.isArray(out) ? out : (out.rows ?? [])
@@ -864,6 +912,7 @@ async function driveBox(lane: Lane, task: ComputerTask, start: TaskStart, run: B
       const waited = Date.now() - sent
       lane.queuedMs += waited
       held.take()
+      screen.take()
       return { ...run, queuedMs: waited, reason: 'queued past 5 minutes on the box' }
     }
   }
@@ -908,6 +957,7 @@ async function driveBox(lane: Lane, task: ComputerTask, start: TaskStart, run: B
     wallMs: facts.wallMs,
     thinkMs: facts.thinkMs,
     heldMs: held.take(),
+    screen: screen.take(),
     calls: facts.calls,
     otherTools: facts.otherTools,
     toolSearches: facts.toolSearches,
@@ -983,7 +1033,7 @@ if (args.mode === 'reference') computerHooks.current = null
 let exitCode = 0
 try {
   log(
-    `${args.mode}${FIELD ? ` · field set · host ${args.host}${args.round ? ` · round ${args.round}` : ''}` : ''}: ${lanes.map((l) => l.model.model).join(', ') || 'no lane'} on ${runnable.map((t) => t.id).join(', ')}`
+    `${args.mode}${FIELD ? ` · ${args.set} set · host ${args.host}${args.round ? ` · round ${args.round}` : ''}` : ''}: ${lanes.map((l) => l.model.model).join(', ') || 'no lane'} on ${runnable.map((t) => t.id).join(', ')}`
   )
   if (FIELD) {
     // The person is away for a field round: Away answers every card, and the session tier is granted after
@@ -991,6 +1041,8 @@ try {
     await macRpc('away.set', { enabled: true })
     log('Away on for the field round: the session tier after 10 s of quiet; session holds counted inside the wall')
   }
+  // The chore set's pages post what they did here; a check reads it back from the disk (choreServer.ts).
+  if (CHORES) useChoreServer(await startChoreServer(join(WORK, 'chore-records')))
   if (BOX) box = await startBoxLink()
   if (FIELD) {
     // One run at a time, every host and model, as the field test ran (C3): the medians of the three ways compare.

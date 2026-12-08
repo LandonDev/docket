@@ -73,9 +73,11 @@ export interface BenchCall {
  * computer tools (cua_repl for the reference) and ALLOWED_TOOLS is
  * off-route; budgets are never applied (the bar compares calls instead);
  * the front is judged for our runs ('field'), never for Codex's own tool,
- * which takes the front by design ('field-reference').
+ * which takes the front by design ('field-reference'). The chore set
+ * (§21.8) holds all three ways to one rule, 'chores': off-route alone; the
+ * front and the pointer are counted (BenchRun.screen), never a failure.
  */
-export type FaultRule = 'gate' | 'reference' | 'field' | 'field-reference'
+export type FaultRule = 'gate' | 'reference' | 'field' | 'field-reference' | 'chores'
 
 export interface BenchRun {
   model: string
@@ -107,6 +109,8 @@ export interface BenchRun {
   tokens?: { input: number; output: number }
   /** the front app before and after; `benchInFront` when one of the bench's scratch apps was left in front */
   front: { before: string; after: string; bounced: boolean; personActive: boolean; benchInFront: boolean }
+  /** sampled every 250 ms from the run's send to its settle (choreBench.ts ScreenTally): front changes and pointer moves */
+  screen?: { frontTakes: number; pointerMoves: number; samples: number }
 }
 
 export interface BenchReport {
@@ -116,8 +120,8 @@ export interface BenchReport {
   commit: string
   clean: boolean
   mode: BenchMode
-  /** the field set's runs (scripts/lib/fieldTasks.ts); absent: the gate's tasks */
-  set?: 'field'
+  /** the field set's runs (scripts/lib/fieldTasks.ts) or the chore set's (choreTasks.ts); absent: the gate's tasks */
+  set?: 'field' | 'chores'
   /** The dated target table available when this field report ran. */
   fieldTargetsVersion?: string
   /** where the model threads ran: this Mac (absent), or a box instance whose calls came over the Mac bridge */
@@ -183,7 +187,7 @@ export function runFault(run: Pick<BenchRun, 'otherTools' | 'calls' | 'stepBudge
   if (rule === 'reference') return null
   if (run.otherTools.length) return `off-route: ${[...new Set(run.otherTools.map(bareToolName))].join(', ')}`
   if (rule === 'gate' && run.calls.length > run.stepBudget) return `over budget: ${run.calls.length} calls of ${run.stepBudget}`
-  if (rule !== 'field-reference' && tookFront(run.front)) return 'took the front'
+  if ((rule === 'gate' || rule === 'field') && tookFront(run.front)) return 'took the front'
   return null
 }
 
