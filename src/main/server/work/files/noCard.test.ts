@@ -502,6 +502,20 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(readFileSync(general('Old', 'C.txt'), 'utf8')).toBe('C')
   })
 
+  it('a folder put at the old name before his first press is never taken for the one put back: the row says it was not undone (Sol R3-S6)', async () => {
+    const t = toolCtx(ctx)
+    mkdirSync(general('Drafts'))
+    await call('files_move', { place: GENERAL, paths: ['Drafts'], name: 'Archive' }, t)
+    await call('files_move', { place: GENERAL, paths: ['A.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    // A teammate moves Archive away and makes a new Drafts.
+    renameSync(general('Archive'), general('Elsewhere'))
+    mkdirSync(general('Drafts'))
+    const undone = await undoAsSeen(journal()[0]!.id)
+    expect(existsSync(general('A.txt'))).toBe(true)
+    expect(undone.summary.slice(undone.summary.indexOf(NOT_UNDONE))).toContain('Archive')
+    expect(existsSync(general('Elsewhere'))).toBe(true)
+  })
+
   it('nothing goes, one for the disk and one for another reason: it waits for his press, and his press runs it afresh', async () => {
     writeSeams.across = (src) => src.endsWith('B.txt')
     const t = toolCtx(ctx)

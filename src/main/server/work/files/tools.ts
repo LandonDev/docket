@@ -1555,11 +1555,12 @@ export const filesTools: WorkTool[] = [
     description: "Undoes a change a files_* tool made in the owner's own place, by the `op` its answer named: a move goes back, a rename back, a made file or copy to Trash, a file put in Trash back. A file that changed since is left as it is. A change that ran with no card in a place others can open is undone by the owner alone, from Results (`acts` is his Undo's own word: a thread's call with it is refused).",
     input: {
       op: z.string().min(8).max(100).optional().describe('The `op` a completed change in his own place answered.'),
-      acts: z.array(z.string().min(1).max(100)).min(1).max(BATCH_MOST).optional().describe("The owner's Undo only.")
+      acts: z.array(z.string().min(1).max(100)).min(1).max(BATCH_MOST).optional().describe("The owner's Undo only."),
+      back: z.record(z.string().max(100), z.array(z.string().max(5000)).max(100)).optional().describe("The owner's Undo only.")
     },
     readOnly: false,
     // `acts` is the way back of a batch Result, run on his press alone (outbox/results.ts `runBack` marks it).
-    run: (a, ctx, workspaceId) => (a.acts ? (ctx.pressed ? undoActs(ctx, workspaceId, a.acts) : Promise.resolve(fail(UNDO_HIS))) : a.op ? undo(ctx, workspaceId, a.op) : Promise.resolve(fail('Name the change by its `op`.')))
+    run: (a, ctx, workspaceId) => (a.acts ? (ctx.pressed ? undoActs(ctx, workspaceId, a.acts, a.back) : Promise.resolve(fail(UNDO_HIS))) : a.op ? undo(ctx, workspaceId, a.op) : Promise.resolve(fail('Name the change by its `op`.')))
   })
 ]
 
@@ -1648,7 +1649,7 @@ const pathIn = (where: FileAct['from'], name?: string): string => [...where.trai
  * other, through the same door; one that would no longer stay with him (the place's sharing moved since) is held for
  * his press like any change. A thing that is no longer the one the change left is left as it is.
  */
-async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[]): Promise<WorkToolResult> {
+async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[], back0: Readonly<Record<string, readonly string[]>> = {}): Promise<WorkToolResult> {
   const mine = ctx.canvas.paneOf(ctx.sessionId)
   const back: string[] = []
   const left: string[] = []
@@ -1659,6 +1660,9 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
   // The acts that did not all go back: a press again runs these alone, since one that went back may be what a later
   // one's check would look for (a folder renamed twice is back at its first name, not its second).
   const outstanding = new Set<string>()
+  // What an earlier press of this row put back, by act and key, as that press recorded it (`rest.back`): skipped and
+  // said no more. Nothing is taken as back from what lies at a path.
+  const wentBack = new Map(Object.entries(back0).map(([id, keys]) => [id, new Set(keys)]))
   const one = async (id: string): Promise<void> => {
     const item = ctx.held.get(id) as (Ran & { kind: string; workspaceId: string | null; sessionId: string | null; payload: unknown }) | null
     // Only this tree's own changes that ran with no card: anything else is as unknown as one never made.
@@ -1694,8 +1698,8 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
       // (a VM helper from before it could say, a change from before this build) goes back by its name and kind, as
       // before, and the Result says so. A Drive's key is its own id.
       const unchecked = things.map((t, i) => same[i] && t.folder && !t.id && !t.key.startsWith('google:'))
-      // One an earlier Undo of this row already put back (it then said what it could not): back, and said no more.
-      const was = await backAlready(ctx, workspaceId, p, things, same)
+      // One an earlier press of this row put back, as it recorded: back, and said no more.
+      const was = things.map((t) => !!wentBack.get(id)?.has(t.key))
       things.forEach((t, i) => void (same[i] || was[i] ? null : left.push(UNDO_STALE(t.name))))
       const still = paths.filter((_, i) => same[i])
       if (!still.length) return
@@ -1720,6 +1724,13 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
         left.push(`${names(waits)} now ${waits.length === 1 ? 'needs' : 'need'} your press to go back: it waits in the Outbox.`)
       }
       if (got?.held === undefined || got.ran !== undefined) (answer.isError ? left : back).push(text.split('\n')[0]!.split(' Not done: ')[0]!)
+      // What this press put back of the act, for a press again to skip (`rest.back`).
+      if (!answer.isError) {
+        const refusedNames = new Set((got?.refused ?? []).map((r) => r.name))
+        const waiting = got?.held !== undefined ? new Set(got.heldNames ?? going.map((t) => t.name)) : new Set<string>()
+        const went = going.filter((t) => !refusedNames.has(t.name) && !waiting.has(t.name)).map((t) => t.key)
+        if (went.length) wentBack.set(id, new Set([...(wentBack.get(id) ?? []), ...went]))
+      }
       // A way back refused whole keeps his Undo as a refusal of part of it does (a name taken since, an identity the
       // writer cannot read now, one that landed unproved): only a thing that is not the one the change moved never
       // comes back.
@@ -1740,25 +1751,14 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
   }
   if (!back.length && !again) return fail(left.join(' ') || 'Nothing was undone.')
   const said = unsure.length ? UNDO_UNCHECKED(unsure) : null
-  const structured = { ...(left.length ? { notUndone: left.join(' '), ...(again ? { again: true, rest: { acts: ids.filter((id) => outstanding.has(id)) } } : {}) } : {}), ...(said ? { unchecked: said } : {}) }
+  const structured = { ...(left.length ? { notUndone: left.join(' '), ...(again ? { again: true, rest: restOf(ids.filter((id) => outstanding.has(id)), wentBack) } : {}) } : {}), ...(said ? { unchecked: said } : {}) }
   return { ...workText([...back, ...(said ? [said] : []), ...(left.length ? [`Not undone: ${left.join(' ')}`] : [])].join('\n')), ...(Object.keys(structured).length ? { structuredContent: structured } : {}) }
 }
 
-/**
- * Which of the things a change left, no longer where it left them, an earlier Undo of the same row put back: found
- * where it was before the change, as it was named then, at the version the change left (a rename and a move keep
- * it). Read only where the row's Undo already ran in part; anything else is not back.
- */
-async function backAlready(ctx: ToolCtx, workspaceId: string, p: FileAct, things: readonly Left[], same: readonly boolean[]): Promise<boolean[]> {
-  if (same.every(Boolean)) return same.map(() => false)
-  try {
-    const named = await placeNamed(ctx, workspaceId, p.from.place, p.host)
-    const before = things.map((t) => (p.verb === 'rename' ? p.things[0] : p.things.find((x) => x.name === t.name)) ?? null)
-    const now = await statEach(ctx, named.host, workspaceId, await Promise.all(before.map((b, i) => refOf(ctx, workspaceId, named, pathIn(p.from, b?.name ?? things[i]!.name)))))
-    return things.map((t, i) => !same[i] && !!before[i] && now.entries[i]?.key === before[i]!.key && (t.folder || versionOfEntry(now.entries[i]!) === t.version))
-  } catch {
-    return same.map(() => false)
-  }
+/** His Undo's way back still to go: the acts, and what an earlier press put back of each (`undoActs` skips those). */
+function restOf(acts: string[], wentBack: ReadonlyMap<string, ReadonlySet<string>>): { acts: string[]; back?: Record<string, string[]> } {
+  const back = Object.fromEntries(acts.flatMap((id) => (wentBack.get(id)?.size ? [[id, [...wentBack.get(id)!]]] : [])))
+  return { acts, ...(Object.keys(back).length ? { back } : {}) }
 }
 
 /** A name as New would make it in that place: the form's extension added when it is missing, so a held act names the file it will make. */
