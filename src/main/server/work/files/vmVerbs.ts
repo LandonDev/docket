@@ -210,7 +210,10 @@ export async function vmRename(ctx: WorkCtx, workspaceId: string, w: VmWhere, na
   const to = inDir(dir, name)
   const key = libraryKey(w.library, to)
   const expect = bound?.version(0)
+  // The folder it stays in, read before the change: a folder put at that path after it is not the one recorded.
+  let from: string | null = null
   const moved = await withFileLocks([w.key, key], async () => {
+    from = await guestIdAt(dir)
     const e = (await guestChange<{ entry: GuestEntry }>('files.rename', { path: w.path, name, op: guestOp(op), ...(expect ? { expect } : {}) })).entry
     await provedOrBack(ctx, e, w.path, 0, bound, guestOp(`${op}:back`))
     carry(ctx, w, e, key)
@@ -219,7 +222,6 @@ export async function vmRename(ctx: WorkCtx, workspaceId: string, w: VmWhere, na
   guestSaid(ctx, workspaceId, w.library, [dir])
   const entry = guestEntryOf(ctx, workspaceId, w.library, moved)
   const id = guestIdOf(moved)
-  const from = id ? await guestIdAt(dir) : null
   return { entries: [entry], refused: [], op, ...(id && from ? { ids: { [entry.key]: { id, from } } } : {}) }
 }
 
@@ -236,8 +238,8 @@ function carry(ctx: WorkCtx, w: VmWhere, e: GuestEntry, key: string): void {
 /** Move inside one place of the VM: each thing one move into the folder; a taken name is that thing's refused row, and the rest still move. */
 export async function vmMove(ctx: WorkCtx, workspaceId: string, all: readonly VmWhere[], to: VmWhere, op: string, check?: (i: number) => Promise<void>, bound?: VmBound): Promise<FileDone> {
   const done: GuestEntry[] = []
-  /** where each thing in `done` came from */
-  const froms: string[] = []
+  /** the identity of the folder each thing in `done` left, read just before its move (Sol R3-S3) */
+  const froms: (string | null)[] = []
   const refused: FileDone['refused'] = []
   const changed = new Set<string>([to.path])
   for (const [i, w] of all.entries()) {
@@ -246,18 +248,20 @@ export async function vmMove(ctx: WorkCtx, workspaceId: string, all: readonly Vm
       if (isTop(w)) throw new Error(PLACE_ITSELF)
       if (fileLocked(w.key)) throw new Error(WRITING)
       const key = libraryKey(to.library, inDir(to.path, name))
-      done.push(
-        await withFileLocks([w.key, key], async () => {
-          // A held act's thing, as the guest finds it now, under its lock: the one before it took its time to move.
-          await check?.(i)
-          const expect = bound?.version(i)
-          const e = (await guestChange<{ entry: GuestEntry }>('files.move', { path: w.path, dir: to.path, op: guestOp(op, i), ...(expect ? { expect } : {}) })).entry
-          await provedOrBack(ctx, e, w.path, i, bound, guestOp(`${op}:back`, i))
-          carry(ctx, w, e, key)
-          return e
-        })
-      )
-      froms.push(w.path)
+      const went = await withFileLocks([w.key, key], async () => {
+        // A held act's thing, as the guest finds it now, under its lock: the one before it took its time to move.
+        await check?.(i)
+        const expect = bound?.version(i)
+        // The folder it leaves, by its identity before the move: one put at that path after it is never recorded as
+        // the folder it left, so his Undo will not put it into that one.
+        const from = await guestIdAt(dirOf(w.path))
+        const e = (await guestChange<{ entry: GuestEntry }>('files.move', { path: w.path, dir: to.path, op: guestOp(op, i), ...(expect ? { expect } : {}) })).entry
+        await provedOrBack(ctx, e, w.path, i, bound, guestOp(`${op}:back`, i))
+        carry(ctx, w, e, key)
+        return { e, from }
+      })
+      done.push(went.e)
+      froms.push(went.from)
       changed.add(dirOf(w.path))
     } catch (err) {
       // A lost answer is the whole change's: nothing is said done or refused that is not known.
@@ -269,12 +273,9 @@ export async function vmMove(ctx: WorkCtx, workspaceId: string, all: readonly Vm
   const entries = done.map((e) => guestEntryOf(ctx, workspaceId, to.library, e))
   // Each thing by its identity and the folder it left's, for his Undo (`FileDone.ids`); an older helper says neither.
   const ids: NonNullable<FileDone['ids']> = {}
-  const fromOf = new Map<string, string | null>()
   for (const [i, e] of done.entries()) {
     const id = guestIdOf(e)
-    const dir = dirOf(froms[i]!)
-    if (!fromOf.has(dir)) fromOf.set(dir, id ? await guestIdAt(dir) : null)
-    const from = fromOf.get(dir)
+    const from = froms[i]
     if (id && from) ids[entries[i]!.key] = { id, from }
   }
   return { entries, refused, op, ...(Object.keys(ids).length ? { ids } : {}) }

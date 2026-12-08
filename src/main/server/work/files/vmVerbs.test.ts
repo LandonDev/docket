@@ -315,6 +315,26 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       expect(changes().at(-1)).toMatchObject({ verb: 'files.rename', args: { name: 'Plan v2.txt' } })
     })
 
+    it('records the folder a thing left as it was before its move: one put at that path after it is never recorded (Sol R3-S3)', async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      put(`${GENERAL}\\Old\\A.txt`, false, 'A')
+      const oldId = `vm:${(disk.get(`${GENERAL}\\Old`.toLowerCase()) as unknown as { created: string }).created}`
+      // Once the guest has moved A.txt, sync renames Old and makes a new Old.
+      setVmCall(async (verb, args) => {
+        const answer = await guest(verb, (args ?? {}) as Record<string, unknown>)
+        if (verb === 'files.move') {
+          const was = disk.get(`${GENERAL}\\Old`.toLowerCase())!
+          disk.delete(`${GENERAL}\\Old`.toLowerCase())
+          disk.set(`${GENERAL}\\Old aside`.toLowerCase(), { ...was, path: `${GENERAL}\\Old aside` })
+          put(`${GENERAL}\\Old`, true)
+        }
+        return answer
+      })
+      const moved = await call<FileDone>('work.files.move', { refs: [at(`${GENERAL}\\Old\\A.txt`)], to: at(`${GENERAL}\\Budgets`), op: op() })
+      expect(Object.values(moved.ids ?? {})).toEqual([{ id: expect.stringMatching(/^vm:\d+$/), from: oldId }])
+    })
+
     it('a rename and a move answer each thing by the guest\'s creation time, and the folder it left; an older helper says none', async () => {
       saysCreated = true
       put(GENERAL, true)
