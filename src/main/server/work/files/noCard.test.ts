@@ -535,6 +535,28 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(long.filter((name) => existsSync(general('Budgets', name)))).toEqual([long[3]])
   })
 
+  it('a read that does not find one thing proves nothing: the good inverse goes, the row keeps Undo for the other, and a second press finishes (Sol R4-S2)', async () => {
+    const t = toolCtx(ctx)
+    mkdirSync(general('Old'))
+    writeFileSync(general('Old', 'C.txt'), 'C')
+    await call('files_move', { place: GENERAL, paths: ['A.txt'], name: 'A2.txt' }, t)
+    await call('files_move', { place: GENERAL, paths: ['Old/C.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    const id = journal()[0]!.id
+    // The read of C.txt finds nothing for now (its library's computer away; here, a sync holding it aside).
+    renameSync(general('Budgets', 'C.txt'), general('Budgets', '.C.txt.sync'))
+    const partly = await undoAsSeen(id)
+    expect(existsSync(general('A.txt'))).toBe(true)
+    expect(partly.undoneAt).toBeNull()
+    expect(partly.undo).toBeTruthy()
+    expect((partly.undo!.args as { acts: string[] }).acts).toHaveLength(1)
+    expect(partly.summary.slice(partly.summary.indexOf(NOT_UNDONE))).toContain('C.txt could not be found where the change left it')
+    renameSync(general('Budgets', '.C.txt.sync'), general('Budgets', 'C.txt'))
+    const done = await undoAsSeen(id)
+    expect(done.undoneAt).toBeTruthy()
+    expect(done.summary).not.toContain(NOT_UNDONE)
+    expect(readFileSync(general('Old', 'C.txt'), 'utf8')).toBe('C')
+  })
+
   it('nothing goes, one for the disk and one for another reason: it waits for his press, and his press runs it afresh', async () => {
     writeSeams.across = (src) => src.endsWith('B.txt')
     const t = toolCtx(ctx)

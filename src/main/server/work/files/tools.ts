@@ -1028,6 +1028,8 @@ function sealsOf(host: string, entries: readonly FileEntry[]): Record<string, st
 
 const UNDO_GONE = 'That change is not one this thread can undo: it is unknown here, or older than a week.'
 const UNDO_STALE = (name: string): string => `${name} changed since, so it was left as it is.`
+/** His Undo's thing a read did not find where the change left it: not proven changed, so his Undo stays. */
+const UNDO_UNFOUND = (name: string): string => `${name} could not be found where the change left it, so it was left as it is.`
 /** His Undo's thing whose receipt holds no identity to prove it by: never moved by name in its place. */
 const UNDO_UNPROVED = (name: string): string => `${name} could not be checked as the one the change moved, so it was left as it is.`
 /** The door answered `hold`: the place became one others can open since the change, so an Undo would change it for them. */
@@ -1702,7 +1704,12 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
         if (same[i] && !proved[i]) {
           left.push(UNDO_UNPROVED(t.name))
           again = true
-        } else if (!same[i] && !was[i]) left.push(UNDO_STALE(t.name))
+        } else if (!same[i] && !was[i]) {
+          // Only a thing read and found otherwise is proven changed. One the read did not find (a VM call dropped, a
+          // peer away, or taken elsewhere) is not known either way: left as it is, said, and his Undo stays for it.
+          left.push(now.entries[i] ? UNDO_STALE(t.name) : UNDO_UNFOUND(t.name))
+          if (!now.entries[i]) again = true
+        }
       })
       const goes = things.map((_, i) => same[i] && proved[i])
       const still = paths.filter((_, i) => goes[i])
@@ -1740,7 +1747,9 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
       // comes back.
       if (answer.isError && got?.held === undefined && !HELD_NOT_AS(text)) again = true
     } catch (err) {
+      // A read or a call that failed before the writer proves nothing changed: his Undo stays for all of it.
       left.push(`${names(p.things.map((t) => t.name))}: ${errorText(err)}`)
+      again = true
     }
   }
   for (const id of [...ids].reverse()) {
