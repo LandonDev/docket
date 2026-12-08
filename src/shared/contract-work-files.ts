@@ -708,8 +708,8 @@ export interface FileDone {
   gone?: { name: string; to: FileGoneTo }[]
   /** the same change again answers this, and does nothing twice */
   op: string
-  /** a rename or a move on a disk: by each thing's new key, its identity (`id`, `dev:ino`) and the folder it left's (`from`), so his Undo moves back only that thing into that folder */
-  ids?: Record<string, { id: string; from: string }>
+  /** a rename or a move on a disk: by each thing's new key, its identity (`id`, `dev:ino`) and the folder it left's (`from`, where it could be read), so his Undo moves back only that thing into that folder */
+  ids?: Record<string, { id: string; from?: string }>
   /** what moved but could not be listed where it went (taken elsewhere since): its entry is the receipt from the write */
   unlisted?: string[]
 }

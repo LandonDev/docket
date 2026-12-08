@@ -222,7 +222,7 @@ export async function vmRename(ctx: WorkCtx, workspaceId: string, w: VmWhere, na
   guestSaid(ctx, workspaceId, w.library, [dir])
   const entry = guestEntryOf(ctx, workspaceId, w.library, moved)
   const id = guestIdOf(moved)
-  return { entries: [entry], refused: [], op, ...(id && from ? { ids: { [entry.key]: { id, from } } } : {}) }
+  return { entries: [entry], refused: [], op, ...(id ? { ids: { [entry.key]: { id, ...(from ? { from } : {}) } } } : {}) }
 }
 
 /** Carries what hangs on a moved thing (its items, star, recent, tab) to where the guest says it went. The thing has moved already; a fault here is said, not undone in the guest. */
@@ -276,7 +276,8 @@ export async function vmMove(ctx: WorkCtx, workspaceId: string, all: readonly Vm
   for (const [i, e] of done.entries()) {
     const id = guestIdOf(e)
     const from = froms[i]
-    if (id && from) ids[entries[i]!.key] = { id, from }
+    // Each identity the writer could read is kept, the thing's even where its folder's could not be.
+    if (id) ids[entries[i]!.key] = { id, ...(from ? { from } : {}) }
   }
   return { entries, refused, op, ...(Object.keys(ids).length ? { ids } : {}) }
 }

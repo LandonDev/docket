@@ -14446,9 +14446,9 @@ public struct FileDone: Codable, Hashable, Sendable {
     }
     public struct Id: Codable, Hashable, Sendable {
         public let id: String
-        public let from: String
+        public let from: String?
 
-        public init(id: String, from: String) {
+        public init(id: String, from: String? = nil) {
             self.id = id
             self.from = from
         }

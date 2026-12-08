@@ -754,7 +754,7 @@ interface Left {
   id?: string
   from?: string
 }
-const leftOf = (e: FileEntry, ids?: FileDone['ids']): Left => ({ key: e.key, name: e.name, version: versionOfEntry(e), folder: e.kind === 'folder', ...(ids?.[e.key] ? { id: ids[e.key]!.id, from: ids[e.key]!.from } : {}) })
+const leftOf = (e: FileEntry, ids?: FileDone['ids']): Left => ({ key: e.key, name: e.name, version: versionOfEntry(e), folder: e.kind === 'folder', ...(ids?.[e.key] ? { id: ids[e.key]!.id, ...(ids[e.key]!.from ? { from: ids[e.key]!.from } : {}) } : {}) })
 
 // ── a change, run or held ─────────────────────────────────────────────
 
@@ -1028,8 +1028,8 @@ function sealsOf(host: string, entries: readonly FileEntry[]): Record<string, st
 
 const UNDO_GONE = 'That change is not one this thread can undo: it is unknown here, or older than a week.'
 const UNDO_STALE = (name: string): string => `${name} changed since, so it was left as it is.`
-/** Folders moved back whose identity was never read: they went by name and kind, as before, and that is said. */
-const UNDO_UNCHECKED = (list: readonly string[]): string => `${names(list)} moved back; could not check ${list.length === 1 ? 'it was the same folder' : 'they were the same folders'}.`
+/** His Undo's thing whose receipt holds no identity to prove it by: never moved by name in its place. */
+const UNDO_UNPROVED = (name: string): string => `${name} could not be checked as the one the change moved, so it was left as it is.`
 /** The door answered `hold`: the place became one others can open since the change, so an Undo would change it for them. */
 const UNDO_SHARED = 'Others can open it now, so the owner changes it back himself.'
 /** A change made before its things were sealed, or one too big to seal: what it left cannot be proved the same. */
@@ -1655,8 +1655,6 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
   const left: string[] = []
   // A way back the disk refused for now: the Result keeps its Undo for what was not put back (results.ts `undo`).
   let again = false
-  // Folders moved back with no identity to check them by: the Result says so (`unchecked`).
-  const unsure: string[] = []
   // The acts that did not all go back: a press again runs these alone, since one that went back may be what a later
   // one's check would look for (a folder renamed twice is back at its first name, not its second).
   const outstanding = new Set<string>()
@@ -1693,17 +1691,23 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
         const e = now.entries[i]
         return !!e && e.key === t.key && (t.folder || versionOfEntry(e) === t.version)
       })
-      // A folder has no version: only its identity on its disk tells it from another put at that path since. The way
-      // back names each thing, and the folder it left, by identity (`Bound`). A folder whose identity was never read
-      // (a VM helper from before it could say, a change from before this build) goes back by its name and kind, as
-      // before, and the Result says so. A Drive's key is its own id.
-      const unchecked = things.map((t, i) => same[i] && t.folder && !t.id && !t.key.startsWith('google:'))
+      // A key and a version are a path's word, not proof: the way back names each thing, and for a move the folder it
+      // left, by identity (`Bound`). A receipt without one (a VM helper from before it could say, a change from before
+      // identities were kept) is never acted on by name: the thing is left as it is, said, and his Undo stays. A
+      // Drive's key is its own id.
+      const proved = things.map((t) => t.key.startsWith('google:') || (!!t.id && (p.verb !== 'move' || !!t.from)))
       // One an earlier press of this row put back, as it recorded: back, and said no more.
       const was = things.map((t) => !!wentBack.get(id)?.has(t.key))
-      things.forEach((t, i) => void (same[i] || was[i] ? null : left.push(UNDO_STALE(t.name))))
-      const still = paths.filter((_, i) => same[i])
+      things.forEach((t, i) => {
+        if (same[i] && !proved[i]) {
+          left.push(UNDO_UNPROVED(t.name))
+          again = true
+        } else if (!same[i] && !was[i]) left.push(UNDO_STALE(t.name))
+      })
+      const goes = things.map((_, i) => same[i] && proved[i])
+      const still = paths.filter((_, i) => goes[i])
       if (!still.length) return
-      const going = things.filter((_, i) => same[i])
+      const going = things.filter((_, i) => goes[i])
       const intoId = going.find((t) => t.from)?.from
       const bound: Bound = { ...(going.some((t) => t.id) ? { ids: going.map((t) => t.id) } : {}), ...(p.verb === 'move' && intoId ? { intoId } : {}) }
       const answer =
@@ -1735,11 +1739,6 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
       // writer cannot read now, one that landed unproved): only a thing that is not the one the change moved never
       // comes back.
       if (answer.isError && got?.held === undefined && !HELD_NOT_AS(text)) again = true
-      // What went back of the folders no identity was read for: said, never as checked.
-      if (!answer.isError && got?.held === undefined) {
-        const refusedNames = new Set((got?.refused ?? []).map((r) => r.name))
-        things.forEach((t, i) => void (unchecked[i] && !refusedNames.has(t.name) ? unsure.push(t.name) : null))
-      }
     } catch (err) {
       left.push(`${names(p.things.map((t) => t.name))}: ${errorText(err)}`)
     }
@@ -1750,9 +1749,8 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
     if (left.length > mark) outstanding.add(id)
   }
   if (!back.length && !again) return fail(left.join(' ') || 'Nothing was undone.')
-  const said = unsure.length ? UNDO_UNCHECKED(unsure) : null
-  const structured = { ...(left.length ? { notUndone: left.join(' '), ...(again ? { again: true, rest: restOf(ids.filter((id) => outstanding.has(id)), wentBack) } : {}) } : {}), ...(said ? { unchecked: said } : {}) }
-  return { ...workText([...back, ...(said ? [said] : []), ...(left.length ? [`Not undone: ${left.join(' ')}`] : [])].join('\n')), ...(Object.keys(structured).length ? { structuredContent: structured } : {}) }
+  const structured = left.length ? { notUndone: left.join(' '), ...(again ? { again: true, rest: restOf(ids.filter((id) => outstanding.has(id)), wentBack) } : {}) } : null
+  return { ...workText([...back, ...(left.length ? [`Not undone: ${left.join(' ')}`] : [])].join('\n')), ...(structured ? { structuredContent: structured } : {}) }
 }
 
 /** His Undo's way back still to go: the acts, and what an earlier press put back of each (`undoActs` skips those). */

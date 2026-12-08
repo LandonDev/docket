@@ -315,6 +315,19 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       expect(changes().at(-1)).toMatchObject({ verb: 'files.rename', args: { name: 'Plan v2.txt' } })
     })
 
+    it("keeps the thing's identity when its folder's cannot be read (Sol R4-S1)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      put(`${GENERAL}\\Old\\A.txt`, false, 'A')
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        if (verb === 'files.stat' && a.path === `${GENERAL}\\Old`) throw new Error('the link dropped')
+        return guest(verb, a)
+      })
+      const moved = await call<FileDone>('work.files.move', { refs: [at(`${GENERAL}\\Old\\A.txt`)], to: at(`${GENERAL}\\Budgets`), op: op() })
+      expect(Object.values(moved.ids ?? {})).toEqual([{ id: expect.stringMatching(/^vm:\d+$/) }])
+    })
+
     it('records the folder a thing left as it was before its move: one put at that path after it is never recorded (Sol R3-S3)', async () => {
       saysCreated = true
       put(`${GENERAL}\\Old`, true)

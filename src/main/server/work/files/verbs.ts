@@ -438,7 +438,7 @@ export async function renameVerb(ctx: WorkCtx, by: Caller, p: RenameAsk, method:
     })
     said(ctx, by, p.workspaceId, [dir], method)
     const entry = await entryOf(ctx, by, p.workspaceId, moved, method)
-    return { entries: entry ? [entry] : [], refused: [], op: p.op, ...(id && from && entry ? { ids: { [entry.key]: { id, from } } } : {}) } satisfies FileDone
+    return { entries: entry ? [entry] : [], refused: [], op: p.op, ...(id && entry ? { ids: { [entry.key]: { id, ...(from ? { from } : {}) } } } : {}) } satisfies FileDone
   })
 }
 
@@ -476,7 +476,7 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
     // Each thing moved inside its place by its identity on its disk, and the folder it left's, by its new path; and
     // as a look just before its rename said it (a rename keeps its size and time): its receipt where its new name can
     // no longer be listed.
-    const idsAt = new Map<string, { id: string; from: string }>()
+    const idsAt = new Map<string, { id: string; from?: string }>()
     const rowsAt = new Map<string, DiskRow>()
     const changed = new Set<string>([to.path])
     for (const w of all) {
@@ -498,7 +498,7 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
             const from = idOf(dirname(w.path))
             const row = rowOfStats(name, lstatSync(w.path))
             const there = await moveInside(ctx, w, fenceOf(w.root, to.root), to.path, name, key, inPlaceOnly(p.origin), provedAt(p, i, w, inPlaceOnly(p.origin)))
-            if (id && from) idsAt.set(there, { id, from })
+            if (id) idsAt.set(there, { id, ...(from ? { from } : {}) })
             rowsAt.set(there, { ...row, name: basename(there) })
             return there
           })
