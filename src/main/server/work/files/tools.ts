@@ -781,6 +781,8 @@ interface Asked {
   /** his Undo's way back: each thing's identity on its disk (by the order of the refs) and the folder it goes into's; the write finds them so or leaves them */
   ids?: (string | undefined)[]
   intoId?: string
+  /** his Undo's way back: its one operation id, kept on the Result's row before the writer is called (`undoActs`) */
+  op?: string
 }
 
 const PAST: Record<Asked['verb'], string> = { make: 'Made', rename: 'Renamed', move: 'Moved', copy: 'Copied', trash: 'Put in Trash' }
@@ -905,7 +907,7 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
     workspaceId,
     host,
     verb,
-    op: `act:${randomUUID()}`,
+    op: a.op ?? `act:${randomUUID()}`,
     request: { ...a.request, refs: [...a.request.refs] },
     digest: changeDigest({ workspaceId, verb, refs: a.request.refs, to: a.request.to, name: a.request.name, kind: a.request.kind }),
     things: things.map((e, i) => ({ key: e.key, name: e.name, version: versionOfEntry(e), shared: !!e.shared, folder: e.kind === 'folder', ...(a.trees?.[e.key] ? { tree: a.trees[e.key] } : {}), ...(a.ids?.[i] ? { id: a.ids[i] } : {}) })),
@@ -943,7 +945,7 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
     // Some went; the rest this disk could move only as a copy and a removal. Those wait for his own press as an item
     // of their own: nothing lets it go but that press, the job's automatic approval included (`waits`).
     // Each kept thing keeps its own identity (`ids` go by the order of the refs): his press moves that very thing.
-    const rest = await hold(ctx, workspaceId, { ...a, paths: keep.map((i) => a.paths[i]!), request: { ...a.request, refs: keep.map((i) => a.request.refs[i]!) }, ...(a.ids ? { ids: keep.map((i) => a.ids![i]) } : {}) }, keep.map((i) => things[i]!), { mustPress: true })
+    const rest = await hold(ctx, workspaceId, { ...a, op: undefined, paths: keep.map((i) => a.paths[i]!), request: { ...a.request, refs: keep.map((i) => a.request.refs[i]!) }, ...(a.ids ? { ids: keep.map((i) => a.ids![i]) } : {}) }, keep.map((i) => things[i]!), { mustPress: true })
     const waits = (rest.structuredContent as { held?: unknown } | undefined)?.held
     const rested = keep.map((i) => things[i]!.name)
     // The rest could not be held either (a name taken since): said, never dropped.
@@ -1567,17 +1569,18 @@ export const filesTools: WorkTool[] = [
     input: {
       op: z.string().min(8).max(100).optional().describe('The `op` a completed change in his own place answered.'),
       acts: z.array(z.string().min(1).max(100)).min(1).max(BATCH_MOST).optional().describe("The owner's Undo only."),
-      back: z.record(z.string().max(100), z.array(z.string().max(5000)).max(100)).optional().describe("The owner's Undo only.")
+      back: z.record(z.string().max(100), z.array(z.string().max(5000)).max(100)).optional().describe("The owner's Undo only."),
+      ops: z.record(z.string().max(100), z.object({ op: z.string().max(200), keys: z.array(z.string().max(5000)).max(100) })).optional().describe("The owner's Undo only.")
     },
     readOnly: false,
     // `acts` is the way back of a batch Result, run on his press alone (outbox/results.ts `runBack` marks it).
-    run: (a, ctx, workspaceId) => (a.acts ? (ctx.pressed ? undoActs(ctx, workspaceId, a.acts, a.back) : Promise.resolve(fail(UNDO_HIS))) : a.op ? undo(ctx, workspaceId, a.op) : Promise.resolve(fail('Name the change by its `op`.')))
+    run: (a, ctx, workspaceId) => (a.acts ? (ctx.pressed ? undoActs(ctx, workspaceId, a.acts, a.back, a.ops) : Promise.resolve(fail(UNDO_HIS))) : a.op ? undo(ctx, workspaceId, a.op) : Promise.resolve(fail('Name the change by its `op`.')))
   })
 ]
 
 type MoveArgs = { place: string; paths: string[]; to?: { place: string; path: string; host?: string | undefined } | undefined; name?: string | undefined; host?: string | undefined }
 /** His Undo's bound on a way back (`Asked.ids`, `intoId`): never a thread's own argument. */
-type Bound = Pick<Asked, 'ids' | 'intoId'>
+type Bound = Pick<Asked, 'ids' | 'intoId' | 'op'>
 
 /** `files_move`: a move into a folder, or a rename of one thing. */
 async function moveAsked(ctx: ToolCtx, workspaceId: string, a: MoveArgs, bound: Bound = {}): Promise<WorkToolResult> {
@@ -1667,7 +1670,7 @@ const pathIn = (where: FileAct['from'], name?: string): string => [...where.trai
  * other, through the same door; one that would no longer stay with him (the place's sharing moved since) is held for
  * his press like any change. A thing that is no longer the one the change left is left as it is.
  */
-async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[], back0: Readonly<Record<string, readonly string[]>> = {}): Promise<WorkToolResult> {
+async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[], back0: Readonly<Record<string, readonly string[]>> = {}, ops0: Readonly<Record<string, Pending>> = {}): Promise<WorkToolResult> {
   const mine = ctx.canvas.paneOf(ctx.sessionId)
   const back: string[] = []
   const left: string[] = []
@@ -1679,6 +1682,12 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
   // What an earlier press of this row put back, by act and key, as that press recorded it (`rest.back`): skipped and
   // said no more. Nothing is taken as back from what lies at a path.
   const wentBack = new Map(Object.entries(back0).map(([id, keys]) => [id, new Set(keys)]))
+  // Each act's way back has one operation id, kept on the row before its writer is called (`rest.ops`): a press after a
+  // stop reads that writer's journal for it before anything else, so a way back that went is never asked again, nor
+  // reported as not found (Sol R5-S3). A way back whose writer answered clears it.
+  const pending = new Map(Object.entries(ops0))
+  const ended = new Set<string>()
+  const remaining = (): string[] => ids.filter((x) => !ended.has(x) || outstanding.has(x))
   const one = async (id: string): Promise<void> => {
     const item = ctx.held.get(id) as (Ran & { kind: string; workspaceId: string | null; sessionId: string | null; payload: unknown }) | null
     // Only this tree's own changes that ran with no card: anything else is as unknown as one never made.
@@ -1696,6 +1705,20 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
     if (!things.length) {
       left.push(`A change in ${p.from.name} could not be checked, so it stays as it is.`)
       return
+    }
+    // The way back an earlier press started and a stop cut off: what its writer kept under its id says what went.
+    const cut = pending.get(id)
+    if (cut) {
+      pending.delete(id)
+      const kept = journalOf(ctx.db, cut.op)
+      if (kept) {
+        const refusedNames = new Set((kept.refused ?? []).map((r) => r.name))
+        const went = things.filter((t) => cut.keys.includes(t.key) && !refusedNames.has(t.name))
+        if (went.length) {
+          wentBack.set(id, new Set([...(wentBack.get(id) ?? []), ...went.map((t) => t.key)]))
+          back.push(`${names(went.map((t) => t.name))} went back.`)
+        }
+      }
     }
     try {
       // Where the change left its things: the folder a move went to, else the folder they were in.
@@ -1736,7 +1759,11 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
       if (!still.length) return
       const going = things.filter((_, i) => goes[i])
       const intoId = going.find((t) => t.from)?.from
-      const bound: Bound = { ...(going.some((t) => t.id) ? { ids: going.map((t) => t.id) } : {}), ...(p.verb === 'move' && intoId ? { intoId } : {}) }
+      // Its one operation id, on the row before the writer is called.
+      const op = `undo:${randomUUID()}`
+      pending.set(id, { op, keys: going.map((t) => t.key) })
+      ctx.undoProgress?.(restOf(remaining(), wentBack, pending))
+      const bound: Bound = { op, ...(going.some((t) => t.id) ? { ids: going.map((t) => t.id) } : {}), ...(p.verb === 'move' && intoId ? { intoId } : {}) }
       const answer =
         p.verb === 'move'
           ? await moveAsked(ctx, workspaceId, { place: at.place, host, paths: still, to: { place: p.from.place, path: pathIn(p.from), host: p.host } }, bound)
@@ -1755,6 +1782,8 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
         left.push(`${names(waits)} now ${waits.length === 1 ? 'needs' : 'need'} your press to go back: it waits in the Outbox.`)
       }
       if (got?.held === undefined || got.ran !== undefined) (answer.isError ? left : back).push(text.split('\n')[0]!.split(' Not done: ')[0]!)
+      // Its writer answered: the outcome is known, and a later press takes a new id.
+      pending.delete(id)
       // What this press put back of the act, for a press again to skip (`rest.back`).
       if (!answer.isError) {
         const refusedNames = new Set((got?.refused ?? []).map((r) => r.name))
@@ -1772,24 +1801,37 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
       again = true
     }
   }
-  const ended = new Set<string>()
   for (const id of [...ids].reverse()) {
     const mark = left.length
     await one(id)
-    if (left.length > mark) outstanding.add(id)
+    if (left.length > mark || pending.has(id)) outstanding.add(id)
     ended.add(id)
-    // What is still to go, written to the row as each act ends: a stop before the next keeps what went back.
-    ctx.undoProgress?.(restOf(ids.filter((x) => !ended.has(x) || outstanding.has(x)), wentBack))
+    // What is still to go, written to the row as each act ends: a stop before the next keeps what went back. After the
+    // last, the row's own completion is the one statement, never a way back with no acts in it.
+    const still = remaining()
+    if (still.length) ctx.undoProgress?.(restOf(still, wentBack, pending))
   }
   if (!back.length && !again) return fail(left.join(' ') || 'Nothing was undone.')
-  const structured = left.length ? { notUndone: left.join(' '), ...(again ? { again: true, rest: restOf(ids.filter((id) => outstanding.has(id)), wentBack) } : {}) } : null
+  const structured = left.length ? { notUndone: left.join(' '), ...(again ? { again: true, rest: restOf(ids.filter((id) => outstanding.has(id)), wentBack, pending) } : {}) } : null
   return { ...workText([...back, ...(left.length ? [`Not undone: ${left.join(' ')}`] : [])].join('\n')), ...(structured ? { structuredContent: structured } : {}) }
 }
 
 /** His Undo's way back still to go: the acts, and what an earlier press put back of each (`undoActs` skips those). */
-function restOf(acts: string[], wentBack: ReadonlyMap<string, ReadonlySet<string>>): { acts: string[]; back?: Record<string, string[]> } {
+function restOf(acts: string[], wentBack: ReadonlyMap<string, ReadonlySet<string>>, pending: ReadonlyMap<string, Pending> = new Map()): { acts: string[]; back?: Record<string, string[]>; ops?: Record<string, Pending> } {
   const back = Object.fromEntries(acts.flatMap((id) => (wentBack.get(id)?.size ? [[id, [...wentBack.get(id)!]]] : [])))
-  return { acts, ...(Object.keys(back).length ? { back } : {}) }
+  const ops = Object.fromEntries(acts.flatMap((id) => (pending.has(id) ? [[id, pending.get(id)!]] : [])))
+  return { acts, ...(Object.keys(back).length ? { back } : {}), ...(Object.keys(ops).length ? { ops } : {}) }
+}
+/** A way back an Undo started: its operation id, and the keys of the things it was to put back. */
+type Pending = { op: string; keys: string[] }
+/**
+ * What the writer on this host kept under a way back's operation id (write.ts `runOp`), when it answered: what it put
+ * back and what it refused. Null where it has no answer (it never ran, it failed, or it wrote on another host): the next
+ * press then finds each thing by identity, so nothing goes twice.
+ */
+function journalOf(db: ToolCtx['db'], op: string): FileDone | null {
+  const row = db.prepare(`SELECT state, result FROM work_files_ops WHERE id = ?`).get(op) as { state: string; result: string | null } | undefined
+  return row?.state === 'done' ? (JSON.parse(row.result ?? '{}') as FileDone) : null
 }
 
 /** A name as New would make it in that place: the form's extension added when it is missing, so a held act names the file it will make. */

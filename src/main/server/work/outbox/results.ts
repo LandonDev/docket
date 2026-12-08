@@ -218,6 +218,12 @@ export class Results {
   recover(): number {
     const cut = this.db.prepare(`SELECT * FROM ${RESULTS_TABLE} WHERE undoing_at IS NOT NULL AND undone_at IS NULL`).all() as Row[]
     for (const row of cut) {
+      // A way back with nothing left in it (a build before this one wrote it last) was done: the row reads so.
+      const acts = ((json(row.undo) as UndoSpec | null)?.args as { acts?: unknown } | undefined)?.acts
+      if (Array.isArray(acts) && acts.length === 0) {
+        this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undone_at = ?, undoing_at = NULL WHERE id = ?`).run(this.now(), row.id)
+        continue
+      }
       const ref = (json(row.ref) as { base?: string } | null) ?? {}
       const base = ref.base ?? row.summary.split(NOT_UNDONE)[0]!
       const said = fitSaid(base, `${NOT_UNDONE}${UNDO_CUT}`)

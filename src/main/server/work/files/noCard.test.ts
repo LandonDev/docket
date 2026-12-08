@@ -640,8 +640,11 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     }
     expect(atStop!.undoing_at).toBeTruthy()
     expect(atStop!.undone_at).toBeNull()
-    // As the stop left it: A2.txt's rename never ran, and the row is as it was then.
+    // As the stop left it: A2.txt's rename never ran, its writer's journal row is the one a start settles as failed
+    // (write.ts `settleOps`), and the row is as it was then.
     renameSync(general('A.txt'), general('A2.txt'))
+    for (const { op } of Object.values((JSON.parse(atStop!.undo as string) as { args: { ops?: Record<string, { op: string }> } }).args.ops ?? {}))
+      rig.db.prepare(`UPDATE work_files_ops SET state = 'failed', result = ? WHERE id = ?`).run(JSON.stringify({ message: 'The app stopped before this finished.' }), op)
     rig.db.prepare('UPDATE work_results SET summary = ?, ref = ?, undo = ?, undone_at = ?, undoing_at = ? WHERE id = ?').run(atStop!.summary as string, atStop!.ref as string | null, atStop!.undo as string, atStop!.undone_at as number | null, atStop!.undoing_at as number, id)
     expect(new Results(rig.db, ctx, () => now).recover()).toBe(1)
     const cut = results.get(id)!
@@ -670,6 +673,69 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(done.undoneAt).toBeTruthy()
     expect(readFileSync(general('B.txt'), 'utf8')).toBe('B.txt')
     expect(existsSync(general('Budgets', 'A.txt')) && !existsSync(general('A.txt'))).toBe(true)
+  })
+
+  describe('a stop between a writer\'s answer and the row (Sol R5-S3)', () => {
+    async function batch() {
+      const t = toolCtx(ctx)
+      mkdirSync(general('Old'))
+      writeFileSync(general('Old', 'C.txt'), 'C')
+      await call('files_move', { place: GENERAL, paths: ['A.txt'], name: 'A2.txt' }, t)
+      await call('files_move', { place: GENERAL, paths: ['Old/C.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+      const id = journal()[0]!.id
+      const row = () => rig.db.prepare('SELECT * FROM work_results WHERE id = ?').get(id) as Record<string, unknown>
+      const restore = (at: Record<string, unknown>) =>
+        rig.db.prepare('UPDATE work_results SET summary = ?, ref = ?, undo = ?, undone_at = ?, undoing_at = ? WHERE id = ?').run(at.summary as string, at.ref as string | null, at.undo as string, at.undone_at as number | null, at.undoing_at as number, id)
+      return { id, row, restore }
+    }
+
+    it("after the first way back's writer answered and before the row heard it: the next press reads its journal, never 'not found'", async () => {
+      const { id, row, restore } = await batch()
+      // The row as it stood while C.txt's way back was being written (its id kept on the row); the writer then answered.
+      let atStop: Record<string, unknown> | null = null
+      writeSeams.beforeRename = (to) => void (to.endsWith('C.txt') && !atStop && (atStop = { ...row() }))
+      try {
+        await undoAsSeen(id)
+      } finally {
+        writeSeams.beforeRename = undefined
+      }
+      // The stop came then: C.txt is back and its writer's journal holds that; A2.txt's way back never ran.
+      renameSync(general('A.txt'), general('A2.txt'))
+      restore(atStop!)
+      expect(new Results(rig.db, ctx, () => now).recover()).toBe(1)
+      const done = await undoAsSeen(id)
+      expect(done.undoneAt).toBeTruthy()
+      expect(done.summary).not.toContain(NOT_UNDONE)
+      expect(readFileSync(general('Old', 'C.txt'), 'utf8')).toBe('C')
+      expect(existsSync(general('A.txt'))).toBe(true)
+    })
+
+    it('after the last way back\'s writer answered: the next press completes it from the journal, and no row is left with an empty way back', async () => {
+      const { id, row, restore } = await batch()
+      const saved: unknown[] = []
+      let atStop: Record<string, unknown> | null = null
+      writeSeams.beforeRename = (to) => {
+        saved.push((JSON.parse(row().undo as string) as { args: { acts: string[] } }).args.acts.length)
+        if (to.endsWith('A.txt') && !atStop) atStop = { ...row() }
+      }
+      try {
+        await undoAsSeen(id)
+      } finally {
+        writeSeams.beforeRename = undefined
+      }
+      expect(saved.every((n) => (n as number) > 0)).toBe(true)
+      // The stop came right after A2.txt's writer answered: everything is back, and the row never heard the last of it.
+      restore(atStop!)
+      expect(new Results(rig.db, ctx, () => now).recover()).toBe(1)
+      const done = await undoAsSeen(id)
+      expect(done.undoneAt).toBeTruthy()
+      expect(done.summary).not.toContain(NOT_UNDONE)
+      expect(existsSync(general('A.txt')) && readFileSync(general('Old', 'C.txt'), 'utf8') === 'C').toBe(true)
+      // A row a build before this one left with no acts in its way back reads as undone at the next start.
+      rig.db.prepare('UPDATE work_results SET undo = ?, undone_at = NULL, undoing_at = 1 WHERE id = ?').run(JSON.stringify({ pillar: 'files', verb: 'files_undo', args: { acts: [] } }), id)
+      new Results(rig.db, ctx, () => now).recover()
+      expect(results.get(id)!.undoneAt).toBeTruthy()
+    })
   })
 
   it('nothing goes, one for the disk and one for another reason: it waits for his press, and his press runs it afresh', async () => {
