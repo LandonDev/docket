@@ -140,6 +140,23 @@ extension EnvironmentClient {
         return seen
     }
 
+    /// Why Summarize is off right now, or nil. The host takes the order only from a key it reads as his own:
+    /// one that may operate and approve (the host's userTextBy.ts `owner`); any other it refuses every time, so
+    /// the press is not offered to one. The key's standing is read before the socket's state, whichever of the
+    /// two it lacks: such a key has no Summarize while its host is out of reach either.
+    public var summarizeBlock: ActionBlock? {
+        environment.allows(.operate) ? approveBlock ?? operateBlock : operateBlock
+    }
+
+    /// `batch.summarize`: his press on Summarize, his order to the master to sum its past updates up in one. The
+    /// host answers at once with what is asked (`asking`); the summary arrives as the master's next status, and
+    /// the timeline's next answer says what it archived. Thrown: the host's refusal in his words (the master is
+    /// stopped, paused or waiting on a question; there are not yet two updates).
+    public func summarize(_ masterId: String) async throws -> FeedSummary {
+        if let block = summarizeBlock { throw ActionError.blocked(block) }
+        return try await request(Methods.BatchSummarize.self, .init(masterId: masterId))
+    }
+
     /// A running item's output from `from` on (`session.taskLog`), and the offset to ask from next: the source the
     /// host opens first (a log its command names, else its own output); with `own`, the item's own output, which is
     /// what a reader follows once the host has answered from it in a log's place (an offset means one source).

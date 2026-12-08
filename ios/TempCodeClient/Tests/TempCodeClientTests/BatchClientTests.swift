@@ -432,6 +432,149 @@ private final class BatchRig {
         #expect(reader.pages.entries.last?.at == 500)
     }
 
+    @Test("Summarize: the press is busy until the host takes the order, the host's word is held from each page, and the read that moves the edge says it landed") func summarizeLands() async throws {
+        // The host takes the order from his own key alone: one that may operate and approve.
+        let rig = try BatchRig(caps: [.read, .operate, .approve])
+        let fake = await rig.open(caps: ["read", "operate", "approve"])
+        let reader = BoardTimelineReader()
+        // The read after the host's wait is not this case's: it sleeps until the landing drops it.
+        reader.askWait = { _ in try? await Task.sleep(for: .seconds(600)) }
+        func asked() -> [(id: String, method: String, params: JSONValue)] { fake.sentRequests.filter { $0.method == "batch.timeline" } }
+        #expect(reader.summary == nil)
+        let first = Task { await reader.refresh(rig.client, masterId: "m") }
+        let head = try #require(await rig.request(fake, "batch.timeline"))
+        fake.answer(id: head.id, result: #"{"entries":[{"kind":"status","at":900,"text":"s"}],"before":null,"summary":{"through":100}}"#)
+        await first.value
+        #expect(reader.summary == FeedSummary(through: 100))
+        let press = Task { try await reader.summarize(rig.client, masterId: "m") }
+        let order = try #require(await rig.request(fake, "batch.summarize"))
+        #expect(order.params == .object(["masterId": .string("m")]))
+        #expect(reader.ordering)
+        // A second press while the order goes out asks nothing more.
+        #expect(try await reader.summarize(rig.client, masterId: "m") == nil)
+        #expect(fake.sentRequests.filter { $0.method == "batch.summarize" }.count == 1)
+        fake.answer(id: order.id, result: #"{"through":100,"asking":{"at":1000,"until":181000}}"#)
+        #expect(await rig.wait { !reader.ordering && reader.summary?.asking == .init(at: 1000, until: 181_000) })
+        // An answer from an older host's page says nothing of it: the word stands.
+        let plain = Task { await reader.refresh(rig.client, masterId: "m") }
+        #expect(await rig.wait { asked().count == 2 })
+        fake.answer(id: asked()[1].id, result: #"{"entries":[],"before":null}"#)
+        await plain.value
+        #expect(reader.summary?.asking != nil)
+        // The master's summary lands: the next read says what it archived, and the press hears so.
+        let again = Task { await reader.refresh(rig.client, masterId: "m") }
+        #expect(await rig.wait { asked().count == 3 })
+        fake.answer(id: asked()[2].id, result: #"{"entries":[{"kind":"status","at":950,"text":"All of it, in one.","summary":{"through":900,"count":3}}],"before":null,"summary":{"through":900}}"#)
+        await again.value
+        #expect(try await press.value == true)
+        #expect(reader.summary == FeedSummary(through: 900))
+        #expect(reader.pages.entries.first?.summary == .init(through: 900, count: 3))
+    }
+
+    @Test("Summarize: a landing read while the order is still out is the press's own, and it hears that it landed") func summarizeLandsFirst() async throws {
+        let rig = try BatchRig(caps: [.read, .operate, .approve])
+        let fake = await rig.open(caps: ["read", "operate", "approve"])
+        let reader = BoardTimelineReader()
+        func asked() -> [(id: String, method: String, params: JSONValue)] { fake.sentRequests.filter { $0.method == "batch.timeline" } }
+        let first = Task { await reader.refresh(rig.client, masterId: "m") }
+        let head = try #require(await rig.request(fake, "batch.timeline"))
+        fake.answer(id: head.id, result: #"{"entries":[{"kind":"status","at":900,"text":"s"}],"before":null,"summary":{"through":100}}"#)
+        await first.value
+        let press = Task { try await reader.summarize(rig.client, masterId: "m") }
+        let order = try #require(await rig.request(fake, "batch.summarize"))
+        // The master was quick: the timeline says the landing before the order's own answer arrives.
+        let landing = Task { await reader.refresh(rig.client, masterId: "m") }
+        #expect(await rig.wait { asked().count == 2 })
+        fake.answer(id: asked()[1].id, result: #"{"entries":[{"kind":"status","at":950,"text":"All of it, in one.","summary":{"through":900,"count":3}}],"before":null,"summary":{"through":900}}"#)
+        await landing.value
+        #expect(reader.summary == FeedSummary(through: 900))
+        fake.answer(id: order.id, result: #"{"through":900}"#)
+        #expect(try await press.value == true)
+        #expect(!reader.ordering)
+    }
+
+    @Test("Summarize: an edge that arrives on an older page, without the summary's own update, has the newest page read again, once") func summarizeChasesItsRow() async throws {
+        let rig = try BatchRig(caps: [.read, .operate, .approve])
+        let fake = await rig.open(caps: ["read", "operate", "approve"])
+        let reader = BoardTimelineReader()
+        func asked() -> [(id: String, method: String, params: JSONValue)] { fake.sentRequests.filter { $0.method == "batch.timeline" } }
+        let first = Task { await reader.refresh(rig.client, masterId: "m") }
+        let head = try #require(await rig.request(fake, "batch.timeline"))
+        let entries = (0..<BoardTimeline.fill).map { #"{"kind":"status","at":\#(900 - $0),"text":"s\#($0)"}"# }.joined(separator: ",")
+        fake.answer(id: head.id, result: #"{"entries":[\#(entries)],"before":800,"summary":{"through":100}}"#)
+        await first.value
+        #expect(asked().count == 1)
+        // He asks for older pages; the summary lands meanwhile, and the older page's answer says its edge.
+        let older = Task { await reader.older(rig.client, masterId: "m") }
+        #expect(await rig.wait { asked().count == 2 })
+        fake.answer(id: asked()[1].id, result: #"{"entries":[{"kind":"status","at":700,"text":"old"}],"before":null,"summary":{"through":900}}"#)
+        // Nothing held is later than that edge: the newest page is read again for the summary's own update.
+        #expect(await rig.wait { asked().count == 3 })
+        #expect(asked()[2].params == .object(["masterId": .string("m")]))
+        fake.answer(id: asked()[2].id, result: #"{"entries":[{"kind":"status","at":950,"text":"All of it, in one.","summary":{"through":900,"count":21}}],"before":880,"summary":{"through":900}}"#)
+        await older.value
+        #expect(reader.pages.entries.first?.at == 950)
+        #expect(!BoardTimeline.lacksSummary(reader.pages, through: 900))
+        // Once an edge: a read that says the same edge again asks nothing more.
+        let same = Task { await reader.refresh(rig.client, masterId: "m") }
+        #expect(await rig.wait { asked().count == 4 })
+        fake.answer(id: asked()[3].id, result: #"{"entries":[],"before":880,"summary":{"through":900}}"#)
+        await same.value
+        #expect(asked().count == 4)
+    }
+
+    @Test("Summarize: a refusal is thrown and changes nothing; a master that wrote nothing is read again after the host's wait, and the press hears that nothing was archived") func summarizeRefusedAndLate() async throws {
+        // The host takes the order from his own key alone: one that may operate and approve.
+        let rig = try BatchRig(caps: [.read, .operate, .approve])
+        let fake = await rig.open(caps: ["read", "operate", "approve"])
+        let reader = BoardTimelineReader()
+        final class Waits { var ms: [Int] = [] }
+        let waits = Waits()
+        reader.askWait = { waits.ms.append($0) }
+        func asked() -> [(id: String, method: String, params: JSONValue)] { fake.sentRequests.filter { $0.method == "batch.timeline" } }
+        func orders() -> [(id: String, method: String, params: JSONValue)] { fake.sentRequests.filter { $0.method == "batch.summarize" } }
+        let first = Task { await reader.refresh(rig.client, masterId: "m") }
+        let head = try #require(await rig.request(fake, "batch.timeline"))
+        fake.answer(id: head.id, result: #"{"entries":[{"kind":"status","at":900,"text":"s"}],"before":null,"summary":{"through":100}}"#)
+        await first.value
+        // The host says no, in his words.
+        let refused = Task { try await reader.summarize(rig.client, masterId: "m") }
+        #expect(await rig.wait { orders().count == 1 })
+        fake.refuse(id: orders()[0].id, error: "The master is paused. Resume it, then summarize.")
+        await #expect(throws: (any Error).self) { try await refused.value }
+        #expect(!reader.ordering)
+        #expect(reader.summary == FeedSummary(through: 100))
+        #expect(waits.ms.isEmpty)
+        // The order taken, its wait already over on this clock: the newest page is read again after the slack.
+        let press = Task { try await reader.summarize(rig.client, masterId: "m") }
+        #expect(await rig.wait { orders().count == 2 })
+        fake.answer(id: orders()[1].id, result: #"{"through":100,"asking":{"at":1000,"until":61000}}"#)
+        #expect(await rig.wait { asked().count == 2 })
+        #expect(waits.ms == [SummaryHold.askSlackMs])
+        // The host's clock is behind this one: it says asked still, and the next read is set further apart.
+        fake.answer(id: asked()[1].id, result: #"{"entries":[],"before":null,"summary":{"through":100,"asking":{"at":1000,"until":61000}}}"#)
+        #expect(await rig.wait { asked().count == 3 })
+        #expect(waits.ms == [SummaryHold.askSlackMs, SummaryHold.askAgainMs])
+        // Its wait over with no summary written: nothing was archived.
+        fake.answer(id: asked()[2].id, result: #"{"entries":[],"before":null,"summary":{"through":100}}"#)
+        #expect(try await press.value == false)
+        #expect(reader.summary == FeedSummary(through: 100))
+        #expect(await rig.wait { asked().count == 3 })
+        // A key that may only read, and one that operates but may not approve, ask the host nothing: it would
+        // refuse either every time.
+        let read = try BatchRig(caps: [.read])
+        let quiet = await read.open(caps: ["read"])
+        #expect(read.client.summarizeBlock == .readOnly)
+        await #expect(throws: ActionError.blocked(.readOnly)) { try await BoardTimelineReader().summarize(read.client, masterId: "m") }
+        #expect(quiet.sentRequests.filter { $0.method == "batch.summarize" }.isEmpty)
+        let operate = try BatchRig(caps: [.read, .operate])
+        let still = await operate.open()
+        #expect(operate.client.summarizeBlock == .noApprove)
+        await #expect(throws: ActionError.blocked(.noApprove)) { try await BoardTimelineReader().summarize(operate.client, masterId: "m") }
+        #expect(still.sentRequests.filter { $0.method == "batch.summarize" }.isEmpty)
+        #expect(rig.client.summarizeBlock == nil)
+    }
+
     @Test("a head read asked for while an older page is out runs when the page lands") func timelineHeadDuringOlder() async throws {
         let rig = try BatchRig()
         let fake = await rig.open()

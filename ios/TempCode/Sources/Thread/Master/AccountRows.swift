@@ -7,8 +7,9 @@ import TempCodeContract
 /// master/AccountRows.tsx). An update is `time | sentence` on the time
 /// column: medium in `foreground` while he has not seen it, regular and muted
 /// once he has; no dot, no bar, no count. Under the unseen ones stands the
-/// rule ("You last looked at 10:41 PM", a hairline, Mark seen), then what he
-/// has seen behind one fold. A thread's line (shown on his press) is one
+/// rule ("You last looked at 10:41 PM", a hairline, Mark seen, and before it
+/// Summarize while more than two are unseen), then what he has seen behind
+/// one fold. A summary he asked for is led by the word "Summary". A thread's line (shown on his press) is one
 /// quieter line: the thread's name, then its words; what happened to a
 /// thread is a sentence with its glyph. His own message reads "You …" and
 /// lands on it in the chat.
@@ -27,6 +28,11 @@ struct BoardAccountRow: View {
     /// A tap on one of the master's updates: the chat goes to where it was posted (its time, its row).
     let onUpdate: (Int, Int) -> Void
     let onMarkSeen: (Int) -> Void
+    /// His order to the master to sum its past updates up in one; nil on a host that has no such order.
+    var onSummarize: (() -> Void)?
+    /// Why Summarize is off (`EnvironmentClient.summarizeBlock`): the host takes the order from his own key
+    /// alone, so a key that may not approve has no such press.
+    var summarizeBlock: ActionBlock?
     let onOlder: (_ retry: Bool) -> Void
     let onRetry: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -36,16 +42,21 @@ struct BoardAccountRow: View {
         switch item {
         case .head:
             EmptyView()
-        case .update(_, let at, let text, let unseen, let seq):
+        case .update(_, let at, let text, let unseen, let seq, let summary):
+            // A summary says so before its sentence, as a thread's line names its thread: in the tone the
+            // sentence is not.
+            let lead: Text = Text(BoardAccount.summaryWord)
+                .font(TextStep.title.font.weight(unseen ? .regular : .medium))
+                .foregroundStyle(unseen ? Ink.muted : Ink.foreground)
             let row = timed(at) {
-                Text(text)
+                (summary ? Text("\(lead) \(text)") : Text(text))
                     .textStep(.title, weight: unseen ? .medium : .regular, tint: unseen ? Ink.foreground : Ink.muted)
                     // The master's own words are what he came for: three lines hold a status of the cap's hundred characters.
                     .lineLimit(typeSize.isAccessibilitySize ? nil : MasterLayout.updateLines)
                     .multilineTextAlignment(.leading)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(unseen ? "\(BoardAccount.unseenLabel). \(time(at)). \(text)" : "\(time(at)). \(text)")
+            .accessibilityLabel("\(unseen ? "\(BoardAccount.unseenLabel). " : "")\(summary ? "\(BoardAccount.summaryWord). " : "")\(time(at)). \(text)")
             // A tap goes to that moment in the master's chat (Landon: "Clicking on a message in the timeline should
             // jump the transcript to then"); from a host that names no row the update is plain.
             Group {
@@ -103,8 +114,8 @@ struct BoardAccountRow: View {
         case .more(let count, let open):
             fold(BoardAccount.moreWords(count), open: open) { feed.more.toggle() }
                 .accessibilityIdentifier("board-updates-more")
-        case .rule(let lookedAt, let never, let newest, let day):
-            rule(BoardAccount.ruleWords(lookedAt: lookedAt, never: never, day: day) { MasterBoard.clockTime($0) }, newest: newest)
+        case .rule(let lookedAt, let never, let newest, let day, let summarize, let summarizing):
+            rule(BoardAccount.ruleWords(lookedAt: lookedAt, never: never, day: day) { MasterBoard.clockTime($0) }, newest: newest, summarize: summarize, summarizing: summarizing)
                 // A row the list has mounted can still be under its foot or its pinned heading: the rule shows only
                 // where it can be read, and until then the head keeps the way to it.
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { feed.ruleFrame($0) }
@@ -198,11 +209,13 @@ struct BoardAccountRow: View {
         .accessibilityValue(open ? "Open" : "Closed")
     }
 
-    /// Where what he has seen begins: when he last looked, a hairline, Mark seen. In a width too narrow for both,
-    /// the words give way to the press; at an accessibility size the words take a line of their own above them.
-    private func rule(_ words: String, newest: Int) -> some View {
-        // A key that may only read takes the split as any other and has no Mark seen; a host out of reach keeps
-        // the press, off, until it is back.
+    /// Where what he has seen begins: when he last looked, a hairline, Mark seen, and before it Summarize while
+    /// more than two updates are unseen (docs/IOS-DESIGN.md "Summarize"). In a width too narrow for the words
+    /// beside two presses the words take a line of their own over them, and beside one they give way to it; at
+    /// an accessibility size the words always stand above.
+    private func rule(_ words: String, newest: Int, summarize: Bool, summarizing: Bool) -> some View {
+        // A key that may only read takes the split as any other and has neither press; a host out of reach keeps
+        // them, off, until it is back.
         let readOnly = block.map { !$0.isTransient } ?? false
         let press = Button(BoardAccount.markSeenWords) { onMarkSeen(newest) }
             .tcButton(.ghost, size: .small)
@@ -212,33 +225,73 @@ struct BoardAccountRow: View {
             .padding(.trailing, -ButtonMetrics.smallPadding)
             .accessibilityHint(block.map { $0.text(now: Double(now)) } ?? "Marks every update seen")
             .accessibilityIdentifier("board-mark-seen")
+        // His order to the master: busy from his touch until the host has taken it, then for as long as the
+        // master writes (the host's word, so another device and a relaunch show it too). It cannot be pressed
+        // twice, and a refusal leaves it to press again.
+        let busy = summarizing || feed.reader.ordering
+        let sum = onSummarize.flatMap { summarize && (summarizeBlock?.isTransient ?? true) ? $0 : nil }
+        let summarizePress = sum.map { sum in
+            Button(action: sum) {
+                // The word keeps its place while the spinner shows, so nothing beside it moves.
+                Text(BoardAccount.summarizeWords)
+                    .opacity(busy ? 0 : 1)
+                    .overlay { if busy { ProgressView().controlSize(.mini) } }
+            }
+            .tcButton(.ghost, size: .small)
+            .fixedSize()
+            .disabled(busy || summarizeBlock != nil)
+            .accessibilityLabel(busy ? BoardAccount.summarizingLabel : BoardAccount.summarizeWords)
+            .accessibilityHint(summarizeBlock.map { $0.text(now: Double(now)) } ?? BoardAccount.summarizeHint)
+            .accessibilityIdentifier("board-summarize")
+        }
+        let side = HStack(spacing: 0) {
+            summarizePress
+            if !readOnly { press }
+        }
+        let presses = Group {
+            if typeSize.isAccessibilitySize, sum != nil {
+                // Large text: two presses that do not fit side by side stand one over the other, whole.
+                ViewThatFits(in: .horizontal) {
+                    side
+                    VStack(alignment: .trailing, spacing: 0) {
+                        summarizePress.padding(.trailing, -ButtonMetrics.smallPadding)
+                        press
+                    }
+                }
+            } else {
+                side
+            }
+        }
         let said = Text(words)
             .textStep(.heading)
             .lineLimit(1)
             .fixedSize()
+        let stacked = VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+            Text(words)
+                .textStep(.heading)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Layout.rowGap) {
+                Hairline()
+                presses
+            }
+        }
         return Group {
             if typeSize.isAccessibilitySize, !words.isEmpty {
                 // Large text stacks, it drops no words: when he last looked is this row's whole point.
-                VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
-                    Text(words)
-                        .textStep(.heading)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: Layout.rowGap) {
-                        Hairline()
-                        if !readOnly { press }
-                    }
-                }
+                stacked
             } else {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: Layout.rowGap) {
                         if !words.isEmpty { said }
                         Hairline()
-                        if !readOnly { press }
+                        presses
                     }
+                    // Two presses leave a phone no room for the words beside them: the words keep their line.
+                    if sum != nil, !words.isEmpty { stacked }
                     HStack(spacing: Layout.rowGap) {
                         Hairline()
-                        if !readOnly { press }
+                        presses
                     }
                 }
             }

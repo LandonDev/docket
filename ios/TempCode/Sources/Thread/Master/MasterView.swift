@@ -94,6 +94,11 @@ struct MasterView: View {
             && !feed.menuOpen
     }
 
+    /// The board can say why a press on Summarize came to nothing: it is before him, with nothing over it.
+    private var saysSummarizeFailure: Bool {
+        onScreen && scenePhase == .active && selection == nil && sheet == nil && !pausing && ending.isEmpty && failure == nil
+    }
+
     var body: some View {
         let state = client.batchState(sessionId) ?? .empty(masterId: sessionId)
         let board = client.board(sessionId)
@@ -109,16 +114,23 @@ struct MasterView: View {
         let pending = app.router.need(for: ThreadKey(environmentId: client.environment.id, sessionId: sessionId))
         // The split is drawn from the visit's mark, held still while he reads.
         let seen = feed.seen
-        let headAt = board?.status.flatMap { $0.line.isEmpty ? nil : $0.at }
-        let headUnseen = headAt.flatMap { at in seen.map { $0.unseen(at) } } ?? false
-        let input = accountInput(board, headAt: headAt, seen: seen)
+        // The head's update: the board's own, or a newer one the timeline already holds (`BoardAccount.head`);
+        // none while the newest known is one a summary has archived and the summary itself is being read.
+        let (status, reading) = headStatus(board)
+        let headAt = status.flatMap { $0.line.isEmpty ? nil : $0.at }
+        // Not one a summary has archived: the timeline can say the edge a moment before the board says the
+        // summary that took the head.
+        let headUnseen = BoardAccount.headUnseen(at: headAt, seen: seen, summary: feed.reader.summary)
+        let input = accountInput(status, headAt: headAt, seen: seen)
         let account = BoardAccount.items(input, moveWords: BoardFeed.moveWords)
         let hidden = hiddenUnseen(account)
         // At an accessibility text size the head would take the screen from the list: it scrolls with the rows.
         let large = typeSize.isAccessibilitySize
         let head = BoardHead(
-                status: board?.status,
-                loading: board?.loaded != true && board?.failed != true && client.status.transport == .open,
+                status: status,
+                // Bones while the board's first answer is out and the timeline has brought no update either, and
+                // while the summary that archived the newest known update is read.
+                loading: reading || (status == nil && board?.loaded != true && board?.failed != true && client.status.transport == .open),
                 failed: board?.failed == true && client.batchState(sessionId) == nil,
                 unseen: headUnseen,
                 // The master's host out of reach: its times are from when it was last heard, so none is drawn.
@@ -140,7 +152,7 @@ struct MasterView: View {
                     // The sheet edits the batch's own rules: before they are read it would save the defaults over them.
                     onRules: client.batchState(sessionId) == nil ? nil : { sheet = .rules },
                     // A status is posted when something happens, so an old one is no call on him; he may still ask.
-                    onAsk: board?.status.map { MasterBoard.isStale($0, now: Self.nowMs) } == true ? { tell(MasterBoard.askStatus) } : nil,
+                    onAsk: status.map { MasterBoard.isStale($0, now: Self.nowMs) } == true ? { tell(MasterBoard.askStatus) } : nil,
                     onOpen: { feed.menu($0) }
                 )
             }
@@ -234,6 +246,15 @@ struct MasterView: View {
             feed.reader.rest()
         }
         .onChange(of: board?.seen) { feed.hostMoved() }
+        // A press on Summarize that came to nothing is said once, here, with the board before him and nothing
+        // over it (a sheet, a dialog, another alert: it waits for that to go): the host's refusal at once, a
+        // master that did not answer when its three minutes are over.
+        .onChange(of: saysSummarizeFailure ? feed.summarizeFailure : nil, initial: true) { _, words in
+            guard let words else { return }
+            failureTitle = BoardAccount.summarizeFailedTitle
+            failure = words
+            feed.saidSummarizeFailure()
+        }
         .onChange(of: feed.reader.pages) { feed.pagesMoved() }
         .onChange(of: feed.reader.confirmedThrough) { feed.pagesMoved() }
         // The head is outside the list: once its sentence is drawn, its update is before him whenever the board is.
@@ -316,27 +337,41 @@ struct MasterView: View {
         return at
     }
 
+    /// The update the head shows: the board's own status, or a newer update the timeline already holds.
+    /// `reading`: the newest known is one a summary has archived, so the summary's own update is on its way (the
+    /// reader asks for it, `chase`): the head shows bones for that moment, never a sentence the summary covers,
+    /// and the account lists that update in its history. With the host out of reach nothing is on its way, and
+    /// the head keeps what it has.
+    private func headStatus(_ board: BoardHeld?) -> (status: MasterStatus?, reading: Bool) {
+        let known = BoardAccount.head(board?.status, entries: feed.reader.pages.entries)
+        let reading = BoardAccount.headCovered(known, summary: feed.reader.summary) && client.status.transport == .open
+        return (reading ? nil : known, reading)
+    }
+
     /// The list's first row, for a new visit's scroll to the top.
     private static let topId = "board-top"
 
     /// What the account is drawn from: the timeline's pages, the head's update, the visit's mark and his folds.
-    private func accountInput(_ board: BoardHeld?, headAt: Int?, seen: FeedSeen?) -> BoardAccount.Input {
+    private func accountInput(_ status: MasterStatus?, headAt: Int?, seen: FeedSeen?) -> BoardAccount.Input {
         let pages = feed.reader.pages
         return BoardAccount.Input(
             entries: pages.entries,
             headAt: headAt,
-            headLine: board?.status?.line.trimmingCharacters(in: .whitespacesAndNewlines),
+            headLine: status?.line.trimmingCharacters(in: .whitespacesAndNewlines),
             seen: seen,
             now: Self.nowMs,
             lines: feed.lines,
             earlier: feed.earlier,
             more: feed.more,
             hasOlder: pages.hasOlder,
-            reached: seen.map { feed.reader.reaches($0.at) },
+            // What a summary covers is seen: the pages need reach back no further than its edge for the unseen
+            // side to be whole.
+            reached: seen.map { feed.reader.reaches(max($0.at, feed.reader.summary?.through ?? 0)) },
             busy: feed.reader.busy && pages.read,
             loading: !pages.read && !feed.reader.failed,
             failed: !pages.read && feed.reader.failed,
-            messages: feed.messages
+            messages: feed.messages,
+            summary: feed.reader.summary
         )
     }
 
@@ -349,7 +384,7 @@ struct MasterView: View {
         var gap: String?
         for item in account {
             switch item {
-            case .update(_, _, _, true, _): oldest = item.id
+            case .update(_, _, _, true, _, _): oldest = item.id
             case .more(_, false): folded = true
             case .older(_, true): gap = item.id
             default: break
@@ -363,7 +398,7 @@ struct MasterView: View {
     /// The head's press, in the rule's own words: since when what stands above the rule is new.
     private func unseenWords(_ account: [BoardAccount.Item]) -> String {
         for item in account {
-            if case .rule(let lookedAt, let never, _, let day) = item {
+            if case .rule(let lookedAt, let never, _, let day, _, _) = item {
                 return BoardAccount.unseenWords(lookedAt: lookedAt, never: never, day: day) { MasterBoard.whole(MasterBoard.clockTime($0)) }
             }
         }
@@ -376,10 +411,11 @@ struct MasterView: View {
         feed.more = true
         // The fold's rows exist a pass later: the landing is on the oldest row once it is drawn.
         Task { @MainActor in
-            let input = accountInput(client.board(sessionId), headAt: client.board(sessionId)?.status.flatMap { $0.line.isEmpty ? nil : $0.at }, seen: feed.seen)
+            let status = headStatus(client.board(sessionId)).status
+            let input = accountInput(status, headAt: status.flatMap { $0.line.isEmpty ? nil : $0.at }, seen: feed.seen)
             let items = BoardAccount.items(input, moveWords: BoardFeed.moveWords)
             let gap = items.first { if case .older(_, true) = $0 { true } else { false } }
-            let oldest = items.last { if case .update(_, _, _, true, _) = $0 { true } else { false } }
+            let oldest = items.last { if case .update(_, _, _, true, _, _) = $0 { true } else { false } }
             reveal = Reveal(id: gap?.id ?? oldest?.id ?? target, anchor: .center)
         }
     }
@@ -671,6 +707,9 @@ struct MasterView: View {
                     onJump(seq)
                 },
                 onMarkSeen: { markSeen($0) },
+                // Offered on a host that knows the order (it says so in each timeline answer).
+                onSummarize: feed.reader.summary == nil ? nil : { feed.summarize() },
+                summarizeBlock: client.summarizeBlock,
                 onOlder: { retry in
                     // The pages he asked for come in still, however long the read takes.
                     Task {

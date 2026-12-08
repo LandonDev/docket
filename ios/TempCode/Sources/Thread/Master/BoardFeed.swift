@@ -35,6 +35,8 @@ final class BoardFeed {
     private(set) var menuOpen = false
     /// Mark seen is out: the press is busy until the host answers.
     private(set) var marking = false
+    /// Why his last press on Summarize came to nothing, until the board has said it.
+    private(set) var summarizeFailure: String?
     /// How he ordered Working (`MasterBoard.WorkingSort`): this device's choice for this master, kept.
     private(set) var sort: MasterBoard.WorkingSort
     /// Working's order as drawn (`MasterBoard.workingOrder`), held still until a moved time has settled.
@@ -454,6 +456,25 @@ final class BoardFeed {
         try await visit.markSeen(newest)
         reader.drawFrom(visit.drawn?.at)
     }
+
+    /// Summarize: his order to the master to sum its past updates up in one (`BoardTimelineReader.summarize`).
+    /// Nothing on the board moves for the press itself: the summary arrives as any update of the master's does.
+    /// A press that comes to nothing is kept in `summarizeFailure` until the board has said it: the host's
+    /// refusal in its own words (the master is stopped, paused or waiting on a question; nothing to sum up), or
+    /// that the master wrote nothing in the time the host gives it, which is known minutes after the press and
+    /// perhaps with the board off screen.
+    func summarize() {
+        Task {
+            do {
+                if try await reader.summarize(client, masterId: masterId) == false { summarizeFailure = BoardAccount.summarizeLateWords }
+            } catch {
+                summarizeFailure = ActionError.wrap(error).message
+            }
+        }
+    }
+
+    /// The board has said why his press on Summarize came to nothing.
+    func saidSummarizeFailure() { summarizeFailure = nil }
 
     /// Show thread lines, or hide them. Turned on while every line is behind a fold, it opens the fold that holds
     /// the newest one too, so a press always shows something.

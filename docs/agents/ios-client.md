@@ -773,6 +773,12 @@
   Menus: the board's two menus (the batch's and Updates', which holds "Show my messages") are `MenuPress`
   (MasterStyles.swift), a `UIButton` whose presenter says when its menu shows and has gone, so the visit rests
   while one is open (`BoardFeed.menu`); the box cannot compile it, so a change there needs a Mac build.
+  Summarize: `Rendering/BoardSummary.swift` (`SummaryHold`, the twin of useTimeline.ts `took`: what each answer
+  about a summary means, pure and run on the box) under `BoardTimelineReader.summarize`; the archive is
+  `BoardAccount.archivedBy` in `items`. No model runs under the test server, so it plays the master:
+  `POST /night-summary { mode: answer | silent | refuse }` says how "Ship the offline mode" answers the press
+  (a summary posted after four seconds, a wait cut to a minute with none, a paused master). A summary stays in
+  that master's log: start the server anew for a board that has none.
   Proof: `TC_PROOF_SET=board` (the test server's `ios-night` "Ship the
   offline mode", a batch left eight hours ago, and `ios-night-held`, one
   with no finish), on the phone and under `TC_PAD`, light, dark and the

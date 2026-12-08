@@ -2589,6 +2589,62 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   menu is about to show and when it has ended (`MenuPress`, a `UIButton`
   over the glyph), so the rest holds however the menu was opened: a
   finger, VoiceOver, a key.
+  **Summarize** (Landon: "I want a 'summarize' button to press when
+  there is more than 2 unread status updates that will turn ALL the past
+  status updates into one status line for me and archive the rest"; the
+  desktop's rule is docs/LAYOUT.md "Summarize"). While more than two of
+  the master's updates are unseen (`BoardAccount.summarizeOver`, the
+  head's counted) the rule under them offers Summarize before Mark seen,
+  both plain words; beside two presses a phone has no room for "You last
+  looked at …", so those words take a line of their own over the
+  hairline and the presses, and at an accessibility size two presses
+  that do not fit side by side stand one over the other. It is offered
+  only to his own key, one that may operate and approve (the host takes
+  the order from no other: `EnvironmentClient.summarizeBlock`; a key
+  that may operate alone keeps Mark seen and has no Summarize), on a
+  host that says the order exists (a `summary` in its `batch.timeline`
+  answer; an older host sends none and there is no press). The press is his order to the master
+  (`batch.summarize`): nothing on the board changes until the master
+  answers. Meanwhile the press is busy, a small spinner in the word's
+  place, and cannot be pressed twice: from his touch until the host has
+  taken the order (`BoardTimelineReader.ordering`), then for as long as
+  the host says a summary is asked (`FeedSummary.asking`, read from each
+  timeline answer, so a second device and a relaunch show it too), and
+  the list stands still. When the summary lands it is the head's
+  sentence, and the head's age says "Summarized 2 min ago" in place of
+  "Updated": that word is its one mark there, so it never gives way to
+  a finish that says more and takes the short line under it instead.
+  The press is judged against the order the host took, never against
+  an edge the phone happened to hold (`SummaryHold.press`). Every line
+  at or before `summary.through` (updates, thread lines, his
+  messages) is archived: never above the rule, never among the few seen
+  ones kept in view, read only in the fold the section already has
+  ("Seen updates" or "Earlier updates"), and seen whatever mark this
+  visit still draws from (`BoardAccount.archivedBy`). The head is the
+  newer of the board's own status and the newest update the timeline
+  holds (`BoardAccount.head`): a timeline read that lands before the
+  board's status puts the summary in the head at once, and the update
+  it took the head from is a row of the history, never a sentence the
+  summary has archived left standing over it. An edge can also arrive
+  without the summary's own update (an older page says the edge too):
+  the reader then reads the newest page again, once an edge
+  (`BoardTimeline.lacksSummary`), and for that moment the head shows
+  its bones and the covered update is already a row of the history
+  (`BoardAccount.headCovered`); with the host out of reach the head
+  keeps what it has. There is no second fold. Once a newer update takes the head the summary is a row
+  of the list, its sentence led by the word "Summary" in the tone the
+  sentence is not, as a thread's line is led by its name; an older
+  summary stands in the history among the updates it covered. A
+  refusal (the master is stopped, paused or waiting on a question;
+  there are not yet two updates) is said at once in the host's words
+  under "Couldn't summarize", and nothing changes. A master that wrote
+  nothing in the host's three minutes: the timeline is read again just
+  after the wait ends on the host's clock (`SummaryHold`), and the same
+  alert says "The master did not answer in time. Nothing was archived."
+  when the board is next before him with nothing over it (a sheet or
+  another alert goes first; `BoardFeed.summarizeFailure` keeps it until
+  then). The summary arrives as any update
+  of the master's does, under the motion rules and no others.
   **A tap goes to that moment** (Landon: "Clicking on a
   message in the timeline should jump the transcript to then"): a tap on
   one of the master's updates brings the chat forward where it was

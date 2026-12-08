@@ -21,6 +21,8 @@ public enum BoardAccount {
     /// How many updates he has seen stay in view when nothing is unseen, and how many rows they and what lies between them may take.
     public static let seenShown = 3
     public static let seenRows = 8
+    /// Summarize is offered while more than this many of the master's updates are unseen (Landon: "more than 2").
+    public static let summarizeOver = 2
 
     /// What a thread line is about, for its glyph: a thread that is done, one that failed, a limit; nil for words alone.
     public enum SaidMark: Hashable, Sendable { case done, failed, limit }
@@ -29,8 +31,9 @@ public enum BoardAccount {
         /// The section's heading, with the press that shows the thread lines.
         case head(lines: Bool)
         /// One update of the master's; `unseen` reads in medium weight. `seq`: its row on the master's log, which
-        /// the chat goes to on a tap; nil from a host that sends none.
-        case update(key: String, at: Int, text: String, unseen: Bool, seq: Int? = nil)
+        /// the chat goes to on a tap; nil from a host that sends none. `summary`: the master wrote it at his press
+        /// on Summarize, to stand for the updates before it.
+        case update(key: String, at: Int, text: String, unseen: Bool, seq: Int? = nil, summary: Bool = false)
         /// A thread's own words (`who` then `text`), or one thing that happened, as a sentence in `text` with an empty `who`.
         /// `seq`: the row on that thread's own log (its post, its decision), where its transcript opens.
         case said(key: String, at: Int, who: String, text: String, mark: SaidMark?, sessionId: String?, seq: Int? = nil)
@@ -42,8 +45,10 @@ public enum BoardAccount {
         /// Where what he has seen begins. `newest` is the newest update the board holds: what Mark seen marks seen.
         /// `lookedAt`: when he last looked, said only when that was before everything above the rule (0 otherwise: a
         /// line with no words); `never`: he has not looked at this board yet. `day` names the day he last looked when it
-        /// was not today ("yesterday", "Fri, Dec 4"), as the headings under it do.
-        case rule(lookedAt: Int, never: Bool, newest: Int, day: String)
+        /// was not today ("yesterday", "Fri, Dec 4"), as the headings under it do. `summarize`: more than
+        /// `summarizeOver` updates are unseen, so the rule offers Summarize; `summarizing`: he pressed it and the
+        /// master has yet to write the summary.
+        case rule(lookedAt: Int, never: Bool, newest: Int, day: String, summarize: Bool = false, summarizing: Bool = false)
         /// What he has seen, behind one line: past the newest few at rest ("Earlier updates"), and all of it under the rule
         /// (`seen`, "Seen updates": an update he read can be newer than one above the rule that he has not reached).
         case earlier(open: Bool, seen: Bool)
@@ -57,7 +62,7 @@ public enum BoardAccount {
         public var id: String {
             switch self {
             case .head: "a:head"
-            case .update(let key, _, _, _, _), .said(let key, _, _, _, _, _, _), .you(let key, _, _, _): key
+            case .update(let key, _, _, _, _, _), .said(let key, _, _, _, _, _, _), .you(let key, _, _, _): key
             case .day(let key, _): key
             case .more: "a:more"
             case .rule: "a:rule"
@@ -71,13 +76,18 @@ public enum BoardAccount {
         /// A timed row's time: an update, a thread line, his message; nil for the rest.
         public var at: Int? {
             switch self {
-            case .update(_, let at, _, _, _), .said(_, let at, _, _, _, _, _), .you(_, let at, _, _): at
+            case .update(_, let at, _, _, _, _), .said(_, let at, _, _, _, _, _), .you(_, let at, _, _): at
             default: nil
             }
         }
 
         var isUpdate: Bool { if case .update = self { true } else { false } }
-        var isUnseenUpdate: Bool { if case .update(_, _, _, true, _) = self { true } else { false } }
+        var isUnseenUpdate: Bool { if case .update(_, _, _, true, _, _) = self { true } else { false } }
+        /// The same row, read as seen.
+        var seen: Item {
+            if case .update(let key, let at, let text, _, let seq, let summary) = self { return .update(key: key, at: at, text: text, unseen: false, seq: seq, summary: summary) }
+            return self
+        }
         var isSaid: Bool { if case .said = self { true } else { false } }
     }
 
@@ -123,11 +133,14 @@ public enum BoardAccount {
         public var calendar: Calendar
         /// His own messages are listed ("You …"); false while he has hidden them.
         public var messages: Bool
+        /// What Summarize has archived, and whether a summary is being written (the host's word, `batch.timeline`);
+        /// nil before it said, and on a host that has no Summarize.
+        public var summary: FeedSummary?
 
         public init(
             entries: [TimelineEntry], headAt: Int?, headLine: String? = nil, seen: FeedSeen?, now: Int, lines: Bool = false, earlier: Bool = false,
             more: Bool = false, hasOlder: Bool = false, reached: Bool? = nil, busy: Bool = false, loading: Bool = false, failed: Bool = false,
-            calendar: Calendar = .current, messages: Bool = true
+            calendar: Calendar = .current, messages: Bool = true, summary: FeedSummary? = nil
         ) {
             self.entries = entries
             self.headAt = headAt
@@ -144,6 +157,7 @@ public enum BoardAccount {
             self.failed = failed
             self.calendar = calendar
             self.messages = messages
+            self.summary = summary
         }
     }
 
@@ -167,6 +181,16 @@ public enum BoardAccount {
     }
     /// The rule's press.
     public static let markSeenWords = "Mark seen"
+    /// The rule's other press, while more than two updates are unseen: his order to the master to sum them up.
+    public static let summarizeWords = "Summarize"
+    /// Said to a reader of that press: what it does, and while the master writes.
+    public static let summarizeHint = "Asks the master for one update that stands for the ones before it"
+    public static let summarizingLabel = "Summarizing"
+    /// What leads a summary's sentence once it is a row of the list, as a thread's line is led by its name.
+    public static let summaryWord = "Summary"
+    /// The failure's title, and what is said when the master wrote nothing in the time the host gives it.
+    public static let summarizeFailedTitle = "Couldn't summarize"
+    public static let summarizeLateWords = "The master did not answer in time. Nothing was archived."
     /// Said to a reader of an unseen update, which a sighted reader knows by its weight.
     public static let unseenLabel = "Not seen yet"
     /// The bones' label while the first read is out.
@@ -226,6 +250,37 @@ public enum BoardAccount {
     /// Whether an update of `at` is new to him: newer than his mark and not one he read by itself (contract-batch.ts `updateUnseen`).
     static func updateUnseen(_ seen: FeedSeen, _ at: Int) -> Bool {
         at > seen.at && !(seen.also?.contains(at) ?? false)
+    }
+
+    /// Whether a line of time `at` is archived behind a summary: it is at or before what the newest one covers
+    /// (contract-batch.ts `archivedBy`).
+    public static func archivedBy(_ summary: FeedSummary?, _ at: Int) -> Bool {
+        summary.map { at <= $0.through } ?? false
+    }
+
+    /// The update the head shows: the board's own status, or a newer update of the master's that the timeline
+    /// already holds. The board says a status the moment it is posted, so it is nearly always first; but a
+    /// timeline read can land before it, and after a summary that would leave the head on a sentence the
+    /// summary has just archived, with the summary itself a row under it. The newer of the two is the head.
+    public static func head(_ status: MasterStatus?, entries: [TimelineEntry]) -> MasterStatus? {
+        let held = status.flatMap { $0.line.isEmpty ? nil : $0.at } ?? 0
+        guard let newest = entries.filter(isUpdate).max(by: { $0.at < $1.at }), newest.at > held else { return status }
+        return MasterStatus(line: BoardTimeline.trimmed(newest.text), at: newest.at, movedAt: status?.movedAt, stale: false, summary: newest.summary == nil ? nil : true)
+    }
+
+    /// Whether the newest update the phone knows of (`head`) is one a summary has archived: the answer that said
+    /// the edge came before the summary's own update, which is being read. The head then shows no sentence the
+    /// summary covers; that update is a row of the history, as it will be once the summary is here.
+    public static func headCovered(_ head: MasterStatus?, summary: FeedSummary?) -> Bool {
+        guard let head, !head.line.isEmpty else { return false }
+        return archivedBy(summary, head.at)
+    }
+
+    /// Whether the update the head shows is new to him: unseen by his mark, and not one a summary has archived
+    /// (what a summary covers is seen from the moment it lands). The board's head and the account ask this alike.
+    public static func headUnseen(at: Int?, seen: FeedSeen?, summary: FeedSummary?) -> Bool {
+        guard let at, let seen else { return false }
+        return updateUnseen(seen, at) && !archivedBy(summary, at)
     }
 
     /// One entry's identity (timelineModel.ts `entryKey`): his message is its row in the master's chat, so two sent in
@@ -309,7 +364,7 @@ public enum BoardAccount {
                 // The head's own update is said there. A post is named by its time; where the head's words are known,
                 // another post of that same time (an old pair from before the host kept them apart) is still listed.
                 let inHead = input.headAt.map { e.at == $0 && (input.headLine == nil || input.headLine == text) } ?? false
-                if !text.isEmpty, !inHead { out.append(.update(key: key, at: e.at, text: text, unseen: input.seen.map { updateUnseen($0, e.at) } ?? false, seq: e.seq)) }
+                if !text.isEmpty, !inHead { out.append(.update(key: key, at: e.at, text: text, unseen: input.seen.map { updateUnseen($0, e.at) } ?? false, seq: e.seq, summary: e.summary != nil)) }
             case .message:
                 // Hidden, his messages are no rows at all: the folds, the day headings and the rule are laid out
                 // without them (accountModel.ts `timedOf`).
@@ -372,6 +427,13 @@ public enum BoardAccount {
     /// every update he has seen show at the top with no rule, once he asks for
     /// them. The heading stands while there is anything its press can show;
     /// with nothing at all there is no section.
+    ///
+    /// What a summary covers (`summary.through`: every line at or before it) is
+    /// archived: it is never above the rule nor among the few kept in view, and
+    /// is read only in the history behind "Seen updates" or "Earlier updates",
+    /// where the older summaries stand among the updates they once covered. It
+    /// counts as seen from the moment the summary lands, whatever mark this
+    /// visit still draws its split from.
     public static func items(_ input: Input, moveWords: (TimelineEntry, Int) -> String) -> [Item] {
         // His messages and the thread lines are above the rule when they came after his last look.
         let looked = input.seen.map { max($0.at, $0.lookedAt) } ?? Int.max
@@ -379,11 +441,15 @@ public enum BoardAccount {
         if input.failed { return [head, .failed] }
         if input.loading { return input.headAt == nil ? [] : [head, .loading] }
 
-        let timed = timed(input, moveWords: moveWords)
-        let headUnseen = input.headAt.flatMap { at in input.seen.map { updateUnseen($0, at) } } ?? false
+        let archived = { (t: Item) -> Bool in archivedBy(input.summary, t.at ?? 0) }
+        // What a summary covers is seen from the moment it lands, whatever mark this visit still draws its split from.
+        let timed = timed(input, moveWords: moveWords).map { $0.isUnseenUpdate && archived($0) ? $0.seen : $0 }
+        // The head's too: the timeline's answer can say the edge before the board says the summary that took the
+        // head, and for that moment the head still shows an update the summary covers.
+        let headUnseen = Self.headUnseen(at: input.headAt, seen: input.seen, summary: input.summary)
         let unseen = timed.count(where: \.isUnseenUpdate)
         let anyUnseen = headUnseen || unseen > 0
-        let above = { (t: Item) -> Bool in t.isUpdate ? t.isUnseenUpdate : (t.at ?? 0) > looked }
+        let above = { (t: Item) -> Bool in !archived(t) && (t.isUpdate ? t.isUnseenUpdate : (t.at ?? 0) > looked) }
         let fresh = timed.filter(above)
         let old = timed.filter { !above($0) }
         // With his messages hidden and nothing else to list, the heading stands alone: it holds the way to show them
@@ -424,6 +490,7 @@ public enum BoardAccount {
             // update (it was folded, or under the screen's foot), the rule is a line with no words.
             let unseenTimes = timed.filter(\.isUnseenUpdate).compactMap(\.at)
             let oldest = min(headUnseen ? (input.headAt ?? Int.max) : Int.max, unseenTimes.min() ?? Int.max)
+            let summarizing = input.summary?.asking != nil
             let said = input.seen?.lookedAt ?? 0
             // With more still on the host the oldest unseen one is not known: no time is claimed.
             let lookedAt = !gap && said < oldest ? said : 0
@@ -433,7 +500,10 @@ public enum BoardAccount {
                 never: said == 0,
                 newest: newestUpdate(input.entries, headAt: input.headAt),
                 // "at 10:41 PM" today, "yesterday at 10:41 PM", "Fri, Dec 4 at 10:41 PM": the day as the headings under it say it.
-                day: ago == 0 ? "" : ago == 1 ? "yesterday" : BoardTimeline.dayLabel(lookedAt, now: input.now, calendar: input.calendar)
+                day: ago == 0 ? "" : ago == 1 ? "yesterday" : BoardTimeline.dayLabel(lookedAt, now: input.now, calendar: input.calendar),
+                // The press stays, busy, while the master writes, though a look meanwhile left fewer unseen.
+                summarize: unseen + (headUnseen ? 1 : 0) > summarizeOver || summarizing,
+                summarizing: summarizing
             ))
         }
 
@@ -441,7 +511,7 @@ public enum BoardAccount {
         var seenUpdates = 0
         let split = anyUnseen || gap
         let keep: Int? = split ? 0 : old.indices.first { i in
-            if i >= seenRows { return true }
+            if archived(old[i]) || i >= seenRows { return true }
             guard old[i].isUpdate else { return false }
             seenUpdates += 1
             return seenUpdates > seenShown

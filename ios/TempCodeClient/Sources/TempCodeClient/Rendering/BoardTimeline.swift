@@ -105,6 +105,14 @@ public enum BoardTimeline {
         return oldest <= mark
     }
 
+    /// Whether the pages held lack the summary that archived up to `through`: a summary's own update is later
+    /// than everything it covers, so an edge with no update of the master's after it means the answer that said
+    /// the edge came without the row (an older page says the edge too, and the host can read a page's rows a
+    /// moment before it reads the edge). The newest page is then read again.
+    public static func lacksSummary(_ pages: Pages, through: Int) -> Bool {
+        through > 0 && pages.read && !pages.entries.contains { $0.kind == .status && $0.at > through }
+    }
+
     // MARK: the words
 
     static func trimmed(_ text: String?) -> String {

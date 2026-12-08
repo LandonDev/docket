@@ -52,6 +52,16 @@
  *                                 post_status's own path (the master's when no thread is named: the head's new
  *                                 update); `shift` adds minutes to that thread's seeded finish, which its next
  *                                 digest carries (post a status with it, and its row's "Done by" moves)
+ *   POST /night-summary { mode?, line?, afterMs?, waitMs? }  → how "Ship the offline mode" answers Summarize from now
+ *                                 on (the board set; no model runs here, so this plays the master, and only once
+ *                                 this is called): `answer` posts `line` as the summary `afterMs` after the press
+ *                                 (4,000), through post_status's own path with the order's id; `silent` posts
+ *                                 nothing and ends the host's wait `waitMs` after the press (60,000) in place of
+ *                                 its three minutes; the press's own answer still says three, so the phone hears
+ *                                 the shorter wait at its next read of the timeline (its renewal, inside 45 s) and
+ *                                 reads again just after it ends: a `waitMs` under a minute may end before that
+ *                                 read; `refuse` pauses the master, so the host refuses the press in its own
+ *                                 words, until another mode resumes it
  *   POST /work-held { rows }   → writes held acts into the hold as it writes them (milestone 46's work set; a row's
  *                                 `outcomeUnknown: true` marks a failed send that may have gone);
  *                                 `forms` and `dashboards` write the rows behind a form's and a dashboard's item, and
@@ -122,6 +132,7 @@ import { FABLE_FALLBACK_SETTING, LIMIT_RESUME_SETTING } from '../src/main/server
 import { appPostStatus } from '../src/main/server/apptools'
 import { freshRow } from '../src/main/server/batch'
 import { FEED_SEEN_PREFIX } from '../src/main/server/batchTimeline'
+import { SUMMARY_ASK_PREFIX } from '../src/main/server/statusSummary'
 import { etas as hostEtas } from '../src/main/server/eta/host'
 import { gateQueue } from '../src/main/server/gateQueue'
 import { moveCause } from '../src/shared/etaWords'
@@ -1662,6 +1673,35 @@ const seedNightSeen = (): Record<string, unknown> => {
   return seen
 }
 seedNightSeen()
+// Summarize on the night's board. No model runs under this server, so the master's part is played here, once
+// `POST /night-summary` has said how: the host's own order (statusSummary.ts) is read from where it keeps it.
+const nightSummary = { mode: 'answer' as 'answer' | 'silent' | 'refuse', line: 'Three threads are done and offline writes are nearly there; only the Apple code waits on you.', afterMs: 4_000, waitMs: 60_000 }
+const nightOrders = new Set<string>()
+let nightSummaryWatch: ReturnType<typeof setInterval> | undefined
+const nightOrder = (): { id: string; at: number; until: number } | null => {
+  const raw = server.store.getSetting(SUMMARY_ASK_PREFIX + THREAD_NIGHT)
+  return raw ? (JSON.parse(raw) as { id: string; at: number; until: number }) : null
+}
+const watchNightSummary = (): void => {
+  nightSummaryWatch ??= setInterval(() => {
+    const asked = nightOrder()
+    if (!asked || nightOrders.has(asked.id)) return
+    nightOrders.add(asked.id)
+    if (nightSummary.mode === 'silent') {
+      // The host's wait, cut short: the proof need not sit through its three minutes.
+      server.store.setSetting(SUMMARY_ASK_PREFIX + THREAD_NIGHT, JSON.stringify({ ...asked, until: asked.at + nightSummary.waitMs }))
+      return
+    }
+    setTimeout(() => {
+      // Only the order that still stands (the host may not yet have forgotten one whose wait is over), and only
+      // while the master is to answer.
+      const meta = server.registry.get(THREAD_NIGHT)
+      const stands = nightOrder()
+      if (meta && nightSummary.mode === 'answer' && stands?.id === asked.id && Date.now() <= stands.until) appPostStatus(server.registry, meta, { status: nightSummary.line, summary: asked.id })
+    }, nightSummary.afterMs).unref()
+  }, 250)
+  nightSummaryWatch.unref()
+}
 // The times, counted from the moment they are asked (to the minute), so a shot taken after a long build reads as
 // one taken at boot: "in 40 min" stays 40.
 const nightClock = (): number => Math.floor(Date.now() / MIN) * MIN
@@ -3005,6 +3045,24 @@ const control = createServer((req, res) => {
         if (typeof body.shift === 'number') nightShift.set(id, body.shift)
         const posted = typeof body.text === 'string' ? appPostStatus(server.registry, meta, { status: body.text }) : null
         return answer(200, { posted, shift: nightShift.get(id) ?? 0 })
+      }
+      // The board set's Summarize: how the night's master answers the press.
+      case '/night-summary': {
+        const mode = body.mode ?? 'answer'
+        if (mode !== 'answer' && mode !== 'silent' && mode !== 'refuse') return answer(400, { error: 'mode: answer, silent or refuse' })
+        nightSummary.mode = mode
+        if (typeof body.line === 'string') nightSummary.line = body.line
+        if (typeof body.afterMs === 'number') nightSummary.afterMs = body.afterMs
+        if (typeof body.waitMs === 'number') nightSummary.waitMs = body.waitMs
+        watchNightSummary()
+        // A paused master refuses the order in the host's own words; any other mode has it watching again.
+        const paused = server.registry.get(THREAD_NIGHT)?.status === 'paused'
+        if (mode === 'refuse' && !paused) server.registry.append(THREAD_NIGHT, { type: 'status', status: 'paused' })
+        if (mode !== 'refuse' && paused) {
+          await server.registry.resumePausedRun(THREAD_NIGHT)
+          server.registry.append(THREAD_NIGHT, { type: 'status', status: 'watching' })
+        }
+        return answer(200, { mode, status: server.registry.get(THREAD_NIGHT)?.status })
       }
       case '/notes': {
         const doc = server.registry.notes.write(String(body.sessionId ?? THREAD_NOTES_FIVE), String(body.text ?? ''))

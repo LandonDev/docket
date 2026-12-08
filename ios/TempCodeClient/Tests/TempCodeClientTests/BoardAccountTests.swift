@@ -47,20 +47,22 @@ private func moveWords(_ e: TimelineEntry, _ asOf: Int) -> String { "Now MARK@\(
 
 private func input(
     entries: [TimelineEntry] = NIGHT, headAt: Int? = HEAD, headLine: String? = nil, seen: FeedSeen? = SEEN, lines: Bool = false, earlier: Bool = false,
-    more: Bool = false, hasOlder: Bool = false, reached: Bool? = nil, busy: Bool = false, loading: Bool = false, failed: Bool = false, messages: Bool = true
+    more: Bool = false, hasOlder: Bool = false, reached: Bool? = nil, busy: Bool = false, loading: Bool = false, failed: Bool = false, messages: Bool = true,
+    summary: FeedSummary? = nil
 ) -> BoardAccount.Input {
     BoardAccount.Input(
         entries: entries, headAt: headAt, headLine: headLine, seen: seen, now: NOW, lines: lines, earlier: earlier, more: more, hasOlder: hasOlder,
-        reached: reached, busy: busy, loading: loading, failed: failed, calendar: calendar, messages: messages
+        reached: reached, busy: busy, loading: loading, failed: failed, calendar: calendar, messages: messages, summary: summary
     )
 }
 
 private func items(
     entries: [TimelineEntry] = NIGHT, headAt: Int? = HEAD, headLine: String? = nil, seen: FeedSeen? = SEEN, lines: Bool = false, earlier: Bool = false,
-    more: Bool = false, hasOlder: Bool = false, reached: Bool? = nil, busy: Bool = false, loading: Bool = false, failed: Bool = false, messages: Bool = true
+    more: Bool = false, hasOlder: Bool = false, reached: Bool? = nil, busy: Bool = false, loading: Bool = false, failed: Bool = false, messages: Bool = true,
+    summary: FeedSummary? = nil
 ) -> [BoardAccount.Item] {
     BoardAccount.items(
-        input(entries: entries, headAt: headAt, headLine: headLine, seen: seen, lines: lines, earlier: earlier, more: more, hasOlder: hasOlder, reached: reached, busy: busy, loading: loading, failed: failed, messages: messages),
+        input(entries: entries, headAt: headAt, headLine: headLine, seen: seen, lines: lines, earlier: earlier, more: more, hasOlder: hasOlder, reached: reached, busy: busy, loading: loading, failed: failed, messages: messages, summary: summary),
         moveWords: moveWords
     )
 }
@@ -75,7 +77,7 @@ private func read(_ list: [BoardAccount.Item]) -> [String] {
     list.map { item in
         switch item {
         case .head: "head"
-        case .update(_, _, let text, let unseen, _): "\(unseen ? "NEW" : "seen") \(text)"
+        case .update(_, _, let text, let unseen, _, _): "\(unseen ? "NEW" : "seen") \(text)"
         case .said(_, _, let who, let text, _, _, _): "said \(who.isEmpty ? "" : "\(who): ")\(text)"
         case .you(_, _, let text, _): "you \(text)"
         case .day(_, let label): "day \(label)"
@@ -95,7 +97,7 @@ private struct Rule: Equatable {
 }
 
 private func rule(_ list: [BoardAccount.Item]) -> Rule? {
-    for item in list { if case .rule(let lookedAt, let never, let newest, let day) = item { return Rule(lookedAt: lookedAt, never: never, newest: newest, day: day) } }
+    for item in list { if case .rule(let lookedAt, let never, let newest, let day, _, _) = item { return Rule(lookedAt: lookedAt, never: never, newest: newest, day: day) } }
     return nil
 }
 
@@ -497,7 +499,7 @@ private func line(_ kind: TimelineEntry.Kind, title: String? = nil, text: String
         var seqs: [Int: Int?] = [:]
         for item in BoardAccount.items(input, moveWords: { _, _ in "" }) {
             switch item {
-            case .update(_, let at, _, _, let seq), .said(_, let at, _, _, _, _, let seq): seqs[at] = seq
+            case .update(_, let at, _, _, let seq, _), .said(_, let at, _, _, _, _, let seq): seqs[at] = seq
             default: break
             }
         }
@@ -569,5 +571,222 @@ private func line(_ kind: TimelineEntry.Kind, title: String? = nil, text: String
     @Test("a day heading's key names its label and the row under it") func dayKey() {
         let day = items().first { if case .day = $0 { true } else { false } }
         #expect(day?.id == "a:day:Yesterday:\(BoardTimeline.key(update(at(23, 5, true), "Started the six threads.")))")
+    }
+}
+
+// MARK: a summary (accountModel.test.ts "a summary", case for case)
+
+/// The summary he asked for is the head; it covers everything up to 6:00 AM.
+private let SUM = at(7, 5)
+private let THROUGH = at(6, 0)
+private let SUMMED: [TimelineEntry] = [
+    TimelineEntry(kind: .status, at: SUM, text: "Four threads landed; sync is fixed and the outbox ships.", summary: .init(through: THROUGH, count: 4)),
+    update(at(6, 30), "Arrived while it wrote."),
+    said(at(6, 10), "Outbox", "Sending."),
+    update(THROUGH, "The sync fix landed."),
+    said(at(5, 30), "Inbox", "Writing tests."),
+    TimelineEntry(kind: .message, at: at(5, 0), text: "Keep going.", seq: 20),
+    TimelineEntry(kind: .status, at: at(3, 0), text: "Two threads are done.", summary: .init(through: at(1, 0), count: 2)),
+    update(at(1, 0), "Offline reading is done."),
+    update(at(23, 0, true), "Started the six threads."),
+]
+
+private func summed(seen: FeedSeen? = SEEN, lines: Bool = false, earlier: Bool = false, summary: FeedSummary? = FeedSummary(through: THROUGH)) -> [BoardAccount.Item] {
+    items(entries: SUMMED, headAt: SUM, seen: seen, lines: lines, earlier: earlier, summary: summary)
+}
+
+/// Rows by kind and words, without the weight: where each stands, not how it reads.
+private func plain(_ list: [BoardAccount.Item]) -> [String] {
+    read(list).map { row in
+        for lead in ["NEW ", "seen "] where row.hasPrefix(lead) { return "update " + row.dropFirst(lead.count) }
+        return row
+    }
+}
+
+private struct Press: Equatable {
+    let summarize: Bool, summarizing: Bool
+}
+
+/// The rule's Summarize, for a list that has a rule.
+private func press(_ list: [BoardAccount.Item]) -> Press? {
+    for item in list { if case .rule(_, _, _, _, let summarize, let summarizing) = item { return Press(summarize: summarize, summarizing: summarizing) } }
+    return nil
+}
+
+private func isSummary(_ item: BoardAccount.Item) -> Bool {
+    if case .update(_, _, _, _, _, true) = item { true } else { false }
+}
+
+@Suite struct BoardAccountSummaryTests {
+    @Test("archives what it covers: updates, thread lines and his messages are only in the open fold, in order under their days") func archives() {
+        let list = summed(lines: true, earlier: true)
+        #expect(plain(list) == [
+            "head",
+            "update Arrived while it wrote.",
+            "said Outbox: Sending.",
+            "rule",
+            "earlier",
+            "update The sync fix landed.",
+            "said Inbox: Writing tests.",
+            "you Keep going.",
+            "update Two threads are done.",
+            "update Offline reading is done.",
+            "day Yesterday",
+            "update Started the six threads.",
+        ])
+        // The fold under the rule says it holds what was seen.
+        #expect(earlierOf(list) == .earlier(open: true, seen: true))
+        // Folded, none of it is drawn; his message is newer than his last look, yet archived it is not above the rule.
+        #expect(plain(summed(lines: true)) == ["head", "update Arrived while it wrote.", "said Outbox: Sending.", "rule", "earlier"])
+        // The older summary stands among the updates it once covered, and says what it is; the others say nothing.
+        let summaries = list.filter(isSummary)
+        #expect(read(summaries) == ["seen Two threads are done."])
+    }
+
+    @Test("an archived update reads seen in the fold, whatever mark the visit draws from") func archivedReadsSeen() {
+        let rows = read(summed(earlier: true)).filter { $0.hasPrefix("NEW ") || $0.hasPrefix("seen ") }
+        #expect(rows == ["NEW Arrived while it wrote.", "seen The sync fix landed.", "seen Two threads are done.", "seen Offline reading is done.", "seen Started the six threads."])
+    }
+
+    @Test("at rest with nothing unseen keeps nothing archived in view, and the fold line stands") func atRest() {
+        let caught = FeedSeen(at: SUM, lookedAt: NOW)
+        let rest = summed(seen: caught, lines: true)
+        #expect(read(rest) == ["head", "seen Arrived while it wrote.", "said Outbox: Sending.", "earlier"])
+        #expect(earlierOf(rest) == .earlier(open: false, seen: false))
+        #expect(rule(rest) == nil)
+        // Lines off: the one update after the summary's edge, then the fold, though `seenShown` would keep three.
+        #expect(read(summed(seen: caught)) == ["head", "seen Arrived while it wrote.", "earlier"])
+        // Opened, the archive is behind it in its place.
+        #expect(Array(plain(summed(seen: caught, earlier: true)).dropFirst(3)) == ["update The sync fix landed.", "you Keep going.", "update Two threads are done.", "update Offline reading is done.", "day Yesterday", "update Started the six threads."])
+    }
+
+    @Test("with the visit's mark older than its edge, nothing archived reads unseen above the rule nor counts toward Summarize") func olderMark() {
+        let list = summed()
+        let end = list.firstIndex { if case .rule = $0 { true } else { false } } ?? 0
+        // Above the rule only the update that came after the edge, and it alone reads unseen there.
+        #expect(read(Array(list[..<end])) == ["head", "NEW Arrived while it wrote."])
+        // The head's and that one: two unseen, so no Summarize, though the mark leaves six unseen without the archive.
+        #expect(press(list)?.summarize == false)
+        #expect(press(summed(summary: nil))?.summarize == true)
+        // The rule's time is said of the oldest unseen update that is not archived: a look before it still names it.
+        #expect(rule(summed(seen: FeedSeen(at: SEEN.at, lookedAt: at(6, 20))))?.lookedAt == at(6, 20))
+    }
+
+    @Test("an update later than the edge, which came while the master wrote, stays out of the archive") func afterTheEdge() {
+        let list = summed(seen: FeedSeen(at: SUM, lookedAt: NOW))
+        #expect(read(list).contains("seen Arrived while it wrote."))
+        // Unseen, it stands above the rule.
+        #expect(read(summed(seen: FeedSeen(at: SEEN.at, lookedAt: SEEN.lookedAt, also: [SUM]))) == ["head", "NEW Arrived while it wrote.", "rule", "earlier"])
+    }
+
+    @Test("offers Summarize at more than two unseen, the head's counted: not at two, at three") func offered() {
+        let head = update(HEAD, "head")
+        let two = [head, update(at(5, 0), "One.")]
+        let three = [head, update(at(5, 0), "One."), update(at(4, 0), "Two.")]
+        #expect(BoardAccount.unseenCount(two, headAt: HEAD, seen: SEEN) == 2)
+        #expect(press(items(entries: two))?.summarize == false)
+        #expect(BoardAccount.unseenCount(three, headAt: HEAD, seen: SEEN) == 3)
+        #expect(press(items(entries: three))?.summarize == true)
+        // The head seen, three others unseen: three still.
+        let four = three + [update(at(3, 0), "Three.")]
+        let headSeen = FeedSeen(at: SEEN.at, lookedAt: SEEN.lookedAt, also: [HEAD])
+        #expect(press(items(entries: four, seen: headSeen))?.summarize == true)
+        #expect(press(items(entries: three, seen: headSeen))?.summarize == false)
+    }
+
+    @Test("keeps Summarize, busy, while the master writes, though fewer are unseen") func busy() {
+        let asking = FeedSummary(through: 0, asking: .init(at: at(7, 0), until: at(7, 10)))
+        let only = [update(HEAD, "head")]
+        #expect(press(items(entries: only, summary: asking)) == Press(summarize: true, summarizing: true))
+        // Not asked: one unseen offers nothing.
+        #expect(press(items(entries: only, summary: FeedSummary(through: 0))) == Press(summarize: false, summarizing: false))
+    }
+
+    // The question: he marks everything seen while the master writes. With nothing unseen and no gap there is no
+    // rule, so neither Summarize nor its busy state is drawn until the summary lands and draws one again.
+    @Test("with nothing unseen while the master writes, draws no rule, so no busy press") func noRuleNoPress() {
+        let asking = FeedSummary(through: 0, asking: .init(at: at(7, 0), until: at(7, 10)))
+        #expect(press(items(seen: CAUGHT, summary: asking)) == nil)
+    }
+
+    @Test("with no summary, or one at 0, changes nothing") func none() {
+        let overs: [(seen: FeedSeen?, lines: Bool, earlier: Bool, hasOlder: Bool, reached: Bool?)] = [
+            (SEEN, false, false, false, nil), (SEEN, false, true, false, nil), (SEEN, true, false, false, nil), (SEEN, true, true, false, nil),
+            (CAUGHT, false, true, false, nil), (CAUGHT, true, false, false, nil), (nil, false, true, false, nil), (SEEN, false, false, true, false),
+        ]
+        for over in overs {
+            let base = items(seen: over.seen, lines: over.lines, earlier: over.earlier, hasOlder: over.hasOlder, reached: over.reached)
+            #expect(items(seen: over.seen, lines: over.lines, earlier: over.earlier, hasOlder: over.hasOlder, reached: over.reached, summary: FeedSummary(through: 0)) == base)
+        }
+        #expect(read(items(summary: FeedSummary(through: 0))) == ["head", "NEW Sync broke; a new thread is fixing it.", "NEW The outbox is done.", "NEW Offline reading is done.", "day Yesterday", "NEW Started the six threads.", "rule", "earlier"])
+    }
+
+    @Test("archives a line at its edge, and not one a millisecond after it") func edge() {
+        let entries = [update(HEAD, "head"), update(at(5, 0), "At the edge.")]
+        #expect(read(items(entries: entries, summary: FeedSummary(through: at(5, 0)))) == ["head", "rule", "earlier"])
+        #expect(read(items(entries: entries, summary: FeedSummary(through: at(5, 0) - 1))) == ["head", "NEW At the edge.", "rule"])
+    }
+
+    // The timeline's answer can say the edge before the board says the summary that took the head: for that
+    // moment the head still shows an update the summary covers.
+    @Test("a head the summary covers is seen: it draws no rule by itself and counts toward no Summarize") func archivedHead() {
+        let entries = [update(HEAD, "head"), update(at(5, 0), "One."), update(at(4, 0), "Two.")]
+        #expect(press(items(entries: entries))?.summarize == true)
+        let covered = items(entries: entries, summary: FeedSummary(through: HEAD))
+        #expect(read(covered) == ["head", "earlier"])
+        #expect(!BoardAccount.headUnseen(at: HEAD, seen: SEEN, summary: FeedSummary(through: HEAD)))
+        #expect(BoardAccount.headUnseen(at: HEAD, seen: SEEN, summary: FeedSummary(through: HEAD - 1)))
+        #expect(BoardAccount.headUnseen(at: HEAD, seen: SEEN, summary: nil))
+        #expect(!BoardAccount.headUnseen(at: HEAD, seen: nil, summary: nil))
+        #expect(!BoardAccount.headUnseen(at: nil, seen: SEEN, summary: nil))
+        // Two newer updates over a covered head offer nothing: two unseen, not three.
+        let newer = [update(HEAD, "head"), update(at(7, 0), "Newer."), update(at(6, 58), "New.")]
+        #expect(press(items(entries: newer, summary: FeedSummary(through: HEAD)))?.summarize == false)
+    }
+
+    @Test("the head is the newer of the board's status and the timeline's newest update, a summary saying so") func head() {
+        let board = MasterStatus(line: "The sync fix landed.", at: THROUGH, movedAt: at(5, 0), stale: true)
+        // The board first, as nearly always: its own status stands.
+        #expect(BoardAccount.head(board, entries: [update(THROUGH, "The sync fix landed."), update(at(1, 0), "Older.")]) == board)
+        #expect(BoardAccount.head(board, entries: []) == board)
+        #expect(BoardAccount.head(nil, entries: []) == nil)
+        // The timeline first: the summary takes the head, and the update it covers is a row of the history.
+        let head = BoardAccount.head(board, entries: SUMMED)
+        #expect(head == MasterStatus(line: "Four threads landed; sync is fixed and the outbox ships.", at: SUM, movedAt: at(5, 0), stale: false, summary: true))
+        let list = items(entries: SUMMED, headAt: head?.at, headLine: head?.line, earlier: true, summary: FeedSummary(through: THROUGH))
+        #expect(read(list).contains("seen The sync fix landed."))
+        #expect(!read(list).contains { $0.hasSuffix("Four threads landed; sync is fixed and the outbox ships.") })
+        // A plain newer update is no summary; an update of no words is none; a board with no line gives way.
+        #expect(BoardAccount.head(board, entries: [update(SUM, "Newer.")])?.summary == nil)
+        #expect(BoardAccount.head(board, entries: [update(SUM, "  ")]) == board)
+        #expect(BoardAccount.head(MasterStatus(line: "", at: SUM, movedAt: nil, stale: false), entries: [update(at(1, 0), "Only.")])?.line == "Only.")
+    }
+
+    // An older page says the edge too, and the host can read a page's rows a moment before it reads the edge:
+    // the edge can arrive without the summary's own update.
+    @Test("an edge that arrived before its summary: the newest known update is covered, and is a row of the history, not the head") func coveredHead() {
+        let board = MasterStatus(line: "The sync fix landed.", at: THROUGH, movedAt: nil, stale: false)
+        let held = [update(THROUGH, "The sync fix landed."), update(at(1, 0), "Offline reading is done.")]
+        let edge = FeedSummary(through: THROUGH)
+        let known = BoardAccount.head(board, entries: held)
+        #expect(BoardAccount.headCovered(known, summary: edge))
+        #expect(BoardTimeline.lacksSummary(BoardTimeline.Pages(entries: held, before: nil, read: true), through: THROUGH))
+        // The head shows no sentence meanwhile, so the account lists that update where it will stand.
+        #expect(read(items(entries: held, headAt: nil, earlier: true, summary: edge)) == ["head", "earlier", "seen The sync fix landed.", "seen Offline reading is done."])
+        // The summary's own update here: nothing is covered, nothing is lacking.
+        #expect(!BoardAccount.headCovered(BoardAccount.head(board, entries: SUMMED), summary: edge))
+        #expect(!BoardTimeline.lacksSummary(BoardTimeline.Pages(entries: SUMMED, before: nil, read: true), through: THROUGH))
+        // No summary, an edge at 0, a board with no line, pages not yet read: nothing is covered or lacking.
+        #expect(!BoardAccount.headCovered(board, summary: nil))
+        #expect(!BoardAccount.headCovered(board, summary: FeedSummary(through: 0)))
+        #expect(!BoardAccount.headCovered(MasterStatus(line: "", at: THROUGH, movedAt: nil, stale: false), summary: edge))
+        #expect(!BoardAccount.headCovered(nil, summary: edge))
+        #expect(!BoardTimeline.lacksSummary(BoardTimeline.Pages(entries: held, before: nil, read: true), through: 0))
+        #expect(!BoardTimeline.lacksSummary(BoardTimeline.Pages(), through: THROUGH))
+    }
+
+    @Test("the head says a summary in the one word that changes") func headWords() {
+        #expect(MasterBoard.updatedWords(ms: 2 * 60_000) == "Updated 2 min ago")
+        #expect(MasterBoard.updatedWords(ms: 2 * 60_000, summary: true) == "Summarized 2 min ago")
     }
 }

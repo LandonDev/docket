@@ -951,8 +951,10 @@ extension MasterBoard {
     /// The head's age, in the board's own words (boardModel.ts `ageWords`): "Updated just now", "Updated 20 min
     /// ago", "Updated 1 hr 10 min ago"; past a day the hours alone, past two the days ("Updated 3 days ago"), since
     /// the minutes of a day-old update say nothing.
-    public static func updatedWords(ms: Int) -> String {
-        "Updated \(agoWords(ms: ms))"
+    /// A summary he asked for says so in the one word that changes ("Summarized 2 min ago", boardParts.tsx
+    /// `StatusAge`): it stands for the updates before it.
+    public static func updatedWords(ms: Int, summary: Bool = false) -> String {
+        "\(summary ? "Summarized" : "Updated") \(agoWords(ms: ms))"
     }
 
     /// An age in the board's own words: "just now", "20 min ago", "1 hr 10 min ago", "3 days ago". The head's age

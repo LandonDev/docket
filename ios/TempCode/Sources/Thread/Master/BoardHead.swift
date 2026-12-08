@@ -86,7 +86,7 @@ struct BoardHead<Menu: View>: View {
                 // Its whole height, whatever the page has left: a squeezed sentence would end in an ellipsis.
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(unseen ? "\(BoardAccount.unseenLabel). \(line)" : line)
+                .accessibilityLabel("\(unseen ? "\(BoardAccount.unseenLabel). " : "")\(summary ? "\(BoardAccount.summaryWord). " : "")\(line)")
                 .accessibilityIdentifier("board-status")
                 // Each update is a sentence of its own: a new one comes in on the row's entrance.
                 .id(status?.at)
@@ -97,16 +97,20 @@ struct BoardHead<Menu: View>: View {
         }
     }
 
+    /// The update is a summary he asked for (`MasterStatus.summary`): it stands for the updates before it.
+    private var summary: Bool { status?.summary == true }
+
     /// The head's second line: the finish, then the update's age, and at the line's end the way to what he has
     /// not seen and the batch's menu. The finish is never cut. Beside a finish that says more than a time (a
     /// slip, a reason) the age gives way; where the press does not fit beside the finish it takes a short line of
-    /// its own under it, the menu staying on the finish's line.
+    /// its own under it, the menu staying on the finish's line. A summary's age never gives way: "Summarized 2
+    /// min ago" is its one mark in the head, so it takes that short line when the finish's has no room for it.
     private func facts(now: Int) -> some View {
         let finish = failed ? nil : MasterBoard.headFinish(eta, now: now)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: MasterLayout.headGap) {
                 finishText(finish)
-                if !says(finish) { age(now: now) }
+                if summary || !says(finish) { age(now: now) }
                 Spacer(minLength: MasterLayout.headGap)
                 press()
                 tucked
@@ -117,7 +121,14 @@ struct BoardHead<Menu: View>: View {
                     Spacer(minLength: MasterLayout.headGap)
                     tucked
                 }
-                press()
+                if summary {
+                    HStack(spacing: MasterLayout.headGap) {
+                        age(now: now)
+                        press()
+                    }
+                } else {
+                    press()
+                }
             }
             // On a narrow page the finish and its press can each wrap. A fixed-width press would push the whole head
             // past the edge of its list row. The menu stays on the finish's line.
@@ -127,9 +138,10 @@ struct BoardHead<Menu: View>: View {
                     Spacer(minLength: MasterLayout.headGap)
                     tucked
                 }
+                if summary { age(now: now, wraps: true) }
                 if onShowUnseen != nil {
                     press(wraps: true)
-                } else if !says(finish) {
+                } else if !summary, !says(finish) {
                     age(now: now, wraps: true)
                 }
             }
@@ -215,7 +227,7 @@ struct BoardHead<Menu: View>: View {
     @ViewBuilder
     private func age(now: Int, wraps: Bool = false) -> some View {
         if let status, !failed, !status.line.isEmpty {
-            Text(MasterBoard.updatedWords(ms: now - status.at))
+            Text(MasterBoard.updatedWords(ms: now - status.at, summary: summary))
                 .textStep(.stamp)
                 .lineLimit(wraps ? nil : 1)
                 .multilineTextAlignment(.leading)

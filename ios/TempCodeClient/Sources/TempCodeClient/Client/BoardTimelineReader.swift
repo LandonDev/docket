@@ -12,7 +12,8 @@ import TempCodeContract
 /// and the head again as the batch moves. One read at a time: a head read
 /// asked for while another is out (a head's or an older page's) runs once it
 /// ends. Each page's word on what he has seen goes to `onSeen` (the client's
-/// board keeps it).
+/// board keeps it), and its word on Summarize is held here (`summary`): what
+/// a summary has archived, and whether one is being written.
 @MainActor @Observable
 public final class BoardTimelineReader {
     public private(set) var pages = BoardTimeline.Pages()
@@ -25,6 +26,21 @@ public final class BoardTimelineReader {
     /// The newest update the timeline has confirmed: the head's time as it stood when the last read of the newest
     /// page that answered was asked. The head shows an update the moment it is posted, ahead of any read.
     public private(set) var confirmedThrough = 0
+    /// What Summarize has archived and whether a summary is being written, as the host last said; nil before it
+    /// said, and on a host that has no Summarize (`SummaryHold`).
+    public private(set) var summary: FeedSummary?
+    /// The order for a summary is with the host, not yet answered: the press is busy from his touch.
+    public private(set) var ordering = false
+    /// What each answer means for that word.
+    @ObservationIgnored private var hold = SummaryHold()
+    /// The read that follows the end of the host's wait for a summary.
+    @ObservationIgnored private var askTask: Task<Void, Never>?
+    /// The archive's edge whose summary a read of the newest page has been asked for (`chase`): once an edge.
+    @ObservationIgnored private var chased = 0
+    /// How the read after the host's wait waits its milliseconds out: the clock's own sleep; a test's own.
+    @ObservationIgnored var askWait: (Int) async -> Void = { try? await Task.sleep(for: .milliseconds($0)) }
+    /// The presses waiting to hear what became of them.
+    @ObservationIgnored private var waiters: [(press: SummaryHold.Press, tell: CheckedContinuation<Bool, Never>)] = []
     /// A head read was asked for while a read was out.
     @ObservationIgnored private var again = false
     /// The mark the board draws its split from (a visit's, Rendering/FeedSeen.swift): the reads reach back to it too.
@@ -60,9 +76,74 @@ public final class BoardTimelineReader {
 
     /// One page from the host; its word on what he has seen is the client's to keep.
     private func page(_ client: EnvironmentClient, _ masterId: String, before: Int? = nil) async throws -> BatchTimeline {
+        let pressed = hold.presses
         let page = try await client.timeline(masterId, before: before)
         client.takeSeen(masterId, page.seen)
+        // A read that was out when he pressed says what stood before the press.
+        took(page.summary, stale: pressed != hold.presses, client, masterId)
         return page
+    }
+
+    /// The host's word on Summarize, from a page or from the press's own answer (`SummaryHold.take`): the newest
+    /// answer stands, the read after the host's wait is set or dropped, and a press that is decided hears so.
+    private func took(_ next: FeedSummary?, stale: Bool = false, _ client: EnvironmentClient, _ masterId: String) {
+        let wake = hold.take(next, stale: stale, armed: askTask != nil, now: Int(Date().timeIntervalSince1970 * 1000))
+        if summary != hold.summary { summary = hold.summary }
+        switch wake {
+        case .keep:
+            break
+        case .drop:
+            askTask?.cancel()
+            askTask = nil
+        case .after(let ms):
+            askTask?.cancel()
+            askTask = Task { [weak self, weak client] in
+                await self?.askWait(ms)
+                guard !Task.isCancelled, let self, let client else { return }
+                self.askTask = nil
+                // Unless the timeline has left the screen: the read that brings it back says the same.
+                if !self.resting { await self.refresh(client, masterId: masterId) }
+            }
+        }
+        // A press hears once: when the summary has landed, or the host's wait ended with none.
+        let decided = waiters.compactMap { waiter in hold.outcome(of: waiter.press).map { (waiter.tell, $0) } }
+        guard !decided.isEmpty else { return }
+        waiters.removeAll { hold.outcome(of: $0.press) != nil }
+        for (tell, written) in decided { tell.resume(returning: written) }
+    }
+
+    /// The edge moved and the summary that moved it is not among the pages held (`BoardTimeline.lacksSummary`):
+    /// the newest page is read again, by the read that is running, once an edge.
+    private func chase() {
+        guard let through = summary?.through, through > chased else { return }
+        chased = through
+        if BoardTimeline.lacksSummary(pages, through: through) { again = true }
+    }
+
+    /// His press on Summarize (useTimeline.ts `summarize`). Throws the host's refusal in his words. Else true
+    /// once the summary has landed (the archive's edge moved), false when the host's wait ended with none, so
+    /// the caller can say that nothing was archived; that can be minutes later, and `ordering` says when the
+    /// host has taken the order. Nil for a press while another's order is still going out.
+    public func summarize(_ client: EnvironmentClient, masterId: String) async throws -> Bool? {
+        guard !ordering else { return nil }
+        ordering = true
+        // The edge as it stands at the press: a read that lands while the order is out may move it, and that
+        // landing is then this press's to hear of.
+        let held = summary?.through ?? 0
+        let answer: FeedSummary
+        do {
+            answer = try await client.summarize(masterId)
+        } catch {
+            ordering = false
+            throw error
+        }
+        ordering = false
+        // Judged against the order the host took, not against whatever edge this phone happened to hold.
+        let press = hold.press(held: held, answer: answer)
+        hold.pressed()
+        took(answer, client, masterId)
+        if let written = hold.outcome(of: press) { return written }
+        return await withCheckedContinuation { waiters.append((press: press, tell: $0)) }
     }
 
     /// The time of the update the board's head shows now, as this client holds it; nil with none.
@@ -109,6 +190,7 @@ public final class BoardTimelineReader {
         let messages = self.messages
         do {
             pages = BoardTimeline.withHead(pages, try await page(client, masterId))
+            chase()
             failed = false
             if head > confirmedThrough { confirmedThrough = head }
         } catch {
@@ -124,6 +206,7 @@ public final class BoardTimelineReader {
               let before = pages.before {
             guard let older = try? await page(client, masterId, before: before) else { break }
             pages = BoardTimeline.withOlder(pages, older)
+            chase()
             asked += 1
         }
         // Caught up: the newest page and every older one this read went on to are laid in. A debt made while it
@@ -149,6 +232,7 @@ public final class BoardTimelineReader {
                 || BoardTimeline.wantsMore(pages, lines: BoardTimeline.accountLines(pages.entries, messages: messages) - from, asked: asked, fill: BoardTimeline.earlierLines) {
             do {
                 pages = BoardTimeline.withOlder(pages, try await page(client, masterId, before: before))
+                chase()
             } catch {
                 // What arrived stays; with none of it the press failed.
                 if asked == 0 { olderFailed = true }
