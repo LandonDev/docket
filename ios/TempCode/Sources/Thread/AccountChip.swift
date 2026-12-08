@@ -5,7 +5,7 @@ import TempCodeContract
 /// The account a thread spends from, in the header's subtitle: a dot in the
 /// account's colour and its short name in medium (a Meta key's own name), or
 /// "Auto" in regular. Tap opens the menu sheet (AccountMenu.swift). Nothing
-/// renders for a provider the gateway does not route. docs/IOS-DESIGN.md
+/// renders for a provider whose threads name no account. docs/IOS-DESIGN.md
 /// "The account chip and menu".
 struct AccountChip: View {
     let client: EnvironmentClient
@@ -15,44 +15,51 @@ struct AccountChip: View {
     static let hitOutset: CGFloat = 8
 
     var body: some View {
-        if let scope = AccountScope.of(session, projects: client.projects, workspaces: client.workspaces, catalog: client.catalog) {
-            let accounts = client.accounts.snapshot.map { scope.provider.accounts(in: $0) }
-            let label = AccountName.chipLabel(scope: scope, accounts: accounts)
-            Button { open = true } label: {
-                HStack(spacing: TranscriptMetrics.wordGap) {
-                    if let label {
-                        Circle()
-                            .fill(AccountColor.of(scope.shown, in: accounts))
-                            .frame(width: Layout.dotSize, height: Layout.dotSize)
-                    }
-                    Text(label ?? "Auto")
-                        .transcriptType(TranscriptType.detail, weight: label == nil ? .regular : .medium)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+        Group {
+            if let scope = client.accountScope(session) {
+                chip(scope)
+            }
+        }
+        .task(id: client.status.transport) {
+            guard client.status.transport == .open else { return }
+            // The catalog names a Meta row, whose accounts are Meta's keys; the
+            // snapshot names the harnesses with logins of their own.
+            async let catalog = client.loadCatalog()
+            await client.loadAccounts()
+            _ = await catalog
+        }
+    }
+
+    private func chip(_ scope: AccountScope) -> some View {
+        let accounts = client.providerAccounts(scope)
+        let label = AccountName.chipLabel(scope: scope, accounts: accounts)
+        return Button { open = true } label: {
+            HStack(spacing: TranscriptMetrics.wordGap) {
+                if let label {
+                    Circle()
+                        .fill(AccountColor.of(scope.shown, in: accounts))
+                        .frame(width: Layout.dotSize, height: Layout.dotSize)
                 }
-                // The header's bar sets the height; the touch reaches 44 pt both ways around the words.
-                .padding(.horizontal, TranscriptMetrics.wordGap)
-                .frame(minWidth: Layout.rowHeight)
-                .touchOutset(top: AccountChip.hitOutset, bottom: AccountChip.hitOutset)
+                Text(label ?? "Auto")
+                    .transcriptType(TranscriptType.detail, weight: label == nil ? .regular : .medium)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .buttonStyle(.pressableStatic)
-            .accessibilityLabel("Account: \(label ?? "Auto")")
-            .accessibilityHint(scope.sourceLine ?? "")
-            .task(id: client.status.transport) {
-                guard client.status.transport == .open else { return }
-                // The catalog names a Meta row, whose accounts are Meta's keys.
-                async let catalog = client.loadCatalog()
-                await client.loadAccounts()
-                _ = await catalog
-            }
-            .onAppear {
-                #if DEBUG
-                if TestHooks.open == "account" { open = true }
-                #endif
-            }
-            .sheet(isPresented: $open) {
-                AccountMenu(client: client, session: session)
-            }
+            // The header's bar sets the height; the touch reaches 44 pt both ways around the words.
+            .padding(.horizontal, TranscriptMetrics.wordGap)
+            .frame(minWidth: Layout.rowHeight)
+            .touchOutset(top: AccountChip.hitOutset, bottom: AccountChip.hitOutset)
+        }
+        .buttonStyle(.pressableStatic)
+        .accessibilityLabel("Account: \(label ?? "Auto")")
+        .accessibilityHint(scope.sourceLine ?? "")
+        .onAppear {
+            #if DEBUG
+            if TestHooks.open == "account" { open = true }
+            #endif
+        }
+        .sheet(isPresented: $open) {
+            AccountMenu(client: client, session: session)
         }
     }
 }

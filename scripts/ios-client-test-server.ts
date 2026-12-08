@@ -1374,7 +1374,17 @@ const seededAccounts: AccountsSnapshot = {
       profiles: [{ name: META_KEY, color: '#0866ff', createdAt: Date.now() - 2 * 24 * hour, active: false, static: true, kind: 'key' }],
       reports: [{ profileName: META_KEY, windows: [], note: 'pay as you go' }]
     },
-    muse: { pinned: null, profiles: [], reports: [], owner: null }
+    muse: { pinned: null, profiles: [], reports: [], owner: null },
+    // Antigravity logins are host-local: one signed in here, one on the second host. The phone lists only this host's.
+    antigravity: {
+      pinned: null,
+      owner: null,
+      profiles: [
+        { name: `agy-1@${server.environmentId}`, nickname: 'studio', color: '#4285f4', createdAt: Date.now() - 3 * 24 * hour, active: true, host: server.environmentId },
+        { name: `agy-1@${second.environmentId}`, nickname: 'second host', color: '#34a853', createdAt: Date.now() - 3 * 24 * hour, active: true, host: second.environmentId }
+      ],
+      reports: [{ profileName: `agy-1@${server.environmentId}`, windows: [{ label: '5h', usedPercent: 20, resetsAt: Date.now() + 2 * hour, periodMs: 5 * hour }, { label: 'weekly', usedPercent: 35, resetsAt: Date.now() + 4 * 24 * hour, periodMs: 7 * 24 * hour }] }]
+    }
   }
 }
 // The service has no vault here: hold the seeded snapshot in place of its rebuild (the poll would empty it).
@@ -2103,6 +2113,12 @@ export const THREAD_META = 'ios-meta'
 await make(THREAD_META, { projectId: project.id, threadType: 'chat', title: 'On Muse Wonder', model: 'muse-wonder-1.0' })
 say(THREAD_META, 'Which account is this?', 'The build key.')
 server.registry.setAccount(THREAD_META, META_KEY)
+
+// An Antigravity thread on this host's login (no driver runs under this server; the thread is only read).
+export const THREAD_ANTIGRAVITY = 'ios-antigravity'
+await make(THREAD_ANTIGRAVITY, { projectId: project.id, threadType: 'chat', title: 'On Antigravity', provider: 'antigravity', model: 'gemini-3.5-pro' })
+say(THREAD_ANTIGRAVITY, 'Which account is this?', 'The studio login.')
+server.registry.setAccount(THREAD_ANTIGRAVITY, `agy-1@${server.environmentId}`)
 
 // A note for notes.search ("fixtureNeedle"), beside the file of the same word on both hosts.
 export const SEARCH_NOTE = 'ios-search-note'

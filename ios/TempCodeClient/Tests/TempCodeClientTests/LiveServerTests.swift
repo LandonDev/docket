@@ -560,14 +560,14 @@ struct AccountsLiveTests {
         await socket.start()
         #expect(await LiveServer.until { await socket.status.transport == .open })
         let snapshot = try await socket.request(Methods.AccountsList.self, NoParams())
-        let claude = snapshot.providers.claude
+        let claude = try #require(snapshot.providers["claude"])
         #expect(claude.profiles.map(\.name) == ["work@example.com", "spare@example.com"])
         #expect(claude.profiles.first?.nickname == "work")
         #expect(claude.profiles.first?.color == "#5b8def")
         #expect(claude.reports.map(\.profileName) == ["work@example.com", "spare@example.com"])
         #expect(claude.headroom?["work@example.com"]?.room == 0.8)
         #expect(claude.headroom?["spare@example.com"]?.room == 0.1)
-        #expect(snapshot.providers.codex.profiles.isEmpty)
+        #expect(snapshot.providers["codex"]?.profiles.isEmpty == true)
         await socket.stop()
     }
 
@@ -595,7 +595,7 @@ struct AccountsLiveTests {
         let scope = try #require(AccountScope.of(meta, projects: client.projects, workspaces: client.workspaces, catalog: catalog))
         #expect(scope.provider == .meta)
         let snapshot = try #require(client.accounts.snapshot)
-        let keys = scope.provider.accounts(in: snapshot)
+        let keys = scope.provider.accounts(in: snapshot, host: client.environment.id)
         #expect(keys.profiles.map(\.name) == ["build-key"])
         #expect(keys.profiles.first?.kind == .key)
         #expect(AccountName.chipLabel(scope: scope, accounts: keys) == "build-key")
@@ -605,15 +605,31 @@ struct AccountsLiveTests {
         await client.stop()
     }
 
+    @Test func `an Antigravity thread lists only the logins signed in on its own host`() async throws {
+        let client = try await LiveServer.actingClient()
+        #expect(await LiveServer.until { client.session("ios-antigravity") != nil })
+        await client.loadAccounts(force: true)
+        let thread = try #require(client.session("ios-antigravity"))
+        #expect(thread.provider == .antigravity)
+        let scope = try #require(client.accountScope(thread))
+        #expect(scope.provider.rawValue == "antigravity")
+        #expect(!scope.provider.pinnable)
+        let logins = try #require(client.providerAccounts(scope))
+        #expect(logins.profiles.map(\.name) == ["agy-1@\(client.environment.id)"])
+        #expect(logins.profiles.allSatisfy { $0.host == client.environment.id })
+        #expect(AccountName.chipLabel(scope: scope, accounts: logins) == "studio")
+        await client.stop()
+    }
+
     @Test func `a usage change on the host reaches the phone as an accounts push`() async throws {
         let client = try await LiveServer.actingClient()
         await client.loadAccounts(force: true)
-        #expect(client.accounts.snapshot?.providers.claude.profiles.count == 2)
+        #expect(client.accounts.snapshot?.providers["claude"]?.profiles.count == 2)
         let before = client.accounts.receivedAt
         _ = try await LiveServer.control("/accounts/headroom", ["name": "work@example.com", "usedPercent": 77])
         #expect(await LiveServer.until(3) {
             client.accounts.receivedAt != before
-                && client.accounts.snapshot?.providers.claude.reports.first { $0.profileName == "work@example.com" }?.windows.first { $0.label == "5h" }?.usedPercent == 77
+                && client.accounts.snapshot?.providers["claude"]?.reports.first { $0.profileName == "work@example.com" }?.windows.first { $0.label == "5h" }?.usedPercent == 77
         })
         _ = try await LiveServer.control("/accounts/headroom", ["name": "work@example.com", "usedPercent": 12])
         await client.stop()

@@ -31,7 +31,7 @@ struct AccountMenu: View {
         let live = client.session(session.id) ?? session
         NavigationStack {
             Group {
-                if let scope = AccountScope.of(live, projects: client.projects, workspaces: client.workspaces, catalog: client.catalog) {
+                if let scope = client.accountScope(live) {
                     content(scope: scope, session: live)
                 } else {
                     Text("This thread's provider has no accounts here.")
@@ -59,8 +59,8 @@ struct AccountMenu: View {
 
     private func content(scope: AccountScope, session: SessionMeta) -> some View {
         let (project, workspace) = AccountScope.context(of: session, projects: client.projects, workspaces: client.workspaces)
-        let scopes = AccountMenuModel.scopes(session: session, project: project, workspace: workspace)
-        let accounts = client.accounts.snapshot.map { scope.provider.accounts(in: $0) }
+        let scopes = AccountMenuModel.scopes(session: session, project: project, workspace: workspace, provider: scope.provider)
+        let accounts = client.providerAccounts(scope)
         let pinOnScreen = pinned(scopeKind, provider: scope.provider, project: project, workspace: workspace)
         return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
@@ -120,7 +120,7 @@ struct AccountMenu: View {
         return block.text(now: Date().timeIntervalSince1970 * 1000)
     }
 
-    private func pinned(_ kind: AccountScopeKind, provider: RoutedProvider, project: ProjectMeta?, workspace: WorkspaceMeta?) -> String? {
+    private func pinned(_ kind: AccountScopeKind, provider: PickedProvider, project: ProjectMeta?, workspace: WorkspaceMeta?) -> String? {
         switch kind {
         case .thread: return nil
         case .project: return project?.accountPins?[provider.rawValue]
@@ -130,7 +130,7 @@ struct AccountMenu: View {
 
     /// Pin `name` (nil = Automatic) at the scope on screen: the check moves at
     /// once and comes back with the reason if the host says no.
-    private func choose(_ name: String?, provider: RoutedProvider, project: ProjectMeta?, workspace: WorkspaceMeta?) {
+    private func choose(_ name: String?, provider: PickedProvider, project: ProjectMeta?, workspace: WorkspaceMeta?) {
         if let block = client.pinBlock {
             say(block.text(now: Date().timeIntervalSince1970 * 1000), tone: .secondary)
             return

@@ -229,12 +229,23 @@ struct DecoderRulesTests {
          "headroom":{"work@example.com":{"room":0.8,"ratePerMin":12,"seenAt":1760000000000},"spare@example.com":{"room":0.1,"throttledUntil":1760000600000,"ratePerMin":0,"seenAt":1759999000000}}},
          "codex":{"pinned":null,"profiles":[],"reports":[]},"cursor":{"pinned":null,"profiles":[],"reports":[]},"muse":{"pinned":null,"profiles":[],"reports":[]}}}
         """)
-        let claude = snapshot.providers.claude
+        let claude = try #require(snapshot.providers["claude"])
         #expect(claude.profiles.count == 2)
         #expect(claude.headroom?["work@example.com"]?.room == 0.8)
         #expect(claude.headroom?["spare@example.com"]?.throttledUntil == 1760000600000)
         #expect(claude.reports.first?.windows.first?.usedPercent == 40)
-        #expect(snapshot.providers.codex.profiles.isEmpty)
+        #expect(snapshot.providers["codex"]?.profiles.isEmpty == true)
+    }
+
+    @Test func accountsSnapshotKeepsAnyProviderAndAHostLocalLogin() throws {
+        let snapshot = try roundTrip(AccountsSnapshot.self, """
+        {"updatedAt":1760000000000,"providers":{"claude":{"pinned":null,"profiles":[],"reports":[]},
+         "antigravity":{"pinned":null,"profiles":[{"name":"agy-1@env_a","active":true,"host":"env_a"}],"reports":[]},
+         "next":{"pinned":null,"profiles":[],"reports":[]}}}
+        """)
+        #expect(Set(snapshot.providers.keys) == ["claude", "antigravity", "next"])
+        #expect(snapshot.providers["antigravity"]?.profiles.first?.host == "env_a")
+        #expect(snapshot.providers["claude"]?.profiles.isEmpty == true)
     }
 
     @Test func hostDevicesReport() throws {

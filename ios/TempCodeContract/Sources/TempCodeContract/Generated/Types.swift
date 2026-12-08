@@ -2070,8 +2070,9 @@ public struct AccountProfile: Codable, Hashable, Sendable {
     public let duplicate: Bool?
     public let `static`: Bool?
     public let kind: Kind?
+    public let host: String?
 
-    public init(name: String, email: String? = nil, nickname: String? = nil, color: String? = nil, active: Bool, duplicate: Bool? = nil, `static`: Bool? = nil, kind: Kind? = nil) {
+    public init(name: String, email: String? = nil, nickname: String? = nil, color: String? = nil, active: Bool, duplicate: Bool? = nil, `static`: Bool? = nil, kind: Kind? = nil, host: String? = nil) {
         self.name = name
         self.email = email
         self.nickname = nickname
@@ -2080,6 +2081,7 @@ public struct AccountProfile: Codable, Hashable, Sendable {
         self.duplicate = duplicate
         self.`static` = `static`
         self.kind = kind
+        self.host = host
     }
 }
 
@@ -2185,26 +2187,10 @@ public struct ProviderAccounts: Codable, Hashable, Sendable {
 }
 
 public struct AccountsSnapshot: Codable, Hashable, Sendable {
-    public struct Providers: Codable, Hashable, Sendable {
-        public let claude: ProviderAccounts
-        public let codex: ProviderAccounts
-        public let cursor: ProviderAccounts
-        public let meta: ProviderAccounts?
-        public let muse: ProviderAccounts?
-
-        public init(claude: ProviderAccounts, codex: ProviderAccounts, cursor: ProviderAccounts, meta: ProviderAccounts? = nil, muse: ProviderAccounts? = nil) {
-            self.claude = claude
-            self.codex = codex
-            self.cursor = cursor
-            self.meta = meta
-            self.muse = muse
-        }
-    }
-
     public let updatedAt: Int
-    public let providers: Providers
+    public let providers: [String: ProviderAccounts]
 
-    public init(updatedAt: Int, providers: Providers) {
+    public init(updatedAt: Int, providers: [String: ProviderAccounts]) {
         self.updatedAt = updatedAt
         self.providers = providers
     }

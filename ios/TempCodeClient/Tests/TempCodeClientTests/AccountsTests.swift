@@ -9,6 +9,8 @@ import TempCodeContract
 
 private let hour = 3_600_000
 private let now = 1_700_000_000_000
+/// The host the thread runs on (`PairedEnvironment.id`).
+private let host = "env_test"
 
 private func session(_ id: String = "s1", provider: ProviderId = .claude, model: String = "claude-fable-5-1", account: String? = nil, projectId: String? = "p1", workspaceId: String? = nil, status: SessionStatus = .idle, failure: Failure? = nil) -> SessionMeta {
     SessionMeta(id: id, parentId: nil, projectId: projectId, workspaceId: workspaceId, threadType: .chat, planPath: nil, provider: provider, model: model, reasoning: .low, agentType: .implementer, title: "A thread", cwd: "/tmp/repo", status: status, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, account: account, activity: nil, activityKind: nil, tasks: nil, goal: nil, context: nil, canContinue: nil, failure: failure, treeCanContinue: nil, treeHasLiveWork: nil, treeHasPaused: nil, treeFrozenActiveElapsed: nil, threadRules: nil, createdAt: 1, updatedAt: 2)
@@ -50,7 +52,7 @@ private func claude(profiles: [AccountProfile]? = nil, reports: [UsageReport] = 
 
 private func snapshot(claude accounts: ProviderAccounts = claude(), updatedAt: Int = now) -> AccountsSnapshot {
     let empty = ProviderAccounts(pinned: nil, profiles: [], reports: [], note: nil, headroom: nil)
-    return AccountsSnapshot(updatedAt: updatedAt, providers: .init(claude: accounts, codex: empty, cursor: empty, muse: empty))
+    return AccountsSnapshot(updatedAt: updatedAt, providers: ["claude": accounts, "codex": empty, "cursor": empty, "muse": empty])
 }
 
 @Suite struct AccountScopeTests {
@@ -288,9 +290,9 @@ private func snapshot(claude accounts: ProviderAccounts = claude(), updatedAt: I
     }
 
     @Test func `the scopes a thread has`() {
-        #expect(AccountMenuModel.scopes(session: session(), project: project(), workspace: workspace()) == [.thread, .project, .workspace])
-        #expect(AccountMenuModel.scopes(session: session(projectId: nil, workspaceId: "w1"), project: nil, workspace: workspace()) == [.thread, .workspace])
-        #expect(AccountMenuModel.scopes(session: session(projectId: nil), project: nil, workspace: nil) == [.thread])
+        #expect(AccountMenuModel.scopes(session: session(), project: project(), workspace: workspace(), provider: .claude) == [.thread, .project, .workspace])
+        #expect(AccountMenuModel.scopes(session: session(projectId: nil, workspaceId: "w1"), project: nil, workspace: workspace(), provider: .claude) == [.thread, .workspace])
+        #expect(AccountMenuModel.scopes(session: session(projectId: nil), project: nil, workspace: nil, provider: .claude) == [.thread])
         #expect(AccountScopeKind.project.title == "Project")
         #expect(AccountScopeKind.thread.title == "This thread")
     }
@@ -364,7 +366,7 @@ private final class AccountsRig {
         #expect(held.snapshot == nil)
         #expect(held.isStale(now: now))
         held.apply(snapshot(), now: now)
-        #expect(held.snapshot?.providers.claude.profiles.count == 2)
+        #expect(held.snapshot?.providers["claude"]?.profiles.count == 2)
         #expect(held.receivedAt == now)
         #expect(!held.isStale(now: now + 29_000))
         #expect(held.isStale(now: now + 30_001))
@@ -375,7 +377,7 @@ private final class AccountsRig {
         let fake = try await rig.open()
         fake.deliver(json(ServerPush.accounts(AccountsPush(snapshot: snapshot()))))
         #expect(await rig.wait { rig.client.accounts.snapshot != nil })
-        #expect(rig.client.accounts.snapshot?.providers.claude.profiles.map(\.name) == [work, spare])
+        #expect(rig.client.accounts.snapshot?.providers["claude"]?.profiles.map(\.name) == [work, spare])
         await rig.client.stop()
     }
 
@@ -582,7 +584,7 @@ private func metaAccounts(expired: Bool? = nil, headroom: [String: AccountHeadro
     }
 
     @Test func `Meta spends no usage windows`() {
-        #expect(HeadroomLook.tiers(provider: .meta, model: wonder).isEmpty)
+        #expect(HeadroomLook.tiers(provider: .meta, model: wonder) == [])
         #expect(HeadroomLook.tiers(provider: .codex, model: "gpt-6.1-sol") == ["5h", "week"])
     }
 
@@ -626,18 +628,18 @@ private func metaAccounts(expired: Bool? = nil, headroom: [String: AccountHeadro
         let accounts = HostAccounts()
         accounts.apply(snapshot, now: now)
         let held = try #require(accounts.snapshot)
-        #expect(held.providers.meta == nil)
-        #expect(RoutedProvider.meta.accounts(in: held).profiles.isEmpty)
+        #expect(held.providers["meta"] == nil)
+        #expect(PickedProvider.meta.accounts(in: held, host: host).profiles.isEmpty)
     }
 
     @Test func `a snapshot with meta carries the key, its kind and its report`() throws {
         let meta = #"{"pinned":null,"profiles":[{"name":"build-key","active":false,"static":true,"kind":"key"}],"reports":[{"profileName":"build-key","windows":[],"note":"pay as you go"}]}"#
         let snapshot = try decode(#""claude":\#(provider),"codex":\#(provider),"cursor":\#(provider),"meta":\#(meta)"#)
-        let accounts = RoutedProvider.meta.accounts(in: snapshot)
+        let accounts = PickedProvider.meta.accounts(in: snapshot, host: host)
         #expect(accounts.profiles.map(\.name) == [metaKey])
         #expect(accounts.profiles.first?.kind == .key)
         #expect(accounts.reports.first?.note == "pay as you go")
-        #expect(RoutedProvider.claude.accounts(in: snapshot).profiles.isEmpty)
+        #expect(PickedProvider.claude.accounts(in: snapshot, host: host).profiles.isEmpty)
     }
 
     @Test func `a Meta pin goes out beside the harness's`() async throws {
@@ -650,5 +652,92 @@ private func metaAccounts(expired: Bool? = nil, headroom: [String: AccountHeadro
         fake.answer(id: request.id, result: "null")
         try await pinning.value
         await rig.client.stop()
+    }
+}
+
+// A harness with logins of its own (Muse Code, Antigravity): picked once the
+// host's snapshot lists it, an Antigravity login only on its own host, and
+// pinned only where the host's pins name the provider (Antigravity G6).
+@MainActor @Suite struct DirectProviderTests {
+    private let muse = PickedProvider(rawValue: "muse")
+    private let antigravity = PickedProvider(rawValue: "antigravity")
+    private let here = "agy-1@env_test"
+    private let there = "agy-1@env_other"
+
+    private func google(_ name: String, host: String) -> AccountProfile {
+        AccountProfile(name: name, nickname: "Google \(host)", active: false, host: host)
+    }
+
+    private func agy() -> ProviderAccounts {
+        ProviderAccounts(
+            pinned: there,
+            profiles: [google(here, host: host), google(there, host: "env_other")],
+            reports: [report(here, [window("5h", used: 30), window("weekly", used: 80)]), report(there, [window("5h", used: 0)])],
+            note: nil,
+            headroom: [here: AccountHeadroom(room: 0.5, ratePerMin: 0, seenAt: nil), there: AccountHeadroom(room: 1, ratePerMin: 0, seenAt: nil)]
+        )
+    }
+
+    private func held(_ extra: [String: ProviderAccounts] = [:]) -> AccountsSnapshot {
+        let snap = snapshot()
+        return AccountsSnapshot(updatedAt: snap.updatedAt, providers: snap.providers.merging(extra) { $1 })
+    }
+
+    @Test func `a harness is picked once the snapshot lists it, Cursor never`() {
+        let none = held()
+        let offered = held(["antigravity": agy()])
+        #expect(PickedProvider(provider: .muse, model: "muse-spark-1.3", catalog: nil, accounts: none) == muse)
+        #expect(PickedProvider(provider: .antigravity, model: "gemini-3-pro", catalog: nil, accounts: none) == nil)
+        #expect(PickedProvider(provider: .antigravity, model: "gemini-3-pro", catalog: nil, accounts: nil) == nil)
+        #expect(PickedProvider(provider: .antigravity, model: "gemini-3-pro", catalog: nil, accounts: offered) == antigravity)
+        #expect(PickedProvider(provider: .cursor, model: "auto", catalog: nil, accounts: offered) == nil)
+        #expect(PickedProvider(provider: .claude, model: "claude-fable-5-1", catalog: nil, accounts: nil) == .claude)
+        let scope = AccountScope.of(session(provider: .antigravity, model: "gemini-3-pro"), projects: [project()], workspaces: [workspace()], catalog: nil, accounts: offered)
+        #expect(scope?.provider == antigravity)
+    }
+
+    @Test func `an Antigravity login shows only on the host it signed in on`() {
+        let accounts = antigravity.accounts(in: held(["antigravity": agy()]), host: host)
+        #expect(accounts.profiles.map(\.name) == [here])
+        #expect(accounts.reports.map(\.profileName) == [here])
+        #expect(accounts.headroom?.keys.sorted() == [here])
+        // The pin named the other host's login: on this host nothing is pinned.
+        #expect(accounts.pinned == nil)
+        #expect(antigravity.accounts(in: held(["antigravity": agy()]), host: "env_other").profiles.map(\.name) == [there])
+        // A login with no host is every host's; an older snapshot has no entry.
+        #expect(PickedProvider.claude.accounts(in: held(), host: host).profiles.map(\.name) == [work, spare])
+        #expect(antigravity.accounts(in: held(), host: host).profiles.isEmpty)
+    }
+
+    @Test func `its bar reads every window the report has`() {
+        #expect(HeadroomLook.tiers(provider: antigravity, model: "gemini-3-pro") == nil)
+        let accounts = antigravity.accounts(in: held(["antigravity": agy()]), host: host)
+        let look = HeadroomLook.of(profile: here, model: "gemini-3-pro", provider: antigravity, accounts: accounts, now: now)
+        #expect(look.fraction == 0.2)
+        #expect(look.tone == .warning)
+        #expect(look.bar)
+    }
+
+    @Test func `it pins only where the host's pins name it`() {
+        #expect(PickedProvider.claude.pinnable)
+        #expect(PickedProvider.codex.pinnable)
+        #expect(PickedProvider.meta.pinnable)
+        #expect(!muse.pinnable)
+        #expect(!antigravity.pinnable)
+        let thread = session(provider: .antigravity, model: "gemini-3-pro")
+        #expect(AccountMenuModel.scopes(session: thread, project: project(), workspace: workspace(), provider: antigravity) == [.thread])
+        #expect(AccountPinsWire.encode(["claude": work, "muse": "m", "meta": metaKey], as: Methods.ProjectSetAccounts.Params.Pins.self)
+            .flatMap { AccountPinsWire.decode($0) } == ["claude": work, "meta": metaKey])
+    }
+
+    @Test func `the client reads the scope and this host's logins off its snapshot`() throws {
+        let rig = try AccountsRig()
+        let thread = session(provider: .antigravity, model: "gemini-3-pro")
+        #expect(rig.client.accountScope(thread) == nil)
+        rig.client.accounts.apply(held(["antigravity": agy()]), now: now)
+        let scope = try #require(rig.client.accountScope(thread))
+        #expect(rig.client.providerAccounts(scope)?.profiles.map(\.name) == [here])
+        let rows = AccountMenuModel.rows(scope: scope, kind: .thread, session: thread, project: nil, workspace: nil, accounts: rig.client.providerAccounts(scope), now: now)
+        #expect(rows.compactMap(\.name) == [here])
     }
 }

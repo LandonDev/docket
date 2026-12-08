@@ -39,13 +39,79 @@ public enum RoutedProvider: String, Sendable, Hashable, CaseIterable {
         }
     }
 
-    /// The provider's accounts; an older host's snapshot has no Meta entry.
-    public func accounts(in snapshot: AccountsSnapshot) -> ProviderAccounts {
-        switch self {
-        case .claude: snapshot.providers.claude
-        case .codex: snapshot.providers.codex
-        case .meta: snapshot.providers.meta ?? ProviderAccounts(pinned: nil, profiles: [], reports: [])
+}
+
+/// The provider a thread's account is picked for (shared/accounts.ts
+/// `pickedProviderOf`), keyed by its id: a routed provider, or a harness
+/// that keeps its own logins (Muse Code, Antigravity) once the host's
+/// snapshot lists accounts for it. The snapshot decides, so the next such
+/// provider needs no edit here.
+public struct PickedProvider: RawRepresentable, Sendable, Hashable {
+    public let rawValue: String
+
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(_ routed: RoutedProvider) { rawValue = routed.rawValue }
+
+    public static let claude = PickedProvider(.claude)
+    public static let codex = PickedProvider(.codex)
+    public static let meta = PickedProvider(.meta)
+
+    /// The gateway's provider when it is one; nil for a harness with its own logins.
+    public var routed: RoutedProvider? { RoutedProvider(rawValue: rawValue) }
+
+    /// Harnesses whose logins the host lists but no thread names (the
+    /// desktop's PICKED_PROVIDERS leaves Cursor out).
+    static let listedOnly: Set<ProviderId> = [.cursor]
+
+    /// A Meta row or a routed harness as `RoutedProvider` reads it; else the
+    /// harness itself when the host's snapshot lists accounts for it.
+    public init?(provider: ProviderId, model: String?, catalog: Catalog?, accounts: AccountsSnapshot?) {
+        if let routed = RoutedProvider(provider: provider, model: model, catalog: catalog) {
+            self.init(routed)
+            return
         }
+        guard !Self.listedOnly.contains(provider), accounts?.providers[provider.rawValue] != nil else { return nil }
+        self.init(rawValue: provider.rawValue)
+    }
+
+    /// The provider's accounts a thread on `host` (its environment id) may
+    /// spend: a login that names a host works only there (an Antigravity
+    /// account stays on the computer that signed in). An older host's
+    /// snapshot may have no entry for the provider at all.
+    public func accounts(in snapshot: AccountsSnapshot, host: String) -> ProviderAccounts {
+        guard let all = snapshot.providers[rawValue] else { return ProviderAccounts(pinned: nil, profiles: [], reports: []) }
+        let profiles = all.profiles.filter { $0.host == nil || $0.host == host }
+        guard profiles.count < all.profiles.count else { return all }
+        let names = Set(profiles.map(\.name))
+        return ProviderAccounts(
+            pinned: all.pinned.flatMap { names.contains($0) ? $0 : nil },
+            profiles: profiles,
+            reports: all.reports.filter { names.contains($0.profileName) },
+            note: all.note,
+            headroom: all.headroom?.filter { names.contains($0.key) }
+        )
+    }
+
+    /// Whether a project or workspace can pin it: the host's `setAccounts`
+    /// pins name the provider (contract-m3a.ts AccountPinsSchema). Read off
+    /// the generated type, so a provider the pins gain is pinnable with no
+    /// edit here; until then its account is picked per thread.
+    public var pinnable: Bool {
+        AccountPinsWire.encode([rawValue: "probe"], as: Methods.ProjectSetAccounts.Params.Pins.self)
+            .flatMap { AccountPinsWire.decode($0) }?[rawValue] != nil
+    }
+}
+
+/// Pins as the generated `setAccounts` params carry them: a JSON round
+/// trip, so every provider the contract's pins name goes to the host and
+/// one they lack is dropped, not sent to be refused.
+enum AccountPinsWire {
+    static func encode<P: Codable>(_ pins: AccountPins, as: P.Type) -> P? {
+        (try? JSONEncoder().encode(pins)).flatMap { try? JSONDecoder().decode(P.self, from: $0) }
+    }
+
+    static func decode<P: Codable>(_ pins: P) -> AccountPins? {
+        (try? JSONEncoder().encode(pins)).flatMap { try? JSONDecoder().decode(AccountPins.self, from: $0) }
     }
 }
 
@@ -81,13 +147,13 @@ public struct AccountScope: Sendable, Hashable {
         }
     }
 
-    public let provider: RoutedProvider
+    public let provider: PickedProvider
     /// The project's pin, else the workspace's, else nil.
     public let inherited: Inherited?
     /// `session.account`: the host's expected or live pick.
     public let current: String?
 
-    public init(provider: RoutedProvider, inherited: Inherited?, current: String?) {
+    public init(provider: PickedProvider, inherited: Inherited?, current: String?) {
         self.provider = provider
         self.inherited = inherited
         self.current = current
@@ -103,11 +169,12 @@ public struct AccountScope: Sendable, Hashable {
         return "From \(inherited.level.rawValue) \(inherited.from)"
     }
 
-    /// nil for a provider the gateway does not route. The provider follows
-    /// the thread's model through the catalog; the workspace is the
-    /// project's, else the session's own.
-    public static func of(_ session: SessionMeta, projects: [ProjectMeta], workspaces: [WorkspaceMeta], catalog: Catalog?) -> AccountScope? {
-        guard let provider = RoutedProvider(provider: session.provider, model: session.model, catalog: catalog) else { return nil }
+    /// nil for a provider whose threads name no account. The provider
+    /// follows the thread's model through the catalog, and a harness with its
+    /// own logins counts once the host's snapshot lists them; the workspace
+    /// is the project's, else the session's own.
+    public static func of(_ session: SessionMeta, projects: [ProjectMeta], workspaces: [WorkspaceMeta], catalog: Catalog?, accounts: AccountsSnapshot? = nil) -> AccountScope? {
+        guard let provider = PickedProvider(provider: session.provider, model: session.model, catalog: catalog, accounts: accounts) else { return nil }
         let (project, workspace) = context(of: session, projects: projects, workspaces: workspaces)
         var inherited: Inherited?
         if let project, let name = project.accountPins?[provider.rawValue] {
@@ -186,7 +253,7 @@ public struct HeadroomLook: Sendable, Hashable {
     public static let warningBelow = 0.25
     public static let destructiveBelow = 0.05
 
-    public static func of(profile: String, model: String?, provider: RoutedProvider, accounts: ProviderAccounts, now: Int) -> HeadroomLook {
+    public static func of(profile: String, model: String?, provider: PickedProvider, accounts: ProviderAccounts, now: Int) -> HeadroomLook {
         let shortName = AccountName.short(profile, in: accounts)
         let report = accounts.reports.first { $0.profileName == profile }
         let headroom = accounts.headroom?[profile]
@@ -209,7 +276,7 @@ public struct HeadroomLook: Sendable, Hashable {
         }
         let labels = tiers(provider: provider, model: model)
         let windows = (report?.windows ?? []).filter { window in
-            (window.resetsAt.map { $0 > now } ?? true) && labels.contains(window.label)
+            (window.resetsAt.map { $0 > now } ?? true) && labels.map { $0.contains(window.label) } ?? true
         }
         guard let tightest = windows.max(by: { $0.usedPercent < $1.usedPercent }) else {
             return HeadroomLook(fraction: 0, tone: .none, stamp: "no usage yet", accessibility: "\(shortName): no usage yet")
@@ -226,16 +293,19 @@ public struct HeadroomLook: Sendable, Hashable {
     /// The window labels a model spends, in the report's own vocabulary
     /// (aliax-core `tiersFor` and `SCOPED_CAPS`): Claude's five-hour and
     /// Weekly windows plus the Fable cap for a Fable model; Codex's 5h and
-    /// week; none for Meta, whose keys are pay as you go.
-    public static func tiers(provider: RoutedProvider, model: String?) -> [String] {
-        switch provider {
-        case .meta:
+    /// week; none for Meta, whose keys are pay as you go. nil for a provider
+    /// with its own logins (Muse Code, Antigravity): every window it reports.
+    public static func tiers(provider: PickedProvider, model: String?) -> [String]? {
+        switch provider.routed {
+        case .meta?:
             return []
-        case .codex:
+        case .codex?:
             return ["5h", "week"]
-        case .claude:
+        case .claude?:
             let fable = model?.range(of: "fable", options: .caseInsensitive) != nil
             return fable ? ["5h", "Weekly", "Fable"] : ["5h", "Weekly"]
+        case nil:
+            return nil
         }
     }
 
@@ -350,9 +420,11 @@ public enum AccountMenuModel {
         return rows
     }
 
-    /// The scopes a thread has: .project with a project, .workspace with a workspace.
-    public static func scopes(session: SessionMeta, project: ProjectMeta?, workspace: WorkspaceMeta?) -> [AccountScopeKind] {
+    /// The scopes a thread has: .project with a project, .workspace with a
+    /// workspace, both only for a provider the host's pins name.
+    public static func scopes(session: SessionMeta, project: ProjectMeta?, workspace: WorkspaceMeta?, provider: PickedProvider) -> [AccountScopeKind] {
         var scopes: [AccountScopeKind] = [.thread]
+        guard provider.pinnable else { return scopes }
         if session.projectId != nil, project != nil { scopes.append(.project) }
         if workspace != nil { scopes.append(.workspace) }
         return scopes
@@ -360,7 +432,7 @@ public enum AccountMenuModel {
 
     /// The pins to send when `name` (nil = Automatic) is chosen for `provider`:
     /// the current pins with that key set or removed.
-    public static func pins(after current: AccountPins?, provider: RoutedProvider, name: String?) -> AccountPins {
+    public static func pins(after current: AccountPins?, provider: PickedProvider, name: String?) -> AccountPins {
         var pins = current ?? [:]
         pins[provider.rawValue] = name
         return pins
@@ -412,6 +484,16 @@ public final class HostAccounts {
 }
 
 extension EnvironmentClient {
+    /// The thread's account scope on this host, read with its catalog and accounts snapshot.
+    public func accountScope(_ session: SessionMeta) -> AccountScope? {
+        AccountScope.of(session, projects: projects, workspaces: workspaces, catalog: catalog, accounts: accounts.snapshot)
+    }
+
+    /// The scope's accounts a thread on this host may spend; nil before the snapshot lands.
+    public func providerAccounts(_ scope: AccountScope) -> ProviderAccounts? {
+        accounts.snapshot.map { scope.provider.accounts(in: $0, host: environment.id) }
+    }
+
     /// `accounts.list` once, unless a fresh snapshot is held; a refused or
     /// failed call leaves the old one.
     public func loadAccounts(force: Bool = false) async {
@@ -432,19 +514,19 @@ extension EnvironmentClient {
     /// Pin `name` (nil = Automatic) for `provider` on the project: the project's
     /// current pins with that key set or removed. The `projects` push then
     /// carries the pin and the rows follow.
-    public func setProjectAccount(_ projectId: String, provider: RoutedProvider, name: String?) async throws {
+    public func setProjectAccount(_ projectId: String, provider: PickedProvider, name: String?) async throws {
         let current = projects.first { $0.id == projectId }?.accountPins
         let pins = AccountMenuModel.pins(after: current, provider: provider, name: name)
         try await pin {
-            try await self.request(Methods.ProjectSetAccounts.self, .init(projectId: projectId, pins: .init(claude: pins["claude"], codex: pins["codex"], meta: pins["meta"])))
+            try await self.request(Methods.ProjectSetAccounts.self, .init(projectId: projectId, pins: AccountPinsWire.encode(pins, as: Methods.ProjectSetAccounts.Params.Pins.self) ?? .init()))
         }
     }
 
-    public func setWorkspaceAccount(_ workspaceId: String, provider: RoutedProvider, name: String?) async throws {
+    public func setWorkspaceAccount(_ workspaceId: String, provider: PickedProvider, name: String?) async throws {
         let current = workspaces.first { $0.id == workspaceId }?.accountPins
         let pins = AccountMenuModel.pins(after: current, provider: provider, name: name)
         try await pin {
-            try await self.request(Methods.WorkspaceSetAccounts.self, .init(workspaceId: workspaceId, pins: .init(claude: pins["claude"], codex: pins["codex"], meta: pins["meta"])))
+            try await self.request(Methods.WorkspaceSetAccounts.self, .init(workspaceId: workspaceId, pins: AccountPinsWire.encode(pins, as: Methods.WorkspaceSetAccounts.Params.Pins.self) ?? .init()))
         }
     }
 

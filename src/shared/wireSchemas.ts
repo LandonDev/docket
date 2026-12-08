@@ -275,7 +275,13 @@ export const AccountProfileSchema = z.object({
   duplicate: z.boolean().optional(),
   static: z.boolean().optional(),
   /** `key` for an API key (Meta): no usage windows, nothing to sign in to. */
-  kind: z.enum(['key']).optional()
+  kind: z.enum(['key']).optional(),
+  /**
+   * The environment id of the one host this login works on (an Antigravity account
+   * stays on the computer that signed in, docs/agents/antigravity.md); absent for an
+   * account any host may use.
+   */
+  host: z.string().optional()
 })
 export const UsageWindowSchema = z.object({
   label: z.string(),
@@ -307,15 +313,12 @@ export const ProviderAccountsSchema = z.object({
 })
 export const AccountsSnapshotSchema = z.object({
   updatedAt: z.number().int(),
-  providers: z.object({
-    claude: ProviderAccountsSchema,
-    codex: ProviderAccountsSchema,
-    cursor: ProviderAccountsSchema,
-    /** Meta Model API keys; optional so an older host's snapshot decodes. */
-    meta: ProviderAccountsSchema.optional(),
-    /** Muse Code logins; optional for the same reason. */
-    muse: ProviderAccountsSchema.optional()
-  })
+  /**
+   * Keyed by provider id (claude, codex, cursor, meta, muse, antigravity, …): the
+   * phone reads any provider the host reports by its name, so a new one needs no
+   * edit there, and an older host's snapshot, with fewer keys, decodes the same.
+   */
+  providers: z.record(z.string(), ProviderAccountsSchema)
 })
 
 export const ModelInfoSchema = z.object({

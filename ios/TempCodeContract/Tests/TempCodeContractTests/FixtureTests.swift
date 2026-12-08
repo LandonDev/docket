@@ -279,13 +279,13 @@ struct FixtureTests {
 
     @Test func accountsCarryAMetaKey() throws {
         let snapshot = try Fixtures.output(Methods.AccountsList.self, "accounts-list")
-        let meta = try #require(snapshot.providers.meta)
+        let meta = try #require(snapshot.providers["meta"])
         let key = try #require(meta.profiles.first)
         #expect(key.kind == .key)
         #expect(key.static == true)
         #expect(meta.reports.first?.windows.isEmpty == true)
         guard case .accounts(let push) = try Fixtures.push("push-accounts") else { throw Fixtures.FixtureError.notAPush("push-accounts") }
-        #expect(push.snapshot.providers.meta?.profiles.map(\.name) == [key.name])
+        #expect(push.snapshot.providers["meta"]?.profiles.map(\.name) == [key.name])
     }
 }
 

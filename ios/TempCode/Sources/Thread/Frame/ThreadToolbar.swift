@@ -94,7 +94,7 @@ struct ThreadMenu: View {
 
     private var block: ActionBlock? { client.operateBlock }
     private var root: Bool { session.parentId == nil }
-    private var routed: Bool { AccountScope.of(session, projects: client.projects, workspaces: client.workspaces, catalog: client.catalog) != nil }
+    private var routed: Bool { client.accountScope(session) != nil }
 
     var body: some View {
         Menu {
@@ -136,14 +136,15 @@ struct ThreadMenu: View {
         .sheet(isPresented: $showResources) { ResourcesSheet(client: client, sessionId: session.id) }
         .sheet(isPresented: $showAccount) { AccountMenu(client: client, session: session) }
         .sheet(isPresented: $showResults) { ResultsSheet(client: client, sessionId: session.id) }
-        .task(id: inShell && routed ? client.status.transport : nil) {
-            // The chip loaded the accounts and the catalog; in the shell the menu row does.
-            guard inShell, routed, client.status.transport == .open else { return }
+        .task(id: inShell ? client.status.transport : nil) {
+            // The chip loads the accounts and the catalog; in the shell the menu
+            // does, since the snapshot is what says a harness has logins to show.
+            guard inShell, client.status.transport == .open else { return }
             async let catalog = client.loadCatalog()
             await client.loadAccounts()
             _ = await catalog
             #if DEBUG
-            if TestHooks.open == "account" { showAccount = true }
+            if TestHooks.open == "account", routed { showAccount = true }
             #endif
         }
         .sheet(item: $archiving) { ArchiveWithResourcesSheet(target: $0) }
