@@ -46,11 +46,11 @@ import {
   readdirSync,
   readlinkSync,
   renameSync,
-  rmSync,
   symlinkSync,
   unlinkSync,
   writeSync
 } from 'node:fs'
+import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /** The parts of the base stamp, in the order a difference is named. */
@@ -113,8 +113,9 @@ export interface CodeBoot {
   failed(): string | null
   /** Null when this boot would run a tree with this manifest, else the plain line why not. */
   refusal(manifest: unknown): string | null
-  /** The complete tree under `<dir>/<commit>` waits for the owner's Restart. Throws the plain line when boot would not run it. */
-  offer(commit: string): void
+  /** The complete tree under `<dir>/<commit>` waits for the owner's Restart. Throws the plain line when boot would not run it.
+   *  `hashed`: the caller has checked every file against the manifest already, off the loop (`brokenEntryAsync`). */
+  offer(commit: string, o?: { hashed?: boolean }): void
   /** The owner pressed Restart: the staged tree runs at the next launch. */
   arm(): void
   /** The app's own window mounted and its server answered it. The tree turns good once this launch
@@ -122,8 +123,9 @@ export interface CodeBoot {
   started(): void
   /** Name no tree: the next launch runs the bundle's code. The switch turned off. */
   forget(): void
-  /** Remove every tree but the running and the offered one; `keep` names other entries to leave. */
-  sweep(keep?: readonly string[]): void
+  /** Remove every tree but the running and the offered one; `keep` names other entries to leave. Off the loop: a tree
+   *  is thousands of files. */
+  sweep(keep?: readonly string[]): Promise<void>
 }
 
 export const CODE_DIR = 'code'
@@ -260,6 +262,26 @@ export function brokenEntry(out: string, manifest: CodeManifest): string | null 
   return null
 }
 
+/** brokenEntry off the loop, for a tree being staged while the app runs: each file read async, a turn of the loop
+ *  every 20 ms. Boot's own check before anything runs stays synchronous. */
+export async function brokenEntryAsync(out: string, manifest: CodeManifest): Promise<string | null> {
+  let at = performance.now()
+  for (const [path, sha] of Object.entries(manifest.entries)) {
+    let got: string | null = null
+    try {
+      got = createHash('sha256').update(await readFile(join(out, path))).digest('hex')
+    } catch {
+      // missing or unreadable: broken
+    }
+    if (got !== sha) return path
+    if (performance.now() - at >= 20) {
+      await new Promise((resolve) => setImmediate(resolve))
+      at = performance.now()
+    }
+  }
+  return null
+}
+
 /** Written whole or not at all: a temp file, flushed, then renamed over the state. */
 export function writeState(dir: string, state: CodeState): void {
   mkdirSync(dir, { recursive: true })
@@ -376,11 +398,12 @@ export function pickCode(input: PickInput): Pick {
 
   const manifestOf = (commit: string): CodeManifest | null => (dir ? parseManifest(readJson(join(dir, commit, MANIFEST_FILE))) : null)
   /** Why boot would not run the tree under `<dir>/<commit>`, or null. */
-  const treeRefusal = (commit: string): string | null => {
+  const treeRefusal = (commit: string, hashed = false): string | null => {
     const manifest = manifestOf(commit)
     if (!manifest || manifest.commit !== commit) return 'no manifest'
     const refusal = manifestRefusal(manifest, bundle)
     if (refusal) return refusal
+    if (hashed) return null
     const broken = brokenEntry(join(dir!, commit, 'out'), manifest)
     return broken ? `${broken} is not the file the manifest names` : null
   }
@@ -472,11 +495,11 @@ export function pickCode(input: PickInput): Pick {
     refusal(manifest) {
       return cannot ? `needs a full release: ${cannot}` : manifestRefusal(manifest, bundle)
     },
-    offer(commit) {
+    offer(commit, o) {
       if (!dir) throw new Error(`needs a full release: ${cannot}`)
       if (passive()) throw new Error('another process holds the staged code')
       if (!SHA1.test(commit)) throw new Error('not a commit')
-      const refusal = treeRefusal(commit)
+      const refusal = treeRefusal(commit, o?.hashed)
       if (refusal) throw new Error(refusal)
       writeState(dir, { ...readState(dir), current: { commit, state: 'staged' }, runner: input.pid })
     },
@@ -499,7 +522,7 @@ export function pickCode(input: PickInput): Pick {
       const state = readState(dir)
       if (state.current) writeState(dir, { ...state, current: undefined, runner: input.pid })
     },
-    sweep(keep = []) {
+    async sweep(keep = []) {
       if (!dir || passive()) return
       const state = readState(dir)
       const spare = new Set<string>([STATE_FILE, ...keep])
@@ -507,14 +530,14 @@ export function pickCode(input: PickInput): Pick {
       if (running) spare.add(running.commit)
       let names: string[] = []
       try {
-        names = readdirSync(dir)
+        names = await readdir(dir)
       } catch {
         return
       }
       for (const name of names) {
         if (spare.has(name)) continue
         try {
-          rmSync(join(dir, name), { recursive: true, force: true })
+          await rm(join(dir, name), { recursive: true, force: true })
         } catch {
           // left for the next sweep
         }

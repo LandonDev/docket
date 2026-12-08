@@ -85,6 +85,8 @@ describe('a memory exchange', () => {
     } finally {
       slow.on = false
       clearInterval(beat)
+      // The block still under way when the work ends has had no beat after it: counted here.
+      longest = Math.max(longest, performance.now() - last)
     }
     expect(slow.calls).toBe(0)
     expect(longest).toBeLessThan(100)

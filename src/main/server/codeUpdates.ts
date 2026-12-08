@@ -1,6 +1,7 @@
-import { execFile, execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, createReadStream, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, rmSync } from 'node:fs'
+import { appendFile, lstat, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { createGunzip } from 'node:zlib'
@@ -20,7 +21,7 @@ import {
   type CodeHost,
   type CodeUpdateStatus
 } from '@shared/codeUpdate'
-import type { CodeBoot } from '../codeChoice'
+import { brokenEntryAsync, type CodeBoot, type CodeManifest } from '../codeChoice'
 import { PACK_MANIFEST, offerHead, type CodeOfferHead } from './codeOffer'
 import type { LinkRequest } from './remote/peerCalls'
 
@@ -97,17 +98,17 @@ export const unpackedBytes = (path: string, limit: number): Promise<number> =>
     source.pipe(gunzip)
   })
 
-/** Remove a folder a pack may have left unreadable: its modes are opened first when the plain remove fails. */
-function remove(path: string): void {
+/** `chmod -R u+rwX` on a tree, in a child the loop does not wait on. */
+const openModes = (path: string): Promise<void> => new Promise((done) => execFile('chmod', ['-R', 'u+rwX', path], { timeout: 120_000 }, () => done()))
+
+/** Remove a folder a pack may have left unreadable: its modes are opened first when the plain remove fails. Off the
+ *  loop: a tree is thousands of files, and this runs on his Mac while he works. */
+async function remove(path: string): Promise<void> {
   try {
-    rmSync(path, { recursive: true, force: true })
+    await rm(path, { recursive: true, force: true })
   } catch {
-    try {
-      execFileSync('chmod', ['-R', 'u+rwX', path], { stdio: 'ignore' })
-    } catch {
-      // nothing to open
-    }
-    rmSync(path, { recursive: true, force: true })
+    await openModes(path)
+    await rm(path, { recursive: true, force: true })
   }
 }
 
@@ -121,17 +122,23 @@ const sha256OfFile = (path: string): Promise<string> =>
   })
 
 /** What an unpacked pack may hold: one `out/` of plain files and folders. The first thing that is not, or null. */
-export function treeProblem(dest: string): string | null {
-  const top = readdirSync(dest)
+export async function treeProblem(dest: string): Promise<string | null> {
+  const top = await readdir(dest)
   if (top.length !== 1 || top[0] !== 'out') return `the pack holds ${top.join(', ') || 'nothing'}, not one out/`
-  const walk = (dir: string): string | null => {
-    for (const name of readdirSync(dir)) {
+  let at = performance.now()
+  const walk = async (dir: string): Promise<string | null> => {
+    for (const name of await readdir(dir)) {
       const path = join(dir, name)
-      const st = lstatSync(path)
+      const st = await lstat(path)
       if (st.isDirectory()) {
-        const inner = walk(path)
+        const inner = await walk(path)
         if (inner) return inner
       } else if (!st.isFile()) return `${path.slice(dest.length + 1)} is not a plain file`
+      // A turn of the loop every 20 ms: an out/ is thousands of files.
+      if (performance.now() - at >= 20) {
+        await new Promise((resolve) => setImmediate(resolve))
+        at = performance.now()
+      }
     }
     return null
   }
@@ -177,7 +184,7 @@ export class CodeUpdates {
       ...(staged ? { offer: { commit: staged.commit, release: staged.release, subject: staged.subject, phase: 'ready' as const } } : {})
     })
     if (boot.fellBack) this.log(`${boot.fellBack.commit.slice(0, 7)} ${boot.fellBack.why}; running the bundle's ${boot.bundle.version}`)
-    boot.sweep([INCOMING_DIR])
+    this.sweep(boot)
   }
 
   /** This app's own window got its first answer from this server. */
@@ -210,7 +217,7 @@ export class CodeUpdates {
       this.deps.setSetting(CODE_UPDATES_SETTING, host ?? CODE_UPDATES_OFF)
       this.deps.boot?.forget()
       this.set({ offer: undefined })
-      this.deps.boot?.sweep([INCOMING_DIR])
+      if (this.deps.boot) this.sweep(this.deps.boot)
     }
     if (host) this.consider(host)
     return this.settings()
@@ -255,9 +262,16 @@ export class CodeUpdates {
       })
   }
 
-  /** The fetch under way, for a test to wait on. */
+  /** The trees being removed now (`boot.sweep`), off the loop. */
+  private sweeping: Promise<void> = Promise.resolve()
+
+  private sweep(boot: CodeBoot): void {
+    this.sweeping = this.sweeping.then(() => boot.sweep([INCOMING_DIR])).catch(() => undefined)
+  }
+
+  /** The fetch under way, and the sweeps, for a test to wait on. */
   idle(): Promise<void> {
-    return this.busy ? this.busy.then(() => this.idle()) : Promise.resolve()
+    return this.busy ? this.busy.then(() => this.idle()) : this.sweeping
   }
 
   private async run(envId: string, boot: CodeBoot): Promise<void> {
@@ -289,23 +303,26 @@ export class CodeUpdates {
     const tree = await this.fetch(envId, request, boot.dir!, manifest, head)
     // The choice may have changed while the bytes came.
     if (!tree || this.chosen() !== envId) {
-      if (tree) remove(tree)
+      if (tree) await remove(tree)
       this.set({ offer: undefined })
       return
     }
     const home = join(boot.dir!, head.commit)
-    remove(home)
-    renameSync(tree, home)
+    await remove(home)
+    await rename(tree, home)
     try {
-      boot.offer(head.commit)
+      // Every file against the manifest, off the loop; boot then checks the manifest alone.
+      const broken = await brokenEntryAsync(join(home, 'out'), manifest as CodeManifest)
+      if (broken) throw new Error(`${broken} is not the file the manifest names`)
+      boot.offer(head.commit, { hashed: true })
     } catch (err) {
-      remove(home)
+      await remove(home)
       if (typeof sha256 === 'string') this.bad.set(head.commit, sha256)
       const line = err instanceof Error ? err.message : String(err)
       this.set({ offer: undefined, notice: refusedLine(line) })
       return this.log(`${head.commit.slice(0, 7)} refused by boot: ${line}`)
     }
-    boot.sweep([INCOMING_DIR])
+    await boot.sweep([INCOMING_DIR])
     this.set({ offer: { commit: head.commit, release: head.release, subject: head.subject, phase: 'ready' }, notice: undefined })
     this.log(`${head.commit.slice(0, 7)} (1.0.${head.release}) from ${envId} staged in ${Date.now() - started} ms`)
   }
@@ -318,25 +335,26 @@ export class CodeUpdates {
   private async fetch(envId: string, request: LinkRequest, dir: string, manifest: unknown, head: CodeOfferHead): Promise<string | null> {
     const sha256 = (manifest as { tar: { sha256: string } }).tar.sha256
     const incoming = join(dir, INCOMING_DIR)
-    mkdirSync(incoming, { recursive: true })
+    await mkdir(incoming, { recursive: true })
     const partName = `${head.commit}.${sha256}.tar.gz.part`
     const part = join(incoming, partName)
     // Only a part file for these exact bytes can be resumed.
-    for (const name of readdirSync(incoming)) if (name !== partName) remove(join(incoming, name))
+    for (const name of await readdir(incoming)) if (name !== partName) await remove(join(incoming, name))
     /** The pack is not what its manifest says: dropped, and not fetched again. */
     const reject = (why: string): Error => {
+      // One file, and the throw that follows must find it gone.
       rmSync(part, { force: true })
       this.bad.set(head.commit, sha256)
       return new Error(why)
     }
     let offset = 0
     try {
-      offset = statSync(part).size
+      offset = (await stat(part)).size
     } catch {
       // nothing fetched yet
     }
     if (offset > head.bytes) {
-      rmSync(part, { force: true })
+      await rm(part, { force: true })
       offset = 0
     }
     const offer = { commit: head.commit, release: head.release, subject: head.subject, phase: 'downloading' as const }
@@ -355,7 +373,7 @@ export class CodeUpdates {
       })
       checkHost()
       if (isDeepStrictEqual(latest, manifest)) return false
-      rmSync(part, { force: true })
+      await rm(part, { force: true })
       if (latest != null) this.again ??= envId
       return true
     }
@@ -376,7 +394,7 @@ export class CodeUpdates {
           const chunk = (await pending.get(offset)!) as CodeChunk
           checkHost()
           const data = this.decodeChunk(chunk, offset, Math.min(CODE_CHUNK_BYTES, head.bytes - offset), reject)
-          appendFileSync(part, data)
+          await appendFile(part, data)
           pending.delete(offset)
           offset += data.length
           progress(offset)
@@ -398,23 +416,23 @@ export class CodeUpdates {
       throw reject(err instanceof Error ? err.message : String(err))
     }
     const tree = join(incoming, `${head.commit}.tree`)
-    remove(tree)
-    mkdirSync(tree)
+    await remove(tree)
+    await mkdir(tree)
     let problem: string | null
     try {
       await (this.deps.extract ?? systemTar)(part, tree)
       // The archive sets its own modes: a folder it made unreadable would stop the walk and the remove.
-      execFileSync('chmod', ['-R', 'u+rwX', tree], { stdio: 'ignore' })
-      problem = treeProblem(tree)
+      await openModes(tree)
+      problem = await treeProblem(tree)
     } catch (err) {
       problem = err instanceof Error ? err.message : String(err)
     }
     if (problem) {
-      remove(tree)
+      await remove(tree)
       throw reject(problem)
     }
-    writeFileSync(join(tree, PACK_MANIFEST), JSON.stringify(manifest, null, 2) + '\n')
-    rmSync(part, { force: true })
+    await writeFile(join(tree, PACK_MANIFEST), JSON.stringify(manifest, null, 2) + '\n')
+    await rm(part, { force: true })
     return tree
   }
 

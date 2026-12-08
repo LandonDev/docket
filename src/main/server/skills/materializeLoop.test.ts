@@ -75,6 +75,8 @@ describe('a materializer run', () => {
     } finally {
       slow.on = false
       clearInterval(beat)
+      // The block still under way when the work ends has had no beat after it: counted here.
+      longest = Math.max(longest, performance.now() - last)
       m.close()
     }
     // every provider's view holds every skill

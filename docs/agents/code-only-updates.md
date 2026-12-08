@@ -201,6 +201,16 @@ once as a toast and on the setting's row: "This update needs a full
 release." (`refusedLine`); the commit and boot's reason ("node_modules
 changed", a file name) go to the log alone.
 
+**Off the loop.** Staging runs in his Mac app while he works, so none of it
+holds the app's main thread: the unpacked tree's modes are opened by a
+`chmod -R` child the loop does not wait on, its walk (`treeProblem`) and every
+file's hash against the manifest (`brokenEntryAsync`, then
+`CodeBoot.offer(commit, { hashed: true })`) are async with a turn of the
+loop every 20 ms, and old trees go through `fs/promises` (`remove`,
+`CodeBoot.sweep`). Boot's own check before anything runs stays synchronous.
+codeUpdatesLoop.test.ts stages a pack of 5,000 files with every synchronous
+file call costing 1 ms and holds the loop under 100 ms.
+
 ## boot.js picks the code
 
 `package.json` `main` is `out/main/boot.js`. It enables the compile cache,
