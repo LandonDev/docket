@@ -65,7 +65,7 @@ public enum BoardAccount {
             case .update(let key, _, _, _, _, _), .said(let key, _, _, _, _, _, _), .you(let key, _, _, _): key
             case .day(let key, _): key
             case .more: "a:more"
-            case .rule: "a:rule"
+            case .rule: BoardAccount.ruleId
             case .earlier: "a:earlier"
             case .older(_, let unseen): unseen ? "a:older:unseen" : "a:older"
             case .loading: "a:loading"
@@ -136,11 +136,14 @@ public enum BoardAccount {
         /// What Summarize has archived, and whether a summary is being written (the host's word, `batch.timeline`);
         /// nil before it said, and on a host that has no Summarize.
         public var summary: FeedSummary?
+        /// His order for a summary is with the host and not yet answered, or its answer was lost
+        /// (`BoardTimelineReader.ordering`, `unconfirmed`): the press is busy before the host has said it asks.
+        public var ordering: Bool
 
         public init(
             entries: [TimelineEntry], headAt: Int?, headLine: String? = nil, seen: FeedSeen?, now: Int, lines: Bool = false, earlier: Bool = false,
             more: Bool = false, hasOlder: Bool = false, reached: Bool? = nil, busy: Bool = false, loading: Bool = false, failed: Bool = false,
-            calendar: Calendar = .current, messages: Bool = true, summary: FeedSummary? = nil
+            calendar: Calendar = .current, messages: Bool = true, summary: FeedSummary? = nil, ordering: Bool = false
         ) {
             self.entries = entries
             self.headAt = headAt
@@ -158,6 +161,7 @@ public enum BoardAccount {
             self.calendar = calendar
             self.messages = messages
             self.summary = summary
+            self.ordering = ordering
         }
     }
 
@@ -172,13 +176,30 @@ public enum BoardAccount {
     /// The same press while they show. A phone has no pressed look a reader can trust, so the word turns.
     public static let hideLinesWords = "Hide thread lines"
 
-    /// The head's way to what he has not seen, in the rule's own words, so the first screen says since when the
-    /// updates under it are new: "New since 10:41 PM", "New since yesterday at 10:41 PM"; "New to you" before he
-    /// ever looked; "Show unseen" where no look is claimed (the desktop's word for the press).
-    public static func unseenWords(lookedAt: Int, never: Bool, day: String, time: (Int) -> String) -> String {
-        if lookedAt > 0 { return "New since \(day.isEmpty ? "" : "\(day) at ")\(time(lookedAt))" }
-        return never ? "New to you" : "Show unseen"
+    /// The head's way to what he has not seen, the desktop's word: it claims no time, so the rule under the unseen
+    /// updates is the one place that says since when ("You last looked at 10:41 PM"), however the two are laid out.
+    public static let showUnseenWords = "Show unseen"
+    /// Where the head's press lands, while the rule cannot be read on screen (`ruleShown`) and something besides the
+    /// head's update is unseen: the press for older pages when some of it is still on the host, else the oldest unseen
+    /// update, else the fold that holds them. Nil while the rule is in view: it says the same "since when", and its
+    /// "N more" is the press, so the screen never says it twice.
+    public static func showUnseen(_ account: [Item], ruleShown: Bool) -> String? {
+        if ruleShown { return nil }
+        var oldest: String?
+        var folded = false
+        var gap: String?
+        for item in account {
+            switch item {
+            case .update(_, _, _, true, _, _): oldest = item.id
+            case .more(_, false): folded = true
+            case .older(_, true): gap = item.id
+            default: break
+            }
+        }
+        guard oldest != nil || folded || gap != nil else { return nil }
+        return gap ?? oldest ?? Item.more(count: 0, open: false).id
     }
+
     /// The rule's press.
     public static let markSeenWords = "Mark seen"
     /// The rule's other press, while more than two updates are unseen: his order to the master to sum them up.
@@ -191,6 +212,16 @@ public enum BoardAccount {
     /// The failure's title, and what is said when the master wrote nothing in the time the host gives it.
     public static let summarizeFailedTitle = "Couldn't summarize"
     public static let summarizeLateWords = "The master did not answer in time. Nothing was archived."
+    /// The title over an order whose answer never came: nothing failed, the summary may still come.
+    public static let summarizeUnconfirmedTitle = "Couldn't confirm it"
+
+    /// The title over what is said of a press that came to nothing (`summarizeFailure`): a lost answer is no failure.
+    public static func summarizeTitle(_ words: String) -> String {
+        words == OrderReceipts.summaryUnconfirmed ? summarizeUnconfirmedTitle : summarizeFailedTitle
+    }
+
+    /// The rule's row in the list, by which the board brings it into view.
+    public static let ruleId = "a:rule"
     /// Said to a reader of an unseen update, which a sighted reader knows by its weight.
     public static let unseenLabel = "Not seen yet"
     /// The bones' label while the first read is out.
@@ -486,12 +517,15 @@ public enum BoardAccount {
         // any of what is held is, and it is one press away.
         let gap = input.seen != nil && input.hasOlder && input.reached == false
         if gap, rest.isEmpty || input.more { items.append(.older(busy: input.busy, unseen: true)) }
-        if anyUnseen || gap {
+        // While the master writes a summary the rule stays, its press busy, though a look (Mark seen, another device)
+        // left nothing unseen: the order's receipt never hangs on the seen split. From his touch, not from the host's
+        // word alone: Mark seen pressed while the order is still out (or its answer was lost) keeps it too.
+        let summarizing = input.summary?.asking != nil || input.ordering
+        if anyUnseen || gap || summarizing {
             // "You last looked" is said of a look before everything above the rule. After a look that did not reach an
             // update (it was folded, or under the screen's foot), the rule is a line with no words.
             let unseenTimes = timed.filter(\.isUnseenUpdate).compactMap(\.at)
             let oldest = min(headUnseen ? (input.headAt ?? Int.max) : Int.max, unseenTimes.min() ?? Int.max)
-            let summarizing = input.summary?.asking != nil
             let said = input.seen?.lookedAt ?? 0
             // With more still on the host the oldest unseen one is not known: no time is claimed.
             let lookedAt = !gap && said < oldest ? said : 0

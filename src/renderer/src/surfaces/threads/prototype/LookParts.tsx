@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { pickOf, type Look, type LookPick } from "@shared/looks";
 import { ExternalLink } from "../../../chrome/icons";
 import { HeldTip } from "../../../components/heldTip";
@@ -7,7 +7,8 @@ import { BusyLabel, Button } from "../../../components/ui/button";
 import { ROW_OPEN } from "../../../components/ui/press";
 import { cn } from "../../../lib/cn";
 import { openUrl } from "../../../lib/devPorts";
-import { useLookImage, useLookOpenUrl } from "../../../lib/looks";
+import { useSessionChrome } from "../../../lib/tcserver/store";
+import { lookReachable, onLoopback, useLookImage, useLookOpenUrl } from "../../../lib/looks";
 import { LOOK_OUTLINE, LookImageBox } from "./LookPicture";
 
 /**
@@ -20,6 +21,8 @@ import { LOOK_OUTLINE, LookImageBox } from "./LookPicture";
 /** What a look's row of presses needs from the view. */
 export type LookActions = {
   environmentId: string;
+  /** The looks' thread: a live address opens only at its own dev server. */
+  sessionId: string;
   /** The look whose build is starting now. */
   building: string | null;
   /** His picks: the looks built, each with its build. */
@@ -126,14 +129,23 @@ export function LookFrame({
   );
 }
 
+/** How long a press that found its endpoint gone holds before he may try it again. */
+const OPEN_LIVE_RETRY_MS = 5_000;
+
 /** The id a look's title wears, so its presses can say which look they are of. */
 const titleId = (look: Look): string => `look-title-${look.id}`;
 
-/** Build this, or Open build once the look is picked; nothing for a key that may not start a thread. Each is described by its look's title. */
+/**
+ * Build this, or Open build while the build of the picture he picked is there to open; nothing for a key that may
+ * not start a thread. A build archived or deleted since leaves Build this again, which starts a fresh one. Each is
+ * described by its look's title.
+ */
 export function BuildPress({ look, actions }: { look: Look; actions: LookActions }) {
-  const pick = pickOf(actions, look.id);
+  const pick = pickOf(actions, look);
+  const build = useSessionChrome(pick?.threadId);
+  const standing = !!build && !build.archived;
   const starting = actions.building === look.id;
-  if (pick && actions.onOpenBuild) {
+  if (pick && standing && actions.onOpenBuild) {
     const threadId = pick.threadId;
     return (
       <Button variant="ghost" size="xs" aria-describedby={titleId(look)} onClick={() => actions.onOpenBuild?.(threadId)}>
@@ -141,7 +153,7 @@ export function BuildPress({ look, actions }: { look: Look; actions: LookActions
       </Button>
     );
   }
-  if (pick || !actions.mayBuild) return null;
+  if ((pick && standing) || !actions.mayBuild) return null;
   return (
     <HeldTip held={actions.held}>
       <Button variant="outline" size="xs" aria-describedby={titleId(look)} disabled={!!actions.held || (actions.building !== null && !starting)} aria-busy={starting || undefined} onClick={() => actions.onBuild(look)}>
@@ -176,7 +188,7 @@ export function LookCaption({ look, letter, actions, facts, notes }: { look: Loo
         </div>
         <div className="ms-auto flex shrink-0 items-center gap-1">
           {notes}
-          {look.url ? <OpenLive look={look} environmentId={actions.environmentId} /> : null}
+          {look.url ? <OpenLive look={look} environmentId={actions.environmentId} sessionId={actions.sessionId} /> : null}
           <BuildPress look={look} actions={actions} />
         </div>
       </div>
@@ -187,11 +199,20 @@ export function LookCaption({ look, letter, actions, facts, notes }: { look: Loo
 
 /**
  * The look running live, opened in the browser: held, with why, while its
- * address does not reach this computer (its server stopped, its port is not
- * carried here, or this is the web window).
+ * address does not reach this computer (its thread's server stopped, its
+ * port is not carried here, or this is the web window).
  */
-export function OpenLive({ look, environmentId }: { look: Look; environmentId: string }) {
-  const href = useLookOpenUrl(look.url, environmentId);
+export function OpenLive({ look, environmentId, sessionId }: { look: Look; environmentId: string; sessionId: string }) {
+  const found = useLookOpenUrl(look.url, environmentId, sessionId);
+  // The address the press found its endpoint gone at: held a moment, then his to try again (a server back on the same
+  // address), and at once for a new one.
+  const [gone, setGone] = useState<string | null>(null);
+  useEffect(() => {
+    if (!gone) return;
+    const again = setTimeout(() => setGone(null), OPEN_LIVE_RETRY_MS);
+    return () => clearTimeout(again);
+  }, [gone]);
+  const href = found && found !== gone ? found : null;
   const button = (
     <Button
       variant="ghost"
@@ -200,7 +221,12 @@ export function OpenLive({ look, environmentId }: { look: Look; environmentId: s
       disabled={!href}
       className="text-muted-foreground hover:text-foreground"
       onClick={() => {
-        if (href) openUrl(href);
+        // A public address opens as written. A loopback one is asked of its own thread's endpoint as it stands now, at
+        // the address this computer opens (a forward's number here, not the one on its host): a server that stopped
+        // since the ledger last said opens nothing.
+        if (!href) return;
+        if (!onLoopback(href)) openUrl(href);
+        else void lookReachable(href, sessionId).then((live) => (live ? openUrl(href) : setGone(href)));
       }}
     >
       <ExternalLink />

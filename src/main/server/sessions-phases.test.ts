@@ -23,12 +23,24 @@ vi.mock('./drivers', () => ({
       id: 'claude',
       start: async (ctx: DriverCtx) => {
         const id = ctx.session.id
-        emits.set(id, ctx.emit)
+        // The first-output timer as the real drivers keep it: armed by the send that opens a turn, with its record.
+        let working = false
+        let retry: unknown
+        emits.set(id, (e: AgentEvent) => {
+          if (e.type === 'assistant-text' || e.type === 'tool-call') retry = undefined
+          if (e.type === 'status' && e.status !== 'running' && e.status !== 'starting') working = false
+          ctx.emit(e)
+        })
         dead.delete(id)
         return {
           confirmsSteers: true,
-          send: async (text: string) => {
+          watched: () => retry,
+          send: async (text: string, _attachments?: unknown, opts?: { retry?: unknown }) => {
             if (dead.has(id)) throw new Error('harness gone')
+            if (!working) {
+              working = true
+              retry = opts?.retry
+            }
             sends.set(id, [...(sends.get(id) ?? []), text])
             ctx.emit({ type: 'status', status: 'running' })
           },

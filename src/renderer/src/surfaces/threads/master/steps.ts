@@ -174,12 +174,8 @@ function untimed(step: Pick<LiveStep, "status" | "detail" | "startedAt" | "ended
   return out === "passed" ? "" : out;
 }
 
-/**
- * A step's name as the board says it. The step every batch starts with is
- * stored as "Gate", a word that says nothing to the person reading: on the
- * board it is "Tests". A step he named keeps his name.
- */
-export const stepWord = (name: string): string => (name.trim() === "Gate" ? "Tests" : name);
+/** A step's name as he reads it ("Gate" is "Tests"): one word for the board, the Masters page and the menu bar. */
+export { stepWord } from "@server/shared/stepWord";
 
 /** A failure as a person reads it: a runtime's "error:" lead dropped and a
  *  script that is not there said in words, since a path is never on screen

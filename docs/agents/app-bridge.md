@@ -61,6 +61,24 @@ equal; a narrowed Work thread keeps it beside `update_notes`
 `app.batchRules` takes them (`wireArgs`); before F1 the schema dropped them
 and a Codex master could not set its rules.
 
+## What a thread is listed
+
+`listedTools` lists a thread only the tools it can use, each flag fixed at
+spawn by `bridgeMcpConfig`: the batch's tools (`BATCH_TOOLS`: `batch_rules`,
+`batch_gate`, `deploy_watch`, `adopt_thread`, `archive_threads`) to a master
+(`TEMP_CODE_MASTER`) and to a code chat that may pin itself by starting a
+thread (`TEMP_CODE_MAY_PIN`, `chatPinsItself`), as Claude's `batchToolsFor`
+lists them; `needs_you` and `plan_threads` to a master alone; `report_findings`
+to a reviewer (`TEMP_CODE_REVIEWER`, the row's `agentType`); `pin_look` and
+`build_look` to a prototype; `app_linked_workspaces` with a link; the Mac's,
+the add-ons' and the computer's tools with their tokens. A thread pinned or
+unpinned later hears it in the conversation and gets the new list at its next
+harness (sessions.ts `heardPin`, `pinMoved`). A spawn batch entry takes the
+single spawn's fields without their descriptions (`SPAWN_ENTRY`).
+promptBudget.test.ts measures every variant against `bridge.tools` (any
+thread) and `bridge.tools.master` (a master or a chat that may pin), each
+with and without the Mac's and the add-ons' tools; the table names the widest.
+
 **What the token does not stop:** the thread's own shell. A process on the
 machine can still open the loopback socket and call the methods the
 renderer calls (`session.send` and the rest); those take no token, as the
@@ -119,3 +137,6 @@ is the thread's token.
   bridge's own thread and token; undeclared arguments refused; no start
   without a token.
 - `src/main/server/apptools.test.ts`: `bridgeCallRefusal` itself.
+- `src/main/server/sessions-master.test.ts` ("the bridge hears which batch
+  tools a thread lists"): the three flags on a chat before and after its pin,
+  a plain thread and a reviewer.

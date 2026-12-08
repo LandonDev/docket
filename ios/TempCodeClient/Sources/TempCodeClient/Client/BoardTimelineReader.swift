@@ -31,6 +31,9 @@ public final class BoardTimelineReader {
     public private(set) var summary: FeedSummary?
     /// The order for a summary is with the host, not yet answered: the press is busy from his touch.
     public private(set) var ordering = false
+    /// The order may have reached the host and no answer came: the press stays busy, as for an order taken, until the
+    /// next word the host gives on Summarize (a timeline read) settles it. Never a retry.
+    public private(set) var unconfirmed = false
     /// What each answer means for that word.
     @ObservationIgnored private var hold = SummaryHold()
     /// The read that follows the end of the host's wait for a summary.
@@ -89,6 +92,8 @@ public final class BoardTimelineReader {
     private func took(_ next: FeedSummary?, stale: Bool = false, _ client: EnvironmentClient, _ masterId: String) {
         let wake = hold.take(next, stale: stale, armed: askTask != nil, now: Int(Date().timeIntervalSince1970 * 1000))
         if summary != hold.summary { summary = hold.summary }
+        // The host has said where Summarize stands: an order whose answer was lost is settled by it.
+        if unconfirmed { unconfirmed = false }
         switch wake {
         case .keep:
             break
@@ -125,7 +130,7 @@ public final class BoardTimelineReader {
     /// the caller can say that nothing was archived; that can be minutes later, and `ordering` says when the
     /// host has taken the order. Nil for a press while another's order is still going out.
     public func summarize(_ client: EnvironmentClient, masterId: String) async throws -> Bool? {
-        guard !ordering else { return nil }
+        guard !ordering, !unconfirmed else { return nil }
         ordering = true
         // The edge as it stands at the press: a read that lands while the order is out may move it, and that
         // landing is then this press's to hear of.
@@ -133,6 +138,11 @@ public final class BoardTimelineReader {
         let answer: FeedSummary
         do {
             answer = try await client.summarize(masterId)
+        } catch let error as TransportError where error.mayHaveReached {
+            // It may be with the master: not a refusal. The press holds until the next timeline read says.
+            ordering = false
+            unconfirmed = true
+            throw Unconfirmed()
         } catch {
             ordering = false
             throw error

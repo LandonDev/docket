@@ -104,6 +104,9 @@ struct ThreadScreen: View {
     /// The desk's coalesced settle of the pager (`DeskSettle`), on an iPad alone: nil on a phone and the Duo, which
     /// settle as master does.
     @State private var deskSettle: DeskSettle? = DeskDevice.pad ? DeskSettle() : nil
+    /// The phone's settle of a page laid out late (its initial non-leading page): his tap on a segment asks anew, so
+    /// a write still pending finds its ticket no longer current and writes nothing (R9-S2).
+    @State private var phoneSettle = DeskSettle()
     /// Beside (Desk/DiffBeside.swift): the diff in the pane beside the chat, the diff pushed when there is no room,
     /// and the row a board's line brings the chat to. The thread's passing state, never the saved segment.
     /// nil off the iPad (`DeskDevice.pad`, fixed at launch): a phone or a Duo allocates, reads and attaches none of it.
@@ -424,8 +427,13 @@ struct ThreadScreen: View {
             pagedSegments = segments
             guard page != now else { return }
             if fresh {
-                // The first paint of a pager (or of a new segment list once the meta lands) moves nothing.
-                Motion.withoutAnimation { page = now }
+                // On a phone the initial scroll can miss a page laid out after the selection arrives.
+                // Give a non-leading page the same silent reassertion as a resize.
+                if !DeskDevice.pad, segments.first != now {
+                    settlePager(on: now)
+                } else {
+                    Motion.withoutAnimation { page = now }
+                }
             } else {
                 withAnimation(reduceMotion ? nil : Motion.drawer) { page = now }
             }
@@ -579,7 +587,17 @@ struct ThreadScreen: View {
 
     private func select(_ segment: ThreadSegment) {
         model.choose(segment)
+        supersedePhoneSettle()
         withAnimation(reduceMotion ? nil : Motion.drawer) { page = segment }
+    }
+
+    /// His own move of the pager, a tap on a segment or a swipe, supersedes a settle the phone has pending (the initial
+    /// Chat landing's second write): its task stops, its ticket is no longer the newest, and the page he lands on is his.
+    private func supersedePhoneSettle() {
+        guard !frame.isDesk else { return }
+        phoneSettle.task?.cancel()
+        _ = phoneSettle.settle.ask()
+        pagerSettling = false
     }
 
     /// Rename from the title's long-press or the menu: the title becomes a
@@ -826,12 +844,16 @@ struct ThreadScreen: View {
     /// the asks are coalesced (`PagerSettle`).
     private func settlePager(on segment: ThreadSegment) {
         guard frame.isDesk, let deskSettle else {
+            // Each write checks the ask is still the newest, after the frame's delay too: his tap between them wins.
+            phoneSettle.task?.cancel()
             pagerSettling = true
-            Task { @MainActor in
-                await reassert(segment)
+            let ticket = phoneSettle.settle.ask()
+            let settle = phoneSettle
+            settle.task = Task { @MainActor in
+                await reassert(segment, ticket: ticket, in: settle)
                 try? await Task.sleep(for: .milliseconds(Self.pagerSettleMs))
-                await reassert(segment)
-                pagerSettling = false
+                await reassert(segment, ticket: ticket, in: settle)
+                if settle.settle.current(ticket) { pagerSettling = false }
             }
             return
         }
@@ -974,8 +996,11 @@ struct ThreadScreen: View {
                     let covered = hero && pane != nil && !lone
                     // At rest on this page (always, in two panes): what a board counts as read is judged only then.
                     let atRest = twoPane || ThreadPose.pageAtRest(index, shown: segments.firstIndex(of: shown), progress: pageProgress.map(Double.init))
-                    // In two panes the dock sits under Chat alone, so the board reads to the window's safe foot.
-                    let boardBottom = twoPane ? pagerBottom - windowSafeBottom : dockTop
+                    // In two panes the dock sits under Chat alone and nothing covers the board's foot: it reads to its
+                    // own list's foot (the board takes `min` of this and its list's window). The pager's foot is no
+                    // measure of it: the pager ends above the bottom bar's inset (894 pt on the 13-inch iPad) while the
+                    // board's list runs on to 1,012 pt, which hid a rule in plain view (R3-S6).
+                    let boardBottom = twoPane ? CGFloat.greatestFiniteMagnitude : dockTop
                     let page = body(for: segment, kind: kind, session: session, phase: phase, onScreen: onScreen && !covered, atRest: atRest, boardBottom: boardBottom, lone: lone)
                     if DeskDevice.pad {
                         page
@@ -1029,6 +1054,10 @@ struct ThreadScreen: View {
         }
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $page)
+        // His finger on the pager (a swipe, not a scroll the code made) supersedes a pending settle, as a tap does.
+        .onScrollPhaseChange { _, phase in
+            if phase == .tracking || phase == .interacting { supersedePhoneSettle() }
+        }
         .scrollDisabled(twoPane)
         .scrollIndicators(.hidden)
         .frame(width: width)
@@ -1163,8 +1192,8 @@ struct EditPush: Hashable, Identifiable {
     }
 }
 
-/// The desk's settle of the pager, held by an iPad's thread screen alone: the coalescing rule (`PagerSettle`), the
-/// newest ask's task, and the page that ask is putting back. Plain storage: nothing here is drawn.
+/// The desk's settle of the pager on an iPad, and the phone's of a page laid out late: the coalescing rule
+/// (`PagerSettle`), the newest ask's task, and the page that ask is putting back. Plain storage: nothing here is drawn.
 @MainActor
 final class DeskSettle {
     var settle = PagerSettle()

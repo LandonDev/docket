@@ -4,7 +4,7 @@ import { PROVIDER_OF } from '@shared/accounts'
 import { setCodexCaCertificate } from './drivers/binaries'
 import { GatewayCore, OWNER, type ControlPlane, type RoutingHooks } from './gatewayCore'
 import { InProcessControl } from './gatewayControl'
-import { answer, Calls, WireGone, type AccountsState, type ChildCall, type ChildEvent, type MainCall, type OutMark, type StartState, type Wire, type WireMessage } from './gatewayWire'
+import { answer, Calls, WireGone, type AccountsState, type ChildCall, type ChildEvent, type HeldThread, type MainCall, type OutMark, type StartState, type Wire, type WireMessage } from './gatewayWire'
 import { loadTls, trustHint, type TlsMaterial } from './tls'
 import { shapeEnabled } from './gatewayShape'
 import { recordGatewayTimings } from './stalls'
@@ -55,6 +55,8 @@ export interface GatewayOptions {
   spawnChild?: SpawnGatewayChild
   /** The accounts out of routing (AccountsService.outMarks), so the child decides `substitute` locally for every other account. */
   outMarks?: () => OutMark[]
+  /** The threads a host resume holds on an account (AccountsService.heldThreads), so the child asks `substitute` for them. */
+  heldThreads?: () => HeldThread[]
   /** Pre-connect when the byte path runs in this process (this process's upstream pools); the child pre-connects its own. */
   preconnect?: (provider: string, account: string | null) => unknown
   /** How long a new child has to say it is listening. */
@@ -297,8 +299,11 @@ export class GatewayHost {
     if (!child?.sent) return
     const state = await this.accountsState()
     if (this.child !== child) return
-    this.lastOut = JSON.stringify(state.out)
-    child.link.wire.post({ t: 'accounts', state })
+    // The out marks as they are now, not as they were before the reads; the holds are not in the snapshot at all, so
+    // an older read never replaces a newer hold.
+    const live = this.liveMarks()
+    child.link.wire.post({ t: 'accounts', state: { ...state, out: live.out } })
+    this.lastOut = live.key
   }
 
   /** A secret landed in the vault: the child asks again for that service's credentials. */
@@ -479,7 +484,11 @@ export class GatewayHost {
       (state) => {
         if (this.child !== child) return
         child.sent = true
-        link.wire.post({ t: 'start', state })
+        // The live marks as they are the moment the child is told what to serve, before it serves: a hold taken while
+        // the accounts were read is in it.
+        const live = this.liveMarks()
+        this.lastOut = live.key
+        link.wire.post({ t: 'start', state: { ...state, accounts: { ...state.accounts, out: live.out }, held: live.held } })
       },
       (e) => {
         link.kill()
@@ -490,7 +499,6 @@ export class GatewayHost {
 
   private async startState(): Promise<StartState> {
     const accounts = await this.accountsState()
-    this.lastOut = JSON.stringify(accounts.out)
     return {
       port: this.port,
       scoped: [...this.scoped].map(([thread, s]) => ({ thread, port: s.port, scope: s.scope })),
@@ -571,8 +579,12 @@ export class GatewayHost {
         this.pushOut()
         return next
       }
-      case 'pickNext':
-        return this.control.pickNext ? this.control.pickNext(call.info) : null
+      case 'pickNext': {
+        const next = this.control.pickNext ? await this.control.pickNext(call.info) : null
+        // A pick may end a resume's hold: the child hears it before the answer.
+        this.pushOut()
+        return next
+      }
       case 'usage':
         return this.control.usage(call.serviceId, call.force)
     }
@@ -613,14 +625,26 @@ export class GatewayHost {
     }
   }
 
-  /** The out marks moved (a 401 marked an account, an answer lifted one): the child's substitute gate follows. */
+  /** A host resume took or let go of a thread's account: the child's substitute gate follows at once. */
+  holdsChanged(): void {
+    this.pushOut()
+  }
+
+  /** The out marks or the held threads moved (a 401 marked an account, an answer lifted one, a resume held a thread):
+   *  the child's substitute gate follows. */
   private pushOut(): void {
-    if (!this.child?.sent || !this.options.outMarks) return
-    const out = this.options.outMarks()
-    const key = JSON.stringify(out)
+    if (!this.child?.sent || (!this.options.outMarks && !this.options.heldThreads)) return
+    const { out, held, key } = this.liveMarks()
     if (key === this.lastOut) return
     this.lastOut = key
-    this.child.link.wire.post({ t: 'out', out })
+    this.child.link.wire.post({ t: 'out', out, held })
+  }
+
+  /** The out marks and the held threads as they are now, read right before each post. */
+  private liveMarks(): { out: OutMark[]; held: HeldThread[]; key: string } {
+    const out = this.options.outMarks?.() ?? []
+    const held = this.options.heldThreads?.() ?? []
+    return { out, held, key: JSON.stringify([out, held]) }
   }
 
   private childGone(child: ChildState | null, why: string): void {

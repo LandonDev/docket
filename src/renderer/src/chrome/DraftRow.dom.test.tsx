@@ -7,6 +7,8 @@ vi.mock("./DraftHostPicker", () => ({ DraftHostPicker: () => <span data-testid="
 vi.mock("./BranchPicker", () => ({ BranchPicker: () => <span data-testid="branch" /> }));
 vi.mock("./ThreadTypeChip", () => ({ ThreadTypeChip: () => <span data-testid="type" /> }));
 
+import { newSession } from "../lib/session";
+import { sessionStore } from "../lib/tcserver/store";
 import { DraftRow, clearComposerHandoff, flipFrom, needsBranch, peekComposerHandoff, recordComposerHandoff } from "./Composer";
 
 afterEach(cleanup);
@@ -31,6 +33,29 @@ describe("DraftRow", () => {
   it("holds the project, host, branch and type pickers on a draft", () => {
     row(true);
     for (const id of ["project", "host", "branch", "type"]) expect(screen.getByTestId(id)).toBeTruthy();
+  });
+
+  it("a successor that moves to a new folder names that folder, still, where the folder and the branch are picked", () => {
+    const draft = { ...newSession("local", "claude", "/u/me/app", "claude-opus-5-5"), id: "s1", draftMaster: true, draftSuccessor: { fromId: "m1", folder: "Update 41" } };
+    sessionStore.mutate((prev) => [...prev.filter((s) => s.id !== "s1"), draft]);
+    try {
+      const { container } = row(true);
+      const folder = container.querySelector<HTMLElement>("[data-successor-folder]")!;
+      expect(folder.textContent).toBe("Update 41");
+      // Nothing to press: a pick would act on the old checkout, and the host makes this folder at the first send.
+      expect(folder.closest("button")).toBeNull();
+      expect(screen.queryByTestId("project")).toBeNull();
+      expect(screen.queryByTestId("branch")).toBeNull();
+      expect(screen.getByTestId("type")).toBeTruthy();
+      cleanup();
+      // One that stays in the old folder picks as any draft does.
+      sessionStore.mutate((prev) => prev.map((s) => (s.id === "s1" ? { ...s, draftSuccessor: { fromId: "m1" } } : s)));
+      row(true);
+      expect(screen.getByTestId("project")).toBeTruthy();
+      expect(screen.getByTestId("branch")).toBeTruthy();
+    } finally {
+      sessionStore.mutate((prev) => prev.filter((s) => s.id !== "s1"));
+    }
   });
 
   it("folds away on the first message (a Collapsible), its pickers held until the fold is done", async () => {

@@ -8,6 +8,21 @@ private func rows(_ metas: [SessionMeta], remote: [MasterBoard.RemoteChild] = []
 }
 
 @Suite struct BoardActionsTests {
+    @Test("Archive all with an older host's unanswered start says it left the batch with its outcome there unknown, failures or not (B R37-S2)") func archiveWords() {
+        let unknown = SessionBatchResult(attempted: ["env_mac:x1"], succeeded: ["env_mac:x1"], failed: [], unknown: ["env_mac:x1"])
+        #expect(BoardActions.archiveWords(unknown) == "1 left the batch here alone: its host runs an older Docket, so whether it started there is unknown.")
+        let mixed = SessionBatchResult(attempted: ["a", "env_mac:x1"], succeeded: ["env_mac:x1"], failed: [.init(sessionId: "a", error: "at work again")], unknown: ["env_mac:x1"])
+        #expect(BoardActions.archiveWords(mixed) == "1 not archived: at work again. 1 left the batch here alone: its host runs an older Docket, so whether it started there is unknown.")
+        #expect(BoardActions.archiveWords(SessionBatchResult(attempted: ["a"], succeeded: ["a"], failed: [])) == nil)
+    }
+
+    @Test("Archive says a thread whose host is out of reach left the batch, and one at work again stayed (B R39-S1)") func archiveAwayAndLeft() {
+        let away = SessionBatchResult(attempted: ["env_mac:x1"], succeeded: [], failed: [], away: ["env_mac:x1"])
+        #expect(BoardActions.archiveWords(away) == "1 left the batch here: its host is out of reach; Docket tries to archive it there when the host answers, if at rest.")
+        let left = SessionBatchResult(attempted: ["a", "b"], succeeded: [], failed: [], left: ["a", "b"])
+        #expect(BoardActions.archiveWords(left) == "2 are at work again, so they stay in the batch.")
+    }
+
     @Test("which rows each switch reaches; a far row is never paused from here") func switches() {
         let metas = [
             meta("run", status: .running, createdAt: 1, masterId: "m"),

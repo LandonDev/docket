@@ -471,6 +471,21 @@ private final class BatchRig {
         #expect(reader.pages.entries.first?.summary == .init(through: 900, count: 3))
     }
 
+    @Test("Summarize: a reply lost after the order left is not confirmed, and the press holds: a second one sends nothing") func summarizeLost() async throws {
+        let rig = try BatchRig(caps: [.read, .operate, .approve])
+        let fake = await rig.open(caps: ["read", "operate", "approve"])
+        let reader = BoardTimelineReader()
+        let press = Task { try await reader.summarize(rig.client, masterId: "m") }
+        _ = try #require(await rig.request(fake, "batch.summarize"))
+        fake.drop()
+        await #expect(throws: Unconfirmed()) { try await press.value }
+        #expect(!reader.ordering)
+        #expect(reader.unconfirmed)
+        // Held until the host's next word on Summarize (a timeline read): no second order.
+        #expect(try await reader.summarize(rig.client, masterId: "m") == nil)
+        #expect(fake.sentRequests.filter { $0.method == "batch.summarize" }.count == 1)
+    }
+
     @Test("Summarize: a landing read while the order is still out is the press's own, and it hears that it landed") func summarizeLandsFirst() async throws {
         let rig = try BatchRig(caps: [.read, .operate, .approve])
         let fake = await rig.open(caps: ["read", "operate", "approve"])

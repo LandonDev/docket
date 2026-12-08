@@ -1,4 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import { masterEditRefusal } from '../batch'
 import { appendFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -6,6 +7,7 @@ import type { Attachment, PermissionPolicy, SessionStatus } from '@shared/events
 import { limitField } from '../limitText'
 import { isMetaModel, type ProviderId, type Reasoning } from '@shared/catalog'
 import type { DriverCtx, DriverHandle, HarnessDriver, SendOpts } from './types'
+import { SendStoodDown, SteerUncertain } from './types'
 import { harnessEnv, resolveBinary } from './binaries'
 import { adoptTree, stopTurnTrees } from '../procTree'
 import { WarmPool, type WarmSpec } from './warm'
@@ -646,6 +648,9 @@ export const codexDriver: HarnessDriver = {
     let pictureSeq = 0
     const pictureCalls = new Set<string>()
     let currentTurnId: string | null = null
+    /** A turn/start the app-server has not yet named with turn/started, and his interrupt owed to that turn alone. */
+    let startPending = false
+    let interruptOwed = false
     /** When the running turn started: a Stop on Windows ends what the app-server started since (procTree.stopTurnTrees). */
     let turnStartedAt = 0
     /** Steers sent and not yet echoed, id → how the model gets it: into the
@@ -970,6 +975,12 @@ export const codexDriver: HarnessDriver = {
           currentTurnId = String((params.turn as Item)?.id ?? '')
           turnStartedAt = Date.now()
           ctx.mark?.('init')
+          startPending = false
+          // His Pause or Stop came after the start went out and before this id: the interrupt is this turn's.
+          if (interruptOwed) {
+            interruptOwed = false
+            void conn.request('turn/interrupt', { threadId, turnId: currentTurnId }).catch(() => setStatus('idle'))
+          }
           break
         case 'item/started':
           ctx.mark?.('first-content')
@@ -1226,6 +1237,14 @@ export const codexDriver: HarnessDriver = {
         : method.includes('ileChange') || method === 'applyPatchApproval'
           ? 'apply_patch'
           : method
+      // A master's native edit while a thread of its batch is live is refused here, as Claude's edit tools are
+      // (masterEditRefusal): never a card he could allow. The wire carries no reason; the row says it.
+      const editRefused = toolName === 'apply_patch' ? masterEditRefusal(session) : null
+      if (editRefused) {
+        emit({ type: 'notice', kind: 'batch', message: editRefused })
+        conn.respond(id, { decision: legacy ? 'denied' : 'decline' })
+        return
+      }
       emit({
         type: 'approval-request',
         requestId,
@@ -1503,7 +1522,9 @@ export const codexDriver: HarnessDriver = {
           if (disposed || conn.exited) throw new Error('harness gone: the codex app-server has exited')
         }
         refuse()
-        setStatus('running')
+        // A host send (`still`) says running only once it hands its turn off: until then the row is as it was.
+        const host = opts?.still !== undefined
+        if (!host) setStatus('running')
         // The first send waits for the MCP servers: said as the CLI's
         // initializing, and its time noted on the span's `delivered`.
         let gateMs: number | null = null
@@ -1526,7 +1547,7 @@ export const codexDriver: HarnessDriver = {
         // Images are native input items (localImage); other files ride as
         // path references in the text.
         const refs = attachments.filter((a) => a.kind !== 'image').map((a) => a.path)
-        const expanded = await expandSlashRefs('codex', session.cwd, text)
+        const expanded = opts?.literal ? text : await expandSlashRefs('codex', session.cwd, text)
         const full = refs.length
           ? `${expanded}\n\n${refs.map((p) => `Attached file: ${p}`).join('\n')}`
           : expanded
@@ -1535,27 +1556,55 @@ export const codexDriver: HarnessDriver = {
           if (a.kind === 'image') input.push({ type: 'localImage', path: a.path })
         }
         const steerId = opts?.steerId
-        const start = (): void => {
+        // A host send (`still`: a continue, a report drain) and a send that carries what counts as told only once it is
+        // taken (`receipt`: held lines, reports, a master's news) wait for the app-server to take the turn: a start it
+        // refuses is no delivery, so the caller keeps its reports parked and its news unread. Any other send returns at
+        // once, and a refusal is said as the turn's error.
+        const start = (awaited = false): Promise<void> => {
           if (steerId) steers.set(steerId, 'next-turn')
-          conn
-            .request('turn/start', {
-              threadId,
-              input,
-              effort: EFFORT[session.reasoning],
-              ...(steerId ? { clientUserMessageId: steerId } : {})
-            })
-            .catch((err) => {
-              if (err instanceof AppServerTimeout) {
-                disposed = true
-                conn.kill()
+          startPending = true
+          // Whether the request reached a live app-server: a lost reply after it is no verdict on what it got.
+          const dispatched = !conn.exited
+          const started = conn.request('turn/start', {
+            threadId,
+            input,
+            effort: EFFORT[session.reasoning],
+            ...(steerId ? { clientUserMessageId: steerId } : {})
+          })
+          const refused = (err: unknown): void => {
+            // No turn comes of a refused start: nothing is owed an interrupt.
+            startPending = false
+            interruptOwed = false
+            if (err instanceof AppServerTimeout) {
+              disposed = true
+              conn.kill()
+            }
+          }
+          if (awaited)
+            return started.then(
+              () => undefined,
+              (err: unknown) => {
+                refused(err)
+                setStatus('idle')
+                // A board order whose start may have been taken is never handed over again (SendOpts.order).
+                if (opts?.order && (err instanceof AppServerTimeout || (err instanceof AppServerExit && dispatched))) throw new SteerUncertain(err.message)
+                throw err instanceof Error ? err : new Error(String(err))
               }
-              emit({ type: 'error', message: err instanceof Error ? err.message : String(err) })
-              setStatus('idle')
-            })
+            )
+          started.catch((err: unknown) => {
+            refused(err)
+            emit({ type: 'error', message: err instanceof Error ? err.message : String(err) })
+            setStatus('idle')
+          })
+          return Promise.resolve()
         }
         // A re-set that failed at the move is sent again before the next turn.
         if (!currentTurnId && wantedRoot && wantedRoot !== heldRoot) await setSkillRoot(wantedRoot)
         refuse()
+        // A host send asks once more at the point of handing off: his Stop during the first-turn gate or the expansion
+        // wins, nothing starts, and the running the send set is put back.
+        if (opts?.still && !opts.still()) throw new SendStoodDown()
+        if (host) setStatus('running')
         if (gateMs !== null) ctx.mark?.('delivered', `mcp=${gateMs}`)
         // A person's steer into the running turn: turn/steer appends it to
         // exactly that turn, and refuses when it has ended ("no active turn
@@ -1566,19 +1615,25 @@ export const codexDriver: HarnessDriver = {
         // turn the card holds (sessions.ts pointOpenCards).
         if (steerId && currentTurnId) {
           steers.set(steerId, 'in-turn')
+          // Whether the request reached a live app-server: an exit after it is no verdict on what the process got.
+          const dispatched = !conn.exited
           try {
             await conn.request('turn/steer', { threadId, expectedTurnId: currentTurnId, input, clientUserMessageId: steerId })
-          } catch {
+          } catch (err) {
+            // A board order whose reply was lost may be in the turn: it is never handed over again, and its echo, if it
+            // comes, still says it was received (the id stays noted).
+            if (opts?.order && (err instanceof AppServerTimeout || (err instanceof AppServerExit && dispatched))) throw new SteerUncertain(err.message)
             // An app-server that died under the steer took nothing: the registry hears it and sends again (harness gone).
             refuse()
             opts?.notInTurn?.()
-            start()
+            if (opts?.receipt) await start(true)
+            else void start()
           }
           return
         }
         // A steer with no turn to enter is a turn of its own.
         if (steerId) opts?.notInTurn?.()
-        start()
+        await start(opts?.still !== undefined || !!opts?.receipt)
       },
       interrupt(): void {
         if (currentTurnId) {
@@ -1589,6 +1644,9 @@ export const codexDriver: HarnessDriver = {
             .catch(() => setStatus('idle'))
           // Windows: the app-server leaves its command's tree running; end it (nothing elsewhere).
           void stopTurnTrees(conn.pid, turnStartedAt).catch(() => undefined)
+        } else if (startPending) {
+          // A turn/start is out and its turn not yet named: that turn is interrupted when its id arrives.
+          interruptOwed = true
         } else {
           // No turn in flight to interrupt — the status is stale (a crashed
           // turn, a lost turn/completed). Stop still settles the session.
@@ -1617,7 +1675,10 @@ export const codexDriver: HarnessDriver = {
       async clearGoal(): Promise<void> {
         await conn.request('thread/goal/clear', { threadId })
       },
-      async compact(): Promise<void> {
+      async compact(opts?: Pick<SendOpts, 'still'>): Promise<void> {
+        // A queued /compact the host starts reads its last check here, right before the request: his Pause or Stop
+        // since wins, nothing is asked and nothing says running.
+        if (opts?.still && !opts.still()) throw new SendStoodDown()
         // Compaction runs as a turn (turn/started … turn/completed), so
         // the completion settles the status; a refused request settles it
         // here, or the row would spin with nothing running.

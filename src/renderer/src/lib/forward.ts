@@ -1,9 +1,9 @@
 // Send to thread… and Report to Docket: who a message may go to, the send, and the master that takes reports (rides talkChunk).
 import type { ForwardResult } from "@shared/contract";
 import { registry } from "./connection";
-import type { ForwardSource } from "./sendToThreadPort";
+import { openSendToThread, type ForwardSource } from "./sendToThreadPort";
 import { nameInLine } from "./hostWords";
-import { steerFailureWords } from "./steerWords";
+import { queuedWords, steerFailureWords } from "./steerWords";
 import * as serverCommands from "./tcserver/commands";
 import { sessionStore } from "./tcserver/store";
 import type { SessionMeta } from "./tcserver/types";
@@ -53,6 +53,37 @@ export function threadPlace(meta: Pick<SessionMeta, "environmentId">): string | 
   return name ? `on ${nameInLine(name)}` : null;
 }
 
+/**
+ * The files of the message that stay behind when it goes to `target`, by this window's reading of the host's rule: the
+ * host carries them only to a thread on its own computer that may read the thread they came from. Across computers
+ * they always stay. `filesLeftFor` asks the host itself where it can; this is its answer for an older host.
+ */
+export function filesLeft(source: ForwardSource, target: Pick<SessionMeta, "environmentId" | "scope" | "workspaceId">): string[] {
+  if (!source.files?.length) return [];
+  const from = sessionStore.metaOf(source.sessionId);
+  const work = (meta: Pick<SessionMeta, "scope">) => meta.scope === "work";
+  const rides =
+    !!from &&
+    source.seq !== undefined &&
+    from.environmentId === target.environmentId &&
+    work(from) === work(target) &&
+    (!work(from) || from.workspaceId === target.workspaceId);
+  return rides ? [] : source.files;
+}
+
+/** The files that stay behind, by the receiving host's own read verdict where it gives one (`forwardFiles`). */
+export async function filesLeftFor(source: ForwardSource, target: SessionMeta): Promise<string[]> {
+  if (!source.files?.length) return [];
+  const from = sessionStore.metaOf(source.sessionId);
+  const asks = !!from && source.seq !== undefined && from.environmentId === target.environmentId && !!registry.statusOf(target.environmentId).lastHello?.features?.includes("forwardFiles");
+  if (!asks) return filesLeft(source, target);
+  try {
+    return await serverCommands.forwardFilesLeft(target.id, { sessionId: source.sessionId, seq: source.seq! });
+  } catch {
+    return filesLeft(source, target);
+  }
+}
+
 /** Why a message did not go to a thread whose computer does not yet take one. */
 export const FORWARD_NEEDS_UPDATE = "Couldn't send. Its computer needs an update first.";
 
@@ -79,7 +110,7 @@ export async function forwardMessage(targetId: string, source: ForwardSource, wo
         ...(source.seq !== undefined ? { seq: source.seq } : {}),
         // What only this window holds of a thread on another computer, and the words of a row it cannot name.
         ...(far ? { environmentId: from ? sessionStore.hostIdOf(from.environmentId) : "", title: from?.title ?? "", work: from?.scope === "work" } : {}),
-        ...(far || source.seq === undefined || source.whole ? { text: source.text, ...(source.wrote ? { wrote: source.wrote } : {}) } : {}),
+        ...(far || source.seq === undefined || source.whole ? { text: source.text, ...(source.wrote ? { wrote: source.wrote } : {}), ...(source.forward !== undefined ? { forward: source.forward } : {}) } : {}),
       },
       ...(report ? { report: true } : {}),
     });
@@ -89,19 +120,24 @@ export async function forwardMessage(targetId: string, source: ForwardSource, wo
   }
 }
 
-/** "Sent to TempCode Core", "Reported to TempCode Core"; a paused thread holds it. */
+/** "Sent to TempCode Core", "Reported to TempCode Core"; where the host queued it (a paused thread, a compaction
+ *  ahead of it), where it waits. */
 export function forwardedWords(sent: Extract<Forwarded, { ok: true }>, report: boolean): string {
-  if (sent.kind === "queued") return `${sent.target.title}: Queued until it continues`;
+  if (sent.kind === "queued") return `${sent.target.title}: ${queuedWords(sent.target)}`;
   return `${report ? "Reported" : "Sent"} to ${sent.target.title}`;
 }
 
-/** `forwardMessage`, then one toast that says where it went or why it did not. */
+/** `forwardMessage`, then one toast that says where it went or why it did not; a send that did not go opens the
+ *  picker again on the same thread with his line, so nothing he wrote is lost. */
 export async function forwardTold(targetId: string, source: ForwardSource, words: string, report = false): Promise<Forwarded> {
   const result = await forwardMessage(targetId, source, words, report);
   const { loadToast } = await import("../components/ui/toaster");
   const toast = await loadToast();
   if (result.ok) toast(forwardedWords(result, report));
-  else toast.error(result.words);
+  else {
+    toast.error(result.words);
+    if (sessionStore.metaOf(targetId)) openSendToThread({ kind: report ? "report" : "send", source, again: { targetId, words } });
+  }
   return result;
 }
 

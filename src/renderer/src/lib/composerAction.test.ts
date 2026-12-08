@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compactFirstHint, composerActionHint, decideComposerAction } from "./composerAction";
+import { compactFirstHint, composerActionHint, composerActionLabel, decideComposerAction } from "./composerAction";
 
 const base = { busy: false, paused: false, hasText: true, invert: false, midTurnDefault: "queue" as const };
 
@@ -19,6 +19,18 @@ describe("decideComposerAction", () => {
   it("running with an empty box pauses", () => {
     expect(decideComposerAction({ ...base, busy: true, hasText: false })).toBe("pause");
     expect(decideComposerAction({ ...base, busy: true, hasText: false, invert: true })).toBe("pause");
+  });
+
+  it("with a question card open, his words answer it whichever key; a command, a pause and an empty box stay as they are", () => {
+    const waiting = { ...base, busy: true, answering: true };
+    expect(decideComposerAction(waiting)).toBe("answer");
+    expect(decideComposerAction({ ...waiting, invert: true })).toBe("answer");
+    expect(decideComposerAction({ ...waiting, midTurnDefault: "steer" })).toBe("answer");
+    expect(composerActionLabel("answer")).toBe("Answer");
+    expect(composerActionHint("answer", true)).toBeUndefined();
+    expect(decideComposerAction({ ...waiting, command: true })).toBe("queue");
+    expect(decideComposerAction({ ...waiting, hasText: false })).toBe("pause");
+    expect(decideComposerAction({ ...waiting, paused: true })).toBe("queue");
   });
 
   it("paused always queues", () => {

@@ -153,6 +153,8 @@ final class ActingRig {
     let keys = InMemoryKeyStore()
     let environment: PairedEnvironment
     let client: EnvironmentClient
+    /// What the host's hello names beyond the contract: a current host takes board orders.
+    var features: [String]? = [OrderGate.feature]
 
     init(caps: [Capability] = [.read, .operate, .approve]) throws {
         environment = pairedEnvironment(caps: caps)
@@ -168,7 +170,7 @@ final class ActingRig {
         await client.start()
         await client.openThread("s1")
         let fake = await sockets.socket(0)
-        fake.hello(caps: environment.caps.map(\.rawValue))
+        fake.hello(caps: environment.caps.map(\.rawValue), features: features)
         var answered: Set<String> = []
         let deadline = ContinuousClock.now.advanced(by: waitDeadline)
         while ContinuousClock.now < deadline {
@@ -329,6 +331,119 @@ final class ActingRig {
         await #expect(throws: ActionError.refused(message: "unknown session: s1", forbidden: false)) { try await sending.value }
         #expect(rig.client.threads["s1"]?.pending.isEmpty == true)
         #expect(rig.client.threads["s1"]?.sending == false)
+        await rig.client.stop()
+    }
+
+    @Test func `a forward whose answer is lost after it left is unconfirmed; one the host refuses is a refusal`() async throws {
+        let rig = try ActingRig()
+        let fake = try await rig.open()
+        let params = Methods.SessionForward.Params(sessionId: "s1", words: "", from: .init(sessionId: "s2", seq: 3))
+        let refused = Task { try await rig.client.forward(params) }
+        let first = try #require(await rig.request(fake, "session.forward"))
+        fake.refuse(id: first.id, error: "unknown session: s1")
+        await #expect(throws: ActionError.refused(message: "unknown session: s1", forbidden: false)) { try await refused.value }
+        let lost = Task { try await rig.client.forward(params) }
+        _ = try #require(await rig.request(fake, "session.forward", count: 2))
+        fake.drop()
+        await #expect(throws: Unconfirmed()) { try await lost.value }
+        await rig.client.stop()
+    }
+
+    @Test func `Remove from queue asks the host to unqueue the one thread, never to archive it, and says why one that started stays`() async throws {
+        let rig = try ActingRig()
+        let fake = try await rig.open()
+        // The row was shown queued, but its start won before the press: the host leaves it running and says so.
+        let started = Task { try await rig.client.unqueue("s1") }
+        let first = try #require(await rig.request(fake, "session.batch"))
+        #expect(first.params == .object(["action": .string("unqueue"), "ids": .array([.string("s1")])]))
+        let left = "It started before it could leave the queue, so it was left running"
+        fake.answer(id: first.id, result: #"{"attempted":["s1"],"succeeded":[],"failed":[{"sessionId":"s1","error":"\#(left)"}]}"#)
+        await #expect(throws: ActionError.refused(message: left, forbidden: false)) { try await started.value }
+        #expect(!fake.sentRequests.contains { $0.method == "session.archive" || $0.method == "session.setArchived" })
+        // Still queued: out, and nothing is thrown.
+        let out = Task { try await rig.client.unqueue("s1") }
+        let second = try #require(await rig.request(fake, "session.batch", count: 2))
+        fake.answer(id: second.id, result: #"{"attempted":["s1"],"succeeded":["s1"],"failed":[]}"#)
+        try await out.value
+        // A host from before the action refuses it by name: it needs an update, and stops nothing.
+        let old = Task { try await rig.client.unqueue("s1") }
+        let third = try #require(await rig.request(fake, "session.batch", count: 3))
+        fake.refuse(id: third.id, error: "Invalid enum value. Expected 'pause' | 'resume' | 'stop' | 'archive', received 'unqueue'")
+        await #expect(throws: ActionError.refused(message: "Its computer needs an update to take a thread out of the queue.", forbidden: false)) { try await old.value }
+        await rig.client.stop()
+    }
+
+    @Test func `a board order is marked an order, has one receipt per ask, and a lost reply is not confirmed with no retry`() async throws {
+        let rig = try ActingRig()
+        let fake = try await rig.open()
+        let words = MasterBoard.runAgainWords("Gate")
+        let key = OrderReceipts.Key(masterId: "m1", ask: .step("Gate"))
+        let taken = Task { await rig.client.order(key, text: words) }
+        let first = try #require(await rig.request(fake, "queue.add"))
+        #expect(withoutOrderId(first.params) == .object(["sessionId": .string("m1"), "text": .string(words), "order": .bool(true)]))
+        // While it is out, a second press of the same ask (the other screen, a rebuilt view) sends nothing.
+        #expect(await rig.client.order(key, text: words) == nil)
+        fake.answer(id: first.id, result: #"{"kind":"steered","id":"q1"}"#)
+        #expect(await taken.value == .taken)
+        rig.client.settleOrders(masterId: "m1", steps: [], reviews: nil)
+        // The host's question refusal: free again, in its words.
+        let refused = Task { await rig.client.order(key, text: words) }
+        let second = try #require(await rig.request(fake, "queue.add", count: 2))
+        fake.refuse(id: second.id, error: OrderReceipts.waitsOnQuestion)
+        let refusal = await refused.value
+        #expect(refusal == .refused(OrderReceipts.waitsOnQuestion))
+        if case .refused(let said)? = refusal { #expect(OrderReceipts.opensMaster(said)) }
+        let lost = Task { await rig.client.order(key, text: words) }
+        _ = try #require(await rig.request(fake, "queue.add", count: 3))
+        fake.drop()
+        #expect(await lost.value == .unconfirmed)
+        // No retry: the link coming back, a host restart or minutes on, the receipt holds and nothing is sent.
+        #expect(await rig.client.order(key, text: words) == nil)
+        #expect(fake.sentRequests.filter { $0.method == "queue.add" }.count == 3)
+        await rig.client.stop()
+    }
+
+    // R4-S2: a host from before the order mark (886d05b19's schema) drops `order` unread and could take the words as
+    // a question card's answer. Its hello does not name `queue.order`, so nothing goes: the press is refused in words
+    // that open the master, and no receipt holds it.
+    @Test func `an order to a host whose hello does not take orders sends nothing and opens the master`() async throws {
+        let rig = try ActingRig()
+        rig.features = ["create.steps", "create.draft", "defaults.list", "rulesSync.plans", "rulesSync.review", "remote.ticket", "answer.parts", "ask", "rules.standing", "masters", "forward", "alsoSend", "forwardFiles", "queue.once"]
+        let fake = try await rig.open()
+        for ask in [OrderReceipts.Ask.step("Gate"), .review(["t1", "t2"]), .status] {
+            let key = OrderReceipts.Key(masterId: "m1", ask: ask)
+            let answer = await rig.client.order(key, text: "words")
+            #expect(answer == .refused(OrderGate.needsUpdate))
+            if case .refused(let said)? = answer { #expect(OrderReceipts.opensMaster(said)) }
+            #expect(rig.client.orders.state(key) == nil)
+        }
+        // An older hello with no features at all says the same.
+        rig.features = nil
+        #expect(OrderGate.refusal(features: nil) == OrderGate.needsUpdate)
+        #expect(!fake.sentRequests.contains { $0.method == "queue.add" })
+        await rig.client.stop()
+    }
+
+    // R4-S1: Ask for a status is an order, never a card's answer. A card the master opened after the press was drawn
+    // is the host's to see: it refuses, the card stays, and the press is free again with words that open the master.
+    @Test func `Ask for a status goes as an order, refused while a card opened after the press was drawn`() async throws {
+        let rig = try ActingRig()
+        let fake = try await rig.open()
+        let key = OrderReceipts.Key(masterId: "m1", ask: .status)
+        let refused = Task { await rig.client.order(key, text: MasterBoard.askStatus) }
+        let sent = try #require(await rig.request(fake, "queue.add"))
+        #expect(withoutOrderId(sent.params) == .object(["sessionId": .string("m1"), "text": .string(MasterBoard.askStatus), "order": .bool(true)]))
+        fake.refuse(id: sent.id, error: OrderReceipts.waitsOnQuestion)
+        #expect(await refused.value == .refused(OrderReceipts.waitsOnQuestion))
+        #expect(rig.client.orders.state(key) == nil)
+        // Taken: it holds while the status stays stale, and lets go once a fresh one is posted.
+        let taken = Task { await rig.client.order(key, text: MasterBoard.askStatus) }
+        let second = try #require(await rig.request(fake, "queue.add", count: 2))
+        fake.answer(id: second.id, result: #"{"kind":"steered","id":"q1"}"#)
+        #expect(await taken.value == .taken)
+        #expect(await rig.client.order(key, text: MasterBoard.askStatus) == nil)
+        rig.client.settleOrders(masterId: "m1", steps: nil, reviews: nil, stale: false)
+        #expect(rig.client.orders.state(key) == nil)
         await rig.client.stop()
     }
 

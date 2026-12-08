@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { QueuedMessage } from "../lib/tcserver/types";
 
-vi.mock("../lib/tcserver/store", () => ({ useSessionMeta: () => undefined }));
+const storeState = vi.hoisted(() => ({ status: undefined as string | undefined }));
+vi.mock("../lib/tcserver/store", () => ({ useSessionMeta: () => undefined, useSessionStatus: () => storeState.status }));
 const motionState = vi.hoisted(() => ({ reduce: true }));
 vi.mock("@renderer/lib/motion", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@renderer/lib/motion")>()),
@@ -23,7 +24,7 @@ vi.mock("motion/react", async (importOriginal) => {
 const { animate } = await import("motion/react");
 const { SPRING_GLIDE } = await import("../lib/ease");
 
-const { MessageQueue, droppedOrder, mergeOrder, visibleQueue } = await import("./MessageQueue");
+const { MessageQueue, droppedOrder, mergeOrder, sendNowHeld, visibleQueue } = await import("./MessageQueue");
 // The tune button's popover is drawn by its parts (components/ui/lazy-menus.tsx): warm its body first.
 const { menuChunk } = await import("../surfaces/chunks");
 const { warmMenus } = await import("./menuRows");
@@ -34,7 +35,40 @@ const item = (id: string, text: string, stored?: boolean): QueuedMessage => ({ i
 const noop = () => {};
 
 describe("MessageQueue", () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    storeState.status = undefined;
+  });
+  it("offers no Send now on a /compact mid-turn, nor on any row behind one: the host would refuse the press", () => {
+    const items = [item("a", "before"), item("c", "/compact keep the plan"), item("b", "after")];
+    const sendNow = () => screen.queryAllByRole("button", { name: "Send now" }).length;
+    storeState.status = "running";
+    const { rerender } = render(<MessageQueue sessionId="s" items={items} onSteer={noop} onRemove={noop} onUpdate={noop} onReorder={noop} />);
+    expect(sendNow()).toBe(1);
+    expect(sendNowHeld(items, true)).toEqual(new Set(["c", "b"]));
+    // Between turns the command may go now; the row behind it still waits for it.
+    storeState.status = "idle";
+    rerender(<MessageQueue sessionId="s" items={items} onSteer={noop} onRemove={noop} onUpdate={noop} onReorder={noop} />);
+    expect(sendNow()).toBe(2);
+    expect(sendNowHeld(items, false)).toEqual(new Set(["b"]));
+  });
+  it("offers no Send now on a board order while the thread waits on his answer to a card; an ordinary message keeps it (R10-S3)", () => {
+    const items = [{ ...item("o", "Run the batch's Gate step again."), order: true }, item("m", "and check the log")];
+    const sendNow = () => screen.queryAllByRole("button", { name: "Send now" }).length;
+    storeState.status = "waiting";
+    const { rerender } = render(<MessageQueue sessionId="s" items={items} asking onSteer={noop} onRemove={noop} onUpdate={noop} onReorder={noop} />);
+    expect(sendNow()).toBe(1);
+    expect(sendNowHeld(items, true, true)).toEqual(new Set(["o"]));
+    // The card answered: the order may go now.
+    storeState.status = "running";
+    rerender(<MessageQueue sessionId="s" items={items} onSteer={noop} onRemove={noop} onUpdate={noop} onReorder={noop} />);
+    expect(sendNow()).toBe(2);
+    expect(sendNowHeld(items, true, false)).toEqual(new Set());
+  });
+  it("a forward whose line leads with /compact is no command: it and the rows behind it keep Send now (R2-S13)", () => {
+    const items = [{ ...item("f", "/compact first\n\n<forwarded-message from=\"T\" wrote=\"thread\">\nx\n</forwarded-message>\nnotes"), forward: true }, item("b", "after")];
+    expect(sendNowHeld(items, true)).toEqual(new Set());
+  });
   it.each([["xhigh", "Extra high"], ["ultra", "Ultra"]])("uses the shared effort word for %s", (reasoning, word) => {
     const { container, unmount } = render(<MessageQueue sessionId="s" items={[{ ...item("model", "follow up"), reasoning }]} onSteer={noop} onRemove={noop} onUpdate={noop} onReorder={noop} />);
     expect(container.querySelector('[aria-label="Model for this message"]')?.textContent).toContain(word);

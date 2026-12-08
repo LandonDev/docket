@@ -31,7 +31,11 @@ watching row) for a reader that still says "Watching" in front.
   A command is named by the model's own description with its first verb
   turned: "Run the commit-tier gate" reads "Running the commit-tier gate",
   "Wait for M0's passed line" reads "Waiting for M0's passed line", a
-  "Start …" reads "Running …" (`runPhrase`). A command the model gave no
+  "Start …" reads "Running …", a "Watch for …" reads "Waiting for …" and
+  any other "Watch …" reads "Following …", so "Watching" leads no line
+  (`runPhrase`). One that never started reads "Not started: read the
+  run's final reply" (`notStartedLine` in watch.ts, both lines' one
+  source; the colon is the lead's, drawn in amber). A command the model gave no
   description (the CLI then labels it with the command line, the guard's
   marks in front) is named by its shape, never by its loop (`commandName`,
   `runLabel`): `until grep -q X F; do sleep` is "Waiting for F", a loop
@@ -57,17 +61,51 @@ watching row) for a reader that still says "Watching" in front.
   `stopped`; `EndedRuns`): background tasks, and a command of the open
   turn that had been a row (`RunsInFlight.closed`: its result finished or
   failed it, a settle under it stopped it), so a reader of its output keeps
-  it when it ends. Never a command that only moved to the background: the
+  it when it ends. A call an approval card stands for (its `callId`; a
+  card that names none, the newest open call only when it asks about a
+  shell tool; and any call made while the card waits) is no row until the
+  turn runs again, and then starts its clock; a command already running
+  beside it stays listed, with its own start, while the thread waits. Never a command that only moved to the background: the
   harness lists that as a task, or its result is the Bash tool's receipt
-  for one it moved (`detached`: the whole first line, id and file). A foreground row never holds the
+  for one it moved (`detached`: the whole first line, id and file). A
+  command the Bash tool's 10-minute limit moves is listed as a background
+  task from the CLI's move signal (`task_updated.patch.is_backgrounded`: the
+  Claude driver takes it out of its `foreground` set and lists it with its
+  start and its call), so the thread reads as watching it, not idle. A foreground row never holds the
   thread, has no Stop of its own, is no background call to the process
   guard, and never makes Activity the right panel's first section. A wait
   on agents keeps one start across a `wait_for_agent` that timed out and
   was called again within a minute.
 - **Alive or stuck** (src/main/server/runWatch.ts, `RunLife` on each task).
-  The host stats, every 5 seconds, the files whose growth says an item is
+  The host looks, every 5 seconds, at the files whose growth says an item is
   alive: its own output, the logs its command sends output to, and for a
-  wait loop or a follower the file it watches (never its own output). It
+  wait loop or a follower the file it watches (never its own output). Each
+  look goes through the same guarded open and ownership rule as a read
+  (below): a log behind a link out of the allowed folders, or one that is
+  not this run's, says nothing of its life or its count. Such a file is
+  unseen (`UNSEEN` in runWatch.ts), never silent: what the host cannot see
+  is no sign either way, and when the command's standard output goes to an
+  unseen file its own empty output is none either, so the item has no life
+  to judge and is never quiet. While any stream the run is known to write
+  is unseen, no verdict of quiet is given at all (a readable stderr file
+  that stays empty beside a hidden stdout log says nothing of the work),
+  and that holds too when stdout goes to a path the host cannot name
+  (`> "$BUILD_LOG"`: the watch keeps that hidden stream with the item);
+  what the host saw grow still shows. A command whose
+  standard output goes where the host cannot read (`> "$LOG"`, `~/x.log`,
+  `/dev/null`, a folder it moved to that cannot be told, a place outside
+  the thread's; `CommandShape.stdout`) takes no sign of life from its own
+  empty output: its life is its readable logs, and with none it says
+  nothing and is never quiet. A relative log after a `cd` or `pushd` is
+  read under that folder. A wait's or a follow's watched file is only one
+  it reads as a file, and only in a form whose every option the host
+  knows (grep, egrep or fgrep with known flags and their `-m` and `-e`
+  values; tail, head or cat with known flags and counts; a test's
+  operand), never a word of a search pattern; any other form (rg's
+  `--glob`, grep's `--include`) names no file and the wait shows its own
+  Output. A file a wait watches that the host has never
+  seen (a marker written at the end, `build.done`) is no sign yet: the
+  wait is old, never quiet, until it appears. It
   keeps when they last grew and the item's longest gap. An item is quiet
   (`quietSince`) when they have not grown for the longer of 10 minutes and
   three times its longest gap so far, 30 minutes at most, and 30 if it
@@ -79,7 +117,9 @@ watching row) for a reader that still says "Watching" in front.
   `count` is the pair a tool printed last ("[79 / 94]", "212 of 800";
   `countOf`), never an estimate. The wire moves only when a fact changes:
   a first output, a quiet's start or end, a count at most every 15 seconds,
-  and the last-output time at most once a minute. An item whose output the
+  the last-output time at most once a minute, and a change in the source a
+  reader opens first (`opens`: a log that becomes readable, or stops being
+  the run's). An item whose output the
   host cannot see carries no `life` at all, and its row says nothing of it.
   A stale watch (`isStaleWatch`: the banner, the amber) is a quiet or
   never-started one, not one that is old.
@@ -87,19 +127,46 @@ watching row) for a reader that still says "Watching" in front.
   runOutput.ts). Claude's CLI writes every shell command's output,
   foreground or background, and a monitor's events, to
   `<tmp>/claude-<uid>/<cwd slug>/<session id>/tasks/<task id>.output` from
-  its first line; a foreground call's file is deleted at its end, when the
-  tool result holds the whole of it. The driver tells the host the task of
+  its first line (on a Mac too: `/tmp/claude-<id>/<cwd slug>/<session>/tasks/<task>.output`,
+  checked on his Mac on 2026-12-07); a foreground call's file is deleted at its end, when the
+  tool result holds the whole of it. "Output" is only that file, for a
+  task the thread lists or its log recorded (an id it never had names
+  nothing), found by the thread's own session and the task's id, and read
+  only where the opened file's real path is exactly that task's file in
+  the thread's own task folder under the canonical temp root
+  (`claudeTaskPaths`, `ownAt`); never a path a thread printed (the port
+  sweep's notes of paths in shell text are for dev servers only). The
+  watch's look at an item's own output makes the same check. The driver tells the host the task of
   each call (`DriverCtx.observeRun`), so the host can find a foreground
   call's file. Codex and Muse write no file and stream the output
   (`item/commandExecution/outputDelta`, `item/delta`): their drivers hand
   each piece to `observeRun` and the host keeps the last megabyte per
   running call in memory until its result lands. `session.taskLog` takes
   `source`, an index into the task's `sources` (the logs its command names
-  and the file a waiter watches, by name, then "Output"); a log is read
-  only under the thread's folder or a temp folder (`readableLog`). It
-  answers `lastAt`, when that source last grew, `file`, the file's own
-  identity, and `own` when it read the item's own output in the place of a
-  log that is not there, cannot be read or is another run's.
+  and the file a waiter watches, by name, then "Output"); a file is read
+  only under the thread's folder (or its real path), a temp folder, or the
+  CLI's task folder for the thread's session (`readableFor`), and through
+  one guarded open (`openChecked`, taskLog.ts): resolved, checked, opened
+  without following a last link, then checked again where the open file
+  really is before any byte is read: the descriptor's own path, from
+  /proc/self/fd on Linux and from lsof on macOS (the kernel's path for the
+  descriptor). Where the system cannot say, no file's bytes are read: on
+  Windows (from Node) neither a named log nor the CLI's task file (which
+  the host cannot find there anyway: no uid, no task folder), so a Claude
+  command's output shows once its call ends, from its result, and Codex's
+  and Muse's from their streams as they run; there a named log is never
+  the source opened first (`handles.binds`), Output is. The text, its marks and the
+  watch's count come from ONE read (`readFile`, `readTailChecked`), which
+  takes the bytes just before the reader's place with the text; only after
+  its last byte is the file judged again, and the answer is given up when
+  it is another file, shorter than what was read, fails the run's check or
+  names another first byte, or holds other bytes where they were read (a
+  retry that wrote over it meanwhile). It answers
+  `lastAt`, when that source last grew, `file`, the file's own identity,
+  `mark` and `seam` (a mark of the bytes before `next`, and before `from`
+  as they stand now, neither reaching below the run's first byte, and none
+  at it), and `own` when it read the item's own output in the
+  place of a log that is not there, cannot be read or is another run's.
 - **The place** (surfaces/threads/ActivitySection.tsx, the right panel's
   Activity). One thing running, the one the thread's line names (nine
   waits in ten): no list. Its Stop stands on the output's own row and its
@@ -119,11 +186,45 @@ watching row) for a reader that still says "Watching" in front.
   and the bytes come from that open file (`verify`, taskLog.ts
   `readFile`). A record's read (`first`) goes on to the next log that is
   the run's when the first cannot be opened. A path a later run wrote again, or one an earlier run left,
-  is not this run's output (`usable`, `logsOf` in runWiring.ts); a read of
+  is not this run's output (`owns`, `logsOf` in runWiring.ts). Its bytes
+  must be tied to the run, and whenever the host cannot tie the file to
+  that one run, the run's own Output stands in; nothing is inferred from a
+  file's length. The host stamps where each log a shell call names stands
+  when it first sees the call, before the command runs (else at its first
+  look at the item); a call held for his approval has that stamp dropped
+  and taken again only when its own card is answered allow, the moment
+  before its command runs (another card's answer, or the turn running
+  again, says nothing of it), and a call that comes while the turn waits,
+  with no card of its own, is never stamped. A look the host was refused,
+  or one that fails (a folder on the path that is a file), is an unknown
+  start, not an empty file, and never stops the call: the stamp's look is
+  total, in the registry's listener.
+  A log the run adds to (`>>`, `tee -a`)
+  is its output from where it stood then (seen only later and already
+  written since the run began, it cannot be told apart); one it writes
+  over (`>`) is all its own from its first byte once written since it
+  began, however long the file it replaced; the very file seen before the
+  command, untouched since, holds none of its bytes yet. A file two runs
+  of any threads were seen on at once, by the file itself (device and
+  inode, so any path to it), is never again either run's output by that
+  path, after the other leaves too and whatever the path holds later; and
+  each call's claim on the logs it names is recorded at its call event,
+  kept while its run lives, so a call that names a log another living run
+  claimed makes it neither run's at once, a sibling that writes and ends
+  between two looks included. A run the host never
+  saw begin (any read after a host restart) reads its own output, marked;
+  a read of
   such a log, or of one that cannot be opened, gets the item's own output
   marked `own`, and the console shows "Output" for it: a fallback kept
-  apart from the reader's own pick, spent when the host's `opens` moves
-  again. The file a wait watches is another
+  apart from the reader's own pick, which it stands in for and never
+  replaces: spent when the host's `opens` moves again, when he presses a
+  place, or when a read of the place refused (his pick, else the host's),
+  tried 5 seconds after the last answer with one read in flight per item
+  and place, kept across the pane being hidden and shown (`FELL_RETRY_MS`,
+  `useLogFallback` in lib/activity.ts, shared with the working line's
+  inline console), is the run's again, and the console returns to it. The
+  phone's output sheet says it is reading while the text read again from
+  its start is due (`TaskTail.read`). The file a wait watches is another
   command's by nature and is read as it stands. Several things: a row
   each (name, the one fact under it, its age in whole minutes, Stop), what
   ended in the last ten minutes last ("Failed 3m ago", red), and the output
@@ -146,7 +247,11 @@ watching row) for a reader that still says "Watching" in front.
   narrow, a bare view such as the Work dock's, a subagent's own tab:
   `usePanelReach` in lib/rightPanel.ts, set by ThreadView) the closing
   line is plain words, never a press that does nothing, and the working
-  line opens its command under itself as before. While a thread is busy
+  line opens its command under itself, the card carrying the running
+  command's live output (the same console, through the terminal's lazy
+  chunk) under its text, read from the place Activity would open: the
+  log its command writes to while that is the run's, else its own output,
+  a fresh console for each. While a thread is busy
   under a settled turn the turn's closing line is left out and the
   thread's line stands in its place ("Worked for 4m" over "Running the
   suite, 42m" would read as finished); it comes back, with its hover
@@ -165,9 +270,12 @@ watching row) for a reader that still says "Watching" in front.
   a wide character is two). Find's field takes the place of the row's
   toggle while it is open, so the output never moves or resizes under it
   (a row resize would drop the hit's selection). Copy takes the whole
-  output as printed. A log written over from its start, or a path that
-  holds another file now (`TaskLog.file`, its inode and birth), clears the
-  console; a finished call's output is read once from the transcript and
+  output as printed. "No output yet" shows only once a read came back
+  empty, never before the first answer. A log written over from its start,
+  a path that holds another file now (`TaskLog.file`, its inode and
+  birth), or one written over in place and grown past the console's place
+  (a `seam` that is not the last read's `mark`) clears the console and
+  reads it again from its tail; a finished call's output is read once from the transcript and
   not asked for again. The panel is 320px wide until dragged: from about
   480px a test suite reads one line a test, and the width carries to the
   next thread. A command's first line is the command itself, dimmed, on its
@@ -206,10 +314,7 @@ watching row) for a reader that still says "Watching" in front.
   410 ms from the first press to the first lines with both chunks cold, 70
   ms after; 60 frames a second still and following, no frame over 33 ms and
   no long task in either.
-- **Not done here.** A command the Bash tool's 10-minute limit moved to
-  the background is still left out of the list by the Claude driver (its
-  `foreground` set: the CLI's bookkeeping for those is unreliable); it
-  leaves its step when it ends. A background agent's and a workflow's own
+- **Not done here.** A background agent's and a workflow's own
   output are a transcript, not a log: they open as threads. A landing's
   stages are words on the line, not a panel. No percent and no time left:
   only how long a thing has run (lane T1 owns estimates; its slot is right
@@ -242,7 +347,7 @@ watching row) for a reader that still says "Watching" in front.
   `<sid>`), and a parent below the root re-words when its child's title
   lands.
 - A steer moves the running command into this state. While a person's
-  message sits unread in a live turn, the registry sends each top-level
+  message, or a master's or a parent's to its thread, sits unread in a live turn, the registry sends each top-level
   shell command or subagent call that has run for 5 s to the background
   (src/main/server/steerMove.ts: `movesOnSteer`, `STEER_MOVE_FLOOR_MS`,
   `CallsInFlight`; sessions.ts `armSteerMove`, `backgroundRunning`;
@@ -252,8 +357,8 @@ watching row) for a reader that still says "Watching" in front.
   and the command runs on as a background task with its `callId`: it holds
   the thread in Watching, shows in Activity, can be stopped there, and
   wakes the thread with its result. A command the Bash timeout
-  backgrounded is different and still holds nothing (the driver's
-  `foreground` set; a steer's call is in `moved`). The process guard
+  backgrounded holds the thread the same way from the CLI's move signal
+  ("Rows" above; a steer's call is in `moved`). The process guard
   spares the moved call's processes (`ProcessGuard.spare`, told before the
   harness is asked). On Claude Code the model is told on that result that
   the command still runs and must not be started again, waited on or
@@ -262,7 +367,9 @@ watching row) for a reader that still says "Watching" in front.
   (`movedTasks` in drivers/muse.ts). Never moved: a call under the floor, one already
   `run_in_background`, a subagent's own calls, an app or MCP tool
   (`batch_gate`, `merge_branch`, `mac_run`), and any call on Codex, which
-  has no such request. The whole account, its proof and its limits:
+  has no such request. The CLI stops a moved command 30 minutes after the
+  move, which can cut at most the command's foreground timeout off its life.
+  The whole account, its proof and its limits:
   [docs/box.md](../box.md) "A steer moves the running command to the
   background".
 - A wait is a state of the turn, never a transcript row
@@ -281,8 +388,9 @@ watching row) for a reader that still says "Watching" in front.
   { sessionId, taskId, from? }` (read) answers `TaskLog` from
   src/main/server/taskLog.ts: one of its sources ("Where output is", above),
   tailed by portLog.ts `readTail`, else
-  the call's output in the transcript, else `none`. Neither is in the
-  phone's subset. The desktop transcript folds a `background-task` settle
+  the call's output in the transcript, else `none`. The phone reads
+  `session.taskLog` too (its output sheet, Boards.swift `taskLog`); Stop is
+  the desktop's. The desktop transcript folds a `background-task` settle
   into the run it woke as one step (`Block.task` in fold.ts, "Task finished
   <label>" through `TaskStepRow`), never a row of its own, beside the
   subagent reports, spawns and host notices that fold the same way

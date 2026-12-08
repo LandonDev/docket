@@ -15,6 +15,8 @@
  * (`parseForward`) and draws the quote apart from his words.
  */
 
+import { MASTER_TAG, STARTER_TAG, THREAD_TAG } from './threadWord'
+
 const TAG = 'forwarded-message'
 
 /** The most of a message that rides a forward; the rest stays one read away in its thread. */
@@ -52,8 +54,10 @@ const attr = (value: string): string =>
     .replace(/[<>]/g, '')
     .trim()
 
-/** The tags that bound a person's message as a harness reads it: this block, and the wrappers a steer or a question goes in (notesPrompts.ts). */
-const BOUNDS = `${TAG}|user-steer|user-question`
+/** The tags that bound a message as a harness reads it: this block, the wrappers a steer or a question of his goes in
+ *  (notesPrompts.ts), and those a master's or a parent's message goes in (threadWord.ts), which a quote must never
+ *  pass for. */
+const BOUNDS = `${TAG}|user-steer|user-question|${MASTER_TAG}|${STARTER_TAG}|${THREAD_TAG}`
 /** Text that cannot open or close the block or the wrapper round the whole message: a quote that holds one of the tags (a forward of a forward, hostile text) stays inside its own block. */
 const sealed = (text: string): string => text.replace(new RegExp(`<(/?(?:${BOUNDS}))`, 'g'), '&lt;$1')
 const unsealed = (text: string): string => text.replace(new RegExp(`&lt;(/?(?:${BOUNDS}))`, 'g'), '<$1')
@@ -134,6 +138,12 @@ export function parseForward(text: string): Forwarded | null {
     // From the block's own tag, which the host writes: a quote cannot.
     ...(material ? { material } : {})
   }
+}
+
+/** A forward as its harness reads it when it opens a turn: the same text, with a line ahead only where his words
+ *  lead with `/`, which a CLI would run as its command (a forward is data, never a command). */
+export function forwardForHarness(text: string): string {
+  return text.trimStart().startsWith('/') ? `The person forwards a message, with his words first:\n\n${text}` : text
 }
 
 /** A forward as plain words, for a copy and for sending it on again: his line, where it came from, the message; never the block's tags, its reference or the notes under it. */

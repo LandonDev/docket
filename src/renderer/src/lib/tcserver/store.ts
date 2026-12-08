@@ -2523,6 +2523,7 @@ class SessionStore {
         break;
       case "queue":
         this.setQueue(push.sessionId, push.items);
+        this.retractHeldPending(push.sessionId, push.items);
         break;
       default:
         break;
@@ -2913,6 +2914,21 @@ class SessionStore {
     this.bump();
     this.bumpMeta();
     if (fresh) this.noteAdded(meta);
+  }
+
+  /** A message this window showed as sent that the host holds in the queue instead (behind a start it owes): the queued
+   *  item is its one copy, so the bubble goes. The host's own row brings it back when it really goes. */
+  private retractHeldPending(id: string, items: QueuedMessage[]): void {
+    const entry = this.entries.get(id);
+    if (!entry || items.length === 0) return;
+    let blocks = entry.session.blocks;
+    for (const item of items) {
+      const at = blocks.findIndex((b) => b.role === "user" && b.pending && b.text === item.text);
+      if (at >= 0) blocks = [...blocks.slice(0, at), ...blocks.slice(at + 1)];
+    }
+    if (blocks === entry.session.blocks) return;
+    entry.session = { ...entry.session, blocks };
+    this.bump();
   }
 
   /** Show the user's message now; the echoed row claims it. */

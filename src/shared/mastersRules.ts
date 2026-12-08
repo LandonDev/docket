@@ -2,6 +2,7 @@ import type { MasterBrief, NeedsYou } from './contract-batch'
 import type { SessionMeta } from './events'
 import type { Eta } from './contract-eta'
 import { LIVE_STATUSES } from './session-lifecycle'
+import { stepWord } from './stepWord'
 
 /**
  * The rules every reader of a master's brief shares (the Mac's menu bar
@@ -26,9 +27,10 @@ export type HeldMaster = Omit<MasterBrief, 'threads'> & {
   seen?: { step?: string; turn?: string }
 }
 
-/** Is the master at work: its own turn is on or paused, or a thread of its batch is still out. */
-export function masterLive(brief: Pick<HeldMaster, 'status' | 'threads'>): boolean {
-  return LIVE_STATUSES.has(brief.status as SessionMeta['status']) || brief.status === 'paused' || brief.threads.some((t) => threadOut(t.status))
+/** Is the master at work: its own turn is on or paused, a thread of its batch is still out, or a step of its batch's
+ *  end runs (its harness may be gone while the tests run on: R1-S8). */
+export function masterLive(brief: Pick<HeldMaster, 'status' | 'threads' | 'runningStep'>): boolean {
+  return LIVE_STATUSES.has(brief.status as SessionMeta['status']) || brief.status === 'paused' || brief.threads.some((t) => threadOut(t.status)) || !!brief.runningStep
 }
 
 /**
@@ -110,7 +112,7 @@ export function needWords(need: MasterNeed): string {
     case 'thread':
       return `${need.title} needs you`
     case 'step':
-      return `${need.name} failed`
+      return `${stepWord(need.name)} failed`
     case 'failure':
       return need.summary
   }
@@ -129,6 +131,11 @@ const STATUS_WORDS: Record<string, string> = {
 
 /** What a master with no status line of its own says: its state's word, else that it waits on its batch. */
 export const stateWords = (status: string): string => STATUS_WORDS[status] ?? 'Waiting on its batch'
+
+/** What a master with no status line says, a step of its batch's end running while its own turn is off: that step
+ *  ("Tests running"), not "Stopped" over a batch at work. */
+export const restWords = (brief: Pick<HeldMaster, 'status' | 'runningStep'>): string =>
+  brief.runningStep && !LIVE_STATUSES.has(brief.status as SessionMeta['status']) ? `${stepWord(brief.runningStep.name)} running` : stateWords(brief.status)
 
 /** The next moment a row changes with no push: a needs-you item's expiry. Null with none. */
 export function nextExpiry(hosts: MastersByHost, now: number): number | null {

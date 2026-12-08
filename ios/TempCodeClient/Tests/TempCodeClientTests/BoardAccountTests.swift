@@ -462,13 +462,26 @@ private func line(_ kind: TimelineEntry.Kind, title: String? = nil, text: String
         #expect(BoardAccount.olderWords(unseen: false) == "Older")
         #expect(BoardAccount.linesWords == "Show thread lines")
         #expect(BoardAccount.hideLinesWords == "Hide thread lines")
-        // The head's press says since when the updates under it are new, in the rule's words.
-        #expect(BoardAccount.unseenWords(lookedAt: 5, never: false, day: "") { _ in "10:41 PM" } == "New since 10:41 PM")
-        #expect(BoardAccount.unseenWords(lookedAt: 5, never: false, day: "yesterday") { _ in "10:41 PM" } == "New since yesterday at 10:41 PM")
-        #expect(BoardAccount.unseenWords(lookedAt: 0, never: true, day: "") { _ in "" } == "New to you")
-        #expect(BoardAccount.unseenWords(lookedAt: 0, never: false, day: "") { _ in "" } == "Show unseen")
+        // The head's press claims no time, as the desktop's does: the rule alone says since when.
+        #expect(BoardAccount.showUnseenWords == "Show unseen")
         #expect(BoardAccount.jumpLabel(time: "10:38 PM", text: "Go.") == "Go to your message from 10:38 PM: Go.")
         #expect(BoardAccount.jumpLabel(time: "4 min ago", text: "Go.") == "Go to your message from 4 min ago: Go.")
+    }
+
+    @Test("the head's press shows only while the rule cannot be read, wherever the unseen updates sit") func showUnseen() {
+        let unseen = BoardAccount.Item.update(key: "u1", at: 5, text: "Old news.", unseen: true)
+        let fold = BoardAccount.Item.more(count: 1, open: false)
+        let rule = BoardAccount.Item.rule(lookedAt: 4, never: false, newest: 9, day: "")
+        let gap = BoardAccount.Item.older(busy: false, unseen: true)
+        // The rule in view says the same "since when", and its fold is the press: the head says nothing.
+        #expect(BoardAccount.showUnseen([unseen, fold, rule], ruleShown: true) == nil)
+        #expect(BoardAccount.showUnseen([unseen, rule, gap], ruleShown: true) == nil)
+        // Out of view, the press goes to the pages still on the host first, then the oldest unseen, then the fold.
+        #expect(BoardAccount.showUnseen([unseen, rule, gap], ruleShown: false) == gap.id)
+        #expect(BoardAccount.showUnseen([unseen, fold, rule], ruleShown: false) == "u1")
+        #expect(BoardAccount.showUnseen([fold, rule], ruleShown: false) == fold.id)
+        // Nothing unseen past the head: no press.
+        #expect(BoardAccount.showUnseen([rule], ruleShown: false) == nil)
     }
 
     @Test("a line under an hour old says its age in the head's words, an older one its clock time") func timeWords() {
@@ -703,11 +716,33 @@ private func isSummary(_ item: BoardAccount.Item) -> Bool {
         #expect(press(items(entries: only, summary: FeedSummary(through: 0))) == Press(summarize: false, summarizing: false))
     }
 
-    // The question: he marks everything seen while the master writes. With nothing unseen and no gap there is no
-    // rule, so neither Summarize nor its busy state is drawn until the summary lands and draws one again.
-    @Test("with nothing unseen while the master writes, draws no rule, so no busy press") func noRuleNoPress() {
+    // He marks everything seen while the master writes (R3-S4): the order's receipt does not hang on the seen split,
+    // so the rule stays with its busy press until the host stops asking. Not asked, nothing unseen draws no rule.
+    @Test("with nothing unseen while the master writes, the rule stays with its busy press") func ruleWhileAsking() {
         let asking = FeedSummary(through: 0, asking: .init(at: at(7, 0), until: at(7, 10)))
-        #expect(press(items(seen: CAUGHT, summary: asking)) == nil)
+        #expect(press(items(seen: CAUGHT, summary: asking)) == Press(summarize: true, summarizing: true))
+        #expect(press(items(seen: CAUGHT, summary: FeedSummary(through: 0))) == nil)
+    }
+
+    // R3-S4 on the merged head: the press was busy from his touch (the order still out, or its answer lost) while the
+    // rule read the host's `asking` alone, so Mark seen in that moment took the rule and the busy press with it.
+    @Test("with nothing unseen while his order is out or unconfirmed, the rule stays with its busy press") func ruleWhileOrdering() {
+        let caught = input(seen: CAUGHT, summary: FeedSummary(through: 0))
+        var ordering = caught
+        ordering.ordering = true
+        #expect(press(BoardAccount.items(ordering, moveWords: moveWords)) == Press(summarize: true, summarizing: true))
+        #expect(press(BoardAccount.items(caught, moveWords: moveWords)) == nil)
+        // Before the host has said anything of Summarize at all.
+        var first = input(seen: CAUGHT)
+        first.ordering = true
+        #expect(press(BoardAccount.items(first, moveWords: moveWords)) == Press(summarize: true, summarizing: true))
+    }
+
+    // R4-S5: a lost answer is no failure: its alert says it could not confirm, over the line that the summary may come.
+    @Test("a Summarize press whose answer was lost is titled as unconfirmed, a refusal or a late master as a failure") func failureTitle() {
+        #expect(BoardAccount.summarizeTitle(OrderReceipts.summaryUnconfirmed) == "Couldn't confirm it")
+        #expect(BoardAccount.summarizeTitle(BoardAccount.summarizeLateWords) == "Couldn't summarize")
+        #expect(BoardAccount.summarizeTitle("The master is paused") == "Couldn't summarize")
     }
 
     @Test("with no summary, or one at 0, changes nothing") func none() {

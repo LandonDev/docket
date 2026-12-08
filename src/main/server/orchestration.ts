@@ -1,4 +1,6 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
+import { gaveUpReport } from '@shared/limitResume'
+import { deliverAsPerson, queuedNote } from './deliver'
 import { execFileBudgeted as execFileP } from './spawnBudget'
 import { notesMechanicsFor, STEER_MECHANICS } from './notesPrompts'
 import { awayMechanics } from './awayPrompts'
@@ -55,7 +57,7 @@ import type { HostCatalog, PeerCatalogs } from './peerCatalogs'
 import { encodeAgentId } from '@shared/contract-crosshost'
 import { foldTodo, newTodoFold, tallyOf } from './todos'
 import { computerActivity } from '@shared/computer/words'
-import { fencedSession, sessionScopeOf, statusOnlyReport } from '@shared/work/ids'
+import { fencedSession, sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
 import { acrossLink, OUTSIDE_FENCE, OUTSIDE_LINKS, scopeFactsOf, withinFence } from './work/scope'
 import { defaultBranchOf } from './mergeBranch'
 
@@ -89,6 +91,14 @@ export function setOrchestrationRegistry(r: SessionRegistry): void {
 let crossHost: CrossHostAgents | null = null
 export function setCrossHostAgents(c: CrossHostAgents | null): void {
   crossHost = c
+}
+/** The ask setting a far master's host holds now, or where the master is (crossHostAgents.ts askRule); null when it cannot be asked. */
+export function askFarRule(owner: string, via: string, args: { masterId?: string; parentId?: string }): Promise<{ ask: 'never' | 'interview' | null; further?: { masterId: string; host?: string } } | null> {
+  return crossHost ? crossHost.askRule(owner, via, args) : Promise.resolve(null)
+}
+/** A thread made here in the batch of a master another host holds: that host takes it in (crossHostAgents.ts joinMaster). */
+export function joinFarMaster(session: Pick<SessionMeta, 'id' | 'title'>, masterId: string): Promise<{ joined: boolean; why?: string }> {
+  return crossHost ? crossHost.joinMaster(session, masterId) : Promise.resolve({ joined: false })
 }
 // What the other hosts can run (peerCatalogs.ts): the table lists their
 // approved rows, and a spawn there is checked against them.
@@ -255,19 +265,27 @@ type Pending =
   | { kind: 'approval'; requestId: string; toolName: string; title?: string; note: string }
 
 /** The unresolved question/approval a waiting child is stuck on, if any. */
+/** The statuses that end a turn's wait (sessions.ts `TURN_OVER`). */
+const TURN_ENDED: ReadonlySet<string> = new Set(['idle', 'watching', 'error', 'stopped', 'starting', 'queued'])
+
 export function pendingOf(rows: EventRow[]): Pending | null {
-  const resolved = new Set<string>()
+  // In order: a request opens, its resolved row closes it, and a later request under the same id (a new harness that
+  // numbered its questions alike) is open again, so an old answer never hides the question waiting now.
+  const open = new Map<string, Extract<EventRow['event'], { type: 'question-request' | 'approval-request' }>>()
   for (const { event } of rows) {
-    if (event.type === 'question-resolved' || event.type === 'approval-resolved') {
-      resolved.add(event.requestId)
-    }
+    if (event.type === 'question-request' || event.type === 'approval-request') {
+      open.delete(event.requestId)
+      open.set(event.requestId, event)
+    } else if (event.type === 'question-resolved' || event.type === 'approval-resolved') open.delete(event.requestId)
+    // A turn's end closes every card of its wait, as the host's open cards are closed (a Stop of a Codex question
+    // writes no resolved row): only a card the thread still waits on is pending.
+    else if (event.type === 'turn-complete' || (event.type === 'status' && TURN_ENDED.has(event.status))) open.clear()
   }
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const e = rows[i].event
-    if (e.type === 'question-request' && !resolved.has(e.requestId)) {
+  for (const e of [...open.values()].reverse()) {
+    if (e.type === 'question-request') {
       return { kind: 'question', requestId: e.requestId, questions: e.questions }
     }
-    if (e.type === 'approval-request' && !resolved.has(e.requestId)) {
+    if (e.type === 'approval-request') {
       return {
         kind: 'approval',
         requestId: e.requestId,
@@ -445,11 +463,83 @@ export function settleTargets(child: Pick<SessionMeta, 'id' | 'parentId' | 'mast
  *  started by a root that is itself in a batch (a plan starting its build)
  *  inherits that batch; anything else carries none. The starter stays
  *  `startedBy`, so it hears the settles too (settleTargets). */
-export function batchMembershipOf(starter: Pick<SessionMeta, 'id' | 'parentId' | 'isMaster' | 'masterId'> | null | undefined): { masterId: string } | {} {
-  if (!starter) return {}
-  if (isMasterSession(starter, null)) return { masterId: starter.id }
-  if (starter.masterId && !starter.parentId) return { masterId: starter.masterId }
-  return {}
+export function batchMembershipOf(
+  starter: Pick<SessionMeta, 'id' | 'parentId' | 'isMaster' | 'masterId'> | null | undefined,
+  lookup: (id: string) => (Pick<SessionMeta, 'id' | 'parentId' | 'isMaster' | 'masterId'> & { archived?: boolean }) | null = (id) => registry?.get(id) ?? null
+): { masterId: string } | {} {
+  const from = batchMembershipFrom(starter, lookup)
+  return from ? { masterId: from.masterId } : {}
+}
+
+/** The one owner fact behind `batchMembershipOf`: the master, and `via`, the root that established it (the starter's
+ *  root: the master itself, a root of its batch here, or one a far master's host owns). A thread made here for a far
+ *  master registers through `via` (sessions.ts `create`, `farStarters`). `owner`: the master's host, when it is not
+ *  this one; such a batch starts threads only here: start it on this host, or ask your master to start it there
+ *  (`OWN_HOST_ONLY`, `farMasterWords`). */
+export function batchMembershipFrom(
+  starter: Pick<SessionMeta, 'id' | 'parentId' | 'isMaster' | 'masterId'> | null | undefined,
+  lookup: (id: string) => (Pick<SessionMeta, 'id' | 'parentId' | 'isMaster' | 'masterId'> & { archived?: boolean }) | null = (id) => registry?.get(id) ?? null
+): { masterId: string; via: string; owner?: string } | null {
+  // A subagent starts for its root: what its root starts joins the root's batch, so a thread it starts never sits outside its rules.
+  for (let i = 0; i < 32 && starter?.parentId; i++) starter = lookup(starter.parentId)
+  if (!starter || starter.parentId) return null
+  if (isMasterSession(starter, null)) return { masterId: starter.id, via: starter.id }
+  if (!starter.masterId) return null
+  // A batch that is gone takes no new thread (`batchGone`): nothing would review, hold or merge it. The master id is
+  // kept only where someone can answer for it: this host holds the master, live, or the starter has a recorded owner
+  // on another host whose master it is (that host answers for it, crossHost.child). A master with no row here and
+  // no owner (deleted) is gone.
+  const master = lookup(starter.masterId)
+  if (master) return batchGone(master) ? null : { masterId: starter.masterId, via: starter.id }
+  const owner = ownerLookup?.(starter.id)
+  return owner ? { masterId: starter.masterId, via: starter.id, owner } : null
+}
+
+/** A thread whose chain of parents leaves this host (a subagent another host spawned): the host that spawned it, as
+ *  its owner mark names it, else 'another host'; null when the chain stays here. Its batch, if any, is that host's to
+ *  know, so it starts no root here (apptools.ts `startThreadAs`). */
+export function farSpawnHost(
+  starter: Pick<SessionMeta, 'id' | 'parentId'> | null | undefined,
+  lookup: (id: string) => Pick<SessionMeta, 'id' | 'parentId'> | null = (id) => registry?.get(id) ?? null
+): string | null {
+  for (let i = 0; i < 32 && starter?.parentId; i++) {
+    const parent = lookup(starter.parentId)
+    if (!parent) return ownerLookup?.(starter.id) ?? 'another host'
+    starter = parent
+  }
+  return null
+}
+
+/** Why a far batch thread starts no thread on its master's host: it starts threads only on its own host. */
+export const OWN_HOST_ONLY = 'start it on this host, or ask your master to start it there. Nothing was started.'
+
+/** Why a batch whose master is on another host starts no thread on a third (no registration two hops away). */
+export const farMasterWords = (masterHost: string): string =>
+  `this batch's master is on ${masterHost}; start it on this host, or ask your master to start it there. Nothing was started.`
+
+/** The threads that answer for a root made here for a master on another host (sessions.ts `create`): the root its
+ *  membership came through (`batchMembershipFrom`), else who started it; and the planner whose plan it builds. */
+export function farStarters(
+  thread: Pick<SessionMeta, 'masterId' | 'startedBy'>,
+  plannerId: string | null | undefined,
+  lookup: (id: string) => (Pick<SessionMeta, 'id' | 'parentId' | 'isMaster' | 'masterId'> & { archived?: boolean }) | null
+): string[] {
+  const from = thread.startedBy ? batchMembershipFrom(lookup(thread.startedBy), lookup) : null
+  const via = from && from.masterId === thread.masterId ? from.via : null
+  return [...new Set([via ?? thread.startedBy, plannerId].filter((x): x is string => !!x))]
+}
+
+/** The host that owns a thread here for its batch (crossHostThreads.ts `ownerOf`), set at boot: a master on that host
+ *  answers for the threads its batch's far starters start. */
+let ownerLookup: ((sessionId: string) => string | null) | null = null
+export function setBatchOwnerLookup(lookup: ((sessionId: string) => string | null) | null): void {
+  ownerLookup = lookup
+}
+
+/** Whether a master's row, read on the host that holds it, runs no batch any more: archived, or no longer a master.
+ *  No row (a master on another host, or one deleted) says nothing here. */
+export function batchGone(master: (Pick<SessionMeta, 'isMaster'> & { archived?: boolean }) | null | undefined): boolean {
+  return !!master && (!!master.archived || !master.isMaster)
 }
 
 /** The TL;DR a research report opens with: the section under a `TL;DR`
@@ -487,7 +577,7 @@ function researchReportLines(child: SessionMeta): string {
  * master can show them on ("send the pictures here") without opening the
  * thread. Nothing once he has picked, or before a look is pinned.
  */
-export function prototypeLooksLines(child: SessionMeta, doc: LooksDoc | null | undefined = looks()?.get(child.id)): string {
+export function prototypeLooksLines(child: SessionMeta, doc: LooksDoc | null | undefined = looks()?.held(child.id)): string {
   if (child.threadType !== 'prototype' || child.parentId || !doc) return ''
   const count = showingCount(child, doc)
   if (!count) return ''
@@ -513,7 +603,7 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
   // A turn that ended in a failure says so: the reply's tail alone reads as a finished turn.
   const failure = reg.get(child.id)?.failure
   const failed = failure
-    ? `Its last turn failed: ${failure.summary}.${failure.resume?.state === 'spent' ? ' The app resumed it by itself and it stopped again; it resumes it no more tonight.' : ''}\n`
+    ? `Its last turn failed: ${failure.summary}.${failure.resume?.state === 'spent' ? ` ${gaveUpReport(failure.resume)}` : ''}\n`
     : ''
   const reply = `${failed}${tail ? `Latest reply:\n${tail}` : '(no reply text)'}`
   const body =
@@ -537,7 +627,7 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
         ? `batch thread "${child.title}" (${child.id}, ${child.threadType ?? 'thread'})`
         : `thread "${child.title}" (${child.id}, ${child.threadType ?? 'thread'}) you started`
     // A Work thread's words never wake a thread that loads his own servers: its report there is status alone (docs/agents/workspace-links.md).
-    if (sessionScopeOf(child) === 'work' && !fencedSession(parent)) {
+    if (!wordsReach(parent, sessionScopeOf(child) === 'work')) {
       reg.deliverAgentReport(targetId, {
         agentId: child.id,
         title: child.title,
@@ -1134,8 +1224,14 @@ export async function orchSendToAgent(
   if (!registry) return 'orchestration registry not ready'
   if (crossHost?.isRemote(agentId)) return crossHost.send(parent, agentId, message)
   if (!childOf(parent, agentId, 'write')) return refusedAgent(parent, agentId, 'write')
-  await registry.send(agentId, message, { by: { kind: 'thread', sessionId: parent.id } })
-  return 'sent'
+  const child = registry.get(agentId)
+  if (!child) return refusedAgent(parent, agentId, 'write')
+  // As his own composer sends: into a live turn by the tracked steer path (an id, the running command moved aside),
+  // its <master-message> or <parent-message> wrap kept on a queued retry (deliver.ts).
+  // Sent only on the host's record that the harness took it; stopped while it booted, nothing went.
+  const kind = await deliverAsPerson(registry, child, message, { kind: 'thread', sessionId: parent.id }).catch((err: unknown) => (err instanceof Error && err.message.includes('not delivered') ? null : Promise.reject(err)))
+  if (!kind) return 'failed: the message was not delivered (the thread was stopped before its harness started); send it again'
+  return kind === 'queued' ? queuedNote(child.status === 'paused') : 'sent'
 }
 
 /** Where the child stands in its current task list, folded from its log
@@ -1154,7 +1250,11 @@ const CHECK_SETTLED: ReadonlySet<SessionMeta['status']> = new Set<SessionMeta['s
 
 async function checkAgent(parent: SessionMeta, agentId: string): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
-  if (crossHost?.isRemote(agentId)) return crossHost.check(parent, agentId)
+  // A far agent's settle the host answered live is read as a local one's is; a last-seen state over a lost link is not.
+  if (crossHost?.isRemote(agentId))
+    return crossHost.check(parent, agentId, (status, at) => {
+      if (CHECK_SETTLED.has(status)) collectedFar(parent, agentId, at)
+    })
   const meta = childOf(parent, agentId)
   if (!meta) return refusedAgent(parent, agentId)
   const rows = registry.eventsAfter(agentId, 0)
@@ -1238,8 +1338,15 @@ async function waitForAgent(
   const wasAborted = (v: unknown): v is { [ABORTED]: true } => !!v && typeof v === 'object' && ABORTED in v
   // A question (the composer's Ask) is answered, never acted on: the note says what its wrap says (notesPrompts.ts).
   // Whose message it is leads the answer: a master's order read as "the person sent" was once taken for a tool's text.
-  const steerReport = ({ text, ask, from }: SteerHeard): string =>
-    JSON.stringify({ status: 'steered', ...(from ? { from: from === 'master' ? 'your master' : 'the thread that started you' } : {}), message: text, note: steerNote(from, ask) })
+  // A board order's words have one route, the driver's handoff: the wait says one came, never what it says.
+  const steerReport = ({ text, ask, from, fromTitle, order }: SteerHeard): string =>
+    JSON.stringify({
+      status: 'steered',
+      ...(from ? { from: from === 'master' ? 'your master' : from === 'starter' ? 'the thread that started you' : `another thread${fromTitle ? `: ${fromTitle}` : ''}` } : {}),
+      ...(order
+        ? { note: 'a board order of the person came into your turn as a message of its own: act on it there, once, then wait_for_agent again for the agents still running' }
+        : { message: text, note: steerNote(from, ask, fromTitle) })
+    })
   try {
     if (args.mode === 'all' && all.length > 1) {
       const both = await raced(
@@ -1252,7 +1359,8 @@ async function waitForAgent(
       if (wasAborted(both)) return abortedReport()
       const [metas, remotes] = both
       ids.forEach((id, i) => metas[i] && collected(parent, id))
-      remotes.forEach((r, i) => typeof r !== 'string' && collected(parent, remoteIds[i]))
+      // Only a far answer that is its settle: a timeout or a lost link carries no reply, and its parked report stays.
+      remotes.forEach((r, i) => typeof r !== 'string' && r.settled && collectedFar(parent, remoteIds[i], r.at))
       return JSON.stringify([
         ...ids.map((id, i) => {
           const meta = metas[i]
@@ -1277,8 +1385,12 @@ async function waitForAgent(
       if (steered(first)) return steerReport(first[STEERED])
       if (wasAborted(first)) return abortedReport()
       if (!first) return JSON.stringify({ status: 'timeout', note: 'still running — check_agent shows progress' })
-      const got = (first as { agentId?: unknown; status?: unknown }) ?? {}
-      if (typeof got.agentId === 'string' && got.status !== 'refused' && got.status !== 'timeout') collected(parent, got.agentId)
+      const got = (first as { agentId?: unknown; status?: unknown; settled?: unknown; at?: unknown }) ?? {}
+      const far = typeof got.agentId === 'string' && remoteIds.includes(got.agentId)
+      if (typeof got.agentId === 'string' && got.status !== 'refused' && got.status !== 'timeout') {
+        if (!far) collected(parent, got.agentId)
+        else if (got.settled === true) collectedFar(parent, got.agentId, typeof got.at === 'number' ? got.at : undefined)
+      }
       return JSON.stringify(first)
     }
     const settled = await raced(waitForAnySettled(registry, ids, timeoutMs))
@@ -1303,6 +1415,11 @@ async function waitForAgent(
 /** The parent holds this agent's settle (a wait's answer, a check of a settled agent): the report of it parked for
  *  the parent's turn end would only replay a reply it has read ("old replies I had already collected"). */
 const collected = (parent: SessionMeta, agentId: string): void => registry?.dropSettleReports?.(parent.id, agentId)
+/** A far agent's settle its host answered, read at `at` by that host's clock: only the settles read by then are held
+ *  (a later one, of a follow-up while a group wait ran on, stays parked); a host that says no time holds none. */
+const collectedFar = (parent: SessionMeta, agentId: string, at: number | undefined): void => {
+  if (at !== undefined) registry?.dropSettleReports?.(parent.id, agentId, at)
+}
 
 /** The wait's answer when the harness ended the call under it (Stop, the turn ending). */
 const abortedReport = (): string =>
@@ -1324,7 +1441,8 @@ export async function orchAnswerAgent(
   if (pending.kind === 'approval') {
     return 'refused: this agent is waiting on a permission approval, which only the user can grant. Tell the user and keep working on other agents.'
   }
-  await registry.answer(args.agentId, args.requestId, args.answers)
+  if (!(await registry.answer(args.agentId, args.requestId, args.answers)))
+    return `refused: ${args.requestId} is no longer open (its turn ended, or it was answered meanwhile); nothing was answered.`
   return 'answered — the agent resumes; wait_for_agent to collect its result'
 }
 
@@ -1344,6 +1462,8 @@ export async function orchInterruptAgent(parent: SessionMeta, agentId: string): 
   if (!child) return refusedAgent(parent, agentId, 'write')
   if (child.status === 'queued') {
     await registry.interrupt(agentId)
+    // A start already picked stops as the start it was becoming: the row is not archived, and what was queued goes on.
+    if (!registry.get(agentId)?.archived) return child.parentId ? INTERRUPT_WORDS.subagent : INTERRUPT_WORDS.thread
     return INTERRUPT_WORDS.dequeued
   }
   if (!child.parentId) {
@@ -1703,8 +1823,8 @@ of the batch (the done ones, all, or by id). You never delete a thread:
 deleting is the person's, from the board; asked to, archive and say so.
 You are woken by a <subagent-report> when a batch thread settles,
 including when it waits on a question you can relay or answer with
-answer_agent. While a batch thread is live you do not edit code (the
-tools refuse); with none live, a small fix is yours.
+answer_agent. While a batch thread is live you do not edit code, even
+if you can; with none live, a small fix is yours.
 
 When you open a batch, call batch_rules with the whole list of steps the
 app runs when the last thread is done, written for THIS project: the

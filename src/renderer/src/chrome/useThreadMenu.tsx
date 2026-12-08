@@ -12,7 +12,7 @@ import { useProjects, useWorkspaces } from "../lib/tcserver/workspaces";
 import { isWorkSession } from "../lib/workRow";
 import type { ThreadRules } from "@server/shared/rules";
 import type { SessionMeta, ThreadType } from "../lib/tcserver/types";
-import { THREAD_MENU_METHODS, threadMenuRows, type ThreadMenuExtra } from "../lib/threadMenu";
+import { continueTargetOf, THREAD_MENU_METHODS, threadMenuRows, treeFactsOf, type ThreadMenuExtra } from "../lib/threadMenu";
 import { archiveThread, isRemovable, liveResources, loadThreadResources, startThreadResources, useThreadResources } from "../lib/threadResources";
 import { leafIds } from "../lib/layout";
 import { actionFailed } from "../lib/threadActionToast";
@@ -152,8 +152,8 @@ export function useThreadMenu(handlers: ThreadMenuHandlers = {}): ThreadMenuApi 
       {
         status: t.status ?? "idle",
         renameDialog: !latest.current.onRename,
-        treeHasLiveWork: session?.treeHasLiveWork,
-        treeHasPaused: session?.treeHasPaused,
+        // The tree's facts as its root last published them: a subagent's own copy can be a push behind.
+        ...treeFactsOf(id, (each) => sessionStore.get(each) ?? metaOf(each)),
         threadType: t.threadType ?? null,
         projectId: t.projectId ?? null,
         parentId: t.parentId ?? null,
@@ -210,7 +210,8 @@ export function useThreadMenu(handlers: ThreadMenuHandlers = {}): ThreadMenuApi 
     else if (pick === "tune") setDialog({ kind: "tune", id });
     else if (pick === "goal") goalDialog.open(id);
     else if (pick === "pause") quiet(commands.pause(id), "pause it", id);
-    else if (pick === "resume") quiet(commands.resume(id), "resume it", id);
+    // In a tree its root says is paused, Continue is the tree's Resume, through the root.
+    else if (pick === "resume") quiet(commands.resume(continueTargetOf(id, (each) => sessionStore.get(each) ?? sessionStore.metaOf(each))), "resume it", id);
     else if (pick === "compact") quiet(commands.compact(id), "compact it", id);
     else if (pick === "killBackground") quiet(commands.killBackground(id), "stop its background tasks", id);
     // This thread and what it started: a subagent's Stop never stops its parent.

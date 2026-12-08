@@ -5,6 +5,7 @@ import { DRAFT_TITLE_MAX, accessParams, type Attachment, type Block, type Runtim
 import { policyForMode } from "./access";
 import { needsUpload, uploadAttachment } from "../attachmentUpload";
 import { registry, type Link } from "../connection";
+import { ORDER_NEEDS_UPDATE, takesOrders } from "@shared/batchWords";
 import { linkMay } from "../linkMayCore";
 import { sessionStore } from "./store";
 import { workspaceStore } from "./workspaces";
@@ -380,6 +381,16 @@ export async function sendTo(sessionId: string, text: string): Promise<void> {
   await linkFor(sessionId).request("session.send", { sessionId, text }, UI);
 }
 
+/** Which of a message's files would stay behind if it went to `sessionId`, by that host's own rule (forward.ts forwardFilesLeft). */
+export async function forwardFilesLeft(sessionId: string, from: { sessionId: string; seq: number }): Promise<string[]> {
+  return (await linkFor(sessionId).request<{ left: string[] }>("session.forwardFiles", { sessionId, from }, UI)).left;
+}
+
+/** Also send to's copy: the host delivers it only while the thread is still an unarchived master, and answers where it went (forward.ts deliverToMaster). */
+export async function alsoSendTo(sessionId: string, text: string): Promise<ForwardResult> {
+  return await linkFor(sessionId).request<ForwardResult>("session.alsoSend", { sessionId, text }, UI);
+}
+
 /** Send to thread… and Report to Docket: one message of another thread put into `sessionId` as his own (session.forward, lib/forward.ts). */
 export async function forwardTo(sessionId: string, params: Omit<Extract<ClientRequest, { method: "session.forward" }>["params"], "sessionId">): Promise<ForwardResult> {
   return await linkFor(sessionId).request<ForwardResult>("session.forward", { sessionId, ...params }, UI);
@@ -436,6 +447,19 @@ export async function queueAdd(
   for (let i = queued.length - 1; i >= 0; i -= 1) {
     if (queued[i].text === text) return { kind: "queued", item: queued[i] };
   }
+  throw new Error("The server did not queue the message");
+}
+
+/** A board's order to its master (Run again, End review and land, Ask for a status), sent into its live turn: never
+ *  taken as the answer to a question it waits on. The host refuses it then (`ORDER_WAITS_ON_QUESTION`), and the caller
+ *  opens the chat. It goes only to a host whose hello names `queue.order` (`takesOrders`): to any other nothing is sent
+ *  and it throws `ORDER_NEEDS_UPDATE`, on which the caller opens the chat too. */
+export async function queueOrder(masterId: string, text: string): Promise<QueueAddResult> {
+  const link = linkFor(masterId);
+  if (!takesOrders(registry.statusOf(link.environmentId).lastHello)) throw new Error(ORDER_NEEDS_UPDATE);
+  const answer = await link.request<QueueAddResult | QueuedMessage | null>("queue.add", { sessionId: masterId, text, steer: true, order: true });
+  if (answer && "kind" in answer) return answer;
+  if (answer) return { kind: "queued", item: answer };
   throw new Error("The server did not queue the message");
 }
 
@@ -868,19 +892,27 @@ export type StartThreadParams = {
 /** Create a whole thread server-side with its kickoff brief as its first
  *  row, in one step (`firstMessage`): the thread and its brief, or neither.
  *  A thread this Mac bridges takes the bridge before its brief, so its first
- *  turn boots with the Mac tools: created, bridged, then sent, and removed
- *  when the brief does not land. The `session` push (or the adopt here,
- *  whichever lands first) raises `onSessionAdded`, and the UI gives it a tab
- *  behind the user's work. */
+ *  turn boots with the Mac tools. A host that runs a create's steps
+ *  (`create.steps`) takes the bridge in the same request and runs it before
+ *  the brief, so a link lost on the way never leaves a thread nobody
+ *  started; an older host is created, bridged, then sent, and removed when
+ *  the brief does not land. The `session` push (or the adopt here, whichever
+ *  lands first) raises `onSessionAdded`, and the UI gives it a tab behind
+ *  the user's work. */
 export async function startThread(params: StartThreadParams, brief: string): Promise<SessionMeta> {
   const { environmentId, ...create } = params;
   const link = registry.linkOf(environmentId);
   const spec = { ...create, agentType: agentTypeFor(params.threadType) };
   const bridged = await bridgesNewThreads(environmentId);
-  const wire = await link.request<WireSessionMeta>("session.create", bridged ? spec : { ...spec, firstMessage: brief });
+  const folds = hostFoldsCreate(environmentId);
+  const bridge = bridged && folds ? await bridgeFor(environmentId).catch(() => null) : null;
+  // A host that folds takes the brief with the create always: with the bridge when this Mac's id is known, else
+  // without it (the thread runs without the Mac tools, as a failed bridge step leaves it), never a second request.
+  const whole = !bridged || folds;
+  const wire = await link.request<WireSessionMeta>("session.create", whole ? { ...spec, ...(bridge ? { bridge } : {}), firstMessage: brief } : spec);
   const meta: SessionMeta = { ...wire, environmentId };
   sessionStore.adopt(meta);
-  if (!bridged) return meta;
+  if (whole) return meta;
   await bridgeNewThread(environmentId, meta.id);
   try {
     await link.request("session.send", { sessionId: meta.id, text: brief }, UI);

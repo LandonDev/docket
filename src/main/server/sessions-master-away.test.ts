@@ -170,6 +170,60 @@ describe('Away reaches a watching master', () => {
     expect(sends.get(master)!.slice(before + 1).some((t) => t.includes('<away state="on">'))).toBe(false)
   })
 
+  it('a running Codex master whose turn could not take the night order hears it as its turn ends, its batch woken then', async () => {
+    const ws = await registry.createWorkspace(root, 'ws')
+    const project = await registry.createProject(ws.id, 'P', 'local')
+    const master = (await registry.create({ cwd: root, provider: 'codex', projectId: project.id, threadType: 'chat', title: 'Master' })).id
+    registry.setMaster(master, true)
+    await registry.send(master, 'open the batch')
+    const child = await registry.create({ cwd: root, provider: 'claude', masterId: master, title: 'A' })
+    await registry.send(child.id, 'work A')
+    await settle()
+    expect(status(master)).toBe('running')
+    // The running turn refuses the line (Muse with no turn to steer, a Codex turn that just closed).
+    let refuse!: () => void
+    refusal.gate = new Promise<void>((r) => (refuse = r))
+    const before = sends.get(master)!.length
+    away.set({ code: true })
+    await settle()
+    // Into the live turn as a steer (its whisper), never a send that starts a turn of its own.
+    expect(whispers.get(master)?.at(-1)).toContain('<away state="on">')
+    expect(sends.get(master)).toHaveLength(before)
+    refuse()
+    await settle()
+    idle(master)
+    await settle()
+    const woke = sends.get(master)!.slice(before)
+    expect(woke).toHaveLength(1)
+    expect(woke[0]).toContain(AWAY_NIGHT)
+  })
+
+  it('the settle coming before the steer refusal: the refusal itself wakes the watching master with the order', async () => {
+    const ws = await registry.createWorkspace(root, 'ws')
+    const project = await registry.createProject(ws.id, 'P', 'local')
+    const master = (await registry.create({ cwd: root, provider: 'codex', projectId: project.id, threadType: 'chat', title: 'Master' })).id
+    registry.setMaster(master, true)
+    await registry.send(master, 'open the batch')
+    const child = await registry.create({ cwd: root, provider: 'claude', masterId: master, title: 'A' })
+    await registry.send(child.id, 'work A')
+    await settle()
+    let refuse!: () => void
+    refusal.gate = new Promise<void>((r) => (refuse = r))
+    const before = sends.get(master)!.length
+    away.set({ code: true })
+    await settle()
+    // The turn ends while the steer's reply is still out: nothing wakes it yet.
+    idle(master)
+    await settle()
+    expect(status(master)).toBe('watching')
+    expect(sends.get(master)).toHaveLength(before)
+    refuse()
+    await settle()
+    const woke = sends.get(master)!.slice(before)
+    expect(woke).toHaveLength(1)
+    expect(woke[0]).toContain(AWAY_NIGHT)
+  })
+
   it('a flip of the other kind leaves a code master alone', async () => {
     const { master } = await watchingMaster()
     const before = sends.get(master)?.length ?? 0

@@ -53,9 +53,10 @@ extension EnvironmentClient {
         }
     }
 
-    /// He picks a look: the host starts the implementation thread, or answers the one already building it.
-    public func buildLook(_ sessionId: String, lookId: String) async throws -> LookBuilt {
-        try await operate { try await self.request(Methods.LooksBuild.self, .init(sessionId: sessionId, lookId: lookId)) }
+    /// He picks a look: the host starts the implementation thread, or answers the one already building it. `rev` is
+    /// the picture he saw: the host refuses a look pinned again since.
+    public func buildLook(_ sessionId: String, lookId: String, rev: String?) async throws -> LookBuilt {
+        try await operate { try await self.request(Methods.LooksBuild.self, .init(sessionId: sessionId, lookId: lookId, rev: rev)) }
     }
 
     /// A note of his on a look; the answer is held at once.

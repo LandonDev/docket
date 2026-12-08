@@ -712,7 +712,10 @@
   the folds' words, `stepWord`: the stored "Gate" is "Tests"),
   `Rendering/FeedSeen.swift` (master/feedSeen.ts: `FeedSeen.unseen` and
   `newer(than:)`, `SeenVisit`, the visit that holds the split still and
-  tells the host what was before him, and `SeenDwell`, which rows are
+  tells the host what was before him; a visit that begins on the mark held
+  from before takes the host's newer marks until the board's read answers
+  in that visit (`read`, from `BoardFeed.boardRead`), then holds; and
+  `SeenDwell`, which rows are
   readable and since when), `Rendering/EtaWords.swift`
   (src/shared/etaWords.ts: `dueClock`, `about`, `etaLive`, `laterWords`,
   `lateFact`, `noFinishParts`, `rangeWords`, `basisWords`, `etaMoveWords`;
@@ -771,10 +774,15 @@
   boardMotion.ts `liveChange`), held by `BoardFeed` and asked through the environment (`boardMotion`) at the
   moment a change is drawn, never handed down as a value; `liveFade`, `ArrivalWash` and the list's
   `.transaction(value:)` in MasterView draw it. The test server's `POST /night-live` posts a status or moves a
-  finish while the board is open.
+  finish while the board is open. `MasterView` reads `feed.crossings` with `let _ =` (a bare `_ =` statement in a
+  view builder does not compile; the box's parse check passes it, a Mac build does not), so SwiftUI observes the end
+  of a crossing and draws the row in its new section.
   Menus: the board's two menus (the batch's and Updates', which holds "Show my messages") are `MenuPress`
   (MasterStyles.swift), a `UIButton` whose presenter says when its menu shows and has gone, so the visit rests
-  while one is open (`BoardFeed.menu`); the box cannot compile it, so a change there needs a Mac build.
+  while one is open (`BoardFeed.menu`); the box cannot compile it, so a change there needs a Mac build. A thread
+  row's SwiftUI menu tells the same through its preview's appearing and going (`threadRowActions(onMenu:)`,
+  `RowMenu`), which only the board asks for. Remove from queue reports its refusal
+  on the board so the alert stays when the thread starts and moves to Working.
   Grounded text (docs/DESIGN.md; IOS-DESIGN.md "The rows, grounded"): a board row is two columns of stacked
   facts (`LiveRowLabel`, `DenseRowLabel` in BoardRows.swift), `MasterBoard.facts` says each fact for its own
   place, and `Rendering/EtaPercent.swift` is the percent's twin of src/shared/etaPercent.ts, held to its cases
@@ -839,8 +847,8 @@
   confirm did not count (`BatchShown`); a Stop sends the threads the
   confirm counted in the queue as `unqueue`, an order of its own that the
   host obeys only while each still waits and an older host refuses, and
-  `stop` for the rest (docs/agents/fleet-switches.md). The orders go as his message
-  (`client.queue`), as Ask and Run again do.
+  `stop` for the rest (docs/agents/fleet-switches.md). Run again and End review and land
+  send a message through `client.order` and keep one receipt for each ask.
   The question card, `Rendering/Questions.swift` (src/shared/questions.ts:
   `isRecommended`, `plainLabel`, `recommended`, `allRecommended`,
   `recommendedAnswers`, `taking`): `QuestionActions` offers Take all
@@ -890,8 +898,9 @@
   whole `batch` push for the masters it does not watch. A refusal counts
   as an answer with nothing in it; a dropped link keeps what was heard.
   `sawMaster` (his press on a master) sees its failed step and turn;
-  `runStepAgain` sends `MasterBoard.runAgainWords` through `queue.add`
-  and sees the step, so its line leaves until the step fails again.
+  `runStepAgain` sends `MasterBoard.runAgainWords` through the same order receipt
+  the board reads. When the host takes the order, the step’s line leaves until it
+  fails again. If the reply never comes, the press opens the master to check.
   `ClientRegistry.mastersByHost`, `showMasters` and `refreshMasters`
   (pull to refresh) span the hosts. The page: `Shell/MastersScreen.swift`
   at `Route.masters` (the detail column, `.pageMeasure(.page)`), from
@@ -2484,8 +2493,40 @@ and the iPad.
   switches' host), opened through `ForwardCenter.shared.open`. The order is taken when it opens. Report to Docket
   reads `defaults.get` from the first host that answers; a first pick is written with `defaults.set`, laid on that
   host's set as it stands, on the first host paired directly whose key allows admin; with no such key it is kept for
-  that report alone. Send closes the sheet, then asks the receiving thread's host and says the answer in
-  `FleetToastCenter`'s line; a key that may not act there gets the block's own words.
+  that report alone. Send asks the receiving thread's host; its yes closes the sheet and says where it went in
+  `FleetToastCenter`'s line; a refusal leaves the sheet as it was, his line in it, with the reason in that line; a
+  key that may not act there gets the block's own words. A send whose answer never came (`TransportError
+  .mayHaveReached`: the socket closed or the call was cancelled while it waited, or a yes the phone could not read)
+  throws `Unconfirmed`: `session.forward` takes no key that makes a repeat safe, so the sheet stays, says
+  "Couldn't confirm the send to <thread>. Open it to check." (`ForwardSend.unconfirmedWords`), and its one press is
+  Open, never Send again. The press is kept with its target, title and words (`ForwardPress`), so while it is out
+  the target and line hold and the warning and Open are of the thread it went to.
+- **The board's orders** (Run again, End review and land, Ask for a status, on the board and the Masters page: every
+  press that words the master) go through `EnvironmentClient.order(_:text:asked:)`. The host refuses a
+  `queue.add` marked `order` while the master waits on a question. The refusal (`ORDER_WAITS_ON_QUESTION` in
+  src/shared/batchWords.ts and `OrderReceipts.waitsOnQuestion` in Swift) opens the master after OK. From the board, OK
+  brings chat forward. A queued order cannot answer a question that opens later. An order its master cannot start now
+  (a paused master, a start still owed) is refused in what holds it (`ORDER_HELD_PAUSED`, `ORDER_HELD_UNSTARTED`),
+  shown as any refusal is; a failed or stopped master takes it as a new turn.
+  An order goes only to a host whose hello names `queue.order` (capabilities.ts HOST_FEATURES; `OrderGate` in
+  Swift, `takesOrders` in batchWords.ts for the desktop's `commands.queueOrder`). A host older than the mark drops it
+  unread and could take the words as a card's answer: nothing is sent, and the answer is `OrderGate.needsUpdate`
+  (`ORDER_NEEDS_UPDATE`), which opens the master as the question refusal does. Through the box's relay the far host
+  swallows its own hello and the carrier composes the lane's (relay.ts `attachRelayed`): it carries the features the
+  far host published with its presence (`MacPresence.features`, in `peer.register` and each `peer.presence`, kept on
+  the row as `HostPresence.features`), and none for an older host, which then reads as old.
+  The client holds one receipt per master and ask (`.step(name)`, `.status`, and `.review` held per thread: an
+  order to end A and B holds A and B each, so a row's menu and any selection with either read it, and one leaving
+  review lets only its own go). Masters and the board read the same receipt across view changes and lost links. A
+  refusal frees the press and returns the host's words. A taken receipt frees the press after a minute if the ask
+  still stands. A receipt that says Not confirmed keeps the press from sending again until the ask ends
+  (`settleOrders`: the step leaves failed, the thread leaves review, the status is fresh; a screen settles an ask only
+  when it knows that ask's whole set, so Masters, whose brief names only the newest failed step, settles step receipts
+  only when none stands failed, `OrderReceipts.mastersSteps`) or a board read identifies
+  the order (`confirmOrders`: by the id the client made at the press and sent as `queue.add`'s `orderId`, which the
+  host writes on the user row and the account's entry carries as `TimelineEntry.orderId`; never by its words, which
+  the entry clips to one line and another order may repeat), which settles it as taken in the client for both
+  screens. From a host that carries no id it stays not confirmed. A board still waiting for a batch or child digests keeps the receipts those reads will settle.
 - **The bubble.** `ForwardedQuote` (TranscriptRows.swift) draws the source line and the quote; Copy takes
   `Forwarded.plain`; the thread's name is words (the phone opens no thread from it).
 - **Also send to.** Rendering/AlsoSend.swift (`otherMasters` by name, `way` for each copy as the thread stands

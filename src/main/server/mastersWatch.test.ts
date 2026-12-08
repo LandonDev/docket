@@ -280,7 +280,7 @@ describe('MastersWatch', () => {
     const r = rig({ mac: [brief({ failedStep: { name: 'Gate', at: NOW }, readAt: 0 })], box: [] })
     r.watch.start()
     await r.settle()
-    expect(r.watch.snapshot().rows).toMatchObject([{ says: 'Gate failed', needsHim: true }])
+    expect(r.watch.snapshot().rows).toMatchObject([{ says: 'Tests failed', needsHim: true }])
     r.changes.mockClear()
     r.watch.ack('mac', 'm1')
     expect(r.changes).toHaveBeenCalledTimes(1)
@@ -487,5 +487,51 @@ describe('mastersBrief', () => {
     expect(briefs.masters[0]).toMatchObject({ id: 'm1', parent: 'top', landed: { titles: ['Pricing tiers', 'Rendered'], count: 5, at: NOW - 9 } })
     expect(briefs.masters[0].blocked).toEqual({ id: 'a', title: 'Settings sheet', why: 'stopped', host: 'box' })
     expect(MasterBriefSchema.safeParse(briefs.masters[0]).success).toBe(true)
+  })
+})
+
+describe('MastersWatch: the order two hosts answer in at a start (R1-S3)', () => {
+  // The master runs on the box; its thread runs on this Mac. Each host's read can come first.
+  const boxMaster = (status: string) => brief({ id: 'm1', status: 'idle', threads: [{ id: 'c1', title: 'Build it', status, host: 'mac' }] })
+
+  it("the Mac's answer that its thread asks, heard before the box's master exists here, still shows the question", async () => {
+    let answerBox: (briefs: MasterBrief[]) => void = () => {}
+    const r = rig({})
+    r.ask.mockImplementation(async (id: string) =>
+      id === 'box' ? new Promise<MasterBriefs>((resolve) => (answerBox = (briefs) => resolve(answerOf(briefs)))) : answerOf([], [{ id: 'c1', title: 'Build it', status: 'waiting', masterId: 'm1' }])
+    )
+    r.watch.start()
+    await r.settle()
+    // The box's slower read still says the thread runs.
+    answerBox([boxMaster('running')])
+    await r.settle()
+    expect(r.watch.snapshot().rows).toMatchObject([{ hostId: 'box', id: 'm1', says: 'Build it needs you', needsHim: true }])
+  })
+
+  it("the Mac's answer that he already answered the thread is not undone by the box's older record", async () => {
+    let answerBox: (briefs: MasterBrief[]) => void = () => {}
+    const r = rig({})
+    r.ask.mockImplementation(async (id: string) =>
+      id === 'box' ? new Promise<MasterBriefs>((resolve) => (answerBox = (briefs) => resolve(answerOf(briefs)))) : answerOf([], [{ id: 'c1', title: 'Build it', status: 'running', masterId: 'm1' }])
+    )
+    r.watch.start()
+    await r.settle()
+    answerBox([boxMaster('waiting')])
+    await r.settle()
+    expect(r.watch.snapshot().rows).toMatchObject([{ hostId: 'box', id: 'm1', needsHim: false }])
+  })
+
+  it("a push from the Mac after its answer and before the box's keeps that word current", async () => {
+    let answerBox: (briefs: MasterBrief[]) => void = () => {}
+    const r = rig({})
+    r.ask.mockImplementation(async (id: string) =>
+      id === 'box' ? new Promise<MasterBriefs>((resolve) => (answerBox = (briefs) => resolve(answerOf(briefs)))) : answerOf([], [{ id: 'c1', title: 'Build it', status: 'running', masterId: 'm1' }])
+    )
+    r.watch.start()
+    await r.settle()
+    r.local({ push: 'session', session: meta({ id: 'c1', isMaster: false, masterId: 'm1', title: 'Build it', status: 'waiting' }) })
+    answerBox([boxMaster('running')])
+    await r.settle()
+    expect(r.watch.snapshot().rows).toMatchObject([{ hostId: 'box', id: 'm1', says: 'Build it needs you', needsHim: true }])
   })
 })

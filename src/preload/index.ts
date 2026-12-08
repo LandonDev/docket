@@ -392,7 +392,9 @@ export type LiveOfficeApi = typeof live
 const look = {
   ticket: (url: string, scheme: 'light' | 'dark', sessionId: string): Promise<{ ok: true; src: string; partition: string } | { ok: false; error: string }> =>
     ipcRenderer.invoke('look-live:ticket', url, scheme, sessionId),
-  scheme: (guestId: number, scheme: 'light' | 'dark'): Promise<void> => ipcRenderer.invoke('look-live:scheme', guestId, scheme)
+  scheme: (guestId: number, scheme: 'light' | 'dark'): Promise<void> => ipcRenderer.invoke('look-live:scheme', guestId, scheme),
+  /** Whether the address is live at the look's own thread's endpoint now (Open live's press). */
+  reachable: (url: string, sessionId: string): Promise<boolean> => ipcRenderer.invoke('look-live:reachable', url, sessionId)
 }
 export type LiveLookApi = typeof look
 

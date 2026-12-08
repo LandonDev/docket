@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { Failure } from './events'
 import {
+  CUT_BACKOFF_MS,
   decideResume,
+  gaveUpReport,
   gaveUpWords,
   isFableModel,
   limitStopsOf,
-  limitStopWords,
   RESUME_BACKOFF_MS,
   RESUME_CAP,
   RESUME_CAP_WORDS,
@@ -64,10 +65,11 @@ describe('the resume rule', () => {
   })
 
   it('a cut turn resumes on the clock alone, after the cooldown when the gateway knows one', () => {
-    expect(decideResume(view({ why: 'cut', room: null }), after - 1)).toEqual({ do: 'wait', until: after })
-    expect(decideResume(view({ why: 'cut', room: null }), after)).toEqual({ do: 'resume', fallback: false })
-    const lift = after + 40_000
-    expect(decideResume(view({ why: 'cut', liftsAt: lift }), after)).toEqual({ do: 'wait', until: lift })
+    const cutAfter = T0 + CUT_BACKOFF_MS[0]
+    expect(decideResume(view({ why: 'cut', room: null }), cutAfter - 1)).toEqual({ do: 'wait', until: cutAfter })
+    expect(decideResume(view({ why: 'cut', room: null }), cutAfter)).toEqual({ do: 'resume', fallback: false })
+    const lift = cutAfter + 40_000
+    expect(decideResume(view({ why: 'cut', liftsAt: lift }), cutAfter)).toEqual({ do: 'wait', until: lift })
     expect(decideResume(view({ why: 'cut', liftsAt: lift }), lift)).toEqual({ do: 'resume', fallback: false })
   })
 
@@ -107,8 +109,36 @@ describe('the resume rule', () => {
     expect(decideResume(view({ room: true, fallback: true, enabled: false }), T0)).toEqual({ do: 'off' })
     expect(decideResume(view({ room: false, fallback: true, made: RESUME_CAP }), T0)).toEqual({ do: 'give-up', why: 'cap' })
     // Never for a cut turn: asking again is its fix.
-    expect(decideResume(view({ why: 'cut', room: false, fallback: true }), after)).toEqual({ do: 'resume', fallback: false })
+    expect(decideResume(view({ why: 'cut', room: false, fallback: true }), T0 + CUT_BACKOFF_MS[0])).toEqual({ do: 'resume', fallback: false })
   })
+
+  it('a cut turn\'s three tries span more than an hour: a link down for a quarter of an hour does not spend them', () => {
+    const outage = 15 * 60_000
+    // Stopped at T0, each try fails at once and stops it again: the third try is still well past the outage.
+    let at = T0
+    for (let made = 0; made < RESUME_CAP; made++) {
+      const decision = decideResume(view({ why: 'cut', room: null, made, stoppedAt: at }), at)
+      expect(decision.do).toBe('wait')
+      at = (decision as { until: number }).until
+    }
+    expect(at - T0).toBeGreaterThan(4 * outage)
+  })
+})
+
+it('a master hears what the host did before it gave up: tried, or never had room (R1-O5)', () => {
+  expect(gaveUpReport({ made: RESUME_CAP })).toBe('The app resumed it by itself 3 times and it stopped again; it resumes it no more tonight.')
+  expect(gaveUpReport({ made: 1, why: 'stale' })).toBe('The app resumed it by itself once and it stopped again; it resumes it no more.')
+  expect(gaveUpReport({ made: 0, why: 'stale' })).toBe('The app waited a day and never had room to resume it; it resumes it no more.')
+})
+
+it('the give-up says why, and "resumed" only of the nudges that went in (R3-S8)', () => {
+  // Given up at once: nothing can say when the usage is back. No day's wait in it.
+  expect(gaveUpReport({ made: 0, why: 'blind', sent: 0 })).toBe('Nothing can tell the app when the usage is back, so it does not resume it; it waits for you.')
+  // The night's tries spent on sends the harness refused: never "resumed".
+  expect(gaveUpReport({ made: 3, why: 'cap', sent: 0 })).toBe('The app tried 3 times to resume it and its nudge never went in; it resumes it no more tonight.')
+  expect(gaveUpReport({ made: 3, why: 'cap', sent: 1 })).toBe('The app resumed it by itself once and it stopped again, and tried 2 times more that never went in; it resumes it no more tonight.')
+  expect(gaveUpWords('cap', 3, 0)).toBe('Tried 3 times in 12 hours, and none went in; waiting for you')
+  expect(gaveUpWords('cap', 3)).toBe('Stopped again after 3 resumes in 12 hours, waiting for you')
 })
 
 it('the words when the host stops resuming say why', () => {
@@ -152,13 +182,5 @@ describe('threads stopped on a limit, as a board reads them', () => {
       { provider: 'claude', name: 'Fable', resetsAt: 500, accounts: ['a@x.com', 'b@x.com'], sessionIds: ['1', '2', '3'] },
       { provider: 'claude', name: '5-hour', resetsAt: 700, accounts: ['a@x.com'], sessionIds: ['4'] }
     ])
-  })
-
-  it('says it in one line', () => {
-    const clock = () => '3:10 PM'
-    const [fable, five] = limitStopsOf([stopped('1', { model: 'Fable' }, 900), stopped('2', { model: 'Fable' }, 500), stopped('3', { model: 'Fable' }, 700), stopped('4', '5h', null)])
-    expect(limitStopWords(fable, clock, 400)).toBe('Fable is out until 3:10 PM, 3 threads stopped on it')
-    expect(limitStopWords(fable, clock, 600)).toBe('Fable is out, 3 threads stopped on it')
-    expect(limitStopWords(five, clock, 400)).toBe('5-hour usage is out, 1 thread stopped on it')
   })
 })

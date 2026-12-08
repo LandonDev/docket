@@ -6,7 +6,8 @@ import { QUEUE_LEFT_BEHIND } from './sessionBatch'
 import { SessionRegistry } from './sessions'
 
 // A Stop he confirmed as "remove from the queue" (`session.batch`'s `unqueue`) must never stop a turn: a thread
-// can still read `queued` after its start is claimed, and a plain Stop on it interrupts the launch.
+// can still read `queued` after its start is claimed. A plain Stop on a claimed start waits for that start and acts on
+// what it left (the owed-start record's table in .temp-code/plans/docket-philosophy/r1/D-fallback-matrix.md).
 
 let db: ReturnType<typeof openDb>
 let store: Store
@@ -16,7 +17,7 @@ beforeEach(() => {
   store = new Store(db)
   registry = new SessionRegistry(store)
   // No test here boots a harness: a start the host makes on its own sends nothing.
-  vi.spyOn(registry, 'send').mockResolvedValue()
+  vi.spyOn(registry, 'send').mockResolvedValue('sent')
 })
 afterEach(async () => {
   vi.useRealTimers()
@@ -24,10 +25,12 @@ afterEach(async () => {
   db.close()
 })
 
+/** A thread waiting in the queue: its row queued and the start the scheduler owes it on its record (`owed_starts`). */
 async function queued(): Promise<string> {
   const session = await registry.create({ cwd: '/tmp', provider: 'claude' })
   store.appendEvent(session.id, { type: 'user-text', text: 'first' })
   store.updateSession(session.id, { status: 'queued' })
+  store.putOwedStart(session.id, { kind: 'brief', input: { text: 'first', opts: { echoed: { first: true } } }, state: 'waiting' })
   return session.id
 }
 
@@ -38,11 +41,12 @@ it('takes a thread that still waits out of the queue', async () => {
   expect(store.getSession(id)?.archived).toBe(true)
 })
 
+// The table's P/B × Remove from queue (cell O31g): refused while the start is in flight; the start goes on.
 it('skips a thread reported queued whose start is already claimed, and says so', async () => {
   const id = await queued()
   // The start is in flight: the send has not come back, and the row still reads queued.
   let sent!: () => void
-  const send = vi.mocked(registry.send).mockClear().mockImplementation(() => new Promise<void>((resolve) => { sent = resolve }))
+  const send = vi.mocked(registry.send).mockClear().mockImplementation(() => new Promise<'sent'>((resolve) => { sent = () => resolve('sent') }))
   const interrupt = vi.spyOn(registry, 'interrupt')
   const starting = registry.startQueued(id)
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
@@ -69,19 +73,29 @@ it('skips a thread that has started since the confirm counted it in the queue', 
   expect(store.getSession(id)?.status).toBe('running')
 })
 
-it('leaves an ordinary Stop as it was: a claimed start is interrupted as the boot it is becoming', async () => {
+// The table's P/B × his Stop (cell O26f): the Stop is counted once and waits for that start, with no timer retry; the
+// start stands down on his count, and its owner settles it: one stop row, the row at rest, the owed start gone.
+it('a plain Stop on a claimed start waits for that start, then it ends as a stopped start: one stop row, at rest', async () => {
   const id = await queued()
-  let sent!: () => void
-  const send = vi.mocked(registry.send).mockClear().mockImplementation(() => new Promise<void>((resolve) => { sent = resolve }))
+  // The start is in flight; when it comes back, the driver stood it down (his Stop moved the count it reads).
+  let back!: () => void
+  const send = vi.mocked(registry.send).mockClear().mockImplementation(() => new Promise<'failed'>((resolve) => { back = () => resolve('failed') }))
   const starting = registry.startQueued(id)
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
   const interrupt = vi.spyOn(registry, 'interrupt')
-  const result = await registry.batch('stop', [id])
-  expect(result.succeeded).toEqual([id])
-  // Stop's own rule: one call now, and one more scheduled for the launch.
-  await vi.waitFor(() => expect(interrupt.mock.calls.length).toBeGreaterThanOrEqual(2))
-  sent()
-  await starting
+  let answered = false
+  const stopping = registry.batch('stop', [id]).then((result) => {
+    answered = true
+    return result
+  })
+  await new Promise((resolve) => setTimeout(resolve, 120))
+  // One call, waiting for the start: no retry on a timer, and no answer yet.
+  expect([interrupt.mock.calls.length, answered]).toEqual([1, false])
+  back()
+  expect(await starting).toBe(false)
+  expect((await stopping).succeeded).toEqual([id])
+  const stops = registry.eventsAfter(id, 0).filter((r) => r.event.type === 'error' && r.event.stopped).length
+  expect([interrupt.mock.calls.length, stops, store.getSession(id)?.status, store.owedStart(id)]).toEqual([1, 1, 'idle', null])
 })
 
 it('is refused by a host from before it, where a field on Stop would have been dropped and the turn stopped', () => {

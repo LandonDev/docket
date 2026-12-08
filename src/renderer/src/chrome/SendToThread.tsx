@@ -1,5 +1,5 @@
 // Send to thread… and Report to Docket: the one picker (rides talkChunk; docs/agents/send-to-thread.md).
-import { useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Tip } from "../components/tip";
 import { Button } from "../components/ui/button";
 import { Spinner } from "../components/ui/spinner";
@@ -7,8 +7,8 @@ import { useLockOverscroll } from "../hooks/useLockOverscroll";
 import { usePointerHighlight } from "../hooks/usePointerHighlight";
 import { cn } from "../lib/cn";
 import { FORWARD_WORDS_MAX } from "@shared/forward";
-import { forwardOrder, forwardRows, forwardTold, reportTarget, saveReportTarget, threadPlace } from "../lib/forward";
-import type { SendToThreadAsk } from "../lib/sendToThreadPort";
+import { filesLeftFor, forwardOrder, forwardRows, forwardTold, reportTarget, saveReportTarget, threadPlace } from "../lib/forward";
+import type { ForwardSource as SendToThreadSource, SendToThreadAsk } from "../lib/sendToThreadPort";
 import { keyHint } from "../lib/keys";
 import { useSessionMetas } from "../lib/tcserver/store";
 import type { SessionMeta } from "../lib/tcserver/types";
@@ -33,7 +33,8 @@ import { PickerDialog, PickerNote, pickerRowClass } from "./PickerDialog";
  *
  * The send closes the picker at once and a toast says where it went or why
  * it did not: a thread whose harness must boot answers in its own time, and
- * he is not held to watch it.
+ * he is not held to watch it. One that did not go opens the picker again on
+ * the same thread with his line (lib/forward.ts forwardTold).
  */
 export function SendToThread({ ask, onClose }: { ask: SendToThreadAsk; onClose: () => void }) {
   const search = useRef<HTMLInputElement>(null);
@@ -44,14 +45,18 @@ export function SendToThread({ ask, onClose }: { ask: SendToThreadAsk; onClose: 
   // The order as the picker opened: a busy thread's pushes move no row under the pointer.
   const [order] = useState(() => forwardOrder(metas, sourceId));
   const [kept] = useState(() => (report ? reportTarget() : null));
+  // A send that did not go opens again on the thread he picked, his line in the field.
+  const again = ask.kind === "target" ? undefined : ask.again;
+  const [retry] = useState(() => (again ? (metas.find((meta) => meta.id === again.targetId && !meta.archived) ?? null) : null));
   // A report from inside the kept master itself has nowhere to go: it picks a thread for this once, as a send does.
-  const [target, setTarget] = useState<SessionMeta | null>(kept && kept.id !== sourceId ? kept : null);
+  const [target, setTarget] = useState<SessionMeta | null>(retry ?? (kept && kept.id !== sourceId ? kept : null));
   // Report to Docket's own target is not picked again here; Settings changes it.
-  const [fixed] = useState(target !== null);
+  const [fixed] = useState(!!kept && target?.id === kept.id);
   // The first report, and Settings: the pick is the master that takes reports from now on.
   const keeps = ask.kind === "target" || (report && !kept);
   const [query, setQuery] = useState("");
-  const [words, setWords] = useState("");
+  // His line survives a retry whose thread is gone: he picks another and it is there.
+  const [words, setWords] = useState(again?.words ?? "");
   const [active, setActive] = useState(0);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -133,6 +138,7 @@ export function SendToThread({ ask, onClose }: { ask: SendToThreadAsk; onClose: 
         trailing={<SendEnd report={report} onSend={send} />}
       >
         <SendQuote text={ask.source.text} />
+        <FilesLeft source={ask.source} target={target} />
       </PickerDialog>
     );
   }
@@ -192,6 +198,24 @@ export function SendQuote({ text }: { text: string }) {
   return (
     <p data-send-quote className="line-clamp-3 px-3 pt-1 pb-2 text-[13px] leading-5 break-words whitespace-pre-wrap text-muted-foreground">
       {text.trim()}
+    </p>
+  );
+}
+
+/** The message's files that do not go with it to this thread, by name, under the quote: the receiving host's own
+ *  verdict (lib/forward.ts filesLeftFor), drawn once it answers. */
+export function FilesLeft({ source, target }: { source: SendToThreadSource; target: SessionMeta }) {
+  const [names, setNames] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    setNames([]);
+    void filesLeftFor(source, target).then((left) => live && setNames(left));
+    return () => void (live = false);
+  }, [source, target]);
+  if (names.length === 0) return null;
+  return (
+    <p data-files-left className="-mt-1 truncate px-3 pb-2 text-xs text-muted-foreground">
+      Not sent: {names.join(", ")}
     </p>
   );
 }

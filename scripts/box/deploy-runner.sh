@@ -4,16 +4,24 @@
 # the app (the agents user) drops a ref into /run/temp-code/deploy/request;
 # the ref is taken as master or a v1.0.N tag only, box-update runs with its
 # output in /run/temp-code/deploy/log, and /run/temp-code/deploy/exit lands
-# last with the status. The app reads only these files: it never runs
+# last with the status. A `want` file beside the request (a batch's deploy:
+# the commit it released) is passed as BOX_UPDATE_EXPECT, and box-update
+# builds nothing when the ref was fetched at another commit. The app reads only these files: it never runs
 # anything as root. TEMP_CODE_DEPLOY_DIR and TEMP_CODE_BOX_UPDATE point a
 # proof at a scratch directory and a fake launcher.
 set -uo pipefail
 dir=${TEMP_CODE_DEPLOY_DIR:-/run/temp-code/deploy}
 box_update=${TEMP_CODE_BOX_UPDATE:-/usr/local/sbin/box-update}
-request=$dir/request log=$dir/log exit_file=$dir/exit ref_file=$dir/ref
+request=$dir/request log=$dir/log exit_file=$dir/exit ref_file=$dir/ref want_file=$dir/want
 [[ -f $request ]] || exit 0
 # One line, nothing else: the app writes exactly that.
 ref=$(head -c 200 "$request" | tr -d '\n')
+# Written before the request, taken with it: a later request without one deploys the ref as it stands.
+want=
+if [[ -f $want_file ]]; then
+  want=$(head -c 100 "$want_file" | tr -d '\n')
+  rm -f "$want_file"
+fi
 # Order matters for the app's reading of the directory: no `exit` and an
 # empty `log` before `request` goes, so the state is never "finished" or
 # "idle" between a request and its run.
@@ -33,8 +41,12 @@ if [[ $ref != master && ! $ref =~ ^v1\.0\.[0-9]+$ ]]; then
   echo "ERROR: refused ref '$ref': master or a v1.0.N tag only" >> "$log"
   finish 2
 fi
-echo "== box-update $ref ($(date -u +%FT%TZ))" >> "$log"
-"$box_update" "$ref" >> "$log" 2>&1
+if [[ -n $want && ! $want =~ ^[0-9a-f]{40}$ ]]; then
+  echo "ERROR: refused commit '$want': a full commit id only" >> "$log"
+  finish 2
+fi
+echo "== box-update $ref${want:+ at $want} ($(date -u +%FT%TZ))" >> "$log"
+BOX_UPDATE_EXPECT=$want "$box_update" "$ref" >> "$log" 2>&1
 status=$?
 echo "== box-update exited $status" >> "$log"
 finish "$status"

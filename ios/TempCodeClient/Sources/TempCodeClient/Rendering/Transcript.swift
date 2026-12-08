@@ -38,6 +38,9 @@ public struct UserTurn: Sendable, Hashable {
     /// Who the host stamped as its writer (the row's `by`): his, a thread's, or nil for a row from before the stamp.
     /// Only his reads as a forward (send-to-thread.md).
     public var wroteBy: Forwarded.Wrote? = nil
+    /// The host's mark that it is a forward (true), or that it is not (false); nil on a row from before the mark,
+    /// which is read by its shape (`ForwardText.parse`).
+    public var forward: Bool? = nil
 }
 
 /// Where a steer stands under its bubble: the desktop's steerWords.ts.

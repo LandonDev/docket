@@ -1,7 +1,8 @@
 // bun run ui:preview src/renderer/src/surfaces/threads/master/board.preview.tsx#BoardSmall --shot --fresh --width 1440
 // The board's states: BoardSmall, BoardWide, BoardLarge, BoardLargeLanded, BoardStale, BoardFolded (`TZ=America/Chicago` for
 // their clock times), BoardNarrow (the head at 320px), BoardLoading and BoardReadFailed.
-// Back after a night away (the Updates section's seen and unseen sides): BoardNight, BoardNightWide (two columns),
+// Back after a night away (the Updates section's seen and unseen sides): BoardNight, BoardNightHeld (its host out of
+// reach), BoardNightWide (two columns),
 // BoardNightNarrow (400px), BoardNightLines (the threads' lines shown, Earlier updates open), BoardNightSeen (he has
 // looked) and BoardWeekend (more unseen than the section lists).
 // BoardSelected and BoardSelectedNarrow (rows selected, the bar floating over the list's foot; under 30rem its switches
@@ -42,7 +43,7 @@ import { liveSteps } from "./steps";
 const noop = () => {};
 const never = async () => {};
 /** The Updates section's presses, inert; `read`: a key that may only read has no Mark seen. */
-const accountPresses = (read: boolean): AccountPresses => ({ onLines: noop, onMessages: noop, onMore: noop, onEarlier: noop, onOlder: noop, onRetry: noop, onMarkSeen: read ? undefined : never, onSummarize: read ? undefined : never, onOpen: noop, opens: () => true, onJump: noop });
+const accountPresses = (read: boolean, held: string | null = null): AccountPresses => ({ onLines: noop, onMessages: noop, onMore: noop, onEarlier: noop, onOlder: noop, onRetry: noop, onMarkSeen: read ? undefined : never, onSummarize: read ? undefined : never, held, onOpen: noop, opens: () => true, onJump: noop });
 setHarnessModels("codex", [
   { id: "codex:gpt-6.1-sol", nativeId: "gpt-6.1-sol", harness: "codex", name: "GPT-6.1 Sol" },
   { id: "codex:gpt-6.2-sol", nativeId: "gpt-6.2-sol", harness: "codex", name: "GPT-6.2 Sol" },
@@ -137,7 +138,7 @@ export function BoardPreview({
               </div>
             );
           if (item.kind === "fold") return <FoldLine key={item.key} label={item.label} open={item.open} name={item.fold} onToggle={noop} />;
-          if (item.kind === "account") return <AccountNow key={item.key} value={now}><AccountRow item={item.item} presses={accountPresses(access === "read")} first={index === 0} /></AccountNow>;
+          if (item.kind === "account") return <AccountNow key={item.key} value={now}><AccountRow item={item.item} presses={accountPresses(access === "read", held)} first={index === 0} /></AccountNow>;
           if (item.kind === "need") {
             const need = shown.batch.needs?.find((n) => n.id === item.id);
             return need ? <NeedRow key={item.key} need={need} clock={clockOf(need.at, now)} onReply={noop} onDismiss={access === "read" ? undefined : noop} held={held} /> : null;
@@ -312,6 +313,11 @@ export function BoardWide() {
 /** Back after a night away: the head's update and four more unseen above the rule, the rest behind Earlier updates. */
 export function BoardNight() {
   return <Frame crop={HALF} height={1180} column={<BoardColumn board={NIGHT_BOARD} />} />;
+}
+
+/** The same with the master's host out of reach: every press held, Mark seen with them, the link's words their tooltip (R1-S12). */
+export function BoardNightHeld() {
+  return <Frame crop={HALF} height={1180} column={<BoardColumn board={NIGHT_BOARD} access="held" />} />;
 }
 
 /** The same in a very wide window (`width`, 1440 by default): one column still, Updates above Working, at the

@@ -119,6 +119,34 @@ it("update_notes on State still moves the status, and a master's post reaches it
   detach()
 })
 
+it("a batch thread's State line is held to the cap like a master's: refused through update_notes, cut at a word from his panel, and the board agrees", async () => {
+  const master = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'chat' })
+  registry.setMaster(master.id, true)
+  const child = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'implementation', masterId: master.id })
+  const digests = hostBoardDigests(registry, store, () => true)
+  const detach = digests.attach()
+  const board = () => digests.board(master.id, () => emptyBatch(master.id))
+  const long = 'Done: typecheck green; landed the fix via merge_branch after the rebase; next: the phone half and its proof'
+  expect(long.length).toBeGreaterThan(STATUS_MAX_CHARS)
+
+  // The model's rewrite of State is refused with the limit, as a master's is.
+  expect(appUpdateNotes(registry, registry.get(child.id)!, { section: 'State', content: `${long}\n- Branch pushed` })).toBe(
+    `refused: your status, the first line of State, is ${long.length} characters; make it one sentence of at most ${STATUS_MAX_CHARS}, and post it with post_status.`
+  )
+  expect(history(child.id)).toEqual([])
+
+  // His panel's edit is never refused: the notes keep it whole, the row and the board cut it at a word, with the row's time.
+  registry.notes.write(child.id, `## State\n${long}\n`, Date.now(), 'person')
+  expect(registry.notes.stateLine(child.id)).toBe(long)
+  const [row] = history(child.id)
+  expect(row.length).toBeLessThanOrEqual(STATUS_MAX_CHARS)
+  expect(long.startsWith(row.replace(/…$/, ''))).toBe(true)
+  const digest = (await board()).digests[child.id]
+  expect(digest.state).toBe(row)
+  expect(digest.stateAt).toBeTypeOf('number')
+  detach()
+})
+
 it('every thread is offered the tool, and its call reads as a note, not as other work', () => {
   expect(APP_TOOLS).toContain('mcp__app__post_status')
   expect(isPostStatusCall('mcp__app__post_status')).toBe(true)

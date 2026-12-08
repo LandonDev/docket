@@ -149,6 +149,8 @@ private func review(_ outcome: ReviewOutcome, blocking: Int = 0, minor: Int = 0,
 
     @Test func `a refused key and a Meta thread with no key are Retry alone, never a route`() {
         #expect(FailureActions.actions(kind: .keyInvalid, routed: .meta).map(\.label) == ["Retry"])
+        // A tree its root says is paused: no action continues it (R23-S5).
+        #expect(FailureActions.actions(kind: .rateLimited, routed: .claude, treePaused: true).isEmpty)
         #expect(FailureActions.actions(kind: .accountUnknown, routed: .meta).map(\.label) == ["Retry"])
         // A throttled key still routes to another key.
         #expect(FailureActions.actions(kind: .rateLimited, routed: .meta).map(\.label) == ["Route automatically", "Retry"])

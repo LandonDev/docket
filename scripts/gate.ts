@@ -942,8 +942,10 @@ export function askedSkips(steps: readonly Step[], opts: { computer?: boolean; o
 export const COMPUTER_CODE = ['native/tc-computer/**', 'src/main/server/computer/**', 'src/shared/computer/**'] as const
 
 /** The publish's one line when the computer code changed since `release` and its proofs were left for asking; null
- *  when nothing of it changed, or a ref git cannot read. The proofs are a master's or his to ask for: never run here. */
+ *  when nothing of it changed, or a ref git cannot read. With no `release` (the feed could not be read before the
+ *  release was promoted), the line says the baseline is unknown. The proofs are a master's or his to ask for: never run here. */
 export function computerDueLine(release: string, changed: readonly string[] | null): string | null {
+  if (!release) return 'proof – computer-proofs not run, and the published baseline is unknown (the feed could not be read before the release), so a change to the computer code is not known; ask with --computer'
   const hits = (changed ?? []).filter((path) => COMPUTER_CODE.some((p) => matchPath(p, path)))
   if (!hits.length) return null
   const what = hits.length === 1 ? hits[0] : `${hits[0]} and ${hits.length - 1} more`

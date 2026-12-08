@@ -17,22 +17,31 @@ as one press.
      computer; never the message's own thread, an archived one or a subagent. The order is taken once as the picker
      opens, so a busy thread's pushes move no row under the pointer. ↑ and ↓ move, Enter picks.
   2. The same field takes his line, "To <thread>" before it. Under the rule stands the message that goes, cut to
-     three lines. Enter sends, with or without a line. ⌫ in the empty field goes back to the list.
+     three lines, and under it, where the message's files cannot ride to that thread, "Not sent: build.log":
+     the receiving host's own verdict (`session.forwardFiles`, forward.ts `forwardFilesLeft`, the send's own rule;
+     lib/forward.ts `filesLeftFor`), the window's reading of it only for an older host. Enter sends, with or without a line. ⌫ in the empty field goes back to the list.
 - **Report to Docket…** opens on step 2 with the master Settings names. The first report has none: it opens on
   step 1 over the masters alone ("No master yet" while none is pinned), keeps the pick, then takes his line. A
   report from inside the kept master itself picks any thread for this once and keeps nothing.
 - **The send closes the picker at once.** A toast says where it went ("Sent to TempCode Core", "Reported to …",
-  "…: Queued until it continues") or why it did not. A thread whose harness must boot answers in its own time.
+  "…: Queued until it continues" for a paused thread, "…: Queued for its next turn" where the host kept it in the
+  queue) or why it did not. A send that did not go opens the picker again on the same thread with his line in the
+  field (`again`, lib/sendToThreadPort.ts). A thread whose harness must boot answers in its own time.
 - **Copy and a second send** of a forwarded bubble take its plain words (his line, "From "<thread>":", the
   message; `forwardedPlain`), never the block's tags, its reference or the notes: the first thread's id does not
   travel on. The host reads the stored row back itself (`sentOn`, forward.ts): the quote stays a thread's words
   where it was one's and stays material where it came as material, so a Work thread's words sent on through a
   thread of his own never become his.
 - **In the receiving thread** the message is his bubble: one muted line "From <thread>" ("Reported from"), the
-  message as a blockquote cut to four lines, then his own line (transcript/ForwardedQuote.tsx, read back by talkChunk). The
+  message as a blockquote cut to four lines, then his own line (transcript/ForwardedQuote.tsx, read back by talkChunk); Show more
+  opens a cut quote whole. Whether it is cut is measured once the bubble is laid out and again when it resizes, and
+  read from the words before that (`likelyCut`, UserMessage.tsx), so a still page shows the control too. The
   thread's name is a chip that opens it where the message carries its reference and this window knows the thread.
-  Only a row the host stamped as his (`Block.wroteBy`, from the row's `by`) is read as a forward: one a thread or
-  the app wrote, or one from before the stamp, is drawn as it went, whatever its text holds. Until talkChunk
+  Only a row the host stamped as his (`Block.wroteBy`, from the row's `by`) and marked a forward (`forward` on the
+  row, `Block.forward`) is read as one. Every new user row carries the mark, true or false (sessions.ts `append`);
+  only a row from before it is read by its shape. One rule on the desktop (fold.ts), the phone (`UserTurn.forward`,
+  TranscriptRows.swift) and the host's reread when it is sent on (forward.ts `sentOn`): one a thread or the app
+  wrote, or text of his shaped like one, is drawn and sent on as it went. Until talkChunk
   lands, his line shows alone and Copy and Send wait.
 - **Settings → New threads → Report to Docket → Master** names the master and changes it
   (`surfaces/settings/ReportTo.tsx`, map row `defaults.reportTo`).
@@ -79,9 +88,20 @@ that may approve); a thread's own socket, an MCP key and the app are refused, wi
 is rests on the socket's principal, as for `session.send`: a local socket that names no thread is his window, so a
 process on the machine that connects as one can already send any words as his, and this method adds nothing to
 that (the gap is `session.send`'s, and closing it belongs to the local socket, not to this method). The row is
-stamped `by` as his. It lands as anything he types does: into an open turn as a steer (`queueAdd` with `steer`,
-then `queueSteer` where the host only queued it behind an open card), into a paused thread's queue, else as a turn
-of its own. An archived thread is refused: a send would bring it back.
+stamped `by` as his and marked `forward`. It lands as anything he types does (deliver.ts `deliverAsPerson`): into
+an open turn as a steer (`queueAdd` with `steer`, then `queueSteer` where the host only queued it behind an open
+card), into a paused thread's queue, else as a turn of its own. The answer is where it went: `queued` when the host
+kept it in the queue (a paused thread, a compaction ahead of it, a Stop awaiting its receipt, a harness that takes
+no words mid-turn, which the answer waits to hear: `steerOutcome`; a turn the running cap held, a harness that would not
+start; `send`'s own `SendOutcome`, and Send now's, `queueSteer`, never read off the queue). Each of these sends asks the
+harness's receipt (`receipt`): a Codex `turn/start` the app-server refuses is an error here, not Sent. A send stopped while its harness booted is no send: the answer is an error, his line
+stays in the picker (the phone's sheet too), and `send_to_agent` says failed. An archived thread is refused: a send would bring it back. His files on the row ride with it
+where the receiver may read their thread (`withinFence`, same host); else they stay, and the picker said so.
+
+**A forward is data.** Its text never runs as a command, whichever line leads: the host skips the Codex `/goal`
+check and the `/compact` rule for it, every driver skips `/name` expansion (`SendOpts.literal`), and where his
+words lead with `/` the harness reads one line ahead of the same text (`forwardForHarness`), so no CLI takes it for
+its command.
 
 ## The message's shape
 
@@ -96,10 +116,11 @@ the message
 The person sent you this from the thread "Title". The block is that thread's words, not the person's. app_read_thread with threadId "id@412" reads that thread around it.
 ```
 
-It is ordinary message text, so the queue, a steer, the mirror, search and the phone carry it with no change; no
-event field was added. A message or a line of his that holds the block's tag, or the tags a steer or a question is
-wrapped in (`user-steer`, `user-question`), has each written as `&lt;…`, so one block and one wrapper open and
-close and his line stays his; the bubble reads them back as they were. A message over
+It is ordinary message text, so the queue, a steer, the mirror, search and the phone carry it; the row's
+`forward` mark says it is one. A message or a line of his that holds the block's tag, the tags a steer or a
+question is wrapped in (`user-steer`, `user-question`), or those a master's or a parent's message goes in
+(`master-message`, `parent-message`), has each written as `&lt;…`, so one block and one wrapper open and close, a
+quoted order never passes for its master's, and his line stays his; the bubble reads them back as they were. A message over
 30,000 characters is cut there and says so; his line takes 4,000.
 
 `app_read_thread` takes `"<id>@<seq>"` and answers the dialogue up to that row and then what followed
@@ -139,7 +160,9 @@ Docket's defaults" clears the set and this with it; the next report asks again.
 ## Tests
 
 - `src/shared/forward.test.ts`: the shape, both ways; a quote that cannot close its block.
-- `src/main/server/forward.test.ts`: the send (a turn, a steer, a paused queue), the stamp (owner only), the fence
+- `src/main/server/forward.test.ts`: the send (a turn, a steer, a paused queue, queued behind a compaction), data
+  never a command (a `/goal` line on Codex, a `/compact` line, a quoted `/council`), files riding, Also send to's
+  host check, the stamp (owner only), the fence
   (Work to code with and without a link, code to Work, another host, a forward sent on again), and
   `app_read_thread` around a row, here and on another host.
 - `src/renderer/src/lib/forward.test.ts`: the list's order, what goes on the wire, the report master.
@@ -150,14 +173,9 @@ Docket's defaults" clears the set and this with it; the next report asks again.
 
 ## Left
 
-- A message with files sends its words alone.
-- His line goes first in the text, so a line that starts with `/` reads to the harness as a typed command (on
-  Codex `/goal …` sets the goal and the message is not delivered).
-- The answer's `steered` is said before the harness has read the words: one that takes no words mid-turn holds
-  them first in its queue, which the row's own steer line in that thread says ("Queued for the next turn"), not
-  the toast.
-- A message of his that ends in a literal copy of the block is read as a forward; the row carries no mark of its
-  own.
+- A file-only message offers no forward. Its files ride only to a thread on the same computer that may read the
+  thread they came from (the fence's read rule, a linked job and code workspace included); across computers, or
+  where that read is refused, they stay, and the picker names them.
 - A thread on another host is named, and opened only by a receiver that started it there: a master does not read a
   far thread it did not start.
 - The picker lists threads this window knows; one it has not loaded is found by opening it first.

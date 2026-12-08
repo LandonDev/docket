@@ -5,7 +5,7 @@ import type { DriverCtx } from './types'
 
 vi.mock('electron', () => ({ nativeImage: {} }))
 
-const { announcesSend, handleMessage, newStreamState } = await import('./claude')
+const { announcesSend, cancelHeld, handleMessage, newStreamState } = await import('./claude')
 
 /**
  * A steer's read signal: the CLI lists the client uuids a turn consumed
@@ -92,4 +92,21 @@ it('a steer sent again after a Stop cancelled it rides a fresh uuid and is stamp
   state.steers.set('fresh', { afterResult: true, as: 's1' })
   handleMessage(ctx, state, status(['fresh']))
   expect(steers()).toEqual([{ type: 'steer', steerId: 's1', state: 'received', how: 'next-turn' }])
+})
+
+it("a cancel request that failed rejects: it is no empty receipt (R2-S6)", async () => {
+  state.steers.set('s1', { afterResult: false })
+  await expect(cancelHeld(async () => Promise.reject(new Error('control request failed')), state)).rejects.toThrow('control request failed')
+  expect(state.steers.has('s1')).toBe(true)
+  expect(await cancelHeld(async () => ({ cancelled: ['s1'] }), state)).toEqual(['s1'])
+  expect(state.cancelledSteers.has('s1')).toBe(true)
+  // An older CLI answers with no list: nothing it holds was cancelled.
+  expect(await cancelHeld(async () => undefined, state)).toEqual([])
+})
+
+it("a replay cancelled again under its fresh uuid is named by its row's own id (R4-S5)", async () => {
+  state.steers.set('fresh', { afterResult: true, as: 's1' })
+  expect(await cancelHeld(async () => ({ cancelled: ['fresh'] }), state)).toEqual(['s1'])
+  expect(state.steers.has('fresh')).toBe(false)
+  expect(state.cancelledSteers.has('s1')).toBe(true)
 })

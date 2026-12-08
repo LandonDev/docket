@@ -32,7 +32,8 @@ import type { ThreadType, WorkspaceMeta } from "../../lib/tcserver/types";
 import { useWorkspaceCatalog } from "../../lib/tcserver/workspaces";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { useLifeosProjects } from "../../lib/workSwitch";
-import { THREAD_LABELS, WORK_THREAD_TYPES } from "../../surfaces/threads/threadTypes";
+import { draftTypeChunk, threadTuneChunk } from "../../surfaces/chunks";
+import { THREAD_LABELS, TUNABLE, WORK_THREAD_TYPES } from "../../surfaces/threads/threadTypes";
 import { WORK_PROVIDERS } from "@shared/work/providers";
 import { openLifeosProject } from "../shell/actions";
 import { useColumnProjects } from "../shell/columnProjects";
@@ -264,9 +265,12 @@ function JobItems({ jobs, all, onPick }: { jobs: readonly WorkspaceMeta[]; all: 
   ));
 }
 
+const DraftTune = draftTypeChunk.surface("DraftTune");
+
 const ACCESS_ITEMS = PICKER_RUNTIME_MODES.map((mode) => ({ value: mode, label: WORK_ACCESS_LABEL[mode] }));
 
 function WorkSettings({
+  sessionId,
   draft,
   harness,
   runtimeMode,
@@ -278,73 +282,102 @@ function WorkSettings({
   const typed = draft && !!threadType && !!onThreadTypeChange && WORK_THREAD_TYPES.includes(threadType);
   const access = shownRuntimeMode(runtimeMode);
   const accessed = harness !== "fx";
+  // A research draft's per-run options, as a code draft's: the dialog sits outside the popover, which closes as it opens.
+  const tunable = typed && !!sessionId && TUNABLE.has(threadType);
+  const tuned = useSyncExternalStore(sessionStore.subscribe, () => !!(tunable && sessionId && sessionStore.get(sessionId)?.threadRules));
+  const [tuning, setTuning] = useState(false);
+  const [open, setOpen] = useState(false);
   // The model lives in the row; with neither a type to pick nor access to set, there is nothing to open.
   if (!typed && !accessed) return null;
 
   return (
-    <Popover>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <PopoverTrigger
-              render={<Button variant="ghost" size="icon-xs" aria-label="Thread settings" data-work-settings-trigger className={cn("size-6 shrink-0", ROW_CONTROL)} />}
-            />
-          }
-        >
-          <SlidersHorizontal className="size-3.5" />
-        </TooltipTrigger>
-        <TooltipContent>Thread settings</TooltipContent>
-      </Tooltip>
-      <PopoverContent side="top" align="end" data-work-settings aria-label="Thread settings" className="w-72 gap-0 p-1">
-        {typed ? (
-          <ToggleGroup
-            spacing={0}
-            size="sm"
-            aria-label="Thread type"
-            value={[threadType]}
-            onValueChange={(next: unknown[]) => {
-              const type = next[0] as ThreadType | undefined;
-              if (type && type !== threadType) onThreadTypeChange?.(type);
-            }}
-            className={cn("w-full", accessed && "mb-1")}
+    <>
+      <Popover open={open} onOpenChange={setOpen}>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <PopoverTrigger
+                render={<Button variant="ghost" size="icon-xs" aria-label="Thread settings" data-work-settings-trigger className={cn("size-6 shrink-0", ROW_CONTROL)} />}
+              />
+            }
           >
-            {WORK_THREAD_TYPES.map((type) => (
-              <ToggleGroupItem key={type} value={type} className="flex-1">
-                {THREAD_LABELS[type]}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        ) : null}
-        {accessed ? (
-          <SettingRow label="Access">
-            <Select
-              items={ACCESS_ITEMS}
-              value={access}
-              onValueChange={(next) => {
-                if (next !== null && next !== access) onRuntimeModeChange(next as RuntimeMode);
+            <SlidersHorizontal className="size-3.5" />
+          </TooltipTrigger>
+          <TooltipContent>Thread settings</TooltipContent>
+        </Tooltip>
+        <PopoverContent side="top" align="end" data-work-settings aria-label="Thread settings" className="w-72 gap-0 p-1">
+          {typed ? (
+            <ToggleGroup
+              spacing={0}
+              size="sm"
+              aria-label="Thread type"
+              value={[threadType]}
+              onValueChange={(next: unknown[]) => {
+                const type = next[0] as ThreadType | undefined;
+                if (type && type !== threadType) onThreadTypeChange?.(type);
               }}
+              className={cn("w-full", (accessed || tunable) && "mb-1")}
             >
-              <SelectTrigger size="sm" aria-label={`Access: ${WORK_ACCESS_LABEL[access]}`} className={ROW_SELECT_TRIGGER}>
-                <SelectValue>{WORK_ACCESS_LABEL[access]}</SelectValue>
-              </SelectTrigger>
-              <SelectContent side="top" align="end" alignItemWithTrigger={false} data-access-picker className="w-72 p-1">
-                {PICKER_RUNTIME_MODES.map((mode) => (
-                  <SelectItem key={mode} value={mode} label={WORK_ACCESS_LABEL[mode]} className="items-start py-1.5">
-                    <span className="flex min-w-0 flex-col gap-0.5">
-                      <span>{WORK_ACCESS_LABEL[mode]}</span>
-                      <span className="whitespace-normal text-xs text-muted-foreground">{WORK_ACCESS_HINT[mode]}</span>
-                    </span>
-                  </SelectItem>
-                ))}
-                <p data-access-hold className="px-2 pt-2 pb-1.5 text-xs text-muted-foreground">
-                  {auto ? WORK_ACCESS_AUTO : WORK_ACCESS_HOLD}
-                </p>
-              </SelectContent>
-            </Select>
-          </SettingRow>
-        ) : null}
-      </PopoverContent>
-    </Popover>
+              {WORK_THREAD_TYPES.map((type) => (
+                <ToggleGroupItem key={type} value={type} className="flex-1">
+                  {THREAD_LABELS[type]}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          ) : null}
+          {tunable ? (
+            <SettingRow label="Options">
+              <Button
+                variant="ghost"
+                size="sm"
+                data-draft-options
+                className={cn(ROW_SELECT_TRIGGER, "font-normal")}
+                onPointerEnter={() => {
+                  draftTypeChunk.preload();
+                  threadTuneChunk.preload();
+                }}
+                onClick={() => {
+                  setOpen(false);
+                  setTuning(true);
+                }}
+              >
+                {tuned ? "Custom" : "Default"}
+                <ChevronRight />
+              </Button>
+            </SettingRow>
+          ) : null}
+          {accessed ? (
+            <SettingRow label="Access">
+              <Select
+                items={ACCESS_ITEMS}
+                value={access}
+                onValueChange={(next) => {
+                  if (next !== null && next !== access) onRuntimeModeChange(next as RuntimeMode);
+                }}
+              >
+                <SelectTrigger size="sm" aria-label={`Access: ${WORK_ACCESS_LABEL[access]}`} className={ROW_SELECT_TRIGGER}>
+                  <SelectValue>{WORK_ACCESS_LABEL[access]}</SelectValue>
+                </SelectTrigger>
+                <SelectContent side="top" align="end" alignItemWithTrigger={false} data-access-picker className="w-72 p-1">
+                  {PICKER_RUNTIME_MODES.map((mode) => (
+                    <SelectItem key={mode} value={mode} label={WORK_ACCESS_LABEL[mode]} className="items-start py-1.5">
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span>{WORK_ACCESS_LABEL[mode]}</span>
+                        <span className="whitespace-normal text-xs text-muted-foreground">{WORK_ACCESS_HINT[mode]}</span>
+                      </span>
+                    </SelectItem>
+                  ))}
+                  <p data-access-hold className="px-2 pt-2 pb-1.5 text-xs text-muted-foreground">
+                    {auto ? WORK_ACCESS_AUTO : WORK_ACCESS_HOLD}
+                  </p>
+                </SelectContent>
+              </Select>
+            </SettingRow>
+          ) : null}
+        </PopoverContent>
+      </Popover>
+      {tuning && sessionId && threadType ? <DraftTune sessionId={sessionId} threadType={threadType} onClose={() => setTuning(false)} /> : null}
+    </>
   );
 }
 

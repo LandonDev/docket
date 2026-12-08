@@ -7,7 +7,7 @@ import { CROSS_HOST_OFFER, encodeAgentId, type CrossHostCallParams } from '@shar
 import type { SessionMeta } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
 import { CHILDREN_PREFIX, CrossHostAgents, type RemoteLanding } from './crossHostAgents'
-import { CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS } from './orchestration'
+import { CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS, setBatchOwnerLookup } from './orchestration'
 import { HostLinks } from './remote/hostLinks'
 import { PeerCalls, handlePeerRequest, servePeerCall, type LinkRequest, type PeerCallHandler, type PeerSocket } from './remote/peerCalls'
 
@@ -69,6 +69,8 @@ function setup(
         return { sessionId: id, title: states.get(id)!.title, cwd: '/Users/landon/IdeaProjects/temp-code', projectId: 'p1', ...(a.cwd === '/nowhere' ? { cwdNote: 'work root' } : {}) }
       }
       case 'thread.send':
+        // A paused thread there keeps it in its queue; an older host answers ok alone.
+        return a.message === 'later' ? { ok: true, kind: 'queued', paused: true } : { ok: true }
       case 'thread.interrupt':
         return { ok: true }
       case 'thread.answer':
@@ -97,7 +99,8 @@ function setup(
     environmentId: BOX,
     store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)) },
     sessions: {
-      get: (id) => (id === me.id ? me : null),
+      // This host's rows: the caller, and the master its batch names (a master with no row here is gone, batchGone).
+      get: (id) => (id === me.id ? me : id === master.id ? master : null),
       append: (_id, event) => appended.push(event),
       deliverAgentReport: (_id, report) => reports.push(report)
     },
@@ -154,7 +157,8 @@ describe('CrossHostAgents: start, spawn, supervise', () => {
     expect(r).toMatchObject({ threadId: encodeAgentId(MAC, 'mac1'), host: MAC, cwd: '/Users/landon/IdeaProjects/temp-code', projectId: 'p1' })
     const call = seen[0]
     expect(call.method).toBe('thread.start')
-    expect(call.params.caller).toEqual({ environmentId: BOX, sessionId: 'box-thread', title: 'Box thread', permission: 'auto' })
+    // It says what it knows as an owner (R3-S3): a landing there asks it with a provisional hold.
+    expect(call.params.caller).toEqual({ environmentId: BOX, sessionId: 'box-thread', title: 'Box thread', permission: 'auto', protocol: 1, master: false })
     expect(call.params.args).toMatchObject({ cwd: '/srv/agents/work/temp-code', workRoot: '/srv/agents/work', firstMessage: 'go' })
     expect(JSON.parse(settings.get(`${CHILDREN_PREFIX}box-thread`)!)).toMatchObject([{ environmentId: MAC, sessionId: 'mac1', kind: 'started' }])
   })
@@ -198,6 +202,8 @@ describe('CrossHostAgents: start, spawn, supervise', () => {
     const [{ agentId }] = await agents.spawn(parent, MAC, [{ provider: 'claude', model: 'm', reasoning: 'medium', context1m: false, agentType: 'explorer', task: 't', useWorktree: false, preamble: true }])
     expect(await agents.send(parent, agentId, 'more')).toBe('sent')
     expect(seen.at(-1)).toMatchObject({ method: 'thread.send', params: { args: { sessionId: 'mac1', message: 'more' } } })
+    // Where its host kept it, said with why (R2-S7).
+    expect(await agents.send(parent, agentId, 'later')).toBe('queued: the thread is paused; it goes when the person continues it')
     expect(JSON.parse(await agents.check(parent, agentId))).toMatchObject({ agentId, host: MAC, status: 'running', currentTurn: { lastText: 'hi' } })
     expect(await agents.interrupt(parent, agentId)).toContain('interrupted')
     expect(await agents.answer(parent, agentId, 'r1', undefined, true)).toContain('allowed')
@@ -254,6 +260,40 @@ describe('CrossHostAgents: start, spawn, supervise', () => {
     expect(reports[0]).toMatchObject({ agentId, status: 'idle' })
     expect((reports[0] as { text: string }).text).toContain('on host Landon Mac')
   })
+  it("a give-up the child's host reports tells the parent what stopped it and that it resumes it no more (R2-S9)", async () => {
+    const { agents, reports } = setup()
+    const [{ agentId }] = await agents.spawn(parent, MAC, [{ provider: 'claude', model: 'm', reasoning: 'medium', context1m: false, agentType: 'explorer', task: 't', useWorktree: false, preamble: true }])
+    agents.settled(MAC, {
+      from: MAC,
+      sessionId: 'mac1',
+      parentSessionId: 'box-thread',
+      title: 't',
+      status: 'watching',
+      reply: 'half done',
+      pending: null,
+      gaveUp: { stop: 'mac1:1', failure: 'a@x.com hit its 5-hour limit', made: 3 }
+    })
+    expect(reports).toHaveLength(1)
+    expect(reports[0]).toMatchObject({ agentId })
+    expect((reports[0] as { text: string }).text).toContain('On its host: The app resumed it by itself 3 times and it stopped again; it resumes it no more tonight. What stopped it: a@x.com hit its 5-hour limit.')
+  })
+  it('a give-up is told once for its stop, even when a newer read of the same state won the race (R3-S7)', async () => {
+    const { agents, reports } = setup()
+    await agents.spawn(parent, MAC, [{ provider: 'claude', model: 'm', reasoning: 'medium', context1m: false, agentType: 'explorer', task: 't', useWorktree: false, preamble: true }])
+    const base = { from: MAC, sessionId: 'mac1', parentSessionId: 'box-thread', title: 't', status: 'watching', reply: '', pending: null }
+    // A newer read already holds the state; the give-up was read earlier and arrives after it.
+    agents.settled(MAC, { ...base, status: 'idle', at: 10 })
+    reports.length = 0
+    const gaveUp = { ...base, at: 5, gaveUp: { stop: 'mac1:1', failure: 'a@x.com hit its 5-hour limit', made: 3 } }
+    agents.settled(MAC, gaveUp)
+    expect(reports).toHaveLength(1)
+    expect((reports[0] as { text: string }).text).toContain('What stopped it: a@x.com hit its 5-hour limit.')
+    // It names when its host read it and that it is a give-up: a read of the agent there drops neither (R2-S3).
+    expect(reports[0]).toMatchObject({ settledAt: 5, gaveUp: true })
+    // The same give-up again (a retry whose answer was lost): told once.
+    agents.settled(MAC, gaveUp)
+    expect(reports).toHaveLength(1)
+  })
   it("a Work master's code thread across a link rides its batch id, is indexed under it, and its reply comes back as material", async () => {
     const workMaster = { ...parent, id: 'work-master', title: 'Unify master', scope: 'work', isMaster: true, parentId: null, masterId: null } as unknown as SessionMeta
     const { agents, reports, seen, settle } = setup({ parent: workMaster, workHomeOf: () => ({ sector: 'unify', workspaceLinkId: null, workspaceName: 'Unify', workspacePath: '/srv/agents/work/Work/Unify' }) })
@@ -281,7 +321,7 @@ describe('CrossHostAgents: start, spawn, supervise', () => {
 const master = { id: 'master-1', title: 'Master', permission: 'auto', cwd: '/srv/agents/work/temp-code', status: 'watching', archived: false, provider: 'claude', isMaster: true, parentId: null, masterId: null } as unknown as SessionMeta
 
 /** A fake box on a link from here: answers thread.* requests the way the box's listener would. */
-function linkedBox(opts: { down?: () => boolean; refuseAdopt?: string; refuseRules?: string } = {}) {
+function linkedBox(opts: { down?: () => boolean; refuseAdopt?: string; refuseRules?: string; protocol?: number; join?: { joined: boolean; why?: string }; kickoff?: () => boolean } = {}) {
   const seen: { method: string; params: { caller: { environmentId: string; sessionId: string }; args: Record<string, unknown> } }[] = []
   const states = new Map<string, { status: string; title: string }>()
   let n = 0
@@ -298,13 +338,13 @@ function linkedBox(opts: { down?: () => boolean; refuseAdopt?: string; refuseRul
       }
       case 'thread.list':
         // A thread the host no longer has (deleted there) is left out, as the real host does.
-        return (a.sessionIds as string[]).filter((id) => states.has(id)).map((id) => ({ sessionId: id, ...states.get(id), provider: 'claude', model: 'm', agentType: 'implementer', threadType: 'implementation', cwd: '/x', idleForSeconds: 1, parentSessionId: null }))
+        return (a.sessionIds as string[]).filter((id) => states.has(id)).map((id) => ({ sessionId: id, ...states.get(id), provider: 'claude', model: 'm', agentType: 'implementer', threadType: 'implementation', cwd: '/x', idleForSeconds: 1, parentSessionId: null, ...(opts.protocol !== undefined ? { protocol: opts.protocol } : {}), ...(opts.kickoff?.() ? { kickoff: true } : {}) }))
       case 'thread.interrupt':
         return { ok: true, outcome: states.get(a.sessionId as string)?.status === 'queued' ? 'dequeued' : 'stopped' }
       case 'thread.adopt':
         if (opts.refuseAdopt) throw new Error(opts.refuseAdopt)
         states.set(a.sessionId as string, { status: 'running', title: 'Loose on the box' })
-        return { ok: true, sessionId: a.sessionId, title: 'Loose on the box', provider: 'codex', model: 'gpt', agentType: 'implementer', threadType: 'chat', status: 'running', cwd: '/x', idleForSeconds: 0, parentSessionId: null }
+        return { ok: true, sessionId: a.sessionId, title: 'Loose on the box', provider: 'codex', model: 'gpt', agentType: 'implementer', threadType: 'chat', status: opts.kickoff?.() ? 'idle' : 'running', cwd: '/x', idleForSeconds: 0, parentSessionId: null, ...(opts.kickoff?.() ? { kickoff: true } : {}) }
       case 'thread.rules':
         if (opts.refuseRules) throw new Error(opts.refuseRules)
         return { ok: true, threads: 1 }
@@ -313,6 +353,8 @@ function linkedBox(opts: { down?: () => boolean; refuseAdopt?: string; refuseRul
       case 'thread.archive':
       case 'thread.send':
         return { ok: true }
+      case 'thread.join':
+        return opts.join ?? { joined: false }
       default:
         throw new Error(`unexpected ${method}`)
     }
@@ -377,6 +419,98 @@ describe('CrossHostAgents: the Mac asking the box over its own link', () => {
   })
 })
 
+describe('CrossHostAgents: a batch whose master is on another host starts threads here or there only (R26)', () => {
+  // A root here in the batch of a master on the Mac (the Mac owns it here), as orchestration.ts reads it.
+  const root = { ...parent, id: 'far-root', masterId: 'farM', isMaster: false, parentId: null } as unknown as SessionMeta
+  it('a start aimed at a third host is refused before anything runs, naming where it can start (R32-O2); one aimed at the master\'s own host is refused too (R15)', async () => {
+    const box = linkedBox()
+    const { agents, seen, settings, changed } = setup({ linked: { [BOX2]: box.request }, parent: root })
+    setBatchOwnerLookup((id) => (id === root.id ? MAC : null))
+    try {
+      await expect(agents.startThread(root, BOX2, { threadType: 'implementation', provider: 'codex', firstMessage: 'go', cwd: '/x' })).rejects.toThrow(
+        "this batch's master is on Landon Mac; start it on this host, or ask your master to start it there. Nothing was started."
+      )
+      expect(box.seen).toEqual([])
+      expect(settings.get(`${CHILDREN_PREFIX}${root.id}`)).toBeUndefined()
+      expect(changed).toEqual([])
+      // Nor on the master's own host (R15): a far batch thread starts threads only on its own host.
+      const asked = seen.length
+      await expect(agents.startThread(root, MAC, { threadType: 'implementation', provider: 'codex', firstMessage: 'go', cwd: '/x' })).rejects.toThrow(
+        'start it on this host, or ask your master to start it there. Nothing was started.'
+      )
+      expect(seen.length).toBe(asked)
+      expect(settings.get(`${CHILDREN_PREFIX}${root.id}`)).toBeUndefined()
+      expect(changed).toEqual([])
+    } finally {
+      setBatchOwnerLookup(null)
+    }
+  })
+})
+
+describe("CrossHostAgents: a batch's start whose answer never comes is pending, not refused (R12-S2)", () => {
+  const brief = { threadType: 'implementation' as const, provider: 'codex' as const, firstMessage: 'build it', cwd: '/Users/landon/IdeaProjects/temp-code' }
+  it('over the direct link, a start that timed out is kept in the batch under the id it was asked for, before the send; the caller is told it may have started, and no later start reuses the id (R13-S2)', async () => {
+    const asked: { method: string; params: CrossHostCallParams }[] = []
+    let inBatchAtSend = false
+    // The box took the start, and the answer never came back in time.
+    const slow: LinkRequest = async (method, params) => {
+      asked.push({ method, params: params as CrossHostCallParams })
+      if (method === 'thread.start') {
+        const id = ((params as CrossHostCallParams).args as { childId?: string }).childId
+        inBatchAtSend = agents.batchChildren('master-1').some((r) => r.sessionId === id)
+        throw new Error('thread.start on The box timed out')
+      }
+      return []
+    }
+    const { agents } = setup({ linked: { [BOX2]: slow }, parent: master })
+    const r = await agents.startThread(master, BOX2, brief)
+    const id = (asked[0].params.args as { childId: string }).childId
+    expect(id).toBeTruthy()
+    expect(inBatchAtSend).toBe(true)
+    expect(r).toMatchObject({ threadId: encodeAgentId(BOX2, id), host: BOX2 })
+    expect(r.pending).toContain('it may have started: check it before starting again')
+    expect(agents.batchChildren('master-1').map((c) => c.sessionId)).toEqual([id])
+    // Read while its answer is unknown (the box answers without it): kept, not forgotten.
+    await agents.refreshBatch('master-1')
+    expect(agents.batchChildren('master-1').map((c) => c.sessionId)).toEqual([id])
+    // A start asked again is a new start: no call reuses an id by matching its words.
+    await agents.startThread(master, BOX2, brief)
+    // (The read above sent the pending one again, under its own id: the newest start is the new one.)
+    expect((asked.filter((a) => a.method === 'thread.start').at(-1)!.params.args as { childId: string }).childId).not.toBe(id)
+  })
+  it("over a registered host, a dropped link after the ask is pending; a refusal the host answered is a refusal, and nothing is kept", async () => {
+    const { agents, calls } = setup({ parent: master })
+    const seenHere: Record<string, unknown>[] = []
+    let refuse = false
+    mac(
+      calls,
+      MAC2,
+      async (method, params) => {
+        if (method !== 'thread.start') return []
+        seenHere.push((params as CrossHostCallParams).args as Record<string, unknown>)
+        if (refuse) throw new Error('refused: no such project')
+        // The host started it, and its link dropped before the answer.
+        calls.drop(2)
+        return new Promise(() => {})
+      },
+      2
+    )
+    const r = await agents.startThread(master, MAC2, brief)
+    const id = seenHere[0].childId as string
+    expect(r).toMatchObject({ threadId: encodeAgentId(MAC2, id) })
+    expect(agents.batchChildren('master-1').map((c) => c.sessionId)).toContain(id)
+    // Back, and a different brief the host refuses: refused, and nothing of it kept.
+    mac(calls, MAC2, async (method, params) => {
+      if (method !== 'thread.start') return []
+      seenHere.push((params as CrossHostCallParams).args as Record<string, unknown>)
+      throw new Error('refused: no such project')
+    }, 3)
+    refuse = true
+    await expect(agents.startThread(master, MAC2, { ...brief, firstMessage: 'other work' })).rejects.toThrow('refused: no such project')
+    expect(agents.batchChildren('master-1').map((c) => c.sessionId)).toEqual([id])
+  })
+})
+
 describe('CrossHostAgents: a master\'s batch across hosts', () => {
   it('a thread a master starts on another host carries the masterId there and is indexed under the master here', async () => {
     const box = linkedBox()
@@ -384,13 +518,14 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     const r = await agents.startThread(master, 'box', { threadType: 'implementation', provider: 'codex', firstMessage: 'go', cwd: '/Users/landon/IdeaProjects/temp-code' })
     expect(box.seen[0].params.args.masterId).toBe('master-1')
     expect(agents.batchChildren('master-1')).toEqual([expect.objectContaining({ environmentId: BOX2, sessionId: 'box1', masterId: 'master-1', status: 'running' })])
-    expect(changed).toEqual(['master-1'])
+    // Told as the start goes out (the child pending under its id) and as it is answered (R12-S2).
+    expect(changed).toEqual(['master-1', 'master-1'])
     // refresh reads the host's state and touches the record; a changed status tells the engine.
     box.states.set('box1', { status: 'idle', title: 'Started' })
     const refreshed = await agents.refreshBatch('master-1')
     expect(refreshed.unreachable).toEqual([])
     expect(refreshed.children[0].status).toBe('idle')
-    expect(changed).toEqual(['master-1', 'master-1'])
+    expect(changed).toEqual(['master-1', 'master-1', 'master-1'])
     // A settle for the thread (its starter as the parent) touches the record and wakes the master.
     const { reports } = setup({ linked: { [BOX2]: box.request }, parent: master })
     void reports
@@ -431,6 +566,16 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     const refused = setup({ linked: { [BOX2]: linkedBox({ refuseAdopt: 'it is a subagent' }).request }, parent: master })
     expect((await refused.agents.adopt(master, [encodeAgentId(BOX2, 'sub')])).refused).toEqual([{ sessionId: encodeAgentId(BOX2, 'sub'), why: 'it is a subagent' }])
   })
+  it('a thread adopted before its brief (a board add) is recorded with its first turn owed, and a read after that turn clears it (R3-S1)', async () => {
+    let owed = true
+    const box = linkedBox({ kickoff: () => owed })
+    const { agents } = setup({ linked: { [BOX2]: box.request }, parent: master })
+    await agents.adopt(master, [encodeAgentId(BOX2, 'loose')])
+    expect(agents.batchChildren('master-1')).toEqual([expect.objectContaining({ sessionId: 'loose', status: 'idle', kickoff: true })])
+    owed = false
+    await agents.refreshBatch('master-1')
+    expect(agents.batchChildren('master-1')[0].kickoff).toBe(false)
+  })
   it("the master's standing rules ride thread.start and thread.adopt, and an edit goes once per change to each host that holds a thread", async () => {
     const box = linkedBox()
     let rules: EffectiveRules = { ...DEFAULT_STANDING, lines: ['Use Kobra.'] }
@@ -468,7 +613,28 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     const sent = box.seen.filter((x) => x.method === 'thread.rules').map((x) => (x.params.args.rules as EffectiveRules).ask)
     expect(sent.at(-1)).toBe('interview')
   })
-  it('a host out of reach hears the edit at the next refresh that reaches it; one that refuses the method is not asked again until the rules change', async () => {
+  it('joinMaster answers as soon as the master\'s host takes the thread in, beside a third host that never replies (R3-S6)', async () => {
+    const stalled: LinkRequest = () => new Promise(() => {})
+    const { agents } = setup({ linked: { [BOX2]: linkedBox({ join: { joined: true } }).request, [MAC2]: stalled } })
+    const answer = await Promise.race([agents.joinMaster({ id: 't1', title: 'T' }, 'm1'), new Promise((r) => setTimeout(() => r('late'), 200))])
+    expect(answer).toEqual({ joined: true })
+    // The owner's refusal is not hidden behind the stalled host either.
+    const why = 'a Work master takes no thread from another host into its batch'
+    const refusing = setup({ linked: { [BOX2]: linkedBox({ join: { joined: false, why } }).request, [MAC2]: stalled } })
+    expect(await Promise.race([refusing.agents.joinMaster({ id: 't1', title: 'T' }, 'm1'), new Promise((r) => setTimeout(() => r('late'), 200))])).toEqual({ joined: false, why })
+  })
+
+  it("joinMaster: joined when a host took the thread in; else the reason the master's host gave, or none when no host holds it", async () => {
+    const why = 'a Work master takes no thread from another host into its batch'
+    const holder = setup({ linked: { [BOX2]: linkedBox({ join: { joined: false, why } }).request, [MAC2]: linkedBox().request } })
+    expect(await holder.agents.joinMaster({ id: 't1', title: 'T' }, 'm1')).toEqual({ joined: false, why })
+    const none = setup({ linked: { [BOX2]: linkedBox().request } })
+    expect(await none.agents.joinMaster({ id: 't1', title: 'T' }, 'm1')).toEqual({ joined: false })
+    const took = setup({ linked: { [BOX2]: linkedBox({ join: { joined: true } }).request, [MAC2]: linkedBox({ join: { joined: false, why } }).request } })
+    expect(await took.agents.joinMaster({ id: 't1', title: 'T' }, 'm1')).toEqual({ joined: true })
+  })
+
+  it('a host that did not take an edit (out of reach, or a refusal) hears it at the next refresh that reaches it', async () => {
     const box = linkedBox()
     const linked: Record<string, LinkRequest | null> = { [BOX2]: box.request }
     let rules: EffectiveRules = DEFAULT_STANDING
@@ -482,7 +648,7 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     await agents.refreshBatch('master-1')
     await new Promise((r) => setTimeout(r, 0))
     expect(box.seen.filter((x) => x.method === 'thread.rules').map((x) => x.params.args.rules)).toEqual([rules])
-    // A host from before thread.rules refuses it: once per change, never in a loop.
+    // A host that refuses it (a timeout, a build from before the method) is asked again at each refresh, never in a loop.
     const old = linkedBox({ refuseRules: 'unknown method thread.rules' })
     const second = setup({ linked: { [BOX2]: old.request }, parent: master, rulesOf: () => rules })
     await second.agents.startThread(master, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
@@ -491,21 +657,119 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     await second.agents.syncRules('master-1')
     await second.agents.refreshBatch('master-1')
     await new Promise((r) => setTimeout(r, 0))
-    expect(old.seen.filter((x) => x.method === 'thread.rules')).toHaveLength(1)
+    expect(old.seen.filter((x) => x.method === 'thread.rules')).toHaveLength(3)
   })
-  it("what a batch thread on the host said reaches its master's timeline under the thread's far id; an unknown thread is refused", async () => {
+  it("what a batch thread on the host said reaches its master's timeline under the thread's far id; a thread it no longer keeps is taken and dropped", async () => {
     const box = linkedBox()
     const said: { masterId: string; entry: Record<string, unknown> }[] = []
     const { agents } = setup({ linked: { [BOX2]: box.request }, parent: master, said: (masterId, entry) => void said.push({ masterId, entry }) })
     await agents.startThread(master, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
     const report = { from: BOX2, sessionId: 'box1', masterId: 'master-1', title: 'Outbox', kind: 'thread-status' as const, text: 'The outbox is built.', at: 5 }
     expect(agents.status(BOX2, report)).toEqual({ ok: true })
-    expect(said).toEqual([{ masterId: 'master-1', entry: { kind: 'thread-status', at: 5, sessionId: `${BOX2}:box1`, title: 'Outbox', text: 'The outbox is built.' } }])
+    expect(said).toEqual([{ masterId: 'master-1', entry: { kind: 'thread-status', at: 5, sessionId: `${BOX2}:box1`, title: 'Outbox', text: 'The outbox is built.', work: false } }])
     // A time ahead of this host's clock is held to now, so the entry never sits above every update.
     agents.status(BOX2, { ...report, kind: 'decision', at: Date.now() + 3_600_000 })
     expect(said[1].entry.at as number).toBeLessThanOrEqual(Date.now())
-    expect(() => agents.status(BOX2, { ...report, sessionId: 'nope' })).toThrow('is not a thread of the batch')
+    // A thread not yet taken in (its join's answer still on the way back): asked again, nothing kept yet (R2-S4).
+    said.length = 0
+    expect(agents.status(BOX2, { ...report, sessionId: 'joining' })).toEqual({ ok: true, later: true })
+    // A thread that left the batch here (archived from it while its host was out of reach): its line is answered ok and
+    // dropped, so its host goes on to the next; the line after it, of a thread still in the batch, is kept.
+    await agents.startThread(master, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
+    ;(agents as unknown as { forgetFromBatch: (m: string, ids: string[]) => void }).forgetFromBatch('master-1', [`${BOX2}:box2`])
+    expect(agents.status(BOX2, { ...report, sessionId: 'box2' })).toEqual({ ok: true })
+    expect(agents.status(BOX2, { ...report, sessionId: 'box2', text: 'Again.' })).toEqual({ ok: true })
+    expect(agents.status(BOX2, { ...report, text: 'Still here.', at: 6 })).toEqual({ ok: true })
+    expect(said.map((x) => x.entry.text)).toEqual(['Still here.'])
     expect(() => agents.status('env_other', report)).toThrow('another host')
+    // The row's place in the thread's transcript there rides along, so a press opens the thread at it (R1-S7).
+    agents.status(BOX2, { ...report, seq: 42 })
+    expect(said.at(-1)!.entry).toMatchObject({ sessionId: `${BOX2}:box1`, seq: 42 })
+  })
+  it('a line that arrives before its join is recorded here is kept once the join is; a master he unpinned takes none (R2-S4)', async () => {
+    const box = linkedBox()
+    const said: { masterId: string; entry: Record<string, unknown> }[] = []
+    const me = { ...master }
+    const { agents } = setup({ linked: { [BOX2]: box.request }, parent: me as SessionMeta, said: (masterId, entry) => void said.push({ masterId, entry }) })
+    const report = { from: BOX2, sessionId: 'box1', masterId: 'master-1', title: 'Outbox', kind: 'thread-status' as const, text: 'The outbox is built.', at: 5, seq: 1 }
+    expect(agents.status(BOX2, report)).toEqual({ ok: true, later: true })
+    await agents.startThread(me as SessionMeta, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
+    expect(agents.status(BOX2, report)).toEqual({ ok: true })
+    expect(said.map((x) => x.entry.text)).toEqual(['The outbox is built.'])
+    ;(me as { isMaster: boolean }).isMaster = false
+    expect(agents.status(BOX2, { ...report, sessionId: 'box9', seq: 2 })).toEqual({ ok: true })
+  })
+  it("a former master's message to its far thread goes as its starter's, and is refused while that host is too old to tell (R2-S6)", async () => {
+    for (const protocol of [undefined, 2]) {
+      const box = linkedBox(protocol === undefined ? {} : { protocol })
+      const me = { ...master }
+      const { agents } = setup({ linked: { [BOX2]: box.request }, parent: me as SessionMeta })
+      await agents.startThread(me as SessionMeta, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
+      // As a master its word carries its role either way.
+      expect(await agents.send(me as SessionMeta, `${BOX2}:box1`, 'Land it.')).toBe('sent')
+      expect(box.seen.filter((x) => x.method === 'thread.send').at(-1)!.params.caller).toMatchObject({ master: true })
+      // He unpins it: the thread there still names it as its master.
+      ;(me as { isMaster: boolean }).isMaster = false
+      const answer = await agents.send(me as SessionMeta, `${BOX2}:box1`, 'And the docs.')
+      if (protocol === undefined) {
+        expect(answer).toMatch(/^refused: The box runs an older Docket, which would take this as a master's order/)
+        expect(box.seen.filter((x) => x.method === 'thread.send')).toHaveLength(1)
+      } else {
+        expect(answer).toBe('sent')
+        expect(box.seen.filter((x) => x.method === 'thread.send').at(-1)!.params.caller).toMatchObject({ master: false })
+      }
+    }
+  })
+
+  it("a linked Work child there: its posts reach the timeline marked Work, its settle wakes the code master with its state alone, and a code child's are as before", async () => {
+    const said: { masterId: string; entry: Record<string, unknown> }[] = []
+    const box = linkedBox()
+    const { agents, reports } = setup({ linked: { [BOX2]: box.request }, parent: master, said: (masterId, entry) => void said.push({ masterId, entry }) })
+    const purdue = { sector: 'purdue', workspaceLinkId: 'link-purdue', workspaceName: 'Purdue RecWell', workspacePath: '/srv/agents/work/Work/Purdue RecWell' }
+    await agents.startThread(master, 'box', {
+      threadType: 'chat',
+      provider: 'claude',
+      firstMessage: '',
+      cwd: '/x',
+      work: { kind: 'start', message: 'tally the budget', ...purdue },
+      link: { kind: 'work', from: { host: BOX, workspaceId: 'code' }, jobId: 'purdue' }
+    } as never)
+    await agents.startThread(master, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
+    const [jobId, codeId] = ['box1', 'box2']
+    agents.status(BOX2, { from: BOX2, sessionId: jobId, masterId: 'master-1', title: 'Budget', kind: 'decision', text: 'Told the client the budget is 40k.', at: 5, seq: 3 })
+    agents.status(BOX2, { from: BOX2, sessionId: codeId, masterId: 'master-1', title: 'Outbox', kind: 'thread-status', text: 'The outbox is built.', at: 6, seq: 4 })
+    expect(said.map((x) => [x.entry.title, x.entry.work])).toEqual([['Budget', true], ['Outbox', false]])
+    // Its host sent its words with the settle: the code master reads its state alone all the same.
+    reports.length = 0
+    agents.settled(BOX2, { from: BOX2, sessionId: jobId, parentSessionId: master.id, title: 'Budget', status: 'idle', reply: 'The client said yes to 40k.', pending: null, completedTurn: true })
+    agents.settled(BOX2, { from: BOX2, sessionId: codeId, parentSessionId: master.id, title: 'Outbox', status: 'idle', reply: 'The outbox is built.', pending: null, completedTurn: true })
+    const texts = (reports as { text: string }[]).map((r) => r.text)
+    expect(texts[0]).not.toContain('40k')
+    expect(texts[0]).toContain('app_read_thread reads it')
+    expect(texts[1]).toContain('The outbox is built.')
+  })
+
+  it("a line whose write failed here is answered with the failure, and its next try is written: no receipt outlives a lost fact (R2-S5)", async () => {
+    const box = linkedBox()
+    const said: { masterId: string; entry: Record<string, unknown> }[] = []
+    let fail = true
+    const { agents } = setup({
+      linked: { [BOX2]: box.request },
+      parent: master,
+      said: (masterId, entry) => {
+        if (fail) {
+          fail = false
+          throw new Error('disk I/O error')
+        }
+        said.push({ masterId, entry })
+      }
+    })
+    await agents.startThread(master, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
+    const report = { from: BOX2, sessionId: 'box1', masterId: 'master-1', title: 'Outbox', kind: 'thread-status' as const, text: 'The outbox is built.', at: 5, seq: 12 }
+    // Its host keeps the line and tries again.
+    expect(() => agents.status(BOX2, report)).toThrow('disk I/O error')
+    agents.status(BOX2, report)
+    expect(said.map((x) => [x.entry.text, x.entry.seq])).toEqual([['The outbox is built.', 12]])
   })
   it('a landing report from the host reaches the engine with the batch child named; an unknown thread is refused', async () => {
     const box = linkedBox()
@@ -528,7 +792,7 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     await agents.startThread(master, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
     agents.settled(BOX2, { from: BOX2, sessionId: 'box1', parentSessionId: 'master-1', title: 'Started', status: 'idle', reply: 'done here', pending: null })
     expect(agents.batchChildren('master-1')[0].status).toBe('idle')
-    expect(changed).toEqual(['master-1', 'master-1'])
+    expect(changed).toEqual(['master-1', 'master-1', 'master-1'])
     expect(reports).toHaveLength(1)
     expect((reports[0] as { text: string }).text).toContain('on host The box')
   })
@@ -705,6 +969,108 @@ describe('CrossHostAgents: reads and settles in order, a landing in flight, a lo
     expect(b.rec().status).toBe('idle')
   })
 
+  it('a delayed give-up after a newer read of another stop, or none, is over and tells nothing; one of the same stop still tells (R4-S6)', async () => {
+    const gaveUp = (at: number, stop: string) =>
+      ({ from: BOX2, sessionId: 'box1', parentSessionId: 'master-1', title: 'Started', status: 'idle', reply: '', pending: null, at, gaveUp: { stop, failure: 'it hit its limit', made: 3, why: 'cap', sent: 3 } }) as const
+    // The thread went on (running, no stop) after the give-up was read: it is over.
+    const a = await batchThread()
+    a.say({ status: 'running', at: 200, stop: null })
+    await a.agents.refreshBatch('master-1')
+    const before = a.reports.length
+    a.agents.settled(BOX2, gaveUp(150, 'box1:1'))
+    expect(a.reports.length).toBe(before)
+    // The newer read is of the same stop: the give-up's words still reach the master, once.
+    const b = await batchThread()
+    b.say({ status: 'idle', at: 200, stop: 'box1:1' })
+    await b.agents.refreshBatch('master-1')
+    const was = b.reports.length
+    b.agents.settled(BOX2, gaveUp(150, 'box1:1'))
+    expect(b.reports.length).toBe(was + 1)
+  })
+
+  it('a settle dropped as older than the read kept here tells the master nothing; one in order tells it (R2-S11)', async () => {
+    const a = await batchThread()
+    a.say({ status: 'running', at: 200 })
+    await a.agents.refreshBatch('master-1')
+    const before = a.reports.length
+    a.settle('idle', 150)
+    expect(a.reports.length).toBe(before)
+    a.settle('idle', 250)
+    expect(a.reports.length).toBe(before + 1)
+    expect(a.reports.at(-1)).toMatchObject({ status: 'idle', settle: true })
+  })
+
+  it('two landing receipts in either order: each commit is counted once, and an older one never takes the newer one\'s place (R2-S11)', async () => {
+    const c1 = { sha: 'c1c1c1c1c1', branch: 'feat', target: 'master', subjects: ['one'], at: 10 }
+    const c2 = { sha: 'c2c2c2c2c2', branch: 'feat', target: 'master', subjects: ['two'], at: 20 }
+    // A read counts C2; the live report of C1, delayed, arrives after it; reads go on naming C2.
+    const a = await batchThread()
+    a.say({ status: 'idle', at: 1, landed: c2 })
+    await a.agents.refreshBatch('master-1')
+    a.agents.landing(BOX2, { from: BOX2, sessionId: 'box1', masterId: 'master-1', phase: 'landed', ...c1 })
+    a.say({ status: 'idle', at: 2, landed: c2 })
+    await a.agents.refreshBatch('master-1')
+    await a.agents.refreshBatch('master-1')
+    expect(a.landings.map((l) => l.sha)).toEqual(['c2c2c2c2c2', 'c1c1c1c1c1'])
+    // Each with its host's time of landing, so the engine keeps the newer one's summary (R3-S10).
+    expect(a.landings.map((l) => l.at)).toEqual([20, 10])
+    // The reports in order, then a late repeat of C1: nothing more.
+    const b = await batchThread()
+    b.agents.landing(BOX2, { from: BOX2, sessionId: 'box1', masterId: 'master-1', phase: 'landed', ...c1 })
+    b.agents.landing(BOX2, { from: BOX2, sessionId: 'box1', masterId: 'master-1', phase: 'landed', ...c2 })
+    b.agents.landing(BOX2, { from: BOX2, sessionId: 'box1', masterId: 'master-1', phase: 'landed', ...c1 })
+    b.say({ status: 'idle', at: 1, landed: c2 })
+    await b.agents.refreshBatch('master-1')
+    expect(b.landings.map((l) => l.sha)).toEqual(['c1c1c1c1c1', 'c2c2c2c2c2'])
+  })
+
+  it('a read that says its host owes a resume marks the record; the settle the host sends once it owes none clears it, and the batch looks again (R2-S6)', async () => {
+    const a = await batchThread()
+    a.say({ status: 'idle', at: 1, resumes: true })
+    await a.agents.refreshBatch('master-1')
+    expect(a.rec().resumes).toBe(true)
+    const n = a.changed.length
+    // The resume ran and ended (or the host gave up on it): its settle comes, newer than the read.
+    a.settle('idle', 5)
+    expect(a.rec().resumes).toBe(false)
+    expect(a.changed.slice(n)).toEqual(['master-1'])
+  })
+
+  it('a settle for a thread whose last read said failed wakes the batch, though its status stays idle: the review reads the host again, the one source of the flag (R12-S1)', async () => {
+    const a = await batchThread()
+    a.say({ status: 'idle', at: 1, failed: true })
+    await a.agents.refreshBatch('master-1')
+    expect(a.rec().failed).toBe(true)
+    const n = a.changed.length
+    // His retry there ends clean, and its settle comes: still idle, and a settle carries no flag.
+    a.settle('idle', 5)
+    expect(a.changed.slice(n)).toEqual(['master-1'])
+    // The read the review makes clears it.
+    a.say({ status: 'idle', at: 6, failed: undefined })
+    await a.agents.refreshBatch('master-1')
+    expect(a.rec().failed).toBe(false)
+  })
+
+  it('a read that says his Stop ended the first turn is kept, and wakes the batch; a settle on it wakes it again, and the next read clears it; an older host says nothing (M-A18s)', async () => {
+    const a = await batchThread()
+    a.say({ status: 'idle', at: 1, stopped: true })
+    let n = a.changed.length
+    await a.agents.refreshBatch('master-1')
+    expect(a.rec().stopped).toBe(true)
+    expect(a.changed.slice(n)).toEqual(['master-1'])
+    n = a.changed.length
+    // His message there and a clean turn: its settle carries no flag, and wakes the batch to read again.
+    a.settle('idle', 5)
+    expect(a.changed.slice(n)).toEqual(['master-1'])
+    a.say({ status: 'idle', at: 6, stopped: undefined })
+    await a.agents.refreshBatch('master-1')
+    expect(a.rec().stopped).toBe(false)
+    const old = await batchThread()
+    old.say({ status: 'idle' })
+    await old.agents.refreshBatch('master-1')
+    expect(old.rec().stopped).toBeUndefined()
+  })
+
   it('a read says a landing still runs; a host that says nothing of it (older) leaves the record as it was', async () => {
     const a = await batchThread()
     a.say({ status: 'idle', at: 1, landing: true })
@@ -736,6 +1102,13 @@ describe('CrossHostAgents: reads and settles in order, a landing in flight, a lo
     expect(b.landings).toHaveLength(1)
   })
 
+  it('a receipt read after a lost report carries the repository kept at landing, so the engine judges it as the report would have been (R3-S3)', async () => {
+    const a = await batchThread()
+    a.say({ status: 'idle', at: 1, landed: { sha: 'abc1234567', branch: 'feat', target: 'master', subjects: [], repo: 'LandonDev/lifeos' } })
+    await a.agents.refreshBatch('master-1')
+    expect(a.landings).toEqual([expect.objectContaining({ phase: 'landed', sha: 'abc1234567', repo: 'LandonDev/lifeos' })])
+  })
+
   it('a receipt the engine refuses (it is closing) is not marked counted: the next read counts it', async () => {
     let closed = true
     const counted: string[] = []
@@ -759,6 +1132,9 @@ describe('CrossHostAgents: reads and settles in order, a landing in flight, a lo
     const a = await batchThread()
     a.agents.landing(BOX2, { from: BOX2, sessionId: 'box1', masterId: 'master-1', phase: 'ask', branch: 'feat', target: 'master', subjects: [], sha: 'abc', withdraw: true })
     expect(a.landings).toEqual([expect.objectContaining({ phase: 'ask', sha: 'abc', withdraw: true })])
+    // A landing's id and its confirm reach it too (R2-S9).
+    a.agents.landing(BOX2, { from: BOX2, sessionId: 'box1', masterId: 'master-1', phase: 'confirm', branch: 'feat', target: 'master', subjects: [], sha: 'abc', holdId: 'H1' })
+    expect(a.landings.at(-1)).toMatchObject({ phase: 'confirm', holdId: 'H1' })
   })
 
   it('a record from before receipts takes the first one it reads as what was counted', async () => {
@@ -782,10 +1158,36 @@ describe('CrossHostAgents: reads and settles in order, a landing in flight, a lo
     await a.agents.retryArchives()
     expect(a.box.seen.some((c) => c.method === 'thread.archive')).toBe(false)
     a.linked[BOX2] = a.box.request
+    a.say({ status: 'idle', protocol: 1 })
     await a.agents.retryArchives()
     expect(a.box.seen.filter((c) => c.method === 'thread.archive').map((c) => c.params.args)).toEqual([{ sessionId: 'box1', atRest: true }])
     // Owed once: made, it is not asked again.
     await a.agents.retryArchives()
     expect(a.box.seen.filter((c) => c.method === 'thread.archive')).toHaveLength(1)
+  })
+
+  it('an owed archive on a host that runs an older Docket is not sent: its archive drops atRest and would stop a turn he began there (R2-S7)', async () => {
+    const a = await batchThread()
+    a.linked[BOX2] = null
+    await a.agents.batchAction('master-1', 'archive')
+    a.linked[BOX2] = a.box.request
+    // Its read names no protocol: an older host.
+    a.say({ status: 'running' })
+    await a.agents.retryArchives()
+    expect(a.box.seen.some((c) => c.method === 'thread.archive')).toBe(false)
+    // Dropped, not asked again once the host is updated: the thread is his there now.
+    a.say({ status: 'idle', protocol: 1 })
+    await a.agents.retryArchives()
+    expect(a.box.seen.some((c) => c.method === 'thread.archive')).toBe(false)
+  })
+
+  it('a read keeps what its host knows: 1 from a current host, 0 from an older one (R2-S7)', async () => {
+    const a = await batchThread()
+    a.say({ status: 'idle', at: 1, protocol: 1 })
+    await a.agents.refreshBatch('master-1')
+    expect(a.rec().hostProtocol).toBe(1)
+    a.say({ status: 'idle', at: undefined, protocol: undefined })
+    await a.agents.refreshBatch('master-1')
+    expect(a.rec().hostProtocol).toBe(0)
   })
 })

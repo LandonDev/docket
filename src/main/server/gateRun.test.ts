@@ -12,6 +12,7 @@ describe('gateRun', () => {
     expect(gateCommand({ step: 'release', notesFile: '/tmp/x/notes.txt', push: true })).toEqual(['scripts/release.ts', '--notes-file', '/tmp/x/notes.txt', '--push'])
     expect(gateCommand({ step: 'release', notesFile: '/tmp/x/notes.txt' })).toEqual(['scripts/release.ts', '--notes-file', '/tmp/x/notes.txt'])
     expect(gateCommand({ step: 'release', notesFile: '/tmp/x/notes.txt', push: true, branch: 'master', expect: 'abc' })).toEqual(['scripts/release.ts', '--notes-file', '/tmp/x/notes.txt', '--push', '--expect', 'master@abc'])
+    expect(gateCommand({ step: 'release', notesFile: '/n', push: true, branch: 'master', expect: 'abc', greenFrom: '/trees/repo/batch-gate' })).toEqual(['scripts/release.ts', '--notes-file', '/n', '--push', '--expect', 'master@abc', '--green-from', '/trees/repo/batch-gate'])
     expect(gateCommand({ step: 'release', notesFile: '/tmp/x/notes.txt', push: true, branch: 'master', expect: 'abc', boxVersion: '1.0.473' })).toEqual([
       'scripts/release.ts', '--notes-file', '/tmp/x/notes.txt', '--push', '--expect', 'master@abc', '--box-version', '1.0.473'
     ])

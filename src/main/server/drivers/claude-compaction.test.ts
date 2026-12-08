@@ -112,6 +112,19 @@ it('a refused turn compacts once it settles, then goes again once, with no error
   expect(drain(result())).toBeNull()
 })
 
+it('a board order that already called a tool and then overflows: compaction lands, and the order is never sent again (R19-S1)', () => {
+  state.lastTurn = { text: "Run the batch's Gate step again.", order: true }
+  drain(msg({ type: 'assistant', parent_tool_use_id: null, message: { id: 'a1', model: 'claude', content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'cat big.log' } }], usage: {} } }))
+  drain(tooLong())
+  expect(drain(result())).toEqual({ kind: 'compact' })
+  drain(compacting())
+  drain(boundary())
+  // The compaction made room; the turn it cut is surfaced, never sent again.
+  expect(drain(result())).toEqual({ kind: 'interrupted' })
+  expect(state.resent).toBe(false)
+  expect(drain(result())).toBeNull()
+})
+
 it('a resend the API refuses again fails the turn as an overflow, and nothing compacts by itself', () => {
   state.lastTurn = { text: 'x' }
   drain(tooLong())

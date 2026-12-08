@@ -17,6 +17,8 @@ extension MasterBoard {
     public static let doneBy = "Done by"
     /// What the percents are, said once: over the head's figure, and as Working's other sorting word.
     public static let doneWord = "Done"
+    /// What names Working's two sort presses where no column stands under them (an accessibility size).
+    public static let sortByWords = "Sort by"
     /// What the head's finish is, over its time.
     public static let doneAbout = "Done about"
 
@@ -131,9 +133,10 @@ extension MasterBoard {
 
     /// A Working or Waiting row's facts. Late is said only where the row's clock is its finish (`timed`) and that
     /// time still stands; the quieter sign of life only where the row's line is what the thread runs (`busy`): a
-    /// thread that posted a status of its own has said where it stands.
-    public static func facts(_ placed: Placed, now: Int, busy: Bool, timed: Bool) -> RowFacts {
-        let fact = RunWords.lineFact(placed.row.meta?.busyWith, now: now)
+    /// thread that posted a status of its own has said where it stands. A row whose host is not heard (`heard`
+    /// false) says no fact of life (`RunWords.lineFact`).
+    public static func facts(_ placed: Placed, now: Int, busy: Bool, timed: Bool, heard: Bool = true) -> RowFacts {
+        let fact = RunWords.lineFact(placed.row.meta?.busyWith, now: now, heard: heard)
         var late = ""
         if timed, let eta = placed.digest?.eta, EtaWords.etaLive(at: eta.at, now: now) { late = EtaWords.lateFact(slip: eta.slip) }
         return RowFacts(late: late, quiet: fact?.warn == true ? fact?.text ?? "" : "", run: busy && fact?.warn == false ? fact?.text ?? "" : "")

@@ -204,11 +204,18 @@ describe("RulesDialog: the master's standing rules", () => {
     expect(s.saved).toEqual([]);
   });
 
-  it("the steps alone, as a host from before the standing rules shows them, still send their list on every Save", async () => {
+  it("the steps alone, as a host from before the standing rules shows them: a Save that changed nothing sends nothing; one that changed a field sends the whole list (R1-S2)", async () => {
     const steps = vi.fn(async () => {});
-    render(<RulesDialog rules={LAND} onSave={steps} onClose={() => {}} />);
+    const { unmount } = render(<RulesDialog rules={LAND} onSave={steps} onClose={() => {}} />);
     await save();
-    expect(steps).toHaveBeenCalledTimes(1);
+    // Every write runs the batch's end again on the host: checking the rules must not.
+    expect(steps).not.toHaveBeenCalled();
+    unmount();
+    render(<RulesDialog rules={LAND} onSave={steps} tab="done" onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Archive the threads" }));
+    await save();
+    // An older host takes the whole list.
+    expect(steps.mock.calls).toEqual([[expect.objectContaining({ steps: LAND.steps, then: "archive-children" })]]);
   });
 
   it("a change the master makes while the dialog is open is not his edit: Save does not write the old steps over it", async () => {

@@ -8,6 +8,15 @@ describe("spanWords", () => {
     expect(spanWords(72_000)).toBe("1m 12s");
     expect(spanWords(120_000)).toBe("2m");
   });
+
+  // R5-O4: past an hour a span reads in hours and minutes, as the times beside it do ("Worked for 8h 3m", not 483m).
+  it("reads in hours and minutes from an hour on", () => {
+    expect(spanWords(3_599_000)).toBe("59m 59s");
+    expect(spanWords(3_600_000)).toBe("1h");
+    expect(spanWords(3_630_000)).toBe("1h");
+    expect(spanWords(3_660_000)).toBe("1h 1m");
+    expect(spanWords(483 * 60_000)).toBe("8h 3m");
+  });
 });
 
 describe("thoughtLines", () => {

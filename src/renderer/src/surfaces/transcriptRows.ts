@@ -194,7 +194,7 @@ export const REPORT_FOLD_MIN = 2;
  * through everything the master did and said for them (each report wakes a
  * turn of its own, and the person wrote none of it). Left out, so they stay
  * in view: the wake turn under way (`live`: from the last report on), else
- * the newest wake's last words with whatever followed them, and a step that
+ * the master's last words with whatever followed them, and a step that
  * waits on the person with everything after it.
  * Null under REPORT_FOLD_MIN reports.
  */
@@ -207,13 +207,12 @@ export function reportFoldOf(items: readonly TurnItem[], live: boolean): { from:
     to--;
     while (to > from && reportsOf(items[to]).reports === 0) to--;
   } else {
-    // The newest wake's last words stay in view, with whatever it ran or raised after them (a note kept, a
-    // failure): the fold ends before them. A newest wake with no words of its own folds whole.
-    let wake = to - 1;
-    while (wake > from && reportsOf(items[wake]).reports === 0) wake--;
+    // The master's last words stay in view, with whatever it ran, raised or was told after them (a note kept, a
+    // failure, a quiet wake): the fold ends before them. A newest wake with no words of its own leaves the words
+    // of the one before it.
     let words = to - 1;
-    while (words > wake && !isWords(items[words])) words--;
-    if (words > wake) to = words;
+    while (words > from && !isWords(items[words])) words--;
+    if (words > from) to = words;
   }
   let reports = 0;
   let failed = 0;

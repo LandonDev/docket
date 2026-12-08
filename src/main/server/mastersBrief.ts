@@ -54,13 +54,13 @@ export async function mastersBrief(deps: MastersBriefDeps): Promise<MasterBriefs
     ]
     const threads = all.filter((t) => threadOut(t.status))
     const batch = deps.batch(meta.id)
-    const { needs, failedStep } = briefOfBatch(batch, now)
+    const { needs, failedStep, runningStep } = briefOfBatch(batch, now)
     const named = all.map((t) => ({ sessionId: t.id, environmentId: t.host, title: t.title }))
     const landed = landedOf(batch.landed, named, batch.finishedAt, batch.landedCount)
     const blocked = blockedOf(batch.blocked, named)
     const finish = deps.finish?.(meta.id) ?? null
     const { seen: _seen, ...own } = briefOfMeta({ ...meta, failure: deps.failure(meta.id) })
-    masters.push({ ...own, needs, failedStep, threads, line: line?.line ?? null, lineAt: line?.at ?? null, ...(landed ? { landed } : {}), ...(blocked ? { blocked } : {}), ...(finish ? { eta: finish } : {}) })
+    masters.push({ ...own, needs, failedStep, ...(runningStep ? { runningStep } : {}), threads, line: line?.line ?? null, lineAt: line?.at ?? null, ...(landed ? { landed } : {}), ...(blocked ? { blocked } : {}), ...(finish ? { eta: finish } : {}) })
   }
   // With a finish to give, this host also pushes its moves (`master-eta`, index.ts): a reader may show it as current.
   return { masters, out, ...(deps.finish ? { etaLive: true as const } : {}) }

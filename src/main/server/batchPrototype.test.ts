@@ -23,6 +23,8 @@ function world(children: SessionMeta[], showing: string[] = [], unfinished: stri
   const runs: GateRunOptions[] = []
   const archived: string[] = []
   const shows = new Set(showing)
+  /** The calls that opened a thread's live dev servers, where the host names them (its port rows). */
+  const previews = new Map<string, Set<string>>()
   /** Idle threads that never finished a turn; `fresh` are the ones no message has reached yet. */
   const turnless = new Set(unfinished)
   const fresh = new Set(unfinished)
@@ -61,12 +63,12 @@ function world(children: SessionMeta[], showing: string[] = [], unfinished: stri
     branchOf: async () => 'master',
     revParse: async () => 'c0ffee0000000000000000000000000000000000',
     merge: async (_cwd, branch, target, push) => ({ sha: 'abcdef1234567890', merged: branch !== target, pushed: push }),
-    looks: (id) => ({ looks: shows.has(id) ? [{ id: 'l1', round: 1, title: 'Head', note: 'n', url: 'http://localhost:1/a', at: 1 }] : [], picks: [] }),
+    looks: (id) => ({ looks: shows.has(id) ? [{ id: 'l1', round: 1, title: 'Head', note: 'n', url: 'http://localhost:1/a', at: 1 }] : [], picks: [], ...(previews.has(id) ? { previews: previews.get(id) } : {}) }),
     now: () => now
   })
   const landed = (id: string): Landed => ({ session: sessions.get(id)!, branch: `br-${id}`, target: 'master', sha: 'abc', subjects: [`${id}: did it`] })
   const set = (id: string, patch: Partial<SessionMeta>): void => void sessions.set(id, { ...sessions.get(id)!, ...patch })
-  return { b, sessions, reports, runs, archived, shows, turnless, fresh, landed, set, tick: (ms: number) => (now += ms) }
+  return { b, sessions, reports, runs, archived, shows, previews, turnless, fresh, landed, set, tick: (ms: number) => (now += ms) }
 }
 
 const steps = (s: BatchState) => Object.fromEntries(s.steps.map((x) => [x.id, [x.status, x.detail]]))
@@ -195,6 +197,57 @@ describe('a prototype in a batch', () => {
     // Archive all is his word for every thread: the prototype goes too.
     await end.b.archive('m', 'all')
     expect(end.sessions.get('p')!.archived).toBe(true)
+  })
+
+  it('Archive done and archive-children leave a prototype asking him a question, paused, failed or idle on a failed turn, and the count leaves it out', async () => {
+    const states = [{ status: 'waiting' }, { status: 'paused' }, { status: 'error' }, { status: 'idle', failure: { kind: 'quota', summary: 'out of usage' } }] as Partial<SessionMeta>[]
+    for (const patch of states) {
+      const w = world([meta('a', { createdAt: 2 }), proto(patch)])
+      expect(w.b.get('m').done, JSON.stringify(patch)).toEqual(['a'])
+      await w.b.archive('m', 'done')
+      expect(w.archived, JSON.stringify(patch)).toEqual(['a'])
+      expect(w.sessions.get('p')!.archived).toBe(false)
+
+      const end = world([meta('a', { createdAt: 2 }), proto(patch)])
+      end.b.setRules('m', { then: 'archive-children' })
+      end.b.landed(end.landed('a'))
+      await end.b.review('m')
+      // The end ran past it, and left it where he can answer it.
+      expect(end.runs.map((r) => r.step), JSON.stringify(patch)).toEqual(['gate', 'release'])
+      expect(end.archived, JSON.stringify(patch)).toEqual(['a'])
+    }
+  })
+
+  it('watching its preview and a build of its own, it still works: only the dev server its own call opened is a preview', async () => {
+    const tasks = [
+      { id: 't1', label: 'bun run dev', kind: 'shell' as const, startedAt: 1, callId: 'call-dev' },
+      { id: 't2', label: 'bun run build', kind: 'shell' as const, startedAt: 2, callId: 'call-build' }
+    ]
+    const watching = (list: typeof tasks): Partial<SessionMeta> => ({ status: 'watching', background: { tasks: list, agents: [], batch: null, watchingSince: 1 } })
+    const w = world([meta('a', { createdAt: 2 }), proto(watching(tasks))], ['p'])
+    w.previews.set('p', new Set(['call-dev']))
+    w.b.landed(w.landed('a'))
+    await w.b.review('m')
+    expect(w.runs).toEqual([])
+    expect(w.b.open('m')).toBe(true)
+    expect(w.b.liveChild('m')).toMatchObject({ local: { id: 'p' } })
+    // The build ends; the dev server it was told to leave running is all it watches.
+    w.set('p', watching(tasks.slice(0, 1)))
+    await w.b.review('m')
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
+    expect(w.b.liveChild('m')).toBeNull()
+  })
+
+  it("after a restart with no port row for its server, what it watches is work: no call is known to be its preview", async () => {
+    const dev = { id: 't1', label: 'bun run dev', kind: 'shell' as const, startedAt: 1, callId: 'call-dev' }
+    const w = world([meta('a', { createdAt: 2 }), proto({ status: 'watching', background: { tasks: [dev], agents: [], batch: null, watchingSince: 1 } })], ['p'])
+    // The host holds its ledger and finds no row naming the call: nothing is verified as its preview.
+    w.previews.set('p', new Set())
+    w.b.landed(w.landed('a'))
+    await w.b.review('m')
+    expect(w.runs).toEqual([])
+    expect(w.b.open('m')).toBe(true)
+    expect(w.b.liveChild('m')).toMatchObject({ local: { id: 'p' } })
   })
 
   it('the stall report says a prototype is showing looks, not that it never finished a turn', () => {

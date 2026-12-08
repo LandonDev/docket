@@ -197,7 +197,9 @@ through `useSaved`.
   holds each command behind Copy); `UserServers` ("Your MCP servers", `userServers.get` and `userServers.set`: a row per
   stdio server his agent apps' config names on that computer, the apps that name it under its name (never its command line), and one menu of that computer's
   code workspaces with Every workspace over them, whose words are "Every workspace", "Off", the one workspace's name or
-  "3 workspaces"; a server whose program the computer lacks says "Not on the box" and offers nothing; None where the
+  "3 workspaces"; every write's answer is kept as it comes and a write whose answer was lost reads the computer again,
+  now and at every open of its link until a read started after that write answers, since the computer may have taken it; a server whose program the computer lacks says
+  "Not on the box" and offers nothing; None where the
   setup names no such server; absent on a Docket from before the method; docs/box.md "His own MCP servers: which
   threads start one"); `SignIns` ("Who can sign in to <computer>":
   keys, browsers signed in and waiting sign-in links in one list, the links first, then by kind and name, a find field

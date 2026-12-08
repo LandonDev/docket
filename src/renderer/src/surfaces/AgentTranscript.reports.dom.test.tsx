@@ -47,6 +47,7 @@ Object.defineProperty(HTMLElement.prototype, "clientWidth", {
 });
 
 import { sessionStore } from "../lib/tcserver/store";
+import { pendingTranscriptJump, requestTranscriptJump } from "../lib/transcriptJump";
 import { AgentTranscript } from "./AgentTranscript";
 
 const meta = (id: string, isMaster: boolean) =>
@@ -114,6 +115,17 @@ describe("a master's thread reports", () => {
     const { container } = render(<AgentTranscript sessionId="m3" blocks={blocks} visible />);
     expect(container.querySelector("[data-report-fold] button")!.getAttribute("aria-expanded")).toBe("true");
     expect(container.textContent).toContain("Rail is in.");
+  });
+
+  it("a jump to a row inside the closed fold opens it and lands on that row, not on the fold's line", () => {
+    sessionStore.adopt(meta("m4", true));
+    const blocks = chat();
+    const hit = blocks.find((block) => block.text === "Rail is in.")!;
+    const { container } = render(<AgentTranscript sessionId="m4" blocks={blocks} visible />);
+    act(() => requestTranscriptJump("m4", hit.seq!));
+    expect(container.querySelector("[data-report-fold] button")!.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector(`[data-row="${hit.id}"]`)).not.toBeNull();
+    expect(pendingTranscriptJump("m4")).toBeNull();
   });
 
   it("a thread that is no master folds nothing", () => {

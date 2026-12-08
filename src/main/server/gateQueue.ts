@@ -449,6 +449,14 @@ export class GateQueue {
     for (const line of this.lines.values()) line.poke()
   }
 
+  /** A run that waited before the restart and will not come back (boot failed it, as a batch's lost step): its place
+   *  is forgotten now, so the runs behind it in its line do not wait for `settle`. */
+  forgetPlace(id: string): void {
+    if (!this.before.delete(id)) return
+    this.keeper.drop(id)
+    for (const line of this.lines.values()) line.poke()
+  }
+
   /** The host is closing: the places written stay as they are for the next boot, whatever leaves the line now. */
   freeze(): void {
     this.frozen = true

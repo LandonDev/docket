@@ -354,7 +354,7 @@ export const EtaRequestSchemas = [
     'app.planThreads',
     z.object({
       sessionId: z.string(),
-      threads: z.array(z.object({ title: z.string(), type: z.string().optional(), minutes: z.number().optional(), after: z.array(z.string()).optional() }))
+      threads: z.array(z.object({ title: z.string(), type: z.string().optional(), minutes: z.number().optional(), after: z.array(z.string()).optional() })).max(PLANNED_MAX)
     })
   )
 ] as const

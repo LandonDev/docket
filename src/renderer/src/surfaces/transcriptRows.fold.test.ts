@@ -37,9 +37,12 @@ describe("reportFoldOf", () => {
     expect(reportFoldOf(items, false)).toEqual({ from: 2, to: 5, reports: 2, failed: 0 });
   });
 
-  it("a newest wake with no words of its own folds whole", () => {
-    const items = groupTurnItems([user(), prose("On it."), ...wake("A"), report("B"), tool()]);
+  it("a newest wake with no words of its own leaves the last words before it in view, and itself", () => {
+    const items = groupTurnItems([user(), prose("On it."), ...wake("A"), ...wake("B"), report("C"), tool()]);
+    // user, answer, [A group, A words, B group], B words, C group
     expect(reportFoldOf(items, false)).toEqual({ from: 2, to: 5, reports: 2, failed: 0 });
+    // With one report before those words, nothing folds.
+    expect(reportFoldOf(groupTurnItems([user(), prose("On it."), ...wake("A"), report("B"), tool()]), false)).toBeNull();
   });
 
   it("is nothing for one report: its row and its reply stand as before", () => {
@@ -84,10 +87,10 @@ describe("reportFoldOf", () => {
     expect(reportFoldOf(items, false)).toEqual({ from: 2, to: 5, reports: 3, failed: 0 });
   });
 
-  it("reports that rode ahead of his next message, with no turn of their own, fold whole", () => {
-    const items = groupTurnItems([user(), prose(), ...wake("A"), report("B"), report("C")]);
-    // user, answer, [A group, A words, B+C group]
-    expect(reportFoldOf(items, false)).toEqual({ from: 2, to: 5, reports: 3, failed: 0 });
+  it("reports that rode ahead of his next message, with no turn of their own, leave the master's last words in view", () => {
+    const items = groupTurnItems([user(), prose(), ...wake("A"), ...wake("B"), report("C"), report("D")]);
+    // user, answer, [A group, A words, B group], B words, C+D group
+    expect(reportFoldOf(items, false)).toEqual({ from: 2, to: 5, reports: 2, failed: 0 });
   });
 });
 

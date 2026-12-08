@@ -22,6 +22,8 @@ export type ErrorRow =
 export type OutcomeSession = Pick<Session, "blocks" | "status" | "thread"> & {
   treeCanContinue?: boolean;
   canContinue?: boolean;
+  /** Its tree is paused, as its root last published it: his Resume of the tree is the way on, not Retry. */
+  treeHasPaused?: boolean;
 };
 type StoppableBlock = Block & { stopped?: boolean };
 
@@ -79,7 +81,7 @@ export function stopClosesTurn(session: OutcomeSession & { busy?: boolean }, blo
  *  continuable, so its card offers no Retry and the composer is the way on. */
 export function canRetryFrom(session: OutcomeSession, block: Block): boolean {
   const can = session.treeCanContinue || (session.status === "watching" && !!session.canContinue);
-  if (!can || session.status === "paused") return false;
+  if (!can || session.status === "paused" || session.treeHasPaused) return false;
   return lastErrorBlock(session.blocks)?.id === block.id;
 }
 

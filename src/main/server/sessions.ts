@@ -6,12 +6,14 @@ import { sweepThreadAttachments } from './attachmentUploads'
 import { attachmentDir } from './attachmentDir'
 import { ThreadNotes } from './threadNotes'
 import { emptyNotes, NOTES_STREAK_LIMIT, statusChange, withStateLine } from '@shared/notes'
+import { ORDER_HELD_PAUSED, ORDER_HELD_UNSTARTED, ORDER_WAITS_ON_QUESTION } from '@shared/batchWords'
 import type { SummarySpan } from './statusSummary'
 import { fitLine, STATUS_MAX_CHARS } from '@shared/contract-batch'
 import { addonTitle } from '@shared/addonNames'
 import { contextThrashRow, isThrashing, recentCompactions } from '@shared/contextThrash'
 import { isStopEcho, steersToAnswer, type HeldSteer } from './stopSteer'
-import { isCompactCommand } from '@shared/compactCommand'
+import { COMPACT_COMMAND, isCompactCommand, isQueuedCommand } from '@shared/compactCommand'
+import { forwardForHarness } from '@shared/forward'
 import {
   isCommitCall,
   isNoteDecisionCall,
@@ -31,9 +33,9 @@ import {
 } from './notesPrompts'
 import { wrapThreadWord, type WordFrom } from '@shared/threadWord'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, join, resolve as resolvePath } from 'node:path'
 import { CreateSessionParams, SuccessorPickSchema, type CreateSessionInput } from '@shared/contract'
 import { COMPACTING_WORDS, providerWaitWords, retryWords, thenYourMessage } from '@shared/statusWords'
 import { computerActivity } from '@shared/computer/words'
@@ -60,7 +62,7 @@ import type {
   SessionStatus,
   SteerState
 } from '@shared/events'
-import { type AgentTitleOf, BUSY_LINE_MAX, busyLine, cutAtWord, itemTimes, waitingOnLine, watchSubject } from '@shared/watch'
+import { type AgentTitleOf, BUSY_LINE_MAX, busyLine, cutAtWord, itemTimes, notStartedLine, waitingOnLine, watchSubject } from '@shared/watch'
 import { headItem, runPhrase } from '@shared/runWords'
 import type { ThreadOutcome } from '@shared/work/threadRecord'
 import type { WorkingOn } from '@shared/work/working'
@@ -111,6 +113,9 @@ class BootStopped extends Error {
 /** How long a gateway refusal explains the error row that follows it. */
 const REFUSAL_FRESH_MS = 2 * 60_000
 /** The continue's reason after the failure card's Compact and retry. */
+/** The one admission's words for a thread whose tree he paused (`restartRefusal`). */
+export const PAUSED_TREE_REFUSAL = 'its tree is paused'
+
 export const CONTINUE_AFTER_COMPACT = 'the conversation outgrowing its context window; it has just been compacted to make room'
 
 /** How long a delta-only stream may run before its fold watermark lands. */
@@ -130,7 +135,8 @@ import {
 import { BUILT_IN_DRIVERS } from './drivers'
 import { touchWarm } from './drivers/warm'
 import { generateTitle } from './drivers/title'
-import type { ApprovalRequest, DriverHandle, RunSignal } from './drivers/types'
+import type { ApprovalRequest, DriverHandle, RunSignal, SendOpts } from './drivers/types'
+import { SendRefused, SendStoodDown, SteerUncertain } from './drivers/types'
 import type { Store } from './db'
 import { foldWorkspaces, stripWorkspaceTrailingSlashes, workspacePathKey } from './workspaceFold'
 import { checkpointCwd } from './checkpoint'
@@ -158,6 +164,7 @@ import {
   getPlanSettings,
   implementPlan,
   isPlanSettle,
+  takeCompletion,
   linkPlanHandoff,
   plannerOf,
   reopenPlan,
@@ -191,9 +198,10 @@ import {
   threadPreamble
 } from './threads'
 import { computerMechanicsFor } from './apptools'
-import { batchMembershipOf, chatPinsItself, isMasterSession, linkWorktreeFor, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
+import { OWNER_PREFIX } from './remote/crossHostThreads'
+import { askFarRule, batchMembershipOf, chatPinsItself, farStarters, joinFarMaster, isMasterSession, linkWorktreeFor, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
 import { batches } from './batch'
-import { HANDOVER_PREFIX, SUCCESSOR_PREFIX, successorAtFirst, successorCreate, type SuccessorDeps } from './masterSuccessor'
+import { ARCHIVE_PREFIX, HANDOVER_PREFIX, SUCCESSOR_PREFIX, successorArchiveDue, successorAtFirst, successorCreate, successorStored, type SuccessorDeps } from './masterSuccessor'
 import { foldTodo, newTodoFold, tallyOf, type TaskTally, type TodoFold } from './todos'
 import { liveDiffOnStatus } from './livediff'
 import { recordSendSpan, timed, whenLoopIdle, yieldUntilIdle } from './stalls'
@@ -233,7 +241,9 @@ import {
 import { THREAD_TITLES, isPlaceholderTitle as isPlaceholderTitleText } from '@shared/placeholderTitles'
 import { looksRowKey } from '@shared/looks'
 import { titleSeed } from '@shared/titleSeed'
+import type { HeldRoute } from './gatewayWire'
 import { quietMaster, quietWatchSettle, TURN_EDGE, turnByFromLog, turnByOf, type TurnBy } from './quietWakes'
+import { PENDING_BUILD } from './looks'
 
 /** How far back `turnStartedBy` reads a turn's rows after a restart. */
 const TURN_LOG_ROWS = 400
@@ -284,6 +294,9 @@ type QueueListener = (sessionId: string, items: QueuedMessage[]) => void
 
 /** Options a queued message carries to its eventual send. */
 interface QueuedSendOpts {
+  /** The thread's first message to reach its harness, though its brief is on the transcript already (a brief his Stop
+   *  dropped before it went): it carries the first message's preamble. */
+  first?: boolean
   provider?: ProviderId
   model?: string
   reasoning?: SessionMeta['reasoning']
@@ -292,6 +305,15 @@ interface QueuedSendOpts {
   /** A retry of a message whose user row is already on the transcript (the
    *  harness refused it); `first` is whether it opened the thread. */
   echoed?: { first: boolean }
+  /** The first-output watchdog's one retry of this message: a second silence on it fails the turn (recoverSilence). */
+  silenceRetry?: boolean
+  /** That retry's text is the input the silent turn was handed, as it was prepared: sent as it is (sendTurn). */
+  prepared?: boolean
+  /** His Stops and Pauses when the watchdog queued that retry (haltsOf): one since ends it, through teardown, boot and
+   *  the driver's dispatch. */
+  haltsAt?: number
+  /** A board order's receipt id, on its row (sendTurn): kept with a send held or put back, never handed to the driver. */
+  receiptId?: string
   /** Into the live turn now (the composer's Steer), whatever the thread;
    *  a master steers without it. Never stored on the queued item. */
   steer?: boolean
@@ -299,13 +321,89 @@ interface QueuedSendOpts {
   steerId?: string
   /** Sent as a question (the composer's Ask): the row carries it and the harness reads it wrapped (wrapAsk). */
   ask?: boolean
+  /** A board's order (Run again, End review and land): refused while the master waits on a question, and never taken
+   *  as a card's answer, now or when it comes off the queue (`ORDER_WAITS_ON_QUESTION`). */
+  order?: boolean
+  /** That order's own id (`queue.add` `orderId`): the user row carries it to the master's account. */
+  orderId?: string
   /** Who wrote the message; the user row carries it (events.ts UserTextBySchema). Absent: the app. */
   by?: UserTextBy
+  /** A forward (forward.ts): its text is data. It never runs as a command (/compact, a codex /goal) and no /name in
+   *  it is expanded; the user row carries the mark. */
+  forward?: boolean
 }
 
 /** A message into a thread's open turn, as a wait_for_agent there hears it: its words, whether it was sent as a question,
  *  and whose it is when a thread wrote it (its master, the thread that started it); absent, the person's. */
-export type SteerHeard = { text: string; ask: boolean; from?: WordFrom['kind'] }
+export type SteerHeard = { text: string; ask: boolean; from?: WordFrom['kind']; fromTitle?: string; order?: boolean }
+
+/** What a send takes beside its words (SessionRegistry.send). */
+export type SendArgs = RunSettings & {
+  attachments?: Attachment[]
+  newPass?: boolean
+  echoed?: QueuedSendOpts['echoed']
+  /** The first-output watchdog's one retry of this message (QueuedSendOpts.silenceRetry) */
+  silenceRetry?: boolean
+  /** Its text is the input the silent turn was handed, as it was prepared (QueuedSendOpts.prepared) */
+  prepared?: boolean
+  /** His Stops and Pauses when the watchdog queued it (QueuedSendOpts.haltsAt) */
+  haltsAt?: number
+  /** A board order's receipt id on its row (QueuedSendOpts.receiptId) */
+  receiptId?: string
+  /** `false`: the spawner opted this thread out of the project preamble */
+  preamble?: boolean
+  /** The standing rules another host sent with a subagent it spawned here, whose master this host cannot name (masterRules.ts blockFor) */
+  standing?: EffectiveRules
+  /** A person's steer: the user row carries the id, the driver is told it */
+  steerId?: string
+  /** Into the live turn (Send now on a queued item): wrapped as a steer */
+  steer?: boolean
+  /** Sent as a question (the composer's Ask): wrapped as one */
+  ask?: boolean
+  /** A board's order: never a card's answer (answerByMessage) */
+  order?: boolean
+  /** That order's own id: the user row carries it */
+  orderId?: string
+  /** startWith's hook: the first message's user row is on disk */
+  onStored?: () => void
+  /** startWith's hook too: run just before the first message's row is stored, with nothing awaited between; a throw
+   *  stores and sends nothing (a far start its batch took out meanwhile, crossHostThreads.ts `keptBy`). */
+  gate?: () => void
+  /** A kept far start's first message (startWith's `kept`, crossHostThreads.ts `briefKept`): from its row's write until
+   *  its driver has it, the brief is owed as a start (one owed-start record, `picked`, written with the row), so a
+   *  host that stops between the two sends it once at its next boot (`restoreOwedStarts`). */
+  owed?: true
+  /** Queue item's existing insertion time. */
+  ts?: number
+  /** Who wrote the message; the user row carries it. Absent: the app. */
+  by?: UserTextBy
+  /** A forward: data, never a command (QueuedSendOpts.forward). */
+  forward?: boolean
+  /** Released by the queue, which judged it may go (drainQueue, Send now): a /compact holds the compaction record
+   *  already, and words pass the wait behind one. */
+  released?: boolean
+  /** When a queued message was submitted (its queue time): its row carries it (`submittedAt`). */
+  submittedAt?: number
+  /** The caller reports delivery (deliver.ts): the send returns only once the harness took the turn (SendOpts.receipt),
+   *  and throws when it refused it. */
+  receipt?: boolean
+  /** A host-made start (the scheduler's queued kickoff): the last check, read by the driver at its provider dispatch
+   *  (SendOpts.still). Standing down keeps the message owed at the front of the queue. Never stored with the message. */
+  still?: () => boolean
+  /** The thread's first message to reach its harness though its brief is on the transcript (QueuedSendOpts.first). */
+  first?: boolean
+  /** With `still`: which of his words overtook the kickoff, from his counters (never a reading of the tree); null while
+   *  neither has moved. */
+  cause?: () => 'pause' | 'stop' | null
+}
+
+/** Where a send went, on the host's own record: handed to a harness (or a card it answered), kept in the queue (a
+ *  pause, the running cap, a harness that would not start or takes no words mid-turn), or nowhere (stopped while it
+ *  booted, the host closing). */
+export type SendOutcome = 'sent' | 'queued' | 'failed'
+
+/** Where a steer into a live turn went: into it, a turn of its own (a fresh harness), back to the queue, or nowhere. */
+export type SteerOutcome = 'steered' | 'sent' | 'queued' | 'failed'
 
 /** What queueAdd did with the message: queued it, or steered it into the live turn. */
 export type QueueAddResult = { kind: 'queued'; item: QueuedMessage } | { kind: 'steered'; id: string }
@@ -329,8 +427,16 @@ interface AgentReport {
   /** A thread's or subagent's settle (orchestration.ts notifyParentOfSettle, another host's `settled`): the newest one
    *  an agent has parked is the one read, and a settle the reader already holds is dropped (`dropSettleReports`). */
   settle?: boolean
+  /** Which settle this is, where one sender settles several things (a batch's deploy watches): one parked per key;
+   *  absent, the sender's id. The sender's id stays what the transcript shows. */
+  settleKey?: string
   /** Parked without a wake (a quiet watch settle, quietWakes.ts): it rides the reader's next turn, whatever starts it. */
   held?: boolean
+  /** Another host's settle: when that host read it, by its clock. A read of the agent there drops it only when the
+   *  read is as new (`dropSettleReports` `upTo`). */
+  settledAt?: number
+  /** It carries what its host gave up on and why, which no read there repeats: a read never drops it. */
+  gaveUp?: boolean
 }
 
 /** Dispose idle harness handles after this long; resume restores them. */
@@ -374,6 +480,11 @@ export type StartWithOpts = RunSettings & {
   /** Run once the thread exists and before its message (a window's folded steps, createSteps.ts). A failure stops the
    *  message and keeps the thread, as the window's own step between its create and its send left it. */
   before?: (created: SessionMeta) => Promise<void>
+  /** A batch's start another host sent, kept by this host's receiver until its brief is stored
+   *  (remote/crossHostThreads.ts `underChildId`): that record owns the brief, so the row owes none here and a boot's
+   *  `dropUnbriefed` leaves it to the receiver, which sends the kept brief once. `stored` runs as the brief's row reaches
+   *  disk, in the same step. */
+  kept?: { stored: () => void; gate?: () => void }
 }
 
 // ── thread references (send)─────────────────────────────────────────
@@ -625,6 +736,10 @@ const EMPTY_THREAD_AGE_MS = 24 * 60 * 60 * 1000
 const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000
 /** How far back the flip to away looks for cards still waiting (Store.unresolvedRequests). */
 const AWAY_SWEEP_ROWS = 400
+/** The cards a thread's wait holds open, by request id (SessionRegistry.keepOpenCards). */
+const OPEN_CARDS_PREFIX = 'openCards:'
+/** The threads `startWith` made whose first message is not on disk yet (`oweBrief`). */
+const OWED_BRIEFS = 'startWith.owedBriefs'
 /** The statuses that end a turn, or start the next: a question asked before one is no longer waited on (openQuestions). */
 const TURN_OVER: ReadonlySet<SessionStatus> = new Set<SessionStatus>(['idle', 'watching', 'error', 'stopped', 'starting', 'queued'])
 /** How many questions one unread message of his may settle (pointAtSteer): the questions of one batch, and no endless run should a driver never say the message was read. */
@@ -657,6 +772,16 @@ function takenFor(questions: Extract<AgentEvent, { type: 'question-request' }>['
   }
   return { replies, lines }
 }
+
+/** A report drain that stood down for his Stop, a pause or a hold that came while it waited (`drainReports`). */
+class DrainStood extends Error {
+  constructor() {
+    super('the drain stood down')
+  }
+}
+
+/** The row of a thread that moved here stopped on a limit or a cut turn: no host resumes it across a move. */
+export const MOVED_STOP_WORDS = 'Moved here while stopped, so it is not resumed by itself: Continue goes on'
 
 /** A question as an away row names it: the first question's first line. */
 const questionLine = (questions: { question: string }[]): string =>
@@ -701,6 +826,21 @@ export interface AccountRouter {
   opensAt?(provider: AccountProvider, model: string | null): number | null
   /** `opensAt`, with when the host last read the usage behind it from the provider (null with no dated read). */
   opensRead?(provider: AccountProvider, model: string | null): { at: number; asOf: number | null } | null
+  /** Room the host can vouch for on the account the thread's next turn spends from, by a read after `since`
+   *  (AccountsService.roomRead); `ask` asks for that read while the answer is unknown. */
+  roomRead?(meta: SessionMeta, pin: ResolvedPin | null, since: number, opts?: { ask?: boolean; sticky?: boolean; failed?: { window?: LimitWindow; quota?: boolean } }): boolean | null
+  /** The route `roomRead` vouched for (its account and service together), the one a host resume puts the thread on;
+   *  null when none. */
+  vouchedAccount?(meta: SessionMeta, pin: ResolvedPin | null, since: number, opts?: { failed?: { window?: LimitWindow; quota?: boolean } }): HeldRoute | null
+  /** Keep that route as a thread's while a host resume takes it on; null lets go. */
+  holdRoute?(sessionId: string, route: HeldRoute | null): void
+  /** The harness took a held resume's nudge: the held account takes the turn's first request whatever the picture says
+   *  of it meanwhile; only the provider's own refusal moves it. */
+  freezeHold?(sessionId: string): void
+  /** Whether the held route (its very account and service) still has room; null when none is held. */
+  holdOpen?(sessionId: string, model: string | null): boolean | null
+  /** Whether nothing will ever vouch for this stop's room (a Muse window with no reset, `live` sessions of its own up). */
+  roomUnknowable?(meta: SessionMeta, pin: ResolvedPin | null, live: (account: string) => number, failed?: { window?: LimitWindow; quota?: boolean }): boolean
 }
 /** @deprecated use AccountRouter */
 export type LimitFailover = AccountRouter
@@ -772,6 +912,7 @@ export function lostWatchNudge(lost: readonly string[], when: string | null): st
 /** A request at the provider this long with nothing back reads "Waiting for the provider" on the row. */
 export const PROVIDER_WAIT_MS = 15_000
 /** A turn at work: the only rows the provider wait is said on. */
+/** A thread whose first brief his Stop dropped before it went: its first real turn still owes the first message's preamble. */
 const isWorking = (status: SessionMeta['status'] | undefined): boolean => status === 'running' || status === 'starting'
 
 /** The part of a thread's tune its harness's prompt is built from: a change here boots the harness again; a master's standing rules never do. */
@@ -789,6 +930,35 @@ export type ListOptions = { archived?: boolean; projectId?: string; scope?: 'wor
 
 /** How long a thread's first message waits for Work's notice (a sign-in check reads kept state; 10 s at worst). */
 const FIRST_NOTICE_MS = 3_000
+/** A far master's host that did not answer a question's read is asked again after this, doubling (retryFarRuling). */
+const FAR_RULE_RETRY_MS = 30_000
+const FAR_RULE_RETRY_MAX_MS = 10 * 60_000
+/** How long a create waits for the host that holds its master to take it in (joinFar). */
+const FAR_JOIN_WAIT_MS = 5_000
+
+/** What the first-output watchdog sends again when a turn comes back silent (`SendOpts.retry`): the input handed to
+ *  the harness by the send that armed the timer, as it was prepared (held news, a stamp, a wrap included), kept by the
+ *  driver with that timer alone (`DriverHandle.watched`). A message of his (`message`, with its files, forward mark and
+ *  author) or a host continuation (`host`: Continue after Pause, a resume's nudge, a continue after a cut). `retried`:
+ *  it is already the watchdog's one retry. A board order (`order`) is never sent again: its receipt says not delivered
+ *  and the board offers the press again. */
+type SilenceRetry = {
+  kind: 'message' | 'host'
+  text: string
+  retried: boolean
+  attachments?: Attachment[]
+  ask?: boolean
+  forward?: boolean
+  by?: UserTextBy
+  order?: boolean
+  /** The bubble's receipt id (a steer's, or an order's row): the watchdog stamps that row. */
+  steerId?: string
+  /** The parked reports this input carried: owed again unless a send of it is delivered. */
+  reports?: AgentReport[]
+}
+
+/** A send its harness has not answered yet, with the record it handed the timer (SessionRegistry.inFlight). */
+type InFlightSend = { record?: SilenceRetry; claimed: boolean }
 
 export class SessionRegistry {
   private catalogListeners = new Set<(kind: 'workspaces' | 'projects') => void>()
@@ -902,7 +1072,7 @@ export class SessionRegistry {
   /** Each thread's steers by id: the last state stamped, and whether the
    *  next turn's first output may stamp it received (a driver that does not
    *  confirm steers, or a steer still at sent when its turn settled). */
-  private readonly steers = new Map<string, Map<string, { state: SteerState; fallback: boolean; pointed?: number }>>()
+  private readonly steers = new Map<string, Map<string, { state: SteerState; fallback: boolean; pointed?: number; carried?: boolean; uncertain?: boolean }>>()
   /** The shell and subagent calls open in each thread's turn, for a steer to move aside (steerMove.ts). */
   private readonly callsInFlight = new CallsInFlight()
   /** A steer sits unread behind a call still under the floor: the timer that moves the call when it gets there. */
@@ -912,10 +1082,10 @@ export class SessionRegistry {
   /** The steers each harness took: only its own unread ones move its calls, never those a harness before it left unread. */
   private readonly steersTaken = new WeakMap<DriverHandle, Set<string>>()
   /** A live steer's words and writer, by steer id, so a Stop that cancels it
-   *  in the harness can send it again (stopSteer.ts); `seenAt` is the
-   *  thread's output count when the model was shown it. Dropped once a turn
-   *  that read it settles. */
-  private readonly steerWords = new Map<string, { sessionId: string; text: string; by: UserTextBy; attachments?: Attachment[]; seenAt?: number }>()
+   *  in the harness can send it again (stopSteer.ts), with its marks (a client's
+   *  Ask, a forward); `seenAt` is the thread's output count when the model was
+   *  shown it. Dropped once a turn that read it settles. */
+  private readonly steerWords = new Map<string, { sessionId: string; text: string; by: UserTextBy; attachments?: Attachment[]; seenAt?: number; ask?: boolean; forward?: boolean; order?: boolean; orderId?: string }>()
   /** Each thread's assistant output so far (text and calls), a count: a steer read with none since is unanswered. */
   private readonly outputs = new Map<string, number>()
   /** Threads whose last Stop let the model answer a steer it had read: the next press stops. */
@@ -929,17 +1099,38 @@ export class SessionRegistry {
   private readonly stopAnswered = new Set<string>()
   /** Threads whose released /compact ended in an error: the next message queued there goes, once. */
   private readonly compactionFailed = new Set<string>()
-  /** Threads whose turn is a /compact the queue released: nothing steers into it; it ends at the settle. */
-  private readonly commandTurns = new Set<string>()
+  /** The one compaction record (docs/box.md "One compaction"): a /compact pressed (`compact`), sent straight to a
+   *  thread at rest (`send`) or released from the queue (`drainQueue`), from its admission until its own turn settles
+   *  or a Pause, Stop or teardown cuts it off. While it stands, or a /compact waits in the queue, any other /compact is
+   *  that one and every send of words waits in the queue behind it. */
+  private readonly compactions = new Set<string>()
+  /** Steers queueAdd sent into a live turn, by the item id its answer gave: where each went (steerOutcome). */
+  private readonly steerOutcomes = new Map<string, Promise<SteerOutcome>>()
+  /** Threads being archived: torn down before the archived bit is written (setArchived). */
+  private readonly archiving = new Set<string>()
+  /** Threads being deleted: their tree's queues send nothing while the teardown runs. */
+  private readonly deleting = new Set<string>()
+
+  /** The thread or a thread above it is archived, or being archived or deleted: its queue sends nothing. */
+  private tornDown(sessionId: string): boolean {
+    for (let id: string | null | undefined = sessionId; id; id = this.row(id)?.parentId)
+      if (this.archiving.has(id) || this.deleting.has(id) || this.row(id)?.archived) return true
+    return false
+  }
   /** When a person's Stop last reached the harness, and when that stopped turn settled (isStopEcho). */
   private readonly stopPressedAt = new Map<string, number>()
   private readonly stopSettledAt = new Map<string, number>()
   /** Masters the person stopped while they watched: idle for real (no slot) until the next turn starts. */
   private readonly stopWatching = new Set<string>()
-  /** The user row (its seq) the first-output watchdog re-queued once; a second silence on it fails the turn. */
-  private readonly silenced = new Map<string, number>()
   /** Threads whose next idle is an error: the message went unanswered twice. */
   private readonly silenceFailed = new Set<string>()
+  /** A harness the first-output watchdog put down, while its process closes (retireSilent): the next one waits for it. */
+  private readonly retiring = new Map<string, Promise<void>>()
+  /** The send each thread's harness has not yet answered, with the record it handed the timer: the watchdog claims it
+   *  when that record is the one it retries (recoverSilence), and its rejection by the close is then the retry's. */
+  private readonly inFlight = new Map<string, Set<InFlightSend>>()
+  /** The reports a queued watchdog retry carries (SilenceRetry.reports): its send delivers them, or they are owed again. */
+  private readonly retryReports = new Map<string, AgentReport[]>()
   /** The gateway's open requests per thread, id → when it went out (providerRequest). */
   private readonly providerOpen = new Map<string, Map<number, number>>()
   private providerTicker: NodeJS.Timeout | null = null
@@ -1004,10 +1195,6 @@ export class SessionRegistry {
   private readonly steerEra = new Map<string, number>()
   /** The steers the person wrote as messages (never an Ask), by steer id, until each is read or fails: a question asked over one is his message's to settle (pointAtSteer). */
   private readonly hisSteers = new Set<string>()
-  /** Boot-resume threads past the cap, queued with their nudge (the restart's time) until a slot frees. */
-  private readonly queuedResumes = new Map<string, number>()
-  /** Queued threads whose start is in flight: Start now and the scheduler never start one twice. */
-  private readonly startingQueued = new Set<string>()
   private queueListeners = new Set<QueueListener>()
   private draining = new Set<string>()
   /** Subagent settle reports awaiting a busy parent — delivered straight
@@ -1210,6 +1397,13 @@ export class SessionRegistry {
   private notesReminded = new Set<string>()
   /** The running turn committed or merged / called update_notes. */
   private turnCommitted = new Set<string>()
+  /** Turns that did work (an edit, a shell command, a commit): only such a turn arms the completed-turn pass, so a
+   *  plain answer starts nothing. The host reads what the turn did, never his words. */
+  private turnWorked = new Set<string>()
+  /** This turn's edit and commit calls whose results are still to come: a clean result is the turn's work. */
+  private readonly workCalls = new Map<string, Set<string>>()
+  /** A completed plan's file as the open turn found it (null: none to read): a turn that leaves it otherwise reopens it. */
+  private readonly planAtTurnStart = new Map<string, string | null>()
   private turnNoted = new Set<string>()
   /** A turn ended with a commit and no notes update: a reminder turn is owed. */
   private notesDue = new Set<string>()
@@ -1237,7 +1431,8 @@ export class SessionRegistry {
       hasUserText: (id) => store.hasUserText(id),
       live: () =>
         [...this.handles.keys()].filter((id) => isWorking(store.getSession(id)?.status)),
-      whisper: (id, text) => this.whisper(id, text),
+      childrenOf: (id) => store.childrenOf(id),
+      askMoved: (ids) => this.recheckAsks(ids),
       whisperLive: (id, text) => this.whisperLive(id, text)
     })
     this.notes = new ThreadNotes(store, (sessionId) => {
@@ -1254,8 +1449,8 @@ export class SessionRegistry {
       // The summary he asked for (postSummary): its row carries what it stands for.
       const span = row && line && source === 'tool' ? this.summarySpans.get(sessionId) : undefined
       if (span) this.summarySpans.delete(sessionId)
-      // A master's line from an edit no tool refused (his panel, the file) is held to the cap at a word.
-      if (row && line !== null) this.append(sessionId, { type: 'status-update', line: row.isMaster ? fitLine(line, STATUS_MAX_CHARS) : line, ...(span ? { summary: span } : {}) })
+      // A line from an edit no tool refused (his panel, the file) is held to the cap at a word; the notes keep it whole.
+      if (row && line !== null) this.append(sessionId, { type: 'status-update', line: fitLine(line, STATUS_MAX_CHARS), ...(span ? { summary: span } : {}) })
       if (source !== 'tool') return
       if (row && line) this.masterPosted(row, line)
       this.turnNoted.add(sessionId)
@@ -1291,15 +1486,20 @@ export class SessionRegistry {
         const meta = this.store.getSession(id)
         if (meta) this.notifyMeta(meta)
       },
+      // Open, or stopped on a red end step: what the batch above and a successor read too (Batches.unfinished).
+      batchOpen: (id) => batches()?.unfinished(id) ?? false,
       onMeta: (l) => this.onMeta(l),
       onRemoved: (l) => this.onRemoved(l),
       liveIds: () => this.liveIds(),
       cap: () => this.admission?.cap() ?? Number.POSITIVE_INFINITY,
       reclaimIdle: (n) => this.reclaimIdle(n),
+      // A queued thread of a tree he paused is no candidate until his Resume of the tree: the pause read where it decides.
+      heldBack: (id) => this.restartRefusal(id) !== null,
       memoryLow: () => this.admission?.memoryLow() ?? false,
       log: (line) => console.log(line)
     })
     this.scheduler.attach()
+    this.restoreOwedStarts()
   }
 
   // ── the queue: `after` ───────────────────────────────────────────────
@@ -1333,7 +1533,8 @@ export class SessionRegistry {
     for (const id of this.handles.keys()) {
       if (index.byId.get(id)?.status !== 'idle') continue
       if (this.passActive.has(id) || this.passPending.has(id) || this.draining.has(id)) continue
-      if ((this.queues.get(id)?.length ?? 0) > 0 || this.reportsDue(id)) continue
+      // A continue in flight (its harness booted, its nudge preparing) reads idle and is busy all the same.
+      if ((this.queues.get(id)?.length ?? 0) > 0 || this.reportsDue(id) || this.nudging.has(id)) continue
       const last = this.lastActivity.get(id) ?? 0
       if (now - last < this.reclaimGraceMs) {
         nextAt = Math.min(nextAt ?? Infinity, last + this.reclaimGraceMs)
@@ -1413,7 +1614,7 @@ export class SessionRegistry {
     this.resumePending.delete(sessionId)
     const meta = this.store.getSession(sessionId)
     if (!meta || meta.archived || meta.status === 'paused') return
-    this.queuedResumes.set(sessionId, restartedAt)
+    this.store.putOwedStart(sessionId, { kind: 'boot', input: { restartedAt }, state: 'waiting' })
     this.scheduler.noteQueued(sessionId)
     this.append(sessionId, { type: 'status', status: 'queued' })
     this.scheduler.schedule()
@@ -1434,35 +1635,288 @@ export class SessionRegistry {
   async startQueued(sessionId: string): Promise<boolean> {
     const meta = this.store.getSession(sessionId)
     if (!meta || meta.status !== 'queued' || meta.archived) return false
-    if (this.startingQueued.has(sessionId)) return false
+    // A tree he paused starts nothing, whatever the row holds: Start now says why, and what it owes goes after his Resume.
+    const refused = this.restartRefusal(sessionId)
+    if (refused) throw new Error(refused)
+    if (this.kickoffs.has(sessionId)) return false
     this.assertNotMoving(sessionId)
-    this.startingQueued.add(sessionId)
+    // What the scheduler owes this thread, from its one record (`owed_starts`), never from the queue or the transcript.
+    const owed = this.store.owedStart(sessionId)
+    if (!owed || owed.state === 'cancelled') {
+      this.append(sessionId, { type: 'status', status: 'idle' })
+      return false
+    }
+    this.store.setOwedState(sessionId, 'picked')
+    let done = (): void => {}
+    const flight = { done: new Promise<void>((r) => (done = r)), dispatched: false }
+    this.kickoffs.set(sessionId, flight)
+    // The kickoff's last check, read by the driver once at its dispatch: his Pause or Stop since this pick wins. A check
+    // that passes is the dispatch: the record says so, and from then his Stop interrupts the turn it opened.
+    const asked = this.haltsOf(sessionId)
+    const pausedAt = this.pausesOf(sessionId)
+    const still = (): boolean => {
+      const ok = !this.closed && this.haltsOf(sessionId) === asked && !this.isTreePaused(sessionId)
+      if (ok && !flight.dispatched) {
+        flight.dispatched = true
+        // The record ends in this write; the words queued behind it stay saved apart (`saved_queues`) until they go.
+        this.store.putOwedStart(sessionId, null)
+      }
+      return ok
+    }
+    // Which of his words stood it down, from his counters: his Stop when his halts moved by more than his Pauses
+    // (`halts` counts both), his Pause when only they moved, null while neither has.
+    const cause = (): 'pause' | 'stop' | null =>
+      this.haltsOf(sessionId) === asked ? null : this.haltsOf(sessionId) - asked > this.pausesOf(sessionId) - pausedAt ? 'stop' : 'pause'
     try {
-      const restartedAt = this.queuedResumes.get(sessionId)
-      if (restartedAt !== undefined) {
-        this.queuedResumes.delete(sessionId)
-        return await this.resumeStopped(sessionId, { restartedAt })
+      if (owed.kind === 'boot') {
+        let went = false
+        try {
+          went = await this.resumeStopped(sessionId, { restartedAt: owed.input.restartedAt, still })
+        } catch (error) {
+          // A boot that failed after his Stop or his Pause settles as that word, never as a failure of its own.
+          const why = flight.dispatched ? null : cause()
+          if (!why) throw error
+          await this.cancelledStart(sessionId, why)
+          return false
+        }
+        if (!went && !flight.dispatched) await this.cancelledStart(sessionId, cause())
+        return went
       }
-      const q = this.queues.get(sessionId) ?? []
-      const held = q.shift()
-      if (held) {
-        this.queues.set(sessionId, q)
-        this.notifyQueue(sessionId)
-        await this.send(sessionId, held.text, held)
-        return true
+      // The kickoff owns its outcome until its send returns: an idle its driver says meanwhile is held (`kicking`), so a
+      // refusal (Codex's turn/start) is on the row before the first idle any listener hears, and a stop is recorded
+      // once. One that throws says why and rests; it is never queued again, so a refusal that keeps happening cannot
+      // loop. Only a kickoff that went is a start: Start now answers false otherwise.
+      const own = { idle: false }
+      this.kicking.set(sessionId, own)
+      let outcome: SendOutcome | null = null
+      let thrown: unknown = null
+      // A /compact made the start owed (the queue's head at boot) is a compaction: it takes the one claim, as the queue's
+      // release does, so a second Compact while it runs is this one; a claim it did not use is let go.
+      const opts = owed.input.opts as SendArgs | undefined
+      const claims = !opts?.forward && isCompactCommand(owed.input.text ?? '') && !this.compactions.has(sessionId)
+      if (claims) this.compactions.add(sessionId)
+      try {
+        outcome = await this.send(sessionId, owed.input.text ?? '', { ...opts, still, cause })
+      } catch (error) {
+        thrown = error
+      } finally {
+        if (this.kicking.get(sessionId) === own) this.kicking.delete(sessionId)
+        if (claims && outcome !== 'sent') this.compactions.delete(sessionId)
       }
-      // Nothing held (the host restarted since): the last user row is the
-      // message; its stamp is read back the way an echoed send does.
-      const row = this.store.lastUserRow(sessionId)
-      if (!row || row.event.type !== 'user-text') {
-        this.append(sessionId, { type: 'status', status: 'idle' })
+      // His Stop or his Pause overtook it before its dispatch (a stand-down, a failed boot, a driver setup that failed):
+      // the one place that settles a cancelled start.
+      const why = outcome !== 'sent' && !flight.dispatched ? cause() : null
+      if (why) {
+        await this.cancelledStart(sessionId, why)
         return false
       }
-      await this.send(sessionId, row.event.text, { attachments: row.event.attachments, ask: row.event.ask, echoed: { first: row.first }, ts: row.ts })
-      return true
+      if (thrown !== null && !this.closed) this.refusedOnRow(sessionId, thrown, 'idle')
+      if (!this.closed && (own.idle || outcome === null) && isWorking(this.row(sessionId)?.status)) this.append(sessionId, { type: 'status', status: 'idle' })
+      return outcome === 'sent'
     } finally {
-      this.startingQueued.delete(sessionId)
+      // The record ends unless his Pause kept it owed (back to waiting); a start that went, a Stop, a refusal end it.
+      const left = this.store.owedStart(sessionId)?.state
+      if (!this.closed && left !== 'waiting') this.store.putOwedStart(sessionId, null)
+      this.kickoffs.delete(sessionId)
+      done()
+      // His Stop ended it: the queue goes once the flight is over (`cancelledStart`), never for a paused tree.
+      if (this.releaseOnEnd.delete(sessionId)) setTimeout(() => {
+        // A row at rest only: one a release already started lets the rest go at its own settle.
+        const status = this.row(sessionId)?.status
+        if (this.closed || this.isTreePaused(sessionId)) return
+        // Its queue alone: a parked report waits for his next turn after his Stop.
+        const atRest = status === 'idle' || status === 'watching' || status === 'error' || status === 'stopped'
+        if (atRest && (this.queues.get(sessionId)?.length ?? 0) > 0) this.drainSettled(sessionId)
+      }, 0)
     }
+  }
+
+  /** The boot resume's question: does the scheduler owe this thread its start? Then the scheduler sends it, with the
+   *  restart time its record keeps, and the boot ledger leaves it alone. */
+  deferToOwedStart(sessionId: string): boolean {
+    if (!this.owesStart(sessionId)) return false
+    this.resumePending.delete(sessionId)
+    this.scheduler.schedule()
+    return true
+  }
+
+  /** A start his Stop or his Pause overtook before its dispatch, of either kind (the brief or the boot nudge): the one
+   *  place that settles it. His Stop: one stop row, the row at rest, its owed start and its ledger row gone (nothing
+   *  resumes it after a restart). His Pause: its owed start waiting again, the row paused as a queued row. Either way
+   *  the harness the start booted goes down, so the row holds no slot. */
+  private async cancelledStart(sessionId: string, why: 'pause' | 'stop' | null): Promise<void> {
+    if (!why || this.closed) return
+    if (why === 'stop') {
+      const dropped = this.store.owedStart(sessionId)
+      // A stopped settle: what is parked for the thread waits for his next turn, and the stop a failing boot filed with
+      // the host's resumer is his too, so nothing takes the thread up again.
+      this.stopping.add(sessionId)
+      this.resumer.halted([sessionId])
+      // The harness down before the row rests: nothing the idle sets going finds it.
+      await this.dropHandle(sessionId)
+      // A row a Pause took meanwhile leaves paused first (paused takes no error row).
+      const status = this.store.getSession(sessionId)?.status
+      if (status === 'paused') {
+        const next = this.store.updateSession(sessionId, { status: 'idle', busySince: null, pausedAt: null, frozenActiveElapsed: null })
+        this.store.putPauseRecord(sessionId, null)
+        this.append(sessionId, { type: 'error', message: 'turn ended: interrupted', stopped: true })
+        this.appendStatus(sessionId, 'idle')
+        if (next) this.notifyMeta(next)
+      } else {
+        this.append(sessionId, { type: 'error', message: 'turn ended: interrupted', stopped: true })
+        if (status !== 'idle') this.append(sessionId, { type: 'status', status: 'idle' })
+      }
+      // His saved Stop and the ledger row go only now, with the stopped row and idle written: a restart during the
+      // teardown finishes the Stop from the record.
+      this.store.putOwedStart(sessionId, null)
+      this.store.clearResumeAfterBoot([sessionId])
+      // The one place that ends a start releases its queue, whichever door his Stop came through (his Stop, a master's
+      // interrupt_agent): the words go on in order through admission, the first of them with the first message's
+      // preamble when the brief it replaces never went. A tree being archived or deleted sends nothing (`drainQueue`).
+      // The brief it replaces never went: the first real turn after it carries the first message's preamble, whatever
+      // goes ahead of it (a /compact), and it stays owed across a restart until that turn takes it.
+      if (dropped?.kind === 'brief' && (dropped.input.opts as { echoed?: { first?: boolean } } | undefined)?.echoed?.first) this.store.setOwesFirst(sessionId, true)
+      // A teardown's Stop releases nothing, and its words are saved no more.
+      if (dropped?.input.teardown) this.store.putSavedQueue(sessionId, null)
+      else this.releaseOnEnd.add(sessionId)
+      return
+    }
+    // His Pause: owed again, the row paused as a queued row, the harness down.
+    this.store.setOwedState(sessionId, 'waiting')
+    this.store.putPauseRecord(sessionId, { cut: false, was: 'queued' })
+    if (this.store.getSession(sessionId)?.status !== 'paused') {
+      this.appendStatus(sessionId, 'paused')
+      const next = this.store.updateSession(sessionId, { status: 'paused', busySince: null, pausedAt: Date.now(), frozenActiveElapsed: 0 })
+      if (next) this.notifyMeta(next)
+    }
+    this.store.clearResumeAfterBoot([sessionId])
+    await this.dropHandle(sessionId)
+  }
+
+  /** The start each queued thread's scheduler pick has in flight, until it returns: whether its driver dispatched it
+   *  yet, and when it is done (his Stop before the dispatch, and his Resume, wait for it). */
+  private readonly kickoffs = new Map<string, { done: Promise<void>; dispatched: boolean }>()
+  /** Starts his Stop ended before their dispatch: their queue is released when the flight is over. */
+  private readonly releaseOnEnd = new Set<string>()
+
+  /** At boot, the scheduler's records as they were: a start the host went down under before its dispatch is waiting
+   *  again (a row it had moved on is queued again; a row his Pause took stays paused as queued); one that was
+   *  dispatched is dropped, the boot resume owns that turn. A queued row from before records were kept gets its record
+   *  once, from its brief. */
+  private restoreOwedStarts(): void {
+    // The words saved behind a start come back first, from their own key, whatever became of the start: behind a
+    // dispatched one they wait for its turn (the boot resume's) to settle.
+    for (const { sessionId, items } of this.store.listSavedQueues()) {
+      if (this.store.getSession(sessionId)) this.queues.set(sessionId, items as QueuedMessage[])
+      else this.store.putSavedQueue(sessionId, null)
+    }
+    for (const { sessionId, state } of this.store.listOwedStarts()) {
+      // An older build's dispatched record: its turn is the boot resume's.
+      if (state === 'dispatched') {
+        this.store.putOwedStart(sessionId, null)
+        continue
+      }
+      // His Stop came while it was in flight and the host went down before it settled: finished now, nothing sent.
+      if (state === 'stopped') {
+        const was = this.store.owedStart(sessionId)
+        this.store.clearResumeAfterBoot([sessionId])
+        // A teardown's Stop (Archive, Delete) promotes nothing: the words it held are not sent.
+        if (was?.input.teardown) {
+          this.queues.delete(sessionId)
+          this.store.putSavedQueue(sessionId, null)
+        }
+        const meta = this.store.getSession(sessionId)
+        if (meta && meta.status !== 'idle') {
+          this.store.updateSession(sessionId, { status: 'idle', busySince: null, pausedAt: null, frozenActiveElapsed: null })
+          this.store.putPauseRecord(sessionId, null)
+          this.append(sessionId, { type: 'error', message: 'turn ended: interrupted', stopped: true })
+          this.appendStatus(sessionId, 'idle')
+        }
+        // What he queued behind it goes on through admission after the boot, never the brief: its head becomes the
+        // start owed (its row written when it goes), the rest waits behind it, so a second restart keeps them all.
+        const [head, ...rest] = this.queues.get(sessionId) ?? []
+        if (head) {
+          const { id: _id, text: words, ts: _ts, ...headOpts } = head
+          // The brief it replaces never went: these words are the thread's first message, with its preamble.
+          if (was?.kind === 'brief' && (was.input.opts as { echoed?: { first?: boolean } } | undefined)?.echoed?.first) this.store.setOwesFirst(sessionId, true)
+          // It keeps its place ahead of what was queued behind it, a /compact included (`released`).
+          this.store.putOwedStart(sessionId, { kind: 'brief', input: { text: words, opts: { ...headOpts, released: true } }, state: 'waiting' })
+          this.queues.set(sessionId, rest)
+          this.store.putSavedQueue(sessionId, rest)
+          this.store.updateSession(sessionId, { status: 'queued' })
+          this.appendStatus(sessionId, 'queued')
+        } else this.store.putOwedStart(sessionId, null)
+        continue
+      }
+      if (state !== 'picked') continue
+      this.store.setOwedState(sessionId, 'waiting')
+      const meta = this.store.getSession(sessionId)
+      // Picked and never dispatched (the dispatch ends the record): queued again, from a live row or from an idle one
+      // (a kept far start's brief stored as the host stopped, before its status was written: `SendArgs.owed`).
+      if (meta && (LIVE_STATUSES.has(meta.status) || meta.status === 'idle')) {
+        this.store.updateSession(sessionId, { status: 'queued', busySince: null })
+        this.store.clearResumeAfterBoot([sessionId])
+      }
+    }
+    for (const meta of this.store.listSessions()) if (!meta.archived) this.owedFromBrief(meta.id)
+  }
+
+  /** A queued row with no record gets its record from its brief, its last user row: at boot alone, for a row queued
+   *  before records were kept (the upgrade). Answers whether it wrote one. */
+  private owedFromBrief(sessionId: string): boolean {
+    if (this.store.getSession(sessionId)?.status !== 'queued' || this.store.owedStart(sessionId)) return false
+    const row = this.store.lastUserRow(sessionId)
+    if (row?.event.type !== 'user-text') return false
+    this.store.putOwedStart(sessionId, {
+      kind: 'brief',
+      input: { text: row.event.text, opts: { attachments: row.event.attachments, ask: row.event.ask, echoed: { first: row.first }, ts: row.ts } },
+      state: 'waiting'
+    })
+    return true
+  }
+
+  /** The scheduler owes this thread its start, not yet dispatched (waiting, picked, or picked with his Stop saved): every
+   *  other input waits behind it. */
+  private owesStart(sessionId: string): boolean {
+    const state = this.store.owedStart(sessionId)?.state
+    return state === 'waiting' || state === 'picked' || state === 'stopped'
+  }
+
+  /** Input into a thread the scheduler owes a start. A start cancelled with its row (Remove from queue, Archive) comes
+   *  back first, as at his Restore, and the thread with it; then the input waits behind the owed start as a plain
+   *  queued message, so it never takes the start's place. Answers whether it held the input. */
+  private heldBehindOwed(sessionId: string, text: string, opts?: SendArgs): boolean {
+    if (!this.store.owedStart(sessionId)) return false
+    // A message the thread refuses is refused at once, in its words, as on every other path: never queued behind the
+    // start, never reviving a removed one.
+    const refused = this.turnRefusalOf?.(sessionId)
+    if (refused) throw new Error(refused)
+    const meta = this.store.getSession(sessionId)
+    const fence = meta ? this.runSettingsRefusal(meta, opts ?? {}) : null
+    if (fence) throw new WorkRefused(fence)
+    if (this.reviveOwed(sessionId)) {
+      const next = this.store.updateSession(sessionId, { archived: false })
+      if (next) this.notifyMeta(next)
+      this.coldMover?.kick()
+      this.scheduler.schedule()
+    }
+    if (!this.owesStart(sessionId)) return false
+    this.queueAdd(sessionId, text, opts as QueuedSendOpts)
+    return true
+  }
+
+  /** A cancelled record back to waiting, exactly as it was (his Restore). Answers whether there was one. */
+  private reviveOwed(sessionId: string): boolean {
+    if (this.store.owedStart(sessionId)?.state !== 'cancelled') return false
+    this.store.setOwedState(sessionId, 'waiting')
+    return true
+  }
+
+  /** A send the host made that failed with words of its own (its driver's `SendRefused`, a kickoff's throw): the
+   *  reason on the row, then the status the caller settles it to. The one writer of that reason. */
+  private refusedOnRow(sessionId: string, error: unknown, status: 'idle' | 'error'): void {
+    this.append(sessionId, { type: 'error', message: error instanceof Error ? error.message : String(error) })
+    if (status === 'error' || isWorking(this.row(sessionId)?.status)) this.append(sessionId, { type: 'status', status })
   }
 
   // ── folds ───────────────────────────────────────────────────────────
@@ -1716,18 +2170,24 @@ export class SessionRegistry {
    *  stopped. A paused, archived or missing thread is left alone (false).
    *  Throws when the harness cannot boot or refuses the nudge; the row then
    *  reads error, as a failed Continue does. */
-  async resumeStopped(sessionId: string, opts: { restartedAt?: number } = {}): Promise<boolean> {
+  /** `still`: a queued boot nudge's own last check (`startQueued`), asked with this one at the driver's dispatch. */
+  async resumeStopped(sessionId: string, opts: { restartedAt?: number; still?: () => boolean } = {}): Promise<boolean> {
     if (this.closed) return false
     this.resumePending.delete(sessionId)
     const meta = this.store.getSession(sessionId)
-    if (!meta || meta.archived || meta.status === 'paused') return false
+    // A thread of a tree he paused waits for his Resume of the tree (the one admission).
+    if (!meta || meta.archived || meta.status === 'paused' || this.restartRefusal(sessionId) !== null) return false
+    // The gate at the send: his Pause or Stop after this admission ends the recovery, after the teardown, after the
+    // boot and at the driver's acceptance alike.
+    const asked = this.haltsOf(sessionId)
+    const still = (): boolean => !this.closed && this.haltsOf(sessionId) === asked && !this.isTreePaused(sessionId)
     // The boot brings back turns a restart cut. One that had already failed on a limit or a cut turn (a watching
     // master among them) is the limit resumer's: its cap and its clock decide, and it gets one nudge, not two.
     if (opts.restartedAt !== undefined && this.resumer.rowOf(sessionId) && this.storedContinuableError(sessionId)) return false
     this.assertNotMoving(sessionId)
     await this.dropHandle(sessionId)
     this.harnessGoneSince.delete(sessionId)
-    if (this.closed) return false
+    if (!still()) return false
     // The working clock carries on from where the dead harness left it.
     const frozen = Math.max(
       0,
@@ -1757,21 +2217,36 @@ export class SessionRegistry {
     try {
       void this.armBaseline(sessionId)
       const handle = await this.handleFor(sessionId)
+      // His Pause while it booted: the row is paused with its record, and nothing goes.
+      if (!still()) return false
       this.lastActivity.set(sessionId, Date.now())
       const cause = when
         ? `The host restarted during your turn at ${when}; continue where you left off.`
         : 'The harness behind your turn was gone and has been started again; continue where you left off.'
-      await handle.send(
+      await this.sendCarryingRules(
+        handle,
+        sessionId,
         lost
           ? lostWatchNudge(lost, when)
-          : `<host-restarted>\n${cause} Check your task list and your last few actions, finish anything half-done, and keep going. A command that was running, in the foreground or the background, died with the harness: start it again if it is still needed. Do not restart completed work. If the work was already complete, say so in one short line.\n</host-restarted>`
+          : `<host-restarted>\n${cause} Check your task list and your last few actions, finish anything half-done, and keep going. A command that was running, in the foreground or the background, died with the harness: start it again if it is still needed. Do not restart completed work. If the work was already complete, say so in one short line.\n</host-restarted>`,
+        { still: opts.still ? () => still() && opts.still!() : still }
       )
+      // His Pause came while the harness's answer was still to come (Codex's turn/start): the turn it opened is
+      // stopped, and the row stays paused with its record.
+      if (!still()) {
+        handle.interrupt()
+        return false
+      }
     } catch (error) {
       if (this.closed) return false
-      if (error instanceof BootStopped) return false
+      if (error instanceof BootStopped || error instanceof SendStoodDown) return false
+      // A refusal after his newer Stop, Pause or word is no longer this attempt's to write.
+      if (error instanceof SendRefused && !still()) return false
       const current = this.store.getSession(sessionId)
       if (current && current.status !== 'paused') {
-        this.append(sessionId, { type: 'status', status: 'error' })
+        // A setup its driver refused says why; a failed boot already has the one row `handleFor` wrote.
+        if (error instanceof SendRefused) this.refusedOnRow(sessionId, error, 'error')
+        else this.append(sessionId, { type: 'status', status: 'error' })
       }
       throw error
     }
@@ -1842,7 +2317,15 @@ export class SessionRegistry {
     if (handle && handle.alive?.() !== false) return false
     this.harnessGoneSince.delete(sessionId)
     const status = this.store.getSession(sessionId)?.status
-    if (status === 'running' || status === 'starting') this.markStopped(sessionId, now)
+    if (status === 'running' || status === 'starting') {
+      // A death in an open turn that no error reported is a turn cut short: on the books as one, so the host resumes
+      // it as it would a dropped stream. Never under his Stop, and never over a failure already on file (that stop
+      // stands).
+      if (!this.stopping.has(sessionId) && !this.erroredTurns.has(sessionId) && !this.storedContinuableError(sessionId)) {
+        this.append(sessionId, { type: 'error', message: 'The harness is gone: it ended mid-turn without a word' })
+      }
+      this.markStopped(sessionId, now)
+    }
     else if (status === 'watching' && this.masterKeepsWatching(sessionId)) {
       this.markStopped(sessionId, now, 'The harness behind this master is gone; Resume brings it back')
     } else void this.dropHandle(sessionId)
@@ -1904,6 +2387,25 @@ export class SessionRegistry {
   resetStaleStatuses(): void {
     const now = Date.now()
     for (const s of this.store.listSessions()) {
+      // The host went down between a failure the limit resumer owns and the settle after it: the row still says
+      // running. It is settled here, so the resumer, which waits for a thread at rest, can bring it back.
+      if ((s.status === 'running' || s.status === 'starting') && this.resumer.rowOf(s.id) && this.storedContinuableError(s.id)) {
+        this.appendStatus(s.id, 'idle')
+        this.store.updateSession(s.id, { status: 'idle', busySince: null })
+        continue
+      }
+      // The open-card record is rebuilt from the committed log at boot (the log is the truth): a crash between a
+      // card's row and its record, or a wait from before the record was kept, leaves it right.
+      const cut = s.status === 'running' || s.status === 'starting'
+      if (s.status === 'waiting' || cut || this.store.getSetting(OPEN_CARDS_PREFIX + s.id) !== null) this.recoverOpenCards(s.id)
+      // A death between a question's row and the Waiting status after it: the row still says running, and the question
+      // is still his. It waits as a row that reached Waiting does, and the boot resume starts no turn under the card.
+      if (cut && this.openQuestions(s.id).length) {
+        this.appendStatus(s.id, 'waiting')
+        this.store.updateSession(s.id, { status: 'waiting' })
+        this.store.clearResumeAfterBoot([s.id])
+        continue
+      }
       if (s.status === 'watching' || (s.status === 'waiting' && !this.openQuestions(s.id).length)) {
         // A thread that waited on its own commands: they died with the host and nothing of them will wake it. It
         // joins the boot resume with a nudge that says so (`lostWork`), where it used to sit idle until its
@@ -1920,6 +2422,9 @@ export class SessionRegistry {
         this.store.updateSession(s.id, { status: 'idle', busySince: null })
       }
     }
+    // A successor's first row stored before the restart and the old master's archive cut by it: finished now.
+    this.finishFollowedArchives()
+    this.dropUnbriefed()
   }
 
   /** Decorated sessions: the unarchived ones by default, the archived ones
@@ -2259,14 +2764,16 @@ export class SessionRegistry {
   }
 
   /** The gateway (or a text-path failover) moved a thread: its row follows. */
-  setAccount(sessionId: string, account: string | null): void {
+  /** The thread's account, as the row has it; whether that changed the row. */
+  setAccount(sessionId: string, account: string | null): boolean {
     // Landing elsewhere lifts the sign-in row's filter; coming back to the
     // same dead account (nothing else had room) does not.
     if (this.signIns.get(sessionId) !== account) this.signIns.delete(sessionId)
     const meta = this.store.getSession(sessionId)
-    if (!meta || (meta.account ?? null) === account) return
+    if (!meta || (meta.account ?? null) === account) return false
     const next = this.store.setSessionAccount(sessionId, account)
     if (next) this.notifyMeta(next)
+    return !!next
   }
 
   /**
@@ -2506,7 +3013,7 @@ export class SessionRegistry {
    *  (the poll runs while the turn winds down). One switch per session per
    *  limit event. The switch moves the thread; continuing it is the
    *  resumer's (limitResume.ts), which waits for this to land. */
-  private onLimitError(sessionId: string, window: LimitWindow): void {
+  private onLimitError(sessionId: string, window: LimitWindow, refused: string | null = null): void {
     if (window === 'transient' || !this.limits || this.limited.has(sessionId)) return
     const meta = this.store.getSession(sessionId)
     const routed = meta ? pickedProviderOf(meta.provider, meta.model) : null
@@ -2517,10 +3024,12 @@ export class SessionRegistry {
     const next =
       routed === 'antigravity'
         ? Promise.resolve(this.agySwitchFor(meta))
-        : this.limits.failover(sessionId, { provider: routed, model: meta.model ?? null, window, account: meta.account ?? null })
+        : this.limits.failover(sessionId, { provider: routed, model: meta.model ?? null, window, account: refused ?? meta.account ?? null })
     const switching = next
       .then((switched) => {
         if (this.closed || !switched || !stop || this.resumer.rowOf(sessionId) !== stop || !this.storedContinuableError(sessionId)) return
+        // No gateway moves a Muse request: a pinned one opens its pin again, so the row stays on it and waits for its room.
+        if (meta.provider === 'muse' && this.pinOf(this.store.getSession(sessionId) ?? meta)) return
         this.setAccount(sessionId, switched.to)
         // A live CLI keeps the scope it spawned under: its next turn boots on the new account.
         if (this.handles.has(sessionId)) this.pendingReboot.add(sessionId)
@@ -2588,19 +3097,47 @@ export class SessionRegistry {
     return this.resumer.owes(sessionId)
   }
 
+  /** The stop on the books for this thread, by a stable id (the thread and when it stopped); null with none. A newer
+   *  stop has another id, so word of an older one can be known as superseded. */
+  limitStopId(sessionId: string): string | null {
+    const row = this.resumer.rowOf(sessionId)
+    return row ? `${sessionId}:${row.stoppedAt}` : null
+  }
+
   /** A thread the host had been going to resume, and now will not: whoever held its settle back reports it (a far owner). */
   onResumeEnded(listener: (sessionId: string) => void): () => void {
     this.resumeEnded.add(listener)
     return () => this.resumeEnded.delete(listener)
   }
 
-  /** He pressed Continue on the thread: the night's count starts over for its tree, and the stops his Continue
+  /** He pressed Continue on the thread: the night's count starts over for it and what is under it, and the stops his Continue
    *  covers (the thread and what it started) are his now, off the host's books, so a host resume in flight sends
    *  nothing after his. A failed sibling keeps its own. */
   tookOver(sessionId: string, by: { owner: boolean } = { owner: true }): void {
-    // Only his own press starts the count over; any Continue takes the stops it covers off the host's books.
-    if (by.owner) this.resumer.heard(this.rootSessionOf(sessionId))
+    // Only his own press starts the count over, for the thread he pressed and what is under it; any Continue takes the
+    // stops it covers off the host's books.
+    if (by.owner) this.resumer.heard(sessionId)
     this.resumer.halted(this.sessionTree(sessionId).map((session) => session.id))
+  }
+
+  /** The one admission of every host entry that sets a stopped or failed thread going again (the strip's Resume and
+   *  Resume as Opus, Failed's Continue and Continue all, the failure card's Retry, a Resume of a stopped thread), singly
+   *  or grouped: a thread whose tree he paused is refused before anything hears it, halts it, claims its stop or
+   *  touches its count. His Resume of the tree is its way on. Answers the refusal's words, null to go. */
+  restartRefusal(sessionId: string): string | null {
+    return this.isTreePaused(sessionId) ? PAUSED_TREE_REFUSAL : null
+  }
+  private admitRestart(sessionId: string): void {
+    const refused = this.restartRefusal(sessionId)
+    if (refused) throw new Error(refused)
+  }
+
+  /** His Continue of one thread (Failed's Continue and Continue all, the failure card's Retry, a compact and retry):
+   *  it takes the thread over from a host resume in flight, and only his own press starts the count over. */
+  async continueByHim(sessionId: string, by: { owner: boolean }, run?: RunSettings, compact = false): Promise<void> {
+    this.admitRestart(sessionId)
+    this.tookOver(sessionId, by)
+    await this.continueRun(sessionId, compact ? CONTINUE_AFTER_COMPACT : undefined, run, compact ? { compactFirst: true } : undefined)
   }
 
   /** Whether the thread is the limit resumer's to bring back: a stop on the books with its failure still showing.
@@ -2624,22 +3161,103 @@ export class SessionRegistry {
     }
   }
 
-  /** Whether the thread's model has room now, on its own account or another; null when the host cannot say. */
-  private roomNow(meta: SessionMeta): boolean | null {
+  /** Whether the thread's model has room now that the host can vouch for, on the account its next turn spends from;
+   *  null when the host cannot say. One verdict for the host's own resume and the strip's two presses: a read from
+   *  the provider after the stop and after any reset only the clock passed (`AccountsService.roomRead`, which asks
+   *  for that read while the answer is unknown). A router without it (an older seam) reads the picture alone. */
+  private roomNow(meta: SessionMeta, opts: { onRoute?: boolean } = {}): boolean | null {
     const routed = limitProviderOf(meta)
     if (!routed) return null
     const model = meta.model ?? null
-    const account = routed === 'antigravity' ? agyRowOf(meta.account) : (meta.account ?? null)
+    // A Google account: its own row's room is the whole answer, unless his switch lets an unpinned thread move to
+    // another (docs/agents/antigravity.md "Holding and switching"). No gateway read vouches for agy's quota.
+    if (routed === 'antigravity') {
+      const own = agyRowOf(meta.account)
+      if (this.limits?.hasRoom?.(routed, model, own) === true) return true
+      return this.limitSettings().agySwitch && !this.pinOf(meta) && this.limits?.roomElsewhere?.(routed, model, own) === true
+    }
+    // `onRoute`: the route the nudge will take now, the row's account while it has room (as the gateway keeps it),
+    // not a fresh pick: asked right before a host resume delivers.
+    if (this.limits?.roomRead) {
+      const failed = this.failedLimitOf(meta.id)
+      return this.limits.roomRead(meta, this.pinOf(meta), this.stopSince(meta.id), { ask: true, sticky: opts.onRoute === true, ...(failed ? { failed } : {}) })
+    }
+    const account = meta.account ?? null
     if (this.limits?.hasRoom?.(routed, model, account) === true) return true
-    // Muse has no gateway to move a thread's request: its own account's room is the whole answer. So has a Google
-    // account, unless his switch lets an unpinned thread move to another (docs/agents/antigravity.md "Holding and switching").
-    if (routed === 'antigravity') return this.limitSettings().agySwitch && !this.pinOf(meta) && this.limits?.roomElsewhere?.(routed, model, account) === true
+    // Muse has no gateway to move a thread's request: its own account's room is the whole answer.
     return routed === 'muse' ? false : (this.limits?.roomElsewhere?.(routed, model, account) ?? null)
   }
 
-  /** A Fable thread while Opus 5.5 has room: it could go on as Opus now. */
+  /** Other threads of this provider up on this account now (a live Muse session reports its account's usage). */
+  private liveOn(provider: string, account: string | null, except: string): number {
+    if (!account) return 0
+    let n = 0
+    for (const id of this.handles.keys()) {
+      const s = id === except ? null : this.row(id)
+      if (s && s.provider === provider && s.account === account && LIVE_STATUSES.has(s.status)) n++
+    }
+    return n
+  }
+
+  /** The limit that stopped the thread, as the room it needs reads it: its window, or credits for a quota stop. */
+  private failedLimitOf(sessionId: string): { window?: LimitWindow; quota?: boolean } | undefined {
+    const failure = this.folds.get(sessionId)?.failure
+    return failure?.kind === 'quota' || failure?.limit?.window ? { window: failure.limit?.window, quota: failure.kind === 'quota' } : undefined
+  }
+
+  /** Put a resumed thread on the account the host vouched for (a lower pick read since the stop, when the best one was
+   *  not); else the best pick for its model, as Route automatically makes it. A live harness on another account boots
+   *  again for this turn. */
+  private takeVouchedAccount(sessionId: string, model?: string): void {
+    const row = this.row(sessionId)
+    if (!row) return
+    // On the model the nudge goes on: the Opus 5.5 its own harness boots on, before the row says so.
+    const meta = model ? { ...row, model } : row
+    const was = meta.account ?? null
+    const failed = this.failedLimitOf(sessionId)
+    const vouched = this.limits?.vouchedAccount?.(meta, this.pinOf(meta), this.stopSince(sessionId), failed ? { failed } : {}) ?? null
+    // Held as the route while the resume runs and through the turn it starts, so the spawn takes it and the gateway
+    // sends every request of that turn to it (`substitute`), until it is refused or the turn settles (`releaseHeldRoute`).
+    this.limits?.holdRoute?.(sessionId, vouched)
+    if (vouched) this.heldRoutes.add(sessionId)
+    if (vouched) this.setAccount(sessionId, vouched.account)
+    else this.expectAccount(sessionId, { fresh: true })
+    if (this.handles.has(sessionId) && (this.row(sessionId)?.account ?? null) !== was) this.pendingReboot.add(sessionId)
+  }
+
+  /** Threads whose route a resume holds (`takeVouchedAccount`), until the turn it started settles. */
+  private readonly heldRoutes = new Set<string>()
+  private releaseHeldRoute(sessionId: string): void {
+    this.heldRoutes.delete(sessionId)
+    this.limits?.holdRoute?.(sessionId, null)
+  }
+
+  /** Room for the host's own resume: `roomNow`, and where a router cannot say (no vouched read at all), a switch of
+   *  account that landed for this stop is room, by the forced poll that made it; a router that vouches reads that poll
+   *  itself. The view and the last check before delivery both ask this. */
+  private resumeRoom(meta: SessionMeta, opts: { onRoute?: boolean } = {}): boolean | null {
+    return this.roomNow(meta, opts) ?? (!this.limits?.roomRead && this.limitReasons.has(meta.id) ? true : null)
+  }
+
+  /** The last check before a resume's or a press's delivery: the route the nudge will take still has room. When the
+   *  resume took a hold, that is the held account itself on its service, never another the picture would choose now:
+   *  if it no longer qualifies, the delivery stands down and the stop stays. */
+  private routeStill(meta: SessionMeta): boolean {
+    if (this.heldRoutes.has(meta.id) && this.limits?.holdOpen && this.limits.holdOpen(meta.id, meta.model ?? null) !== true) return false
+    return this.resumeRoom(meta, { onRoute: true }) === true
+  }
+
+  /** When the thread's stop began, for `roomNow`: a read older than that vouches for nothing. A stop the resumer has
+   *  no row for (none landed on this host) is judged from the thread's last change. */
+  private stopSince(sessionId: string): number {
+    return this.resumer.rowOf(sessionId)?.stoppedAt ?? this.store.getSession(sessionId)?.updatedAt ?? Infinity
+  }
+
+  /** A Fable thread while Opus 5.5 has room the host can vouch for: it could go on as Opus now. */
   private canFallBack(meta: SessionMeta): boolean {
-    return isFableModel(meta.provider, meta.model) && this.limits?.roomElsewhere?.('claude', FABLE_FALLBACK_MODEL, null) === true
+    if (!isFableModel(meta.provider, meta.model)) return false
+    if (this.limits?.roomRead) return this.roomNow({ ...meta, model: FABLE_FALLBACK_MODEL }) === true
+    return this.limits?.roomElsewhere?.('claude', FABLE_FALLBACK_MODEL, null) === true
   }
 
   /** A stop's limit as the limits strip reads it (src/shared/limitStrip.ts), by the host's picture now: when the
@@ -2669,9 +3287,12 @@ export class SessionRegistry {
       if (!stale.failure?.limit) continue
       const meta = this.store.getSession(id)
       if (!meta || meta.archived) continue
-      // "Owed" is the resumer's word of now: a stop it no longer owes (its switch is off and Fable has room again, so
-      // the fallback that owed it is moot) must not read as on its way, which would hide the strip's press.
-      if (stale.failure.resume?.state === 'owed' && !this.resumer.owes(id)) this.markResume(id, null)
+      // "Owed" is the resumer's word of now, both ways: a stop it no longer owes (its switch is off and Fable has room
+      // again, so the fallback that owed it is moot) must not read as on its way, which would hide the strip's press;
+      // one it has come to owe (Opus 5.5 has room now for a Fable stop with the resume switch off) reads as on its way.
+      const owes = this.resumer.owes(id)
+      if (stale.failure.resume?.state === 'owed' && !owes) this.markResume(id, null)
+      else if (owes && stale.failure.resume?.state !== 'owed') this.markResume(id, { made: this.resumer.made(id), state: 'owed' })
       const fold = this.folds.get(id) ?? stale
       const failure = fold.failure
       if (!failure?.limit) continue
@@ -2698,6 +3319,12 @@ export class SessionRegistry {
     return {
       enabled: () => !this.closed && this.limitSettings().resume,
       rootOf: (id) => this.rootSessionOf(id),
+      treeOf: (id) => this.sessionTree(id).map((session) => session.id),
+      lineOf: (id) => {
+        const line: string[] = []
+        for (let at: string | null | undefined = id; at && line.length < 64 && !line.includes(at); at = this.store.getSession(at)?.parentId) line.push(at)
+        return line
+      },
       summaryOf: (id) => this.folds.get(id)?.failure?.summary ?? null,
       reasonOf: (id) => this.limitReasons.get(id) ?? null,
       view: (id) => {
@@ -2709,47 +3336,34 @@ export class SessionRegistry {
         return {
           failed: this.storedContinuableError(id),
           // Settled on the failure, nothing queued or booting; a switch of account in flight lands first.
+          // A harness that died under a stop (`stopped` by the liveness sweep) is at rest too: the continue boots a fresh one.
           atRest:
-            (meta.status === 'idle' || meta.status === 'error' || meta.status === 'watching') &&
+            (meta.status === 'idle' || meta.status === 'error' || meta.status === 'watching' || meta.status === 'stopped') &&
             this.canContinueError(meta) &&
             !this.starting.has(id) &&
             !this.limited.has(id) &&
             // The boot resumer has not passed it over yet.
             !this.resumePending.has(id) &&
+            // Frozen for a move to another host: its stop goes with it.
+            !this.store.movingTo(id) &&
             !(this.queues.get(id)?.length ?? 0),
           archived: meta.archived === true,
           paused: this.isTreePaused(id),
-          // Where the picture cannot say, a switch of account that landed for this stop is room, by the forced poll that made it.
-          room: this.roomNow(meta) ?? (this.limitReasons.has(id) ? true : null),
+          room: this.resumeRoom(meta),
           fallback: this.limitSettings().fableFallback && this.canFallBack(meta),
-          liftsAt: routed ? (this.limits?.capLiftsAt?.(routed, model, this.folds.get(id)?.failure?.account ?? account) ?? null) : null
+          liftsAt: routed ? (this.limits?.capLiftsAt?.(routed, model, this.folds.get(id)?.failure?.account ?? account) ?? null) : null,
+          // A Muse stop nothing can ever read the room of: no poll reaches Muse, and no session of its own on the account.
+          blind: this.limits?.roomUnknowable?.(meta, this.pinOf(meta), (on) => this.liveOn(meta.provider, on, id), this.failedLimitOf(id)) ?? false
         }
       },
       mark: (id, resume) => this.markResume(id, resume),
-      resume: async (rootId, ids, reason, made, fallback, claimed) => {
-        // The stop this resume was claimed for, its failure still showing: a Stop, a pause, an archive, his own message
-        // or Continue, or a newer failure while this runs, and that thread gets nothing more from it.
-        // The computer's switch for this kind of resume must still be on, too.
-        const allowed = (id: string): boolean => (fallback.includes(id) ? this.limitSettings().fableFallback : this.limitSettings().resume)
-        const still = (id: string): boolean => !this.closed && claimed(id) && this.storedContinuableError(id) && allowed(id)
-        for (const id of ids) {
-          if (!still(id)) continue
-          const why = stopWhyOf(this.folds.get(id)?.failure) ?? 'limit'
-          const moved = fallback.includes(id)
-          if (moved) {
-            // Fable is out everywhere: the thread goes on as Opus 5.5 at the effort and context it had, and stays there.
-            await this.tune(id, { model: FABLE_FALLBACK_MODEL }, { hold: true, still: () => still(id) })
-            if (!still(id)) continue
-          } else if (!this.handles.has(id)) this.expectAccount(id, { fresh: true })
-          // Each stopped thread took the best account for its model, as Route automatically does. One row says what happened.
-          this.append(id, { type: 'notice', kind: 'limit', message: resumedWords(moved ? 'fallback' : why, made) })
-          this.limitReasons.delete(id)
-        }
-        return this.continueRun(rootId, reason, undefined, { only: new Set(ids), still })
-      },
-      gaveUp: (id, why, made) => {
+      resume: (rootId, ids, reason, made, fallback, claimed) => this.resumeStops(rootId, ids, reason, made, fallback, claimed),
+      gaveUp: (id, why, made, sent) => {
         if (this.closed) return
-        this.append(id, { type: 'notice', kind: 'limit', message: gaveUpWords(why, made) })
+        // A night spent on an Opus 5.5 harness that would not start says why, once.
+        const refused = this.bootRefusals.get(id)
+        this.bootRefusals.delete(id)
+        this.append(id, { type: 'notice', kind: 'limit', message: gaveUpWords(why, made, sent) + (refused ? `. The last try could not start Opus 5.5: ${refused}.` : '') })
       },
       report: (id) => {
         const meta = this.row(id)
@@ -2757,11 +3371,123 @@ export class SessionRegistry {
         notifyParentOfSettle(this, meta)
         for (const listener of this.resumeEnded) listener(id)
       },
+      ended: (id) => {
+        if (this.closed) return
+        for (const listener of this.resumeEnded) listener(id)
+      },
       released: (id) => {
         const meta = this.store.getSession(id)
         if (!meta || meta.archived || this.capHolds.has(id)) return
         if ((meta.status === 'idle' || meta.status === 'watching') && !this.isTreePaused(id)) this.drainSettled(id)
       }
+    }
+  }
+
+  /** The host's own resume of a tree's stops (limitResume.ts `resumeTree`), held to the strip's press's standard
+   *  (`continueStops`). The threads are judged and claimed in one step, the claim being the continue queue itself
+   *  (`holdingNudge`): no other continue of a thread runs between the judgement and the nudge, and a thread another
+   *  continue already holds is left to it. A thread goes on only while its claim stands (`claimed`: the very stop, not
+   *  his since), its failure still shows and its switch is on; a fallback thread goes on as Opus 5.5 only while it is
+   *  still on the model it had, Fable still has no room the host can vouch for and Opus 5.5 has. Its nudge's own
+   *  harness boots on Opus 5.5, and the row says Opus 5.5 only once the nudge is in: a nudge that never goes in leaves
+   *  the row as it was, so there is nothing to undo. Each thread's row ("Resumed …, 1 of 3 in 12 hours") is written once
+   *  its harness accepted the nudge. Answers the threads nudged. */
+  private async resumeStops(
+    rootId: string,
+    ids: readonly string[],
+    reason: (sessionId: string) => string,
+    made: (sessionId: string) => number,
+    fallback: readonly string[],
+    claimed: (sessionId: string) => boolean
+  ): Promise<string[]> {
+    const allowed = (id: string): boolean => (fallback.includes(id) ? this.limitSettings().fableFallback : this.limitSettings().resume)
+    const still = (id: string): boolean => !this.closed && claimed(id) && this.storedContinuableError(id) && allowed(id) && !this.store.movingTo(id)
+    // Each of these was just charged a try: an older try's boot refusal is no longer the last one's (R21-S3).
+    for (const id of ids) this.bootRefusals.delete(id)
+    const picked = ids.filter((id) => still(id) && !this.nudging.has(id))
+    if (picked.length === 0) return []
+    return this.holdingNudge(picked, async () => {
+      const before = new Map(
+        picked.map((id) => [id, { model: this.row(id)?.model ?? null, why: stopWhyOf(this.folds.get(id)?.failure) ?? 'limit', failure: this.folds.get(id)?.failure ?? null }])
+      )
+      /** The threads going on as Opus 5.5: their nudge's own harness boots on it, and the row says so once it is in. */
+      const moving = new Set<string>()
+      /** Still the claimed stop, on the model it had, with room the host can vouch for on the route the nudge will take:
+       *  asked before the boot and again by the driver right before delivery, as the press asks. A thread going on as
+       *  Opus 5.5 needs Opus 5.5's room on its held route and Fable still out; a cut turn goes on its clock alone. */
+      const open = (id: string): boolean => {
+        const meta = this.row(id)
+        const was = before.get(id)
+        if (!still(id) || !meta || !was || meta.archived || meta.model !== was.model) return false
+        // On the route the nudge will take (the held account), as for an ordinary resume: an Opus route that filled while
+        // its harness booted is not traded for another Opus account nobody holds.
+        if (moving.has(id)) return this.routeStill({ ...meta, model: FABLE_FALLBACK_MODEL }) && this.roomNow(meta) !== true
+        return was.why !== 'limit' || this.routeStill(meta)
+      }
+      const going: string[] = []
+      for (const id of picked) {
+        // Fable is out everywhere: the thread goes on as Opus 5.5 at the effort and context it had, and stays there.
+        if (fallback.includes(id)) {
+          const meta = this.row(id)
+          if (!meta || meta.model !== before.get(id)?.model || this.roomNow(meta) === true || !this.canFallBack(meta)) continue
+          moving.add(id)
+        }
+        this.takeVouchedAccount(id, moving.has(id) ? FABLE_FALLBACK_MODEL : undefined)
+        going.push(id)
+      }
+      const sent = new Set(
+        going.length === 0
+          ? []
+          : await this.continueRun(rootId, reason, undefined, {
+              only: new Set(going),
+              holding: new Set(going),
+              still: open,
+              model: (id) => (moving.has(id) ? FABLE_FALLBACK_MODEL : null),
+              sent: (id) => this.resumer.wentIn(rootId, id)
+            }).catch(
+              (error: unknown) => (error as { nudged?: string[] }).nudged ?? []
+            )
+      )
+      for (const id of going) {
+        // A nudge that went in keeps its hold until its turn settles: the gateway may ask for the thread's account at any
+        // request of that turn (`releaseHeldRoute`). One that never went in left the row as it was.
+        if (!sent.has(id)) {
+          this.releaseHeldRoute(id)
+          continue
+        }
+        this.append(id, { type: 'notice', kind: 'limit', message: resumedWords(moving.has(id) ? 'fallback' : (before.get(id)?.why ?? 'limit'), made(id)) })
+        this.limitReasons.delete(id)
+      }
+      return [...sent]
+    })
+  }
+
+  /** A row his Pause paused only for its tree (its pause record says no turn was cut): back on his Resume as the Pause
+   *  found it, with nothing sent (`resumeTree`). A master its batch keeps watching is watching again, with its row in the
+   *  mid-turn ledger as before the Pause. */
+  private settleUnsentPause(sessionId: string, was: SessionStatus | null): void {
+    const status: SessionStatus = was === 'watching' || was === 'error' || was === 'stopped' || was === 'done' || was === 'queued' ? was : 'idle'
+    this.appendStatus(sessionId, status)
+    const next = this.store.updateSession(sessionId, { status, busySince: null, pausedAt: null, frozenActiveElapsed: null })
+    this.store.putPauseRecord(sessionId, null)
+    // A kickoff his Pause stood down goes back to the scheduler: only `startQueued` sends it.
+    if (status === 'queued') this.scheduler.noteQueued(sessionId)
+    if (status === 'watching') {
+      this.watchingSince.set(sessionId, Date.now())
+      if (this.masterKeepsWatching(sessionId)) this.recordMidTurn(sessionId, Date.now())
+    }
+    if (next) this.notifyMeta(next)
+  }
+
+  /** The one release of what a tree's pause held, at his Resume and at his Stop: each row of the tree at rest (idle,
+   *  watching, error or stopped) lets its queue go the usual way once the tree is unpaused. A row the scheduler holds
+   *  (`queued`: the running cap, `after`) is never one of them, and a row at work lets go at its own settle. */
+  private releaseHeld(rootId: string): void {
+    if (this.closed || this.isTreePaused(rootId)) return
+    for (const { id } of this.sessionTree(rootId)) {
+      const status = this.row(id)?.status
+      if (status !== 'idle' && status !== 'watching' && status !== 'error' && status !== 'stopped') continue
+      if (this.queues.get(id)?.length) this.drainQueue(id)
     }
   }
 
@@ -3087,6 +3813,14 @@ export class SessionRegistry {
     this.store.setSetting(masterDeclinedKey(sessionId), master ? null : '1')
     if (next) this.notifyMeta(next)
     this.heardPin(thread, master)
+    for (const listener of this.pinListeners) listener(sessionId, master)
+  }
+
+  private readonly pinListeners = new Set<(sessionId: string, master: boolean) => void>()
+  /** A thread pinned as a master or unpinned (`setMaster`): the batch engine reviews a master pinned again (batch.ts). */
+  onPin(listener: (sessionId: string, master: boolean) => void): () => void {
+    this.pinListeners.add(listener)
+    return () => this.pinListeners.delete(listener)
   }
 
   /** The harness's prompt and tool set were built at its spawn
@@ -3190,6 +3924,14 @@ export class SessionRegistry {
     if (next) this.notifyMeta(next)
     // It ran before it joined: at its next turn it hears the master's standing rules whole (masterRules.ts).
     this.masterRules.adopted(sessionId)
+  }
+
+  /** A thread's batch is gone (its master's host says so, crossHost.child `known: false`): it is a thread of his own
+   *  from here, with no master to hold or review its landing. Only while it still names that master. */
+  leaveBatch(sessionId: string, masterId: string): void {
+    if (this.store.getSession(sessionId)?.masterId !== masterId) return
+    const next = this.store.updateSession(sessionId, { masterId: null })
+    if (next) this.notifyMeta(next)
   }
 
   /**
@@ -3390,8 +4132,11 @@ export class SessionRegistry {
   }
 
   /** The planner's `plan_complete`: stamp the plan and say what follows. */
-  completePlan(sessionId: string, args: { summary?: string } = {}): Promise<CompleteResult> {
-    return completePlan(this.planFlow(), sessionId, args)
+  async completePlan(sessionId: string, args: { summary?: string } = {}): Promise<CompleteResult> {
+    const result = await completePlan(this.planFlow(), sessionId, args)
+    // Complete as the file reads now: only a change after this call reopens it.
+    if (typeof result !== 'string' && this.planAtTurnStart.has(sessionId)) this.snapshotPlan(sessionId)
+    return result
   }
 
   /** Start the implementation thread from a finished plan (the plan view,
@@ -3588,16 +4333,31 @@ export class SessionRegistry {
    *  handoff (link, handoff row, archive) waits for that row too. */
   async startWith(raw: CreateSessionInput, text: string, opts: StartWithOpts = {}): Promise<SessionMeta> {
     if (this.closed) throw new BootStopped()
-    const { routineRunId, farWork, ceiling, before, linkFrom, ...sendOpts } = opts
-    const created = await this.create(raw, { handoff: false, routineRunId, farWork, ceiling, eager: !before, ...(linkFrom ? { linkFrom } : {}) })
+    const { routineRunId, farWork, ceiling, before, linkFrom, kept, ...sendOpts } = opts
+    // The promise holds across a restart: the thread is owed its brief from its row's write until the brief is stored
+    // (`create`'s `owesBrief`), so a host that exits in between removes it at its next boot (`dropUnbriefed`) rather
+    // than keep an empty thread a batch waits on.
+    const created = await this.create(raw, { handoff: false, routineRunId, farWork, ceiling, eager: !before, owesBrief: !kept, ...(linkFrom ? { linkFrom } : {}) })
     if (this.closed) throw new BootStopped()
-    if (before) await before(created)
+    if (before) {
+      try {
+        await before(created)
+      } catch (err) {
+        // A folded step that fails keeps the thread for him to retry (no brief is coming from this start): it is owed
+        // none, so a restart does not delete what this call kept.
+        if (!this.closed && this.store.getSession(created.id)) this.oweBrief(created.id, false)
+        throw err
+      }
+    }
     if (this.closed) throw new BootStopped()
     let stored = false
     try {
       await this.send(created.id, text, {
         ...sendOpts,
+        ...(kept ? { ...(kept.gate ? { gate: kept.gate } : {}), owed: true as const } : {}),
         onStored: () => {
+          this.oweBrief(created.id, false)
+          kept?.stored()
           if (this.closed) return
           stored = true
           linkPlanHandoff(this.planFlow(), this.store.getSession(created.id) ?? created)
@@ -3605,10 +4365,53 @@ export class SessionRegistry {
       })
     } catch (err) {
       if (!this.closed && !stored && this.store.getSession(created.id)) await this.delete(created.id).catch(() => {})
+      if (!this.closed && !this.store.getSession(created.id)) this.oweBrief(created.id, false)
       throw err
     }
     if (this.closed) throw new BootStopped()
     return this.get(created.id) ?? created
+  }
+
+  /** A kept far start's owed brief (`SendArgs.owed`) is owed no more: its driver has it, or this process gave it up. */
+  private dropKeptOwed(sessionId: string, text: string): void {
+    const owed = this.store.owedStart(sessionId)
+    if (owed?.kind === 'brief' && owed.state === 'picked' && owed.input.text === text) this.store.putOwedStart(sessionId, null)
+  }
+
+  /** The threads `startWith` made whose first message is not on disk yet, kept across a restart. */
+  private oweBrief(sessionId: string, owed: boolean): void {
+    const list = this.owedBriefs().filter((id) => id !== sessionId)
+    if (owed) list.push(sessionId)
+    this.store.setSetting(OWED_BRIEFS, list.length ? JSON.stringify(list.slice(-500)) : null)
+  }
+
+  private owedBriefs(): string[] {
+    try {
+      const v = JSON.parse(this.store.getSetting(OWED_BRIEFS) ?? '[]') as unknown
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+    } catch {
+      return []
+    }
+  }
+
+  /** At boot: a thread made with its first message whose message never reached disk (the host exited in between) is
+   *  removed, as `startWith` removes one whose send failed; its owner's next read drops it as any deleted thread. */
+  private dropUnbriefed(): void {
+    for (const id of this.owedBriefs()) {
+      // A prototype's build whose brief Looks keeps to send at boot (`finishBuilds`): that brief is on its way, so the
+      // thread is left to it, and owed nothing here.
+      if (this.store.getSetting(`${PENDING_BUILD}${id}`) !== null) this.oweBrief(id, false)
+      // Owed until its row is gone: a boot cut again while the delete stops its tree leaves it for the next boot.
+      else if (this.store.getSession(id) && !this.store.hasUserText(id))
+        void this.delete(id).then(
+          () => {
+            if (!this.closed && !this.store.getSession(id)) this.oweBrief(id, false)
+          },
+          () => {}
+        )
+      // Its brief is on disk, or its row is gone already: owed nothing.
+      else this.oweBrief(id, false)
+    }
   }
 
   /** `session.create`: with a first message, the one-step start. `by` is who sent it: the owner's own first message counts as his words (`ownerSaid`).
@@ -3622,16 +4425,23 @@ export class SessionRegistry {
     const { before, ceiling } = limits
     if (firstMessage && _send) throw new Error('session.create: a first message rides `firstMessage` or `send`, not both')
     if (firstMessage) return this.startWith(spec, firstMessage, { ...(by ? { by } : {}), ceiling, before, ...(attachments?.length ? { attachments } : {}) })
-    const created = await this.create(spec, { ceiling, eager: !before })
+    // A draft whose first message rides the steps (`send`) is owed it from its row's write, as a `startWith` thread is:
+    // a host that exits during the steps removes the empty thread at its next boot. Once the steps ran (the message
+    // stored, or a step's reported failure that keeps the draft for his retry) nothing is owed.
+    const created = await this.create(spec, { ceiling, eager: !before, ...(_send ? { owesBrief: true } : {}) })
     if (!before) return created
-    await before(created)
+    try {
+      await before(created)
+    } finally {
+      if (_send && !this.closed) this.oweBrief(created.id, false)
+    }
     const after = this.get(created.id) ?? created
     // A folded `send` that stored its row owns the boot (admitted or queued as any send); else the create's own eager boot, after the steps.
     if (!this.store.hasUserText(created.id) && this.scheduler.admit(after, { first: true, optIn: this.wantsQueue(after) }) === 'start') void this.handleFor(after.id).catch(() => {})
     return after
   }
 
-  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string } = {}): Promise<SessionMeta> {
+  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string; owesBrief?: boolean } = {}): Promise<SessionMeta> {
     if (raw.id && this.store.getSession(raw.id)) throw new Error(`session id already taken: ${raw.id}`)
     // "New master from this…": pinned, in the old project or the next folder, with the old rules (masterSuccessor.ts).
     const successor = raw.successor ? await successorCreate(this.successorDeps(), SuccessorPickSchema.parse(raw.successor), raw) : null
@@ -3792,9 +4602,14 @@ export class SessionRegistry {
       createdAt: now,
       updatedAt: now
     }
-    if (meta.masterId && !meta.parentId && !(internal.farWork && stamp)) this.assertBatchScope(meta, meta.masterId, !!internal.linkFrom && !stamped?.linkFrom)
+    // A far Work start is its host's to place in a batch, unless the master is here: then this host's rule decides,
+    // before the first send (a Work thread joins only its own job's batch, work/scope.ts batchMayHold).
+    if (meta.masterId && !meta.parentId && !(internal.farWork && stamp && !this.store.getSession(meta.masterId))) this.assertBatchScope(meta, meta.masterId, !!internal.linkFrom && !stamped?.linkFrom)
     if (internal.farWork && stamp) this.farWorkStarted.add(id)
     this.store.insertSession(meta)
+    // Made with its first message (`startWith`): owed it from the row's write, so a host that exits before the brief
+    // is stored, even inside the far join below, removes the thread at its next boot (`dropUnbriefed`).
+    if (internal.owesBrief) this.oweBrief(meta.id, true)
     // The board's add on a host that does not hold the master: its standing rules come with the create, once the
     // create stands, and only where the master's own host has sent none (masterRules.ts seedMirror).
     if (meta.masterId && params.masterRules) this.masterRules.seedMirror(meta.masterId, params.masterRules)
@@ -3807,6 +4622,14 @@ export class SessionRegistry {
     // The account the thread will spend from, shown before its first spawn.
     this.expectAccount(id)
     const created = this.store.getSession(id) ?? meta
+    // A root thread made here for a master on another host joins that master's batch there before its first send,
+    // whatever started it (Auto-start, Start build, app_start_thread, a board join): its starter's owner takes it in.
+    // The starters: the root its membership came through (a subagent's start joins through its root), else who
+    // started it, and the planner whose plan it builds (orchestration.ts `farStarters`).
+    if (created.masterId && !created.parentId && !this.store.getSession(created.masterId)) {
+      const planner = created.planPath ? plannerOf(this.store.listSessions(), created, (x) => this.workspaceIdOf(x)) : null
+      this.joinFarMaster?.(created, farStarters(created, planner?.id, (x) => this.store.getSession(x) ?? null))
+    }
     // Its steps now; its block, its seed and the old master's archive at its first message (successorAtFirst).
     if (successor) successor.started(created)
     if (params.parentId) {
@@ -3840,10 +4663,30 @@ export class SessionRegistry {
     // what the spawn reads (the Mac bridge, a mail chat's narrowing), and
     // a step that dropped an eager boot raced the first send waiting on it
     // (J12: the message went into a harness our own dispose then killed).
+    // The board's add of a thread for a master another host holds (the window sends that master's rules with it; a
+    // thread that host started here comes with none, and is its already): that host takes it in before anything runs,
+    // so its end waits for it, a later edit reaches it and its landing counts there (crossHostAgents.ts joinMaster).
+    // Not taken in (a host out of reach, one from before thread.join), the create is refused and leaves nothing: the
+    // board shows the refusal and he adds it again, never a thread working outside the batch it shows in.
+    if (created.masterId && params.masterRules && !created.parentId && !this.store.getSession(created.masterId)) await this.joinFar(created, created.masterId)
     if (internal.eager !== false && this.scheduler.admit(created, { first: true, optIn: this.wantsQueue(created) }) === 'start') {
       void this.handleFor(created.id).catch(() => {})
     }
     return created
+  }
+
+  /** The master's host asked to take a thread in, waited for FAR_JOIN_WAIT_MS at most; refused or late, the thread is deleted and the create throws. */
+  private async joinFar(created: SessionMeta, masterId: string): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const answer = await Promise.race([
+      joinFarMaster(created, masterId).catch(() => ({ joined: false }) as { joined: boolean; why?: string }),
+      new Promise<{ joined: boolean; why?: string }>((resolve) => (timer = setTimeout(() => resolve({ joined: false }), FAR_JOIN_WAIT_MS)))
+    ]).finally(() => clearTimeout(timer))
+    if (answer.joined) return
+    await this.delete(created.id).catch(() => {})
+    // The master's host's own reason when it gave one; else it was out of reach, or an older Docket.
+    const why = answer.why ?? 'out of reach, or an older Docket there'
+    throw new Error(`the master's host did not take this thread into its batch (${why}); nothing was started${answer.why ? '' : ', add it again'}`)
   }
 
   /** Point a thread at the run settings a send or a continue asks for.
@@ -3852,6 +4695,14 @@ export class SessionRegistry {
    *  than handing the harness a model it will reject. Returns the updated
    *  row and, on a provider switch, the transcript handoff the first
    *  message to the new harness must carry. */
+  /** Why a message's run settings are refused, before anything is changed: a Work thread never switches to a harness
+   *  with no fence, nor does a marked code thread (fencedSession, docs/agents/workspace-links.md). */
+  private runSettingsRefusal(meta: SessionMeta, opts?: RunSettings): string | null {
+    if (!fencedSession(meta)) return null
+    const provider = opts?.model ? resolveModel(opts?.provider ?? meta.provider, opts.model).provider : (opts?.provider ?? meta.provider)
+    return workProviderRefusal(provider)
+  }
+
   private async applyRunSettings(
     sessionId: string,
     meta: SessionMeta,
@@ -3860,9 +4711,7 @@ export class SessionRegistry {
     const routed = opts?.model
       ? resolveModel(opts?.provider ?? meta.provider, opts.model)
       : { provider: opts?.provider ?? meta.provider, model: undefined }
-    // A Work thread never switches to a harness with no fence.
-    // Nor does a marked code thread (fencedSession, docs/agents/workspace-links.md).
-    const unfenced = fencedSession(meta) ? workProviderRefusal(routed.provider) : null
+    const unfenced = this.runSettingsRefusal(meta, opts)
     if (unfenced) throw new WorkRefused(unfenced)
     const provider = routed.provider
     const reasoning = opts?.reasoning ?? meta.reasoning
@@ -3914,55 +4763,107 @@ export class SessionRegistry {
     return { meta, handoff }
   }
 
-  async send(
+  /** One message into a thread (sendTurn). A /compact typed straight takes the one-compaction claim at admission, as
+   *  the Compact press and the queue do: one sent while another boots, runs or waits is that one, never a second. A
+   *  claim the send did not use (it queued, or nothing went) is let go; one the queue released is its own. */
+  async send(sessionId: string, text: string, opts?: SendArgs): Promise<SendOutcome> {
+    // Input behind a start the scheduler owes waits behind it, a /compact too, before any compaction is claimed.
+    if (!opts?.still && this.heldBehindOwed(sessionId, text, opts)) return 'queued'
+    const command = !opts?.forward && isCompactCommand(text)
+    const waiting = this.queues.get(sessionId)?.some(isQueuedCommand) ?? false
+    // Words wait behind a compaction, admitted or waiting in the queue, from any door (his pane, another pane, the
+    // phone, a forward, a master's message): the queue lets them go after it. Its own released items pass.
+    if (!command && !opts?.echoed && !opts?.released && (this.compactions.has(sessionId) || waiting)) {
+      const { onStored: _stored, owed: _owed, ...kept } = opts ?? {}
+      this.queueAdd(sessionId, text, kept)
+      return 'queued'
+    }
+    if (!command || opts?.echoed || opts?.released) {
+      if (!opts?.owed) return this.sendTurn(sessionId, text, opts)
+      // An owed brief that did not reach its driver in this process (a harness that failed, a queue that held it) is
+      // owed no more: only a host that stops keeps it for the boot.
+      try {
+        return await this.sendTurn(sessionId, text, opts)
+      } finally {
+        if (!this.closed) this.dropKeptOwed(sessionId, text)
+      }
+    }
+    if (this.compactions.has(sessionId)) return 'sent'
+    // The one waiting is this one: it waits still (a thread at rest lets it go now).
+    if (waiting) {
+      this.drainIfSettled(sessionId, false)
+      return 'queued'
+    }
+    // Into a live turn it waits in the queue (sendTurn), and the queued item is its claim.
+    if (PHASE_STATUSES.has(this.store.getSession(sessionId)?.status ?? 'idle')) return this.sendTurn(sessionId, text, opts)
+    this.compactions.add(sessionId)
+    const outcome = await this.sendTurn(sessionId, text, opts).catch((err: unknown) => {
+      this.compactions.delete(sessionId)
+      this.drainIfSettled(sessionId, false)
+      throw err
+    })
+    if (outcome !== 'sent') this.compactions.delete(sessionId)
+    // A compaction that never began lets go of what waited behind it (one put back in the queue waits its own turn).
+    if (outcome === 'failed') this.drainIfSettled(sessionId, false)
+    return outcome
+  }
+
+  private async sendTurn(
     sessionId: string,
     text: string,
-    opts?: RunSettings & {
-      attachments?: Attachment[]
-      newPass?: boolean
-      echoed?: QueuedSendOpts['echoed']
-      /** `false`: the spawner opted this thread out of the project preamble */
-      preamble?: boolean
-      /** The standing rules another host sent with a subagent it spawned here, whose master this host cannot name (masterRules.ts blockFor) */
-      standing?: EffectiveRules
-      /** A person's steer: the user row carries the id, the driver is told it */
-      steerId?: string
-      /** Into the live turn (Send now on a queued item): wrapped as a steer */
-      steer?: boolean
-      /** Sent as a question (the composer's Ask): wrapped as one */
-      ask?: boolean
-      /** startWith's hook: the first message's user row is on disk */
-      onStored?: () => void
-      /** Queue item's existing insertion time. */
-      ts?: number
-      /** Who wrote the message; the user row carries it. Absent: the app. */
-      by?: UserTextBy
-    }
-  ): Promise<void> {
+    opts?: SendArgs
+  ): Promise<SendOutcome> {
     // The hook is startWith's alone: never on a queued item or a retry.
-    if (this.closed) return
-    const { onStored, ts: queuedAt, ask: marked, ...rest } = opts ?? {}
+    if (this.closed) return 'failed'
+    const { onStored, gate, owed, ts: queuedAt, ask: marked, still: kickoff, cause: standDownCause, ...rest } = opts ?? {}
     // A question starts nothing: it opens no pass, whatever button sent it.
     opts = asksQuestion(text, marked) ? { ...rest, ask: true, newPass: false } : rest
+    // A message off the queue keeps when he submitted it, on its row: what was sent after what (looks.ts heard).
+    if (queuedAt !== undefined) opts = { ...opts, submittedAt: queuedAt }
     let meta = this.store.getSession(sessionId)
     if (!meta) throw new Error(`unknown session: ${sessionId}`)
     this.assertNotMoving(sessionId)
+    // While the scheduler owes this thread its start, every other input waits behind it as a plain queued message: no
+    // row until it goes, saved apart from the record across a restart (`saved_queues`). The owed start goes first.
+    if (!kickoff && this.owesStart(sessionId)) {
+      this.queueAdd(sessionId, text, opts as QueuedSendOpts)
+      return 'queued'
+    }
     // Someone wrote to it: its next settle is theirs to hear, watching or not (quietWatchSettle).
     if (turnByOf(opts.by) !== 'app') this.writtenSince.set(sessionId, true)
-    // He is here: the night's count of host resumes starts over for this tree.
-    if (opts.by && writtenByOwner(opts.by)) this.resumer.heard(this.rootSessionOf(sessionId))
     // A thread that may not run at all (a mail chat whose Mail did not load) refuses the message, nothing stored.
     const refused = this.turnRefusalOf?.(sessionId)
     if (refused) throw new Error(refused)
+    // Nor one whose run settings the thread's fence refuses: asked here, before his word changes anything.
+    const fence = this.runSettingsRefusal(meta, opts)
+    if (fence) throw new WorkRefused(fence)
+    // A nudge on another model booting or preparing for this thread, its claim still standing: his word that names no
+    // model takes that model, read before his word ends the claim (M1).
+    const lent = opts.model === undefined ? this.lent.get(sessionId) : undefined
+    const lend = lent?.still() ? lent.model : null
+    // A word from anyone but the app is a new turn: a resume's claim on the stop it answered ends here (`wordsOf`).
+    if (turnByOf(opts.by) !== 'app') this.words.set(sessionId, this.wordsOf(sessionId) + 1)
+    // He is here, and the message is taken: the night's count of host resumes starts over for this thread and what is
+    // under it, and its own stop is his now, so a host resume claimed before this send sends nothing after it.
+    if (opts.by && writtenByOwner(opts.by)) {
+      this.resumer.heard(sessionId)
+      this.resumer.halted([sessionId])
+    }
     // His message into a thread that waits on a question answers the card (answerByMessage). With files it goes
     // into the turn as a steer, and the card is answered with a pointer once the harness has it.
     // The turn this message is sent into, read before anything is awaited: a steer that lands in a later one is that turn's own.
     const enteredTurn = this.steerEra.get(sessionId)
     // And the harness that turn runs on: a message a replacement takes is its own opening one.
     const heldAtEntry = this.handles.get(sessionId)
+    // A /compact into a live turn waits for its end as the command, however it came (a window that took the thread
+    // for idle sends it straight): never words inside the turn, and never the answer to a card the turn waits on.
+    if (!opts.echoed && !opts.forward && isCompactCommand(text) && (meta.status === 'running' || meta.status === 'starting' || meta.status === 'waiting')) {
+      this.queueAdd(sessionId, text, opts)
+      return 'queued'
+    }
     if (!opts.echoed) {
-      const card = this.answerByMessage(sessionId, text, { by: opts.by, steerId: opts.steerId, files: !!opts.attachments?.length, ask: opts.ask, provider: opts.provider, model: opts.model })
-      if (card === 'answered') return
+      const card = this.answerByMessage(sessionId, text, { by: opts.by, steerId: opts.steerId, files: !!opts.attachments?.length, ask: opts.ask, order: opts.order, provider: opts.provider, model: opts.model, forward: opts.forward, submittedAt: opts.submittedAt })
+      if (card === 'answered') return 'sent'
       if (card === 'steer') opts = { ...opts, steer: true, steerId: opts.steerId ?? randomUUID() }
     }
     // The queue item's insertion time follows the send when the scheduler releases it.
@@ -3987,11 +4888,12 @@ export class SessionRegistry {
         // A successor's first message held here carries its seed and block as any first message does.
         const successor = this.takeSuccessor(sessionId)
         const held = successor?.seed ? { ...opts, attachments: [...(opts?.attachments ?? []), successor.seed] } : opts
+        gate?.()
         this.storeUserRow(sessionId, meta, text, this.firstStamp(meta, text, { ...held, ...(successor ? { successor: successor.block } : {}) }), held, onStored)
-        this.archiveFollowed(successor)
+        this.archiveFollowed(sessionId, successor)
         this.queueAdd(sessionId, text, { ...held, echoed: { first: true } })
       } else this.queueAdd(sessionId, text, opts)
-      return
+      return 'queued'
     }
     // A real message starts a fresh turn — the error taint belongs to the
     // one that died. (The pass's own handle.send bypasses this method.)
@@ -3999,14 +4901,14 @@ export class SessionRegistry {
     // A message moves a held thread on (a cap hold, a stop the host held reports for): the reports parked meanwhile ride ahead of it.
     const held = this.resumer.holds(sessionId)
     // So do reports parked without a wake (a quiet watch settle): this message is the wake they ride.
-    if (this.releaseCapHold(sessionId) || held || this.pendingReports.get(sessionId)?.some((r) => r.held)) this.carryReports(sessionId)
-    // A completed plan that takes input again is open until plan_complete
-    // is called anew (one whose build started keeps its mark). A question
-    // changes no plan, so it leaves the plan complete.
-    if (!opts?.ask) reopenPlan(this.planFlow(), meta)
+    // The watchdog's retry, sent as it was handed, carries none: they stay on the list for the settle after it.
+    const carry = this.releaseCapHold(sessionId) || held || this.pendingReports.get(sessionId)?.some((r) => r.held)
+    if (carry && !opts?.prepared) this.carryReports(sessionId)
+    // A completed plan stays complete through a message: it opens again only when a turn changes it (reopenIfPlanEdited).
     meta = this.store.getSession(sessionId) ?? meta
-    // Zeron unarchive-on-send: a message into an archived thread revives it.
+    // Zeron unarchive-on-send: a message into an archived thread revives it, and its cancelled start with it.
     if (meta.archived) {
+      this.reviveOwed(sessionId)
       const next = this.store.updateSession(sessionId, { archived: false })
       if (next) {
         meta = next
@@ -4019,7 +4921,7 @@ export class SessionRegistry {
     // a codex thread routes to the goal RPCs instead of a turn (claude
     // runs /goal natively — it passes through as a normal message). The
     // typed text is not logged; the harness's goal event is the record.
-    if (meta.provider === 'codex') {
+    if (meta.provider === 'codex' && !opts.forward) {
       const goalCmd = /^\/goal(?:\s+([\s\S]+))?$/.exec(text.trim())
       if (goalCmd) {
         const condition = goalCmd[1]?.trim()
@@ -4029,22 +4931,27 @@ export class SessionRegistry {
           await this.clearGoal(sessionId)
         }
         this.spans.drop(sessionId)
-        return
+        return 'sent'
       }
     }
     const switched = await this.applyRunSettings(sessionId, meta, opts)
-    if (this.closed) return
+    if (this.closed) return 'failed'
     meta = switched.meta
+    // His turn goes on the harness the nudge booted: its model is the turn's, written below with his row, in one step.
+    const taken = lend && meta.model !== lend ? { model: lend, from: meta.model } : null
+    if (taken) meta = { ...meta, model: taken.model }
     const handoff = switched.handoff || this.lostNativeHandoff(meta)
     // A thread whose model, effort, pin or account moved since its harness
     // spawned (a tune on a watching thread, a failover) boots fresh for this
     // turn; a steer into a live turn keeps its stream.
     const at = this.store.getSession(sessionId)?.status
-    if (at !== 'running' && at !== 'starting' && at !== 'waiting') await this.rebootIfStale(sessionId)
-    if (this.closed) return
+    if (at !== 'running' && at !== 'starting' && at !== 'waiting') await this.rebootIfStale(sessionId, taken?.model)
+    if (this.closed) return 'failed'
     // The visible transcript carries only what the user typed; thread-type
     // preambles ride along on the first message, provider-agnostic.
-    const first = opts?.echoed ? opts.echoed.first : !this.store.hasUserText(sessionId)
+    const firstOwed = !isCompactCommand(text) && this.store.owesFirst(sessionId)
+    const first = opts?.echoed ? opts.echoed.first : (opts?.first ?? (firstOwed || !this.store.hasUserText(sessionId)))
+    if (first && firstOwed) this.store.setOwesFirst(sessionId, false)
     // A successor master's first message: the old master's digest rides as a file and its block closes the stamp
     // (masterSuccessor.ts); a retry of a queued one carries both already.
     const successor = first && !opts?.echoed ? this.takeSuccessor(sessionId) : null
@@ -4063,9 +4970,27 @@ export class SessionRegistry {
     // so busySince anchors to the send and the header chip goes live at
     // once. A message that waited minutes here once sat behind a slow
     // checkpoint status on the store's per-session chain.
-    if (!opts?.echoed) this.storeUserRow(sessionId, meta, text, first ? stamp : undefined, opts, onStored)
+    // The model his turn took and his row reach disk together: nothing is awaited between the two writes.
+    if (!opts?.echoed) gate?.()
+    if (taken) {
+      const next = this.store.updateSession(sessionId, { model: taken.model })
+      if (next) {
+        meta = next
+        this.notifyMeta(next)
+      }
+    }
+    // A kept far start's first message owes its driver the brief from this write on (`owed`): its record goes in the
+    // row's own transaction (both on disk or neither), and goes again as the driver is handed it (`deliver`).
+    // A board order's row carries a receipt id of its own, never handed to the driver: a silence says it not delivered.
+    // Every echo of the send keeps it (a start the scheduler holds, a send put back), so the row is the one stamped.
+    const receiptId = opts?.receiptId ?? (opts?.order && !opts.steerId && !opts.echoed ? randomUUID() : undefined)
+    const echo = (): QueuedSendOpts => ({ ...opts, ...(receiptId ? { receiptId } : {}), echoed: { first } })
+    const owedRecord = owed && first && !opts?.echoed ? { kind: 'brief' as const, input: { text, opts: { ...echo(), ts: Date.now() } }, state: 'picked' as const } : null
+    const within = owedRecord ? (): void => this.store.putOwedStart(sessionId, owedRecord) : undefined
+    if (!opts?.echoed) this.storeUserRow(sessionId, meta, text, first ? stamp : undefined, receiptId ? { ...opts, steerId: receiptId } : opts, onStored, within)
+    if (taken) this.store.flushEvents()
     // The old master is archived once its successor's first message is on record, when its batch has closed.
-    this.archiveFollowed(successor)
+    this.archiveFollowed(sessionId, successor)
     // The queue (scheduler.ts) holds a send here for two reasons: a first
     // message on a thread that opted in (`queue: true`, or a master's
     // child) whose `after` sibling has not settled, and the running cap
@@ -4079,10 +5004,14 @@ export class SessionRegistry {
       this.spans.drop(sessionId)
       this.queueOptIn.delete(sessionId)
       this.append(sessionId, { type: 'status', status: 'queued' })
-      this.queueAdd(sessionId, text, { ...opts, echoed: { first } }, true)
+      // The start the scheduler owes it, one record on disk: this message, unless it owes one already (then this one
+      // waits behind it in the queue, a follow-up).
+      this.store.putOwedStart(sessionId, { kind: 'brief', input: { text, opts: { ...echo(), ts: Date.now() } }, state: 'waiting' })
+      // What waits behind it is kept with it from this write on.
+      this.notifyQueue(sessionId)
       if (opts?.steerId) this.stampSteer(sessionId, opts.steerId, 'queued')
       this.scheduler.schedule()
-      return
+      return 'queued'
     }
     this.queueOptIn.delete(sessionId)
     // A steer into a live turn keeps its running status; everything else
@@ -4101,7 +5030,35 @@ export class SessionRegistry {
       this.preconnectFor(meta)
     } else if (by === 'person') this.turnBy.set(sessionId, 'person')
     void this.armBaseline(sessionId)
-    const retry: QueuedSendOpts = { ...opts, echoed: { first } }
+    const retry: QueuedSendOpts = echo()
+    // A queued kickoff his Pause or Stop overtook (the driver stood it down at its dispatch, or its boot failed after):
+    // nothing reached the harness, and `startQueued` settles it (`cancelledStart`), whichever word it was.
+    const stoodDown = (): SendOutcome => {
+      this.spans.drop(sessionId)
+      if (steerId) this.stampSteer(sessionId, steerId, 'failed', { reason: 'the thread was stopped before its harness took the message' })
+      if (retryStill) {
+        // The watchdog's retry his Stop ended: the turn it would have opened is settled here, its row kept, the reports
+        // it carried owed again, and what waits behind it goes through the one release once this send lets go.
+        this.parkReports(sessionId, this.takeRetryReports(sessionId))
+        if (isWorking(this.row(sessionId)?.status)) this.append(sessionId, { type: 'status', status: 'idle' })
+        setTimeout(() => {
+          if (!this.closed) this.releaseHeld(this.rootSessionOf(sessionId))
+        }, 0)
+      }
+      return 'failed'
+    }
+    // The watchdog's retry goes only while no Stop or Pause of his has come since it was queued: read after the old
+    // harness's teardown and the boot, and by the driver at its dispatch (SendOpts.still).
+    const haltsAt = opts?.haltsAt
+    const retryStill =
+      haltsAt === undefined ? undefined : (): boolean => !this.closed && this.haltsOf(sessionId) === haltsAt && !this.isTreePaused(sessionId)
+    // A board order the harness may have taken ends at its own row's receipt (its steer id, else its receipt id): sent,
+    // moving an old Queued on, never over a received echo or his Stop's verdict. Nothing puts it back.
+    const uncertain = (): SendOutcome => {
+      this.spans.drop(sessionId)
+      this.stampUncertain(sessionId, steerId ?? receiptId)
+      return 'sent'
+    }
     let handle: DriverHandle
     const hadHandle = this.handles.has(sessionId)
     const steerId = opts?.steerId
@@ -4111,23 +5068,33 @@ export class SessionRegistry {
       this.spans.handleWait(sessionId, performance.now() - handleAt)
     } catch (err) {
       this.spans.drop(sessionId)
-      if (this.closed) return
+      if (this.closed) return 'failed'
       // The person stopped the thread while it booted: the rows are written
       // and the message stays on the transcript, undelivered.
       if (err instanceof BootStopped) {
+        // The watchdog's retry his Stop ended during the replacement's boot: the one exit for a retry he stopped.
+        if (retryStill) return stoodDown()
         if (steerId) this.stampSteer(sessionId, steerId, 'failed', { reason: 'the thread was stopped before its harness started' })
-        return
+        return 'failed'
       }
       if (steerId) this.stampSteer(sessionId, steerId, 'failed', { reason: `the harness did not start: ${err instanceof Error ? err.message : String(err)}` })
+      // The boot it took the model of failed: the row is on the model it had again, the reason on it, his text kept.
+      if (taken && this.row(sessionId)?.model === taken.model) {
+        const next = this.store.updateSession(sessionId, { model: taken.from })
+        if (next) this.notifyMeta(next)
+      }
+      // A kickoff his Pause or Stop overtook while it booted stands down as at its dispatch: its owed start decides.
+      if (standDownCause?.()) return stoodDown()
       // The harness never started — a missing binary, a logged-out CLI.
       // handleFor has already put the reason on the transcript; hold the
       // message at the front of the queue instead of dropping it, so once
       // the cause is fixed the thread runs what the user actually asked for
       // rather than an empty continue.
       this.queueAdd(sessionId, text, retry, true)
-      return
+      return 'queued'
     }
-    if (this.closed) return
+    if (this.closed) return 'failed'
+    if (retryStill && !retryStill()) return stoodDown()
     // A handle booted for this send said `warm` or `cold` itself. One already
     // up is `live`, except on the first send after its boot: an eager create
     // or a focus boot spawned it ahead of the send, and how it came up
@@ -4150,22 +5117,25 @@ export class SessionRegistry {
         // Goal support is optional; the kickoff still proceeds.
       }
     }
-    if (this.closed) return
+    if (this.closed) return 'failed'
     // What the harness reads of the person's words: a steer in its tag, a question in its own (notesPrompts.ts).
     // A thread's words to this one (its master's, its parent's) go in a tag that says whose they are (threadWord.ts);
     // a first message is the brief itself and needs none.
     const from = first ? null : this.wordFrom(meta, opts?.by)
-    const said = opts?.steer
-      ? wrapSteer(text, opts.ask)
-      : opts?.ask
-        ? wrapAsk(text)
-        : from
-          ? wrapThreadWord(text, from, status === 'running' || status === 'starting' || status === 'waiting')
-          : text
+    // A thread's word is read as its writer's before anything else: Send now on a queued master's message is its order, not his steer.
+    const said = from
+      ? wrapThreadWord(text, from, status === 'running' || status === 'starting' || status === 'waiting')
+      : opts?.steer
+        ? wrapSteer(text, opts.ask)
+        : opts?.ask
+          ? wrapAsk(text)
+          : opts?.forward
+            ? forwardForHarness(text)
+            : text
     // A kickoff that waited in the queue is sent with the block it was stamped with. Its master's rules
     // may have changed since: what changed is read after that block and before the task, never ahead of it.
-    const since = first && stamp ? this.masterRules.sinceStamp(sessionId) : ''
-    const opening = stamp && since ? { ...stamp, text: `${stamp.text}\n\n${since}` } : stamp
+    const since = first && stamp ? this.masterRules.sinceStamp(sessionId) : null
+    const opening = stamp && since?.line ? { ...stamp, text: `${stamp.text}\n\n${since.line}` } : stamp
     let out = opening ? (sessionScopeOf(meta) === 'work' ? composeWorkPreambled(opening, said) : composePreambled(opening, said)) : said
     // A retyped thread re-instructs on its next message: the new type's
     // preamble rides along once, prefaced so the model knows it replaces
@@ -4244,13 +5214,25 @@ export class SessionRegistry {
     // those leave the disk once this message is delivered, and go back on the list when it is not.
     let delivered = false
     let carried: AgentReport[] = []
-    const command = isCompactCommand(text)
+    // The news the held lines carry, marked read once this send is delivered.
+    let newsHeard = (): void => {}
+    // This send until its harness answers it: the watchdog may claim it (recoverSilence).
+    const flight: InFlightSend = { claimed: false }
+    // A compaction sent straight holds the claim send() took for it (its settle clears it); one the queue released, the drain's.
+    const command = !opts?.forward && isCompactCommand(text)
     try {
+      // The stamp's change is held from here: this try's end tells its receipt (sentReports, parkReports).
+      since?.take()
       // /compact is the command alone: the held lines (and the reports they carry) wait for the turn after it.
-      const lead = first && !command ? await this.firstNoticeOf(sessionId) : null
-      const notices = command ? '' : [lead, this.takeNotices(sessionId)].filter(Boolean).join('\n\n')
+      // A watchdog's retry goes as it was handed (`prepared`): its held lines are in it already.
+      const lead = first && !command && !opts?.prepared ? await this.firstNoticeOf(sessionId) : null
+      const held = command || opts?.prepared ? null : this.takeNotices(sessionId)
+      if (held) newsHeard = held.heard
+      const notices = command ? '' : [lead, held?.text].filter(Boolean).join('\n\n')
       if (notices) out = `${notices}\n\n${out}`
-      if (!command) carried = this.takeCarried(sessionId)
+      if (!command && !opts?.prepared) carried = this.takeCarried(sessionId)
+      // The watchdog's retry carries the reports its input holds (recoverSilence): delivered with it, or owed again.
+      else if (opts?.prepared) carried = this.takeRetryReports(sessionId)
       // Thread references (M9): each referenced thread becomes a fresh local
       // digest file; the @thread:<id> token is rewritten to its path (every
       // harness follows @path). Projectless sessions get the digest inline.
@@ -4280,7 +5262,7 @@ export class SessionRegistry {
       for (const ref of threadRefs) {
         const tokens = [`@thread:${ref.sessionId}`, ...(ref.environmentId ? [`@thread:${ref.environmentId}:${ref.sessionId}`] : [])]
         const foreign = (await foreignReads.get(ref)) ?? null
-        if (this.closed) return
+        if (this.closed) return 'failed'
         if (foreign) {
           out = await foreignReference(out, tokens, ref.name, foreign, here?.cwd ?? null)
           continue
@@ -4321,40 +5303,82 @@ export class SessionRegistry {
       // A message into a live turn is in it only if the harness says so and the turn is still the one it was sent into.
       const midTurn = status === 'running' || status === 'waiting'
       let inTurn = midTurn && handle === heldAtEntry
-      const steer = steerId ? { steerId, notInTurn: () => (inTurn = false) } : undefined
+      // What counts as told once the harness took it (held lines, reports, a master's news): the send returns only then.
+      const receipt = !!notices || carried.length > 0 || !!opts?.receipt
+      const steer =
+        steerId || opts?.forward || receipt || kickoff || retryStill || opts?.order
+          ? { ...(steerId ? { steerId, notInTurn: () => (inTurn = false) } : {}), ...(opts?.forward ? { literal: true } : {}), ...(receipt ? { receipt: true } : {}), ...((kickoff ?? retryStill) ? { still: kickoff ?? retryStill } : {}), ...(opts?.order ? { order: true } : {}) }
+          : undefined
       this.spans.handoff(sessionId, !!this.limits && (meta.provider === 'claude' || meta.provider === 'codex'))
       // /compact runs as the command: Claude's CLI reads it leading the
       // message, with any instructions after it; Codex is asked to compact
       // (it takes no instructions). Muse's compaction opens no turn to settle,
       // so it keeps the words as before.
       if (command) out = text.trim()
-      const deliver = (h: DriverHandle): Promise<void> =>
-        command && meta.provider === 'codex' && h.compact ? h.compact() : h.send(out, sendAttachments, steer)
+      // The watchdog's retry is the input the silent turn was handed, as it was prepared.
+      if (opts?.prepared) out = text
+      // What the watchdog sends again if the turn this send opens comes back silent: the input as handed, kept by the
+      // driver only when this send arms its timer (a send into an open turn never touches it).
+      const silenceRecord = (): SilenceRetry => ({
+        kind: 'message',
+        text: out,
+        retried: !!opts?.silenceRetry,
+        ...(opts?.attachments?.length ? { attachments: opts.attachments } : {}),
+        ...(opts?.ask ? { ask: true } : {}),
+        ...(opts?.forward ? { forward: true } : {}),
+        ...(opts?.by ? { by: opts.by } : {}),
+        ...(opts?.order ? { order: true } : {}),
+        ...((steerId ?? receiptId) ? { steerId: steerId ?? receiptId } : {}),
+        ...(carried.length ? { reports: carried } : {})
+      })
+      const deliver = (h: DriverHandle): Promise<void> => {
+        // The driver has the owed brief from here: nothing is owed at a boot.
+        if (owedRecord) this.dropKeptOwed(sessionId, text)
+        if (command && meta.provider === 'codex' && h.compact) return h.compact(kickoff ? { still: kickoff } : undefined)
+        flight.record = silenceRecord()
+        this.inFlightOf(sessionId).add(flight)
+        return h.send(out, sendAttachments, { ...steer, retry: flight.record })
+      }
       // Kept before the harness has it: a Stop while the send is in flight finds it.
-      if (steerId && !this.steerWords.has(steerId)) this.steerWords.set(steerId, { sessionId, text, by: opts?.by ?? APP_WROTE, ...(opts?.attachments?.length ? { attachments: opts.attachments } : {}) })
+      if (steerId && !this.steerWords.has(steerId))
+        this.steerWords.set(steerId, { sessionId, text, by: opts?.by ?? APP_WROTE, ...(opts?.attachments?.length ? { attachments: opts.attachments } : {}), ...(opts?.ask ? { ask: true } : {}), ...(opts?.forward ? { forward: true } : {}), ...(opts?.order ? { order: true } : {}), ...(opts?.orderId ? { orderId: opts.orderId } : {}) })
       try {
         await deliver(handle)
         delivered = true
-        if (this.closed) return
+        if (this.closed) return 'sent'
         this.spans.mark(sessionId, 'delivered')
         inTurn = inTurn && this.steerEra.get(sessionId) === enteredTurn && !this.isTreePaused(sessionId)
         // A steer that did not enter the live turn it was meant for (it opened a turn, missed one, he paused the
         // thread, or its harness was replaced) is read at a turn's first output, and no question is its to settle.
-        if (steerId) this.stampSteer(sessionId, steerId, 'sent', { fallback: !handle.confirmsSteers || !inTurn })
+        if (steerId) this.stampSteer(sessionId, steerId, 'sent', { fallback: !handle.confirmsSteers || !inTurn, carried: !!handle.carriesSteers && inTurn })
         // His message is in the open turn: a question card open over it would hold it unread.
         if (steerId && inTurn && this.hisSteers.has(steerId)) this.pointOpenCards(sessionId, steerId)
         // A message into a live turn is a steer: a wait_for_agent in flight
         // there returns on it (orchestration.ts), whoever sent it.
-        if (status === 'running' || status === 'starting' || status === 'waiting') this.resolveSteerWaiters(sessionId, text, opts?.ask, from?.kind)
+        if (status === 'running' || status === 'starting' || status === 'waiting') this.resolveSteerWaiters(sessionId, text, opts?.ask, from, !!opts?.order)
       } catch (err) {
-        if (this.closed) return
+        if (this.closed) return 'failed'
+        // The watchdog took this send over before closing its harness: the rejection is that close's, and the retry it
+        // queued (or its give-up) is the send's outcome. Nothing goes back on the queue, and the drain this send held
+        // lets the retry go.
+        if (flight.claimed) {
+          this.spans.drop(sessionId)
+          setTimeout(() => {
+            if (!this.closed) this.drainIfSettled(sessionId, false)
+          }, 0)
+          return 'sent'
+        }
+        // A board order the harness may have taken (a lost reply, a closed connection) ends at its receipt: never put back
+        // on the queue, never handed to a fresh harness. Only a definite refusal moves it on.
+        if (opts?.order && err instanceof SteerUncertain) return uncertain()
+        if (err instanceof SendStoodDown) return stoodDown()
         // A steer at a provider that can't take mid-turn input (cursor's
         // process-per-turn) front-queues instead of erroring the composer.
         if (err instanceof Error && err.message.includes('still running')) {
           this.spans.drop(sessionId)
           this.queueAdd(sessionId, text, retry, true)
           if (steerId) this.stampSteer(sessionId, steerId, 'queued')
-          return
+          return 'queued'
         }
         // The handle's harness is gone (watchdog recovery, stream death) —
         // boot a fresh one and deliver there; resume keeps the conversation.
@@ -4367,25 +5391,36 @@ export class SessionRegistry {
           if (!fresh) {
             this.spans.drop(sessionId)
             if (steerId) this.stampSteer(sessionId, steerId, 'failed', { reason: 'the thread was stopped before its harness started' })
-            return
+            return 'failed'
           }
-          await deliver(fresh)
+          try {
+            await deliver(fresh)
+          } catch (error) {
+            if (error instanceof SendStoodDown) return stoodDown()
+            // The replacement's handoff is the order's one route as the first was: an uncertain reply ends it there too.
+            if (opts?.order && error instanceof SteerUncertain) return uncertain()
+            throw error
+          }
           delivered = true
-          if (this.closed) return
+          if (this.closed) return 'sent'
           this.spans.mark(sessionId, 'delivered')
           // A fresh harness's own opening message: read at its first output, and no question is its to settle.
           if (steerId) this.stampSteer(sessionId, steerId, 'sent', { fallback: true })
-          return
+          return 'sent'
         }
         this.spans.drop(sessionId)
         throw err
       }
     } finally {
-      if (!this.closed) {
-        if (delivered) this.sentReports(sessionId, carried)
-        else this.parkReports(sessionId, carried)
-      }
+      this.inFlightDone(sessionId, flight)
+      // Reports the harness took leave the disk even when the registry closes meanwhile: a restart must not send them twice.
+      // A send the watchdog took over leaves its reports to the watchdog (recoverSilence).
+      if (delivered) {
+        this.sentReports(sessionId, carried)
+        newsHeard()
+      } else if (!this.closed && !flight.claimed) this.parkReports(sessionId, carried)
     }
+    return 'sent'
   }
 
   /** The project preamble a thread's first message carries (projectPreamble.ts); a Work thread's opens with the Work preamble, whatever else applies. */
@@ -4411,10 +5446,47 @@ export class SessionRegistry {
 
   /** The old master archived once its successor's first message is on record, when its batch has closed; one that
    *  started its own successor is archived when the turn that asked ends (HANDOVER_PREFIX, the status hook). */
-  private archiveFollowed(successor: ReturnType<typeof successorAtFirst>): void {
-    const id = successor?.archive
-    if (id) void this.setArchived(id, true).catch((err: unknown) => console.error(`[successor] archive of ${id} failed:`, err))
-    if (successor?.handover) this.store.setSetting(HANDOVER_PREFIX + successor.handover, '1')
+  private archiveFollowed(sessionId: string, successor: ReturnType<typeof successorAtFirst>): void {
+    if (!successor) return
+    // On record with the first row: the pick is spent, and the archive is kept until it ran (boot finishes a cut one).
+    successorStored(this.successorDeps(), sessionId, successor)
+    const id = successor.archive
+    if (id) this.archiveOld(id)
+  }
+
+  private archiveOld(id: string): void {
+    void this.setArchived(id, true).then(
+      () => this.store.setSetting(ARCHIVE_PREFIX + id, null),
+      (err: unknown) => console.error(`[successor] archive of ${id} failed:`, err)
+    )
+  }
+
+  /** Boot: an old master whose archive a restart cut is archived now, if its batch may still close; else it stays. */
+  finishFollowedArchives(): void {
+    // A pick whose first row reached the disk just before the restart: spent now, its archive owed.
+    for (const key of this.store.settingsWithPrefix(SUCCESSOR_PREFIX).keys()) {
+      const id = key.slice(SUCCESSOR_PREFIX.length)
+      if (!this.store.hasUserText(id)) continue
+      const taken = successorAtFirst(this.successorDeps(), id)
+      if (taken) successorStored(this.successorDeps(), id, taken)
+      else this.store.setSetting(key, null)
+    }
+    // A master that handed over and was at rest when the host went down is archived as its settle would have; one
+    // with work again keeps the mark for the settle that ends it.
+    for (const [key, successorId] of this.store.settingsWithPrefix(HANDOVER_PREFIX)) {
+      const id = key.slice(HANDOVER_PREFIX.length)
+      const old = this.store.getSession(id)
+      if (!old || old.archived) this.store.setSetting(key, null)
+      else if (old.status === 'idle' && successorArchiveDue(this.successorDeps(), id)) {
+        this.store.setSetting(ARCHIVE_PREFIX + id, successorId)
+        this.store.setSetting(key, null)
+      }
+    }
+    for (const key of this.store.settingsWithPrefix(ARCHIVE_PREFIX).keys()) {
+      const id = key.slice(ARCHIVE_PREFIX.length)
+      if (successorArchiveDue(this.successorDeps(), id)) this.archiveOld(id)
+      else this.store.setSetting(key, null)
+    }
   }
 
   /** What "New master from this…" reads and writes (masterSuccessor.ts). */
@@ -4429,7 +5501,8 @@ export class SessionRegistry {
         return b ? { rules: b.rules(id), stated: b.stated(id) } : null
       },
       setBatchRules: (id, rules) => void batches()?.setRules(id, rules, 'person'),
-      batchOpen: (id) => batches()?.open(id) ?? false,
+      // A red end step is unfinished: the failed gate stays in view under its master.
+      batchOpen: (id) => batches()?.unfinished(id) ?? false,
       hasNotes: (id) => !!this.notes.read(id).text.trim(),
       setArchived: (id, archived) => this.setArchived(id, archived),
       getSetting: (key) => this.store.getSetting(key),
@@ -4479,8 +5552,10 @@ export class SessionRegistry {
     meta: SessionMeta,
     text: string,
     stamp: PreambleStamp | null | undefined,
-    opts: { attachments?: Attachment[]; newPass?: boolean; steerId?: string; ask?: boolean; by?: UserTextBy } | undefined,
-    onStored?: () => void
+    opts: { attachments?: Attachment[]; newPass?: boolean; steerId?: string; ask?: boolean; order?: boolean; orderId?: string; by?: UserTextBy; forward?: boolean; submittedAt?: number } | undefined,
+    onStored?: () => void,
+    /** A write that goes in the first row's own transaction (`SendArgs.owed`'s record). */
+    within?: () => void
   ): void {
     // Stamp the run settings that will execute this message (the board's
     // pass history reads them off the round's opening event) and whether
@@ -4499,11 +5574,18 @@ export class SessionRegistry {
       newPass: opts?.newPass === true,
       ...(opts?.steerId ? { steerId: opts.steerId } : {}),
       ...(opts?.ask ? { ask: true } : {}),
-      by: opts?.by ?? APP_WROTE
+      by: opts?.by ?? APP_WROTE,
+      ...(opts?.forward ? { forward: true } : {}),
+      ...(opts?.submittedAt !== undefined ? { submittedAt: opts.submittedAt } : {}),
+      ...(opts?.order ? { order: true, ...(opts.orderId ? { orderId: opts.orderId } : {}) } : {})
     })
-    if (opts?.steerId && !opts.ask && turnByOf(opts.by) === 'person') this.hisSteers.add(opts.steerId)
+    // An Ask is a question of his own and a board order is never an answer: neither settles a card (pointAtSteer).
+    if (opts?.steerId && !opts.ask && !opts.order && turnByOf(opts.by) === 'person') this.hisSteers.add(opts.steerId)
     if (stamp === undefined) return
-    this.store.flushEvents()
+    const committed = this.store.flushEvents(within)
+    // A first row whose transaction rolled back (its companion write failed) is no stored brief: nothing after it goes,
+    // and the send fails as one refused before its row (a kept far start is refused with this reason).
+    if (within && !committed) throw new Error('the first message could not be stored on this host; nothing was sent')
     onStored?.()
     // Cursor-style: an untitled thread takes its name from the first
     // message right away; a generated title replaces the raw slice once
@@ -4527,16 +5609,28 @@ export class SessionRegistry {
     // Stopped by hand: the host resumes it no more, and a continue of it that is booting or queued sends nothing.
     this.noteHalt([sessionId])
     this.resumer.halted([sessionId])
+    // A kickoff in flight before its dispatch: this Stop, counted once above, waits for that kickoff's stand-down (it
+    // reads this count), then acts on the row it left. Past its dispatch the Stop interrupts the turn it opened at once.
+    const flight = this.kickoffs.get(sessionId)
+    if (flight && !flight.dispatched) {
+      // His Stop is on disk with the owed start before anything settles, so a restart first finishes it.
+      // Saved with whether a teardown (Archive, Delete) sent it: such a Stop never promotes the words behind it.
+      const owedNow = this.store.owedStart(sessionId)
+      if (owedNow) this.store.putOwedStart(sessionId, { ...owedNow, state: 'stopped', input: { ...owedNow.input, teardown: this.tornDown(sessionId) } })
+      await flight.done
+      if (this.closed) return
+    }
     const meta = this.store.getSession(sessionId)
     // Queued: it holds no turn, so a Stop takes it out of the queue, the
     // fleet's Remove from queue. Writing idle here once released its stored
     // first message past `after` and the cap: the Stop started it.
     if (meta?.status === 'queued') {
-      // Its start is already in flight: stop it as the boot it is becoming.
-      if (this.startingQueued.has(sessionId)) {
-        setTimeout(() => void this.interrupt(sessionId).catch(() => {}), 50)
-        return
-      }
+      this.leaveQueue(sessionId)
+      return
+    }
+    // Paused as a queued row (its kickoff never went): a Stop is Remove from queue.
+    if (meta?.status === 'paused' && this.store.pauseRecord(sessionId)?.was === 'queued') {
+      this.unpauseQueued(sessionId)
       this.leaveQueue(sessionId)
       return
     }
@@ -4552,6 +5646,7 @@ export class SessionRegistry {
         pausedAt: null,
         frozenActiveElapsed: null
       })
+      this.store.putPauseRecord(sessionId, null)
       this.append(sessionId, { type: 'error', message: 'turn ended: interrupted', stopped: true })
       this.appendStatus(sessionId, 'idle')
       if (next) this.notifyMeta(next)
@@ -4580,7 +5675,8 @@ export class SessionRegistry {
         (cancelled) => {
           if (this.closed) return
           for (const id of cancelled) {
-            if (this.steers.get(sessionId)?.has(id)) this.stampSteer(sessionId, id, 'failed', { reason: 'the thread was stopped before it read this' })
+            // One the teardown already said is not said twice.
+            if (this.steers.get(sessionId)?.get(id)?.state === 'sent') this.stampSteer(sessionId, id, 'failed', { reason: 'the thread was stopped before it read this' })
           }
         },
         () => {}
@@ -4602,27 +5698,44 @@ export class SessionRegistry {
       const outputs = this.outputs.get(sessionId) ?? 0
       const unanswered = held.filter((s) => s.state === 'sent' || s.seenAt === outputs)
       const unread = held.filter((s) => s.state === 'sent')
-      // Read and not yet answered: the model is answering it now, and "answer me now" holds for one press.
-      // A second press stops, as does any press once it has said something.
-      if (unanswered.length && !unread.length && !this.letAnswer.has(sessionId)) {
+      // "Answer me now" holds for one press of this turn: one that let the model answer, or moved a command aside
+      // for it. The next deliberate press stops, whatever the steer's state by then.
+      const pressedBefore = this.letAnswer.delete(sessionId)
+      // Read and not yet answered: the model is answering it now. A press once it has said something stops.
+      if (unanswered.length && !unread.length && !pressedBefore) {
         this.letAnswer.add(sessionId)
         this.stopping.delete(sessionId)
         return
       }
-      this.letAnswer.delete(sessionId)
       const answers = unread.length > 0 && !!handle.interruptHeld
       // A steer waits: the harness drops it with the turn, and the host
       // sends it again as a fresh turn once the stop settles. Nothing else
       // in the queue goes ahead of it while the receipt is on its way.
       if (answers) this.awaitingReceipt.add(sessionId)
-      if (unread.length && (await this.keepRunningForSteer(sessionId, unread))) {
+      const turn = this.steerEra.get(sessionId)
+      const kept = unread.length && !pressedBefore ? await this.keepRunningForSteer(sessionId, unread, handle) : false
+      // The move answered after another turn began (on this handle or a new one), or a later press took over: this
+      // Stop acts on nothing more, and only its own pending state is cleared. A turn that only settled meanwhile is
+      // still this press's: its unread steers are cancelled and answered as before.
+      const ours = this.stopPressedAt.get(sessionId) === now
+      if (!ours || this.steerEra.get(sessionId) !== turn || this.handles.get(sessionId) !== handle) {
+        if (ours) {
+          this.awaitingReceipt.delete(sessionId)
+          this.stopping.delete(sessionId)
+          this.drainIfSettled(sessionId, false)
+        }
+        return
+      }
+      if (kept === true) {
         this.awaitingReceipt.delete(sessionId)
         this.stopping.delete(sessionId)
+        this.letAnswer.add(sessionId)
         // The turn may have settled meanwhile, its drain held for the receipt: it moves now.
         this.drainIfSettled(sessionId, false)
         return
       }
-      await this.stopHeld(sessionId, handle, unread)
+      // The harness never answered the move: every steer unread now, a later one too, goes with the turn.
+      await this.stopHeld(sessionId, handle, kept === 'unanswered' ? this.heldSteers(sessionId).filter((s) => s.state === 'sent') : unread)
       return
     }
     // The harness is still booting (an eager boot, a send's, a Continue's):
@@ -4644,6 +5757,35 @@ export class SessionRegistry {
     }
   }
 
+  /** A completed, unbuilt plan's file as it reads now; undefined for any other thread. */
+  private planText(sessionId: string): string | null | undefined {
+    const meta = this.row(sessionId)
+    if (!meta?.planPath || !meta.planCompletedAt || meta.implementationId || meta.threadType !== 'planning') return undefined
+    try {
+      return readFileSync(resolvePath(meta.cwd, meta.planPath), 'utf8')
+    } catch {
+      return null
+    }
+  }
+
+  /** The plan's file as a turn starts (or as plan_complete stamps it in the turn). */
+  private snapshotPlan(sessionId: string): void {
+    const text = this.planText(sessionId)
+    if (text === undefined) this.planAtTurnStart.delete(sessionId)
+    else this.planAtTurnStart.set(sessionId, text)
+  }
+
+  /** A turn ended: a completed plan whose file it changed is open again until plan_complete is called anew (one whose
+   *  build started keeps its mark, planFlow.ts reopenPlan). */
+  private reopenIfPlanChanged(sessionId: string): void {
+    if (!this.planAtTurnStart.has(sessionId)) return
+    const before = this.planAtTurnStart.get(sessionId)
+    this.planAtTurnStart.delete(sessionId)
+    const now = this.planText(sessionId)
+    const meta = this.row(sessionId)
+    if (now !== undefined && now !== before && meta) reopenPlan(this.planFlow(), meta)
+  }
+
   /** The person's steers the open turn holds: sent and not read, or read with their words still kept. */
   private heldSteers(sessionId: string): HeldSteer[] {
     const out: HeldSteer[] = []
@@ -4651,7 +5793,8 @@ export class SessionRegistry {
       if (words.sessionId !== sessionId) continue
       // No stamp yet: handed to the harness and on its way, so as good as sent.
       const state = this.steers.get(sessionId)?.get(id)?.state ?? 'sent'
-      if (state === 'sent' || state === 'received') out.push({ id, state, text: words.text, by: words.by, attachments: words.attachments, seenAt: words.seenAt })
+      if (state === 'sent' || state === 'received')
+        out.push({ id, state, text: words.text, by: words.by, attachments: words.attachments, seenAt: words.seenAt, ...(words.ask ? { ask: true } : {}), ...(words.forward ? { forward: true } : {}), ...(words.order ? { order: true } : {}), ...(words.orderId ? { orderId: words.orderId } : {}) })
     }
     return out
   }
@@ -4661,9 +5804,8 @@ export class SessionRegistry {
    *  0) and the model reads the steer at once; true when one moved. With
    *  nothing to move, the Stop ends the turn and the steer goes again after
    *  it (answerAfterStop). */
-  private async keepRunningForSteer(sessionId: string, unread: HeldSteer[]): Promise<boolean> {
-    const handle = this.handles.get(sessionId)
-    if (!handle?.backgroundCall) return false
+  private async keepRunningForSteer(sessionId: string, unread: HeldSteer[], handle: DriverHandle): Promise<boolean | 'unanswered'> {
+    if (!handle.backgroundCall) return false
     // A command too young for the harness to list as a task (claude: about 3 s in): the steer's own timer moves it at the floor.
     const wait = this.callsInFlight.nextDue(sessionId, Date.now())
     if (wait !== null && wait > 0) {
@@ -4672,12 +5814,14 @@ export class SessionRegistry {
       if (this.steerMoveTimers.has(sessionId)) {
         // The harness may still refuse that move: then the call runs on, the steer unread, and the Stop is carried out.
         const check = setTimeout(() => {
-          if (this.closed || this.handles.get(sessionId) !== handle) return
+          // A later press already stopped the turn (or a new turn began): that press decided, never this one again.
+          if (this.closed || this.handles.get(sessionId) !== handle || !this.letAnswer.has(sessionId)) return
           const stillOpen = this.callsInFlight.openIds(sessionId).some((c) => calls.includes(c))
           const stillUnread = unread.some((s) => this.steers.get(sessionId)?.get(s.id)?.state === 'sent')
           if (!stillOpen || !stillUnread) return
           // Carried out directly, never through another move request: one that never answers must not hold the Stop.
           this.stopping.add(sessionId)
+          this.letAnswer.delete(sessionId)
           // Every steer unread now, a later one too: the harness drops them all with the turn.
           const left = this.heldSteers(sessionId).filter((s) => s.state === 'sent')
           void this.stopHeld(sessionId, handle, left).catch(() => {})
@@ -4686,7 +5830,20 @@ export class SessionRegistry {
         return true
       }
     }
-    return (await this.backgroundRunning(sessionId, { floorMs: 0, again: true })).length > 0
+    // A call already asked (a steer's own move in flight) shares that request: bounded as the younger call's timer
+    // is, so a harness that never answers it never holds the Stop.
+    const turn = this.steerEra.get(sessionId)
+    let timer: NodeJS.Timeout | undefined
+    const late = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), MOVE_CHECK_MS)
+      timer.unref?.()
+    })
+    const moved = await Promise.race([this.backgroundRunning(sessionId, { floorMs: 0, again: true }), late])
+    clearTimeout(timer)
+    if (moved !== 'late') return moved.length > 0
+    // The same turn, its steers still unread: the Stop is carried out. One read meanwhile is answered as it is.
+    if (this.closed || this.handles.get(sessionId) !== handle || this.steerEra.get(sessionId) !== turn) return true
+    return unread.some((s) => this.steers.get(sessionId)?.get(s.id)?.state === 'sent') ? 'unanswered' : true
   }
 
   /** The Stop itself: with steers unread, the harness drops them with the
@@ -4697,12 +5854,19 @@ export class SessionRegistry {
     if (!unread.length || !handle.interruptHeld) {
       this.awaitingReceipt.delete(sessionId)
       handle.interrupt()
+      // A harness with no cancel receipt (Codex, Muse) says nothing of a steer it held unread: it is said not
+      // delivered, never left at Sent for some later turn to mark read. The harness's own word that the model read
+      // it after all still stamps it received.
+      for (const s of unread) this.stampSteer(sessionId, s.id, 'failed', { reason: 'the turn was stopped before it read this' })
       return
     }
     // Until its receipt is applied, a steer waits on it: no other turn's first output stamps it read.
     for (const s of unread) this.receiptSteers.set(s.id, (this.receiptSteers.get(s.id) ?? 0) + 1)
     this.awaitingReceipt.add(sessionId)
-    const receipt = handle.interruptHeld().catch((): string[] => [])
+    // A request that failed is no receipt: only a steer the harness says it cancelled goes again, never one it may
+    // still hold or have read. The rest are said not delivered (applyReceipt 'unknown'); the harness's own word that
+    // the model read one still stamps it Received.
+    const receipt = handle.interruptHeld().catch((): 'unknown' => 'unknown')
     const timeout = new Promise<null>((r) => setTimeout(() => r(null), RECEIPT_WAIT_MS))
     const cancelled = await Promise.race([receipt, timeout])
     this.awaitingReceipt.delete(sessionId)
@@ -4715,8 +5879,12 @@ export class SessionRegistry {
 
   /** A Stop's receipt landed: the cancelled steers go back (never onto an
    *  archived thread), and if the stop already settled the queue moves. */
-  private applyReceipt(sessionId: string, unread: HeldSteer[], cancelled: readonly string[]): void {
+  private applyReceipt(sessionId: string, unread: HeldSteer[], receipt: readonly string[] | 'unknown'): void {
     if (this.closed) return
+    const cancelled = receipt === 'unknown' ? [] : receipt
+    if (receipt === 'unknown') {
+      for (const s of unread) if (this.steers.get(sessionId)?.get(s.id)?.state === 'sent') this.stampSteer(sessionId, s.id, 'failed', { reason: 'the turn was stopped before it read this' })
+    }
     const meta = this.store.getSession(sessionId)
     // Each cancelled steer goes back once, whatever later receipts list again.
     const fresh = (id: string): boolean => !this.replayed.has(id) && (this.steers.get(sessionId)?.get(id)?.state ?? 'sent') === 'sent'
@@ -4727,8 +5895,18 @@ export class SessionRegistry {
       else this.receiptSteers.delete(s.id)
     }
     for (const s of answered) this.replayed.add(s.id)
-    this.answerAfterStop(sessionId, answered)
-    this.drainIfSettled(sessionId, answered.length > 0)
+    // A steer already sent again once that the harness says it cancelled again ends there: never a second replay, and
+    // never left at Sent for some later output to mark read.
+    const gone = new Set(cancelled)
+    for (const s of unread) {
+      if (gone.has(s.id) && this.replayed.has(s.id) && !answered.includes(s) && this.steers.get(sessionId)?.get(s.id)?.state === 'sent')
+        this.stampSteer(sessionId, s.id, 'failed', { reason: 'the turn was stopped before it read this' })
+    }
+    // The host never sends a board order again: one the harness cancelled at his Stop ends not delivered.
+    for (const s of answered) if (s.order) this.stampSteer(sessionId, s.id, 'failed', { reason: 'the turn was stopped before it read this' })
+    const again = answered.filter((s) => !s.order)
+    this.answerAfterStop(sessionId, again)
+    this.drainIfSettled(sessionId, again.length > 0)
   }
 
   /** The stop settled first (idle, watching, or an error when the stream threw and steers wait): what waits goes now. */
@@ -4746,6 +5924,12 @@ export class SessionRegistry {
     // A press just after the stop settles is aimed at the stopped turn, not this one (isStopEcho).
     if (this.stopping.has(sessionId)) this.stopAnswered.add(sessionId)
     else this.stopSettledAt.set(sessionId, Date.now())
+    this.requeueSteers(sessionId, steers)
+  }
+
+  /** Steers that will never be read where they were sent go to the front of the queue as they were, their rows
+   *  already written: the next settle sends the first as a turn of its own. */
+  private requeueSteers(sessionId: string, steers: HeldSteer[]): void {
     const items = steers.map(
       (s): QueuedMessage => ({
         id: nanoid(10),
@@ -4754,7 +5938,13 @@ export class SessionRegistry {
         echoed: { first: false },
         steerId: s.id,
         ...(s.by ? { by: s.by } : {}),
-        ...(s.attachments?.length ? { attachments: s.attachments } : {})
+        ...(s.attachments?.length ? { attachments: s.attachments } : {}),
+        // An older client's Ask stays a question, a forward stays data, on its way again.
+        ...(s.ask ? { ask: true } : {}),
+        ...(s.forward ? { forward: true } : {}),
+        // A board order sent again is still an order: never a card's answer.
+        ...(s.order ? { order: true } : {}),
+        ...(s.orderId ? { orderId: s.orderId } : {})
       })
     )
     this.queues.set(sessionId, [...items, ...(this.queues.get(sessionId) ?? [])])
@@ -4766,19 +5956,31 @@ export class SessionRegistry {
    *  Remove from queue does, its stored message kept for a restore. Never
    *  through setArchived, whose tree stop would come back here. */
   private leaveQueue(sessionId: string): void {
-    this.queuedResumes.delete(sessionId)
+    // The owed start is cancelled with its row, never deleted: his Restore revives that same record.
+    if (this.store.owedStart(sessionId)) this.store.setOwedState(sessionId, 'cancelled')
     const next = this.store.updateSession(sessionId, { archived: true })
     if (next) this.notifyMeta(next)
     this.coldMover?.kick()
   }
 
+  /** A row paused as a queued row back to queued, for Remove from queue (`leaveQueue` follows). */
+  private unpauseQueued(sessionId: string): void {
+    this.store.putPauseRecord(sessionId, null)
+    this.appendStatus(sessionId, 'queued')
+    const next = this.store.updateSession(sessionId, { status: 'queued', busySince: null, pausedAt: null, frozenActiveElapsed: null })
+    if (next) this.notifyMeta(next)
+  }
+
   /** A Stop he confirmed as "remove from the queue" (`session.batch`'s `unqueue`): the thread leaves the
    *  queue only while it is still queued with no start in flight, judged and done in this one synchronous
-   *  step. One whose start is claimed (`startingQueued`: it still reads queued) or that has started is left
+   *  step. One whose start is claimed (`kickoffs`: it still reads queued) or that has started is left
    *  as it is and the call throws why, where a plain Stop would interrupt the turn it is becoming. */
   private leaveQueueOnly(sessionId: string): void {
     const meta = this.store.getSession(sessionId)
-    if (!meta || meta.status !== 'queued' || this.startingQueued.has(sessionId)) throw new Error(QUEUE_LEFT_BEHIND)
+    // A row paused as a queued row (its kickoff never went) is still queued: the Remove cancels its owed start.
+    const pausedQueued = meta?.status === 'paused' && this.store.pauseRecord(sessionId)?.was === 'queued'
+    if (!meta || (meta.status !== 'queued' && !pausedQueued) || this.kickoffs.has(sessionId)) throw new Error(QUEUE_LEFT_BEHIND)
+    if (pausedQueued) this.unpauseQueued(sessionId)
     // Taken out by hand, as a Stop: the host resumes it no more.
     this.noteHalt([sessionId])
     this.resumer.halted([sessionId])
@@ -4788,7 +5990,10 @@ export class SessionRegistry {
   /** User-facing hard Stop ends every active or paused member of the visible
    *  root tree. Agent supervision still uses interrupt() for one child. */
   async stopRun(sessionId: string, opts: { person?: boolean } = {}): Promise<void> {
-    await this.stopTree(this.rootSessionOf(sessionId), opts, sessionId)
+    const rootId = this.rootSessionOf(sessionId)
+    await this.stopTree(rootId, opts, sessionId)
+    // His Stop lets what a pause held go, as a stopped turn's queued words do: each row at rest and unpaused.
+    this.releaseHeld(rootId)
   }
 
   /** Stop one thread and what it started (its subagents), never its parent:
@@ -4796,6 +6001,7 @@ export class SessionRegistry {
    *  thread, whose subagents would otherwise report back and wake it. */
   async stopSubtree(sessionId: string, opts: { person?: boolean } = {}): Promise<void> {
     await this.stopTree(sessionId, opts)
+    this.releaseHeld(this.rootSessionOf(sessionId))
   }
 
   /** Interrupt every live member of the subtree at rootId — Stop semantics
@@ -4812,6 +6018,8 @@ export class SessionRegistry {
     this.resumer.halted(this.sessionTree(rootId).map((session) => session.id))
     // His Stop answers a steer on the thread he pressed it on; the rest of the tree stops outright.
     await Promise.allSettled(tree.map((session) => this.interrupt(session.id, session.id === pressed ? opts : {})))
+    // What a pause held is let go by his Stop's own entries (`stopRun`, `stopSubtree`), never by the teardown Archive
+    // and Delete share with them.
   }
 
   /** Pause a visible root and every live descendant. State lands before any
@@ -4826,28 +6034,48 @@ export class SessionRegistry {
     const tree = this.sessionTree(rootId)
     // A pause is his word on the whole tree, a member at rest on a failure too (a watching master the host was going to resume).
     this.noteHalt(tree.map((session) => session.id))
-    this.resumer.halted(tree.map((session) => session.id))
+    for (const { id } of tree) this.pauses.set(id, this.pausesOf(id) + 1)
+    // Marked as a pause's: his Resume of the tree gives each such stop back to the resumer (`resumeTree`).
+    this.resumer.halted(tree.map((session) => session.id), { pause: true })
+    // A member whose owed start a pick holds before its dispatch is paused as a queued row, whatever its status says
+    // (queued still, or starting): its start never reached the harness, so no turn is cut.
+    const picked = tree.filter((session) => this.store.owedStart(session.id)?.state === 'picked')
     const live = tree.filter(
       (session) =>
-        session.status === 'starting' ||
+        !picked.includes(session) &&
+        (session.status === 'starting' ||
         session.status === 'running' ||
-        session.status === 'waiting'
+        session.status === 'waiting')
     )
-    if (live.length === 0) return
+    // A tree whose only work is a host nudge on its way (its harness booting, its text being prepared: no row says
+    // running before its text is in) is paused too: its root reads paused for the tree, so his Resume shows and gives
+    // the stops back (`resumeTree`).
+    const nudged = tree.some((session) => this.nudging.has(session.id))
+    if (live.length === 0 && picked.length === 0 && !nudged) return
 
     const root = tree.find((session) => session.id === rootId)
-    const targets = root && !live.some((session) => session.id === rootId) ? [root, ...live] : live
+    // A row already paused keeps its pause as it was written: a second Pause (Pause all reaching a batch root twice,
+    // another control) changes nothing.
+    const held = [...live, ...picked]
+    const targets = (root && !held.some((session) => session.id === rootId) ? [root, ...held] : held).filter((session) => session.status !== 'paused')
     const now = Date.now()
     for (const session of targets) {
       const frozenActiveElapsed = Math.max(
         0,
         session.busySince === null ? (session.frozenActiveElapsed ?? 0) : now - session.busySince
       )
+      // Its pause record, written once: the row was live, so a turn was cut; or it stood only for its tree, and keeps the
+      // status the Pause found.
+      this.store.putPauseRecord(session.id, picked.includes(session) ? { cut: false, was: 'queued' } : { cut: live.includes(session), was: session.status })
       this.appendStatus(session.id, 'paused')
       // A message of his the paused turn had not read, or one still on its way, settles no question after this: it is
       // read when the turn goes on (pointAtSteer, pointOpenCards).
       this.steersSettled(session.id)
       this.bumpSteerEra(session.id)
+      // The pause cuts the turn off: a plan_complete it called runs on no later settle, and a compaction it ran ends
+      // (Resume sends its continuation, never the compaction).
+      takeCompletion(session.id)
+      this.compactions.delete(session.id)
       const next = this.store.updateSession(session.id, {
         status: 'paused',
         busySince: null,
@@ -4860,8 +6088,9 @@ export class SessionRegistry {
       if (next) this.notifyMeta(next)
     }
 
+    // A picked start stands down at its own dispatch check (`startQueued`): there is no turn to interrupt.
     await Promise.allSettled(
-      targets.map(async (session) => {
+      targets.filter((session) => !picked.includes(session)).map(async (session) => {
         const handle =
           this.handles.get(session.id) ??
           (await this.starting.get(session.id)?.catch(() => undefined))
@@ -4871,34 +6100,43 @@ export class SessionRegistry {
   }
 
   /** Resume paused descendants deepest-first. Each session stays paused
-   *  until its replacement handle accepts the control send. */
-  async resumePausedRun(sessionId: string): Promise<void> {
+   *  until its replacement handle accepts the control send. `asked`: his
+   *  stops and pauses of every thread when he pressed (`halts`), read once
+   *  by a Resume of many; a Pause since ends the Resume wherever it has not
+   *  reached yet, the master's cascade included. */
+  async resumePausedRun(sessionId: string, asked: ReadonlyMap<string, number> = new Map(this.halts)): Promise<void> {
     const rootId = this.rootSessionOf(sessionId)
-    await this.resumeTree(rootId)
-    await this.cascadeBatch('resume', rootId)
+    if (await this.resumeTree(rootId, asked)) await this.cascadeBatch('resume', rootId, asked)
   }
 
   /** Pause and Resume on a master reach every root of its batch on this
    *  host, four at a time (sessionBatch.ts); Stop stays per thread. A
    *  child that fails is logged and the rest still move. */
-  private async cascadeBatch(action: 'pause' | 'resume', rootId: string): Promise<void> {
+  private async cascadeBatch(action: 'pause' | 'resume', rootId: string, asked?: ReadonlyMap<string, number>): Promise<void> {
     if (!this.isMaster(rootId)) return
+    /** A Resume's far share goes only while the press it came from still stands (no Pause or Stop of the master since). */
+    const stands = (): boolean => action !== 'resume' || !asked || this.haltsOf(rootId) === (asked.get(rootId) ?? 0)
     const ids = batchChildIds(this.store.listSessions(), rootId)
     if (ids.length === 0) {
-      await batches()?.cascade(rootId, action)
+      if (stands()) await batches()?.cascade(rootId, action)
       return
     }
     const result = await runSessionBatch(action, ids, {
       rootOf: (id) => this.rootSessionOf(id),
-      run: (what, id) => (what === 'pause' ? this.pauseTree(id) : this.resumeTree(id))
+      run: (what, id) => (what === 'pause' ? this.pauseTree(id) : this.resumeTree(id, asked).then(() => {}))
     })
     for (const f of result.failed) console.log(`[master] ${action} of batch thread ${f.sessionId} failed: ${f.error}`)
     // The batch's threads on other hosts follow over their links (batch.ts cascade).
-    await batches()?.cascade(rootId, action)
+    if (stands()) await batches()?.cascade(rootId, action)
   }
 
-  private async resumeTree(rootId: string): Promise<void> {
+  /** Answers false when his Pause or Stop since `asked` ends this Resume: the tree stays as he left it. */
+  private async resumeTree(rootId: string, asked?: ReadonlyMap<string, number>): Promise<boolean> {
+    // A kickoff in flight in the tree returns first (its stand-down reads his Pause's count): the Resume then acts on
+    // the row it left, never on one two owners hold.
+    for (let flight = this.kickoffInTree(rootId); flight && !this.closed; flight = this.kickoffInTree(rootId)) await flight.done
     const tree = this.sessionTree(rootId)
+    if (asked && tree.some((session) => this.haltsOf(session.id) !== (asked.get(session.id) ?? 0))) return false
     const depth = new Map<string, number>()
     for (const session of tree) {
       let value = 0
@@ -4916,27 +6154,90 @@ export class SessionRegistry {
       .sort((a, b) => (depth.get(b.id) ?? 0) - (depth.get(a.id) ?? 0))
     const failures: unknown[] = []
     for (const session of paused) {
+      // Its pause record says what to do. A row paused only for its tree goes back as the Pause found it, with nothing
+      // sent; its stop goes to its path below (`unpaused`). Only a cut turn gets its continuation. A row with no record
+      // was paused before records were kept, and reads as cut.
+      const record = this.store.pauseRecord(session.id)
+      if (record?.cut === false) {
+        this.settleUnsentPause(session.id, record.was)
+        continue
+      }
       try {
-        await this.resumePausedSession(session.id)
+        // His Pause came while this Resume booted: the tree is his paused one again, and the Resume goes no further.
+        if (!(await this.resumePausedSession(session.id, asked?.get(session.id)))) return false
       } catch (error) {
         failures.push(error)
       }
     }
+    // A member the pause found stopped on a limit or a cut turn is the host's to resume again, as it was before the
+    // pause; one the host will no longer resume tells its parent now.
+    this.resumer.unpaused(tree.map((session) => session.id))
+    // What his Pause held goes now, through the one release. An empty queue leaves the stop to its policy.
+    this.releaseHeld(rootId)
+    // A boot resume the pause kept back in the queue is a candidate again.
+    this.scheduler.schedule()
     if (failures.length > 0) {
       throw new AggregateError(failures, `failed to resume ${failures.length} paused session(s)`)
     }
+    return true
   }
 
-  private async resumePausedSession(sessionId: string): Promise<void> {
+  /** A kickoff in flight in the tree, if any. */
+  private kickoffInTree(rootId: string): { done: Promise<void> } | undefined {
+    for (const { id } of this.sessionTree(rootId)) {
+      const flight = this.kickoffs.get(id)
+      if (flight) return flight
+    }
+    return undefined
+  }
+
+  /** Paused rows whose Resume is under way: a second Resume reaching one meanwhile (Resume all reaching a batch root by
+   *  its own selection and by its master's cascade) sends nothing. */
+  private readonly resumingPaused = new Set<string>()
+
+  /** A queued kickoff whose send is in flight, and whether its driver said idle meanwhile (`startQueued`). */
+  private readonly kicking = new Map<string, { idle: boolean }>()
+
+  /** Answers false when his Pause came while this Resume booted or prepared: the row stays paused, with its record. */
+  private async resumePausedSession(sessionId: string, asked?: number): Promise<boolean> {
+    if (this.resumingPaused.has(sessionId)) return true
+    this.resumingPaused.add(sessionId)
+    try {
+      return await this.resumePausedTurn(sessionId, asked)
+    } finally {
+      this.resumingPaused.delete(sessionId)
+    }
+  }
+
+  private async resumePausedTurn(sessionId: string, given?: number): Promise<boolean> {
     const before = this.store.getSession(sessionId)
-    if (!before || before.status !== 'paused') return
+    if (!before || before.status !== 'paused') return true
+    // His Pause or Stop since he pressed ends this Resume: the halt count every continue reads.
+    const asked = given ?? this.haltsOf(sessionId)
+    const still = (): boolean => !this.closed && this.haltsOf(sessionId) === asked
+    if (!still()) return false
     const frozen = Math.max(0, before.frozenActiveElapsed ?? 0)
     await this.dropHandle(sessionId)
     void this.armBaseline(sessionId)
     const handle = await this.handleFor(sessionId)
-    await handle.send(
-      '<continue-paused-run>\nThe user paused this turn and has now continued it. Inspect your task list and your last actions, then continue the interrupted work exactly where you left off. Do not restart completed work.\n</continue-paused-run>'
-    )
+    if (!still()) return false
+    try {
+      await this.sendCarryingRules(
+        handle,
+        sessionId,
+        '<continue-paused-run>\nThe user paused this turn and has now continued it. Inspect your task list and your last actions, then continue the interrupted work exactly where you left off. Do not restart completed work.\n</continue-paused-run>',
+        { still }
+      )
+    } catch (error) {
+      if (error instanceof SendStoodDown) return false
+      throw error
+    }
+    // His Pause came while the harness's answer was still to come (Codex's turn/start): the row stays paused with its
+    // record, and the turn the continuation opened is stopped.
+    if (!still()) {
+      handle.interrupt()
+      return false
+    }
     const now = Date.now()
     this.appendStatus(sessionId, 'running')
     const next = this.store.updateSession(sessionId, {
@@ -4945,9 +6246,11 @@ export class SessionRegistry {
       pausedAt: null,
       frozenActiveElapsed: null
     })
+    this.store.putPauseRecord(sessionId, null)
     this.recordMidTurn(sessionId, now)
     this.lastActivity.set(sessionId, now)
     if (next) this.notifyMeta(next)
+    return true
   }
 
   /**
@@ -5014,10 +6317,27 @@ export class SessionRegistry {
    *  (resume keeps the transcript); the harness reports progress as
    *  compaction events and settles the status through the turn. */
   async compact(sessionId: string): Promise<void> {
-    await this.goalCall(sessionId, (h) => {
-      if (!h.compact) throw new Error('this provider cannot compact')
-      return h.compact()
-    })
+    // One compaction at a time, whichever way it came: a press while one runs or waits in the queue is that one, and
+    // one waiting on a thread at rest goes now.
+    if (this.compactions.has(sessionId)) return
+    if (this.queues.get(sessionId)?.some(isQueuedCommand)) return this.drainIfSettled(sessionId, false)
+    // Claude's and Codex's compaction is a turn that settles, which clears the claim; Muse's opens none to clear it.
+    const provider = this.store.getSession(sessionId)?.provider
+    const claims = provider === 'claude' || provider === 'codex'
+    if (claims) this.compactions.add(sessionId)
+    try {
+      await this.goalCall(sessionId, (h) => {
+        if (!h.compact) throw new Error('this provider cannot compact')
+        return h.compact()
+      })
+    } catch (err) {
+      if (claims) {
+        this.compactions.delete(sessionId)
+        // What waited behind it goes now.
+        this.drainIfSettled(sessionId, false)
+      }
+      throw err
+    }
   }
 
   /** Kill the background work a watching thread waits on: drop the
@@ -5143,13 +6463,17 @@ export class SessionRegistry {
 
   /** True when the card was settled: a live harness took the answer, or the stale card was resolved here. */
   async answer(sessionId: string, requestId: string, answers: string[][] | null): Promise<boolean> {
+    // Only a question the thread still waits on, live harness or not: a driver may keep the call of a question his Stop
+    // ended (Codex keeps it past turn/completed), and taking an answer there would run an ended turn.
+    if (!this.openQuestions(sessionId).some((open) => open.requestId === requestId)) return false
     if (this.handles.get(sessionId)?.answer?.(requestId, answers)) return true
     // Stale request: settle the card, then deliver the answers as an
     // ordinary message so the model still receives the decisions.
     // A message already took this card and the driver's resolved row is on its way: nothing settles it twice.
     if (this.answeredInMessage.get(sessionId)?.has(requestId)) return false
-    // The question the thread waits on now first: a later harness may have used an id an older row resolved.
-    const req = this.openQuestions(sessionId).find((open) => open.requestId === requestId) ?? this.unresolvedRequest(sessionId, requestId, 'question')
+    // Only a question the thread still waits on: one its turn ended without an answer (his Stop) is closed, and an answer
+    // to it starts nothing. A wait that outlived a restart is still open (`resetStaleStatuses` keeps it).
+    const req = this.openQuestions(sessionId).find((open) => open.requestId === requestId)
     if (!req || req.type !== 'question-request') return false
     const answered = answers?.some((a) => a.length) ?? false
     // A thread that may not run (send would refuse the answers) keeps its card: an answer is never settled and then lost.
@@ -5180,15 +6504,84 @@ export class SessionRegistry {
     )
   }
 
-  /** The cards of a thread's own wait, questions and approvals: asked since its last turn ended, none resolved since, read in order. */
+  /** The cards of a thread's own wait, questions and approvals: asked since its last turn ended, none resolved since, read in order.
+   *  Kept by request id as the rows are written (`keepOpenCards`), so a wait that background work buried under any
+   *  number of rows is still found; a wait from before the record was kept is read from the tail. */
   private openCards(sessionId: string): Extract<AgentEvent, { type: 'question-request' | 'approval-request' }>[] {
+    const kept = this.store.getSetting(OPEN_CARDS_PREFIX + sessionId)
+    if (kept !== null) {
+      try {
+        return JSON.parse(kept) as Extract<AgentEvent, { type: 'question-request' | 'approval-request' }>[]
+      } catch {
+        // Unreadable: the tail below.
+      }
+    }
     const open = new Map<string, Extract<AgentEvent, { type: 'question-request' | 'approval-request' }>>()
-    for (const { event } of this.store.lastEvents(sessionId, AWAY_SWEEP_ROWS)) {
+    for (const { event } of this.store.lastEvents(sessionId, this.cardTailRows)) {
       if (event.type === 'question-request' || event.type === 'approval-request') open.set(event.requestId, event)
       else if (event.type === 'question-resolved' || event.type === 'approval-resolved') open.delete(event.requestId)
       else if (event.type === 'turn-complete' || (event.type === 'status' && TURN_OVER.has(event.status))) open.clear()
     }
     return [...open.values()]
+  }
+
+  /** A thread's open-cards record rebuilt from its committed rows: read back, a page at a time, to its current turn's
+   *  start, and the cards still open there written as the record (none: no record). */
+  private recoverOpenCards(sessionId: string): void {
+    const key = OPEN_CARDS_PREFIX + sessionId
+    const last = this.store.lastEvents(sessionId, 1)[0]?.seq
+    if (last === undefined) return this.store.setSetting(key, null)
+    const PAGE = 2_000
+    const open: Extract<AgentEvent, { type: 'question-request' | 'approval-request' }>[] = []
+    const closed = new Set<string>()
+    let before = last + 1
+    walk: for (let pages = 0; pages < 500 && before > 0; pages++) {
+      const rows = this.store.events(sessionId, { afterSeq: Math.max(-1, before - 1 - PAGE), beforeSeq: before })
+      if (!rows.length) break
+      for (let i = rows.length - 1; i >= 0; i--) {
+        const event = rows[i].event
+        if (event.type === 'turn-complete' || (event.type === 'status' && TURN_OVER.has(event.status))) break walk
+        if (event.type === 'question-resolved' || event.type === 'approval-resolved') closed.add(event.requestId)
+        else if ((event.type === 'question-request' || event.type === 'approval-request') && !closed.has(event.requestId) && !open.some((r) => r.requestId === event.requestId)) open.push(event)
+      }
+      before = rows[0].seq
+    }
+    this.store.setSetting(key, open.length ? JSON.stringify(open.reverse()) : null)
+  }
+
+  /** How many of a thread's last rows the tail read of its open cards takes (a wait from before they were kept); tests lower it. */
+  cardTailRows = AWAY_SWEEP_ROWS
+
+  /** The open cards of a thread's wait, kept on disk by request id as each row is written: a request opens one, its
+   *  resolved row closes it, a turn's end clears them all, as openCards' tail read folds them. */
+  private keepOpenCards(sessionId: string, event: AgentEvent): void {
+    const key = OPEN_CARDS_PREFIX + sessionId
+    const turnOver = event.type === 'turn-complete' || (event.type === 'status' && TURN_OVER.has(event.status))
+    if (turnOver) {
+      if (this.store.getSetting(key) !== null) this.store.setSetting(key, null)
+      this.questionAsks.delete(sessionId)
+      return
+    }
+    if (event.type !== 'question-request' && event.type !== 'approval-request' && event.type !== 'question-resolved' && event.type !== 'approval-resolved') return
+    // Each question asked is told apart from an earlier one a new harness numbered alike (askFarRuling binds to it).
+    if (event.type === 'question-request') {
+      const asked = this.questionAsks.get(sessionId) ?? new Map<string, number>()
+      asked.set(event.requestId, ++this.questionAskSeq)
+      this.questionAsks.set(sessionId, asked)
+    }
+    // The row is on disk before the index moves: a crash between them never leaves an indexed card the transcript
+    // lacks, nor drops the index of a card the transcript still holds open.
+    this.store.flushEvents()
+    const raw = this.store.getSetting(key)
+    let open: Extract<AgentEvent, { type: 'question-request' | 'approval-request' }>[] = []
+    try {
+      open = raw ? (JSON.parse(raw) as typeof open) : []
+    } catch {
+      open = []
+    }
+    open = open.filter((req) => req.requestId !== event.requestId)
+    if (event.type === 'question-request' || event.type === 'approval-request') open.push(event)
+    this.store.setSetting(key, open.length ? JSON.stringify(open) : null)
   }
 
   /** Whether the thread reads waiting and a card of its own wait is still open: a question or an approval that reached him. */
@@ -5249,13 +6642,15 @@ export class SessionRegistry {
   private answerByMessage(
     sessionId: string,
     text: string,
-    opts: { by?: UserTextBy; steerId?: string; files?: boolean; ask?: boolean; provider?: string | null; model?: string | null }
+    opts: { by?: UserTextBy; steerId?: string; files?: boolean; ask?: boolean; order?: boolean; provider?: string | null; model?: string | null; forward?: boolean; submittedAt?: number }
   ): 'answered' | 'steer' | 'stale' | null {
-    // An Ask is a question of his own, never an answer: it waits its turn behind the card, as before.
-    if (opts.ask || turnByOf(opts.by) !== 'person' || (!text.trim() && !opts.files)) return null
+    // An Ask is a question of his own, never an answer: it waits its turn behind the card, as before. A board's order
+    // is never an answer either: he pressed Run again, not a reply to the card.
+    if (opts.ask || opts.order || turnByOf(opts.by) !== 'person' || (!text.trim() && !opts.files)) return null
     const meta = this.store.getSession(sessionId)
     if (meta?.status !== 'waiting' || this.isTreePaused(sessionId)) return null
-    if (meta.provider === 'codex' && /^\/goal(\s|$)/.test(text.trim())) return null
+    // A command is never an answer: /compact waits for the turn's end (send queues it), a codex /goal sets the goal.
+    if (!opts.forward && (isCompactCommand(text) || (meta.provider === 'codex' && /^\/goal(\s|$)/.test(text.trim())))) return null
     if ((opts.provider && opts.provider !== meta.provider) || (opts.model && opts.model !== meta.model)) return null
     if (!this.openQuestions(sessionId).length) return null
     const handle = this.handles.get(sessionId)
@@ -5269,7 +6664,8 @@ export class SessionRegistry {
     this.lastActivity.set(sessionId, Date.now())
     const steerId = opts.steerId ?? randomUUID()
     this.askTurns.delete(sessionId)
-    this.append(sessionId, { type: 'user-text', text, steerId, by: opts.by })
+    // A message off the queue keeps when he submitted it (Send now into a card): what was sent after what (looks.ts heard).
+    this.append(sessionId, { type: 'user-text', text, steerId, by: opts.by, ...(opts.forward ? { forward: true } : {}), ...(opts.submittedAt !== undefined ? { submittedAt: opts.submittedAt } : {}) })
     // The harness has it as the question's result, which the model's next request carries: read, with no wait for a fold.
     this.stampSteer(sessionId, steerId, 'received', { how: 'in-turn' })
     this.resolveSteerWaiters(sessionId, text)
@@ -5556,12 +6952,24 @@ export class SessionRegistry {
     // subagent get interrupted — dropHandle alone only mutes the handle,
     // leaving the turn (and the fleet) working on a shelved thread.
     if (archived) {
-      await this.stopTree(sessionId)
-      await this.dropHandle(sessionId, { orphan: true })
+      // Until the archived bit is written the row reads live: the teardown must still treat it as gone (an unread
+      // steer is not sent again, and the idle the drop writes starts nothing).
+      this.archiving.add(sessionId)
+      try {
+        await this.stopTree(sessionId)
+        await this.dropHandle(sessionId, { orphan: true })
+      } catch (err) {
+        this.archiving.delete(sessionId)
+        throw err
+      }
     }
     if (!archived) await this.warmForUnarchive(sessionId)
     const next = this.store.updateSession(sessionId, { archived })
+    this.archiving.delete(sessionId)
     if (next) this.notifyMeta(next)
+    // His Restore of a row Remove from queue or Archive took out: its cancelled record comes back as it was (a brief
+    // with its send options, or a boot nudge with its time), never rebuilt from the transcript.
+    if (!archived && this.reviveOwed(sessionId)) this.scheduler.schedule()
     // Its rows leave the hot file in the background; an unarchive moved
     // them back inside updateSession, before anything reads the thread,
     // and a long thread left its cold rows for the mover to clear.
@@ -5610,9 +7018,15 @@ export class SessionRegistry {
       if (s.status === 'paused') return `${who} is paused; stop it first`
       if (this.pendingApprovals.get(s.id)?.size) return `${who} is waiting on an approval`
       if (this.queues.get(s.id)?.length) return `${who} has queued messages`
+      // Its owed start lives on this host (`owed_starts`), and no move carries it.
+      const owed = this.store.owedStart(s.id)
+      if ((owed && owed.state !== 'cancelled') || this.kickoffs.has(s.id)) return `${who} is waiting to start; stop it or let it start first`
       if (this.pendingReports.get(s.id)?.length || this.passActive.has(s.id) || this.passPending.has(s.id) || this.draining.has(s.id))
         return `${who} is still settling its last turn`
       if (this.store.movingTo(s.id)) return 'the thread is already moving'
+      // The host's own resume of a stop, or any continue, holds the thread: a move waits for it (the resumer, for its
+      // part, claims no thread that is frozen for a move).
+      if (this.nudging.has(s.id) || this.resumer.resuming(this.rootSessionOf(s.id))) return `${who} is being resumed after a usage limit; try again in a moment`
       // A prototype's looks are a row and pictures of this host that no move carries: the thread stays where he can see them.
       if (this.store.getSetting(looksRowKey(s.id))) return `${who} has pinned looks, and looks stay on the computer that pinned them`
     }
@@ -5665,6 +7079,14 @@ export class SessionRegistry {
       }
     }
     for (const id of ids) await this.dropHandle(id)
+    // A child removed from the queue (its start cancelled) owes nothing the move can carry: the start is dropped and the
+    // row goes as archived and idle, so a Restore there brings back an idle thread. One that still holds queued words
+    // never gets here (`moveBlocker`).
+    for (const s of tree) {
+      if (this.store.owedStart(s.id)?.state !== 'cancelled') continue
+      this.store.putOwedStart(s.id, null)
+      if (this.store.getSession(s.id)?.status === 'queued') this.store.updateSession(s.id, { status: 'idle' })
+    }
     return ids
   }
 
@@ -5674,6 +7096,7 @@ export class SessionRegistry {
     for (const id of ids) {
       await this.dropHandle(id)
       this.queues.delete(id)
+      this.store.putSavedQueue(id, null)
       this.passPending.delete(id)
       this.passActive.delete(id)
       this.stopping.delete(id)
@@ -5696,6 +7119,8 @@ export class SessionRegistry {
       this.toolHolds.delete(id)
       this.forgetRuns(id)
     }
+    // Its stops went with it (limitMove.ts): the resumer forgets them here.
+    this.resumer.reload(ids)
     for (const l of this.movedListeners) l(rootId, ids, to)
     for (const l of this.removedListeners) l(ids)
     for (const id of ids) this.subscribers.delete(id)
@@ -5703,6 +7128,8 @@ export class SessionRegistry {
 
   /** A thread landed here from another host: load its folds and announce it. */
   arrived(ids: string[]): void {
+    // A stop that came with it is on the books here, his (limitMove.ts lands it so).
+    this.resumer.reload(ids)
     for (const id of ids) {
       const fold = this.store.getFold(id)
       if (fold) this.folds.set(id, fold)
@@ -5711,6 +7138,13 @@ export class SessionRegistry {
       this.warming.delete(id)
       const meta = this.store.getSession(id)
       if (meta?.context) this.liveContexts.set(id, meta.context)
+    }
+    // A stop that came with it is his here (limitMove.ts): the row says the host does not resume it, and its stamp
+    // no longer reads as on its way.
+    for (const id of ids) {
+      if (!this.resumer.rowOf(id) || !this.storedContinuableError(id)) continue
+      this.markResume(id, null)
+      this.append(id, { type: 'notice', kind: 'limit', message: MOVED_STOP_WORDS })
     }
     for (const id of ids) {
       const meta = this.store.getSession(id)
@@ -5735,7 +7169,12 @@ export class SessionRegistry {
     // Same Stop-first rule as archive: interrupt the whole subtree while
     // the rows still exist, so no harness keeps executing (or spawning)
     // against a thread that is about to be gone.
-    await this.stopTree(sessionId)
+    this.deleting.add(sessionId)
+    try {
+      await this.stopTree(sessionId)
+    } finally {
+      this.deleting.delete(sessionId)
+    }
     this.queues.delete(sessionId)
     this.passPending.delete(sessionId)
     this.passActive.delete(sessionId)
@@ -5820,7 +7259,8 @@ export class SessionRegistry {
    *  clock still runs, a thread the person stopped, or a root that only waits. */
   async continueRun(
     sessionId: string,
-    reason?: string,
+    /** The nudge's reason; per thread when a host resume continues threads stopped for different reasons. */
+    reason?: string | ((sessionId: string) => string),
     run?: RunSettings,
     /** `still`: asked of each target before its harness boots and again before its nudge; false leaves that thread as it is.
      *  `failed`: told of each target whose continue threw, with its error, for a caller that answers per thread (the
@@ -5835,6 +7275,11 @@ export class SessionRegistry {
       failed?: (sessionId: string, error: unknown) => void
       holding?: ReadonlySet<string>
       asked?: ReadonlyMap<string, number>
+      /** Told of each target the moment its harness accepted the nudge. */
+      sent?: (sessionId: string) => void
+      /** The model a target's nudge goes on, when not the row's: its own harness boots on it, and the row says it only
+       *  once the nudge is in. */
+      model?: (sessionId: string) => string | null
     }
   ): Promise<string[]> {
     const tree = this.sessionTree(sessionId)
@@ -5874,14 +7319,21 @@ export class SessionRegistry {
         const sent = await this.continueErroredSession(
           target.id,
           affected.some((session) => session.parentId === target.id),
-          reason,
+          typeof reason === 'function' ? reason(target.id) : reason,
           run,
           target.id === sessionId && opts?.compactFirst === true,
           opts?.still,
           opts?.holding?.has(target.id) === true,
-          asked.get(target.id)
+          asked.get(target.id),
+          opts?.model?.(target.id) ?? undefined
         )
-        if (sent) nudged.push(target.id)
+        if (sent) {
+          nudged.push(target.id)
+          // The harness took the nudge: the account the last check held is the first request's, whatever the picture
+          // says of it before that request goes (`freezeHold`).
+          if (this.heldRoutes.has(target.id)) this.limits?.freezeHold?.(target.id)
+          opts?.sent?.(target.id)
+        }
       } catch (error) {
         failures.push(error)
         opts?.failed?.(target.id, error)
@@ -5895,11 +7347,13 @@ export class SessionRegistry {
   }
 
   async continueAllErrors(by: { owner: boolean } = { owner: true }): Promise<SessionBatchResult> {
+    // A tree he paused is left out by the one admission: his Resume of it is its way on.
     const roots = this.list().filter(
-      (session) => !session.parentId && !session.archived && session.treeCanContinue
+      (session) => !session.parentId && !session.archived && session.treeCanContinue && this.restartRefusal(session.id) === null
     )
     return this.runRootBatch(roots, (root) => {
       // A Continue of every tree: a host resume in flight sends nothing after it.
+      this.admitRestart(root.id)
       this.tookOver(root.id, by)
       return this.continueRun(root.id).then(() => {})
     })
@@ -5917,7 +7371,9 @@ export class SessionRegistry {
     const roots = this.list().filter(
       (session) => !session.parentId && !session.archived && session.treeHasPaused
     )
-    return this.runRootBatch(roots, (root) => this.resumePausedRun(root.id))
+    // His stops and pauses of every thread, read once as he presses: a Pause in the seconds the Resume takes holds.
+    const asked = new Map(this.halts)
+    return this.runRootBatch(roots, (root) => this.resumePausedRun(root.id, asked))
   }
 
   /** One action over the given threads (each through its root, once), at
@@ -5932,6 +7388,8 @@ export class SessionRegistry {
     options: { cleanup?: boolean; owner?: boolean } = {}
   ): Promise<SessionBatchResult> {
     if (action === 'continueLimit' || action === 'continueAsFallback') return this.batchStops(ids, action === 'continueAsFallback', { owner: options.owner ?? true })
+    // A Resume of many reads his stops and pauses of every thread once, as he presses (`resumePausedRun`).
+    const asked = action === 'resume' ? new Map(this.halts) : undefined
     return runSessionBatch(action, ids, {
       rootOf: (id) => this.rootSessionOf(id),
       run: (what, rootId) => {
@@ -5939,7 +7397,7 @@ export class SessionRegistry {
           case 'pause':
             return this.pauseRun(rootId)
           case 'resume':
-            return this.resumePausedRun(rootId)
+            return this.resumePausedRun(rootId, asked)
           case 'stop':
             // Stop on a queued root is "Remove from queue" (interrupt's own rule).
             return this.stopRun(rootId)
@@ -5984,18 +7442,17 @@ export class SessionRegistry {
    *  each thread given: null when its harness accepted the nudge, else why not.
    *  The host judges again what the strip showed, since a press can be stale. Resume all takes a thread only while
    *  its model has room the host can vouch for; Resume as Opus only a Fable thread, while Fable has none and
-   *  Opus 5.5 has some. Both are asked again before the model is changed, before the harness boots and before the
-   *  nudge. The threads are judged and claimed in one step, before anything is awaited, and the claim is the
-   *  continue queue itself (`holdingNudge`), held through the move, the nudge and the undoing: no other continue
+   *  Opus 5.5 has some. Both are asked again before the harness boots and before the nudge. The threads are judged
+   *  and claimed in one step, before anything is awaited, and the claim is the continue queue itself
+   *  (`holdingNudge`), held through the boot and the nudge: no other continue
    *  of a thread, his own Continue or another press, runs between them, and a tree the host is resuming itself is
    *  left to it. A press is a Continue for the threads it takes, and for no other: those stops are his now and off
    *  the resumer's hands (a sibling or a child he did not pick keeps the resume the host owes it), and his own
    *  press starts the night's count over.
    *  His Stop or Pause during the press ends it: nothing more is changed or sent (`haltsOf`), and so does a change
-   *  of the thread's model from elsewhere. A thread moved to Opus 5.5 whose nudge did not go out is moved back to
-   *  the model it had and shows the limit it was stopped on again, even where a failed boot left an error of its
-   *  own; that stop stays his, as any stop his Continue took, so the host never resumes it behind a Stop.
-   *  "Resumed on Opus 5.5" is written only for a nudge that went. */
+   *  of the thread's model from elsewhere. As Opus 5.5, the nudge's own harness boots on it and the row says so only
+   *  once the nudge is in; one that did not go in leaves the row as it was, with the limit it stopped on and the stop
+   *  his, as any stop his Continue took. "Resumed on Opus 5.5" is written only for a nudge that went. */
   private async continueStops(
     rootId: string,
     given: readonly string[],
@@ -6019,6 +7476,9 @@ export class SessionRegistry {
     const refusalOf = (id: string): string | null => {
       const meta = this.row(id)
       if (!meta || meta.archived || !this.canContinueError(meta) || stopWhyOf(this.folds.get(id)?.failure) !== 'limit') return 'not stopped on a usage limit'
+      // The one admission: a tree he paused is his to Resume; the strip neither takes its stop nor touches its count.
+      const paused = this.restartRefusal(id)
+      if (paused) return paused
       if (hostResuming || this.nudging.has(id)) return 'already resuming'
       if (this.haltsOf(id) !== askedOf(id)) return 'stopped since the press'
       return roomRefusal(meta, meta.model)
@@ -6028,75 +7488,61 @@ export class SessionRegistry {
     if (picked.length === 0) return out
     // Judged and claimed with nothing awaited between: from here to the end no other continue of these threads runs.
     await this.holdingNudge(picked, async () => {
-      if (by.owner) this.resumer.heard(rootId)
+      if (by.owner) for (const id of picked) this.resumer.heard(id)
       this.resumer.halted(picked)
       // The stop each continue is for, and the thread as it stood: a newer failure is a new stop, and nothing more of
       // this press touches it.
       const before = new Map(
-        picked.map((id) => [id, { gen: this.failureGen.get(id) ?? 0, halts: askedOf(id), model: this.row(id)?.model ?? null, failure: this.folds.get(id)?.failure ?? null }])
+        picked.map((id) => [
+          id,
+          { gen: this.failureGen.get(id) ?? 0, halts: askedOf(id), words: this.wordsOf(id), model: this.row(id)?.model ?? null, failure: this.folds.get(id)?.failure ?? null }
+        ])
       )
       /** No newer failure owns the thread. */
       const sameStop = (id: string): boolean => (this.failureGen.get(id) ?? 0) === before.get(id)?.gen
-      /** The stop is the one pressed and he has not stopped or paused the thread since. */
-      const same = (id: string): boolean => !this.closed && sameStop(id) && this.haltsOf(id) === before.get(id)?.halts
-      const moved = new Set<string>()
-      /** `same`, the thread is here on the model this press expects, and the way on is still open, by the model it had. */
+      /** The press's claim: no new turn has come in since (his message, a parent's). An ended claim delivers nothing and
+       *  restores nothing. */
+      const claimed = (id: string): boolean => this.wordsOf(id) === before.get(id)?.words
+      /** The stop is the one pressed, still claimed, and he has not stopped or paused the thread since. */
+      const same = (id: string): boolean => !this.closed && sameStop(id) && claimed(id) && this.haltsOf(id) === before.get(id)?.halts
+      /** `same`, the thread is here on the model it had, and the way on is still open. */
       const open = (id: string): boolean => {
         const meta = this.row(id)
         if (!same(id) || !meta || meta.archived) return false
         // A model changed from elsewhere is no thread this press judged: it goes no further.
-        if (meta.model !== (moved.has(id) ? FABLE_FALLBACK_MODEL : before.get(id)?.model)) return false
-        return roomRefusal(meta, before.get(id)?.model) === null
+        if (meta.model !== before.get(id)?.model) return false
+        return roomRefusal(meta, meta.model) === null
       }
       const words = (error: unknown): string => (error instanceof Error ? error.message : String(error))
-      // A thread whose move to Opus 5.5 itself failed is answered so, and is no part of the continue.
-      const going: string[] = []
-      for (const id of picked) {
-        // `tune` asks once, right before it changes the row: a yes there is this press's own move, and nothing else is.
-        let committed = false
-        const move = fallback ? this.tune(id, { model: FABLE_FALLBACK_MODEL }, { hold: true, still: () => (committed = open(id)) }) : Promise.resolve()
-        await move.then(
-          () => {
-            if (committed) moved.add(id)
-            going.push(id)
-          },
-          (error: unknown) => out.set(id, words(error))
-        )
-      }
       const threw = new Map<string, string>()
-      // The threads whose harness accepted the nudge: `continueRun`'s answer, or what rides on its throw.
+      // Each goes on the account the host can vouch for, held as its route for the gateway's pick while it goes, as the
+      // host's own resume does (`takeVouchedAccount`, `holdRoute`); as Opus 5.5, on that model's account.
+      for (const id of picked) this.takeVouchedAccount(id, fallback ? FABLE_FALLBACK_MODEL : undefined)
+      // The threads whose harness accepted the nudge: `continueRun`'s answer, or what rides on its throw. As Opus 5.5,
+      // the nudge's own harness boots on it, and the row says so only once the nudge is in.
       const sent = new Set(
         await this.continueRun(rootId, fallback ? resumeReason('fallback', null) : undefined, undefined, {
-          only: new Set(going),
-          holding: new Set(going),
+          only: new Set(picked),
+          holding: new Set(picked),
           asked,
-          // Once moved, the thread must also have room where it now is.
-          still: (id) => open(id) && (!fallback || this.roomNow(this.row(id) ?? ({} as SessionMeta)) === true),
+          // And room on the very route it will take: the held account, for Resume all as for Resume as Opus.
+          still: (id) => {
+            const meta = this.row(id)
+            return open(id) && !!meta && this.routeStill(fallback ? { ...meta, model: FABLE_FALLBACK_MODEL } : meta)
+          },
+          model: () => (fallback ? FABLE_FALLBACK_MODEL : null),
           failed: (id, error) => threw.set(id, words(error))
         }).catch((error: unknown) => (error as { nudged?: string[] }).nudged ?? [])
       )
-      for (const id of going) {
-        const meta = this.row(id)
-        // On Opus 5.5 by this press's own move: a model he chose himself meanwhile is his, and is left alone.
-        const onOpus = moved.has(id) && meta?.model === FABLE_FALLBACK_MODEL
+      for (const id of picked) {
         if (sent.has(id)) {
-          if (onOpus) this.append(id, { type: 'notice', kind: 'limit', message: RESUMED_ON_OPUS_WORDS })
+          if (fallback) this.append(id, { type: 'notice', kind: 'limit', message: RESUMED_ON_OPUS_WORDS })
           continue
         }
+        // No nudge went: the row is as it was, Fable and the limit it stopped on, and the stop is his, as any stop his
+        // Continue took, so the host never resumes it behind a Stop that came meanwhile.
+        this.releaseHeldRoute(id)
         out.set(id, threw.get(id) ?? 'the thread moved on before it could resume')
-        // A turn of the thread's own started meanwhile (his message): it is working where it is, and is left there.
-        if (!onOpus || !meta || (LIVE_STATUSES.has(meta.status) && meta.status !== 'watching')) continue
-        // No nudge went: the move is undone. Where a failed boot left an error of its own in the limit's place, the
-        // thread is on Fable again and Fable is still out, so its row says the limit once more. That stop is his, as
-        // the one his press took: the host resumes it no more, least of all behind a Stop that came meanwhile.
-        // Asked again once the Opus harness is down, right before the row is written: a model he picked meanwhile stands.
-        const was = before.get(id)
-        if (was?.model) await this.tune(id, { model: was.model }, { hold: true, still: () => this.row(id)?.model === FABLE_FALLBACK_MODEL }).catch(() => {})
-        if (!sameStop(id) && was?.failure && !meta.archived) {
-          const { resume: _resume, ...failure } = was.failure
-          this.append(id, { type: 'error', message: failure.summary, failure })
-          this.resumer.halted([id])
-        }
       }
     })
     return out
@@ -6148,7 +7594,9 @@ export class SessionRegistry {
    *  is still settling (its result, then the stream's own error); once the
    *  status is at rest, boot fresh and continue — lostNativeHandoff replays
    *  the thread's transcript, so the last user message gets its answer. */
-  private async recoverLostNativeSession(sessionId: string): Promise<void> {
+  /** `asked`: his stops and pauses of the thread when its harness asked (the gate at the send). A refusal consumes
+   *  nothing: the native id is gone, so the thread's next boot carries the replay all the same. */
+  private async recoverLostNativeSession(sessionId: string, asked: number): Promise<void> {
     for (let i = 0; i < 40; i++) {
       if (this.closed) return
       const meta = this.store.getSession(sessionId)
@@ -6157,11 +7605,17 @@ export class SessionRegistry {
       await new Promise<void>((resolve): void => void setTimeout(resolve, 250))
     }
     try {
-      if (this.closed) return
+      // The one admission, then the gate from the driver's ask.
+      if (this.closed || this.restartRefusal(sessionId) !== null) return
       await this.continueErroredSession(
         sessionId,
         false,
-        "this host having no transcript for the thread's native session (its history moved here from another machine); the conversation so far is replayed above, so answer its last user message"
+        "this host having no transcript for the thread's native session (its history moved here from another machine); the conversation so far is replayed above, so answer its last user message",
+        undefined,
+        false,
+        undefined,
+        false,
+        asked
       )
     } catch (err) {
       console.error(
@@ -6181,35 +7635,67 @@ export class SessionRegistry {
     /** The caller holds the thread's place in the queue already. */
     holding = false,
     /** His stops and pauses of the thread when the continue was asked for; read now when the caller gives none. */
-    asked = this.haltsOf(sessionId)
+    asked = this.haltsOf(sessionId),
+    /** The model the nudge goes on when not the row's (`continueRun`'s `model`). */
+    model?: string
   ): Promise<boolean> {
     // A Stop or a Pause that lands after this continue was asked for ends it, whether it is booting or still waiting
     // its turn: nothing is sent against his word.
-    const live = (id: string): boolean => this.haltsOf(sessionId) === asked && (still?.(id) ?? true)
-    if (holding) return this.continueErroredOnce(sessionId, restartedDescendants, reason, run, compactFirst, live)
+    // The tree's pause is read here too, so a door that skipped the admission sends nothing into a paused tree.
+    const live = (id: string): boolean => this.haltsOf(sessionId) === asked && !this.isTreePaused(sessionId) && (still?.(id) ?? true)
+    if (holding) return this.continueErroredOnce(sessionId, restartedDescendants, reason, run, compactFirst, live, model)
     // One continue of a thread at a time, whoever asks: the Continue button, a fleet press, the limits strip, the
     // host's own resume. A second one waits for the first, then goes only if the failure still shows: where the
     // first nudged the thread, a second nudge would be a second turn; where the first stood down (a host resume
     // his Continue took over), the second is the one that goes.
     return this.holdingNudge([sessionId], (waited) => {
       if (waited && !this.storedContinuableError(sessionId)) return Promise.resolve(false)
-      return this.continueErroredOnce(sessionId, restartedDescendants, reason, run, compactFirst, live)
+      return this.continueErroredOnce(sessionId, restartedDescendants, reason, run, compactFirst, live, model)
     })
   }
 
   /** How many times he has stopped or paused each thread (`interrupt`, `stopTree`, `pauseTree`): a continue reads
    *  it when it is asked for and again before it boots and before it nudges. */
   private readonly halts = new Map<string, number>()
+  /** Words written into each thread by anyone but the app (his, a parent's), one count that only grows: a press's claim on
+   *  the stop it answered holds only while no new turn has come in since. */
+  private readonly words = new Map<string, number>()
+  private wordsOf(sessionId: string): number {
+    return this.words.get(sessionId) ?? 0
+  }
+  /** His Stops and Pauses of these threads so far, one count that only grows: a host move compares it across its transfer. */
+  haltCount(ids: readonly string[]): number {
+    return ids.reduce((n, id) => n + this.haltsOf(id), 0)
+  }
   private haltsOf(sessionId: string): number {
     return this.halts.get(sessionId) ?? 0
+  }
+  /** His Pauses of each thread, counted apart (`halts` counts his Stops and his Pauses alike): a kickoff that stood
+   *  down acts on the counter that moved, never on a reading of the tree. */
+  private readonly pauses = new Map<string, number>()
+  private pausesOf(sessionId: string): number {
+    return this.pauses.get(sessionId) ?? 0
   }
   private noteHalt(sessionIds: readonly string[]): void {
     for (const id of sessionIds) this.halts.set(id, this.haltsOf(id) + 1)
   }
 
-  /** The work each thread's continue is doing now: booting, nudging, and for the limits strip's press the move to
-   *  another model and its undoing (`continueErroredSession`, `continueStops`). */
+  /** The work each thread's continue is doing now: booting and nudging (`continueErroredSession`, `continueStops`). */
   private readonly nudging = new Map<string, Promise<void>>()
+
+  /** Why the last host nudge on another model could not start its harness (R18-O5): said once, at the night's give-up,
+   *  if this host has not restarted since. A send its harness refused is not one. */
+  private readonly bootRefusals = new Map<string, string>()
+
+  /** The model a harness spawned for `model` on this thread is recorded as (`spawnedWith`). */
+  private spawnModelOf(meta: SessionMeta, model: string): string {
+    const routed = resolveModel(meta.provider, model)
+    return routed.provider === meta.provider ? routed.model : model
+  }
+
+  /** A nudge going on another model than the row's (Opus 5.5 for a Fable stop), from its boot until its send returns:
+   *  his word meanwhile, naming no model, takes that model while the nudge's claim stands (`sendTurn`, M1). */
+  private readonly lent = new Map<string, { model: string; still: () => boolean }>()
 
   /** Hold these threads' place in the continue queue while `run` works on them: whatever was ahead of them ends
    *  first (`waited` says something was), and no other continue of one starts until `run` is done. */
@@ -6218,12 +7704,28 @@ export class SessionRegistry {
     let release = (): void => {}
     const held = new Promise<void>((resolve) => (release = resolve))
     for (const id of ids) this.nudging.set(id, held)
+    // Each root's tree now has, then no longer has, a resume on its way (`treeHasLiveWork`): its row goes out again.
+    this.pushRoots(ids)
     try {
       await Promise.all(ahead)
       return await run(ahead.length > 0)
     } finally {
       for (const id of ids) if (this.nudging.get(id) === held) this.nudging.delete(id)
       release()
+      this.pushRoots(ids)
+    }
+  }
+
+  /** Whether a continue of some thread of this root's tree is on its way (`nudging`). */
+  private nudgingUnder(rootId: string): boolean {
+    for (const id of this.nudging.keys()) if (this.rootSessionOf(id) === rootId) return true
+    return false
+  }
+
+  private pushRoots(ids: readonly string[]): void {
+    for (const rootId of new Set(ids.map((id) => this.rootSessionOf(id)))) {
+      const root = this.store.getSession(rootId)
+      if (root) this.notifyMeta(root)
     }
   }
 
@@ -6233,7 +7735,8 @@ export class SessionRegistry {
     reason: string,
     run: RunSettings | undefined,
     compactFirst: boolean,
-    still: ((sessionId: string) => boolean) | undefined
+    still: ((sessionId: string) => boolean) | undefined,
+    model?: string
   ): Promise<boolean> {
     if (this.closed || (still && !still(sessionId))) return false
     const meta = this.store.getSession(sessionId)
@@ -6254,11 +7757,25 @@ export class SessionRegistry {
     const switched = run ? await this.applyRunSettings(sessionId, meta, run) : { handoff: '' }
     if (this.closed) return false
     const handoff = switched.handoff || this.lostNativeHandoff(this.store.getSession(sessionId) ?? meta)
+    // A harness of another model up or booting already (he opened the thread): the nudge yields to it before it lends its
+    // model to anyone.
+    if (model && (this.handles.has(sessionId) || this.starting.has(sessionId)) && this.spawnedWith.get(sessionId)?.model !== this.spawnModelOf(meta, model)) return false
+    // A nudge on another model lends it to his word while its claim stands (`lent`, M1).
+    const lent = model ? { model, still: () => !this.closed && (!still || still(sessionId)) } : null
+    if (lent) this.lent.set(sessionId, lent)
     try {
       void this.armBaseline(sessionId)
-      const handle = await this.handleFor(sessionId)
+      const handle = await this.handleFor(sessionId, model ? { model } : undefined).catch((error: unknown) => {
+        // Why the harness for a nudge on another model would not start, kept for the night's give-up (this host's life).
+        if (model && !(error instanceof BootStopped)) this.bootRefusals.set(sessionId, error instanceof Error ? error.message : String(error))
+        throw error
+      })
+      // This try's boot came up: an older try's refusal is no longer the last one's.
+      this.bootRefusals.delete(sessionId)
       // Stopped while the harness booted: it stays up, idle, and nothing is sent.
       if (still && !still(sessionId)) return false
+      // A harness another boot brought up meanwhile (he opened the thread) is not the nudge's model: nothing goes on it.
+      if (model && this.spawnedWith.get(sessionId)?.model !== this.spawnModelOf(meta, model)) return false
       this.lastActivity.set(sessionId, Date.now())
       // The cut turn goes on as the turn it was.
       this.nextTurnBy.set(sessionId, this.turnStartedBy(sessionId))
@@ -6271,18 +7788,28 @@ export class SessionRegistry {
       // What parked while the thread was stopped rides in the same send: it wakes once, with all of it.
       const parked = this.takeReports(sessionId)
       try {
-        await handle.send(
-          `${handoff ? `${handoff}\n\n` : ''}<continue-run>\nThe previous turn was cut off by ${reason}. ${restartedDescendants ? 'Your failed subagents were restarted first and are picking their work back up. ' : ''}Continue exactly where you left off: check your task list and your last few actions, finish anything half-done, and keep going. If the work was already complete, say so in one short line.\n</continue-run>${parked.text ? `\n\n${parked.text}` : ''}`
-        )
+        const nudge = `${handoff ? `${handoff}\n\n` : ''}<continue-run>\nThe previous turn was cut off by ${reason}. ${restartedDescendants ? 'Your failed subagents were restarted first and are picking their work back up. ' : ''}Continue exactly where you left off: check your task list and your last few actions, finish anything half-done, and keep going. If the work was already complete, say so in one short line.\n</continue-run>${parked.text ? `\n\n${parked.text}` : ''}`
+        // The last word is the driver's, right before the text enters the harness (`SendOpts.still`). The turn this
+        // nudge opens is watched for itself: a silence retries the nudge, never an earlier message.
+        const retry: SilenceRetry = { kind: 'host', text: nudge, retried: false }
+        await handle.send(nudge, undefined, { still: () => !this.closed && (!still || still(sessionId)), retry })
       } catch (error) {
         this.parkReports(sessionId, parked.items)
         throw error
+      }
+      // He stopped it while the nudge went out, read before the row moves: the failure keeps showing below.
+      const stopped = !!still && !still(sessionId)
+      this.bootRefusals.delete(sessionId)
+      // The nudge is in: a nudge on another model moves the row in this same step, before anyone is told it went.
+      if (model) {
+        const next = this.store.updateSession(sessionId, { model })
+        if (next) this.notifyMeta(next)
       }
       this.sentReports(sessionId, parked.items)
       // The replacement accepted the work. Only now settle the old chips;
       if (this.closed || (this.failureGen.get(sessionId) ?? 0) !== failed) return true
       // He stopped it while the nudge went out: the failure keeps showing, so its row stays his and what is parked keeps waiting.
-      if (still && !still(sessionId)) return true
+      if (stopped) return true
       // a boot or send failure leaves the fold true for another retry.
       if (this.storedContinuableError(sessionId)) this.append(sessionId, { type: 'errors-cleared' })
       this.releaseCapHold(sessionId)
@@ -6294,13 +7821,19 @@ export class SessionRegistry {
       const same = (this.failureGen.get(sessionId) ?? 0) === failed
       if (same) this.limited.delete(sessionId)
       if (this.closed) return false
-      // Stopped while the replacement booted: its rows are written already.
-      if (error instanceof BootStopped) return false
+      // Stopped while the replacement booted, or while the driver prepared the nudge: nothing went, its rows are written.
+      if (error instanceof BootStopped || error instanceof SendStoodDown) return false
+      // A refusal after his newer Stop, Pause or word is no longer this attempt's to write.
+      if (error instanceof SendRefused && still && !still(sessionId)) return false
+      // A nudge on another model that never went in leaves the row as it was, its stop showing: no error of its own.
       const current = this.store.getSession(sessionId)
-      if (same && current && current.status !== 'paused') {
-        this.append(sessionId, { type: 'status', status: 'error' })
+      if (!model && same && current && current.status !== 'paused') {
+        if (error instanceof SendRefused) this.refusedOnRow(sessionId, error, 'error')
+        else this.append(sessionId, { type: 'status', status: 'error' })
       }
       throw error
+    } finally {
+      if (lent && this.lent.get(sessionId) === lent) this.lent.delete(sessionId)
     }
   }
 
@@ -6314,7 +7847,11 @@ export class SessionRegistry {
     if (inflight) await inflight.catch(() => {})
     this.denyPendingApprovals(sessionId)
     this.answeredInMessage.delete(sessionId)
-    // A steer the harness being put down had not read, or one on its way to it, is the next harness's own message.
+    // A steer the harness being put down held unread dies with its process: it goes again, or is said not delivered.
+    this.steersLost(sessionId)
+    // So does a plan_complete its turn called: no later settle runs it.
+    takeCompletion(sessionId)
+    // One on its way to a replacement is that harness's own message.
     this.steersSettled(sessionId)
     this.bumpSteerEra(sessionId)
     const handle = this.handles.get(sessionId)
@@ -6349,7 +7886,8 @@ export class SessionRegistry {
    *  effort it was spawned with, the pin that applies, or a reboot owed
    *  since (a tune or an account move while the thread was live). A live
    *  CLI took `--model` and its account scope at spawn only. */
-  private staleHandle(sessionId: string): boolean {
+  /** `model`: the model this turn goes on when the row does not say it yet (his word taking a nudge's model). */
+  private staleHandle(sessionId: string, model?: string): boolean {
     if (!this.handles.has(sessionId)) return false
     if (this.pendingReboot.has(sessionId)) return true
     if (this.pinMoved.has(sessionId) && !this.watching.get(sessionId)?.length) return true
@@ -6361,10 +7899,10 @@ export class SessionRegistry {
     const meta = this.store.getSession(sessionId)
     const spawned = this.spawnedWith.get(sessionId)
     if (!meta || !spawned) return false
-    const routed = resolveModel(meta.provider, meta.model)
-    const model = routed.provider === meta.provider ? routed.model : meta.model
+    const routed = resolveModel(meta.provider, model ?? meta.model)
+    const wanted = routed.provider === meta.provider ? routed.model : (model ?? meta.model)
     return (
-      spawned.model !== (model ?? null) ||
+      spawned.model !== (wanted ?? null) ||
       spawned.reasoning !== (meta.reasoning ?? null) ||
       spawned.pin !== (this.pinOf(meta)?.name ?? null)
     )
@@ -6383,9 +7921,9 @@ export class SessionRegistry {
   /** At a turn start with no turn open: put a stale handle down so the next
    *  handleFor() resumes on the thread's settings. Its background tasks go
    *  with it; the status is left to the turn starting. */
-  private async rebootIfStale(sessionId: string): Promise<void> {
+  private async rebootIfStale(sessionId: string, model?: string): Promise<void> {
     if (this.closed) return
-    if (!this.staleHandle(sessionId)) return
+    if (!this.staleHandle(sessionId, model)) return
     this.pendingReboot.delete(sessionId)
     this.pinMoved.delete(sessionId)
     await this.dropHandle(sessionId, { replacing: true })
@@ -6427,11 +7965,19 @@ export class SessionRegistry {
 
   /** Why a thread may not run at all (a mail chat whose Mail did not load); set by Work (work/threads.ts). */
   turnRefusalOf: ((sessionId: string) => string | null) | null = null
+  /** A root thread made here for a master on another host, before its first send (`create`): index.ts hands it to that
+   *  master's host (crossHostThreads `joinFarMaster`), with the threads that may have started it. */
+  joinFarMaster: ((thread: SessionMeta, starters: string[]) => void) | null = null
 
-  private async handleFor(sessionId: string): Promise<DriverHandle> {
+  /** `override`: a model for this boot alone (a nudge going on as Opus 5.5): the harness spawns on it while the row keeps
+   *  its own, and a boot that fails writes nothing to the row. */
+  private async handleFor(sessionId: string, override?: { model: string }): Promise<DriverHandle> {
     if (this.closed) throw new BootStopped()
     const refused = this.turnRefusalOf?.(sessionId)
     if (refused) throw new Error(refused)
+    // A harness the watchdog put down is still closing: the next one starts once it has.
+    const retiring = this.retiring.get(sessionId)
+    if (retiring) await retiring.catch(() => {})
     // A harness spawned before the thread was narrowed never takes its turn, whatever the order of the marks and the send.
     if ((this.handles.has(sessionId) || this.starting.has(sessionId)) && this.narrowingMoved(sessionId)) {
       console.log(`[sessions] ${sessionId}: a fresh harness under the thread's narrowing`)
@@ -6441,6 +7987,15 @@ export class SessionRegistry {
     if (existing) return existing
     const inflight = this.starting.get(sessionId)
     if (inflight) {
+      // A boot started for another model than this turn's (a nudge's Opus 5.5 whose loan has ended): put down, and this
+      // turn boots its own.
+      const row = this.store.getSession(sessionId)
+      const want = override?.model ?? row?.model ?? null
+      // A host nudge never puts down a boot a turn may wait on: it joins it, and stands down if its model is not its own.
+      if (!override && row && this.spawnModelOf(row, want ?? '') !== (this.spawnedWith.get(sessionId)?.model ?? null)) {
+        await this.dropHandle(sessionId, { replacing: true })
+        return this.handleFor(sessionId, override)
+      }
       // A start already under way may have read the thread before it was narrowed: judged once it lands.
       const handle = await inflight
       if (!this.narrowingMoved(sessionId)) return handle
@@ -6453,8 +8008,8 @@ export class SessionRegistry {
     // Every respawn (continue, account refresh, resume) reads the row, so a
     // row holding a display slug (`fable-5.1`) must be normalized here too,
     // not only at send time: the driver launches `--model` from this.
-    const routed = resolveModel(stored.provider, stored.model)
-    const meta = routed.provider === stored.provider ? { ...stored, model: routed.model } : stored
+    const routed = resolveModel(stored.provider, override?.model ?? stored.model)
+    const meta = routed.provider === stored.provider ? { ...stored, model: routed.model } : { ...stored, model: override?.model ?? stored.model }
     // The last check before a process exists: a Work row on a harness with no fence boots nothing, however it came to be there.
     const unfenced = fencedSession(meta) ? workProviderRefusal(meta.provider) : null
     if (unfenced) throw new WorkRefused(unfenced)
@@ -6492,6 +8047,12 @@ export class SessionRegistry {
           route,
           emit: (event) => {
             if (this.closed) return
+            // A kickoff in flight owns its outcome: the driver's idle waits for it (`startQueued`).
+            const kicking = event.type === 'status' && event.status === 'idle' ? this.kicking.get(sessionId) : undefined
+            if (kicking) {
+              kicking.idle = true
+              return
+            }
             if (event.type === 'steer') this.stampSteer(sessionId, event.steerId, event.state, { how: event.how, reason: event.reason })
             else if (!this.interceptAway(sessionId, event)) this.append(sessionId, this.markedAnswer(sessionId, event))
           },
@@ -6541,7 +8102,7 @@ export class SessionRegistry {
             if (this.closed) return
             const next = this.store.updateSession(sessionId, { nativeId: null })
             if (next) this.notifyMeta(next)
-            void this.recoverLostNativeSession(sessionId)
+            void this.recoverLostNativeSession(sessionId, this.haltsOf(sessionId))
           },
           harnessGone: () => {
             if (this.closed) return
@@ -6580,7 +8141,9 @@ export class SessionRegistry {
       .catch((err) => {
         this.starting.delete(sessionId)
         this.stopBooting.delete(sessionId)
-        if (this.closed || err instanceof BootStopped) throw err
+        // A failed boot for a nudge alone leaves the row as it was; one his word waits on (`lent`, the row starting for
+        // it) says why, as any boot does.
+        if (this.closed || err instanceof BootStopped || (override && this.row(sessionId)?.model !== override.model)) throw err
         this.append(sessionId, {
           type: 'error',
           message: err instanceof Error ? err.message : String(err)
@@ -6594,6 +8157,9 @@ export class SessionRegistry {
 
   append(sessionId: string, event: AgentEvent): void {
     if (this.closed) return
+    // Every new user row says whether it is a forward: a reader takes the shape for one only on a row from before the
+    // mark, never on text of his shaped like one (fold.ts, the phone's TranscriptRows, forward.ts sentOn).
+    if (event.type === 'user-text' && event.forward === undefined) event = { ...event, forward: false }
     // Streaming previews (partial tool input) are broadcast-only: each one
     // carries the whole input so far, so persisting them would write the
     // same growing payload into the log over and over. The final tool-call
@@ -6686,9 +8252,17 @@ export class SessionRegistry {
     if (event.type === 'tool-call') {
       if (isNotesCall(event.name)) this.turnNoted.add(sessionId)
       else if (isCommitCall(event.name, event.input)) this.turnCommitted.add(sessionId)
+      // Work is an edit or a commit that went through (its result clean), never a call alone: a read or a denied edit
+      // arms no pass.
+      // A patch counts whole, its deletions too (editPaths leaves those out for Work's record of edits).
+      if (!event.partial && (event.name === 'apply_patch' || event.name === 'Delete' || editPaths(event.name, event.input).length > 0 || isCommitCall(event.name, event.input))) {
+        const calls = this.workCalls.get(sessionId) ?? new Set<string>()
+        this.workCalls.set(sessionId, calls.add(event.callId))
+      }
       // Any other work ends a notes streak (the call's duplicate rows are harmless here); a status post is a note too.
       if (!isNotesCall(event.name) && !isNoteDecisionCall(event.name) && !isPostStatusCall(event.name)) this.notesStreaks.delete(sessionId)
     }
+    if (event.type === 'tool-result' && this.workCalls.get(sessionId)?.delete(event.callId) && !event.isError) this.turnWorked.add(sessionId)
     // The thread already has its "needs sign-in" row: the harness's own
     // report of the same 401 adds nothing.
     if (event.type === 'error' && this.signIns.has(sessionId) && UNAUTHORIZED_WORDING.test(event.message)) return
@@ -6716,12 +8290,20 @@ export class SessionRegistry {
     // The settle that ends a stopped turn: what is parked for the thread
     // (its subagents' reports) waits for its next turn instead of starting one.
     const stoppedSettle = event.type === 'status' && event.status === 'idle' && this.stopping.has(sessionId)
+    // The ending turn's own record, taken here, before anything below can release the next turn (a queued send clears
+    // the error mark as it starts): whether it called plan_complete, and whether it went through.
+    const turnEnds =
+      event.type === 'status' &&
+      PHASE_STATUSES.has(this.row(sessionId)?.status ?? 'idle') &&
+      (event.status === 'idle' || event.status === 'watching' || event.status === 'error' || event.status === 'stopped')
+    const turnCompleted = turnEnds && takeCompletion(sessionId)
+    const turnWentThrough = !stoppedSettle && !this.erroredTurns.has(sessionId)
     if (event.type === 'status' && event.status === 'starting') this.compactionTimes.delete(sessionId)
     if (event.type === 'status') {
       // The stop outlives a question's or an approval's `running` cleanup
       // and a `waiting`: the CLI's result still has to arrive.
       // A compaction that failed still lets the message behind it go (an error settle drains nothing else).
-      if ((event.status === 'idle' || event.status === 'watching' || event.status === 'error' || event.status === 'stopped') && this.commandTurns.delete(sessionId) && event.status === 'error') {
+      if ((event.status === 'idle' || event.status === 'watching' || event.status === 'error' || event.status === 'stopped') && this.compactions.delete(sessionId) && event.status === 'error') {
         this.compactionFailed.add(sessionId)
         queueMicrotask(() => this.drainQueue(sessionId))
       }
@@ -6756,6 +8338,7 @@ export class SessionRegistry {
     const warm = this.todoFoldOf(sessionId)
     const prev = this.folds.get(sessionId) ?? toFoldRow(sessionId, newFoldState())
     const row = this.store.appendEvent(sessionId, event)
+    this.keepOpenCards(sessionId, event)
     this.spans.contentRow(row)
     this.lastActivity.set(sessionId, row.ts)
     if (event.type === 'user-text') this.lastUserSeq.set(sessionId, row.seq)
@@ -6893,6 +8476,8 @@ export class SessionRegistry {
       if (meta) this.notifyMeta(meta)
     }
     let settleToReport: SessionMeta | null = null
+    // Whether that report is parked with no wake: decided for this settle alone (a quiet watch), never carried over.
+    let holdSettle = false
     // Status events also update the session row (drives the sidebar).
     // busySince anchors the "working for" timers: it is set when a stretch
     // of work begins and holds through steers and queue drains, so the
@@ -6922,6 +8507,12 @@ export class SessionRegistry {
       // harness started itself (a wake, a report) is the app's.
       if ((event.status === 'starting' || event.status === 'running') && TURN_EDGE.has(cur?.status)) {
         this.bumpSteerEra(sessionId)
+        // A completion some earlier turn left (one Pause or a teardown cut off) is never this turn's.
+        takeCompletion(sessionId)
+        // What this turn does is its own: no mark of work from one before it, and the plan's file as the turn finds it.
+        this.turnWorked.delete(sessionId)
+        this.workCalls.delete(sessionId)
+        this.snapshotPlan(sessionId)
         // The turn's own end says what its listeners hear.
         this.quietWatches.delete(sessionId)
         const by = this.nextTurnBy.get(sessionId) ?? 'app'
@@ -6937,8 +8528,7 @@ export class SessionRegistry {
       // harness works the turn, gone the moment it settles, so a boot after
       // any kind of death knows exactly what to bring back.
       if (event.status === 'running' || event.status === 'starting' || masterWatch) this.recordMidTurn(sessionId, row.ts)
-      else if (!(event.status === 'queued' && this.queuedResumes.has(sessionId))) {
-        this.queuedResumes.delete(sessionId)
+      else if (!(event.status === 'queued' && this.store.owedStart(sessionId)?.kind === 'boot')) {
         this.store.clearResumeAfterBoot([sessionId])
       }
       // Live change stream (M22): watchers follow running sessions.
@@ -6947,10 +8537,11 @@ export class SessionRegistry {
       // archived only when that turn ends idle with nothing after it (no queued message, parked report or pass) and
       // its batch is still closed; read before the settle below releases what waits.
       if ((event.status === 'idle' || event.status === 'watching' || event.status === 'error') && this.store.getSetting(HANDOVER_PREFIX + sessionId)) {
-        this.store.setSetting(HANDOVER_PREFIX + sessionId, null)
         const quiet = !(this.queues.get(sessionId)?.length) && !(this.pendingReports.get(sessionId)?.length) && !this.passPending.has(sessionId)
-        if (event.status === 'idle' && quiet && !batches()?.open(sessionId))
-          void this.setArchived(sessionId, true).catch((err: unknown) => console.error(`[successor] archive of ${sessionId} failed:`, err))
+        // The one durable archive: owed on disk until it ran (archiveOld), so a restart in its teardown finishes it.
+        if (event.status === 'idle' && quiet && !batches()?.unfinished(sessionId)) this.store.setSetting(ARCHIVE_PREFIX + sessionId, this.store.getSetting(HANDOVER_PREFIX + sessionId))
+        this.store.setSetting(HANDOVER_PREFIX + sessionId, null)
+        if (this.store.getSetting(ARCHIVE_PREFIX + sessionId)) this.archiveOld(sessionId)
       }
       // A settled turn runs the pending completed-turn pass first; only a
       // fully settled session (pass included) releases queued messages. A
@@ -6980,6 +8571,10 @@ export class SessionRegistry {
         } else {
           this.drainSettled(sessionId)
         }
+        // Away read again at a master's settle: the night order that came while its turn ran and did not go in (a
+        // Codex or Muse turn the line could not enter) wakes its open batch now, at the turn's end at the latest.
+        if (event.status === 'watching' && !stoppedSettle && !this.draining.has(sessionId) && this.awayFor(sessionId) && !(this.awayToldAs.get(sessionId) ?? false))
+          this.drainReports(sessionId, { wake: true })
       }
       if (event.status === 'error') {
         this.passPending.delete(sessionId)
@@ -7002,19 +8597,26 @@ export class SessionRegistry {
         // (quietWakes.ts quietWatchSettle): the report is parked for their next wake. A prototype showing looks
         // always tells: its master shows them on.
         settleToReport = next
-        if (quietWatchSettle(next, event.status, this.writtenSince.get(sessionId)) && !prototypeLooksLines(next)) this.quietWatches.add(sessionId)
-        else this.writtenSince.set(sessionId, false)
+        holdSettle = quietWatchSettle(next, event.status, this.writtenSince.get(sessionId)) && !prototypeLooksLines(next)
+        if (holdSettle) this.quietWatches.add(sessionId)
+        else {
+          this.quietWatches.delete(sessionId)
+          this.writtenSince.set(sessionId, false)
+        }
       } else if (next && cur?.status === 'watching' && event.status === 'idle' && this.quietWatches.has(sessionId) && settleTargets(next).length > 0) {
         // Its watch ended with no turn after a settle its listeners were not woken for: they hear the end now.
         this.quietWatches.delete(sessionId)
         settleToReport = next
         this.writtenSince.set(sessionId, false)
       }
-      // A planning thread settling with a complete plan (plan_complete was
-      // called this turn) runs the plan flow: the build starts when the
-      // settings say so, and whoever started the plan hears of it. A batch
-      // thread's master hears of it through that one report, not two.
-      if (isPlanSettle(cur?.status, event.status, next)) {
+      // The bit lasts only while that quiet watch does.
+      if (event.status !== 'watching') this.quietWatches.delete(sessionId)
+      // A planning thread settling with a complete plan runs the plan flow: the build starts when the settings say so,
+      // and whoever started the plan hears of it. A batch thread's master hears of it through that one report, not
+      // two. Only on the host's record that this turn called plan_complete (takeCompletion), and only when the turn
+      // went through: its end takes that record however it ends, so a turn that failed or was stopped after the call
+      // starts nothing, now or at the next turn's settle. A stamp from an earlier turn starts nothing either.
+      if (turnCompleted && turnWentThrough && isPlanSettle(cur?.status, event.status, next)) {
         if (!next!.parentId) settleToReport = null
         void settlePlan(this.planFlow(), next!).catch((error) => {
           console.warn(`[plans] settle for ${sessionId} failed: ${error instanceof Error ? error.message : String(error)}`)
@@ -7074,12 +8676,22 @@ export class SessionRegistry {
     if (event.type === 'error') {
       this.erroredTurns.add(sessionId)
       this.passPending.delete(sessionId)
-      if (event.limit && !event.stopped) this.onLimitError(sessionId, event.limit.window)
+      // The account and window the refusal was classified on (the gateway's, when it saw it), the row's as the fallback:
+      // one refusal charges one account, the one that refused.
+      if (event.limit && !event.stopped) this.onLimitError(sessionId, event.failure?.limit?.window ?? event.limit.window, event.failure?.account ?? null)
       if (!event.stopped && event.failure?.roomElsewhere === false) this.holdForCap(sessionId, event.failure.account)
-      if (event.message === FIRST_OUTPUT_SILENCE) this.recoverSilence(sessionId)
+      // His Stop ended the turn the timer watched: the retry ends with it (a steer the harness cancelled is answered
+      // on its own path, answerAfterStop).
+      if (event.message === FIRST_OUTPUT_SILENCE && !event.stopped) {
+        this.recoverSilence(sessionId)
+        this.retireSilent(sessionId)
+      }
     }
     // A limited session settling lets its pending switch continue the tree;
     // one moving again by other means no longer waits on it.
+    // The turn a resume held its account for has settled: the gateway picks for the thread as it always does again.
+    if (event.type === 'status' && this.heldRoutes.has(sessionId) && (event.status === 'idle' || event.status === 'error' || event.status === 'watching' || event.status === 'stopped'))
+      this.releaseHeldRoute(sessionId)
     if (event.type === 'status' && this.limited.has(sessionId)) {
       if (event.status === 'idle' || event.status === 'error' || event.status === 'watching') this.continueAfterLimit(sessionId)
       else if (event.status === 'running') this.limited.delete(sessionId)
@@ -7095,14 +8707,25 @@ export class SessionRegistry {
       this.turnCommitted.delete(sessionId)
       this.turnNoted.delete(sessionId)
     }
+    // A completed plan is open again once a turn changed its file (by any tool, a shell's too), never because a message
+    // came: a question answered leaves it complete. Read at the turn's end, whichever way it ends.
+    if (event.type === 'turn-complete' || (event.type === 'status' && (event.status === 'idle' || event.status === 'error' || event.status === 'stopped' || event.status === 'watching'))) {
+      this.reopenIfPlanChanged(sessionId)
+    }
     if (event.type === 'turn-complete' && persisted?.status !== 'paused') {
       if (this.row(sessionId)?.projectId) scheduleMirror(this, sessionId)
       const asked = this.askTurns.delete(sessionId)
+      const worked = this.turnWorked.delete(sessionId)
       if (!this.erroredTurns.has(sessionId)) {
-        if (!asked) this.armTurnPass(sessionId)
+        if (!asked && worked) this.armTurnPass(sessionId)
         // A turn went through: the sign-in works again, so a later 401 posts afresh.
         this.signIns.delete(sessionId)
       }
+    }
+    // A turn that ends with no turn-complete (a Stop, an error) leaves no mark of work for the next one.
+    if (event.type === 'status' && (event.status === 'idle' || event.status === 'error' || event.status === 'stopped')) {
+      this.turnWorked.delete(sessionId)
+      this.workCalls.delete(sessionId)
     }
     // Every row moves the thread's clock: the meta's lastEventAt ("nothing for 3 h").
     this.lastActivity.set(sessionId, Math.max(this.lastActivity.get(sessionId) ?? 0, row.ts))
@@ -7110,7 +8733,7 @@ export class SessionRegistry {
     for (const listener of this.eventListeners) listener(row)
     // A subagent stopped with its tree reports to no one: its parent was
     // stopped by the same Stop, and the report would wake it again.
-    if (settleToReport && !this.quietSettles.delete(settleToReport.id)) notifyParentOfSettle(this, settleToReport, { hold: this.quietWatches.has(settleToReport.id) })
+    if (settleToReport && !this.quietSettles.delete(settleToReport.id)) notifyParentOfSettle(this, settleToReport, { hold: holdSettle })
   }
 
   // ── research boards (sources harvested from the agent tree) ─────────
@@ -7299,12 +8922,12 @@ export class SessionRegistry {
    *  next real message. It never starts a turn of its own: a line sent as a
    *  message raced the turn's end, ran as a turn, and kept a thread looping
    *  on update_notes (docs/box.md "Thread notes"). */
-  /** A host line into a live turn alone: whether the harness took it. Nothing is held for one it did not (masterRules.ts keeps what is owed). */
+  /** A host line into a live turn alone: whether the model read it (Claude's: at its hook's hand-over). Nothing is held for one it did not (masterRules.ts keeps what is owed). */
   whisperLive(sessionId: string, text: string): Promise<boolean> {
     const handle = this.handles.get(sessionId)
     if (!handle?.whisper || !isWorking(this.store.getSession(sessionId)?.status)) return Promise.resolve(false)
     this.lastActivity.set(sessionId, Date.now())
-    return handle.whisper(text).catch(() => false)
+    return handle.whisper(text, { untilRead: true }).catch(() => false)
   }
 
   /**
@@ -7420,6 +9043,11 @@ export class SessionRegistry {
     return !this.stopWatching.has(sessionId) && this.isMaster(sessionId) && (batches()?.open(sessionId) ?? false)
   }
 
+  /** A master's batch is done (batch.ts): a sibling queued after it looks again. */
+  batchClosed(_masterId: string): void {
+    if (!this.closed) this.scheduler.schedule()
+  }
+
   /** The batch closed with nothing coming (batch.ts review): a master left
    *  watching, with no report on its way, idles. */
   masterIdle(sessionId: string): void {
@@ -7440,36 +9068,49 @@ export class SessionRegistry {
    *  one takes the text as a turn of its own (the user row is already
    *  there); a harness that refuses it mid-turn, or any other failure to
    *  hand it over, front-queues it, so it sends next. */
-  private steerLive(sessionId: string, text: string, by: UserTextBy = APP_WROTE, ask = false): boolean {
+  private steerLive(sessionId: string, text: string, by: UserTextBy = APP_WROTE, ask = false, forward = false, order = false, orderId?: string): Promise<SteerOutcome> | null {
     const status = this.store.getSession(sessionId)?.status
-    if (status !== 'running' && status !== 'starting') return false
+    if (status !== 'running' && status !== 'starting') return null
     const handle = this.handles.get(sessionId)
-    if (!handle || this.isTreePaused(sessionId)) return false
+    if (!handle || this.isTreePaused(sessionId)) return null
     const steerId = randomUUID()
     if (turnByOf(by) === 'person') {
       this.turnBy.set(sessionId, 'person')
       this.readThrough.delete(sessionId)
-      // An Ask is a question of his own: it settles none of the thread's (pointAtSteer).
-      if (!ask) this.hisSteers.add(steerId)
+      // An Ask is a question of his own, and a board order is never an answer: neither settles one of the thread's
+      // (pointAtSteer, pointOpenCards).
+      if (!ask && !order) this.hisSteers.add(steerId)
     }
     if (!ask) this.askTurns.delete(sessionId)
-    this.append(sessionId, { type: 'user-text', text, steerId, ...(ask ? { ask: true } : {}), by })
-    this.steerWords.set(steerId, { sessionId, text, by })
-    const again: QueuedSendOpts = { echoed: { first: false }, steerId, by, ...(ask ? { ask: true } : {}) }
+    this.append(sessionId, { type: 'user-text', text, steerId, ...(ask ? { ask: true } : {}), by, ...(forward ? { forward: true } : {}), ...(order ? { order: true, ...(orderId ? { orderId } : {}) } : {}) })
+    const marks = { ...(ask ? { ask: true } : {}), ...(forward ? { forward: true } : {}), ...(order ? { order: true, ...(orderId ? { orderId } : {}) } : {}) }
+    this.steerWords.set(steerId, { sessionId, text, by, ...marks })
+    const again: QueuedSendOpts = { echoed: { first: false }, steerId, by, ...marks }
     const turn = this.steerEra.get(sessionId)
     // A thread's own words into the turn (its master's, its parent's) say whose they are, as a send's do.
     const reader = this.row(sessionId)
     const from = reader ? this.wordFrom(reader, by) : null
+    // This steer until its harness answers it: the watchdog may claim it (recoverSilence), and then only it recovers it.
+    const flight: InFlightSend = { claimed: false }
     const deliver = async (): Promise<void> => {
       if (handle.alive?.() === false) throw new Error('harness gone')
       this.lastActivity.set(sessionId, Date.now())
       let inTurn = true
-      await handle.send(from ? wrapThreadWord(text, from, true) : wrapSteer(text, ask), undefined, { steerId, notInTurn: () => (inTurn = false) })
-      if (this.closed) return
+      // Its outcome is reported (steerOutcome): a fallback that opens a turn of its own answers only once it was taken.
+      const payload = from ? wrapThreadWord(text, from, true) : wrapSteer(text, ask)
+      // When this steer opens the turn (no turn was open), the timer it arms keeps it: a silence sends it again.
+      flight.record = { kind: 'message', text: payload, retried: false, steerId, ...(forward ? { forward: true } : {}), by, ...(order ? { order: true } : {}) }
+      this.inFlightOf(sessionId).add(flight)
+      try {
+        await handle.send(payload, undefined, { steerId, notInTurn: () => (inTurn = false), receipt: true, ...(forward ? { literal: true } : {}), ...(order ? { order: true } : {}), retry: flight.record })
+      } finally {
+        this.inFlightDone(sessionId, flight)
+      }
+      if (this.closed || flight.claimed) return
       // In the turn it was sent into, and that turn still the open one: else it is some later turn's own message, read
       // at that turn's first output, and no question is its to settle.
       inTurn = inTurn && this.steerEra.get(sessionId) === turn && !this.isTreePaused(sessionId)
-      this.stampSteer(sessionId, steerId, 'sent', { fallback: !handle.confirmsSteers || !inTurn })
+      this.stampSteer(sessionId, steerId, 'sent', { fallback: !handle.confirmsSteers || !inTurn, carried: !!handle.carriesSteers && inTurn })
       // The harness holds the steer: the call it waits behind moves aside (after the hand-over, so the
       // steer is there when the moved call's result sends the harness back to the model).
       const taken = this.steersTaken.get(handle) ?? new Set<string>()
@@ -7478,26 +9119,47 @@ export class SessionRegistry {
       // A question that came while the message was on its way would hold it unread.
       if (inTurn && this.hisSteers.has(steerId)) this.pointOpenCards(sessionId, steerId)
     }
-    void deliver()
-      .catch(async (err: unknown) => {
-        if (this.closed) return
+    // Where it went, for a caller that says so (deliver.ts): into the turn, a turn of its own, back to the queue
+    // (a harness that takes no words mid-turn), or nowhere.
+    const outcome = deliver()
+      .then((): SteerOutcome => 'steered')
+      .catch(async (err: unknown): Promise<SteerOutcome> => {
+        if (this.closed) return 'failed'
+        // The watchdog took it over before closing the harness: its retry is queued, or, for an order, it is not delivered.
+        if (flight.claimed) return order ? 'failed' : 'queued'
+        // An order the harness may have taken (a lost reply, a closed connection) leaves the steer path only on a definite
+        // refusal: it keeps the receipt it has, received where the harness said so, and is never handed over again.
+        if (order && err instanceof SteerUncertain) {
+          this.stampUncertain(sessionId, steerId)
+          return 'steered'
+        }
         const message = err instanceof Error ? err.message : String(err)
         if (message.includes('harness gone')) {
           // The process behind the turn is gone: a fresh harness takes the
           // message as a turn of its own (resume keeps the conversation).
           await this.dropHandle(sessionId)
-          await this.send(sessionId, text, again)
-        } else {
-          this.queueAdd(sessionId, text, again, true)
-          this.stampSteer(sessionId, steerId, 'queued')
+          // It asks the harness's receipt as the first try did: a replacement that takes turn/start and refuses it is
+          // no delivery (the outcome is reported, steerOutcome).
+          return await this.send(sessionId, text, { ...again, receipt: true })
         }
+        this.queueAdd(sessionId, text, again, true)
+        this.stampSteer(sessionId, steerId, 'queued')
+        return 'queued'
       })
-      .catch((err: unknown) => {
-        if (this.closed) return
+      .catch((err: unknown): SteerOutcome => {
+        if (this.closed) return 'failed'
         this.stampSteer(sessionId, steerId, 'failed', { reason: err instanceof Error ? err.message : String(err) })
+        return 'failed'
       })
-    this.resolveSteerWaiters(sessionId, text, ask, from?.kind)
-    return true
+    this.resolveSteerWaiters(sessionId, text, ask, from, order)
+    return outcome
+  }
+
+  /** Where a message queueAdd steered into the live turn went, by the id its answer gave (taken once, at once). */
+  steerOutcome(itemId: string): Promise<SteerOutcome> | undefined {
+    const outcome = this.steerOutcomes.get(itemId)
+    this.steerOutcomes.delete(itemId)
+    return outcome
   }
 
   /** Send the thread's running foreground calls to the background (steerMove.ts): each shell command
@@ -7584,7 +9246,7 @@ export class SessionRegistry {
     sessionId: string,
     steerId: string,
     state: SteerState,
-    opts: { how?: 'in-turn' | 'next-turn'; reason?: string; fallback?: boolean } = {}
+    opts: { how?: 'in-turn' | 'next-turn'; reason?: string; fallback?: boolean; carried?: boolean; uncertain?: boolean } = {}
   ): void {
     let byId = this.steers.get(sessionId)
     if (!byId) this.steers.set(sessionId, (byId = new Map()))
@@ -7592,7 +9254,7 @@ export class SessionRegistry {
     if (prev?.state === 'received') return
     if (prev?.state === state && state !== 'failed') return
     if (state === 'received' || state === 'failed') this.hisSteers.delete(steerId)
-    byId.set(steerId, { state, fallback: opts.fallback ?? false })
+    byId.set(steerId, { state, fallback: opts.fallback ?? false, ...(opts.carried ? { carried: true } : {}), ...(opts.uncertain ? { uncertain: true } : {}) })
     const words = this.steerWords.get(steerId)
     if (words && state === 'received') words.seenAt = this.outputs.get(sessionId) ?? 0
     this.append(sessionId, {
@@ -7619,10 +9281,43 @@ export class SessionRegistry {
     }
   }
 
+  /** The harness is put down with steers it took and never confirmed read, a Stop's receipt for them due or not: that
+   *  delivery is gone, and whether the model read it is not known, so it is said not delivered, never sent again
+   *  (only a steer the harness said it cancelled goes again, answerAfterStop). A receipt that lands after finds it
+   *  settled. One still on its way (no stamp) is its send's own to retry. */
+  private steersLost(sessionId: string): void {
+    const taken = this.steers.get(sessionId)
+    for (const s of this.heldSteers(sessionId)) {
+      // A steer sent again after a Stop is a new attempt: its harness going ends that one too (`replayed` only stops a
+      // second replay).
+      if (taken?.get(s.id)?.state === 'sent') this.stampSteer(sessionId, s.id, 'failed', { reason: 'the harness stopped before it read this' })
+    }
+  }
+
+  /** After a restart: a steer whose last stamp is Sent or Queued lived in the old process (the harness's input, the
+   *  host's queue in memory) and was never read. Each is said not delivered, so no bubble waits at Sent for ever and
+   *  no later turn marks it read. The threads looked at are those touched in the last two days, their whole logs. */
+  settleSteersAtBoot(now = Date.now()): number {
+    let settled = 0
+    for (const s of this.indexOf().byId.values()) {
+      if (s.archived || now - s.updatedAt > 2 * 86_400_000) continue
+      // The whole log's steer rows: a steer still unread may sit any number of rows back.
+      for (const [steerId, state] of this.store.steerStates(s.id)) {
+        if (state !== 'sent' && state !== 'queued') continue
+        this.stampSteer(s.id, steerId, 'failed', { reason: 'Docket restarted before the thread read this' })
+        settled++
+      }
+    }
+    return settled
+  }
+
   /** A turn settled: any steer it still holds at sent waits for the next turn's first output. */
   private steersSettled(sessionId: string): void {
     for (const [id, s] of this.steers.get(sessionId) ?? []) {
-      if (s.state === 'sent' && !this.receiptSteers.has(id)) s.fallback = true
+      // A harness that carries an unread steer to its next turn says when the model reads it there: only that receipt
+      // says Received, never another turn's first output.
+      // An order whose handoff is uncertain is received only by its own echo, never by a later turn's output.
+      if (s.state === 'sent' && !this.receiptSteers.has(id) && !s.carried && !s.uncertain) s.fallback = true
       else if (s.state === 'received') this.steerWords.delete(id)
     }
   }
@@ -7651,21 +9346,99 @@ export class SessionRegistry {
     })
   }
 
-  /** The first-output watchdog settled the turn with nothing back: the
-   *  message it carried goes to the front of the queue once, so the idle
-   *  that follows sends it into a fresh harness; a second silence on the
-   *  same message leaves the row errored (harness_crashed) instead. */
+  /** The first-output watchdog settled the turn with nothing back. The timer owns its record: what goes to the front
+   *  of the queue, once, is the input the send that armed it handed the harness, as it was prepared (`SilenceRetry`,
+   *  read from the driver while it tells the silence, `DriverHandle.watched`), so the idle that follows sends it into a
+   *  fresh harness as it was; a second silence on it leaves the row errored (harness_crashed). A turn whose send carried
+   *  no record (a wake with a child's report) sends nothing again. */
   private recoverSilence(sessionId: string): void {
-    const last = this.store.lastUserRow(sessionId)
-    if (!last || last.event.type !== 'user-text') return
-    if (this.silenced.get(sessionId) === last.seq) {
-      this.silenced.delete(sessionId)
-      this.silenceFailed.add(sessionId)
+    const record = this.handles.get(sessionId)?.watched?.() as SilenceRetry | undefined
+    if (!record) return
+    // The send that handed this record, if its harness has not answered it yet: the watchdog's outcome is its outcome
+    // now, and the close that follows rejects it.
+    for (const flight of this.inFlight.get(sessionId) ?? []) if (flight.record === record) flight.claimed = true
+    // The reports the input carried are claimed again: a retry that is delivered sends them, anything else owes them.
+    const reports = record.reports ?? []
+    this.reclaimReports(sessionId, reports)
+    // The host never sends a board order again (the board offers the press), and a second silence ends a message.
+    if (record.order || record.retried) {
+      if (record.retried) this.silenceFailed.add(sessionId)
+      if (record.steerId)
+        this.stampSteer(sessionId, record.steerId, 'failed', { reason: record.retried ? 'the harness never answered it, twice' : 'the harness never answered it' })
+      this.parkReports(sessionId, reports)
       return
     }
-    this.silenced.set(sessionId, last.seq)
-    this.queueAdd(sessionId, last.event.text, { attachments: last.event.attachments, ask: last.event.ask, echoed: { first: last.first } }, true)
+    // His bubble waits for the retry, before the silent harness is put down: queued, then read on the fresh one.
+    if (record.steerId) this.stampSteer(sessionId, record.steerId, 'queued')
+    if (reports.length) this.retryReports.set(sessionId, reports)
+    // As it was handed (`prepared`): its news, its stamp and its wrap in it. A message of his keeps its author and its
+    // forward mark (data, never a command); a host continuation is the app's words.
+    this.queueAdd(sessionId, record.text, {
+      prepared: true,
+      ...(record.attachments?.length ? { attachments: record.attachments } : {}),
+      ...(record.ask ? { ask: true } : {}),
+      ...(record.forward ? { forward: true } : {}),
+      ...(record.by ? { by: record.by } : {}),
+      ...(record.steerId ? { steerId: record.steerId } : {}),
+      // His Stop or Pause from here ends it, wherever it is (sendTurn's retryStill).
+      haltsAt: this.haltsOf(sessionId),
+      echoed: { first: false },
+      silenceRetry: true
+    }, true)
   }
+
+  /** The sends of this thread its harness has not answered yet (inFlight). */
+  private inFlightOf(sessionId: string): Set<InFlightSend> {
+    const set = this.inFlight.get(sessionId) ?? new Set<InFlightSend>()
+    this.inFlight.set(sessionId, set)
+    return set
+  }
+
+  private inFlightDone(sessionId: string, flight: InFlightSend): void {
+    const set = this.inFlight.get(sessionId)
+    if (!set?.delete(flight) || set.size) return
+    this.inFlight.delete(sessionId)
+  }
+
+  /** The reports a queued watchdog retry carries, taken once by the send of it. */
+  private takeRetryReports(sessionId: string): AgentReport[] {
+    const reports = this.retryReports.get(sessionId) ?? []
+    this.retryReports.delete(sessionId)
+    return reports
+  }
+
+  /** Reports a delivered send took off the disk, claimed again: the watchdog's retry of that send owes them. */
+  private reclaimReports(sessionId: string, items: readonly AgentReport[]): void {
+    const claimed = this.claimedReports.get(sessionId) ?? []
+    const back = items.filter((item) => !claimed.includes(item))
+    if (!back.length) return
+    this.claimedReports.set(sessionId, [...claimed, ...back])
+    this.saveParked(sessionId)
+  }
+
+  /** The harness that went silent is put down as it tells the silence, before its settle releases the retry: the retry
+   *  boots a fresh one, which waits for the old process to finish closing (`retiring`, handleFor). Its record was read
+   *  first (recoverSilence). */
+  private retireSilent(sessionId: string): void {
+    if (!this.handles.has(sessionId)) return
+    // The host never sends an order again: one still on its way to this harness (a steer whose reply is pending) is not
+    // delivered, and nothing recovers it. A refusal the harness already gave keeps its own path.
+    for (const flight of this.inFlight.get(sessionId) ?? []) {
+      const record = flight.record
+      if (flight.claimed || !record?.order) continue
+      flight.claimed = true
+      if (record.steerId) this.stampSteer(sessionId, record.steerId, 'failed', { reason: 'the harness never answered it' })
+      const reports = record.reports ?? []
+      this.reclaimReports(sessionId, reports)
+      this.parkReports(sessionId, reports)
+    }
+    const teardown = this.dropHandle(sessionId, { replacing: true })
+    this.retiring.set(sessionId, teardown)
+    void teardown.finally(() => {
+      if (this.retiring.get(sessionId) === teardown) this.retiring.delete(sessionId)
+    })
+  }
+
 
   /** The gateway's word on a request of this thread: `since` when one went
    *  out, null when it ended (answered, failed, cut). An open request past
@@ -7743,22 +9516,27 @@ export class SessionRegistry {
 
   /** The person spoke into the thread's turn: every wait_for_agent in
    *  flight there returns with the message (nextSteer). */
-  private resolveSteerWaiters(sessionId: string, text: string, ask = false, from?: WordFrom['kind']): void {
+  private resolveSteerWaiters(sessionId: string, text: string, ask = false, from?: WordFrom | null, order = false): void {
     const waiters = this.steerWaiters.get(sessionId)
     if (!waiters) return
     this.steerWaiters.delete(sessionId)
-    for (const w of waiters) w({ text, ask, ...(from ? { from } : {}) })
+    // A board order's words have one route, the driver's handoff: the wait ends as a wake, carrying none of them.
+    for (const w of waiters) w({ text: order ? '' : text, ask, ...(order ? { order: true } : {}), ...(from ? { from: from.kind, ...(from.title ? { fromTitle: from.title } : {}) } : {}) })
   }
 
-  /** Whose word a thread's message to `meta` is (threadWord.ts): its batch's master's, or the thread's that
-   *  started it (a subagent's parent; a thread on another host, which that host's `own` let through). Null for
-   *  the person, the app, and a thread that is neither. */
+  /** Whose word a thread's message to `meta` is (threadWord.ts): its batch's master's, the thread's that started it
+   *  (a subagent's parent; a thread on another host, which that host's `own` let through), or another thread's (a
+   *  linked workspace's), which is never wrapped as his. Null for the person and the app. */
   private wordFrom(meta: SessionMeta, by: UserTextBy | undefined): WordFrom | null {
     if (by?.kind !== 'thread') return null
     const title = this.row(by.sessionId)?.title
-    if (!meta.parentId && meta.masterId === by.sessionId) return { kind: 'master', ...(title ? { title } : {}) }
+    // A master's word only while the writer is one: its role as it wrote (its host's word from another host, which must
+    // say so: a host too old to say is no evidence; its row here), checked against the reader's own relation. A former
+    // master's message is its starter's.
+    const isMaster = by.environmentId ? by.master === true : this.row(by.sessionId)?.isMaster !== false
+    if (!meta.parentId && meta.masterId === by.sessionId && isMaster) return { kind: 'master', ...(title ? { title } : {}) }
     if (meta.parentId === by.sessionId || meta.startedBy === by.sessionId || by.environmentId) return { kind: 'starter', ...(title ? { title } : {}) }
-    return null
+    return { kind: 'thread', ...(title ? { title } : {}) }
   }
 
   /** A wait_for_agent of `parentId` holds (on) or releases (off) these
@@ -7944,8 +9722,8 @@ export class SessionRegistry {
   }
 
   /** What a master has not yet read of its batch, as one block ahead of its next wake (batchTimeline.ts news; index.ts sets it). */
-  private batchNews: ((sessionId: string) => string) | null = null
-  setBatchNews(news: ((sessionId: string) => string) | null): void {
+  private batchNews: ((sessionId: string) => { text: string; heard(): void } | null) | null = null
+  setBatchNews(news: ((sessionId: string) => { text: string; heard(): void } | null) | null): void {
     this.batchNews = news
   }
 
@@ -7967,8 +9745,24 @@ export class SessionRegistry {
     }
   }
 
-  /** The held lines, once; '' when none. */
-  private takeNotices(sessionId: string): string {
+  /** A resume's own nudge (the boot's, the Pause's): a change of the master's rules still owed rides ahead of it, heard once it is delivered. */
+  private async sendCarryingRules(handle: DriverHandle, sessionId: string, text: string, opts?: SendOpts): Promise<void> {
+    const rules = this.masterRules.catchUp(sessionId)
+    const payload = rules ? `${rules}\n\n${text}` : text
+    // The turn this nudge opens (Continue after Pause, a resume) is watched for itself: a silence retries the nudge.
+    const retry: SilenceRetry = { kind: 'host', text: payload, retried: false }
+    try {
+      await handle.send(payload, undefined, { ...opts, retry })
+    } catch (error) {
+      this.masterRules.untold(sessionId)
+      throw error
+    }
+    this.masterRules.told(sessionId)
+  }
+
+  /** The held lines, once ('' when none), and `heard`: the send that carries them calls it once its harness took
+   *  them, which marks a master's news read (batchTimeline.ts news); a send that fails never calls it. */
+  private takeNotices(sessionId: string): { text: string; heard: () => void } {
     // A harness told another away state than the one in force hears the
     // current one first (an idle thread, a watching master's wake, a queued
     // thread's start); on and off again while it idled tells it nothing.
@@ -7984,15 +9778,17 @@ export class SessionRegistry {
     const rules = this.masterRules.catchUp(sessionId)
     // A master reads what its threads said and did since its last wake, once (batchTimeline.ts news).
     let news: string | null = null
+    let heard = (): void => {}
     try {
-      news = this.batchNews?.(sessionId) || null
+      const read = this.batchNews?.(sessionId) ?? null
+      if (read) heard = read.heard
+      news = read?.text || null
     } catch {
       news = null
     }
     const list = this.notices.get(sessionId)
-    if (!list?.length) return [away, tools, rules, news].filter(Boolean).join('\n\n')
-    this.notices.delete(sessionId)
-    return [away, tools, rules, news, ...list].filter(Boolean).join('\n\n')
+    if (list?.length) this.notices.delete(sessionId)
+    return { text: [away, tools, rules, news, ...(list ?? [])].filter(Boolean).join('\n\n'), heard }
   }
 
   /**
@@ -8039,6 +9835,8 @@ export class SessionRegistry {
     const taken = event.type === 'question-request' ? unasked !== null : decider === 'away' || (decider === 'full' && this.awayAllows(sessionId, event.toolName))
     if (!taken) {
       if (deciding?.size) this.askingThrough.add(sessionId)
+      // A question under a master another host rules is a card first; that host's word now may answer it for him.
+      if (event.type === 'question-request' && decider !== 'away') queueMicrotask(() => void this.askFarRuling(sessionId))
       return false
     }
     const marks = this.deciding.get(sessionId) ?? new Set<string>()
@@ -8114,6 +9912,106 @@ export class SessionRegistry {
   private hisSteerUnread(sessionId: string): boolean {
     for (const [steerId, s] of this.steers.get(sessionId) ?? []) if (s.state === 'sent' && !s.fallback && this.hisSteers.has(steerId)) return true
     return false
+  }
+
+  /**
+   * The open questions of these threads read again against their master's
+   * ask setting as it stands now (a rule he changed to never, a question
+   * under a master another host rules): each that the rule says to ask him
+   * nothing is answered with its recommended option, as a card under never
+   * would have been. Read at the answer, from the master's own host; one
+   * that cannot be asked leaves the card his. Approvals keep their own path.
+   */
+  recheckAsks(sessionIds: readonly string[]): void {
+    for (const sessionId of sessionIds) {
+      // A thread Away answers for is its sweep's (answerWaitingCards), never answered twice.
+      if (this.closed || this.row(sessionId)?.status !== 'waiting' || this.awayFor(sessionId) || !this.openQuestions(sessionId).length) continue
+      if (this.asksNothing(sessionId)) this.settleUnasked(sessionId)
+      else void this.askFarRuling(sessionId)
+    }
+  }
+
+  /** Every waiting thread's open questions read again (recheckAsks): when a link comes up and once after a boot's
+   *  resume, the moments a far master's host that could not be asked at the question may answer now. */
+  recheckWaiting(): void {
+    if (this.closed) return
+    this.recheckAsks([...this.indexOf().byId.values()].filter((s) => s.status === 'waiting' && !s.archived).map((s) => s.id))
+  }
+
+  /** A question under a master on another host: that host is asked now (thread.askRule from the owner of `via`); never answers the open cards. */
+  private async askFarRuling(sessionId: string): Promise<void> {
+    if (this.closed) return
+    const meta = this.get(sessionId)
+    if (!meta || !(meta.masterId || meta.parentId)) return
+    const ruling = this.masterRules.askRuling(meta)
+    if (!('far' in ruling)) return
+    const owner = this.store.getSetting(`${OWNER_PREFIX}${ruling.far.via}`)
+    if (!owner) return
+    const { via, ...args } = ruling.far
+    // The read is for the questions open now and no others: a reply that comes after they closed, or after a later
+    // read was answered, answers nothing (he changed the rule in between; the thread asked again). A question is
+    // the one asked then, not a later one a new harness gave the same id.
+    const asked = new Set(this.openQuestions(sessionId).map((req) => this.askOf(sessionId, req.requestId)))
+    const read = ++this.farReads
+    const reply = await askFarRule(owner, via, args)
+    // Not answered (a call that timed out with the link still up, a host restarting): asked again while the
+    // question is open, until that host answers. An answer that leaves the card his stands.
+    if (!reply) return this.retryFarRuling(sessionId)
+    let ask = reply.ask
+    // That host does not hold the master: it says which, and who owns its thread. This host reads the master's row
+    // itself when it holds it (a far root's subagent sent back here), the pin checked live; else asks that host,
+    // whose silence is asked again as the first host's is.
+    const further = ask === null ? reply.further : undefined
+    if (further && this.store.getSession(further.masterId)) {
+      const here = this.masterRules.askRuling({ id: sessionId, parentId: null, masterId: further.masterId, isMaster: false })
+      ask = 'ask' in here ? here.ask : null
+    } else if (further?.host && further.host !== owner) {
+      const second = await askFarRule(further.host, via, { masterId: further.masterId })
+      if (!second) return this.retryFarRuling(sessionId)
+      ask = second.ask
+    }
+    if (read < (this.farRuled.get(sessionId) ?? 0)) return
+    this.farRuled.set(sessionId, read)
+    this.farRetries.delete(sessionId)
+    if (ask === 'never' && !this.closed && this.row(sessionId)?.status === 'waiting') this.settleUnasked(sessionId, asked)
+  }
+
+  /** Each question by the moment it was asked here, in this process: a request id a new harness used again is another question. */
+  private readonly questionAsks = new Map<string, Map<string, number>>()
+  private questionAskSeq = 0
+  private askOf(sessionId: string, requestId: string): string {
+    return `${requestId}\0${this.questionAsks.get(sessionId)?.get(requestId) ?? 0}`
+  }
+
+  /** Far reads numbered in the order they were asked, and the newest answered one per thread: an older read's late reply is dropped. */
+  private farReads = 0
+  private readonly farRuled = new Map<string, number>()
+
+  /** A thread whose master's host did not answer its question's read: the next try's timer and its wait. */
+  private readonly farRetries = new Map<string, { timer: ReturnType<typeof setTimeout>; wait: number }>()
+
+  /** The read asked again after a wait that doubles from FAR_RULE_RETRY_MS up to FAR_RULE_RETRY_MAX_MS, while the thread still waits on a question. */
+  private retryFarRuling(sessionId: string): void {
+    if (this.closed || this.row(sessionId)?.status !== 'waiting' || !this.openQuestions(sessionId).length) return void this.farRetries.delete(sessionId)
+    const prior = this.farRetries.get(sessionId)
+    if (prior) clearTimeout(prior.timer)
+    const wait = prior ? Math.min(prior.wait * 2, FAR_RULE_RETRY_MAX_MS) : FAR_RULE_RETRY_MS
+    const timer = setTimeout(() => void this.askFarRuling(sessionId), wait)
+    timer.unref?.()
+    this.farRetries.set(sessionId, { timer, wait })
+  }
+
+  /** The thread's open questions answered with their recommended options, as the rule that it ask him nothing answers them. */
+  private settleUnasked(sessionId: string, only?: ReadonlySet<string>): void {
+    for (const req of this.openQuestions(sessionId)) {
+      if (only && !only.has(this.askOf(sessionId, req.requestId))) continue
+      const taken = takenFor(req.questions, UNASKED_QUESTION_REPLY)
+      const noted = (): void => {
+        for (const line of taken.lines) this.awayNotice(sessionId, 'question', line)
+      }
+      if (this.handles.get(sessionId)?.answer?.(req.requestId, taken.replies)) noted()
+      else void this.answer(sessionId, req.requestId, taken.replies).then((settled) => { if (settled && !this.closed) noted() }, () => {})
+    }
   }
 
   /** Whether a thread's master told its threads to ask him nothing (askSettingOf): a thread under a master or a parent, never a thread of his own. */
@@ -8223,7 +10121,11 @@ export class SessionRegistry {
    *  flip would have answered it (the host died between his flip and the answer, or the flip came while it was down). */
   answerAwayWaiting(): void {
     if (this.closed) return
+    // A kind whose saved "on" another host may have turned off is not away until it is confirmed (AwayService.on):
+    // its cards stay his, and its confirmation is the flip that answers them (awayChanged).
     this.answerWaitingCards(AWAY_KINDS)
+    // A far master's host out of reach when its thread asked is asked again now (askFarRuling).
+    this.recheckWaiting()
   }
 
   /** A thread's kind for Away, from its row's scope; a thread this host does not hold has none. */
@@ -8274,11 +10176,31 @@ export class SessionRegistry {
       if ((this.awayToldAs.get(sessionId) ?? false) === enabled) continue
       this.awayToldAs.set(sessionId, enabled)
       this.lastActivity.set(sessionId, Date.now())
-      // Not taken: the next turn catches up.
-      handle.send(awayBlock(enabled, this.isMaster(sessionId))).catch(() => this.awayToldAs.delete(sessionId))
+      const block = awayBlock(enabled, this.isMaster(sessionId))
+      // Codex and Muse take a line into the running turn only as a steer (their whisper); a bare send there is
+      // refused or starts a turn of its own. Not taken: the next turn catches up, and a master's settle wakes it.
+      const told =
+        handle.whisper && this.store.getSession(sessionId)?.provider !== 'claude' && status !== 'waiting'
+          ? handle.whisper(block)
+          : handle.send(block).then(() => true)
+      // This flip's own reply: a refusal of an older one never clears a newer delivery.
+      const gen = (this.awayGen.get(sessionId) ?? 0) + 1
+      this.awayGen.set(sessionId, gen)
+      const untold = (): void => {
+        if (this.awayGen.get(sessionId) !== gen || this.awayToldAs.get(sessionId) !== enabled) return
+        this.awayToldAs.delete(sessionId)
+        // The turn settled before the refusal came: a master already watching is woken with the order now.
+        if (enabled && this.awayFor(sessionId) && this.row(sessionId)?.status === 'watching' && !this.draining.has(sessionId)) this.drainReports(sessionId, { wake: true })
+      }
+      told.then((taken) => {
+        if (!taken) untold()
+      }, untold)
     }
     this.awayMasters(changed)
   }
+
+  /** Each thread's newest Away delivery (awayChanged): a reply is matched to the flip it answers. */
+  private readonly awayGen = new Map<string, number>()
 
   /** A master with an open batch, of a kind that flipped: on, one watching
    *  now wakes with the night order (takeNotices' catch-up) instead of
@@ -8362,6 +10284,11 @@ export class SessionRegistry {
 
   private notifyQueue(sessionId: string): void {
     const items = this.queueList(sessionId)
+    // The words queued behind an owed start (or one cancelled with its row) are saved under their own key across a
+    // restart, apart from the record, and stay saved past its dispatch until the last of them goes.
+    const queue = this.queues.get(sessionId) ?? []
+    if (queue.length === 0) this.store.putSavedQueue(sessionId, null)
+    else if (this.store.owedStart(sessionId) || this.store.savedQueue(sessionId)) this.store.putSavedQueue(sessionId, queue)
     for (const l of this.queueListeners) l(sessionId, items)
   }
 
@@ -8373,6 +10300,16 @@ export class SessionRegistry {
    *  which happened, so a caller never looks for its text in the list. */
   queueAdd(sessionId: string, text: string, opts?: QueuedSendOpts, front = false): QueueAddResult {
     this.assertNotMoving(sessionId)
+    // A board's order while the master waits on a question would be taken as its answer: refused, in words the phone
+    // and the desktop know, so they open the master and he sees the card. Judged here, where the order is taken, so a
+    // card that opened after the press was drawn is covered too. At admission only: an order already taken that comes
+    // back here (a harness that refused it mid-turn, a send's retry: front, echoed or carrying its steer id) goes
+    // back to the queue with its id and its row, and waits behind the card; it never answers it (answerByMessage).
+    const admission = !front && !opts?.echoed && !opts?.steerId
+    if (opts?.order && admission && this.openQuestions(sessionId).length) throw new Error(ORDER_WAITS_ON_QUESTION)
+    // Nor one its master cannot start now: refused in what holds it, so no press reads Sent while nothing will run it.
+    const held = opts?.order && admission ? this.orderHold(sessionId) : null
+    if (held) throw new Error(held)
     if (turnByOf(opts?.by) !== 'app') this.writtenSince.set(sessionId, true)
     const { steer, ask: marked, ...kept } = opts ?? {}
     const rest: QueuedSendOpts = asksQuestion(text, marked) ? { ...kept, ask: true } : kept
@@ -8380,9 +10317,17 @@ export class SessionRegistry {
     // Queue or Steer, his message into a thread that waits on a question answers the card (answerByMessage). With
     // files it goes into the turn the card held, as Send now does; with no harness behind the card it is the next
     // turn, ahead of what was queued before it.
-    const behindCommand = this.commandTurns.has(sessionId) || (this.queues.get(sessionId)?.some((m) => isCompactCommand(m.text)) ?? false)
+    const behindCommand = this.compactions.has(sessionId) || (this.queues.get(sessionId)?.some(isQueuedCommand) ?? false)
+    const command = isQueuedCommand({ text, ...rest })
+    // One compaction at a time: a /compact while one waits in the queue or runs is that one (Compact, then ⌥⏎;
+    // two quick presses), decided here, once, for every window.
+    if (command && !front && !rest.echoed) {
+      const waiting = this.queues.get(sessionId)?.find(isQueuedCommand)
+      if (waiting) return { kind: 'queued', item: waiting }
+      if (this.compactions.has(sessionId)) return { kind: 'steered', id: item.id }
+    }
     // A /compact, or a message waiting behind one (Compact, then send), never answers a card.
-    const card = front || rest.echoed || isCompactCommand(text) || behindCommand ? null : this.answerByMessage(sessionId, text, { by: rest.by, files: !!rest.attachments?.length, ask: rest.ask, provider: rest.provider, model: rest.model })
+    const card = front || rest.echoed || command || behindCommand ? null : this.answerByMessage(sessionId, text, { by: rest.by, files: !!rest.attachments?.length, ask: rest.ask, order: rest.order, provider: rest.provider, model: rest.model, forward: rest.forward })
     if (card === 'answered') return { kind: 'steered', id: item.id }
     if (card === 'steer') {
       const steerId = randomUUID()
@@ -8399,8 +10344,13 @@ export class SessionRegistry {
     // Nor does a message steer past one waiting in the queue: it is the turn after the compaction.
     const queuedCommand = behindCommand
     // Nor while a Stop waits on its receipt: a steer in flight then could be cancelled unseen.
-    const steerable = !front && !rest.attachments?.length && !isCompactCommand(text) && !queuedCommand && !this.awaitingReceipt.has(sessionId)
-    if (steerable && (steer || this.isMaster(sessionId)) && this.steerLive(sessionId, text, rest.by, rest.ask)) {
+    // Nor past a start the scheduler owes: the owed start goes first (`owesStart`).
+    const steerable = !front && !rest.attachments?.length && !command && !queuedCommand && !this.awaitingReceipt.has(sessionId) && !this.owesStart(sessionId)
+    const steered = steerable && (steer || this.isMaster(sessionId)) ? this.steerLive(sessionId, text, rest.by, rest.ask, rest.forward, rest.order, rest.orderId) : null
+    if (steered) {
+      // Kept for the caller that asks at once (steerOutcome); gone once it is known.
+      this.steerOutcomes.set(item.id, steered)
+      void steered.then(() => queueMicrotask(() => this.steerOutcomes.delete(item.id)))
       return { kind: 'steered', id: item.id }
     }
     const q = this.queues.get(sessionId) ?? []
@@ -8415,11 +10365,40 @@ export class SessionRegistry {
     const status = this.store.getSession(sessionId)?.status
     // So does the message of "Compact, then send" whose compaction failed before it arrived.
     const afterFailure = status === 'error' || status === 'stopped'
-    const settled = status === 'idle' || status === 'watching' || (afterFailure && (isCompactCommand(text) || this.compactionFailed.delete(sessionId)))
-    if (settled && !this.isTreePaused(sessionId)) {
+    // A board order starts a failed or stopped master too: his press is the message it waits for.
+    const settled = status === 'idle' || status === 'watching' || (afterFailure && (command || this.compactionFailed.delete(sessionId) || !!rest.order))
+    if (settled && !this.isTreePaused(sessionId) && !this.owesStart(sessionId)) {
       this.drainQueue(sessionId)
     }
     return { kind: 'queued', item }
+  }
+
+  /** What keeps a board order from starting its master now, in words for his press; null when it starts, or waits only
+   *  for the turn running now. A paused tree, or a start the scheduler still owes (the running cap, `after`). */
+  private orderHold(sessionId: string): string | null {
+    if (isWorking(this.row(sessionId)?.status)) return null
+    if (this.isTreePaused(sessionId)) return ORDER_HELD_PAUSED
+    if (this.owesStart(sessionId)) return ORDER_HELD_UNSTARTED
+    return null
+  }
+
+  /** The receipt of a board order the harness may have taken (`SteerUncertain`): sent, marked uncertain, so only its own
+   *  echo says received. An old Queued moves on; a received echo or his Stop's verdict stands. */
+  private stampUncertain(sessionId: string, id: string | undefined): void {
+    if (!id) return
+    const prev = this.steers.get(sessionId)?.get(id)
+    if (prev && prev.state !== 'queued') return
+    this.stampSteer(sessionId, id, 'sent', { uncertain: true })
+  }
+
+  /** The composer's Queue compact (`queue.compactNext`): /compact first in the queue, in one step. One compaction at a
+   *  time, as `queueAdd` decides for a /compact at the back: one already waiting is this one, and one running answers
+   *  as that one. `queueAdd`'s front is a retry's and skips that rule, so this press never reaches it with one there. */
+  queueCompactNext(sessionId: string, opts?: QueuedSendOpts): QueueAddResult {
+    const waiting = this.queues.get(sessionId)?.find(isQueuedCommand)
+    if (waiting) return { kind: 'queued', item: waiting }
+    if (this.compactions.has(sessionId)) return { kind: 'steered', id: nanoid(10) }
+    return this.queueAdd(sessionId, COMPACT_COMMAND, opts, true)
   }
 
   queueRemove(sessionId: string, messageId: string): void {
@@ -8476,18 +10455,24 @@ export class SessionRegistry {
   /** Send a queued message NOW. Claude injects into the live turn; a
    *  provider that can't steer throws mid-turn, and the message falls
    *  back to the FRONT of the queue (sends next). */
-  async queueSteer(sessionId: string, messageId: string): Promise<void> {
-    if (this.isTreePaused(sessionId)) return
+  /** Where it went, on the send's own record: 'queued' when it stays held (here or put back), the send's outcome
+   *  otherwise; null when no such item waits here (another press or the drain took it), which says nothing of it. */
+  async queueSteer(sessionId: string, messageId: string): Promise<SendOutcome | null> {
+    if (this.isTreePaused(sessionId)) return 'queued'
+    // The start the scheduler owes goes first: the queue keeps its order behind it.
+    if (this.owesStart(sessionId)) return 'queued'
     const q = this.queues.get(sessionId) ?? []
     const item = q.find((m) => m.id === messageId)
-    if (!item) return
+    if (!item) return null
+    // A board order waits behind a card that is open: it is never its answer, and Send now leaves it where it is.
+    if (item.order && this.openQuestions(sessionId).length) return 'queued'
     const status = this.store.getSession(sessionId)?.status
     // A queued /compact runs when the turn ends; as a steer it would compact nothing.
-    if ((status === 'running' || status === 'starting' || status === 'waiting') && isCompactCommand(item.text)) return
+    if ((status === 'running' || status === 'starting' || status === 'waiting') && isQueuedCommand(item)) return 'queued'
     // Nothing goes into a compaction the queue released, nor past one still waiting: it is the turn after.
     // Nor ahead of the steers a Stop is about to send again.
-    if (this.commandTurns.has(sessionId) || this.awaitingReceipt.has(sessionId)) return
-    if (q.slice(0, q.indexOf(item)).some((m) => isCompactCommand(m.text))) return
+    if (this.compactions.has(sessionId) || this.awaitingReceipt.has(sessionId)) return 'queued'
+    if (q.slice(0, q.indexOf(item)).some(isQueuedCommand)) return 'queued'
     this.queues.set(
       sessionId,
       q.filter((m) => m.id !== messageId)
@@ -8499,12 +10484,14 @@ export class SessionRegistry {
     // text until they answer, and the bubble says so (steerWait.ts).
     const live = (status === 'running' || status === 'starting' || status === 'waiting') && this.handles.has(sessionId)
     const steerId = item.steerId ?? (live ? randomUUID() : undefined)
-    const opts = { ...item, ...(steerId ? { steerId } : {}), ...(live ? { steer: true } : {}) }
+    // Its outcome is the answer, so the harness's receipt is asked (a Codex turn/start taken or refused).
+    const opts = { ...item, ...(steerId ? { steerId } : {}), ...(live ? { steer: true } : {}), receipt: true, released: true }
     try {
-      await this.send(sessionId, item.text, opts)
+      return await this.send(sessionId, item.text, opts)
     } catch {
       this.queueAdd(sessionId, item.text, { ...item, ...(steerId ? { steerId } : {}) }, true)
       if (steerId) this.stampSteer(sessionId, steerId, 'queued')
+      return 'queued'
     }
   }
 
@@ -8612,12 +10599,16 @@ export class SessionRegistry {
           ? `\nThe task list shows only ${tally.done}/${tally.total} tasks completed — this pass only tidies what exists. End by saying plainly that the work is UNFINISHED and what remains, so the user can resume it.`
           : ''
       void this.armBaseline(sessionId)
-      const notices = this.takeNotices(sessionId)
+      const held = this.takeNotices(sessionId)
+      const notices = held.text
       carried = this.takeCarried(sessionId)
       await handle.send(
-        `${notices ? `${notices}\n\n` : ''}<turn-pass>\nThe turn settled. The completed-turn setting now asks you to:\n${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\nThese are the project's own completion settings — they OVERRIDE any branch, worktree, PR, or completion convention a skill or other instruction gave earlier in this thread. If the turn changed nothing to verify, build, or commit, say so in one short line and stop. Never start new feature work in this pass.${unfinished}\n</turn-pass>`
+        `${notices ? `${notices}\n\n` : ''}<turn-pass>\nThe turn settled. The completed-turn setting now asks you to:\n${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\nThese are the project's own completion settings — they OVERRIDE any branch, worktree, PR, or completion convention a skill or other instruction gave earlier in this thread. If the turn changed nothing to verify, build, or commit, say so in one short line and stop. Never start new feature work in this pass.${unfinished}\n</turn-pass>`,
+        undefined,
+        notices || carried.length ? { receipt: true } : undefined
       )
       this.sentReports(sessionId, carried)
+      held.heard()
     } catch {
       // Harness refused (gone, mid-restart) — settle back to normal flow.
       this.parkReports(sessionId, carried)
@@ -8672,9 +10663,13 @@ export class SessionRegistry {
   deliverAgentReport(sessionId: string, report: AgentReport, opts: { hold?: boolean } = {}): boolean {
     if (this.closed) return false
     // A report is a model's next input: a guest link's address in it (a child's reply, a far host's) reads as its chip.
-    report = { ...report, text: maskGuestAddresses(report.text), ...(opts.hold ? { held: true } : {}) }
     // One settle an agent: a newer one takes the place of the one still parked, whose reply it repeats or outdates.
-    const list = (this.pendingReports.get(sessionId) ?? []).filter((r) => !(report.settle && r.settle && r.agentId === report.agentId))
+    const same = (r: AgentReport): boolean => !!report.settle && !!r.settle && (r.settleKey ?? r.agentId) === (report.settleKey ?? report.agentId)
+    const parked = this.pendingReports.get(sessionId) ?? []
+    // A held report that takes a due one's place is due: the wake the older one was owed is still owed.
+    const held = !!opts.hold && !parked.some((r) => same(r) && !r.held)
+    report = { ...report, text: maskGuestAddresses(report.text), ...(held ? { held: true } : {}) }
+    const list = parked.filter((r) => !same(r))
     list.push(report)
     this.pendingReports.set(sessionId, list)
     this.saveParked(sessionId)
@@ -8695,10 +10690,13 @@ export class SessionRegistry {
   /** The thread has read this agent's settle in a tool's answer (wait_for_agent, check_agent: orchestration.ts
    *  `collected`): the report of it still parked for the thread's next turn is dropped, so the turn's end does not
    *  wake it with a reply it has. A report a send has already claimed goes out with that send. */
-  dropSettleReports(sessionId: string, agentId: string): void {
+  dropSettleReports(sessionId: string, agentId: string, upTo?: number): void {
     const list = this.pendingReports.get(sessionId)
-    if (this.closed || !list?.some((r) => r.settle && r.agentId === agentId)) return
-    const rest = list.filter((r) => !(r.settle && r.agentId === agentId))
+    // Another host's read holds only the settles its host read by then, and never a give-up's reason.
+    const read = (r: AgentReport): boolean =>
+      !!r.settle && r.agentId === agentId && (upTo === undefined || (r.settledAt !== undefined && r.settledAt <= upTo && !r.gaveUp))
+    if (this.closed || !list?.some(read)) return
+    const rest = list.filter((r) => !read(r))
     if (rest.length) this.pendingReports.set(sessionId, rest)
     else this.pendingReports.delete(sessionId)
     this.saveParked(sessionId)
@@ -8766,6 +10764,8 @@ export class SessionRegistry {
 
   /** Reports the harness refused (gone, mid-restart) go back to the front of the list for the next settle. */
   private parkReports(sessionId: string, items: AgentReport[]): void {
+    // The master's rules the send carried stay owed on disk (masterRules.ts catchUp).
+    this.masterRules.untold(sessionId)
     if (this.closed) return
     // Only what is still claimed: a send that failed has put its own back already.
     const claimed = this.claimedReports.get(sessionId) ?? []
@@ -8785,6 +10785,8 @@ export class SessionRegistry {
 
   /** The send these claimed reports rode in went out: they, and no other send's, leave the disk. */
   private sentReports(sessionId: string, items: readonly AgentReport[]): void {
+    // The master's rules the send carried were heard (masterRules.ts catchUp).
+    this.masterRules.told(sessionId)
     const claimed = this.claimedReports.get(sessionId)
     if (!claimed || !items.length) return
     const rest = claimed.filter((item) => !items.includes(item))
@@ -8830,32 +10832,54 @@ export class SessionRegistry {
     this.draining.add(sessionId)
     this.stopWatching.delete(sessionId)
     let taken: AgentReport[] = []
+    // His Stop or Pause, or a hold, that lands while this waits on a harness ends it: read again after each wait,
+    // before the boot and at both sends, and what was taken goes back on the parked list.
+    const asked = this.haltsOf(sessionId)
+    const standDown = (): void => {
+      if (this.closed || this.haltsOf(sessionId) !== asked || this.isTreePaused(sessionId) || this.capHolds.has(sessionId) || this.resumer.holds(sessionId)) throw new DrainStood()
+    }
+    // Asked again by the driver right before the text enters the harness (`SendOpts.still`).
+    const live = (): boolean => {
+      try {
+        standDown()
+        return true
+      } catch {
+        return false
+      }
+    }
     void (async () => {
       await this.rebootIfStale(sessionId)
+      standDown()
       let handle = await this.handleFor(sessionId)
-      if (this.closed) return
+      standDown()
       const { items, text } = this.takeReports(sessionId)
       taken = items
       this.notesStreaks.delete(sessionId)
       this.lastActivity.set(sessionId, Date.now())
       void this.armBaseline(sessionId)
-      const notices = this.takeNotices(sessionId)
+      const held = this.takeNotices(sessionId)
+      const notices = held.text
       // The notices may hold the text of reports claimed for a message of his: this send carries those too.
       taken = [...items, ...this.takeCarried(sessionId)]
       // A wake for Away with nothing held (a harness just spawned with the block in its prompt) still says it.
       const body = [notices, text, opts.line].filter(Boolean).join('\n\n') || (opts.wake ? awayBlock(true, this.isMaster(sessionId)) : '')
+      // A wake writes no user row and carries no record: a silence on it sends nothing again.
       try {
-        await handle.send(body)
+        await handle.send(body, undefined, { still: live })
       } catch (err) {
         if (this.closed) return
         // The handle's harness is gone (a dead watching master): a fresh one
         // takes the reports, as send() does for a person's message.
         if (!(err instanceof Error && err.message.includes('harness gone'))) throw err
+        standDown()
         await this.dropHandle(sessionId)
+        standDown()
         handle = await this.handleFor(sessionId)
-        await handle.send(body)
+        standDown()
+        await handle.send(body, undefined, { still: live })
       }
       this.sentReports(sessionId, taken)
+      held.heard()
     })()
       .catch(() => {
         this.parkReports(sessionId, taken)
@@ -8873,6 +10897,15 @@ export class SessionRegistry {
    *  turn of the app's own. */
   private drainQueue(sessionId: string): void {
     if (this.closed) return
+    // Gone, archived or being archived: nothing it holds starts a turn (a send would bring it back), whatever let go
+    // of the queue (a Stop's late receipt, a settle).
+    const row = this.row(sessionId)
+    if (!row || row.archived || this.archiving.has(sessionId) || this.tornDown(sessionId)) return
+    // Nothing leaves the queue ahead of a start the scheduler owes: its owner releases what waits behind it.
+    if (this.owesStart(sessionId)) return
+    // A compaction holds the thread (Compact pressed, a /compact sent or released, booting or running): what waits is
+    // the turn after it, released when it settles or fails.
+    if (this.compactions.has(sessionId)) return
     if (this.awaitingReceipt.has(sessionId)) return
     if (this.isTreePaused(sessionId)) return
     if (this.draining.has(sessionId)) return
@@ -8881,10 +10914,11 @@ export class SessionRegistry {
     const item = q.shift()!
     this.notifyQueue(sessionId)
     this.draining.add(sessionId)
-    const command = isCompactCommand(item.text)
-    if (command) this.commandTurns.add(sessionId)
-    // A /compact goes alone: the parked reports stay parked for the message after it.
-    const reports = command ? { items: [], text: '' } : this.takeReports(sessionId)
+    const command = isQueuedCommand(item)
+    if (command) this.compactions.add(sessionId)
+    // A /compact goes alone: the parked reports stay parked for the message after it. So does the watchdog's retry,
+    // sent as it was handed: a report due since stays on the list for the settle after it (drainSettled).
+    const reports = command || (item as QueuedSendOpts).prepared ? { items: [], text: '' } : this.takeReports(sessionId)
     if (reports.text) {
       this.holdNotice(sessionId, reports.text)
       this.noticeReports.set(sessionId, [...(this.noticeReports.get(sessionId) ?? []), ...reports.items])
@@ -8902,13 +10936,13 @@ export class SessionRegistry {
       tally.done === tally.total &&
       // A question opens no pass: it is answered, and nothing is started.
       !asksQuestion(item.text, item.ask)
-    void this.send(sessionId, item.text, newPass ? { ...item, newPass: true } : item)
+    void this.send(sessionId, item.text, { ...item, ...(newPass ? { newPass: true } : {}), released: true })
       .catch((err: unknown) => {
         if (this.closed) return
         this.parkReports(sessionId, reports.items)
         // A compaction the harness refused is said, never retried: the message behind it goes next.
         if (command) {
-          this.commandTurns.delete(sessionId)
+          this.compactions.delete(sessionId)
           this.append(sessionId, { type: 'error', message: `compaction did not start: ${err instanceof Error ? err.message : String(err)}` })
           // The row is settled, so the message behind it, queued now or later, goes.
           if (isWorking(this.row(sessionId)?.status)) this.append(sessionId, { type: 'status', status: 'idle' })
@@ -8937,7 +10971,8 @@ export class SessionRegistry {
     const now = Date.now()
     const listed = this.watching.get(session.id) ?? []
     // The open turn's commands old enough to be rows, unless the harness already lists the call as a task (a steer moved it).
-    const live = session.status === 'running' || session.status === 'starting'
+    // A turn waiting on his approval is still open: a command running beside the call it asks about stays listed.
+    const live = session.status === 'running' || session.status === 'starting' || session.status === 'waiting'
     const calls = live ? this.runsInFlight.items(session.id, now).filter((c) => !listed.some((t) => t.callId === c.callId)) : []
     const tasks = [...listed, ...calls].map((t) => {
       // A task that was this call a moment ago began when the call did: one item, one age, across the move.
@@ -9005,7 +11040,8 @@ export class SessionRegistry {
       canContinue: this.canContinueError(session),
       failure: this.folds.get(session.id)?.failure ?? null,
       treeCanContinue: tree.canContinueError,
-      treeHasLiveWork: tree.hasLiveWork,
+      // A host resume on its way is live work too: no row says running before its text is in.
+      treeHasLiveWork: tree.hasLiveWork || this.nudgingUnder(root.id),
       treeHasPaused: tree.hasPaused,
       treeFrozenActiveElapsed: tree.frozenActiveElapsed
     }
@@ -9121,7 +11157,7 @@ export class SessionRegistry {
     if (run) {
       const life = background?.tasks.find((t) => t.id === run.id)?.life
       const { lead, about } = runPhrase(run.label)
-      const line = life?.notStarted ? `Not started ${cutAtWord(run.label, BUSY_LINE_MAX - 12)}` : `${lead} ${cutAtWord(about, BUSY_LINE_MAX - lead.length - 1)}`
+      const line = life?.notStarted ? notStartedLine(run.label) : `${lead} ${cutAtWord(about, BUSY_LINE_MAX - lead.length - 1)}`
       const said = held ? thenYourMessage(line) : line
       return { activity: said, statusDetail: said, busyWith: { line: said, ...itemTimes(run, life) } }
     }
@@ -9174,6 +11210,8 @@ export class SessionRegistry {
     if (this.closed) return
     this.closed = true
     this.pendingTitles.clear()
+    for (const retry of this.farRetries.values()) clearTimeout(retry.timer)
+    this.farRetries.clear()
     this.resumer.close()
     if (this.limitStamps) clearInterval(this.limitStamps)
     this.limitStamps = null

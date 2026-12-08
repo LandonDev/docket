@@ -30,12 +30,17 @@ struct FailureCard: View {
     }
     /// The thread is working again: the buttons rest.
     private var busy: Bool { Fleet.isLive(client.session(sessionId)?.status ?? .idle) }
+    /// Its tree is paused, as its root last published it: no Retry, no Continue on another model, no Route and continue.
+    private var treePaused: Bool {
+        guard let meta = client.session(sessionId) else { return false }
+        return LimitResume.rootPaused(meta) { client.session($0) }
+    }
 
     var body: some View {
         let busy = busy
         let block = client.operateBlock
         // Another model needs the thread's own model to start the menu from.
-        let actions = FailureActions.actions(kind: failure.kind, routed: routed, roomElsewhere: failure.roomElsewhere)
+        let actions = FailureActions.actions(kind: failure.kind, routed: routed, roomElsewhere: failure.roomElsewhere, treePaused: treePaused)
             .filter { $0.id != .pickModel || client.session(sessionId) != nil }
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: TranscriptMetrics.glyphGap) {

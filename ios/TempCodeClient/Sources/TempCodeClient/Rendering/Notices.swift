@@ -180,7 +180,10 @@ public struct FailureAction: Sendable, Hashable, Identifiable {
 public enum FailureActions {
     public static let maxActions = 3
 
-    public static func actions(kind: FailureKind, routed: RoutedProvider?, roomElsewhere: Bool? = nil) -> [FailureAction] {
+    /// `treePaused`: the thread's tree is paused, as its root last published it (`LimitResume.rootPaused`): every action
+    /// here continues it, so none is offered; his Resume of the tree is the way on.
+    public static func actions(kind: FailureKind, routed: RoutedProvider?, roomElsewhere: Bool? = nil, treePaused: Bool = false) -> [FailureAction] {
+        if treePaused { return [] }
         let ids: [FailureAction.ID] = switch kind {
         case .accountUnknown where routed == .meta, .keyInvalid:
             // A Meta thread with no key, or a refused key: the fix is a key, not a route.

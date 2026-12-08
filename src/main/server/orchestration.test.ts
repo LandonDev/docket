@@ -10,6 +10,8 @@ import {
   findingsContract,
   isMasterSession,
   batchMembershipOf,
+  setBatchOwnerLookup,
+  pendingOf,
   cleanAgentTitle,
   settleTargets,
   MASTER_MECHANICS,
@@ -92,9 +94,18 @@ const stub = {
     created.push(params)
     return { id: String(params.id ?? `child-${created.length}`), title: String(params.title ?? '') }
   },
+  // As the registry answers: where each message went (deliver.ts reads it).
   send: async (_id: string, text: string) => {
     sent.push(text)
+    return 'sent'
   },
+  queueAdd: (_id: string, text: string) => {
+    sent.push(text)
+    return { kind: 'steered', id: `q${sent.length}` }
+  },
+  queueSteer: async () => 'sent',
+  queueList: () => [],
+  steerOutcome: async () => 'steered',
   startWith: async (params: Record<string, unknown>, text: string) => {
     if (refuseStart) throw new Error(refuseStart)
     const child = await stub.create(params)
@@ -661,12 +672,36 @@ it('settleTargets: the parent or master, then the starter when it is someone els
   expect(settleTargets(session('a'))).toEqual([])
 })
 
-it('batchMembershipOf: a master gives its id, a batch root hands its own on, anything else nothing', () => {
+it('batchMembershipOf: a master gives its id, a batch root hands its own on, a subagent its root\'s, anything else nothing', () => {
   expect(batchMembershipOf(session('m', { isMaster: true }))).toEqual({ masterId: 'm' })
-  expect(batchMembershipOf(session('plan', { masterId: 'm' }))).toEqual({ masterId: 'm' })
-  expect(batchMembershipOf(session('sub', { parentId: 'plan', masterId: 'm' }))).toEqual({})
+  expect(batchMembershipOf(session('plan', { masterId: 'm' }), (id) => (id === 'm' ? session('m', { isMaster: true }) : null))).toEqual({ masterId: 'm' })
+  const rows = new Map([session('plan', { masterId: 'm' }), session('sub', { parentId: 'plan' }), session('m', { isMaster: true }), session('msub', { parentId: 'm' })].map((s) => [s.id, s]))
+  const lookup = (id: string) => rows.get(id) ?? null
+  expect(batchMembershipOf(session('subsub', { parentId: 'sub' }), lookup)).toEqual({ masterId: 'm' })
+  expect(batchMembershipOf(rows.get('msub'), lookup)).toEqual({ masterId: 'm' })
+  expect(batchMembershipOf(session('far', { parentId: 'elsewhere' }), lookup)).toEqual({})
   expect(batchMembershipOf(session('chat'))).toEqual({})
   expect(batchMembershipOf(null)).toEqual({})
+})
+
+it('batchMembershipOf: a batch that is gone takes no new thread; a master this host does not hold is its own host\'s to say (I R4-S1)', () => {
+  const plan = session('plan', { masterId: 'm' })
+  const held = (m: Partial<SessionMeta>) => (id: string) => (id === 'm' ? session('m', m) : null)
+  expect(batchMembershipOf(plan, held({ isMaster: true }))).toEqual({ masterId: 'm' })
+  // Archived (a finished batch he cleaned up, or one a successor replaced), or unpinned: no batch runs there.
+  expect(batchMembershipOf(plan, held({ isMaster: true, archived: true }))).toEqual({})
+  expect(batchMembershipOf(plan, held({ isMaster: false }))).toEqual({})
+  expect(batchMembershipOf(session('sub', { parentId: 'plan' }), (id) => (id === 'plan' ? plan : id === 'm' ? session('m', { isMaster: true, archived: true }) : null))).toEqual({})
+  // No row here: kept only where a recorded owner on another host answers for it (the starter is that host's batch
+  // thread); with none, the master was deleted here and its batch is gone (I R5-S1: a gallery build after Delete).
+  expect(batchMembershipOf(plan, () => null)).toEqual({})
+  setBatchOwnerLookup((id) => (id === 'plan' ? 'env_box' : null))
+  try {
+    expect(batchMembershipOf(plan, () => null)).toEqual({ masterId: 'm' })
+    expect(batchMembershipOf(session('other', { masterId: 'm' }), () => null)).toEqual({})
+  } finally {
+    setBatchOwnerLookup(null)
+  }
 })
 
 it("a plan's build started by the plan itself reports to the master and to the plan, once each", () => {
@@ -764,6 +799,9 @@ it('the master block rides the mechanics only for the pinned thread', () => {
   pinParentAsMaster()
   expect(mechanicsFor(parent)).toContain(MASTER_MECHANICS)
   expect(MASTER_MECHANICS).toContain('While a batch thread is live you do not edit code')
+  // Only Claude's edit tools refuse it: the words claim no refusal a Codex or Muse master never meets.
+  expect(MASTER_MECHANICS).toContain('do not edit code, even\nif you can')
+  expect(MASTER_MECHANICS).not.toContain('tools refuse')
 })
 
 it('a master takes a question for a question and does what its tools can do', () => {
@@ -914,4 +952,26 @@ it('a recipe row is checked before it is kept: a model some provider serves, an 
   expect(recipePickProblem({ model: 'no-such-model' })).toBe('no provider serves model "no-such-model"')
   expect(recipePickProblem({ model: 'claude-opus-5-5', reasoning: 'ultra' })).toMatch(/^claude-opus-5-5 supports reasoning .*, not "ultra"$/)
   expect(recipePickProblem({ model: 'gpt-6.2-sol', context1m: true })).toBe('gpt-6.2-sol does not offer the 1M context window')
+})
+
+it('pendingOf reads requests in order: a later question under an id an earlier answer used is pending (C R8-S2)', () => {
+  const at = (seq: number, event: unknown) => ({ seq, ts: seq, event }) as never
+  const rows = [
+    at(1, { type: 'question-request', requestId: 'muse-1', questions: [] }),
+    at(2, { type: 'question-resolved', requestId: 'muse-1', answers: [['a']] }),
+    at(3, { type: 'question-request', requestId: 'muse-1', questions: [{ question: 'Again?' }] })
+  ]
+  expect(pendingOf(rows)).toMatchObject({ kind: 'question', requestId: 'muse-1', questions: [{ question: 'Again?' }] })
+  expect(pendingOf(rows.slice(0, 2))).toBeNull()
+})
+
+it('pendingOf: a card whose turn ended with no resolved row (his Stop) is not pending; a fresh question is (C R9-S3)', () => {
+  const at = (seq: number, event: unknown) => ({ seq, ts: seq, event }) as never
+  const rows = [
+    at(1, { type: 'question-request', requestId: 'q1', questions: [] }),
+    at(2, { type: 'status', status: 'waiting' }),
+    at(3, { type: 'status', status: 'idle' })
+  ]
+  expect(pendingOf(rows)).toBeNull()
+  expect(pendingOf([...rows, at(4, { type: 'question-request', requestId: 'q2', questions: [] })])).toMatchObject({ requestId: 'q2' })
 })

@@ -28,7 +28,14 @@
   forces the install); the build's `build-manifest.json` and the deploy log
   say which path ran (scripts/box/box-update-lib.sh, docs/box.md "Build
   once"); stage 85 installs the launcher and its library without
-  restarting. The trial's probe also turns Work on in its scratch home and
+  restarting. A batch's deploy of master is bound to the commit its release
+  pushed (`master@<sha>`, docs/box.md "Deploy from the app"): the box takes
+  one only while its installed runner, box-update and library enforce it,
+  so that check runs only once stages 85 and 87 are reapplied (`bash
+  scripts/box/apply.sh --from 85 --through 87`, as root). Until then a
+  batch's deploy goes unbound, as before, and the batch passes it only if
+  the log shows the released commit went live, naming that command. A
+  deploy never installs them. The trial's probe also turns Work on in its scratch home and
   reads every pillar (scripts/box/probe-work.mjs): a pillar that did not load
   fails the deploy, named with its error, before the switch, and so does a
   build whose Windows VM keeper has no `tc-computer.exe` (`blocked` in

@@ -454,9 +454,45 @@ describe('the attach', () => {
     await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS)
     expect(guest.closed).toBe(1)
     expect(ses.cleared).toBe(1)
+    // Its session's way to the port goes with the frame: a worker that outlives the guest reaches nothing.
+    expect(ses.proxy).toEqual({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>' })
+    expect(ses.shut).toBe(1)
+    expect(ses.before!('http://127.0.0.1:5173/sw.js')).toBe(true)
     // The old session takes no new guest; the new listener's ticket is another session.
     expect(attachLook(7, {}, { src: SRC, partition: PART })).toBe(false)
     expect(await handlers.get('look-live:ticket')!(fromTop, SRC, 'dark', 's1')).toMatchObject({ partition: 'look-live-5173-row_r1_200-v4' })
+  })
+
+  it("follows a session after its last guest closed: it is cut off once no guest has used it for a sweep, and a cut-off that fails is tried again", async () => {
+    vi.useFakeTimers()
+    const guest = await attached()
+    const ses = lookSessions.get(PART)!
+    lookAttached(win, guest as never)
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS)
+    // He leaves the stage: the last guest goes, its service worker may live on. The first cut fails.
+    guest.close()
+    const proxied = ses.setProxy
+    let refusals = 1
+    ses.setProxy = async (config: unknown) => {
+      if (refusals-- > 0) throw new Error('the network service is busy')
+      return proxied(config)
+    }
+    // One sweep finds it with no guest; the next cuts it off, and that cut fails.
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS * 2)
+    expect(ses.shut).toBe(0)
+    expect(refusals).toBe(0)
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS)
+    // Tried again: no way through, its connections closed, every request refused.
+    expect(ses.proxy).toEqual({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>' })
+    expect(ses.shut).toBe(1)
+    expect(ses.before!('http://127.0.0.1:5173/sw.js')).toBe(true)
+    // Its server goes later: nothing is left to reach it. A ticket asked again makes the session anew.
+    nextPorts = []
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS * 3)
+    expect(ses.shut).toBe(1)
+    nextPorts = [ROW]
+    expect(await handlers.get('look-live:ticket')!(fromTop, SRC, 'dark', 's1')).toMatchObject({ ok: true, partition: PART })
+    expect(ses.before!('http://127.0.0.1:5173/')).toBe(false)
   })
 
   it('closes a guest at a row when the endpoints cannot be read: a read that fails, and one that never comes back', async () => {
@@ -474,6 +510,83 @@ describe('the attach', () => {
     expect(hung.closed).toBe(0)
     await vi.advanceTimersByTimeAsync(LOOK_READ_MS)
     expect(hung.closed).toBe(1)
+  })
+
+  it("answers whether an address is live at its own thread's endpoint here: a forward's number on this computer, not the number on its host", async () => {
+    const FWD: LookPort = { port: 5181, host: '127.0.0.1', key: 'fwd-box-1-5181', sessionId: 's1' }
+    ports = [FWD]
+    registerLookLive()
+    const reachable = handlers.get('look-live:reachable')!
+    expect(await reachable(fromTop, 'http://localhost:5181/a', 's1')).toBe(true)
+    // The look was pinned at 5173 on its host; this Mac forwards it at 5181. 5173 here is no endpoint of its thread.
+    expect(await reachable(fromTop, 'http://localhost:5173/a', 's1')).toBe(false)
+    expect(await reachable(fromTop, 'http://localhost:5181/a', 'someone-else')).toBe(false)
+  })
+
+  it("a forward's release while the sweep's cut-off of its session is unconfirmed answers only once that cut-off is", async () => {
+    vi.useFakeTimers()
+    const FWD: LookPort = { port: 5174, host: '127.0.0.1', key: 'fwd-box-1-5174', sessionId: 's1' }
+    ports = [FWD]
+    registerLookLive()
+    const answer = (await handlers.get('look-live:ticket')!(fromTop, 'http://localhost:5174/', 'dark', 's1')) as { partition: string }
+    attachLook(7, {}, { src: 'http://127.0.0.1:5174/', partition: answer.partition })
+    const ses = lookSessions.get(answer.partition)!
+    const guest = new FakeGuest(ses)
+    lookAttached(win, guest as never)
+    // He leaves the stage; the sweep's cut-off of the idle session fails.
+    guest.close()
+    const proxied = ses.setProxy
+    let refusals = 1
+    ses.setProxy = async (config: unknown) => {
+      if (refusals-- > 0) throw new Error('the network service is busy')
+      return proxied(config)
+    }
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS * 2)
+    expect(refusals).toBe(0)
+    expect(ses.shut).toBe(0)
+    // The link drops: the forward's release takes that cut-off as its own and answers yes only once it is done.
+    vi.useRealTimers()
+    expect(await withdrawer!('fwd-box-1-5174')).toBe(true)
+    expect(ses.proxy).toEqual({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>' })
+    expect(ses.shut).toBe(1)
+  })
+
+  it("a forward's release after the sweep's cut-off cleared its proxy and connections waits for its storage clear too, and does it again where it failed (I R5-S6)", async () => {
+    vi.useFakeTimers()
+    const FWD: LookPort = { port: 5174, host: '127.0.0.1', key: 'fwd-box-1-5174', sessionId: 's1' }
+    ports = [FWD]
+    registerLookLive()
+    const answer = (await handlers.get('look-live:ticket')!(fromTop, 'http://localhost:5174/', 'dark', 's1')) as { partition: string }
+    attachLook(7, {}, { src: 'http://127.0.0.1:5174/', partition: answer.partition })
+    const ses = lookSessions.get(answer.partition)!
+    const guest = new FakeGuest(ses)
+    lookAttached(win, guest as never)
+    // He leaves the stage; the sweep's cut-off goes through the proxy and the connections, and its storage clear
+    // has not answered.
+    guest.close()
+    let clear!: (ok: boolean) => void
+    const clearing = new Promise<boolean>((done) => (clear = done))
+    const clearAgain = ses.clearStorageData
+    ses.clearStorageData = async () => {
+      ses.cleared++
+      if (!(await clearing)) throw new Error('the clear was refused')
+    }
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS * 2)
+    expect(ses.proxy).toEqual({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>' })
+    expect(ses.shut).toBe(1)
+    expect(ses.cleared).toBe(1)
+    // The link drops: the release waits on that clear, and answers no sooner.
+    vi.useRealTimers()
+    let released: boolean | null = null
+    const release = withdrawer!('fwd-box-1-5174').then((ok) => (released = ok))
+    await new Promise((r) => setTimeout(r, 10))
+    expect(released).toBeNull()
+    // Electron refuses the clear: the release does the cut again, its own clear confirmed, before the number goes.
+    ses.clearStorageData = clearAgain
+    clear(false)
+    await release
+    expect(released).toBe(true)
+    expect(ses.cleared).toBe(2)
   })
 
   it("withdraws a forward's looks before its number is let go: requests refused, guests closed, no way through the proxy, connections closed", async () => {
@@ -496,8 +609,8 @@ describe('the attach', () => {
     expect(ses.before!('http://127.0.0.1:5174/app.js')).toBe(true)
     expect(ses.proxy).toEqual({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>' })
     expect(ses.shut).toBe(1)
-    // Cleared when its guests closed, and again, awaited, as the last step of the cut.
-    expect(ses.cleared).toBe(2)
+    // Cleared once, awaited, as the last step of the cut.
+    expect(ses.cleared).toBe(1)
     // Nothing ran at another forward: confirmed at once.
     expect(await withdrawer!('fwd-box-9-9999')).toBe(true)
     // Its old ticket's session takes no guest.

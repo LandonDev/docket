@@ -1,24 +1,30 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Failure } from '@shared/events'
-import { RESUME_BACKOFF_MS, RESUME_CAP, RESUME_NIGHT_MS, RESUME_STALE_MS } from '@shared/limitResume'
+import { CUT_BACKOFF_MS, RESUME_BACKOFF_MS, RESUME_CAP, RESUME_NIGHT_MS, RESUME_STALE_MS } from '@shared/limitResume'
 import type { LimitStopRow } from './db'
 import { LimitResumer, type ResumerHost } from './limitResume'
 
 /** The two tables, in memory. */
 function fakeStore() {
   const stops = new Map<string, LimitStopRow>()
-  let resumes: { rootId: string; at: number }[] = []
+  let resumes: { rootId: string; at: number; sessionId: string | null }[] = []
+  const heard = new Map<string, number>()
   return {
     stops,
     putLimitStop: (row: LimitStopRow) => void stops.set(row.sessionId, row),
     listLimitStops: () => [...stops.values()],
     dropLimitStop: (id: string) => void stops.delete(id),
-    addLimitResume: (rootId: string, at: number) => void resumes.push({ rootId, at }),
-    countLimitResumes: (rootId: string, since: number) => {
-      resumes = resumes.filter((r) => r.at >= since)
-      return resumes.filter((r) => r.rootId === rootId).length
+    addLimitResume: (rootId: string, at: number, _keep?: number, ids: readonly string[] = []) => {
+      for (const sessionId of ids.length ? ids : [null]) resumes.push({ rootId, at, sessionId })
     },
-    clearLimitResumes: (rootId: string) => void (resumes = resumes.filter((r) => r.rootId !== rootId))
+    countLimitResumes: (rootId: string, since: number, sessionId?: string) => {
+      const mine = resumes.filter((r) => r.rootId === rootId && r.at >= since && (sessionId === undefined || r.sessionId === null || r.sessionId === sessionId))
+      return sessionId === undefined ? new Set(mine.map((r) => r.at)).size : mine.length
+    },
+    putLimitHeard: (ids: readonly string[], at: number) => {
+      for (const id of ids) heard.set(id, at)
+    },
+    limitHeardAt: (id: string) => heard.get(id) ?? 0
   }
 }
 
@@ -31,7 +37,7 @@ let now: number
 let store: ReturnType<typeof fakeStore>
 let threads: Map<string, Thread>
 let enabled: boolean
-let resumed: { rootId: string; ids: string[]; reason: string; made: number; fallback: string[] }[]
+let resumed: { rootId: string; ids: string[]; reason: string; made: number; fallback: string[]; reasons: Record<string, string> }[]
 let gaveUp: { id: string; why: string; made: number }[]
 let reported: string[]
 let released: string[]
@@ -51,6 +57,12 @@ function host(): ResumerHost {
   return {
     enabled: () => enabled,
     rootOf: (id) => threads.get(id)?.root ?? id,
+    // A root's tree is every thread under it; another thread's is itself.
+    treeOf: (id) => [id, ...[...threads.entries()].filter(([k, t]) => k !== id && t.root === id).map(([k]) => k)],
+    lineOf: (id) => {
+      const root = threads.get(id)?.root ?? id
+      return root === id ? [id] : [id, root]
+    },
     summaryOf: () => 'Could not reach Anthropic',
     view: (id) => threads.get(id) ?? null,
     mark: (id, resume) => {
@@ -66,7 +78,7 @@ function host(): ResumerHost {
         throw new Error('the harness did not boot')
       }
       const nudged = ids.filter((id) => !passedBy.has(id))
-      resumed.push({ rootId, ids: nudged, reason, made, fallback })
+      resumed.push({ rootId, ids: nudged, reason: reason(ids[0]), made: made(ids[0]), fallback, reasons: Object.fromEntries(ids.map((id) => [id, reason(id)])) })
       // The continue clears the failure of the threads it was for, as `errors-cleared` does.
       for (const id of nudged) threads.get(id)!.failed = false
       return nudged
@@ -155,7 +167,7 @@ describe('a usage limit', () => {
     await resumer.tick()
     expect(gaveUp.map((g) => [g.id, g.why])).toEqual([['a', 'cap'], ['b', 'cap']])
     expect(reported).toEqual(['a', 'b'])
-    expect(marks.get('a')).toEqual({ made: RESUME_CAP, state: 'spent' })
+    expect(marks.get('a')).toMatchObject({ made: RESUME_CAP, state: 'spent' })
     // What was parked stays parked for his own message: nothing wakes a thread whose night is spent.
     expect(released).toEqual([])
     expect(resumer.holds('a')).toBe(true)
@@ -166,14 +178,85 @@ describe('a usage limit', () => {
     thread('kid', { root: 'root', room: true })
     for (let n = 0; n < RESUME_CAP; n++) expect(resumer.take('root')).toBe(true)
     expect(resumer.take('root')).toBe(false)
-    expect(resumer.stopped('kid', limit)).toEqual({ made: RESUME_CAP, state: 'spent' })
+    expect(resumer.stopped('kid', limit)).toMatchObject({ made: RESUME_CAP, state: 'spent', why: 'cap' })
     resumer.heard('root')
     expect(marks.get('kid')).toEqual({ made: 0, state: 'owed' })
     expect(resumer.owes('kid')).toBe(true)
+    now += 1
     for (let n = 0; n < RESUME_CAP; n++) resumer.take('root')
     expect(resumer.take('root')).toBe(false)
     now += RESUME_NIGHT_MS + 1
     expect(resumer.take('root')).toBe(true)
+  })
+
+  it('his word to one thread starts the count over for it and what is under it, never for a sibling (R1-S5)', async () => {
+    thread('root', { room: true })
+    thread('kid', { root: 'root', room: true })
+    thread('sib', { root: 'root', room: true })
+    for (let n = 0; n < RESUME_CAP; n++) expect(resumer.take('root')).toBe(true)
+    expect(resumer.stopped('kid', limit)).toMatchObject({ made: RESUME_CAP, state: 'spent', why: 'cap' })
+    // He presses Continue on a sibling, or writes to it: the spent child stays spent, tonight and after a restart.
+    now += 1
+    resumer.heard('sib')
+    expect(resumer.owes('kid')).toBe(false)
+    expect(resumer.made('kid')).toBe(RESUME_CAP)
+    expect(resumer.made('sib')).toBe(0)
+    const again = new LimitResumer(store, host(), { now: () => now, gapMs: 0, log: () => {} })
+    expect(again.owes('kid')).toBe(false)
+    await again.tick()
+    expect(resumed).toEqual([])
+    // He writes to the parent above it: its night starts over.
+    resumer.heard('root')
+    expect(resumer.owes('kid')).toBe(true)
+  })
+
+  it('a subagent started after his word to its parent shares the count that word started (R2-O4)', async () => {
+    thread('root', { room: true })
+    for (let n = 0; n < RESUME_CAP; n++) expect(resumer.take('root')).toBe(true)
+    now += 1
+    resumer.heard('root')
+    now += 1
+    // Started after his word: no row of its own.
+    thread('late', { root: 'root', room: false })
+    expect(resumer.made('late')).toBe(0)
+    expect(resumer.stopped('late', limit)).toEqual({ made: 0, state: 'owed' })
+  })
+
+  it('a try is charged to the thread it tried, never to a sibling (R2-S6)', async () => {
+    thread('r', { room: false })
+    thread('a', { root: 'r', room: true })
+    thread('b', { root: 'r', room: true })
+    resumer.stopped('a', cut)
+    for (let n = 0; n < RESUME_CAP; n++) expect(resumer.take('r', ['a'])).toBe(true)
+    expect(resumer.made('a')).toBe(RESUME_CAP)
+    // b's first stop of the night has its own three.
+    expect(resumer.made('b')).toBe(0)
+    expect(resumer.stopped('b', limit)).toEqual({ made: 0, state: 'owed' })
+    await resumer.tick()
+    expect(resumed.find((r) => r.ids.includes('b'))?.made).toBe(1)
+    // A try from before tries were per thread (no thread named) still counts for every thread of its root.
+    resumer.take('r')
+    expect(resumer.made('b')).toBe(2)
+  })
+
+  it('his Resume of a paused tree tells nothing twice: a stop given up before stays so, and one owed nothing reports no more (R2-O7)', async () => {
+    thread('spent', { room: true })
+    for (let n = 0; n < RESUME_CAP; n++) resumer.take('spent')
+    resumer.stopped('spent', limit)
+    await new Promise((r) => setTimeout(r, 5))
+    await resumer.tick()
+    expect(gaveUp.map((g) => g.id)).toEqual(['spent'])
+    enabled = false
+    thread('off', { room: false })
+    resumer.stopped('off', limit)
+    const before = { gaveUp: gaveUp.length, reported: reported.length }
+    resumer.halted(['spent', 'off'], { pause: true })
+    resumer.unpaused(['spent', 'off'])
+    await resumer.tick()
+    expect(gaveUp).toHaveLength(before.gaveUp)
+    expect(reported).toHaveLength(before.reported)
+    expect(marks.get('spent')).toMatchObject({ made: RESUME_CAP, state: 'spent' })
+    expect(resumer.rowOf('spent')?.told).toBe(true)
   })
 
   it('stops of one tree resume as one', async () => {
@@ -306,12 +389,12 @@ describe('a turn the provider cut', () => {
     expect(resumer.stopped('a', cut)).toEqual({ made: 0, state: 'owed' })
     await resumer.tick()
     expect(resumed).toEqual([])
-    now += RESUME_BACKOFF_MS[0]
+    now += CUT_BACKOFF_MS[0]
     await resumer.tick()
     expect(resumed).toHaveLength(1)
     expect(resumed[0].reason).toContain('the provider cutting the turn (Could not reach Anthropic)')
     failAgain('a', cut)
-    now += RESUME_BACKOFF_MS[1] - 1
+    now += CUT_BACKOFF_MS[1] - 1
     await resumer.tick()
     expect(resumed).toHaveLength(1)
     now += 1
@@ -322,12 +405,12 @@ describe('a turn the provider cut', () => {
   it('a resume that could not start is tried again later, and still counts', async () => {
     thread('a', { room: null })
     resumer.stopped('a', cut)
-    now += RESUME_BACKOFF_MS[0]
+    now += CUT_BACKOFF_MS[0]
     failNext = true
     await resumer.tick()
     expect(resumed).toEqual([])
     expect(resumer.made('a')).toBe(1)
-    now += RESUME_BACKOFF_MS[1]
+    now += CUT_BACKOFF_MS[1]
     await resumer.tick()
     expect(resumed).toHaveLength(1)
     expect(resumed[0].made).toBe(2)

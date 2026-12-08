@@ -27,6 +27,10 @@ import type { AccountHeadroom } from '@shared/accounts'
 export const RATE_WINDOW_MS = 60_000
 /** A 429 without a retry-after or a reset keeps the account out for this long. */
 export const THROTTLE_DEFAULT_MS = 60_000
+/** Labels that are a balance, not a usage window: no usage poll reports one, so its silence is never a reset and an
+ *  answer about other windows is no read of it. Only an explicit observation of it counts. */
+const BALANCE_LABELS: ReadonlySet<string> = new Set(['Credits'])
+
 /** An overloaded (529) answer says nothing about when; this is the pause. */
 export const OVERLOADED_MS = 30_000
 /** Throttle events kept per account, per host. */
@@ -304,7 +308,8 @@ export class HeadroomStore {
   /** A label the newest whole answer left out is gone for every sample older than that answer, whichever host holds it. */
   private retired(service: ServiceId, account: string): (w: { label: string; at: number }) => boolean {
     const answer = this.answer(service, account)
-    return w => !!answer && w.at <= answer.at && !answer.labels.includes(w.label)
+    // A balance is never retired by an answer that does not name it: no usage endpoint reports one.
+    return w => !!answer && w.at <= answer.at && !answer.labels.includes(w.label) && !BALANCE_LABELS.has(w.label)
   }
 
   private windows(service: ServiceId, account: string): NonNullable<HostObservation['usage']> {
@@ -342,6 +347,19 @@ export class HeadroomStore {
     const sample = this.windows(service, account).find(w => w.label === label)
     const read = sample ? (sample.readAt ?? sample.at) : 0
     return sample && read > 0 && sample.resetsAt === resetsAt ? read : null
+  }
+
+  /** When any host last heard from the provider itself what the account's window `label` holds: its newest whole poll
+   *  answer (one that leaves the label out says it holds no cap), or a fresh sample of that label; 0 for never. A
+   *  sample that only says "full now" is no read of room, nor is a cache. What the limit resumer vouches by. */
+  readOf(service: ServiceId, account: string, label: string): number {
+    // An answer about other windows says nothing of a balance: only one that names it reads it.
+    const answer = this.answer(service, account)
+    let at = answer && (!BALANCE_LABELS.has(label) || answer.labels.includes(label)) ? answer.at : 0
+    for (const rows of this.hosts.values()) {
+      for (const w of rows.get(accountKey(service, account))?.usage ?? []) if (w.label === label && w.readAt === undefined && !impossibleSample(w)) at = Math.max(at, w.at)
+    }
+    return at
   }
 
   /** Apply newer provider windows over a peer's stale cache, and retire proven quota cooldowns.
@@ -382,8 +400,9 @@ export class HeadroomStore {
     const labels = event.quotaWindow ? [event.quotaWindow] : tiersFor(service, event.model)
     const answer = this.answer(service, account)
     return labels.length > 0 && labels.every(label => {
-      // A whole answer after the mark that no longer lists the window: the provider holds no cap there.
-      if (answer && answer.at > event.at && !answer.labels.includes(label)) return true
+      // A whole answer after the mark that no longer lists the window: the provider holds no cap there. Never a
+      // balance, which no answer lists.
+      if (answer && answer.at > event.at && !answer.labels.includes(label) && !BALANCE_LABELS.has(label)) return true
       const sample = evidence.find(w => w.label === label)
       const window = sample ?? fallback.find(w => w.label === label)
       if (!window) return false

@@ -21,7 +21,7 @@ export function boardLine(thread: LooksThread, doc: LooksDoc): string | null {
   const round = newestRound(doc.looks);
   if (!round) return null;
   const shown = looksOfRound(doc.looks, round);
-  const picked = shown.flatMap((look, i) => (pickOf(doc, look.id) ? [lookLetter(i)] : []));
+  const picked = shown.flatMap((look, i) => (pickOf(doc, look) ? [lookLetter(i)] : []));
   if (picked.length) return `Picked ${picked.length > 1 ? `${picked.slice(0, -1).join(", ")} and ${picked.at(-1)}` : picked[0]}`;
   const showing = showingCount(thread, doc);
   if (showing) return showingWords(showing);

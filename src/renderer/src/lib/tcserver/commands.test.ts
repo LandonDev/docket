@@ -36,14 +36,14 @@ import { sessionStore, type Link } from "./store";
 import { workspaceStore } from "./workspaces";
 
 /** Whether this Mac bridges threads made on the host (lib/macBridge.ts). */
-const bridge = vi.hoisted(() => ({ on: false, set: [] as string[] }));
+const bridge = vi.hoisted(() => ({ on: false, set: [] as string[], noPeer: false }));
 vi.mock("../macBridge", async (original) => ({
   ...(await original<typeof import("../macBridge")>()),
   bridgesNewThreads: async () => bridge.on,
   bridgeNewThread: async (_environmentId: string, sessionId: string) => {
     if (bridge.on) bridge.set.push(sessionId);
   },
-  bridgeFor: async () => (bridge.on ? { macPeer: "mac-1" } : null),
+  bridgeFor: async () => (bridge.on && !bridge.noPeer ? { macPeer: "mac-1" } : null),
 }));
 import type { EventRow, ServerPush, SessionMeta } from "./types";
 
@@ -178,6 +178,7 @@ let link: FakeLink;
 beforeEach(async () => {
   bridge.on = false;
   bridge.set = [];
+  bridge.noPeer = false;
   link = new FakeLink();
   vi.spyOn(registry, "linkOf").mockImplementation((environmentId) => {
     expect(environmentId).toBe("local");
@@ -489,6 +490,34 @@ describe("thread commands", () => {
   it("startThread passes master through to session.create", async () => {
     await startThread({ environmentId: "local", threadType: "chat", provider: "claude", master: true }, "lead the batch");
     expect(link.of("session.create")[0]).toMatchObject({ threadType: "chat", master: true, firstMessage: "lead the batch" });
+  });
+
+  it("startThread on a bridged host that runs a create's steps is one request: the bridge and the brief ride the create (C R4-S3)", async () => {
+    vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "open", lastHello: { features: ["create.steps"] } } as never);
+    bridge.on = true;
+    await startThread({ environmentId: "local", threadType: "implementation", provider: "claude" }, "build it");
+    expect(link.of("session.create")).toEqual([expect.objectContaining({ bridge: { macPeer: "mac-1" }, firstMessage: "build it" })]);
+    expect(link.of("session.send")).toHaveLength(0);
+    expect(bridge.set).toEqual([]);
+  });
+
+  it("startThread on a bridged current host whose Mac id is not known yet still sends the brief with the create (C R5-S3)", async () => {
+    vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "open", lastHello: { features: ["create.steps"] } } as never);
+    bridge.on = true;
+    bridge.noPeer = true;
+    await startThread({ environmentId: "local", threadType: "implementation", provider: "claude" }, "build it");
+    expect(link.of("session.create")).toEqual([expect.objectContaining({ firstMessage: "build it" })]);
+    expect(link.of("session.create")[0]).not.toHaveProperty("bridge");
+    expect(link.of("session.send")).toHaveLength(0);
+  });
+
+  it("startThread on a bridged older host is create, bridge, then send", async () => {
+    vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "open", lastHello: { features: [] } } as never);
+    bridge.on = true;
+    const made = await startThread({ environmentId: "local", threadType: "implementation", provider: "claude" }, "build it");
+    expect(link.of("session.create")[0]).not.toHaveProperty("firstMessage");
+    expect(bridge.set).toEqual([made.id]);
+    expect(link.of("session.send")).toEqual([expect.objectContaining({ sessionId: made.id, text: "build it" })]);
   });
 
   it("a draft's typed name is the thread's title, one trimmed line of at most 80", async () => {

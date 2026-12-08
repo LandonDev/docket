@@ -79,8 +79,10 @@ struct ArchiveBatchSheet: View {
         defer { busy = false }
         do {
             let result = try await client.archiveBatch(master.id, which: which, removeResources: cleanup && removeResources)
-            if let first = result.failed.first {
-                error = "\(result.failed.count) not archived: \(first.error)"
+            // What was not archived, and what left the batch with its outcome there unknown, stays on the sheet.
+            if let said = BoardActions.archiveWords(result) {
+                error = said
+                if result.failed.isEmpty { onDone() }
             } else {
                 onDone()
                 dismiss()

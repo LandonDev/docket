@@ -299,6 +299,13 @@ describe('moving a thread', () => {
     expect(row.seq).toBe(before + 1)
   })
 
+  it('R38-O4: the first message\'s rules his Stop left owed move with the thread', async () => {
+    seedMac()
+    seedBox()
+    mac.store.setOwesFirst(ROOT, true)
+    await mac.mover.move({ sessionId: ROOT, to: BOX })
+    expect(box.store.owesFirst(ROOT)).toBe(true)
+  })
   it('a thread whose transcript is missing lands with no native id, so its next send replays the dialogue', async () => {
     seedMac({ transcript: false })
     seedBox()

@@ -39,6 +39,15 @@ private func lines(_ sessions: [LimitResume.Stopped], clock print: (Int) -> Stri
         #expect(lines([stop("gone", archived: true)]).isEmpty)
     }
 
+    @Test("offers no press for a thread whose root is paused, and still counts it on the line (R22-S2)") func pausedRoot() throws {
+        var paused = stop("paused", fallback: true, resume: spent)
+        paused.treeHasPaused = true
+        let line = try #require(lines([paused, stop("other", fallback: true, resume: spent)]).first)
+        #expect(line.ids == ["paused", "other"])
+        #expect(line.fallback == ["other"])
+        #expect(line.resume.isEmpty)
+    }
+
     @Test("lets go of a thread a press has just continued, before its first new row") func continued() {
         #expect(lines([stop("a", resume: spent, canContinue: false)]).isEmpty)
         #expect(lines([stop("a", resume: spent, canContinue: true)]).count == 1)

@@ -136,8 +136,12 @@ function labelOf(label: string): string {
 
 function AnsweredQuestions({ question, answers }: { question: QuestionMeta; answers: string[][] | null }) {
   if (answers === null) return <NoticeLine glyph={<StatusMark state="done" word={false} />} lead="Dismissed" />;
-  // His message is the answer and its own row follows: one line for the set, never his words once a question.
-  if (question.via === "message") return <NoticeLine glyph={<StatusMark state="done" word={false} />} lead="Answered" details={["in your message"]} />;
+  // His message is the answer and its own row follows: one line for the set, never his words once a question. It names
+  // what was asked, as an answered card does, since a card answered before it showed was never seen.
+  if (question.via === "message") {
+    const asked = question.questions.map((q) => q.header ?? q.question).join(", ");
+    return <NoticeLine glyph={<StatusMark state="done" word={false} />} lead="Answered" details={["in your message:", asked]} />;
+  }
   return (
     <>
       {question.questions.map((q, i) => (

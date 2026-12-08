@@ -25,7 +25,9 @@
   (`statusText`). It takes the old first line's place and leaves the rest
   of State (`withStateLine`, src/shared/notes.ts), the notes' listener
   writes the `status-update` row, and the line it already has posts
-  nothing. Its answer carries the time the board shows for the thread's
+  nothing. `update_notes` refuses a State whose first line is over the cap
+  for every thread, and a line from his panel or the file is cut at a word
+  in its row and on the board; the notes keep it whole. A post's answer carries the time the board shows for the thread's
   result (a master's: its batch's finish), and says when the sentence names
   another ([etas.md](etas.md) "What a master is told"). `update_notes` on State still moves the line. The tool's
   description is where every harness reads how a status is worded: plain

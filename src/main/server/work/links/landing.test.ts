@@ -198,7 +198,8 @@ describe('what a marked code thread keeps', () => {
     }
     const names = (work: boolean, master: boolean, marked = false): string[] => bridge.listedTools('', false, work, true, master, marked).map((t) => t.name)
     const code = ['merge_branch', 'report_findings', 'plan_complete', 'batch_gate', 'deploy_watch', 'batch_rules']
-    expect(names(false, false)).toEqual(expect.arrayContaining(code))
+    // A code master lists every code tool but report_findings, a reviewer's alone.
+    expect(names(false, true)).toEqual(expect.arrayContaining(code.filter((n) => n !== 'report_findings')))
     // plan_complete is a Work plan's as a code plan's; the app refuses it to any thread that is not a plan (planFlow.ts)
     expect(names(true, false).filter((n) => code.includes(n))).toEqual(['plan_complete'])
     expect(names(true, true).filter((n) => code.includes(n))).toEqual(['plan_complete', 'batch_rules'])

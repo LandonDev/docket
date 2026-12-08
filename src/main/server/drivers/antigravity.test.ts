@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionMeta } from '@shared/events'
-import type { DriverCtx, DriverHandle } from './types'
+import { SendStoodDown, type DriverCtx, type DriverHandle } from './types'
 
 // The driver against a stand-in `agy` (harness/antigravityFakeAcp.mjs) that
 // plays the transcripts under fixtures/antigravity. A shell wrapper is the
@@ -346,6 +346,53 @@ describe('the antigravity driver over the fake agy', () => {
     await waitFor(() => turns(refused.events) === 1, 'the refused turn')
     expect(of(refused.events, 'error')[0].message).toBe('Antigravity model claude-opus-5-5 is not available for this Google account')
     expect(refused.sent().some((f) => f.method === 'session/prompt')).toBe(false)
+  })
+
+  it('a host send reads its last check after setup, right before session/prompt: his Pause while the model selection is out sends no prompt and opens no turn (R25-S3)', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-select.jsonl', { model: 'gemini-3.8-flash', reasoning: 'low' })
+    const h = await t.start()
+    // His Pause lands while the selection is out: the check reads false from then on.
+    const still = (): boolean => !t.sent().some((f) => f.method === 'session/set_config_option')
+    const outcome = await h.send('<host-restarted>go on</host-restarted>', [], { still }).then(
+      () => 'sent',
+      (err: unknown) => (err instanceof SendStoodDown ? 'stood down' : String(err))
+    )
+    await new Promise((r) => setTimeout(r, 100))
+    expect(outcome).toBe('stood down')
+    expect(t.sent().some((f) => f.method === 'session/prompt')).toBe(false)
+    expect(of(t.events, 'status').some((e) => e.status === 'running')).toBe(false)
+    expect(turns(t.events)).toBe(0)
+  })
+
+  it('a host send whose setup fails before its last check (the model refused) rejects with the reason: no prompt, no turn opened, so its owner settles it (R31-S4)', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/open.jsonl', { model: 'claude-opus-5-5' })
+    const h = await t.start()
+    const outcome = await h.send('<host-restarted>go on</host-restarted>', [], { still: () => true }).then(
+      () => 'sent',
+      (err: unknown) => (err instanceof Error ? err.message : String(err))
+    )
+    await new Promise((r) => setTimeout(r, 100))
+    expect(outcome).toBe('Antigravity model claude-opus-5-5 is not available for this Google account')
+    expect(t.sent().some((f) => f.method === 'session/prompt')).toBe(false)
+    expect(turns(t.events)).toBe(0)
+  })
+
+  it('a host send whose agy exits during its setup (model selection out) returns unsent to its owner, even with the registry putting the handle down at the exit: "harness gone", no prompt, no turn (R33-S4, R34-O5)', async () => {
+    profileDir('spare')
+    // As the registry does: told the harness is gone between turns, it disposes the handle at once (settleGoneHarness).
+    let h!: DriverHandle
+    const t = ctxFor('1.5.26/select-die.jsonl', { model: 'gemini-3.8-flash', reasoning: 'low' }, { harnessGone: () => void h.dispose() })
+    h = await t.start()
+    const outcome = await h.send('<host-restarted>go on</host-restarted>', [], { still: () => true }).then(
+      () => 'sent',
+      (err: unknown) => (err instanceof Error ? err.message : String(err))
+    )
+    await new Promise((r) => setTimeout(r, 100))
+    expect(outcome).toContain('harness gone')
+    expect(t.sent().some((f) => f.method === 'session/prompt')).toBe(false)
+    expect(turns(t.events)).toBe(0)
   })
 
   it("compaction is agy's own /compact, as a turn with the context before and after", async () => {

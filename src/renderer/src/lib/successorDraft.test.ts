@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planSuccessorDraft, successorDraftKey, successorPickOf } from "./successorDraft";
+import { planSuccessorDraft, successorDraftKey, successorPickOf, successorPlace } from "./successorDraft";
 import { draftPicks, sessionFromDraft } from "./projectDrafts";
 import type { Session } from "./session";
 
@@ -32,5 +32,17 @@ describe("the successor's own draft", () => {
     expect(planSuccessorDraft({ recordId: "kept", sent, inPane })).toBe("rebuild");
     expect(planSuccessorDraft({ recordId: "sent", sent, inPane })).toBe("seed");
     expect(planSuccessorDraft({ recordId: undefined, sent, inPane })).toBe("seed");
+  });
+});
+
+describe("successorPlace: where a successor's draft opens (R1-S9)", () => {
+  const projects = [{ id: "p1", environmentId: "box", cwd: "/repo", workspaceId: "ws1" }];
+  it("in the old project's folder and workspace; nowhere when the project is gone", () => {
+    expect(successorPlace({ environmentId: "box", projectId: "p1" }, projects)).toEqual({ cwd: "/repo", workspaceId: "ws1" });
+    expect(successorPlace({ environmentId: "box", projectId: "gone" }, projects)).toBeNull();
+  });
+  it("for a Work master in Work Chats, with no project, in the old master's own folder and workspace", () => {
+    expect(successorPlace({ environmentId: "box", projectId: null, cwd: "/srv/work/purdue", workspaceId: null }, projects)).toEqual({ cwd: "/srv/work/purdue", workspaceId: null });
+    expect(successorPlace({ environmentId: "box", projectId: null }, projects)).toBeNull();
   });
 });

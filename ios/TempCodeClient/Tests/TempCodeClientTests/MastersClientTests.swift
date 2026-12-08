@@ -27,10 +27,10 @@ private final class MastersRig {
         client = EnvironmentClient(environment: environment, keys: keys, cache: try SessionCache.inMemory(), api: api, connect: sockets.factory, clock: clock)
     }
 
-    func open(caps: [String] = ["read", "operate"]) async -> FakeWebSocket {
+    func open(caps: [String] = ["read", "operate"], features: [String]? = [OrderGate.feature]) async -> FakeWebSocket {
         await client.start()
         let fake = await sockets.socket(0)
-        fake.hello(caps: caps)
+        fake.hello(caps: caps, features: features)
         _ = await eventually { self.client.status.transport == .open }
         return fake
     }
@@ -137,15 +137,34 @@ private final class MastersRig {
         fake.answer(id: try #require(await rig.ask(fake, 1)), result: answer(failed))
         #expect(await eventually { rig.client.masters.answered })
         #expect(MastersPage.needsOf(rig.client.masters.held[0], now: 10).count == 1)
-        let run = Task { try await rig.client.runStepAgain(masterId: "a", step: "Gate") }
-        let sent = try #require(await eventually { fake.sentRequests.contains { $0.method == "queue.add" } } ? fake.sentRequests.first { $0.method == "queue.add" } : nil)
-        #expect(sent.params == .object(["sessionId": .string("a"), "text": .string(MasterBoard.runAgainWords("Gate"))]))
+        let key = OrderReceipts.Key(masterId: "a", ask: .step("Gate"))
+        // A refusal is the host's words for the page to say, the step's line stays, and the press is free again.
+        let refused = Task { await rig.client.runStepAgain(masterId: "a", step: "Gate") }
+        let first = try #require(await eventually { fake.sentRequests.contains { $0.method == "queue.add" } } ? fake.sentRequests.first { $0.method == "queue.add" } : nil)
+        #expect(withoutOrderId(first.params) == .object(["sessionId": .string("a"), "text": .string(MasterBoard.runAgainWords("Gate")), "order": .bool(true)]))
+        fake.refuse(id: first.id, error: "the master is archived")
+        #expect(await refused.value == .refused("the master is archived"))
+        #expect(rig.client.orders.state(key) == nil)
+        #expect(MastersPage.needsOf(rig.client.masters.held[0], now: 10).count == 1)
+        let run = Task { await rig.client.runStepAgain(masterId: "a", step: "Gate") }
+        let sent = try #require(await eventually { fake.sentRequests.filter { $0.method == "queue.add" }.count == 2 } ? fake.sentRequests.last { $0.method == "queue.add" } : nil)
         fake.answer(id: sent.id, result: #"{"kind":"steered","id":"q1"}"#)
-        try await run.value
+        #expect(await run.value == .taken)
         #expect(MastersPage.needsOf(rig.client.masters.held[0], now: 10).isEmpty)
-        // The step fails again: its line is back.
+        // The step left failed and fails again: its line is back, and the order is a new one.
+        rig.client.settleOrders(masterId: "a", steps: [], reviews: nil)
         rig.client.masters.briefs = [mastersBrief("a", failedStep: .init(name: "Gate", at: 9))]
         #expect(MastersPage.needsOf(rig.client.masters.held[0], now: 10).count == 1)
+        // Sent from Masters, the reply lost after it left: not confirmed, and the line stays.
+        let lost = Task { await rig.client.runStepAgain(masterId: "a", step: "Gate") }
+        _ = try #require(await eventually { fake.sentRequests.filter { $0.method == "queue.add" }.count == 3 } ? fake.sentRequests.last { $0.method == "queue.add" } : nil)
+        fake.drop()
+        #expect(await lost.value == .unconfirmed)
+        #expect(MastersPage.needsOf(rig.client.masters.held[0], now: 10).count == 1)
+        // The board opened while the failure stands reads the same receipt: its press sends nothing, the link back or not.
+        #expect(rig.client.orders.look(key, asked: true, now: Int(Date().timeIntervalSince1970 * 1000)).title == "Not confirmed")
+        #expect(await rig.client.order(key, text: MasterBoard.runAgainWords("Gate")) == nil)
+        #expect(fake.sentRequests.filter { $0.method == "queue.add" }.count == 3)
     }
 
     @Test("his press on a master sees its failed step and failed turn; a read key may not Run again") func sawMaster() async throws {
@@ -154,7 +173,7 @@ private final class MastersRig {
         #expect(MastersPage.needsOf(rig.client.masters.held[0], now: 10).count == 2)
         rig.client.sawMaster("a")
         #expect(MastersPage.needsOf(rig.client.masters.held[0], now: 10).isEmpty)
-        await #expect(throws: (any Error).self) { try await rig.client.runStepAgain(masterId: "a", step: "Gate") }
+        if case .refused? = await rig.client.runStepAgain(masterId: "a", step: "Gate") {} else { Issue.record("a read key is refused before the wire") }
     }
 
     @Test("bones while no row is known and a host in reach, or making its first connection, has not answered") func loading() {

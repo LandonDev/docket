@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 import type { ComputerSessionRow } from "@server/shared/contract-computer";
 import type { BackgroundWork, Busy } from "@server/shared/events";
+import { notStartedLine } from "@server/shared/watch";
 import { Button } from "../../components/ui/button";
 import { Copy, Search } from "../../chrome/icons";
 import { activityRows } from "../../lib/activity";
@@ -117,7 +118,8 @@ const unstarted = scene(
   bg({
     tasks: [{ id: "call:unstarted", label: "Read the run's final reply", kind: "shell", startedAt: now - 23 * MIN, command: "tail -45 /tmp/hamlet/run.log", callId: "unstarted", foreground: true, sources: ["Output"], life: { notStarted: true } }],
   }),
-  { line: "Not started Read the run's final reply", since: now - 23 * MIN, item: "call:unstarted", notStarted: true },
+  // The host's own words for it, so the scene says what a thread does.
+  { line: notStartedLine("Read the run's final reply"), since: now - 23 * MIN, item: "call:unstarted", notStarted: true },
 );
 
 const justEnded = scene("idle", bg({ ended: [{ id: "package", label: "Build the Linux package", kind: "shell", startedAt: now - 30 * MIN, command: "bun run package:linux", endedAt: now - 3 * MIN, outcome: "failed" }] }));

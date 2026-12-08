@@ -2,7 +2,7 @@
 import type { Block } from "../../lib/session";
 import { errorRowOf, isErrorBlock, stopClosesTurn } from "../../lib/turnOutcome";
 import { passActionsOf } from "../../lib/turnClock";
-import { useSessionMeta } from "../../lib/tcserver/store";
+import { sessionStore, useSessionMeta } from "../../lib/tcserver/store";
 import type { OpenFileFn } from "../../lib/search";
 import { ErrorChip } from "../ErrorChip";
 import { CompactionCard } from "../CompactionCard";
@@ -77,8 +77,10 @@ export function ErrorRowView({ block }: { block: Block }) {
   const sessionId = useTranscriptSession();
   // The tree's continue flag lives on the meta until the projection carries it.
   const meta = useSessionMeta(sessionId);
+  // The tree's pause as its root last published it; the thread's own copy only while the root is not loaded.
+  const root = useSessionMeta(sessionId ? (sessionStore.ancestorsOf(sessionId).at(-1) ?? sessionId) : null);
   const outcome = session
-    ? { ...session, treeCanContinue: session.treeCanContinue ?? meta?.treeCanContinue, canContinue: meta?.canContinue }
+    ? { ...session, treeCanContinue: session.treeCanContinue ?? meta?.treeCanContinue, canContinue: meta?.canContinue, treeHasPaused: root?.treeHasPaused ?? meta?.treeHasPaused }
     : { blocks: [block], status: "idle" as const, thread: undefined };
   // The turn's closing line (TurnEnd) says Stopped; the row stays only while its turn is open.
   if (!sessionId || stopClosesTurn(outcome, block)) return null;

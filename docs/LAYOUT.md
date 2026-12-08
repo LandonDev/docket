@@ -1240,7 +1240,7 @@ threshold in lib/contextUsage.ts) the row also offers Compact in one press
 (`CompactNow` in chrome/ContextMeter.tsx), a 24px ghost `Button` in the
 meter's ink, muted and amber with it, the first of the right-hand controls,
 so it fills the row's free space and its words, whatever their length, move
-none of the others (on a master, Tell/Ask stands between it and the meter).
+none of the others.
 Its words are its state (`compactState`, `COMPACT_WORDS`): at rest "Compact"
 compacts now, as the popover's does; mid-turn or paused "Queue compact"
 queues `/compact` as the command first in the queue, in the one step that
@@ -2037,11 +2037,12 @@ the notes and no field.
 
 On its master's board (docs/LAYOUT.md "Master") a prototype showing looks
 is a row under Needs you (`boardGroupOf`'s `showing`, the digest's
-`looks.showing`): line two reads "Showing you 7 looks" in amber, as a
-question does (`boardLine`), and 6px under it the row draws `LookStrip`
+`looks.showing`): line two reads "Pick a look" in amber, as a
+question does (`boardLine`, `pickWords`), and 6px under it the row draws `LookStrip`
 (prototype/LookStrip.tsx) in the lines' column: the newest round as 52 by
 32px pictures at the 4px radius on `image-outline`, 4px apart, four at
-most. The line carries the count, so the strip adds no "+3"; the pictures
+most. The pictures say how many; with more looks than the strip draws the
+line ends "3 more in the thread", so the strip adds no "+3"; the pictures
 take no press, so the row's press opens the thread, where he picks. Once
 he has picked, the row is one Landed line that says "Picked Two modes". A
 prototype's thread menu, there and on every surface, holds Prototypes.
@@ -2266,10 +2267,11 @@ switch in the head; the diagram below still shows that head.)
   Archive done offers; done is the host's rule, `BatchState.done` from
   batch.ts, so a child idle on a turn it never completed is not counted)
   run `batch.archive` on the master's host (a running thread is stopped
-  first, the master stays) and then, for the rows of another host its
-  answer did not cover, that host's own `session.batch`
-  (`remoteArchivePlan`: under all the live ones stopped first); the rows
-  leave from the push. A row with nothing to act on is disabled. Under a
+  first, the master stays; the far threads are archived on their hosts by
+  it, Archive done's only while still at rest there); a thread at work
+  again when its turn came stays ("Still in the batch" toast), one whose
+  host is out of reach leaves the batch and is archived once it answers
+  ("Out of the batch" toast); the rows leave from the push. A row with nothing to act on is disabled. Under a
   separator, for a key that may `batch.setRules`, When done… opens the
   rules dialog; it shows only once the batch's own rules are read, so the
   dialog never opens on the defaults and Save never writes them over the
@@ -2341,7 +2343,8 @@ switch in the head; the diagram below still shows that head.)
   top stays there while its rows pass under it: the virtualizer's range
   always holds it (`stickyHeader`) and it is drawn `sticky` on the
   `background` fill. A thread sits by what it needs from him. Needs you: a question
-  or an approval (`waiting`); then, unless it only waits on a limit, a
+  or an approval (`waiting`), its own or a live subagent's (the row's line
+  stays plain and the agent's line says the ask in amber); then, unless it only waits on a limit, a
   failed or stopped thread, and the child the batch names in `blocked`
   (unless its `why` is 'unreachable', a wait). Waiting: a thread stopped
   on a usage limit, a thread with a digest `wait` (gate-queue, sibling,
@@ -2473,6 +2476,15 @@ switch in the head; the diagram below still shows that head.)
   is removed when its fade ends, and a mark that is replaced, or whose
   host has left the page, has its fade cut: nothing runs when nothing
   changed.
+  To see it move, `bun scripts/record-board-motion.ts` records each case
+  as frames: the app's own MasterView on boardFixture.ts's night board
+  over a stand-in host whose pushes make each change
+  (master/boardMotion.preview.tsx), in headless Chrome with animations
+  on, dark and light, with and without reduced motion, at 864px; per
+  case a folder of PNGs, the samples read at every frame, a contact
+  sheet, and a README that holds them to this ruling
+  (scripts/lib/boardMotionReport.ts). `--sheets` remakes the sheets and
+  README from the samples on disk.
   **Grounded text on the rest of the board** (2026-12-08). Landon: "Now
   with that grounded text rule apply that to all the changes we've made
   already like the board view". No fact was removed or added. The head:
@@ -2748,12 +2760,15 @@ switch in the head; the diagram below still shows that head.)
   today, "Dec 4" before, `landedWhen`), or a thread that never lands its
   summary (the notes' State line, else its last words), or "Not landed"
   for a build thread that settled with no summary and no landing
-  (`NOT_LANDED`), since its time alone would read as one; a master says its
+  (`NOT_LANDED`), since its time alone would read as one; a Work build,
+  which owes no branch, says "Finished" (`FINISHED`); a master says its
   own status. A Landed row he has seen is muted by its title; one new to
   him is not (`fresh`: landed after his last look, which is the host's
   mark, the one the Updates and a row's new line read:
   `max(FeedSeen.at, FeedSeen.lookedAt)` of the mark his visit drew, so the
-  desktop and the phone call the same landings new; a host that keeps no
+  desktop and the phone call the same landings new; a look that moves only
+  `lookedAt` is pushed too, `board-seen`, so a board left open on another
+  screen starts its next visit from it; a host that keeps no
   mark shows none as new).
   **A sub-master** (a child with `isMaster`) leads with a star glyph
   ("Master" in its tooltip); its line is its own status wherever it is not
@@ -2843,7 +2858,9 @@ switch in the head; the diagram below still shows that head.)
   it in: a clock glyph, "Fable is out until 10:00 PM" ("Fable is back"
   once its threads have room), the time since its first thread stopped,
   and "3 threads stopped" in amber, with the strip's presses at rest at
-  line two's end: Resume all for the threads whose model has room again,
+  line two's end (in a pane under 32rem the title takes two lines, as a
+  Needs you row's ask does, and the presses a line of their own under the
+  fact, so neither the time nor the count is cut): Resume all for the threads whose model has room again,
   and Resume as Opus for the Fable threads that have none while Opus 5.5
   has, the second beside the first when the threads split; a press that
   reaches a part says how many ("Resume 2", "Resume 2 as Opus"). Each is
@@ -2852,14 +2869,16 @@ switch in the head; the diagram below still shows that head.)
   batch lists them on, and one toast of how it went; a press reaches the
   hosts this window's key may operate, and is held, with that host's
   words, only while none of its own hosts answers. A limit its host
-  clears by itself with no press on offer (`quiet`) asks nothing: the
-  same row heads Waiting, above the threads it holds, with the queue's
-  muted mark, and Needs you is not drawn for it. The threads a limit
+  clears by itself (`quiet`: its line does not need him) asks nothing:
+  the same row heads Waiting, above the threads it holds, with the
+  queue's muted mark, any press it offers (Resume as Opus) still on it,
+  and Needs you is not drawn for it. The threads a limit
   holds sit under Waiting with "<Model> limit" as their cause, so the
   time is said once. A held thread whose host stamped no limit keeps the
   older row by its model ("Fable 5.2 limit", "3 threads wait until
   10:00 PM") with Resume, offered only while the store holds every thread
-  where the batch lists it. A thread a limit holds also has that limit's
+  where the batch lists it and every one is stopped or paused, which
+  `session.resume` moves (an errored one keeps its own Continue). A thread a limit holds also has that limit's
   press for itself in its own menu (Resume, Resume as Opus; "The
   orders"). The long account is docs/agents/provider-traffic.md "The
   limits strip".
@@ -2879,8 +2898,9 @@ switch in the head; the diagram below still shows that head.)
   drawn in the board's own list (`BoardItem` kind `account`). Landon:
   "the benefit of master is it should know everything and be able to be
   the gatekeeper to me", so the account is the master's own updates, each
-  `time | sentence` on a 72px time column, 13px on 20px, two lines (three
-  in a pane under 32rem), whole on hover; the update the head shows is not
+  `time | sentence` on a 72px time column, 13px on 20px, two lines at
+  every width (nothing in the master view takes a third line but the head),
+  whole on hover and at its post in the chat; the update the head shows is not
   said again. A row's time is how long ago while it is under an hour old,
   in the head's words for an age ("just now", "4 min ago"), and its clock
   time from an hour on ("3:40 AM", its day the heading over it):
@@ -3051,7 +3071,9 @@ switch in the head; the diagram below still shows that head.)
   hold the one posted just before it, `confirmedThrough`). Mark seen marks
   everything up to the newest update known at the press; the press is
   busy until the host answers, the split goes with the answer, a refusal
-  is a toast and leaves the split, and the keyboard goes on to Earlier
+  is a toast and leaves the split; while the master's host is out of
+  reach the press is held, the link's words its tooltip, as every press of
+  the board is; and the keyboard goes on to Earlier
   updates (the first row when the section leaves with the rule). A look
   of at least the dwell tells the host when he looked, the mark staying
   where it is: when his hands have been still for 20 s, and when he
@@ -3272,7 +3294,9 @@ switch in the head; the diagram below still shows that head.)
   the master acts with its own tools and by its own rules; no press
   starts, stops or lands a thread itself. All need a key that may
   `session.send` on the master's host and are held while it is away; a
-  refused message is one toast, or the dialog's red line. **End review
+  refused message is one toast, or the dialog's red line; a sent one opens
+  the master's chat where it lands, if he had folded it (every order, Run
+  again and Ask alike), so the press is seen to have gone. **End review
   and land** is in the menu of a thread whose State line says "Review
   round" (`inReview`: /council and /sol-loop write it; a review that
   ended says "Review passed" or "Review stopped"), wherever it sits:
@@ -3407,7 +3431,7 @@ switch in the head; the diagram below still shows that head.)
   name only, the row under it cannot move above it, the list opens with it
   on top (made when missing) and the select never offers it.
   Under them the "Add a step…" select: a built-in
-  kind (Merge the branches, Gate the merged tree, Release, Publish the Mac
+  kind (Merge the branches, Run the tests on the merged tree, Release, Publish the Mac
   release, Deploy to the box) lands at once with its name; Shell command
   opens a draft with a name, the command (a step passes when it exits 0)
   and a folder (its placeholder "The project" in the sans, a path in the

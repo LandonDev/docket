@@ -124,8 +124,9 @@ public enum LimitStrip {
         for s in stopped where byId[s.id] == nil { byId[s.id] = s }
         return LimitResume.stops(stopped).map { group in
             let stops = group.sessionIds.compactMap { byId[$0]?.failure }
+            // A thread of a tree he paused is his Resume's, never a press's; it still counts on the line.
             func ids(_ keep: (Failure) -> Bool) -> [String] {
-                zip(group.sessionIds, stops).filter { keep($0.1) }.map(\.0)
+                zip(group.sessionIds, stops).filter { byId[$0.0]?.treeHasPaused != true && keep($0.1) }.map(\.0)
             }
             func reset(_ failure: Failure) -> Int? { failure.limit?.resetsAt.map { Int($0) } }
             let waiting = stops.filter { $0.limit?.room != true }

@@ -99,8 +99,39 @@ const tomlString = (text: string): string | null => {
   return m[2] ?? m[1].replace(/\\(["\\])/g, '$1')
 }
 
-/** Whether a line leaves a multi-line string (`"""` or `'''`) open or shut: an odd count of the mark toggles it. */
-const toggles = (line: string, mark: string): boolean => line.split(mark).length % 2 === 0
+/**
+ * The multi-line string (`"""` or `'''`) a line leaves open, given the one it starts inside: marks count only in the
+ * line's code, never in a comment or a one-line quoted value (`# Use """ for a long prompt` opens nothing).
+ */
+function stringAfter(line: string, inside: string | null): string | null {
+  let i = 0
+  while (i < line.length) {
+    if (inside) {
+      const end = line.indexOf(inside, i)
+      if (end < 0) return inside
+      i = end + 3
+      inside = null
+      continue
+    }
+    const c = line[i]
+    if (c === '#') return null
+    const mark = line.startsWith('"""', i) ? '"""' : line.startsWith("'''", i) ? "'''" : null
+    if (mark) {
+      inside = mark
+      i += 3
+      continue
+    }
+    if (c === '"' || c === "'") {
+      // A one-line value, to its closing quote; a basic string's escapes skipped.
+      let j = i + 1
+      while (j < line.length && line[j] !== c) j += c === '"' && line[j] === '\\' ? 2 : 1
+      i = j + 1
+      continue
+    }
+    i++
+  }
+  return inside
+}
 
 /**
  * The stdio servers of a ~/.codex/config.toml: each `[mcp_servers.<name>]`
@@ -124,10 +155,10 @@ export function codexUserServers(toml: string): UserServerEntry[] {
   }
   for (const line of toml.split(/\r?\n/)) {
     if (inside) {
-      if (toggles(line, inside)) inside = null
+      inside = stringAfter(line, inside)
       continue
     }
-    for (const mark of ['"""', "'''"]) if (toggles(line, mark)) inside = mark
+    inside = stringAfter(line, null)
     const header = inside ? null : line.match(/^\s*\[\[?([^\]]+)\]\]?\s*(#.*)?$/)
     if (header) {
       close()

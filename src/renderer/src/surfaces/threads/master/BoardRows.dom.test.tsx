@@ -148,6 +148,18 @@ describe("a model's limit", () => {
     expect(opus).toHaveBeenCalledTimes(1);
   });
 
+  it("in a pane under 32rem the title takes a second line and the fact keeps its line, the presses under it; with no press the fact stays beside nothing (R1-S15)", () => {
+    draw(<LimitRowView limit={LIMIT} clock="18m" fix={{ label: "Resume 1", run: vi.fn(async () => {}) }} also={{ label: "Resume 2 as Opus", run: vi.fn(async () => {}) }} />);
+    const row = () => document.querySelector<HTMLElement>("[data-kind='limit']")!;
+    expect(row().querySelector("[data-row-title]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["@max-[32rem]:line-clamp-2", "@max-[32rem]:whitespace-normal"]));
+    const fact = row().querySelector<HTMLElement>('[data-slot="status-detail"]')!.closest("[class*='basis-full']");
+    expect(fact).not.toBeNull();
+    expect(fact!.parentElement!.className.split(/\s+/)).toContain("flex-wrap");
+    cleanup();
+    draw(<LimitRowView limit={LIMIT} clock="18m" />);
+    expect(row().querySelector("[class*='basis-full']")).toBeNull();
+  });
+
   it("holds one press for its own hosts and leaves the other free", () => {
     const resume = vi.fn(async () => {});
     const opus = vi.fn(async () => {});

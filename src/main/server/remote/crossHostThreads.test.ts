@@ -1,10 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import { NO_MERGE_PREFIX, landsNothing } from '../landsNothing'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import type { CrossHostCaller } from '@shared/contract-crosshost'
-import { CrossHostThreads, OWNER_PREFIX, macPathFor, trimEvent } from './crossHostThreads'
+import { CrossHostThreads, OWNER_PREFIX, UNSAID_KEY, macPathFor, trimEvent } from './crossHostThreads'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import { setLinkSource } from '../work/scope'
+import type { LooksDoc } from '@shared/looks'
+import { Batches } from '../batch'
+import { CrossHostAgents } from '../crossHostAgents'
+import { PeerOfflineError, PeerRefusal } from './peerCalls'
+import { encodeAgentId } from '@shared/contract-crosshost'
+import { GateQueue } from '../gateQueue'
+import { Looks } from '../looks'
+import { MergeReviews } from '../mergeReview'
+import { implementPlan, type PlanFlowRegistry } from '../planFlow'
+import { farStarters, prototypeLooksLines, setBatchOwnerLookup } from '../orchestration'
 
 const MAC = `env_${'m'.repeat(22)}`
 const BOX = `env_${'b'.repeat(22)}`
@@ -59,10 +70,30 @@ function fakeRegistry() {
   const rowListeners = new Set<(row: EventRow) => void>()
   const approvals: { id: string; requestId: string; allow: boolean }[] = []
   const answers: { id: string; requestId: string; answers: string[][] | null }[] = []
+  /** Threads this host resumes by itself after a limit, and who hears when it stops (limitResume.ts). */
+  const resuming = new Set<string>()
+  const ended = new Set<(id: string) => void>()
   let n = 0
   const registry = {
+    resuming,
+    resumesItself: (id: string) => resuming.has(id),
+    /** The stop on the books, by id: a test moves it to show a newer stop. */
+    stops: new Map<string, string>(),
+    limitStopId(id: string) {
+      return registry.stops.get(id) ?? null
+    },
+    onResumeEnded(listener: (id: string) => void) {
+      ended.add(listener)
+      return () => ended.delete(listener)
+    },
+    /** The host gives the thread up: no more resumes. */
+    endResume(id: string) {
+      resuming.delete(id)
+      for (const l of ended) l(id)
+    },
     async create(raw: Record<string, unknown>): Promise<SessionMeta> {
-      const id = `s${++n}`
+      // As the real create: an id the caller chose (a batch's start, `childId`), else its own.
+      const id = (raw.id as string | undefined) ?? `s${++n}`
       const meta = {
         id,
         parentId: (raw.parentId as string | null) ?? null,
@@ -94,8 +125,17 @@ function fakeRegistry() {
       } as unknown as SessionMeta
       sessions.set(id, meta)
       events.set(id, [])
+      // As the real create (sessions.ts): a root thread made for a master on another host is handed to that master's
+      // host before its first send, its starters named (who started it, else the planner whose plan it builds).
+      const m = meta as SessionMeta
+      if (m.masterId && !m.parentId && !sessions.has(m.masterId) && registry.joinFarMaster) {
+        const planner = m.planPath ? [...sessions.values()].find((x) => x.threadType === 'planning' && x.planPath === m.planPath && x.id !== id) : undefined
+        registry.joinFarMaster(m, farStarters(m, planner?.id, (x) => sessions.get(x) ?? null))
+      }
       return meta
     },
+    /** the create's hook (index.ts wires it to CrossHostThreads.joinFarMaster) */
+    joinFarMaster: null as null | ((thread: SessionMeta, starters: string[]) => void),
     async send(id: string, text: string): Promise<void> {
       sent.push({ id, text })
       registry.setStatus(id, 'running')
@@ -116,8 +156,9 @@ function fakeRegistry() {
     lastEvents: (id: string, limit: number) => (events.get(id) ?? []).slice(-limit),
     eventsAfter: (id: string, after: number) => (events.get(id) ?? []).filter((r) => r.seq > after),
     async interrupt(): Promise<void> {},
-    async answer(id: string, requestId: string, a: string[][] | null): Promise<void> {
+    async answer(id: string, requestId: string, a: string[][] | null): Promise<boolean> {
       answers.push({ id, requestId, answers: a })
+      return true
     },
     async approve(id: string, requestId: string, allow: boolean): Promise<void> {
       approvals.push({ id, requestId, allow })
@@ -139,6 +180,8 @@ function fakeRegistry() {
     },
     listProjects: () => [{ id: 'p1', cwd: '/Users/landon/IdeaProjects/temp-code' }] as never,
     hasCompletedTurn: (id: string) => (events.get(id) ?? []).some((r) => r.event.type === 'turn-complete'),
+    // A brief that arrived: a message sent, or its user row (the real registry writes the row with the send).
+    hasUserText: (id: string) => sent.some((x) => x.id === id) || (events.get(id) ?? []).some((r) => r.event.type === 'user-text'),
     lastTurnStopped: () => false,
     turnStartedBy: () => 'thread' as const,
     // test seams
@@ -148,6 +191,12 @@ function fakeRegistry() {
       rows.push(row)
       for (const l of subs.get(id) ?? []) l(row)
       for (const l of rowListeners) l(row)
+    },
+    /** A row changed as the registry changes it: kept, and heard by its listeners. */
+    patch(id: string, patch: Partial<SessionMeta>) {
+      const meta = { ...sessions.get(id)!, ...patch }
+      sessions.set(id, meta)
+      for (const l of metaListeners) l(meta)
     },
     setStatus(id: string, status: SessionMeta['status']) {
       const meta = { ...sessions.get(id)!, status }
@@ -171,10 +220,15 @@ function service(
     ensureLinked?: ConstructorParameters<typeof CrossHostThreads>[0]['ensureLinked']
     digest?: (m: SessionMeta) => { digest: string; projectName: string | null }
     landing?: (sessionId: string) => string | null
+    /** the store of a host restarting on the same disk */
+    settings?: Map<string, string>
+    /** its threads' rows, there before it boots */
+    rows?: Map<string, SessionMeta>
   } = {}
 ) {
-  const settings = new Map<string, string>()
+  const settings = opts.settings ?? new Map<string, string>()
   const registry = fakeRegistry()
+  for (const [id, meta] of opts.rows ?? []) registry.sessions.set(id, meta)
   const requests: { method: string; params: unknown }[] = []
   const pushed: string[] = []
   const svc = new CrossHostThreads({
@@ -226,6 +280,20 @@ describe('CrossHostThreads', () => {
     expect(registry.get(plain.sessionId)).toMatchObject({ startedBy: 'box-thread', masterId: null })
     const inBatch = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
     expect(registry.get(inBatch.sessionId)).toMatchObject({ startedBy: 'box-thread', masterId: 'box-master' })
+  })
+  it("R26, R32-O2: a thread.start for a batch whose master is on neither the caller's host nor this one is refused before anything is made or kept", async () => {
+    const { svc, registry, settings } = service()
+    const before = registry.sessions.size
+    const kept = settings.size
+    const THIRD = `env_${'t'.repeat(22)}`
+    await expect(
+      svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'farM', masterHost: THIRD } }, ctx)
+    ).rejects.toThrow(`this batch's master is on ${THIRD}; start it on this host, or ask your master to start it there. Nothing was started.`)
+    expect(registry.sessions.size).toBe(before)
+    expect(settings.size).toBe(kept)
+    // Its master on the caller's host: taken as before.
+    const ok = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'farM', masterHost: BOX } }, ctx)) as { sessionId: string }
+    expect(registry.get(ok.sessionId)).toMatchObject({ masterId: 'farM' })
   })
   it('a box path with no checkout here starts in the work root and says so', async () => {
     const { svc } = service({ exists: () => false })
@@ -397,7 +465,51 @@ describe('CrossHostThreads', () => {
       expect.objectContaining({ from: MAC, sessionId, masterId: 'master-1', kind: 'thread-status', text: 'The list is built; wiring the rows.' }),
       expect.objectContaining({ kind: 'decision', text: "Used tabs, the repo's style." })
     ])
+    // Each carries its row's place in the transcript here (R1-S7).
+    expect(said().map((l) => typeof (l as { seq?: number }).seq)).toEqual(['number', 'number'])
   })
+  it('what a batch thread said and its owner had not taken outlives a restart, and goes once the link is up, each line with its row', async () => {
+    const settings = new Map<string, string>()
+    const first = service({ settings, link: async () => Promise.reject(new Error('the link is down')) })
+    const { sessionId } = (await first.svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'master-1' } }, ctx)) as { sessionId: string }
+    first.registry.append(sessionId, { type: 'status-update', line: 'First.' } as AgentEvent)
+    first.registry.append(sessionId, { type: 'status-update', line: 'Second.' } as AgentEvent)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(JSON.parse(settings.get(UNSAID_KEY)!)[BOX].map((l: { text: string }) => l.text)).toEqual(['First.', 'Second.'])
+    first.svc.close()
+    // The host restarts on the same disk with the link up: what was held goes by itself, oldest first.
+    const again = service({ settings })
+    await new Promise((r) => setTimeout(r, 0))
+    const told = again.requests.filter((r) => r.method === 'crossHost.status').map((r) => r.params as { text: string; seq?: number })
+    expect(told.map((l) => l.text)).toEqual(['First.', 'Second.'])
+    expect(told.every((l) => typeof l.seq === 'number')).toBe(true)
+    expect(told[0].seq! < told[1].seq!).toBe(true)
+    // Taken: nothing is left on disk.
+    expect(settings.has(UNSAID_KEY)).toBe(false)
+  })
+
+  it("a thread its owner has not finished taking in holds back its own lines, in order, while the other threads' go (R2-S4)", async () => {
+    vi.useFakeTimers()
+    let joined = false
+    let joining = ''
+    const { svc, registry, requests } = service({ link: async (method, params) => (method === 'crossHost.status' && (params as { sessionId: string }).sessionId === joining && !joined ? { ok: true, later: true } : { ok: true }) })
+    const a = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'master-1' } }, ctx)) as { sessionId: string }
+    const b = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'master-1' } }, ctx)) as { sessionId: string }
+    joining = a.sessionId
+    const told = () => requests.filter((r) => r.method === 'crossHost.status').map((r) => (r.params as { text: string }).text)
+    registry.append(a.sessionId, { type: 'status-update', line: 'A one.' } as AgentEvent)
+    registry.append(a.sessionId, { type: 'status-update', line: 'A two.' } as AgentEvent)
+    registry.append(b.sessionId, { type: 'status-update', line: 'B one.' } as AgentEvent)
+    await vi.advanceTimersByTimeAsync(1)
+    // A's first line was asked again; its second waits behind it, unsent. B's went.
+    expect(told()).toEqual(['A one.', 'B one.'])
+    // The owner takes A in: the retry sends A's lines, oldest first.
+    joined = true
+    requests.length = 0
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(told()).toEqual(['A one.', 'A two.'])
+  })
+
   it('what a batch thread said while the link was down goes, oldest first, by itself once the link is back, and ahead of a settle', async () => {
     vi.useFakeTimers()
     let down = true
@@ -440,6 +552,184 @@ describe('CrossHostThreads', () => {
     registry.append(sessionId, { type: 'status-update', line: 'Sixth.' } as AgentEvent)
     await vi.advanceTimersByTimeAsync(1)
     expect(told()).toEqual(['Sixth.'])
+    svc.close()
+  })
+  it('a read of a thread this host resumes by itself says so, so its owner neither counts it done nor asks to fix it (R1-S8)', async () => {
+    const { svc, registry } = service()
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+    registry.setStatus(sessionId, 'idle')
+    registry.resuming.add(sessionId)
+    expect(await svc.handle('thread.check', { caller, args: { sessionId } }, ctx)).toMatchObject({ sessionId, resumes: true })
+    registry.resuming.delete(sessionId)
+    expect(await svc.handle('thread.check', { caller, args: { sessionId } }, ctx)).not.toHaveProperty('resumes')
+  })
+  it('a read carries two facts: no turn completed (`kickoff`, as every reader before round 16 holds the end on) and the brief arrived (`briefIn`); a prior owner holds every first turn that ended without completing (R16-S1, R16-S2; R15-S1 and R3-S1 before it)', async () => {
+    const { svc, registry } = service()
+    /** the owner before round 15 (608b89cc9 batch.ts memberDone), for an ordinary thread: done only with no `kickoff`,
+     *  idle or done, and no landing, resume or failure */
+    const priorDone = (r: Record<string, unknown>): boolean => !r.kickoff && (r.status === 'idle' || r.status === 'done') && !r.landing && !r.resumes && !r.failed
+    const read = async (sessionId: string) => (await svc.handle('thread.check', { caller, args: { sessionId } }, ctx)) as Record<string, unknown>
+    // A board's add whose brief is on its way: the thread is made, and no message has reached it yet.
+    const send = registry.send
+    registry.send = async () => {}
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+    registry.send = send
+    registry.setStatus(sessionId, 'idle')
+    expect(await read(sessionId)).toMatchObject({ sessionId, kickoff: true })
+    expect(await read(sessionId)).not.toHaveProperty('briefIn')
+    // The brief arrives and its turn ends with no completion, failure or Stop (a restart under an approval wait).
+    registry.append(sessionId, { type: 'user-text', text: 'the brief' } as AgentEvent)
+    registry.setStatus(sessionId, 'running')
+    registry.setStatus(sessionId, 'idle')
+    const nothing = await read(sessionId)
+    expect(nothing).toMatchObject({ kickoff: true, briefIn: true })
+    expect(nothing).not.toHaveProperty('failed')
+    expect(nothing).not.toHaveProperty('stopped')
+    expect(priorDone(nothing)).toBe(false)
+    // His Stop ended it.
+    Object.assign(registry, { lastTurnStopped: (id: string) => id === sessionId })
+    const stopped = await read(sessionId)
+    expect(stopped).toMatchObject({ kickoff: true, briefIn: true, stopped: true })
+    expect(priorDone(stopped)).toBe(false)
+    Object.assign(registry, { lastTurnStopped: () => false })
+    // The provider erred.
+    registry.sessions.set(sessionId, { ...registry.get(sessionId)!, failure: { kind: 'unknown', account: null, summary: 'API error 500', cause: '500' } } as unknown as SessionMeta)
+    const failed = await read(sessionId)
+    expect(failed).toMatchObject({ kickoff: true, briefIn: true, failed: true })
+    expect(priorDone(failed)).toBe(false)
+    // A turn completes: neither fact is said, and every reader counts it.
+    registry.sessions.set(sessionId, { ...registry.get(sessionId)!, failure: null } as unknown as SessionMeta)
+    registry.append(sessionId, { type: 'turn-complete' } as AgentEvent)
+    const done = await read(sessionId)
+    expect(done).not.toHaveProperty('kickoff')
+    expect(done).not.toHaveProperty('briefIn')
+    expect(priorDone(done)).toBe(true)
+  })
+  it('the at-rest archive refuses a thread whose first turn did not complete, by the same decision: an ordinary one ended with nothing or stopped, and a prototype his Stop ended (R16-S1, R16-S3)', async () => {
+    const { svc, registry } = service()
+    const reg = registry as typeof registry & { setArchived(id: string, on: boolean): Promise<void> }
+    reg.setArchived = async (id, on) => void registry.sessions.set(id, { ...registry.sessions.get(id)!, archived: on })
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+    registry.setStatus(sessionId, 'idle')
+    const archive = () => svc.handle('thread.archive', { caller, args: { sessionId, atRest: true } }, ctx)
+    await expect(archive()).rejects.toThrow('its first turn did not complete on its host')
+    Object.assign(registry, { lastTurnStopped: (id: string) => id === sessionId })
+    await expect(archive()).rejects.toThrow('it was stopped before a turn completed')
+    expect(registry.get(sessionId)!.archived).toBe(false)
+    // A completed turn, then a later turn stopped: done there, as here, and archived.
+    Object.assign(registry, { lastTurnStopped: () => false })
+    registry.append(sessionId, { type: 'turn-complete' } as AgentEvent)
+    await archive()
+    expect(registry.get(sessionId)!.archived).toBe(true)
+  })
+  it('a read says his Stop ended the last turn only while no turn has completed, as its owner judges a thread of its own; an older host says nothing (M-A18s)', async () => {
+    const { svc, registry } = service()
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+    let stopped = true
+    Object.assign(registry, { lastTurnStopped: (id: string) => stopped && id === sessionId })
+    registry.setStatus(sessionId, 'idle')
+    expect(await svc.handle('thread.check', { caller, args: { sessionId } }, ctx)).toMatchObject({ sessionId, stopped: true })
+    // A message and a completed turn: no longer.
+    stopped = false
+    registry.append(sessionId, { type: 'turn-complete' } as AgentEvent)
+    expect(await svc.handle('thread.check', { caller, args: { sessionId } }, ctx)).not.toHaveProperty('stopped')
+    // Stopped again after a completed turn: done there, as here, so not said.
+    stopped = true
+    expect(await svc.handle('thread.check', { caller, args: { sessionId } }, ctx)).not.toHaveProperty('stopped')
+  })
+  it("a watching thread's give-up reaches its owner, after a link that was down comes back (R1-S8)", async () => {
+    vi.useFakeTimers()
+    let down = true
+    const { svc, registry, requests, settings } = service({
+      link: async (method) => {
+        if (down && method === 'crossHost.settled') throw new Error('the link is down')
+        return { ok: true }
+      }
+    })
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+    // Its background work keeps it watching while the host resumes it, until the host gives up.
+    registry.setStatus(sessionId, 'watching')
+    registry.resuming.add(sessionId)
+    registry.endResume(sessionId)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(requests.filter((r) => r.method === 'crossHost.settled')).toHaveLength(1)
+    expect([...settings.keys()].some((k) => k.endsWith(sessionId) && k.includes('gaveUp'))).toBe(true)
+    down = false
+    await vi.advanceTimersByTimeAsync(31_000)
+    const settled = requests.filter((r) => r.method === 'crossHost.settled')
+    expect(settled).toHaveLength(2)
+    expect(settled[1].params).toMatchObject({ sessionId, status: 'watching' })
+    expect([...settings.keys()].some((k) => k.includes('gaveUp'))).toBe(false)
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(requests.filter((r) => r.method === 'crossHost.settled')).toHaveLength(2)
+    svc.close()
+  })
+  it('the give-up names its stop, the failure and the tries; a retry for a stop a newer one replaced is dropped (R2-S9)', async () => {
+    vi.useFakeTimers()
+    let down = true
+    const { svc, registry, requests } = service({
+      link: async (method) => {
+        if (down && method === 'crossHost.settled') throw new Error('the link is down')
+        return { ok: true }
+      }
+    })
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+    registry.setStatus(sessionId, 'idle')
+    registry.stops.set(sessionId, `${sessionId}:1`)
+    registry.endResume(sessionId)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(requests.filter((r) => r.method === 'crossHost.settled').at(-1)?.params).toMatchObject({ gaveUp: { stop: `${sessionId}:1` } })
+    // A newer stop before the retry: the old word is dropped, never sent.
+    registry.stops.set(sessionId, `${sessionId}:2`)
+    down = false
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(requests.filter((r) => r.method === 'crossHost.settled' && (r.params as { gaveUp?: unknown }).gaveUp)).toHaveLength(1)
+    svc.close()
+  })
+  it('a linked Work thread\'s give-up keeps to the status rule: no failure words cross the link (R4-S5)', async () => {
+    vi.useFakeTimers()
+    const { svc, registry, requests } = service()
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+    const linked = { ...registry.sessions.get(sessionId)!, scope: 'work', linkFrom: { host: BOX, workspaceId: 'job', by: 'thread' as const }, failure: { kind: 'rate_limited', account: 'work@purdue.edu', summary: 'work@purdue.edu hit its 5-hour limit', cause: 'c.', resume: { made: 3, state: 'spent', why: 'cap', sent: 3 } } }
+    registry.sessions.set(sessionId, linked as never)
+    registry.setStatus(sessionId, 'idle')
+    registry.endResume(sessionId)
+    await vi.advanceTimersByTimeAsync(1)
+    const sent = requests.filter((r) => r.method === 'crossHost.settled' && (r.params as { gaveUp?: unknown }).gaveUp).at(-1)?.params as { gaveUp: { failure: string }; reply: string }
+    expect(sent.gaveUp.failure).toBe('')
+    expect(JSON.stringify(sent)).not.toContain('purdue')
+    svc.close()
+  })
+  it('a give-up the owner took is the only settle for its stop: the plain settle that follows sends nothing (R4-S6)', async () => {
+    vi.useFakeTimers()
+    const { svc, registry, requests } = service()
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+    registry.setStatus(sessionId, 'running')
+    registry.stops.set(sessionId, `${sessionId}:1`)
+    // Its last try fails and it settles idle; the give-up goes out and is taken at once, before the plain settle's timer.
+    registry.setStatus(sessionId, 'idle')
+    registry.endResume(sessionId)
+    await vi.advanceTimersByTimeAsync(2_000)
+    const settled = requests.filter((r) => r.method === 'crossHost.settled')
+    expect(settled).toHaveLength(1)
+    expect(settled[0].params).toMatchObject({ gaveUp: { stop: `${sessionId}:1` } })
+    svc.close()
+  })
+  it('a give-up an owner can never take (no such method there) is not tried again (R2-O6)', async () => {
+    vi.useFakeTimers()
+    const { svc, registry, requests, settings } = service({
+      link: async (method) => {
+        if (method === 'crossHost.settled') throw new Error('unknown method crossHost.settled')
+        return { ok: true }
+      }
+    })
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+    registry.setStatus(sessionId, 'idle')
+    registry.endResume(sessionId)
+    await vi.advanceTimersByTimeAsync(1)
+    await vi.advanceTimersByTimeAsync(95_000)
+    expect(requests.filter((r) => r.method === 'crossHost.settled' && (r.params as { gaveUp?: unknown }).gaveUp)).toHaveLength(1)
+    expect([...settings.keys()].some((k) => k.includes('gaveUp'))).toBe(false)
     svc.close()
   })
   it('a settle is reported to the box over the link as crossHost.settled', async () => {
@@ -605,6 +895,91 @@ describe('CrossHostThreads: the box serving the Mac', () => {
 })
 
 describe('CrossHostThreads: a batch thread here landing', () => {
+  /** The owner as a current one calls: it says it knows the provisional hold (R3-S3). */
+  const owner: CrossHostCaller = { ...caller, protocol: 1 }
+  it("R16 (round 34): a batch start whose placement is slow is answered at once and listed as starting; placed, it is the thread", async () => {
+    const { svc, registry } = service()
+    let place!: () => void
+    const placing = new Promise<void>((r) => (place = r))
+    const real = (svc as unknown as { place: (...a: unknown[]) => Promise<unknown> }).place.bind(svc)
+    ;(svc as unknown as { place: (...a: unknown[]) => Promise<unknown> }).place = async (...a: unknown[]) => {
+      await placing
+      return real(...a)
+    }
+    const answer = await Promise.race([
+      svc.handle('thread.start', { caller, args: { ...startArgs, threadType: 'implementation', masterId: 'box-master', masterHost: BOX, childId: 'kid000000009' } }, ctx),
+      new Promise((r) => setTimeout(() => r('late'), 200))
+    ])
+    expect(answer).toMatchObject({ sessionId: 'kid000000009', starting: true })
+    expect(await svc.handle('thread.list', { caller, args: { sessionIds: ['kid000000009'] } }, ctx)).toEqual([expect.objectContaining({ sessionId: 'kid000000009', status: 'starting' })])
+    // The same start again: the same child.
+    expect(await svc.handle('thread.start', { caller, args: { ...startArgs, threadType: 'implementation', masterId: 'box-master', masterHost: BOX, childId: 'kid000000009' } }, ctx)).toMatchObject({ sessionId: 'kid000000009' })
+    place()
+    for (let i = 0; i < 50 && !registry.get('kid000000009'); i++) await new Promise((r) => setTimeout(r, 5))
+    expect(registry.get('kid000000009')).toMatchObject({ masterId: 'box-master' })
+    expect([...registry.sessions.values()].filter((m) => m.id === 'kid000000009')).toHaveLength(1)
+  })
+
+  it("R15: a start aimed at its master's own host is refused at receipt before anything runs: no thread, no owner mark, nothing pending", async () => {
+    const { svc, registry, settings } = service()
+    const m = await registry.create({ threadType: 'chat', provider: 'claude', cwd: '/x', title: 'Mac master', projectId: 'p1' })
+    registry.sessions.set(m.id, { ...registry.get(m.id)!, isMaster: true })
+    const before = registry.sessions.size
+    const kept = settings.size
+    let placed = false
+    const real = (svc as unknown as { place: (...a: unknown[]) => Promise<unknown> }).place.bind(svc)
+    ;(svc as unknown as { place: (...a: unknown[]) => Promise<unknown> }).place = async (...a: unknown[]) => ((placed = true), real(...a))
+    await expect(
+      svc.handle('thread.start', { caller: owner, args: { ...startArgs, threadType: 'implementation', masterId: m.id, masterHost: MAC, childId: 'kid000000003' } }, ctx)
+    ).rejects.toThrow('start it on this host, or ask your master to start it there. Nothing was started.')
+    expect(placed).toBe(false)
+    expect(registry.sessions.size).toBe(before)
+    // No owner mark for the id it named (what any call keeps of its caller's protocol is not start state).
+    expect(settings.get(`${OWNER_PREFIX}kid000000003`)).toBeUndefined()
+    void kept
+    // Nothing of it is pending anywhere: the receiver keeps no start state for its master.
+    expect((svc as unknown as { deps: { startingHere?: unknown } }).deps.startingHere).toBeUndefined()
+  })
+
+  it("R12-S1: a thread started back on its master's host is that host's own batch child: the hold and the receipt are this host's; its starter keeps its replies and its reach", async () => {
+    const { svc, registry, requests, pushed } = service({ link: async () => ({ hold: true }) })
+    // The master is here: a box thread of its batch starts a root back on this host.
+    const m = await registry.create({ threadType: 'chat', provider: 'claude', cwd: '/x', title: 'Mac master' })
+    registry.sessions.set(m.id, { ...registry.get(m.id)!, isMaster: true })
+    const settings = new Map<string, string>()
+    const engine = new Batches({
+      registry: {
+        batchChildren: (id: string) => [...registry.sessions.values()].filter((x) => x.masterId === id && !x.parentId),
+        get: (id: string) => registry.get(id),
+        getProject: () => ({ id: 'p1', cwd: '/repo', branch: 'master' }),
+        append: () => {},
+        onMeta: () => () => {},
+        onRemoved: () => () => {},
+        deliverAgentReport: () => {}
+      },
+      store: { getSetting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: string | null) => void (v === null ? settings.delete(k) : settings.set(k, v)), settingsWithPrefix: (p: string) => new Map([...settings].filter(([k]) => k.startsWith(p))) },
+      queue: new GateQueue(),
+      branchOf: async () => 'master',
+      revParse: async () => 'c0ffee0000000000000000000000000000000000'
+    } as never)
+    void engine.setRules(m.id, { steps: [{ id: 'land', name: 'Land', kind: 'land' }], land: 'all-at-once' }, 'thread')
+    // An older sender's start, naming no master host (a current one is refused, R15): the thread's master is here.
+    const { sessionId } = (await svc.handle('thread.start', { caller: owner, args: { ...startArgs, threadType: 'implementation', masterId: m.id } }, ctx)) as { sessionId: string }
+    const child = registry.get(sessionId)!
+    // The hold: nothing pushed, nobody else asked; the engine here holds it under all-at-once.
+    expect(await svc.landingHold(child, { cwd: '/wt', branch: 'return', target: 'master', subjects: ['return'], head: 'a11ce00000000000000000000000000000000000' })).toBeNull()
+    expect(pushed).toEqual([])
+    expect(engine.hold(child, { cwd: '/wt', branch: 'return', target: 'master', push: true, subjects: ['return'], head: 'a11ce00000000000000000000000000000000000' })).toMatch(/^HELD/)
+    expect(engine.get(m.id).held).toContain(sessionId)
+    // The receipt: counted here, not sent to the starter's host.
+    expect(svc.landingDone(child, { branch: 'return', target: 'master', sha: 'a11ce00000000000000000000000000000000000', subjects: ['return'] })).toBe(false)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(requests.filter((r) => r.method === 'crossHost.landing')).toEqual([])
+    // Its starter keeps its reach and its replies.
+    expect(await svc.handle('thread.check', { caller: owner, args: { sessionId } }, ctx)).toMatchObject({ sessionId })
+    // Whose batch it is: this host's, as index.ts routes the hold, the push before it and the receipt.
+    expect(svc.batchOwnerOf(child)).toBeNull()
+  })
   it('landingHold pushes the branch, asks the owner, and holds when told to; a thread of no batch, or of this host, is nobody\'s to ask', async () => {
     const answers: unknown[] = []
     const { svc, registry, requests, pushed } = service({
@@ -616,22 +991,36 @@ describe('CrossHostThreads: a batch thread here landing', () => {
         return { ok: true }
       }
     })
-    const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    const { sessionId } = (await svc.handle('thread.start', { caller: owner, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
     const session = registry.get(sessionId)!
     const held = await svc.landingHold(session, { cwd: '/wt', branch: 'held-one', target: 'master', subjects: ['one'] })
     expect(held).toContain('HELD: the batch lands all at once; the master (on box) will merge held-one from origin')
     expect(pushed).toEqual(['/wt:held-one'])
-    expect(answers[0]).toMatchObject({ from: MAC, sessionId, masterId: 'box-master', phase: 'ask', branch: 'held-one', target: 'master', subjects: ['one'] })
+    expect(answers[0]).toMatchObject({ from: MAC, sessionId, masterId: 'box-master', phase: 'hold', branch: 'held-one', target: 'master', subjects: ['one'] })
     expect(await svc.landingHold(session, { cwd: '/wt', branch: 'free', target: 'master', subjects: [] })).toBeNull()
     expect(pushed).toEqual(['/wt:held-one', '/wt:free'])
     // The project branch itself is never pushed for the owner to hold: that push would be the landing, before the batch's word.
     expect(await svc.landingHold(session, { cwd: '/repo', branch: 'master', target: 'master', subjects: [] })).toBeNull()
     expect(pushed).toEqual(['/wt:held-one', '/wt:free'])
-    expect(answers).toHaveLength(2)
-    // landed: reported, counted on the owner.
+    // The held one's ask, then its confirm (same landing id), then the free one's ask.
+    expect(answers).toHaveLength(3)
+    expect(answers[1]).toMatchObject({ phase: 'confirm', branch: 'held-one', holdId: (answers[0] as { holdId: string }).holdId })
+    // landed: reported, counted on the owner, with the repository its checkout reads here (where it actually landed).
+    Object.assign(registry, {
+      listProjects: () => [{ id: session.projectId, workspaceId: 'w-repo', cwd: '/repo' }],
+      listWorkspaces: () => [{ id: 'w-repo', name: 'Repo', githubRepo: 'LandonDev/docket' }]
+    })
     expect(svc.landingDone(session, { branch: 'free', target: 'master', sha: 'abc', subjects: [] })).toBe(true)
     await new Promise((r) => setTimeout(r, 0))
-    expect(requests.filter((r) => r.method === 'crossHost.landing').at(-1)?.params).toMatchObject({ phase: 'landed', sha: 'abc', branch: 'free' })
+    expect(requests.filter((r) => r.method === 'crossHost.landing').at(-1)?.params).toMatchObject({ phase: 'landed', sha: 'abc', branch: 'free', at: expect.any(Number), repo: 'LandonDev/docket' })
+    // The receipt kept for a read after a lost report says where it landed too.
+    svc.keepLanded(session, { sha: 'abd', branch: 'free', target: 'master', subjects: [] })
+    expect(await svc.handle('thread.check', { caller: owner, args: { sessionId } }, ctx)).toMatchObject({ landed: { sha: 'abd', repo: 'LandonDev/docket' } })
+    // A thread at a workspace's own folder, with no project: its workspace names the repository (C R4-S6).
+    Object.assign(registry, { listProjects: () => [] })
+    Object.assign(session, { projectId: null, workspaceId: 'w-repo' })
+    svc.keepLanded(session, { sha: 'abe', branch: 'free', target: 'master', subjects: [] })
+    expect(await svc.handle('thread.check', { caller: owner, args: { sessionId } }, ctx)).toMatchObject({ landed: { sha: 'abe', repo: 'LandonDev/docket' } })
     // Not a batch thread: nothing asked, nothing pushed.
     const plain = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
     expect(await svc.landingHold(registry.get(plain.sessionId)!, { cwd: '/wt', branch: 'x', target: 'master', subjects: [] })).toBeNull()
@@ -641,7 +1030,7 @@ describe('CrossHostThreads: a batch thread here landing', () => {
   it('Stop while the branch goes to origin: the owner is not asked and nothing is held', async () => {
     const stop = new AbortController()
     const { svc, registry, requests } = service({ link: async () => ({ hold: true }) })
-    const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    const { sessionId } = (await svc.handle('thread.start', { caller: owner, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
     const deps = (svc as unknown as { deps: { pushBranch: (cwd: string, branch: string) => Promise<void> } }).deps
     const push = deps.pushBranch
     deps.pushBranch = async (cwd, branch) => {
@@ -652,7 +1041,7 @@ describe('CrossHostThreads: a batch thread here landing', () => {
     expect(requests.filter((r) => r.method === 'crossHost.landing')).toEqual([])
   })
 
-  it('Stop while the owner is asked: a hold it answered is let go of; an owner that keeps it says so in the HELD text', async () => {
+  it('Stop while the owner is asked: a hold it answered is let go of, and nothing is held here whatever the owner answers', async () => {
     for (const keeps of [false, true]) {
       const stop = new AbortController()
       const asks: { withdraw?: boolean }[] = []
@@ -666,12 +1055,13 @@ describe('CrossHostThreads: a batch thread here landing', () => {
           return { hold: !p.withdraw || keeps }
         }
       })
-      const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+      const { sessionId } = (await svc.handle('thread.start', { caller: owner, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
       const held = await svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'b', target: 'master', subjects: [], head: 'abc' }, stop.signal)
       expect(asks.map((a) => !!a.withdraw)).toEqual([false, true])
-      expect(asks[1]).toMatchObject({ phase: 'ask', sha: 'abc', withdraw: true })
-      if (keeps) expect(held).toMatch(/^HELD: .*The Stop came while the master's host was being asked, and it still holds the branch/)
-      else expect(held).toBeNull()
+      expect(asks[1]).toMatchObject({ phase: 'hold', sha: 'abc', withdraw: true, holdId: (asks[0] as { holdId?: string }).holdId })
+      // An owner that keeps it (an older one, or its end merging) is no longer this landing's to answer for: its hold of
+      // this id was provisional, and a current owner's end merges nothing it was not confirmed.
+      expect(held).toBeNull()
     }
   })
 
@@ -685,9 +1075,10 @@ describe('CrossHostThreads: a batch thread here landing', () => {
         return { hold: true }
       }
     })
-    const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    const { sessionId } = (await svc.handle('thread.start', { caller: owner, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
     expect(await svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'b', target: 'master', subjects: [] })).toMatch(/^HELD: the batch lands all at once/)
-    expect(n).toBe(2)
+    // The ask, asked again, then the confirm.
+    expect(n).toBe(3)
   })
 
   it('an owner that cannot be asked refuses the merge rather than landing blind', async () => {
@@ -697,8 +1088,188 @@ describe('CrossHostThreads: a batch thread here landing', () => {
         return { ok: true }
       }
     })
+    const { sessionId } = (await svc.handle('thread.start', { caller: owner, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    await expect(svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'b', target: 'master', subjects: [] })).rejects.toThrow(
+      /the master's host \(box\) could not be asked.*Nothing is held: a hold it may have recorded before its answer was lost is let go of once it answers\./
+    )
+  })
+
+  it('a lost answer, his Stop and a withdrawal that cannot be sent: nothing is held here, the withdrawal is kept, and it goes once the link is back (R2-S9)', async () => {
+    const stop = new AbortController()
+    let down = false
+    const sent: { holdId?: string; withdraw?: boolean; confirm?: boolean }[] = []
+    const { svc, registry, settings } = service({
+      link: async (method, params) => {
+        if (method !== 'crossHost.landing') return { ok: true }
+        const p = params as { holdId?: string; withdraw?: boolean; confirm?: boolean }
+        if (down) throw new Error('box is not connected')
+        sent.push(p)
+        // The owner records the (provisional) hold; its answer is lost as the link drops, and his Stop comes.
+        if (sent.length === 1) {
+          down = true
+          stop.abort()
+          throw new Error('timed out')
+        }
+        return { hold: false }
+      }
+    })
+    const { sessionId } = (await svc.handle('thread.start', { caller: owner, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    await expect(svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'b', target: 'master', subjects: [], head: 'abc' }, stop.signal)).rejects.toThrow(/Nothing is held/)
+    const holdId = sent[0].holdId!
+    expect(holdId).toMatch(/^[0-9a-f-]{36}$/)
+    expect(JSON.parse(settings.get('crossHost.owedLandings')!)).toEqual([{ owner: BOX, word: expect.objectContaining({ holdId, withdraw: true, sha: 'abc' }) }])
+    // Kept on disk: the retry, or this host's next start, sends it once the link is back.
+    down = false
+    await svc.sendOwedLandings()
+    expect(sent.slice(1)).toEqual([expect.objectContaining({ holdId, withdraw: true })])
+    expect(settings.get('crossHost.owedLandings')).toBe('[]')
+  })
+})
+
+describe('CrossHostThreads: a landing asks an older owner in the words it knows (R3-S3)', () => {
+  it('a call from the owner that says nothing of what it knows (a Work read or call) does not undo what it said: the landing still holds provisionally (R4-S2)', async () => {
+    const asked: { phase?: string }[] = []
+    const { svc, registry } = service({
+      link: async (method, params) => {
+        if (method !== 'crossHost.landing') return { ok: true }
+        asked.push(params as (typeof asked)[number])
+        return { hold: true }
+      }
+    })
+    const { sessionId } = (await svc.handle('thread.start', { caller: { ...caller, protocol: 1 }, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    // A Work link read from the same machine: its caller names no protocol (work/peer.ts).
+    await svc.handle('thread.list', { caller, args: { sessionIds: [sessionId] } }, ctx)
+    expect(await svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'a', target: 'master', subjects: [] })).toMatch(/^HELD: /)
+    expect(asked.map((a) => a.phase)).toEqual(['hold', 'confirm'])
+  })
+
+  it('an owner that says nothing of what it knows gets `ask` and never a `hold` or a confirm, so no retried confirm can replace a newer hold there', async () => {
+    const asked: { phase?: string; holdId?: string; branch?: string }[] = []
+    const { svc, registry, settings } = service({
+      link: async (method, params) => {
+        if (method !== 'crossHost.landing') return { ok: true }
+        asked.push(params as (typeof asked)[number])
+        return { hold: true }
+      }
+    })
     const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
-    await expect(svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'b', target: 'master', subjects: [] })).rejects.toThrow(/the master's host \(box\) could not be asked.*It may have recorded the hold before its answer was lost; if it did, the batch's end merges b from origin\./)
+    expect(await svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'a', target: 'master', subjects: [] })).toMatch(/^HELD: .*Your work is recorded/)
+    expect(await svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'b', target: 'master', subjects: [] })).toMatch(/^HELD: /)
+    await svc.sendOwedLandings()
+    expect(asked.map((a) => [a.phase, a.branch, a.holdId])).toEqual([
+      ['ask', 'a', undefined],
+      ['ask', 'b', undefined]
+    ])
+    expect(settings.get('crossHost.owedLandings') ?? '[]').toBe('[]')
+  })
+
+  it("an older owner that keeps the hold through his Stop: the thread is told it still holds the branch, not that it was cancelled", async () => {
+    const stop = new AbortController()
+    const { svc, registry } = service({
+      link: async (method, params) => {
+        if (method !== 'crossHost.landing') return { ok: true }
+        if (!(params as { withdraw?: boolean }).withdraw) stop.abort()
+        // An older owner reads the withdraw as the ask it also is.
+        return { hold: true }
+      }
+    })
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    expect(await svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'a', target: 'master', subjects: [] }, stop.signal)).toMatch(
+      /^HELD: .*The Stop came while the master's host was being asked, and it still holds the branch: the batch's end merges it unless the master takes this thread out of the batch\.$/
+    )
+  })
+
+  it('an older owner whose answers are lost twice: the landing is refused, saying that host may hold it, and nothing is owed', async () => {
+    const { svc, registry, settings } = service({
+      link: async (method) => {
+        if (method === 'crossHost.landing') throw new Error('timed out')
+        return { ok: true }
+      }
+    })
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    await expect(svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'a', target: 'master', subjects: [] })).rejects.toThrow(
+      /could not be asked about this landing: timed out\. It runs an older Docket and may have recorded the hold before its answer was lost; if it did, the batch's end merges a from origin unless the master takes this thread out of the batch\./
+    )
+    expect(settings.get('crossHost.owedLandings') ?? '[]').toBe('[]')
+  })
+
+  it("every word of the provisional hold is one an older owner's schema refuses before it stores anything", async () => {
+    // The owner's schema as it stood before `hold` (phases ask and landed, unknown fields dropped).
+    const older = z.object({ from: z.string(), sessionId: z.string(), masterId: z.string(), phase: z.enum(['ask', 'landed']), branch: z.string(), target: z.string(), subjects: z.array(z.string()), sha: z.string().optional(), withdraw: z.boolean().optional() })
+    const words: unknown[] = []
+    const stop = new AbortController()
+    const { svc, registry } = service({
+      link: async (method, params) => {
+        if (method !== 'crossHost.landing') return { ok: true }
+        words.push(params)
+        return { hold: true }
+      }
+    })
+    const { sessionId } = (await svc.handle('thread.start', { caller: { ...caller, protocol: 1 }, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    await svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'a', target: 'master', subjects: [] })
+    stop.abort()
+    await svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'b', target: 'master', subjects: [] }, stop.signal)
+    expect(words.length).toBeGreaterThanOrEqual(2)
+    for (const w of words) expect(older.safeParse(w).success).toBe(false)
+  })
+})
+
+describe('CrossHostThreads: a landing handshake cut off by its host exiting (R3-S4)', () => {
+  const owner: CrossHostCaller = { ...caller, protocol: 1 }
+  const ticks = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r))
+  }
+  /** One host's life: what the owner saw, a link that answers by `answer` (a promise that never settles is the exit). */
+  const life = (settings: Map<string, string>, seen: { phase?: string; holdId?: string; withdraw?: boolean }[], answer: (w: { phase?: string; withdraw?: boolean }) => Promise<unknown>) =>
+    service({
+      settings,
+      link: async (method, params) => {
+        if (method !== 'crossHost.landing') return { ok: true }
+        const w = params as (typeof seen)[number]
+        seen.push(w)
+        return answer(w)
+      }
+    })
+
+  it("the owner saved the hold and the host exited before its answer: at its next start the host withdraws it, and owes nothing after the owner's answer", async () => {
+    const settings = new Map<string, string>()
+    const seen: { phase?: string; holdId?: string; withdraw?: boolean }[] = []
+    const first = life(settings, seen, () => new Promise(() => {}))
+    const { sessionId } = (await first.svc.handle('thread.start', { caller: owner, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    void first.svc.landingHold(first.registry.get(sessionId)!, { cwd: '/wt', branch: 'a', target: 'master', subjects: [] })
+    await ticks()
+    expect(seen.map((w) => w.phase)).toEqual(['hold'])
+    const holdId = seen[0].holdId
+    // The host exits here. It comes back on the same disk, and the owner answers.
+    first.svc.close()
+    life(settings, seen, async () => ({ hold: false }))
+    await ticks()
+    expect(seen.slice(1)).toEqual([expect.objectContaining({ phase: 'hold', holdId, withdraw: true })])
+    expect(settings.get('crossHost.owedLandings')).toBe('[]')
+  })
+
+  it('the hold was taken and the host exited with the confirm in flight: at its next start the host confirms it', async () => {
+    const settings = new Map<string, string>()
+    const seen: { phase?: string; holdId?: string; withdraw?: boolean }[] = []
+    const first = life(settings, seen, (w) => (w.phase === 'confirm' ? new Promise(() => {}) : Promise.resolve({ hold: true })))
+    const { sessionId } = (await first.svc.handle('thread.start', { caller: owner, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    void first.svc.landingHold(first.registry.get(sessionId)!, { cwd: '/wt', branch: 'a', target: 'master', subjects: [] })
+    await ticks()
+    expect(seen.map((w) => w.phase)).toEqual(['hold', 'confirm'])
+    first.svc.close()
+    life(settings, seen, async () => ({ hold: true }))
+    await ticks()
+    expect(seen.slice(2)).toEqual([expect.objectContaining({ phase: 'confirm', holdId: seen[0].holdId })])
+    expect(settings.get('crossHost.owedLandings')).toBe('[]')
+  })
+
+  it('a confirm the owner answers "not held" is no HELD: the landing is refused, and nothing is owed', async () => {
+    const settings = new Map<string, string>()
+    const seen: { phase?: string }[] = []
+    const { svc, registry } = life(settings, seen, async (w) => ({ hold: w.phase !== 'confirm' }))
+    const { sessionId } = (await svc.handle('thread.start', { caller: owner, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    await expect(svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'a', target: 'master', subjects: [] })).rejects.toThrow(/no longer holds a for this landing, so it was not held and nothing was merged/)
+    expect(settings.get('crossHost.owedLandings')).toBe('[]')
   })
 })
 
@@ -720,6 +1291,35 @@ describe("CrossHostThreads: a marked thread's landing reads its link", () => {
     expect(await svc.landingLink({ ...site, workspaceId: 'w-other' } as SessionMeta)).toMatch(/^refused: Other is not linked to Purdue;.*Nothing was merged\.$/)
     expect(await svc.landingLink({ ...site, workspaceId: 'gone' } as SessionMeta)).toMatch(/^refused: this thread is in no code workspace of this host/)
   })
+
+  it("a job on another host: its own answer is read before every landing check; a stale copy here alone lands nothing (R2-S2)", async () => {
+    // The copy here of the box's link, still saying linked.
+    const copy: WorkspaceLink = { ...link('w-site'), workHost: BOX }
+    const rows: WorkspaceLink[] = [copy]
+    setLinkSource({ host: MAC, rows: () => rows })
+    const { svc, registry } = service()
+    Object.assign(registry, { listWorkspaces: () => [{ id: 'w-site', name: 'Site' }] })
+    const site = { id: 'm1', workspaceId: 'w-site', linkFrom: { host: BOX, workspaceId: 'job', by: 'thread' as const } } as SessionMeta
+    // No way to ask the box: the copy is not enough.
+    expect(await svc.landingLink(site)).toMatch(/^refused: box keeps the links of .* and could not be asked whether Site is still linked to it; nothing was merged/)
+    // The box's link down: the same.
+    const asked: string[] = []
+    let box: 'up' | 'down' | 'unlinked' = 'down'
+    svc.serveLinks(async (from) => {
+      asked.push(from)
+      if (box === 'unlinked') rows.length = 0
+      return box === 'down' ? [{ host: BOX }] : []
+    })
+    expect(await svc.landingLink(site)).toMatch(/could not be asked whether Site is still linked/)
+    // The box answers and still has the link: it lands.
+    box = 'up'
+    expect(await svc.landingLink(site)).toBeNull()
+    // He unlinked on the box; the copy here had not heard: the box's answer, pulled first, refuses it.
+    box = 'unlinked'
+    expect(await svc.landingLink(site)).toMatch(/^refused: Site is not linked to/)
+    // One ask a check, and the "not linked" asked once more by the check before any refusal (`checkLinked`).
+    expect(asked).toEqual([BOX, BOX, BOX, BOX])
+  })
 })
 
 describe("CrossHostThreads: what a read says of a batch thread's landing (R1-O4, R1-O10), and the end's archive (R1-O5)", () => {
@@ -737,7 +1337,8 @@ describe("CrossHostThreads: what a read says of a batch thread's landing (R1-O4,
     expect((await read()).landing).toBe(true)
     landing.delete(sessionId)
     svc.keepLanded(registry.get(sessionId)!, { sha: 'abc123', branch: 'feat', target: 'master', subjects: ['one'] })
-    expect((await read()).landed).toEqual({ sha: 'abc123', branch: 'feat', target: 'master', subjects: ['one'] })
+    // With when it landed, which its receipt carries too (R3-S10).
+    expect((await read()).landed).toEqual({ sha: 'abc123', branch: 'feat', target: 'master', subjects: ['one'], at: expect.any(Number) })
     // A thread of no other host's batch keeps nothing.
     const plain = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
     svc.keepLanded(registry.get(plain.sessionId)!, { sha: 'x', branch: 'b', target: 'master', subjects: [] })
@@ -750,6 +1351,8 @@ describe("CrossHostThreads: what a read says of a batch thread's landing (R1-O4,
     const archived: string[] = []
     Object.assign(registry, { setArchived: async (id: string) => void archived.push(id) })
     const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    // It has finished a turn: one at rest with none completed is refused for that (R16-S1).
+    registry.append(sessionId, { type: 'turn-complete' } as AgentEvent)
     registry.setStatus(sessionId, 'running')
     await expect(svc.handle('thread.archive', { caller, args: { sessionId, atRest: true } }, ctx)).rejects.toThrow('at work again on its host (running)')
     registry.setStatus(sessionId, 'idle')
@@ -759,6 +1362,62 @@ describe("CrossHostThreads: what a read says of a batch thread's landing (R1-O4,
     expect(await svc.handle('thread.archive', { caller, args: { sessionId, atRest: true } }, ctx)).toEqual({ ok: true })
     expect(archived).toEqual([sessionId])
   })
+
+  it('a thread whose last turn failed (idle after a failed follow-up) reads as `failed`, and the at-rest archive refuses it, so a failure after its owner\'s read keeps it (R11-S1)', async () => {
+    const { svc, registry } = service()
+    const archived: string[] = []
+    Object.assign(registry, { setArchived: async (id: string) => void archived.push(id) })
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    // It has finished a turn before (a follow-up, a limit later): one at rest with none completed is refused for that (R16-S1).
+    registry.append(sessionId, { type: 'turn-complete' } as AgentEvent)
+    registry.setStatus(sessionId, 'idle')
+    const read = async () => ((await svc.handle('thread.list', { caller, args: { sessionIds: [sessionId] } }, ctx)) as { status: string; failed?: true }[])[0]
+    expect((await read()).failed).toBeUndefined()
+    // His follow-up hits the turn limit: the turn fails, and the thread settles idle with its failure.
+    registry.sessions.set(sessionId, { ...registry.sessions.get(sessionId)!, status: 'idle', failure: { kind: 'turn_limit', account: null, summary: 'Max turns reached', cause: 'max turns' } } as unknown as SessionMeta)
+    expect(await read()).toMatchObject({ status: 'idle', failed: true })
+    await expect(svc.handle('thread.archive', { caller, args: { sessionId, atRest: true } }, ctx)).rejects.toThrow('its last turn failed on its host (Max turns reached), so it was not archived')
+    expect(archived).toEqual([])
+    // A turn that ends cleanly clears it.
+    registry.sessions.set(sessionId, { ...registry.sessions.get(sessionId)!, failure: null } as SessionMeta)
+    expect((await read()).failed).toBeUndefined()
+    expect(await svc.handle('thread.archive', { caller, args: { sessionId, atRest: true } }, ctx)).toEqual({ ok: true })
+  })
+
+  it('a thread that failed on a limit this host resumes by itself: the at-rest archive names the owed resume, not the failure, so its owner waits with no wake (R12-S5)', async () => {
+    const owed = new Set<string>()
+    const { svc, registry } = service()
+    Object.assign(registry, { setArchived: async () => {}, resumesItself: (id: string) => owed.has(id) })
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    registry.sessions.set(sessionId, { ...registry.sessions.get(sessionId)!, status: 'idle', failure: { kind: 'rate_limited', account: null, summary: 'Rate limited until 14:00', cause: '429' } } as unknown as SessionMeta)
+    owed.add(sessionId)
+    await expect(svc.handle('thread.archive', { caller, args: { sessionId, atRest: true } }, ctx)).rejects.toThrow('it is at work again on its host (owed a resume after a usage limit), so it was not archived')
+    // Given up on (no resume owed), the failure stands and is named.
+    owed.delete(sessionId)
+    await expect(svc.handle('thread.archive', { caller, args: { sessionId, atRest: true } }, ctx)).rejects.toThrow('its last turn failed on its host (Rate limited until 14:00)')
+  })
+
+  it('a thread this host owes a resume (a usage limit) reads as `resumes`, and the at-rest archive refuses it until the resume is no longer owed (R2-S6)', async () => {
+    const owed = new Set<string>()
+    const { svc, registry } = service()
+    const archived: string[] = []
+    Object.assign(registry, { setArchived: async (id: string) => void archived.push(id), resumesItself: (id: string) => owed.has(id) })
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    // It has finished a turn before (a follow-up, a limit later): one at rest with none completed is refused for that (R16-S1).
+    registry.append(sessionId, { type: 'turn-complete' } as AgentEvent)
+    registry.setStatus(sessionId, 'idle')
+    owed.add(sessionId)
+    const read = async () => ((await svc.handle('thread.list', { caller, args: { sessionIds: [sessionId] } }, ctx)) as { resumes?: true; protocol?: number }[])[0]
+    expect((await read()).resumes).toBe(true)
+    // Every read says what this host knows (R2-S7): the at-rest archive and the landing state, and since round 39 that
+    // a read without `placing` is no placement.
+    expect((await read()).protocol).toBe(3)
+    await expect(svc.handle('thread.archive', { caller, args: { sessionId, atRest: true } }, ctx)).rejects.toThrow('(owed a resume after a usage limit)')
+    expect(archived).toEqual([])
+    owed.delete(sessionId)
+    expect((await read()).resumes).toBeUndefined()
+    expect(await svc.handle('thread.archive', { caller, args: { sessionId, atRest: true } }, ctx)).toEqual({ ok: true })
+  })
 })
 
 // ── a start that carries the caller's project lands in the linked copy ──
@@ -766,6 +1425,11 @@ describe("CrossHostThreads: what a read says of a batch thread's landing (R1-O4,
 import { ensureLinked, type EnsureLinkedDeps } from '../projectLinks'
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
+
+/** His press names the picture on his screen: the look's present revision, as a window sends it. */
+const saw = (looks: { get(id: string): { looks: { id: string; title: string; rev?: string }[] }; find(doc: never, named: string): { rev?: string } | null }, proto: { id: string }, args: { look: string; notes?: string; rev?: string }) =>
+  ({ ...args, rev: args.rev ?? looks.find(looks.get(proto.id) as never, args.look)?.rev })
+
 
 describe('CrossHostThreads: the linked project', () => {
   /** The real ensureLinked over an in-memory catalog of this host (the Mac). */
@@ -848,5 +1512,1094 @@ describe('CrossHostThreads: the linked project', () => {
     const { svc } = service({ ensureLinked: l.ensure, admit: () => ({ ok: false, reason: 'full' }) })
     await expect(svc.handle('thread.start', { caller, args: linkedArgs }, ctx)).rejects.toThrow('full')
     expect(l.workspaces).toEqual([])
+  })
+})
+
+describe('a prototype on another host than its master', () => {
+  /** A Mac that holds a prototype and its looks, a box whose master's batch holds it, joined as the app joins them. */
+  async function far(opts: { first?: 'failed'; type?: 'research' | 'implementation' | 'planning' } = {}) {
+    const { svc, registry, settings } = service()
+    const reg = registry as typeof registry & { setBatchMembership(id: string, masterId: string): void }
+    reg.setBatchMembership = (id, masterId) => void registry.sessions.set(id, { ...registry.sessions.get(id)!, masterId })
+    ;(registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived = async (id, on) => registry.patch(id, { archived: on })
+    ;(registry as unknown as { leaveBatch(id: string, masterId: string): void }).leaveBatch = (id, masterId) => {
+      if (registry.sessions.get(id)?.masterId === masterId) registry.sessions.set(id, { ...registry.sessions.get(id)!, masterId: null })
+    }
+    // This host's looks: the prototype's, with the dev server its own call opened as its preview.
+    const looks = new Looks({
+      registry: { get: (id) => registry.get(id), startWith: (input, text, opts) => registry.startWith(input as never, text, opts) },
+      store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => void (v === null ? settings.delete(k) : settings.set(k, v)) },
+      attachmentDir: (s) => `/tmp/never/${s.id}`,
+      hisRows: async () => [{ seq: 9, text: 'build A', at: Date.now() + 60_000 }],
+      membership: (s) => (s.masterId ? { masterId: s.masterId } : {}),
+      previews: () => new Set(['call-dev']),
+      onBuilt: (proto, built) => svc.carryOwner(proto.id, built.id)
+    })
+    ;(svc as unknown as { deps: { looks: (id: string) => LooksDoc | null } }).deps.looks = (id) => looks.held(id)
+    // The master's host: its records of far threads, its batch engine reading them.
+    const boxSettings = new Map<string, string>()
+    const changed: string[] = []
+    /** The link between the two hosts, both ways. */
+    const link = { up: true, loseReplyTo: null as string | null, holdReplyTo: null as { method: string; until: Promise<void> } | null }
+    const delivered: { to: string; text: string }[] = []
+    const master = { id: 'm', title: 'Menu batch', isMaster: true, parentId: null, permission: 'auto', threadType: 'chat', projectId: 'p1' } as unknown as SessionMeta
+    const agents = new CrossHostAgents({
+      environmentId: BOX,
+      store: { getSetting: (k) => boxSettings.get(k) ?? null, setSetting: (k, v) => void (v === null ? boxSettings.delete(k) : boxSettings.set(k, v)) },
+      sessions: { get: (id) => (id === 'm' ? master : null), append: () => {}, deliverAgentReport: (to, report) => void delivered.push({ to, text: report.text }) },
+      links: {
+        reachable: () => [],
+        via: () => null,
+        refusal: () => null,
+        offers: () => true,
+        // The box reaches the Mac while the link is up; down, the call fails as a dropped link's does.
+        call: async (_env, method, params) => {
+          if (!link.up) throw new PeerOfflineError(MAC)
+          // A refusal the Mac answers comes back as one, as on both real transports (peerCalls.ts PeerRefusal).
+          const answer = await svc.handle(method as never, params as never, ctx).catch((err: unknown) => {
+            // A refusal's reply can be lost on the way back too.
+            if (link.loseReplyTo === method) {
+              link.loseReplyTo = null
+              throw new PeerOfflineError(MAC)
+            }
+            throw new PeerRefusal(err instanceof Error ? err.message : String(err))
+          })
+          // The call reached the Mac and did its work; its answer is held on the way back until the cell lets it go.
+          if (link.holdReplyTo?.method === method) {
+            const held = link.holdReplyTo
+            link.holdReplyTo = null
+            await held.until
+          }
+          // The call reached the Mac and did its work; the link dropped before the answer came back.
+          if (link.loseReplyTo === method) {
+            link.loseReplyTo = null
+            throw new PeerOfflineError(MAC)
+          }
+          return answer as never
+        }
+      },
+      macPeerOf: () => null,
+      workRoot: () => '/srv/agents/work',
+      batchChanged: (id) => void changed.push(id),
+      log: () => {}
+    })
+    const proto = await registry.create({ threadType: opts.type ?? 'prototype', provider: 'claude', cwd: '/Users/landon/IdeaProjects/temp-code', title: 'Menu looks' })
+    // Its brief has arrived, and (unless the cell says its first turn failed) it has run a turn (it pins and watches
+    // below): a far thread whose brief is still on its way is done for nobody, a prototype neither (batch.ts memberDone
+    // reads `kickoff` before any type's rule).
+    registry.append(proto.id, { type: 'user-text', text: 'Show me menu looks' } as AgentEvent)
+    if (opts.first !== 'failed') registry.append(proto.id, { type: 'turn-complete' } as AgentEvent)
+    expect((await agents.adopt(master, [`${MAC}:${proto.id}`])).adopted).toHaveLength(1)
+    /** what the master is told, and each act the batch asks of the far host */
+    const told: string[] = []
+    const acts: string[] = []
+    const engineDeps = {
+      registry: { batchChildren: () => [], get: (id) => (id === 'm' ? master : null), getProject: (id) => (id === 'p1' ? { id: 'p1', cwd: '/repo', branch: 'master' } : null), append: () => {}, onMeta: () => () => {}, onRemoved: () => () => {}, deliverAgentReport: (_to: string, r: { text: string }) => void told.push(r.text) } as never,
+      store: { getSetting: (k) => boxSettings.get(k) ?? null, setSetting: (k, v) => void (v === null ? boxSettings.delete(k) : boxSettings.set(k, v)), settingsWithPrefix: (p) => new Map([...boxSettings].filter(([k]) => k.startsWith(p))) },
+      queue: new GateQueue(),
+      // The box's checkout, as the end reads it: nothing here lands, so nothing is merged or pushed.
+      branchOf: async () => 'master',
+      revParse: async () => 'c0ffee0000000000000000000000000000000000',
+      fetchFastForward: async () => ({ sha: 'x', merged: false, pushed: false }),
+      remote: { children: (id) => agents.batchChildren(id), refresh: (id) => agents.refreshBatch(id), act: (id, action, ids, opts) => (acts.push(action), agents.batchAction(id, action, ids, opts)), adopt: (m, ids) => agents.adopt(m, ids) }
+    } as never
+    const engine = new Batches(engineDeps)
+    /** The master's host restarted: a new engine over the same saved rows and records. */
+    const boot = () => new Batches(engineDeps)
+    const farId = `${MAC}:${proto.id}`
+    const watching = (tasks: { id: string; label: string; kind: 'shell'; startedAt: number; callId: string }[]) =>
+      registry.sessions.set(proto.id, { ...registry.get(proto.id)!, status: 'watching', background: { tasks, agents: [], batch: null, watchingSince: 1 } })
+    const dev = { id: 't1', label: 'bun run dev', kind: 'shell' as const, startedAt: 1, callId: 'call-dev' }
+
+    const set = (patch: Partial<SessionMeta>) => registry.sessions.set(proto.id, { ...registry.get(proto.id)!, ...patch })
+    // Its reports reach the box as the app's link carries them, while the link is up.
+    ;(svc as unknown as { deps: { link: (owner: string) => unknown } }).deps.link = () =>
+      link.up
+        ? async (method: string, params: never) =>
+            method === 'crossHost.child' ? agents.child(MAC, params) : method === 'crossHost.settled' ? agents.settled(MAC, params) : method === 'crossHost.status' ? agents.status(MAC, params) : agents.landing(MAC, params)
+        : null
+    return { svc, registry, settings, looks, agents, engine, boot, boxSettings, proto, farId, watching, dev, changed, set, delivered, link, told, acts, master }
+  }
+
+  it('its host tells the master its looks, its rest and the build his pick starts, which joins the batch there; its settle names the looks', async () => {
+    const { svc, registry, settings, looks, agents, engine, proto, farId, watching, dev, changed } = await far()
+
+    // It pins a look and ends its turn on its dev server: at rest there, and so here.
+    await looks.pin(registry.get(proto.id)!, { title: 'Head', note: 'Status leads', url: 'http://localhost:5199/a' })
+    watching([dev, { id: 't2', label: 'bun run build', kind: 'shell', startedAt: 2, callId: 'call-build' }])
+    await agents.refreshBatch('m')
+    expect(agents.batchChildren('m')[0].prototype).toEqual({ pinned: 1, atWork: true, showing: 0, archivable: false })
+    expect(engine.liveChild('m')).toMatchObject({ id: farId })
+    watching([dev])
+    await agents.refreshBatch('m')
+    expect(agents.batchChildren('m')[0].prototype).toEqual({ pinned: 1, atWork: false, showing: 1, archivable: false })
+    expect(engine.liveChild('m')).toBeNull()
+    // Showing him looks: not one Archive done takes.
+    expect(engine.get('m').done).toEqual([])
+    // Its settle names the looks it shows, as a local one's does.
+    ;(svc as unknown as { deps: { settleLines: (m: SessionMeta) => string } }).deps.settleLines = (m) => prototypeLooksLines(m, looks.held(m.id))
+    const reports: unknown[] = []
+    ;(svc as unknown as { reportTo: (o: string, m: string, p: unknown) => Promise<unknown> }).reportTo = async (_o, _m, p) => void reports.push(p)
+    await (svc as unknown as { reportSettle: (o: string, m: SessionMeta) => Promise<void> }).reportSettle(BOX, registry.get(proto.id)!)
+    expect((reports[0] as { reply: string }).reply).toContain('It is showing him 1 look; he picks one in the thread')
+
+    // His pick there: the build is the master's host's thread too, and joins its batch at the next read.
+    const built = await looks.build(registry.get(proto.id)!, saw(looks, registry.get(proto.id)!, { look: 'A' }), { kind: 'owner' })
+    expect(built).toMatchObject({ title: 'Build Head' })
+    const buildId = (built as { threadId: string }).threadId
+    expect(settings.get(`${OWNER_PREFIX}${buildId}`)).toBe(BOX)
+    expect(registry.get(buildId)).toMatchObject({ masterId: 'm', threadType: 'implementation' })
+    changed.length = 0
+    await agents.refreshBatch('m')
+    expect(agents.batchChildren('m').map((r) => r.sessionId)).toEqual([proto.id, buildId])
+    expect(changed).toContain('m')
+    expect(engine.liveChild('m')).toMatchObject({ id: `${MAC}:${buildId}` })
+    // He has picked: the prototype is one Archive done takes; the build is at work.
+    expect(engine.get('m').done).toEqual([farId])
+  })
+
+  it("a full read that sends no looks clears what an earlier one said, and a working status is work whatever was said before", async () => {
+    const { svc, agents, engine, proto, farId, watching, dev, looks, registry, set } = await far()
+    await looks.pin(registry.get(proto.id)!, { title: 'Head', note: 'Status leads', url: 'http://localhost:5199/a' })
+    watching([dev])
+    await agents.refreshBatch('m')
+    expect(agents.batchChildren('m')[0].prototype).toMatchObject({ atWork: false })
+    expect(engine.liveChild('m')).toBeNull()
+    // Its host goes back to a version that sends no looks, and the prototype starts a turn.
+    ;(svc as unknown as { deps: { looks?: unknown } }).deps.looks = undefined
+    set({ status: 'running' })
+    await agents.refreshBatch('m')
+    expect(agents.batchChildren('m')[0].prototype).toBeUndefined()
+    expect(agents.batchChildren('m')[0].status).toBe('running')
+    expect(engine.liveChild('m')).toMatchObject({ id: farId })
+    // Watching with nothing said of its looks: work, as a thread whose pins this host cannot count.
+    watching([dev])
+    await agents.refreshBatch('m')
+    expect(engine.liveChild('m')).toMatchObject({ id: farId })
+    expect(engine.get('m').done).toEqual([])
+  })
+
+  it('Archive done takes a far prototype only by its own host\'s rule: not one that failed, nor one that went back to work before the press; a clean watch on its preview it takes', async () => {
+    const w = await far()
+    // A turn that failed before any look, at rest with no resume owed: no archive.
+    w.set({ status: 'idle', failure: { kind: 'other', summary: 'the harness exited' } } as unknown as Partial<SessionMeta>)
+    await w.agents.refreshBatch('m')
+    expect(w.agents.batchChildren('m')[0].prototype).toMatchObject({ archivable: false })
+    expect(w.engine.get('m').done).toEqual([])
+    await w.engine.archive('m', 'done')
+    expect(w.registry.get(w.proto.id)!.archived).toBe(false)
+
+    // Settled and picked from: the count takes it. Then it starts again on its host before his press arrives.
+    const v = await far()
+    await v.looks.pin(v.registry.get(v.proto.id)!, { title: 'Head', note: 'Status leads', url: 'http://localhost:5199/a' })
+    v.set({ status: 'idle' })
+    await v.looks.build(v.registry.get(v.proto.id)!, saw(v.looks, v.registry.get(v.proto.id)!, { look: 'A' }), { kind: 'owner' })
+    await v.agents.refreshBatch('m')
+    expect(v.engine.get('m').done).toContain(v.farId)
+    v.set({ status: 'waiting' })
+    await v.engine.archive('m', 'done')
+    expect(v.registry.get(v.proto.id)!.archived).toBe(false)
+    // At rest again, watching only its preview: its host takes the archive.
+    v.watching([v.dev])
+    await v.agents.refreshBatch('m')
+    expect(v.engine.get('m').done).toContain(v.farId)
+    await v.engine.archive('m', 'done')
+    expect(v.registry.get(v.proto.id)!.archived).toBe(true)
+  })
+
+  /** The master's batch ends on the land step alone, armed by the master's rules call: its end needs no gate here. */
+  const armLandOnly = (w: Awaited<ReturnType<typeof far>>, then?: 'archive-children'): void =>
+    void w.engine.setRules('m', { steps: [{ id: 'land', name: 'Land', kind: 'land' }], ...(then ? { then } : {}) }, 'thread')
+  const settled = async (): Promise<void> => {
+    for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 5))
+  }
+  const FIRST_FAILED = { kind: 'unknown', account: null, summary: 'API error 500', cause: '500' }
+
+  it('M-A18: archive mode, a far prototype whose first turn failed for good (the brief arrived, the provider erred, it settled idle with no turn-complete): read through its host, it is done once its host owes no resume, the end runs once and it stays unarchived (R15-S1, R16-S1, R16-S6)', async () => {
+    const w = await far({ first: 'failed' })
+    // Its host owes it a resume: a wait.
+    Object.assign(w.registry, { resumesItself: (id: string) => id === w.proto.id })
+    w.set({ status: 'idle', failure: FIRST_FAILED } as unknown as Partial<SessionMeta>)
+    armLandOnly(w, 'archive-children')
+    await w.engine.review('m')
+    await settled()
+    expect(w.engine.get('m').finishedAt).toBeFalsy()
+    // The resume given up with the failure standing: done, the end runs once, and it stays where it is.
+    Object.assign(w.registry, { resumesItself: () => false })
+    await w.agents.refreshBatch('m')
+    // Its host's two facts: no turn completed, the brief in.
+    expect(w.agents.batchChildren('m')[0]).toMatchObject({ failed: true, kickoff: true, briefIn: true })
+    await w.engine.review('m')
+    await settled()
+    expect(w.engine.get('m').finishedAt).toBeTruthy()
+    expect(w.told.filter((t) => t.includes('The batch is done'))).toHaveLength(1)
+    expect(w.acts.filter((a) => a === 'archive')).toEqual([])
+    expect(w.registry.get(w.proto.id)!.archived).toBe(false)
+  })
+
+  /** The far thread's host restarted with its landing saved (`landing:rearm:`, a landing that waited in its repo's
+   *  line), and its boot has not yet run it again (`rearm`): that host's real landing check, read by its reads. */
+  const savedLanding = (w: Awaited<ReturnType<typeof far>>): MergeReviews => {
+    w.settings.set(`landing:rearm:${w.proto.id}`, JSON.stringify({ id: 'old', branch: 'feature', at: 'queue' }))
+    const reviews = new MergeReviews({
+      registry: w.registry as never,
+      store: {
+        getSetting: (k) => w.settings.get(k) ?? null,
+        setSetting: (k, v) => void (v === null ? w.settings.delete(k) : w.settings.set(k, v)),
+        settingsWithPrefix: (p) => new Map([...w.settings].filter(([k]) => k.startsWith(p)))
+      },
+      queue: new GateQueue()
+    })
+    ;(w.svc as unknown as { deps: { landing: (id: string) => string | null } }).deps.landing = (id) => reviews.landing(id)
+    return reviews
+  }
+
+  it('M-A29c: a far thread idle on a host that restarted with its landing saved, the boot not yet run it again: the read says it lands, the end does not run; the landing dropped, the end runs once (R20-S1)', async () => {
+    const w = await far({ type: 'implementation' })
+    w.set({ status: 'idle' })
+    const reviews = savedLanding(w)
+    armLandOnly(w)
+    await w.engine.review('m')
+    await settled()
+    expect(w.agents.batchChildren('m')[0]).toMatchObject({ landing: true })
+    expect(w.engine.get('m').finishedAt).toBeFalsy()
+    // The end has not begun (R22-S2): the saved row is still armed, with no end phase, and its land step still pending.
+    const saved = JSON.parse(w.boxSettings.get('batch:m')!) as { armed: boolean; phase?: unknown; steps: { id: string; status: string }[] }
+    expect(saved.armed).toBe(true)
+    expect(saved.phase).toBeUndefined()
+    expect(saved.steps.find((x) => x.id === 'land')?.status).toBe('pending')
+    // Its thread cancels the landing before the boot runs it again: no landing is left.
+    expect(await reviews.mergeBranch(w.registry.get(w.proto.id)!, { cancel: true })).toMatch(/^Cancelled/)
+    await w.engine.review('m')
+    await settled()
+    expect(w.engine.get('m').finishedAt).toBeTruthy()
+    expect(w.told.filter((t) => t.includes('The batch is done'))).toHaveLength(1)
+    reviews.dispose()
+  })
+
+  it('M-E32c: archive mode, owed, the same: its host refuses the at-rest archive and the word waits; the landing dropped, it is archived and the batch done once (R20-S1)', async () => {
+    const w = await far({ type: 'implementation' })
+    // The end has run (its land step passed, its line saved) and its last word is owed while the thread works.
+    w.set({ status: 'running' })
+    armLandOnly(w, 'archive-children')
+    await settled()
+    const saved = JSON.parse(w.boxSettings.get('batch:m')!) as { steps: { id: string; status: string; detail?: string }[] } & Record<string, unknown>
+    w.boxSettings.set('batch:m', JSON.stringify({ ...saved, armed: false, ranChildren: [w.farId], steps: saved.steps.map((x) => (x.id === 'land' ? { ...x, status: 'passed', detail: 'nothing landed' } : x)), phase: { at: 'owed', line: 'Land: nothing landed', ran: '' } }))
+    // Its turn ends; its landing waited in line when its host restarted, and that host's boot has not run it again.
+    w.set({ status: 'idle' })
+    const reviews = savedLanding(w)
+    // That host refuses an archive at rest: the thread is landing.
+    const tried = await w.agents.batchAction('m', 'archive', [w.farId], { atRest: true })
+    expect(tried.failed[0]?.error).toMatch(/landing/)
+    expect(w.registry.get(w.proto.id)!.archived).toBe(false)
+    const after = w.boot()
+    await after.resumeAfterBoot()
+    await settled()
+    expect(after.get('m').finishedAt).toBeFalsy()
+    expect(w.registry.get(w.proto.id)!.archived).toBe(false)
+    expect(w.told.filter((t) => t.includes('The batch is done'))).toEqual([])
+    // The landing dropped (its cancel): archived, and done once.
+    await reviews.mergeBranch(w.registry.get(w.proto.id)!, { cancel: true })
+    after.checkHosts()
+    await settled()
+    expect(after.get('m').finishedAt).toBeTruthy()
+    expect(w.registry.get(w.proto.id)!.archived).toBe(true)
+    expect(w.told.filter((t) => t.includes('The batch is done'))).toHaveLength(1)
+    reviews.dispose()
+  })
+
+  it('M-A30c: a planner on this host completes its plan and its host starts the build: read at the handoff it is not done; the build joins the batch before its brief, and its landing under all-at-once is held by the master\'s host (R9-S1)', async () => {
+    const w = await far({ type: 'planning' })
+    const dir = mkdtempSync(join(tmpdir(), 'tc-plan-handoff-'))
+    try {
+      const planPath = join(dir, 'plan.md')
+      writeFileSync(planPath, '# Menu\n\nBuild the menu.\n')
+      w.set({ status: 'idle', planPath, planCompletedAt: Date.now() } as Partial<SessionMeta>)
+      ;(w.svc as unknown as { deps: { pushBranch: () => Promise<void> } }).deps.pushBranch = async () => {}
+      void w.engine.setRules('m', { steps: [{ id: 'land', name: 'Land', kind: 'land' }], land: 'all-at-once' }, 'thread')
+      await w.engine.review('m')
+      await settled()
+      // Read at the handoff: its plan is complete, its build not yet the batch's.
+      expect(w.agents.batchChildren('m')[0]).toMatchObject({ handoff: true })
+      expect(w.engine.get('m').finishedAt).toBeFalsy()
+      // Its host starts the build, as Auto-start does (and Start build, by hand).
+      const reg: PlanFlowRegistry = {
+        get: (id) => w.registry.get(id),
+        listSessions: () => [...w.registry.sessions.values()],
+        getSetting: (k) => w.settings.get(k) ?? null,
+        setSetting: (k, v) => void (v === null ? w.settings.delete(k) : w.settings.set(k, v)),
+        startWith: (input, text, opts) => w.registry.startWith(input as never, text, opts as never),
+        patch: (id, patch) => {
+          const m = w.registry.get(id)
+          if (!m) return null
+          w.registry.sessions.set(id, { ...m, ...patch } as SessionMeta)
+          return w.registry.get(id)
+        },
+        append: () => {},
+        setArchived: async () => {},
+        deliverAgentReport: () => {},
+        hostName: () => 'Landon Mac'
+      } as PlanFlowRegistry
+      // The create's hook, as index.ts wires it: the build is handed to the master's host before its brief.
+      w.registry.joinFarMaster = (t, starters) => w.svc.joinFarMaster(t, starters)
+      const build = await implementPlan(reg, w.proto.id, {}, 'auto')
+      // Its first row stored, the plan names its build (linkPlanHandoff).
+      reg.patch(w.proto.id, { implementationId: build.id })
+      await w.svc.tellChildren()
+      await settled()
+      expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toContain(build.id)
+      await w.agents.refreshBatch('m')
+      expect(w.agents.batchChildren('m').find((r) => r.sessionId === w.proto.id)?.handoff).toBeFalsy()
+      expect(w.engine.get('m').finishedAt).toBeFalsy()
+      // Its landing under all-at-once: held by the master's host, whose engine decides it (index.ts wires the two).
+      ;(w.agents as unknown as { deps: { landing: (l: never) => unknown } }).deps.landing = (l) => w.engine.remoteLanding(l)
+      const held = await w.svc.landingHold(w.registry.get(build.id)!, { cwd: '/wt', branch: 'build-menu', target: 'master', subjects: ['build: the menu'] })
+      expect(held).toMatch(/^HELD/)
+      expect(w.engine.get('m').held).toContain(`${MAC}:${build.id}`)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("M-A31c: a planner's build started with app_start_thread joins the master's batch before its brief: the handoff ends on its acceptance, never on an implementation id alone; read while it works, the end waits; its landing under all-at-once is held by the master's host (R10-S1)", async () => {
+    const w = await far({ type: 'planning' })
+    w.registry.joinFarMaster = (t, starters) => w.svc.joinFarMaster(t, starters)
+    ;(w.svc as unknown as { deps: { pushBranch: () => Promise<void> } }).deps.pushBranch = async () => {}
+    ;(w.agents as unknown as { deps: { landing: (l: never) => unknown } }).deps.landing = (l) => w.engine.remoteLanding(l)
+    w.set({ status: 'idle', planPath: '/plans/menu.md', planCompletedAt: Date.now() } as Partial<SessionMeta>)
+    void w.engine.setRules('m', { steps: [{ id: 'land', name: 'Land', kind: 'land' }], land: 'all-at-once' }, 'thread')
+    // A thread linked as its build that its owner never took in: the handoff stands (an implementation id alone ends nothing).
+    const stray = await w.registry.create({ threadType: 'implementation', provider: 'claude', cwd: '/wt', title: 'Stray' })
+    w.set({ implementationId: stray.id } as Partial<SessionMeta>)
+    await w.agents.refreshBatch('m')
+    expect(w.agents.batchChildren('m').find((r) => r.sessionId === w.proto.id)).toMatchObject({ handoff: true })
+    // The planner calls app_start_thread: its build inherits the batch and its starter, and its brief is stored.
+    const build = await w.registry.startWith({ masterId: 'm', startedBy: w.proto.id, threadType: 'implementation', provider: 'claude', cwd: '/wt', title: 'Build menu' }, 'build it')
+    w.set({ implementationId: build.id } as Partial<SessionMeta>)
+    await w.svc.tellChildren()
+    await settled()
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toContain(build.id)
+    // A read while the build works: the handoff is over, and the end waits on the build.
+    await w.agents.refreshBatch('m')
+    expect(w.agents.batchChildren('m').find((r) => r.sessionId === w.proto.id)?.handoff).toBeFalsy()
+    await w.engine.review('m')
+    await settled()
+    expect(w.engine.get('m').finishedAt).toBeFalsy()
+    // Its landing under all-at-once: held by the master's host.
+    const held = await w.svc.landingHold(w.registry.get(build.id)!, { cwd: '/wt', branch: 'build-menu', target: 'master', subjects: ['build: the menu'] })
+    expect(held).toMatch(/^HELD/)
+    expect(w.engine.get('m').held).toContain(`${MAC}:${build.id}`)
+  })
+
+  it("M-A32c: a subagent of a batch root here starts a root with app_start_thread: it joins the master's batch through its root's owner; the end waits on it, and its landing under all-at-once is held by the master's host (R11-S2)", async () => {
+    const w = await far({ type: 'implementation' })
+    w.registry.joinFarMaster = (t, starters) => w.svc.joinFarMaster(t, starters)
+    ;(w.svc as unknown as { deps: { pushBranch: () => Promise<void> } }).deps.pushBranch = async () => {}
+    ;(w.agents as unknown as { deps: { landing: (l: never) => unknown } }).deps.landing = (l) => w.engine.remoteLanding(l)
+    w.set({ status: 'idle' })
+    void w.engine.setRules('m', { steps: [{ id: 'land', name: 'Land', kind: 'land' }], land: 'all-at-once' }, 'thread')
+    // The root's subagent here, and its tool start: the batch follows its root (orchestration.ts batchMembershipOf),
+    // whose owner index.ts names (setBatchOwnerLookup).
+    const sub = await w.registry.create({ parentId: w.proto.id, provider: 'claude', cwd: '/wt', title: 'Sub' })
+    setBatchOwnerLookup((id) => w.svc.ownerOf(id))
+    const made = await w.registry.startWith({ masterId: 'm', startedBy: sub.id, threadType: 'implementation', provider: 'claude', cwd: '/wt', title: 'A new root' }, 'build it').finally(() => setBatchOwnerLookup(null))
+    await w.svc.tellChildren()
+    await settled()
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toContain(made.id)
+    await w.engine.review('m')
+    await settled()
+    expect(w.engine.get('m').finishedAt).toBeFalsy()
+    const held = await w.svc.landingHold(w.registry.get(made.id)!, { cwd: '/wt', branch: 'new-root', target: 'master', subjects: ['new root'] })
+    expect(held).toMatch(/^HELD/)
+    expect(w.engine.get('m').held).toContain(`${MAC}:${made.id}`)
+  })
+
+  it("R16 (round 34): a far start whose call failed before it arrived is sent again at the next read, under the same id: one child, joined; the host watch reads while it is pending", async () => {
+    const w = await far({ type: 'implementation' })
+    w.set({ status: 'idle' })
+    armLandOnly(w)
+    const before = w.registry.sessions.size
+    // The link is down as the start goes: nothing reaches the Mac.
+    w.link.up = false
+    const r = await w.agents.startThread(w.master, MAC, { threadType: 'implementation', provider: 'claude', title: 'Sent again', firstMessage: 'go', cwd: '/Users/landon/IdeaProjects/temp-code' } as never)
+    expect(r.pending).toBeTruthy()
+    expect(w.registry.sessions.size).toBe(before)
+    // While it is pending, the host watch reads its host (once the read its start woke has settled).
+    await settled()
+    expect(w.engine.checkHosts()).toContain('m')
+    // The link is back: the next read sends the same start again, and the Mac makes it once.
+    w.link.up = true
+    await w.agents.refreshBatch('m')
+    await settled()
+    await w.agents.refreshBatch('m')
+    await settled()
+    const made = [...w.registry.sessions.values()].filter((m) => m.title === 'Sent again')
+    expect(made).toHaveLength(1)
+    expect(r.threadId).toBe(`${MAC}:${made[0].id}`)
+    expect(w.agents.batchChildren('m').find((c) => c.sessionId === made[0].id)?.pending).toBeUndefined()
+  })
+
+  it("R16 (round 34): a far start taken out before it arrived leaves a tombstone on its host: the late start under that id is refused, and nothing is made", async () => {
+    const w = await far({ type: 'implementation' })
+    w.set({ status: 'idle' })
+    armLandOnly(w)
+    w.link.up = false
+    const r = await w.agents.startThread(w.master, MAC, { threadType: 'implementation', provider: 'claude', title: 'Taken out', firstMessage: 'go', cwd: '/Users/landon/IdeaProjects/temp-code' } as never)
+    w.link.up = true
+    // check_agent says what its host answered: the link is up.
+    const checked = JSON.parse(await w.agents.check(w.master, r.threadId)) as { linkDown?: boolean }
+    expect(checked.linkDown).toBeUndefined()
+    // He takes it out: its host has never seen the id, and keeps a tombstone for it.
+    const out = await w.agents.batchAction('m', 'archive', [r.threadId])
+    expect(out.succeeded).toEqual([r.threadId])
+    expect(w.agents.batchChildren('m').map((c) => encodeAgentId(c.environmentId, c.sessionId))).not.toContain(r.threadId)
+    // The start arrives late: refused under that id, nothing made.
+    const childId = r.threadId.slice(r.threadId.lastIndexOf(':') + 1)
+    await expect(
+      w.svc.handle(
+        'thread.start',
+        { caller: { environmentId: BOX, sessionId: 'm', title: 'Menu batch', permission: 'auto' }, args: { threadType: 'implementation', provider: 'claude', title: 'Taken out', firstMessage: 'go', cwd: '/Users/landon/IdeaProjects/temp-code', masterId: 'm', masterHost: BOX, childId } },
+        ctx
+      )
+    ).rejects.toThrow('taken out before it arrived')
+    expect([...w.registry.sessions.values()].filter((m) => m.title === 'Taken out')).toEqual([])
+    await w.engine.review('m')
+    await settled()
+    expect(w.engine.get('m').finishedAt).toBeTruthy()
+  })
+
+  /** The Mac's placement of the next batch start, held by the cell: `refuse` ends it with a refusal. */
+  const holdPlacement = (w: Awaited<ReturnType<typeof far>>): { refuse: (why: string) => void } => {
+    const held = { refuse: (_why: string) => {} }
+    ;(w.svc as unknown as { dispatchStart: () => Promise<unknown> }).dispatchStart = () => new Promise((_resolve, reject) => (held.refuse = (why) => reject(new Error(why))))
+    return held
+  }
+  const startArgsHere = { threadType: 'implementation', provider: 'claude', firstMessage: 'go', cwd: '/Users/landon/IdeaProjects/temp-code' }
+
+  it("R17 (round 35): a far start answered starting and refused in placement: its host keeps the refusal and lists it once; the host watch reads it with no other wake; the starter hears why; the batch drops it and its end runs", async () => {
+    const w = await far({ type: 'implementation' })
+    w.set({ status: 'idle' })
+    armLandOnly(w)
+    await settled()
+    const placing = holdPlacement(w)
+    const r = await w.agents.startThread(w.master, MAC, { ...startArgsHere, title: 'Refused in placement' } as never)
+    expect(r.pending).toBeUndefined()
+    const childId = r.threadId.slice(r.threadId.lastIndexOf(':') + 1)
+    expect(w.agents.batchChildren('m').find((c) => c.sessionId === childId)?.status).toBe('starting')
+    await settled()
+    // In placement it is read by the host watch, as a pending start is.
+    expect(w.engine.checkHosts()).toContain('m')
+    await settled()
+    expect(w.agents.batchChildren('m').map((c) => c.sessionId)).toContain(childId)
+    placing.refuse('this host has no checkout for that project')
+    await settled()
+    // No settle and no reconnect: the watch's next minute reads the refusal.
+    expect(w.engine.checkHosts()).toContain('m')
+    await settled()
+    expect(w.agents.batchChildren('m').map((c) => c.sessionId)).not.toContain(childId)
+    expect(w.delivered.filter((d) => d.text.includes('no checkout for that project'))).toHaveLength(1)
+    expect(w.engine.get('m').finishedAt).toBeTruthy()
+    // Its host still says the refusal to a read that names it (round 39: a lost reply cannot hide it), lists it no more
+    // to one that names none, and refuses the same start sent again with its reason (round 37).
+    const caller = { environmentId: BOX, sessionId: 'm', title: 'Menu batch', permission: 'auto' as const }
+    expect(await w.svc.handle('thread.list', { caller, args: { sessionIds: [childId] } }, ctx)).toEqual([expect.objectContaining({ refused: 'this host has no checkout for that project' })])
+    expect(((await w.svc.handle('thread.list', { caller, args: {} }, ctx)) as { sessionId: string }[]).map((x) => x.sessionId)).not.toContain(childId)
+    await expect(w.svc.handle('thread.start', { caller, args: { ...startArgsHere, title: 'Refused in placement', masterId: 'm', masterHost: BOX, childId } } as never, ctx)).rejects.toThrow('no checkout for that project')
+  })
+
+  it("R17-S5 (round 35): a far start answered starting: the start's answer says it is kept and starting on its host; check_agent answers it as starting, its link up", async () => {
+    const w = await far({ type: 'implementation' })
+    w.set({ status: 'idle' })
+    armLandOnly(w)
+    holdPlacement(w)
+    const r = await w.agents.startThread(w.master, MAC, { ...startArgsHere, title: 'Kept' } as never)
+    expect((r as { starting?: string }).starting).toContain('kept; starting on')
+    const checked = JSON.parse(await w.agents.check(w.master, r.threadId)) as { status: string; linkDown?: boolean; note?: string }
+    expect(checked).toMatchObject({ status: 'starting' })
+    expect(checked.linkDown).toBeUndefined()
+    expect(checked.note).toContain('kept; starting on')
+  })
+
+  it("R17-S1 (round 36): a start's answer that comes back after he took the thread out does not put it back in the batch", async () => {
+    const w = await far({ type: 'implementation' })
+    w.set({ status: 'idle' })
+    armLandOnly(w)
+    let answer!: () => void
+    w.link.holdReplyTo = { method: 'thread.start', until: new Promise<void>((r) => (answer = r)) }
+    const started = w.agents.startThread(w.master, MAC, { ...startArgsHere, title: 'Answered late' } as never)
+    started.catch(() => {})
+    await vi.waitFor(() => expect(w.agents.batchChildren('m').some((c) => c.title === 'Answered late')).toBe(true))
+    const childId = w.agents.batchChildren('m').find((c) => c.title === 'Answered late')!.sessionId
+    expect((await w.agents.batchAction('m', 'archive', [encodeAgentId(MAC, childId)])).succeeded).toEqual([encodeAgentId(MAC, childId)])
+    answer()
+    await started.catch(() => {})
+    expect(w.agents.batchChildren('m').map((c) => c.sessionId)).not.toContain(childId)
+  })
+
+  /** The Mac's placement fault clears: its own placement again. */
+  const placementBack = (w: Awaited<ReturnType<typeof far>>): void => void delete (w.svc as unknown as { dispatchStart?: unknown }).dispatchStart
+  const NO_CHECKOUT = 'this host has no checkout for that project'
+
+  it("B R35-S2, R18-S2 (round 37): list_agents reads a refusal in placement before the host watch: it shows it refused, the starter hears why once, the batch drops it, and the id is never placed again", async () => {
+    const w = await far({ type: 'implementation' })
+    w.set({ status: 'idle' })
+    armLandOnly(w)
+    await settled()
+    const placing = holdPlacement(w)
+    const r = await w.agents.startThread(w.master, MAC, { ...startArgsHere, title: 'Listed' } as never)
+    const childId = r.threadId.slice(r.threadId.lastIndexOf(':') + 1)
+    placing.refuse(NO_CHECKOUT)
+    await settled()
+    const listed = await w.agents.list(w.master)
+    expect(listed.find((x) => x.agentId === r.threadId)).toMatchObject({ status: 'refused' })
+    expect(w.delivered.filter((d) => d.text.includes(NO_CHECKOUT))).toHaveLength(1)
+    expect(w.agents.batchChildren('m').map((c) => c.sessionId)).not.toContain(childId)
+    placementBack(w)
+    w.engine.checkHosts()
+    await settled()
+    await w.agents.refreshBatch('m')
+    await settled()
+    expect([...w.registry.sessions.values()].filter((m) => m.title === 'Listed')).toEqual([])
+    expect(w.delivered.filter((d) => d.text.includes(NO_CHECKOUT))).toHaveLength(1)
+  })
+
+  it("R18-S2 (round 37): a refusal read by list_agents while the start's receipt was lost: the start is not sent again, and the id is never placed", async () => {
+    const w = await far({ type: 'implementation' })
+    w.set({ status: 'idle' })
+    armLandOnly(w)
+    await settled()
+    const placing = holdPlacement(w)
+    w.link.loseReplyTo = 'thread.start'
+    const r = await w.agents.startThread(w.master, MAC, { ...startArgsHere, title: 'Unanswered' } as never)
+    expect(r.pending).toBeTruthy()
+    placing.refuse(NO_CHECKOUT)
+    await settled()
+    await w.agents.list(w.master)
+    placementBack(w)
+    await w.agents.refreshBatch('m')
+    await settled()
+    expect([...w.registry.sessions.values()].filter((m) => m.title === 'Unanswered')).toEqual([])
+    expect(w.agents.batchChildren('m').map((c) => c.title)).not.toContain('Unanswered')
+  })
+
+  it("R18-S2 (round 37): the start sent again hears the refusal and that reply is lost: the next one is refused all the same, and the id is never placed", async () => {
+    const w = await far({ type: 'implementation' })
+    w.set({ status: 'idle' })
+    armLandOnly(w)
+    await settled()
+    const placing = holdPlacement(w)
+    w.link.loseReplyTo = 'thread.start'
+    const r = await w.agents.startThread(w.master, MAC, { ...startArgsHere, title: 'Refused twice' } as never)
+    expect(r.pending).toBeTruthy()
+    placing.refuse(NO_CHECKOUT)
+    await settled()
+    w.link.loseReplyTo = 'thread.start'
+    await w.agents.refreshBatch('m')
+    placementBack(w)
+    await w.agents.refreshBatch('m')
+    await settled()
+    expect([...w.registry.sessions.values()].filter((m) => m.title === 'Refused twice')).toEqual([])
+    expect(w.agents.batchChildren('m').map((c) => c.title)).not.toContain('Refused twice')
+    expect(w.delivered.filter((d) => d.text.includes(NO_CHECKOUT))).toHaveLength(1)
+  })
+
+  it("R18-S6 (round 38): check_agent on a far child whose harness boots says its state, not placement", async () => {
+    const w = await far({ type: 'implementation' })
+    w.set({ status: 'starting' })
+    const checked = JSON.parse(await w.agents.check(w.master, w.farId)) as { status: string; note?: string }
+    expect(checked.status).toBe('starting')
+    expect(checked.note ?? '').not.toContain('kept; starting on')
+  })
+
+  it("R18-S6 (round 38): wait_for_agent during placement, before any row: no linkDown, it says the start is kept and starting", async () => {
+    const w = await far({ type: 'implementation' })
+    w.set({ status: 'idle' })
+    holdPlacement(w)
+    const r = await w.agents.startThread(w.master, MAC, { ...startArgsHere, title: 'Waited on' } as never)
+    const waited = (await w.agents.wait(w.master, r.threadId, 300)) as { status: string; linkDown?: boolean; note?: string }
+    expect(waited.linkDown).toBeUndefined()
+    expect(waited.status).toBe('starting')
+    expect(waited.note).toContain('kept; starting on')
+  })
+
+  it("R19-S3 (round 39): a refusal in placement whose list reply is lost: the next read still hears it; the reason is told once and the batch drops it", async () => {
+    const w = await far({ type: 'implementation' })
+    w.set({ status: 'idle' })
+    armLandOnly(w)
+    await settled()
+    const placing = holdPlacement(w)
+    const r = await w.agents.startThread(w.master, MAC, { ...startArgsHere, title: 'Lost list' } as never)
+    expect(r.pending).toBeUndefined()
+    const childId = r.threadId.slice(r.threadId.lastIndexOf(':') + 1)
+    placing.refuse(NO_CHECKOUT)
+    await settled()
+    // The read that carries the refusal is lost on the way back.
+    w.link.loseReplyTo = 'thread.list'
+    await w.agents.refreshBatch('m')
+    expect(w.agents.batchChildren('m').map((c) => c.sessionId)).toContain(childId)
+    await w.agents.refreshBatch('m')
+    expect(w.agents.batchChildren('m').map((c) => c.sessionId)).not.toContain(childId)
+    expect(w.delivered.filter((d) => d.text.includes(NO_CHECKOUT))).toHaveLength(1)
+  })
+
+  it("R20-S3 (round 40): a start whose brief is stored before its answer goes, its harness still booting: the answer, the list and the batch all say it is placed, not placing", async () => {
+    const w = await far({ type: 'implementation' })
+    w.set({ status: 'idle' })
+    armLandOnly(w)
+    // The brief is stored at once (the kept entry goes with it), and the harness boot never ends.
+    const reg = w.registry as unknown as { startWith: (input: unknown, text: string, opts?: { kept?: { stored: () => void } }) => Promise<unknown> }
+    const real = reg.startWith.bind(w.registry)
+    reg.startWith = async (input, text, opts) => {
+      await real(input, text, { ...opts, kept: undefined })
+      opts?.kept?.stored()
+      return new Promise(() => {})
+    }
+    const r = await w.agents.startThread(w.master, MAC, { ...startArgsHere, title: 'Stored first' } as never)
+    const childId = r.threadId.slice(r.threadId.lastIndexOf(':') + 1)
+    expect((r as { starting?: string }).starting).toBeUndefined()
+    expect(w.agents.batchChildren('m').find((c) => c.sessionId === childId)?.placing).toBeUndefined()
+    const listed = (await w.svc.handle('thread.list', { caller: { environmentId: BOX, sessionId: 'm', title: 'Menu batch', permission: 'auto' }, args: { sessionIds: [childId] } }, ctx)) as { placing?: true }[]
+    expect(listed[0]?.placing).toBeUndefined()
+  })
+
+  it("M-A33c: a master's start on another host whose reply is lost after the first send: the child is the batch's already, its next read finds it and the end waits; a repeat of the start is the same thread (R11-S3)", async () => {
+    const w = await far({ type: 'implementation' })
+    w.set({ status: 'idle' })
+    armLandOnly(w)
+    const before = w.registry.sessions.size
+    // The master starts a thread on that host; the host starts it (its first send) and the answer is lost.
+    w.link.loseReplyTo = 'thread.start'
+    // An answer that never came is not a refusal: the start is pending under the id it was asked for (R12-S2).
+    const pending = await w.agents.startThread(w.master, MAC, { threadType: 'implementation', provider: 'claude', title: 'Started there', firstMessage: 'build it', cwd: '/Users/landon/IdeaProjects/temp-code' } as never)
+    // Its host answered at once and places it after (round 34): made a moment later.
+    await settled()
+    expect(w.registry.sessions.size).toBe(before + 1)
+    const started = [...w.registry.sessions.values()].find((m) => m.title === 'Started there')!
+    expect(pending).toMatchObject({ threadId: `${MAC}:${started.id}`, pending: expect.any(String) })
+    // The batch has it already, and its host's next read answers for it.
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toContain(started.id)
+    await w.agents.refreshBatch('m')
+    await w.engine.review('m')
+    await settled()
+    expect(w.engine.get('m').finishedAt).toBeFalsy()
+    // The same start asked again (its id the caller chose) is the same thread, not a second one.
+    const again = (await w.svc.handle('thread.start', { caller: { environmentId: BOX, sessionId: 'm', title: 'Menu batch', permission: 'auto' }, args: { threadType: 'implementation', provider: 'claude', title: 'Started there', firstMessage: 'build it', cwd: '/Users/landon/IdeaProjects/temp-code', masterId: 'm', childId: started.id } }, ctx)) as { sessionId: string }
+    expect(again.sessionId).toBe(started.id)
+    expect(w.registry.sessions.size).toBe(before + 1)
+  })
+
+  it('M-A18n: an ordinary far thread whose first turn ended with no completion, failure or Stop: read through its host, it blocks as one here does, "ended its turn without completing" (R16-S1)', async () => {
+    const w = await far({ first: 'failed', type: 'research' })
+    w.set({ status: 'idle' })
+    armLandOnly(w, 'archive-children')
+    await w.engine.review('m')
+    await settled()
+    expect(w.agents.batchChildren('m')[0]).toMatchObject({ kickoff: true, briefIn: true })
+    expect(w.engine.get('m').finishedAt).toBeFalsy()
+    expect(w.engine.get('m').blocked).toMatchObject({ sessionId: w.farId, why: 'no-turn' })
+    expect(w.acts.filter((a) => a === 'archive')).toEqual([])
+    expect(w.registry.get(w.proto.id)!.archived).toBe(false)
+  })
+
+  it('M-A18c: an ordinary far thread whose first turn failed for good: read through its host, it reads failed and blocks the end, as one here does (R15-S1)', async () => {
+    const w = await far({ first: 'failed', type: 'research' })
+    w.set({ status: 'idle', failure: FIRST_FAILED } as unknown as Partial<SessionMeta>)
+    armLandOnly(w)
+    await w.engine.review('m')
+    await settled()
+    expect(w.agents.batchChildren('m')[0]).toMatchObject({ failed: true })
+    expect(w.engine.get('m').finishedAt).toBeFalsy()
+    expect(w.engine.get('m').blocked).toMatchObject({ sessionId: w.farId, why: 'failed' })
+  })
+
+  it('M-E16: archive mode, owed with its land step passed and its line saved, a far prototype whose first turn failed for good, read at the restart\'s completion check: one completion with the saved line, no archive asked, unarchived (R15-S1, R16-S6)', async () => {
+    const w = await far({ first: 'failed' })
+    // The end has run (its land step passed, its line saved) and its last word is owed while the prototype works.
+    w.set({ status: 'running' })
+    armLandOnly(w, 'archive-children')
+    await settled()
+    const saved = JSON.parse(w.boxSettings.get('batch:m')!) as { steps: { id: string; status: string; detail?: string }[] } & Record<string, unknown>
+    const line = 'Land: no branch to land (saved by the end that ran)'
+    w.boxSettings.set(
+      'batch:m',
+      JSON.stringify({
+        ...saved,
+        armed: false,
+        ranChildren: [w.farId],
+        steps: saved.steps.map((x) => (x.id === 'land' ? { ...x, status: 'passed', detail: 'nothing landed' } : x)),
+        phase: { at: 'owed', archived: 0, line, ran: '' }
+      })
+    )
+    // The host restarts; meanwhile the prototype's first turn fails for good there.
+    w.set({ status: 'idle', failure: FIRST_FAILED } as unknown as Partial<SessionMeta>)
+    const after = w.boot()
+    await after.resumeAfterBoot()
+    await settled()
+    expect(after.get('m').finishedAt).toBeTruthy()
+    const done = w.told.filter((t) => t.includes('The batch is done'))
+    expect(done).toHaveLength(1)
+    expect(done[0]).toContain(line)
+    expect(w.acts.filter((a) => a === 'archive')).toEqual([])
+    expect(w.registry.get(w.proto.id)!.archived).toBe(false)
+  })
+
+  it('M-A18s: an ordinary far thread whose first turn was stopped (his Stop, no turn-complete): its host says so, and it blocks as one here does, "was stopped"; his message there and a clean turn, and the end runs once (R15, M-A18s)', async () => {
+    const w = await far({ first: 'failed', type: 'research' })
+    let stopped = true
+    Object.assign(w.registry, { lastTurnStopped: (id: string) => stopped && id === w.proto.id })
+    w.set({ status: 'idle' })
+    armLandOnly(w)
+    await w.engine.review('m')
+    await settled()
+    expect(w.agents.batchChildren('m')[0]).toMatchObject({ stopped: true })
+    expect(w.engine.get('m').finishedAt).toBeFalsy()
+    expect(w.engine.get('m').blocked).toMatchObject({ sessionId: w.farId, why: 'interrupted' })
+    // He sends it a message there; its turn completes.
+    stopped = false
+    w.registry.append(w.proto.id, { type: 'user-text', text: 'go on' } as AgentEvent)
+    w.registry.append(w.proto.id, { type: 'turn-complete' } as AgentEvent)
+    await w.agents.refreshBatch('m')
+    expect(w.agents.batchChildren('m')[0]).toMatchObject({ stopped: false })
+    await w.engine.review('m')
+    await settled()
+    expect(w.engine.get('m').finishedAt).toBeTruthy()
+  })
+
+  it('M-A18sp: archive mode, a far prototype whose first turn his Stop ended: done for the batch, the end runs once, and it stays: its host says it may not be archived (R16-S3)', async () => {
+    const w = await far({ first: 'failed' })
+    Object.assign(w.registry, { lastTurnStopped: (id: string) => id === w.proto.id })
+    w.set({ status: 'idle' })
+    armLandOnly(w, 'archive-children')
+    await w.engine.review('m')
+    await settled()
+    expect(w.engine.get('m').finishedAt).toBeTruthy()
+    expect(w.told.filter((t) => t.includes('The batch is done'))).toHaveLength(1)
+    expect(w.agents.batchChildren('m')[0]?.prototype?.archivable).toBe(false)
+    expect(w.registry.get(w.proto.id)!.archived).toBe(false)
+  })
+
+  it('M-A18sq: archive mode, a far prototype his Stop ends after the owner\'s read said it was at rest: the at-rest archive reaches its host, which refuses; it stays, and the batch is done once (R16-S3)', async () => {
+    const w = await far({ first: 'failed' })
+    w.set({ status: 'idle' })
+    // Between the owner's last read and the archive, his message there and his Stop, before a turn completed.
+    const act = w.agents.batchAction.bind(w.agents)
+    ;(w.agents as unknown as { batchAction: typeof act }).batchAction = async (...args: Parameters<typeof act>) => {
+      if (args[1] === 'archive') Object.assign(w.registry, { lastTurnStopped: (id: string) => id === w.proto.id })
+      return act(...args)
+    }
+    armLandOnly(w, 'archive-children')
+    await w.engine.review('m')
+    await settled()
+    expect(w.engine.get('m').finishedAt).toBeTruthy()
+    expect(w.told.filter((t) => t.includes('The batch is done'))).toHaveLength(1)
+    expect(w.registry.get(w.proto.id)!.archived).toBe(false)
+  })
+
+  it('a far prototype stopped on a limit its host resumes by itself: the at-rest archive names the owed resume, not the failure, so its owner waits with no wake (R13-S4)', async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'Status leads', url: 'http://localhost:5199/a' })
+    w.watching([w.dev])
+    await w.agents.refreshBatch('m')
+    // His follow-up hits a limit there: it failed, and its host owes it a resume.
+    w.set({ status: 'idle', failure: { kind: 'rate_limited', summary: 'Rate limited until 14:00' } } as unknown as Partial<SessionMeta>)
+    Object.assign(w.registry, { resumesItself: (id: string) => id === w.proto.id })
+    // The end's conditional archive reaches its host after that (the owner's read was from before).
+    const r = await w.agents.batchAction('m', 'archive', [w.farId], { atRest: true })
+    expect(w.registry.get(w.proto.id)!.archived).toBe(false)
+    expect(r.failed.map((f) => f.error).join(' ')).toContain('owed a resume after a usage limit')
+    expect(r.failed.map((f) => f.error).join(' ')).not.toContain('its last turn failed')
+  })
+
+  it('a pick after the batch finished, its link down, joins the batch the moment its host can say so, once, and its reports are a known thread\'s', async () => {
+    const { svc, agents, engine, proto, watching, dev, looks, registry, changed, delivered, link } = await far()
+    await looks.pin(registry.get(proto.id)!, { title: 'Head', note: 'Status leads', url: 'http://localhost:5199/a' })
+    watching([dev])
+    await agents.refreshBatch('m')
+    // The batch is done with it; nothing reads its host again. The link drops, and he picks there.
+    link.up = false
+    const built = await looks.build(registry.get(proto.id)!, saw(looks, registry.get(proto.id)!, { look: 'A' }), { kind: 'owner' })
+    const buildId = (built as { threadId: string }).threadId
+    await svc.tellChildren()
+    expect(agents.batchChildren('m').map((r) => r.sessionId)).toEqual([proto.id])
+    // The link is back: the word it kept goes, and the build is the batch's with no read of the host.
+    changed.length = 0
+    link.up = true
+    await svc.tellChildren()
+    expect(agents.batchChildren('m').map((r) => r.sessionId)).toEqual([proto.id, buildId])
+    expect(changed).toContain('m')
+    expect(engine.liveChild('m')).toMatchObject({ id: `${MAC}:${buildId}` })
+    // Said again (a replay, a read that finds it too): still one child.
+    const again = { from: MAC, starterId: proto.id, masterId: 'm', sessionId: buildId, title: 'Build Head', status: 'running', cwd: '/x', provider: 'claude', model: 'm', agentType: 'implementer', threadType: 'implementation' }
+    expect(agents.child(MAC, again)).toEqual({ ok: true, known: true })
+    await agents.refreshBatch('m')
+    expect(agents.batchChildren('m').map((r) => r.sessionId)).toEqual([proto.id, buildId])
+    // A starter the box does not hold is no child of its batch.
+    expect(agents.child(MAC, { ...again, starterId: 'nobody', sessionId: 'b2' })).toEqual({ ok: true, known: false })
+    // Its status line and its landing are a known thread's; its settle, naming the prototype as its starter, wakes the master.
+    expect(() => agents.status(MAC, { from: MAC, sessionId: buildId, masterId: 'm', title: 'Build Head', kind: 'thread-status', text: 'Half done', at: 1 })).not.toThrow()
+    expect(agents.landing(MAC, { from: MAC, sessionId: buildId, masterId: 'm', phase: 'ask', branch: 'build-head', target: 'master', subjects: ['Head'] })).toEqual({ hold: false })
+    agents.settled(MAC, { from: MAC, sessionId: buildId, parentSessionId: proto.id, title: 'Build Head', status: 'idle', reply: 'Built.', pending: null } as never)
+    expect(delivered.some((d) => d.to === 'm' && d.text.includes(`${MAC}:${buildId}`))).toBe(true)
+  })
+
+  it("Archive done with the prototype's host out of reach waits: it stays in the batch, nothing is owed, and a round he starts there meanwhile stays on the board", async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'Status leads', url: 'http://localhost:5199/a' })
+    w.set({ status: 'idle' })
+    const a = w.looks.get(w.proto.id).looks[0]
+    await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })
+    await w.agents.refreshBatch('m')
+    expect(w.engine.get('m').done).toContain(w.farId)
+    // The link drops; on the Mac he starts another round. From the box, Archive done.
+    w.link.up = false
+    w.set({ status: 'running' })
+    const done = await w.engine.archive('m', 'done')
+    expect(JSON.stringify(done)).not.toContain('"away":["')
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toContain(w.proto.id)
+    expect(w.registry.get(w.proto.id)!.archived).toBe(false)
+    // Back: no owed archive is tried, and the working prototype is the batch's, at work.
+    w.link.up = true
+    await w.agents.retryArchives()
+    expect(w.registry.get(w.proto.id)!.archived).toBe(false)
+    await w.agents.refreshBatch('m')
+    expect(w.engine.liveChild('m')).toMatchObject({ id: w.farId })
+  })
+
+  it("Archive done whose reply is lost after its host archived the prototype: the next read takes it off the board, its link to the batch kept (I R4-S3)", async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    const a = w.looks.get(w.proto.id).looks[0]
+    await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })
+    await w.agents.refreshBatch('m')
+    // The Mac archives it; the answer is lost on the way back.
+    w.link.loseReplyTo = 'thread.archive'
+    await w.engine.archive('m', 'done')
+    expect(w.registry.get(w.proto.id)!.archived).toBe(true)
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toContain(w.proto.id)
+    // The next read says it is archived there: off the board, as a good reply takes it.
+    await w.agents.refreshBatch('m')
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).not.toContain(w.proto.id)
+    // A later pick from it still joins the batch.
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Feed', note: 'n', url: 'http://localhost:5199/Feed' })
+    const b = w.looks.get(w.proto.id).looks[1]
+    const later = (await w.looks.build(w.registry.get(w.proto.id)!, { look: b.id, rev: b.rev }, { kind: 'owner' })) as { threadId: string }
+    await w.svc.tellChildren()
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toContain(later.threadId)
+  })
+
+  it('a far prototype he archives by hand stays in its batch, and comes back to the board when he restores it; one the batch archived and he restored, then archived by hand, too (I R5-S5)', async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    await w.agents.refreshBatch('m')
+    const onBoard = () => w.agents.batchChildren('m').map((r) => r.sessionId)
+    const archive = (on: boolean) => (w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived(w.proto.id, on)
+    // From its thread menu on the Mac: a board read while it is archived keeps it a member.
+    await archive(true)
+    await w.agents.refreshBatch('m')
+    expect(onBoard()).toContain(w.proto.id)
+    // Restored there to revise its looks: still the batch's, and its pick joins the batch as before.
+    await archive(false)
+    await w.agents.refreshBatch('m')
+    expect(onBoard()).toContain(w.proto.id)
+    const a = w.looks.get(w.proto.id).looks[0]
+    const built = (await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })) as { threadId: string }
+    await w.svc.tellChildren()
+    expect(onBoard()).toEqual([w.proto.id, built.threadId])
+    // The batch's archive takes it there, its reply lost; he restores it before any read, then archives it by hand:
+    // the batch's archive is over, and his own is his.
+    w.link.loseReplyTo = 'thread.archive'
+    await w.agents.batchAction('m', 'archive', [w.farId], { atRest: true })
+    expect(w.registry.get(w.proto.id)!.archived).toBe(true)
+    expect(onBoard()).toContain(w.proto.id)
+    await archive(false)
+    await archive(true)
+    await w.agents.refreshBatch('m')
+    expect(onBoard()).toContain(w.proto.id)
+  })
+
+  it('a pick from a far prototype Archive done took joins its batch, off the board; with the batch gone the build stays its host\'s own', async () => {
+    const w = await far()
+    for (const title of ['Head', 'Feed']) await w.looks.pin(w.registry.get(w.proto.id)!, { title, note: 'n', url: `http://localhost:5199/${title}` })
+    w.set({ status: 'idle' })
+    const [a, b] = w.looks.get(w.proto.id).looks
+    const first = (await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })) as { threadId: string }
+    await w.agents.refreshBatch('m')
+    await w.engine.archive('m', 'done')
+    expect(w.registry.get(w.proto.id)!.archived).toBe(true)
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toEqual([first.threadId])
+    // Later, from the Prototypes page, he builds the other look of the archived prototype.
+    const second = (await w.looks.build(w.registry.get(w.proto.id)!, { look: b.id, rev: b.rev }, { kind: 'owner' })) as { threadId: string }
+    await w.svc.tellChildren()
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toEqual([first.threadId, second.threadId])
+    expect(() => w.agents.status(MAC, { from: MAC, sessionId: second.threadId, masterId: 'm', title: 'Build Feed', kind: 'thread-status', text: 'Started', at: 1 })).not.toThrow()
+    expect(w.agents.landing(MAC, { from: MAC, sessionId: second.threadId, masterId: 'm', phase: 'ask', branch: 'build-feed', target: 'master', subjects: ['Feed'] })).toEqual({ hold: false })
+    // The prototype stays off the board.
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).not.toContain(w.proto.id)
+    // The master is archived: its batch is gone, so a build after that is its host's own.
+    ;(w.agents as unknown as { deps: { sessions: { get(id: string): unknown } } }).deps.sessions.get = (id) => (id === 'm' ? { id: 'm', archived: true } : null)
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Two modes', note: 'n', url: 'http://localhost:5199/c' })
+    const c = w.looks.get(w.proto.id).looks[2]
+    const third = (await w.looks.build(w.registry.get(w.proto.id)!, { look: c.id, rev: c.rev }, { kind: 'owner' })) as { threadId: string }
+    await w.svc.tellChildren()
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).not.toContain(third.threadId)
+    expect(w.settings.get(`${OWNER_PREFIX}${third.threadId}`)).toBeUndefined()
+    // Its membership went with the owner mark: no master that runs no batch holds its landing (I R4-S1).
+    expect(w.registry.get(third.threadId)!.masterId ?? null).toBeNull()
+    // Unpinned, not archived: the same answer, though the saved id still names an unarchived thread.
+    ;(w.agents as unknown as { deps: { sessions: { get(id: string): unknown } } }).deps.sessions.get = (id) => (id === 'm' ? { id: 'm', archived: false, isMaster: false } : null)
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Three', note: 'n', url: 'http://localhost:5199/d' })
+    const d = w.looks.get(w.proto.id).looks[3]
+    const fourth = (await w.looks.build(w.registry.get(w.proto.id)!, { look: d.id, rev: d.rev }, { kind: 'owner' })) as { threadId: string }
+    await w.svc.tellChildren()
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).not.toContain(fourth.threadId)
+    expect(w.settings.get(`${OWNER_PREFIX}${fourth.threadId}`)).toBeUndefined()
+    expect(w.registry.get(fourth.threadId)!.masterId ?? null).toBeNull()
+  })
+
+  it("a far registration against a starter whose pointer survives its master's deletion is refused: a master deleted on its host is gone (I R5-S1)", async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/a' })
+    w.set({ status: 'idle' })
+    // He deletes the master on the box; deletion follows parentId, so the prototype's batch pointer there survives.
+    ;(w.agents as unknown as { deps: { sessions: { get(id: string): unknown } } }).deps.sessions.get = () => null
+    const a = w.looks.get(w.proto.id).looks[0]
+    const built = (await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })) as { threadId: string }
+    await w.svc.tellChildren()
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).not.toContain(built.threadId)
+    // Its host takes back the owner mark and the membership: the build is its own, and lands on its own.
+    expect(w.settings.get(`${OWNER_PREFIX}${built.threadId}`)).toBeUndefined()
+    expect(w.registry.get(built.threadId)!.masterId ?? null).toBeNull()
+  })
+})
+
+describe('CrossHostThreads: the builds a host owes its owner word of', () => {
+  it('a second build whose debt is written while the first registration is out is told too, with no failure to wait for (I R4-S2)', async () => {
+    const { svc, registry, settings } = service()
+    const proto = await registry.create({ threadType: 'prototype', provider: 'claude', cwd: '/Users/landon/IdeaProjects/temp-code', title: 'Menu looks' })
+    settings.set(`${OWNER_PREFIX}${proto.id}`, BOX)
+    const build = async (title: string): Promise<string> => {
+      const made = await registry.create({ threadType: 'implementation', provider: 'claude', cwd: '/Users/landon/IdeaProjects/temp-code', title })
+      registry.sessions.set(made.id, { ...registry.get(made.id)!, masterId: 'm' })
+      return made.id
+    }
+    const first = await build('Build Head')
+    const second = await build('Build Rail')
+    const told: string[] = []
+    let answer!: () => void
+    const held = new Promise<void>((r) => (answer = r))
+    ;(svc as unknown as { reportTo: (o: string, m: string, p: { sessionId: string }) => Promise<unknown> }).reportTo = async (_o, method, p) => {
+      if (method !== 'crossHost.child') return {}
+      told.push(p.sessionId)
+      if (told.length === 1) await held
+      return { known: true }
+    }
+    svc.carryOwner(proto.id, first)
+    await new Promise((r) => setTimeout(r, 0))
+    // His second pick, while the first registration still waits for its answer: it joins the run in flight.
+    svc.carryOwner(proto.id, second)
+    answer()
+    await svc.tellChildren()
+    expect(told).toEqual([first, second])
+    expect(settings.get('crossHost.childrenOwed') ?? null).toBeNull()
+  })
+
+  /** A disk whose next write (or clearing) of `stopAt` never lands: the host stops there. */
+  class StopsAt extends Map<string, string> {
+    stopAt: string | null = null
+    private stop(k: string): void {
+      if (k !== this.stopAt) return
+      this.stopAt = null
+      throw new Error('the host stopped')
+    }
+    override set(k: string, v: string): this {
+      this.stop(k)
+      return super.set(k, v)
+    }
+    override delete(k: string): boolean {
+      this.stop(k)
+      return super.delete(k)
+    }
+  }
+  const OWED = 'crossHost.childrenOwed'
+  /** A host on this disk with these rows: what it tells the owner, and the owner's one answer. */
+  function boot(settings: Map<string, string>, rows: Map<string, SessionMeta> | undefined, answer: { known: boolean } | 'down') {
+    const told: string[] = []
+    const host = service({
+      settings,
+      ...(rows ? { rows } : {}),
+      link: async (method, p) => {
+        if (method !== 'crossHost.child') return { ok: true }
+        if (answer === 'down') throw new Error('the link is down')
+        told.push((p as { sessionId: string }).sessionId)
+        return answer
+      }
+    })
+    const reg = host.registry as unknown as { leaveBatch(id: string, masterId: string): void; stopAtLeave: boolean }
+    reg.stopAtLeave = false
+    reg.leaveBatch = (id, masterId) => {
+      if (reg.stopAtLeave) {
+        reg.stopAtLeave = false
+        throw new Error('the host stopped')
+      }
+      if (host.registry.sessions.get(id)?.masterId === masterId) host.registry.sessions.set(id, { ...host.registry.sessions.get(id)!, masterId: null })
+    }
+    return { ...host, told, reg }
+  }
+  async function aBuild(host: ReturnType<typeof boot>, settings: Map<string, string>) {
+    const proto = await host.registry.create({ threadType: 'prototype', provider: 'claude', cwd: '/Users/landon/IdeaProjects/temp-code', title: 'Menu looks' })
+    settings.set(`${OWNER_PREFIX}${proto.id}`, BOX)
+    const made = await host.registry.create({ threadType: 'implementation', provider: 'claude', cwd: '/Users/landon/IdeaProjects/temp-code', title: 'Build Head' })
+    host.registry.sessions.set(made.id, { ...host.registry.get(made.id)!, masterId: 'm' })
+    return { protoId: proto.id, buildId: made.id }
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+
+  it('a host that stops between a build’s owner mark and its word owed gives it, once recovered, both: never an owner with no word (I R5-S3)', async () => {
+    for (const at of ['owed', 'owner'] as const) {
+      const settings = new StopsAt()
+      const first = boot(settings, undefined, 'down')
+      const { protoId, buildId } = await aBuild(first, settings)
+      settings.stopAt = at === 'owed' ? OWED : `${OWNER_PREFIX}${buildId}`
+      expect(() => first.svc.carryOwner(protoId, buildId)).toThrow('the host stopped')
+      first.svc.close()
+      // The next boot recovers the build's first message, which hands it its owner again (looks.ts adoptBuild).
+      const again = boot(settings, first.registry.sessions, { known: true })
+      again.svc.carryOwner(protoId, buildId)
+      await again.svc.tellChildren()
+      await settle()
+      expect(settings.get(`${OWNER_PREFIX}${buildId}`), at).toBe(BOX)
+      expect(again.told, at).toEqual([buildId])
+      expect(settings.has(OWED), at).toBe(false)
+      again.svc.close()
+    }
+  })
+
+  it('a host that stops while a build leaves a batch that is gone finishes at the retry: no build keeps its master once its owner mark is off (I R5-S3)', async () => {
+    for (const at of ['leave', 'owner', 'owed'] as const) {
+      const settings = new StopsAt()
+      const first = boot(settings, undefined, 'down')
+      const { protoId, buildId } = await aBuild(first, settings)
+      first.svc.carryOwner(protoId, buildId)
+      await first.svc.tellChildren()
+      first.svc.close()
+      expect(settings.has(OWED), at).toBe(true)
+      // The master is gone once the link is up: the owner answers known: false, and the host stops part way.
+      const rows = first.registry.sessions
+      const second = boot(settings, rows, { known: false })
+      if (at === 'leave') second.reg.stopAtLeave = true
+      else settings.stopAt = at === 'owner' ? `${OWNER_PREFIX}${buildId}` : OWED
+      await settle()
+      await second.svc.tellChildren()
+      second.svc.close()
+      const again = boot(settings, second.registry.sessions, { known: false })
+      await settle()
+      await again.svc.tellChildren()
+      expect(again.registry.get(buildId)?.masterId ?? null, at).toBeNull()
+      expect(settings.has(`${OWNER_PREFIX}${buildId}`), at).toBe(false)
+      expect(settings.has(OWED), at).toBe(false)
+      again.svc.close()
+    }
   })
 })

@@ -172,7 +172,9 @@ export type FixtureView = { lines?: boolean; earlier?: boolean; more?: boolean; 
 
 const threadOf = (row: FixtureRow): FixtureThread => {
   const wait = waitOf(row.meta, row.digest.wait);
-  const group = boardGroupOf(row.meta, { wait: wait?.kind ?? null, blocked: !!row.blocked });
+  // A subagent that waits on him puts the row under Needs you, as the board's layout does (R1-O6).
+  const asks = !!row.agents && (row.agents.lines.some((l) => l.state === "waiting") || row.agents.moreWaiting > 0);
+  const group = boardGroupOf(row.meta, { wait: wait?.kind ?? null, blocked: !!row.blocked, asks });
   return { key: row.meta.id, id: row.meta.id, group, wait: wait?.kind ?? null, at: group === "landed" ? (row.digest.since ?? row.meta.updatedAt) : (row.digest.since ?? 0), ...(row.digest.eta ? { timed: true } : {}), row };
 };
 

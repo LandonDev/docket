@@ -28,6 +28,8 @@ export type MovableThread = {
   /** Unsent: a draft the server has not created (it switches host, no move). */
   draft?: boolean;
   queued?: number;
+  /** A prototype that has pinned looks: they are a row and pictures of its host, and no move carries them. */
+  looksPinned?: boolean;
 };
 
 const AT_REST = new Set(["idle", "error", "done"]);
@@ -38,6 +40,7 @@ export function threadBlocker(t: MovableThread): string | null {
   if (t.status === "paused" || t.treeHasPaused) return "the thread is paused; stop it first";
   if (t.busy || t.treeHasLiveWork || (t.status && !AT_REST.has(t.status))) return "the thread is working; stop it or wait for it to finish";
   if (t.queued) return "the thread has queued messages";
+  if (t.looksPinned) return "its looks stay on the computer that pinned them";
   return null;
 }
 

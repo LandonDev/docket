@@ -45,6 +45,18 @@ describe("foldEvent", () => {
     expect(folded.blocks.filter((b) => b.role === "user").map((b) => b.wroteBy)).toEqual(["person", "person", undefined, "thread", "thread", "thread"]);
   });
 
+  it("a user row draws as a forward by the host's mark; a new plain row says false and never does; one from before the mark may by its shape (R1-S18, R2-S11)", () => {
+    const folded = foldAll(
+      rows([
+        { type: "user-text", text: "sent on", by: { kind: "owner" }, forward: true },
+        { type: "user-text", text: "pasted", by: { kind: "owner" }, forward: false },
+        { type: "user-text", text: "from before", by: { kind: "owner" } },
+      ]),
+      CWD,
+    );
+    expect(folded.blocks.filter((b) => b.role === "user").map((b) => b.forward)).toEqual([true, undefined, true]);
+  });
+
   it("a streamed reply takes the seq of its final row, as one read from the log has it", () => {
     const opened = foldAll(rows([{ type: "user-text", text: "go" }]), CWD);
     // Deltas are broadcast only; the final row is the one in the log.
@@ -398,6 +410,16 @@ describe("foldEvent", () => {
     expect(s.blocks[0].question?.answers).toEqual([["A"]]);
     expect(s.blocks[0].question?.via).toBeUndefined();
     expect(s.blocks[0].tool?.status).toBe("completed");
+  });
+
+  it("a question his Stop ended with no resolved row is dismissed with its turn: its card offers no answer (C R6-S1)", () => {
+    const q: AgentEvent = { type: "question-request", requestId: "q1", questions: [{ question: "Which?", options: [{ label: "A" }] }] };
+    const s = foldAll(rows([q, { type: "status", status: "idle" }]), CWD);
+    expect(s.blocks[0].question?.answers).toBeNull();
+    expect(s.blocks[0].tool?.status).toBe("cancelled");
+    // A question still open across a restart is not touched: the thread still waits on it.
+    const open = foldAll(rows([q, { type: "status", status: "waiting" }]), CWD);
+    expect(open.blocks[0].question?.answers).toBeUndefined();
   });
 
   it("a question he answered by sending a message keeps the mark", () => {

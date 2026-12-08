@@ -221,11 +221,13 @@ struct LookPress: View {
     let look: Look
     var fill = false
     @State private var asking = false
+    /// The picture on screen when he pressed: the confirm builds that one, never one pinned over it while it was open.
+    @State private var seen: String?
     @State private var building = false
     @State private var failure: String?
 
     var body: some View {
-        let press = LookRules.press(doc, look)
+        let press = LookRules.press(doc, look) { id in client.session(id).map { !$0.archived } ?? false }
         Group {
             switch press {
             case .open(let threadId):
@@ -234,6 +236,7 @@ struct LookPress: View {
                 }
             case .build:
                 Button {
+                    seen = look.rev
                     asking = true
                 } label: {
                     if building {
@@ -250,7 +253,10 @@ struct LookPress: View {
         .accessibilityIdentifier("look-press-\(look.id)")
         // The proof's `TC_TEST_OPEN=build`: the first Build this asks (TestHooks.swift); nil in a Release build.
         .onAppear {
-            if TestHooks.open == "build", press == .build, TestHooks.once("look-build") { asking = true }
+            if TestHooks.open == "build", press == .build, TestHooks.once("look-build") {
+                seen = look.rev
+                asking = true
+            }
         }
         .alert(LookRules.buildQuestion(look), isPresented: $asking) {
             Button("Build") { build() }
@@ -264,16 +270,23 @@ struct LookPress: View {
     }
 
     private func build() {
+        // The picture was pinned over while he confirmed: nothing starts, and he is told to look again.
+        if let changed = LookRules.changed(seen: seen, look) {
+            failure = changed
+            return
+        }
         building = true
         Task {
             defer { building = false }
             do {
                 // The answer's thread is the pick's: the press turns to Open build with the looks push.
-                _ = try await client.buildLook(doc.sessionId, lookId: look.id)
-                _ = await client.loadLooks(doc.sessionId)
+                _ = try await client.buildLook(doc.sessionId, lookId: look.id, rev: seen)
             } catch {
+                // The host's refusal says why (a look pinned again since he saw it among them); the looks read
+                // again put the picture as it stands before him.
                 failure = ActionError.wrap(error).message
             }
+            _ = await client.loadLooks(doc.sessionId)
         }
     }
 }

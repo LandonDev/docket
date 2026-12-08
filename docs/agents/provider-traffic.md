@@ -488,37 +488,231 @@ routed to (aliax-core's `forward`). Two listeners:
   `harness_crashed`, a transient or unnamed rate limit). `stopWhyOf` is the
   list; `unknown`, `turn_ended`, a dead sign-in and the context kinds are
   never resumed. The window is the harness's, else the one the gateway
-  classified from the 429 it saw (`GatewayRefusal.limit`). Every 30 s, and
+  classified from the 429 it saw (`GatewayRefusal.limit`); a text limit's
+  failover charges the account the refusal was classified on (the
+  gateway's, when it saw it), the row's only as the fallback, so one
+  refusal charges one account. A harness that dies in an open turn with no
+  error (found by the liveness sweep) is written as a `harness_crashed`
+  cut, never under his Stop nor over a failure already on file; a row
+  still `running` over a failure the resumer owns is settled idle at boot
+  (`resetStaleStatuses`). A thread `stopped` by the sweep is at rest: its
+  continue boots a fresh harness. Every 30 s, and
   at once when the accounts' room moves (`refreshAccounts`), a limited turn
   settles or a cap hold lifts, `decideResume` judges each stop:
-  - a `limit` continues the moment the thread's model has room, on its own
-    account or another (`hasRoom`, `roomElsewhere`; where the picture
-    cannot say, a switch of account the failover made counts as room; the
-    thread takes the best account first,
-    as Route automatically does; a Muse or Antigravity thread counts its
-    own account alone); a `cut` continues on a clock, 30 s, then 2 min, then 10 min
-    after the stop, and never before the account's cooldown lifts. A
-    limit's second and third resumes of a night wait out the same clock.
+  - a `limit` continues once the thread's model has **room the host can
+    vouch for** (`AccountsService.roomRead`): the account the next turn
+    will spend from (the fresh pick, as Route automatically makes it;
+    Muse, which no gateway moves, opens the route's own account, so a
+    pinned Muse thread waits for its pin, and its row stays on it) must
+    show room by a read
+    from the provider made after the stop and after the reset of every full
+    window that only the clock lifted, for every window the model needs and
+    the very one that stopped it (credits for a quota stop: only an answer
+    that names the balance reads it, and an answer about other windows
+    neither reads it nor retires its refusal; no usage endpoint reports a
+    balance, so a credit stop can never be vouched for and is given up at
+    once as `blind`, below) (`HeadroomStore.readOf`: any host's newest
+    whole poll answer, or a fresh sample of that window, a live sign-in's
+    read with no vault included; Muse's come only from a running Muse session's own
+    `usage/changed`). **The account checked is the account charged.** When
+    the best pick is unread since the stop but a lower account with room
+    was read since, the resume takes that one (`vouchedAccount`). It holds
+    the route it vouched for, the account and its vault service as one
+    value (`HeldRoute`, so a Meta key stays among the Meta keys, a pin's
+    too), with `holdRoute` from the spawn until the turn
+    it starts settles (`heldRoutes`): the spawn takes it, and the gateway,
+    which asks the app before every request of a thread
+    (`AccountsService.substitute`, with the thread), is answered that
+    account every time, even when its own route for the thread is the
+    same, and makes it the request's pin, so every request of the turn
+    goes out under it. That is the request's one account decision until
+    the provider itself refuses it: the gateway's check of its own cached
+    report before sending does not see one for the chosen account, so an
+    older copy that still has it full cannot pick another. The last check
+    before a resume's or a press's nudge (`routeStill`) is of that held
+    account itself (`holdOpen`), for Resume all as for Resume as Opus: if
+    it no longer qualifies, nothing is sent and the stop stays. A pin is
+    treated as any account: the held account wins over the pin the URL
+    names, open or not, and over a route the gateway kept for the thread.
+    The gateway's own process asks main only about the threads on the held
+    list, on the held service (`heldThreads`). The list is never part of
+    the accounts snapshot an update replaces: it goes with the out marks,
+    read right before each post, a child's start included. The gateway
+    sends the account of every scoped answer but a 401, and nothing before
+    a request is answered; the registry, which owns the row, compares it
+    with the row (`setAccount`). Once the harness takes the nudge, the
+    held account is the turn's first request's whatever the picture says of
+    it before that request goes (`freezeHold`): only the provider's own
+    refusal moves it. After that request the hold ends the first time its
+    account is refused, or the picture has it out or full: the gateway's
+    usual pick, with its forced poll, then moves the turn on (`pickNext`),
+    and no try is spent on it. The strip's presses hold it the same way. A failed,
+    empty or throttled poll, an old report under the cap, a missing report
+    and a bare clock crossing are unknown, and unknown waits: the host then
+    asks for that read itself (that one account polled, which keeps to its
+    own Retry-After, then a rebuild; never the sweep, which one account's
+    429 cuts off), at most once per
+    10 minutes per account however many stops wait on it (`READ_ASK_MS`),
+    and so does a stop whose account holds a full window with no reset.
+    **On a standby** (Aliax owns the gateway) this is weaker, and the app
+    cannot make it more: the pinned aliax-core forwards a forced read as
+    the whole service's sweep to Aliax (`forwardedUsage`: the service
+    alone, the account dropped), so one account's 429 can still cut the
+    read off, and the answer comes back as cached reports that fire no
+    `onUsageAnswer` here, so it files no evidence. The host asks one such
+    read per service per 10 minutes, not one per waiting account; a stop on
+    a standby resumes only on evidence from this host's own gateway traffic
+    or a peer. To close it the package must forward the account (a
+    single-account `usageOf` on the owner, keeping that account's own
+    Retry-After) and return whether the answer was a fresh, whole read, so
+    the standby can file it.
+    Muse is the one exception: nobody can ask it, and a stop on its login
+    leaves no session running to report, so the passing of the reset its
+    own refusal named vouches for it (a wrong guess costs one try, and the
+    next refusal files the window again). A Muse stop no login it could use
+    has a way back for (a known reset, room now, or a session of its own
+    running on it; a pin counts its one login, an unpinned thread every
+    login), and every credit stop, can never be vouched for: the host gives
+    it up at once (`blind`), its row says
+    "Nothing can tell this computer when the usage is back, so it waits
+    for you: Continue goes on", and the strip counts it stopped for him. The
+    same verdict feeds the strip's `room` and both presses, and is asked
+    again right before a resume delivers, on the route the nudge will take
+    (the row's account while it has room, `roomRead`'s `sticky`); a cut turn
+    keeps to its clock alone. A `cut`
+    continues on a clock, 1 min, then 10 min, then an hour after the stop
+    (`CUT_BACKOFF_MS`, so a link down for a quarter of an hour does not
+    spend the night's three), and never before the account's cooldown
+    lifts. A limit's second and third resumes of a night wait 2 min, then
+    10 min (`RESUME_BACKOFF_MS`). Each wait runs from the stop or from the
+    last counted try (`limit_stops.tried_at`, written in the same
+    transaction that charges the try, so a restart before the try ends
+    still waits from it), whichever is later, so a host that wakes late
+    still spaces the rest;
+    the 24-hour limit runs from the stop. His Stop while a driver prepares
+    the nudge wins in each harness: Claude (its skills reload, slash
+    expansion), Codex (its first-turn wait for its servers) and Muse (its
+    skill lookup) ask `SendOpts.still` right before they hand the input
+    off. A Codex host send waits for the app-server to take the turn: a
+    start it refuses is no delivery, so the reports stay parked and the try
+    counts as not gone in.
+    **Why the box's reads ran hours old** (8 of 14 accounts 1.5 to 5.4
+    hours old on 2026-12-06), by the code; which of these hit that day the
+    records do not prove. A read is skipped or ages without an error in
+    several places: the poll runs only while Aliax does not own the gateway,
+    and behind a quiet loop (`whenLoopIdle`), so a busy host defers it;
+    aliax-core's sweep reads one account at a time, and once one answers
+    429 with a Retry-After the rest of that sweep serve their cache; a poll
+    that fails any other way keeps the last windows and dates the cache
+    now, so it is not tried again for a TTL and fires no sample; a one-year
+    token the usage endpoint refuses by scope reads no windows at all, so
+    such an account's windows come only from its own traffic's headers and
+    from peers; and the reset timer (`armReset`) arms only for a full window
+    with a known reset. The vouched room reads past all of it: it does not
+    trust a read's age but asks for its own read of the very account it
+    waits on (that account alone, past a sweep another account's 429 cut
+    off), takes any host's answer, and an ask nothing answers leaves
+    the stop waiting (the strip offers no press), never resuming it on the
+    old figure. Sol's round-1 lead was right and Opus's was not: a reset
+    the clock alone passed counted as room (sessions-limit-vouch.test.ts
+    fails on the code before the fix).
+  - **An Antigravity thread counts its own account alone.** No gateway
+    moves its request, so its own row's room is the whole answer, read
+    from agy's own usage and never vouched as above; its Google account
+    moves only by his pick, or by "Switch Google accounts when Antigravity
+    runs out" for an unpinned thread (antigravity.md "Holding and switching").
   - **Fable falls back to Opus 5.5.** A `limit` stop of a `claude-fable-*`
     thread with no room, on a computer whose fallback switch is on, while
     Opus 5.5 has room on some account: the thread's model becomes
-    `claude-opus-5-5` at the effort and context it had, and it continues;
+    `claude-opus-5-5` at the effort and context it had once its nudge is in, and it continues;
     its one notice row says "Resumed on Opus 5.5 after Fable ran out, 1 of
     3 in 12 hours". It stays on Opus: nothing moves it back when Fable returns. The fallback has its
     own switch and goes with the resume switch off; it counts against the
-    same cap.
-  - **Three host resumes a night for each root tree** (`RESUME_CAP`, a
+    same cap. It is held to the press's standard (`resumeStops`): the
+    same per-thread claim (`holdingNudge`); the model it had, the switch
+    and room read again right before the row changes and before the nudge
+    (Opus 5.5 still with room, Fable still without). The move belongs to
+    the nudge: the Opus harness boots for that one send (`continueRun`'s
+    `model`, a spawn override in `handleFor`), and the row says Opus 5.5
+    only in the step that marks the nudge in. A nudge that never goes in
+    leaves the row as it was, Fable with its stop on its owner's books: a
+    failed Opus boot writes nothing to the row, and there is nothing to undo,
+    live or at boot. His word while that harness boots or the nudge
+    prepares, naming no model, takes its model while the nudge's claim
+    stands (`lent`), so Opus stays his turn's; that model and his row reach
+    disk in one step. Any other turn that finds a boot in flight on another
+    model than its own puts it down and boots its own; a host nudge never
+    puts a boot down, it joins it and stands down if the model is not its own,
+    and it yields to a harness of another model already up or booting before
+    it lends its model to anyone. A host send says running only
+    once its text is in (`SendOpts.still`), so a stand-down leaves the row
+    as it was. Pause and Resume read one record per paused row
+    (`pause_records`), written once: cut, the row was live; or not, it stood
+    for its tree (a root at rest, or a tree whose only work is a host nudge
+    on its way), with the status the Pause found. A second Pause on a
+    paused row changes nothing, a restart keeps the record, and his Resume
+    sends `<continue-paused-run>` only to a cut row; any other goes back as
+    the Pause found it, with nothing sent, its stop to its path by room. A
+    Resume reads every thread's halt count once, as he presses (Resume all,
+    a master's and its batch's): his Pause or Stop since then ends it for
+    every row it has not reached, and a master's cascade goes on only if
+    the master's own Resume did. A thread whose continue is in flight is
+    busy: the scheduler never reclaims its harness (`reclaimIdle`), and its
+    tree counts it as live work (`treeHasLiveWork`, pushed as the continue
+    takes the thread and lets it go), so every Pause all, row menu and count
+    takes it; a subagent's menu reads its root's published flags
+    (`treeFactsOf`), never its own copy, which can be a push behind. A failed
+    Opus boot writes nothing to the row unless his word took its model; then it
+    says why as any boot does, the row goes back to the model it had and
+    his message waits in the queue. On the host's own path the night's
+    give-up adds, as its own sentence, why the last try's Opus boot failed (`bootRefusals`, cleared as each try is charged and when its boot comes up; kept for
+    this host's life, so a restart before the give-up loses it, and a send
+    the harness refused is not one). What a pause held goes at his Resume and
+    at his Stop's own entries (`releaseHeld` from `resumeTree`, `stopRun`,
+    `stopSubtree`; never from the teardown Archive and Delete share): each row of the tree at rest (idle, watching, error,
+    stopped) and unpaused lets its queue go, as a stopped turn's queued
+    words do; a row the scheduler holds (`queued`: the running cap,
+    `after`) is never one of them. The row's "Resumed" notice is written only
+    once the harness accepted the nudge. His Stop while a driver prepares
+    the nudge (Claude's skills reload, slash expansion) wins: the host's
+    own sends carry their check to the driver's point of enqueue
+    (`SendOpts.still`), and one that stands down sends nothing
+    (`SendStoodDown`). Each thread of a tree is nudged
+    with its own reason: a cut sibling never hears it moved to Opus.
+  - **Three host resumes a night for each thread** (`RESUME_CAP`, a
     rolling 12 hours, `limit_resumes`), whatever made them: a reset, a
-    switch of account, a cut turn, the fallback. The fourth is refused: the
+    switch of account, a cut turn, the fallback. A resume claims its root,
+    for order, and is charged to each thread it tried (`session_id`), so a
+    child that spent three leaves a sibling its own; a row from before
+    tries were per thread counts for every thread of its root. The fourth is refused: the
     failure's `resume` reads `spent`, one notice row says "Stopped again
     after 3 resumes in 12 hours, waiting for you", and the parent or master
-    gets the report the host had held back. His own message into the tree,
-    or his Continue, starts the count over (`heard`).
+    gets the report the host had held back, worded by what happened
+    (`gaveUpReport`, from the stamp's `why` and `sent`: why it gave up, the
+    tries, and "resumed" only of a nudge the harness took,
+    `limit_resumes.sent`; never a day's wait for a stop given up at once). **His word starts
+    the count over** (`heard`, `limit_heard`): his message that the host
+    took (not one `turnRefusalOf` or the thread's fence refused:
+    `runSettingsRefusal` is asked first), or his own Continue or strip
+    press, restarts the night for the thread he wrote to or pressed and
+    every thread under it, never for a sibling; a stop of theirs the host
+    had given up on is owed again. The count for a thread is its own tries
+    since the later of twelve hours ago and his last word to it or a thread
+    above it (a subagent started after that word shares it). Why not a hard cap: the rule is per night, and his
+    message means the night as the rule means it (he is away, the threads
+    are on their own) is over; a thread he touched at 11 PM that hits a
+    limit at 2 AM would otherwise sit all night. His accepted message also
+    makes that thread's stop his, so a host resume claimed before it sends
+    nothing after it.
   - never: a thread he stopped or a tree he paused (`halted`, from
     `interrupt`, `stopTree` and `pauseTree`: the row stays, marked his,
     while the failure shows, so the reports parked for it wait for his own
     message and neither a later report, room coming back nor a restart
-    wakes it), an archived one, one whose
+    wakes it; a pause's mark is its own, with what it found (`told` 3, 4,
+    5: owed, given up, owed nothing), and his Resume of the tree puts back
+    just that, `unpaused`: owed again, given up as before with nothing told
+    twice, or told to its parent once only where the pause held the report
+    back; a Stop after the pause keeps it his), a thread frozen for a move to another host, an archived one, one whose
     turn went on or that anyone continued (the failure no longer shows), a
     stop older than 24 hours ("Stopped more than a day ago, waiting for
     you"), a limit on a provider with no accounts on file, and anything
@@ -542,8 +736,9 @@ routed to (aliax-core's `forward`). Two listeners:
   that did not fail; a resumed subagent's settle wakes its parent as any
   settle does). Trees resume three at a time with half a second between
   (`RESUME_WIDTH`, `RESUME_GAP_MS`). Each resume writes one notice row
-  (`kind: 'limit'`, the words `resumedWords`): "Resumed after a usage
-  limit, 2 of 3 in 12 hours", or "after a dropped turn".
+  (`kind: 'limit'`, the words `resumedWords`), written once its harness
+  accepted the nudge: "Resumed after a usage limit, 2 of 3 in 12 hours",
+  or "after a dropped turn".
   **No wake storm.** Reports and batch wakes for a thread the host owes a
   resume stay parked (`holds`, read by `drainReports`) and ride in the one
   continue, so a master whose model was out wakes once with all of them.
@@ -551,8 +746,10 @@ routed to (aliax-core's `forward`). Two listeners:
   which carries them. Parked reports are on disk (`parked_reports`) from
   the moment they park until the send that carries them is out (a send
   claims them, `claimedReports`, and `sentReports` takes off the disk the
-  ones that send carried once the harness has the message; a send that
-  fails puts its own back), so
+  ones that send carried once the harness has the message, even when the
+  registry closes meanwhile; a send that fails puts its own back; a report
+  drain reads his Stop, a pause and the holds again after each wait, before
+  the boot and at both sends, and puts back what it took), so
   a restart loses none, however long his message waits for a harness; both resume
   tables are too, and at boot the cap holds are rebuilt from them. Reports
   carried over for a thread at rest that nothing holds go in at boot;
@@ -566,19 +763,60 @@ routed to (aliax-core's `forward`). Two listeners:
   watching master gets one nudge, under the cap, not one per restart.
   **A child the host will resume wakes no one.** `notifyParentOfSettle`
   sends no report, `wait_for_agent` adds a note to leave it, a batch does
-  not tell its master of the block (`resumesItself`), and a far owner gets
-  no `crossHost.settled`, until the host gives up or the switch goes off
-  (`onResumeEnded`); a settle report now names a failed turn's summary.
+  not tell its master of the block (`resumesItself`; for a far thread, the
+  `resumes` its own host's read carries, `stateOf` in
+  remote/crossHostThreads.ts, which the owner's batch also counts as not
+  done), and a far owner gets no `crossHost.settled`, until the host gives
+  up or the switch goes off (`onResumeEnded`): then it is told, a watching
+  child too, and a give-up made at the failure itself (its night already
+  spent, `ResumerHost.ended`), as a give-up (`gaveUp` on
+  `crossHost.settled`: a stable stop id, the failure's summary, the tries,
+  why, how many went in; for a Work thread a code thread started across a
+  link, its status alone, the failure's words left out as its reply is),
+  which is the one settle for its stop, before its owner takes it and
+  after (`crossHost.gaveUpSent`: no plain settle follows for that stop);
+  the owner applies it before it answers (the record no longer `resumes`)
+  and tells the parent each stop's give-up once, by its stop id, even when
+  a newer read already holds the state, as long as that read is of the
+  same stop (a full read names the stop it is on, `CrossHostThreadState.stop`,
+  null for none; a give-up about a stop the thread has left is over); the
+  word is kept on disk (`crossHost.gaveUp.<id>`) and tried again every
+  30 s until the owner has it, dropped when a newer stop replaced it or
+  the thread is owed a resume again, and not tried again when the owner
+  can never take it (no such method there, a host no longer linked); a
+  settle report now names a failed turn's summary. A far host out of reach
+  is said to the master whatever its last read claimed.
+  **A move takes the stop with it** (limitMove.ts, a move module): the
+  stop, the tree's tries of the night and his last word ride to the
+  destination, and the source keeps none. **The stop lands his**: across a
+  move the host cannot see his Stop through to the thread's new home (a
+  Stop pressed on the old host's view, a one-way pull, an older receiver),
+  so the destination never resumes a moved thread by itself; its row says
+  "Moved here while stopped, so it is not resumed by itself: Continue goes
+  on". A host that cannot keep them refuses the
+  move by name ("this host cannot take the thread's usage-limit rows").
+  The move's freeze and the resumer's claim exclude each other: a frozen
+  thread is claimed by no resume, and a move waits while a resume or any
+  continue holds the thread (`moveBlocker`). His Stop or Pause during the
+  transfer is never refused: the mover notes his halts when the thread is
+  frozen, before anything is copied (`haltCount`), and looks again before
+  the source becomes a tombstone; if he stopped or paused it meanwhile,
+  nothing is released there and the thread stays here as he left it ("it
+  was stopped while it moved, so it stays here, stopped"). A Stop that
+  reaches the source once it is a tombstone is answered and sends nothing
+  on: the landing is his anyway. (Round 3 forwarded it; a resent Stop could
+  land on his later turn there and lost a subtree's scope, so that path is
+  gone.)
   **The meta says it.** `SessionMeta.failure.limit` is `{ window?,
   resetsAt }` (`AccountsService.opensAt`: the soonest moment an account has
   every window the model needs back, and its cooldown over; the strip's
   `asOf`, `room` and `fallback` are in "The limits strip" below) and
   `failure.resume` is `{ made, state: 'owed' | 'spent' }`;
   `limitStopsOf(sessions)` groups stopped threads by what is out, with the
-  soonest reset and the accounts, and `limitStopWords` prints "Fable is out
-  until 3:10 PM, 3 threads stopped on it" (the reader's clock; the host
-  writes no clock time into a row). The board, the limits strip and the
-  timeline read stops through these.
+  soonest reset and the accounts; the strip and the board read stops
+  through it (`limitLinesOf`, the reader's clock; the host writes no clock
+  time into a row). A `quota` stop carries `limit` even with no window
+  and no reset known ("Usage is out").
   Settings → Threads has the two switches for each computer, both on by default:
   "Resume after a usage limit or a dropped turn" (under it "Up to 3 times
   in 12 hours") and "Switch to Opus 5.5 when Fable runs out" (`limits.settings`, `limits.settings.set`, admin;
@@ -591,7 +829,10 @@ routed to (aliax-core's `forward`). Two listeners:
   read is said with Retry.
   Tests: src/shared/limitResume.test.ts (the rule), limitResume.test.ts
   (the resumer on fake tables), sessions-limit-resume.test.ts and
-  sessions-limits.test.ts (the registry over a fake gateway). Proof:
+  sessions-limits.test.ts (the registry over a fake gateway),
+  sessions-limit-vouch.test.ts (room through the real account service and
+  headroom store), limitMove.test.ts (a move), and
+  remote/crossHostThreads.test.ts (the far read). Proof:
   `bun scripts/e2e-limit-resume.ts` after a build: an isolated instance,
   real Claude CLIs and a fake Anthropic; a session limit stops three
   threads, its reset passes, all three continue with no input, and the one
@@ -608,8 +849,9 @@ routed to (aliax-core's `forward`). Two listeners:
   still head over its block, the row's glyph and empty track, `StripHead`). `limitLinesOf(sessions, clock, now)`
   turns `limitStopsOf` groups into lines: a title, "Fable is out until
   3:10 PM" (a window goes by its usage: "5-hour usage is out", "Weekly
-  usage is out"; the reader's own clock, `resetClock` in lib/resetClock.ts:
-  the weekday past today), a detail, "3 threads stopped" while any thread
+  usage is out"; the reader's own zone on a 12-hour clock whatever the
+  locale's default, `resetClock` in lib/resetClock.ts: the weekday past
+  today), a detail, "3 threads stopped" while any thread
   waits for him, or "3 threads resume then" when the host owes every one a
   resume (`failure.resume.state === 'owed'`) at that one time ("resume
   when it is back" when their resets differ or none is known), and the
@@ -633,11 +875,150 @@ routed to (aliax-core's `forward`). Two listeners:
   per thread (`batchStops`: three stopped subagents of one thread are
   "Resumed 3"). The host judges again what the strip showed, since a press
   can be stale: a thread that is not stopped on a limit is refused, so is
+  a thread of a tree he paused, before its stop is taken or its count
+  touched. That is the one admission every host entry that sets a stopped
+  or failed thread going again passes (`restartRefusal`: the strip's two
+  presses, Failed's Continue and Continue all, the failure card's Retry, a
+  Resume of a stopped thread, singly or grouped), before anything hears,
+  halts, claims or counts; his Resume of the tree is its way on. Its second
+  half is one gate at the send: every send the host or the scheduler
+  starts that is not his own typed message (the boot nudge,
+  `<continue-run>`, `<host-restarted>`, an error continuation, the
+  lost-transcript replay, a queued boot resume, a queued kickoff) carries
+  `still` to its driver: the halt count taken at its admission, and the
+  tree's pause read live beside it, so a door that skips the admission
+  still sends nothing into a paused tree. The last check is at the
+  provider dispatch: each driver reads it once, after all its prep and
+  boot, immediately before its provider call (Claude's enqueue, Codex's
+  `turn/start`, Antigravity's `session/prompt`, Muse's `turn/start`), and
+  a stand-down opens no turn and says nothing running. After the dispatch
+  his Pause owns the turn through its interrupt, one whose start is still
+  in flight included: Codex keeps an interrupt that finds no turn id for
+  the pending start and sends it for that turn alone when `turn/started`
+  names it. Cursor reads it at its process spawn, and a queued `/compact`
+  on Codex carries it to `thread/compact/start`. The scheduler keeps one
+  durable record of what it owes each queued thread (`owed_starts`): the
+  owed start's kind (the brief, or the boot nudge with its restart time),
+  its exact input, and its state (waiting, picked; `stopped` when his Stop
+  is saved before it settles; `cancelled` with a row Remove from queue or
+  Archive took out, kept exact for his Restore). Dispatch is the flight's
+  state in memory, and the record goes in that same write (`dispatched` is
+  a value only older builds wrote). The record is never rebuilt from the
+  transcript, except once at boot for a row queued before records were
+  kept. While a start is owed (waiting or picked), every other input
+  waits behind it as a plain queued message, by one check at the top of
+  `sendTurn` and in `queueAdd`'s steer test (`owesStart`): his typed
+  words, a steer, a master's send, a forward, Send now. It has no row
+  until it goes. The words queued behind an owed start are saved on disk
+  under their own key (`saved_queues`, one row per thread, written by
+  `notifyQueue` alone and gone when the queue empties or the thread goes),
+  apart from the record, so no write of the record can drop them. Nothing
+  sends from or empties the queue but the owner's release after the start
+  goes out (Send now and the drain leave it alone; a /compact waits in it
+  with no compaction claimed). A message into a thread whose start was cancelled with its
+  row brings the record back first, as his Restore does, and waits behind
+  it. The one place that ends a start (`cancelledStart`) releases its
+  queue, whatever door the Stop came through (his Stop, a master's
+  interrupt_agent, whose words then say stopped, not archived): in order,
+  through admission, the first words carrying the first message's preamble
+  when the brief they replace never went. No queue sends for a thread whose
+  tree is archived or being archived or deleted. A message the thread
+  would refuse is refused at once behind an owed start, never queued. A
+  saved follow-up lives until its own handoff or his removal: the dispatch
+  ends the record, and the saved words stay until the last of them goes,
+  so a restart mid-turn (a boot at a full cap and a second restart
+  included) resumes the turn and then sends them once. The release
+  goes only to a settled row, one word per settle. A Stop that an Archive
+  or Delete sent is saved as a teardown's and never releases or promotes
+  the words behind it, live or at boot. A first brief his Stop dropped
+  leaves the first message's preamble owed to the first real turn after
+  it, a /compact ahead of it or not, on the thread's row (`owes_first`),
+  so a host move carries it. A restart while his Stop is saved finishes
+  the Stop and makes the head of the queue the start owed, the rest
+  behind it; a /compact made the start owed takes the one-compaction
+  claim at its send, as the queue's release does. A host move
+  declines a cancelled child that still holds queued words, and drops one
+  that holds none, moving its row archived and idle. Every
+  reader acts on that record alone. The scheduler sends it, never the last
+  transcript row, and a message that comes while it is owed waits behind
+  it as a follow-up. Its driver's last check that passes is the dispatch.
+  Two counters, no guess: his Pauses are counted apart from his halts
+  (which count his Stops and his Pauses alike), and an owed start his word
+  overtook acts on the counter that moved, never on a reading of the tree.
+  `startQueued` alone settles a start his Stop or his Pause overtook
+  before its dispatch, of either kind (the brief or the boot nudge): a
+  stand-down, a boot that fails after his word, or a driver setup that
+  fails before its last check (Antigravity's rejects a host send with no
+  turn opened, with the tagged `SendRefused`) all settle as his word. A
+  failure with no word of his keeps its reason on the row and ends the
+  record: one handler (`refusedOnRow`) writes a refused setup's reason and
+  then the status, for a kickoff, a restart resume and a host limit resume
+  on its own model (a nudge on another model leaves its stop showing, as
+  before); a failed boot keeps the one row `handleFor` writes, and a
+  refusal after his newer Stop, Pause or word is no longer the attempt's
+  to write. A host send whose harness exits during the driver's setup
+  returns unsent ("harness gone"), so its owner keeps what it owes. His
+  Restore of a row Remove from queue or Archive took out revives its
+  cancelled record exactly (`reviveOwed`): a brief with its send options
+  goes first, a boot nudge comes back as itself. The record goes in the
+  same write as the dispatch that passes the driver's last check, so a
+  restart never sends a dispatched start again; the boot ledger defers to
+  a thread the scheduler owes a start (`deferToOwedStart`), free slots or
+  not, and the record keeps its restart time. A thread with an owed start
+  in its tree does not move (`moveBlocker`). His Pause keeps
+  it owed (waiting again) and the row paused as a queued row (`{cut:
+  false, was: 'queued'}`), whatever its status said. His Stop is on disk
+  with the owed start at the press (state `stopped`), so a restart before
+  it settles finishes it; it writes one stop row and rests the row as a
+  stopped settle (a parked report waits for his next turn, the harness down
+  first), makes any recovery stop a failing boot filed his, and drops the
+  owed start and its ledger row, so nothing resumes it after a restart;
+  his text stays on the transcript and nothing is queued. Either way the harness the start booted goes
+  down, so the row holds no slot. A restart restores the record as it
+  was: a picked start waits again, a dispatched value from an older build
+  is the boot resume's, a saved Stop is finished.
+  His Resume gives a row paused as queued back as queued, and only
+  `startQueued` sends it, with no continuation. Remove from queue cancels
+  that same owed start. His Stop before the dispatch counts once and waits
+  for that start's stand-down; past the dispatch
+  his Stop interrupts the turn it opened at once. The kickoff owns its
+  outcome until its send returns: an idle its driver says meanwhile is
+  held (`kicking`), so a refusal (Codex's `turn/start`) is on the row
+  before the first idle any listener hears; it rests idle and is never
+  queued again. Start now answers false unless the kickoff went. His Resume
+  of a tree waits for a kickoff in flight in it to return, then acts on the
+  row it left. The
+  pause is read where it decides, and the admissions only keep what is
+  heard, halted and claimed untouched and say why. The scheduler holds
+  back every queued row of a paused tree (`heldBack`), `startQueued`
+  refuses before either of its branches, so Start now says why, and a
+  start that leaves its row queued is no start: the scheduler looks again
+  only after a timer, never at once. A refused recovery is never consumed:
+  a queued boot resume or a brief stays owed while its tree is paused and
+  goes once after his Resume. The boot resume after a restart queues a
+  thread of a paused tree as the boot resume it is (its owed start, kind
+  boot), across any number of restarts. The lost-transcript replay leaves the native id gone, so the
+  thread's next boot carries it. A
+  refusal is told to the caller (the stopped thread's Resume throws it),
+  never answered as done. The desktop menu's Continue on a thread whose
+  root is paused is that root's Resume (`continueTargetOf`); the phone's
+  failure card offers nothing in such a tree; an older host's unstamped
+  limit row on either board counts a paused root and resumes only its
+  stopped threads. Every
+  client reads one target rule: a thread whose root is paused is no target
+  (the desktop's strip, Failed's Continue and the child's Retry; the
+  phone's strip, Home and board), read from the root's own pushed state
+  and from the thread's copy only while the root is not loaded, and the
+  stopped thread still counts on its line. So is
   one whose model has no room the host can vouch for (Resume all: `roomNow`
   must be true, not unknown), and one that is not on Fable, that Fable has
   room for again, or while Opus 5.5 has none (Resume as Opus); all of it is
-  asked again before the model is changed, before the harness boots and
-  before the nudge. Every continue of a thread, whoever asks (the Continue
+  asked again before the harness boots and before the nudge. Resume as Opus boots the nudge's Opus harness as the
+  host's own fallback does, and the row says Opus 5.5 only once the nudge
+  is in: a restart before then finds the thread on Fable, with the stop he
+  pressed, his. A word written into the thread by anyone but the app ends
+  the press's claim the moment it is admitted.
+  Every continue of a thread, whoever asks (the Continue
   button, a fleet press, the strip, the host's own resume), passes one
   queue (`nudging`, `holdingNudge`): a second continue waits for the
   first and goes only if the failure still shows, so no two nudge a thread
@@ -650,33 +1031,35 @@ routed to (aliax-core's `forward`). Two listeners:
   each thread boots, after a Compact and retry's compaction, and before
   the nudge), so the queue never carries
   a nudge past his word; a model changed from elsewhere ends the strip's
-  press too, and a model he chose himself meanwhile is never rolled back
-  (only the press's own move is, and it is asked again once the Opus
-  harness is down, right before the row is written). The strip's press judges and claims its threads in one step and
-  holds their place in that queue through the move to Opus 5.5, the nudge
-  and the undoing; a thread another continue has, or a tree the resumer is
+  press too, and so does a word written into that thread by anyone but the
+  app (his, a parent's: `words`), after which the press restores nothing
+  over the newer turn; and a model he chose himself meanwhile stands. The
+  strip's press judges and claims its threads in one step and holds their
+  place in that queue through the Opus boot and the nudge; a thread another
+  continue has, or a tree the resumer is
   resuming itself (`LimitResumer.resuming`), answers "already resuming". The press takes only the
   threads it continues off the resumer's books (`halted`: no host resume
   follows, and a sibling or child he did not pick keeps the resume it is
-  owed), and his own press starts the night's count over (`heard`). A
+  owed), and his own press starts the night's count over for the threads
+  it pressed and what is under them (`heard`). A
   thread is answered as resumed only when its harness accepted the nudge
   (the ids `continueRun` answers, or `nudged` on its throw; `failed` names
-  each whose continue threw). A Fable thread is tuned to Opus 5.5 at the
-  effort and context it had, and its row "Resumed on Opus 5.5 after Fable
-  ran out" is written only then. A failed press changes nothing: a thread
-  whose nudge did not go out is tuned back to the model it had, and where
-  the failed boot left an error of its own in the limit's place, the limit
-  is written again as the thread's failure, so it stays in the strip; that
-  stop is his, as any stop his Continue took, and the host never resumes
-  it behind a Stop (a turn of its own that started meanwhile is left where
-  it is). `restampLimits` also drops an "owed"
-  stamp the resumer no longer stands behind (its switch off, and the
-  fallback that owed the resume moot once Fable has room), so the strip
-  never hides its press behind a resume that is not coming.
+  each whose continue threw). A Fable thread's nudge goes on an Opus 5.5
+  harness at the effort and context it had; the nudge, not its boot, writes
+  Opus 5.5 to the row, and its row "Resumed on Opus 5.5 after Fable ran
+  out" is written only then. A failed press changes nothing: the row stays
+  on Fable with the limit it stopped on, in the strip; that stop is his, as
+  any stop his Continue took, and the host never resumes it behind a Stop
+  (a turn of its own that started meanwhile is left where it is). `restampLimits` moves the "owed" stamp both ways: it drops one
+  the resumer no longer stands behind (its switch off, and the fallback
+  that owed the resume moot once Fable has room), so the strip never hides
+  its press behind a resume that is not coming, and adds one the resumer
+  has come to owe (a Fable stop with the resume switch off, once Opus 5.5
+  has room).
   **What the presses read.** `failure.limit` carries, beside `window`
-  and `resetsAt`: `room` (the model has room now on the thread's account or
-  another; null when the host cannot say), `fallback` (a Fable thread
-  while Opus 5.5 has room) and `asOf`. The host writes them when the
+  and `resetsAt`: `room` (the model has room the host can vouch for now,
+  `roomRead` above; null when it cannot say, which offers no press),
+  `fallback` (a Fable thread while Opus 5.5 has such room) and `asOf`. The host writes them when the
   failure lands and again on every accounts push (`refreshAccount`) and
   every 30 s (`restampLimits`, on the resumer's clock: a cooldown lifts
   with no push), one meta push per thread whose limit moved.
@@ -727,10 +1110,12 @@ routed to (aliax-core's `forward`). Two listeners:
   time or a target changes. A held thread whose host stamped no limit
   keeps the older row by its model, with Resume; one the strip's rule
   let go (a press has just continued it) is in no row. A limit its host
-  clears by itself with no press on offer (`needsHim` false and no
-  target, the row's `quiet`) asks nothing:
-  `boardItems` puts it at the head of Waiting, above the threads it
-  holds, with the queue's muted mark and no press, and Needs you is not
+  clears by itself (`needsHim` false, the row's `quiet`) asks nothing, on
+  the desktop and the phone alike: `boardItems` puts it at the head of
+  Waiting, above the threads it holds, with the queue's muted mark, and
+  Needs you is not drawn for it. A quiet row keeps the optional Resume as
+  Opus when it is offered (while the host waits for Fable: his to take or
+  leave, R1-S10) and has no other press, and Needs you is not
   drawn for it. A thread a limit holds has the press for itself in its
   row's menu too (master/boardOrders.ts `limitMenuRow`: the row's own
   target for that thread, through `runLimitPressAt`).
@@ -852,9 +1237,73 @@ routed to (aliax-core's `forward`). Two listeners:
   `compacting` flag). A first-output
   watchdog (`FIRST_OUTPUT_MS`, 60 s after a send with nothing back at all)
   settles the turn with the silence error and puts the process down; the
-  registry re-queues the message once at the front, and a second silence
-  on the same message leaves the row errored `harness_crashed`
-  (drivers/silence.ts). A CLI resumed on a transcript whose background
+  registry re-queues once, at the front, what the silent turn was opened
+  with, and a second silence on it leaves the row errored
+  `harness_crashed` (drivers/silence.ts). The host never sends a board
+  order again: a silent turn that carried one ends with that order's
+  receipt "Not delivered" (its row carries a receipt id of its own, never
+  handed to the driver, kept through a start the running cap holds and a
+  send put back), and the board offers the press again. An order still on
+  its way to the harness the watchdog retires (a steer whose reply is
+  pending) is not delivered either, and nothing recovers it. Only a plain
+  message and a host continuation are retried. The rule binds the drivers
+  too: an order is handed to a harness at most once (`SendOpts.order`).
+  Claude's overflow recovery keeps no order to send again: once its
+  compaction lands, the cut turn is surfaced (`ORDER_NOT_RESENT_MESSAGE`)
+  with the order's row as it was. A steer of an order whose outcome is
+  unknown, a Codex `turn/steer` reply lost (`AppServerTimeout`) or a Muse
+  connection closed under it (anything but Muse's own MSP refusal), is
+  `SteerUncertain`: the registry keeps the receipt it has (received where
+  the harness echoed it, else sent, settled when the harness goes) and
+  never hands the order over again. Only a definite refusal does. An
+  order's words have one route, the driver's handoff: a `wait_for_agent`
+  in flight ends as a wake carrying none of them (Ask and plain steers
+  keep their words in the tool result); an app-server exit after the
+  steer was dispatched, or a Muse `turn/start` whose reply was lost, is
+  uncertain too, and `sendTurn` ends it at its receipt, so neither the
+  queue release nor Send now puts it back; an order Claude cancelled at
+  his Stop reads not delivered and is not queued again (plain steers
+  still are); an uncertain receipt is marked received only by its own
+  echo, never by a later turn's output, and never overwrites a Stop's
+  verdict. A Codex `turn/start` whose reply is lost after dispatch (the
+  start after a refused steer, or any awaited start) is uncertain too, and
+  a replacement harness's uncertain reply ends at the receipt as the
+  first handoff's does. The receipt goes on the order's own row, its
+  steer id or its receipt id, moving an old Queued on (`stampUncertain`). What is retried is kept by the timer
+  itself: a send that arms the first-output timer hands the driver its
+  record (`SendOpts.retry`), the exact prepared input it gave the harness
+  (batch news prepended included), and the driver drops it at the turn's
+  first output (`DriverHandle.watched`, claude.ts and muse.ts). A send
+  that arms no timer (Send now, a steer into the open turn, a wake with
+  no record) never touches it. The retry goes as that input (`prepared`:
+  no notices or reports added again): a message of his with its files,
+  Ask, forward kept literal and author; a host
+  continuation (Continue after Pause, a resume's nudge, a continue after
+  a cut) as that continuation; a wake with no user row (a child's
+  report) as nothing. A harness put down since (a Pause, a dead harness)
+  holds no record. The registry puts the silent harness down as it tells
+  the silence, before the settle releases the retry (`retireSilent`), and
+  the fresh harness waits for the old process to finish closing (Muse's
+  serve stays alive while it closes). His Stop ends the retry too: a
+  silence on a turn he stopped sends nothing again (a steer the harness
+  said it cancelled is answered on its own path), and the retry is bound
+  to his Stops and Pauses when it is queued (`haltsAt`), read after the
+  teardown and the boot and by the driver at its dispatch, so a Stop
+  while the old harness closes ends it, its bubble said not delivered
+  and the row settled. A send still waiting on its start reply when the
+  watchdog fires (Muse's turn/start), whether a queued send or a live
+  steer, is claimed by the watchdog first (`inFlight`, by its record):
+  the close's rejection of it puts nothing back on the queue, and the one
+  retry goes; after a second silence nothing is queued. A Stop that ends
+  the retry, while the old harness closes or the replacement boots, lets
+  what waits behind it go through the one release (`releaseHeld`), and the reports the retry carried are owed again: a
+  retry that is delivered sends them, anything else parks them. The retry takes no
+  report off the list, held or due, at either entry (`drainQueue`,
+  `carryReports`): the settle after it delivers them in one send. A steer
+  that opened the turn keeps its id: the retry marks that bubble queued
+  before the silent harness is put down, then received on the fresh one,
+  or not delivered when the fresh one is silent too and the host gives
+  up. A CLI resumed on a transcript whose background
   task died answers the task's notification before the pending message:
   the driver takes a `task_notification` ahead of the send's own content
   as a notice turn, holds that turn's result for `NOTICE_RESULT_GRACE_MS`

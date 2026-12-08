@@ -133,7 +133,7 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
     const link = deps.peers?.get(id)
     return link?.connected ? (method, params, opts) => link.request(method, params, opts) : null
   }
-  const links: HostTransport | null = deps.peerCalls ? new HostLinks({ calls: deps.peerCalls, offer: CROSS_HOST_OFFER, link: linkTo, linkIds: () => deps.peers?.all().map((l) => l.id) ?? [] }) : null
+  const links: HostTransport | null = deps.peerCalls ? new HostLinks({ calls: deps.peerCalls, offer: CROSS_HOST_OFFER, link: linkTo, linkIds: () => deps.peers?.all().map((l) => l.id) ?? [], features: (id) => deps.peers?.get(id)?.features ?? null }) : null
   const callerOf = (session: Pick<SessionMeta, 'id' | 'title' | 'permission'>): CrossHostCaller => ({ environmentId: deps.environmentId, sessionId: session.id, title: (session.title ?? '').slice(0, 300), permission: session.permission })
   const ask = async <T>(host: string, caller: CrossHostCaller, work: Extract<ThreadWork, { kind: 'probe' | 'call' | 'link' }>): Promise<T> => {
     if (!links) throw new Error('this host has no links to other hosts')

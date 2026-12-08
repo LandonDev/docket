@@ -234,8 +234,6 @@ export class GatewayCore {
   private readonly scoped = new Map<string, { server: Server; port: number; scope: RouteScope }>()
   /** Codex ports being opened, so two asks for one thread open one port. */
   private readonly opening = new Map<string, Promise<number | null>>()
-  /** Threads whose scope's account is out, and the account they spend from instead. */
-  private readonly substitutes = new Map<string, string>()
   /** Warm Claude processes by id, and the thread scope each was adopted for (null until adopted). */
   private readonly warm = new Map<string, RouteScope | null>()
   private readonly accounts: AccountSource
@@ -500,16 +498,29 @@ export class GatewayCore {
     }
   }
 
-  private forward(req: IncomingMessage, res: ServerResponse, onResponse?: ForwardHooks['onResponse'], input?: ForwardInput): ReturnType<typeof forward> {
+  private forward(
+    req: IncomingMessage,
+    res: ServerResponse,
+    onResponse?: ForwardHooks['onResponse'],
+    input?: ForwardInput,
+    /** The host's own choice of account for this request (`substitute`): core's check of its cached report before
+     *  sending, which could pick another, does not see one for it, so the choice holds until the provider itself
+     *  refuses it; a real refusal still replays through the usual pick. */
+    chosen?: { serviceId: ServiceId; account: string }
+  ): ReturnType<typeof forward> {
     const c = this.options.control
     const url = req.url ?? '/'
+    const accounts: AccountSource = chosen
+      ? { ...this.accounts, report: (serviceId, name) => (serviceId === chosen.serviceId && name === chosen.account ? undefined : this.accounts.report(serviceId, name)) }
+      : this.accounts
     return forward(
       req,
       res,
       {
-        accounts: this.accounts,
+        accounts,
         ...(c.pickNext ? { pickNext: (info: LimitInfo) => c.pickNext!(info) } : {}),
-        onRouted: (info) => c.onRouted(info),
+        // Core's own route events come before a request is sent (and before its credential is found): the row
+        // follows the account that answered instead (`forwardScoped`).
         onFailedOver: (info) => c.onFailedOver(info),
         onResponse: (info) => {
           onResponse?.(info)
@@ -552,7 +563,6 @@ export class GatewayCore {
     for (let attempt = 0; ; attempt++) {
       // A substitute keeps the scope's service: a Meta key stands in for a Meta key.
       const effective: RouteScope = substitute ? { ...scope, account: substitute, pin: true } : scope
-      this.noteSubstitute(service, serviceId, scope, substitute)
       let answered: string | null = null
       const held = new HeldResponse(res, shaped ? (chunk) => shaped.tap.feed(chunk) : undefined)
       const out = await this.forward(
@@ -560,8 +570,12 @@ export class GatewayCore {
         held as unknown as ServerResponse,
         (i) => {
           answered = i.account
+          // Every answer names the account it came from, core's own route for the thread included; the registry,
+          // which owns the row, compares it with the row. A 401 is not an account the thread spends from.
+          if (i.account && i.status !== 401) c.onRouted({ service, serviceId, thread: scope.thread, account: i.account })
         },
-        { body, model }
+        { body, model },
+        substitute ? { serviceId, account: substitute } : undefined
       )
       if (held.status === 401) {
         // Every 401 marks its account; only the first replays.
@@ -580,14 +594,6 @@ export class GatewayCore {
     }
   }
 
-  /** The thread's row follows the account it spends from, once per change. */
-  private noteSubstitute(service: string, serviceId: ServiceId, scope: RouteScope, substitute: string | null): void {
-    const was = this.substitutes.get(scope.thread) ?? null
-    if (was === substitute) return
-    if (substitute) this.substitutes.set(scope.thread, substitute)
-    else this.substitutes.delete(scope.thread)
-    this.options.control.onRouted({ service, serviceId, thread: scope.thread, account: substitute ?? scope.account })
-  }
 }
 
 /**

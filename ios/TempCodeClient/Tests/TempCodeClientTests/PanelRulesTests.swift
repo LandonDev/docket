@@ -242,6 +242,19 @@ import Testing
         #expect(settle.current(shut))
     }
 
+    // R9-S2: the iPhone opens a master on Chat (remembered, or the Masters alert's OK) with two writes 650 ms apart. His
+    // tap on Board between them is an ask of its own: the delayed write, and its frame-late second half, find their
+    // ticket no longer current and write nothing.
+    @Test func `the initial Chat landing gives way to his Board tap before its delayed write`() {
+        var settle = PagerSettle()
+        let landing = settle.ask(now: 0, hold: 0.65)
+        #expect(settle.current(landing))
+        // He taps Board 300 ms in.
+        let tap = settle.ask(now: 0.3)
+        #expect(!settle.current(landing))
+        #expect(settle.current(tap))
+    }
+
     @Test func `a segment list's quick ask keeps a width's 650 ms: the settle ends at the latest deadline`() {
         var settle = PagerSettle()
         _ = settle.ask(now: 10, hold: 0.65)

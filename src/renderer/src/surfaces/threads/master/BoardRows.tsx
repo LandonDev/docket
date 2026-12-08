@@ -371,23 +371,26 @@ export const LimitRowView = memo(function LimitRowView({
       <span className={LEAD}>
         <Clock aria-hidden className="size-4" />
       </span>
-      <span className="flex h-5 min-w-0 items-center gap-2">
-        {/* The title is the fact and ends in the time: it takes the line up to the clock, with no empty model column in its way. */}
+      {/* The title is the fact and ends in the time: it takes the line up to the clock, with no empty model column in
+          its way. In a pane under 32rem it takes a second line, as a Needs you row's ask does, so the when is never cut. */}
+      <span className="flex min-h-5 min-w-0 items-center gap-2 @max-[32rem]:items-start">
         <CutTip text={limit.title}>
-          <span className="min-w-16 flex-1 truncate text-[13px] font-medium text-foreground" data-row-title>
+          <span className="min-w-16 flex-1 truncate text-[13px] leading-5 font-medium text-foreground @max-[32rem]:line-clamp-2 @max-[32rem]:whitespace-normal" data-row-title>
             {limit.title}
           </span>
         </CutTip>
-        <span className={CLOCK_COLUMN_CLASS} data-clock>
+        <span className={cn(CLOCK_COLUMN_CLASS, "leading-5")} data-clock>
           {clock}
         </span>
       </span>
       <span className="flex h-4 items-center">
         <StatusMark state={state} word={false} aria-hidden />
       </span>
-      <span className="flex h-4 min-w-0 items-center gap-2">
+      {/* Under 32rem the fact keeps the whole line and the presses go under it (R1-S15): "3 threads stopped" is what
+          says whether he is needed, and two presses beside it cut it. */}
+      <span className="flex min-h-4 min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
         <CutTip text={limit.detail}>
-          <StatusMark state={state} glyph={false} word={false} detail={limit.detail} className={cn("min-w-0 flex-1", TONED)} />
+          <StatusMark state={state} glyph={false} word={false} detail={limit.detail} className={cn("h-4 min-w-0 flex-1", (fix || also) && "@max-[32rem]:basis-full", TONED)} />
         </CutTip>
         {fix ? (
           <HeldTip held={fix.held ?? held}>

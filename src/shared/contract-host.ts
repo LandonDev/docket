@@ -28,7 +28,13 @@ export const HostJobSchema = z.enum(HOST_JOBS)
 
 /** What the trigger accepts: master or a published tag. The runner on the box checks the same. */
 export const DEPLOY_REF = /^(master|v1\.0\.\d+)$/
-export const DeployRefSchema = z.string().regex(DEPLOY_REF, 'master or a v1.0.N tag only')
+/** A deploy of master bound to one commit (a batch's: the one its release pushed), `master@<sha>`: a host older than
+ *  it refuses the ref before anything is built, and one that knows it builds that commit or nothing. */
+export const DEPLOY_BOUND_REF = /^master@([0-9a-f]{40})$/
+/** How he brings the box's installed deploy helpers (runner, box-update and its library) up to the repo's, as root,
+ *  once: stages 85 and 87. A deploy never installs them. */
+export const DEPLOY_HELPERS_HINT = 'bash scripts/box/apply.sh --from 85 --through 87'
+export const DeployRefSchema = z.string().refine((r) => DEPLOY_REF.test(r) || DEPLOY_BOUND_REF.test(r), 'master or a v1.0.N tag only')
 
 /** Where a job is: nothing yet since boot, the request dropped and not yet
  *  picked up, running, or finished with its exit status. */
@@ -48,6 +54,9 @@ export interface HostJobStatus {
   /** The deploy's own id, given with its request: a follower closes only on its own. Null for a run this host cannot
    *  name (none it requested); absent from a host older than 2026-12-07, whose followers match any. */
   id?: string | null
+  /** Deploy: the commit box-update said it built ("SOURCE: … at <sha>"), kept as a fact of the run from the whole log
+   *  on disk (never a bounded tail), so a follower after a restart or a long build still reads it. */
+  built?: string
 }
 
 /** → `host.deployStatus`: the box's side of the button. */
@@ -61,6 +70,9 @@ export interface DeployStatus extends HostJobStatus {
   version: string
   /** Once done: the log's last line, which a follower that missed the stream (a restart, a dropped link) still reads. */
   last?: string
+  /** The answer to a deploy asked bound to a commit (`master@<sha>`) that this box could not bind: which part of it is
+   *  older than the commit check. It deploys the branch as it is when fetched, and the asker checks what went live. */
+  unbound?: string
 }
 
 /** → `host.publishStatus`: the Mac's side of the button. */
@@ -104,7 +116,14 @@ export const HostRequestSchemas = [
   /** → DeployStatus. Admin: the box's, read over its link. */
   request('host.deployStatus', z.object({}).optional()),
   /** → DeployStatus once the request is dropped. Refuses a run in progress or a missing trigger. */
-  request('host.deploy', z.object({ ref: DeployRefSchema, /** the deploy's own id (HostJobStatus.id); the host makes one when absent */ id: z.string().min(1).max(64).optional() })),
+  request(
+    'host.deploy',
+    z.object({
+      ref: DeployRefSchema,
+      /** the deploy's own id (HostJobStatus.id); the host makes one when absent */
+      id: z.string().min(1).max(64).optional()
+    })
+  ),
   /** → PublishStatus. Local only. */
   request('host.publishStatus', z.object({}).optional()),
   /** → PublishStatus once the scripts are running. Refuses a dirty tree, a branch other than master, a published version, or a run in progress. */

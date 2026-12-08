@@ -63,7 +63,9 @@ bridge's reads, commands, jobs and writes (`threadRunsUnattended`) and a box thr
 on the Mac (macComputer.ts `ask`). What Away denies or holds still asks him, as a card: a computer act
 flagged `pay` or `subscribe`; in a Work thread `addon_add`, `addon_remove`, text into a password field
 and the outward or flagged acts Away holds; the Work floor on the Mac (`workMustAsk`). Questions are
-not approvals and still ask. An allowed ask writes no notice and no tally: the tool's own row is the
+not approvals: Full access leaves them to the ask setting of the thread's master, under which a
+batch thread's question is answered with its recommended option (`never`, the default) or asks
+him (docs/agents/away-from-computer.md "Questions"). An allowed ask writes no notice and no tally: the tool's own row is the
 record. Who decides is read from the thread's access at the ask (sessions.ts `askDecider`), so a child
 decides by its own: a subagent, a batch child or a far host's child inherits its parent's access at
 start (orchestration.ts, apptools.ts, crossHostThreads.ts) and keeps it; a change on the parent

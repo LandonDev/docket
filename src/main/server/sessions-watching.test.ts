@@ -1,11 +1,11 @@
-import { mkdtemp, rm, stat, utimes, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { appendFile, chmod, mkdir, mkdtemp, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
 import { SessionRegistry, watchLine } from './sessions'
 import { wireRuns } from './runWiring'
-import { readTaskLog } from './taskLog'
+import { handles, readTaskLog } from './taskLog'
 import type { DriverCtx } from './drivers/types'
 import type { AgentEvent, BackgroundTask, BackgroundWork, SessionMeta } from '../../shared/events'
 
@@ -716,8 +716,7 @@ it("the watch joined to the registry reads stored rows: a meta read never loops,
     registry,
     row: (sid) => store.getSession(sid),
     pastTask: (sid, taskId) => store.backgroundTaskItem(sid, taskId),
-    fileOfCall: () => null,
-    fileOfTask: (_s, taskId) => (taskId === 't1' ? file : null),
+    taskPaths: (_row, taskId) => (taskId === 't1' ? [file] : []),
     serves: () => false
   })
   const items: BackgroundTask[] = [
@@ -770,8 +769,7 @@ it("a log opens first only once it is there and is this run's: not one still to 
     registry,
     row: (sid) => store.getSession(sid),
     pastTask: (sid, taskId) => store.backgroundTaskItem(sid, taskId),
-    fileOfCall: () => null,
-    fileOfTask: (_s, taskId) => (taskId === 'b1' ? own : null),
+    taskPaths: (_row, taskId) => (taskId === 'b1' ? [own] : []),
     serves: () => false
   })
   const item: BackgroundTask = { id: 'b1', label: 'Run the suite', kind: 'shell', startedAt: Date.now() - 60_000, command: `bunx vitest run > ${log} 2>&1; echo EXIT` }
@@ -839,5 +837,409 @@ it("a log opens first only once it is there and is this run's: not one still to 
   expect(done).not.toHaveProperty('opens')
   expect((await stat(edge)).mtimeMs).toBeGreaterThan(end)
   expect(await readTaskLog(wired.taskLogDeps, id, 'b4', undefined, 0)).toMatchObject({ source: 'file', data: 'built\n' })
+  wired.runWatch.dispose()
+})
+
+/** The wiring as the host makes it, the CLI's own files for this test's tasks under `root`. */
+const wire = (files: Record<string, string> = {}, extra: object = {}) =>
+  wireRuns({
+    registry,
+    row: (sid) => store.getSession(sid),
+    pastTask: (sid, taskId) => store.backgroundTaskItem(sid, taskId),
+    taskPaths: (_row, taskId) => (files[taskId] ? [files[taskId]] : []),
+    serves: () => false,
+    ...extra
+  })
+
+it("a log two runs name is no run's output while both live, and a log a run adds to is read from where it stood when the run began", async () => {
+  const a = await live()
+  const b = await live()
+  const wired = wire({ ta: join(root, 'ta.output') })
+  await writeFile(join(root, 'ta.output'), 'EXIT 1\n')
+  const log = join(root, 'shared.log')
+  await writeFile(log, 'B: all passed\n')
+  const now = Date.now()
+  // Two threads run their suites into the same checkout log at once: neither can say which bytes are its own.
+  const ta: BackgroundTask = { id: 'ta', label: 'Run the suite', kind: 'shell', startedAt: now - 5_000, command: `bun test > ${log} 2>&1` }
+  const tb: BackgroundTask = { id: 'tb', label: 'Run the suite', kind: 'shell', startedAt: now - 5_000, command: `bun test > ${log} 2>&1` }
+  emit(a, { type: 'background-tasks', tasks: [ta.label], items: [ta] })
+  emit(b, { type: 'background-tasks', tasks: [tb.label], items: [tb] })
+  expect(registry.get(a)?.background?.tasks[0]).toMatchObject({ sources: ['shared.log', 'Output'], opens: 1 })
+  expect(await readTaskLog(wired.taskLogDeps, a, 'ta', undefined, 0)).toMatchObject({ data: 'EXIT 1\n', own: true })
+  // B ends and leaves the list, its pass still in the file: that text is not A's, so A stays on its own output.
+  emit(b, { type: 'background-tasks', tasks: [], items: [] })
+  expect(registry.get(a)?.background?.tasks[0]).toMatchObject({ opens: 1 })
+  const after = await readTaskLog(wired.taskLogDeps, a, 'ta', undefined, 0)
+  expect(after.data).not.toContain('B: all passed')
+  expect(after).toMatchObject({ own: true })
+  // B's shorter result, written over the same log before it left: shorter says nothing of who wrote it, and A keeps
+  // to its own output for the rest of its run, whatever the path holds.
+  await writeFile(log, 'B: 1 failed\n')
+  const fresh = new Date(Date.now() + 6_000)
+  await utimes(log, fresh, fresh)
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6_000)
+  expect(registry.get(a)?.background?.tasks[0]).toMatchObject({ opens: 1 })
+  clock.mockRestore()
+  expect((await readTaskLog(wired.taskLogDeps, a, 'ta', undefined, 0)).data).not.toContain('B: 1 failed')
+  emit(a, { type: 'background-tasks', tasks: [], items: [] })
+
+  // Two paths to one file: a link in the checkout to the same log is the same file, and shared all the same.
+  const c = await live()
+  const alias = join(root, 'alias.log')
+  await symlink(log, alias)
+  const tc2: BackgroundTask = { id: 'tc2', label: 'Run the suite', kind: 'shell', startedAt: Date.now() - 5_000, command: `bun test > ${alias} 2>&1` }
+  const ta2: BackgroundTask = { id: 'ta2', label: 'Run the suite', kind: 'shell', startedAt: Date.now() - 5_000, command: `bun test > ${log} 2>&1` }
+  emit(c, { type: 'background-tasks', tasks: [tc2.label], items: [tc2] })
+  emit(a, { type: 'background-tasks', tasks: [ta2.label], items: [ta2] })
+  await appendFile(log, 'C: 1 failed\n')
+  expect(registry.get(a)?.background?.tasks[0]).toMatchObject({ opens: 1 })
+  expect((await readTaskLog(wired.taskLogDeps, a, 'ta2', undefined, 0)).data).not.toContain('C: 1 failed')
+  emit(a, { type: 'background-tasks', tasks: [], items: [] })
+  emit(c, { type: 'background-tasks', tasks: [], items: [] })
+
+  // A run that adds to a log: what an earlier run left there is not its output. The host sees the call before it runs.
+  const appended = join(root, 'append.log')
+  await writeFile(appended, 'the last run: 3 failed\n')
+  const old = new Date(now - 3_600_000)
+  await utimes(appended, old, old)
+  emit(a, { type: 'status', status: 'running' })
+  emit(a, { type: 'tool-call', callId: 'c-append', name: 'Bash', input: { command: `bun test >> ${appended} 2>&1`, run_in_background: true } })
+  await appendFile(appended, 'this run: all passed\n')
+  const tc: BackgroundTask = { id: 'tc', label: 'Run the suite', kind: 'shell', startedAt: now, command: `bun test >> ${appended} 2>&1`, callId: 'c-append' }
+  emit(a, { type: 'background-tasks', tasks: [tc.label], items: [tc] })
+  const read = await readTaskLog(wired.taskLogDeps, a, 'tc', undefined, 0)
+  expect(read).toMatchObject({ source: 'file', data: 'this run: all passed\n' })
+  wired.runWatch.dispose()
+})
+
+it("an ended run's log is not its output while a retry names it, nor once the host that saw it begin is gone", async () => {
+  const id = await live()
+  const own = { g1: join(root, 'g1.output') }
+  await writeFile(own.g1, 'EXIT 1\n')
+  const wired = wire(own)
+  const log = join(root, 'gate.log')
+  const now = Date.now()
+  const first: BackgroundTask = { id: 'g1', label: 'Run the gate', kind: 'shell', startedAt: now - 60_000, command: `bun run gate > ${log} 2>&1` }
+  emit(id, { type: 'background-tasks', tasks: [first.label], items: [first] })
+  await writeFile(log, 'gate: 2 failed\n')
+  emit(id, { type: 'background-task', taskId: 'g1', description: first.label, status: 'failed' })
+  emit(id, { type: 'background-tasks', tasks: [], items: [] })
+  expect(await readTaskLog(wired.taskLogDeps, id, 'g1', undefined, 0)).toMatchObject({ source: 'file', data: 'gate: 2 failed\n' })
+  // A retry starts and names the same log before it has written a byte: the ended run's log is no longer tied to it.
+  const retry: BackgroundTask = { id: 'g2', label: 'Run the gate', kind: 'shell', startedAt: Date.now(), command: `bun run gate > ${log} 2>&1` }
+  emit(id, { type: 'background-tasks', tasks: [retry.label], items: [retry] })
+  expect(await readTaskLog(wired.taskLogDeps, id, 'g1', undefined, 0)).toMatchObject({ data: 'EXIT 1\n', own: true })
+  emit(id, { type: 'background-tasks', tasks: [], items: [] })
+  // After a restart the host never saw the first run begin: its record reads its own output, said as such.
+  wired.runWatch.dispose()
+  const after = wire(own)
+  expect(await readTaskLog(after.taskLogDeps, id, 'g1', undefined, 0)).toMatchObject({ data: 'EXIT 1\n', own: true })
+  expect(await readTaskLog(after.taskLogDeps, id, 'g1', undefined, 'first')).toMatchObject({ data: 'EXIT 1\n' })
+  after.runWatch.dispose()
+})
+
+it('the progress watch reads no log the console refuses: a link out of the allowed folders gives no count and no life', async () => {
+  const id = await live()
+  const outside = await mkdtemp(join(homedir(), '.tc-outside-'))
+  try {
+    // Its own output is there and stays empty: the build sends both streams to the log.
+    const own = join(root, 'p1.output')
+    await writeFile(own, '')
+    let at = Date.now()
+    const wired = wire({ p1: own }, { now: () => at })
+    const target = join(outside, 'progress.log')
+    await writeFile(target, 'building [79 / 94]\n')
+    const log = join(root, 'build.log')
+    await symlink(target, log)
+    // Its errors go to a file of their own beside it, readable and, as errors are, empty.
+    const errors = join(root, 'build.err')
+    await writeFile(errors, '')
+    const item: BackgroundTask = { id: 'p1', label: 'Build the app', kind: 'shell', startedAt: Date.now() - 1_000, command: `bun run build > ${log} 2> ${errors}` }
+    emit(id, { type: 'background-tasks', tasks: [item.label], items: [item] })
+    emit(id, { type: 'status', status: 'watching' })
+    await appendFile(target, 'building [80 / 94]\n')
+    await wired.runWatch.tick()
+    const task = registry.get(id)!.background!.tasks[0]
+    expect(task.life?.count).toBeUndefined()
+    expect(task.life?.lastOutputAt).toBeUndefined()
+    expect(await readTaskLog(wired.taskLogDeps, id, 'p1', undefined, 0)).toMatchObject({ data: '', own: true })
+    // Past the quiet threshold, the build still printing where the host may not look: what it cannot see is not
+    // silence, so no amber and no Quiet banner.
+    at = Date.now() + 31 * 60_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(at)
+    await appendFile(target, 'building [94 / 94]\n')
+    await wired.runWatch.tick()
+    const after = registry.get(id)!
+    clock.mockRestore()
+    expect(after.background!.tasks[0].life?.quietSince).toBeUndefined()
+    expect(after.busyWith?.quietSince).toBeUndefined()
+    wired.runWatch.dispose()
+  } finally {
+    await rm(outside, { recursive: true, force: true })
+  }
+})
+
+it('a build whose stdout goes to a path the host cannot name, with an empty readable error file, is never called quiet', async () => {
+  const id = await live()
+  const own = join(root, 'q1.output')
+  await writeFile(own, '')
+  const errors = join(root, 'q1.err')
+  await writeFile(errors, '')
+  let at = Date.now()
+  const wired = wire({ q1: own }, { now: () => at })
+  const item: BackgroundTask = { id: 'q1', label: 'Build the app', kind: 'shell', startedAt: at - 1_000, command: `bun run build > "$BUILD_LOG" 2> ${errors}` }
+  emit(id, { type: 'background-tasks', tasks: [item.label], items: [item] })
+  emit(id, { type: 'status', status: 'watching' })
+  await wired.runWatch.tick()
+  at = Date.now() + 31 * 60_000
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(at)
+  await wired.runWatch.tick()
+  const after = registry.get(id)!
+  clock.mockRestore()
+  expect(after.background!.tasks[0].life?.quietSince).toBeUndefined()
+  expect(after.busyWith?.quietSince).toBeUndefined()
+  wired.runWatch.dispose()
+})
+
+it("Output is only the harness's own file for the thread's task: a task file another session's thread printed is never read as it", async () => {
+  const id = await live()
+  const other = join(root, 'claude-1', 'other-session', 'tasks')
+  await mkdir(other, { recursive: true })
+  const theirs = join(other, 't1.output')
+  await writeFile(theirs, 'their secret output\n')
+  // What the host once handed the wiring: the port sweep's lookups, which take any path a call's text named.
+  const wired = wire({}, { fileOfCall: () => theirs, fileOfTask: () => theirs })
+  const item: BackgroundTask = { id: 't1', label: 'Run it', kind: 'shell', startedAt: Date.now(), callId: 'c1' }
+  emit(id, { type: 'background-tasks', tasks: [item.label], items: [item] })
+  expect((await readTaskLog(wired.taskLogDeps, id, 't1', undefined)).data).not.toContain('their secret output')
+  expect((await readTaskLog(wired.taskLogDeps, id, 'call:c9', undefined)).data).not.toContain('their secret output')
+  wired.runWatch.dispose()
+})
+
+it('a log that stops being readable, and becomes readable again, moves what opens first with nothing else changed', async () => {
+  if (process.getuid?.() === 0) return
+  const id = await live()
+  let at = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => at)
+  const wired = wire()
+  const log = join(root, 'suite.log')
+  const item: BackgroundTask = { id: 'r1', label: 'Run the suite', kind: 'shell', startedAt: at - 1_000, command: `bun test > ${log} 2>&1` }
+  emit(id, { type: 'background-tasks', tasks: [item.label], items: [item] })
+  emit(id, { type: 'status', status: 'watching' })
+  await writeFile(log, 'ok 1\n')
+  at += 6_000
+  await wired.runWatch.tick()
+  expect(registry.get(id)?.background?.tasks[0]).not.toHaveProperty('opens')
+  const pushes: number[] = []
+  const was = registry.runsChanged.bind(registry)
+  registry.runsChanged = (ids) => {
+    pushes.push(1)
+    was(ids)
+  }
+  // A permission taken away, then put right: each move is said with nothing else changed.
+  await chmod(log, 0o000)
+  at += 6_000
+  await wired.runWatch.tick()
+  expect(pushes.length).toBe(1)
+  expect(registry.get(id)?.background?.tasks[0]).toMatchObject({ opens: 1 })
+  await chmod(log, 0o600)
+  at += 6_000
+  await wired.runWatch.tick()
+  expect(pushes.length).toBe(2)
+  expect(registry.get(id)?.background?.tasks[0]).not.toHaveProperty('opens')
+  clock.mockRestore()
+  wired.runWatch.dispose()
+})
+
+it("Output and progress read only the exact file of the thread's own task: never one reached through a link to another session's", async () => {
+  const id = await live()
+  const theirs = join(root, 'other-session', 'tasks')
+  await mkdir(theirs, { recursive: true })
+  await writeFile(join(theirs, 't1.output'), 'their secret 3 of 9\n')
+  await writeFile(join(theirs, 't2.output'), 'their secret 4 of 9\n')
+  // The task file is a link to theirs; and for another task, the task folder is.
+  await mkdir(join(root, 'mine', 'tasks'), { recursive: true })
+  await symlink(join(theirs, 't1.output'), join(root, 'mine', 'tasks', 't1.output'))
+  await mkdir(join(root, 'mine2'))
+  await symlink(theirs, join(root, 'mine2', 'tasks'))
+  const paths: Record<string, string> = { t1: join(root, 'mine', 'tasks', 't1.output'), t2: join(root, 'mine2', 'tasks', 't2.output') }
+  const wired = wireRuns({ registry, row: (sid) => store.getSession(sid), pastTask: () => null, taskPaths: (_row, taskId) => (paths[taskId] ? [paths[taskId]] : []), serves: () => false })
+  const items: BackgroundTask[] = [
+    { id: 't1', label: 'Run it', kind: 'shell', startedAt: Date.now() - 1_000 },
+    { id: 't2', label: 'Run that', kind: 'shell', startedAt: Date.now() - 1_000 }
+  ]
+  emit(id, { type: 'background-tasks', tasks: items.map((t) => t.label), items })
+  emit(id, { type: 'status', status: 'watching' })
+  for (const t of ['t1', 't2']) expect((await readTaskLog(wired.taskLogDeps, id, t, undefined)).data).not.toContain('their secret')
+  await appendFile(join(theirs, 't1.output'), 'their secret 5 of 9\n')
+  await wired.runWatch.tick()
+  for (const t of registry.get(id)!.background!.tasks) expect(t.life?.count).toBeUndefined()
+  wired.runWatch.dispose()
+})
+
+it('a run that adds to a log just written reads from where it stood before the command, and one that writes a log over reads it from its first byte', async () => {
+  const id = await live()
+  const wired = wire()
+  emit(id, { type: 'status', status: 'running' })
+  // Another run closed this log a moment ago; the host sees this call before its command runs.
+  const appended = join(root, 'serial.log')
+  await writeFile(appended, 'the run before: 3 failed\n')
+  emit(id, { type: 'tool-call', callId: 'c-a', name: 'Bash', input: { command: `bun test >> ${appended} 2>&1`, run_in_background: true } })
+  await appendFile(appended, 'this run: all passed\n')
+  const ta: BackgroundTask = { id: 'sa', label: 'Run the suite', kind: 'shell', startedAt: Date.now(), command: `bun test >> ${appended} 2>&1`, callId: 'c-a' }
+  emit(id, { type: 'background-tasks', tasks: [ta.label], items: [ta] })
+  expect(await readTaskLog(wired.taskLogDeps, id, 'sa', undefined, 0)).toMatchObject({ source: 'file', data: 'this run: all passed\n' })
+  // An older log written over in place (`>` keeps the file) and grown past its old length before the first read.
+  const over = join(root, 'over.log')
+  await writeFile(over, 'old: 12 lines\n')
+  const old = new Date(Date.now() - 3_600_000)
+  await utimes(over, old, old)
+  emit(id, { type: 'tool-call', callId: 'c-o', name: 'Bash', input: { command: `bun run build > ${over} 2>&1`, run_in_background: true } })
+  await writeFile(over, 'build: step 1 of 3\nbuild: step 2 of 3\n')
+  const tb: BackgroundTask = { id: 'so', label: 'Build', kind: 'shell', startedAt: Date.now(), command: `bun run build > ${over} 2>&1`, callId: 'c-o' }
+  emit(id, { type: 'background-tasks', tasks: [ta.label, tb.label], items: [ta, tb] })
+  expect(await readTaskLog(wired.taskLogDeps, id, 'so', undefined, 0)).toMatchObject({ source: 'file', data: 'build: step 1 of 3\nbuild: step 2 of 3\n' })
+  wired.runWatch.dispose()
+})
+
+it("a command running when another call asks his approval stays listed with its own start through the wait, and the asking call joins after", async () => {
+  const id = await live()
+  vi.useFakeTimers()
+  emit(id, { type: 'status', status: 'running' })
+  emit(id, { type: 'tool-call', callId: 'g1', name: 'Bash', input: { command: 'bun run gate', description: 'Run the commit-tier gate' } })
+  const started = Date.now()
+  await vi.advanceTimersByTimeAsync(5 * 60_000)
+  emit(id, { type: 'tool-call', callId: 'r1', name: 'Bash', input: { command: 'rm -rf dist', description: 'Clear the build' } })
+  emit(id, { type: 'approval-request', requestId: 'q1', toolName: 'Bash', input: {}, callId: 'r1' })
+  emit(id, { type: 'status', status: 'waiting' })
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(registry.get(id)?.status).toBe('waiting')
+  expect(registry.get(id)?.background?.tasks.map((t) => [t.id, t.startedAt])).toEqual([['call:g1', started]])
+  // An approval for another tool that names no call is no command's.
+  emit(id, { type: 'approval-request', requestId: 'q2', toolName: 'mcp__app__merge_branch', input: {} })
+  expect(registry.get(id)?.background?.tasks.map((t) => t.id)).toEqual(['call:g1'])
+  emit(id, { type: 'approval-resolved', requestId: 'q2', allow: false })
+  emit(id, { type: 'approval-resolved', requestId: 'q1', allow: true })
+  emit(id, { type: 'status', status: 'running' })
+  const resumed = Date.now()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(registry.get(id)?.background?.tasks.map((t) => [t.id, t.startedAt])).toEqual([['call:g1', started], ['call:r1', resumed]])
+  vi.useRealTimers()
+})
+
+it("a call held for his approval reads its log from where it stood when it ran, not from before the hold; a look the host was refused is not an empty log", async () => {
+  const id = await live()
+  const own = join(root, 'h1.output')
+  await writeFile(own, 'EXIT 0\n')
+  const wired = wire({ h1: own })
+  emit(id, { type: 'status', status: 'running' })
+  const log = join(root, 'held.log')
+  await writeFile(log, 'earlier: ok\n')
+  emit(id, { type: 'tool-call', callId: 'c-h', name: 'Bash', input: { command: `bun test >> ${log} 2>&1`, run_in_background: true } })
+  emit(id, { type: 'approval-request', requestId: 'q', toolName: 'Bash', input: {}, callId: 'c-h' })
+  emit(id, { type: 'status', status: 'waiting' })
+  // While the card waits, another thread adds its result to the same log and ends.
+  await appendFile(log, 'B: all passed\n')
+  emit(id, { type: 'approval-resolved', requestId: 'q', allow: true })
+  emit(id, { type: 'status', status: 'running' })
+  await appendFile(log, 'A: 1 failed\n')
+  const task: BackgroundTask = { id: 'h1', label: 'Run the suite', kind: 'shell', startedAt: Date.now(), command: `bun test >> ${log} 2>&1`, callId: 'c-h' }
+  emit(id, { type: 'background-tasks', tasks: [task.label], items: [task] })
+  expect(await readTaskLog(wired.taskLogDeps, id, 'h1', undefined, 0)).toMatchObject({ source: 'file', data: 'A: 1 failed\n' })
+
+  // A log the host may not open when the call comes: where it stood is unknown, and its own output stands in.
+  if (process.getuid?.() !== 0) {
+    const locked = join(root, 'locked.log')
+    await writeFile(locked, 'someone else: 3 failed\n')
+    await chmod(locked, 0o000)
+    emit(id, { type: 'tool-call', callId: 'c-l', name: 'Bash', input: { command: `bun test >> ${locked} 2>&1`, run_in_background: true } })
+    await chmod(locked, 0o600)
+    await appendFile(locked, 'A: ok\n')
+    const t2: BackgroundTask = { id: 'h1', label: 'Run the suite', kind: 'shell', startedAt: Date.now(), command: `bun test >> ${locked} 2>&1`, callId: 'c-l' }
+    emit(id, { type: 'background-tasks', tasks: [t2.label], items: [t2] })
+    const read = await readTaskLog(wired.taskLogDeps, id, 'h1', undefined, 0)
+    expect(read.data).not.toContain('someone else')
+  }
+  wired.runWatch.dispose()
+})
+
+it("a log whose folder is a file never ends the turn: the stamp is an unknown start and the call reports its own result", async () => {
+  const id = await live()
+  const wired = wire()
+  emit(id, { type: 'status', status: 'running' })
+  // An earlier check left `logs` as a file where this command expects a folder.
+  await writeFile(join(root, 'logs'), 'not a folder\n')
+  const log = join(root, 'logs', 'check.log')
+  expect(() => emit(id, { type: 'tool-call', callId: 'c-bad', name: 'Bash', input: { command: `bun run check >> ${log} 2>&1` } })).not.toThrow()
+  emit(id, { type: 'tool-result', callId: 'c-bad', output: `bash: ${log}: Not a directory`, isError: true })
+  expect(types(id)).toContain('tool-result')
+  expect(registry.get(id)?.status).toBe('running')
+  wired.runWatch.dispose()
+})
+
+it('a sibling that names the same log, writes its result and ends between two looks leaves that log no run\'s output', async () => {
+  const a = await live()
+  const b = await live()
+  const own = join(root, 'la.output')
+  await writeFile(own, 'EXIT 1\n')
+  const wired = wire({ la: own })
+  const log = join(root, 'check.log')
+  // A long check, seen from its call; the host has not looked at it since.
+  emit(a, { type: 'status', status: 'running' })
+  emit(a, { type: 'tool-call', callId: 'c-long', name: 'Bash', input: { command: `bun run check > ${log} 2>&1`, run_in_background: true } })
+  const la: BackgroundTask = { id: 'la', label: 'Run the check', kind: 'shell', startedAt: Date.now(), command: `bun run check > ${log} 2>&1`, callId: 'c-long' }
+  emit(a, { type: 'background-tasks', tasks: [la.label], items: [la] })
+  await writeFile(log, 'check: 3 of 40\n')
+  // A quick smoke check in another thread reuses the log, writes its result and ends: no look, no read, no tick.
+  emit(b, { type: 'status', status: 'running' })
+  emit(b, { type: 'tool-call', callId: 'c-smoke', name: 'Bash', input: { command: `bun run smoke > ${log} 2>&1` } })
+  await writeFile(log, 'smoke: all passed\n')
+  emit(b, { type: 'tool-result', callId: 'c-smoke', output: 'ok', isError: false })
+  const read = await readTaskLog(wired.taskLogDeps, a, 'la', undefined, 0)
+  expect(read.data).not.toContain('smoke: all passed')
+  expect(read).toMatchObject({ data: 'EXIT 1\n', own: true })
+  wired.runWatch.dispose()
+})
+
+it("with two cards up, the other tool's card resolving leaves a held shell call unstamped until its own release", async () => {
+  const id = await live()
+  const wired = wire()
+  emit(id, { type: 'status', status: 'running' })
+  const log = join(root, 'two-cards.log')
+  await writeFile(log, 'earlier: ok\n')
+  emit(id, { type: 'tool-call', callId: 'c-s', name: 'Bash', input: { command: `bun test >> ${log} 2>&1`, run_in_background: true } })
+  emit(id, { type: 'approval-request', requestId: 'q-s', toolName: 'Bash', input: {}, callId: 'c-s' })
+  emit(id, { type: 'tool-call', callId: 'c-m', name: 'mcp__app__merge_branch', input: {} })
+  emit(id, { type: 'approval-request', requestId: 'q-m', toolName: 'mcp__app__merge_branch', input: {}, callId: 'c-m' })
+  emit(id, { type: 'status', status: 'waiting' })
+  // The other card is answered and the turn runs on; the shell's card still waits.
+  emit(id, { type: 'approval-resolved', requestId: 'q-m', allow: true })
+  emit(id, { type: 'status', status: 'running' })
+  // Meanwhile another thread adds its result to the log.
+  await appendFile(log, 'B: all passed\n')
+  emit(id, { type: 'approval-resolved', requestId: 'q-s', allow: true })
+  await appendFile(log, 'S: 2 failed\n')
+  const task: BackgroundTask = { id: 's1', label: 'Run the suite', kind: 'shell', startedAt: Date.now(), command: `bun test >> ${log} 2>&1`, callId: 'c-s' }
+  emit(id, { type: 'background-tasks', tasks: [task.label], items: [task] })
+  expect(await readTaskLog(wired.taskLogDeps, id, 's1', undefined, 0)).toMatchObject({ source: 'file', data: 'S: 2 failed\n' })
+  wired.runWatch.dispose()
+})
+
+it('where no file can be read, a named log is never the source opened first: Output is', async () => {
+  const id = await live()
+  const wired = wire()
+  const log = join(root, 'win.log')
+  const item: BackgroundTask = { id: 'w1', label: 'Run the suite', kind: 'shell', startedAt: Date.now() - 1_000, command: `bun test > ${log} 2>&1` }
+  emit(id, { type: 'background-tasks', tasks: [item.label], items: [item] })
+  await writeFile(log, 'ok 1\n')
+  const was = handles.binds
+  handles.binds = () => false
+  try {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6_000)
+    expect(registry.get(id)?.background?.tasks[0]).toMatchObject({ sources: ['win.log', 'Output'], opens: 1 })
+    clock.mockRestore()
+  } finally {
+    handles.binds = was
+  }
   wired.runWatch.dispose()
 })

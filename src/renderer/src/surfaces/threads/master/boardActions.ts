@@ -4,6 +4,7 @@ import type { EnvironmentStatus } from "../../../lib/connection/types";
 import { pairWorkspaces, partnersOf } from "../../../lib/projectPairs";
 import type { BatchState } from "@server/shared/contract-batch";
 import type { ProjectMeta, SessionMeta } from "../../../lib/tcserver/types";
+import type { SessionBatchResult } from "@server/shared/contract";
 import { hasRunningTurn, type BatchAction } from "../../../lib/threadBatch";
 import { THREAD_MENU_ICONS } from "../threadTypes";
 
@@ -27,7 +28,7 @@ export type HostIdOf = (slot: string) => string;
 
 /** Is this id (bare on the master's host, `<env>:<id>` on another) the row's? The host writes its own id for `<env>`,
  *  which is not this window's slot for a machine it calls "local": `hostIdOf` reads the row's slot as the host does. */
-const names = (id: string, meta: Pick<SessionMeta, "id" | "environmentId">, hostIdOf?: HostIdOf): boolean =>
+export const names = (id: string, meta: Pick<SessionMeta, "id" | "environmentId">, hostIdOf?: HostIdOf): boolean =>
   id === meta.id || id === `${meta.environmentId}:${meta.id}` || (!!hostIdOf && id === `${hostIdOf(meta.environmentId)}:${meta.id}`);
 
 /** The rows Archive done takes: the ones the host counts done
@@ -180,6 +181,18 @@ export function batchThreadId(meta: Pick<SessionMeta, "id" | "environmentId">, m
   return host === hostIdOf(master.environmentId) ? meta.id : `${host}:${meta.id}`;
 }
 
+/** The ids a timeline fact may name a row by, to the row's own id: bare on the master's host, `<slot>:<id>`, and
+ *  `<host's own id>:<id>` (the host names a thread of this machine by its id, never this window's "local", R1-S7). */
+export function openableIds(rows: readonly { id: string; environmentId: string }[], hostIdOf: HostIdOf): Map<string, string> {
+  const ids = new Map<string, string>();
+  for (const r of rows) {
+    ids.set(r.id, r.id);
+    ids.set(`${r.environmentId}:${r.id}`, r.id);
+    ids.set(`${hostIdOf(r.environmentId)}:${r.id}`, r.id);
+  }
+  return ids;
+}
+
 /** The hosts the add sheet may start a child on: the master's own, and
  *  every other saved host whose link is open, the master's first; `web`
  *  (the browser's own slot) never. */
@@ -193,31 +206,20 @@ export function linkedHosts<T extends { id: string; name: string }>(
     .sort((a, b) => (a.id === master.environmentId ? -1 : b.id === master.environmentId ? 1 : 0));
 }
 
-/**
- * How an archive reaches every host. The master's host runs `batch.archive`
- * (the batch's own rule: done = done or idle after a turn, all = every
- * one, live ones stopped first), and answers which ids it archived. Each
- * other host then takes, through its own `session.batch`, the rows of
- * that host the answer did not cover: the live ones stopped first under
- * `all`, then the archive. Once the master's host archives across hosts
- * itself, its answer covers them and the fallback has nothing to do.
- */
-export function remoteArchivePlan<T extends { meta: Pick<SessionMeta, "id" | "environmentId" | "status"> & SessionMeta }>(
-  rows: readonly T[],
-  master: Pick<SessionMeta, "environmentId">,
-  which: ArchiveWhich,
-  archivedByMaster: readonly string[],
-  batch?: BatchDone | null,
-): { environmentId: string; stop: string[]; archive: string[] }[] {
-  const covered = new Set(archivedByMaster);
-  const wanted = which === "done" ? doneRows(rows, batch) : rows;
-  const byHost = new Map<string, { environmentId: string; stop: string[]; archive: string[] }>();
-  for (const { meta } of wanted) {
-    if (meta.environmentId === master.environmentId || covered.has(meta.id)) continue;
-    const plan = byHost.get(meta.environmentId) ?? { environmentId: meta.environmentId, stop: [], archive: [] };
-    if (which === "all" && hasRunningTurn(meta)) plan.stop.push(meta.id);
-    plan.archive.push(meta.id);
-    byHost.set(meta.environmentId, plan);
+/** What the board says after an archive of what the host did not archive (`batch.archive`'s `away`, `unknown` and
+ *  `left`), as toasts, "Title: Detail": a thread only taken out of the batch (its host out of reach, or an older host
+ *  that cannot say whether it started there), and a thread at work again when its turn came, which stays. Never
+ *  "archived" for any of them. */
+export function archiveToasts(result: Pick<SessionBatchResult, "away" | "left" | "unknown"> | null | undefined, titleOf: (id: string) => string): { title: string; description: string }[] {
+  const words: { title: string; description: string }[] = [];
+  const away = (result?.away ?? []).map(titleOf);
+  if (away.length) {
+    const one = away.length === 1;
+    words.push({ title: "Out of the batch", description: `${away.join(", ")}: ${one ? "its host is out of reach; Docket tries to archive it there when the host answers, if at rest" : "their hosts are out of reach; Docket tries to archive them there when the hosts answer, if at rest"}` });
   }
-  return [...byHost.values()];
+  const unknown = (result?.unknown ?? []).map(titleOf);
+  if (unknown.length) words.push({ title: "Out of the batch", description: `${unknown.join(", ")}: ${unknown.length === 1 ? "its host runs an older Docket, so whether it started there is unknown" : "their hosts run an older Docket, so whether they started there is unknown"}` });
+  const left = (result?.left ?? []).map(titleOf);
+  if (left.length) words.push({ title: "Still in the batch", description: `${left.join(", ")}: ${left.length === 1 ? "it is" : "they are"} at work again, so not archived` });
+  return words;
 }

@@ -23,6 +23,9 @@ export interface Created {
   /** port: the listening pid and the tool call that opened it. */
   pid?: number | null
   callId?: string | null
+  /** port: the call is the listener's by an identity the host verified (the call's own output named the port, or the
+   *  listener writes the call's output file); false or absent, a guess (the latest call, a time). */
+  callSure?: boolean
   /** port: what the listening process is, in plain words ("Vite dev server"; devServerWords.ts). */
   what?: string | null
 }

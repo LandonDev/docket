@@ -83,6 +83,9 @@ describe("a board row's model mark", () => {
       ["Opus 5.5", "Low"],
       [expect.any(String), null],
       ["Opus 5.5", "High"],
+      ["Opus 5.5", "High"],
+      ["Opus 5.5", "High"],
+      ["Opus 5.5", "High"],
     ]);
   });
 

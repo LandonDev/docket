@@ -7,15 +7,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import { cn } from "../lib/cn";
 import { sessionStore, useSession } from "../lib/tcserver/store";
 import { threadTuneChunk } from "../surfaces/chunks";
-import { DRAFT_CHOICES, OTHER_THREAD_TYPES, THREAD_LABELS, draftChoiceOf } from "../surfaces/threads/threadTypes";
+import { DRAFT_CHOICES, OTHER_THREAD_TYPES, THREAD_LABELS, TUNABLE, draftChoiceOf } from "../surfaces/threads/threadTypes";
 import { ROW_CONTROL } from "./composerRow";
 import { SlidersHorizontal } from "./icons";
 import { ThreadTypeChip } from "./ThreadTypeChip";
 
 const TuneDialog = threadTuneChunk.surface("TuneDialog");
-
-/** The draft types with per-run options (chrome/ThreadTune.tsx), set before the first send. */
-const TUNABLE: ReadonlySet<ThreadType> = new Set(["research"]);
 
 /**
  * What an unsent code draft will be, in the composer's draft row: Chat,
@@ -119,21 +116,28 @@ export function DraftOptions({ sessionId, threadType, onClose }: { sessionId: st
         </TooltipTrigger>
         <TooltipContent>{label}</TooltipContent>
       </Tooltip>
-      {open ? (
-        <TuneDialog
-          environmentId={session.environmentId}
-          title={label}
-          thread={session.draftTitle?.trim() || "New thread"}
-          initial={session.threadRules}
-          workspaceId={session.workspaceId ?? null}
-          onCancel={close}
-          onSave={(rules) => {
-            close();
-            setDraftRules(sessionId, rules);
-          }}
-        />
-      ) : null}
+      {open ? <DraftTune sessionId={sessionId} threadType={threadType} onClose={close} /> : null}
     </>
+  );
+}
+
+/** A draft's options dialog: the per-run rules its first send carries, saved on the draft (the code draft's glyph, a Work draft's Options row). */
+export function DraftTune({ sessionId, threadType, onClose }: { sessionId: string; threadType: ThreadType; onClose: () => void }) {
+  const session = useSession(sessionId);
+  if (!session) return null;
+  return (
+    <TuneDialog
+      environmentId={session.environmentId}
+      title={`${THREAD_LABELS[threadType]} options`}
+      thread={session.draftTitle?.trim() || "New thread"}
+      initial={session.threadRules}
+      workspaceId={session.workspaceId ?? null}
+      onCancel={onClose}
+      onSave={(rules) => {
+        onClose();
+        setDraftRules(sessionId, rules);
+      }}
+    />
   );
 }
 

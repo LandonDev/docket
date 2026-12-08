@@ -415,6 +415,18 @@ describe("sessionStore", () => {
     }
   });
 
+  it("a message the host holds in the queue behind a start it owes shows once, as the queued item: its bubble goes at the queue push, and none comes back when the item is removed (R35-S3)", async () => {
+    link.metas = [wireMeta({ status: "queued" })];
+    sessionStore.attach(link);
+    await sessionStore.ready();
+    sessionStore.mutate([sessionStore.get("s1")!]);
+    sessionStore.appendOptimisticUser("s1", "the correction");
+    link.push({ push: "queue", sessionId: "s1", items: [{ id: "q1", text: "the correction", ts: 1 }] } as never);
+    expect(sessionStore.get("s1")!.blocks.filter((b) => b.role === "user").map((b) => b.text)).toEqual([]);
+    link.push({ push: "queue", sessionId: "s1", items: [] } as never);
+    expect(sessionStore.get("s1")!.blocks.filter((b) => b.role === "user").map((b) => b.text)).toEqual([]);
+  });
+
   it("waitIdle resolves when the turn settles", async () => {
     link.metas = [wireMeta({ status: "running" })];
     sessionStore.attach(link);

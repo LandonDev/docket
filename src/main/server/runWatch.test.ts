@@ -115,6 +115,83 @@ describe('RunWatch', () => {
     for (const item of [loop, monitor, server]) expect(r.watch.lifeOf(item)?.quietSince).toBeUndefined()
   })
 
+  it('never calls a command quiet for its own empty output when its output goes where the host cannot read', async () => {
+    // Each prints steadily into a log the host cannot read or name; its own output stays empty for the whole run.
+    for (const command of [
+      'bun run gate > "$LOG" 2>&1',
+      'bun run gate > ~/gate.log 2>&1',
+      'bun run build > /dev/null 2>&1',
+      'cd $W && bun run build > build.log 2>&1',
+      'bun run gate > /srv/elsewhere/.temp-code/gate.log 2>&1'
+    ]) {
+      const item = shell({ id: command, command })
+      const r = rig([item], { ownFile: () => OWN })
+      r.clock.now = 0
+      r.files.set(OWN, { size: 0, mtimeMs: 0 })
+      await r.at(5_000)
+      await r.at(45 * MIN)
+      expect(r.watch.lifeOf(item), command).toBeUndefined()
+    }
+  })
+
+  it('takes the readable log as the life of a command whose output goes to it after a cd, and its own output as none', async () => {
+    const command = 'cd .claude/worktrees/x && bun run build > build.log 2>&1'
+    const item = shell({ command })
+    const r = rig([item])
+    expect(r.watch.sourcesOf(item).map((src) => src.path)).toEqual(['/repo/.claude/worktrees/x/build.log'])
+    r.clock.now = 1_000
+    r.write('/repo/.claude/worktrees/x/build.log')
+    await r.at(5_000)
+    // The build keeps printing into its log for 40 minutes: never quiet, though its own output never grew.
+    for (let t = 5 * MIN; t <= 40 * MIN; t += 5 * MIN) {
+      r.clock.now = t - 1_000
+      r.write('/repo/.claude/worktrees/x/build.log')
+      await r.at(t)
+    }
+    expect(r.watch.lifeOf(item)?.quietSince).toBeUndefined()
+  })
+
+  it('never calls a command quiet for a log it may not look at: a refused log is not a silent one', async () => {
+    const item = shell({ command: 'bun run build > out/build.log 2>&1' })
+    // The log is there and the guarded open refuses it (a link out of the checkout); its own output stays empty.
+    const r = rig([item], { stat: async (path) => (path === '/repo/out/build.log' ? 'unseen' : path === OWN ? { size: 0, mtimeMs: 0 } : null) })
+    await r.at(5_000)
+    await r.at(45 * MIN)
+    expect(r.watch.lifeOf(item)).toBeUndefined()
+  })
+
+  it('never calls a command quiet while one of its known output streams is hidden, though an empty stream beside it is readable', async () => {
+    const item = shell({ command: 'bun run build > out/build.log 2> out/err.log' })
+    // stdout goes to a log the guarded open refuses; stderr to a readable file that stays empty, as stderr does.
+    const r = rig([item], {
+      stat: async (path) => (path === '/repo/out/build.log' ? 'unseen' : path === '/repo/out/err.log' || path === OWN ? { size: 0, mtimeMs: 0 } : null)
+    })
+    await r.at(5_000)
+    await r.at(45 * MIN)
+    expect(r.watch.lifeOf(item)?.quietSince).toBeUndefined()
+  })
+
+  it('never calls a command quiet whose stdout goes to a path the host cannot name, though its readable stderr file stays empty', async () => {
+    const item = shell({ command: 'bun run build > "$BUILD_LOG" 2> out/build.err' })
+    const r = rig([item], { stat: async (path) => (path === '/repo/out/build.err' || path === OWN ? { size: 0, mtimeMs: 0 } : null) })
+    await r.at(5_000)
+    await r.at(45 * MIN)
+    expect(r.watch.lifeOf(item)?.quietSince).toBeUndefined()
+  })
+
+  it('never calls a wait quiet for a marker file it has never seen: it is old until the file appears', async () => {
+    const item = shell({ label: 'Wait for the build', command: 'until [ -f /tmp/build.done ]; do sleep 30; done' })
+    const r = rig([item])
+    await r.at(5_000)
+    await r.at(45 * MIN)
+    expect(r.watch.lifeOf(item)).toEqual({ watches: 'build.done' })
+    // Once it is there, the wait is judged by it as by any watched file.
+    r.clock.now = 46 * MIN
+    r.write('/tmp/build.done')
+    await r.at(46 * MIN + 5_000)
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 46 * MIN, watches: 'build.done' })
+  })
+
   it('asks the host whether a silent item serves before calling it quiet', async () => {
     const item = shell({ label: 'Tracker fixtures on 3137', callId: 'c9' })
     const r = rig([item], { serves: (i) => i.callId === 'c9', ownFile: () => OWN })
@@ -275,7 +352,7 @@ describe('a log a command names', () => {
   })
 
   it("is read under the folder's real path when the thread's folder is a link, and never beside it", async () => {
-    const real = async (path: string): Promise<string | null> => (path === '/home/me/repo' ? '/mnt/disk/repo' : null)
+    const real = (path: string): string | null => (path === '/home/me/repo' ? '/mnt/disk/repo' : null)
     const row = { cwd: '/home/me/repo', nativeId: 's' }
     expect(await readableFor('/mnt/disk/repo/out/test.log', row, ['/tmp'], real)).toBe(true)
     expect(await readableFor('/mnt/disk/other/test.log', row, ['/tmp'], real)).toBe(false)
@@ -294,10 +371,10 @@ describe('a log a command names', () => {
     const uid = process.getuid?.()
     if (uid === undefined) return
     // The file's real path is where the link points; the folder derived under the temp root is not there.
-    const real = async (path: string): Promise<string | null> => path
+    const real = (path: string): string | null => path
     expect(await readableFor('/home/me/.ssh/b1.output', { cwd: '/srv/x', nativeId: 's' }, [], real)).toBe(false)
     // A temp root that is itself a link (macOS's /tmp) is followed: the folder is derived under its real path.
-    const linked = async (path: string): Promise<string | null> => (path === '/tmp' ? '/private/tmp' : path)
+    const linked = (path: string): string | null => (path === '/tmp' ? '/private/tmp' : path)
     expect(await readableFor(`/private/tmp/claude-${uid}/-srv-x/s/tasks/b1.output`, { cwd: '/srv/x', nativeId: 's' }, [], linked)).toBe(true)
     expect(await readableFor(`/private/tmp/claude-${uid}/-srv-x/other/tasks/b1.output`, { cwd: '/srv/x', nativeId: 's' }, [], linked)).toBe(false)
   })
@@ -306,7 +383,7 @@ describe('a log a command names', () => {
     const was = process.env.CLAUDE_CODE_TMPDIR
     process.env.CLAUDE_CODE_TMPDIR = '/var/claude-tmp'
     try {
-      const real = async (path: string): Promise<string | null> => path
+      const real = (path: string): string | null => path
       const uid = process.getuid?.()
       if (uid === undefined) return
       const own = `/var/claude-tmp/claude-${uid}/-srv-x/s/tasks/b1.output`

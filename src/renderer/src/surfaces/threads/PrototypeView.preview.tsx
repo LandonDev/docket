@@ -131,6 +131,7 @@ function standInLive(off = false): void {
     bridge: () => ({
       ticket: async (url: string) => (off ? { ok: false as const, error: "No dev server of a thread is running on that port." } : { ok: true as const, src: url, partition: "look-live-5199" }),
       scheme: async () => {},
+      reachable: async () => !off,
     }),
     opens: (url) => url,
     make: (doc, src) => {
@@ -285,7 +286,7 @@ export function BoardRowLooks() {
   );
 }
 
-const stageActions = { environmentId: "local", building: null, picks: [], mayBuild: true, held: null, onBuild: noop };
+const stageActions = { environmentId: "local", sessionId: "p1", building: null, picks: [], mayBuild: true, held: null, onBuild: noop };
 const stageTarget = (sessionId: string) => ({ environmentId: "local", sessionId, may: true, held: null });
 
 /** One look on the stage, running live at the desktop size: its notes under it, the pointed one a pin on the page. */

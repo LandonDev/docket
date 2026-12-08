@@ -52,6 +52,14 @@ describe("bannerThreads", () => {
     expect(bannerThreads(metas, null, undefined).recovery).toEqual([onLimit, master, mixed]);
   });
 
+  it("leaves a paused tree out of Failed's Continue: his Resume of the tree is its way on (R22-S1)", () => {
+    const pausedFailing = meta("pf", { status: "paused", treeHasPaused: true, treeCanContinue: true });
+    const failing = meta("f", { treeCanContinue: true });
+    const result = bannerThreads([pausedFailing, failing], null, undefined);
+    expect(result.recovery).toEqual([failing]);
+    expect(result.paused).toEqual([pausedFailing]);
+  });
+
   it("collects paused and recovery across every project, not just one", () => {
     const paused = meta("p1", { treeHasPaused: true, projectId: "a" });
     const recovering = meta("r1", { treeCanContinue: true, projectId: "b" });

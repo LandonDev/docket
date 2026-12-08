@@ -10,6 +10,7 @@ import {
   readFileSync,
   readSync,
   renameSync,
+  rmSync,
   statSync,
   unlinkSync,
   writeFileSync
@@ -18,6 +19,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { ClientRequest } from '@shared/contract'
 import {
+  DEPLOY_BOUND_REF,
+  DEPLOY_HELPERS_HINT,
   DEPLOY_REF,
   HOST_LOG_CAP,
   type DeployStatus,
@@ -148,6 +151,32 @@ export interface DeployTriggerOptions {
   pollMs?: number
   pickupMs?: number
   now?: () => number
+  /** the installed root helpers a deploy bound to a commit relies on (`enforcesCommit`); tests point at the repo's */
+  helpers?: { runner: string; update: string; lib: string }
+}
+
+/** The root helpers stage 85 and 87 install, which a deploy runs. */
+export const DEPLOY_HELPERS = { runner: '/usr/local/lib/temp-code/deploy-runner', update: '/usr/local/sbin/box-update', lib: '/usr/local/lib/temp-code/box-update-lib.sh' }
+export { DEPLOY_HELPERS_HINT }
+
+/**
+ * Whether this box's installed helpers build a commit-bound deploy's commit or nothing (the runner passes `want` on,
+ * box-update and its library refuse another): null when they do, else which one does not, in words. Read from the
+ * files themselves, which the app may read and never writes: an app newer than its root helpers must not ask for a
+ * check they cannot make.
+ */
+export function enforcesCommit(helpers: { runner: string; update: string; lib: string } = DEPLOY_HELPERS): string | null {
+  const has = (path: string, mark: string): boolean => {
+    try {
+      return readFileSync(path, 'utf8').includes(mark)
+    } catch {
+      return false
+    }
+  }
+  if (!has(helpers.runner, 'BOX_UPDATE_EXPECT')) return `the installed deploy runner (${helpers.runner})`
+  if (!has(helpers.update, 'expect_commit "$ref"')) return `the installed box-update (${helpers.update})`
+  if (!has(helpers.lib, 'expect_commit()')) return `the installed box-update library (${helpers.lib})`
+  return null
 }
 
 const mtimeMs = (path: string): number | null => {
@@ -187,6 +216,10 @@ export class DeployTrigger {
   private requested: { ref: string; at: number } | null = null
   /** the last request made here, as `run` keeps it across a restart */
   private run: RunRecord | null = null
+  /** the commit this run's log says box-update built, read from every chunk of the whole log file as it comes (at boot
+   *  the file is read from its start), and the line cut short at the end of the last chunk */
+  private built: string | null = null
+  private partial = ''
 
   constructor(opts: DeployTriggerOptions) {
     this.dir = opts.dir ?? process.env.TEMP_CODE_DEPLOY_DIR ?? DEPLOY_DIR_DEFAULT
@@ -195,6 +228,7 @@ export class DeployTrigger {
     this.pickupMs = opts.pickupMs ?? PICKUP_MS
     this.now = opts.now ?? Date.now
     this.version = opts.version
+    this.helpers = opts.helpers ?? DEPLOY_HELPERS
     this.run = this.readRun()
     this.sync()
   }
@@ -208,6 +242,16 @@ export class DeployTrigger {
     }
   }
 
+  /** A chunk of the run's log: the commit box-update names as built is kept as the run's own, before any tail cuts it. */
+  private heard(text: string): void {
+    const lines = (this.partial + text).split('\n')
+    this.partial = lines.pop() ?? ''
+    for (const line of lines) {
+      const m = /SOURCE: (?:clone of \S+ at|release asset \S+ \(sha256 verified\)) ([0-9a-f]{40})/.exec(line)
+      if (m) this.built = m[1]
+    }
+  }
+
   /** The id of the run the files show: the last request's while it waits or once the runner took it, else null (a run
    *  from before any request here, or the files of an earlier run when that request never reached the runner). */
   private idNow(requestWaits: boolean): string | null {
@@ -218,7 +262,8 @@ export class DeployTrigger {
   }
 
   private readonly version: string
-  private file(name: 'request' | 'log' | 'exit' | 'ref' | 'run'): string {
+  private readonly helpers: { runner: string; update: string; lib: string }
+  private file(name: 'request' | 'log' | 'exit' | 'ref' | 'run' | 'want'): string {
     return join(this.dir, name)
   }
 
@@ -238,9 +283,16 @@ export class DeployTrigger {
     return { ...this.log.status, job: 'deploy', installed: this.installed(), installHint: this.installHint, version: this.version, ...(last ? { last } : {}) }
   }
 
-  async deploy(ref: string, id: string = randomUUID()): Promise<DeployStatus> {
+  /** `commit`: the commit the ref must be when the runner fetches it (a batch's deploy, the one it released), written
+   *  beside the request as `want`; without one an earlier `want` is taken away, and the ref deploys as it stands. */
+  async deploy(ref: string, id: string = randomUUID(), commit?: string): Promise<DeployStatus> {
     if (!DEPLOY_REF.test(ref)) throw new Error(`refused ref '${ref}': master or a v1.0.N tag only`)
     if (!this.installed()) throw new Error(DEPLOY_NOT_INSTALLED)
+    // A deploy bound to a commit is bound only where the root helpers that run it refuse any other. Where one is older
+    // it goes unbound, as a deploy of the branch did before, and the answer says so: the asker checks what went live.
+    const unbound = commit ? enforcesCommit(this.helpers) : null
+    const asked = commit
+    if (unbound) commit = undefined
     this.sync()
     const phase = this.log.status.phase
     if (phase === 'pending' || phase === 'running')
@@ -251,15 +303,24 @@ export class DeployTrigger {
     const runTmp = join(this.dir, `.run.${process.pid}.tmp`)
     writeFileSync(runTmp, JSON.stringify(this.run), { mode: 0o644 })
     renameSync(runTmp, this.file('run'))
+    // Before the request: the runner takes the request and `want` together.
+    if (commit) {
+      const wantTmp = join(this.dir, `.want.${process.pid}.tmp`)
+      writeFileSync(wantTmp, `${commit}\n`, { mode: 0o644 })
+      renameSync(wantTmp, this.file('want'))
+    } else rmSync(this.file('want'), { force: true })
     const tmp = join(this.dir, `.request.${process.pid}.tmp`)
     writeFileSync(tmp, `${ref}\n`, { mode: 0o644 })
     renameSync(tmp, this.file('request'))
     this.requested = { ref, at }
     this.offset = 0
+    this.built = null
+    this.partial = ''
     this.log.reset({ job: 'deploy', phase: 'pending', target: ref, startedAt: at, finishedAt: null, exit: null, stoppable: false, id })
     this.log.append(`== deploy ${ref} requested; waiting for the trigger\n`)
+    if (unbound) this.log.append(`== not bound to ${asked}: ${unbound} is older than the commit check\n`)
     this.watch()
-    return this.status()
+    return unbound ? { ...this.status(), unbound } : this.status()
   }
 
   /** This socket hears the job from now on; the snapshot to answer with is `log.snapshot()` after this. */
@@ -327,13 +388,17 @@ export class DeployTrigger {
       if (size < this.offset || (prev.phase !== 'running' && prev.phase !== 'pending' && this.offset === 0 && this.log.snapshot().text)) {
         // The runner started over (a run this process did not request).
         this.offset = 0
+        this.built = null
+        this.partial = ''
         this.log.reset({ ...prev, phase: 'running', finishedAt: null, exit: null, id: this.idNow(false) })
       }
       if (size > this.offset) {
         const buf = Buffer.alloc(size - this.offset)
         const n = readSync(fd, buf, 0, buf.length, this.offset)
         this.offset += n
-        this.log.append(buf.toString('utf8', 0, n))
+        const text = buf.toString('utf8', 0, n)
+        this.heard(text)
+        this.log.append(text)
       }
     } finally {
       closeSync(fd)
@@ -361,7 +426,7 @@ export class DeployTrigger {
     if (finished) {
       const finishedAt = mtimeMs(exitPath) ?? this.now()
       if (prev.phase !== 'done' || prev.exit !== exit || prev.id !== id)
-        this.log.setStatus({ job: 'deploy', phase: 'done', target, startedAt, finishedAt, exit, stoppable: false, id })
+        this.log.setStatus({ job: 'deploy', phase: 'done', target, startedAt, finishedAt, exit, stoppable: false, id, ...(this.built ? { built: this.built } : {}) })
       this.requested = null
       this.unwatch()
       return
@@ -730,7 +795,11 @@ export async function handleHost(req: ClientRequest, jobs: HostJobs, caller: Hos
     case 'host.deployStatus':
       return done(jobs.deploy.status())
     case 'host.deploy':
-      return done(await jobs.deploy.deploy(req.params.ref, req.params.id))
+    {
+      // `master@<sha>`: master, bound to that commit.
+      const bound = DEPLOY_BOUND_REF.exec(req.params.ref)
+      return done(await jobs.deploy.deploy(bound ? 'master' : req.params.ref, req.params.id, bound?.[1]))
+    }
     case 'host.publishStatus':
       return done(await jobs.publish.status())
     case 'host.publish':

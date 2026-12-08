@@ -18,7 +18,7 @@ export const ENDED_KEEP_MS = 10 * 60_000
 /** The most ended tasks kept per thread. */
 export const ENDED_KEEP = 3
 
-const SHELL_TOOL = /^(?:Bash|bash|shell|Shell|exec_command|run_terminal_cmd)$/
+export const SHELL_TOOL = /^(?:Bash|bash|shell|Shell|exec_command|run_terminal_cmd)$/
 
 /** A shell call's command and description, read from its input whatever the harness calls them. */
 export function shellInput(input: unknown): { command: string; description?: string } | null {
@@ -39,20 +39,36 @@ interface OpenRun {
   label: string
   command: string
   startedAt: number
+  /** Its call came in while the turn waited on the person: it has not started until the turn runs again. */
+  held?: boolean
 }
 
 /** The open turn's shell commands, per thread. */
 export class RunsInFlight {
   private readonly open = new Map<string, Map<string, OpenRun>>()
-  /** Threads whose turn waits on the person: their commands have not started. */
+  /** Threads whose turn waits on the person: the commands that came in since have not started. */
   private readonly held = new Set<string>()
 
   /** A thread's event: a top-level shell call opens once its input is whole, its result closes it, a settle closes all.
-   *  A call that waited on an approval starts its clock when the turn runs again. Returns whether the set changed. */
+   *  A call that came in while the turn waited on an approval starts its clock when the turn runs again; a command
+   *  already running beside it keeps its own. Returns whether the set changed. */
   observe(threadId: string, event: AgentEvent, now: number): boolean {
     if (event.type === 'status' && event.status === 'waiting') this.held.add(threadId)
     else if (event.type === 'status' && this.held.delete(threadId) && event.status === 'running') {
-      for (const run of this.open.get(threadId)?.values() ?? []) run.startedAt = now
+      for (const run of this.open.get(threadId)?.values() ?? [])
+        if (run.held) {
+          run.startedAt = now
+          delete run.held
+        }
+    }
+    // The call an approval card stands for has not started. A card that names no call stands for the newest open one
+    // only when it asks about a shell tool: an approval for another tool is no command's.
+    if (event.type === 'approval-request') {
+      const runs = this.open.get(threadId)
+      const run = event.callId ? runs?.get(event.callId) : SHELL_TOOL.test(event.toolName) ? [...(runs?.values() ?? [])].at(-1) : undefined
+      if (!run || run.held) return false
+      run.held = true
+      return true
     }
     if (event.type === 'tool-call') {
       if (event.partial || event.parentCallId || !SHELL_TOOL.test(event.name) || !movesOnSteer(event.name, event.input)) return false
@@ -61,7 +77,7 @@ export class RunsInFlight {
       let runs = this.open.get(threadId)
       if (!runs) this.open.set(threadId, (runs = new Map()))
       if (runs.has(event.callId)) return false
-      runs.set(event.callId, { callId: event.callId, label: runLabel(shell.description, shell.command), command: shell.command, startedAt: now })
+      runs.set(event.callId, { callId: event.callId, label: runLabel(shell.description, shell.command), command: shell.command, startedAt: now, ...(this.held.has(threadId) ? { held: true } : {}) })
       return true
     }
     if (event.type === 'tool-result') return this.open.get(threadId)?.delete(event.callId) ?? false
@@ -73,11 +89,11 @@ export class RunsInFlight {
    *  row ('completed', 'failed'), or a settle with such commands still open ('stopped': the turn ended under them).
    *  Asked BEFORE `observe` takes the event. */
   closed(threadId: string, event: AgentEvent, now: number, floorMs = RUN_ROW_FLOOR_MS): { item: BackgroundTask; status: 'completed' | 'failed' | 'stopped' }[] {
-    if (this.held.has(threadId)) return []
     const runs = this.open.get(threadId)
     if (!runs?.size) return []
     const row = (run: OpenRun): BackgroundTask => ({ id: callItemId(run.callId), label: run.label, kind: 'shell', startedAt: run.startedAt, command: run.command, callId: run.callId, foreground: true })
-    const old = (run: OpenRun): boolean => now - run.startedAt >= floorMs
+    // A call still waiting on the person was never a row.
+    const old = (run: OpenRun): boolean => !run.held && now - run.startedAt >= floorMs
     if (event.type === 'tool-result') {
       const run = runs.get(event.callId)
       return run && old(run) ? [{ item: row(run), status: event.isError ? 'failed' : 'completed' }] : []
@@ -93,10 +109,10 @@ export class RunsInFlight {
 
   /** The thread's open commands old enough to be rows, oldest first; `floorMs` 0 gives every one. */
   items(threadId: string, now: number, floorMs = RUN_ROW_FLOOR_MS): BackgroundTask[] {
-    if (this.held.has(threadId)) return []
     const out: BackgroundTask[] = []
     for (const run of this.open.get(threadId)?.values() ?? []) {
-      if (now - run.startedAt < floorMs) continue
+      // A call waiting on the person has not started; one already running beside it stays listed.
+      if (run.held || now - run.startedAt < floorMs) continue
       out.push({ id: callItemId(run.callId), label: run.label, kind: 'shell', startedAt: run.startedAt, command: run.command, callId: run.callId, foreground: true })
     }
     return out.sort((a, b) => a.startedAt - b.startedAt)

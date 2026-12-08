@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { cancelMirrors } from './mirror'
-import { setOrchestrationRegistry } from './orchestration'
+import { orchSendToAgent, setOrchestrationRegistry } from './orchestration'
 import type { DriverCtx, DriverHandle } from './drivers/types'
 import { STEER_MOVE_FLOOR_MS } from './steerMove'
 import type { AgentEvent } from '../../shared/events'
@@ -21,7 +21,7 @@ import type { AgentEvent } from '../../shared/events'
 const emits = new Map<string, (e: AgentEvent) => void>()
 /** Everything the registry did to the harness and the guard, in order. */
 let log: string[]
-const knobs: { moves: boolean | 'throws'; canMove: boolean } = { moves: true, canMove: true }
+const knobs: { moves: boolean | 'throws'; canMove: boolean; needsSteerId: boolean } = { moves: true, canMove: true, needsSteerId: false }
 
 vi.mock('./drivers', () => ({
   BUILT_IN_DRIVERS: {
@@ -31,8 +31,10 @@ vi.mock('./drivers', () => ({
         emits.set(ctx.session.id, ctx.emit)
         return {
           confirmsSteers: true,
-          send: async (text: string) => {
-            log.push(text.startsWith('<user-steer>') ? 'steer' : 'send')
+          send: async (text: string, _files?: unknown, opts?: { steerId?: string }) => {
+            // As Muse: a send into the live turn without a steer id is not taken there.
+            if (knobs.needsSteerId && !opts?.steerId && log.includes('send')) throw new Error('turn still running')
+            log.push(text.startsWith('<user-steer>') ? 'steer' : text.includes('<master-message') ? `master steer=${!!opts?.steerId}` : 'send')
             ctx.emit({ type: 'status', status: 'running' })
           },
           ...(knobs.canMove
@@ -64,7 +66,7 @@ beforeEach(async () => {
   registry.callSpare = { spare: (callId) => void log.push(`spare ${callId}`), settled: (_id, callId, moved) => void (moved || log.push(`unspare ${callId}`)) }
   emits.clear()
   log = []
-  Object.assign(knobs, { moves: true, canMove: true })
+  Object.assign(knobs, { moves: true, canMove: true, needsSteerId: false })
 })
 afterEach(async () => {
   vi.useRealTimers()
@@ -243,4 +245,37 @@ it('a harness with no such call (codex and the rest) is asked nothing', async ()
   await pass(60_000)
   expect(log).toEqual(['steer'])
   expect(await registry.backgroundRunning(id, { floorMs: 0 })).toEqual([])
+})
+
+it("a master's message into its thread's running command goes by the tracked steer path: an id, then the move (R1-O3, R1-S7)", async () => {
+  knobs.needsSteerId = true
+  const store = (registry as unknown as { store: Store }).store
+  const master = await registry.create({ cwd: root, provider: 'claude', title: 'Master' })
+  store.updateSession(master.id, { isMaster: true })
+  const id = await running()
+  log = ['send']
+  registry.setBatchMembership(id, master.id)
+  emit(id, bash('c1'))
+  await pass(STEER_MOVE_FLOOR_MS + 1_000)
+  expect(await orchSendToAgent(registry.get(master.id)!, id, 'Stop reviewing and land')).toBe('sent')
+  await pass(10)
+  expect(log.slice(1)).toEqual(['master steer=true', 'spare c1', 'move c1'])
+  expect(registry.queueList(id)).toEqual([])
+  // His own words are not his steer: it settles no question of his.
+  const row = registry.eventsAfter(id, 0).filter((r) => r.event.type === 'user-text').at(-1)!.event as Extract<AgentEvent, { type: 'user-text' }>
+  expect(row.by).toEqual({ kind: 'thread', sessionId: master.id })
+  expect(row.steerId).toBeTruthy()
+})
+
+it("Send now on a master's queued message keeps its <master-message> wrap, never his steer's (R1-O6)", async () => {
+  const store = (registry as unknown as { store: Store }).store
+  const master = await registry.create({ cwd: root, provider: 'claude', title: 'Master' })
+  store.updateSession(master.id, { isMaster: true })
+  const id = await running()
+  registry.setBatchMembership(id, master.id)
+  const added = registry.queueAdd(id, 'land now', { by: { kind: 'thread', sessionId: master.id } })
+  expect(added.kind).toBe('queued')
+  await registry.queueSteer(id, (added as { item: { id: string } }).item.id)
+  await pass(10)
+  expect(log).toEqual(['master steer=true'])
 })

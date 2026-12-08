@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Connection } from '@muse-code/sdk'
 import type { AgentEvent, SessionMeta } from '@shared/events'
-import type { DriverCtx, RunSignal, DriverHandle } from './types'
+import { SendStoodDown, SteerUncertain, type DriverCtx, type RunSignal, type DriverHandle } from './types'
 
 // A shell wrapper stands in for the muse launcher: `muse serve` becomes the
 // fake host (harness/museFakeServe.mjs) under this test runner's node.
@@ -90,6 +90,23 @@ describe('the muse driver over the fake host', () => {
     await h.send('think')
     await waitFor(() => settled(t.events) === 2, 'the second turn')
     expect(of(t.events, 'thinking').filter((e) => !e.delta).map((e) => e.text)).toEqual(['weighing options'])
+  })
+
+  it('a host send stands down at the hand-off when his Stop came while it was prepared: no turn starts (R3-S1)', async () => {
+    const t = ctxFor()
+    const h = await museDriver.start(t.ctx)
+    handles.push(h)
+    let stopped = false
+    // His Stop lands while the input is prepared (the skill lookup of a /name in it).
+    const sent = h.send('<continue-run>go on with /review</continue-run>', [], { still: () => !stopped })
+    stopped = true
+    await expect(sent).rejects.toBeInstanceOf(SendStoodDown)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(of(t.events, 'phase').map((e) => e.phase)).not.toContain('waiting-provider')
+    expect(settled(t.events)).toBe(0)
+    // The harness is still good for the next word.
+    await h.send('tool please')
+    await waitFor(() => settled(t.events) === 1, 'the next turn')
   })
 
   it('resumes by native id, forgets a lost one and refuses one in use', async () => {
@@ -234,6 +251,25 @@ describe('the muse driver over the fake host', () => {
     h.interrupt()
     await waitFor(() => settled(t.events) === 2, 'the cancelled turn')
     expect(of(t.events, 'error')).toEqual([])
+  })
+
+  it('a board order steered in whose user message lands, then the serve is gone before it answers: received, and the send says the harness may have it (R19-S2)', async () => {
+    const t = ctxFor()
+    const h = await museDriver.start(t.ctx)
+    handles.push(h)
+    await h.send('steer')
+    await waitFor(() => of(t.events, 'phase').some((e) => e.phase === 'waiting-provider'), 'the open turn')
+    // The fake serve echoes the user message, then exits without answering turn/steer.
+    const sent = h.send('vanish after the echo', [], { steerId: 'st-9', order: true })
+    await expect(sent).rejects.toBeInstanceOf(SteerUncertain)
+    expect(of(t.events, 'steer')).toEqual([{ type: 'steer', steerId: 'st-9', state: 'received', how: 'in-turn' }])
+  })
+
+  it('a board order whose turn/start reply is lost to a closed serve: the send says the harness may have it (R20-S2)', async () => {
+    const t = ctxFor()
+    const h = await museDriver.start(t.ctx)
+    handles.push(h)
+    await expect(h.send('vanish at the start', [], { order: true })).rejects.toBeInstanceOf(SteerUncertain)
   })
 
   it('a host whisper goes into the live turn by turn/steer and stamps no steer; with no turn it answers false', async () => {

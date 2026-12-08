@@ -94,7 +94,8 @@ describe("QuestionCard", () => {
     const view = render(<QuestionCard question={{ ...meta([spec("Which?", ["A"], { header: "File" }), spec("How?", ["Fast"])], [[words], [words]]), via: "message" }} />);
     const lines = view.container.querySelectorAll('[data-slot="notice-line"]');
     expect(lines.length).toBe(1);
-    expect(lines[0].textContent).toBe("Answeredin your message");
+    // It names what was asked: a card answered before it showed was never seen.
+    expect(lines[0].textContent).toBe("Answeredin your message: File, How?");
     expect(view.container.textContent).not.toContain(words);
   });
 

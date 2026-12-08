@@ -185,7 +185,7 @@ export const ADOPT_THREAD_PARAMS = {
 
 export const NEEDS_YOU_TOOL_NAME = 'needs_you'
 export const NEEDS_YOU_TOOL_DESCRIPTION =
-  "Raise a thing only the person can do (a sign-in code to type, a publish to press) under Needs you on your board, with a notice to his phone unless he has this thread open; clear it once it is done. Only a master thread may call it. With `title` it raises one (five open at most); with `clear` it clears that item; with neither it lists the open ones. Never for what your tools or threads can do, and never for a question: ask that in your reply."
+  "Raise an act only the person can do (a sign-in code to type, a publish to press) under Needs you on your board, with a notice to his phone unless this thread is open; clear it when done. Only a master may call it. With `title` it raises one (five open at most); with `clear` it clears it; with neither it lists the open ones. Never for what your tools or threads can do, nor a question or choice: decide those; a rule to ask him nothing holds."
 export const NEEDS_YOU_PARAMS = {
   title: 'What he must do, 60 characters at most, starting with the verb: "Enter the code Apple sent to your phone".',
   detail: 'Where or by when, 80 characters at most.',

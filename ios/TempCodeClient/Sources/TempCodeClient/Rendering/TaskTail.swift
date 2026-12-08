@@ -5,11 +5,15 @@ import TempCodeContract
 /// (`session.taskLog`, the desktop's Activity console): the newest of what
 /// the host read, joined across asks by the offset each answer gives for the
 /// next. The page shows text, so colour codes are taken out and a line a
-/// tool redraws in place (a carriage return) reads as its last drawing. Only
+/// tool redraws in place (a carriage return) reads as its last drawing, even
+/// when the redraw comes in the next answer. Only
 /// the newest `keep` characters are held, cut at a line's start. A file that
 /// became another (a log removed and made again), a source that gave way
 /// to another or an offset that went back starts the text over and is read
-/// again from its start, and the host's fall back from a log to the item's
+/// again from its start at once, the old text kept on screen until that
+/// answer replaces it, as does a file written over in place (the host's
+/// `seam`, the bytes before the place asked from, is not the last answer's
+/// `mark`), and the host's fall back from a log to the item's
 /// own output is followed from then on. Pure, so the page and its tests read one rule.
 public struct TaskTail: Hashable, Sendable {
     /// The text to draw, its lines ended by "\n".
@@ -18,15 +22,24 @@ public struct TaskTail: Hashable, Sendable {
     public private(set) var next: Int?
     /// When the source last grew, as the host said; nil where it says none.
     public private(set) var lastAt: Int?
-    /// The first answer is in.
+    /// An answer to draw is in: false before the first, and again once the text starts over, while the read of the
+    /// new source from its start is due, so the page says it is reading rather than that there is no output.
     public private(set) var read = false
     /// The host has no output of the item to read (yet).
     public private(set) var none = false
+    /// The text held is the old source's: it stays on screen until the read of the new source answers and replaces it.
+    public private(set) var stale = false
     /// The host read the item's own output in place of the log it opens first: every later ask is for that, so
     /// one offset never runs over two sources.
     public private(set) var own = false
     /// The file's identity, for a file source.
     private var file: String?
+    /// The host's mark of the bytes before `next` in that file: a later answer's seam that differs says the file was
+    /// written over in place.
+    private var mark: String?
+    /// The last answer ended on a bare carriage return: the line it ended is being drawn again, and the next answer's
+    /// first words replace it (`plain` drops a return that ends its text).
+    private var carriage = false
 
     /// How much of the output the page keeps, in characters.
     public static let keep = 60_000
@@ -39,34 +52,66 @@ public struct TaskTail: Hashable, Sendable {
     /// One answer laid on what is held. An answer read from another source than the text held (the log became
     /// another file, the host's keep gave way to the transcript, the offset went back) is not laid on: its offset
     /// was the old source's, so it may be the new one's tail alone. The text starts over and the next ask reads the
-    /// new source from its start. The host's fall back to the item's own output is already from its start, and is
-    /// kept. An answer of nothing, once there is text, changes nothing: output a command printed stays on screen.
+    /// new source from its start, the old text kept on screen until that answer replaces it (`stale`). The host's fall
+    /// back to the item's own output is already from its start, and is kept. An answer of nothing, once there is text,
+    /// changes nothing: output a command printed stays on screen.
     public mutating func take(_ log: Methods.SessionTaskLog.Output) {
         if log.source == .none {
-            if !read { none = true }
+            if !read {
+                none = true
+                // The new source has nothing: the old text was another source's, and goes.
+                if stale { text = "" }
+            }
+            stale = false
             read = true
             return
         }
         let fell = log.own == true && !own
         let moved = read && source != nil && !fell
-            && ((log.file != nil && file != nil && log.file != file) || log.source != source || (next.map { log.next < $0 } ?? false))
+            && ((log.file != nil && file != nil && log.file != file) || log.source != source || (next.map { log.next < $0 } ?? false)
+                || (log.source == .file && log.seam != nil && mark != nil && log.seam != mark))
         read = true
         none = false
         source = log.source
         file = log.file
         if let at = log.lastAt { lastAt = at }
         if moved {
-            text = ""
             next = nil
+            mark = nil
+            read = false
+            stale = true
             return
         }
-        if fell {
-            own = true
+        mark = log.source == .file ? log.mark : nil
+        if fell || stale {
+            own = own || fell
             text = ""
+            stale = false
+            carriage = false
         }
         next = log.next
         guard !log.data.isEmpty else { return }
-        text = TaskTail.trimmed(text + TaskTail.plain(log.data))
+        // Over the held text joined with the new: a line redrawn across two answers, or a colour code cut between
+        // them, reads as one. The held text is plain already, so this changes nothing else.
+        let raw = (carriage ? "\r" : "") + log.data
+        carriage = raw.hasSuffix("\r")
+        text = TaskTail.trimmed(TaskTail.plain(text + raw))
+    }
+
+    /// The host's state over the console, whether it holds text or not: nil while the host answers; "<host> isn't
+    /// answering" while it is out of reach (`heard` false: the link is down, or a read got no answer); else the words of
+    /// a read it refused.
+    public static func hostLine(heard: Bool, refusal: String?, host: String) -> String? {
+        if !heard { return "\(host) isn't answering" }
+        return refusal
+    }
+
+    /// What an empty console says: the host's state first (`hostLine`), so an outage is never "No output yet"; else
+    /// that it is being read (the first read, or the read again from the start), or, after a good empty read with the
+    /// host in reach, that there is none yet.
+    public func emptyWords(heard: Bool, refusal: String?, host: String) -> String {
+        if let line = Self.hostLine(heard: heard, refusal: refusal, host: host) { return line }
+        return read ? "No output yet" : "Reading the output…"
     }
 
     /// Output as text a person reads: colour and cursor codes out, "\r\n" one line end, and a line redrawn in

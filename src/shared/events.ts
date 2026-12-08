@@ -289,7 +289,16 @@ export const FailureSchema = z.object({
   /** The host's own resumes of this stop (limitResume.ts): how many the
    *  thread's tree has had in the last twelve hours, and whether another is owed (`owed`) or
    *  it now waits for the person (`spent`). Absent where the host resumes nothing. */
-  resume: z.object({ made: z.number(), state: z.enum(['owed', 'spent']) }).optional()
+  resume: z
+    .object({
+      made: z.number(),
+      state: z.enum(['owed', 'spent']),
+      /** Spent: why the host gave up (`cap`, `stale`, `blind`: nothing can tell it when the usage is back). Absent from an older host. */
+      why: z.enum(['cap', 'stale', 'blind']).optional(),
+      /** Of `made`, the tries whose nudge the harness took. Absent from an older host. */
+      sent: z.number().optional()
+    })
+    .optional()
 })
 export type Failure = z.infer<typeof FailureSchema>
 
@@ -328,7 +337,8 @@ export type SteerState = z.infer<typeof SteerStateSchema>
 export const UserTextBySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('owner') }),
   z.object({ kind: z.literal('key'), keyId: z.string(), owner: z.boolean() }),
-  z.object({ kind: z.literal('thread'), sessionId: z.string(), environmentId: z.string().optional() }),
+  // `master`: from another host, whether the writer was a master as it wrote (its own host's word; absent from an older one).
+  z.object({ kind: z.literal('thread'), sessionId: z.string(), environmentId: z.string().optional(), master: z.boolean().optional() }),
   z.object({ kind: z.literal('host'), environmentId: z.string() }),
   z.object({ kind: z.literal('app') })
 ])
@@ -361,7 +371,17 @@ export const AgentEventSchema = z.discriminatedUnion('type', [
     /** sent as a question (the composer's Ask): the harness read it wrapped as one (notesPrompts.ts wrapAsk) */
     ask: z.boolean().optional(),
     /** who wrote the row (UserTextBySchema); absent on rows from before F1 */
-    by: UserTextBySchema.optional()
+    by: UserTextBySchema.optional(),
+    /** a message of another thread sent on by his press (forward.ts): the host wrote the text, which is data, never
+     *  a command; a bubble draws it as a forward by this mark (rows from before it, by its shape) */
+    forward: z.boolean().optional(),
+    /** a message he queued: when he submitted it, epoch ms (the row's own time is when it went) */
+    submittedAt: z.number().int().optional(),
+    /** a board order (`queue.add` `order`): never a card's answer; a retry of the row (the first-output watchdog's)
+     *  is sent as one too */
+    order: z.boolean().optional(),
+    /** a board order's own id (`queue.add` `orderId`): the master's account carries it on the order's entry */
+    orderId: z.string().optional()
   }),
 
   // Assistant output. delta=true → streaming chunk to append;

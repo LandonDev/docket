@@ -3,7 +3,7 @@ import type { SessionMeta } from '@shared/events'
 import type { ProjectMeta } from '@shared/domain'
 import type { BatchRules } from '@shared/contract-batch'
 import { SUCCESSOR_HEADING } from '@shared/preamble'
-import { SUCCESSOR_PREFIX, nextName, successorAtFirst, successorBlock, successorCreate, successorPlan, type SuccessorDeps } from './masterSuccessor'
+import { ARCHIVE_PREFIX, SUCCESSOR_PREFIX, nextName, successorArchiveDue, successorAtFirst, successorBlock, successorCreate, successorPlan, successorStored, type SuccessorDeps } from './masterSuccessor'
 
 const STEPS: BatchRules = { land: 'as-they-finish', steps: [{ id: 'land', kind: 'land' }] as BatchRules['steps'], then: 'notify' }
 
@@ -87,6 +87,24 @@ describe('successorPlan', () => {
 })
 
 describe('successorCreate and successorAtFirst', () => {
+  it('two starts of one folder at once make one project, not a second copy', async () => {
+    const w = world()
+    let made = 0
+    const create = w.deps.createProject
+    w.deps.createProject = async (...args) => {
+      made++
+      await new Promise((r) => setTimeout(r, 10))
+      return create(...args)
+    }
+    const [a, b] = await Promise.all([
+      successorCreate(w.deps, { fromId: 'm39', folder: 'Update 40' }, {}),
+      successorCreate(w.deps, { fromId: 'm39', folder: 'Update 40' }, {})
+    ])
+    expect(made).toBe(1)
+    expect(a.raw.projectId).toBe('p-Update 40')
+    expect(b.raw.projectId).toBe('p-Update 40')
+  })
+
   it('carries the rules, the steps and the next folder; at the first message, the block, the seed and the closed old master archived', async () => {
     const w = world()
     const s = await successorCreate(w.deps, { fromId: 'm39', folder: 'Update 40' }, { masterId: 'someone', after: 'x', firstMessage: 'Go' })
@@ -110,9 +128,24 @@ describe('successorCreate and successorAtFirst', () => {
     expect(first.block).toContain('Its standing rules came with you')
     expect(first.block).toContain('"Fable plans, Opus builds"')
     expect(first.block).toContain('was archived as you started')
-    // Read once.
+    // The pick stays until the first row is on record: a restart before it keeps the seed and the block.
+    expect(w.settings.has(SUCCESSOR_PREFIX + 'm40')).toBe(true)
+    expect(successorAtFirst(w.deps, 'm40')!.seed).toMatchObject({ sessionId: 'm39' })
+    // Stored: the pick is spent, and the archive it owes is on record until it ran.
+    successorStored(w.deps, 'm40', first)
     expect(w.settings.has(SUCCESSOR_PREFIX + 'm40')).toBe(false)
+    expect(w.settings.get(ARCHIVE_PREFIX + 'm39')).toBe('m40')
+    // A self-handover's mark is kept with the first row too, so a restart before the old turn settles keeps it.
+    successorStored(w.deps, 'm41', { archive: null, handover: 'm39' })
+    expect(w.settings.get('successor-handover:m39')).toBe('m41')
     expect(successorAtFirst(w.deps, 'm40')).toBeNull()
+  })
+
+  it('at boot, an archive a restart cut runs only while the old batch may still close', () => {
+    expect(successorArchiveDue(world().deps, 'm39')).toBe(true)
+    expect(successorArchiveDue(world({ open: true }).deps, 'm39')).toBe(false)
+    expect(successorArchiveDue(world({ status: 'running' }).deps, 'm39')).toBe(false)
+    expect(successorArchiveDue(world().deps, 'gone')).toBe(false)
   })
 
   it('keeps an old master whose batch is open, or that has a turn, paused included, and tells the new one it still runs', async () => {

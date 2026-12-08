@@ -265,7 +265,8 @@ export class ThreadPorts {
       // An announcement from a test run, a typecheck or the gate (a preview
       // server a script started) is the runner's, whatever it printed.
       if (underRunner(this.ancestry(scan, l.pid, harness))) continue
-      this.record(sessionId, ann.port, l.pid, callId, portLabel(ann.port, { url: ann.url }), null, listenerWords(l.command, command))
+      // The call's own output named the port: its listener is this call's, as sure as the host can be.
+      this.record(sessionId, ann.port, l.pid, callId, portLabel(ann.port, { url: ann.url }), null, listenerWords(l.command, command), true)
     }
     if (a) this.fromTree(sessionId, a, scan, callId, command)
     for (const l of this.endListeners) l(sessionId, callId)
@@ -317,10 +318,10 @@ export class ThreadPorts {
   }
 
   /** A database, an MCP server or a test run's worker is never filed (src/shared/devServerRules.ts). */
-  private record(sessionId: string, port: number, pid: number, callId: string, label: string, name: string | null, what: string): void {
+  private record(sessionId: string, port: number, pid: number, callId: string, label: string, name: string | null, what: string, callSure = false): void {
     if (notDevServer(port, name, label)) return
     const made = this.deps.resources.record(sessionId, this.deps.environmentId, {
-      created: [{ kind: 'port', identifier: String(port), label, branch: null, pid, callId, what }],
+      created: [{ kind: 'port', identifier: String(port), label, branch: null, pid, callId, what, ...(callSure ? { callSure } : {}) }],
       removed: []
     })
     if (made.length) {

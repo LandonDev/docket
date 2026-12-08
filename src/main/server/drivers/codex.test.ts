@@ -8,7 +8,7 @@ import type { AgentEvent, SessionMeta } from '@shared/events'
 import { failureKindOf } from '../failureKind'
 import { bridgeMcpConfig } from '../apptools'
 import { COMPUTER_PICTURES_TEXT, MAX_IMAGE_PARTS, formatShotLine } from '@shared/computer/tools'
-import type { DriverCtx } from './types'
+import { SendStoodDown, SteerUncertain, type DriverCtx } from './types'
 
 /**
  * Driver boot over a fake `codex app-server` process: each spawn hands the
@@ -67,6 +67,9 @@ vi.mock('./binaries', () => ({ resolveBinary: async () => '/fake/codex', harness
 vi.mock('../endpoint', () => ({ routedEndpointFor: async () => ({ url: null, account: 'acct-1' }) }))
 vi.mock('../apptools', () => ({ bridgeMcpConfig: vi.fn(() => null) }))
 vi.mock('../gatewayObserve', () => ({ observeCodexSnapshot: () => undefined }))
+/** The master edit rule's answer (batch.ts masterEditRefusal), set by a test. */
+const editRule: { why: string | null } = { why: null }
+vi.mock('../batch', () => ({ masterEditRefusal: () => editRule.why }))
 const driverNotes = vi.fn<(body: string) => void>()
 vi.mock('../stalls', async (importOriginal) => ({ ...(await importOriginal<typeof import('../stalls')>()), recordDriverNote: (body: string) => driverNotes(body) }))
 
@@ -271,6 +274,172 @@ describe('codex app-server boot', () => {
     await handle.dispose()
   })
 
+  it('a host send stands down at the hand-off when his Stop lands while the first turn waits on its servers (R3-S1)', async () => {
+    vi.useFakeTimers()
+    vi.stubEnv('TEMP_CODE_WARM_HARNESS', '0')
+    const requests: Frame[] = []
+    let statusAsk: number | undefined
+    scripts.push((proc, frame) => {
+      requests.push(frame)
+      if (frame.method === 'mcpServerStatus/list' && frame.id !== undefined) statusAsk = frame.id
+      else healthy(proc, frame)
+    })
+    const handle = await codexDriver.start(ctx())
+    const notify = (params: Record<string, unknown>): void => {
+      spawned[0].stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'mcpServer/startupStatus/updated', params }) + '\n')
+    }
+    notify({ name: 'linear', status: 'starting' })
+    let stopped = false
+    const sent = handle.send('<continue-run>go on</continue-run>', [], { still: () => !stopped })
+    const outcome = sent.then(() => 'sent', (err: unknown) => (err instanceof SendStoodDown ? 'stood down' : String(err)))
+    await vi.advanceTimersByTimeAsync(1_000)
+    // His Stop while the gate holds.
+    stopped = true
+    handle.interrupt()
+    notify({ name: 'linear', status: 'ready' })
+    spawned[0].reply(statusAsk!, { data: [{ name: 'linear', runtimeStatus: 'connected' }], nextCursor: null })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await outcome).toBe('stood down')
+    expect(requests.some((r) => r.method === 'turn/start')).toBe(false)
+    await handle.dispose()
+  })
+
+  it('a host send says running only once it hands its turn off: nothing while the first turn waits on its servers, nothing when it stands down (R18-O7)', async () => {
+    vi.useFakeTimers()
+    vi.stubEnv('TEMP_CODE_WARM_HARNESS', '0')
+    let statusAsk: number | undefined
+    scripts.push((proc, frame) => {
+      if (frame.method === 'mcpServerStatus/list' && frame.id !== undefined) statusAsk = frame.id
+      else healthy(proc, frame)
+    })
+    const handle = await codexDriver.start(ctx())
+    const notify = (params: Record<string, unknown>): void => {
+      spawned[0].stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'mcpServer/startupStatus/updated', params }) + '\n')
+    }
+    const running = (): number => events.filter((e) => e.type === 'status' && e.status === 'running').length
+    notify({ name: 'linear', status: 'starting' })
+    let stopped = false
+    const sent = handle.send('<continue-run>go on</continue-run>', [], { still: () => !stopped })
+    const outcome = sent.then(() => 'sent', (err: unknown) => (err instanceof SendStoodDown ? 'stood down' : String(err)))
+    await vi.advanceTimersByTimeAsync(1_000)
+    // The gate holds: the row has heard nothing.
+    expect(running()).toBe(0)
+    stopped = true
+    notify({ name: 'linear', status: 'ready' })
+    spawned[0].reply(statusAsk!, { data: [{ name: 'linear', runtimeStatus: 'connected' }], nextCursor: null })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await outcome).toBe('stood down')
+    // It stood down: still no running said, so there is nothing to put back.
+    expect(running()).toBe(0)
+    await handle.dispose()
+  })
+
+  it('a host send waits for the app-server to take the turn, and a refused start is no delivery (R4-S4)', async () => {
+    vi.useFakeTimers()
+    vi.stubEnv('TEMP_CODE_WARM_HARNESS', '0')
+    const requests: Frame[] = []
+    let statusAsk: number | undefined
+    scripts.push((proc, frame) => {
+      requests.push(frame)
+      if (frame.method === 'mcpServerStatus/list' && frame.id !== undefined) statusAsk = frame.id
+      else if (frame.method === 'turn/start' && frame.id !== undefined) proc.fail(frame.id, 'the turn could not start')
+      else healthy(proc, frame)
+    })
+    const handle = await codexDriver.start(ctx())
+    const outcome = handle.send('<continue-run>go on</continue-run>', [], { still: () => true }).then(
+      () => 'sent',
+      (err: unknown) => String(err)
+    )
+    spawned[0].reply(statusAsk!, { data: [], nextCursor: null })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(await outcome).toContain('the turn could not start')
+    // It reached the app-server, which refused it.
+    expect(requests.some((r) => r.method === 'turn/start')).toBe(true)
+    await handle.dispose()
+  })
+
+  it('his Pause after a host send hands its turn off and before turn/started names it: that turn is interrupted when its id arrives, and a newer turn is not (R25-S4)', async () => {
+    vi.stubEnv('TEMP_CODE_WARM_HARNESS', '0')
+    const requests: Frame[] = []
+    let startAsk: number | undefined
+    scripts.push((proc, frame) => {
+      requests.push(frame)
+      if (frame.method === 'turn/start' && frame.id !== undefined) startAsk = frame.id
+      else healthy(proc, frame)
+    })
+    const handle = await codexDriver.start(ctx())
+    const notify = (method: string, params: Record<string, unknown>): void => {
+      spawned[0].stdout.write(JSON.stringify({ jsonrpc: '2.0', method, params: { threadId: 't1', ...params } }) + '\n')
+    }
+    notify('mcpServer/startupStatus/updated', { name: 'x', status: 'ready' })
+    await new Promise((r) => setTimeout(r, 550))
+    const sent = handle.send('<continue-run>go on</continue-run>', [], { still: () => true })
+    await vi.waitFor(() => expect(startAsk).toBeDefined())
+    // His Pause: the turn is taken, its id not yet known.
+    handle.interrupt()
+    notify('turn/started', { turn: { id: 'turn-2' } })
+    spawned[0].reply(startAsk!, { turn: { id: 'turn-2' } })
+    await sent
+    const interrupts = (): unknown[] => requests.filter((r) => r.method === 'turn/interrupt').map((r) => (r.params as { turnId?: string }).turnId)
+    await vi.waitFor(() => expect(interrupts()).toEqual(['turn-2']))
+    // The turn ends; a newer one is no part of that Pause.
+    notify('turn/completed', { turn: { id: 'turn-2', status: 'interrupted' } })
+    startAsk = undefined
+    void handle.send('next', [])
+    await vi.waitFor(() => expect(startAsk).toBeDefined())
+    notify('turn/started', { turn: { id: 'turn-3' } })
+    spawned[0].reply(startAsk!, { turn: { id: 'turn-3' } })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(interrupts()).toEqual(['turn-2'])
+    await handle.dispose()
+  })
+
+  it('a queued /compact carries the last check to thread/compact/start: after his Pause nothing is requested and nothing says running (R27-S2)', async () => {
+    vi.stubEnv('TEMP_CODE_WARM_HARNESS', '0')
+    const requests: Frame[] = []
+    scripts.push((proc, frame) => {
+      requests.push(frame)
+      healthy(proc, frame)
+    })
+    const handle = await codexDriver.start(ctx())
+    const compact = handle.compact as (opts?: { still?: () => boolean }) => Promise<void>
+    const outcome = await compact({ still: () => false }).then(
+      () => 'sent',
+      (err: unknown) => (err instanceof SendStoodDown ? 'stood down' : String(err))
+    )
+    expect(outcome).toBe('stood down')
+    expect(requests.some((r) => r.method === 'thread/compact/start')).toBe(false)
+    expect(events.some((e) => e.type === 'status' && e.status === 'running')).toBe(false)
+    await handle.dispose()
+  })
+
+  it('a send that carries what counts as told once taken waits for the turn to start, and a start refused after it went out is no delivery (R2-S2)', async () => {
+    vi.useFakeTimers()
+    vi.stubEnv('TEMP_CODE_WARM_HARNESS', '0')
+    let statusAsk: number | undefined
+    let startAsk: number | undefined
+    scripts.push((proc, frame) => {
+      if (frame.method === 'mcpServerStatus/list' && frame.id !== undefined) statusAsk = frame.id
+      else if (frame.method === 'turn/start' && frame.id !== undefined) startAsk = frame.id
+      else healthy(proc, frame)
+    })
+    const handle = await codexDriver.start(ctx())
+    let outcome = ''
+    const sent = handle.send('<batch-news>…</batch-news>\n\nhello', [], { receipt: true }).then(
+      () => (outcome = 'sent'),
+      (err: unknown) => (outcome = String(err))
+    )
+    spawned[0].reply(statusAsk!, { data: [], nextCursor: null })
+    await vi.advanceTimersByTimeAsync(1_000)
+    // The turn/start is out and not yet answered: the send has not returned.
+    expect(startAsk).toBeDefined()
+    expect(outcome).toBe('')
+    spawned[0].fail(startAsk!, 'the turn could not start')
+    await sent
+    expect(outcome).toContain('the turn could not start')
+    await handle.dispose()
+  })
+
   it("the app-server's own word that every first server settled ends the gate, with no grace", async () => {
     vi.useFakeTimers()
     vi.stubEnv('TEMP_CODE_WARM_HARNESS', '0')
@@ -390,6 +559,55 @@ describe('a steer into a codex turn', () => {
     expect(requests.some((r) => r.method === 'turn/start' && (r.params as { clientUserMessageId?: string }).clientUserMessageId === 's3')).toBe(false)
   })
 
+  it('a board order whose steer reply is lost: no turn of its own, and the send says the harness may have it (R19-S2)', async () => {
+    const requests: Frame[] = []
+    // The app-server takes turn/steer and never answers it.
+    const { handle, notify } = await boot(steering(() => {}, requests))
+    vi.useFakeTimers()
+    try {
+      const sent = handle.send("Run the batch's Gate step again.", [], { steerId: 's9', order: true })
+      const outcome = sent.then(() => 'resolved', (e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(await outcome).toBeInstanceOf(SteerUncertain)
+    } finally {
+      vi.useRealTimers()
+    }
+    await new Promise((r) => setTimeout(r, 20))
+    expect(requests.filter((r) => r.method === 'turn/steer')).toHaveLength(1)
+    expect(requests.some((r) => r.method === 'turn/start')).toBe(false)
+    // Its echo, if it comes, still says it was received.
+    notify('item/started', echo('s9'))
+    await vi.waitFor(() => expect(steerRows()).toEqual([{ type: 'steer', steerId: 's9', state: 'received', how: 'in-turn' }]))
+    await handle.dispose()
+  })
+
+  it('a board order whose app-server exits after taking the steer: the send says the harness may have it, and no turn starts (R20-S2)', async () => {
+    const requests: Frame[] = []
+    const { handle } = await boot(
+      steering((proc) => {
+        proc.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'item/started', params: { threadId: 't1', ...echo('s8') } }) + '\n')
+        setTimeout(() => proc.emit('exit', 1), 10)
+      }, requests)
+    )
+    await expect(handle.send("Run the batch's Gate step again.", [], { steerId: 's8', order: true })).rejects.toBeInstanceOf(SteerUncertain)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(requests.some((r) => r.method === 'turn/start')).toBe(false)
+    expect(steerRows()).toEqual([{ type: 'steer', steerId: 's8', state: 'received', how: 'in-turn' }])
+  })
+
+  it('a board order whose steer is refused and whose turn/start reply is lost: the send says the harness may have it (R21-S2)', async () => {
+    const requests: Frame[] = []
+    const script: Script = (proc, frame) => {
+      requests.push(frame)
+      if (frame.method === 'turn/steer' && frame.id !== undefined) proc.fail(frame.id, 'no active turn to steer')
+      else if (frame.method === 'turn/start' && frame.id !== undefined) setTimeout(() => proc.emit('exit', 1), 10)
+      else healthy(proc, frame)
+    }
+    const { handle } = await boot(script)
+    await expect(handle.send("Run the batch's Gate step again.", [], { steerId: 's7', order: true, receipt: true })).rejects.toBeInstanceOf(SteerUncertain)
+    expect(requests.filter((r) => r.method === 'turn/start')).toHaveLength(1)
+  })
+
   it('a host whisper goes into the running turn by turn/steer with no client id', async () => {
     const requests: Frame[] = []
     const { handle } = await boot(steering((proc, frame) => proc.reply(frame.id!, { turnId: 'turn-1' }), requests))
@@ -502,6 +720,23 @@ describe('codex approval and question replies', () => {
       expect(handle.approve!(approval.requestId, true)).toBe(true)
       await vi.waitFor(() => expect(responses).toEqual([{ jsonrpc: '2.0', id: 900, result }]))
     } finally {
+      await handle.dispose()
+    }
+  })
+
+  it.each([
+    ['item/fileChange/requestApproval', { decision: 'decline' }],
+    ['applyPatchApproval', { decision: 'denied' }]
+  ])("a master's native edit while a batch thread is live (%s) is declined with no card, as Claude's edit tools refuse it", async (method, result) => {
+    editRule.why = 'refused: batch thread "Build" is live'
+    const { handle, responses, request } = await boot()
+    try {
+      request(method, { itemId: 'call-1' })
+      await vi.waitFor(() => expect(responses).toEqual([{ jsonrpc: '2.0', id: 900, result }]))
+      expect(events.some((event) => event.type === 'approval-request')).toBe(false)
+      expect(events.some((event) => event.type === 'notice' && event.message === editRule.why)).toBe(true)
+    } finally {
+      editRule.why = null
       await handle.dispose()
     }
   })

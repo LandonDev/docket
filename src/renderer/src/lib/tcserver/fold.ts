@@ -30,6 +30,7 @@ import {
   type ThreadState,
 } from "./todos";
 
+
 export type { ThreadState, TodoItem, TodoStatus, UsageMark, ResearchSource } from "./todos";
 
 /** MCP tool names carry the server and tool name; their kind is never
@@ -381,7 +382,14 @@ function stopStreams(d: Draft, now: number): void {
 
 /** toolBlock.ts `settleOpenTools`. */
 function settleTools(d: Draft): void {
-  d.sweep("open", isUnsettledTool, (b) => ({ ...b, streaming: false, tool: { ...b.tool, status: "cancelled" } }));
+  // A question his Stop ended with no resolved row is dismissed with its turn, as the host's open cards are: its card
+  // offers no answer the host would no longer take.
+  d.sweep("open", isUnsettledTool, (b) => ({
+    ...b,
+    streaming: false,
+    tool: { ...b.tool, status: "cancelled" },
+    ...(b.question && b.question.answers === undefined ? { question: { ...b.question, answers: null } } : {}),
+  }));
 }
 
 /** toolBlock.ts `resumeTurnClock`. */
@@ -774,7 +782,10 @@ function foldRow(d: Draft, s: Scalars, row: EventRow, cwd: string): void {
       const preamble = stamp.preamble ? { preamble: stamp.preamble } : {};
       // Who wrote it, by the row's stamp: he (his window, a key of his), or a thread or the app (a task, a report). None on a row from before the stamp.
       const wroteBy = e.by ? (e.by.kind === "owner" || (e.by.kind === "key" && e.by.owner) ? ("person" as const) : ("thread" as const)) : undefined;
-      const steer = { ...(e.steerId ? { steerId: e.steerId } : {}), ...(e.ask ? { ask: true } : {}), ...(wroteBy ? { wroteBy } : {}) };
+      // A forward by the host's mark (every new row carries it, true or false); a row from before the mark, by its shape
+      // (UserMessage reads it). Text of his shaped like one, on a marked row, stays his words.
+      const forward = e.forward !== false;
+      const steer = { ...(e.steerId ? { steerId: e.steerId } : {}), ...(e.ask ? { ask: true } : {}), ...(wroteBy ? { wroteBy } : {}), ...(forward ? { forward: true } : {}) };
       const turn =
         stamp.model || stamp.reasoning || stamp.context1m !== undefined
           ? {

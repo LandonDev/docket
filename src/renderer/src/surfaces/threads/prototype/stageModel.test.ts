@@ -113,7 +113,7 @@ describe("what a look and a round say of themselves", () => {
 });
 
 describe("his notes", () => {
-  const notes = [note("n1", "a"), note("n2", "b", { point: { x: 0.1, y: 0.2 } }), note("n3", "a", { point: { x: 0.5, y: 0.5 }, size: "Phone", theme: "Dark" }), note("n4", "a", { point: { x: 0.3, y: 0.3 } })];
+  const notes = [note("n1", "a"), note("n2", "b", { point: { x: 0.1, y: 0.2 }, rev: "r1" }), note("n3", "a", { point: { x: 0.5, y: 0.5 }, size: "Phone", theme: "Dark", rev: "r1" }), note("n4", "a", { point: { x: 0.3, y: 0.3 }, rev: "r1" })];
 
   it("numbers each look's notes in the order written, from 1", () => {
     expect(numberedNotes({ notes }, "a").map(({ note: n, number }) => [n.id, number])).toEqual([
@@ -129,13 +129,19 @@ describe("his notes", () => {
   it("draws a pointed note as a pin only in the view it was made in: size and theme live, no size on the picture", () => {
     const on = numberedNotes({ notes }, "a");
     // On the picture: the pointed notes made with no size.
-    expect(pinsFor(on, { size: "Desktop", theme: "Light", live: false }).map(({ note: n }) => n.id)).toEqual(["n4"]);
+    expect(pinsFor(on, { size: "Desktop", theme: "Light", live: false, rev: "r1" }).map(({ note: n }) => n.id)).toEqual(["n4"]);
     // Live: the notes made at that size and in that theme.
-    expect(pinsFor(on, { size: "Phone", theme: "Dark", live: true }).map(({ note: n }) => n.id)).toEqual(["n3"]);
-    expect(pinsFor(on, { size: "Phone", theme: "Light", live: true })).toEqual([]);
-    expect(pinsFor(on, { size: "Desktop", theme: "Dark", live: true })).toEqual([]);
+    expect(pinsFor(on, { size: "Phone", theme: "Dark", live: true, rev: "r1" }).map(({ note: n }) => n.id)).toEqual(["n3"]);
+    expect(pinsFor(on, { size: "Phone", theme: "Light", live: true, rev: "r1" })).toEqual([]);
+    expect(pinsFor(on, { size: "Desktop", theme: "Dark", live: true, rev: "r1" })).toEqual([]);
     // The pin keeps the number its note wears in the list.
-    expect(pinsFor(on, { size: "Phone", theme: "Dark", live: true })[0].number).toBe(2);
+    expect(pinsFor(on, { size: "Phone", theme: "Dark", live: true, rev: "r1" })[0].number).toBe(2);
+  });
+
+  it("draws no pin for a point placed on a picture the look has since replaced, nor for one kept before points had a revision (I R4-S5)", () => {
+    const on = numberedNotes({ notes: [note("old", "a", { point: { x: 0.3, y: 0.3 }, rev: "r1" }), note("now", "a", { point: { x: 0.6, y: 0.6 }, rev: "r2" }), note("legacy", "a", { point: { x: 0.2, y: 0.2 } })] }, "a");
+    expect(pinsFor(on, { size: "Desktop", theme: "Light", live: false, rev: "r2" }).map(({ note: n }) => n.id)).toEqual(["now"]);
+    expect(pinsFor(on, { size: "Desktop", theme: "Light", live: false, rev: "r1" }).map(({ note: n }) => n.id)).toEqual(["old"]);
   });
 
   it("names Send by its count", () => {
@@ -148,5 +154,10 @@ describe("his notes", () => {
     expect(noteFacts(note("n", "a", { point: { x: 0.1, y: 0.1, what: 'the button "Save"' }, size: "Phone", theme: "Dark", sentAt: 5 }))).toBe('The button "Save", Phone, Dark, sent');
     expect(noteFacts(note("n", "a", { size: "Desktop" }))).toBe("Desktop");
     expect(noteFacts(note("n", "a", { sentAt: 0 }))).toBe("Sent");
+    // A point placed on the picture before the look was pinned again says so; one on this picture, or no point, does not.
+    const pointed = note("n", "a", { point: { x: 0.1, y: 0.1, what: 'the button "Save"' }, rev: "r1" });
+    expect(noteFacts(pointed, { rev: "r2" })).toBe('Earlier picture, the button "Save"');
+    expect(noteFacts(pointed, { rev: "r1" })).toBe('The button "Save"');
+    expect(noteFacts(note("n", "a", { rev: "r1" }), { rev: "r2" })).toBe("");
   });
 });

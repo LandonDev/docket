@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { isQueuedCommand } from '@shared/compactCommand'
 import { AnimatePresence } from 'motion/react'
 import { motion } from '@renderer/motion/lite'
 import { useReducedMotion } from '../lib/motion'
@@ -6,7 +7,7 @@ import { useSortable } from '../hooks/useSortable'
 import { DUR, EASE_OUT, FADE_OUT } from '../lib/ease'
 import type { QueuedMessage } from '../lib/tcserver/types'
 import { queueTune, type QueueTune } from '../lib/tcserver/commands'
-import { useSessionMeta } from '../lib/tcserver/store'
+import { useSessionMeta, useSessionStatus } from '../lib/tcserver/store'
 import { effortWord, modelsFor, resolveModel } from '../lib/models'
 import { HARNESSES, HARNESS_TITLE, type HarnessId } from '../lib/session'
 import { HarnessIcon } from './HarnessIcon'
@@ -27,6 +28,8 @@ type Props = {
   paused?: boolean
   /** The thread is queued: its stored first message is the transcript's row, not a row here. */
   queued?: boolean
+  /** The thread waits on his answer to a question card: a board order waits behind it, so it offers no Send now. */
+  asking?: boolean
   onSteer: (messageId: string) => void
   onRemove: (messageId: string) => void
   onUpdate: (messageId: string, text: string) => void
@@ -61,6 +64,24 @@ export function droppedOrder<T extends { id: string }>(rows: readonly T[], dropp
   return dropped.order.flatMap((id) => byId.get(id) ?? [])
 }
 
+/** The rows Send now cannot move, by the host's rule (`queueSteer`,
+ *  docs/box.md "/compact waits its turn as the command"): a `/compact`
+ *  while the turn is live runs only once it ends, and nothing goes past a
+ *  `/compact` still waiting; and a board order waits while the thread has
+ *  an open question (`asking`), which it never answers. The host refuses
+ *  such a press without a word (and keeps the order for a card that opens
+ *  after the row was drawn), so the row offers none. */
+export function sendNowHeld(items: readonly QueuedMessage[], live: boolean, asking = false): Set<string> {
+  const held = new Set<string>()
+  let behind = false
+  for (const m of items) {
+    const command = isQueuedCommand(m)
+    if (behind || (command && live) || (asking && m.order)) held.add(m.id)
+    behind ||= command
+  }
+  return held
+}
+
 /** How long a dropped order stands without the host's answer before the
  *  rows go back to the host's order (a reorder it refused). */
 const DROP_HOLD_MS = 2_000
@@ -72,7 +93,7 @@ const DROP_HOLD_MS = 2_000
  * the insertion line, the drop glides into its slot on SPRING_GLIDE, Escape
  * glides it back), click the text to edit in place, Remove takes it out,
  * Send now steers it into the running turn (providers that cannot steer send
- * it next instead). A stored item shows nothing here: its row is on the
+ * it next instead); a `/compact` and the rows behind it wait (`sendNowHeld`). A stored item shows nothing here: its row is on the
  * transcript.
  */
 export function MessageQueue({
@@ -80,6 +101,7 @@ export function MessageQueue({
   sessionId,
   paused,
   queued,
+  asking,
   onSteer,
   onRemove,
   onUpdate,
@@ -90,6 +112,8 @@ export function MessageQueue({
   // The thread sits in a wait_for_agent: the list drains when the wait does.
   const awaiting = (useSessionMeta(sessionId)?.awaiting?.length ?? 0) > 0
   const host = visibleQueue(items, !!queued)
+  const status = useSessionStatus(sessionId)
+  const held = sendNowHeld(items, status === 'running' || status === 'starting' || status === 'waiting', !!asking)
   // A drop shows its order at once; the host's push replaces it.
   const [dropped, setDropped] = useState<{ base: string; order: string[] } | null>(null)
   const shown = droppedOrder(host, dropped)
@@ -206,7 +230,7 @@ export function MessageQueue({
                   <span className="flex shrink-0 items-center gap-0.5">
                     {sessionId ? <QueueTuneButton sessionId={sessionId} item={m} /> : null}
                     <span className={`flex items-center gap-0.5 ${reveal('q')}`}>
-                      {paused ? null : (
+                      {paused || held.has(m.id) ? null : (
                         <RowAction label="Send now" onClick={() => onSteer(m.id)}>
                           <ArrowUp />
                         </RowAction>

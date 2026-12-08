@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { lookSizesOf, lookThemesOf, type DesignSystem, type LookSize, type LookTheme } from "@shared/designSystem";
 import type { ScrollAt } from "@shared/lookPage";
-import { letterOf, pickOf, roundsOf, type Look, type ThreadLooks } from "@shared/looks";
+import { LOOK_PAGE_MAX_HEIGHT, letterOf, pickOf, roundsOf, type Look, type ThreadLooks } from "@shared/looks";
 import { ArrowLeft, RefreshCw } from "../../../chrome/icons";
 import { openLightbox } from "../../../chrome/lightboxStore";
 import { Bone } from "../../../components/bones";
@@ -21,7 +21,7 @@ import { LookNotes, NotePin, NotesPress, type NotesTarget, type Pending } from "
 import { LookCaption, LookFrame, STRIP_TILE, frameClass, type LookActions } from "./LookParts";
 import { LookPicture } from "./LookPicture";
 import { compareShown, compareToggle } from "./prototypeBoard";
-import { chosenOf, lookFacts, numberedNotes, pinsFor, scaleWords, stepLook, themedAddress, type BoardMode } from "./stageModel";
+import { chosenOf, earlierPicture, lookFacts, numberedNotes, pinsFor, scaleWords, stepLook, themedAddress, type BoardMode } from "./stageModel";
 
 /**
  * The stage (docs/LAYOUT.md "Prototype", "The stage"): one look at full
@@ -163,7 +163,7 @@ export function LookStage({
       look={look}
       environmentId={actions.environmentId}
       thread={target.sessionId}
-      picked={!!pickOf(actions, look.id)}
+      picked={!!pickOf(actions, look)}
       size={size}
       theme={theme}
       round={shown}
@@ -171,7 +171,7 @@ export function LookStage({
       pending={single ? pending : null}
       pointing={single && pointing && canPoint}
       single={single}
-      onPoint={(at) => setPoint({ key, pointing: false, pending: { point: at, ...(noteViewOf(look.id) ?? {}) } })}
+      onPoint={(at) => setPoint({ key, pointing: false, pending: { point: at, ...(look.rev ? { rev: look.rev } : {}), ...(noteViewOf(look.id) ?? {}) } })}
       onScroll={onScroll}
       onStanding={onStanding}
       onScale={look.id === shown[0]?.id ? setScale : undefined}
@@ -252,11 +252,13 @@ export function LookStage({
         // column is never narrower than 240px: in a board too narrow for them all, the looks scroll sideways.
         <div ref={compareEdges} className={cn("grid min-h-0 flex-1 auto-cols-[minmax(15rem,1fr)] grid-flow-col grid-rows-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 overflow-x-auto overflow-y-hidden px-6 pt-2", OVERFLOW_FADE)}>
           {shown.map((look) => (
-            <section key={look.id} data-look={look.id} aria-label={look.title} className="contents">
-              {/* Side by side a caption has no room for its round: the strip under the looks groups them by round. */}
-              <LookCaption look={look} letter={letterOf(looks, look.id)} actions={actions} notes={<NotesPress doc={doc} look={look} target={target} view={noteViewOf(look.id)} />} />
-              <div className="flex min-h-0 min-w-0 flex-col">{frameOf(look, false)}</div>
-            </section>
+            <CompareLook
+              key={look.id}
+              look={look}
+              // Side by side a caption has no room for its round: the strip under the looks groups them by round.
+              caption={<LookCaption look={look} letter={letterOf(looks, look.id)} actions={actions} notes={<NotesPress doc={doc} look={look} target={target} view={noteViewOf(look.id)} />} />}
+              frame={frameOf(look, false)}
+            />
           ))}
         </div>
       )}
@@ -309,9 +311,10 @@ export function LookStage({
  * cannot tell them apart). A look with a picture says that the picture
  * stands in.
  */
-export function liveOffWords(canRun: boolean, pictured: boolean): string {
+export function liveOffWords(canRun: boolean, pictured: boolean, pageHeight?: number): string {
   const why = canRun ? "Its page didn't load" : "Not running live here";
-  return pictured ? `${why}, so this is its picture` : why;
+  // A picture of a page cut to what a capture holds says so here too: it could otherwise pass for the whole look.
+  return pictured ? `${why}, so this is its picture${pageHeight ? `, ${cutAt(pageHeight)}` : ""}` : why;
 }
 
 /**
@@ -360,7 +363,7 @@ function StageFrame({
   onScale?: (scale: number) => void;
   register: (api: LiveApi | null) => void;
 }) {
-  const opens = useLookOpenUrl(look.url, environmentId);
+  const opens = useLookOpenUrl(look.url, environmentId, thread);
   const at = liveAddress(look.url, opens);
   const address = at ? themedAddress(at, theme) : null;
   const [state, setState] = useState<LiveState>({ kind: "loading" });
@@ -395,12 +398,13 @@ function StageFrame({
   };
   const over = (
     <>
-      {pinsFor(pins, { size: size.name, theme: theme.name, live: ready }).map(({ note, number }) => (
+      {pinsFor(pins, { size: size.name, theme: theme.name, live: ready, rev: look.rev }).map(({ note, number }) => (
         <NotePin key={note.id} point={note.point!}>
           {number}
         </NotePin>
       ))}
-      {pending && (ready ? pending.size === size.name && pending.theme === theme.name : !pending.size) ? <NotePin point={pending.point} pending /> : null}
+      {/* A point placed on the picture before the look was pinned again is no pin on this one: its line says so. */}
+      {pending && !earlierPicture(pending, look) && (ready ? pending.size === size.name && pending.theme === theme.name : !pending.size) ? <NotePin point={pending.point} pending /> : null}
       {pointing ? <Button variant="ghost" aria-label={`Place a note on ${look.title}`} className="absolute inset-0 h-auto w-auto cursor-crosshair rounded-[inherit] border-0 p-0 hover:bg-transparent active:bg-transparent" onClick={place} /> : null}
     </>
   );
@@ -447,17 +451,75 @@ function StageFrame({
       foot={
         look.url ? (
           <p data-live-off className="flex min-h-6 shrink-0 flex-wrap items-center gap-x-2 text-xs/4 text-muted-foreground">
-            <span className="min-w-0 text-pretty">{liveOffWords(address !== null, !!look.picture)}</span>
+            <span className="min-w-0 text-pretty tabular-nums">{liveOffWords(address !== null, !!look.picture, look.pageHeight)}</span>
             {address !== null ? (
               <Button variant="ghost" size="xs" onClick={() => setState({ kind: "loading" })}>
                 Try again
               </Button>
             ) : null}
           </p>
+        ) : look.pageHeight ? (
+          // A page taller than a picture holds: the picture is its top, and he is told how much of it.
+          <p data-page-cut className="flex min-h-6 shrink-0 items-center text-xs/4 text-muted-foreground tabular-nums">
+            {pageCutWords(look.pageHeight)}
+          </p>
         ) : undefined
       }
     >
       {over}
     </LookFrame>
+  );
+}
+
+/** What a cut page's picture holds, under it on the stage. */
+const cutAt = (pageHeight: number): string => `cut at ${LOOK_PAGE_MAX_HEIGHT.toLocaleString("en-US")}px of ${pageHeight.toLocaleString("en-US")}px`;
+export const pageCutWords = (pageHeight: number): string => `C${cutAt(pageHeight).slice(1)}`;
+
+/** Under this a caption takes its column's width whatever its frame's: a title and its presses need the room. */
+const CAPTION_MIN_PX = 192;
+
+/**
+ * One look in Compare: its caption in the captions' shared row, its frame under it. The caption keeps to the
+ * frame's own width (a portrait look's frame is narrower than its column), so Build this sits over its picture's
+ * edge and not out past it. The frame's width is read as drawn, since it follows the column's height and the
+ * picture's shape, and the frame swaps between the page and its picture.
+ */
+function CompareLook({ look, caption, frame }: { look: Look; caption: ReactNode; frame: ReactNode }) {
+  const place = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const box = place.current;
+    if (!box || typeof ResizeObserver === "undefined") return;
+    let seen: Element | null = null;
+    const measure = (): void => {
+      const drawn = seen ? Math.round(seen.getBoundingClientRect().width) : 0;
+      setWidth(drawn > 0 ? Math.max(drawn, CAPTION_MIN_PX) : null);
+    };
+    const sizes = new ResizeObserver(measure);
+    const follow = (): void => {
+      const next = box.querySelector("[data-look-place] > :first-child");
+      if (next === seen) return;
+      if (seen) sizes.unobserve(seen);
+      seen = next;
+      if (seen) sizes.observe(seen);
+      measure();
+    };
+    const swaps = new MutationObserver(follow);
+    swaps.observe(box, { childList: true, subtree: true });
+    follow();
+    return () => {
+      sizes.disconnect();
+      swaps.disconnect();
+    };
+  }, []);
+  return (
+    <section data-look={look.id} aria-label={look.title} className="contents">
+      <div data-compare-caption className="min-w-0" style={width === null ? undefined : { maxWidth: width }}>
+        {caption}
+      </div>
+      <div ref={place} className="flex min-h-0 min-w-0 flex-col">
+        {frame}
+      </div>
+    </section>
   );
 }

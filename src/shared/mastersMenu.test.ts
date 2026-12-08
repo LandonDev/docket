@@ -4,7 +4,7 @@ import type { SessionMeta } from './events'
 import { anyNeeds } from './mastersRules'
 import type { Eta } from './contract-eta'
 import { finishOf } from './mastersRules'
-import { MENU_LINE_MAX, ackMaster, adoptBrief, ageWords, blockedOf, briefOfBatch, briefOfMeta, dropDirect, finishWords, foldMasterPush, landedOf, masterFailure, masterLive, masterRows, mergeThreads, needWords, needsHim, needsOf, nextExpiry, reconcileThreads, trayMenu, type HeldMaster, type MastersByHost } from './mastersMenu'
+import { MENU_LINE_MAX, ackMaster, adoptBrief, ageWords, blockedOf, briefOfBatch, briefOfMeta, dropDirect, finishWords, foldMasterPush, foldOut, landedOf, masterFailure, masterLive, masterRows, mergeThreads, needWords, needsHim, needsOf, nextExpiry, reconcileThreads, trayMenu, type HeldMaster, type MastersByHost } from './mastersMenu'
 
 const NOW = 1_800_000_000_000
 const MIN = 60_000
@@ -57,10 +57,10 @@ describe('needsHim', () => {
 
   it('a failed step calls him until he has seen it', () => {
     const failedStep = { name: 'Gate', at: NOW - MIN }
-    expect(needsHim(brief({ failedStep }), NOW)).toBe('Gate failed')
+    expect(needsHim(brief({ failedStep }), NOW)).toBe('Tests failed')
     expect(needsHim(brief({ failedStep, seen: { step: `Gate ${NOW - MIN}` } }), NOW)).toBeNull()
     // the same step failing again later is a new failure
-    expect(needsHim(brief({ failedStep: { name: 'Gate', at: NOW }, seen: { step: `Gate ${NOW - MIN}` } }), NOW)).toBe('Gate failed')
+    expect(needsHim(brief({ failedStep: { name: 'Gate', at: NOW }, seen: { step: `Gate ${NOW - MIN}` } }), NOW)).toBe('Tests failed')
   })
 
   it('a failed turn is his until seen; a usage cap never is', () => {
@@ -93,7 +93,7 @@ describe('needsOf', () => {
       { kind: 'step', name: 'Gate', at: NOW - MIN },
       { kind: 'failure', summary: 'The harness died mid-turn' }
     ])
-    expect(needs.map(needWords)).toEqual(['Pick a board look', 'Enter the code', 'Needs you', 'Lane B needs you', 'Gate failed', 'The harness died mid-turn'])
+    expect(needs.map(needWords)).toEqual(['Pick a board look', 'Enter the code', 'Needs you', 'Lane B needs you', 'Tests failed', 'The harness died mid-turn'])
     expect(needsHim(b, NOW)).toBe(needWords(needs[0]))
   })
 
@@ -531,7 +531,7 @@ describe('foldMasterPush', () => {
     it('reading the master while it holds a failed step puts it out, and other news does not light it again', () => {
       const hosts = hostsOf(brief({ status: 'paused', updatedAt: NOW - 5 * MIN, readAt: NOW - 10 * MIN }))
       foldMasterPush(hosts, 'box', { push: 'batch', state: failed }, NOW)
-      expect(needsHim(hosts.get('box')!.get('m1')!, NOW)).toBe('Gate failed')
+      expect(needsHim(hosts.get('box')!.get('m1')!, NOW)).toBe('Tests failed')
       // he opens the master: the read mark moves forward (never past the thread's own last move)
       foldMasterPush(hosts, 'box', { push: 'session', session: meta({ status: 'paused', updatedAt: NOW - 5 * MIN, readAt: NOW - 5 * MIN }) }, NOW)
       expect(needsHim(hosts.get('box')!.get('m1')!, NOW)).toBeNull()
@@ -540,7 +540,7 @@ describe('foldMasterPush', () => {
       expect(needsHim(hosts.get('box')!.get('m1')!, NOW)).toBeNull()
       // a step failing after that is new
       foldMasterPush(hosts, 'box', { push: 'batch', state: batch({ steps: [step({ endedAt: NOW })] }) }, NOW)
-      expect(needsHim(hosts.get('box')!.get('m1')!, NOW)).toBe('Gate failed')
+      expect(needsHim(hosts.get('box')!.get('m1')!, NOW)).toBe('Tests failed')
     })
 
     it('a press on its row sees it too; a failure that clears is forgotten', () => {
@@ -556,19 +556,19 @@ describe('foldMasterPush', () => {
     it('a master first met already read is taken as seen; one met unread calls him', () => {
       const withStep = { ...brief(), failedStep: { name: 'Gate', at: NOW - MIN } }
       expect(needsHim(adoptBrief({ ...withStep, updatedAt: NOW - MIN, readAt: NOW - MIN }), NOW)).toBeNull()
-      expect(needsHim(adoptBrief({ ...withStep, updatedAt: NOW, readAt: 0 }), NOW)).toBe('Gate failed')
+      expect(needsHim(adoptBrief({ ...withStep, updatedAt: NOW, readAt: 0 }), NOW)).toBe('Tests failed')
       // a late read mark for an older look leaves the master unread, and sees nothing
       const held = adoptBrief({ ...withStep, updatedAt: NOW, readAt: 0 })
-      expect(needsHim(adoptBrief({ ...withStep, updatedAt: NOW, readAt: NOW - 5 * MIN }, held), NOW)).toBe('Gate failed')
+      expect(needsHim(adoptBrief({ ...withStep, updatedAt: NOW, readAt: NOW - 5 * MIN }, held), NOW)).toBe('Tests failed')
       const hosts = hostsOf(held)
       foldMasterPush(hosts, 'box', { push: 'session', session: meta({ updatedAt: NOW, readAt: NOW - 5 * MIN }) }, NOW)
-      expect(needsHim(hosts.get('box')!.get('m1')!, NOW)).toBe('Gate failed')
+      expect(needsHim(hosts.get('box')!.get('m1')!, NOW)).toBe('Tests failed')
       // a refill keeps what he had seen
       const seen = adoptBrief({ ...withStep, updatedAt: NOW - MIN, readAt: NOW - MIN })
       expect(needsHim(adoptBrief({ ...withStep, updatedAt: NOW, readAt: 0 }, seen), NOW)).toBeNull()
       // he read it on another screen while the link was down: the refill's newer read mark counts
       const unseen = adoptBrief({ ...withStep, updatedAt: NOW - MIN, readAt: 0 })
-      expect(needsHim(unseen, NOW)).toBe('Gate failed')
+      expect(needsHim(unseen, NOW)).toBe('Tests failed')
       expect(needsHim(adoptBrief({ ...withStep, updatedAt: NOW - MIN, readAt: NOW - MIN }, unseen), NOW)).toBeNull()
     })
   })
@@ -645,5 +645,29 @@ describe('trayMenu', () => {
   it('carries no count anywhere', () => {
     const text = JSON.stringify(trayMenu(rows, { app: 'Docket' }))
     expect(text).not.toMatch(/\b\d+ (masters?|threads?|need)/i)
+  })
+})
+
+describe('foldOut: a host’s word of its threads in other batches, kept current by its pushes (R1-S3)', () => {
+  it('a thread that asks joins or moves; one that settles or is archived leaves; a subagent changes nothing', () => {
+    const out = [{ id: 'c1', title: 'Build it', status: 'running', masterId: 'm1' }]
+    const asks = foldOut(out, { push: 'session', session: meta({ id: 'c1', isMaster: false, masterId: 'm1', title: 'Build it', status: 'waiting' }) })
+    expect(asks).toEqual([{ id: 'c1', title: 'Build it', status: 'waiting', masterId: 'm1' }])
+    expect(foldOut(asks, { push: 'sessions', sessions: [meta({ id: 'c1', isMaster: false, masterId: 'm1', status: 'done' })] })).toEqual([])
+    expect(foldOut(asks, { push: 'session', session: meta({ id: 'c1', isMaster: false, masterId: 'm1', status: 'waiting', archived: true }) })).toEqual([])
+    expect(foldOut(asks, { push: 'session', session: meta({ id: 's1', parentId: 'c1', status: 'waiting' }) })).toBe(asks)
+  })
+})
+
+describe('briefOfBatch and the batch push carry a running step (R1-S8)', () => {
+  it('names the step running with when it started, and a later push without one drops it', () => {
+    const runningState = batch({ steps: [step({ status: 'running', startedAt: NOW - 2 * MIN, endedAt: undefined })] })
+    expect(briefOfBatch(runningState, NOW).runningStep).toEqual({ name: 'Gate', at: NOW - 2 * MIN })
+    const hosts = hostsOf(brief({ status: 'stopped', threads: [] }))
+    foldMasterPush(hosts, 'box', { push: 'batch', state: runningState }, NOW)
+    expect(hosts.get('box')!.get('m1')!.runningStep).toEqual({ name: 'Gate', at: NOW - 2 * MIN })
+    expect(masterLive(hosts.get('box')!.get('m1')!)).toBe(true)
+    foldMasterPush(hosts, 'box', { push: 'batch', state: batch({ steps: [step({ status: 'passed' })] }) }, NOW)
+    expect(hosts.get('box')!.get('m1')!.runningStep).toBeUndefined()
   })
 })

@@ -1,5 +1,5 @@
 import type { LookTheme } from "@shared/designSystem";
-import { letterOf, looksOfRound, notesOf, pickOf, roundsOf, type Look, type LookNote, type LooksDoc, type ThreadLooks } from "@shared/looks";
+import { letterOf, looksOfRound, notesOf, pickOf, pointHere, roundsOf, type Look, type LookNote, type LooksDoc, type ThreadLooks } from "@shared/looks";
 
 /**
  * The look stage's rules (docs/LAYOUT.md "Prototype", "The stage"): which
@@ -63,7 +63,7 @@ export function lookFacts(doc: LooksDoc, look: Look): string {
  */
 export function roundFacts(doc: LooksDoc, round: number, newest = false): string {
   const shown = looksOfRound(doc.looks, round);
-  const picked = newest ? [] : shown.filter((look) => pickOf(doc, look.id)).map((look) => letterOf(doc.looks, look.id));
+  const picked = newest ? [] : shown.filter((look) => pickOf(doc, look)).map((look) => letterOf(doc.looks, look.id));
   const count = `${shown.length} look${shown.length === 1 ? "" : "s"}`;
   return picked.length ? `${count}, picked ${picked.length > 1 ? `${picked.slice(0, -1).join(", ")} and ${picked.at(-1)}` : picked[0]}` : count;
 }
@@ -76,18 +76,23 @@ export function numberedNotes(doc: Pick<ThreadLooks, "notes"> | null | undefined
 }
 
 /**
- * The pins a frame draws: the pointed notes made in this view. A live page's are the ones made at this size and in
- * this theme (a theme can lay a page out anew); a picture has one view, so its are the ones made on the picture.
+ * The pins a frame draws: the pointed notes made in this view, on this picture of the look. A live page's are the ones
+ * made at this size and in this theme (a theme can lay a page out anew); a picture has one view, so its are the ones
+ * made on the picture. A point placed before the look was pinned again, or kept before points had a revision, is no
+ * pin: its words say where it was (`notePointWords`).
  */
-export function pinsFor(notes: readonly { note: LookNote; number: number }[], view: { size: string; theme: string; live: boolean }): { note: LookNote; number: number }[] {
-  return notes.filter(({ note }) => note.point && (view.live ? note.size === view.size && note.theme === view.theme : !note.size));
+export function pinsFor(notes: readonly { note: LookNote; number: number }[], view: { size: string; theme: string; live: boolean; rev?: string }): { note: LookNote; number: number }[] {
+  return notes.filter(({ note }) => pointHere(note, { rev: view.rev }) && (view.live ? note.size === view.size && note.theme === view.theme : !note.size));
 }
 
 /** "Send 3 notes" / "Send note". */
 export const sendNotesWords = (count: number): string => (count === 1 ? "Send note" : `Send ${count} notes`);
 
-/** What a note says of where it was made, for its muted line: `The button "Save", Phone, Dark, sent`. */
-export function noteFacts(note: LookNote): string {
-  const line = [note.point?.what, [note.size, note.theme].filter(Boolean).join(", "), note.sentAt === undefined ? "" : "sent"].filter(Boolean).join(", ");
+/** A point placed on an earlier picture of its look than the one it has now: no pin, and its line says so. */
+export const earlierPicture = (point: { rev?: string } | null | undefined, look: Pick<Look, "rev">): boolean => !!point && point.rev !== undefined && point.rev !== look.rev;
+
+/** What a note says of where it was made, for its muted line: `Earlier picture, the button "Save", Phone, Dark, sent`. */
+export function noteFacts(note: LookNote, look?: Pick<Look, "rev">): string {
+  const line = [look && note.point && earlierPicture(note, look) ? "earlier picture" : "", note.point?.what, [note.size, note.theme].filter(Boolean).join(", "), note.sentAt === undefined ? "" : "sent"].filter(Boolean).join(", ");
   return line ? line[0].toUpperCase() + line.slice(1) : "";
 }

@@ -18,7 +18,25 @@ private func view(
     LimitResume.StopView(why: why, stoppedAt: t0, made: made, failed: failed, atRest: atRest, archived: archived, paused: paused, room: room, fallback: fallback, liftsAt: liftsAt, enabled: enabled)
 }
 
+private func treeMeta(_ id: String, parentId: String? = nil, treeHasPaused: Bool? = nil) -> SessionMeta {
+    SessionMeta(id: id, parentId: parentId, projectId: nil, workspaceId: nil, threadType: .chat, planPath: nil, provider: .claude, model: "m", reasoning: .low, agentType: .implementer, title: id, cwd: "/r", status: .idle, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, treeHasPaused: treeHasPaused, createdAt: 1, updatedAt: 1)
+}
+
 @Suite struct LimitResumeTests {
+    @Test("a thread's tree pause is read from its root's own meta, the child's copy only while the root is missing (R23-S5)") func rootPausedLookup() {
+        let child = treeMeta("kid", parentId: "root", treeHasPaused: false)
+        // The root alone was pushed paused: the settled child's copy still says not.
+        var byId = ["root": treeMeta("root", treeHasPaused: true), "kid": child]
+        #expect(LimitResume.rootPaused(child) { byId[$0] })
+        #expect(FailureActions.actions(kind: .rateLimited, routed: .claude, treePaused: LimitResume.rootPaused(child) { byId[$0] }).isEmpty)
+        // The pause lifts: the card offers its actions again.
+        byId["root"] = treeMeta("root", treeHasPaused: false)
+        #expect(!LimitResume.rootPaused(child) { byId[$0] })
+        #expect(!FailureActions.actions(kind: .rateLimited, routed: .claude, treePaused: LimitResume.rootPaused(child) { byId[$0] }).isEmpty)
+        // The root not loaded: the child's own copy.
+        #expect(LimitResume.rootPaused(treeMeta("lost", parentId: "gone", treeHasPaused: true)) { _ in nil })
+    }
+
     @Test("a spent window is a limit; a per-minute limiter, a dropped stream and a dead harness are cuts") func why() {
         #expect(LimitResume.stopWhy(failure(limit: .init(window: .limitBucket(.fiveHours), resetsAt: nil))) == .limit)
         #expect(LimitResume.stopWhy(failure(limit: .init(window: .limitModel(LimitModel(model: "Fable")), resetsAt: 5))) == .limit)

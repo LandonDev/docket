@@ -9,7 +9,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { AgentEvent } from '@shared/events'
 import { PREAMBLE_HEADING, STANDING_HEADING, TASK_HEADING } from '@shared/preamble'
 import { DEFAULT_STANDING } from '@shared/standingRules'
@@ -19,15 +19,20 @@ import type { CheckpointStore } from './checkpoint'
 import type { DriverCtx } from './drivers/types'
 import { appStartThread } from './apptools'
 import { HEARD_PREFIX } from './masterRules'
-import { orchSpawnAgent, setOrchestrationRegistry } from './orchestration'
+import { orchSpawnAgent, setBatchOwnerLookup, setCrossHostAgents, setOrchestrationRegistry } from './orchestration'
+import { Batches, setBatches, type RemoteBatchLike } from './batch'
+import type { CrossHostAgents } from './crossHostAgents'
 import { CrossHostThreads } from './remote/crossHostThreads'
 
 const sends = new Map<string, string[]>()
 const whispers = new Map<string, string[]>()
 const ctxs = new Map<string, DriverCtx>()
 const starts = new Map<string, number>()
-/** Whether the fake harness takes a whisper into its live turn (claude does at the next tool call). */
-const takes = { whispers: true }
+/** Whether the fake harness takes a whisper into its live turn (claude does at the next tool call); `unread`: it takes
+ *  a line sent until read and never hands it to the model (the turn ends with no further tool call); `failSend`: every
+ *  send fails. */
+const takes = { whispers: true, unread: false, failSend: false }
+const unread: Array<(heard: boolean) => void> = []
 vi.mock('./drivers', () => ({
   BUILT_IN_DRIVERS: {
     claude: {
@@ -38,12 +43,14 @@ vi.mock('./drivers', () => ({
         starts.set(id, (starts.get(id) ?? 0) + 1)
         return {
           send: async (text: string) => {
+            if (takes.failSend) throw new Error('refused')
             sends.set(id, [...(sends.get(id) ?? []), text])
             ctx.emit({ type: 'status', status: 'running' })
           },
-          whisper: async (text: string) => {
+          whisper: async (text: string, opts?: { untilRead?: boolean }) => {
             if (!takes.whispers) return false
             whispers.set(id, [...(whispers.get(id) ?? []), text])
+            if (opts?.untilRead && takes.unread) return new Promise<boolean>((resolve) => unread.push(resolve))
             return true
           },
           interrupt: () => {},
@@ -78,6 +85,9 @@ beforeEach(async () => {
   ctxs.clear()
   starts.clear()
   takes.whispers = true
+  takes.unread = false
+  takes.failSend = false
+  unread.length = 0
 })
 afterEach(async () => {
   await registry.close()
@@ -371,6 +381,48 @@ describe('an edit', () => {
     expect(store.getSetting(`${HEARD_PREFIX}${child}`)).toBeNull()
   })
 
+  it('a whisper the harness took but the model never read stays owed across a restart, and the next message carries it', async () => {
+    const m = await master()
+    const child = (await start(m)).threadId
+    takes.unread = true
+    registry.patchStanding(m, { tests: 'suite' })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(whispers.get(child)).toHaveLength(1)
+    // The turn ends with no further tool call: the line comes back unread, and nothing of it is held in memory.
+    for (const read of unread.splice(0)) read(false)
+    settle(child)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(registry.heldNotices(child)).toHaveLength(0)
+    expect(store.getSetting(`${HEARD_PREFIX}${child}`)).not.toBeNull()
+    // The host restarts: a new registry on the same store.
+    await registry.close()
+    registry = new SessionRegistry(store)
+    registry.checkpoints = { ensure: async () => {} } as unknown as CheckpointStore
+    setOrchestrationRegistry(registry)
+    await registry.send(child, 'next')
+    const next = sends.get(child)!.at(-1)!
+    expect(next.match(/<master-rules>/g)).toHaveLength(1)
+    expect(next).toContain('- Tests: run the whole suite before you land.')
+    expect(store.getSetting(`${HEARD_PREFIX}${child}`)).toBeNull()
+  })
+
+  it('a send that fails keeps the change owed, and the next one carries it', async () => {
+    const m = await master()
+    const child = (await start(m)).threadId
+    settle(child)
+    registry.patchStanding(m, { tests: 'suite' })
+    takes.failSend = true
+    const sent = sends.get(child)!.length
+    await registry.send(child, 'next').catch(() => {})
+    await new Promise((r) => setTimeout(r, 0))
+    expect(sends.get(child)).toHaveLength(sent)
+    expect(store.getSetting(`${HEARD_PREFIX}${child}`)).not.toBeNull()
+    takes.failSend = false
+    await registry.send(child, 'again')
+    expect(sends.get(child)!.at(-1)).toContain('- Tests: run the whole suite before you land.')
+    expect(store.getSetting(`${HEARD_PREFIX}${child}`)).toBeNull()
+  })
+
   it("a kickoff that waited in the queue reads the change after the block it was stamped with, never ahead of it", async () => {
     const m = await master()
     registry.patchStanding(m, { tests: 'suite' })
@@ -417,14 +469,18 @@ describe('an edit', () => {
 })
 
 describe('a master on another host', () => {
+  afterEach(() => setCrossHostAgents(null))
+  /** The master's host takes in a thread the board adds here (thread.join). */
+  const joining = (): void => setCrossHostAgents({ joinMaster: async () => ({ joined: true }) } as unknown as CrossHostAgents)
   const BOX = `env_${'b'.repeat(22)}`
   const caller = { environmentId: BOX, sessionId: 'box-master', title: 'Box master', permission: 'auto' as const }
   const ctx = { from: BOX, deadlineAt: Date.now() + 60_000 }
-  function far(): CrossHostThreads {
+  /** `shared`: the registry's own store, as in the app (who owns a thread here is read by both). */
+  function far(opts: { shared?: boolean } = {}): CrossHostThreads {
     const settings = new Map<string, string>()
     return new CrossHostThreads({
       environmentId: `env_${'m'.repeat(22)}`,
-      store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)) },
+      store: opts.shared ? store : { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)) },
       registry,
       environments: () => [{ id: BOX, name: 'box' }],
       link: () => null,
@@ -436,6 +492,9 @@ describe('a master on another host', () => {
 
   it('thread.start carries the rules into the first message here, and thread.rules carries an edit', async () => {
     const svc = far()
+    // As index.ts wires it: who owns a thread here for its batch is the far host that started it.
+    setBatchOwnerLookup((id) => svc.ownerOf(id))
+    onTestFinished(() => setBatchOwnerLookup(null))
     const rules = { ...DEFAULT_STANDING, recipe: { implementer: OPUS }, lines: ['Use Kobra.'] }
     const started = (await svc.handle(
       'thread.start',
@@ -466,7 +525,126 @@ describe('a master on another host', () => {
     expect(harnessText(plain.sessionId)).not.toContain(STANDING_HEADING)
   })
 
+  it("the board's add on a host that does not hold the master asks the master's host to take it in before its first message; a thread that host started is not asked again", async () => {
+    const asked: { id: string; masterId: string }[] = []
+    setCrossHostAgents({ joinMaster: async (session: { id: string }, masterId: string) => (asked.push({ id: session.id, masterId }), { joined: true }) } as unknown as CrossHostAgents)
+    try {
+      const added = await registry.create({ projectId, provider: 'claude', title: 'Added from the board', masterId: 'box-master', masterRules: DEFAULT_STANDING })
+      expect(asked).toEqual([{ id: added.id, masterId: 'box-master' }])
+      // The master's host adopts it back (thread.adopt): it is that host's now, and that host's edit reaches it.
+      const svc = far()
+      await svc.handle('thread.adopt', { caller, args: { sessionId: added.id, masterId: 'box-master', rules: DEFAULT_STANDING } }, ctx)
+      await registry.send(added.id, 'from the board')
+      settle(added.id)
+      expect(await svc.handle('thread.rules', { caller, args: { masterId: 'box-master', rules: { ...DEFAULT_STANDING, tests: 'suite' } } }, ctx)).toEqual({ ok: true, threads: 1 })
+      await registry.send(added.id, 'next')
+      expect(harnessText(added.id, 1)).toContain('- Tests: run the whole suite before you land.')
+      // A thread that host started here carries no window's rules: it is that host's already, and nothing is asked.
+      await svc.handle('thread.start', { caller, args: { threadType: 'chat', provider: 'claude', firstMessage: 'go', title: 'Started', cwd: root, masterId: 'box-master' } }, ctx)
+      expect(asked).toHaveLength(1)
+    } finally {
+      setCrossHostAgents(null)
+    }
+  })
+
+  it("a far add the master's host does not take in (refused, older, out of reach) is refused and leaves nothing; added again once it can, it starts", async () => {
+    let takes = false
+    setCrossHostAgents({ joinMaster: async () => ({ joined: takes }) } as unknown as CrossHostAgents)
+    try {
+      const before = registry.list().length
+      await expect(registry.create({ projectId, provider: 'claude', title: 'Added from the board', masterId: 'box-master', masterRules: DEFAULT_STANDING })).rejects.toThrow(
+        "the master's host did not take this thread into its batch"
+      )
+      expect(registry.list()).toHaveLength(before)
+      expect(starts.size).toBe(0)
+      takes = true
+      const again = await registry.create({ projectId, provider: 'claude', title: 'Added from the board', masterId: 'box-master', masterRules: DEFAULT_STANDING })
+      await registry.send(again.id, 'from the board')
+      expect(harnessText(again.id)).toContain('from the board')
+    } finally {
+      setCrossHostAgents(null)
+    }
+  })
+
+  it("thread.rules turning the ask to never answers a card already waiting here, by the master's host's word at that moment", async () => {
+    let says: 'never' | 'interview' | null = 'interview'
+    const asked: unknown[] = []
+    setCrossHostAgents({ hostsOnline: () => [], askRule: async (_owner: string, _via: string, args: unknown) => (asked.push(args), { ask: says }) } as unknown as CrossHostAgents)
+    const svc = far({ shared: true })
+    const rules = { ...DEFAULT_STANDING, ask: 'interview' as const }
+    const started = (await svc.handle('thread.start', { caller, args: { threadType: 'implementation', provider: 'claude', firstMessage: 'build', title: 'Mac side', cwd: root, masterId: 'box-master', rules } }, ctx)) as { sessionId: string }
+    const id = started.sessionId
+    // It asks under interview: the master's host says so, and the card is his.
+    ctxs.get(id)!.emit({ type: 'question-request', requestId: 'q1', questions: [{ question: 'Tabs or spaces?', options: [{ label: 'Tabs' }, { label: 'Spaces (Recommended)' }] }] } as AgentEvent)
+    ctxs.get(id)!.emit({ type: 'status', status: 'waiting' })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(asked).toEqual([{ masterId: 'box-master' }])
+    const resolvedRows = () => registry.eventsAfter(id, 0).map((r) => r.event).filter((e) => e.type === 'question-resolved')
+    expect(resolvedRows()).toEqual([])
+    // He sets never on the box: thread.rules lands here, and the box's word now answers the waiting card.
+    says = 'never'
+    await svc.handle('thread.rules', { caller, args: { masterId: 'box-master', rules: { ...rules, ask: 'never' } } }, ctx)
+    await vi.waitFor(() => expect(resolvedRows()).toEqual([expect.objectContaining({ requestId: 'q1', answers: [['Spaces (Recommended)']] })]))
+    expect(asked).toHaveLength(2)
+  })
+
+  it('thread.askRule: the master\'s host answers from its rows as they stand, so an unpin or a rule he changed is read at the question', async () => {
+    const svc = far()
+    const m = await master()
+    const inBatch = (await start(m)).threadId
+    const rule = (args: { masterId?: string; parentId?: string }) => svc.handle('thread.askRule', { caller, args }, ctx)
+    expect(await rule({ masterId: m })).toEqual({ ask: 'never' })
+    // A subagent that thread spawned on the caller's host obeys the same master.
+    expect(await rule({ parentId: inBatch })).toEqual({ ask: 'never' })
+    registry.patchStanding(m, { ask: 'interview' })
+    expect(await rule({ masterId: m })).toEqual({ ask: 'interview' })
+    registry.patchStanding(m, { ask: 'never' })
+    registry.setMaster(m, false)
+    expect(await rule({ masterId: m })).toEqual({ ask: null })
+    expect(await rule({ masterId: 'not-here' })).toEqual({ ask: null })
+    // A thread here whose master is on another host: the reply names that master and the host that owns the thread.
+    const back = (await svc.handle('thread.start', { caller, args: { threadType: 'chat', provider: 'claude', firstMessage: 'go', title: 'Far root', cwd: root, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    expect(await rule({ parentId: back.sessionId })).toEqual({ ask: null, further: { masterId: 'box-master', host: BOX } })
+  })
+
+  it("a far add the master's host refuses for a reason of its own says that reason, never 'out of reach'", async () => {
+    setCrossHostAgents({ joinMaster: async () => ({ joined: false, why: 'a Work master takes no thread from another host into its batch' }) } as unknown as CrossHostAgents)
+    try {
+      await expect(registry.create({ projectId, provider: 'claude', title: 'Added', masterId: 'box-master', masterRules: DEFAULT_STANDING })).rejects.toThrow(
+        "the master's host did not take this thread into its batch (a Work master takes no thread from another host into its batch); nothing was started"
+      )
+    } finally {
+      setCrossHostAgents(null)
+    }
+  })
+
+  it('thread.join: the host that holds the master takes the caller\'s thread in as batch.adopt does; any other host says no', async () => {
+    const m = await master()
+    const adopted: string[][] = []
+    const remote = {
+      children: () => [],
+      refresh: async () => ({ children: [], unreachable: [] }),
+      act: async () => ({ succeeded: [], failed: [] }),
+      adopt: async (_master: unknown, ids: readonly string[]) => (adopted.push([...ids]), { adopted: [...ids], refused: [] })
+    } as unknown as RemoteBatchLike
+    const engine = new Batches({ registry, store, remote })
+    setBatches(engine)
+    try {
+      const svc = far()
+      const asker = { ...caller, sessionId: 'box-thread' }
+      expect(await svc.handle('thread.join', { caller: asker, args: { sessionId: 'box-thread', masterId: m } }, ctx)).toEqual({ joined: true })
+      expect(adopted).toEqual([[`${BOX}:box-thread`]])
+      expect(await svc.handle('thread.join', { caller: asker, args: { sessionId: 'box-thread', masterId: 'not-here' } }, ctx)).toEqual({ joined: false })
+      // A host asks only for its own thread.
+      await expect(svc.handle('thread.join', { caller: asker, args: { sessionId: 'someone-else', masterId: m } }, ctx)).rejects.toThrow()
+    } finally {
+      setBatches(null)
+      engine.dispose()
+    }
+  })
+
   it("the board's add on a host that does not hold the master: the rules the window sends with the create ride the first message", async () => {
+    joining()
     const rules = { ...DEFAULT_STANDING, recipe: { implementer: OPUS }, lines: ['Use Kobra.'] }
     const added = await registry.create({ projectId, provider: 'claude', title: 'Added from the board', masterId: 'master-on-the-box', masterRules: rules })
     await registry.send(added.id, 'from the board')
@@ -479,6 +657,7 @@ describe('a master on another host', () => {
   })
 
   it("a window's word never replaces what the master's own host sent, and a create that is refused leaves nothing", async () => {
+    joining()
     const svc = far()
     const hosts = { ...DEFAULT_STANDING, lines: ['From the box.'] }
     const started = (await svc.handle('thread.start', { caller, args: { threadType: 'chat', provider: 'claude', firstMessage: 'go', title: 'Mac side', cwd: root, masterId: 'box-master', rules: hosts } }, ctx)) as { sessionId: string }
@@ -497,6 +676,7 @@ describe('a master on another host', () => {
   })
 
   it("a later add carries the master's rules as they stand then: a window's newer word replaces its older one", async () => {
+    joining()
     const first = await registry.create({ projectId, provider: 'claude', title: 'First add', masterId: 'far-master', masterRules: { ...DEFAULT_STANDING, lines: ['Use Kobra.'] } })
     await registry.send(first.id, 'go')
     settle(first.id)

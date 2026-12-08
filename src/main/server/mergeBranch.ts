@@ -215,6 +215,20 @@ export type { MergeResult }
  * say what this call moved (a target, or an origin, that already held the
  * commit was not moved by it).
  */
+/** A merge's one check of its batch's master, at its first write: the target's move, or the push when the target
+ *  already holds the commit. A `beforeMove` for `fastForwardMerge`: the shutdown check (`closed`) every time, `live`
+ *  the first time only, so a merge that started moves, pushes and reports together. */
+export function atFirstWrite(live?: () => void, closed?: () => Promise<void>): () => Promise<void> {
+  let first = true
+  return async () => {
+    await closed?.()
+    if (first) {
+      first = false
+      live?.()
+    }
+  }
+}
+
 export async function fastForwardMerge(
   cwd: string,
   branch: string,
@@ -222,8 +236,8 @@ export async function fastForwardMerge(
   push: boolean,
   /** the commit to land when the branch may have moved since it was checked (mergeReview.ts): the branch's head otherwise */
   at?: string,
-  /** what runs in the instant after the last check and before the target moves: a caller's last close check (it
-   *  throws to stop the move), a test's interleaving */
+  /** what runs in the instant before the target moves, and again before the push to origin: a caller's last close
+   *  check (it throws to stop the move or the push), a test's interleaving */
   beforeMove?: () => Promise<void>
 ): Promise<MergeResult> {
   const current = await branchOf(cwd)
@@ -273,20 +287,29 @@ export async function fastForwardMerge(
     held = await holds(cwd, commit, `refs/heads/${target}`)
   } catch (err) {
     if (!merged) throw new MergeRefusal(`could not read ${target} in ${cwd} (${stderrOf(err)}); nothing was pushed`)
-    // The merge command answered, and the read after it failed: git said merged, and nothing here has seen it.
-    const refusal = new MergeRefusal(`git merge answered for ${branch} into ${target}, but ${target} could not be read back (${stderrOf(err)}), so it is not known to hold ${commit.slice(0, 10)} and nothing was pushed. Read ${target} in ${cwd} (git log) before saying anything landed.`)
+    // The move answered, and the read after it failed: git said moved, and nothing here has seen it.
+    const refusal = new MergeRefusal(`the move of ${target} to ${commit.slice(0, 10)} answered, but ${target} could not be read back (${stderrOf(err)}), so it is not known to hold it and nothing was pushed. Read ${target} in ${cwd} (git log) before saying anything landed.`)
     refusal.unknown = true
     throw refusal
   }
   if (!held) {
     throw new MergeRefusal(
       merged
-        ? `git merge ran, but ${target} does not hold ${commit.slice(0, 10)}: the checkout at ${cwd} left ${target} as the merge began, so the commit went to the branch it is on now. Nothing was pushed. Put that checkout back on ${target} and merge again.`
+        ? `${target} was moved to ${commit.slice(0, 10)}, but no longer holds it when read back: something else reset ${target} in ${cwd} right after. Nothing was pushed. Read ${target} there (git log) before merging again.`
         : `${target} no longer holds ${commit.slice(0, 10)}, the commit that was checked; nothing was pushed`
     )
   }
   let pushed = false
   if (push) {
+    // The caller's last check again, right before origin hears of it: a target that already held the commit moved
+    // nothing above, so this is the one check a close gets. A move made above stays (it is in the target here), and the
+    // refusal says so: the next pass finds it there and pushes it.
+    try {
+      await beforeMove?.()
+    } catch (err) {
+      if (merged && err instanceof MergeRefusal) err.merged = true
+      throw err
+    }
     try {
       // --porcelain: git says whether origin's branch moved, a line per ref and push URL. One that already held the
       // commit ("=") was not pushed by this call, whatever git's exit code says; a line that records an update of
@@ -768,8 +791,9 @@ export async function missingFrom(cwd: string, ref: string, commits: readonly st
  * then the same fast-forward as a local branch, from `origin/<branch>`.
  * The end of a batch that lands all at once merges its held remote
  * branches this way. `signal` is read after the fetch, before anything moves.
+ * `live` (the batch's master still there) is read once, at the first write (`atFirstWrite`).
  */
-export async function fastForwardFromOrigin(cwd: string, branch: string, target: string, push: boolean, expect?: string, signal?: AbortSignal): Promise<MergeResult> {
+export async function fastForwardFromOrigin(cwd: string, branch: string, target: string, push: boolean, expect?: string, signal?: AbortSignal, live?: () => void): Promise<MergeResult> {
   try {
     await git(cwd, ['fetch', 'origin', branch])
   } catch (err) {
@@ -786,7 +810,7 @@ export async function fastForwardFromOrigin(cwd: string, branch: string, target:
   if (expect) {
     const now = await revParse(cwd, `origin/${branch}`)
     if (now !== expect) throw new MergeRefusal(`origin/${branch} is at ${now.slice(0, 10)}, not the ${expect.slice(0, 10)} that was checked; its thread lands it again`)
-    return fastForwardMerge(cwd, `origin/${branch}`, target, push, expect, closed)
+    return fastForwardMerge(cwd, `origin/${branch}`, target, push, expect, atFirstWrite(live, closed))
   }
-  return fastForwardMerge(cwd, `origin/${branch}`, target, push, undefined, closed)
+  return fastForwardMerge(cwd, `origin/${branch}`, target, push, undefined, atFirstWrite(live, closed))
 }

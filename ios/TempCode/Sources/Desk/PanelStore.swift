@@ -233,7 +233,8 @@ struct PanelWatch: View {
         let segments = ThreadSegment.segments(for: kind, hasItems: work && !client.work.canvas.items(rootId).isEmpty, frame: .desk)
         // Every host's own children of the root, as the list gathers them: a Mac agent of a box thread counts.
         let agents = PanelFleetRead.agents(of: rootId, client: client, registry: app.registry)
-        let notes = client.notes[rootId]?.doc.map { !Notes.isEmpty($0.text) } ?? false
+        // A master's notes that only repeat the status its board's head shows are no reason to open the column.
+        let notes = client.notes[rootId]?.doc.map { Notes.writtenForPanel($0.text, master: kind == .master) } ?? false
         let facts = PanelFacts(
             root: session?.parentId == nil,
             agents: SegmentRules.showsAgents(children: agents, segments: segments) ? agents : 0,

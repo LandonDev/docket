@@ -101,9 +101,51 @@ export interface SendOpts {
   /** Called when a steer meant for the running turn could not enter it and goes as a turn of its own (the turn had
    *  ended, the harness lacks the call). A driver that calls it returns from `send` only once it knows which. */
   notInTurn?: () => void
+  /** Data, never a command (a forward, forward.ts): no `/name` in it is expanded (slash.ts). */
+  literal?: boolean
+  /** The host's own send (a continue, a report drain): asked once more right before the text enters the harness's
+   *  input, after whatever the driver awaited to prepare it. False sends nothing and the send throws `SendStoodDown`,
+   *  so his Stop during that preparation is never followed by the text. Such a send says running only once its text is
+   *  in, so a stand-down leaves the row as it was. */
+  still?: () => boolean
+  /** The send carries what the host counts as told only once the harness took it (held lines, reports, a master's
+   *  news): a driver whose harness answers a start later (Codex's turn/start) returns only once it did, and throws
+   *  when it was refused, so nothing is spent on a turn that never began. */
+  receipt?: boolean
+  /** What the host sends again if the turn this send opens comes back silent (the first-output watchdog): the driver
+   *  keeps it only when this send arms its first-output timer, as the record of the input it handed the harness, drops
+   *  it at the turn's first output, and gives it back while the timer's silence is told (`DriverHandle.watched`). A
+   *  send that arms no timer (one into an open turn) never touches the record; one that arms it with none leaves none. */
+  retry?: unknown
+  /** A board order: handed to the harness at most once. The driver keeps no copy it could send again (an overflow's
+   *  resend), and a steer of it whose outcome is unknown (a lost reply, a closed connection) is `SteerUncertain`,
+   *  never sent another way. */
+  order?: boolean
+}
+
+/** A host send (one with `SendOpts.still`) whose driver setup failed before its last check (Antigravity's model
+ *  selection refused): nothing reached the provider and no turn opened. Its caller writes the reason on the row. */
+export class SendRefused extends Error {}
+
+/** A steer of a board order the harness may have taken: its reply was lost (a timeout) or its connection closed before
+ *  it answered. The caller keeps the receipt it has and never hands the order over again; only a definite refusal does. */
+export class SteerUncertain extends Error {
+  constructor(why: string) {
+    super(`the harness may have taken the order: ${why}`)
+  }
+}
+
+/** A host send that stood down at the driver's point of enqueue (`SendOpts.still`): nothing reached the harness. */
+export class SendStoodDown extends Error {
+  constructor() {
+    super('the send stood down before it reached the harness')
+  }
 }
 
 export interface DriverHandle {
+  /** The record of the send that armed the first-output timer now running (`SendOpts.retry`), read while its
+   *  silence is told; none from a driver with no such timer, or when that send carried none. */
+  watched?(): unknown
   /** Images should reach the model as native content where the harness
    *  supports it; other attachments ride along as path references. */
   send: (text: string, attachments?: Attachment[], opts?: SendOpts) => Promise<void>
@@ -112,12 +154,18 @@ export interface DriverHandle {
    *  userMessage clientId); without it the registry stamps received at the
    *  first output of the turn that carries the steer. */
   confirmsSteers?: boolean
+  /** A steer the turn ended before reading runs as the next turn and is confirmed then (claude's afterResult): the
+   *  registry waits for that receipt and never stamps it read at another turn's first output. */
+  carriesSteers?: boolean
   /** A host line (a notes reminder, the notes block, a dev-server line, a
    *  master pin notice) added to the OPEN turn, only if the model will read
    *  it before that turn ends; it never starts a turn of its own. False
    *  when it cannot (no turn open, the harness refused): the registry then
-   *  holds it for the next real message. Absent, the registry always holds. */
-  whisper?: (text: string) => Promise<boolean>
+   *  holds it for the next real message. Absent, the registry always holds.
+   *  `untilRead` (a master's rules edit, which masterRules.ts keeps owed on
+   *  disk): answer only once the model has the line, false when it comes
+   *  back unread, and hand nothing back through `returnWhispers`. */
+  whisper?: (text: string, opts?: { untilRead?: boolean }) => Promise<boolean>
   interrupt: () => void
   /** Stop the turn and cancel every steer still waiting in the harness, so
    *  none runs into the turn after (claude: interrupt with cancel_queued).
@@ -151,7 +199,7 @@ export interface DriverHandle {
   /** Squeeze the conversation in place (claude /compact, codex
    *  thread/compact/start). Progress and the result arrive as compaction
    *  events; the status settles through the turn, never here. */
-  compact?: () => Promise<void>
+  compact?: (opts?: Pick<SendOpts, 'still'>) => Promise<void>
   /** Whether the harness process behind this handle is still there. A
    *  driver that cannot tell leaves it out; false lets the registry's
    *  liveness sweep (sessions.ts) read a running row as stopped. */

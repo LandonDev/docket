@@ -26,6 +26,9 @@ export interface PeerDeployDeps {
 
 type Snapshot = { text: string; status: DeployStatus }
 
+/** An older box app's refusal of the bound ref form: its rule took master or a v1.0.N tag only. */
+const OLDER_REF_RULE = /master or a v1\.0\.N tag only/
+
 export class PeerDeploy {
   private envId: string | null = null
   private readonly subs = new Map<number, (push: HostLogPush) => void>()
@@ -44,14 +47,26 @@ export class PeerDeploy {
     throw new Error(`several hosts are linked (${links.map((l) => l.name).join(', ')}); a box deploy from the Mac needs exactly one`)
   }
 
-  async deploy(ref: string, id?: string): Promise<DeployStatus> {
+  /** `live`: the asker's last check, read before the plain retry (it throws to stop it) */
+  async deploy(ref: string, id?: string, commit?: string, live?: () => void): Promise<DeployStatus> {
     const envId = this.resolveBox()
     const request = this.deps.link(envId)
     if (!request) throw new Error('the box is not connected')
     this.envId = envId
     this.delivered = ''
     this.asked++
-    const status = (await request('host.deploy', { ref, ...(id ? { id } : {}) })) as DeployStatus
+    // Bound to a commit, the ref is `master@<sha>`: a box older than that refuses it before anything is built, rather
+    // than dropping a field. Then the same deploy is asked once more as the plain ref, unbound, and the answer says
+    // so: the asker checks what went live (batch.ts `followDeploy`).
+    const ask = (r: string): Promise<DeployStatus> => request('host.deploy', { ref: r, ...(id ? { id } : {}) }) as Promise<DeployStatus>
+    let status: DeployStatus
+    try {
+      status = await ask(commit ? `${ref}@${commit}` : ref)
+    } catch (err) {
+      if (!commit || !OLDER_REF_RULE.test(err instanceof Error ? err.message : String(err))) throw err
+      live?.()
+      status = { ...(await ask(ref)), unbound: 'the box app (an older Docket)' }
+    }
     this.last = status
     return status
   }
@@ -66,11 +81,12 @@ export class PeerDeploy {
     }
   }
 
-  async status(): Promise<DeployStatus> {
+  /** `live`: only an answer from the box now; without it, the status last seen while the link is down. */
+  async status(opts: { live?: boolean } = {}): Promise<DeployStatus> {
     const box = this.box()
     const request = box ? this.deps.link(box) : null
     if (!request) {
-      if (this.last) return this.last
+      if (this.last && !opts.live) return this.last
       throw new Error('the box is not connected')
     }
     const status = (await request('host.deployStatus', {})) as DeployStatus
@@ -87,10 +103,19 @@ export class PeerDeploy {
     }
   }
 
-  /** A link came (back) up: if it is the box's and someone listens, ask for the log again. */
+  /** A link came (back) up: if it is the box's and someone listens, ask for the log again. Counted (`seam`): what the
+   *  box did while it was down was not seen here. */
   linkUp(envId: string): void {
-    if (envId === this.box() && this.subs.size) void this.follow()
+    if (envId !== this.box()) return
+    this.seams++
+    if (this.subs.size) void this.follow()
   }
+
+  /** How many times the box's link has come back in this process (batch.ts `DeployLike.seam`). */
+  seam(): number {
+    return this.seams
+  }
+  private seams = 0
 
   /** A push on a link this Mac holds: the box's deploy log, for the subscriber. */
   onPeerPush(from: string, push: ServerPush): boolean {

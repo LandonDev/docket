@@ -62,7 +62,7 @@ Never wait in a foreground loop: wait for a deploy, a release or a log in a back
  *  claude driver's PostToolUse hook; Muse tells its own model): the job
  *  still runs, where its result will come from, and what not to do about it. */
 export const STEER_MOVED_NOTE =
-  'Docket moved this command to the background so you could read a message the person just sent. It is still running: do not start it again, and do not wait on it or poll its output. Answer the person, then carry on or end your turn; its result reaches you by itself when it ends.'
+  'Docket moved this command to the background so you could read a message the person just sent. It is still running: do not start it again, and do not wait on it or poll its output. Answer the person, then carry on or end your turn; its result reaches you by itself when it ends. The CLI stops it 30 minutes after this move; if it needs longer, stop it and start it again with run_in_background and a timeout that covers it.'
 
 /** A person's steer as the harness reads it (sessions.ts steerLive): the
  *  text in its tag, then the one-line rule, so a harness that missed

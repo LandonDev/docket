@@ -157,8 +157,9 @@ vi.mock("../../lib/connection", async (importOriginal) => ({
     linkOf: (id: string) => (id === "box" ? boxLink : link),
     primaryEnvironmentId: "local",
     primary: () => link,
-    // The window's own socket: no key, so every verb is offered (lib/linkMay.ts).
-    statusOf: () => ({ transport: "open", lastHello: null }),
+    // The window's own socket: no key, so every verb is offered (lib/linkMay.ts); it takes board orders unless a case
+    // says its host is older (`orderHost`).
+    statusOf: () => ({ transport: "open", lastHello: { caps: [], features: orderHost.features } }),
     onLink: (listener: (link: unknown, event: string) => void) => {
       listener(link, "added");
       return () => {};
@@ -177,6 +178,8 @@ vi.mock("../../lib/tcserver/store", async (importOriginal) => {
     },
   };
 });
+// What the master's host names in its hello: a current host takes board orders (`queue.order`).
+const orderHost = vi.hoisted(() => ({ features: ["queue.order"] as string[] }));
 // The master's link as a case sets it: by default the window's own socket (no key, every verb) and open.
 const access = vi.hoisted(() => ({ hello: null as unknown, held: null as string | null }));
 vi.mock("../../lib/connection/status", () => ({
@@ -312,6 +315,7 @@ import { resetNotesStore } from "../../lib/threadNotes";
 import { resetChatFolds } from "../../lib/chatFold";
 import { SessionActionsContext, type SessionActions } from "../threadChat";
 import { ASK_STATUS, BOARD_MEASURE_CLASS, MasterView, runAgainWords } from "./MasterView";
+import { ORDER_NEEDS_UPDATE } from "@shared/batchWords";
 import { CLOCK_COLUMN_CLASS, COLUMNS_CLASS, COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, LEAD_GRID_CLASS, MODEL_COLUMN_CLASS, MODEL_NAME_CLASS } from "./master/columns";
 import { AgentsCue } from "../../chrome/AgentsCue";
 import { rightPanel } from "../../lib/rightPanel";
@@ -495,6 +499,7 @@ beforeEach(() => {
     l.held.clear();
   }
   toasts.length = 0;
+  orderHost.features = ["queue.order"];
   scrolledTo.length = 0;
   rowReads.length = 0;
   sent.length = 0;
@@ -1999,14 +2004,20 @@ describe("the master view", () => {
     expect(gate.querySelector("[data-log]")?.textContent).toBe("✓ typecheck 12s\n✗ vitest: 2 failed");
     fireEvent.click(gate);
     expect(gate.getAttribute("aria-expanded")).toBe("false");
-    // Run again at rest, the one fix: his word to the master, which runs the batch. It opens nothing and starts no step itself.
+    // Run again at rest, the one fix: his word to the master, which runs the batch. It starts no step itself; the chat
+    // he had folded opens on his message, so the press is seen to have gone (R1-O4).
+    const conversation = screen.getByRole("button", { name: "Conversation" });
+    fireEvent.click(conversation);
+    await flush();
+    expect(document.querySelector("[data-board]")?.hasAttribute("data-folded")).toBe(true);
     const again = gate.querySelector<HTMLElement>("[data-fix]")!;
     expect(again.textContent).toBe("Run again");
     fireEvent.click(again);
     await flush();
-    expect(link.calls.filter((c) => c.method === "queue.add").map((c) => c.params)).toEqual([{ sessionId: "m", text: runAgainWords("Gate"), steer: true }]);
+    expect(link.calls.filter((c) => c.method === "queue.add").map((c) => c.params)).toEqual([{ sessionId: "m", text: runAgainWords("Gate"), steer: true, order: true }]);
     expect(runAgainWords("Gate")).toBe("Run the batch's Gate step again.");
     expect(gate.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector("[data-board]")?.hasAttribute("data-folded")).toBe(false);
     expect(toasts).toEqual([]);
     // A message the host refuses says so, once.
     link.fail.set("queue.add", "the master is moving to another host");
@@ -2404,7 +2415,8 @@ describe("the board's static preview", () => {
     // Each thread where it waits on him, works, only waits, or has landed.
     expect(Object.fromEntries(["pricing", "home", "sleeper", "tabs", "inbox", "search", "foundations"].map((id) => [id, groupOf(id)]))).toEqual({
       pricing: "needs",
-      home: "working",
+      // Its subagent asks him to approve a command: the row is his to answer (R1-O6).
+      home: "needs",
       sleeper: "working",
       tabs: "working",
       inbox: "waiting",
@@ -2424,8 +2436,10 @@ describe("the board's static preview", () => {
     expect(document.querySelector("[data-console='smoke']")).toBeNull();
     fireEvent.click(document.querySelector<HTMLElement>("[data-step='smoke']")!);
     expect(document.querySelector("[data-step='smoke'] [data-console='smoke']")?.textContent?.split("\n")).toHaveLength(8);
-    // The working implementation row seats its bar, folded; the landed one draws no bar and no tally.
-    expect([...document.querySelectorAll("[data-done=''] [data-bar-tally]")].map((t) => t.textContent)).toEqual(["2 of 7 tasks"]);
+    // Home, under Needs you for its subagent's ask, says its tally in words and draws no bar (a bar is Working's); the
+    // landed one neither.
+    expect(document.querySelector("[data-bar-tally]")).toBeNull();
+    expect(document.querySelector("[data-menu-id='home'] [data-tally]")?.textContent).toBe("2 of 7 tasks");
     expect(document.querySelector("[data-menu-id='foundations'] [data-tally]")).toBeNull();
     // Home's three subagents all have lines, the settled one uncounted: no tail.
     expect(document.querySelector("[data-agents-tail]")).toBeNull();
@@ -2915,7 +2929,7 @@ describe("the batch across hosts", () => {
     expect(within(screen.getByRole("dialog")).getByText(/Box stray: unknown thread/)).toBeTruthy();
   });
 
-  it("the menu counts rows of every host: Pause all pauses on each host, Archive done and all reach the box through its own session.batch for what batch.archive left", async () => {
+  it("the menu counts rows of every host: Pause all pauses on each host; Archive done and all are one batch.archive on the master's host, which reaches the box itself (R1-S1)", async () => {
     seed([
       meta({ id: "c-run", title: "Home", status: "running" }),
       meta({ id: "c-done", title: "Done one", status: "idle" }),
@@ -2947,7 +2961,8 @@ describe("the batch across hosts", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Archive 2" }));
     await flush();
     expect(link.calls.find((c) => c.method === "batch.archive")?.params).toEqual({ masterId: "m", which: "done", removeResources: false });
-    expect(boxLink.calls.filter((c) => c.method === "session.batch").at(-1)?.params).toEqual({ action: "archive", ids: ["b-done"] });
+    // No second archive from this window: the box's thread is the master's host's to archive, only while at rest.
+    expect(boxLink.calls.filter((c) => c.method === "session.batch").map((c) => (c.params as { action: string }).action)).toEqual(["pause"]);
     expect(boxLink.calls.some((c) => c.method === "batch.archive")).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Batch actions" }));
@@ -2956,11 +2971,8 @@ describe("the batch across hosts", () => {
     expect(within(dialog).getByText("Archive all 4 threads?")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Archive 4" }));
     await flush();
-    const boxCalls = boxLink.calls.filter((c) => c.method === "session.batch").slice(-2).map((c) => c.params);
-    expect(boxCalls).toEqual([
-      { action: "stop", ids: ["b-run"] },
-      { action: "archive", ids: ["b-run", "b-done"] },
-    ]);
+    expect(link.calls.filter((c) => c.method === "batch.archive").at(-1)?.params).toEqual({ masterId: "m", which: "all", removeResources: false });
+    expect(boxLink.calls.filter((c) => c.method === "session.batch").map((c) => (c.params as { action: string }).action)).toEqual(["pause"]);
   });
 });
 
@@ -3201,7 +3213,7 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(head().querySelector("[data-status-age]")).toBeNull();
   });
 
-  it("a status the batch has moved past reads stale, its age still quiet, and Ask sends the master ASK_STATUS as a steer", async () => {
+  it("a status the batch has moved past reads stale, its age still quiet, and Ask sends the master ASK_STATUS as an order", async () => {
     seed([meta({ id: "c-run", title: "Home", status: "running" })]);
     // Written 30 minutes ago; a child moved 20 minutes ago (contract-batch.ts statusStale).
     link.status = status("Two landed.", 30 * 60_000, 20 * 60_000);
@@ -3214,8 +3226,26 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(age.className).not.toContain("text-warning");
     fireEvent.click(within(head()).getByRole("button", { name: "Ask for an update" }));
     await flush();
-    expect(link.calls.filter((c) => c.method === "queue.add").map((c) => c.params)).toEqual([{ sessionId: "m", text: ASK_STATUS, steer: true }]);
+    expect(link.calls.filter((c) => c.method === "queue.add").map((c) => c.params)).toEqual([{ sessionId: "m", text: ASK_STATUS, steer: true, order: true }]);
     expect(toasts).toEqual([]);
+  });
+
+  it("a host whose hello does not name queue.order (the schema before the order mark) gets no order: Ask sends nothing, says why and opens the chat", async () => {
+    // The features a host listed before the order mark (886d05b19): its schema dropped `order` unread.
+    orderHost.features = ["create.steps", "create.draft", "defaults.list", "rulesSync.plans", "rulesSync.review", "remote.ticket", "answer.parts", "ask", "rules.standing", "masters", "forward", "alsoSend", "forwardFiles", "queue.once"];
+    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+    link.status = status("Two landed.", 30 * 60_000, 20 * 60_000);
+    renderView();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Conversation" }));
+    await flush();
+    expect(document.querySelector("[data-board]")?.hasAttribute("data-folded")).toBe(true);
+    fireEvent.click(within(head()).getByRole("button", { name: "Ask for an update" }));
+    await flush();
+    expect(link.calls.filter((c) => c.method === "queue.add")).toEqual([]);
+    await waitFor(() => expect(toasts.map((t) => t.message)).toEqual(["Couldn't ask for an update"]));
+    expect(toasts[0].description).toContain(ORDER_NEEDS_UPDATE.replace(/\.$/, ""));
+    expect(document.querySelector("[data-board]")?.hasAttribute("data-folded")).toBe(false);
   });
 
   it("offers no Ask to a key that may not send to the master, stale or not", async () => {
@@ -4162,11 +4192,11 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(document.querySelector("[data-need='n1']")).toBeNull();
   });
 
-  it("a usage limit is one Needs you row a model, its threads under Waiting with the limit as their cause, and Resume all resumes each on its host", async () => {
+  it("a usage limit is one Needs you row a model, its threads under Waiting with the limit as their cause, and Resume all resumes each stopped one on its host", async () => {
     const limited = { kind: "rate_limited", account: "Personal", summary: "Personal hit its 5-hour limit", cause: "" } as SessionMeta["failure"];
     seed([
-      meta({ id: "c-a", title: "Inbox swipe", status: "error", failure: limited, createdAt: 1 }),
-      meta({ id: "c-b", title: "Tabs", status: "error", failure: limited, createdAt: 2 }),
+      meta({ id: "c-a", title: "Inbox swipe", status: "stopped", failure: limited, createdAt: 1 }),
+      meta({ id: "c-b", title: "Tabs", status: "stopped", failure: limited, createdAt: 2 }),
       meta({ id: "c-run", title: "Home", status: "running", createdAt: 3 }),
     ]);
     const until = new Date().setHours(23, 30, 0, 0);
@@ -4191,6 +4221,17 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(toasts).toEqual([]);
   });
 
+  it("a limit row with no stamp over a thread that failed offers no Resume, which session.resume cannot move (R1-S11)", async () => {
+    const limited = { kind: "rate_limited", account: "Personal", summary: "Personal hit its 5-hour limit", cause: "" } as SessionMeta["failure"];
+    seed([meta({ id: "c-a", title: "Inbox swipe", status: "error", failure: limited, createdAt: 1 }), meta({ id: "c-b", title: "Tabs", status: "stopped", failure: limited, createdAt: 2 })]);
+    link.digests.set("c-a", { since: Date.now() - 18 * 60_000, wait: { kind: "limit" } });
+    renderView();
+    await flush();
+    await flush();
+    const limit = document.querySelector<HTMLElement>("[data-kind='limit']")!;
+    expect(limit.textContent).toContain("2 threads wait");
+    expect(limit.querySelector("[data-fix]")).toBeNull();
+  });
   it("a limit its host stamped reads as the rail's limits strip does and presses through session.batch; the host saying the model is back changes the row though no thread moved", async () => {
     const until = Date.now() + 2 * 3_600_000;
     const stop = (room: boolean) =>
@@ -4306,7 +4347,7 @@ describe("the board's head, its timeline, its fold and what the master raises", 
 
   it("Resume on a limit row by its model asks the route again at the press: a thread the store moved since the row drew sends nothing and says so", async () => {
     const limited = { kind: "rate_limited", account: "Personal", summary: "Personal hit its 5-hour limit", cause: "" } as SessionMeta["failure"];
-    seed([meta({ id: "c-a", title: "Inbox swipe", status: "error", failure: limited, createdAt: 1 })]);
+    seed([meta({ id: "c-a", title: "Inbox swipe", status: "stopped", failure: limited, createdAt: 1 })]);
     renderView();
     await flush();
     await flush();
@@ -4324,8 +4365,8 @@ describe("the board's head, its timeline, its fold and what the master raises", 
 
   it("a limit over threads on two hosts offers Resume all only where every host's key may resume, and holds it while one of those hosts is away, the master's included", async () => {
     const limited = { kind: "rate_limited", account: "Personal", summary: "Personal hit its 5-hour limit", cause: "" } as SessionMeta["failure"];
-    seed([meta({ id: "c-a", title: "Inbox swipe", status: "error", failure: limited, createdAt: 1 })]);
-    seedBox([boxMeta({ id: "b-a", title: "Box tabs", status: "error", failure: limited, createdAt: 2 })], true);
+    seed([meta({ id: "c-a", title: "Inbox swipe", status: "stopped", failure: limited, createdAt: 1 })]);
+    seedBox([boxMeta({ id: "b-a", title: "Box tabs", status: "stopped", failure: limited, createdAt: 2 })], true);
     // linkMay reads the real registry module (lib/connection/registry.ts), not the mocked barrel.
     const { registry } = await import("../../lib/connection/registry");
     // Each host's key, as linkMay reads it: the window's own socket (every verb) unless a case says otherwise.

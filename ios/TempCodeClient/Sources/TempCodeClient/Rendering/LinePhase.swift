@@ -126,10 +126,15 @@ public struct LinePhase: Sendable, Hashable {
 public enum ThoughtLine {
     public static let maxLength = 160
 
-    /// "4s", "1m 12s", "2m": a span never shorter than one second.
+    /// "4s", "1m 12s", "2m", "8h 3m": a span never shorter than one second, in hours and minutes from an hour on.
     public static func spanWords(ms: Int) -> String {
         let total = max(1, Int((Double(ms) / 1_000).rounded()))
         if total < 60 { return "\(total)s" }
+        if total >= 3_600 {
+            let hours = total / 3_600
+            let minutes = (total % 3_600) / 60
+            return minutes == 0 ? "\(hours)h" : "\(hours)h \(minutes)m"
+        }
         let minutes = total / 60
         let seconds = total % 60
         return seconds == 0 ? "\(minutes)m" : "\(minutes)m \(seconds)s"

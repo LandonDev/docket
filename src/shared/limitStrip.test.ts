@@ -36,6 +36,20 @@ describe('limitLinesOf', () => {
     expect(limitLinesOf([{ ...stop('gone'), archived: true }], clock, NOW)).toEqual([])
   })
 
+  it('offers no press for a thread of a tree he paused: his Resume is its way on, while the line still counts it (R21-S1)', () => {
+    const [line] = limitLinesOf(
+      [
+        { ...stop('paused-kid', { room: false, fallback: true }, spent), treeHasPaused: true },
+        { ...stop('other', { room: false, fallback: true }, spent) },
+        { ...stop('paused-ready', { room: true }, spent), treeHasPaused: true }
+      ],
+      clock,
+      NOW
+    )
+    expect(line.ids).toEqual(['paused-kid', 'other', 'paused-ready'])
+    expect(line.presses).toEqual({ resume: [], fallback: ['other'] })
+  })
+
   it('lets go of a thread a press has just continued, before its first new row', () => {
     expect(limitLinesOf([{ ...stop('a', {}, spent), canContinue: false }], clock, NOW)).toEqual([])
     expect(limitLinesOf([{ ...stop('a', {}, spent), canContinue: true }], clock, NOW)).toHaveLength(1)

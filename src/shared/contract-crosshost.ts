@@ -26,6 +26,10 @@ import { EffectiveRulesSchema } from './rules'
 
 /** The offer a Mac makes in `peer.register` when it will run threads for a host. */
 export const CROSS_HOST_OFFER = 'threads'
+/** A host that takes a batch's start idempotently under its caller's id (`childId`, crossHostThreads.ts
+ *  `underChildId`): named in its registration's offers and its hello's features. Only such a host is sent a start
+ *  again (crossHostAgents.ts `resendStarts`); an older one starts a new thread under its own id each time. */
+export const START_ONCE = 'threads.startOnce'
 
 export const CROSS_HOST_PEER_METHODS = [
   'thread.start',
@@ -42,7 +46,9 @@ export const CROSS_HOST_PEER_METHODS = [
   'thread.archive',
   'thread.adopt',
   'thread.read',
-  'thread.rules'
+  'thread.rules',
+  'thread.join',
+  'thread.askRule'
 ] as const
 export type CrossHostPeerMethod = (typeof CROSS_HOST_PEER_METHODS)[number]
 export const isCrossHostPeerMethod = (m: string): m is CrossHostPeerMethod =>
@@ -106,7 +112,11 @@ export const CrossHostCallerSchema = z.object({
   sessionId: z.string().min(1).max(200),
   title: z.string().max(300),
   /** The box thread's permission: what the thread on the Mac inherits. */
-  permission: PermissionPolicySchema
+  permission: PermissionPolicySchema,
+  /** What the calling host knows as an owner (CROSS_HOST_OWNER_PROTOCOL); absent from an older one. */
+  protocol: z.number().int().min(0).max(1000).optional(),
+  /** Whether the box thread is a master now, read there as it calls: a former master's word is a starter's. Absent from an older host. */
+  master: z.boolean().optional()
 })
 export type CrossHostCaller = z.infer<typeof CrossHostCallerSchema>
 
@@ -203,8 +213,17 @@ export const ThreadStartArgsSchema = z
   workRoot: z.string().max(2_000).optional(),
   /** The master (on the box) whose batch the thread belongs to: the caller when it is a master, the caller's own when it is a batch thread. */
   masterId: z.string().max(64).optional(),
+  /** The thread's id, chosen by the caller of a batch's start: asked again after a lost answer, the same thread answers.
+   *  A host from before it ignores it and picks its own. */
+  childId: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).optional(),
+  /** The host the master runs on (an environment id), sent with `masterId`: a host that is neither it nor the caller
+   *  refuses the start, since nothing there could register with a master two hops away. A host from before it ignores it. */
+  masterHost: z.string().max(64).optional(),
   /** That master's standing rules as its threads obey them (standingRules.ts): this host keeps them and the thread's first message carries them. */
   rules: EffectiveRulesSchema.optional(),
+  /** When the caller read `rules`, by its clock: a start sent again after a lost answer carries the time it was first
+   *  read, so this host keeps a newer word it heard since (masterRules.ts `setMirror`). A host from before it sends none. */
+  rulesAt: z.number().optional(),
   /** The caller's project (shared/projectLinks.ts): the far host finds or creates its linked copy and the thread lands in it. */
   project: ProjectLinkFactsSchema.optional(),
   /** Work's ask of this host (above); absent for a code thread's start. */
@@ -304,7 +323,8 @@ export const ThreadWaitArgsSchema = z.object({
 export const ThreadInterruptArgsSchema = z.object({ sessionId: z.string().min(1).max(200) })
 /** thread.pause / thread.resume: a master's cascade reaching a batch thread on this host. */
 export const ThreadPauseArgsSchema = z.object({ sessionId: z.string().min(1).max(200) })
-/** thread.archive: the batch's archive reaching a thread here; a live one is stopped first. `atRest`: only while it is
+/** thread.archive: the batch's archive reaching a thread here; a live one is stopped first. `atRest` (a root prototype: by
+ *  its own done rule, `prototypeRest`): only while it is
  *  idle or done with no landing in flight, else refused (the end's archive: it started again since its owner looked). */
 export const ThreadArchiveArgsSchema = z.object({ sessionId: z.string().min(1).max(200), atRest: z.boolean().optional() })
 /** thread.adopt: an unarchived root of this host, in no batch, joins the caller's batch (`batch.adopt` with a `<envId>:<sessionId>` id). */
@@ -313,14 +333,45 @@ export const ThreadAdoptArgsSchema = z.object({
   /** The master on the caller's host. */
   masterId: z.string().min(1).max(200),
   /** That master's standing rules (standingRules.ts): the adopted thread hears them at its next turn. */
-  rules: EffectiveRulesSchema.optional()
+  rules: EffectiveRulesSchema.optional(),
+  /** When the caller read `rules` (as `thread.start`'s `rulesAt`): an older word than the one kept changes nothing. */
+  rulesAt: z.number().optional()
 })
 /** thread.rules: a master on the caller's host changed its standing rules; its threads here hear what changed (masterRules.ts setMirror). */
 export const ThreadRulesArgsSchema = z.object({
   masterId: z.string().min(1).max(200),
-  rules: EffectiveRulesSchema
+  rules: EffectiveRulesSchema,
+  /** When the caller read `rules` (as `thread.start`'s `rulesAt`). */
+  rulesAt: z.number().optional()
 })
 export type ThreadRulesArgs = z.infer<typeof ThreadRulesArgsSchema>
+/** thread.join: a thread the caller's host made in the batch of a master it does not hold (the board's add on that
+ *  host) asks the host that holds the master to take it in, as `batch.adopt` would (thread.adopt back on the caller). */
+export const ThreadJoinArgsSchema = z.object({
+  /** The caller's thread: its own `caller.sessionId`. */
+  sessionId: z.string().min(1).max(200),
+  masterId: z.string().min(1).max(200)
+})
+export type ThreadJoinArgs = z.infer<typeof ThreadJoinArgsSchema>
+/** thread.askRule: a question on the caller's host, in the batch of a master this host holds (`masterId`) or under a
+ *  thread here (`parentId`, a subagent this host spawned there): the ask setting as this host's rows say it now. */
+export const ThreadAskRuleArgsSchema = z
+  .object({ masterId: z.string().min(1).max(200).optional(), parentId: z.string().min(1).max(200).optional() })
+  .refine((a) => !!a.masterId !== !!a.parentId, 'name the master or the parent')
+export type ThreadAskRuleArgs = z.infer<typeof ThreadAskRuleArgsSchema>
+/** What thread.askRule answers: `never`, `interview`, or null (no master's word here: the question asks him). */
+export interface ThreadAskRuleResult {
+  ask: 'never' | 'interview' | null
+  /** With `ask: null`: the master is not on this host, and is `masterId` on `host` (the host that owns the thread
+   *  here it was reached through): the asker reads it itself when it holds that master, else asks that host. Absent
+   *  from an older host. */
+  further?: { masterId: string; host?: string }
+}
+/** What thread.join answers: whether this host holds the master and took the thread in. */
+export interface ThreadJoinResult {
+  joined: boolean
+  why?: string
+}
 /**
  * thread.read: an `@thread:<host>:<id>` reference in a message on the
  * caller's host. Any thread here, not only one the caller started: the
@@ -365,7 +416,9 @@ export const THREAD_ARGS_SCHEMAS = {
   'thread.archive': ThreadArchiveArgsSchema,
   'thread.adopt': ThreadAdoptArgsSchema,
   'thread.read': ThreadReadArgsSchema,
-  'thread.rules': ThreadRulesArgsSchema
+  'thread.rules': ThreadRulesArgsSchema,
+  'thread.join': ThreadJoinArgsSchema,
+  'thread.askRule': ThreadAskRuleArgsSchema
 } as const satisfies Record<CrossHostPeerMethod, z.ZodType>
 
 export type CrossHostArgs =
@@ -383,6 +436,8 @@ export type CrossHostArgs =
   | ThreadAdoptArgs
   | ThreadReadArgs
   | ThreadRulesArgs
+  | ThreadJoinArgs
+  | ThreadAskRuleArgs
 
 /** `peer.call` params for a thread.* method: the args plus the box thread asking. */
 export interface CrossHostCallParams {
@@ -391,6 +446,23 @@ export interface CrossHostCallParams {
 }
 
 // ── what the Mac answers ─────────────────────────────────────────────
+
+/** What a host's reads say it knows (`CrossHostThreadState.protocol`). 1: thread.archive with `atRest` archives only
+ *  while the thread is still at rest, and its reads say when a landing still runs (`landing`). A host older than it
+ *  says none: its archive drops `atRest` and stops a live turn, and its idle may hide a landing. */
+export const CROSS_HOST_PROTOCOL = 1
+/** 2: thread.send takes a far writer's message as its thread's master's only on the caller's `master: true`; an older
+ *  host takes it so whenever the thread still names the writer as its master, a former master too. */
+export const CROSS_HOST_MASTER_WORD_PROTOCOL = 2
+/** 3: a read of a kept start still being placed says `placing`, and no other read does: a read without it is a thread
+ *  whose brief is stored, whatever its status (a harness that boots says `starting`). An older host's `starting` may be
+ *  either. */
+export const CROSS_HOST_PLACING_PROTOCOL = 3
+/** What this host's reads say it knows: the newest of the steps above. */
+export const CROSS_HOST_READS_PROTOCOL = 3
+/** What an owner (the master's host) says it knows on every call it makes (`CrossHostCaller.protocol`). 1: a far
+ *  landing's `hold` and `confirm` phases, matched by `holdId`. An owner that says none gets the older `ask`. */
+export const CROSS_HOST_OWNER_PROTOCOL = 1
 
 /** What a thread.list or thread.check row says of a thread on the Mac. */
 export interface CrossHostThreadState {
@@ -411,8 +483,46 @@ export interface CrossHostThreadState {
   landing?: true
   /** Stopped on a usage limit or a cut turn that this host resumes by itself (limitResume.ts): not done either. */
   resumes?: true
+  /** Its last turn failed and nothing has run since (the row's `failure`, kept as the thread settles idle): not done,
+   *  as its owner counts a failed thread of its own. Absent from an older host, which says nothing either way. */
+  failed?: true
+  /** Archived on its host by its owner's own call (thread.archive: the batch's Archive done or archive, whose reply may
+   *  have been lost), and not restored since: a prototype leaves the batch on its owner as on a good reply. Absent on a
+   *  thread he archived there by hand, which stays in its batch to come back when he restores it, and from an older
+   *  host, whose word could be either. */
+  archivedByBatch?: true
+  /** Its last turn ended on his Stop and it has finished none (the registry's `lastTurnStopped`, with no completed
+   *  turn): not done, and "was stopped" to its owner, as a thread of its own stopped there is. Absent from an older
+   *  host, which says nothing either way. */
+  stopped?: true
+  /** It has completed no turn yet (no `turn-complete`): its owner's batch counts it as not done, as every reader since
+   *  this field holds the end on it. Absent from an older host. */
+  kickoff?: true
+  /** With `kickoff`: its brief has arrived (a message reached it), so its first turn ran and ended without completing
+   *  (`failed`, `stopped`, or neither: a restart under an approval wait). Without it the brief is still on its way.
+   *  Its owner reads the two as a thread of its own: an ordinary one blocks with the local reason, a prototype is judged
+   *  by its own rule. Absent from a host before round 16, whose `kickoff` alone is read as a wait. */
+  briefIn?: true
+  /** A planner in its handoff: its plan is complete and its build is not yet its owner's (no build yet, or one this
+   *  host still owes its owner word of, crossHost.child). Its owner counts it as not done, as a planner of its own with
+   *  a complete plan and no build. Absent from an older host. */
+  handoff?: true
+  /** The stop on the books for it now (sessions.ts `limitStopId`), null with none: a give-up about another stop is
+   *  over, and its owner drops it. Absent from an older host, which says nothing either way. */
+  stop?: string | null
   /** Its last landing here, kept until another: an asker whose `landed` report was lost counts it from a read. */
   landed?: CrossHostLanded
+  /** A batch start this host keeps and is still placing (its brief not stored, whether or not its row is made): the
+   *  one placement fact, read by its owner's words (`check_agent`, `wait_for_agent`). A harness that boots says
+   *  `starting` without it. Absent from an older host. */
+  placing?: true
+  /** A batch start this host answered `starting` and then refused in placement: the reason, listed once. Its owner
+   *  drops the child and tells its starter why. Absent from an older host, which never answers `starting`. */
+  refused?: string
+  /** What this host knows (CROSS_HOST_PROTOCOL); absent from an older host. */
+  protocol?: number
+  /** A root prototype's looks as its own host reads them (looks.ts): absent from a host that holds none, or an older one. */
+  prototype?: FarPrototype
 }
 
 /** A landing a thread made on its own host (merge_branch merged and pushed). */
@@ -421,6 +531,25 @@ export interface CrossHostLanded {
   branch: string
   target: string
   subjects: string[]
+  /** When it landed, by this host's clock (absent from an older host). */
+  at?: number
+  /** The repository its checkout here reads, kept at landing (absent from an older host): where it landed. */
+  repo?: string
+}
+
+/**
+ * What a far prototype's host says of its looks, so its master's host judges it as its own host would: how many
+ * are pinned, whether it still works (`looksAtWork`, its preview as that host knows it), how many it shows him,
+ * whether Archive done may take it by that host's rule (`archivable`: settled cleanly, nothing to pick, no landing
+ * or resume owed; absent from a host that cannot say, and then it stays), and the builds his picks started there,
+ * each as a thread of the batch.
+ */
+export interface FarPrototype {
+  pinned: number
+  atWork: boolean
+  showing: number
+  archivable?: boolean
+  builds: CrossHostThreadState[]
 }
 
 export interface ThreadStartResult {
@@ -433,6 +562,9 @@ export interface ThreadStartResult {
   scope?: 'work'
   /** Set when the box path had no checkout on the Mac and the thread started in the Mac's work root instead. */
   cwdNote?: string
+  /** A batch's start the host took and is still placing (crossHostThreads.ts `underChildId`): kept there under its id,
+   *  listed as `starting` until made. Absent from an older host, which answers once it has made the thread. */
+  starting?: true
 }
 export type ThreadSpawnResult = ThreadStartResult
 
@@ -446,6 +578,8 @@ export interface ThreadPending {
 
 /** thread.wait and the settled part of thread.check. */
 export interface ThreadWaitResult {
+  /** A kept start still being placed when the wait ended (`CrossHostThreadState.placing`). */
+  placing?: true
   sessionId: string
   status: SessionStatus
   /** The thread's turn ended (idle, waiting, error, done, paused); false when the deadline passed first. */
@@ -453,6 +587,9 @@ export interface ThreadWaitResult {
   reply: string
   pending: ThreadPending | null
   title: string
+  /** When this host read the state it answers, by its own clock: the reader holds every settle read by then. Absent
+   *  from an older host. */
+  at?: number
 }
 
 export interface ThreadCheckResult extends CrossHostThreadState {
@@ -504,7 +641,7 @@ export const CROSS_HOST_MAX_THREADS_CAP = 32
 // box), else a `peer.call` push down the owner's registered socket (the
 // box → the Mac), served by crossHostAgents.ts onPeerPush.
 
-export const CROSS_HOST_REPORT_METHODS = ['crossHost.settled', 'crossHost.landing', 'crossHost.status'] as const
+export const CROSS_HOST_REPORT_METHODS = ['crossHost.settled', 'crossHost.landing', 'crossHost.status', 'crossHost.child'] as const
 export type CrossHostReportMethod = (typeof CROSS_HOST_REPORT_METHODS)[number]
 export const isCrossHostReportMethod = (m: string): m is CrossHostReportMethod =>
   (CROSS_HOST_REPORT_METHODS as readonly string[]).includes(m)
@@ -531,9 +668,45 @@ export const CrossHostSettledSchema = z.object({
   /** The settle ended a completed turn, by the running host's rule (masterNews.ts completedTurn). Absent from an older host. An owner older than 2026-12-07 marks the thread's master unread from it; a newer one marks nothing. */
   completedTurn: z.boolean().optional(),
   /** When the running host read the state it reports, by its own clock (CrossHostThreadState.at). */
-  at: z.number().optional()
+  at: z.number().optional(),
+  /** The running host gave up resuming the thread after a usage limit or a cut turn (limitResume.ts): which stop, by a
+   *  stable id, what stopped it, and the tries it had. The owner applies it (no longer `resumes`) before it answers.
+   *  Absent from an older host, and from every other settle. */
+  gaveUp: z
+    .object({
+      stop: z.string().min(1).max(200),
+      failure: z.string().max(300),
+      made: z.number().int().min(0).max(100),
+      /** Why the host gave up, and how many tries went in. Absent from an older host. */
+      why: z.enum(['cap', 'stale', 'blind']).optional(),
+      sent: z.number().int().min(0).max(100).optional()
+    })
+    .optional()
 })
 export type CrossHostSettled = z.infer<typeof CrossHostSettledSchema>
+
+/**
+ * A thread this host started for a thread its owner already holds in a batch (a far prototype's build, on his pick):
+ * the owner records it beside its starter, in the same batch, so its settles, statuses and landing are a known
+ * thread's. Sent when the thread is made and again until the owner answers (kept across a restart); the same one
+ * twice is one child. `known: false`: the owner holds no such starter, and the runner stops sending.
+ */
+export const CrossHostChildSchema = z.object({
+  from: z.string().min(1).max(200),
+  /** The thread here it was started from: one the owner already holds. */
+  starterId: z.string().min(1).max(200),
+  /** The master on the owner whose batch both belong to. */
+  masterId: z.string().min(1).max(200),
+  sessionId: z.string().min(1).max(200),
+  title: z.string().max(300),
+  status: z.string().max(40),
+  cwd: z.string().max(4_000),
+  provider: z.string().max(100),
+  model: z.string().max(200),
+  agentType: z.string().max(100),
+  threadType: z.string().max(100).nullable()
+})
+export type CrossHostChild = z.infer<typeof CrossHostChildSchema>
 
 /**
  * A batch thread this host runs for another said where it stands (`post_status`, any change of its State line) or
@@ -549,7 +722,10 @@ export const CrossHostStatusSchema = z.object({
   kind: z.enum(['thread-status', 'decision']),
   text: z.string().min(1).max(600),
   /** When the thread said it, on the running host's clock. */
-  at: z.number().int()
+  at: z.number().int(),
+  /** The row on the thread's own log that said it: where a press opens the thread, and the owner's receipt (a line
+   *  told again after a lost answer is kept once). Absent from an older host. */
+  seq: z.number().int().optional()
 })
 export type CrossHostStatus = z.infer<typeof CrossHostStatusSchema>
 
@@ -565,19 +741,33 @@ export const CrossHostLandingSchema = z.object({
   sessionId: z.string().min(1).max(200),
   /** The master on the owner whose batch the thread belongs to. */
   masterId: z.string().min(1).max(200),
-  phase: z.enum(['ask', 'landed']),
+  /**
+   * `ask`: the hold as an older owner knows it (no `holdId`), taken at once. `hold`: a hold that stays provisional on
+   * the owner (nothing its end merges) until a `confirm` of the same `holdId`; both are phases an owner older than
+   * them refuses before it stores anything, and a host sends them only to an owner that says it knows them
+   * (`CrossHostCaller.protocol` ≥ CROSS_HOST_OWNER_PROTOCOL). `landed`: after a merge that went through.
+   */
+  phase: z.enum(['ask', 'landed', 'hold', 'confirm']),
   branch: z.string().min(1).max(300),
   target: z.string().min(1).max(300),
   subjects: z.array(z.string().max(500)).max(200),
-  /** `landed`: the target's commit after the merge. `ask` from a marked code thread's host: the one commit it checked and pushed, which a hold merges. */
+  /** `landed`: the target's commit after the merge. `ask`/`hold` from a marked code thread's host: the one commit it checked and pushed, which a hold merges. */
   sha: z.string().max(64).optional(),
   /**
-   * With `ask`: the thread's Stop came while its landing asked, so the owner lets go of the hold this ask recorded,
-   * if its end has not begun to merge it, and records none. The answer is what holds now (`hold: false`: nothing).
-   * An owner that does not know the field answers it as the ask it also is (`hold: true` under all-at-once), and
-   * the hold stands.
+   * With `ask` or `hold`: the thread's Stop came while its landing asked (or its host restarted before the handshake
+   * ended), so the owner lets go of the hold that landing recorded, if its end has not begun to merge it, and records
+   * none. The answer is what holds now (`hold: false`: nothing). An owner that does not know the field answers an
+   * `ask` with it as the ask it also is (`hold: true` under all-at-once), and the hold stands.
    */
-  withdraw: z.boolean().optional()
+  withdraw: z.boolean().optional(),
+  /** With `hold`, `confirm` and their withdraw: the landing's own id, the same on every word of it. */
+  holdId: z.string().min(1).max(64).optional(),
+  /** The repository (owner/name) the thread's checkout on its host reads: where it actually lands. An owner counts
+   *  no landing, nor holds a branch, in another repository or on another target than its code master's. */
+  repo: z.string().min(1).max(300).optional(),
+  /** `landed`: when it landed, by its host's clock: an earlier landing's receipt that comes late never takes the
+   *  newer one's place on the owner. Absent from an older host. */
+  at: z.number().int().optional()
 })
 export type CrossHostLanding = z.infer<typeof CrossHostLandingSchema>
 export interface CrossHostLandingResult {
@@ -591,6 +781,7 @@ export const CrossHostRequestSchemas = [
   req('crossHost.settled', CrossHostSettledSchema),
   req('crossHost.landing', CrossHostLandingSchema),
   req('crossHost.status', CrossHostStatusSchema),
+  req('crossHost.child', CrossHostChildSchema),
   // The thread.* methods as requests on a listener (the Mac → the box): the
   // caller inside `params` must be the environment the socket registered as.
   req('thread.start', z.object({ caller: CrossHostCallerSchema, args: ThreadStartArgsSchema })),
@@ -607,7 +798,9 @@ export const CrossHostRequestSchemas = [
   req('thread.archive', z.object({ caller: CrossHostCallerSchema, args: ThreadArchiveArgsSchema })),
   req('thread.adopt', z.object({ caller: CrossHostCallerSchema, args: ThreadAdoptArgsSchema })),
   req('thread.read', z.object({ caller: CrossHostCallerSchema, args: ThreadReadArgsSchema })),
-  req('thread.rules', z.object({ caller: CrossHostCallerSchema, args: ThreadRulesArgsSchema }))
+  req('thread.rules', z.object({ caller: CrossHostCallerSchema, args: ThreadRulesArgsSchema })),
+  req('thread.join', z.object({ caller: CrossHostCallerSchema, args: ThreadJoinArgsSchema })),
+  req('thread.askRule', z.object({ caller: CrossHostCallerSchema, args: ThreadAskRuleArgsSchema }))
 ] as const
 
 /** What thread.adopt answers: the thread as it stands there, for the caller's record. */

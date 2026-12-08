@@ -70,7 +70,7 @@ for an older release shows “No release notes for this version”.
     or an `--only` that names one (`askedSkips`). A publish's proofs, a
     commit whose paths pull the tier in, and a plain `--tier publish` leave
     them out, each "not run, ask with --computer". When the computer code
-    itself changed since the last publish (native/tc-computer,
+    itself changed since the release the feed served before this publish (native/tc-computer,
     src/main/server/computer, src/shared/computer: `COMPUTER_CODE`), the
     proofs say so in one line, `proof – computer-proofs due and not run: …;
     ask with --computer` (`computerDueLine`), and still run nothing; a
@@ -149,7 +149,16 @@ for an older release shows “No release notes for this version”.
    The publish tier of the gate does NOT stand in the way: it runs after
    the feed serves the release (`gate --tier publish --after-release
    vPREV`), only the rows whose paths changed since the last published
-   v1.0.N (or since the row's own last pass, `rows-green.json`), each red
+   v1.0.N (or since the row's own last pass, `rows-green.json`). vPREV is
+   the version the feed served before this publish, read just before the
+   release leaves draft (`proofs_base`, scripts/lib/release-baseline.sh):
+   a publish that pushed its tag and failed before the feed changed is no
+   baseline, so the computer code's due line counts from the release he
+   has. The read is bounded (20 s) so a stalled request never holds the
+   promotion; with the feed unread, or no tag here for its version, the
+   baseline is unknown: every row runs, and the computer proofs' line says
+   the baseline is unknown instead of counting from a tag a failed publish
+   may have left. Each red
    row once more alone; `proof ✗ <row> <note>, log <path>` names a red row
    and `proof ✓ <row> passed on the second try` a flake, and neither fails
    or deletes the release (the script exits 0). `--gated` (or

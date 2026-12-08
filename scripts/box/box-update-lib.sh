@@ -60,6 +60,15 @@ link_modules() {
   fi
 }
 
+# expect_commit <ref> <sha>: a deploy that names the commit it must be (BOX_UPDATE_EXPECT, a batch's deploy through
+# deploy-runner: the commit it released) builds nothing when the ref was fetched at another. A branch can move between
+# the request and the fetch (a later landing pushed), and that commit was never checked by the batch.
+expect_commit() {
+  [[ -z ${BOX_UPDATE_EXPECT:-} || $2 == "$BOX_UPDATE_EXPECT" ]] && return 0
+  echo "ERROR: $1 is at $2, not $BOX_UPDATE_EXPECT, the commit that was released; nothing was deployed" >&2
+  return 1
+}
+
 # build_script <source|asset> <reuse|install> → the bash the build unit
 # runs, or nothing when the candidate is complete as laid out.
 build_script() {

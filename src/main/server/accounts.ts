@@ -5,6 +5,7 @@ import {
   accounts,
   adapter,
   isLive,
+  limitLabel,
   liveWindow,
   pickNext,
   pinnedProfile,
@@ -41,6 +42,7 @@ import { chooseAccount, eligible, type ResolvedPin, type RouteOptions } from './
 import { agyProfileViews, chargeAgyLimit } from './antigravityUsage'
 import type { HeadroomStore } from './headroom'
 import type { UsageWindow } from 'aliax-core'
+import type { HeldRoute, HeldThread } from './gatewayWire'
 import { whenLoopIdle } from './stalls'
 import { observingLimit } from './usageSamples'
 import { noteWatchFailure } from './watchGuard'
@@ -56,7 +58,7 @@ export interface AccountsDeps {
   /** Why the vault is locked: a key-file reason (aliax-core VaultLocked), 'keychain', or null. */
   lockReason?: () => VaultLockReason | 'keychain' | null
   /** The live sign-in of a service, for a machine without an Aliax vault. */
-  live: (id: ServiceId, force: boolean) => Promise<{ profile: ProfileView; report: UsageReport } | null>
+  live: (id: ServiceId, force: boolean) => Promise<{ profile: ProfileView; report: UsageReport; fresh?: true } | null>
   /** Forced poll of one account, for choosing a failover target. */
   usageOf: (id: ServiceId, name: string) => Promise<UsageReport | null>
   /** Make the next poll of one account skip its TTL. */
@@ -72,7 +74,7 @@ export interface AccountsDeps {
   /** The account-sync links to other hosts, by environment id. */
   peers: () => Record<string, PeerState>
   /** What the gateways of every host have seen of each account's rate limits (headroom.ts); null routes the older way. */
-  headroom: () => Pick<HeadroomStore, 'summary'> & Partial<Pick<HeadroomStore, 'observeUsage' | 'observeAnswer' | 'reconcileUsage' | 'readAt'>> | null
+  headroom: () => Pick<HeadroomStore, 'summary'> & Partial<Pick<HeadroomStore, 'observeUsage' | 'observeAnswer' | 'reconcileUsage' | 'readAt' | 'readOf'>> | null
   dataDir: () => string
   pollMs: number
   now: () => number
@@ -96,6 +98,11 @@ export interface Switched {
   to: string
 }
 
+/** The least time between two reads the limit resumer asks of one account (`roomRead`): Claude's usage cache, so a
+ *  stopped thread never knocks faster than the poll itself would, and every stop on the account shares the one read. */
+export const READ_ASK_MS = 10 * 60_000
+/** Services whose usage nobody can ask for: Muse's comes only from a running session's own `usage/changed`. */
+const NEVER_POLLED: ReadonlySet<string> = new Set([SERVICE_OF.muse])
 /** How long after a window's reset before the next poll believes it. */
 export const RESET_GRACE_MS = 15_000
 /**
@@ -205,7 +212,7 @@ const liveCache = new Map<ServiceId, { at: number; value: { profile: ProfileView
 export async function liveAccount(
   id: ServiceId,
   force: boolean
-): Promise<{ profile: ProfileView; report: UsageReport } | null> {
+): Promise<{ profile: ProfileView; report: UsageReport; fresh?: true } | null> {
   const a = adapter(id)
   if (!a.detect()) return null
   const cached = liveCache.get(id)
@@ -221,12 +228,13 @@ export async function liveAccount(
         r.note === 'usage temporarily unavailable'
           ? { profileName: name, windows: [], plan: r.plan, rateLimit: { provider: a.name, until: r.retryAfterMs !== undefined ? Date.now() + r.retryAfterMs : undefined } }
           : { profileName: name, windows: r.windows, note: r.note, extra: r.extra, banked: r.banked, plan: r.plan, expired: r.expired }
-      value = { profile, report }
+      // A read with windows and no note is the provider's whole answer, as a poll's is (`fresh`); the cache's copy is not.
+      value = { profile, report, ...(r.windows.length > 0 && !r.note ? { fresh: true } : {}) }
     }
   } catch {
     value = null
   }
-  liveCache.set(id, { at: Date.now(), value })
+  liveCache.set(id, { at: Date.now(), value: value ? { profile: value.profile, report: value.report } : null })
   return value
 }
 
@@ -289,6 +297,13 @@ export class AccountsService {
   private failovers = new Map<string, Promise<Switched | null>>()
   /** Accounts a 401 took out of routing, with when: provider → name → marked at. */
   private out = new Map<AccountProvider, Map<string, number>>()
+  /** A host resume's account for a thread while it goes on (`holdRoute`): the one the host vouched for, kept as the
+   *  route while it has room, so the spawn does not trade it for a higher pick nobody has read. */
+  private held = new Map<string, HeldRoute>()
+  /** Held threads whose harness has taken the nudge and whose first request has not gone yet (`freezeHold`). */
+  private frozen = new Set<string>()
+  /** When the limit resumer last asked for a read of an account, by `service:name` (`roomRead`). */
+  private readAsked = new Map<string, number>()
 
   constructor(deps: Partial<AccountsDeps> = {}) {
     this.deps = { ...defaults(), ...deps }
@@ -431,29 +446,98 @@ export class AccountsService {
    * The account a thread's child spends from at spawn, from the cached
    * snapshot (many subagents may spawn at once; nobody polls here).
    */
+  /** Keep this route (`vouchedAccount`'s, its account and service together) as the thread's while a host resume takes
+   *  it on (null lets go). */
+  holdRoute(sessionId: string, route: HeldRoute | null): void {
+    const was = this.held.get(sessionId) ?? null
+    if (was?.account === route?.account && was?.serviceId === route?.serviceId) return
+    if (route) this.held.set(sessionId, route)
+    else this.held.delete(sessionId)
+    this.frozen.delete(sessionId)
+    for (const fn of this.heldListeners) fn()
+  }
+
+  /** The harness took the resumed turn's nudge: the held account is that turn's first request's, as checked, whatever the
+   *  picture says of it before the request goes (another thread's cooldown on it, an older copy). Only the provider's
+   *  own refusal of that request moves the turn (`pickNext`). */
+  freezeHold(sessionId: string): void {
+    if (this.held.has(sessionId)) this.frozen.add(sessionId)
+  }
+
+  /** Whether the route a host resume holds for this thread (its very account, on its service) still has room; null
+   *  when none is held. */
+  holdOpen(sessionId: string, model: string | null): boolean | null {
+    const held = this.held.get(sessionId)
+    return held ? this.heldHasRoom(held, model) : null
+  }
+
+  /** The threads a host resume holds, each with its route: the gateway asks `substitute` about their requests on it. */
+  heldThreads(): HeldThread[] {
+    return [...this.held].map(([thread, route]) => ({ thread, ...route }))
+  }
+
+  private readonly heldListeners = new Set<() => void>()
+  /** A hold was taken or let go (the gateway's own process follows). */
+  onHeld(listener: () => void): () => void {
+    this.heldListeners.add(listener)
+    return () => void this.heldListeners.delete(listener)
+  }
+
+  /** The account a host resume holds for this thread while it has room on the provider of `serviceId`. A held account
+   *  with no room, or out, ends the hold. Undefined: none held there. */
+  private heldOpen(serviceId: ServiceId, thread: string | undefined, model: string | null): string | undefined {
+    const provider = PROVIDER_OF[serviceId]
+    const held = thread !== undefined ? this.held.get(thread) : undefined
+    // A request on another service than the held route's (a side call) leaves the hold alone.
+    if (!held || !provider || held.serviceId !== serviceId) return undefined
+    // The turn's first request goes to the account checked: the one decision, until the provider refuses it.
+    if (this.frozen.delete(thread!)) return held.account
+    if (this.heldHasRoom(held, model)) return held.account
+    this.holdRoute(thread!, null)
+    return undefined
+  }
+
+  private heldHasRoom(held: HeldRoute, model: string | null): boolean {
+    const provider = PROVIDER_OF[held.serviceId]
+    if (!provider) return false
+    const snap = this.snap.providers[provider]
+    return snap.profiles.some((p) => p.name === held.account) && eligible(held.account, { serviceId: held.serviceId, out: this.outFor(provider), reports: snap.reports, headroom: this.headroomFor(provider, model), tiers: tiersFor(held.serviceId, model), now: this.deps.now() })
+  }
+
   routeFor(meta: SessionMeta, pin: ResolvedPin | null, opts?: RouteOptions): { route: AccountRoute | null; current: string | null } {
+    // A pin stays what the URL names; the gateway sends every request to the held account (`substitute`), so the row
+    // and the room the resume reads name that one. A Muse pin opens its own account and is never held off it.
+    // The held route's service rides with it, a pin's included: a Meta key is looked for among the Meta keys.
+    const held = !pin || meta.provider !== 'muse' ? this.held.get(meta.id) : undefined
+    if (held && this.heldHasRoom(held, meta.model ?? null)) {
+      const service = held.serviceId === 'meta' ? { service: 'meta' as const } : {}
+      return { route: { account: pin ? pin.name : held.account, pin: !!pin, ...service }, current: held.account }
+    }
     // A Meta row under either harness spends from the meta keys (shared/accounts.ts routedProviderOf).
     const routed = routedProviderOf(meta.provider, meta.model)
     // A muse or Antigravity thread is picked by its windows alone: no gateway load marks, no headroom.
     const picked = pickedProviderOf(meta.provider, meta.model)
     // A Google account moves only by his pick, or by the switch (on unless he turned it off); and then only off an account without room.
-    const held = isHeldProvider(picked)
-    return chooseAccount({
+    const holds = isHeldProvider(picked)
+    const choice = chooseAccount({
       pin: pin?.name ?? null,
       current: meta.account ?? null,
       stored: meta.account ?? null,
-      fresh: held ? false : (opts?.fresh ?? false),
-      hold: held && !(this.deps.agySwitch?.() ?? false),
+      fresh: holds ? false : (opts?.fresh ?? false),
+      hold: holds && !(this.deps.agySwitch?.() ?? false),
       // The row's last change is the thread's last answer or status: the prompt-cache clock.
       lastActiveAt: meta.updatedAt,
       model: meta.model ?? null,
       provider: meta.provider,
       snapshot: this.snap,
       load: picked ? (opts?.load ?? this.deps.load(picked)) : {},
-      out: [...(routed || held ? this.outFor(picked!) : []), ...(opts?.avoid ?? [])],
+      out: [...(routed || holds ? this.outFor(picked!) : []), ...(opts?.avoid ?? [])],
       headroom: routed ? this.headroomFor(routed, meta.model ?? null) : undefined,
       now: this.deps.now()
     })
+    // No gateway moves a Muse request: the driver opens the route's own account, so the row names that one, a pin
+    // that is out included. A row on another account would judge room where the turn never spends.
+    return picked === 'muse' && choice.route ? { ...choice, current: choice.route.account } : choice
   }
 
   /** The gateway's picture of a provider's accounts for a pick, read live (the snapshot's copy is for the rows); undefined routes the older way (no store). */
@@ -523,12 +607,16 @@ export class AccountsService {
   }
 
   /**
-   * The account a scoped request should spend from instead of `account` when
-   * that one is out: the best pick for the model with room, the live load
-   * counted, as a first spawn would get. Null keeps the request where it is
-   * (the account is fine, or nothing else has room: the 401 then surfaces).
+   * The account a scoped request should spend from instead of `account`. For a thread a host resume holds
+   * (`holdRoute`), the held account while it has room, named even when `account` is the same: the gateway takes the
+   * answer as the request's pin, so the account the host checked is the one every request of the resumed turn spends
+   * from, over a route the gateway kept for the thread and over an open pin in the URL. Otherwise, when `account` is out: the best pick for the model with room, the live load counted, as a
+   * first spawn would get. Null keeps the request where it is (the account is fine, or nothing else has room: the 401
+   * then surfaces).
    */
-  substitute(serviceId: ServiceId, account: string, model: string | null): string | null {
+  substitute(serviceId: ServiceId, account: string, model: string | null, thread?: string): string | null {
+    const held = this.heldOpen(serviceId, thread, model)
+    if (held) return held
     const provider = PROVIDER_OF[serviceId]
     if (!provider || !this.outFor(provider).includes(account)) return null
     const { route } = chooseAccount({
@@ -556,6 +644,13 @@ export class AccountsService {
   async pickNext(info: LimitInfo): Promise<string | null> {
     const provider = PROVIDER_OF[info.serviceId]
     if (!provider) return null
+    // A host resume holds the account it vouched for (`holdRoute`): the gateway's pick for that thread is that account
+    // while it has room. Once the held account is the one refused, or has no room, the hold is over and the pick is the
+    // usual one, confirmed by its forced poll: the refusal is itself a fresh read, so the account checked is still the
+    // account charged, and the turn moves on instead of stopping.
+    const held = this.heldOpen(info.serviceId, info.thread, info.model ?? null)
+    if (held && held !== info.account) return held
+    if (held) this.holdRoute(info.thread!, null)
     const snap = (await this.list()).providers[provider]
     const now = this.deps.now()
     const out = this.outFor(provider)
@@ -614,6 +709,148 @@ export class AccountsService {
       serviceId: SERVICE_OF[provider], out: this.outFor(provider), reports: snap.reports,
       headroom: this.headroomFor(provider, model), tiers: tiersFor(SERVICE_OF[provider], model), now: this.deps.now()
     })
+  }
+
+  /**
+   * Room the host can vouch for (docs/agents/provider-traffic.md "Threads resume by themselves"): whether the
+   * account a stopped thread's next turn will spend from has room for its model, by a read from the provider made
+   * after `since` (the stop) and after the reset of each full window that only the clock has lifted. The account is
+   * the one the turn will spend from: through the gateway the expected pick (a pin that is out spends elsewhere);
+   * for a harness with no gateway (Muse) the route's own, so a pin waits for its own account (`routeFor`).
+   * True: vouched. False: by the picture the account has no room. Null: the picture says room and nothing read
+   * since vouches for it (an old report, a failed, empty or throttled poll, a window whose reset only the clock
+   * passed, no report at all), or the host knows no account. A service nobody can poll (Muse) is vouched by the
+   * passing of the reset its own refusal named. Unknown waits; with `ask`, a read of that account is
+   * asked for (that one account polled, which keeps to its own Retry-After, then a rebuild), at most once per
+   * `READ_ASK_MS` per account whatever number of stops wait on it, and so is one of a full window with no reset.
+   */
+  roomRead(
+    meta: SessionMeta,
+    pin: ResolvedPin | null,
+    since: number,
+    /** `failed`: the limit that stopped the thread; its window (credits for a quota stop) needs a read too, whatever the model's tiers. */
+    opts: { ask?: boolean; sticky?: boolean; failed?: { window?: Limit['window']; quota?: boolean } } = {}
+  ): boolean | null {
+    return this.readRoom(meta, pin, since, opts).room
+  }
+
+  /** The account a host resume should put the thread on: the one `roomRead` vouched for (the best pick when the host
+   *  can vouch for it, else a lower one read since the stop); null when it vouches for none. */
+  vouchedAccount(meta: SessionMeta, pin: ResolvedPin | null, since: number, opts: { failed?: { window?: Limit['window']; quota?: boolean } } = {}): HeldRoute | null {
+    const read = this.readRoom(meta, pin, since, opts)
+    const provider = pickedProviderOf(meta.provider, meta.model)
+    return read.room === true && read.account && provider ? { account: read.account, serviceId: SERVICE_OF[provider] } : null
+  }
+
+  /** Whether nothing will ever vouch for the room of this Muse stop: no poll reaches Muse, so an account has a way back
+   *  only through a known reset, room now, or a session of its own running to report it (`live`: threads up on it).
+   *  A pin is its one account; an unpinned thread may go on any account, so it is unknowable only when none has a way. */
+  roomUnknowable(meta: SessionMeta, pin: ResolvedPin | null, live: (account: string) => number, failed?: { window?: Limit['window']; quota?: boolean }): boolean {
+    const provider = pickedProviderOf(meta.provider, meta.model)
+    if (!provider) return false
+    // A credit stop: no usage endpoint reports a balance, so only an explicit read of one could vouch for it. With none
+    // on file for any account the thread could use, nothing will.
+    if (failed?.quota) {
+      const store = this.deps.headroom()
+      const names = this.snap.providers[provider]?.profiles.map((p) => p.name) ?? []
+      return !names.some((name) => (store?.readOf?.(SERVICE_OF[provider], name, 'Credits') ?? 0) > 0)
+    }
+    if (!NEVER_POLLED.has(SERVICE_OF[provider])) return false
+    const snap = this.snap.providers[provider]
+    const serviceId = SERVICE_OF[provider]
+    const model = meta.model ?? null
+    const now = this.deps.now()
+    const tiers = tiersFor(serviceId, model)
+    const noWay = (account: string): boolean => {
+      if (live(account) > 0) return false
+      if (eligible(account, { serviceId, out: this.outFor(provider), reports: snap.reports, headroom: this.headroomFor(provider, model), tiers, now })) return false
+      const report = snap.reports.find((r) => r.profileName === account)
+      return tiers.some((label) => {
+        const w = liveWindow(report, label, now)
+        return !!w && w.usedPercent >= 100 && w.resetsAt === undefined
+      })
+    }
+    if (pin) {
+      const account = this.routeFor(meta, pin, { fresh: false }).current ?? meta.account ?? null
+      return !!account && noWay(account)
+    }
+    return snap.profiles.length > 0 && snap.profiles.every((p) => noWay(p.name))
+  }
+
+  private readRoom(
+    meta: SessionMeta,
+    pin: ResolvedPin | null,
+    since: number,
+    opts: { ask?: boolean; sticky?: boolean; failed?: { window?: Limit['window']; quota?: boolean } }
+  ): { room: boolean | null; account: string | null } {
+    const provider = pickedProviderOf(meta.provider, meta.model)
+    const snap = provider ? this.snap.providers[provider] : null
+    if (!provider || !snap?.profiles.length) return { room: null, account: null }
+    // The account the turn spends from (`routeFor`'s current: for Muse, the route's own); with none that has room,
+    // the thread's own, whose read is the one that can change that.
+    // `sticky`: the route a turn starting now takes (the row's account while it has room), not the best fresh pick.
+    // Through the gateway a pin is no different: the account vouched for is held, and the gateway sends every request
+    // of the turn to it (`substitute`), the pin's open or not.
+    const account = this.routeFor(meta, pin, { fresh: !opts.sticky }).current ?? meta.account ?? null
+    const serviceId = SERVICE_OF[provider]
+    const model = meta.model ?? null
+    const now = this.deps.now()
+    const tiers = tiersFor(serviceId, model)
+    const reportOf = (name: string): UsageReport | undefined => snap.reports.find((r) => r.profileName === name)
+    // A full window with no reset on file waits for a read, never for a clock: ask for one.
+    const fullForGood = (name: string): boolean => tiers.some((label) => { const w = liveWindow(reportOf(name), label, now); return !!w && w.usedPercent >= 100 && w.resetsAt === undefined })
+    if (!account) {
+      if (opts.ask) for (const p of snap.profiles) if (fullForGood(p.name)) this.askRead(serviceId, p.name)
+      return { room: false, account: null }
+    }
+    const usable = (name: string): boolean => eligible(name, { serviceId, out: this.outFor(provider), reports: snap.reports, headroom: this.headroomFor(provider, model), tiers, now })
+    if (!usable(account)) {
+      if (opts.ask && fullForGood(account)) this.askRead(serviceId, account)
+      return { room: false, account }
+    }
+    const store = this.deps.headroom()
+    // Every window the turn needs, and the very one that stopped it: a credit stop (a Meta key has no tiers at all)
+    // needs a read of the balance, and a balance the host cannot read leaves the room unknown.
+    const failedLabel = opts.failed?.quota ? 'Credits' : opts.failed?.window ? limitLabel(serviceId, opts.failed.window) : null
+    const needed = failedLabel && !tiers.includes(failedLabel) ? [...tiers, failedLabel] : tiers
+    const vouches = (name: string): boolean => {
+      const report = reportOf(name)
+      // A window the picture holds full whose reset has passed: only a read after that reset says it refilled.
+      const liftedAt = (label: string): number => {
+        const w = report?.windows.find((x) => x.label === label)
+        return w && w.usedPercent >= 100 && w.resetsAt !== undefined && w.resetsAt <= now ? w.resetsAt : 0
+      }
+      if (store?.readOf && needed.every((label) => store.readOf!(serviceId, name, label) >= Math.max(since, liftedAt(label)))) return true
+      // Nobody can ask Muse, and a stop on its one login leaves no session running to report: the reset its own
+      // refusal named, once passed, is all the word there will be. A wrong guess costs one try, and the next refusal
+      // files the window again with its new reset.
+      return NEVER_POLLED.has(serviceId) && tiers.some((label) => liftedAt(label) >= since)
+    }
+    if (vouches(account)) return { room: true, account }
+    // The best pick is unread since the stop, but a lower one with room was read since: the resume takes that one
+    // (`vouchedAccount`). Never for the route a turn now takes, nor past a Muse pin, which opens its own account.
+    if (!opts.sticky && !(provider === 'muse' && pin)) {
+      const other = snap.profiles.find((p) => p.name !== account && usable(p.name) && vouches(p.name))
+      if (other) return { room: true, account: other.name }
+    }
+    if (opts.ask) this.askRead(serviceId, account)
+    return { room: null, account }
+  }
+
+  /** One read of the account, shared by every stop that waits on it, at most once per `READ_ASK_MS`. */
+  private askRead(serviceId: ServiceId, name: string): void {
+    // On a standby (Aliax owns the gateway) a read is forwarded as the whole service's sweep, whatever account asks:
+    // one ask per service, never one per waiting account.
+    const key = this.deps.owner() === 'aliax' ? `${serviceId}:*` : `${serviceId}:${name}`
+    const now = this.deps.now()
+    if (now - (this.readAsked.get(key) ?? -Infinity) < READ_ASK_MS) return
+    this.readAsked.set(key, now)
+    // That one account, not the sweep: one account's 429 cuts a sweep off and serves the rest their cache. Its own
+    // countdown still holds (aliax-core never knocks during a Retry-After). Then the picture takes it.
+    void this.deps
+      .usageOf(serviceId, name)
+      .catch(() => null)
+      .then(() => this.rebuild(false))
   }
 
   /** The provider refused the account until `resetsAt` (Muse's quota stop): charge the window so the picks leave it out. */
@@ -815,6 +1052,11 @@ export class AccountsService {
       const note = reason === 'keychain' ? 'Aliax vault locked: allow temp-code in Keychain' : reason ? 'Vault locked on this computer' : undefined
       for (const p of ACCOUNT_PROVIDERS) {
         const live = await d.live(SERVICE_OF[p], force && (!only || only === p)).catch(() => null)
+        // A fresh read of the live sign-in is evidence like any poll's: filed, so a stop on it can be vouched for.
+        if (live?.fresh) {
+          for (const w of live.report.windows) this.observeFreshWindow(SERVICE_OF[p], live.profile.name, w)
+          this.observeFreshAnswer(SERVICE_OF[p], live.profile.name, live.report.windows.map((w) => w.label))
+        }
         providers[p] = {
           pinned: live?.profile.name ?? null,
           profiles: live ? [live.profile] : [],

@@ -38,10 +38,11 @@ interface Row {
   pid: number | null
   call_id: string | null
   what: string | null
+  call_sure?: number | null
 }
 
 const toResource = (r: Row): ThreadResource => ({
-  ...(r.kind === 'port' ? { pid: r.pid, callId: r.call_id, what: r.what ?? null } : {}),
+  ...(r.kind === 'port' ? { pid: r.pid, callId: r.call_id, what: r.what ?? null, ...(r.call_sure ? { callSure: true } : {}) } : {}),
   id: r.id,
   sessionId: r.session_id,
   environmentId: r.environment_id,
@@ -178,21 +179,35 @@ export class ThreadResources {
   record(sessionId: string, environmentId: string, detected: Detected): ThreadResource[] {
     const owner = this.ownerOf(sessionId)
     const made: ThreadResource[] = []
+    let promotedAny = false
     for (const c of detected.created) {
       const id = `r${randomBytes(9).toString('base64url')}`
       const r = this.deps.db
         .prepare(
-          `INSERT OR IGNORE INTO thread_resources (id, session_id, environment_id, kind, identifier, label, branch, created_at, pid, call_id, what)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT OR IGNORE INTO thread_resources (id, session_id, environment_id, kind, identifier, label, branch, created_at, pid, call_id, what, call_sure)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
-        .run(id, owner, environmentId, c.kind, c.identifier, c.label, c.branch, this.now(), c.pid ?? null, c.callId ?? null, c.what ?? null)
+        .run(id, owner, environmentId, c.kind, c.identifier, c.label, c.branch, this.now(), c.pid ?? null, c.callId ?? null, c.what ?? null, c.callSure ? 1 : null)
       if (r.changes > 0) {
         made.push(this.get(id) as ThreadResource)
         this.log(`thread=${owner}${owner !== sessionId ? ` (via ${sessionId})` : ''} ${c.kind} ${c.identifier} on ${environmentId}`)
+      } else if (c.kind === 'port' && c.callSure && c.callId) {
+        // Proof for a port this thread already holds under a guess (the poll found the listener before its call
+        // printed the address): the row takes the call the proof names, sure from here on. The same listener only.
+        const promoted = this.deps.db
+          .prepare(
+            `UPDATE thread_resources SET call_id = ?, call_sure = 1
+             WHERE environment_id = ? AND kind = 'port' AND identifier = ? AND removed_at IS NULL AND session_id = ? AND call_sure IS NULL AND (? IS NULL OR pid IS NULL OR pid = ?)`
+          )
+          .run(c.callId, environmentId, c.identifier, owner, c.pid ?? null, c.pid ?? null)
+        if (promoted.changes > 0) {
+          promotedAny = true
+          this.log(`thread=${owner} port ${c.identifier} on ${environmentId}: its call is ${c.callId}, proven`)
+        }
       }
     }
     const gone = this.markRemoved(environmentId, detected.removed, 'removed by the thread')
-    if (made.length || gone) this.changed(owner)
+    if (made.length || gone || promotedAny) this.changed(owner)
     return made
   }
 

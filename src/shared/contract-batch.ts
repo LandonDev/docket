@@ -365,6 +365,9 @@ export const MasterBriefSchema = z.object({
   needs: z.array(NeedsYouSchema),
   /** its newest failed step, with when it failed; null with none */
   failedStep: z.object({ name: z.string(), at: z.number().int() }).nullable(),
+  /** a step of its batch's end running now, with when it started: the master is at work while it runs, even with its
+   *  own harness gone and every thread settled. Absent with none, and from an older host; additive */
+  runningStep: z.object({ name: z.string(), at: z.number().int() }).optional(),
   /** its batch's threads still out (a turn on, queued or paused), each with the state its host last said and the
    *  host it lives on; one that is `waiting` waits on his answer */
   threads: z.array(z.object({ id: z.string(), title: z.string(), status: z.string(), host: z.string() })),
@@ -498,8 +501,14 @@ export const TimelineEntrySchema = z.object({
   /** the row the entry was read from, which a press scrolls a transcript to: a `message`'s and a `status`'s on the
    *  master's log, a `thread-status`'s and a `decision`'s on that thread's own log; absent on a fact with no row */
   seq: z.number().int().optional(),
+  /** a `thread-status`'s and a `decision`'s source: a Work thread (true) or a code thread (false), as its host kept it
+   *  when the fact was recorded; absent on an older fact, whose scope is not known (`wordsReach`) */
+  work: z.boolean().optional(),
   /** a `status` the master wrote as a summary at his press: it stands for its `count` updates up to `through` */
-  summary: z.object({ through: z.number().int(), count: z.number().int() }).optional()
+  summary: z.object({ through: z.number().int(), count: z.number().int() }).optional(),
+  /** a `message` that was a board order: the id its client made at the press (`queue.add` `orderId`), by which a
+   *  client whose answer was lost knows it is that order; its words are clipped to one line and may repeat another's */
+  orderId: z.string().optional()
 })
 export type TimelineEntry = z.infer<typeof TimelineEntrySchema>
 
@@ -625,7 +634,8 @@ export const BatchRequestSchemas = [
   //   of another batch or a host out of reach is refused, each id with its reason.
   request('batch.adopt', z.object({ masterId: z.string(), sessionIds: z.array(z.string()).min(1).max(200) })),
   // → SessionBatchResult: archive the batch's children (done = done, or idle after a turn; all = every one,
-  //   live ones stopped first), through the fleet's cleanup when removeResources; the master stays.
+  //   live ones stopped first), through the fleet's cleanup when removeResources; the master stays. Done reads each
+  //   again at its turn and a far one is archived only while at rest there: one at work again is in `left`.
   request(
     'batch.archive',
     z.object({ masterId: z.string(), which: z.enum(['done', 'all']), removeResources: z.boolean().optional() })

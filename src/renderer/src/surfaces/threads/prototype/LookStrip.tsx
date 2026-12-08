@@ -5,8 +5,8 @@ import { LOOK_OUTLINE, LookPicture } from "./LookPicture";
 /**
  * A prototype's looks on its row of a master's board (the digest's `looks`,
  * boardDigest.ts): the newest round as small pictures, four at most. The
- * row's own line says the state and the count ("Showing you 7 looks",
- * `showingWords`), so the strip repeats neither; this is what he sees
+ * row's own line asks for the pick and names only the looks the strip leaves
+ * out ("Pick a look, 3 more in the thread", rowBody.ts `pickWords`); this is what he sees
  * without opening the thread. Drawn by nothing but a board row; it takes no press of its own,
  * so the row's press opens the thread.
  */

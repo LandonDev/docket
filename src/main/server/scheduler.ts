@@ -53,10 +53,12 @@ export interface SchedulerRegistry {
   queued(): SessionMeta[]
   /** Has the thread sent at least one user message (a turn happened or is held)? */
   hasUserText(sessionId: string): boolean
-  /** Boot a queued thread and send its stored first message. */
+  /** Boot a queued thread and send its stored first message. False, or a throw, is no start: the row may still be queued. */
   startQueued(sessionId: string): Promise<boolean>
   /** A queued row's line changed: push its meta again. */
   setQueuedLine(sessionId: string, line: QueuedLine | null): void
+  /** Is this master's batch unfinished: open, or stopped on a red end step (batch.ts unfinished)? A sibling waiting on a master waits for its batch too. */
+  batchOpen?(masterId: string): boolean
   onMeta(listener: (session: SessionMeta) => void): () => void
   onRemoved(listener: (sessionIds: string[]) => void): () => void
   /** The ids holding a running slot now (from the index and the live handles, never a table read); the scheduler adds the starts it reserved. */
@@ -68,6 +70,8 @@ export interface SchedulerRegistry {
   /** Put down up to `n` idle harnesses to free slots for the queue; when
    *  fewer were old enough, `nextAt` is when the next one will be. */
   reclaimIdle?(n: number): { freed: number; nextAt: number | null }
+  /** A queued thread held back by the host for now (any thread of a tree he paused): no candidate. */
+  heldBack?(sessionId: string): boolean
   log?(line: string): void
 }
 
@@ -92,6 +96,8 @@ export class ThreadScheduler {
   private running: Promise<void> | null = null
   private detach: (() => void) | null = null
   private reclaimTimer: ReturnType<typeof setTimeout> | null = null
+  /** A start left its row queued: the next look waits for this timer, never a pass at once. */
+  private retryTimer: ReturnType<typeof setTimeout> | null = null
   /** The order threads were queued in, for threads created in the same millisecond. */
   private readonly order = new Map<string, number>()
   private orderSeq = 0
@@ -133,8 +139,10 @@ export class ThreadScheduler {
     const sibling = this.reg.session(session.after)
     // Gone or archived: nothing left to wait for.
     if (!sibling || sibling.archived) return { met: true }
-    if (sibling.status === 'done') return { met: true }
-    if (sibling.status === 'idle' && this.reg.hasUserText(sibling.id)) return { met: true }
+    // A master (a sub-master he stopped, idle with its threads still at work) is done only once its batch is.
+    const open = !!sibling.isMaster && !!this.reg.batchOpen?.(sibling.id)
+    if (sibling.status === 'done' && !open) return { met: true }
+    if (sibling.status === 'idle' && !open && this.reg.hasUserText(sibling.id)) return { met: true }
     const why =
       sibling.status === 'error'
         ? 'errored'
@@ -231,6 +239,16 @@ export class ThreadScheduler {
     })
   }
 
+  /** A pass after PASS_GAP_MS: the loop yields to a timer first. */
+  private scheduleLater(): void {
+    if (this.disposed || this.retryTimer) return
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null
+      this.schedule()
+    }, PASS_GAP_MS)
+    this.retryTimer.unref?.()
+  }
+
   /** Run a pass now and wait for it (tests). */
   tick(): Promise<void> {
     this.schedule()
@@ -292,6 +310,10 @@ export class ThreadScheduler {
     const lines = new Map<string, QueuedLine>()
     for (const s of queued) {
       if (this.inFlight.has(s.id)) continue
+      if (this.reg.heldBack?.(s.id)) {
+        lines.set(s.id, QUEUED)
+        continue
+      }
       const after = this.afterState(s)
       if (!after.met) {
         lines.set(s.id, waitingLine(after))
@@ -331,10 +353,13 @@ export class ThreadScheduler {
         .startQueued(s.id)
         .catch((error) => {
           this.reg.log?.(`[scheduler] ${s.id}: start failed: ${error instanceof Error ? error.message : String(error)}`)
+          return false
         })
-        .finally(() => {
+        .then((started) => {
           this.inFlight.delete(s.id)
-          this.schedule()
+          // A start that left its row queued is no start: no pass may pick it again without a wait.
+          if (started) this.schedule()
+          else this.scheduleLater()
         })
     }
     // Lines: push only what changed, drop what left the queue.
@@ -373,6 +398,8 @@ export class ThreadScheduler {
     this.order.clear()
     if (this.reclaimTimer) clearTimeout(this.reclaimTimer)
     this.reclaimTimer = null
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+    this.retryTimer = null
   }
 }
 

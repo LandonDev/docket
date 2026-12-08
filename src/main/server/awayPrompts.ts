@@ -22,7 +22,7 @@ End your final report with a section "Decisions made while you were away" listin
 /** What a master's away block adds (sessions.ts awayChanged, mechanicsFor): his goodnight order, so he never types it. */
 export const AWAY_NIGHT = `You run a batch: get every thread of it done and landed while they are away. Do not fail, stall, or stop on a question; when a thread errors, stalls or hits a limit, find a way (resume it, restart it, move it to another model) and keep the batch moving.`
 
-export const AWAY_OFF = `<away state="off">The person is back. Ask when you need to, as usual. If you made decisions while they were away and have not reported them, list them under "Decisions made while you were away" in your next report.</away>`
+export const AWAY_OFF = `<away state="off">The person is back. Ask as your rules allow. If you made decisions while they were away and have not reported them, list them under "Decisions made while you were away" in your next report.</away>`
 
 /**
  * The host's typed answer to a question a thread asks while the person is

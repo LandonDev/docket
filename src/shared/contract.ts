@@ -211,6 +211,14 @@ export interface SessionBatchResult {
   attempted: string[]
   succeeded: string[]
   failed: { sessionId: string; error: string }[]
+  /** `batch.archive`: threads on a host out of reach, also in `succeeded`: out of the batch, not yet archived (their
+   *  host archives them once it answers, if still at rest) */
+  away?: string[]
+  /** `batch.archive` done: threads at work again when their host came to them: not archived, still in the batch */
+  left?: string[]
+  /** `batch.archive`: far starts an older host took without answering, also in `succeeded`: out of the batch here
+   *  alone, whether they started there unknown */
+  unknown?: string[]
 }
 
 /** One spawn_agent entry (single call or batch member). Deliberately
@@ -1018,11 +1026,27 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
         text: z.string().optional(),
         title: z.string().optional(),
         wrote: z.enum(['person', 'thread']).optional(),
-        work: z.boolean().optional()
+        work: z.boolean().optional(),
+        /** the row's own forward mark, carried with its words from another computer: false says text of his shaped like a forward is his words */
+        forward: z.boolean().optional()
       }),
       /** "Report to Docket": the message and its thread go as a report */
       report: z.boolean().optional()
     })
+  }),
+  // Send to thread's picker: which files of a message of a thread on this host would stay behind if it went to
+  // `sessionId`, by the host's own read rule (forward.ts forwardFilesLeft). Answers ForwardFilesLeft.
+  z.object({
+    id: z.string(),
+    method: z.literal('session.forwardFiles'),
+    params: z.object({ sessionId: z.string(), from: z.object({ sessionId: z.string(), seq: z.number().int().positive() }) })
+  }),
+  // Also send to: his message copied to a master he picked, delivered as its composer would (forward.ts
+  // deliverToMaster). The host takes it only while the thread is still an unarchived master.
+  z.object({
+    id: z.string(),
+    method: z.literal('session.alsoSend'),
+    params: z.object({ sessionId: z.string(), text: z.string() })
   }),
   z.object({
     id: z.string(),
@@ -1250,7 +1274,14 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       /** Into the live turn now (the composer's Steer); the answer says `steered` when it went. */
       steer: z.boolean().optional(),
       /** Sent as a question (the composer's Ask): the harness answers and changes nothing. */
-      ask: z.boolean().optional()
+      ask: z.boolean().optional(),
+      /** A board's order (Run again, End review and land), never an answer: refused while the master waits on a
+       *  question (`ORDER_WAITS_ON_QUESTION`), and never taken as one later from the queue. An older host ignores it. */
+      order: z.boolean().optional(),
+      /** An order's own id, made by the client at the press: the host writes it on the user row and the master's
+       *  account carries it on the order's entry (`TimelineEntry.orderId`), so a client whose answer was lost knows the
+       *  order by it, never by its words. Ignored without `order`; an older host drops it. */
+      orderId: z.string().min(1).max(64).optional()
     })
   }),
   // /compact first in the queue, ahead of what waits there, in one step (the composer's Queue compact). A method of
@@ -1602,6 +1633,11 @@ export interface TaskLog {
   /** A file source's own identity: it changes when the path holds another file (a log removed and made again), and a
    *  reader that held an offset into the old one starts over. */
   file?: string
+  /** A file source's mark of the bytes just before `next`, and of those just before `from` as they stand now: a
+   *  `seam` that differs from the last read's `mark` says the file was written over in place since (and maybe grew
+   *  past the old place), and a reader starts over from its tail. Absent where there is nothing before. */
+  mark?: string
+  seam?: string
 }
 
 export interface DoctorProfileResult {
@@ -1667,6 +1703,11 @@ export interface QueuedMessage {
   steerId?: string
   /** Sent as a question (the composer's Ask). */
   ask?: boolean
+  /** A forward (Send to thread…): its text is data, never a command, whatever its words lead with. */
+  forward?: boolean
+  /** A board order (Run again, End review and land, Ask for a status): never a card's answer, so Send now waits while
+   *  the thread has an open question (sessions.ts `queueSteer`). */
+  order?: boolean
 }
 
 /** queue.add's answer: the message waits in the list, or was steered into the live turn. */
@@ -1674,6 +1715,9 @@ export type QueueAddResult = { kind: 'queued'; item: QueuedMessage } | { kind: '
 
 /** session.forward's answer: a turn of its own; into the open turn (the row's steer stamp says when the harness read it); or held in a paused thread's queue. */
 export type ForwardResult = { kind: 'sent' | 'steered' | 'queued' }
+
+/** session.forwardFiles's answer: the names of the message's files that would not go with it. */
+export type ForwardFilesLeft = { left: string[] }
 
 export type ServerPush =
   // A slow socket dropped background pushes; resume lists and mounted logs.

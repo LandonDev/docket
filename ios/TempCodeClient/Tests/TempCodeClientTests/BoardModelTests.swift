@@ -138,6 +138,19 @@ private let evening = 1_796_614_260_000
 }
 
 @Suite struct BoardRowsTests {
+    @Test("an older host's limit row counts a paused root and resumes only its stopped threads (R23-S6)") func pausedRootOnLegacyRow() {
+        let rows = placed([
+            thread("a", status: .stopped, title: "Inbox", failure: limited(.quota)),
+            thread("b", status: .paused, title: "Rail", failure: limited(.quota))
+        ], digests: [:])
+        let limits = MasterBoard.limitRows(rows, time: clock, clock: clock, now: evening - 3_600_000)
+        #expect(limits[0].rows.map(\.sessionId) == ["a", "b"])
+        #expect(limits[0].presses.map { $0.rows.map(\.sessionId) } == [["a"]])
+        // A row of paused roots alone offers no Resume: his tree Resume is the way on.
+        let pausedOnly = MasterBoard.limitRows(placed([thread("b", status: .paused, title: "Rail", failure: limited(.quota))], digests: [:]), time: clock, clock: clock, now: evening - 3_600_000)
+        #expect(pausedOnly[0].presses.isEmpty)
+    }
+
     @Test("a limit an older host did not stamp is one row a model, with the threads it holds and until when") func limits() {
         let rows = placed([
             thread("a", status: .error, title: "Inbox", failure: limited(.quota)),
@@ -181,7 +194,7 @@ private let evening = 1_796_614_260_000
         #expect(fable.presses.map { $0.rows.map(\.sessionId) } == [["c"], ["a"]])
     }
 
-    @Test("a limit its host clears by itself heads Waiting and asks nothing; one with a press stays under Needs you") func quietLimits() {
+    @Test("a limit its host clears by itself heads Waiting and asks nothing; an optional Resume as Opus keeps it under Waiting") func quietLimits() {
         let now = evening - 3_600_000
         let owed = Failure.Resume(made: 0, state: .owed)
         let quietRows = placed([thread("a", status: .error, failure: stamped(resetsAt: evening, now: now, resume: owed)), thread("b", status: .error, failure: stamped(resetsAt: evening, now: now, resume: owed))])
@@ -191,14 +204,15 @@ private let evening = 1_796_614_260_000
         let waiting = MasterBoard.sections(threads: quietRows, needs: [], limits: quiet, steps: ([], []), open: .init(), lookedAt: 0)
         #expect(waiting.map(\.id) == ["waiting"])
         #expect(waiting[0].items.map(\.id) == ["limit:claude:Fable", "r:a", "r:b"])
-        // Resume as Opus is a way on he may take while the host waits for Fable: the row stays where he looks for one.
-        let askingRows = placed([thread("a", status: .error, failure: stamped(resetsAt: evening, now: now, fallback: true, resume: owed))])
-        let asking = MasterBoard.limitRows(askingRows, time: clock, clock: clock, now: now)
-        #expect(asking.map(\.quiet) == [false])
-        #expect(asking[0].presses.map(\.label) == ["Resume as Opus"])
-        let sections = MasterBoard.sections(threads: askingRows, needs: [], limits: asking, steps: ([], []), open: .init(), lookedAt: 0)
-        #expect(sections.map(\.id) == ["needs", "waiting"])
-        #expect(sections[0].items.map(\.id) == ["limit:claude:Fable"])
+        // Resume as Opus while the host waits for Fable is his to take or leave: the row stays under Waiting, the press on it
+        // (the desktop's rule, R1-S10). Only a limit the host will not clear by itself asks him.
+        let optionalRows = placed([thread("a", status: .error, failure: stamped(resetsAt: evening, now: now, fallback: true, resume: owed))])
+        let optional = MasterBoard.limitRows(optionalRows, time: clock, clock: clock, now: now)
+        #expect(optional.map(\.quiet) == [true])
+        #expect(optional[0].presses.map(\.label) == ["Resume as Opus"])
+        let sections = MasterBoard.sections(threads: optionalRows, needs: [], limits: optional, steps: ([], []), open: .init(), lookedAt: 0)
+        #expect(sections.map(\.id) == ["waiting"])
+        #expect(sections[0].items.map(\.id) == ["limit:claude:Fable", "r:a"])
     }
 
     @Test("a press names and moves only the threads this phone can reach; with none it keeps its words and is off") func reachablePresses() {
@@ -483,14 +497,12 @@ private let evening = 1_796_614_260_000
     }
 
     @Test("the head: the status's age, and stale only once the batch moved after an old status") func head() {
-        #expect(MasterBoard.ageWords(ms: 20_000) == "just now")
-        #expect(MasterBoard.ageWords(ms: 12 * 60_000) == "12m ago")
-        #expect(MasterBoard.ageWords(ms: 70 * 60_000) == "1h 10m ago")
-        // Stale, beside Ask: whole hours, then whole days.
-        #expect(MasterBoard.ageWords(ms: 12 * 60_000, coarse: true) == "12m ago")
-        #expect(MasterBoard.ageWords(ms: 70 * 60_000, coarse: true) == "1h ago")
-        #expect(MasterBoard.ageWords(ms: 11 * 60 * 60_000 + 59 * 60_000, coarse: true) == "11h ago")
-        #expect(MasterBoard.ageWords(ms: 75 * 60 * 60_000, coarse: true) == "3d ago")
+        // One form for a status's age, on the board and the Masters page alike.
+        #expect(MasterBoard.agoWords(ms: 20_000) == "just now")
+        #expect(MasterBoard.agoWords(ms: 33 * 60_000) == "33 min ago")
+        #expect(MasterBoard.agoWords(ms: 70 * 60_000) == "1 hr 10 min ago")
+        #expect(MasterBoard.agoWords(ms: 120 * 60_000) == "2 hr ago")
+        #expect(MasterBoard.agoWords(ms: 75 * 60 * 60_000) == "3 days ago")
         let at = 1_000_000
         let old = at + MasterBoard.statusStaleMs + 1
         #expect(MasterBoard.isStale(MasterStatus(line: "x", at: at, movedAt: at + 5, stale: false), now: old))
@@ -836,6 +848,9 @@ private let evening = 1_796_614_260_000
         #expect(MasterBoard.facts(row(nil), now: now, busy: true, timed: true) == .none)
         // Gone quiet is said whichever line the row shows.
         #expect(MasterBoard.facts(row(quiet), now: now, busy: true, timed: false) == MasterBoard.RowFacts(quiet: "no output for 11m"))
+        // Its host out of reach: no fact of life, quiet or not, since what it printed since is not known.
+        #expect(MasterBoard.facts(row(quiet), now: now, busy: true, timed: false, heard: false) == .none)
+        #expect(MasterBoard.facts(row(alive), now: now, busy: true, timed: false, heard: false) == .none)
     }
 
     @Test("a row's percent is the host's own number, counted on between pushes; none where the host sends none or its time has passed") func rowPercent() {
@@ -1034,5 +1049,22 @@ private let evening = 1_796_614_260_000
         // An account without its heading draws no section.
         let headless = MasterBoard.sections(threads: rows, needs: [], limits: [], steps: ([], []), open: .init(), lookedAt: 30, account: Array(account.dropFirst()))
         #expect(!headless.map(\.id).contains("updates"))
+    }
+}
+
+// R5-O3: under a heading that already says the state, a line that would only say it again is left off (FleetView's
+// rule: the mark alone). What the thread waits on, when known, is the line.
+@Suite struct BoardLineRestatesTests {
+    @Test("a waiting thread under Needs you with nothing to say shows the mark alone; its question is its line")
+    func restates() {
+        let bare = MasterBoard.BoardLine(state: .waiting, word: nil, detail: "", toned: true)
+        #expect(bare.restates(.needs))
+        let asks = MasterBoard.BoardLine(state: .waiting, word: nil, detail: "Which price table should the gate check?", toned: true)
+        #expect(!asks.restates(.needs))
+        // A word of its own that is not the heading's stays: "Failed" under Needs you, "Stopped".
+        #expect(!MasterBoard.BoardLine(state: .failed, word: StatusWord.failed, detail: "", toned: true).restates(.needs))
+        // A bare "Working" under Working says it again too.
+        #expect(MasterBoard.BoardLine(state: .working, word: nil, detail: "", toned: false).restates(.working))
+        #expect(!MasterBoard.BoardLine(state: .working, word: nil, detail: "Running the suite", toned: false).restates(.working))
     }
 }

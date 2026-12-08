@@ -399,7 +399,13 @@ export function settleOpenTools(blocks: Block[]): Block[] {
     const block = blocks[i];
     if (!isUnsettledTool(block)) continue;
     if (next === blocks) next = blocks.slice();
-    next[i] = { ...block, streaming: false, tool: { ...block.tool, status: "cancelled" } };
+    // A question his Stop ended with no resolved row is dismissed with its turn (fold.ts `settleTools`).
+    next[i] = {
+      ...block,
+      streaming: false,
+      tool: { ...block.tool, status: "cancelled" },
+      ...(block.question && block.question.answers === undefined ? { question: { ...block.question, answers: null } } : {}),
+    };
   }
   return next;
 }

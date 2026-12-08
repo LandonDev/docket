@@ -58,6 +58,8 @@ import type { PeerLink, Peers } from './peers'
  */
 
 const STEP_TIMEOUT_MS = 120_000
+/** A move withdrawn because he stopped or paused the thread after its copy was taken. */
+const STOPPED_WHILE_MOVING = 'it was stopped while it moved, so it stays here, stopped'
 /** A peer's export or landing that nobody touched for this long is let go. */
 const IDLE_MS = 10 * 60_000
 
@@ -66,6 +68,8 @@ export interface SessionMoverRegistry {
   departed(rootId: string, ids: string[], to: string): Promise<void>
   arrived(ids: string[]): void
   thawed(ids: string[]): void
+  /** His Stops and Pauses of these threads so far (sessions.ts `haltsOf`): a count that only grows. */
+  haltCount?(ids: readonly string[]): number
   rootSessionOf(sessionId: string): string
   /** One row on a live thread (the branch step's note). */
   append?(sessionId: string, event: AgentEvent): void
@@ -88,6 +92,8 @@ interface ExportState {
   timer: NodeJS.Timeout | null
   /** The puller asked for the branch once already (a second ask means its origin fetch failed). */
   branchAsked?: boolean
+  /** His Stops and Pauses of the threads when the copy was taken (`haltCount`). */
+  halts: number
 }
 
 const FETCH_FAILED = /fetch from origin|does not reach|carries no detached|nothing carried it/
@@ -135,6 +141,8 @@ export class SessionMover {
     if (rootId !== sessionId) throw new Error('a subagent moves with its thread; move the thread')
     const moveId = randomUUID()
     const ids = await registry.freezeForMove(rootId, (frozen) => setMovingTo(host.db, frozen, to, moveId))
+    // Read before anything is copied: a Stop or Pause from here on may not be in the copy.
+    const halts = registry.haltCount?.(ids) ?? 0
     for (const id of ids) this.busy.add(id)
     let exp: MoveExport | null = null
     try {
@@ -149,6 +157,9 @@ export class SessionMover {
         for (let i = 0; i < exp.manifest.parts; i++) await link.request('session.import.part', exp.part(i), { timeoutMs: STEP_TIMEOUT_MS })
         const answer = await link.request<{ digest: string }>('session.import.commit', { moveId, digest: exp.digest() }, { timeoutMs: STEP_TIMEOUT_MS })
         if (answer.digest !== exp.digest()) throw new Error(`${link.env.name} holds something else than what was sent`)
+        // He stopped or paused it while it went: the copy there would not know, so it is not released. The thread
+        // stays here as he left it.
+        if ((registry.haltCount?.(ids) ?? 0) !== halts) throw new Error(STOPPED_WHILE_MOVING)
       } catch (err) {
         // The source is still whole here: the landing there goes, the freeze lifts.
         await link.request('session.import.abort', { moveId, sessionId: rootId }).catch(() => undefined)
@@ -422,11 +433,13 @@ export class SessionMover {
     const rootId = registry.rootSessionOf(params.sessionId)
     if (rootId !== params.sessionId) throw new Error('a subagent moves with its thread; move the thread')
     const ids = await registry.freezeForMove(rootId, (frozen) => setMovingTo(host.db, frozen, params.to, params.moveId))
+    // Read before anything is copied: a Stop or Pause from here on may not be in the copy.
+    const halts = registry.haltCount?.(ids) ?? 0
     try {
       this.deps.flush?.()
       const branch = await this.prepare(rootId, params.moveId)
       const exp = await MoveExport.build(host, rootId, params.moveId, params.to, branch)
-      this.exports.set(params.moveId, { exp, ids, to: params.to, timer: null })
+      this.exports.set(params.moveId, { exp, ids, to: params.to, timer: null, halts })
       this.touchExport(params.moveId)
       return exp.manifest
     } catch (err) {
@@ -469,6 +482,11 @@ export class SessionMover {
     if (!state) throw new Error(`no export ${moveId} here`)
     const mine = state.exp.digest()
     if (mine !== digest) throw new Error('session.export.commit: the digest does not match what was sent')
+    // He stopped or paused it while it went: no tombstone, and the puller drops what landed; it stays here, stopped.
+    if ((this.deps.registry.haltCount?.(state.ids) ?? 0) !== state.halts) {
+      this.exportAbort({ moveId })
+      throw new Error(STOPPED_WHILE_MOVING)
+    }
     if (state.timer) clearTimeout(state.timer)
     this.exports.delete(moveId)
     state.exp.dispose()

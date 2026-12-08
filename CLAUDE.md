@@ -254,7 +254,7 @@ Read the file a task touches before changing that subject.
 - **Expected times** — a thread's steps timed, a batch's finish, what is coming, commands by kind (src/main/server/eta/); the measure
   `bun scripts/eta-replay.ts` judges every change, `bun scripts/eta-report.ts` says how good the times are. [docs/agents/etas.md](docs/agents/etas.md)
 - **Away from computer** — a Code and a Work switch per host, each thread by
-  its kind's: questions take the recommended option, approvals allowed (away.ts); a master hears the night order at once.
+  its kind's: questions take the recommended option, approvals allowed (away.ts); a master hears the night order at once, or at its running turn's end.
   A question card never expires and his message answers it ("Questions").
   [docs/agents/away-from-computer.md](docs/agents/away-from-computer.md)
 - **Add-ons** — MCP servers every harness reaches through `app`, one copy

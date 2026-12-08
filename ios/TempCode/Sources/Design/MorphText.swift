@@ -12,10 +12,12 @@ import TempCodeClient
 /// Keyed by `key`: new words under the same key (a count, a seconds
 /// figure, a sentence growing) are drawn at once, and nothing moves on
 /// mount. Reduced motion fades out, then in, `fast` each, with no lift and
-/// no glide.
+/// no glide. With `lines` nil (an accessibility size) the words wrap whole
+/// and the box takes their width at once: a glide is for one line.
 struct MorphText<Value: Equatable, Content: View>: View {
     let key: String
     let value: Value
+    var lines: Int? = 1
     @ViewBuilder let content: (Value) -> Content
 
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -39,8 +41,8 @@ struct MorphText<Value: Equatable, Content: View>: View {
 
     var body: some View {
         content(leaving ?? value)
-            .lineLimit(1)
-            .fixedSize(horizontal: stage == .arriving && !reduced, vertical: false)
+            .lineLimit(lines)
+            .fixedSize(horizontal: stage == .arriving && !reduced && lines == 1, vertical: false)
             .offset(y: offset)
             .opacity(opacity)
             .frame(width: boxWidth, alignment: .leading)
@@ -70,7 +72,7 @@ struct MorphText<Value: Equatable, Content: View>: View {
         guard stage != .leaving else { return }
         Motion.withoutAnimation {
             leaving = old
-            boxWidth = reduced ? nil : shownWidth
+            boxWidth = reduced || lines != 1 ? nil : shownWidth
         }
         stage = .leaving
         withAnimation(reduced ? Motion.fast : Motion.swapOut) {

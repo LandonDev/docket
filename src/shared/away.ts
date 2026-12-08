@@ -28,7 +28,11 @@ export const AwayStateSchema = z.object({
   /** When it last flipped (epoch ms); 0 for a host that never flipped. */
   at: z.number(),
   /** The environment id of the host where it flipped. */
-  by: z.string()
+  by: z.string(),
+  /** The host where Code's switch last flipped; absent from an older host, which means `by`. */
+  codeBy: z.string().optional(),
+  /** The host where Work's switch last flipped; absent from an older host, which means `by`. */
+  workBy: z.string().optional()
 })
 export type AwayState = z.infer<typeof AwayStateSchema>
 
@@ -46,15 +50,33 @@ export const awayStampsOf = (state: AwayState): Record<AwayKind, number> => ({
   work: state.workAt ?? state.at
 })
 
-/** A state with both switches and their stamps written out, and `enabled` the old readers' "both". */
-export const awayStateOf = (kinds: AwayKinds, at: number, by: string, stamps: Record<AwayKind, number> = { code: at, work: at }): AwayState => ({
+/**
+ * Where each kind last flipped. A state from an older host has `by` alone: it stands for both. Each kind keeps
+ * its own, since he turns Code on at one computer and Work off at another: one writer for both let a host take
+ * the other's Code for its own once it had changed Work (R4-S2).
+ */
+export const awayWritersOf = (state: AwayState): Record<AwayKind, string> => ({
+  code: state.codeBy ?? state.by,
+  work: state.workBy ?? state.by
+})
+
+/** A state with both switches, their stamps and their writers written out, and `enabled` the old readers' "both". */
+export const awayStateOf = (
+  kinds: AwayKinds,
+  at: number,
+  by: string,
+  stamps: Record<AwayKind, number> = { code: at, work: at },
+  writers: Record<AwayKind, string> = { code: by, work: by }
+): AwayState => ({
   enabled: kinds.code && kinds.work,
   code: kinds.code,
   work: kinds.work,
   codeAt: stamps.code,
   workAt: stamps.work,
   at,
-  by
+  by,
+  codeBy: writers.code,
+  workBy: writers.work
 })
 
 /**
@@ -70,13 +92,16 @@ export function mergeAway(current: AwayState, incoming: AwayState): AwayState {
   const theirsAt = awayStampsOf(incoming)
   const kinds = { ...mine }
   const stamps = { ...mineAt }
+  const writers = awayWritersOf(current)
+  const theirWriters = awayWritersOf(incoming)
   for (const kind of AWAY_KINDS) {
     if (theirsAt[kind] <= mineAt[kind]) continue
     kinds[kind] = theirs[kind]
     stamps[kind] = theirsAt[kind]
+    writers[kind] = theirWriters[kind]
   }
   const newer = incoming.at > current.at
-  return awayStateOf(kinds, Math.max(current.at, incoming.at), newer ? incoming.by : current.by, stamps)
+  return awayStateOf(kinds, Math.max(current.at, incoming.at), newer ? incoming.by : current.by, stamps, writers)
 }
 
 /** The kind of a thread, from its row: a Work thread is stamped `scope: 'work'`; every other thread is Code. */

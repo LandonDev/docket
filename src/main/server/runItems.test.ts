@@ -44,13 +44,36 @@ describe('RunsInFlight', () => {
     expect(runs.items('t', 0, 0)).toEqual([])
   })
 
-  it('shows nothing while the turn waits on the person, and starts the clock when it runs again', () => {
+  it('shows nothing of a call waiting on the person, and starts its clock when the turn runs again', () => {
     const runs = new RunsInFlight()
     runs.observe('t', call('c1', { command: 'a' }), 0)
+    runs.observe('t', { type: 'approval-request', requestId: 'r1', toolName: 'Bash', input: {}, callId: 'c1' } as AgentEvent, 1)
     runs.observe('t', status('waiting'), 1)
     expect(runs.items('t', 60_000, 0)).toEqual([])
     runs.observe('t', status('running'), 90_000)
     expect(runs.items('t', 90_000, 0)[0].startedAt).toBe(90_000)
+  })
+
+  it('keeps a command already running listed, with its own start, while another call waits on an approval', () => {
+    const runs = new RunsInFlight()
+    runs.observe('t', call('c1', { command: 'bun run gate' }), 0)
+    runs.observe('t', call('c2', { command: 'rm -rf dist' }), 5 * 60_000)
+    runs.observe('t', { type: 'approval-request', requestId: 'r1', toolName: 'Bash', input: {}, callId: 'c2' } as AgentEvent, 5 * 60_000)
+    runs.observe('t', status('waiting'), 5 * 60_000)
+    expect(runs.items('t', 6 * 60_000).map((r) => [r.callId, r.startedAt])).toEqual([['c1', 0]])
+    // The gate ends while the card waits: it was a row, and says so.
+    expect(runs.closed('t', result('c1'), 6 * 60_000).map((c) => c.item.callId)).toEqual(['c1'])
+    runs.observe('t', status('running'), 7 * 60_000)
+    expect(runs.items('t', 7 * 60_000, 0).map((r) => [r.callId, r.startedAt])).toEqual([['c1', 0], ['c2', 7 * 60_000]])
+  })
+
+  it('takes an approval that names no call as a shell call\'s only when it asks about a shell tool', () => {
+    const runs = new RunsInFlight()
+    runs.observe('t', call('c1', { command: 'bun run gate' }), 0)
+    expect(runs.observe('t', { type: 'approval-request', requestId: 'r1', toolName: 'mcp__app__merge_branch', input: {} } as AgentEvent, 1)).toBe(false)
+    expect(runs.items('t', RUN_ROW_FLOOR_MS).map((r) => r.callId)).toEqual(['c1'])
+    expect(runs.observe('t', { type: 'approval-request', requestId: 'r2', toolName: 'Bash', input: {} } as AgentEvent, 1)).toBe(true)
+    expect(runs.items('t', RUN_ROW_FLOOR_MS)).toEqual([])
   })
 
   it('says when an event takes a row away: the result of a command old enough to be one, or a settle', () => {

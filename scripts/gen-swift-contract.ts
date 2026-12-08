@@ -445,6 +445,8 @@ export const SUBSET: SubsetEntry[] = [
   method('queue.compactNext', W.QueueAddResultSchema),
   method('queue.steer', z.null()),
   method('session.forward', W.ForwardResultSchema),
+  method('session.alsoSend', W.ForwardResultSchema),
+  method('session.forwardFiles', W.ForwardFilesLeftSchema),
   // a running item's output, read from an offset: the phone's follow-the-tail page
   method('session.taskLog', W.TaskLogSchema),
   method('session.notes.get', W.ThreadNotesDocSchema),

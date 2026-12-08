@@ -1,5 +1,5 @@
 import type { Failure } from '@shared/events'
-import { decideResume, RESUME_NIGHT_MS, resumeReason, stopWhyOf, underCap, type ResumeDecision, type StopView } from '@shared/limitResume'
+import { decideResume, RESUME_NIGHT_MS, resumeReason, stopWhyOf, underCap, type GiveUpWhy, type ResumeDecision, type StopView } from '@shared/limitResume'
 import type { LimitStopRow, Store } from './db'
 
 /**
@@ -24,22 +24,37 @@ import type { LimitStopRow, Store } from './db'
 /** What the resumer asks of the registry. */
 export interface ResumerHost {
   /** The thread as the rule reads it, without the ledger's parts; null when it is gone. */
-  view(sessionId: string): Pick<StopView, 'failed' | 'atRest' | 'archived' | 'paused' | 'room' | 'fallback' | 'liftsAt'> | null
+  view(sessionId: string): Pick<StopView, 'failed' | 'atRest' | 'archived' | 'paused' | 'room' | 'fallback' | 'liftsAt' | 'blind'> | null
   rootOf(sessionId: string): string
+  /** The thread and every thread under it. */
+  treeOf?(sessionId: string): string[]
+  /** The thread and every thread above it, up to its root. */
+  lineOf?(sessionId: string): string[]
   /** The failure's own line, for the nudge. */
   summaryOf(sessionId: string): string | null
   /** What the host did about the stop before the resume (a switch of account), for the nudge; null with nothing to say. */
   reasonOf?(sessionId: string): string | null
   /** Continue these stopped threads of one root, and no other; `fallback` are those that go on as Opus 5.5.
+   *  Each thread has its own nudge's reason and its own count of the night (`made`, this resume included).
    *  `still` says whether a thread's stop is the very one this resume was claimed for: asked before each step that changes the thread.
    *  Answers the threads whose nudge went out; one that was stopped or switched off meanwhile keeps its stop. */
-  resume(rootId: string, sessionIds: string[], reason: string, made: number, fallback: string[], still: (sessionId: string) => boolean): Promise<string[]>
+  resume(
+    rootId: string,
+    sessionIds: string[],
+    reason: (sessionId: string) => string,
+    made: (sessionId: string) => number,
+    fallback: string[],
+    still: (sessionId: string) => boolean
+  ): Promise<string[]>
   /** Stamp the thread's failure with what the host owes it; null takes the stamp off. Answers whether the stamp moved. */
   mark(sessionId: string, resume: NonNullable<Failure['resume']> | null): boolean
   /** The host resumes it no more: the thread says why. */
-  gaveUp(sessionId: string, why: 'cap' | 'stale', made: number): void
+  gaveUp(sessionId: string, why: GiveUpWhy, made: number, sent: number): void
   /** The parent's report of the thread's settle, held back while the host owed it a resume. */
   report(sessionId: string): void
+  /** The host gave the thread up at the failure itself (its night already spent): whoever hears of it beyond the
+   *  settle's own report (a far owner) is told, without a second report to a parent here. */
+  ended?(sessionId: string): void
   /** The resumer let go of a stop: what was parked for the thread may go in. */
   released(sessionId: string): void
   /** The computer's switch. */
@@ -51,7 +66,8 @@ export const RESUME_TICK_MS = 30_000
 export const RESUME_WIDTH = 3
 export const RESUME_GAP_MS = 500
 
-type LimitStore = Pick<Store, 'putLimitStop' | 'listLimitStops' | 'dropLimitStop' | 'addLimitResume' | 'countLimitResumes' | 'clearLimitResumes'>
+type LimitStore = Pick<Store, 'putLimitStop' | 'listLimitStops' | 'dropLimitStop' | 'addLimitResume' | 'countLimitResumes'> &
+  Partial<Pick<Store, 'putLimitHeard' | 'limitHeardAt' | 'markLimitResumesSent' | 'countLimitResumesSent' | 'chargeLimitResume'>>
 
 export class LimitResumer {
   private readonly stops = new Map<string, LimitStopRow>()
@@ -87,6 +103,14 @@ export class LimitResumer {
     return [...this.stops.values()]
   }
 
+  /** These threads' stops as the table has them now: a move landed them here, or took them away. */
+  reload(sessionIds: readonly string[]): void {
+    const ids = new Set(sessionIds)
+    for (const id of ids) this.stops.delete(id)
+    for (const row of this.store.listLimitStops()) if (ids.has(row.sessionId)) this.stops.set(row.sessionId, row)
+    this.kick()
+  }
+
   /** The server holds the resumer at boot: an accounts push that lands before the boot resumer has claimed its threads must not start a look. */
   hold(): void {
     this.held = true
@@ -106,15 +130,43 @@ export class LimitResumer {
     this.timer = this.soon = null
   }
 
-  /** Host resumes the root's tree has had tonight. */
-  made(rootId: string): number {
-    return this.store.countLimitResumes(rootId, this.now() - RESUME_NIGHT_MS)
+  /** Host resumes the thread's tree has had tonight that count for this thread: since the night began, or since he
+   *  last wrote to it or to a thread above it (`heard`), whichever is later. */
+  made(sessionId: string): number {
+    // His newest word to it or to a thread above it: a subagent started after he wrote to its parent shares that start.
+    // A resume made in the very moment he spoke came before his word.
+    const heard = Math.max(0, ...(this.host.lineOf?.(sessionId) ?? [sessionId]).map((id) => this.store.limitHeardAt?.(id) ?? 0))
+    const since = Math.max(this.now() - RESUME_NIGHT_MS, heard ? heard + 1 : 0)
+    // The tries of this thread: a sibling's do not spend its night.
+    return this.store.countLimitResumes(this.host.rootOf(sessionId), since, sessionId)
+  }
+
+  /** Of `made`, the tries whose nudge the harness took: "resumed" is said of these alone. */
+  sent(sessionId: string): number {
+    if (!this.store.countLimitResumesSent) return this.made(sessionId)
+    const heard = Math.max(0, ...(this.host.lineOf?.(sessionId) ?? [sessionId]).map((id) => this.store.limitHeardAt?.(id) ?? 0))
+    const since = Math.max(this.now() - RESUME_NIGHT_MS, heard ? heard + 1 : 0)
+    return this.store.countLimitResumesSent(this.host.rootOf(sessionId), since, sessionId)
+  }
+
+  /** The thread's newest try went in: its harness took the nudge (marked as each send returns, a tree's others still going). */
+  wentIn(rootId: string, sessionId: string): void {
+    this.store.markLimitResumesSent?.(rootId, [sessionId])
+  }
+
+  /** The stamp of a stop the host gave up: why, what it tried, and how many went in. */
+  private spent(sessionId: string, why: GiveUpWhy): NonNullable<Failure['resume']> {
+    return { made: this.made(sessionId), state: 'spent', why, sent: this.sent(sessionId) }
   }
 
   private decide(row: LimitStopRow): ResumeDecision {
     const view = this.host.view(row.sessionId)
     if (!view) return { do: 'drop' }
-    return decideResume({ ...view, why: row.why, stoppedAt: row.stoppedAt, made: this.made(this.host.rootOf(row.sessionId)), enabled: this.host.enabled() }, this.now(), this.opts.waits?.())
+    return decideResume(
+      { ...view, why: row.why, stoppedAt: row.stoppedAt, ...(row.triedAt !== undefined ? { triedAt: row.triedAt } : {}), made: this.made(row.sessionId), enabled: this.host.enabled() },
+      this.now(),
+      this.opts.waits?.()
+    )
   }
 
   /** A failure landed on a thread (never a person's Stop): a stop when the
@@ -133,14 +185,19 @@ export class LimitResumer {
     this.put(row)
     // The fallback has its own switch: a Fable thread may be owed a resume with this one off.
     if (!this.host.enabled() && !(why === 'limit' && this.host.view(sessionId)?.fallback)) return null
-    const made = this.made(this.host.rootOf(sessionId))
+    const made = this.made(sessionId)
     if (underCap(made)) return { made, state: 'owed' }
     this.put({ ...row, told: true })
+    const stamp = this.spent(sessionId, 'cap')
     // The notice is a row of its own, written once the failure's row has landed.
     setTimeout(() => {
-      if (!this.closed && this.stops.get(sessionId)?.told) this.host.gaveUp(sessionId, 'cap', made)
+      if (this.closed || !this.stops.get(sessionId)?.told) return
+      this.host.gaveUp(sessionId, 'cap', made, stamp.sent ?? made)
+      // The settle's own report goes to a parent here; one on another host hears the give-up as its own report, a
+      // watching child's too (whose settle reports nothing).
+      this.host.ended?.(sessionId)
     }, 0).unref?.()
-    return { made, state: 'spent' }
+    return stamp
   }
 
   private put(row: LimitStopRow): void {
@@ -156,23 +213,67 @@ export class LimitResumer {
 
   /** The person stopped or paused these threads, or took them over: the host resumes them no more. The row stays,
    *  marked his, while the failure shows: what is parked for the thread keeps waiting for his own message (a Stop
-   *  must not let a parked report wake it), and a restart knows it too. */
-  halted(sessionIds: readonly string[]): void {
+   *  must not let a parked report wake it), and a restart knows it too. A pause marks it so (`pause`): his Resume of
+   *  the tree gives it back (`unpaused`); a Stop after it makes it his for good. */
+  halted(sessionIds: readonly string[], opts: { pause?: boolean } = {}): void {
     for (const id of sessionIds) {
       const row = this.stops.get(id)
-      if (!row || row.halted) continue
-      this.put({ ...row, halted: true })
+      if (!row || (row.halted && (opts.pause || !row.paused))) continue
+      // What the pause found, so his Resume puts back just that: given up already, owed (its report held back), or
+      // owed nothing (its report already went).
+      const found: NonNullable<LimitStopRow['paused']> = row.told ? 'told' : this.owes(id) ? 'owed' : 'off'
+      const { paused: _paused, ...rest } = row
+      this.put({ ...rest, halted: true, ...(opts.pause ? { paused: found } : {}) })
       this.host.mark(id, null)
     }
   }
 
-  /** The person spoke to the tree or pressed Continue: tonight's count starts over. */
-  heard(rootId: string): void {
-    this.store.clearLimitResumes(rootId)
-    for (const row of [...this.stops.values()]) {
-      if (!row.told || row.halted || this.host.rootOf(row.sessionId) !== rootId) continue
+  /** He resumed a tree he had paused: each of these threads still stopped on what the pause found is the host's
+   *  again, judged as any stop; one the host will not resume (its switch is off, its night spent) tells its parent
+   *  now, as the settle the pause held back. A thread his Stop halted stays his. */
+  unpaused(sessionIds: readonly string[]): void {
+    for (const id of sessionIds) {
+      const row = this.stops.get(id)
+      if (!row?.halted || !row.paused) continue
+      const { halted: _halted, paused: found, ...rest } = row
+      // Given up before the pause: it stays so, its stamp back, and nothing is told twice.
+      if (found === 'told') {
+        this.put({ ...rest, told: true })
+        this.host.mark(id, { made: this.made(id), state: 'spent' })
+        continue
+      }
+      const back: LimitStopRow = { ...rest, told: false }
+      this.put(back)
+      const decision = this.decide(back)
+      if (decision.do === 'drop') {
+        this.settle(back, decision)
+        continue
+      }
+      if (this.owes(id)) {
+        this.host.mark(id, { made: this.made(id), state: 'owed' })
+        continue
+      }
+      // Owed nothing now (the switch is off) or past the cap: settled as the rule says, and the parent hears it.
+      if (decision.do === 'give-up') this.settle(back, decision)
+      else {
+        // Its parent hears it only if the pause held its report back; one owed nothing before had its report already.
+        if (found === 'owed') this.host.report(id)
+        this.host.released(id)
+      }
+    }
+    this.kick(0)
+  }
+
+  /** He wrote to this thread, or pressed Continue on it: its night's count starts over, for it and every thread
+   *  under it, and a stop of theirs the host had given up on is owed again. A sibling keeps its own count. */
+  heard(sessionId: string): void {
+    const tree = this.host.treeOf?.(sessionId) ?? [sessionId]
+    this.store.putLimitHeard?.(tree, this.now(), this.now() - RESUME_NIGHT_MS)
+    for (const id of tree) {
+      const row = this.stops.get(id)
+      if (!row?.told || row.halted) continue
       this.put({ ...row, told: false })
-      if (this.owes(row.sessionId)) this.host.mark(row.sessionId, { made: 0, state: 'owed' })
+      if (this.owes(id)) this.host.mark(id, { made: this.made(id), state: 'owed' })
     }
   }
 
@@ -184,7 +285,7 @@ export class LimitResumer {
       if (row.told || row.halted) continue
       const decision = this.decide(row)
       if (decision.do === 'wait' || decision.do === 'resume') {
-        this.host.mark(row.sessionId, { made: this.made(this.host.rootOf(row.sessionId)), state: 'owed' })
+        this.host.mark(row.sessionId, { made: this.made(row.sessionId), state: 'owed' })
       } else if (decision.do === 'off' && this.host.mark(row.sessionId, null)) {
         // Owed until now: what the host held back for it goes out, once.
         this.host.report(row.sessionId)
@@ -225,10 +326,24 @@ export class LimitResumer {
     return this.stops.get(sessionId)
   }
 
-  /** One more resume of the tree, counted, when the cap allows it. */
-  take(rootId: string): boolean {
-    if (!underCap(this.made(rootId))) return false
-    this.store.addLimitResume(rootId, this.now())
+  /** One more resume, counted against each of these threads (the root is claimed for the order alone), when the cap
+   *  allows it for every one of them; none named counts against the whole tree. */
+  /** `take`, and the try's time on each stop it charges, in one write. */
+  private charge(rootId: string, rows: readonly LimitStopRow[]): boolean {
+    const ids = rows.map((r) => r.sessionId)
+    if (!ids.every((id) => underCap(this.made(id)))) return false
+    if (this.store.chargeLimitResume) this.store.chargeLimitResume(rootId, this.now(), this.now() - RESUME_NIGHT_MS, rows)
+    else {
+      this.store.addLimitResume(rootId, this.now(), this.now() - RESUME_NIGHT_MS, ids)
+      for (const row of rows) this.store.putLimitStop(row)
+    }
+    for (const row of rows) this.stops.set(row.sessionId, row)
+    return true
+  }
+
+  take(rootId: string, sessionIds: readonly string[] = []): boolean {
+    if (!(sessionIds.length ? sessionIds : [rootId]).every((id) => underCap(this.made(id)))) return false
+    this.store.addLimitResume(rootId, this.now(), this.now() - RESUME_NIGHT_MS, sessionIds)
     return true
   }
 
@@ -255,10 +370,11 @@ export class LimitResumer {
       this.host.released(row.sessionId)
       return
     }
-    const made = this.made(this.host.rootOf(row.sessionId))
+    const stamp = this.spent(row.sessionId, decision.why)
+    const made = stamp.made
     this.put({ ...row, told: true })
-    this.host.mark(row.sessionId, { made, state: 'spent' })
-    this.host.gaveUp(row.sessionId, decision.why, made)
+    this.host.mark(row.sessionId, stamp)
+    this.host.gaveUp(row.sessionId, decision.why, made, stamp.sent ?? made)
     this.host.report(row.sessionId)
     this.log(`${row.sessionId}: not resumed (${decision.why}, ${made} tonight); waiting for the person`)
   }
@@ -274,27 +390,41 @@ export class LimitResumer {
       const decision = this.decide(row)
       return decision.do === 'resume' ? [{ row, fallback: decision.fallback }] : []
     })
-    if (!due.length || !this.take(rootId)) return false
+    // The try is charged with its time on each stop, in one write: a restart before the try ends finds both, and
+    // waits its clock from the try rather than from the stop.
+    const at = this.now()
+    const charged = due.map((d) => ({ ...d, row: { ...d.row, triedAt: at } }))
+    const ids = charged.map((d) => d.row.sessionId)
+    if (!charged.length || !this.charge(rootId, charged.map((d) => d.row))) return false
     this.inFlight.add(rootId)
-    const made = this.made(rootId)
-    const ids = due.map((d) => d.row.sessionId)
-    const fallback = due.filter((d) => d.fallback).map((d) => d.row.sessionId)
-    const first = due[0]
-    const reason =
-      this.host.reasonOf?.(first.row.sessionId) ??
-      resumeReason(first.fallback ? 'fallback' : due.some((d) => d.row.why === 'limit') ? 'limit' : 'cut', this.host.summaryOf(first.row.sessionId))
-    this.log(`resuming ${rootId} (${first.fallback ? 'fallback' : first.row.why}, ${made} tonight) for ${ids.join(', ')}`)
+    const fallback = charged.filter((d) => d.fallback).map((d) => d.row.sessionId)
+    const byId = new Map(charged.map((d) => [d.row.sessionId, d]))
+    // Each thread is told what stopped it: a sibling that only waited out a dropped turn never hears it moved to Opus.
+    const reason = (id: string): string => {
+      const d = byId.get(id)
+      return this.host.reasonOf?.(id) ?? resumeReason(d?.fallback ? 'fallback' : (d?.row.why ?? 'limit'), this.host.summaryOf(id))
+    }
+    this.log(`resuming ${rootId} (${this.made(ids[0])} tonight) for ${charged.map((d) => `${d.row.sessionId} (${d.fallback ? 'fallback' : d.row.why})`).join(', ')}`)
     try {
-      const claimed = new Map(due.map((d) => [d.row.sessionId, d.row]))
-      const nudged = await this.host.resume(rootId, ids, reason, made, fallback, (id) => !this.closed && this.stops.get(id) === claimed.get(id))
+      const claimed = new Map(charged.map((d) => [d.row.sessionId, d.row]))
+      // Each thread whose nudge went in is marked so the moment it is taken: the notice row's count and any give-up
+      // later say "resumed" of these alone.
+      const nudged = await this.host.resume(rootId, ids, reason, (id) => this.made(id), fallback, (id) => !this.closed && this.stops.get(id) === claimed.get(id))
+      this.store.markLimitResumesSent?.(rootId, nudged)
       // A continue that went out cleared the failure: that stop is over (one that failed again is a new row already).
       // A thread the resume passed by (stopped, or its switch turned off, meanwhile) keeps its row.
-      for (const { row } of due) if (nudged.includes(row.sessionId) && this.stops.get(row.sessionId) === row) this.forget(row.sessionId)
+      for (const { row } of charged) {
+        if (this.stops.get(row.sessionId) !== row) continue
+        if (nudged.includes(row.sessionId)) this.forget(row.sessionId)
+        // Counted and not sent, the stop unchanged (no new failure came): the next try waits its clock from now.
+        else this.put({ ...row, triedAt: this.now() })
+      }
       return nudged.length > 0
     } catch (err) {
       // The row stays: the next look tries again, later, until the cap.
       this.log(`resume of ${rootId} failed: ${err instanceof Error ? err.message : String(err)}`)
-      for (const { row } of due) if (this.stops.get(row.sessionId) === row) this.put({ ...row, stoppedAt: this.now() })
+      // The 24-hour limit stays on the first stop.
+      for (const { row } of charged) if (this.stops.get(row.sessionId) === row) this.put({ ...row, triedAt: this.now() })
       return false
     } finally {
       this.inFlight.delete(rootId)

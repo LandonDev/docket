@@ -19,6 +19,10 @@ export const MacPresenceSchema = z.object({
   /** When this picture was taken on the host (its clock). */
   at: z.number().int(),
   /** The screen saver is up and leaving it needs no password (src/shared/screenState.ts): `screen` reads unlocked, and screen work dismisses it first. Absent from an older host. */
-  saver: z.boolean().optional()
+  saver: z.boolean().optional(),
+  /** What this host takes beyond the contract (capabilities.ts HOST_FEATURES), published with its presence so a carrier
+   *  that composes a relayed lane's hello (relay.ts `attachRelayed`) can say them. Absent from an older host, which a
+   *  relayed client then reads as old. */
+  features: z.array(z.string()).optional()
 })
 export type MacPresence = z.infer<typeof MacPresenceSchema>

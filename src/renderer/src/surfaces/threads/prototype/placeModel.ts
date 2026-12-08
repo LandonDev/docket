@@ -54,7 +54,7 @@ export function placeRows(
       line: boardLine(thread, doc),
       rounds: newestRound(doc.looks),
       builds: doc.looks.flatMap((look) => {
-        const pick = pickOf(doc, look.id);
+        const pick = pickOf(doc, look);
         return pick ? [{ lookId: look.id, threadId: pick.threadId }] : [];
       }),
       from: titleOf(thread.masterId ?? thread.startedBy ?? "") || null,

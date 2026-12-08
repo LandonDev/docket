@@ -400,3 +400,9 @@ describe('every cause', () => {
     expect([...causes].filter((c) => !/[.?!]$/.test(c))).toEqual([])
   })
 })
+
+it('a quota stop with no window and no reset known still carries the limit the strip reads (R1-S11)', () => {
+  const failure = classifyFailure(ctx({ message: 'Your credit balance is too low to access the Anthropic API.' }))
+  expect(failure.kind).toBe('quota')
+  expect(failure.limit).toEqual({ resetsAt: null })
+})

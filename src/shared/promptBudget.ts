@@ -24,15 +24,20 @@ export const PROMPT_BUDGET = {
    */
   'claude.appTools': 22_528,
   /**
-   * The codex and Muse bridge's tools/list (scripts/app-mcp-bridge.mjs): the base set, and with the Mac's and the add-ons' tools.
-   * Raised from 32 KiB on 2026-12-06 for deploy_watch, after trimming batch_gate's text to make most of the room.
-   * The set with the Mac's and the add-ons' tools raised from 40 KiB the same day for batch_rules' `standing` and
-   * app_start_thread's `role` (a master's standing rules, 650 bytes in one field and one enum): it stood 400 bytes under.
-   * The base set raised by 512 bytes on 2026-12-07 for app_start_thread's `from` (a master's successor), 130 bytes:
-   * it stood 2 bytes under.
+   * The codex and Muse bridge's tools/list (scripts/app-mcp-bridge.mjs `listedTools`), each the widest of its variants
+   * (linked workspace or not, prototype, reviewer): a thread's list, and with the Mac's and the add-ons' tools.
+   * Lowered from 34,304 and 41,984 on 2026-12-07, when the batch's tools left every thread but a master's and a chat
+   * that may pin itself, report_findings every thread but a reviewer's, and a spawn batch entry its repeated descriptions.
    */
-  'bridge.tools': 34_304,
-  'bridge.tools.macAndAddons': 41_984,
+  'bridge.tools': 29_184,
+  'bridge.tools.macAndAddons': 36_864,
+  /**
+   * The same for a master (its batch's tools, needs_you, plan_threads) and a chat that may pin itself. These are the old
+   * caps of every thread's list, held as they stood: deploy_watch, batch_rules' `standing`, app_start_thread's `role` and
+   * `from` raised them through 2026-12-07 while every thread carried the master's tools.
+   */
+  'bridge.tools.master': 34_304,
+  'bridge.tools.master.macAndAddons': 41_984,
   /**
    * agy's system-prompt append per thread (`_meta.antigravity.systemPrompt.append`, threads.ts systemPromptMechanics):
    * the notes, steer, away and computer mechanics and a master's block. Measured 2026-12-08.

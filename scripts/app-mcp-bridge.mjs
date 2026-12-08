@@ -33,6 +33,10 @@
  *                      threads it started across a workspace link;
  *                      'marked' for a code thread a job's thread started: batch_gate
  *                      and deploy_watch are not listed
+ *   TEMP_CODE_MASTER   '1' for a master: the batch's tools, needs_you and plan_threads are listed
+ *   TEMP_CODE_MAY_PIN  '1' for a code chat that may pin itself by starting a thread: the
+ *                      batch's tools are listed (BATCH_TOOLS)
+ *   TEMP_CODE_REVIEWER '1' for a reviewer thread: report_findings is listed
  *   TEMP_CODE_WORK_TOKEN  set only for a thread whose Work scope has tools at
  *                      spawn: the Work tools are discovered from the app
  *                      (app.workTools) and each call (app.workCall) and
@@ -73,8 +77,12 @@ const WORK_SCOPE = process.env.TEMP_CODE_SCOPE === 'work'
 const MARKED_SCOPE = process.env.TEMP_CODE_SCOPE === 'marked'
 /** The thread's workspace has a link (docs/agents/workspace-links.md): only then is app_linked_workspaces listed. */
 const LINKED = process.env.TEMP_CODE_LINKED === '1'
-/** The thread is a master (apptools.ts): only then is needs_you listed. */
+/** The thread is a master (apptools.ts): only then are needs_you and plan_threads listed, and the batch's tools. */
 const MASTER = process.env.TEMP_CODE_MASTER === '1'
+/** A code chat that may pin itself by starting a thread (apptools.ts): the batch's tools are listed for the turn the pin lands in. */
+const MAY_PIN = process.env.TEMP_CODE_MAY_PIN === '1'
+/** A reviewer (a merge review's, apptools.ts): only then is report_findings listed. */
+const REVIEWER = process.env.TEMP_CODE_REVIEWER === '1'
 /** The thread is a prototype (docs/agents/prototype-threads.md): only then are pin_look and build_look listed. */
 const PROTOTYPE = process.env.TEMP_CODE_PROTOTYPE === '1'
 const workCalls = new Set()
@@ -218,6 +226,9 @@ const SPAWN_SPEC = {
   }
 }
 
+/** A batch entry's fields: the single spawn's, described once at the top level. */
+const SPAWN_ENTRY = Object.fromEntries(Object.entries(SPAWN_SPEC).map(([key, { description: _, ...field }]) => [key, field]))
+
 export const TOOLS = [
   {
     // Codex's native update_plan went away with the goal tools; the app's
@@ -358,7 +369,7 @@ export const TOOLS = [
           items: {
             type: 'object',
             properties: {
-              ...SPAWN_SPEC,
+              ...SPAWN_ENTRY,
               task: { type: 'string', description: "This agent's task" }
             },
             required: ['task']
@@ -562,83 +573,6 @@ export const TOOLS = [
         branch: { type: 'string', description: "The branch to merge. Defaults to the branch this thread's directory is on." },
         push: { type: 'boolean', description: 'Push the project branch to origin after the merge. Defaults to true when the repo has an origin.' },
         cancel: { type: 'boolean', description: "true: stop this thread's landing before its merge." }
-      }
-    }
-  },
-  {
-    // A copy of src/shared/gate.ts's BATCH_GATE_TOOL_DESCRIPTION and BATCH_GATE_PARAMS; app-bridge.test.ts keeps them equal.
-    name: 'batch_gate',
-    description:
-      "Run the batch's gate once now on the merged tree, then its release. Master threads only, after children landed through merge_branch (unlanded ones are left out). The gate (`bun run gate --tier commit`) waits in the host's gate queue; when green, the release train tags release-N. It answers at once: end your turn, and a <batch-report> says how it ended (\"passed in 4m 12s, release-N tagged\", or \"FAILED at <step>\" with the log tail: fix on a child branch, land it, call again). A call while it runs answers where it stands. Refused when your steps name no gate.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        notes: { type: 'string', description: "The release's one-line notes. Defaults to this thread's title followed by the landed children's commit subjects." },
-        release: { type: 'boolean', description: 'Tag the release after a green gate. Default true; false runs the gate alone.' }
-      }
-    }
-  },
-  {
-    // A copy of src/shared/gate.ts's DEPLOY_WATCH_TOOL_DESCRIPTION; app-bridge.test.ts keeps them equal.
-    name: 'deploy_watch',
-    description:
-      "Instead of polling host.deployStatus: answers at once where the box's deploy stands, and while one runs a <batch-report> tells you how it ended, across its restart too. Master threads only; call it once the deploy starts, then end your turn.",
-    inputSchema: { type: 'object', properties: {} }
-  },
-  {
-    // A copy of src/shared/gate.ts's BATCH_RULES_TOOL_DESCRIPTION and BATCH_RULES_PARAMS; app-bridge.test.ts keeps them equal.
-    name: 'batch_rules',
-    description:
-      "Read or set what the app does when every thread of your batch is done. Only a master thread may call it. With no field it answers the rules as they stand; with fields it sets those and keeps the rest. Set them when you open a batch and state them to the person in one line. `steps` is the whole list, in order: the built-in kinds land, gate (bun run gate --tier commit on the project head), release (scripts/release.ts: the tag, pushed), publish (the Mac's release job) and deploy (the box's deploy trigger), and `shell` steps of your own (a build, a deploy to a dev server, a smoke test: `run` through the login shell in `cwd`, default the project checkout; exit 0 passes). Write the steps that fit the project: a Minecraft plugin wants build, deploy to the dev server, smoke test; this app wants gate, release, publish, deploy. Default: land, gate, release. The app runs them in order on the host's gate queue when the last thread is done (idle after a turn, done, archived or deleted; one that errored or stopped blocks the end and you are told); a red step stops the rest and you are told; a new landing runs them again.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        land: { type: 'string', enum: ['as-they-finish', 'all-at-once'], description: "as-they-finish: merge_branch fast-forwards each thread's branch as it lands. all-at-once: merge_branch answers HELD and records the branch; the app merges them in landing order at the end." },
-        steps: {
-          type: 'array',
-          description: "The whole list in order. Each: { id (unique, letters/digits/dots/dashes), name (what the board shows), kind: land | gate | release | publish | deploy | shell, run (shell only: the command line), cwd (shell only: default the project checkout), when: all-done (default) | each-landing (shell only: run again after every landing) }. One step per built-in kind; a list without a land step gets one at the front.",
-          items: {
-            type: 'object',
-            properties: {
-              id: { type: 'string' },
-              name: { type: 'string' },
-              kind: { type: 'string', enum: ['land', 'gate', 'release', 'publish', 'deploy', 'shell'] },
-              run: { type: 'string' },
-              cwd: { type: 'string' },
-              when: { type: 'string', enum: ['all-done', 'each-landing'] }
-            },
-            required: ['id', 'name', 'kind']
-          }
-        },
-        then: { type: 'string', enum: ['notify', 'archive-children'], description: "notify: a notice row on this thread and a wake. archive-children: the same, and every done thread of the batch archived." },
-        summary: { type: 'string', description: "One line in your words, e.g. \"Land all seven, gate once, release, then tell me\"." },
-        standing: { type: 'object', description: "His standing rules; the app gives them to every batch thread, never copy them into a brief: { recipe: { planner|implementer|prototype|research|computer: { model, reasoning, context1m, provider? } }, review: { opus, sol: pass scores 0-10, rounds } (0: no reviews), tests: touched|suite, ask: never|interview, lines: [his words] }. Omitted fields and review parts stay; null lets a field follow the master above, or the default. Record a rule he states for the batch and say it back." }
-      }
-    }
-  },
-  {
-    // A copy of src/shared/gate.ts's ADOPT_THREAD_TOOL_DESCRIPTION and ADOPT_THREAD_PARAMS; app-bridge.test.ts keeps them equal.
-    name: 'adopt_thread',
-    description:
-      "Bring an existing root thread of this host into your batch: it takes your id as its master, and you as its starter when it had none, so its settles reach you and it counts toward the batch's end. Refused for a master thread, a subagent, an archived thread or a thread of another batch.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        threadId: { type: 'string', description: "The thread to adopt (app_list_threads shows ids)." }
-      },
-      required: ['threadId']
-    }
-  },
-  {
-    // A copy of src/shared/gate.ts's ARCHIVE_THREADS_TOOL_DESCRIPTION and ARCHIVE_THREADS_PARAMS; app-bridge.test.ts keeps them equal.
-    name: 'archive_threads',
-    description:
-      "Archive threads of your batch: they leave the board and the batch (a running one stops first, a queued one never starts) and stay restorable from the archive. Only a master thread may call it. Pass `which` (done: the finished ones; all: every one) or `threadIds` (batch threads by id, `<host>:<id>` on another host), not both. You cannot delete a thread: deleting is the person's, from the board or the rail; archive instead.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        which: { type: 'string', enum: ['done', 'all'], description: 'done: every finished thread of the batch (done, or idle after a completed turn). all: every thread of the batch.' },
-        threadIds: { type: 'array', items: { type: 'string' }, description: 'Batch threads to archive by id (list_agents shows them); a thread on another host goes by `<host>:<id>`.' }
       }
     }
   },
@@ -1056,14 +990,98 @@ const workHides = (name, master = MASTER) => WORK_HIDDEN.has(name) && !(master &
 /** What a marked code thread is not listed of a code thread's tools: the gate early and the box's deploy (apptools.ts workBridgeRefusal). */
 const MARKED_HIDDEN = new Set(['batch_gate', 'deploy_watch'])
 
-/** The tools this thread lists: the add-on finder only with add-ons in scope, the Mac's only while its bridge is on, no code tool for a Work thread. */
-/** The tools listed only to a thread that is a master when its harness starts (TEMP_CODE_MASTER): every other thread's list stays as it was. */
+/**
+ * A batch's tools (apptools.ts batchToolsFor): listed to a master (TEMP_CODE_MASTER) and to a code chat that may pin
+ * itself by starting a thread (TEMP_CODE_MAY_PIN, orchestration.ts chatPinsItself), whose pin lands mid-turn; no other
+ * thread pays for them. A thread pinned later hears it and gets them at its next harness (sessions.ts heardPin, pinMoved).
+ */
+export const BATCH_TOOLS = [
+  {
+    // A copy of src/shared/gate.ts's BATCH_GATE_TOOL_DESCRIPTION and BATCH_GATE_PARAMS; app-bridge.test.ts keeps them equal.
+    name: 'batch_gate',
+    description:
+      "Run the batch's gate once now on the merged tree, then its release. Master threads only, after children landed through merge_branch (unlanded ones are left out). The gate (`bun run gate --tier commit`) waits in the host's gate queue; when green, the release train tags release-N. It answers at once: end your turn, and a <batch-report> says how it ended (\"passed in 4m 12s, release-N tagged\", or \"FAILED at <step>\" with the log tail: fix on a child branch, land it, call again). A call while it runs answers where it stands. Refused when your steps name no gate.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        notes: { type: 'string', description: "The release's one-line notes. Defaults to this thread's title followed by the landed children's commit subjects." },
+        release: { type: 'boolean', description: 'Tag the release after a green gate. Default true; false runs the gate alone.' }
+      }
+    }
+  },
+  {
+    // A copy of src/shared/gate.ts's DEPLOY_WATCH_TOOL_DESCRIPTION; app-bridge.test.ts keeps them equal.
+    name: 'deploy_watch',
+    description:
+      "Instead of polling host.deployStatus: answers at once where the box's deploy stands, and while one runs a <batch-report> tells you how it ended, across its restart too. Master threads only; call it once the deploy starts, then end your turn.",
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    // A copy of src/shared/gate.ts's BATCH_RULES_TOOL_DESCRIPTION and BATCH_RULES_PARAMS; app-bridge.test.ts keeps them equal.
+    name: 'batch_rules',
+    description:
+      "Read or set what the app does when every thread of your batch is done. Only a master thread may call it. With no field it answers the rules as they stand; with fields it sets those and keeps the rest. Set them when you open a batch and state them to the person in one line. `steps` is the whole list, in order: the built-in kinds land, gate (bun run gate --tier commit on the project head), release (scripts/release.ts: the tag, pushed), publish (the Mac's release job) and deploy (the box's deploy trigger), and `shell` steps of your own (a build, a deploy to a dev server, a smoke test: `run` through the login shell in `cwd`, default the project checkout; exit 0 passes). Write the steps that fit the project: a Minecraft plugin wants build, deploy to the dev server, smoke test; this app wants gate, release, publish, deploy. Default: land, gate, release. The app runs them in order on the host's gate queue when the last thread is done (idle after a turn, done, archived or deleted; one that errored or stopped blocks the end and you are told); a red step stops the rest and you are told; a new landing runs them again.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        land: { type: 'string', enum: ['as-they-finish', 'all-at-once'], description: "as-they-finish: merge_branch fast-forwards each thread's branch as it lands. all-at-once: merge_branch answers HELD and records the branch; the app merges them in landing order at the end." },
+        steps: {
+          type: 'array',
+          description: "The whole list in order. Each: { id (unique, letters/digits/dots/dashes), name (what the board shows), kind: land | gate | release | publish | deploy | shell, run (shell only: the command line), cwd (shell only: default the project checkout), when: all-done (default) | each-landing (shell only: run again after every landing) }. One step per built-in kind; a list without a land step gets one at the front.",
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string' },
+              kind: { type: 'string', enum: ['land', 'gate', 'release', 'publish', 'deploy', 'shell'] },
+              run: { type: 'string' },
+              cwd: { type: 'string' },
+              when: { type: 'string', enum: ['all-done', 'each-landing'] }
+            },
+            required: ['id', 'name', 'kind']
+          }
+        },
+        then: { type: 'string', enum: ['notify', 'archive-children'], description: "notify: a notice row on this thread and a wake. archive-children: the same, and every done thread of the batch archived." },
+        summary: { type: 'string', description: "One line in your words, e.g. \"Land all seven, gate once, release, then tell me\"." },
+        standing: { type: 'object', description: "His standing rules; the app gives them to every batch thread, never copy them into a brief: { recipe: { planner|implementer|prototype|research|computer: { model, reasoning, context1m, provider? } }, review: { opus, sol: pass scores 0-10, rounds } (0: no reviews), tests: touched|suite, ask: never|interview, lines: [his words] }. Omitted fields and review parts stay; null lets a field follow the master above, or the default. Record a rule he states for the batch and say it back." }
+      }
+    }
+  },
+  {
+    // A copy of src/shared/gate.ts's ADOPT_THREAD_TOOL_DESCRIPTION and ADOPT_THREAD_PARAMS; app-bridge.test.ts keeps them equal.
+    name: 'adopt_thread',
+    description:
+      "Bring an existing root thread of this host into your batch: it takes your id as its master, and you as its starter when it had none, so its settles reach you and it counts toward the batch's end. Refused for a master thread, a subagent, an archived thread or a thread of another batch.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        threadId: { type: 'string', description: "The thread to adopt (app_list_threads shows ids)." }
+      },
+      required: ['threadId']
+    }
+  },
+  {
+    // A copy of src/shared/gate.ts's ARCHIVE_THREADS_TOOL_DESCRIPTION and ARCHIVE_THREADS_PARAMS; app-bridge.test.ts keeps them equal.
+    name: 'archive_threads',
+    description:
+      "Archive threads of your batch: they leave the board and the batch (a running one stops first, a queued one never starts) and stay restorable from the archive. Only a master thread may call it. Pass `which` (done: the finished ones; all: every one) or `threadIds` (batch threads by id, `<host>:<id>` on another host), not both. You cannot delete a thread: deleting is the person's, from the board or the rail; archive instead.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        which: { type: 'string', enum: ['done', 'all'], description: 'done: every finished thread of the batch (done, or idle after a completed turn). all: every thread of the batch.' },
+        threadIds: { type: 'array', items: { type: 'string' }, description: 'Batch threads to archive by id (list_agents shows them); a thread on another host goes by `<host>:<id>`.' }
+      }
+    }
+  }
+]
+
+/** The tools listed only to a thread that is a master when its harness starts (TEMP_CODE_MASTER). */
 export const MASTER_TOOLS = [
   {
     // A copy of src/shared/gate.ts's NEEDS_YOU_TOOL_DESCRIPTION and NEEDS_YOU_PARAMS; app-bridge.test.ts keeps them equal.
     name: 'needs_you',
     description:
-      "Raise a thing only the person can do (a sign-in code to type, a publish to press) under Needs you on your board, with a notice to his phone unless he has this thread open; clear it once it is done. Only a master thread may call it. With `title` it raises one (five open at most); with `clear` it clears that item; with neither it lists the open ones. Never for what your tools or threads can do, and never for a question: ask that in your reply.",
+      "Raise an act only the person can do (a sign-in code to type, a publish to press) under Needs you on your board, with a notice to his phone unless this thread is open; clear it when done. Only a master may call it. With `title` it raises one (five open at most); with `clear` it clears it; with neither it lists the open ones. Never for what your tools or threads can do, nor a question or choice: decide those; a rule to ask him nothing holds.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -1085,6 +1103,8 @@ export const MASTER_TOOLS = [
         threads: {
           type: 'array',
           description: 'Each thread you will start: its title as you will give it, its type, your estimate of its length in minutes, and the titles it waits for.',
+          // PLANNED_MAX (contract-eta.ts), as the claude tool and the RPC schema hold it.
+          maxItems: 40,
           items: {
             type: 'object',
             properties: { title: { type: 'string' }, type: { type: 'string' }, minutes: { type: 'number' }, after: { type: 'array', items: { type: 'string' } } },
@@ -1109,7 +1129,7 @@ export const PROTOTYPE_TOOLS = [
         title: { type: 'string', description: 'What the look is called, 60 characters at most: "Two modes".' },
         note: { type: 'string', description: 'One line on what sets it apart from the others, 140 characters at most.' },
         picture: { type: 'string', description: 'Absolute path of a picture of the look on this host (png, jpg, webp or gif); the app keeps its own copy.' },
-        html: { type: 'string', description: 'In place of picture, where no file exists: the look as one self-contained HTML document. The app draws it 1280px wide and keeps that picture.' },
+        html: { type: 'string', description: 'In place of picture, where no file exists: the look as one self-contained HTML document. The app draws it 1280px wide (its first 4,000px) and keeps that picture and the page.' },
         url: { type: 'string', description: 'The look running live: an http(s) address on this host, such as a dev server page. It reaches his Mac as the dev server does.' },
         branch: { type: 'string', description: "The scratch branch that holds this look's code. Kept for the looks that follow until you name another." },
         round: { type: 'number', description: 'The round this look belongs to: the newest when left out. The next number starts a round ("round 2 mocks": round 2 on each of its looks); earlier rounds stay.' }
@@ -1132,8 +1152,21 @@ export const PROTOTYPE_TOOLS = [
   }
 ]
 
-export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE) {
-  const tools = [...TOOLS, ...(master ? MASTER_TOOLS : []), ...(prototype ? PROTOTYPE_TOOLS : []), ...ADDON_TOOLS, ...(addons ? ADDON_CALL_TOOLS : []), ...(macToken ? [...MAC_TOOLS, ...MAC_JOB_TOOLS] : [])].filter((t) => linked || t.name !== 'app_linked_workspaces')
+/**
+ * The tools this thread lists: the batch's to a master and a chat that may pin itself, report_findings to a reviewer,
+ * the add-on finder only with add-ons in scope, the Mac's only while its bridge is on, no code tool for a Work thread.
+ * Every variant is held to the bridge budgets (promptBudget.test.ts).
+ */
+export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE, mayPin = MAY_PIN, reviewer = REVIEWER) {
+  const tools = [
+    ...TOOLS.filter((t) => (linked || t.name !== 'app_linked_workspaces') && (reviewer || t.name !== 'report_findings')),
+    ...(master || mayPin ? BATCH_TOOLS : []),
+    ...(master ? MASTER_TOOLS : []),
+    ...(prototype ? PROTOTYPE_TOOLS : []),
+    ...ADDON_TOOLS,
+    ...(addons ? ADDON_CALL_TOOLS : []),
+    ...(macToken ? [...MAC_TOOLS, ...MAC_JOB_TOOLS] : [])
+  ]
   if (marked) return tools.filter((t) => !MARKED_HIDDEN.has(t.name))
   return work ? tools.filter((t) => !workHides(t.name, master)) : tools
 }
@@ -1276,7 +1309,7 @@ export function clientTimeoutMs(name, args) {
 }
 
 /** Every tool this bridge can list, whatever this thread's tokens: the table undeclared arguments are checked against. */
-const ALL_LISTED = listedTools('any', true, false)
+const ALL_LISTED = listedTools('any', true, false, true, true, false, true, true, true)
 
 /**
  * Why a call to one of the bridge's own tools is refused, or null: its

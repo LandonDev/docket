@@ -36,9 +36,9 @@ function world() {
     getSetting: (key) => settings.get(key) ?? null,
     setSetting: (key, value) => void (value === null ? settings.delete(key) : settings.set(key, value)),
     batchChildren: (masterId) => [...sessions.values()].filter((s) => !s.parentId && !s.archived && s.masterId === masterId),
+    childrenOf: (parentId) => [...sessions.values()].filter((s) => s.parentId === parentId && !s.archived),
     hasUserText: (id) => spoke.has(id),
     live: () => [...live],
-    whisper: (to, text) => void whispers.push({ to, text }),
     whisperLive: async (to, text) => {
       const taken = takes.live
       if (taken) whispers.push({ to, text })
@@ -117,17 +117,41 @@ describe('the ask setting where this host holds the word itself', () => {
     expect(held('s')).toBe('interview')
   })
 
-  it('is nothing once a master in the chain is kept on another host, whatever its mirror says', () => {
+  it("names the far host to ask for a master kept there, never a copy here: neither its own host's mirror nor a window's seed decides", () => {
     const w = world()
     w.sessions.set('far-thread', meta('far-thread', { masterId: 'far' }))
+    w.rules.seedMirror('far', { ...DEFAULT_STANDING, ask: 'never' })
     w.rules.setMirror('far', { ...DEFAULT_STANDING, ask: 'never' })
     expect(w.rules.askOf(w.sessions.get('far-thread')!)).toBe('never')
     expect(w.rules.askHeldHere(w.sessions.get('far-thread')!)).toBeNull()
-    // A master held here that sets nothing follows the far one: nothing is decided for its threads either.
+    expect(w.rules.askRuling(w.sessions.get('far-thread')!)).toEqual({ far: { masterId: 'far', via: 'far-thread' } })
+    // A master held here that sets nothing follows the far one: that host is asked, through the master here.
     w.sessions.set('m', { ...w.sessions.get('m')!, masterId: 'far' })
-    expect(w.rules.askHeldHere(w.sessions.get('a')!)).toBeNull()
+    expect(w.rules.askRuling(w.sessions.get('a')!)).toEqual({ far: { masterId: 'far', via: 'm' } })
     w.set('m', { ask: 'never' })
     expect(w.rules.askHeldHere(w.sessions.get('a')!)).toBe('never')
+  })
+
+  it('a subagent another host spawned here: its parent\'s host is asked, whatever ask came with its brief', () => {
+    const w = world()
+    w.sessions.set('far-sub', meta('far-sub', { parentId: 'thread-on-the-box' }))
+    w.sessions.set('far-sub-sub', meta('far-sub-sub', { parentId: 'far-sub' }))
+    w.rules.blockFor(w.sessions.get('far-sub')!, { ...DEFAULT_STANDING, ask: 'never' })
+    expect(w.rules.askHeldHere(w.sessions.get('far-sub')!)).toBeNull()
+    expect(w.rules.askRuling(w.sessions.get('far-sub-sub')!)).toEqual({ far: { parentId: 'thread-on-the-box', via: 'far-sub' } })
+  })
+
+  it('a master he unpinned is no master: its threads obey none of its rules and nothing is decided for him in its name', () => {
+    const w = world()
+    w.set('m', { ask: 'never', lines: ['Skip Muse.'] })
+    w.sessions.set('m', { ...w.sessions.get('m')!, isMaster: false })
+    expect(w.rules.masterOf(w.sessions.get('a')!)).toBeNull()
+    expect(w.rules.masterOf(w.sessions.get('a-sub')!)).toBeNull()
+    expect(w.rules.askHeldHere(w.sessions.get('a')!)).toBeNull()
+    expect(w.rules.rulesFor(w.sessions.get('a')!)).toBeNull()
+    // A sub-master under it lays its own on the defaults alone.
+    expect(w.rules.effectiveOf('s').lines).toEqual([])
+    expect(w.rules.askHeldHere(w.sessions.get('c')!)).toBe(DEFAULT_STANDING.ask)
   })
 
   it('is nothing for a chain of masters longer than is ever read: no setting above the cut is guessed', () => {
@@ -171,6 +195,43 @@ describe('the first message', () => {
 })
 
 describe('an edit reaches threads already running', () => {
+  it("a queued kickoff whose message throws while it is put together holds nothing: a later edit still reaches the live turn", async () => {
+    const w = world()
+    w.set('m', { lines: ['B'] })
+    // The kickoff reads the change after its stamp, then throws before its send's try took it.
+    const since = w.rules.sinceStamp('a')
+    expect(since.line).toContain('B')
+    w.live.add('a')
+    w.set('m', { lines: ['B', 'C'] })
+    await tick()
+    expect(w.whispers.filter((x) => x.to === 'a').map((x) => x.text).join('')).toContain('C')
+    // Taken inside the try, it holds the live path until its receipt.
+    const again = w.rules.sinceStamp('b')
+    again.take()
+    w.live.add('b')
+    w.set('m', { lines: ['B', 'C', 'D'] })
+    await tick()
+    expect(w.whispers.filter((x) => x.to === 'b')).toEqual([])
+  })
+
+  it('an edit while a message carries the last one waits for that message: the live path never clears what it carries, and the change follows in order', async () => {
+    const w = world()
+    w.set('m', { lines: ['B'] })
+    // A new turn's message takes the line adding B; it is not yet delivered, and the turn is live.
+    expect(w.rules.catchUp('a')).toContain('B')
+    w.live.add('a')
+    // He removes B while that message is in flight: nothing is whispered, and the debt stays.
+    w.set('m', { lines: [] })
+    await tick()
+    expect(w.whispers.filter((x) => x.to === 'a')).toEqual([])
+    expect(w.settings.has(`${HEARD_PREFIX}a`)).toBe(true)
+    // The message is delivered (it carried B): the removal follows into the live turn, worked out from B.
+    w.rules.told('a')
+    await tick()
+    expect(w.whispers.filter((x) => x.to === 'a').map((x) => x.text).join('')).toContain('No longer a rule: "B"')
+    expect(w.settings.has(`${HEARD_PREFIX}a`)).toBe(false)
+  })
+
   it('an idle thread hears the change once, ahead of its next message; a thread outside the batch hears nothing', () => {
     const w = world()
     w.set('m', { review: { opus: 9, sol: 8, rounds: 3 } })
@@ -180,7 +241,13 @@ describe('an edit reaches threads already running', () => {
     expect(line).toContain('stop after 3 rounds')
     expect(w.rules.catchUp('a')).toBe('')
     expect(w.rules.catchUp('loose')).toBe('')
+    // The row stays until the send that carried the line is delivered; a failed one leaves it owed.
+    expect(w.settings.has(`${HEARD_PREFIX}a`)).toBe(true)
+    w.rules.untold('a')
+    expect(w.rules.catchUp('a')).toBe(line)
+    w.rules.told('a')
     expect(w.settings.has(`${HEARD_PREFIX}a`)).toBe(false)
+    expect(w.rules.catchUp('a')).toBe('')
   })
 
   it('a live turn hears it now, as a whisper, and not again', async () => {
@@ -194,6 +261,21 @@ describe('an edit reaches threads already running', () => {
     expect(w.rules.catchUp('a')).toBe('')
     // b was idle: it still owes the line.
     expect(w.rules.catchUp('b')).toContain('whole suite')
+  })
+
+  it("an idle subagent here, of a batch thread or of the master, is owed the change at its next message; a sub-master's own subagents are its", async () => {
+    const w = world()
+    w.sessions.set('a-sub-sub', meta('a-sub-sub', { parentId: 'a-sub' }))
+    w.sessions.set('s-sub', meta('s-sub', { parentId: 's' }))
+    w.spoke.add('a-sub-sub').add('s-sub')
+    w.set('m', { tests: 'suite' })
+    await tick()
+    expect(w.whispers).toEqual([])
+    for (const id of ['a-sub', 'a-sub-sub', 'm-sub']) expect(w.rules.catchUp(id)).toContain('whole suite')
+    // s sets nothing, so its subagent's rules moved too: it hears from s's own tell, once.
+    expect(w.rules.catchUp('s-sub')).toContain('whole suite')
+    w.set('s', { lines: ['Use Kobra.'] })
+    expect(w.rules.catchUp('a-sub')).toBe('')
   })
 
   it('a line the live harness did not take stays owed: one block at the next turn, whatever changed meanwhile', async () => {

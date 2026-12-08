@@ -19,6 +19,11 @@ import { cancelMirrors } from './mirror'
 import { batchMembershipOf, setOrchestrationRegistry } from './orchestration'
 import { SessionRegistry } from './sessions'
 
+/** His press names the picture on his screen: the look's present revision, as a window sends it. */
+const saw = (looks: { get(id: string): { looks: { id: string; title: string; rev?: string }[] }; find(doc: never, named: string): { rev?: string } | null }, proto: { id: string }, args: { look: string; notes?: string; rev?: string }) =>
+  ({ ...args, rev: args.rev ?? looks.find(looks.get(proto.id) as never, args.look)?.rev })
+
+
 /**
  * A prototype thread end to end on a real registry, store and batch, with a
  * fake claude driver (docs/agents/prototype-threads.md): a master starts it
@@ -256,7 +261,7 @@ describe('a prototype thread on a real registry', () => {
     finish(id)
     await settle(80)
     const feed = looks.get(id).looks[1]
-    const built = await looks.build(registry.get(id)!, { look: feed.id }, { kind: 'owner' })
+    const built = await looks.build(registry.get(id)!, saw(looks, registry.get(id)!, { look: feed.id }), { kind: 'owner' })
     expect(typeof built).toBe('object')
     const build = registry.get((built as { threadId: string }).threadId)!
     expect(build).toMatchObject({ threadType: 'implementation', masterId: master, startedBy: id, title: 'Build Feed', projectId: registry.get(id)!.projectId })
@@ -304,7 +309,7 @@ describe('a prototype thread on a real registry', () => {
     finish(proto.id)
     await settle(80)
 
-    const built = (await looks.build(registry.get(proto.id)!, { look: 'A' }, { kind: 'owner' })) as { threadId: string }
+    const built = (await looks.build(registry.get(proto.id)!, saw(looks, registry.get(proto.id)!, { look: 'A' }), { kind: 'owner' })) as { threadId: string }
     await settle()
     const brief = sends.get(built.threadId)![0]
     expect(brief).toContain('His notes on this look:\n> Bigger title')
@@ -330,5 +335,162 @@ describe('a prototype thread on a real registry', () => {
     expect(looks.get(proto.id).notes!.every((note) => note.sentAt === undefined)).toBe(true)
     expect(registry.queueList(proto.id).some((item) => item.text.includes('Bigger title'))).toBe(false)
     expect(sends.get(proto.id)!.length).toBe(before)
+  })
+})
+
+describe('a build whose host exits before its first message', () => {
+  for (const boundary of ['after its row, before its pick', 'after its pick, before its first message'] as const) {
+    it(`gets the original brief once, at the next boot, on a fresh registry: the host exited ${boundary}`, async () => {
+      const proto = await registry.create({ cwd: root, provider: 'claude', threadType: 'prototype', title: 'Menu looks' })
+      await looks.pin(registry.get(proto.id)!, { title: 'Head', note: 'Status leads', url: 'http://localhost:5199/a' })
+      // The host goes down at the boundary: the build's row is written, and the next write never happens.
+      const real = registry.startWith.bind(registry)
+      const spy = vi.spyOn(registry, 'startWith').mockImplementation((input, text, opts) =>
+        real(input, text, {
+          ...opts,
+          before: async (created) => {
+            if (boundary === 'after its pick, before its first message') await opts?.before?.(created)
+            throw new Error('the host exited')
+          }
+        })
+      )
+      expect(await looks.build(registry.get(proto.id)!, saw(looks, registry.get(proto.id)!, { look: 'A' }), { kind: 'owner' })).toMatch(/^refused/)
+      spy.mockRestore()
+      const build = registry.list().find((s) => s.startedBy === proto.id)!
+      expect(build).toMatchObject({ threadType: 'implementation', title: 'Build Head' })
+      expect(store.hasUserText(build.id)).toBe(false)
+
+      // The host comes back: a fresh registry and looks on the same database.
+      looks.attach()()
+      await registry.close()
+      const again = new SessionRegistry(store)
+      const fresh = new Looks({ registry: again, store, attachmentDir: (session) => join(root, 'attachments', session.id) })
+      fresh.attach()
+      await settle(80)
+      const firsts = again.eventsAfter(build.id, 0).filter((r) => r.event.type === 'user-text')
+      expect(firsts).toHaveLength(1)
+      expect((firsts[0].event as { text: string }).text).toContain('Build the look he picked from the prototype thread "Menu looks"')
+      // The pick names it, and a press opens it: nothing more is sent, and no second build starts.
+      expect(fresh.get(proto.id).picks).toMatchObject([{ threadId: build.id }])
+      expect(await fresh.build(again.get(proto.id)!, saw(fresh, proto, { look: 'A' }), { kind: 'owner' })).toEqual({ threadId: build.id, title: 'Build Head' })
+      expect(again.eventsAfter(build.id, 0).filter((r) => r.event.type === 'user-text')).toHaveLength(1)
+      expect(again.list().filter((s) => s.startedBy === proto.id)).toHaveLength(1)
+      await again.close()
+      registry = new SessionRegistry(store)
+    })
+  }
+
+  for (const boundary of ['after its row, before its pick', 'after its pick, before its first message'] as const) {
+    it(`a rebuild after an archived first build, its host exiting ${boundary}, is the look's one build and gets its owner, at the next press and at boot alike`, async () => {
+      const proto = await registry.create({ cwd: root, provider: 'claude', threadType: 'prototype', title: 'Menu looks' })
+      await looks.pin(registry.get(proto.id)!, { title: 'Head', note: 'Status leads', url: 'http://localhost:5199/a' })
+      // His first build of A, archived since: its pick still names it.
+      const first = (await looks.build(registry.get(proto.id)!, saw(looks, registry.get(proto.id)!, { look: 'A' }), { kind: 'owner' })) as { threadId: string }
+      await registry.setArchived(first.threadId, true)
+      const owned: string[] = []
+      ;(looks as unknown as { deps: { onBuilt?: (p: unknown, b: { id: string }) => void } }).deps.onBuilt = (_p, b) => void owned.push(b.id)
+      const real = registry.startWith.bind(registry)
+      const spy = vi.spyOn(registry, 'startWith').mockImplementation((input, text, opts) =>
+        real(input, text, {
+          ...opts,
+          before: async (created) => {
+            if (boundary === 'after its pick, before its first message') await opts?.before?.(created)
+            throw new Error('the host exited')
+          }
+        })
+      )
+      expect(await looks.build(registry.get(proto.id)!, saw(looks, registry.get(proto.id)!, { look: 'A' }), { kind: 'owner' })).toMatch(/^refused/)
+      spy.mockRestore()
+      const second = registry.list().find((s) => s.startedBy === proto.id && s.id !== first.threadId)!
+      // The next press finds that build, keeps its pick over the archived one's, hands it its owner and sends its
+      // brief once: no third build.
+      expect(await looks.build(registry.get(proto.id)!, saw(looks, registry.get(proto.id)!, { look: 'A' }), { kind: 'owner' })).toEqual({ threadId: second.id, title: 'Build Head' })
+      expect(looks.get(proto.id).picks.filter((pick) => pick.lookId === looks.get(proto.id).looks[0].id).map((pick) => pick.threadId)).toEqual([second.id])
+      expect(owned).toContain(second.id)
+      expect(registry.eventsAfter(second.id, 0).filter((r) => r.event.type === 'user-text')).toHaveLength(1)
+      expect(registry.list().filter((s) => s.startedBy === proto.id && !s.archived)).toHaveLength(1)
+    })
+  }
+
+  it('a build recovered at boot gets its owner as a fresh start does', async () => {
+    const proto = await registry.create({ cwd: root, provider: 'claude', threadType: 'prototype', title: 'Menu looks' })
+    await looks.pin(registry.get(proto.id)!, { title: 'Head', note: 'Status leads', url: 'http://localhost:5199/a' })
+    const real = registry.startWith.bind(registry)
+    const spy = vi.spyOn(registry, 'startWith').mockImplementation((input, text, opts) =>
+      real(input, text, {
+        ...opts,
+        before: async () => {
+          throw new Error('the host exited')
+        }
+      })
+    )
+    await looks.build(registry.get(proto.id)!, saw(looks, registry.get(proto.id)!, { look: 'A' }), { kind: 'owner' })
+    spy.mockRestore()
+    const build = registry.list().find((s) => s.startedBy === proto.id)!
+    looks.attach()()
+    await registry.close()
+    const again = new SessionRegistry(store)
+    const owned: string[] = []
+    const fresh = new Looks({ registry: again, store, attachmentDir: (session) => join(root, 'attachments', session.id), onBuilt: (_p, b) => void owned.push(b.id) })
+    fresh.attach()
+    await settle(80)
+    expect(owned).toEqual([build.id])
+    expect(fresh.get(proto.id).picks).toMatchObject([{ threadId: build.id }])
+    await again.close()
+    registry = new SessionRegistry(store)
+  })
+})
+
+describe("his word to a prototype's build_look, as the log takes it", () => {
+  it('counts a message of his only once it is on the log, as of when he submitted it: a queued one before the pin, one he took back, and the notes the host sends grant nothing', async () => {
+    const proto = await registry.create({ cwd: root, provider: 'claude', threadType: 'prototype', title: 'Menu looks' })
+    const owner = { kind: 'owner' } as const
+    const asThread = { kind: 'thread', sessionId: proto.id } as const
+    await registry.send(proto.id, 'Prototype the menu', { by: owner })
+    await settle()
+    // While it works he queues "show me three", before any look is pinned.
+    registry.queueAdd(proto.id, 'show me three', { by: owner })
+    await settle(5)
+    await looks.pin(registry.get(proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/a' })
+    finish(proto.id)
+    await settle(80)
+    // The queued words went after the pin, but were submitted before it: no word on the look.
+    expect(registry.eventsAfter(proto.id, 0).filter((r) => r.event.type === 'user-text')).toHaveLength(2)
+    expect(await looks.build(registry.get(proto.id)!, { look: 'A' }, asThread)).toMatch(/^refused: he has written nothing/)
+    // Now, with the look on screen, he queues "build A" and takes it back: never sent, nothing granted.
+    const queued = registry.queueAdd(proto.id, 'build A', { by: owner })
+    if (queued.kind === 'queued') registry.queueRemove(proto.id, queued.item.id)
+    expect(await looks.build(registry.get(proto.id)!, { look: 'A' }, asThread)).toMatch(/^refused: he has written nothing/)
+    // His notes on the look reach the thread as a message of his, written by the host: no word to build either.
+    finish(proto.id)
+    await settle(80)
+    looks.note(proto.id, { lookId: looks.get(proto.id).looks[0].id, text: 'Bigger title' }, owner)
+    expect(typeof (await looks.sendNotes(proto.id, owner))).toBe('object')
+    expect(await looks.build(registry.get(proto.id)!, { look: 'A' }, asThread)).toMatch(/^refused: he has written nothing/)
+    // He writes "build A" and it goes: the thread may act on it.
+    finish(proto.id)
+    await settle(80)
+    await registry.send(proto.id, 'build A', { by: owner })
+    expect(await looks.build(registry.get(proto.id)!, { look: 'A' }, asThread)).toMatchObject({ title: 'Build Head' })
+  })
+})
+
+describe('a gallery pick after he deleted its master', () => {
+  it('starts a build in no batch, which lands on its own: a deleted master is gone (I R5-S1)', async () => {
+    const master = await pinnedMaster()
+    const batches2 = batches
+    batches2.setRules(master, { land: 'all-at-once' } as never)
+    const proto = await registry.create({ cwd: root, provider: 'claude', threadType: 'prototype', title: 'Menu looks', masterId: master } as never)
+    await looks.pin(registry.get(proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/a' })
+    // Cleaning up, he deletes the master: deletion follows parentId, so the prototype survives naming it.
+    await registry.delete(master)
+    expect(registry.get(master)).toBeNull()
+    expect(registry.get(proto.id)!.masterId).toBe(master)
+    // Later, from the Prototypes page, Build this.
+    const built = (await looks.build(registry.get(proto.id)!, saw(looks, registry.get(proto.id)!, { look: 'A' }), { kind: 'owner' })) as { threadId: string }
+    expect(registry.get(built.threadId)!.masterId ?? null).toBeNull()
+    // Its landing is held by nothing; and a thread still naming the deleted master is held by nothing either.
+    expect(batches.hold(registry.get(built.threadId)!, { cwd: root, branch: 'build-head', target: 'master', push: false, subjects: ['Head'], head: 'a'.repeat(40) })).toBeNull()
+    expect(batches.hold(registry.get(proto.id)!, { cwd: root, branch: 'x', target: 'master', push: false, subjects: ['x'], head: 'b'.repeat(40) })).toBeNull()
   })
 })

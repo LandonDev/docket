@@ -7,7 +7,7 @@ import type { ServerFrame, ServerPush } from '@shared/contract'
 import type { SavedEnvironment } from '@shared/contract-remote'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { BuildFacts } from '@shared/deployDrift'
-import type { LinkRequestOptions } from './peerCalls'
+import { PeerRefusal, type LinkRequestOptions } from './peerCalls'
 import { HostError, environmentKey, listEnvironments, mintTicket, rememberPlatform, type HostContext } from './environments'
 
 /**
@@ -178,7 +178,7 @@ export class PeerLink {
         this.pending.delete(frame.id)
         clearTimeout(p.timer)
         if (frame.ok) p.resolve(frame.result)
-        else p.reject(new Error(frame.error))
+        else p.reject(new PeerRefusal(frame.error))
       })
       ws.on('error', (err) => {
         if (settled) {

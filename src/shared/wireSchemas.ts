@@ -92,6 +92,7 @@ import type {
   QueuedMessage,
   QueueAddResult,
   ForwardResult,
+  ForwardFilesLeft,
   ServerPush,
   SessionBatchResult,
   TaskLog,
@@ -606,7 +607,11 @@ export const QueuedMessageSchema = z.object({
   /** a steer waiting for the next turn: the id its `steer` rows name */
   steerId: z.string().optional(),
   /** sent as a question (the composer's Ask) */
-  ask: z.boolean().optional()
+  ask: z.boolean().optional(),
+  /** a forward: its text is data, never a command */
+  forward: z.boolean().optional(),
+  /** a board order: never a card's answer, so Send now waits while one is open (sessions.ts queueSteer) */
+  order: z.boolean().optional()
 })
 
 /** queue.add's answer: the message waits in the list, or went into the live turn. */
@@ -617,6 +622,9 @@ export const QueueAddResultSchema = z.discriminatedUnion('kind', [
 
 /** session.forward's answer. */
 export const ForwardResultSchema = z.object({ kind: z.enum(['sent', 'steered', 'queued']) })
+
+/** session.forwardFiles's answer. */
+export const ForwardFilesLeftSchema = z.object({ left: z.array(z.string()) })
 
 // ── search ─────────────────────────────────────────────────────────────
 
@@ -669,7 +677,14 @@ export const NoteSearchResultSchema = z.object({
 export const SessionBatchResultSchema = z.object({
   attempted: z.array(z.string()),
   succeeded: z.array(z.string()),
-  failed: z.array(z.object({ sessionId: z.string(), error: z.string() }))
+  failed: z.array(z.object({ sessionId: z.string(), error: z.string() })),
+  /** batch.archive: far threads only taken out of the batch, their host out of reach (also in `succeeded`) */
+  away: z.array(z.string()).optional(),
+  /** batch.archive done: threads at work again when their host came to them, not archived and still in the batch */
+  left: z.array(z.string()).optional(),
+  /** batch.archive: far starts an older host took without answering (also in `succeeded`): out of the batch here
+   *  alone, whether they started there unknown */
+  unknown: z.array(z.string()).optional()
 })
 export const SessionStartedSchema = z.object({ started: z.boolean() })
 export const BatchChildrenSchema = z.object({ children: z.array(SessionMetaSchema) })
@@ -691,7 +706,9 @@ export const TaskLogSchema = z.object({
   next: z.number().int(),
   lastAt: z.number().int().optional(),
   own: z.boolean().optional(),
-  file: z.string().optional()
+  file: z.string().optional(),
+  mark: z.string().optional(),
+  seam: z.string().optional()
 })
 
 
@@ -717,6 +734,8 @@ export const ThreadResourceSchema = z.object({
   note: z.string().nullable(),
   pid: z.number().int().nullable().optional(),
   callId: z.string().nullable().optional(),
+  /** port: `callId` is the listener's by an identity the host verified; absent, a guess (a prototype's preview needs it) */
+  callSure: z.boolean().optional(),
   what: z.string().nullable().optional(),
   forwards: z.array(PortForwardInfoSchema).optional()
 })
@@ -743,14 +762,16 @@ export const HostJobStatusSchema = z.object({
   finishedAt: z.number().int().nullable(),
   exit: z.number().int().nullable(),
   stoppable: z.boolean(),
-  id: z.string().nullable().optional()
+  id: z.string().nullable().optional(),
+  built: z.string().optional()
 })
 export const DeployStatusSchema = HostJobStatusSchema.extend({
   job: z.literal('deploy'),
   installed: z.boolean(),
   installHint: z.string(),
   version: z.string(),
-  last: z.string().optional()
+  last: z.string().optional(),
+  unbound: z.string().optional()
 })
 export const HostLogSnapshotSchema = z.object({ text: z.string(), status: HostJobStatusSchema })
 
@@ -955,7 +976,8 @@ export const HostPresenceSchema = z.object({
   power: PowerStateSchema,
   saver: z.boolean().optional(),
   lastSeenAt: z.number().int().nullable(),
-  build: BuildFactsSchema.nullable()
+  build: BuildFactsSchema.nullable(),
+  features: z.array(z.string()).optional()
 })
 
 /** `GET /api/hello`: public, with `key` when the bearer was accepted. */
@@ -2439,6 +2461,7 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof QueuedMessageSchema, QueuedMessage>>,
   Expect<Equal<z.infer<typeof QueueAddResultSchema>, QueueAddResult>>,
   Expect<Equal<z.infer<typeof ForwardResultSchema>, ForwardResult>>,
+  Expect<Equal<z.infer<typeof ForwardFilesLeftSchema>, ForwardFilesLeft>>,
   Expect<Mirror<typeof RemoteStatusSchema, RemoteStatus>>,
   Expect<Mirror<typeof PushStatusSchema, PushStatus>>,
   Expect<Mirror<typeof RemoteKeySchema, RemoteKey>>,

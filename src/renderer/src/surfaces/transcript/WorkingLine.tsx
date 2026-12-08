@@ -11,6 +11,7 @@ import { WorkingMark } from "../../components/ui/working-mark";
 import { WorkingText } from "../../components/ui/working-text";
 import { DISCLOSURE_CHEVRON } from "../../components/ui/disclosure";
 import { cn } from "../../lib/cn";
+import { splitMore } from "../../lib/lineMore";
 import { DUR, EASE_SWAP_CSS, FADE_OUT, SPRING_LAYOUT } from "../../lib/ease";
 import { useHeldPhase, useHeldWord } from "../../lib/heldWord";
 import type { Busy } from "@server/shared/events";
@@ -18,7 +19,8 @@ import { lineFact } from "@shared/runWords";
 import { usePaneVisible } from "../../hooks/paneVisibility";
 import { useSlowClock } from "../../lib/turnClock";
 import type { Block } from "../../lib/session";
-import { useLiveEdits } from "../../lib/tcserver/store";
+import { useLiveEdits, useSessionMetaValue } from "../../lib/tcserver/store";
+import { sourceOf, useLogFallback } from "../../lib/activity";
 import type { TitleOf } from "../../lib/threadMentions";
 import { MorphText } from "../../motion/MorphText";
 import { useCountUp } from "../../motion/useCountUp";
@@ -27,6 +29,8 @@ import { ToolDetails } from "../ToolDetails";
 import { actionGroupOf } from "../transcriptActivity";
 import { useTranscriptHost, useTranscriptSession } from "../transcriptSession";
 import { useComputerRow } from "../../lib/computerSessions";
+import { terminalChunk } from "../chunks";
+import { SurfaceSkeleton } from "../SurfaceSkeleton";
 import { actionOf } from "./actionModel";
 import { BODY_FRAME } from "./ActionRow";
 import { CommandCard } from "./CommandCard";
@@ -186,7 +190,8 @@ export function TurnLine({
 
   // The command is a row in Activity (the host's line names it): the line opens its live output there, which shows
   // the command too, in place of the body under the line.
-  const followed = !!call && !!onOpenActivity && !!busyItem && busyItem === `call:${call.block.tool?.callId ?? ""}`;
+  const named = !!call && !!busyItem && busyItem === `call:${call.block.tool?.callId ?? ""}`;
+  const followed = named && !!onOpenActivity;
   // A turn held by a wait on its subagents: the line opens them (the Agents section), as the closing line does
   // once the turn has settled.
   const toAgents = live && phase.key === "wait" && !!onOpenActivity;
@@ -266,12 +271,42 @@ export function TurnLine({
             <div className="pb-2">
               <div data-row-body className={BODY_FRAME}>
                 {action.opens === "command" ? <CommandCard block={call.block} failed={false} /> : <ToolDetails block={call.block} />}
+                {/* Where no panel can show it (a narrow row, a bare view), the command the host's line names prints
+                    here, under itself: the same console Activity has, its command said once, by the card. */}
+                {named && busyItem && action.opens === "command" ? <LiveOutput sessionId={sessionId} taskId={busyItem} callId={call.block.tool?.callId} /> : null}
               </div>
             </div>
           </CollapsibleContent>
         </Collapsible>
       ) : null}
     </Collapsible>
+  );
+}
+
+/** The output console, in the terminal's chunk, loaded when a command's body under the line first opens on it. */
+const RunConsole = terminalChunk.surface("RunConsole", <SurfaceSkeleton kind="terminal" label="Loading the output" />);
+
+/** A running command's live output in its body under the line, across the card's width under one hairline. */
+function LiveOutput({ sessionId, taskId, callId }: { sessionId: string; taskId: string; callId?: string }) {
+  const shown = usePaneVisible();
+  // The place Activity would open first (`sourceOf` on the host's `opens`): the log the command writes to while it
+  // is there and the run's, else its own output, read with no index.
+  const opens = useSessionMetaValue(sessionId, (meta) => {
+    const tasks = meta.background?.tasks ?? [];
+    const task = tasks.find((t) => t.id === taskId) ?? (callId ? tasks.find((t) => t.callId === callId) : undefined);
+    const place = task ? sourceOf(task, undefined) : null;
+    return place && !place.own ? place.index : null;
+  });
+  // The host read its own output in place of that log: its own output stands in until the host's word moves or a
+  // read of the log is the run's again, as in Activity.
+  const index = opens ?? undefined;
+  const { standIn, fall } = useLogFallback({ sessionId, taskId, item: taskId, opens: opens ?? null, index, active: shown });
+  const source = standIn ? undefined : index;
+  return (
+    <div data-slot="live-output" className="-mx-3 mt-3 -mb-3 flex h-60 min-w-0 flex-col border-t border-border">
+      {/* One console per place: another starts clean. */}
+      <RunConsole key={source ?? "own"} source={{ sessionId, taskId, ...(source === undefined ? {} : { source }) }} active={shown} onOwn={fall} />
+    </div>
   );
 }
 
@@ -305,16 +340,27 @@ function PhaseWords({ phase, live }: { phase: WorkingPhase; live: boolean }) {
   }
   const told = phase.call ?? phase.wait;
   if (told) {
+    // The count of the rest ("and 2 more") stands after the shimmer and never shrinks: a long line cuts what it names.
+    const split = splitMore(told.object ?? "");
+    const more = split.more && phase.words.endsWith(` ${split.more}`) ? split.more : null;
+    const object = more ? split.head : told.object;
     return (
-      <WorkingText words={phase.words}>
-        {phase.alarm ? <span className="text-warning">{told.verb}</span> : told.verb}
-        {told.object ? (
-          <>
-            {" "}
-            <span className="text-foreground">{told.object}</span>
-          </>
+      <>
+        <WorkingText words={more ? phase.words.slice(0, -(more.length + 1)) : phase.words}>
+          {phase.alarm ? <span className="text-warning">{told.verb}</span> : told.verb}
+          {object ? (
+            <>
+              {" "}
+              <span className="text-foreground">{object}</span>
+            </>
+          ) : null}
+        </WorkingText>
+        {more ? (
+          <span data-slot="status-more" className="shrink-0 text-foreground">
+            {more}
+          </span>
         ) : null}
-      </WorkingText>
+      </>
     );
   }
   return <WorkingText>{phase.words}</WorkingText>;

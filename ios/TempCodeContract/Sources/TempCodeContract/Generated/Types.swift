@@ -286,13 +286,42 @@ public struct Failure: Codable, Hashable, Sendable {
                 }
             }
         }
+        public enum Why: RawRepresentable, Codable, Hashable, Sendable {
+            case cap
+            case stale
+            case blind
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "cap": self = .cap
+                case "stale": self = .stale
+                case "blind": self = .blind
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .cap: "cap"
+                case .stale: "stale"
+                case .blind: "blind"
+                case .unknown(let value): value
+                }
+            }
+        }
 
         public let made: Double
         public let state: State
+        public let why: Why?
+        public let sent: Double?
 
-        public init(made: Double, state: State) {
+        public init(made: Double, state: State, why: Why? = nil, sent: Double? = nil) {
             self.made = made
             self.state = state
+            self.why = why
+            self.sent = sent
         }
     }
 
@@ -1686,10 +1715,11 @@ public struct ThreadResource: Codable, Hashable, Sendable {
     public let note: String?
     public let pid: Int?
     public let callId: String?
+    public let callSure: Bool?
     public let what: String?
     public let forwards: [Forward]?
 
-    public init(id: String, sessionId: String, environmentId: String, kind: ThreadResourceKind, identifier: String, label: String, branch: String?, createdAt: Int, removeRequestedAt: Int?, removedAt: Int?, note: String?, pid: Int? = nil, callId: String? = nil, what: String? = nil, forwards: [Forward]? = nil) {
+    public init(id: String, sessionId: String, environmentId: String, kind: ThreadResourceKind, identifier: String, label: String, branch: String?, createdAt: Int, removeRequestedAt: Int?, removedAt: Int?, note: String?, pid: Int? = nil, callId: String? = nil, callSure: Bool? = nil, what: String? = nil, forwards: [Forward]? = nil) {
         self.id = id
         self.sessionId = sessionId
         self.environmentId = environmentId
@@ -1703,12 +1733,13 @@ public struct ThreadResource: Codable, Hashable, Sendable {
         self.note = note
         self.pid = pid
         self.callId = callId
+        self.callSure = callSure
         self.what = what
         self.forwards = forwards
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, sessionId, environmentId, kind, identifier, label, branch, createdAt, removeRequestedAt, removedAt, note, pid, callId, what, forwards
+        case id, sessionId, environmentId, kind, identifier, label, branch, createdAt, removeRequestedAt, removedAt, note, pid, callId, callSure, what, forwards
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -1726,6 +1757,7 @@ public struct ThreadResource: Codable, Hashable, Sendable {
         try container.encode(note, forKey: .note)
         try container.encodeIfPresent(pid, forKey: .pid)
         try container.encodeIfPresent(callId, forKey: .callId)
+        try container.encodeIfPresent(callSure, forKey: .callSure)
         try container.encodeIfPresent(what, forKey: .what)
         try container.encodeIfPresent(forwards, forKey: .forwards)
     }
@@ -1794,11 +1826,17 @@ public struct SessionBatchResult: Codable, Hashable, Sendable {
     public let attempted: [String]
     public let succeeded: [String]
     public let failed: [Failed]
+    public let away: [String]?
+    public let left: [String]?
+    public let unknown: [String]?
 
-    public init(attempted: [String], succeeded: [String], failed: [Failed]) {
+    public init(attempted: [String], succeeded: [String], failed: [Failed], away: [String]? = nil, left: [String]? = nil, unknown: [String]? = nil) {
         self.attempted = attempted
         self.succeeded = succeeded
         self.failed = failed
+        self.away = away
+        self.left = left
+        self.unknown = unknown
     }
 }
 
@@ -2024,8 +2062,10 @@ public struct QueuedMessage: Codable, Hashable, Sendable {
     public let stored: Bool?
     public let steerId: String?
     public let ask: Bool?
+    public let forward: Bool?
+    public let order: Bool?
 
-    public init(id: String, text: String, ts: Int, provider: String? = nil, model: String? = nil, reasoning: String? = nil, attachments: [Attachment]? = nil, stored: Bool? = nil, steerId: String? = nil, ask: Bool? = nil) {
+    public init(id: String, text: String, ts: Int, provider: String? = nil, model: String? = nil, reasoning: String? = nil, attachments: [Attachment]? = nil, stored: Bool? = nil, steerId: String? = nil, ask: Bool? = nil, forward: Bool? = nil, order: Bool? = nil) {
         self.id = id
         self.text = text
         self.ts = ts
@@ -2036,6 +2076,8 @@ public struct QueuedMessage: Codable, Hashable, Sendable {
         self.stored = stored
         self.steerId = steerId
         self.ask = ask
+        self.forward = forward
+        self.order = order
     }
 }
 
@@ -2784,9 +2826,11 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
     public let was: Int?
     public let why: Why?
     public let seq: Int?
+    public let work: Bool?
     public let summary: Summary?
+    public let orderId: String?
 
-    public init(kind: Kind, at: Int, text: String? = nil, sessionId: String? = nil, title: String? = nil, stepId: String? = nil, stepStatus: BatchStepStatus? = nil, on: Bool? = nil, eta: Int? = nil, was: Int? = nil, why: Why? = nil, seq: Int? = nil, summary: Summary? = nil) {
+    public init(kind: Kind, at: Int, text: String? = nil, sessionId: String? = nil, title: String? = nil, stepId: String? = nil, stepStatus: BatchStepStatus? = nil, on: Bool? = nil, eta: Int? = nil, was: Int? = nil, why: Why? = nil, seq: Int? = nil, work: Bool? = nil, summary: Summary? = nil, orderId: String? = nil) {
         self.kind = kind
         self.at = at
         self.text = text
@@ -2799,7 +2843,9 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
         self.was = was
         self.why = why
         self.seq = seq
+        self.work = work
         self.summary = summary
+        self.orderId = orderId
     }
 }
 
@@ -3596,6 +3642,15 @@ public struct MasterBrief: Codable, Hashable, Sendable {
             self.at = at
         }
     }
+    public struct RunningStep: Codable, Hashable, Sendable {
+        public let name: String
+        public let at: Int
+
+        public init(name: String, at: Int) {
+            self.name = name
+            self.at = at
+        }
+    }
     public struct Thread: Codable, Hashable, Sendable {
         public let id: String
         public let title: String
@@ -3661,6 +3716,7 @@ public struct MasterBrief: Codable, Hashable, Sendable {
     public let lineAt: Int?
     public let needs: [NeedsYou]
     public let failedStep: FailedStep?
+    public let runningStep: RunningStep?
     public let threads: [Thread]
     public let failure: Failure?
     public let updatedAt: Int
@@ -3670,7 +3726,7 @@ public struct MasterBrief: Codable, Hashable, Sendable {
     public let blocked: Blocked?
     public let landed: Landed?
 
-    public init(id: String, title: String, status: String, line: String?, lineAt: Int?, needs: [NeedsYou], failedStep: FailedStep?, threads: [Thread], failure: Failure?, updatedAt: Int, readAt: Int? = nil, parent: String? = nil, eta: Eta? = nil, blocked: Blocked? = nil, landed: Landed? = nil) {
+    public init(id: String, title: String, status: String, line: String?, lineAt: Int?, needs: [NeedsYou], failedStep: FailedStep?, runningStep: RunningStep? = nil, threads: [Thread], failure: Failure?, updatedAt: Int, readAt: Int? = nil, parent: String? = nil, eta: Eta? = nil, blocked: Blocked? = nil, landed: Landed? = nil) {
         self.id = id
         self.title = title
         self.status = status
@@ -3678,6 +3734,7 @@ public struct MasterBrief: Codable, Hashable, Sendable {
         self.lineAt = lineAt
         self.needs = needs
         self.failedStep = failedStep
+        self.runningStep = runningStep
         self.threads = threads
         self.failure = failure
         self.updatedAt = updatedAt
@@ -3689,7 +3746,7 @@ public struct MasterBrief: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, status, line, lineAt, needs, failedStep, threads, failure, updatedAt, readAt, parent, eta, blocked, landed
+        case id, title, status, line, lineAt, needs, failedStep, runningStep, threads, failure, updatedAt, readAt, parent, eta, blocked, landed
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -3701,6 +3758,7 @@ public struct MasterBrief: Codable, Hashable, Sendable {
         try container.encode(lineAt, forKey: .lineAt)
         try container.encode(needs, forKey: .needs)
         try container.encode(failedStep, forKey: .failedStep)
+        try container.encodeIfPresent(runningStep, forKey: .runningStep)
         try container.encode(threads, forKey: .threads)
         try container.encode(failure, forKey: .failure)
         try container.encode(updatedAt, forKey: .updatedAt)
@@ -4051,8 +4109,9 @@ public struct HostJobStatus: Codable, Hashable, Sendable {
     public let exit: Int?
     public let stoppable: Bool
     public let id: String?
+    public let built: String?
 
-    public init(job: HostJob, phase: HostJobPhase, target: String?, startedAt: Int?, finishedAt: Int?, exit: Int?, stoppable: Bool, id: String? = nil) {
+    public init(job: HostJob, phase: HostJobPhase, target: String?, startedAt: Int?, finishedAt: Int?, exit: Int?, stoppable: Bool, id: String? = nil, built: String? = nil) {
         self.job = job
         self.phase = phase
         self.target = target
@@ -4061,10 +4120,11 @@ public struct HostJobStatus: Codable, Hashable, Sendable {
         self.exit = exit
         self.stoppable = stoppable
         self.id = id
+        self.built = built
     }
 
     private enum CodingKeys: String, CodingKey {
-        case job, phase, target, startedAt, finishedAt, exit, stoppable, id
+        case job, phase, target, startedAt, finishedAt, exit, stoppable, id, built
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -4077,6 +4137,7 @@ public struct HostJobStatus: Codable, Hashable, Sendable {
         try container.encode(exit, forKey: .exit)
         try container.encode(stoppable, forKey: .stoppable)
         try container.encodeIfPresent(id, forKey: .id)
+        try container.encodeIfPresent(built, forKey: .built)
     }
 }
 
@@ -4089,12 +4150,14 @@ public struct DeployStatus: Codable, Hashable, Sendable {
     public let exit: Int?
     public let stoppable: Bool
     public let id: String?
+    public let built: String?
     public let installed: Bool
     public let installHint: String
     public let version: String
     public let last: String?
+    public let unbound: String?
 
-    public init(job: String, phase: HostJobPhase, target: String?, startedAt: Int?, finishedAt: Int?, exit: Int?, stoppable: Bool, id: String? = nil, installed: Bool, installHint: String, version: String, last: String? = nil) {
+    public init(job: String, phase: HostJobPhase, target: String?, startedAt: Int?, finishedAt: Int?, exit: Int?, stoppable: Bool, id: String? = nil, built: String? = nil, installed: Bool, installHint: String, version: String, last: String? = nil, unbound: String? = nil) {
         self.job = job
         self.phase = phase
         self.target = target
@@ -4103,14 +4166,16 @@ public struct DeployStatus: Codable, Hashable, Sendable {
         self.exit = exit
         self.stoppable = stoppable
         self.id = id
+        self.built = built
         self.installed = installed
         self.installHint = installHint
         self.version = version
         self.last = last
+        self.unbound = unbound
     }
 
     private enum CodingKeys: String, CodingKey {
-        case job, phase, target, startedAt, finishedAt, exit, stoppable, id, installed, installHint, version, last
+        case job, phase, target, startedAt, finishedAt, exit, stoppable, id, built, installed, installHint, version, last, unbound
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -4123,10 +4188,12 @@ public struct DeployStatus: Codable, Hashable, Sendable {
         try container.encode(exit, forKey: .exit)
         try container.encode(stoppable, forKey: .stoppable)
         try container.encodeIfPresent(id, forKey: .id)
+        try container.encodeIfPresent(built, forKey: .built)
         try container.encode(installed, forKey: .installed)
         try container.encode(installHint, forKey: .installHint)
         try container.encode(version, forKey: .version)
         try container.encodeIfPresent(last, forKey: .last)
+        try container.encodeIfPresent(unbound, forKey: .unbound)
     }
 }
 
@@ -4819,8 +4886,9 @@ public struct HostPresence: Codable, Hashable, Sendable {
     public let saver: Bool?
     public let lastSeenAt: Int?
     public let build: BuildFacts?
+    public let features: [String]?
 
-    public init(environmentId: String, name: String, platform: String, link: Link, since: Int, screen: ScreenState, power: PowerState, saver: Bool? = nil, lastSeenAt: Int?, build: BuildFacts?) {
+    public init(environmentId: String, name: String, platform: String, link: Link, since: Int, screen: ScreenState, power: PowerState, saver: Bool? = nil, lastSeenAt: Int?, build: BuildFacts?, features: [String]? = nil) {
         self.environmentId = environmentId
         self.name = name
         self.platform = platform
@@ -4831,10 +4899,11 @@ public struct HostPresence: Codable, Hashable, Sendable {
         self.saver = saver
         self.lastSeenAt = lastSeenAt
         self.build = build
+        self.features = features
     }
 
     private enum CodingKeys: String, CodingKey {
-        case environmentId, name, platform, link, since, screen, power, saver, lastSeenAt, build
+        case environmentId, name, platform, link, since, screen, power, saver, lastSeenAt, build, features
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -4849,6 +4918,7 @@ public struct HostPresence: Codable, Hashable, Sendable {
         try container.encodeIfPresent(saver, forKey: .saver)
         try container.encode(lastSeenAt, forKey: .lastSeenAt)
         try container.encode(build, forKey: .build)
+        try container.encodeIfPresent(features, forKey: .features)
     }
 }
 
@@ -6220,11 +6290,14 @@ public struct Look: Codable, Hashable, Sendable {
     public let thumb: String?
     public let width: Int?
     public let height: Int?
+    public let page: String?
+    public let pageHeight: Int?
     public let url: String?
     public let branch: String?
+    public let rev: String?
     public let at: Int
 
-    public init(id: String, round: Int, title: String, note: String, picture: String? = nil, thumb: String? = nil, width: Int? = nil, height: Int? = nil, url: String? = nil, branch: String? = nil, at: Int) {
+    public init(id: String, round: Int, title: String, note: String, picture: String? = nil, thumb: String? = nil, width: Int? = nil, height: Int? = nil, page: String? = nil, pageHeight: Int? = nil, url: String? = nil, branch: String? = nil, rev: String? = nil, at: Int) {
         self.id = id
         self.round = round
         self.title = title
@@ -6233,21 +6306,51 @@ public struct Look: Codable, Hashable, Sendable {
         self.thumb = thumb
         self.width = width
         self.height = height
+        self.page = page
+        self.pageHeight = pageHeight
         self.url = url
         self.branch = branch
+        self.rev = rev
         self.at = at
     }
 }
 
 public struct LookPick: Codable, Hashable, Sendable {
+    public enum By: RawRepresentable, Codable, Hashable, Sendable {
+        case him
+        case thread
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "him": self = .him
+            case "thread": self = .thread
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .him: "him"
+            case .thread: "thread"
+            case .unknown(let value): value
+            }
+        }
+    }
+
     public let lookId: String
     public let threadId: String
     public let at: Int
+    public let rev: String?
+    public let by: By?
 
-    public init(lookId: String, threadId: String, at: Int) {
+    public init(lookId: String, threadId: String, at: Int, rev: String? = nil, by: By? = nil) {
         self.lookId = lookId
         self.threadId = threadId
         self.at = at
+        self.rev = rev
+        self.by = by
     }
 }
 
@@ -6268,16 +6371,18 @@ public struct LookNote: Codable, Hashable, Sendable {
     public let lookId: String
     public let text: String
     public let point: LookPoint?
+    public let rev: String?
     public let size: String?
     public let theme: String?
     public let at: Int
     public let sentAt: Int?
 
-    public init(id: String, lookId: String, text: String, point: LookPoint? = nil, size: String? = nil, theme: String? = nil, at: Int, sentAt: Int? = nil) {
+    public init(id: String, lookId: String, text: String, point: LookPoint? = nil, rev: String? = nil, size: String? = nil, theme: String? = nil, at: Int, sentAt: Int? = nil) {
         self.id = id
         self.lookId = lookId
         self.text = text
         self.point = point
+        self.rev = rev
         self.size = size
         self.theme = theme
         self.at = at
@@ -6598,8 +6703,10 @@ public struct AwayState: Codable, Hashable, Sendable {
     public let workAt: Double?
     public let at: Double
     public let by: String
+    public let codeBy: String?
+    public let workBy: String?
 
-    public init(enabled: Bool, code: Bool? = nil, work: Bool? = nil, codeAt: Double? = nil, workAt: Double? = nil, at: Double, by: String) {
+    public init(enabled: Bool, code: Bool? = nil, work: Bool? = nil, codeAt: Double? = nil, workAt: Double? = nil, at: Double, by: String, codeBy: String? = nil, workBy: String? = nil) {
         self.enabled = enabled
         self.code = code
         self.work = work
@@ -6607,6 +6714,8 @@ public struct AwayState: Codable, Hashable, Sendable {
         self.workAt = workAt
         self.at = at
         self.by = by
+        self.codeBy = codeBy
+        self.workBy = workBy
     }
 }
 

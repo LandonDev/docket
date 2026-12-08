@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import TempCodeContract
 
@@ -9,6 +10,9 @@ import TempCodeContract
 ///   and the mark is taken then (`drawn`). Whatever the host's mark does after that, the board draws from the one
 ///   taken: what was new when he arrived stays new until he leaves for `SeenRules.visitGapMs` or presses Mark seen.
 ///   A key that may only read takes the split as any other and moves nothing.
+/// - A visit's mark comes from a board read answered in that visit. One that begins on the mark held from before
+///   (the app kept in memory for hours while he read the board on the desktop) takes the host's newer marks as they
+///   come, and holds still from the moment the board's read answers (`read`).
 /// - An update is seen when it was before him, and only then: its own row on screen for `SeenRules.dwellMs` during
 ///   a visit, with him active inside `SeenRules.activeMs` (`SeenDwell`). The host is told that update's time
 ///   (`also`), so one he did not reach stays unseen whatever was seen above it.
@@ -76,6 +80,10 @@ public final class SeenVisit {
     }
 
     private var taken: FeedSeen?
+    /// The mark taken came from what was held, not from a read answered in this visit: the host's next mark replaces it.
+    @ObservationIgnored private var provisional = false
+    /// No board read has answered since the last visit ended.
+    @ObservationIgnored private var owed = true
     /// Bumped when the host's mark moves between visits, so a view drawing it redraws.
     private var hostMoves = 0
     @ObservationIgnored private let deps: Deps
@@ -131,6 +139,7 @@ public final class SeenVisit {
             if taken != nil, let leftAt, now - leftAt <= SeenRules.visitGapMs { return false }
             shownAt.removeAll()
             take(deps.host())
+            provisional = owed
             return true
         }
         if since == nil { return false }
@@ -138,7 +147,16 @@ public final class SeenVisit {
         if active { looked() }
         since = nil
         leftAt = now
+        owed = true
         return false
+    }
+
+    /// The board's read answered: the host's mark now is the one this visit draws from, and it holds still.
+    public func read() {
+        owed = false
+        guard provisional else { return }
+        provisional = false
+        take(deps.host())
     }
 
     /// He has looked at the board: the host hears when, and its mark stays where it is. A glance tells nothing.
@@ -151,7 +169,7 @@ public final class SeenVisit {
     /// The host's mark moved or first arrived: a visit that began before it knew takes it now.
     public func hostMoved() {
         let host = deps.host()
-        if since != nil, taken == nil {
+        if since != nil, taken == nil || provisional {
             take(host)
         } else if taken == nil {
             hostMoves &+= 1
@@ -204,6 +222,7 @@ public final class SeenVisit {
     public func markSeen(_ newest: Int) async throws {
         let seen = try await deps.mark(max(newest, deps.host()?.at ?? 0), [])
         shownAt.removeAll()
+        provisional = false
         take(seen)
     }
 }
@@ -352,6 +371,38 @@ extension SeenRules {
         guard height > 0, windowBottom > windowTop else { return false }
         let shown = min(bottom, windowBottom) - max(top, windowTop + covered)
         return shown >= height * readableShare
+    }
+
+    /// Where the rule is on screen, as the views that draw it report it. A rule drawn anew (thread lines turned on lay
+    /// the account out again) can report its new place before the view it replaces says it has gone: the old view's
+    /// going takes nothing from the new one. Views are told apart by a number each keeps for its life.
+    public struct RuleSight: Equatable, Sendable {
+        public private(set) var frame: CGRect?
+        private var view: Int?
+
+        public init() {}
+
+        /// A view's report: its place, or nil as it goes. True when the place drawn from changed.
+        @discardableResult
+        public mutating func report(_ view: Int, _ frame: CGRect?) -> Bool {
+            if frame == nil, self.view != view { return false }
+            let was = self.frame
+            self.view = frame == nil ? nil : view
+            self.frame = frame
+            return was != frame
+        }
+    }
+
+    /// How much of the rule's top must be in view for it to count as on screen: its words' line.
+    public static let ruleLine = 24.0
+
+    /// Whether the rule under the unseen updates is on screen in the board's pane: its words' line (its first
+    /// `ruleLine` points) lies inside the pane's visible area, below the pinned heading. Not the dwell's test, which
+    /// asks four fifths of a row: the rule's presses and the space under them may stand at the pane's very foot, and
+    /// the head's shortcut to it is for a rule he cannot see, not for one whose foot is cut.
+    public static func visible(top: Double, bottom: Double, windowTop: Double, windowBottom: Double, covered: Double) -> Bool {
+        guard bottom > top, windowBottom > windowTop else { return false }
+        return top >= windowTop + covered && top + min(ruleLine, bottom - top) <= windowBottom
     }
 }
 

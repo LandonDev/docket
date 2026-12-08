@@ -14,7 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@renderer/components/ui
 import { cn } from "@renderer/lib/cn";
 import { Bot, Clock, Eye, Globe, Laptop, Layers, Square, SquareMousePointer, Terminal, Workflow } from "../../chrome/icons";
 import { usePaneVisible } from "../../hooks/paneVisibility";
-import { activityPick, leadRow, pickedRow, rowFact, rowStale, sourceOf, stopActivity, useActivity, useActivityPick, type ActivityKind, type ActivityRow, type RowFact } from "../../lib/activity";
+import { activityPick, leadRow, pickedRow, rowFact, rowStale, sourceOf, stopActivity, useActivity, useActivityPick, useLogFallback, type ActivityKind, type ActivityRow, type RowFact } from "../../lib/activity";
 import { devPane } from "../../lib/devPane";
 import { taskLog } from "../../lib/tcserver/commands";
 import type { SessionMeta } from "../../lib/tcserver/types";
@@ -73,13 +73,6 @@ const FACT_TONE: Record<RowFact["tone"], string> = {
   warning: "text-warning",
   danger: "text-destructive",
 };
-
-/** A map with one key gone. */
-function without<T>(map: Record<string, T>, key: string): Record<string, T> {
-  const next = { ...map };
-  delete next[key];
-  return next;
-}
 
 /** The output console: xterm, in the terminal's chunk, loaded when a row with output is first shown. */
 const RunConsole = terminalChunk.surface("RunConsole", <SurfaceSkeleton kind="terminal" label="Loading the output" />);
@@ -140,11 +133,6 @@ export const ActivityRows = memo(function ActivityRows({
   // row changes, a command moving to the background or ending.
   const [sources, setSources] = useState<Record<string, number>>({});
   const itemOf = (row: ActivityRow): string => row.callId ?? row.taskId ?? row.key;
-  // The host read an item's own output in place of the log asked for: "Output" is shown for it, apart from the
-  // reader's own pick, and only until the host's word on what opens first moves again (the log is back, or gone
-  // for good), when the automatic choice is the host's once more.
-  const [fell, setFell] = useState<Record<string, number>>({});
-
   const lead = leadRow(rows, meta.busyWith?.item);
   // What the reader was shown stays when it ends: its row is then the ended one of the same item, and the output
   // they were reading does not give way to another row's because the command finished. It gives way when the
@@ -164,14 +152,19 @@ export const ActivityRows = memo(function ActivityRows({
     else if (row.open === "dev") devPane.open(row.devKey);
   };
 
-  const fellAt = chosen ? fell[itemOf(chosen)] : undefined;
-  const fellNow = !!chosen && fellAt !== undefined && fellAt === (chosen.opens ?? 0);
-  if (chosen && fellAt !== undefined && !fellNow) {
-    // The host's word moved: the fallback is spent, whatever it says next.
-    const item = itemOf(chosen);
-    setFell((prev) => without(prev, item));
-  }
-  const picks = chosen ? sourceOf(chosen, sources[itemOf(chosen)] ?? (fellNow ? (chosen.sources?.length ?? 1) - 1 : undefined)) : null;
+  // The place meant (his pick, else the host's), and whether "Output" stands in for it: the host read the item's own
+  // output in place of that log, and until it is back his pick stays his (lib/activity.ts `useLogFallback`).
+  const meant = chosen ? sourceOf(chosen, sources[itemOf(chosen)]) : null;
+  const { standIn, fall, clear } = useLogFallback({
+    sessionId: threadId,
+    taskId: chosen?.taskId,
+    item: chosen ? itemOf(chosen) : null,
+    opens: chosen ? chosen.opens ?? 0 : null,
+    index: meant && !meant.own ? meant.index : undefined,
+    active: shown,
+    read: readLog,
+  });
+  const picks = chosen && meant ? (standIn ? sourceOf(chosen, (chosen.sources?.length ?? 1) - 1) : meant) : null;
   const fact = chosen ? rowFact(chosen, now) : null;
   const several = !!chosen?.sources && chosen.sources.length > 1;
   // Alone, the item has no row. Its Stop stands on the output's own row. Its one fact shows only when the output
@@ -187,14 +180,9 @@ export const ActivityRows = memo(function ActivityRows({
         source={{ sessionId: threadId, taskId: chosen.taskId, ...(picks.own ? {} : { source: picks.index }), command: chosen.detail ?? null }}
         active={shown}
         read={readLog}
-        // The host read its own output in place of the log asked for: that is the place shown as chosen.
-        onOwn={() => {
-          const item = itemOf(chosen);
-          const at = chosen.opens ?? 0;
-          // The reader's own pick of that log gives way too: it cannot be read.
-          setSources((prev) => (prev[item] === undefined ? prev : without(prev, item)));
-          setFell((prev) => (prev[item] === at ? prev : { ...prev, [item]: at }));
-        }}
+        // The host read its own output in place of the log asked for: "Output" stands in for that log, shown as
+        // chosen, and the reader's own pick stays his.
+        onOwn={fall}
         trailing={alone ? <StopButton row={chosen} held={held} /> : null}
         lead={
           alone && !several ? (
@@ -210,6 +198,8 @@ export const ActivityRows = memo(function ActivityRows({
                 if (to === undefined) return;
                 const item = itemOf(chosen);
                 setSources((prev) => ({ ...prev, [item]: Number(to) }));
+                // A press is his fresh word: the place he pressed is read again, whatever fell before.
+                clear();
               }}
               className="-ms-1.5 w-auto min-w-0"
             >

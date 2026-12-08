@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import Testing
 import TempCodeContract
@@ -50,6 +51,8 @@ private final class World {
             whole: { [unowned self] _ in isWhole },
             now: { [unowned self] in now }
         ))
+        // The board's read has answered before the first visit.
+        visit.read()
     }
 
     private func take(_ at: Int, _ also: [Int]) -> FeedSeen {
@@ -64,6 +67,8 @@ private final class World {
     func pass(_ ms: Int) { now += ms }
     func post(_ at: Int...) { updates += at }
     func whole(_ next: Bool) { isWhole = next }
+    /// The client holds a new mark, with no push told yet.
+    func setHost(_ seen: FeedSeen) { host = seen }
     func hostSays(_ seen: FeedSeen) {
         host = seen
         visit.hostMoved()
@@ -169,6 +174,86 @@ private final class Flag: @unchecked Sendable { var hit = false }
         late.hostSays(FeedSeen(at: 400, lookedAt: 400))
         #expect(late.visit.drawn?.at == 300)
         #expect(late.draws == 1)
+    }
+
+    @Test("a visit that begins on a mark held from before takes the host's newer answer, and holds still once the board's read answers")
+    func staleHeld() {
+        w.visit.attend(true)
+        w.visit.attend(false)
+        w.pass(gap + 1)
+        // He read the board on the desktop since; the phone still holds the mark of its last read.
+        #expect(w.visit.attend(true) == true)
+        #expect(w.visit.drawn?.at == 100)
+        // The board's read answers with the host's newer mark: the visit takes it.
+        w.hostSays(FeedSeen(at: 500, lookedAt: 500))
+        #expect(w.visit.drawn == FeedSeen(at: 500, lookedAt: 500))
+        w.visit.read()
+        // From then on the split holds still.
+        w.hostSays(FeedSeen(at: 600, lookedAt: 600))
+        #expect(w.visit.drawn?.at == 500)
+    }
+
+    @Test("a board read answered after the visit began takes the host's mark even when no push told of it; one answered before holds the split")
+    func readLocks() {
+        w.visit.attend(true)
+        w.visit.attend(false)
+        w.pass(gap + 1)
+        w.visit.attend(true)
+        // The read's answer reached the client before its push did: the read alone takes it.
+        w.setHost(FeedSeen(at: 400, lookedAt: 400))
+        w.visit.read()
+        #expect(w.visit.drawn?.at == 400)
+        w.visit.attend(false)
+        w.pass(gap + 1)
+        // The read answered while the board was coming back, before the visit began: the mark it took holds.
+        w.visit.read()
+        w.visit.attend(true)
+        w.hostSays(FeedSeen(at: 600, lookedAt: 600))
+        #expect(w.visit.drawn?.at == 400)
+    }
+
+    @Test("the rule is on screen while its words' line is in the pane, its presses at the foot or not")
+    func ruleVisible() {
+        // A rule 60 pt tall whose foot runs 30 pt past the pane's visible foot: on screen (the dwell's test says no).
+        #expect(SeenRules.visible(top: 950, bottom: 1_010, windowTop: 100, windowBottom: 980, covered: 32))
+        #expect(!SeenRules.readable(top: 950, bottom: 1_010, windowTop: 100, windowBottom: 980, covered: 32))
+        // Its words below the foot, or under the pinned heading: not on screen.
+        #expect(!SeenRules.visible(top: 970, bottom: 1_030, windowTop: 100, windowBottom: 980, covered: 32))
+        #expect(!SeenRules.visible(top: 110, bottom: 170, windowTop: 100, windowBottom: 980, covered: 32))
+        #expect(SeenRules.visible(top: 132, bottom: 192, windowTop: 100, windowBottom: 980, covered: 32))
+    }
+
+    @Test("the iPad's rule with thread lines on, at the pane's foot, is on screen: judged against the pane's own foot")
+    func ruleAtPaneFoot() {
+        // pad/night-lines: the rule's words at about 982 pt of a 1,032 pt window, the list from 245 pt, nothing over
+        // the board's foot. Judged to the pane's own foot, it is on screen; judged to the window's safe foot, which
+        // holds the floating tab bar's inset (about 86 pt), it was not, and the head kept Show unseen beside it.
+        #expect(SeenRules.visible(top: 968, bottom: 1_000, windowTop: 245, windowBottom: 1_032, covered: 32))
+        #expect(!SeenRules.visible(top: 968, bottom: 1_000, windowTop: 245, windowBottom: 1_032 - 86, covered: 32))
+    }
+
+    @Test("the iPad's probe (rule 966-1010, window 256-1012, foot 894, cover 48): judged to the list's own foot, on screen")
+    func ruleAtListFoot() {
+        // The pager's foot (894) ends above the bottom bar's inset; the board's list runs on to 1,012 with nothing over it.
+        #expect(!SeenRules.visible(top: 966, bottom: 1_010, windowTop: 256, windowBottom: min(1_012, 894), covered: 48))
+        #expect(SeenRules.visible(top: 966, bottom: 1_010, windowTop: 256, windowBottom: min(1_012, .greatestFiniteMagnitude), covered: 48))
+    }
+
+    @Test("a rule drawn anew keeps its place when the view it replaced says it has gone")
+    func ruleRedrawn() {
+        var sight = SeenRules.RuleSight()
+        let first = sight.report(1, CGRect(x: 0, y: 900, width: 400, height: 40))
+        #expect(first)
+        // Thread lines turned on: the new view reports first, then the old one goes.
+        let moved = sight.report(2, CGRect(x: 0, y: 968, width: 400, height: 32))
+        #expect(moved)
+        let oldGone = sight.report(1, nil)
+        #expect(!oldGone)
+        #expect(sight.frame == CGRect(x: 0, y: 968, width: 400, height: 32))
+        // Its own going clears it.
+        let ownGone = sight.report(2, nil)
+        #expect(ownGone)
+        #expect(sight.frame == nil)
     }
 
     @Test("five listed rows shown over four older unseen ones tell the five one by one, and the mark stays")

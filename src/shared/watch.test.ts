@@ -141,13 +141,19 @@ describe('busyLine', () => {
     expect(busyLine(bg({ tasks }))).toEqual({ line: 'Running the commit-tier gate and 2 more', since: 3, item: 'Run the commit-tier gate' })
   })
 
+  it('never leads with Watching: a model\'s "Watch" label reads as a follow or a wait', () => {
+    expect(busyLine(bg({ tasks: [run('Watch the build log', 1)] })).line).toBe('Following the build log')
+    expect(busyLine(bg({ tasks: [run('Watch for the deploy to finish', 1)] })).line).toBe('Waiting for the deploy to finish')
+    expect(busyLine(bg({ tasks: [run('Watching CI', 1)] })).line).toBe('Following CI')
+  })
+
   it('leads with the item that went quiet or never started, with its times', () => {
     const quiet = run('Run the build', 2, { life: { lastOutputAt: 60, quietSince: 60 } })
     expect(busyLine(bg({ tasks: [run('Run the gate', 1), quiet], agents: ['a'] }))).toEqual({ line: 'Running the build and 2 more', since: 2, item: 'Run the build', quietSince: 60, lastOutputAt: 60 })
     const never = run('Run the build', 2, { life: { quietSince: 2 } })
     expect(busyLine(bg({ tasks: [never] }))).toEqual({ line: 'Running the build', since: 2, item: 'Run the build', quietSince: 2, neverPrinted: true })
     const unstarted = run("Read the run's final reply", 2, { life: { notStarted: true } })
-    expect(busyLine(bg({ tasks: [unstarted] }))).toEqual({ line: "Not started Read the run's final reply", since: 2, item: "Read the run's final reply", notStarted: true })
+    expect(busyLine(bg({ tasks: [unstarted] }))).toEqual({ line: "Not started: read the run's final reply", since: 2, item: "Read the run's final reply", notStarted: true })
   })
 
   it('names the first subagent by title and counts the others', () => {

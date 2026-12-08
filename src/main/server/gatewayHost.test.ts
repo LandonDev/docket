@@ -12,7 +12,9 @@ import { holdStdin } from './drivers/claudeWarm'
 import type { ControlPlane, ResponseInfo, ScopedRequest } from './gatewayCore'
 import { PortControl, runGatewayChild } from './gatewayChild'
 import { GatewayHost, type GatewayChildLink, ROUTED_SERVICES } from './gatewayHost'
-import type { AccountsState, MainCall, OutMark, Wire, WireMessage } from './gatewayWire'
+import type { AccountsState, HeldThread, MainCall, OutMark, Wire, WireMessage } from './gatewayWire'
+import type { ServiceView } from 'aliax-core'
+import { AccountsService } from './accounts'
 import { makeCertificate, readTlsDir, type TlsMaterial } from './tls'
 
 /** A Node MessagePort as a Wire: the message arrives as itself (Electron's carries `{ data }`). */
@@ -96,6 +98,10 @@ let upstream: Server
 let upstreamOrigin = ''
 const seen: { path: string; auth: string }[] = []
 const dead = new Set<string>()
+/** Bearers the fake refuses with a real 5-hour limit (429 with Anthropic's unified headers). */
+const limited = new Set<string>()
+/** How far off the reset those 429s name, in seconds. */
+let limitResetS = 3600
 let slow: { started: () => void } | null = null
 
 let home = ''
@@ -105,6 +111,16 @@ beforeAll(async () => {
     const auth = req.headers.authorization ?? ''
     seen.push({ path: req.url ?? '', auth })
     req.resume()
+    if (limited.has(auth)) {
+      res.writeHead(429, {
+        'content-type': 'application/json',
+        'anthropic-ratelimit-unified-status': 'rejected',
+        'anthropic-ratelimit-unified-representative-claim': 'five_hour',
+        'anthropic-ratelimit-unified-reset': String(Math.floor(Date.now() / 1000) + limitResetS)
+      })
+      res.end('{"type":"error","error":{"type":"rate_limit_error","message":"limit"}}')
+      return
+    }
     if (dead.has(auth)) {
       res.writeHead(401, { 'content-type': 'application/json' })
       res.end('{"error":{"type":"authentication_error"}}')
@@ -137,6 +153,8 @@ afterEach(async () => {
   hosts = []
   seen.length = 0
   dead.clear()
+  limited.clear()
+  limitResetS = 3600
   slow = null
 })
 
@@ -238,6 +256,314 @@ describe('GatewayHost with its own process', () => {
     dead.clear()
     expect((await post(`${base}/~t=T3;a=A/v1/messages`)).status).toBe(200)
     expect(t.asked.filter((a) => a === 'claude:A').length).toBe(asksBefore + 1)
+  })
+
+  it('asks main about every request of a thread a resume holds, spends from the account main names, and stops asking once the hold ends (R5-O3)', async () => {
+    const t = testControl({ marks: [] })
+    let held: HeldThread[] = []
+    const control: ControlPlane = {
+      ...t.control,
+      substitute: async (info) => {
+        t.substitutes.push(info)
+        return held.some((h) => h.thread === info.thread) ? 'B' : null
+      }
+    }
+    const host = await startHost({ control, spawnChild: realChildren().spawn, outMarks: () => [], heldThreads: () => held })
+    const base = host.url('claude')!
+    held = [{ thread: 'T7', account: 'B', serviceId: 'claude-code' }]
+    host.holdsChanged()
+    await vi.waitFor(async () => {
+      seen.length = 0
+      expect((await post(`${base}/~t=T7;a=A/v1/messages`)).status).toBe(200)
+      expect(seen.at(-1)?.auth).toBe('Bearer TOK-B')
+    })
+    expect(t.substitutes.at(-1)).toMatchObject({ thread: 'T7', account: 'A' })
+    // A thread nobody holds is not asked about.
+    const asks = t.substitutes.length
+    expect((await post(`${base}/~t=T8;a=A/v1/messages`)).status).toBe(200)
+    expect(seen.at(-1)?.auth).toBe('Bearer TOK-A')
+    expect(t.substitutes).toHaveLength(asks)
+    // The hold ends: the held thread spends from its own account again, unasked.
+    held = []
+    host.holdsChanged()
+    await vi.waitFor(async () => {
+      expect((await post(`${base}/~t=T7;a=A/v1/messages`)).status).toBe(200)
+      expect(seen.at(-1)?.auth).toBe('Bearer TOK-A')
+    })
+    const settled = t.substitutes.length
+    expect((await post(`${base}/~t=T7;a=A/v1/messages`)).status).toBe(200)
+    expect(t.substitutes).toHaveLength(settled)
+  })
+
+  it('a hold taken while an accounts update reads the profiles survives that update: the next request goes to the held account (R6-S2)', async () => {
+    const t = testControl({ marks: [] })
+    let held: HeldThread[] = []
+    let release: () => void = () => {}
+    let gate: Promise<void> | null = null
+    const control: ControlPlane = {
+      ...t.control,
+      profilesKnown: async (serviceId) => {
+        if (gate) await gate
+        return t.control.profilesKnown(serviceId)
+      },
+      substitute: async (info) => (held.some((h) => h.thread === info.thread) ? 'B' : null)
+    }
+    const host = await startHost({ control, spawnChild: realChildren().spawn, outMarks: () => [], heldThreads: () => held })
+    const base = host.url('claude')!
+    // An accounts update starts, and its profile read is held open.
+    gate = new Promise<void>((r) => (release = r))
+    host.accountsChanged()
+    const flushed = host.flushAccountsChanged()
+    // A resume takes a hold meanwhile, and the child hears it.
+    held = [{ thread: 'T5', account: 'B', serviceId: 'claude-code' }]
+    host.holdsChanged()
+    // The read finishes, and the update goes out after the hold.
+    release()
+    gate = null
+    await flushed
+    expect((await post(`${base}/~t=T5;a=A/v1/messages`)).status).toBe(200)
+    expect(seen.at(-1)?.auth).toBe('Bearer TOK-B')
+  })
+
+  it('a hold taken while a new child is told what to serve is in what it is told, before it serves (R6-S2)', async () => {
+    const t = testControl({ marks: [] })
+    let held: HeldThread[] = []
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    let first = true
+    const control: ControlPlane = {
+      ...t.control,
+      profilesKnown: async (serviceId) => {
+        if (first) {
+          first = false
+          await gate
+        }
+        return t.control.profilesKnown(serviceId)
+      },
+      substitute: async (info) => (held.some((h) => h.thread === info.thread) ? 'B' : null)
+    }
+    const starting = startHost({ control, spawnChild: realChildren().spawn, outMarks: () => [], heldThreads: () => held })
+    await new Promise((r) => setTimeout(r, 20))
+    held = [{ thread: 'T6', account: 'B', serviceId: 'claude-code' }]
+    release()
+    const host = await starting
+    expect((await post(`${host.url('claude')}/~t=T6;a=A/v1/messages`)).status).toBe(200)
+    expect(seen.at(-1)?.auth).toBe('Bearer TOK-B')
+  })
+
+  it('a held account refused with a real limit replays on the pick, and the row stays on the account that pays after the hold ends (R6-S3)', async () => {
+    const t = testControl({ marks: [] })
+    let held: HeldThread[] = [{ thread: 'T44', account: 'B', serviceId: 'claude-code' }]
+    const rows: string[] = []
+    const picks: string[] = []
+    const control: ControlPlane = {
+      ...t.control,
+      profilesKnown: async (serviceId: ServiceId) => (serviceId === 'claude-code' ? ['A', 'B', 'C'] : ['C']),
+      // The pin, A, is spent for the week.
+      usageReport: async (serviceId: ServiceId, name: string) =>
+        serviceId === 'claude-code' && name === 'A' ? { profileName: 'A', windows: [{ label: 'Weekly', usedPercent: 100, resetsAt: Date.now() + 5 * 86_400_000 }] } : undefined,
+      substitute: async (info) => (held.some((h) => h.thread === info.thread) ? 'B' : null),
+      // Main's pick for the held account's refusal: the hold ends, and C has room.
+      pickNext: async (info) => {
+        picks.push(info.account)
+        held = []
+        return 'C'
+      },
+      onRouted: (info) => void rows.push(info.account)
+    }
+    const host = await startHost({ control, spawnChild: realChildren().spawn, outMarks: () => [], heldThreads: () => held })
+    const url = `${host.url('claude')}/~t=T44;a=A;pin=1/v1/messages`
+    limited.add('Bearer TOK-B')
+    // The resumed turn's request goes to B, which is full: the same bytes replay on C.
+    const first = await post(url)
+    expect(first.status).toBe(200)
+    await first.text()
+    expect(picks).toEqual(['B'])
+    expect(seen.map((s) => s.auth)).toEqual(['Bearer TOK-B', 'Bearer TOK-C'])
+    await vi.waitFor(() => expect(rows.at(-1)).toBe('C'))
+    // The next request, the hold over: the pin is still spent, C pays, and the row says C.
+    const second = await post(url)
+    expect(second.status).toBe(200)
+    await second.text()
+    expect(seen.at(-1)?.auth).toBe('Bearer TOK-C')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(rows.at(-1)).toBe('C')
+  })
+
+  it('a hold on the very account the gateway already routes the thread to wins over an open pin in the URL (R7-S1)', async () => {
+    // Main's account service, as the app's own: B has room on file; A is the thread's pin.
+    const svc = new AccountsService({
+      vaultPresent: () => true,
+      locked: () => false,
+      owner: () => 'temp-code',
+      now: () => Date.now(),
+      listServices: async () => [{ id: 'claude-code', profiles: ['A', 'B'].map((name, i) => ({ name, createdAt: i, active: i === 0 })) }] as ServiceView[],
+      pinned: () => null,
+      usage: async () => [{ profileName: 'B', windows: [{ label: '5h', usedPercent: 10 }, { label: 'Weekly', usedPercent: 10 }] }],
+      usageOf: async () => null,
+      markStale: () => {},
+      load: () => ({})
+    })
+    await svc.list()
+    const t = testControl({ marks: [] })
+    const control: ControlPlane = {
+      ...t.control,
+      substitute: async (info) => svc.substitute(info.serviceId, info.account, info.model, info.thread),
+      // The pin's refusal: the usual pick names B, and the gateway keeps B as the thread's route.
+      pickNext: async () => 'B'
+    }
+    const host = await startHost({ control, spawnChild: realChildren().spawn, outMarks: () => [], heldThreads: () => svc.heldThreads() })
+    svc.onHeld(() => host.holdsChanged())
+    const url = `${host.url('claude')}/~t=T71;a=A;pin=1/v1/messages`
+    // A refuses with a limit whose reset is a second off; the request replays on B, now the thread's saved route.
+    limitResetS = 1
+    limited.add('Bearer TOK-A')
+    const first = await post(url)
+    expect(first.status).toBe(200)
+    await first.text()
+    expect(seen.map((s) => s.auth)).toEqual(['Bearer TOK-A', 'Bearer TOK-B'])
+    // The thread stops later; the host reads B and holds it. A's reset passes on the gateway's clock, unread.
+    svc.holdRoute('T71', { account: 'B', serviceId: 'claude-code' })
+    limited.clear()
+    await new Promise((r) => setTimeout(r, 1_300))
+    seen.length = 0
+    const next = await post(url)
+    expect(next.status).toBe(200)
+    await next.text()
+    expect(seen.map((s) => s.auth)).toEqual(['Bearer TOK-B'])
+    svc.stop()
+  })
+
+  it('the first answer after the gateway\'s process restarts tells the row its account, though the URL names it (R7-S3)', async () => {
+    const t = testControl({ marks: [] })
+    let held: HeldThread[] = [{ thread: 'T72', account: 'B', serviceId: 'claude-code' }]
+    const rows: string[] = []
+    const control: ControlPlane = {
+      ...t.control,
+      substitute: async (info) => (held.some((h) => h.thread === info.thread) ? 'B' : null),
+      onRouted: (info) => void rows.push(info.account)
+    }
+    const children = realChildren()
+    const host = await startHost({ control, spawnChild: children.spawn, outMarks: () => [], heldThreads: () => held })
+    const url = () => `${host.url('claude')}/~t=T72;a=A;pin=1/v1/messages`
+    // The resumed turn goes out on B; the row says B.
+    await (await post(url())).text()
+    await vi.waitFor(() => expect(rows.at(-1)).toBe('B'))
+    // The turn settles, the hold ends, and the gateway's process restarts while the thread is idle.
+    held = []
+    host.holdsChanged()
+    children.live[0].kill()
+    await vi.waitFor(() => expect(host.status().process.restarts).toBe(1))
+    // The next turn's request goes to A, the URL's own: the row is told so.
+    await vi.waitFor(async () => {
+      seen.length = 0
+      const res = await post(url())
+      await res.text()
+      expect(seen.at(-1)?.auth).toBe('Bearer TOK-A')
+    })
+    await vi.waitFor(() => expect(rows.at(-1)).toBe('A'))
+  })
+
+  it('a replay that ends on a 401 never names the account that did not answer (R7-S3)', async () => {
+    const t = testControl({ marks: [] })
+    const rows: string[] = []
+    const control: ControlPlane = {
+      ...t.control,
+      profilesKnown: async (serviceId: ServiceId) => (serviceId === 'claude-code' ? ['A', 'B', 'C'] : ['C']),
+      pickNext: async () => 'C',
+      onRouted: (info) => void rows.push(info.account)
+    }
+    const host = await startHost({ control, spawnChild: realChildren().spawn, outMarks: () => [] })
+    limited.add('Bearer TOK-B')
+    dead.add('Bearer TOK-C')
+    const res = await post(`${host.url('claude')}/~t=T73;a=B/v1/messages`)
+    expect(res.status).toBe(401)
+    await res.text()
+    expect(seen.map((s) => s.auth)).toEqual(['Bearer TOK-B', 'Bearer TOK-C'])
+    await new Promise((r) => setTimeout(r, 50))
+    expect(rows).not.toContain('C')
+  })
+
+  it('the held account main names takes the first request though the child\'s older copy says it is full; a real 429 then fails over as usual (R8-S1)', async () => {
+    const t = testControl({ marks: [] })
+    let held: HeldThread[] = [{ thread: 'T81', account: 'B', serviceId: 'claude-code' }]
+    const picks: string[] = []
+    const control: ControlPlane = {
+      ...t.control,
+      profilesKnown: async (serviceId: ServiceId) => (serviceId === 'claude-code' ? ['A', 'B', 'C'] : ['C']),
+      // The child's copy still has B full: the read that found room has not reached it.
+      usageReport: async (serviceId: ServiceId, name: string) =>
+        serviceId === 'claude-code' && name === 'B' ? { profileName: 'B', windows: [{ label: '5h', usedPercent: 100, resetsAt: Date.now() + 3_600_000 }] } : undefined,
+      substitute: async (info) => (held.some((h) => h.thread === info.thread) ? 'B' : null),
+      pickNext: async (info) => {
+        picks.push(info.account)
+        held = []
+        return 'C'
+      }
+    }
+    const host = await startHost({ control, spawnChild: realChildren().spawn, outMarks: () => [], heldThreads: () => held })
+    const url = `${host.url('claude')}/~t=T81;a=A;pin=1/v1/messages`
+    const first = await post(url)
+    expect(first.status).toBe(200)
+    await first.text()
+    expect(seen.map((s) => s.auth)).toEqual(['Bearer TOK-B'])
+    expect(picks).toEqual([])
+    // B, really full now, refuses: the usual pick replays the request on C.
+    limited.add('Bearer TOK-B')
+    seen.length = 0
+    const second = await post(url)
+    expect(second.status).toBe(200)
+    await second.text()
+    expect(seen.map((s) => s.auth)).toEqual(['Bearer TOK-B', 'Bearer TOK-C'])
+    expect(picks).toEqual(['B'])
+  })
+
+  it('a held account the harness took the nudge on takes the first request, though another thread\'s cooldown on it is filed before main answers (R9-S2)', async () => {
+    const room = [{ label: '5h', usedPercent: 10 }, { label: 'Weekly', usedPercent: 10 }]
+    let reportB: { label: string; usedPercent: number; resetsAt?: number }[] = room
+    const svc = new AccountsService({
+      vaultPresent: () => true,
+      locked: () => false,
+      owner: () => 'temp-code',
+      now: () => Date.now(),
+      listServices: async () => [{ id: 'claude-code', profiles: ['A', 'B'].map((name, i) => ({ name, createdAt: i, active: i === 0 })) }] as ServiceView[],
+      pinned: () => null,
+      usage: async () => [{ profileName: 'B', windows: reportB }],
+      usageOf: async () => null,
+      markStale: () => {},
+      load: () => ({})
+    })
+    await svc.list()
+    const t = testControl({ marks: [] })
+    let answer: () => void = () => {}
+    const asked = new Promise<void>((r) => (answer = r))
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    const control: ControlPlane = {
+      ...t.control,
+      // Main answers only once the gate opens: the request waits for it.
+      substitute: async (info) => {
+        answer()
+        await gate
+        return svc.substitute(info.serviceId, info.account, info.model, info.thread)
+      }
+    }
+    const host = await startHost({ control, spawnChild: realChildren().spawn, outMarks: () => [], heldThreads: () => svc.heldThreads() })
+    svc.onHeld(() => host.holdsChanged())
+    // The resume holds B, and the harness takes the nudge.
+    svc.holdRoute('T91', { account: 'B', serviceId: 'claude-code' })
+    svc.freezeHold('T91')
+    const first = post(`${host.url('claude')}/~t=T91;a=A;pin=1/v1/messages`)
+    await asked
+    // Another thread's 429 files B's cooldown before main answers the resumed turn's first request.
+    reportB = [{ label: '5h', usedPercent: 100, resetsAt: Date.now() + 3_600_000 }]
+    await svc.rebuildNow()
+    release()
+    const res = await first
+    expect(res.status).toBe(200)
+    await res.text()
+    expect(seen.map((s) => s.auth)).toEqual(['Bearer TOK-B'])
+    svc.stop()
   })
 
   it("an adopted warm process's requests carry the thread's scope once the child acknowledged", async () => {

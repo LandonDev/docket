@@ -71,13 +71,20 @@ const requests: { env: string; method: string; params: unknown }[] = [];
 let answers: Record<string, unknown> = {};
 
 /** A computer as a page sees it: its own link, answering from `answers`; `may` false for anything but reading. */
+/** Whoever waits for a computer's link to open again: a test opens it by calling them. */
+const openers = new Set<() => void>();
+
 function hostOf(env: string, name: string, admin = true): Host {
   const request = <T,>(method: string, params: unknown = {}): Promise<T> => {
     requests.push({ env, method, params });
     const answer = answers[`${env}:${method}`] ?? answers[method];
     return answer === undefined ? Promise.reject(new Error(`no ${method}`)) : Promise.resolve((typeof answer === "function" ? answer(params) : answer) as T);
   };
-  const link = { environmentId: env, connected: true, onOpen: () => () => {}, onPush: () => () => {}, request } as unknown as Link;
+  const onOpen = (listener: () => void): (() => void) => {
+    openers.add(listener);
+    return () => openers.delete(listener);
+  };
+  const link = { environmentId: env, connected: true, onOpen, onPush: () => () => {}, request } as unknown as Link;
   return {
     environmentId: env,
     link,
@@ -94,6 +101,7 @@ const flush = async (): Promise<void> => {
 
 afterEach(() => {
   cleanup();
+  openers.clear();
   requests.length = 0;
   confirms.length = 0;
   opened.length = 0;
@@ -320,6 +328,97 @@ describe("His own MCP servers", () => {
     expect(requests.filter((r) => r.method === "userServers.set").map((r) => (r.params as { rule: unknown }).rule)).toEqual([["w1"], ["w1", "w2"]]);
     expect(container.querySelector("[data-user-server=convex] button")?.textContent).toBe("2 workspaces");
     for (const answer of waiting) answer();
+    await flush();
+    expect(container.querySelector("[data-user-server=convex] button")?.textContent).toBe("2 workspaces");
+  });
+
+  it("keeps a first tick the computer confirmed when the second fails, and reads the computer again after a write whose answer was lost (C R5-S4)", async () => {
+    const waiting: ((ok: boolean) => void)[] = [];
+    let stored: "all" | string[] = [];
+    answers = {
+      "userServers.get": () => servers(stored),
+      "userServers.set": (params: { rule: "all" | string[] }) =>
+        new Promise((done, fail) =>
+          waiting.push((ok) => {
+            // The computer takes the write either way; only the answer is lost.
+            stored = params.rule;
+            if (ok) done(servers(params.rule));
+            else fail(new Error("The link to The box dropped"));
+          }),
+        ),
+    };
+    const { container } = render(<UserServers host={hostOf("env_box", "The box")} rows="pc" />);
+    await flush();
+    fireEvent.click(container.querySelector("[data-user-server=convex] button")!);
+    await flush();
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Docket" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "LifeOS" }));
+    await flush();
+    const reads = requests.filter((r) => r.method === "userServers.get").length;
+    waiting[0](true);
+    waiting[1](false);
+    await flush();
+    // Read again: the box holds the second write, so the row says so, not the rule from before either tick.
+    expect(requests.filter((r) => r.method === "userServers.get").length).toBe(reads + 1);
+    expect(container.querySelector("[data-user-server=convex] button")?.textContent).toBe("2 workspaces");
+  });
+
+  it("keeps reading the computer after a lost write until a read answers, across a second drop (C R6-S3)", async () => {
+    let stored: "all" | string[] = [];
+    let readsFail = 0;
+    answers = {
+      "userServers.get": () => (readsFail-- > 0 ? Promise.reject(new Error("The link to The box dropped")) : servers(stored)),
+      "userServers.set": (params: { rule: "all" | string[] }) => {
+        stored = params.rule;
+        return Promise.reject(new Error("The link to The box dropped"));
+      },
+    };
+    const { container } = render(<UserServers host={hostOf("env_box", "The box")} rows="pc" />);
+    await flush();
+    // The first read after the lost write fails too.
+    readsFail = 1;
+    fireEvent.click(container.querySelector("[data-user-server=convex] button")!);
+    await flush();
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Docket" }));
+    await flush();
+    expect(container.querySelector("[data-user-server=convex] button")?.textContent).toBe("Off");
+    // The link opens again: the computer is read again and the row says what it holds.
+    for (const open of [...openers]) open();
+    await flush();
+    expect(container.querySelector("[data-user-server=convex] button")?.textContent).toBe("Docket");
+  });
+
+  it("a first tick's answer does not end the doubt a lost second write began: only a read after it does (C R7-S2)", async () => {
+    const waiting: ((ok: boolean) => void)[] = [];
+    let stored: "all" | string[] = [];
+    let readsFail = 0;
+    answers = {
+      "userServers.get": () => (readsFail-- > 0 ? Promise.reject(new Error("The link to The box dropped")) : servers(stored)),
+      "userServers.set": (params: { rule: "all" | string[] }) =>
+        new Promise((done, fail) =>
+          waiting.push((ok) => {
+            stored = params.rule;
+            if (ok) done(servers(params.rule));
+            else fail(new Error("The link to The box dropped"));
+          }),
+        ),
+    };
+    const { container } = render(<UserServers host={hostOf("env_box", "The box")} rows="pc" />);
+    await flush();
+    fireEvent.click(container.querySelector("[data-user-server=convex] button")!);
+    await flush();
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Docket" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "LifeOS" }));
+    await flush();
+    // The first write's answer lands; the second write's answer is lost, and so is the read that follows it.
+    waiting[0](true);
+    await flush();
+    readsFail = 1;
+    waiting[1](false);
+    await flush();
+    expect(container.querySelector("[data-user-server=convex] button")?.textContent).toBe("Docket");
+    // The link opens again: the doubt still stands, so the computer is read and the row says what it holds.
+    for (const open of [...openers]) open();
     await flush();
     expect(container.querySelector("[data-user-server=convex] button")?.textContent).toBe("2 workspaces");
   });

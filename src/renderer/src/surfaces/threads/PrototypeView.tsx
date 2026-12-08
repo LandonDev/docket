@@ -111,11 +111,11 @@ export function PrototypeView(props: ThreadViewProps) {
   const build = (look: Look): void => {
     if (building) return;
     setBuilding(look.id);
-    void buildLook(environmentId, session.id, look.id)
+    void buildLook(environmentId, session.id, look)
       .catch((err: unknown) => actionFailed("start the build", look.title, err))
       .finally(() => setBuilding(null));
   };
-  const actions: LookActions = { environmentId, building, picks: doc?.picks ?? NO_PICKS, mayBuild, held, onBuild: build, onOpenBuild: onOpenSession };
+  const actions: LookActions = { environmentId, sessionId: session.id, building, picks: doc?.picks ?? NO_PICKS, mayBuild, held, onBuild: build, onOpenBuild: onOpenSession };
   const target: NotesTarget = { environmentId, sessionId: session.id, may: mayNote, held };
 
   const unsent = unsentNotes(doc).length;
@@ -179,9 +179,10 @@ export function PrototypeView(props: ThreadViewProps) {
         </Tip>
       ) : null}
       {looks.length > 1 ? (
-        <Toggle size="sm" aria-label="Compare" className="px-2" pressed={comparing} onPressedChange={toggleCompare}>
+        // In a narrow header the toggle is its glyph alone (its name stays its label), so the title keeps its words.
+        <Toggle size="sm" aria-label="Compare" className="px-2 @max-[30rem]/header:px-1.5" pressed={comparing} onPressedChange={toggleCompare}>
           <Columns2 />
-          Compare
+          <span className="@max-[30rem]/header:hidden">Compare</span>
         </Toggle>
       ) : null}
     </>

@@ -23,6 +23,9 @@ private func fact(_ text: String, warn: Bool) -> RunWords.LineFact { RunWords.Li
         #expect(RunWords.lineFact(busy(lastOutputAt: 0, count: Count(done: 79, total: 94)), now: 6 * min) == fact("last output 6m ago", warn: false))
         #expect(RunWords.lineFact(busy(), now: 5 * min) == nil)
         #expect(RunWords.lineFact(nil, now: 5 * min) == nil)
+        // A host not heard: nothing, neither a quiet that would count up nor a last output that would age.
+        #expect(RunWords.lineFact(busy(quietSince: 0, lastOutputAt: 0), now: 40 * min, heard: false) == nil)
+        #expect(RunWords.lineFact(busy(lastOutputAt: 1_000), now: 3_000, heard: false) == nil)
     }
 
     @Test("says in amber that it has gone quiet, and a wait by the file it watches") func quiet() {
@@ -77,6 +80,7 @@ private func fact(_ text: String, warn: Bool) -> RunWords.LineFact { RunWords.Li
         #expect(lead("Waiting on Review the payment flow") == ["Waiting on", "Review the payment flow"])
         #expect(lead("Waiting for test.log") == ["Waiting", "for test.log"])
         #expect(lead("Landing, behind 2 in the queue") == ["Landing", "behind 2 in the queue"])
+        #expect(lead("Not started: read the run's final reply") == ["Not started:", "read the run's final reply"])
         #expect(lead("Not started Read the run's final reply") == ["Not started", "Read the run's final reply"])
     }
 

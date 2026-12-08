@@ -1,5 +1,5 @@
 import { altOnly, modKey } from '../lib/keys'
-import { isCompactCommand } from '@shared/compactCommand'
+import { isCompactCommand, isQueuedCommand } from '@shared/compactCommand'
 import { composerOnScreen } from '../lib/shownSubagent'
 import { registry } from '../lib/connection'
 import { environmentOfCwd, hostOfCwd } from '../lib/tcserver/projects'
@@ -79,8 +79,9 @@ import { openBesidePicker } from '../lib/besidePort'
 import { Button } from '../components/ui/button'
 import { Collapsible, CollapsibleContent } from '../components/ui/collapsible'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/ui/tooltip'
-import { X } from './icons'
+import { FolderPlus, X } from './icons'
 import { COMPACTABLE_HARNESSES, COMPACTING_HARNESSES, decideComposerAction, type ComposerIntent } from '../lib/composerAction'
+import { hasPendingQuestion } from '../lib/threadStripModel'
 import {
   ComposerInput,
   NO_TOKENS,
@@ -218,6 +219,7 @@ const DRAFT_SAVE_DELAY_MS = 300
 
 const metaEnvironment = (meta: SessionMeta): string => meta.environmentId
 const metaProvider = (meta: SessionMeta): string => meta.provider
+const metaWaiting = (meta: SessionMeta): boolean => meta.status === 'waiting'
 
 export function Composer({
   enabled = true,
@@ -294,7 +296,7 @@ export function Composer({
   /** A /compact waits in the thread's queue (Compact, then send): mid-turn the next message waits behind it too. */
   const compactQueued = useSyncExternalStore(
     (l: () => void) => sessionStore.onQueueChange(l),
-    () => (sessionId ? sessionStore.queueOf(sessionId).some((m) => isCompactCommand(m.text)) : false)
+    () => (sessionId ? sessionStore.queueOf(sessionId).some(isQueuedCommand) : false)
   )
   const [attachments, setAttachments] = useState<Attachment[]>([])
   /** Files on their way to the thread's host (lib/attachmentUpload.ts), by attachment id. */
@@ -319,12 +321,20 @@ export function Composer({
   // A chip alone is a message: Send is live with nothing typed.
   const chips = useSyncExternalStore(chipPort.subscribe, () => (sessionId ? (chipPort.get()?.count(sessionId) ?? 0) : 0))
   const sendable = hasValue || chips > 0
+  // The turn waits on a question card of his, the newest or one under an answered one: his words answer it,
+  // whichever key (sessions.ts answerByMessage); a send that switches harness or model never does.
+  const waiting = useSessionMetaValue(sessionId, metaWaiting) === true
+  const answering = useSyncExternalStore(sessionStore.subscribe, () => {
+    const session = waiting && sessionId ? sessionStore.get(sessionId) : undefined
+    return !!session && !session.pendingSwitch && hasPendingQuestion(session.blocks)
+  })
   const intent = decideComposerAction({
     busy,
     paused,
     hasText: sendable,
     invert: false,
     command: commandTyped || compactQueued,
+    answering,
     midTurnDefault
   })
   // The `/` or `@` token under the caret; Escape parks its key in
@@ -914,6 +924,7 @@ export function Composer({
       hasText: true,
       invert,
       command: isCompactCommand(text) || compactQueued,
+      answering,
       // /compact typed and ⌥⏎ is the command once, never twice.
       compactFirst: compactFirst && canCompactFirst && !isCompactCommand(text),
       midTurnDefault
@@ -1045,7 +1056,7 @@ export function Composer({
                     return true
                   }
                 : () => {
-                    const item = sessionStore.queueOf(sessionId).find((m) => isCompactCommand(m.text))
+                    const item = sessionStore.queueOf(sessionId).find(isQueuedCommand)
                     if (item) void queueRemove(sessionId, item.id).catch((err) => console.warn('[compact]', err))
                     return true
                   }
@@ -1448,11 +1459,19 @@ export function DraftRow({
   onDraftTitleChange?: (title: string) => void
   onClose: () => void
 }) {
+  // New master from this… with a new folder: the host makes it at the first send (masterSuccessor.ts), so the row names
+  // it, still, where the folder and the branch would be picked; a pick there would act on the old checkout.
+  const newFolder = useSyncExternalStore(sessionStore.subscribe, () => (sessionId ? (sessionStore.get(sessionId)?.draftSuccessor?.folder ?? null) : null))
   return (
     <Collapsible open={draft}>
       <CollapsibleContent>
         <div data-composer-draft-row className="group/draft-row @container/draft-row flex h-7 min-w-0 items-center gap-1 px-1.5 pt-1 text-xs text-muted-foreground">
-          {hideProjectPicker || work ? null : (
+          {hideProjectPicker || work ? null : newFolder ? (
+            <span data-successor-folder className="flex h-6 min-w-0 items-center gap-1 px-2">
+              <FolderPlus className="size-3.5 shrink-0" />
+              <span className="truncate">{newFolder}</span>
+            </span>
+          ) : (
             <CwdPicker
               cwd={cwd}
               recents={recents}
@@ -1465,7 +1484,7 @@ export function DraftRow({
             />
           )}
           {sessionId && enabled ? <DraftHostPicker sessionId={sessionId} onClose={onClose} /> : null}
-          {work ? null : <BranchPicker cwd={cwd} branch={branch} enabled={enabled && !busy} needsRepo={needsBranch(threadType)} onChange={onBranchChange} onClose={onClose} />}
+          {work || newFolder ? null : <BranchPicker cwd={cwd} branch={branch} enabled={enabled && !busy} needsRepo={needsBranch(threadType)} onChange={onBranchChange} onClose={onClose} />}
           {!threadType || !onThreadTypeChange ? null : !work && master !== undefined && onMasterChange ? (
             <DraftType sessionId={sessionId} threadType={threadType} master={master} onThreadTypeChange={onThreadTypeChange} onMasterChange={onMasterChange} onClose={onClose} />
           ) : (

@@ -56,7 +56,7 @@ import { taskFoldKey, taskFoldOpen } from "./master/taskFold";
 import { reaches } from "./master/timelineModel";
 import { useTimeline } from "./master/useTimeline";
 import { modelMarkName, modelMarkTip } from "./ModelMark";
-import { addMenuItems, adoptCandidates, batchThreadId, boardMenuItems, doneRows, pairedProjectIds, pausableRows, pausedRows, selectionMenuItems, selectionPick, type ArchiveWhich } from "./master/boardActions";
+import { addMenuItems, adoptCandidates, batchThreadId, boardMenuItems, doneRows, names, openableIds, pairedProjectIds, pausableRows, pausedRows, selectionMenuItems, selectionPick, type ArchiveWhich } from "./master/boardActions";
 import { ChildPane } from "./master/ChildPane";
 import { MasterRow, type RowMenu, type SelectedAs } from "./master/MasterRow";
 import { pastMenuRows } from "./master/pastTimes";
@@ -94,7 +94,7 @@ import type { ThreadViewProps } from "./ThreadView";
 import { useChatFold } from "../../lib/chatFold";
 import { ChunkBoundary } from "../../lib/lazyChunk";
 import { tagRendererError } from "../../lib/rendererErrors";
-import { blockedReason } from "@shared/batchWords";
+import { blockedReason, opensMaster } from "@shared/batchWords";
 import { nameInLine } from "../../lib/hostWords";
 
 /**
@@ -240,7 +240,9 @@ const LiveLimitRow = memo(function LiveLimitRow({ limit, presses, hostOf, times 
   // of them up the press is held and says whose link it waits for; the other press is not. A row with no stamp
   // keeps Resume. `hostOf` is new when a link opens, drops or changes its key, which reads all of this again.
   const fixes = useMemo((): LimitFix[] => {
-    if (!limit.targets) return resume ? [{ label: limit.ids.length > 1 ? "Resume all" : "Resume", run: () => resume(limit), held: away ? `${away.name} is offline` : own }] : [];
+    // A row with no stamp offers Resume only where session.resume moves every thread (stopped or paused): an errored
+    // one would spin and stay put, and its own menu has Continue (R1-S11).
+    if (!limit.targets) return resume && limit.resumable ? [{ label: (limit.resumeIds ?? limit.ids).length > 1 ? "Resume all" : "Resume", run: () => resume(limit), held: away ? `${away.name} is offline` : own }] : [];
     const heldAt = (environmentId: string): string | null => {
       const host = hostOf(environmentId);
       return host ? (host.offline ? `${host.name} is offline` : null) : presses.held;
@@ -905,7 +907,7 @@ function MasterBoardView(props: ThreadViewProps) {
   const toPause = pausableRows(rows);
   const paused = pausedRows(rows);
   // The host's own rule, so the count and what leaves agree.
-  const done = doneRows(rows, view);
+  const done = doneRows(rows, view, hostId);
   const workspaces = useWorkspaces();
   const projects = useProjects();
   const paired = useMemo(() => (meta ? pairedProjectIds(meta, workspaces, projects) : new Set<string>()), [meta, workspaces, projects]);
@@ -991,7 +993,7 @@ function MasterBoardView(props: ThreadViewProps) {
       const { meta, judged, ruled } = limitStopOf(r, stored.get(r.id) ?? null);
       const plan = r.planId ? sessionStore.metaOf(r.planId) : null;
       if (judged) stopped.push(judged);
-      return { id: r.id, title: plan?.title || meta?.title || "", model: meta ? modelMarkName(meta.provider, meta.model) : "", environmentId: r.environmentId, ruled, ...(r.at ? { since: r.at } : {}), ...(r.until ? { until: r.until } : {}) };
+      return { id: r.id, title: plan?.title || meta?.title || "", model: meta ? modelMarkName(meta.provider, meta.model) : "", environmentId: r.environmentId, ruled, ...(meta ? { status: meta.status, treeHasPaused: !!meta.treeHasPaused } : {}), ...(r.at ? { since: r.at } : {}), ...(r.until ? { until: r.until } : {}) };
     });
     return limitRowsOf(limitLinesOf(stopped, (at) => resetClock(at, now), now), held);
   }, [heldRows, heldMetas, limitClock]);
@@ -1003,7 +1005,8 @@ function MasterBoardView(props: ThreadViewProps) {
   // When the batch is done and what has not started: the rows under Waiting and the word over the clock columns.
   const batchEta = useBatchEta(batch);
   // The batch lists a landing by the thread's id on its own host, and as `<env>:<session>` for one on another.
-  const isLanded = useCallback((row: Pick<BoardRowRef, "id" | "environmentId">) => landed.has(row.id) || landed.has(`${row.environmentId}:${row.id}`), [landed]);
+  // By the id here, this window's slot, or the host's own id for this machine, which the batch names it by (R1-S6).
+  const isLanded = useCallback((row: Pick<BoardRowRef, "id" | "environmentId">) => [...landed].some((id) => names(id, row, hostId)), [landed]);
   // The times that have passed with no new one, as a word that changes only when one more does: the list is laid
   // out again then (a heading may lose its "Done by"), and a timer set for the next of them asks again.
   const gone = useSyncExternalStore(digests.subscribe, () => expiryOf(layout.rows, (id) => digests.get(id).eta, batchEta?.coming, Date.now()));
@@ -1063,7 +1066,7 @@ function MasterBoardView(props: ThreadViewProps) {
   const blocked = view.blocked;
   const blockedOf = useCallback(
     (row: BoardRowRef): string | null => {
-      if (!blocked || (blocked.sessionId !== row.id && blocked.sessionId !== `${row.environmentId}:${row.id}`)) return null;
+      if (!blocked || !names(blocked.sessionId, row, hostId)) return null;
       return blockedReason(blocked.why, blocked.environmentId ? hostInLine(blocked.environmentId) : null);
     },
     [blocked, hostInLine],
@@ -1318,7 +1321,15 @@ function MasterBoardView(props: ThreadViewProps) {
       rerun: maySend
         ? (stepId) => {
             const name = liveSteps(batch.get()).find((step) => step.id === stepId)?.name ?? "failed";
-            return commands.queueAdd(masterId, runAgainWords(name), [], {}, true).catch((err: unknown) => actionFailed("ask for it again", batchTitle, err));
+            // His message lands in the chat, which opens where it was folded, so the press is seen to have gone (R1-O4).
+            // An order, never an answer: refused while the master waits on a question, and the chat opens either way.
+            return commands.queueOrder(masterId, runAgainWords(name)).then(
+              () => setChatOpen(true),
+              (err: unknown) => {
+                if (opensMaster(err)) setChatOpen(true);
+                actionFailed("ask for it again", batchTitle, err);
+              },
+            );
           }
         : undefined,
       dismiss: mayClearNeed ? (id) => void ask("batch.clearNeed", { id }).catch((err: unknown) => actionFailed("dismiss it", batchTitle, err)) : undefined,
@@ -1331,21 +1342,47 @@ function MasterBoardView(props: ThreadViewProps) {
       resume: async (limit) => {
         // Asked again at the press, in the one pass that sends: a thread the store has moved since the row drew, or a
         // key that changed, sends nothing.
-        const what = limit.ids.length > 1 ? `resume ${String(limit.ids.length)} threads` : "resume it";
+        // Its stopped threads alone: a tree he paused is his tree Resume's.
+        const ids = limit.resumeIds ?? limit.ids;
+        const what = ids.length > 1 ? `resume ${String(ids.length)} threads` : "resume it";
         const moved = limit.threads.some((t) => limitHostOf(t.id) !== t.environmentId);
         if (moved || !limit.threads.every((t) => linkMay(t.environmentId, "session.resume"))) {
           actionFailed(what, limit.title, new Error(moved ? "a thread moved to another host; try again" : "this computer's key may no longer resume there"));
           return;
         }
-        const results = await Promise.allSettled(limit.ids.map((id) => commands.resume(id)));
+        const results = await Promise.allSettled(ids.map((id) => commands.resume(id)));
         const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
         if (failed) actionFailed(what, limit.title, failed.reason);
       },
     };
   }, [masterEnv, masterId, batchTitle, hostHeld, mayStopStep, maySend, mayClearNeed, batch, setChatOpen]);
-  const askStatus = useCallback(() => commands.queueAdd(masterId, ASK_STATUS, [], {}, true).catch((err: unknown) => actionFailed("ask for an update", batchTitle, err)), [masterId, batchTitle]);
+  // Every press that only sends the master his message opens the chat where it lands (R1-O4): what the press did is
+  // there to see, and a second press is not sent for want of an answer.
+  // Ask for a status is an order too: never a question card's answer (R4-S1).
+  const askStatus = useCallback(
+    () =>
+      commands.queueOrder(masterId, ASK_STATUS).then(
+        () => setChatOpen(true),
+        (err: unknown) => {
+          if (opensMaster(err)) setChatOpen(true);
+          actionFailed("ask for an update", batchTitle, err);
+        },
+      ),
+    [masterId, batchTitle, setChatOpen],
+  );
   // An order: his message to the master, as if typed (a steer, like Ask). The master acts, and its chat says what it did.
-  const order = useCallback((text: string): Promise<void> => commands.queueAdd(masterId, text, [], {}, true).then(() => undefined), [masterId]);
+  // Never an answer: refused while the master waits on a question, and the chat opens either way so he sees it or the card.
+  const order = useCallback(
+    (text: string): Promise<void> =>
+      commands.queueOrder(masterId, text).then(
+        () => setChatOpen(true),
+        (err: unknown) => {
+          if (opensMaster(err)) setChatOpen(true);
+          throw err;
+        },
+      ),
+    [masterId, setChatOpen],
+  );
   const tell = useCallback((text: string) => order(text).catch((err: unknown) => actionFailed("send it", batchTitle, err)), [order, batchTitle]);
   // A thread as an order names it: the row's title (its plan's, when it is a plan's build) and the id the master's tools take.
   const orderThread = useCallback(
@@ -1440,14 +1477,7 @@ function MasterBoardView(props: ThreadViewProps) {
   };
   // A fact of the timeline opens its thread where a row would, when the board still lists it: by the thread's id on
   // the master's host, or as `<env>:<session>` for one on another. A fact with no row is plain text.
-  const openable = useMemo(() => {
-    const ids = new Map<string, string>();
-    for (const r of layout.rows) {
-      ids.set(r.id, r.id);
-      ids.set(`${r.environmentId}:${r.id}`, r.id);
-    }
-    return ids;
-  }, [layout]);
+  const openable = useMemo(() => openableIds(layout.rows, hostId), [layout]);
   const openableRef = useRef(openable);
   openableRef.current = openable;
   // A thread's line opens the thread at the moment of the line, where it has a row for it (its post, its decision):
@@ -1487,6 +1517,8 @@ function MasterBoardView(props: ThreadViewProps) {
       onEarlier: () => setBoardView({ earlier: !viewRef.current.earlier }),
       onOlder: () => void timelineStore.older(),
       onRetry: () => timelineStore.head(),
+      // Held while the master's host is out of reach, as every other press of the board is (R1-S12).
+      held: hostHeld,
       onMarkSeen: markSeen
         ? (newest) =>
             // The split folding away is the answer to his own press, however late it comes: nothing glides for it.
@@ -1530,7 +1562,7 @@ function MasterBoardView(props: ThreadViewProps) {
       ruleRef: sight.ref,
       };
     },
-    [setBoardView, timelineStore, markSeen, see, watch, sight, openFromTimeline, setChatOpen, masterId, masterHost, batchTitle, canSummarize],
+    [setBoardView, timelineStore, markSeen, see, watch, sight, openFromTimeline, setChatOpen, masterId, masterHost, batchTitle, hostHeld, canSummarize],
   );
   // Something of the master's besides the head's update is unseen: the head offers the way to it while some of it is
   // folded away or still on the host, or its end (the rule) is off screen. The press opens what "N more" folds and
@@ -1653,7 +1685,7 @@ function MasterBoardView(props: ThreadViewProps) {
           count={archiving === "done" ? done.length : layout.rows.length}
           resources={resourcesHeldBy((archiving === "done" ? done : rows).map((r) => r.meta.id))}
           onCancel={() => setArchiving(null)}
-          onConfirm={(removeResources) => archiveBatch(session, rows, archiving, removeResources, batch.get())}
+          onConfirm={(removeResources) => archiveBatch(session, rows, archiving, removeResources, hostId)}
         />
       ) : null}
       {/* The batch's steps: the board shows one only while it runs or once it failed, so the list is edited here. */}

@@ -8,8 +8,9 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ props: null as null | { blocked?: string | null; blockedSaid?: boolean }, work: false }));
 vi.mock("../lib/tcserver/store", () => ({
-  sessionStore: { isDraft: () => false, metaOf: () => null },
+  sessionStore: { isDraft: () => false, metaOf: () => null, subscribe: () => () => {}, get: () => undefined },
   useQueue: () => [],
+  useSessionMetaValue: () => undefined,
   useSessionMetasWhen: () => [],
 }));
 vi.mock("../lib/workRow", async (original) => ({ ...(await original<typeof import("../lib/workRow")>()), useWorkSession: () => h.work }));

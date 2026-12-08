@@ -365,8 +365,8 @@ it.each(['resolve', 'reject'])('a steer that settles by %s after close does not 
   const handle = (registry as unknown as { handles: Map<string, DriverHandle> }).handles.get(id)!
   const sent = deferred<void>()
   vi.spyOn(handle, 'send').mockReturnValueOnce(sent.promise)
-  const internals = registry as unknown as { steerLive: (id: string, text: string) => boolean }
-  expect(internals.steerLive(id, 'more work')).toBe(true)
+  const internals = registry as unknown as { steerLive: (id: string, text: string) => Promise<unknown> | null }
+  expect(internals.steerLive(id, 'more work')).not.toBeNull()
   await registry.close()
   closeDb()
   const read = vi.spyOn(store, 'getSession')
@@ -433,7 +433,7 @@ it('plan settlement callbacks captured before close cannot use the store after c
 })
 
 it.each(['resolve', 'reject'])('startWith avoids its final store read when send ends by %s after close', async (result) => {
-  const sent = deferred<void>()
+  const sent = deferred<'sent'>()
   vi.spyOn(registry, 'send').mockReturnValueOnce(sent.promise)
   const starting = registry.startWith({ cwd: root, provider: 'claude' }, 'Audit the gateway')
   await settle()
@@ -442,7 +442,7 @@ it.each(['resolve', 'reject'])('startWith avoids its final store read when send 
   closeDb()
   const read = vi.spyOn(store, 'getSession')
   const update = vi.spyOn(store, 'updateSession')
-  if (result === 'resolve') sent.resolve()
+  if (result === 'resolve') sent.resolve('sent')
   else sent.reject(new Error('send failed'))
   await expect(starting).rejects.toThrow(result === 'resolve' ? 'stopped while booting' : 'send failed')
   expect(read).not.toHaveBeenCalled()

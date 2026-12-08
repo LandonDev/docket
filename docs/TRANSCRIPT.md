@@ -284,7 +284,9 @@ foreground, the same words the group line uses); the components only draw it.
   recommended, one press for every question he has not answered; once
   answered, one line per question says what was picked (an option without
   its mark), and a set he answered by sending a message
-  into the thread is the one line "Answered in your message"
+  into the thread is the one line "Answered in your message:" and what
+  was asked, each question's header or text ("Answered in your message:
+  File, How?"), since a card answered before it showed was never seen
   (docs/agents/away-from-computer.md "Questions"). It enters once (a fade and a 4px rise,
   never again when the window remounts its row), Next cross-fades the
   questions in place while the card's height glides, and the answer folds

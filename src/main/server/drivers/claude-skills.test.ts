@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { SessionMeta } from '@shared/events'
-import type { DriverHandle } from './types'
+import { SendStoodDown, type DriverCtx, type DriverHandle } from './types'
 
 vi.mock('electron', () => ({ nativeImage: {} }))
 vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => ({
@@ -86,7 +86,7 @@ const result = { type: 'result', subtype: 'success', total_cost_usd: 0, usage: {
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
 
 /** A started handle over a query that spawns once, takes every pushed message, and yields what the test feeds it. */
-async function start(over: Partial<SessionMeta> = {}, reload: () => Promise<unknown> = async () => ({ skills: [] })) {
+async function start(over: Partial<SessionMeta> = {}, reload: () => Promise<unknown> = async () => ({ skills: [] }), extra: Partial<DriverCtx> = {}) {
   const pushed: unknown[] = []
   let feed: (m: SDKMessage) => void = () => {}
   const reloadSkills = vi.fn(reload)
@@ -107,7 +107,7 @@ async function start(over: Partial<SessionMeta> = {}, reload: () => Promise<unkn
     })()
     return Object.assign(stream, { reloadSkills, interrupt: async () => {}, getContextUsage: async () => ({}) }) as unknown as ReturnType<typeof query>
   })
-  const handle = await claudeDriver.start({ session: session(over), emit: () => {}, setNativeId: () => {}, requestApproval: async () => false })
+  const handle = await claudeDriver.start({ session: session(over), emit: () => {}, setNativeId: () => {}, requestApproval: async () => false, ...extra })
   handles.push(handle)
   const options = vi.mocked(query).mock.calls.at(-1)![0].options!
   /** One turn: the send, then its result, so the next send is no steer. */
@@ -220,4 +220,66 @@ it('with no store configured the spawn is today\'s', async () => {
   current = join(root, 'claude', 'global@bbbbbbbbbbbb')
   await turn('one')
   expect(reloadSkills).not.toHaveBeenCalled()
+})
+
+it("a host send stands down at the point of enqueue when his Stop lands while the skills reload (R2-S1)", async () => {
+  let release: () => void = () => {}
+  const { handle, pushed } = await start({ id: 'sk-stop' }, () => new Promise((resolve) => (release = () => resolve({ skills: [] }))))
+  current = join(root, 'claude', 'global@cccccccccccc')
+  let stopped = false
+  const sending = handle.send('<continue-run>go on</continue-run>', undefined, { still: () => !stopped })
+  await tick()
+  // His Stop lands while the driver still prepares the text.
+  stopped = true
+  release()
+  await expect(sending).rejects.toBeInstanceOf(SendStoodDown)
+  await tick()
+  expect(pushed).toEqual([])
+})
+
+it('a host send says running only once its text is in; one that stands down says nothing (R17)', async () => {
+  let release: () => void = () => {}
+  const reloaded = new Promise((resolve) => (release = () => resolve({ skills: [] })))
+  const statuses: string[] = []
+  const { handle, pushed } = await start({ id: 'sk-own' }, () => reloaded, {
+    emit: (e) => void (e.type === 'status' && statuses.push(e.status))
+  })
+  current = join(root, 'claude', 'global@cccccccccccc')
+  let stopped = false
+  const sending = handle.send('<continue-run>go on</continue-run>', undefined, { still: () => !stopped })
+  await tick()
+  // Preparing: nothing said yet.
+  expect(statuses).toEqual([])
+  stopped = true
+  release()
+  await expect(sending).rejects.toBeInstanceOf(SendStoodDown)
+  await tick()
+  expect([pushed, statuses]).toEqual([[], []])
+  // One that goes in says running as its text goes.
+  await handle.send('<continue-run>go on</continue-run>', undefined, { still: () => true })
+  await tick()
+  expect([pushed.length, statuses]).toEqual([1, ['running']])
+})
+
+it('his word while a host send prepares opens its own turn, and the host send standing down leaves it (R17)', async () => {
+  let release: () => void = () => {}
+  const reloaded = new Promise((resolve) => (release = () => resolve({ skills: [] })))
+  const statuses: string[] = []
+  const { handle, pushed } = await start({ id: 'sk-his' }, () => reloaded, {
+    emit: (e) => void (e.type === 'status' && statuses.push(e.status))
+  })
+  current = join(root, 'claude', 'global@cccccccccccc')
+  let stopped = false
+  const sending = handle.send('<continue-run>go on</continue-run>', undefined, { still: () => !stopped })
+  await tick()
+  // His word: a turn of its own, said running at once; it waits for the same reload.
+  const mine = handle.send('my word')
+  await tick()
+  expect(statuses).toEqual(['running'])
+  stopped = true
+  release()
+  await mine
+  await expect(sending).rejects.toBeInstanceOf(SendStoodDown)
+  await tick()
+  expect([pushed.length, statuses]).toEqual([1, ['running']])
 })

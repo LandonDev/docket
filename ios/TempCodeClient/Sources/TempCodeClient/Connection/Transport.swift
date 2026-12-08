@@ -14,6 +14,15 @@ public enum TransportError: Error, Hashable, Sendable {
     /// The calling task was cancelled while the request waited.
     case cancelled
 
+    /// The request may have reached the host and no answer the phone could read came back: the socket closed or the
+    /// call was cancelled while it waited, or the host's yes did not decode. Asking again could do the work twice.
+    public var mayHaveReached: Bool {
+        switch self {
+        case .closed, .cancelled, .decoding: true
+        case .notConnected, .server: false
+        }
+    }
+
     /// `forbidden: <method> needs <capability>`: the key's capabilities say no.
     public var isForbidden: Bool {
         if case .server(_, let message) = self { return message.hasPrefix("forbidden") }

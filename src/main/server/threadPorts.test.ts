@@ -6,6 +6,7 @@ import { childBudget, onBudgetedSpawn } from './spawnBudget'
 import { END_GRACE_MS, LIVE_MS, scanHost, SharedScanner, ThreadPorts, type Scan } from './threadPorts'
 import type { Listener } from './threadPortsParse'
 import { removeResource, type ResourceRunner } from './threadResourcesRemove'
+import { previewCallsOf } from './looks'
 
 const ME = 'env_box000000000000000000'
 const HARNESS = 100
@@ -110,6 +111,45 @@ describe('ThreadPorts', () => {
     await ports.tick()
     const rows = ledger.listAll({ kind: 'port' })
     expect(rows.map((r) => [r.identifier, r.pid, r.callId, r.label])).toEqual([['3000', 300, 'c1', 'bun run serve']])
+  })
+
+  it("marks a port's call sure only where the call's own output named the port; a listener found by the poll is filed under a guess, which is no preview", async () => {
+    // A preview that takes its time to bind, and a build started beside it: the poll finds the listener while the
+    // build is the latest call, and files it there.
+    call('root', 'c-dev', 'bun run dev')
+    call('root', 'c-build', 'bun run build')
+    await flush()
+    spawnServer(5173, 501)
+    now += 2_000
+    await ports.tick()
+    const guessed = ledger.listAll({ kind: 'port' })
+    expect(guessed.map((r) => [r.identifier, r.callId, r.callSure])).toEqual([['5173', 'c-build', undefined]])
+    // So the build is not taken for the preview: it is work.
+    expect(previewCallsOf(guessed)).toEqual(new Set())
+    // A server whose own call's output names it is that call's, surely.
+    call('root', 'c-web', 'bun run web > /tmp/web.log & sleep 2; cat /tmp/web.log')
+    await flush()
+    spawnServer(5180, 502)
+    const named = await ports.settle('root', 'c-web', '  ➜  Local:   http://localhost:5180/\n')
+    expect(named).toMatchObject([{ identifier: '5180', callId: 'c-web', callSure: true }])
+    expect(previewCallsOf(ledger.listAll({ kind: 'port' }))).toEqual(new Set(['c-web']))
+  })
+
+  it("a port filed under a guess takes the call its proof names when that proof comes, on the same port", async () => {
+    // The preview's launcher waits to print the address; the build beside it is the latest call when the poll sees
+    // the listener, so the row is filed under the build, a guess.
+    call('root', 'c-dev', 'bun run dev > /tmp/dev.log & sleep 2; cat /tmp/dev.log')
+    call('root', 'c-build', 'bun run build')
+    await flush()
+    spawnServer(5173, 601)
+    now += 2_000
+    await ports.tick()
+    expect(ledger.listAll({ kind: 'port' }).map((r) => [r.identifier, r.callId, r.callSure])).toEqual([['5173', 'c-build', undefined]])
+    // Then the launcher prints it: the same row is the dev call's, proven, and its preview.
+    await ports.settle('root', 'c-dev', '  ➜  Local:   http://localhost:5173/\n')
+    const rows = ledger.listAll({ kind: 'port' })
+    expect(rows.map((r) => [r.identifier, r.pid, r.callId, r.callSure])).toEqual([['5173', 601, 'c-dev', true]])
+    expect(previewCallsOf(rows)).toEqual(new Set(['c-dev']))
   })
 
   it("never files an announced port whose listener runs under a test run or the gate", async () => {

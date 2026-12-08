@@ -45,6 +45,9 @@ extension EnvironmentClient {
             next.out = answer.out
             next.answered = true
             if next != masters { masters = next }
+            // A step that no longer stands failed lets its Run again receipt go: failing again is a new order. A brief
+            // names only the newest failed step, so with one standing the board, which knows them all, settles.
+            for brief in answer.masters { settleOrders(masterId: brief.id, steps: OrderReceipts.mastersSteps(failedStep: brief.failedStep?.name), reviews: nil) }
             return true
         } catch {
             switch error {
@@ -105,10 +108,14 @@ extension EnvironmentClient {
         masters.seen[masterId, default: .init()].step = MastersPage.stepToken(brief)
     }
 
-    /// Run again on a failed step: the board's own words to the master, then the step's failure is seen.
-    public func runStepAgain(masterId: String, step: String) async throws {
-        _ = try await queue(masterId, text: MasterBoard.runAgainWords(step))
-        sawMasterStep(masterId)
+    /// Run again on a failed step: the board's own words to the master, on the receipt the board reads too (`order`);
+    /// once the host has taken it, the step's failure is seen. A refusal, or no answer, leaves the line. Nil: the
+    /// receipt holds the press and nothing was sent.
+    @discardableResult
+    public func runStepAgain(masterId: String, step: String) async -> OrderReceipts.Answer? {
+        let answer = await order(OrderReceipts.Key(masterId: masterId, ask: .step(step)), text: MasterBoard.runAgainWords(step))
+        if answer == .taken { sawMasterStep(masterId) }
+        return answer
     }
 }
 

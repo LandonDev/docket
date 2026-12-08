@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionMeta } from "./tcserver/types";
 
 const calls: string[] = [];
-const h = vi.hoisted(() => ({ fail: new Set<string>(), queued: new Set<string>() }));
+const h = vi.hoisted(() => ({ fail: new Set<string>(), queued: new Set<string>(), gone: new Set<string>() }));
 vi.mock("./promptPreparation", () => ({ preparePrompt: async (_env: string, text: string) => text }));
 vi.mock("./tcserver/commands", () => ({
   queueAdd: async (id: string, text: string, files: unknown[], settings: object, steer: boolean) => {
@@ -11,14 +11,21 @@ vi.mock("./tcserver/commands", () => ({
     return h.queued.has(id) ? { kind: "queued", item: { id: `q-${id}`, text, ts: 1 } } : { kind: "steered", id: `m-${id}` };
   },
   queueSteer: async (id: string, item: string) => void calls.push(`steer ${id} ${item}`),
+  alsoSendTo: async (id: string, text: string) => {
+    if (h.fail.has(id)) throw new Error("not connected");
+    if (h.gone.has(id)) throw new Error("no longer a master");
+    calls.push(`also ${id} ${JSON.stringify(text)}`);
+    return { kind: h.queued.has(id) ? "queued" : "sent" };
+  },
   sendTo: async (id: string, text: string) => {
     if (h.fail.has(id)) throw new Error("not connected");
     calls.push(`send ${id} ${JSON.stringify(text)}`);
   },
 }));
 
+import { registry } from "./connection";
 import { sessionStore } from "./tcserver/store";
-import { alsoSend, alsoSentWords, otherMasters } from "./alsoSend";
+import { alsoSend, alsoSentWords, NO_LONGER_A_MASTER, otherMasters } from "./alsoSend";
 
 const meta = (id: string, extra: Partial<SessionMeta> = {}): SessionMeta =>
   ({ id, title: id, status: "idle", environmentId: "local", parentId: null, projectId: null, workspaceId: null, archived: false, updatedAt: 1, isMaster: true, ...extra }) as SessionMeta;
@@ -27,6 +34,7 @@ beforeEach(() => {
   calls.length = 0;
   h.fail.clear();
   h.queued.clear();
+  h.gone.clear();
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -47,44 +55,26 @@ describe("otherMasters", () => {
 });
 
 describe("alsoSend", () => {
-  it("to a master between turns it is a turn of its own, with no files and the thread's own settings", async () => {
-    vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => meta(id, { status: id === "a" ? "idle" : "watching" }));
+  beforeEach(() => void vi.spyOn(registry, "statusOf").mockReturnValue({ lastHello: { features: ["alsoSend"] } } as never));
+
+  it("each copy goes by the host's own check, with no files, whatever the thread is doing (R2-S3)", async () => {
+    vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => meta(id, { status: id === "a" ? "idle" : "running" }));
     const out = await alsoSend(["a", "b"], "Status?");
-    expect(calls).toEqual(['send a "Status?"', 'send b "Status?"']);
+    expect(calls).toEqual(['also a "Status?"', 'also b "Status?"']);
     expect(out.sent.map((m) => m.id)).toEqual(["a", "b"]);
     expect(out.held).toEqual([]);
     expect(out.failed).toEqual([]);
   });
 
-  it("a stopped or failed master takes it as a new turn too, never a copy left in its queue", async () => {
-    vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => meta(id, { status: id as SessionMeta["status"] }));
-    const out = await alsoSend(["error", "stopped"], "Continue");
-    expect(calls).toEqual(['send error "Continue"', 'send stopped "Continue"']);
-    expect(out.sent).toHaveLength(2);
+  it("a host that cannot check its destination gets no copy and no other request: it says to update (R2-S3)", async () => {
+    vi.spyOn(registry, "statusOf").mockImplementation((env) => ({ lastHello: { features: env === "env_old" ? ["forward"] : ["alsoSend"] } }) as never);
+    vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => meta(id, { status: "idle", ...(id === "old" ? { environmentId: "env_old" } : {}) }));
+    const out = await alsoSend(["old", "new"], "Status?");
+    expect(calls).toEqual(['also new "Status?"']);
+    expect(out.failed.map((f) => [f.id, f.words])).toEqual([["old", "Couldn't send. Its computer needs an update first."]]);
   });
 
-  it("into an open turn it is a steer of his own; one the host only queued behind an open card is sent on", async () => {
-    vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => meta(id, { status: id === "card" ? "waiting" : "running" }));
-    h.queued.add("card");
-    const out = await alsoSend(["run", "card"], "Finish tonight");
-    expect(calls).toEqual([
-      'add run "Finish tonight" files=0 settings=0 steer=true',
-      'add card "Finish tonight" files=0 settings=0 steer=true',
-      "steer card q-card",
-    ]);
-    expect(out.sent.map((m) => m.id)).toEqual(["run", "card"]);
-  });
-
-  it("a paused master holds its copy in its queue, and the result says held, not sent", async () => {
-    vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => meta(id, { status: "paused" }));
-    h.queued.add("p");
-    const out = await alsoSend(["p"], "Finish tonight");
-    expect(calls).toEqual(['add p "Finish tonight" files=0 settings=0 steer=false']);
-    expect(out.sent).toEqual([]);
-    expect(out.held.map((m) => m.id)).toEqual(["p"]);
-  });
-
-  it("reads the thread again after the prompt is prepared: one that woke is steered, one archived or unpinned gets no copy", async () => {
+  it("reads the thread again after the prompt is prepared: one archived or unpinned since gets no copy", async () => {
     const now = new Map<string, Partial<SessionMeta>>([["woke", { status: "idle" }], ["gone", { status: "idle" }], ["plain", { status: "idle" }]]);
     vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => meta(id, now.get(id)));
     const sent = alsoSend(["woke", "gone", "plain"], "Status?");
@@ -93,7 +83,7 @@ describe("alsoSend", () => {
     now.set("gone", { status: "idle", archived: true });
     now.set("plain", { status: "idle", isMaster: false });
     const out = await sent;
-    expect(calls).toEqual(['add woke "Status?" files=0 settings=0 steer=true']);
+    expect(calls).toEqual(['also woke "Status?"']);
     expect(out.sent.map((m) => m.id)).toEqual(["woke"]);
     expect(out.failed.map((f) => [f.id, f.words])).toEqual([
       ["gone", "Couldn't send. It is no longer a master."],
@@ -118,5 +108,19 @@ describe("alsoSentWords", () => {
     expect(alsoSentWords([{ title: "LifeOS Master" }])).toBe("Also sent to LifeOS Master");
     expect(alsoSentWords([{ title: "LifeOS Master" }, { title: "Unification Master" }])).toBe("Also sent to LifeOS Master and Unification Master");
     expect(alsoSentWords([{ title: "A" }, { title: "B" }, { title: "C" }])).toBe("Also sent to 3 masters");
+  });
+});
+
+describe("alsoSend on a host that judges the copy (R1-S6, R1-S10)", () => {
+  it("each copy is the host's to take: a master it no longer is gets none, one it queued is said to wait", async () => {
+    vi.spyOn(registry, "statusOf").mockReturnValue({ lastHello: { features: ["alsoSend"] } } as never);
+    vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => meta(id, { status: "running" }));
+    h.gone.add("archived elsewhere");
+    h.queued.add("compacting");
+    const out = await alsoSend(["live", "archived elsewhere", "compacting"], "Land it");
+    expect(calls).toEqual(['also live "Land it"', 'also compacting "Land it"']);
+    expect(out.sent.map((m) => m.id)).toEqual(["live"]);
+    expect(out.held.map((m) => m.id)).toEqual(["compacting"]);
+    expect(out.failed).toMatchObject([{ id: "archived elsewhere", words: NO_LONGER_A_MASTER }]);
   });
 });

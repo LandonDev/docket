@@ -79,6 +79,34 @@ public struct BoardLive: Sendable, Equatable {
         }
     }
 
+    /// The rows that change section from `old` to `new`. A list draws such a move as one copy leaving its section and
+    /// another arriving in the next at once, two copies for a moment, one over its new neighbour: a change that holds
+    /// one is drawn in place, with no travel, as under Reduce Motion; rows that stay in their section keep their motion.
+    public static func crossers(old: [Place]?, new: [Place]) -> Set<String> {
+        guard let old else { return [] }
+        let was = Dictionary(old.map { ($0.id, $0.section) }, uniquingKeysWith: { first, _ in first })
+        return Set(new.compactMap { place in was[place.id].flatMap { $0 == place.section ? nil : place.id } })
+    }
+
+    /// Whether two rows that stay in one section change their order from `old` to `new` (a sort by finish, a row that
+    /// moves up). The list draws such a move as the rows sliding through each other, one over the other for part of the
+    /// travel, so the change is drawn in place, as under Reduce Motion. A row that only comes or goes is no reorder.
+    public static func reordered(old: [Place]?, new: [Place]) -> Bool {
+        guard let old else { return false }
+        let now = Dictionary(new.map { ($0.id, $0.section) }, uniquingKeysWith: { first, _ in first })
+        let was = Dictionary(old.map { ($0.id, $0.section) }, uniquingKeysWith: { first, _ in first })
+        let kept = old.filter { now[$0.id] == $0.section }.map(\.id)
+        let still = new.filter { was[$0.id] == $0.section }.map(\.id)
+        return kept != still
+    }
+
+    /// Whether a change is drawn in place, with no travel: a row changes section (`crossers`) or two rows of one section
+    /// change order (`reordered`); either would draw one row over another. Rows that only come or go still travel,
+    /// their neighbours closing or opening the gap.
+    public static func inPlace(old: [Place]?, new: [Place]) -> Bool {
+        !crossers(old: old, new: new).isEmpty || reordered(old: old, new: new)
+    }
+
     /// Whether the list's rows may travel for the change from `old` to `new` (in order): something was drawn
     /// before, a row came, left, or changed its place or its section (a thread that lands moves from Working to
     /// Landed though the list of ids reads the same), and no more than `bulk` rows are new by their ids.

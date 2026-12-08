@@ -10,6 +10,22 @@ import Testing
         #expect(Notes.isEmpty(""))
     }
 
+    @Test func `a master's notes that are only State never open the panel by themselves, in either order of a status post's arrival`() {
+        let old = Notes.apply("", section: "State", content: "Offline writes are nearly done.")
+        let new = Notes.apply("", section: "State", content: "The tests run; the release comes after.")
+        // A cold open with the notes first (no board read yet), the notes ahead of the board's status, or behind it:
+        // the answer depends on the notes alone, so the pane choice never flips for a pass.
+        #expect(!Notes.writtenForPanel(old, master: true))
+        #expect(!Notes.writtenForPanel(new, master: true))
+        #expect(!Notes.writtenForPanel(Notes.apply(old, section: "State", mode: .append, content: "Next: the release."), master: true))
+        // Real notes open it; so do any notes of a thread that is no master.
+        #expect(Notes.writtenForPanel(Notes.apply(old, section: "Decisions", content: "Ship the phone first."), master: true))
+        #expect(Notes.writtenForPanel(old, master: false))
+        #expect(!Notes.writtenForPanel(Notes.empty(), master: true))
+        #expect(Notes.onlyState(old))
+        #expect(!Notes.onlyState(Notes.empty()))
+    }
+
     @Test func `replace swaps one section body and creates a missing heading in its place`() {
         let a = Notes.apply("", section: "state", content: "Done: parser.\nIn flight: tests.")
         #expect(Notes.body(of: a, section: "State") == "Done: parser.\nIn flight: tests.")

@@ -44,6 +44,12 @@ describe("an update", () => {
     expect(row("update").querySelector(".sr-only")?.textContent).toBe("Not seen yet");
   });
 
+  it("an update takes two lines, and a third only in a narrow pane, where a cut sentence could say the opposite (the grounded sweep, over R1-S13)", () => {
+    draw(update(true));
+    const words = row("update").querySelector<HTMLElement>("[class*='line-clamp-2']")!;
+    expect(classes(words).filter((c) => c.includes("line-clamp"))).toEqual(["line-clamp-2", "@max-[32rem]:line-clamp-3"]);
+  });
+
   it("is a stop the keyboard reaches only when sent there: tabIndex -1", () => {
     draw(update(true));
     expect(row("update").tabIndex).toBe(-1);
@@ -273,6 +279,16 @@ describe("the rule", () => {
     expect(words()).toBeNull();
     expect(row("rule").textContent).toBe("Mark seen");
     expect(row("rule").querySelector("[aria-hidden].h-px")).toBeTruthy();
+  });
+
+  it("Mark seen is held while the master's host is out of reach, in the link's words, and a press sends nothing (R1-S12)", () => {
+    const onMarkSeen = vi.fn(() => Promise.resolve());
+    draw(rule(AT), { onMarkSeen, held: "The box is offline" });
+    const button = row("rule").querySelector("[data-mark-seen]") as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.closest("[data-held]")).toBeTruthy();
+    fireEvent.click(button);
+    expect(onMarkSeen).not.toHaveBeenCalled();
   });
 
   it("Mark seen marks up to the newest update and is busy until the host answers", async () => {

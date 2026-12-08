@@ -81,6 +81,24 @@ describe('his own MCP servers', () => {
     expect(codexUserServers('')).toEqual([])
   })
 
+  it('counts a multi-line string mark only in code: a comment or a one-line value holding one opens nothing (C R5-S2)', () => {
+    const toml = [
+      '# Use """ for a long prompt',
+      `model_instructions = "say ''' or \\"\\"\\" plainly"`,
+      '[mcp_servers.convex]',
+      'command = "npx"',
+      '[mcp_servers.heroui]',
+      'command = "npx" # """ here too',
+      'prompt = """',
+      '[mcp_servers.inside]',
+      'command = "no"',
+      '"""',
+      '[mcp_servers.after]',
+      'command = "after-mcp"'
+    ].join('\n')
+    expect(codexUserServers(toml).map((s) => s.name)).toEqual(['convex', 'heroui', 'after'])
+  })
+
   it('tells a file from a name the PATH resolves, and a path that stands on its own from one that hangs on the folder', () => {
     expect(isPathCommand('/Applications/Codex.app/x')).toBe(true)
     expect(isPathCommand('~/bin/x')).toBe(true)

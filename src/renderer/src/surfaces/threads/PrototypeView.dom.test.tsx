@@ -17,6 +17,13 @@ const store: {
   mayNote: boolean;
   held: string | null;
   gone: Set<string>;
+  /** Builds the window no longer holds (deleted), and builds archived since. */
+  buildsGone: Set<string>;
+  buildsArchived: Set<string>;
+  /** Live addresses whose own endpoint main finds gone now. */
+  down: Set<string>;
+  /** The addresses Open live asked main about, in order. */
+  asked: string[];
   catalog: Catalog;
 } = {
   doc: undefined,
@@ -29,8 +36,16 @@ const store: {
   mayNote: true,
   held: null,
   gone: new Set(),
+  buildsGone: new Set(),
+  buildsArchived: new Set(),
+  down: new Set(),
+  asked: [],
   catalog: { workspaces: [], projects: [] },
 };
+vi.mock("../../lib/tcserver/store", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useSessionChrome: (id: string | null | undefined) => (!id || store.buildsGone.has(id) ? undefined : { id, archived: store.buildsArchived.has(id) }),
+}));
 vi.mock("../../lib/looks", () => ({
   useLooks: () => store.doc,
   buildLook: (...args: unknown[]) => store.build(...args),
@@ -38,6 +53,11 @@ vi.mock("../../lib/looks", () => ({
   removeLookNote: (...args: unknown[]) => store.remove(...args),
   sendLookNotes: (...args: unknown[]) => store.send(...args),
   useLookOpenUrl: (url: string | undefined) => (url ? (store.open[url] ?? null) : null),
+  lookReachable: async (url: string) => {
+    store.asked.push(url);
+    return !store.down.has(url);
+  },
+  onLoopback: (url: string) => /^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url),
   useLookImage: (_env: string, path: string | undefined) => (path && !store.gone.has(path) ? { src: `data:${path}`, state: "ready", fail: () => {} } : { src: null, state: "failed", fail: () => {} }),
 }));
 const mayAsked = new Set<string>();
@@ -241,7 +261,7 @@ describe("PrototypeView", () => {
     expect(press.getAttribute("aria-describedby")).toBe("look-title-b");
     expect(document.getElementById("look-title-b")!.textContent).toBe("Feed");
     fireEvent.click(press);
-    expect(store.build).toHaveBeenCalledWith("box", "p1", "b");
+    expect(store.build).toHaveBeenCalledWith("box", "p1", expect.objectContaining({ id: "b" }));
     expect(press.getAttribute("aria-busy")).toBe("true");
     expect((within(tile("a")).getByRole("button", { name: "Build this" }) as HTMLButtonElement).disabled).toBe(true);
     // A second press while it starts starts nothing more.
@@ -292,6 +312,35 @@ describe("PrototypeView", () => {
     fireEvent.click(within(tile("c")).getByRole("button", { name: "Open build" }));
     expect(onOpenSession.mock.calls).toEqual([["build-a"], ["build-c"]]);
     expect(within(tile("b")).getByRole("button", { name: "Build this" })).toBeTruthy();
+  });
+
+  it("Open build follows the build as it stands: a build archived or deleted leaves Build this, and a look pinned again is not the picked one", () => {
+    store.doc = {
+      sessionId: "p1",
+      looks: [look("a", "Head", { rev: "r2" }), look("b", "Feed"), look("c", "Two modes")],
+      picks: [
+        { lookId: "a", threadId: "build-a", at: 2, rev: "r1" },
+        { lookId: "b", threadId: "build-b", at: 3 },
+        { lookId: "c", threadId: "build-c", at: 4 },
+      ],
+    };
+    store.buildsArchived.add("build-b");
+    store.buildsGone.add("build-c");
+    view();
+    // A's pick was of an earlier picture: the one on screen is his to pick.
+    expect(tile("a").getAttribute("data-picked")).toBeNull();
+    expect(within(tile("a")).getByRole("button", { name: "Build this" })).toBeTruthy();
+    // B's build was archived and C's deleted: each offers a fresh build, never a dead link.
+    for (const id of ["b", "c"]) {
+      expect(within(tile(id)).queryByRole("button", { name: "Open build" })).toBeNull();
+      expect(within(tile(id)).getByRole("button", { name: "Build this" })).toBeTruthy();
+    }
+    // His press names the picture he saw.
+    store.build.mockReturnValueOnce(new Promise(() => {}));
+    fireEvent.click(within(tile("a")).getByRole("button", { name: "Build this" }));
+    expect(store.build).toHaveBeenCalledWith("box", "p1", expect.objectContaining({ id: "a", rev: "r2" }));
+    store.buildsArchived.clear();
+    store.buildsGone.clear();
   });
 
   it("a key that may not start a thread sees no Build this; a host out of reach holds it", () => {
@@ -356,12 +405,44 @@ describe("PrototypeView", () => {
     expect(line.className).not.toContain("line-clamp");
   });
 
-  it("Open live opens the address where it runs here, and is held while it does not reach this computer", () => {
+  it("Open live opens the address where it runs here, and is held while it does not reach this computer", async () => {
     store.doc = { sessionId: "p1", looks: THREE, picks: [] };
     store.open = { [LIVE]: "http://localhost:5200/a" };
     view();
     fireEvent.click(within(tile("a")).getByRole("button", { name: "Open Head live" }));
+    await flush();
     expect(opened).toHaveBeenCalledWith("http://localhost:5200/a");
+    // Main is asked about the address this computer opens, not the one pinned on its host.
+    expect(store.asked).toEqual(["http://localhost:5200/a"]);
+    // Its server stopped before the ledger said so: the press finds its endpoint gone, opens nothing, and holds.
+    opened.mockClear();
+    store.down.add("http://localhost:5200/a");
+    vi.useFakeTimers();
+    fireEvent.click(within(tile("a")).getByRole("button", { name: "Open Head live" }));
+    await act(async () => void (await Promise.resolve()));
+    expect(opened).not.toHaveBeenCalled();
+    expect((within(tile("a")).getByRole("button", { name: "Open Head live" }) as HTMLButtonElement).disabled).toBe(true);
+    // A moment later it is his to try again: the server came back on the same address.
+    store.down.clear();
+    await act(async () => void vi.advanceTimersByTime(5_000));
+    vi.useRealTimers();
+    fireEvent.click(within(tile("a")).getByRole("button", { name: "Open Head live" }));
+    await flush();
+    expect(opened).toHaveBeenCalledWith("http://localhost:5200/a");
+    // A public address opens as written, with nothing asked.
+    cleanup();
+    store.asked = [];
+    opened.mockClear();
+    store.doc = { sessionId: "p1", looks: [look("a", "Head", { url: "https://looks.example.com/a" })], picks: [] };
+    store.open = { "https://looks.example.com/a": "https://looks.example.com/a" };
+    view();
+    fireEvent.click(within(tile("a")).getByRole("button", { name: "Open Head live" }));
+    await flush();
+    expect(opened).toHaveBeenCalledWith("https://looks.example.com/a");
+    expect(store.asked).toEqual([]);
+    cleanup();
+    store.doc = { sessionId: "p1", looks: THREE, picks: [] };
+    view();
     // A look with no live address has no such press.
     expect(within(tile("b")).queryByRole("button", { name: "Open Feed live" })).toBeNull();
     cleanup();
@@ -384,8 +465,9 @@ describe("PrototypeView", () => {
     expect(strip.getByRole("button", { name: "A, Head" }).getAttribute("aria-pressed")).toBe("true");
     // The compared wear the selection's edge, the accent.
     expect(strip.getByRole("button", { name: "A, Head" }).className).toContain("data-pressed:outline-accent");
-    // The toggle says what it does in a word.
+    // The toggle says what it does in a word, and is its glyph alone in a narrow header, its name kept as its label.
     expect(toggle.textContent).toBe("Compare");
+    expect(toggle.querySelector("span")!.className).toBe("@max-[30rem]/header:hidden");
     expect(strip.getByRole("button", { name: "C, Two modes" }).getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(strip.getByRole("button", { name: "C, Two modes" }));
     expect(compared()).toEqual(["a", "b", "c"]);
@@ -403,6 +485,45 @@ describe("PrototypeView", () => {
     fireEvent.keyDown(stage, { key: "Escape" });
     expect(document.querySelector("[data-stage]")).toBeNull();
     expect(screen.getByRole("button", { name: "Compare" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("in Compare a caption keeps to its frame's width: a portrait look's Build this sits over its picture, not at its column's end", () => {
+    // The frames as drawn: a landscape look fills its 400px column, a portrait one is 150px wide.
+    const drawn = new Map<string, number>([["a", 400], ["b", 150], ["c", 260]]);
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const id = this.closest("section[data-look]")?.getAttribute("data-look");
+      const w = this.matches("[data-look-place] > :first-child") && id ? (drawn.get(id) ?? 0) : 0;
+      return { width: w, height: 0, top: 0, left: 0, right: w, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    const watched: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly tell: () => void) {
+          watched.push(() => this.tell());
+        }
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    );
+    store.doc = { sessionId: "p1", looks: [look("a", "Head"), look("b", "Phone feed", { width: 390, height: 844 }), look("c", "Two modes")], picks: [] };
+    view();
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Looks to compare" })).getByRole("button", { name: "C, Two modes" }));
+    const caption = (id: string) => document.querySelector<HTMLElement>(`section[data-look="${id}"] [data-compare-caption]`)!;
+    expect(caption("a").style.maxWidth).toBe("400px");
+    // Narrower than a title and its presses need: the caption keeps its floor, and its presses wrap under the title.
+    expect(caption("b").style.maxWidth).toBe("192px");
+    expect(caption("c").style.maxWidth).toBe("260px");
+    // The caption still holds the look's own presses.
+    expect(within(caption("b")).getByRole("button", { name: "Build this" })).toBeTruthy();
+    // The frame grows when the board does: the caption follows it.
+    drawn.set("c", 320);
+    act(() => watched.forEach((tell) => tell()));
+    expect(caption("c").style.maxWidth).toBe("320px");
+    rect.mockRestore();
+    vi.unstubAllGlobals();
   });
 
   it("Compare opened from the grid pairs across rounds and switches off to the grid", () => {
@@ -454,6 +575,25 @@ describe("the stage, one look", () => {
     const notes = cell.querySelector('[data-look-notes="b"]')!;
     expect(caption.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(frame.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("a page cut to what a picture holds says so under its frame; a page drawn whole says nothing", () => {
+    store.doc = { sessionId: "p1", looks: [look("a", "Head"), look("b", "Long page", { page: "/att/b.html", pageHeight: 6212 })], picks: [] };
+    view();
+    putOnStage("Long page");
+    expect(tile("b").querySelector("[data-page-cut]")!.textContent).toBe("Cut at 4,000px of 6,212px");
+    fireEvent.keyDown(document.body, { key: "ArrowLeft" });
+    expect(onStage()).toBe("a");
+    expect(document.querySelector("[data-page-cut]")).toBeNull();
+  });
+
+  it("a cut page that also runs live says how much its picture holds when the page does not load, beside Try again", async () => {
+    store.doc = { sessionId: "p1", looks: [look("b", "Long page", { page: "/att/b.html", pageHeight: 6212, url: LIVE })], picks: [] };
+    store.open = {};
+    view();
+    putOnStage("Long page");
+    await flush();
+    expect(tile("b").querySelector("[data-live-off]")!.textContent).toBe("Not running live here, so this is its picture, cut at 4,000px of 6,212px");
   });
 
   it("← and → step through the looks in the strip's order, newest round first, and stop at the ends", () => {
@@ -869,10 +1009,12 @@ describe("a look running live", () => {
 });
 
 describe("his notes", () => {
+  // The looks as the host has them, each with its revision: a point is a pin only on the picture it was placed on.
+  const PINNED = THREE.map((each) => ({ ...each, rev: "r1" }));
   const NOTES: LookNote[] = [
     note("n1", "b", "Tighter rows"),
-    note("n2", "b", "This gap", { point: { x: 0.5, y: 0.5 }, sentAt: 5 }),
-    note("n3", "b", "The save button", { point: { x: 0.2, y: 0.3, what: 'the button "Save"' }, size: "Phone", theme: "Dark" }),
+    note("n2", "b", "This gap", { point: { x: 0.5, y: 0.5 }, sentAt: 5, rev: "r1" }),
+    note("n3", "b", "The save button", { point: { x: 0.2, y: 0.3, what: 'the button "Save"' }, size: "Phone", theme: "Dark", rev: "r1" }),
     note("n4", "a", "Bigger"),
   ];
   const field = (title: string) => screen.getByRole("textbox", { name: `Note on ${title}` }) as HTMLInputElement;
@@ -960,6 +1102,34 @@ describe("his notes", () => {
     expect(store.note).toHaveBeenCalledWith("box", "p1", "b", { text: "Too much room", point: { x: 0.25, y: 0.25 } });
     await flush();
     expect(document.querySelector("[data-note-pending]")).toBeNull();
+  });
+
+  it("a point placed, then the look pinned again while he writes: the draft keeps its words and its picture, the pin goes, and its line says it is of the earlier picture (I R5-S4)", async () => {
+    store.doc = { sessionId: "p1", looks: PINNED, picks: [] };
+    const { redraw } = view();
+    putOnStage("Feed");
+    fireEvent.click(pointToggle()!);
+    const over = screen.getByRole("button", { name: "Place a note on Feed" });
+    box(over, { left: 100, top: 50, width: 400, height: 200 });
+    press(over, 200, 100);
+    await flush();
+    write("Feed", "Too much room");
+    expect(document.querySelectorAll("[data-note-pin]")).toHaveLength(1);
+    // The thread pins Feed again under its title: a new picture, the same look.
+    const again = PINNED.map((each) => (each.id === "b" ? { ...each, rev: "r2", picture: "/att/b2.png" } : each));
+    store.doc = { sessionId: "p1", looks: again, picks: [] };
+    redraw();
+    expect(field("Feed").value).toBe("Too much room");
+    expect(document.querySelectorAll("[data-note-pin]")).toHaveLength(0);
+    expect(document.querySelector("[data-note-pending]")!.textContent).toBe("Earlier picture, at this point");
+    fireEvent.keyDown(field("Feed"), { key: "Enter" });
+    expect(store.note).toHaveBeenCalledWith("box", "p1", "b", { text: "Too much room", point: { x: 0.25, y: 0.25 }, rev: "r1" });
+    // Kept, it is no pin on the new picture either, and its line says why.
+    store.doc = { sessionId: "p1", looks: again, picks: [], notes: [note("n1", "b", "Too much room", { point: { x: 0.25, y: 0.25 }, rev: "r1" })] };
+    await flush();
+    redraw();
+    expect(document.querySelectorAll("[data-note-pin]")).toHaveLength(0);
+    expect(document.querySelector('[data-note="n1"]')!.textContent).toContain("Earlier picture");
   });
 
   it("a press by key places the point at the middle of the look", async () => {
@@ -1119,7 +1289,7 @@ describe("his notes", () => {
   });
 
   it("lists each note with its number and facts, pins a pointed one only in its own view, and offers Remove on the unsent", () => {
-    store.doc = { sessionId: "p1", looks: THREE, picks: [], notes: NOTES };
+    store.doc = { sessionId: "p1", looks: PINNED, picks: [], notes: NOTES };
     view();
     putOnStage("Feed");
     const rows = [...document.querySelectorAll<HTMLElement>("[data-note]")];
@@ -1138,8 +1308,8 @@ describe("his notes", () => {
   });
 
   it("on a live page a pin stands only at the size and in the theme it was made in", async () => {
-    const pointed = [note("p1", "a", "Here", { point: { x: 0.4, y: 0.4 }, size: "Desktop", theme: "Light" }), note("p2", "a", "On the picture", { point: { x: 0.1, y: 0.1 } })];
-    store.doc = { sessionId: "p1", looks: THREE, picks: [], notes: pointed };
+    const pointed = [note("p1", "a", "Here", { point: { x: 0.4, y: 0.4 }, size: "Desktop", theme: "Light", rev: "r1" }), note("p2", "a", "On the picture", { point: { x: 0.1, y: 0.1 }, rev: "r1" })];
+    store.doc = { sessionId: "p1", looks: PINNED, picks: [], notes: pointed };
     store.open = { [LIVE]: LIVE };
     standInLive();
     view();
@@ -1156,7 +1326,7 @@ describe("his notes", () => {
   });
 
   it("a key that may not note reads the notes, with no field and no Remove", () => {
-    store.doc = { sessionId: "p1", looks: THREE, picks: [], notes: NOTES };
+    store.doc = { sessionId: "p1", looks: PINNED, picks: [], notes: NOTES };
     store.mayNote = false;
     view();
     putOnStage("Feed");
@@ -1171,7 +1341,7 @@ describe("his notes", () => {
   });
 
   it("in the grid, a caption's notes press opens the same list and field", async () => {
-    store.doc = { sessionId: "p1", looks: THREE, picks: [], notes: NOTES };
+    store.doc = { sessionId: "p1", looks: PINNED, picks: [], notes: NOTES };
     view();
     expect(within(tile("c")).getByRole("button", { name: "Note on Two modes" }).textContent).toBe("");
     const notesPress = within(tile("b")).getByRole("button", { name: "3 notes on Feed" });
@@ -1186,7 +1356,7 @@ describe("his notes", () => {
   });
 
   it("in compare, each caption has its notes press", async () => {
-    store.doc = { sessionId: "p1", looks: THREE, picks: [], notes: NOTES };
+    store.doc = { sessionId: "p1", looks: PINNED, picks: [], notes: NOTES };
     view();
     fireEvent.click(screen.getByRole("button", { name: "Compare" }));
     const column = (id: string) => within(document.querySelector<HTMLElement>(`[data-stage="compare"] section[data-look="${id}"]`)!);
@@ -1224,7 +1394,7 @@ describe("his notes", () => {
   });
 
   it("Escape in a notes popover shuts the popover and leaves compare standing", async () => {
-    store.doc = { sessionId: "p1", looks: THREE, picks: [], notes: NOTES };
+    store.doc = { sessionId: "p1", looks: PINNED, picks: [], notes: NOTES };
     view();
     fireEvent.click(screen.getByRole("button", { name: "Compare" }));
     fireEvent.click(screen.getByRole("button", { name: "3 notes on Feed" }));
@@ -1236,7 +1406,7 @@ describe("his notes", () => {
   });
 
   it("Send notes stands in the header in the state line's place while notes are unsent, sends once, and says why when it fails", async () => {
-    store.doc = { sessionId: "p1", looks: THREE, picks: [], notes: NOTES };
+    store.doc = { sessionId: "p1", looks: PINNED, picks: [], notes: NOTES };
     let settle!: () => void;
     store.send.mockReturnValueOnce(new Promise<void>((resolve) => (settle = resolve)));
     view();
@@ -1256,16 +1426,16 @@ describe("his notes", () => {
   });
 
   it("Send note names one; no unsent note, or a key that may not note, has none and keeps the state line", () => {
-    store.doc = { sessionId: "p1", looks: THREE, picks: [], notes: [NOTES[0], NOTES[1]] };
+    store.doc = { sessionId: "p1", looks: PINNED, picks: [], notes: [NOTES[0], NOTES[1]] };
     view();
     expect(screen.getByRole("button", { name: "Send note" })).toBeTruthy();
     cleanup();
-    store.doc = { sessionId: "p1", looks: THREE, picks: [], notes: [NOTES[1]] };
+    store.doc = { sessionId: "p1", looks: PINNED, picks: [], notes: [NOTES[1]] };
     view();
     expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();
     expect(document.querySelector("[data-detail]")!.textContent).toBe("Showing you 3 looks");
     cleanup();
-    store.doc = { sessionId: "p1", looks: THREE, picks: [], notes: NOTES };
+    store.doc = { sessionId: "p1", looks: PINNED, picks: [], notes: NOTES };
     store.mayNote = false;
     view();
     expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();

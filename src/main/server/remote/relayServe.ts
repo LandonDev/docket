@@ -192,6 +192,9 @@ export interface RelayServerDeps {
   exchangeBrowserEndpoints?: (id: string, endpoints?: BrowserEndpoints) => { ack: true; browserEndpoints?: BrowserEndpoints }
   /** What this host runs (buildInfo.ts), for the box's host row. */
   build?: BuildFacts
+  /** What this host takes beyond the contract (capabilities.ts HOST_FEATURES): published with every presence, so the
+   *  carrier's relayed hello can say them. */
+  features?: readonly string[]
   hostname?: string
   heartbeatMs?: number
   retryMs?: number
@@ -222,7 +225,7 @@ export class RelayServer {
   registration(): RelayRegistration {
     return {
       name: this.deps.hostname ?? hostLabel(),
-      presence: this.deps.presence.snapshot(),
+      presence: this.withFeatures(this.deps.presence.snapshot()),
       ...(this.deps.build ? { build: this.deps.build } : {}),
       ...(this.deps.browserEndpoints ? { browserEndpoints: this.deps.browserEndpoints() } : {})
     }
@@ -413,6 +416,11 @@ export class RelayServer {
     for (const envId of this.heartbeats.keys()) void this.send(envId, p)
   }
 
+  /** The presence as published: with what this host takes. */
+  private withFeatures(p: MacPresence): MacPresence {
+    return this.deps.features ? { ...p, features: [...this.deps.features] } : p
+  }
+
   private readonly warned = new Set<string>()
   private async send(envId: string, presence: MacPresence): Promise<void> {
     const request = this.deps.link(envId)
@@ -420,7 +428,7 @@ export class RelayServer {
     try {
       const reply = await request(
         'peer.presence',
-        { from: this.deps.environmentId, presence, ...(this.deps.browserEndpoints ? { browserEndpoints: this.deps.browserEndpoints() } : {}) },
+        { from: this.deps.environmentId, presence: this.withFeatures(presence), ...(this.deps.browserEndpoints ? { browserEndpoints: this.deps.browserEndpoints() } : {}) },
         { timeoutMs: RELAY_CALL_MS }
       )
       const endpoints = browserEndpointsFromReply(reply)

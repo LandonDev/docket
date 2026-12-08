@@ -158,19 +158,40 @@ public enum LimitResume {
         public var failure: Failure?
         public var canContinue: Bool?
         public var parentId: String?
+        /// Its tree is paused, as its root last published it: counted on its line, and no press's target.
+        public var treeHasPaused: Bool
 
-        public init(id: String, provider: ProviderId, archived: Bool = false, failure: Failure? = nil, canContinue: Bool? = nil, parentId: String? = nil) {
+        public init(id: String, provider: ProviderId, archived: Bool = false, failure: Failure? = nil, canContinue: Bool? = nil, parentId: String? = nil, treeHasPaused: Bool = false) {
             self.id = id
             self.provider = provider
             self.archived = archived
             self.failure = failure
             self.canContinue = canContinue
             self.parentId = parentId
+            self.treeHasPaused = treeHasPaused
         }
 
+        /// The thread's own copy of its tree's pause; `rootPaused` reads its root's when the root is loaded.
         public init(_ meta: SessionMeta) {
-            self.init(id: meta.id, provider: meta.provider, archived: meta.archived, failure: meta.failure, canContinue: meta.canContinue, parentId: meta.parentId)
+            self.init(id: meta.id, provider: meta.provider, archived: meta.archived, failure: meta.failure, canContinue: meta.canContinue, parentId: meta.parentId, treeHasPaused: meta.treeHasPaused == true)
         }
+    }
+
+    /// Whether a thread's tree is paused, read from its ROOT's own meta as its host last pushed it; the thread's own
+    /// copy only when the root is not among `byId` (a push of the root alone moves it).
+    public static func rootPaused(_ meta: SessionMeta, in byId: [String: SessionMeta]) -> Bool {
+        rootPaused(meta) { byId[$0] }
+    }
+
+    /// The same, reading each parent through `lookup` (a client's own sessions).
+    public static func rootPaused(_ meta: SessionMeta, lookup: (String) -> SessionMeta?) -> Bool {
+        var root = meta
+        var steps = 0
+        while let parent = root.parentId, let up = lookup(parent), steps < 64 {
+            root = up
+            steps += 1
+        }
+        return (root.treeHasPaused ?? meta.treeHasPaused) == true
     }
 
     /// Threads stopped on one limit, for a line like "Fable is out until 3:10 PM, 3 threads stopped on it".

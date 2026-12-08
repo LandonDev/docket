@@ -3,21 +3,28 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MastersState } from "@shared/mastersRules";
 import { runAgainWords } from "./threads/master/boardModel";
+import { ORDER_NEEDS_UPDATE, ORDER_WAITS_ON_QUESTION } from "@shared/batchWords";
 
 const h = vi.hoisted(() => ({
   state: { hosts: [], masters: [], ready: true } as MastersState,
   now: 0,
   acks: [] as string[],
-  sent: [] as { id: string; text: string; steer: boolean }[],
+  sent: [] as { id: string; text: string; order: boolean }[],
   may: true,
   held: null as string | null,
   provisional: [] as string[],
+  refuse: null as string | null,
 }));
 vi.mock("../lib/masters", () => ({ useMasters: () => ({ state: h.state, now: h.now }) }));
 vi.mock("../lib/native", async (original) => ({ ...(await original<typeof import("../lib/native")>()), masters: { watch: () => undefined, ack: (hostId: string, id: string, only?: string) => void h.acks.push([hostId, id, only].filter(Boolean).join(":")) } }));
 vi.mock("../lib/linkMay", () => ({ capsMay: () => h.may }));
 vi.mock("../lib/connection/degraded", async (original) => ({ ...(await original<typeof import("../lib/connection/degraded")>()), useHostHeld: () => h.held }));
-vi.mock("../lib/tcserver/commands", () => ({ queueAdd: async (id: string, text: string, _a: unknown, _s: unknown, steer: boolean) => void h.sent.push({ id, text, steer }) }));
+vi.mock("../lib/tcserver/commands", () => ({
+  queueOrder: async (id: string, text: string) => {
+    if (h.refuse) throw new Error(h.refuse);
+    h.sent.push({ id, text, order: true });
+  },
+}));
 vi.mock("../lib/tcserver/store", async (original) => {
   const actual = await original<typeof import("../lib/tcserver/store")>();
   return { ...actual, sessionStore: { ready: async () => {}, get: () => null, provisional: (id: string, key: string) => void h.provisional.push(`${key}:${id}`) }, useSessionMeta: () => null };
@@ -37,6 +44,7 @@ beforeEach(() => {
   h.provisional.length = 0;
   h.may = true;
   h.held = null;
+  h.refuse = null;
 });
 afterEach(cleanup);
 
@@ -411,12 +419,25 @@ describe("MastersView", () => {
   it("Run again is his word to the master, as the board sends it; it leaves the page open and marks the failure seen, so the line goes", async () => {
     const { onClose } = view();
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Run again" })));
-    expect(h.sent).toEqual([{ id: "ios", text: runAgainWords("Screenshot pass"), steer: true }]);
+    expect(h.sent).toEqual([{ id: "ios", text: runAgainWords("Screenshot pass"), order: true }]);
     // the window held no row for the master yet: a provisional one on its host stands for it
     expect(h.provisional).toEqual(["box:ios"]);
     // the step's failure alone is seen: a failed turn he has not looked at would still call him
     expect(h.acks).toEqual(["box:ios:step"]);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("a host that takes no orders, or a master waiting on a question: nothing goes, the line stays, and the master opens", async () => {
+    for (const words of [ORDER_NEEDS_UPDATE, ORDER_WAITS_ON_QUESTION]) {
+      h.refuse = words;
+      const { onOpenThread, unmount } = view();
+      await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Run again" })));
+      expect(h.sent).toEqual([]);
+      expect(h.acks).toEqual(["box:ios"]);
+      expect(onOpenThread).toHaveBeenCalledWith("ios", "box");
+      unmount();
+      h.acks.length = 0;
+    }
   });
 
   it("offers no Run again where his key may not send: the line opens the master instead", () => {

@@ -70,6 +70,7 @@ set -e
 cd "$(dirname "$0")/.."
 . scripts/lib/release-notes.sh
 . scripts/lib/release-install.sh
+. scripts/lib/release-baseline.sh
 export PATH="$HOME/.bun/bin:/opt/homebrew/bin:$PATH"
 
 NOTARIZE=${TEMP_CODE_NOTARIZE:-0}
@@ -102,6 +103,10 @@ PH=
 PH0=0
 begin() { PH=$1; PH0=$(now); echo "phase › $1"; }
 end() { echo "phase ✓ $PH $(fmt $(( $(now) - PH0 )))"; PH=; }
+# The version the feed serves now: what the installed app fetches. A second argument bounds the request, in seconds.
+feed_version() { curl -sL ${2:+--max-time "$2"} "https://github.com/$REPO/releases/latest/download/$1" | sed -n 's/^version: //p'; }
+# The version the feed served before this publish, read before the release is promoted (run_proofs' baseline).
+FEED_BEFORE=
 # A background phase prints its own two lines; its output goes to a log.
 bg_phase() { # bg_phase <name> <log> <cmd...>
   bp_name=$1; bp_log=$2; shift 2
@@ -222,14 +227,15 @@ else
 fi
 
 # The proofs after the release: the publish tier's rows whose paths changed
-# since the last published v1.0.N before this one (gate.ts --after-release),
+# since the version the feed served before this publish, not a tag a failed
+# publish left (proofs_base, scripts/lib/release-baseline.sh; gate.ts --after-release),
 # each red row tried once more alone. Their phase and proof lines reach the
 # app; the gate's whole output and each row's log stay under
 # <git-dir>/temp-code-gate. Red proofs never change this script's exit.
 run_proofs() {
   if [ -n "$GATE_SKIP" ]; then echo "phase – proofs skipped"; return 0; fi
   if [ "$GATED" = 1 ]; then echo "phase – proofs in the gate"; return 0; fi
-  PREV=$(git tag --merged HEAD --list 'v1.0.*' --sort=-v:refname | grep -vx "v$VERSION" | head -1)
+  PREV=$(proofs_base "$VERSION" "$FEED_BEFORE")
   PROOFS_LOG="$(git rev-parse --git-dir)/temp-code-gate/proofs.log"
   mkdir -p "$(dirname "$PROOFS_LOG")"
   { TEMP_CODE_SOAK_BUILD_DONE="$STAGE/build.done" bun run gate --tier publish --after-release="$PREV" 2>&1 || true; } |
@@ -394,6 +400,7 @@ if [ "$DRY" = 1 ]; then
   echo "phase ✓ total $(fmt $(( $(now) - T0 ))) $VERSION"
   echo "dry run of $VERSION done: dist/ holds the zip, latest-mac.yml and the box tarball; nothing left this machine"
   windows_pass
+  FEED_BEFORE=$(feed_version latest-mac.yml 20 || true)
   run_proofs
   exit 0
 fi
@@ -406,9 +413,10 @@ UPLOAD_PID=
 # until it names this version (a minute at most), rather than trusting the
 # upload.
 begin feed
+# Bounded: a stalled read never holds the promotion; unread, the proofs say the baseline is unknown.
+FEED_BEFORE=$(feed_version latest-mac.yml 20 || true)
 gh release edit "v$VERSION" --repo "$REPO" --draft=false >/dev/null
 DRAFTED=0
-feed_version() { curl -sL "https://github.com/$REPO/releases/latest/download/$1" | sed -n 's/^version: //p'; }
 tries=0
 until [ "$(feed_version latest-mac.yml)" = "$VERSION" ]; do
   tries=$((tries + 1))

@@ -12,7 +12,6 @@ import { ProjectLogos } from './projectLogos'
 import { AccountsService, accountsPusher } from './accounts'
 import { REVEAL_INVALID, type RevealParams } from '@shared/contract-work-reveal'
 import { isRoutedProvider, PROVIDER_OF, SERVICE_OF } from '@shared/accounts'
-import { COMPACT_COMMAND } from '@shared/compactCommand'
 import { gateway as runningGateway, startGateway, type Gateway, type SpawnGatewayChild } from './gateway'
 import { BootResumer } from './resumeAfterBoot'
 import { Admission } from './admission'
@@ -104,7 +103,8 @@ import type { SpawnAddonHost } from './addons/addonWire'
 import { approverOf, assertMayAnswer } from '@shared/addons'
 import { AwaySync } from './remote/awaySync'
 import { SessionMover, handleSessionMove } from './remote/sessionMover'
-import { claudeConfigDir, codexHomeDir } from './sessionMove'
+import { claudeConfigDir, codexHomeDir, registerMoveModule } from './sessionMove'
+import { limitMoveModule } from './limitMove'
 import { browserEndpointsFromReply, type BrowserEndpoints } from '@shared/browserEndpoints'
 import { BROWSER_ENDPOINT_ACK_MS, BROWSER_INPUT_PROOF_MS, OwnerBrowserEndpoints } from './remote/ownerBrowserEndpoints'
 import { PeerBrowserEndpoints } from './remote/peerBrowserEndpoints'
@@ -118,7 +118,7 @@ import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, hostDevicesOffers, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
 import { MergeReviews, mergeReviews, setMergeReviews } from './mergeReview'
-import { fastForwardMerge, treesRootOf } from './mergeBranch'
+import { atFirstWrite, fastForwardMerge, treesRootOf } from './mergeBranch'
 import { MacThreadTokens, MacTools, macToolsHooks, rebootWhenSettled } from './macTools'
 import type { AppRef } from '@shared/computer/protocol'
 import { computerUnavailable } from './computer/binary'
@@ -209,9 +209,9 @@ import { watchFailures } from './watchGuard'
 import { folderReader as folderReaderNow } from './work/files/places/winDir'
 import { Linear, handleLinear } from './linear'
 import { GithubInbox, handleGithubInbox } from './githubInbox'
-import { CONTINUE_AFTER_COMPACT, SessionRegistry } from './sessions'
+import { SessionRegistry } from './sessions'
 import { localThreadOf, userTextByOf } from './userTextBy'
-import { deliverOnRecord, forwardMessage } from './forward'
+import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
 import { configureAgyPath, harnessEnv, resolveAppBridgeLaunch, runDoctor, updateProvider } from './drivers/binaries'
@@ -268,11 +268,13 @@ import {
   orchWaitForAgent,
   recipePickProblem,
   setCrossHostAgents,
+  setBatchOwnerLookup,
   setOrchestrationRegistry,
   setPeerCatalogs,
   farWorkHomeOf,
   scopeFactsOf,
-  batchMembershipOf
+  batchMembershipOf,
+  prototypeLooksLines
 } from './orchestration'
 import { PeerCatalogs } from './peerCatalogs'
 import {
@@ -317,7 +319,7 @@ import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
 import { Batches, STALL_CHECK_MS, batchChildren, canLand, handleBatch, setBatches, stepRunKey } from './batch'
 import { successorPlan } from './masterSuccessor'
-import { Looks, buildAnswer, electronScale, hisNotesOf, hisRowsOf, pressRefusal, setLooks } from './looks'
+import { Looks, buildAnswer, electronScale, hisNotesOf, hisRowsOf, looks as currentLooks, pressRefusal, previewCallsOf, setLooks } from './looks'
 import { NO_MERGE_PREFIX } from './landsNothing'
 import { LOOK_HTML_WIDTH } from '@shared/looks'
 import { cleanDesignSystem, detectDesignSystem } from '@shared/designSystem'
@@ -368,7 +370,7 @@ import {
 import { configureCommandSkills, listCommands } from './commands'
 import { workspaceIcon } from './wsicon'
 import { ATTACH_DIR, readAttachment, saveAttachment } from './attachments'
-import { attachmentDir, dataAttachmentsRoot, setAttachmentDirContext, treeAttachmentsRoot, workspaceFolderOf } from './attachmentDir'
+import { attachmentDir, attachmentDirsOf, dataAttachmentsRoot, setAttachmentDirContext, treeAttachmentsRoot, workspaceFolderOf } from './attachmentDir'
 import { AttachmentUploads, handleAttachmentUploads, sweepAttachmentRoots } from './attachmentUploads'
 import {
   closeAllWatchers,
@@ -909,7 +911,9 @@ export async function startServer(
     browserEndpoints: localBrowserEndpoints,
     exchangeBrowserEndpoints: (id, endpoints) => exchangeBrowserEndpoints('outbound', id, endpoints),
     onBrowserEndpoints: (id, endpoints) => peerBrowserEndpoints.receive('outbound', id, endpoints),
-    build
+    build,
+    // What this host takes, published with its presence: a carrier says them in a relayed lane's hello.
+    features: HOST_FEATURES
   })
   // Away from computer (away.ts): the person's state, mirrored with the peers
   // (remote/awaySync.ts); while on, threads decide without asking.
@@ -992,16 +996,22 @@ export async function startServer(
     storeSync.linkUp(id, workspaces)
     runSkillImport()
     void awaySync.linkUp(id)
+    // A far master's host back in reach answers the questions it could not while away (sessions.ts recheckWaiting).
+    registry.recheckWaiting()
     etasNow()?.waitsChanged()
     void sessionMover.settleWith(id)
     relayServer.linkUp(id)
     peerDeploy.linkUp(id)
     codeUpdates.linkUp(id)
     mastersWatchRef?.linkUp(id)
+    // A settle that host sent while the link was down is lost: its batches here read it again (batch.ts linkUp).
+    batchRunsRef?.linkUp(id)
     accounts.nudge()
   }
   // The menu bar's masters (mastersWatch.ts), built once the batch engine is up; the links' pushes reach it through this.
   let mastersWatchRef: MastersWatch | null = null
+  // The batch engine (below), built after the links: a link coming up reaches it through this.
+  let batchRunsRef: Batches | null = null
   // Add-on grants (addons/addonGrants.ts) are built with the add-on host below; the sync reaches them through this.
   let addonGrantsRef: AddonGrants | null = null
   // The box's mailbox for given computers (devices/mailbox.ts), built with the giver below; the sync filters by it.
@@ -1267,7 +1277,8 @@ export async function startServer(
   // Away from computer: one state on every host, newest wins (remote/awaySync.ts).
   const awaySync = new AwaySync({ away, peers })
   awaySync.start()
-  // Moving one thread between this host and a peer (remote/sessionMover.ts).
+  // Moving one thread between this host and a peer (remote/sessionMover.ts); its stop on a usage limit goes with it (limitMove.ts).
+  registerMoveModule(db, limitMoveModule())
   const sessionMover = new SessionMover({
     host: {
       db,
@@ -1350,7 +1361,7 @@ export async function startServer(
       expiresAt
     }
   }
-  const hostLinks = new HostLinks({ calls: peerCalls, offer: CROSS_HOST_OFFER, link: peerRequest, linkIds: () => listEnvironments(store).map((e) => e.id) })
+  const hostLinks = new HostLinks({ calls: peerCalls, offer: CROSS_HOST_OFFER, link: peerRequest, linkIds: () => listEnvironments(store).map((e) => e.id), features: (id) => peers.get(id)?.features ?? null })
   // The hosts this one knows: the ones it saved (and dials), and the ones
   // that dialed it and registered (the Mac on the box), named by their key.
   const knownHosts = (): { id: string; name: string }[] => {
@@ -1404,6 +1415,9 @@ export async function startServer(
     environmentId,
     store,
     registry,
+    // A far master's batch judges a prototype here by this host's own rule, and hears the looks it shows (looks.ts).
+    looks: (sessionId) => currentLooks()?.held(sessionId) ?? null,
+    settleLines: (meta) => prototypeLooksLines(meta),
     ensureLinked: (args) => ensureLinked(linkedCopies, args),
     environments: knownHosts,
     link: peerRequest,
@@ -1419,6 +1433,11 @@ export async function startServer(
     // A thread whose landing still runs here is not done to the batch that asks (thread.list): a read, never a change.
     landing: (id) => mergeReviews()?.landing(id) ?? null
   })
+  // A root thread made on this host for a master on another host (a plan's build, a thread a far-owned planner starts):
+  // that master's host takes it into the batch before its first send (sessions.ts `create`).
+  registry.joinFarMaster = (thread, starters) => crossHostThreads.joinFarMaster(thread, starters)
+  // A batch's start this host took and had not made when it last stopped is placed and made now, under its id.
+  queueMicrotask(() => crossHostThreads.resumeStarts())
   // A batch's publish step, served on this Mac for the box (remote/macPublish.ts):
   // the box cut and pushed the release; the Mac pulls it and runs release:publish.
   const macPublish = new MacPublish({
@@ -1636,8 +1655,6 @@ export async function startServer(
     registry,
     row: (id) => store.getSession(id),
     pastTask: (sessionId, taskId) => store.backgroundTaskItem(sessionId, taskId),
-    fileOfCall: (sessionId, callId) => portSweep.fileOfCall(callId, sessionId),
-    fileOfTask: (sessionId, taskId) => portSweep.fileOfTask(taskId, sessionId),
     // A shell that opened a listed dev server is silent by nature.
     serves: (sessionId, callId) => resources.list(sessionId).some((r) => r.kind === 'port' && r.callId === callId)
   })
@@ -2282,6 +2299,8 @@ export async function startServer(
   // A master's standing rules changed (masterRules.ts): the hosts that hold threads of its batch hear.
   registry.masterRules.remote = (masterId) => void crossHostAgents.syncRules(masterId)
   setCrossHostAgents(crossHostAgents)
+  // A far master answers for the threads its batch's starters here start (orchestration.ts batchMembershipOf).
+  setBatchOwnerLookup((sessionId) => crossHostThreads.ownerOf(sessionId))
   setAppCrossHost(crossHostAgents)
   // `@thread:<host>:<id>` references in a message (sessions.ts send).
   registry.readForeignThread = (caller, envId, sessionId) => crossHostAgents.readThread(caller, envId, sessionId)
@@ -2352,13 +2371,15 @@ export async function startServer(
     log: (line) => console.log(line)
   })
   peerCalls.onRegister(() => keepAwake.peerUp())
+  // A host registering here (the Mac on the box) may hold the master of a thread here that asked while it was away.
+  peerCalls.onRegister(() => registry.recheckWaiting())
   keepAwake.start()
   const onMac = isMacHost() && !isHeadless()
   const needsNotifier: { current: Notifier | null } = { current: null }
   // A master's timeline: its status rows and his messages, with the batch's facts between them (batchTimeline.ts).
   const batchTimeline = hostBatchTimeline(registry, store)
   batchTimeline.attach()
-  // A master reads what its threads said and did since its last wake, as one block at its next (never a wake of its own).
+  // A master reads what its threads said and did since its last wake, as one block at its next; it starts no turn but the fresh-status wake (statusWake.ts).
   registry.setBatchNews((id) => batchTimeline.news(id))
   // Summarize: his press is an order to the master, whose answer archives the updates it covers (statusSummary.ts).
   const statusSummaries = new StatusSummaries({
@@ -2407,9 +2428,11 @@ export async function startServer(
     // A child whose landing still runs (a steer took its merge_branch call away) is not done: the batch waits for the branch.
     landing: (id) => mergeReviews()?.landing(id) ?? null,
     // A branch the batch held lands at its end as a landing does: rebased and gated again once an earlier one has moved the target.
-    landHeld: (thread, hold, opts) => mergeReviews()?.landHeld(thread, hold, opts) ?? fastForwardMerge(hold.cwd, hold.branch, hold.target, hold.push, hold.head).then((r) => ({ ...r, rebased: false })),
+    // A batch's gate judges its commit in the app's own clean checkout of it, under the landings' lock (mergeReview.ts).
+    gateTree: (cwd, sha) => mergeReviews()?.gateTree(cwd, sha) ?? Promise.reject(new Error('the landing engine is not running')),
+    landHeld: (thread, hold, opts) => mergeReviews()?.landHeld(thread, hold, opts) ?? (opts.atTurn?.(), fastForwardMerge(hold.cwd, hold.branch, hold.target, hold.push, hold.head, atFirstWrite(opts.live)).then((r) => ({ ...r, rebased: false }))),
     // A prototype's looks: one that watches only its preview has stopped, and Archive done leaves one showing unpicked looks (looks.ts).
-    looks: (sessionId) => threadLooks.get(sessionId),
+    looks: (sessionId) => threadLooks.held(sessionId),
     // The batch's children on other hosts (crossHostAgents.ts): counted, paused, archived over their links.
     remote: {
       children: (masterId) => crossHostAgents.batchChildren(masterId),
@@ -2424,6 +2447,9 @@ export async function startServer(
   batchRuns.attach()
   batchRuns.startStallWatch()
   setBatches(batchRuns)
+  batchRunsRef = batchRuns
+  // A host whose link reaches this one (a Mac registering with the box) is a link coming up too.
+  peerCalls.onRegister((id) => void batchRuns.linkUp(id))
   registry.followBatches(batchRuns)
   // A prototype thread's looks (looks.ts): what it pinned, his pick, and the build the pick starts.
   const threadLooks = new Looks({
@@ -2437,8 +2463,18 @@ export async function startServer(
     deliver: (thread, text, by) => deliverOnRecord(registry, thread, text, by),
     hisRows: (sessionId) => hisRowsOf((opts) => store.readRows(sessionId, opts), writtenByOwner),
     // A look given as a page is drawn in html_preview's window.
-    drawPage: async (html) => Buffer.from((await appHtmlPreview({ html, width: LOOK_HTML_WIDTH })).png, 'base64'),
+    drawPage: async (html) => {
+      const drawn = await appHtmlPreview({ html, width: LOOK_HTML_WIDTH })
+      return { png: Buffer.from(drawn.png, 'base64'), contentHeight: drawn.contentHeight, capturedHeight: drawn.capturedHeight }
+    },
     membership: (starter) => batchMembershipOf(starter),
+    // A build of a prototype another host owns is that host's too: its master's batch there counts it.
+    onBuilt: (proto, built) => crossHostThreads.carryOwner(proto.id, built.id),
+    // A pin's picture may come from the worktrees the ledger recorded it making, and from every folder its attachments sit in.
+    ownWorktrees: (sessionId) => resources.list(sessionId).filter((row) => row.kind === 'worktree').map((row) => row.identifier),
+    attachmentDirs: (session) => attachmentDirsOf(session),
+    // Its preview is the dev servers its own shell calls opened: any other task it watches is work (shared/looks.ts).
+    previews: (sessionId) => previewCallsOf(resources.list(sessionId)),
     // A build runs on the implementer row of the recipe the prototype's master holds, where it names one.
     implementer: (proto) => {
       const batch = batchMembershipOf(proto)
@@ -2618,7 +2654,6 @@ export async function startServer(
     meta: (id) => registry.get(id),
     statusAt: async (id) => (await boardDigests.lineOf(id))?.at ?? null,
     lastTurnAt: (id) => registry.lastActivityAt(id),
-    startNews: (id) => batchTimeline.startNews(id),
     unreadNews: (id) => batchTimeline.unreadNews(id) || registry.holdsNotice(id, (line) => line.startsWith('<eta-moved>')),
     wake: (id, text, drop) => registry.wakeSettled(id, text, drop)
   })
@@ -2642,7 +2677,7 @@ export async function startServer(
         crossHostThreads.keepLanded(l.session, l)
         if (!crossHostThreads.landingDone(l.session, l)) batchRuns.landed(l)
       },
-      hold: (s, l, signal) => (crossHostThreads.ownerOf(s.id) ? crossHostThreads.landingHold(s, l, signal) : batchRuns.hold(s, l)),
+      hold: (s, l, signal) => (crossHostThreads.batchOwnerOf(s) ? crossHostThreads.landingHold(s, l, signal) : batchRuns.hold(s, l)),
       // The batch counted the child as still landing (`landing` above): it looks again now.
       onFlightEnd: (s) => {
         if (s.masterId && !s.parentId) batchRuns.schedule(s.masterId)
@@ -2650,7 +2685,7 @@ export async function startServer(
       // A marked thread lands only while its code workspace is linked to the job that started it.
       linked: (s) => crossHostThreads.landingLink(s),
       // landingHold pushes a batch thread's branch to origin before it asks the master's host.
-      pushesFirst: (s) => !!s.masterId && !!crossHostThreads.ownerOf(s.id),
+      pushesFirst: (s) => !!crossHostThreads.batchOwnerOf(s),
       // The gate's checkout of each repo and each review's: this instance's own.
       treesRoot: treesRootOf(options.dataDir ?? dirname(dbPath))
     })
@@ -2692,6 +2727,7 @@ export async function startServer(
     spawnChild: options.spawnGatewayChild,
     preconnect: options.preconnect,
     outMarks: () => accounts.outMarks(),
+    heldThreads: () => accounts.heldThreads(),
     hooks: {
       ...observed,
       onNetwork: (info) => {
@@ -2722,11 +2758,11 @@ export async function startServer(
       // the account leaves routing until it answers again, the request
       // replays under the best account with room, and with none left the
       // thread gets one row naming the account instead of codex's wording.
-      substitute: (info) => accounts.substitute(info.serviceId, info.account, info.model),
+      substitute: (info) => accounts.substitute(info.serviceId, info.account, info.model, info.thread),
       onUnauthorized: (info) => {
         registry.noteRefusal(info.thread, { status: 401, code: refusalCodeOf(info.body), account: info.account })
         if (accounts.markOut(info.serviceId, info.account)) console.log(`[gateway] ${info.service}: ${info.account} answered 401; out of routing until it answers again`)
-        const next = accounts.substitute(info.serviceId, info.account, info.model)
+        const next = accounts.substitute(info.serviceId, info.account, info.model, info.thread)
         // The thread's own account, when it is the dead one: a substitute
         // dying later adds nothing the user can act on beyond that.
         const provider = PROVIDER_OF[info.serviceId]
@@ -2738,10 +2774,9 @@ export async function startServer(
         console.log(`[gateway] ${info.service}: ${info.from} hit a limit, the pin moved to ${info.to}`)
         accounts.nudge()
       },
-      // One thread moved (or came back to its pin): only its row follows.
+      // A scoped request answered under an account: the thread's row follows when it names another.
       onRouted: (info) => {
-        console.log(`[gateway] ${info.service} ${info.thread}: now on ${info.account}`)
-        registry.setAccount(info.thread, info.account)
+        if (registry.setAccount(info.thread, info.account)) console.log(`[gateway] ${info.service} ${info.thread}: now on ${info.account}`)
       }
     }
   })
@@ -2749,12 +2784,16 @@ export async function startServer(
   // only what a pick reads (the profiles, the pin, the accounts out, the full
   // windows), so it follows the pickable set, not every usage number.
   accounts.onPickable(() => gateway.accountsChanged())
+  // A host resume's hold reaches the gateway's own process before the turn it holds sends anything.
+  accounts.onHeld(() => gateway.holdsChanged())
   const linear = new Linear(options.dataDir ?? dirname(dbPath))
   // Reads SQLite until the open inbox view asks it to refresh; no timer here.
   const githubInbox = new GithubInbox(store, registry)
   registry.resetStaleStatuses()
   registry.startIdleSweep()
   registry.startLivenessSweep()
+  // A steer the old process held unread (its harness's input, the queue in memory) is said not delivered.
+  registry.settleSteersAtBoot()
   // The running cap (admission.ts): sized from memory unless pinned; the
   // scheduler holds every start past it.
   const admission = new Admission({
@@ -3573,7 +3612,7 @@ export async function startServer(
           return sendFrame({ id: req.id, ok: true, result: set.call(presence, req.params) })
         }
         // Another host reporting on a thread it runs for this one (remote/crossHostThreads.ts): a settle, or a batch landing.
-        if (req.method === 'crossHost.settled' || req.method === 'crossHost.landing' || req.method === 'crossHost.status') {
+        if (req.method === 'crossHost.settled' || req.method === 'crossHost.landing' || req.method === 'crossHost.status' || req.method === 'crossHost.child') {
           if (principal.kind !== 'remote') throw new Error(`forbidden: ${req.method} is for another host's main process`)
           const from = peerCalls.environmentOf(connection) ?? req.params.from
           return sendFrame({
@@ -3584,7 +3623,9 @@ export async function startServer(
                 ? crossHostAgents.settled(from, req.params)
                 : req.method === 'crossHost.status'
                   ? crossHostAgents.status(from, req.params)
-                  : crossHostAgents.landing(from, req.params)
+                  : req.method === 'crossHost.child'
+                    ? crossHostAgents.child(from, req.params)
+                    : crossHostAgents.landing(from, req.params)
           })
         }
         // Another host asking for a thread here (the Mac → the box): the thread.* methods as requests, the caller the socket's registration.
@@ -4556,6 +4597,12 @@ export async function startServer(
               )
             })
             break
+          case 'session.forwardFiles':
+            sendFrame({ id: req.id, ok: true, result: forwardFilesLeft({ registry, environmentId }, req.params, userTextByOf(principal)) })
+            break
+          case 'session.alsoSend':
+            sendFrame({ id: req.id, ok: true, result: await deliverToMaster(registry, req.params.sessionId, req.params.text, userTextByOf(principal)) })
+            break
           case 'harness.warm': {
             if (req.params?.retire) retireWarmPools()
             sendFrame({ id: req.id, ok: true, result: warmStatuses() })
@@ -4598,6 +4645,9 @@ export async function startServer(
             // A stopped thread (its harness gone) gets a fresh one on its
             // transcript; a paused tree continues as before.
             if (registry.get(req.params.sessionId)?.status === 'stopped') {
+              // A refusal is his to hear, never answered as done.
+              const refused = registry.restartRefusal(req.params.sessionId)
+              if (refused) throw new Error(refused)
               await registry.resumeStopped(req.params.sessionId)
             } else {
               await registry.resumePausedRun(req.params.sessionId)
@@ -4799,14 +4849,7 @@ export async function startServer(
             break
           case 'session.continue': {
             const { sessionId, provider, model, reasoning, compact } = req.params
-            // An explicit Continue takes the thread over from a host resume in flight; only his own press starts the count over.
-            registry.tookOver(sessionId, { owner: writtenByOwner(userTextByOf(principal)) })
-            await registry.continueRun(
-              sessionId,
-              compact ? CONTINUE_AFTER_COMPACT : undefined,
-              provider || model || reasoning ? { provider, model, reasoning } : undefined,
-              compact ? { compactFirst: true } : undefined
-            )
+            await registry.continueByHim(sessionId, { owner: writtenByOwner(userTextByOf(principal)) }, provider || model || reasoning ? { provider, model, reasoning } : undefined, compact === true)
             sendFrame({ id: req.id, ok: true, result: null })
             break
           }
@@ -4857,12 +4900,14 @@ export async function startServer(
                 attachments: req.params.attachments,
                 steer: req.params.steer,
                 ask: req.params.ask,
+                order: req.params.order,
+                ...(req.params.order && req.params.orderId ? { orderId: req.params.orderId } : {}),
                 by: userTextByOf(principal)
               })
             })
             break
           case 'queue.compactNext':
-            sendFrame({ id: req.id, ok: true, result: registry.queueAdd(req.params.sessionId, COMPACT_COMMAND, { by: userTextByOf(principal) }, true) })
+            sendFrame({ id: req.id, ok: true, result: registry.queueCompactNext(req.params.sessionId, { by: userTextByOf(principal) }) })
             break
           case 'queue.remove':
             registry.queueRemove(req.params.sessionId, req.params.messageId)
@@ -4891,8 +4936,16 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: null })
             break
           case 'session.answer':
-            await registry.answer(req.params.sessionId, req.params.requestId, req.params.answers)
+          {
+            // His answer on its card is his word too, once the card took it (looks.ts heard); a card he dismissed, or
+            // one that declined the answer, says nothing.
+            const at = Date.now()
+            const settled = await registry.answer(req.params.sessionId, req.params.requestId, req.params.answers)
+            // A question no longer open (its turn ended, or it was answered meanwhile) took nothing: the card hears so.
+            if (!settled) throw new Error('That question is closed: nothing was answered')
+            if (req.params.answers?.some((answer) => answer.length)) threadLooks.heard(req.params.sessionId, userTextByOf(principal), at)
             sendFrame({ id: req.id, ok: true, result: null })
+          }
             break
           case 'session.tune':
             await registry.tune(req.params.sessionId, {
@@ -5138,7 +5191,7 @@ export async function startServer(
             // The press is his: a thread on the local socket picks through its own build_look (looks.ts pressRefusal).
             const notHis = pressRefusal(userTextByOf(principal))
             if (notHis) throw new Error(notHis)
-            const built = await threadLooks.build(proto, { look: req.params.lookId, notes: req.params.notes }, userTextByOf(principal), principal.kind === 'remote' ? accessCeiling(principal.caps) : undefined)
+            const built = await threadLooks.build(proto, { look: req.params.lookId, rev: req.params.rev, notes: req.params.notes }, userTextByOf(principal), principal.kind === 'remote' ? accessCeiling(principal.caps) : undefined)
             if (typeof built === 'string') throw new Error(built.replace(/^refused: /, ''))
             sendFrame({ id: req.id, ok: true, result: built })
             break
@@ -5489,7 +5542,7 @@ export async function startServer(
     // reading a thread, or a browser at /ui, is not that: neither shows the toast.
     present: () => hasDesktop() && deskFocus.size > 0,
     // A thread here in another host's batch is quiet as a batch thread is: its master, there, tells him.
-    remoteBatch: (meta) => !!meta.masterId && crossHostThreads.ownerOf(meta.id) !== null
+    remoteBatch: (meta) => !!crossHostThreads.batchOwnerOf(meta)
   })
   workNotifier = notifier
   needsNotifier.current = notifier

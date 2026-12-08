@@ -104,6 +104,12 @@ interface Lines {
 }
 
 const firstLine = (text: string): string => text.trim().split('\n')[0]?.trim() ?? ''
+/** A thread's status as the board shows it: its State's first line, cut at a word to the cap as its row is
+ *  (sessions.ts), so the two read the same and the row's time stays the line's. */
+const boardLine = (notes: string): string | null => {
+  const line = stateLine(notes)
+  return line === null ? null : fitLine(line, STATUS_MAX_CHARS)
+}
 
 const TODO_STATUS = new Set<BoardTodo['status']>(['pending', 'in_progress', 'completed'])
 
@@ -205,7 +211,7 @@ export class BoardDigests {
         // A master with no status row reads its notes' line: an edit moves it.
         const ownLine = this.masterLines.get(sessionId) === null
         if (!ownLine && !this.states.has(sessionId) && !this.deps.masterOf(sessionId)) return
-        this.states.set(sessionId, stateLine(text))
+        this.states.set(sessionId, boardLine(text))
         if (ownLine) this.statusMoved(sessionId)
         const master = this.deps.masterOf(sessionId)
         if (master) this.moved(sessionId, master)
@@ -520,7 +526,7 @@ export class BoardDigests {
   }
 
   private stateOf(sessionId: string): string | null {
-    if (!this.states.has(sessionId)) this.states.set(sessionId, stateLine(this.deps.notesText(sessionId) ?? ''))
+    if (!this.states.has(sessionId)) this.states.set(sessionId, boardLine(this.deps.notesText(sessionId) ?? ''))
     return this.states.get(sessionId) ?? null
   }
 
@@ -559,7 +565,7 @@ export function hostBoardDigests(
   watched: (masterId: string) => boolean,
   steps?: (masterId: string) => readonly BatchStep[],
   gateAhead?: (sessionId: string) => number | null,
-  looks?: { get(sessionId: string): LooksDoc; onChange(listener: (doc: ThreadLooks) => void): () => void },
+  looks?: { get(sessionId: string): LooksDoc; held?(sessionId: string): LooksDoc; onChange(listener: (doc: ThreadLooks) => void): () => void },
   etas?: { eta(meta: SessionMeta): ThreadEta | null; past?(meta: SessionMeta): EtaPast | null; batchEta(masterId: string): BatchEta; withForecast?(masterId: string, send: (rev?: number, also?: readonly string[]) => void): void },
   gateBehind?: (sessionId: string) => string | null
 ): BoardDigests {
@@ -584,7 +590,8 @@ export function hostBoardDigests(
     steps,
     gateAhead,
     gateBehind,
-    looks: looks ? (sessionId) => looks.get(sessionId) : undefined,
+    // With the calls that opened its preview, where the host holds them: a build it still runs is work, not looks to pick.
+    looks: looks ? (sessionId) => (looks.held ? looks.held(sessionId) : looks.get(sessionId)) : undefined,
     onLooks: looks ? (listener) => looks.onChange((doc) => listener(doc.sessionId)) : undefined,
     afterMet: (meta) => registry.scheduler.afterState(meta).met,
     eta: etas ? (meta) => etas.eta(meta) : undefined,

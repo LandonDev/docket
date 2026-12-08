@@ -213,6 +213,11 @@ rl.on('line', async (line) => {
       const sid = params.sessionId
       const turnId = `turn-${++turnSeq}`
       const text = params.input.map((p) => p.text ?? `<${p.type}>`).join(' ')
+      // A serve that takes the turn and is gone before it answers.
+      if (text.startsWith('vanish')) {
+        setTimeout(() => process.exit(1), 20)
+        return
+      }
       live.set(turnId, { sid })
       reply(id, { commandId: params.commandId, turnId, disposition: 'started', startedNewTurn: true, status: 'accepted' })
       process.stderr.write(`fake: turn ${JSON.stringify({ effort: params.reasoningEffort ?? null, parts: params.input.map((p) => p.type) })}\n`)
@@ -222,8 +227,17 @@ rl.on('line', async (line) => {
     case 'turn/steer': {
       const t = live.get(params.expectedTurnId)
       if (!t) return refuse(id, -32030, 'commandRejected', 'no such live turn', { reason: 'runtime_busy' })
+      const said = params.input.map((p) => p.text).join(' ')
+      // A serve that takes the steer, echoes its user message, and is gone before it answers.
+      if (said.startsWith('vanish')) {
+        const um = item(t.sid, 'userMessage', { turnId: params.expectedTurnId, text: said, commandId: params.commandId, steered: true })
+        started(t.sid, um)
+        completed(t.sid, um)
+        setTimeout(() => process.exit(1), 20)
+        return
+      }
       reply(id, { commandId: params.commandId, status: 'accepted' })
-      t.resolveSteer?.({ text: params.input.map((p) => p.text).join(' '), commandId: params.commandId })
+      t.resolveSteer?.({ text: said, commandId: params.commandId })
       return
     }
     case 'turn/cancel': {

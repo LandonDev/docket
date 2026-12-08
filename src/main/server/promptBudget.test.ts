@@ -30,6 +30,8 @@ let root: string
 let db: ReturnType<typeof openDb>
 let registry: SessionRegistry
 const measured = new Map<PromptPart, number>()
+/** The bridge parts' widest variant, named in the table. */
+const widest = new Map<PromptPart, string>()
 /** The same parts with a saved rules row, which prints the Routing table. */
 const withRouting = new Map<PromptPart, number>()
 /** The same with a design system at every cap the setting allows: the longest words a workspace can add. */
@@ -106,8 +108,24 @@ beforeAll(async () => {
   measured.set('claude.appTools', bytes(JSON.stringify((await client.listTools()).tools)))
   await client.close()
 
-  measured.set('bridge.tools', bytes(JSON.stringify(listedTools('', false))))
-  measured.set('bridge.tools.macAndAddons', bytes(JSON.stringify(listedTools('token', true))))
+  // Every list the bridge ships (listedTools' flags), each part the widest of its variants: Work and marked threads list less.
+  for (const mac of [false, true])
+    for (const linked of [false, true])
+      for (const [kind, master, mayPin, prototype, reviewer] of [
+        ['plain', false, false, false, false],
+        ['prototype', false, false, true, false],
+        ['reviewer', false, false, false, true],
+        ['master', true, false, false, false],
+        ['mayPin', false, true, false, false]
+      ] as const)
+        for (const [work, marked] of [[false, false], [true, false], [false, true]] as const) {
+          const part = `bridge.tools${master || mayPin ? '.master' : ''}${mac ? '.macAndAddons' : ''}` as PromptPart
+          const n = bytes(JSON.stringify(listedTools(mac ? 'token' : '', mac, work, linked, master, marked, prototype, mayPin, reviewer)))
+          if (n >= (measured.get(part) ?? 0)) {
+            measured.set(part, n)
+            widest.set(part, [kind, linked && 'linked', work && 'work', marked && 'marked'].filter(Boolean).join(' '))
+          }
+        }
 
   measured.set('firstMessage.codex.implementation', bytes(threadPreamble(codexImpl) ?? ''))
   measured.set('firstMessage.codex.chat', bytes(threadPreamble(codexChat) ?? ''))
@@ -149,7 +167,7 @@ afterAll(async () => {
 function table(): string {
   const rows = [...measured.entries()].map(([part, n]) => {
     const budget = PROMPT_BUDGET[part]
-    return `${n > budget ? 'OVER' : '    '}  ${part.padEnd(36)} ${String(n).padStart(7)} of ${String(budget).padStart(7)}`
+    return `${n > budget ? 'OVER' : '    '}  ${part.padEnd(36)} ${String(n).padStart(7)} of ${String(budget).padStart(7)}${widest.has(part) ? `  (${widest.get(part)})` : ''}`
   })
   return ['The host-written prompt parts, in bytes (src/shared/promptBudget.ts):', ...rows].join('\n')
 }
@@ -163,6 +181,17 @@ describe('prompt budgets', () => {
     const over = [...measured.entries()].filter(([part, n]) => n > PROMPT_BUDGET[part])
     if (over.length) console.log(table())
     expect(over.map(([part]) => part), `${table()}\n\nRaising a budget is a reviewed one-line change with a reason; trimming the text is usually the answer.`).toEqual([])
+  })
+
+  it("lists the batch's tools to a master and a chat that may pin itself alone, report_findings to a reviewer alone", () => {
+    const names = (master: boolean, mayPin = false, reviewer = false): string[] => listedTools('', false, false, true, master, false, false, mayPin, reviewer).map((t: { name: string }) => t.name)
+    const batch = ['batch_gate', 'deploy_watch', 'batch_rules', 'adopt_thread', 'archive_threads']
+    expect(names(false).filter((n) => batch.includes(n) || n === 'report_findings')).toEqual([])
+    expect(names(true).filter((n) => batch.includes(n))).toEqual(batch)
+    expect(names(false, true).filter((n) => batch.includes(n))).toEqual(batch)
+    expect(names(false, false, true)).toContain('report_findings')
+    // A plain thread's list sits well under a master's: what it no longer carries.
+    expect(measured.get('bridge.tools.master')! - measured.get('bridge.tools')!).toBeGreaterThan(5_000)
   })
 
   it('keeps the first messages inside their budgets with a design system set', () => {

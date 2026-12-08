@@ -442,6 +442,8 @@ describe('a watching thread of its own', () => {
   })
 
   it('P8 a wait on a watching child whose harness died returns stopped once the sweep flips it', async () => {
+    // With the resume switch on, a death mid-turn is a cut the host resumes by itself (sessions-limit-resume.test.ts).
+    registry.setLimitSettings({ resume: false })
     const parent = await registry.create({ cwd: root, provider: 'claude', title: 'Parent' })
     await registry.send(parent.id, 'go')
     await settle()
@@ -463,6 +465,8 @@ describe('a watching thread of its own', () => {
   })
 
   it('P12 a child the liveness sweep flips to stopped reports to its dormant parent', async () => {
+    // With the resume switch on, a death mid-turn is a cut the host resumes by itself (sessions-limit-resume.test.ts).
+    registry.setLimitSettings({ resume: false })
     const parent = await registry.create({ cwd: root, provider: 'claude', title: 'Parent' })
     await registry.send(parent.id, 'go')
     await settle()

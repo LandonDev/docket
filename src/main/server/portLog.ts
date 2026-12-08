@@ -17,7 +17,7 @@ import type { SharedScanner } from './threadPorts'
  */
 
 /** The first read of a file starts this far from its end. */
-const FIRST_BYTES = 256 * 1024
+export const FIRST_BYTES = 256 * 1024
 /** At most this much per read. */
 const READ_BYTES = 1024 * 1024
 /** How many processes up from the listener to look for the file. */
@@ -71,14 +71,21 @@ export async function readTail(path: string, from: number | undefined): Promise<
 }
 
 /** The same read from a file already open, whose size the caller took from that handle: what is read is the file
- *  that was checked, whatever the path holds a moment later. */
-export async function readTailOf(fh: FileHandle, size: number, from: number | undefined): Promise<{ data: string; next: number }> {
-  const start = from === undefined || from > size ? Math.max(0, size - FIRST_BYTES) : from
+ *  that was checked, whatever the path holds a moment later. Nothing before `floor` is read (a log's bytes from
+ *  before the run that adds to it). */
+export async function readTailOf(fh: FileHandle, size: number, from: number | undefined, floor = 0): Promise<{ data: string; next: number }> {
+  const { bytes, start } = await readRangeOf(fh, size, from, floor)
+  return { data: bytes.toString('utf8'), next: start + bytes.length }
+}
+
+/** The bytes that read takes, and where they start. */
+export async function readRangeOf(fh: FileHandle, size: number, from: number | undefined, floor = 0): Promise<{ bytes: Buffer; start: number }> {
+  const start = Math.max(floor, from === undefined || from > size ? size - FIRST_BYTES : from)
   const end = Math.min(size, start + READ_BYTES)
-  if (end <= start) return { data: '', next: start }
+  if (end <= start) return { bytes: Buffer.alloc(0), start }
   const buf = Buffer.alloc(end - start)
   const { bytesRead } = await fh.read(buf, 0, buf.length, start)
-  return { data: buf.subarray(0, bytesRead).toString('utf8'), next: start + bytesRead }
+  return { bytes: buf.subarray(0, bytesRead), start }
 }
 
 export class PortLogs {

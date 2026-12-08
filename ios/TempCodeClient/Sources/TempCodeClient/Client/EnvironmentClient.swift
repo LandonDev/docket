@@ -366,6 +366,9 @@ public final class EnvironmentClient {
     public internal(set) var boards: [String: BoardHeld] = [:]
     /// This host's masters as last heard (`batch.masters`, Client/Masters.swift), kept for the app's run.
     public internal(set) var masters = MastersHeard()
+    /// His orders to this host's masters, one receipt per order, read by the board and the Masters page alike
+    /// (`OrderReceipts`, `order`): kept for the client's life, through a rebuilt view and a dropped link.
+    public internal(set) var orders = OrderReceipts()
     /// The shell has been listed at least once in this process.
     public private(set) var hasShell = false
     /// The last thread list did not finish: its first request failed, or a page was lost. `hasShell` is set all the

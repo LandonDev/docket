@@ -233,6 +233,9 @@ export type Block = {
   /** Who wrote a user row, by its stamp (events.ts `UserTextBySchema`): the person (his window, a key of his), or a thread or the app
    *  (a task, a report). Absent on a row from before the stamp and on one not echoed yet. */
   wroteBy?: "person" | "thread";
+  /** A message of another thread he sent on (the host's `forward` mark), or a row from before the mark, which is read
+   *  by its shape: only such a row draws as a forward. */
+  forward?: boolean;
   /** Optimistic user turn the server has not echoed yet. */
   pending?: boolean;
   /** The newest persisted seq folded when this unechoed row was made: its

@@ -495,10 +495,69 @@ extension EnvironmentClient {
         }
     }
 
+    /// A board's order to its master (Run again, End review and land, Ask for a status), as his message (`queue.add`
+    /// marked `order`, which the host never takes as the answer to a question card: it refuses while one is open). It
+    /// goes only to a host whose hello says it takes orders (`OrderGate`): to any other nothing is sent, and the answer
+    /// is its refusal, which opens the master. Its one receipt is `orders`, by master and ask, whichever screen pressed:
+    /// nil when the receipt holds the press and nothing is sent; else what the host said, or `.unconfirmed` when the
+    /// order may have reached it and no answer came. `asked`: the ask still stands as the press is drawn (the step
+    /// still failed, the thread still in review, the status still stale). Each order carries an id of its own
+    /// (`orderId`), which the host writes on the order's entry in the master's account: a later read confirms the
+    /// order by it (`confirmOrders`), never by its words.
+    @discardableResult
+    public func order(_ key: OrderReceipts.Key, text: String, asked: Bool = true) async -> OrderReceipts.Answer? {
+        let now = { Int(Date().timeIntervalSince1970 * 1000) }
+        // A host never heard from cannot be sent to at all: the link's own block says so below.
+        if let hello = status.lastHello, let words = OrderGate.refusal(features: hello.features) { return .refused(words) }
+        let orderId = UUID().uuidString
+        guard orders.press(key, asked: asked, id: orderId, now: now()) else { return nil }
+        let answer: OrderReceipts.Answer
+        if let block = block(needs: .operate) {
+            answer = .refused(block.text(now: Double(now())))
+        } else {
+            do {
+                _ = try await request(Methods.QueueAdd.self, .init(sessionId: key.masterId, text: text, order: true, orderId: orderId))
+                answer = .taken
+            } catch let error as TransportError where error.mayHaveReached {
+                answer = .unconfirmed
+            } catch {
+                answer = .refused(ActionError.wrap(error).message)
+            }
+        }
+        orders.answered(key, answer, now: now())
+        return answer
+    }
+
+    /// A master's asks as they stand now (its failed steps, its threads in review, whether its status is stale; nil:
+    /// not known by the caller): the receipts of asks that are gone let go (`OrderReceipts.settle`). Written only when
+    /// one does, so a read that changes nothing redraws nothing.
+    public func settleOrders(masterId: String, steps: Set<String>?, reviews: Set<String>?, stale: Bool? = nil) {
+        var next = orders
+        next.settle(masterId: masterId, steps: steps, reviews: reviews, stale: stale)
+        if next != orders { orders = next }
+    }
+
+    /// A read of the master's account, the order ids its entries carry: an order not confirmed whose id it shows is
+    /// taken, for the board and the Masters page alike (`OrderReceipts.confirm`).
+    public func confirmOrders(masterId: String, ids: Set<String>) {
+        var next = orders
+        next.confirm(masterId: masterId, ids: ids, now: Int(Date().timeIntervalSince1970 * 1000))
+        if next != orders { orders = next }
+    }
+
     /// One message of another thread into `params.sessionId` as his own (`session.forward`, operate), asked of this,
     /// the receiving thread's host: it lands as anything he types does, a steer, a paused thread's queue, or a turn.
+    /// Throws `Unconfirmed` when the message may have reached the host and no answer came (`mayHaveReached`): the
+    /// host's send takes no key that makes a repeat safe, so a second press could put it in twice.
     public func forward(_ params: Methods.SessionForward.Params) async throws -> Methods.SessionForward.Output.Kind {
-        try await acting(.operate) { try await self.request(Methods.SessionForward.self, params).kind }
+        if let block = block(needs: .operate) { throw ActionError.blocked(block) }
+        do {
+            return try await request(Methods.SessionForward.self, params).kind
+        } catch let error as TransportError where error.mayHaveReached {
+            throw Unconfirmed()
+        } catch {
+            throw ActionError.wrap(error)
+        }
     }
 
     /// The global thread defaults (`defaults.get`, read): Report to Docket's master rides them.
@@ -653,6 +712,21 @@ extension EnvironmentClient {
     @discardableResult
     public func sessionBatch(_ action: Methods.SessionBatch.Params.Action, ids: [String]) async throws -> SessionBatchResult {
         try await acting(.operate) { try await self.request(Methods.SessionBatch.self, .init(action: action, ids: ids)) }
+    }
+
+    /// Remove from queue on one thread (`session.batch`'s `unqueue`, as the board's selection sends it): the host takes
+    /// it out only while it still waits with no start claimed. One that started meanwhile is left running, and the
+    /// host's words for that are thrown; so is a host too old to know the action, which stops nothing.
+    public func unqueue(_ sessionId: String) async throws {
+        let result: SessionBatchResult
+        do {
+            result = try await sessionBatch(.unqueue, ids: [sessionId])
+        } catch ActionError.refused(let message, let forbidden) {
+            throw ActionError.refused(message: ThreadBatch.unqueueWords(message), forbidden: forbidden)
+        }
+        if let failed = result.failed.first(where: { $0.sessionId == sessionId }) {
+            throw ActionError.refused(message: ThreadBatch.unqueueWords(failed.error), forbidden: false)
+        }
     }
 
     /// Pin a root thread as a master, or unpin it; any key that steers threads (operate). The meta push says the rest.

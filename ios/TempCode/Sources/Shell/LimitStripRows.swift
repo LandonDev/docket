@@ -106,7 +106,7 @@ enum LimitPresses {
         for (environmentId, group) in LimitStrip.byHost(targets) {
             let host: EnvironmentClient? = if let environmentId { registry.client(environmentId) } else { home }
             guard let host else {
-                for target in group { fail(target, "its computer is not paired with this phone") }
+                for target in group { fail(target, "its computer is not paired with \(ThisDevice.thisPhone)") }
                 continue
             }
             guard stamped else {
@@ -159,10 +159,13 @@ struct HomeLimitStrip: View {
         var targets: [String: LimitStrip.Target] = [:]
         var stopped: [LimitResume.Stopped] = []
         for client in clients {
+            // Each thread's tree pause from its root's own meta on that host (one paused root takes its threads off the presses).
+            let byId = Dictionary(client.listedSessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             for meta in client.listedSessions where meta.failure?.limit != nil {
                 let key = "\(client.environment.id)\u{1f}\(meta.id)"
                 var stop = LimitResume.Stopped(meta)
                 stop.id = key
+                stop.treeHasPaused = LimitResume.rootPaused(meta, in: byId)
                 stopped.append(stop)
                 targets[key] = LimitStrip.Target(environmentId: client.environment.id, sessionId: meta.id, title: meta.title)
             }

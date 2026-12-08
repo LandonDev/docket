@@ -256,3 +256,91 @@ describe("selecting on a master's own board page", () => {
     expect(posed).toMatch(/\.onChange\(of: hidesDock\) \{ _, hidden in if hidden \{ composerFocused = false \}/);
   });
 });
+
+describe("a Needs you row", () => {
+  it("has no menu of its own: tap replies, a swipe and the accessibility action dismiss (R1-S3)", () => {
+    const need = block(read("Thread/Master/BoardRows.swift"), "struct BoardNeedRow");
+    expect(need).not.toMatch(/\.contextMenu\b|threadRowActions/);
+    expect(need).toMatch(/\.swipeActions\(edge: \.trailing\)/);
+    expect(need).toMatch(/\.accessibilityAction\(named: "Dismiss", onDismiss\)/);
+  });
+});
+
+describe("the largest text sizes (R1-S5, R1-O11)", () => {
+  it("wrap the Masters page's name and status, and the command's working line, whole", () => {
+    const masters = read("Shell/MastersScreen.swift");
+    expect(masters).toMatch(/let lines: Int\? = typeSize\.isAccessibilitySize \? nil : 1/);
+    expect(masters).toMatch(/\.lineLimit\(lines == nil \? nil : MastersLook\.statusLines\)/);
+    expect(read("Thread/WorkingLine.swift")).toMatch(/MorphText\(key: look\.key, value: LineWords\(look: look\), lines: typeSize\.isAccessibilitySize \? nil : 1\)/);
+    expect(read("Design/MorphText.swift")).toMatch(/\.lineLimit\(lines\)/);
+  });
+
+});
+
+describe("a thread row's menu on the board (R2-S3)", () => {
+  it("tells the board when it opens and when it has gone, so the visit rests under it; the verbs stay", () => {
+    const actions = read("Design/ThreadRowActions.swift");
+    const menu = block(actions, "private struct RowMenu");
+    expect(menu).toMatch(/content\.contextMenu \{\s+items\(\)\s+\} preview: \{/);
+    expect(menu).toMatch(/\.onAppear \{ onMenu\(true\) \}\s+\.onDisappear \{ onMenu\(false\) \}/);
+    const rows = read("Thread/Master/BoardRows.swift");
+    expect(rows).toMatch(/\.threadRowActions\(client: client, meta: meta, onMenu: \{ board\?\.menu\(\$0\) \}\)/);
+    for (const verb of ["Start now", "Remove from queue", "Pause", "Stop", "Resume", "End review and land"]) expect(rows).toContain(`"${verb}"`);
+    // The board's visit rests while any menu is up.
+    expect(read("Thread/Master/MasterView.swift")).toMatch(/&& !feed\.menuOpen/);
+  });
+});
+
+it("shows Remove from queue failures on the board after the row moves", () => {
+  expect(read("Thread/Master/BoardRows.swift")).toContain('Button { onUnqueue(meta.id) } label: { Label("Remove from queue"');
+  expect(read("Thread/Master/MasterView.swift")).toContain("onUnqueue: { id in act { try await client.unqueue(id) } }");
+});
+
+describe("a board order on the phone (R3-S1)", () => {
+  it("knows the host's question refusal word for word, so it opens the master", async () => {
+    const { ORDER_WAITS_ON_QUESTION } = await import("../src/shared/batchWords");
+    const receipts = readFileSync(resolve(__dirname, "../ios/TempCodeClient/Sources/TempCodeClient/Rendering/OrderReceipts.swift"), "utf8");
+    expect(receipts).toContain(`public static let waitsOnQuestion = "${ORDER_WAITS_ON_QUESTION}"`);
+  });
+
+  it("sends an order only to a host whose hello names the feature the host lists, in the host's words when it does not (R4-S2)", async () => {
+    const { ORDER_NEEDS_UPDATE } = await import("../src/shared/batchWords");
+    const { HOST_FEATURES } = await import("../src/shared/capabilities");
+    const gate = readFileSync(resolve(__dirname, "../ios/TempCodeClient/Sources/TempCodeClient/Rendering/OrderGate.swift"), "utf8");
+    const feature = gate.match(/public static let feature = "([^"]+)"/)?.[1];
+    expect(HOST_FEATURES as readonly string[]).toContain(feature);
+    expect(gate).toContain(`public static let needsUpdate = "${ORDER_NEEDS_UPDATE}"`);
+    // Every press that words the master is an order: Ask for a status too (R4-S1), never a plain queue.
+    const board = read("Thread/Master/MasterView.swift");
+    expect(board).toContain("pressOrder(.status, MasterBoard.askStatus)");
+    expect(board).not.toMatch(/client\.queue\(sessionId/);
+  });
+});
+
+describe("grounded text on the board and Masters (R3c)", () => {
+  it("puts an iPad row's model name with its mark on the trailing column's last line, never beside the finish", () => {
+    const finish = block(read("Thread/Master/BoardRows.swift"), "private func finish(alignment:");
+    expect(finish).toContain("if alignment == .trailing, !modelNamed { model }");
+    expect(finish).toMatch(/if modelNamed \{ model \}\s+\}\s+\.fixedSize/);
+  });
+
+  it("stands a master's workspace on the trailing edge over its age, in the age's step", () => {
+    const lines = block(read("Shell/MastersScreen.swift"), "private struct MasterLines");
+    expect(lines).toMatch(/if !large \{ Spacer\(minLength: 0\) \}\s+Text\(workspace\)\s+\.textStep\(large \? \.title : \.stamp, tint: Ink\.muted\)/);
+  });
+});
+
+describe("the board's columns (R4-S6, R4-S7)", () => {
+  it("stands Working's sort presses on their figures' edges, a named group at an accessibility size", () => {
+    const rows = block(read("Thread/Master/BoardRows.swift"), "struct WorkingSortRow");
+    expect(rows).toMatch(/Lead\(\)\s+SortPress\(by: \.percent[\s\S]*Spacer\(minLength: Layout\.rowGap\)\s+SortPress\(by: \.finish/);
+    expect(rows).toContain("Text(MasterBoard.sortByWords)");
+    expect(read("Thread/Master/MasterView.swift")).toContain("WorkingSortRow(sort: feed.sort)");
+  });
+
+  it("ends every Updates time on its column's right edge at the usual sizes", () => {
+    const rows = read("Thread/Master/AccountRows.swift");
+    expect(rows).toContain("VStack(alignment: large ? .leading : .trailing, spacing: MasterLayout.lineGap)");
+    expect(rows).toContain(".frame(width: large ? nil : timeColumn, alignment: large ? .leading : .trailing)");
+  });
+});

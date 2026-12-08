@@ -527,7 +527,12 @@ model starts before it has read the steer (`armSteerMove` and
 A call under the floor is left alone: most end by themselves, and the CLI
 lists a foreground command as a task only about 3 s in (a call that
 waited on an approval counts from the moment the turn runs again). Each
-call is asked once. The order matters twice:
+call is asked once. A master's or a parent's message into its thread's live
+turn goes the same way (`send_to_agent`, a far host's `thread.send`, through
+deliver.ts `deliverAsPerson`): a steer id, its `<master-message>` or
+`<parent-message>` wrap, kept on a queued retry and on Send now, and the
+move; it never counts as his steer, so it settles no card of his. The order
+matters twice:
 
 - The steer goes to the harness first, then the call moves, so the steer
   is on the CLI's input when the moved call's result sends it back to the
@@ -544,7 +549,8 @@ call is asked once. The order matters twice:
 
 The moved task holds the thread in Watching as a `run_in_background` one
 does (the driver's `moved` set keeps it out of `foreground`, the set of
-commands the tool timeout backgrounded, which hold nothing), and the model
+foreground commands, which hold nothing; one the tool's time limit moves
+leaves that set at the CLI's move signal and holds the thread too), and the model
 is told on the call's own result what happened (`STEER_MOVED_NOTE` through
 the PostToolUse hook, on a result that says `backgroundedByUser`): the
 command still runs, do not start it again, do not wait on it or poll it,
@@ -575,9 +581,12 @@ watch ends 5 s later. Not covered:
   `mac_run` on the Mac bridge and every other MCP tool hold the steer
   until they return.
 - **A compaction** still holds it.
-- The CLI stops a background command at its own limit (30 min on CLI
-  2.1.311, said on the moved call's result); a foreground one already
-  moves there at the Bash timeout.
+- The CLI stops a background command 30 minutes after it went there (CLI
+  2.1.311 says so on the moved call's result), and its move takes no time of
+  the call's own. A foreground command moves there itself at its Bash
+  timeout (2 min by default, 10 at most), so a steer's move at 5 s can cut
+  at most that timeout off a command's life; the host still moves it, and
+  the move note says the cap (`STEER_MOVED_NOTE`).
 
 A question card is a call of another kind: it is his to end, and a message
 ends it. A message he sends into a thread that waits on a question answers
@@ -648,12 +657,58 @@ too young for the CLI to list as a task (about 3 s) is left to the steer's
 own move at the 5 s floor; a steer the model has read and not yet answered
 is answered, the Stop doing nothing more until it has said something. With
 nothing to move (an app tool, a computer call), the Stop ends the call and
-the steer goes again after it. Stop with no steer waiting
-ends the work, as before.
+the steer goes again after it. A call whose move the steer already asked
+for shares that request for 3 s at most (`MOVE_CHECK_MS`, as the younger
+call's timer); a harness that never answers it gets the Stop carried out.
+One press of a turn is "answer me now": once it let the model answer or
+moved a command aside (`letAnswer`), the next deliberate press stops that
+turn. Stop with no steer waiting ends the work, as before.
+
+**A steer is never lost unseen, sent twice, nor read by a turn it never
+reached.** Only a steer the harness says it cancelled goes again
+(`answerAfterStop`), once: Claude names a replay by the fresh uuid it was
+sent under, which `cancelHeld` reads back to the row, and a replay cancelled
+again ends Not delivered. A harness with no cancel receipt (Codex, Muse) says
+nothing of a steer it held at a Stop: the host says it Not delivered, never
+leaves it at Sent for a later turn's first output to mark read; the
+harness's own word that the model read it still stamps Received. Claude's
+cancel request that fails is no receipt (drivers/claude.ts `cancelHeld`
+rejects): its steers read Not delivered. A harness put down while it held
+steers unread (`dropHandle`, `steersLost`), a Stop's receipt for them due or
+not, says them Not delivered, a steer already sent again after a Stop
+included (that is a new attempt), and a receipt that lands after finds them
+settled. A steer Claude carries to its next turn (`carriesSteers`) reads
+Received only on its own receipt, never on that turn's first output.
+Archiving a thread says its unread steers Not delivered, and the idle its
+teardown writes starts nothing (`archiving`). After a restart
+(`settleSteersAtBoot`), a steer whose last stamp in the whole log
+(`Store.steerStates`) is Sent or Queued, in a thread touched in the last two
+days, reads Not delivered: "Docket restarted before the thread read this".
+A Stop's move that answers after another turn began, or after a later
+press, acts on nothing (R2-S5).
 
 **/compact waits its turn as the command.** As a steer it went in wrapped,
-so the CLI read it as words and compacted nothing. The host never steers a
-message that is `/compact` (alone or with instructions,
+so the CLI read it as words and compacted nothing. A `/compact` sent
+straight into a live turn (a window that took the thread for idle) is
+queued by `send` itself, and it never answers a question card on either
+path (`answerByMessage`). There is one compaction record per thread
+(`compactions` in sessions.ts). The Compact press on an idle Claude or Codex
+thread (`compact`) admits a compaction, as do a `/compact` sent straight to a
+settled thread (`send`) and one the queue releases (`drainQueue`). The record
+stands from that admission, booting or running, until its own turn settles, or
+until a Pause cuts it off (`pauseTree`; Resume sends its continuation, never
+the compaction), a Stop does, or a teardown does. While it stands, or a
+`/compact` waits in the queue, any other `/compact` is that one: the press,
+Queue compact, a typed one, ⌥⏎'s. A typed one is answered sent for the one
+running and queued for the one waiting. While it stands, no words reach the
+harness from any door: his pane, another pane, the phone, a forward, a master's
+message, Send now. They wait in the queue (`send` answers queued), and the
+queue releases nothing until the record ends. So Compact then ⌥⏎, or two quick
+presses, compact once. Pause then Stop leaves no record behind it, so a later
+⌥⏎ compacts. The record's cells, each with its test, are in
+sessions-compact-matrix.test.ts. A forward whose words lead with `/compact` is
+data, never the command.
+The host never steers a message that is `/compact` (alone or with instructions,
 `isCompactCommand`, src/shared/compactCommand.ts), nor Send now on a queued
 one while the turn runs or waits on him, and no message steers past one
 waiting in the queue; when it runs it goes alone, with the held lines
@@ -662,13 +717,18 @@ and all; Codex is asked to compact (`handle.compact`, which takes none);
 Muse keeps the words as before, since its compaction opens no turn to
 settle. A steer that reached the harness by Send now, files and all, is
 answered after a Stop as one from the composer is. The composer reads
-Queue for it mid-turn.
+Queue for it mid-turn, and the queue's rows offer no Send now that the host
+would refuse: none on a `/compact` while the turn is live, none on a row
+behind one, and none on a board order while the thread waits on his
+answer to a question card (`sendNowHeld`, chrome/MessageQueue.tsx; the
+host keeps the order queued for a card that opens after the row was
+drawn, sessions.ts `queueSteer`).
 
 **Compact, then send** is ⌥⏎ (Alt+Enter) in the composer, on a Claude or
 Codex thread: `/compact` and then the message go to the queue; the host
 starts a queued `/compact` on a settled thread (idle, watching, failed or
 stopped), nothing steers or goes by Send now into a compaction the queue
-released or past one still waiting (`commandTurns`), so the message is
+released or past one still waiting (`compactions`), so the message is
 always the turn after it; mid-turn the composer reads Queue while one
 waits. A compaction that fails, or that the harness refuses ("compaction
 did not start: …"), lets the message go next, even one that arrives after
@@ -679,7 +739,9 @@ background work (a command, a subagent, a batch) is a settle: the queued
 the same watch, the task list untouched, so the command's end still wakes
 the thread after it (claude-tasks.test.ts, sessions-stop-steer.test.ts). The
 composer's Queue compact button queues it first, ahead of what waits, in
-the same step (`queue.compactNext`; docs/LAYOUT.md "Composer").
+the same step (`queue.compactNext`; docs/LAYOUT.md "Composer"), under the
+same record: a press while one waits or runs is that one
+(`queueCompactNext`).
 The Send button's tooltip names the key. A steer sent while the thread
 compacts is read after it; `steerAfterCompacting` (lib/contextUsage.ts) is
 the bubble's state for saying so. Proof: `bun run script:e2e-stop-steer`;
@@ -1269,7 +1331,8 @@ servers (`src/shared/userServers.ts`, `src/main/server/userServers.ts`):
   the rest still held (`refusedServer`), so a file that changed since it
   was read, or a server the reading misnamed, costs one more try and never
   the other rules. The file is read by line (`codexUserServers`: server
-  tables only, lines inside a multi-line string skipped); a server written
+  tables only, lines inside a multi-line string skipped, a string's marks
+  counted only in code, never in a comment or a one-line value); a server written
   as an inline table or with dotted keys is not found and starts as before.
 - **What is left alone.** A server with an address (http, sse) costs no
   process and is never held. A server the thread's own folder names in
@@ -3000,7 +3063,9 @@ the same query). Nothing on the phone has to know the hop.
 
 - **The lane.** The box answers the hello itself, under the Mac's id:
   `environmentId` is the Mac's, `caps` and `key` are the box key's, `build`
-  is the Mac's, `via` is the box's id and `presence` the Mac's row. It then
+  is the Mac's, `features` are the ones the Mac published with its
+  presence (left out for an older Mac, which a client then reads as old),
+  `via` is the box's id and `presence` the Mac's row. It then
   asks the Mac `relay.open` (a `peer.call` of the `relay` offer); the Mac
   serves the lane with its own `attach()` on a virtual socket
   (`remote/relayServe.ts` `RelaySocket`) under a remote principal with the
@@ -3022,7 +3087,8 @@ the same query). Nothing on the phone has to know the hop.
   `remote.push.activity` answers null.
 - **Presence.** The Mac reports its screen and power (`src/main/presence.ts`:
   Electron's `powerMonitor` for lock, unlock, suspend and resume, the lock
-  read once at boot from `ioreg`), in `peer.register`, on every change and
+  read once at boot from `ioreg`), with what it takes beyond the contract
+  (`features`, HOST_FEATURES), in `peer.register`, on every change and
   every minute as `peer.presence`. The box adds the link (up or down, and
   since when) and the last time it heard the Mac, keeps every row in the
   `relay.hosts` setting so a down Mac is still listed after a restart, and
@@ -5002,8 +5068,14 @@ What the stage puts in place, all idempotent:
   removes `exit`, truncates `log`, writes `ref`, removes `request` (in that
   order, so the directory never reads as finished or idle between a request
   and its run), runs `box-update <ref>` with its output appended to `log`,
-  and writes `exit` last with the status. `systemctl status
-  temp-code-deploy.service` and the journal have the same output.
+  and writes `exit` last with the status. A `want` file beside the request
+  (a batch's deploy of `master`: the commit it released) is read and removed
+  with it, refused unless it is a full commit id, and passed as
+  `BOX_UPDATE_EXPECT`; box-update builds nothing when the ref was fetched at
+  another commit (`expect_commit` in box-update-lib.sh: a landing pushed
+  between the request and the fetch was never checked by that batch).
+  `systemctl status temp-code-deploy.service` and the journal have the same
+  output.
 
 The app's side (src/main/server/hostJobs.ts `DeployTrigger`,
 src/shared/contract-host.ts): `host.deploy {ref, id?}` (admin, the Mac calls it
@@ -5012,7 +5084,25 @@ writable ("Deploy from the app is not installed on this host; run `bash
 scripts/box/apply.sh --from 87 --through 87` from the Mac checkout once") or
 a deploy is pending or running, writes the deploy's id (the asker's, else
 one it makes) with the ref to `run`, its own file there that the runner
-leaves alone, and then drops the request. Every status names the run the
+leaves alone, writes the commit of a bound ref (`master@<sha>`, a batch's
+deploy of the commit its release pushed) to `want` (or removes an old
+`want`: a deploy by hand builds the ref as it stands), and then drops the
+request. A bound ref is a form a box older than it refuses before anything
+is built, where a field it did not know would have been dropped. The box
+binds it only while its installed root helpers enforce the commit
+(`enforcesCommit`, a read of the installed runner, box-update and its
+library). With one older than the check it deploys the branch as fetched,
+as an unbound deploy did before, and its answer names the old part
+(`DeployStatus.unbound`). Every run's status carries the commit box-update
+says it built (`built`, read from each chunk of the whole log file as it
+comes, and from the start of the file after a restart), so a follower never
+depends on a tail of the log for it. A Mac whose box app refuses the bound form asks
+the same deploy once more as the plain ref, unbound. Those helpers are
+installed only by stages 85 and 87, never by a deploy: a deploy's build is
+agents-owned, and root does not install from it. So the commit check runs
+only once `bash scripts/box/apply.sh --from 85 --through 87` is run as root;
+until then a batch's deploy can pick up a commit pushed after its release,
+and the batch says so (docs/master-threads.md, the deploy step). Every status names the run the
 files show by that id (`id`: the last request's while it waits or once
 `ref` was rewritten since, else null), across the restart, so a follower
 never takes another run's exit for its own; a done status carries the

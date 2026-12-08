@@ -21,9 +21,15 @@
  * after its stamped block, `sinceStamp`). An edit never starts a turn. What
  * a thread last heard is kept only between an edit and the turn that hears
  * it (`rulesHeard:<sessionId>`): no row means it heard the rules as they
- * stand, so an edit undone before the thread runs again tells it nothing,
- * a whisper the harness did not take stays owed, and a restart of the host
- * loses no line.
+ * stand, so an edit undone before the thread runs again tells it nothing.
+ * The row goes only once the line was handed over: a whisper at the
+ * hand-over Claude's hook makes (not when the driver queued it), at Codex's
+ * and Muse's acceptance of the turn/steer (the harness has it; the model
+ * reads it at its next step, so a hard stop in between loses it), a message
+ * once its send was delivered. A whisper that came back unread, a failed
+ * send, or a restart in between leaves the change owed, told once. The two
+ * paths take turns on a thread: while a message carries a line, an edit
+ * waits for its receipt and is then told from what that message carried.
  */
 import type { SessionMeta } from '@shared/events'
 import { EffectiveRulesSchema } from '@shared/rules'
@@ -41,9 +47,14 @@ import {
 import { sessionScopeOf } from '@shared/work'
 
 export const MIRROR_PREFIX = 'masterRules:'
+/** When the master's own host read the rules its mirror holds, by that host's clock: an older word arriving later
+ *  (a start sent again after a lost answer) never replaces a newer one (`setMirror`). */
+export const MIRROR_AT_PREFIX = 'masterRulesAt:'
 /** A window's word on a master kept on another host, where that host has sent none (`seedMirror`). */
 export const WINDOW_PREFIX = 'masterRules.window:'
 export const HEARD_PREFIX = 'rulesHeard:'
+/** Who rules a thread's question (askRuling): the setting held here, or the far host to ask and for what. */
+export type AskRuling = { ask: AskSetting | null } | { far: { masterId?: string; parentId?: string; via: string } }
 
 /** How far up a chain of masters the rules are read: masters of masters of masters, and a guard against a loop. */
 const CHAIN_MAX = 8
@@ -54,13 +65,15 @@ export interface MasterRulesDeps {
   setSetting(key: string, value: string | null): void
   /** the unarchived root threads here that carry this masterId */
   batchChildren(masterId: string): SessionMeta[]
+  /** a thread's own subagents here, unarchived */
+  childrenOf(parentId: string): SessionMeta[]
   /** the thread has its first message stored (sent, or queued with its stamp) */
   hasUserText(sessionId: string): boolean
   /** threads with a turn running now */
   live(): string[]
-  /** a line into a live turn, else held ahead of the next message (SessionRegistry.whisper) */
-  whisper(sessionId: string, text: string): void
-  /** a line into a live turn alone: whether the harness took it (SessionRegistry.whisperLive) */
+  /** the ask setting these threads obey moved: their open questions are read again (SessionRegistry.recheckAsks) */
+  askMoved?(sessionIds: string[]): void
+  /** a line into a live turn alone: whether the model read it (SessionRegistry.whisperLive) */
   whisperLive(sessionId: string, text: string): Promise<boolean>
 }
 
@@ -77,6 +90,12 @@ export class MasterRules {
 
   /** The master whose rules a thread obeys, or null outside every batch. */
   masterOf(session: Pick<SessionMeta, 'id' | 'parentId' | 'masterId' | 'isMaster'>): string | null {
+    const id = this.rootMasterOf(session)
+    // A master row here that he unpinned is no master: its threads obey nothing of it.
+    return id && !this.unpinned(id) ? id : null
+  }
+
+  private rootMasterOf(session: Pick<SessionMeta, 'id' | 'parentId' | 'masterId' | 'isMaster'>): string | null {
     if (!session.parentId) return session.masterId ?? null
     let root: Pick<SessionMeta, 'id' | 'parentId' | 'masterId' | 'isMaster'> = session
     for (let i = 0; i < 32 && root.parentId; i++) {
@@ -88,18 +107,31 @@ export class MasterRules {
     return root.isMaster ? root.id : (root.masterId ?? null)
   }
 
+  /** A row here that is no longer pinned as a master. */
+  private unpinned(id: string): boolean {
+    const row = this.deps.getSession(id)
+    return !!row && !row.isMaster
+  }
+
+  /** The master a master's own rules are laid on, or null: one it is a batch thread of, still pinned. */
+  private aboveOf(master: Pick<SessionMeta, 'id' | 'parentId' | 'masterId'>): string | null {
+    const up = master.masterId
+    return up && !master.parentId && up !== master.id && !this.unpinned(up) ? up : null
+  }
+
   /** A master's rules as its threads obey them: the defaults, each master above it, then its own. A master kept on another host reads from its mirror. */
   effectiveOf(masterId: string, depth = 0): EffectiveRules {
     const master = this.deps.getSession(masterId)
     if (!master) return this.mirrorOf(masterId) ?? DEFAULT_STANDING
-    const above = master.masterId && !master.parentId && master.masterId !== masterId && depth < CHAIN_MAX ? this.effectiveOf(master.masterId, depth + 1) : DEFAULT_STANDING
-    return overlayStanding(above, master.threadRules?.standing)
+    const up = depth < CHAIN_MAX ? this.aboveOf(master) : null
+    return overlayStanding(up ? this.effectiveOf(up, depth + 1) : DEFAULT_STANDING, master.threadRules?.standing)
   }
 
   /** What stands above a master: what its own rules are laid on (the dialog's inherited values, `batch_rules`' base). */
   inheritedBy(masterId: string): EffectiveRules {
     const master = this.deps.getSession(masterId)
-    return master?.masterId && !master.parentId && master.masterId !== masterId ? this.effectiveOf(master.masterId, 1) : DEFAULT_STANDING
+    const up = master ? this.aboveOf(master) : null
+    return up ? this.effectiveOf(up, 1) : DEFAULT_STANDING
   }
 
   /** The rules a thread obeys, or null outside every batch. */
@@ -119,27 +151,45 @@ export class MasterRules {
   }
 
   /**
-   * The ask setting a thread obeys, where this host holds the word itself:
-   * every master up to the one that set it has its row here. A master kept
-   * on another host is read from a mirror, which a change of the setting
-   * may not have reached, and a stale `never` would answer a question he
-   * asked to see: null there, and the question asks him. What decides
-   * whether a question is a card (SessionRegistry.askSettingOf).
+   * The ask setting a thread obeys, read from the master's own row at the
+   * moment of the question: `{ ask }` when every master up to the one that
+   * set it is here (null outside every batch, or under a master he
+   * unpinned), else `{ far }`: the master, or the parent of a subagent
+   * another host spawned, is on another host, which is asked at the
+   * answer (thread.askRule from `via`'s owner). No copy here answers for
+   * him: a mirror, a window's seed and a spawn's brief only word the rules.
    */
-  askHeldHere(session: Pick<SessionMeta, 'id' | 'parentId' | 'masterId' | 'isMaster'>): AskSetting | null {
-    let masterId = this.masterOf(session)
+  askRuling(session: Pick<SessionMeta, 'id' | 'parentId' | 'masterId' | 'isMaster'>): AskRuling {
+    let root: Pick<SessionMeta, 'id' | 'parentId' | 'masterId' | 'isMaster'> = session
+    for (let i = 0; i < 32 && root.parentId; i++) {
+      const up = this.deps.getSession(root.parentId)
+      if (!up) return { far: { parentId: root.parentId, via: root.id } }
+      root = up
+    }
+    if (root.parentId) return { ask: null }
+    // A root obeys its own master (a sub-master the one above it); a subagent its root, or the root itself when that is a master.
+    let masterId = root !== session && root.isMaster ? root.id : (root.masterId ?? null)
+    let via = root.id
     for (let depth = 0; masterId && depth <= CHAIN_MAX; depth++) {
       const master = this.deps.getSession(masterId)
-      if (!master) return null
+      if (!master) return { far: { masterId, via } }
+      if (!master.isMaster) return { ask: null }
       const own = master.threadRules?.standing?.ask
-      if (own) return own
+      if (own) return { ask: own }
       // The same step up as effectiveOf: a master in another master's batch follows it.
-      const above: string | null = master.masterId && !master.parentId && master.masterId !== masterId ? master.masterId : null
-      if (!above) return DEFAULT_STANDING.ask
+      const above = this.aboveOf(master)
+      if (!above) return { ask: DEFAULT_STANDING.ask }
+      via = master.id
       masterId = above
     }
-    // A chain longer than is ever read: no master's word was found, so nothing is decided for him.
-    return null
+    // Outside every batch, or a chain longer than is ever read: nothing is decided for him.
+    return { ask: null }
+  }
+
+  /** askRuling where this host holds the word itself; null for a master on another host (the question asks him unless that host says otherwise). */
+  askHeldHere(session: Pick<SessionMeta, 'id' | 'parentId' | 'masterId' | 'isMaster'>): AskSetting | null {
+    const ruling = this.askRuling(session)
+    return 'ask' in ruling ? ruling.ask : null
   }
 
   /**
@@ -158,10 +208,16 @@ export class MasterRules {
   /**
    * A first message that waited (a queued thread's kickoff) is sent with
    * the block it was stamped with: what changed since, to be read after
-   * that block and before the task. '' when nothing did.
+   * that block and before the task. '' when nothing did. Read here, held
+   * by the send only from `take()`, inside the try whose end tells its
+   * receipt (told, untold): a throw while the message is put together
+   * leaves nothing held, so the thread still hears later edits.
    */
-  sinceStamp(sessionId: string): string {
-    return this.catchUp(sessionId)
+  sinceStamp(sessionId: string): { line: string; take: () => void } {
+    const line = this.catchUp(sessionId)
+    const rules = this.taken.get(sessionId)
+    this.taken.delete(sessionId)
+    return { line, take: () => void (rules && this.taken.set(sessionId, rules)) }
   }
 
   // ── a master on another host ─────────────────────────────────────────
@@ -171,10 +227,16 @@ export class MasterRules {
     return parseRules(this.deps.getSetting(`${MIRROR_PREFIX}${masterId}`)) ?? parseRules(this.deps.getSetting(`${WINDOW_PREFIX}${masterId}`))
   }
 
-  /** Another host's master, as that host says its rules stand. Ignored for a master this host holds: its row is the truth. */
-  setMirror(masterId: string, rules: EffectiveRules): void {
+  /** Another host's master, as that host says its rules stand. Ignored for a master this host holds: its row is the
+   *  truth. `at`, when that host read them: a word read before the one kept is older, and changes nothing. */
+  setMirror(masterId: string, rules: EffectiveRules, at?: number): void {
     if (this.deps.getSession(masterId)) return
-    this.change(masterId, () => this.deps.setSetting(`${MIRROR_PREFIX}${masterId}`, JSON.stringify(rules)))
+    const kept = Number(this.deps.getSetting(`${MIRROR_AT_PREFIX}${masterId}`) ?? NaN)
+    if (at !== undefined && Number.isFinite(kept) && kept > at) return
+    this.change(masterId, () => {
+      this.deps.setSetting(`${MIRROR_PREFIX}${masterId}`, JSON.stringify(rules))
+      if (at !== undefined) this.deps.setSetting(`${MIRROR_AT_PREFIX}${masterId}`, String(at))
+    })
   }
 
   /**
@@ -203,7 +265,7 @@ export class MasterRules {
     for (const id of masters) {
       const was = before.get(id)!
       const now = this.effectiveOf(id)
-      if (!sameStanding(was, now)) this.tell(id, was, now)
+      if (!sameStanding(was, now)) this.tell(id, was)
     }
   }
 
@@ -216,21 +278,32 @@ export class MasterRules {
     return out
   }
 
-  private tell(masterId: string, was: EffectiveRules, now: EffectiveRules): void {
+  private tell(masterId: string, was: EffectiveRules): void {
     const live = new Set(this.deps.live())
-    for (const thread of this.deps.batchChildren(masterId)) {
+    const told: string[] = []
+    const owe = (thread: SessionMeta): void => {
+      told.push(thread.id)
       // A thread with no first message yet reads the rules as they stand when it gets one.
-      if (!this.deps.hasUserText(thread.id)) continue
+      if (!this.deps.hasUserText(thread.id)) return
       if (this.heardRow(thread.id) === undefined) this.setHeard(thread.id, was)
       if (live.has(thread.id)) this.deliver(thread.id)
     }
-    // A live subagent hears it now; one that is idle is briefed again by a parent that heard.
-    for (const id of live) {
-      const sub = this.deps.getSession(id)
-      if (!sub?.parentId || this.masterOf(sub) !== masterId) continue
-      const line = changeLine(was, now, { work: isWork(sub) })
-      if (line) this.deps.whisper(id, line)
+    const roots = this.deps.batchChildren(masterId)
+    for (const thread of roots) owe(thread)
+    // The subagents here of the master and of each batch thread are owed it the same way: a live one hears it now,
+    // an idle one ahead of its next message (a parent's send_to_agent), across a restart too. A sub-master's own
+    // subagents obey it, and hear from its own tell.
+    const queue = [masterId, ...roots.map((t) => t.id)]
+    for (let i = 0; i < queue.length && i < 4096; i++) {
+      for (const sub of this.deps.childrenOf(queue[i])) {
+        if (sub.archived || this.masterOf(sub) !== masterId) continue
+        owe(sub)
+        queue.push(sub.id)
+      }
     }
+    // The ask setting moved: a question already open on a thread of the batch is read again by it (a card under
+    // interview he now rules never is answered, never left holding the turn that would read the change).
+    if (was.ask !== this.effectiveOf(masterId).ask) this.deps.askMoved?.(told)
     this.remote?.(masterId)
   }
 
@@ -248,6 +321,8 @@ export class MasterRules {
    */
   private deliver(threadId: string): void {
     const send = async (): Promise<void> => {
+      // A message being delivered carries the line (catchUp): this path waits for its receipt (told, untold).
+      if (this.taken.has(threadId)) return
       const thread = this.deps.getSession(threadId)
       const heard = this.heardRow(threadId)
       const now = thread ? this.rulesFor(thread) : null
@@ -277,13 +352,39 @@ export class MasterRules {
    */
   catchUp(sessionId: string): string {
     // A line is with the live harness: it is told there, or stays owed to the turn after this one. Never both.
-    if (this.sending.has(sessionId)) return ''
+    if (this.sending.has(sessionId) || this.taken.has(sessionId)) return ''
     const heard = this.heardRow(sessionId)
     if (heard === undefined) return ''
-    this.setHeard(sessionId, null)
     const thread = this.deps.getSession(sessionId)
     const rules = thread ? this.rulesFor(thread) : null
-    return thread && rules ? changeLine(heard, rules, { work: isWork(thread) }) : ''
+    const line = thread && rules ? changeLine(heard, rules, { work: isWork(thread) }) : ''
+    // The row stays until the send carrying the line is delivered (`told`): a send that fails, or a restart
+    // before it lands, leaves the change owed to the next one.
+    if (line && rules) this.taken.set(sessionId, rules)
+    else this.setHeard(sessionId, null)
+    return line
+  }
+
+  /** What `catchUp` handed to a send not yet delivered, per thread. */
+  private readonly taken = new Map<string, EffectiveRules>()
+
+  /** The send that carried `catchUp`'s line was delivered: the thread heard the rules as far as that line. */
+  told(sessionId: string): void {
+    const rules = this.taken.get(sessionId)
+    if (!rules) return
+    this.taken.delete(sessionId)
+    this.heardUpTo(sessionId, rules)
+    this.afterReceipt(sessionId)
+  }
+
+  /** The send that carried `catchUp`'s line failed: the change stays owed on disk. */
+  untold(sessionId: string): void {
+    this.taken.delete(sessionId)
+  }
+
+  /** An edit made while a message carried a line is told next, in order, into the live turn that message opened. */
+  private afterReceipt(sessionId: string): void {
+    if (this.heardRow(sessionId) !== undefined && this.deps.live().includes(sessionId)) this.deliver(sessionId)
   }
 
   /** A thread that already ran joined a batch: at its next turn it hears the rules whole. */

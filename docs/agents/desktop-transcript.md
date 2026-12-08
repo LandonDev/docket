@@ -73,8 +73,9 @@
   stretch with `reportFoldOf` (over the turn's items, each item's report
   count kept by item, so a delta reads no block again) and writes one
   `fold` row, the rows it stands for after it only while a hand has it
-  open. A closed fold's blocks map to its row in `rowOfBlock`, so a jump to
-  one lands on the line. A settled turn's kept rows carry how their fold
+  open. A closed fold's blocks map to its row in `rowOfBlock`; a jump that
+  meets the line opens the fold and stays pending, so the rows made again
+  land it on the row itself (AgentTranscript.tsx's jump effect). A settled turn's kept rows carry how their fold
   stood (`foldStamp`) and are made again when it opens, closes, or folding
   is no longer asked. The open state is `editOpenState`'s, by
   `<thread>:<first folded row>:reports`; the transcript holds a counter a

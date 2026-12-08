@@ -33,10 +33,11 @@ is `session.batch {action, ids, cleanup?}` (operate), answered by
 mapped to roots once, the existing per-session calls four at a time, every
 id answered. `unqueue` is the half of a Stop whose confirm counted threads
 as waiting in the queue ("remove 1 from the queue"): the host takes each
-out only while it is still queued with no start in flight, judged and done
-in one synchronous step (`leaveQueueOnly`), and one that has started, or
-whose start is claimed while its row still reads queued
-(`startingQueued`), is left running and answered in `failed`
+out only while it is still queued, or paused as a queued row, with no
+start in flight, judged and done in one synchronous step
+(`leaveQueueOnly`, which cancels its owed start), and one that has
+started, or whose start is claimed while its row still reads queued
+(`kickoffs`), is left running and answered in `failed`
 (`QUEUE_LEFT_BEHIND`), where a plain Stop interrupts the turn it is
 becoming. It is an action of its own and not a field on `stop`, so a host
 or relay from before it refuses the request; a field would have been
@@ -57,6 +58,14 @@ ids given under it;
 docs/agents/provider-traffic.md "The limits strip"); the renderer sends
 them through `batchOver` in lib/threadBatch.ts, the fan-out every fleet
 switch uses, and their toast reads "Resumed 3" or "Resumed 3 as Opus".
+The host takes a thread only on room it can vouch for, the same verdict
+as its own resume (`roomRead`: a read from the provider after the stop),
+and his press starts the night's count over for the threads pressed and
+what is under them, never for a sibling. Pause and Resume reach a thread
+stopped on a limit too: the pause makes its stop his, and his Resume of
+the tree gives back what the pause found (`unpaused`): owed again, or
+given up as before, with nothing told twice. A night's tries are each
+thread's own, three per thread.
 `registry.resourceCleanup` (null today) is where the
 thread-resources build hangs its clean-up; `setResourceCleanup` in the
 renderer turns the Archive done checkbox on. Proof:

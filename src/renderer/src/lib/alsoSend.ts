@@ -1,8 +1,9 @@
 // Also send to: one message of his, delivered to other masters as his own message on each (rides talkChunk).
 import { registry } from "./connection";
+import { FORWARD_NEEDS_UPDATE } from "./forward";
 import { nameInLine } from "./hostWords";
 import { preparePrompt } from "./promptPreparation";
-import { steerFailureWords } from "./steerWords";
+import { queuedWords, steerFailureWords } from "./steerWords";
 import * as serverCommands from "./tcserver/commands";
 import { sessionStore } from "./tcserver/store";
 import type { SessionMeta } from "./tcserver/types";
@@ -24,11 +25,13 @@ const MID_TURN = new Set(["running", "starting", "waiting"]);
 
 /** Why a copy did not go to a thread picked as a master and archived or unpinned since. */
 export const NO_LONGER_A_MASTER = "Couldn't send. It is no longer a master.";
+/** The host's word for the same (forward.ts NO_LONGER_A_MASTER). */
+const MASTER_GONE = "no longer a master";
 
 export type AlsoSent = {
   /** Sent: into the open turn, or as a turn of its own. */
   sent: SessionMeta[];
-  /** Waiting in a paused thread's queue: it goes when he continues it. */
+  /** Waiting in the thread's queue: a paused thread's goes when he continues it, a busy one's at its turn's end. */
   held: SessionMeta[];
   failed: { meta: SessionMeta | null; id: string; words: string }[];
 };
@@ -36,10 +39,13 @@ export type AlsoSent = {
 /**
  * The same words to each thread, each on its own host and each his own
  * message there, sent as that thread's own composer would send it: into an
- * open turn by `queue.add` with `steer` (then `queue.steer` where the host
- * only queued it behind an open card), into a paused thread's queue, and to
- * any other (idle, watching, stopped, failed) as a turn of its own by
- * `session.send`. No files. One thread failing stops no other.
+ * open turn as a steer, into a paused thread's queue, and to any other
+ * (idle, watching, stopped, failed) as a turn of its own. The host judges
+ * it (`session.alsoSend`): it takes the copy only while the thread is still
+ * an unarchived master, and says whether it went in or waits in the queue
+ * (a paused thread, a compaction ahead of it). An older host, which cannot
+ * judge it, gets no copy: Send to thread's words say it needs an update. No
+ * files. One thread failing stops no other.
  */
 export async function alsoSend(ids: readonly string[], text: string): Promise<AlsoSent> {
   type Miss = AlsoSent["failed"][number];
@@ -55,18 +61,13 @@ export async function alsoSend(ids: readonly string[], text: string): Promise<Al
         meta = sessionStore.metaOf(id) ?? meta;
         live = MID_TURN.has(meta.status);
         if (!meta.isMaster || meta.archived) return { missed: { meta, id, words: NO_LONGER_A_MASTER } };
-        if (meta.status === "paused") {
-          await serverCommands.queueAdd(id, prompt, [], {}, false);
-          return { held: meta };
-        }
-        if (!live) {
-          await serverCommands.sendTo(id, prompt);
-          return { sent: meta };
-        }
-        const added = await serverCommands.queueAdd(id, prompt, [], {}, true);
-        if (added.kind === "queued") await serverCommands.queueSteer(id, added.item.id);
-        return { sent: meta };
+        // A host that cannot check the thread is still a master would bring one archived since back: no copy goes there.
+        if (!registry.statusOf(meta.environmentId).lastHello?.features?.includes("alsoSend")) return { missed: { meta, id, words: FORWARD_NEEDS_UPDATE } };
+        const answer = await serverCommands.alsoSendTo(id, prompt);
+        return answer.kind === "queued" ? { held: meta } : { sent: meta };
       } catch (error) {
+        // The host's own refusal: archived or unpinned on another device since he picked it.
+        if (error instanceof Error && error.message.includes(MASTER_GONE)) return { missed: { meta, id, words: NO_LONGER_A_MASTER } };
         return { missed: { meta, id, words: steerFailureWords(error, live) } };
       }
     }),
@@ -109,7 +110,7 @@ export async function alsoSendTold(ids: readonly string[], text: string): Promis
   const { loadToast } = await import("../components/ui/toaster");
   const toast = await loadToast();
   if (result.sent.length > 0) toast(alsoSentWords(result.sent));
-  for (const meta of result.held) toast(`${meta.title}: Queued until it continues`);
+  for (const meta of result.held) toast(`${meta.title}: ${queuedWords(meta)}`);
   for (const miss of result.failed) toast.error(miss.meta ? `${miss.meta.title}: ${miss.words}` : miss.words);
   return result;
 }

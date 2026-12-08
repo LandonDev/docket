@@ -61,6 +61,9 @@ export interface HostPresence {
   /** The last frame the box took from the host's link (register, presence, reply), null before any. */
   lastSeenAt: number | null
   build: BuildFacts | null
+  /** What the host takes beyond the contract, as its own presence last said (MacPresence.features); absent from an
+   *  older host. A relayed lane's hello carries them. */
+  features?: string[]
 }
 
 /** The one word a client acts on. */
@@ -176,6 +179,8 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'session.create': 'link',
   'session.send': 'link',
   'session.forward': 'link',
+  'session.alsoSend': 'link',
+  'session.forwardFiles': 'link',
   'session.interrupt': 'link',
   'session.approve': 'link',
   'session.answer': 'link',

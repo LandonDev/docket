@@ -121,8 +121,7 @@ struct BoardAccountRow: View {
             rule(BoardAccount.ruleWords(lookedAt: lookedAt, never: never, day: day) { MasterBoard.clockTime($0) }, newest: newest, summarize: summarize, summarizing: summarizing)
                 // A row the list has mounted can still be under its foot or its pinned heading: the rule shows only
                 // where it can be read, and until then the head keeps the way to it.
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { feed.ruleFrame($0) }
-                .onDisappear { feed.ruleFrame(nil) }
+                .modifier(RuleWatch(feed: feed))
         case .earlier(let open, let seen):
             fold(BoardAccount.earlierWords(seen: seen), open: open) { feed.earlier.toggle() }
                 .accessibilityIdentifier("board-updates-earlier")
@@ -158,8 +157,10 @@ struct BoardAccountRow: View {
         let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: MasterLayout.lineGap)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Layout.rowGap))
         return layout {
             // Its age under an hour, its clock time after; the column is as wide as the widest of them, so a
-            // time that changes its words moves nothing beside it.
-            VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+            // time that changes its words moves nothing beside it. Times stand on the column's right edge in
+            // tabular figures, "33 min ago" and "5:03 AM" ending at one x; stacked at an accessibility size, the
+            // words' left edge.
+            VStack(alignment: large ? .leading : .trailing, spacing: MasterLayout.lineGap) {
                 Text(at > 0 ? time(at) : "12:08 PM")
                     .textStep(.stamp)
                     .monospacedDigit()
@@ -168,7 +169,7 @@ struct BoardAccountRow: View {
                     Text(mark).textStep(.stamp, weight: .medium, tint: Ink.foreground).lineLimit(1)
                 }
             }
-            .frame(width: large ? nil : timeColumn, alignment: .leading)
+            .frame(width: large ? nil : timeColumn, alignment: large ? .leading : .trailing)
             words()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -238,7 +239,8 @@ struct BoardAccountRow: View {
         // His order to the master: busy from his touch until the host has taken it, then for as long as the
         // master writes (the host's word, so another device and a relaunch show it too). It cannot be pressed
         // twice, and a refusal leaves it to press again.
-        let busy = summarizing || feed.reader.ordering
+        // The account's word (`BoardAccount.Input.ordering`): the rule and its busy press read one thing.
+        let busy = summarizing
         let sum = onSummarize.flatMap { summarize && (summarizeBlock?.isTransient ?? true) ? $0 : nil }
         let summarizePress = sum.map { sum in
             Button(action: sum) {
@@ -413,6 +415,19 @@ struct SortPress: View {
 /// Tells the feed where an unseen update's row is on screen, as it moves; the feed judges whether it can be read
 /// (`SeenRules.readable`: four fifths of it inside the list's window, clear of the heading that stays at the
 /// list's top). `at` nil (an update he has seen) watches nothing.
+/// Tells the board where the rule is on screen, and that it went, as one view among those that may draw it.
+private struct RuleWatch: ViewModifier {
+    let feed: BoardFeed
+    /// This view's own number for its life: a successor's report is never undone by this one's going.
+    @State private var view = Int.random(in: 1...Int.max)
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { feed.ruleFrame(view, $0) }
+            .onDisappear { feed.ruleFrame(view, nil) }
+    }
+}
+
 struct SeenWatch: ViewModifier {
     let at: Int?
     let feed: BoardFeed

@@ -127,6 +127,33 @@ const TUNABLE: ReadonlySet<ThreadType> = new Set(["orchestration", "research"]);
 /** The types the Type submenu lists: the startable ones, and a retired type's own row ticked on its old threads. */
 const withOwn = (types: readonly ThreadType[], own: ThreadType): readonly ThreadType[] => (types.includes(own) ? types : [...types, own]);
 
+type TreeFacts = { parentId?: string | null; treeHasLiveWork?: boolean; treeHasPaused?: boolean };
+
+/** The tree facts a thread's menu reads: its root's, as the host last published them. A subagent's own copy is the
+ *  same root's facts and can be a push behind (the host pushes the root as a resume takes and lets go of the tree). */
+export function treeFactsOf(id: string, get: (id: string) => TreeFacts | null | undefined): Pick<TreeFacts, 'treeHasLiveWork' | 'treeHasPaused'> {
+  const own = get(id)
+  let root = own
+  for (let n = 0; root?.parentId && n < 64; n++) {
+    const up = get(root.parentId)
+    if (!up) break
+    root = up
+  }
+  return { treeHasLiveWork: root?.treeHasLiveWork ?? own?.treeHasLiveWork, treeHasPaused: root?.treeHasPaused ?? own?.treeHasPaused }
+}
+
+/** What the menu's Continue resumes: the tree, through its root's own Resume, when the root says the tree is paused (a
+ *  stopped child's own resume is refused there); else the thread itself. */
+export function continueTargetOf(id: string, get: (id: string) => TreeFacts | null | undefined): string {
+  let rootId = id;
+  for (let n = 0; n < 64; n++) {
+    const parent = get(rootId)?.parentId;
+    if (!parent || !get(parent)) break;
+    rootId = parent;
+  }
+  return rootId !== id && get(rootId)?.treeHasPaused ? rootId : id;
+}
+
 export function threadMenuRows(facts: ThreadMenuFacts, extra: ThreadMenuExtra = {}): MenuRow[] {
   const { status } = facts;
   const queued = status === "queued";
@@ -227,7 +254,8 @@ export function threadMenuRows(facts: ThreadMenuFacts, extra: ThreadMenuExtra = 
   // with no project (a Work master in Work Chats) holds them too.
   if (!facts.parentId && facts.master && !facts.draft) rows.push({ kind: "item", id: "batch-rules", label: "Batch rules…", icon: ListChecks });
   // The next master for the same work (master/NewMasterDialog.tsx): its rules, steps, notes and folder carried over.
-  if (facts.projectId && !facts.parentId && facts.master && !facts.draft && !facts.jobStarted) rows.push({ kind: "item", id: "master-next", label: "New master from this…", icon: ArrowTurnForward });
+  // A Work master in Work Chats has no project: its successor starts in the same workspace (R1-S9).
+  if ((facts.projectId || facts.work) && !facts.parentId && facts.master && !facts.draft && !facts.jobStarted) rows.push({ kind: "item", id: "master-next", label: "New master from this…", icon: ArrowTurnForward });
   rows.push({ kind: "sep" }, ...facts.moves, { kind: "sep" });
 
   // A queued thread leaves by leaving the queue (the fleet's Stop on a queued root).

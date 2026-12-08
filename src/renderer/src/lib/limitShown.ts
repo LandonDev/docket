@@ -14,6 +14,39 @@ import type { SessionMeta } from "./tcserver/types";
 /** A thread the strip may count. The strip's own rule (src/shared/limitStrip.ts) decides; this only keeps its chunk cold until one shows. */
 export const limitHeld = (m: SessionMeta): boolean => !!m.failure?.limit && !!m.canContinue && !m.archived;
 
+// A held thread's copy with its root's pause, kept per meta so an unchanged list keeps its items.
+const rootPaused = new WeakMap<SessionMeta, SessionMeta>();
+
+/**
+ * The strip's threads, each with its tree's pause as its ROOT last published
+ * it (the child's own copy only while the root is not loaded): a thread whose
+ * root is paused is counted on its line and is no press's target. Read on
+ * every meta change, so a push of the root alone moves it.
+ */
+export function limitHeldOf(metas: readonly SessionMeta[]): SessionMeta[] {
+  const held = metas.filter(limitHeld);
+  if (held.length === 0) return held;
+  const byId = new Map(metas.map((m) => [m.id, m]));
+  return held.map((m) => {
+    let root: SessionMeta | undefined = m;
+    for (let n = 0; root?.parentId && n < 64; n++) {
+      const up = byId.get(root.parentId);
+      if (!up) break;
+      root = up;
+    }
+    const paused = (root?.treeHasPaused ?? m.treeHasPaused) === true;
+    if (!!m.treeHasPaused === paused) return m;
+    const seen = rootPaused.get(m);
+    if (seen && !!seen.treeHasPaused === paused) return seen;
+    const next = { ...m, treeHasPaused: paused };
+    rootPaused.set(m, next);
+    return next;
+  });
+}
+
+/** The same threads, item for item. */
+export const sameHeld = (a: readonly SessionMeta[], b: readonly SessionMeta[]): boolean => a.length === b.length && a.every((m, i) => m === b[i]);
+
 // Per provider, the resets its strip names; absent while the strip under it has no block.
 const shown = new Map<AccountProvider, readonly number[]>();
 let seats = 0;

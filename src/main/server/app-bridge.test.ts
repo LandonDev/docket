@@ -13,7 +13,7 @@ import { CITE_TOOL_DESCRIPTION, CITE_TOOL_PARAMS } from '@shared/research'
 import { NOTES_STREAK_STOP, POST_STATUS_DESCRIPTION, POST_STATUS_PARAMS, POST_STATUS_TOOL_NAME, UPDATE_NOTES_DESCRIPTION, UPDATE_NOTES_PARAMS, UPDATE_NOTES_TOOL_NAME } from '@shared/notes'
 import { ThreadTypeSchema } from '@shared/domain'
 import { NOTE_DECISION_DESCRIPTION, NOTE_DECISION_PARAMS, NOTE_DECISION_TOOL_NAME } from '@shared/away'
-import { PLAN_THREADS_DESCRIPTION, PLAN_THREADS_PARAMS, PLAN_THREADS_TOOL } from '@shared/contract-eta'
+import { EtaRequestSchemas, PLAN_THREADS_DESCRIPTION, PLAN_THREADS_PARAMS, PLAN_THREADS_TOOL, PLANNED_MAX } from '@shared/contract-eta'
 import {
   ADOPT_THREAD_PARAMS,
   ADOPT_THREAD_TOOL_DESCRIPTION,
@@ -73,8 +73,9 @@ type BridgeTool = {
 const bridge = (await import(bridgePath)) as {
   TOOLS: BridgeTool[]
   MASTER_TOOLS: BridgeTool[]
+  BATCH_TOOLS: BridgeTool[]
   PROTOTYPE_TOOLS: BridgeTool[]
-  listedTools: (macToken: string, addons: boolean, work: boolean, linked: boolean, master: boolean, marked?: boolean, prototype?: boolean) => BridgeTool[]
+  listedTools: (macToken: string, addons: boolean, work: boolean, linked: boolean, master: boolean, marked?: boolean, prototype?: boolean, mayPin?: boolean, reviewer?: boolean) => BridgeTool[]
   METHOD_FOR: Record<string, string>
   clientTimeoutMs: (name: string, args?: unknown) => number
   toolContent: (name: string, result: unknown) => Array<Record<string, unknown>>
@@ -202,20 +203,19 @@ describe('app-mcp-bridge computer tools over stdio', () => {
     expect(app.requests).toHaveLength(2)
   })
 
-  it('lists a Work thread no code tool but plan_complete and refuses a call to one without asking the app; a code thread lists them all', async () => {
+  it('lists a Work thread no code tool but plan_complete and refuses a call to one without asking the app; a code master that reviews lists them all', async () => {
     const hidden = ['merge_branch', 'report_findings', 'batch_gate', 'deploy_watch', 'batch_rules']
     const work = await startBridge((request, ws) => reply(ws, request, 'ok'), { TEMP_CODE_SCOPE: 'work' })
     const names = (await work.request(1, 'tools/list')).result.tools.map((t) => t.name)
     expect(names.filter((n) => hidden.includes(n))).toEqual([])
     // a Work plan completes as a code plan does; the app answers a thread that is not a plan (planFlow.ts)
     expect(names).toContain('plan_complete')
-    expect(names).toContain('adopt_thread')
     for (const name of hidden) {
       const refused = await work.request(`call-${name}`, 'tools/call', { name, arguments: {} })
       expect(refused.result).toEqual({ content: [{ type: 'text', text: `refused: ${name} is not a Work thread's tool` }], isError: true })
     }
     expect(work.requests).toEqual([])
-    const code = await startBridge((request, ws) => reply(ws, request, 'ok'))
+    const code = await startBridge((request, ws) => reply(ws, request, 'ok'), { TEMP_CODE_MASTER: '1', TEMP_CODE_REVIEWER: '1' })
     const all = (await code.request(1, 'tools/list')).result.tools.map((t) => t.name)
     expect([...hidden, 'plan_complete'].filter((n) => all.includes(n))).toEqual([...hidden, 'plan_complete'])
   })
@@ -532,7 +532,7 @@ describe('app-mcp-bridge merge_branch and report_findings', () => {
 
 describe('app-mcp-bridge batch_rules', () => {
   it("the bridge's batch_rules matches the shared description and params, and maps to app.batchRules", () => {
-    const t = bridge.TOOLS.find((x) => x.name === BATCH_RULES_TOOL_NAME)!
+    const t = bridge.BATCH_TOOLS.find((x) => x.name === BATCH_RULES_TOOL_NAME)!
     expect(t.description).toBe(BATCH_RULES_TOOL_DESCRIPTION)
     expect(Object.keys(t.inputSchema.properties)).toEqual(Object.keys(BATCH_RULES_SHAPE))
     for (const [name, schema] of Object.entries(t.inputSchema.properties)) {
@@ -543,7 +543,7 @@ describe('app-mcp-bridge batch_rules', () => {
 
 describe('app-mcp-bridge adopt_thread', () => {
   it("the bridge's adopt_thread matches the shared description and params, and maps to app.adoptThread", () => {
-    const t = bridge.TOOLS.find((x) => x.name === ADOPT_THREAD_TOOL_NAME)!
+    const t = bridge.BATCH_TOOLS.find((x) => x.name === ADOPT_THREAD_TOOL_NAME)!
     expect(t.description).toBe(ADOPT_THREAD_TOOL_DESCRIPTION)
     expect(Object.keys(t.inputSchema.properties)).toEqual(Object.keys(ADOPT_THREAD_SHAPE))
     for (const [name, schema] of Object.entries(t.inputSchema.properties)) {
@@ -554,7 +554,7 @@ describe('app-mcp-bridge adopt_thread', () => {
 
 describe('app-mcp-bridge archive_threads', () => {
   it("the bridge's archive_threads matches the shared description and params, and maps to app.archiveThreads", () => {
-    const t = bridge.TOOLS.find((x) => x.name === ARCHIVE_THREADS_TOOL_NAME)!
+    const t = bridge.BATCH_TOOLS.find((x) => x.name === ARCHIVE_THREADS_TOOL_NAME)!
     expect(t.description).toBe(ARCHIVE_THREADS_TOOL_DESCRIPTION)
     expect(Object.keys(t.inputSchema.properties)).toEqual(Object.keys(ARCHIVE_THREADS_SHAPE))
     for (const [name, schema] of Object.entries(t.inputSchema.properties)) {
@@ -574,6 +574,18 @@ describe('app-mcp-bridge plan_threads', () => {
     expect(tool.inputSchema.properties.threads.description).toBe(PLAN_THREADS_PARAMS.threads)
     expect(bridge.METHOD_FOR.plan_threads).toBe('app.planThreads')
   })
+
+  it('holds one limit on the list for every harness: the bridge listing, the claude tool and the RPC schema', () => {
+    const tool = bridge.MASTER_TOOLS.find((x) => x.name === PLAN_THREADS_TOOL)!
+    expect((tool.inputSchema.properties.threads as { maxItems?: number }).maxItems).toBe(PLANNED_MAX)
+    const list = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `Thread ${i}` }))
+    expect(PLAN_THREADS_SHAPE.threads.safeParse(list(PLANNED_MAX)).success).toBe(true)
+    expect(PLAN_THREADS_SHAPE.threads.safeParse(list(PLANNED_MAX + 1)).success).toBe(false)
+    const rpc = EtaRequestSchemas.find((s) => s.shape.method.value === 'app.planThreads')!
+    const ask = (n: number) => rpc.safeParse({ id: '1', method: 'app.planThreads', params: { sessionId: 's', threads: list(n) } }).success
+    expect(ask(PLANNED_MAX)).toBe(true)
+    expect(ask(PLANNED_MAX + 1)).toBe(false)
+  })
 })
 
 describe('app-mcp-bridge needs_you', () => {
@@ -583,6 +595,9 @@ describe('app-mcp-bridge needs_you', () => {
     expect(bridge.listedTools('', false, false, false, true).some((x) => x.name === NEEDS_YOU_TOOL_NAME)).toBe(true)
     const t = bridge.MASTER_TOOLS.find((x) => x.name === NEEDS_YOU_TOOL_NAME)!
     expect(t.description).toBe(NEEDS_YOU_TOOL_DESCRIPTION)
+    // An act only he can do; never a question or a choice, and never past a rule to ask him nothing.
+    expect(t.description).toContain('nor a question or choice: decide those; a rule to ask him nothing holds.')
+    expect(t.description).not.toMatch(/ask (that|it) in your reply/)
     expect(Object.keys(t.inputSchema.properties)).toEqual(Object.keys(NEEDS_YOU_SHAPE))
     for (const [name, schema] of Object.entries(t.inputSchema.properties)) {
       expect(schema.description).toBe(NEEDS_YOU_PARAMS[name as keyof typeof NEEDS_YOU_PARAMS])
@@ -618,7 +633,7 @@ describe('app-mcp-bridge pin_look and build_look', () => {
 
 describe('app-mcp-bridge batch_gate', () => {
   it("the bridge's batch_gate matches the shared description and params, and maps to app.batchGate", () => {
-    const t = bridge.TOOLS.find((x) => x.name === BATCH_GATE_TOOL_NAME)!
+    const t = bridge.BATCH_TOOLS.find((x) => x.name === BATCH_GATE_TOOL_NAME)!
     expect(t.description).toBe(BATCH_GATE_TOOL_DESCRIPTION)
     expect(Object.keys(t.inputSchema.properties)).toEqual(Object.keys(BATCH_GATE_SHAPE))
     for (const [name, schema] of Object.entries(t.inputSchema.properties)) {
@@ -629,7 +644,7 @@ describe('app-mcp-bridge batch_gate', () => {
 
 describe('app-mcp-bridge deploy_watch', () => {
   it("the bridge's deploy_watch matches the shared description, takes no argument, and maps to app.deployWatch", () => {
-    const t = bridge.TOOLS.find((x) => x.name === DEPLOY_WATCH_TOOL_NAME)!
+    const t = bridge.BATCH_TOOLS.find((x) => x.name === DEPLOY_WATCH_TOOL_NAME)!
     expect(t.description).toBe(DEPLOY_WATCH_TOOL_DESCRIPTION)
     expect(t.inputSchema.properties).toEqual({})
     expect(bridge.METHOD_FOR.deploy_watch).toBe('app.deployWatch')

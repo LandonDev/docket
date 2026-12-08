@@ -4,13 +4,15 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
+import { FIRST_OUTPUT_SILENCE } from './drivers/silence'
 import { Batches, masterEditRefusal, setBatches, SUB_MASTER_BATCH_RULES, type StoredBatch } from './batch'
 import { cancelMirrors } from './mirror'
-import { orchCheckAgent, orchListAgents, orchSendToAgent, orchWaitForAgent, setOrchestrationRegistry, isMasterSession, mechanicsFor, MASTER_MECHANICS, MASTER_TOOLS_DEFERRED, SUB_MASTER_MECHANICS, chatPinsItself } from './orchestration'
-import { appStartThread, batchToolsFor } from './apptools'
+import { orchCheckAgent, orchListAgents, orchSendToAgent, orchWaitForAgent, setOrchestrationRegistry, isMasterSession, mechanicsFor, MASTER_MECHANICS, MASTER_TOOLS_DEFERRED, SUB_MASTER_MECHANICS, chatPinsItself, setBatchOwnerLookup } from './orchestration'
+import { appStartThread, batchToolsFor, bridgeMcpConfig, setAppBridge, setAppToolsRegistry } from './apptools'
 import { writeFileSync } from 'node:fs'
-import type { DriverCtx, DriverHandle, SendOpts } from './drivers/types'
+import { SteerUncertain, type DriverCtx, type DriverHandle, type SendOpts } from './drivers/types'
 import { wrapAsk, wrapSteer } from './notesPrompts'
+import { ORDER_HELD_PAUSED } from '../../shared/batchWords'
 import type { SessionMeta, AgentEvent } from '../../shared/events'
 
 /**
@@ -32,12 +34,26 @@ const spawns = new Map<string, number>()
 /** What each send carried besides its text, and the knobs a steer test turns. */
 const sendOpts = new Map<string, (SendOpts | undefined)[]>()
 const marks = new Map<string, NonNullable<DriverCtx['mark']>>()
-const knobs: { confirms: boolean; sendError: string | null; dead: Set<string>; bootGate: Promise<void> | null } = {
+const knobs: { confirms: boolean; sendError: string | null; dead: Set<string>; bootGate: Promise<void> | null; closeGate: Promise<void> | null; pendingStart: number; uncertain: boolean; uncertainSilent: number; heldUncertain: (() => void) | null } = {
   confirms: true,
   sendError: null,
   dead: new Set(),
-  bootGate: null
+  bootGate: null,
+  // A harness put down stays alive until this settles (Muse's serve, closing): its teardown is not over before then.
+  closeGate: null,
+  // The next sends this many make wait on a start reply that never comes: closing the harness rejects them (Muse's
+  // turn/start, its connection closed).
+  pendingStart: 0,
+  // The next steer is taken (its user message echoed) and its connection closes before the reply.
+  uncertain: false,
+  // The next sends this many make end with no reply and no echo: the harness may have taken them.
+  uncertainSilent: 0,
+  // Set by a send that waits on a reply that comes back uncertain when called (a Stop may come first).
+  heldUncertain: null
 }
+
+/** The next steer waits on a reply that comes back uncertain (knobs.heldUncertain). */
+let heldNext = false
 
 vi.mock('./drivers', () => {
   const fake = (driverId: string) => ({
@@ -46,25 +62,68 @@ vi.mock('./drivers', () => {
         const id = ctx.session.id
         spawnedWith.set(id, ctx.session)
         spawns.set(id, (spawns.get(id) ?? 0) + 1)
-        emits.set(id, ctx.emit)
+        // The first-output timer as the real drivers keep it: armed by the send that opens a turn, with that send's
+        // record alone; the turn's first output or its settle ends it.
+        let working = false
+        let retry: unknown
+        emits.set(id, (e: AgentEvent) => {
+          if (e.type === 'assistant-text' || e.type === 'tool-call') retry = undefined
+          if (e.type === 'status' && e.status !== 'running' && e.status !== 'starting') {
+            working = false
+            retry = undefined
+          }
+          ctx.emit(e)
+        })
         if (ctx.mark) marks.set(id, ctx.mark)
         if (knobs.bootGate && (spawns.get(id) ?? 0) > 1) await knobs.bootGate
         knobs.dead.delete(id)
+        // Put down (dispose called): a send to it fails as Muse's does, whatever its process is still doing.
+        let closed = false
+        let rejectStart: ((e: Error) => void) | undefined
         return {
           confirmsSteers: knobs.confirms,
           whisper: async (text: string) => {
             whispers.set(id, [...(whispers.get(id) ?? []), text])
             return true
           },
+          watched: () => retry,
           send: async (text: string, _attachments?: unknown, opts?: SendOpts) => {
             if (knobs.sendError) throw new Error(knobs.sendError)
+            // As the real driver does: a harness put down takes nothing.
+            if (knobs.dead.has(id)) throw new Error('harness gone')
+            if (closed) throw new Error('muse serve is gone')
+            if (!working) {
+              working = true
+              retry = opts?.retry
+            }
             sends.set(id, [...(sends.get(id) ?? []), text])
             sendOpts.set(id, [...(sendOpts.get(id) ?? []), opts])
             ctx.emit({ type: 'status', status: 'running' })
+            if (knobs.uncertainSilent > 0) {
+              knobs.uncertainSilent--
+              throw new SteerUncertain('its reply was lost')
+            }
+            if (knobs.heldUncertain === null && opts?.steerId && heldNext) {
+              heldNext = false
+              await new Promise<void>((_, reject) => (knobs.heldUncertain = () => reject(new SteerUncertain('its reply was lost'))))
+            }
+            if (knobs.uncertain && opts?.steerId) {
+              knobs.uncertain = false
+              ctx.emit({ type: 'steer', steerId: opts.steerId, state: 'received', how: 'in-turn' })
+              throw new SteerUncertain('the connection closed')
+            }
+            if (knobs.pendingStart > 0) {
+              knobs.pendingStart--
+              await new Promise<void>((_, reject) => (rejectStart = reject))
+            }
           },
           interrupt: () => void interrupts.push(id),
           alive: () => !knobs.dead.has(id),
-          dispose: async () => {}
+          dispose: async () => {
+            closed = true
+            rejectStart?.(new Error('connection closed'))
+            if (knobs.closeGate) await knobs.closeGate
+          }
         }
       }
   })
@@ -91,7 +150,8 @@ beforeEach(async () => {
   spawns.clear()
   sendOpts.clear()
   marks.clear()
-  Object.assign(knobs, { confirms: true, sendError: null, dead: new Set(), bootGate: null })
+  Object.assign(knobs, { confirms: true, sendError: null, dead: new Set(), bootGate: null, closeGate: null, pendingStart: 0, uncertain: false, uncertainSilent: 0, heldUncertain: null })
+  heldNext = false
   interrupts.length = 0
 })
 afterEach(async () => {
@@ -293,7 +353,7 @@ describe('a steer says where it stands', () => {
     const steerId = lastUser(id).steerId!
     expect(steerId).toMatch(/^[0-9a-f-]{36}$/)
     expect(sends.get(id)?.at(-1)).toBe(wrapSteer('use the other table'))
-    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId, notInTurn: expect.any(Function) })
+    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId, notInTurn: expect.any(Function), receipt: true, retry: expect.anything() })
     expect(steerRows(id)).toEqual([{ state: 'sent', how: undefined, reason: undefined }])
     emit(id, { type: 'steer', steerId, state: 'received', how: 'in-turn' })
     emit(id, { type: 'steer', steerId, state: 'received', how: 'in-turn' })
@@ -319,7 +379,8 @@ describe('a steer says where it stands', () => {
     const steerId = lastUser(id).steerId!
     expect(spawns.get(id)).toBe(2)
     expect(sends.get(id)?.at(-1)).toBe('and this')
-    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId, notInTurn: expect.any(Function) })
+    // The fresh harness is asked its receipt, as the first was (R5-S3).
+    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId, notInTurn: expect.any(Function), receipt: true, retry: expect.anything() })
     expect(registry.eventsAfter(id, 0).filter((r) => r.event.type === 'user-text')).toHaveLength(2)
     emit(id, { type: 'steer', steerId, state: 'received', how: 'next-turn' })
     expect(steerRows(id).map((r) => `${r.state}${r.how ? ` ${r.how}` : ''}`)).toEqual(['sent', 'received next-turn'])
@@ -340,7 +401,7 @@ describe('a steer says where it stands', () => {
     await registry.disposeAll()
     finish(id)
     await settle(60)
-    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId, notInTurn: expect.any(Function) })
+    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId, notInTurn: expect.any(Function), retry: expect.anything() })
     expect(steerRows(id).map((r) => r.state)).toEqual(['queued', 'sent'])
     marks.get(id)!('first-content')
     expect(steerRows(id).map((r) => `${r.state}${r.how ? ` ${r.how}` : ''}`)).toEqual(['queued', 'sent', 'received next-turn'])
@@ -383,7 +444,7 @@ describe('a steer says where it stands', () => {
     expect(row).toMatchObject({ text: 'see this', attachments: [{ path: '/x.png' }] })
     expect(row.steerId).toBeTruthy()
     expect(sends.get(id)?.at(-1)).toBe(wrapSteer('see this'))
-    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId: row.steerId, notInTurn: expect.any(Function) })
+    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId: row.steerId, notInTurn: expect.any(Function), receipt: true, retry: expect.anything() })
     expect(steerRows(id).map((r) => r.state)).toEqual(['sent'])
   })
 
@@ -416,7 +477,689 @@ describe('a steer says where it stands', () => {
     ;(registry as unknown as { recoverSilence(id: string): void }).recoverSilence(s.id)
     const held = registry.queueList(s.id)
     expect(held).toHaveLength(1)
-    expect(held[0]).toMatchObject({ text: 'is it deployed?', ask: true, stored: true })
+    // The retry is the input the silent turn was handed: the question, wrapped once, as it was.
+    expect(held[0]).toMatchObject({ text: sends.get(s.id)?.at(-1), ask: true, stored: true })
+    expect(held[0].text).toContain(wrapAsk('is it deployed?'))
+  })
+
+  // The first-output watchdog's silence (the error, then the idle), driven as the driver says it.
+  const silence = (id: string): void => {
+    emit(id, { type: 'error', message: FIRST_OUTPUT_SILENCE })
+    emit(id, { type: 'status', status: 'idle' })
+  }
+  const him = { kind: 'key' as const, keyId: 'phone', owner: true }
+  const ORDER = "Run the batch's Gate step again."
+  const PLAIN = 'Run the gate again, please.'
+  const orderRows = (id: string) =>
+    registry.eventsAfter(id, 0).flatMap((r) => (r.event.type === 'user-text' && r.event.order ? [r.event] : []))
+  const plainRows = (id: string) =>
+    registry.eventsAfter(id, 0).flatMap((r) => (r.event.type === 'user-text' && r.event.text === PLAIN ? [r.event] : []))
+  const receipt = (id: string, steerId: string | undefined) =>
+    registry.eventsAfter(id, 0).flatMap((r) => (r.event.type === 'steer' && r.event.steerId === steerId ? [r.event.state] : []))
+  /** The row says running (a Chat send preparing) while the harness has no turn open. */
+  async function preparing(): Promise<string> {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, 'hello')
+    await settle()
+    emit(s.id, { type: 'status', status: 'idle' })
+    await settle()
+    emit(s.id, { type: 'status', status: 'running' })
+    return s.id
+  }
+
+  // R17 (R1's decision): the host never resends a board order. A silent turn that carried one ends with its receipt
+  // not delivered, and the board offers the press again. Only a plain message keeps the watchdog's retry.
+  it('a board order whose turn comes back silent is not sent again: its receipt reads not delivered (R17)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, ORDER, { order: true, orderId: 'o-1', by: him })
+    await settle()
+    const row = orderRows(s.id)[0]
+    expect(row?.steerId).toBeTruthy()
+    // No receipt shows while it is out.
+    expect(receipt(s.id, row?.steerId)).toEqual([])
+    silence(s.id)
+    await settle(60)
+    expect(sends.get(s.id)).toHaveLength(1)
+    expect(registry.queueList(s.id)).toEqual([])
+    expect(receipt(s.id, row?.steerId)).toEqual(['failed'])
+    expect(orderRows(s.id)).toHaveLength(1)
+    // An older caller's order, the flag and no id: the same.
+    const older = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(older.id, 'Update your status now.', { order: true, by: him })
+    await settle()
+    silence(older.id)
+    await settle(60)
+    expect(sends.get(older.id)).toHaveLength(1)
+    expect(registry.queueList(older.id)).toEqual([])
+    expect(receipt(older.id, orderRows(older.id)[0]?.steerId)).toEqual(['failed'])
+  })
+
+  it('a board order that opened the turn live, its start reply never answered (Muse): the close sends nothing again (R17-S1)', async () => {
+    const id = await preparing()
+    knobs.pendingStart = 1
+    expect(registry.queueAdd(id, ORDER, { steer: true, order: true, orderId: 'o-1', by: him }).kind).toBe('steered')
+    await settle()
+    const steerId = orderRows(id)[0]?.steerId
+    expect(sends.get(id)).toHaveLength(2)
+    silence(id)
+    await settle(80)
+    // The replacement settles with nothing to send; a later settle sends nothing either.
+    idle(id)
+    await settle(80)
+    expect(sends.get(id)).toHaveLength(2)
+    expect(registry.queueList(id)).toEqual([])
+    expect(receipt(id, steerId).at(-1)).toBe('failed')
+    expect(orderRows(id)).toHaveLength(1)
+  })
+
+  it('a plain message whose turn comes back silent is sent once more, as it was handed; a second silence ends it (R17)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    const first = sends.get(s.id)?.at(-1)
+    silence(s.id)
+    await settle(60)
+    expect(spawns.get(s.id)).toBe(2)
+    expect(sends.get(s.id)).toEqual([first, first])
+    expect(sendOpts.get(s.id)?.at(-1)?.retry).toMatchObject({ retried: true, by: him })
+    expect(registry.queueList(s.id)).toEqual([])
+    silence(s.id)
+    await settle(60)
+    expect(sends.get(s.id)).toHaveLength(2)
+    expect(registry.queueList(s.id)).toEqual([])
+    expect(status(s.id)).toBe('error')
+    expect(plainRows(s.id)).toHaveLength(1)
+  })
+
+  // R11-S1: the watchdog retries the send it armed on, never the thread's latest user row. A message that completed is
+  // not sent again when a later automatic wake (a child's report, Away's line) writes no user row and goes silent.
+  it('a wake with no user row that comes back silent replays nothing: the completed message before it stays done', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    emit(s.id, { type: 'turn-complete' } as AgentEvent)
+    emit(s.id, { type: 'status', status: 'idle' })
+    await settle()
+    const sentBefore = sends.get(s.id)?.length ?? 0
+    ;(registry as unknown as { drainReports(id: string, opts: { wake?: boolean }): boolean }).drainReports(s.id, { wake: true })
+    await settle()
+    expect(sends.get(s.id)?.length ?? 0).toBeGreaterThan(sentBefore)
+    ;(registry as unknown as { recoverSilence(id: string): void }).recoverSilence(s.id)
+    expect(registry.queueList(s.id)).toEqual([])
+  })
+
+  // R12: the retry is the turn's own: a continuation goes again as itself, a Send now into the turn leaves it, a forward
+  // stays literal.
+  it('Continue after Pause that comes back silent retries the continuation, never the message before the pause (R12-S1)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    await registry.pauseRun(s.id)
+    await settle()
+    await registry.resumePausedRun(s.id)
+    await settle()
+    expect(sends.get(s.id)?.at(-1)).toContain('<continue-paused-run>')
+    ;(registry as unknown as { recoverSilence(id: string): void }).recoverSilence(s.id)
+    const held = registry.queueList(s.id)
+    expect(held).toHaveLength(1)
+    expect(held[0].text).toContain('<continue-paused-run>')
+    expect(sends.get(s.id)?.filter((t) => t === PLAIN).length).toBe(1)
+  })
+
+  it('a Send now into the turn before its first output leaves the retry the message that opened it (R12-S2)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    const queued = registry.queueAdd(s.id, 'and look at this', { by: him, attachments: [{ kind: 'file', path: '/tmp/a.png', name: 'a.png' }] })
+    expect(queued.kind).toBe('queued')
+    if (queued.kind !== 'queued') return
+    await registry.queueSteer(s.id, queued.item.id)
+    await settle()
+    ;(registry as unknown as { recoverSilence(id: string): void }).recoverSilence(s.id)
+    const held = registry.queueList(s.id)
+    expect(held).toHaveLength(1)
+    expect(held[0]).toMatchObject({ text: PLAIN, by: him })
+  })
+
+  it('a literal forward that comes back silent is retried as a forward, never as the command its words lead with (R12-S3)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, '/compact is what I meant\n\n<forwarded-message from="T" wrote="thread">\nx\n</forwarded-message>', { forward: true, by: { kind: 'owner' } })
+    await settle()
+    ;(registry as unknown as { recoverSilence(id: string): void }).recoverSilence(s.id)
+    const held = registry.queueList(s.id)
+    expect(held).toHaveLength(1)
+    expect(held[0]).toMatchObject({ forward: true })
+  })
+
+  // R13: the timer owns its record.
+  it("a report wake, then a forward with a file before the first frame: the silence retries the wake's own record, none (R13-S1)", async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    ;(registry as unknown as { drainReports(id: string, opts: { wake?: boolean }): boolean }).drainReports(s.id, { wake: true })
+    await settle()
+    const queued = registry.queueAdd(s.id, 'see this', { by: { kind: 'owner' }, forward: true, attachments: [{ kind: 'file', path: '/tmp/a.png', name: 'a.png' }] })
+    expect(queued.kind).toBe('queued')
+    if (queued.kind !== 'queued') return
+    await registry.queueSteer(s.id, queued.item.id)
+    await settle()
+    const before = sends.get(s.id)?.length ?? 0
+    silence(s.id)
+    await settle(60)
+    expect(registry.queueList(s.id)).toEqual([])
+    expect(sends.get(s.id)?.length ?? 0).toBe(before)
+  })
+
+  it('a message that arms the timer while a Chat send is still preparing is what the silence retries (R13-S1)', async () => {
+    const id = await preparing()
+    expect(registry.queueAdd(id, PLAIN, { steer: true, by: him }).kind).toBe('steered')
+    await settle()
+    // The Chat send, prepared, goes into the turn the message opened.
+    await registry.send(id, 'and the chat words', { steer: true }).catch(() => undefined)
+    await settle()
+    const opening = sends.get(id)?.at(-2)
+    expect(opening).toContain(PLAIN)
+    silence(id)
+    await settle(60)
+    expect(sends.get(id)).toHaveLength(4)
+    expect(sends.get(id)?.at(-1)).toBe(opening)
+    expect(sendOpts.get(id)?.at(-1)?.retry).toMatchObject({ retried: true })
+  })
+
+  it('a message sent with pending news goes silent: the retry carries the news it was handed with (R13-S2)', async () => {
+    let owed = true
+    registry.setToolNotice(() => {
+      if (!owed) return null
+      owed = false
+      return 'NEWS: Offline writes posted its status.'
+    })
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    expect(sends.get(s.id)?.at(-1)).toContain('NEWS: Offline writes posted its status.')
+    silence(s.id)
+    await settle(60)
+    const second = sends.get(s.id)?.at(-1) ?? ''
+    expect(sends.get(s.id)).toHaveLength(2)
+    expect(second).toContain('NEWS: Offline writes posted its status.')
+    expect(second).toContain(PLAIN)
+    registry.setToolNotice(null)
+  })
+
+  // R14: his Stop ends the retry, a report due after the message stays on the list, the steer keeps its id.
+  it("his Stop before a silent message's timer fires ends the retry too: nothing is sent again (R14-S1)", async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    await registry.interrupt(s.id, { person: true })
+    await settle()
+    expect(interrupts).toContain(s.id)
+    silence(s.id)
+    await settle(60)
+    expect(registry.queueList(s.id)).toEqual([])
+    expect(sends.get(s.id)).toHaveLength(1)
+    expect(plainRows(s.id)).toHaveLength(1)
+  })
+
+  it('a report due after the message went in reaches the thread once the retry finishes, with no press (R14-S2)', async () => {
+    const parent = await registry.create({ cwd: root, provider: 'claude', title: 'Parent' })
+    const kid = await registry.create({ cwd: root, provider: 'claude', parentId: parent.id, title: 'Kid' })
+    await registry.send(kid.id, 'work')
+    await settle()
+    await registry.send(parent.id, PLAIN, { by: him })
+    await settle()
+    finish(kid.id)
+    await settle()
+    silence(parent.id)
+    await settle(60)
+    expect(sends.get(parent.id)?.at(-1)).toContain(PLAIN)
+    emit(parent.id, { type: 'assistant-text', text: 'Gate passed.', delta: false } as AgentEvent)
+    finish(parent.id)
+    await settle(80)
+    expect(registry.queueList(parent.id)).toEqual([])
+    expect(sends.get(parent.id)?.filter((t) => t.includes('<subagent-report>'))).toHaveLength(1)
+  })
+
+  it('a message that opened the turn as a steer: its bubble reads queued while the retry waits, then received (R14-S3)', async () => {
+    const id = await preparing()
+    expect(registry.queueAdd(id, PLAIN, { steer: true, by: him }).kind).toBe('steered')
+    await settle()
+    await registry.send(id, 'and the chat words', { steer: true }).catch(() => undefined)
+    await settle()
+    const steerId = plainRows(id)[0]?.steerId
+    expect(steerId).toBeTruthy()
+    knobs.dead.add(id)
+    silence(id)
+    await settle(60)
+    expect(spawns.get(id)).toBe(2)
+    expect(sendOpts.get(id)?.at(-1)?.retry).toMatchObject({ steerId })
+    expect(receipt(id, steerId)).toContain('queued')
+    marks.get(id)!('first-content')
+    expect(receipt(id, steerId)).not.toContain('failed')
+    expect(receipt(id, steerId).at(-1)).toBe('received')
+    expect(plainRows(id)).toHaveLength(1)
+  })
+
+  // R15: the silent harness is put down before its settle, a retry claims no report, a give-up settles the bubble.
+  it('the silent harness is retired before its settle: the retry waits for its teardown, then a fresh one takes the message once (R15-S1)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    const first = sends.get(s.id)?.at(-1)
+    let closed!: () => void
+    knobs.closeGate = new Promise((r) => (closed = r))
+    try {
+      silence(s.id)
+      await settle(60)
+      expect(spawns.get(s.id)).toBe(1)
+      expect(sends.get(s.id)).toHaveLength(1)
+    } finally {
+      closed()
+    }
+    await settle(60)
+    expect(spawns.get(s.id)).toBe(2)
+    expect(sends.get(s.id)).toEqual([first, first])
+    expect(registry.queueList(s.id)).toEqual([])
+    expect(plainRows(s.id)).toHaveLength(1)
+  })
+
+  it('a held and a due report parked while the message is silent: one send after the retry carries both, with no press (R15-S2)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Master' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    registry.deliverAgentReport(s.id, { agentId: 'a', title: 'A', status: 'watching', text: 'REPORT-HELD' }, { hold: true })
+    registry.deliverAgentReport(s.id, { agentId: 'b', title: 'B', status: 'idle', text: 'REPORT-DUE' })
+    silence(s.id)
+    await settle(60)
+    expect(sends.get(s.id)?.at(-1)).toContain(PLAIN)
+    emit(s.id, { type: 'assistant-text', text: 'Gate passed.', delta: false } as AgentEvent)
+    finish(s.id)
+    await settle(80)
+    expect(registry.queueList(s.id)).toEqual([])
+    const carried = sends.get(s.id)?.filter((t) => t.includes('REPORT-HELD') || t.includes('REPORT-DUE')) ?? []
+    expect(carried).toHaveLength(1)
+    expect(carried[0]).toContain('REPORT-HELD')
+    expect(carried[0]).toContain('REPORT-DUE')
+  })
+
+  it('a message that opened the turn as a steer and comes back silent twice: its bubble ends not delivered (R15-S3)', async () => {
+    const id = await preparing()
+    expect(registry.queueAdd(id, PLAIN, { steer: true, by: him }).kind).toBe('steered')
+    await settle()
+    const opening = sends.get(id)?.at(-1)
+    const steerId = plainRows(id)[0]?.steerId
+    expect(steerId).toBeTruthy()
+    knobs.dead.add(id)
+    silence(id)
+    await settle(60)
+    expect(spawns.get(id)).toBe(2)
+    expect(receipt(id, steerId).at(-1)).toBe('sent')
+    silence(id)
+    await settle(60)
+    expect(receipt(id, steerId).at(-1)).toBe('failed')
+    expect(sends.get(id)?.filter((t) => t === opening)).toHaveLength(2)
+    expect(plainRows(id)).toHaveLength(1)
+  })
+
+  // R16: his Stop while the old harness closes ends the retry; a send the watchdog took over is queued once.
+  it('his Stop while the silent harness closes ends the retry: one send, one row, nothing queued, the thread settled (R16-S1)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    let closed!: () => void
+    knobs.closeGate = new Promise((r) => (closed = r))
+    try {
+      silence(s.id)
+      await settle(60)
+      await registry.interrupt(s.id, { person: true })
+      await settle()
+    } finally {
+      closed()
+    }
+    await settle(80)
+    expect(sends.get(s.id)).toHaveLength(1)
+    expect(plainRows(s.id)).toHaveLength(1)
+    expect(registry.queueList(s.id)).toEqual([])
+    expect(status(s.id)).toBe('idle')
+  })
+
+  it('his Stop ends the retry while the old harness closes: the message queued behind it goes, with no other press (R17-S2)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    // A message with a file waits in the queue behind the running turn.
+    expect(registry.queueAdd(s.id, 'and this file', { by: him, attachments: [{ kind: 'file', path: '/tmp/a.png', name: 'a.png' }] }).kind).toBe('queued')
+    let closed!: () => void
+    knobs.closeGate = new Promise((r) => (closed = r))
+    try {
+      silence(s.id)
+      await settle(60)
+      // The phone's Stop while the retry waits for the old harness to close.
+      await registry.stopRun(s.id, { person: true })
+      await settle()
+    } finally {
+      closed()
+    }
+    await settle(80)
+    expect(sends.get(s.id)?.filter((t) => t === PLAIN)).toHaveLength(1)
+    expect(sends.get(s.id)?.filter((t) => t.includes('and this file'))).toHaveLength(1)
+    expect(registry.queueList(s.id)).toEqual([])
+  })
+
+  it('a start reply still pending when the message goes silent: the close rejects it, one retry goes, and a second silence queues nothing (R16-S2)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Busy' })
+    await registry.send(s.id, 'go')
+    await settle()
+    expect(registry.queueAdd(s.id, PLAIN, { by: him }).kind).toBe('queued')
+    knobs.pendingStart = 2
+    finish(s.id)
+    await settle()
+    const first = sends.get(s.id)?.at(-1)
+    expect(first).toContain(PLAIN)
+    expect(sends.get(s.id)).toHaveLength(2)
+    silence(s.id)
+    await settle(80)
+    expect(registry.queueList(s.id)).toEqual([])
+    expect(spawns.get(s.id)).toBe(2)
+    expect(sends.get(s.id)).toHaveLength(3)
+    expect(sends.get(s.id)?.at(-1)).toBe(first)
+    expect(plainRows(s.id)).toHaveLength(1)
+    silence(s.id)
+    await settle(80)
+    expect(registry.queueList(s.id)).toEqual([])
+    expect(sends.get(s.id)).toHaveLength(3)
+    expect(plainRows(s.id)).toHaveLength(1)
+    expect(status(s.id)).toBe('error')
+  })
+
+  it('a report the message carried, its start reply lost and the retry stopped: the next real turn gets the report once (R17-S3)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Busy' })
+    await registry.send(s.id, 'go')
+    await settle()
+    // A report is due while the turn runs, and the message waits behind it: the drain sends them together.
+    registry.deliverAgentReport(s.id, { agentId: 'b', title: 'B', status: 'idle', text: 'REPORT-CARRIED' })
+    expect(registry.queueAdd(s.id, PLAIN, { by: him }).kind).toBe('queued')
+    knobs.pendingStart = 1
+    finish(s.id)
+    await settle()
+    expect(sends.get(s.id)?.at(-1)).toContain('REPORT-CARRIED')
+    let closed!: () => void
+    knobs.closeGate = new Promise((r) => (closed = r))
+    try {
+      silence(s.id)
+      await settle(60)
+      // He stops the retry while the old harness closes.
+      await registry.stopRun(s.id, { person: true })
+      await settle()
+    } finally {
+      closed()
+    }
+    await settle(80)
+    // The next real turn: the report goes with it, once.
+    registry.queueAdd(s.id, 'and now this', { by: him })
+    await settle(80)
+    emit(s.id, { type: 'assistant-text', text: 'ok', delta: false } as AgentEvent)
+    finish(s.id)
+    await settle(80)
+    const carrying = sends.get(s.id)?.filter((t) => t.includes('REPORT-CARRIED')) ?? []
+    // The lost send, then the one real turn that read it.
+    expect(carrying).toHaveLength(2)
+  })
+
+  // R18: the rule reaches every path: an order pending on a harness the watchdog retires, a Stop during the replacement
+  // boot, an order the running cap held.
+  it('a plain opener, then an order steered in whose reply is pending, then the watchdog: the plain message is retried once and the order is not delivered (R18-S1)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    // Mid-turn, the order goes in as a steer, and the harness never answers it.
+    knobs.pendingStart = 1
+    expect(registry.queueAdd(s.id, ORDER, { steer: true, order: true, orderId: 'o-1', by: him }).kind).toBe('steered')
+    await settle()
+    const steerId = orderRows(s.id)[0]?.steerId
+    expect(sends.get(s.id)).toHaveLength(2)
+    silence(s.id)
+    await settle(80)
+    idle(s.id)
+    await settle(80)
+    // The plain message goes once more to a fresh harness; the order reached a harness once and is not delivered.
+    expect(sends.get(s.id)?.filter((t) => t === PLAIN)).toHaveLength(2)
+    expect(sends.get(s.id)?.filter((t) => t.includes(ORDER))).toHaveLength(1)
+    expect(receipt(s.id, steerId).at(-1)).toBe('failed')
+    expect(registry.queueList(s.id)).toEqual([])
+    expect(orderRows(s.id)).toHaveLength(1)
+  })
+
+  it('his Stop during the replacement boot: the retry is not sent, the next message goes by itself and carries the report once (R18-S2)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Busy' })
+    await registry.send(s.id, 'go')
+    await settle()
+    registry.deliverAgentReport(s.id, { agentId: 'b', title: 'B', status: 'idle', text: 'REPORT-CARRIED' })
+    expect(registry.queueAdd(s.id, PLAIN, { by: him }).kind).toBe('queued')
+    finish(s.id)
+    await settle()
+    expect(sends.get(s.id)?.at(-1)).toContain('REPORT-CARRIED')
+    // A message with a file waits behind it.
+    expect(registry.queueAdd(s.id, 'and this file', { by: him, attachments: [{ kind: 'file', path: '/tmp/a.png', name: 'a.png' }] }).kind).toBe('queued')
+    // The old harness closes at once; the replacement's boot is held.
+    let booted!: () => void
+    knobs.bootGate = new Promise((r) => (booted = r))
+    try {
+      silence(s.id)
+      await settle(60)
+      expect(spawns.get(s.id)).toBe(2)
+      await registry.stopRun(s.id, { person: true })
+      await settle()
+    } finally {
+      knobs.bootGate = null
+      booted()
+    }
+    await settle(120)
+    expect(sends.get(s.id)?.filter((t) => t.includes(PLAIN))).toHaveLength(1)
+    const next = sends.get(s.id)?.filter((t) => t.includes('and this file')) ?? []
+    expect(next).toHaveLength(1)
+    expect(next[0]).toContain('REPORT-CARRIED')
+    expect(sends.get(s.id)?.filter((t) => t.includes('REPORT-CARRIED'))).toHaveLength(2)
+    expect(registry.queueList(s.id)).toEqual([])
+  })
+
+  it('an order the running cap held keeps its receipt: a silence on its turn says its row not delivered (R18-S3)', async () => {
+    registry.admission = { cap: () => 1, memoryLow: () => false }
+    registry.reclaimGraceMs = 0
+    const busy = await registry.create({ cwd: root, provider: 'claude', title: 'Busy' })
+    await registry.send(busy.id, 'go')
+    await settle()
+    const master = await registry.create({ cwd: root, provider: 'claude', title: 'Master' })
+    registry.queueAdd(master.id, ORDER, { order: true, orderId: 'o-1', by: him })
+    await settle()
+    expect(store.getSession(master.id)?.status).toBe('queued')
+    const row = orderRows(master.id)[0]
+    expect(row?.steerId).toBeTruthy()
+    // A slot opens: the held order starts.
+    finish(busy.id)
+    await registry.scheduler.tick()
+    for (let i = 0; i < 50 && !sends.get(master.id)?.length; i++) await settle(10)
+    expect(sends.get(master.id)?.filter((t) => t.includes(ORDER))).toHaveLength(1)
+    silence(master.id)
+    await settle(60)
+    expect(sends.get(master.id)?.filter((t) => t.includes(ORDER))).toHaveLength(1)
+    expect(receipt(master.id, row?.steerId)).toEqual(['failed'])
+    expect(orderRows(master.id)).toHaveLength(1)
+    expect(registry.queueList(master.id)).toEqual([])
+  })
+
+  // R21: a fresh order reaches a failed master that can take it, or says what holds it; an uncertain handoff ends at
+  // the order's own row.
+  it('a board order to a failed master starts its turn through the queue: one press, one handoff (R21-S1)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Master' })
+    await registry.send(s.id, 'run the gate', { by: him })
+    await settle()
+    emit(s.id, { type: 'error', message: 'the gate failed' })
+    emit(s.id, { type: 'status', status: 'error' })
+    await settle()
+    expect(status(s.id)).toBe('error')
+    registry.queueAdd(s.id, ORDER, { order: true, orderId: 'o-1', by: him })
+    await settle(60)
+    expect(sends.get(s.id)?.filter((t) => t.includes(ORDER))).toHaveLength(1)
+    expect(registry.queueList(s.id)).toEqual([])
+    expect(orderRows(s.id)).toHaveLength(1)
+  })
+
+  it('a board order to a paused master is refused with what holds it, and nothing waits (R21-S1)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Master' })
+    await registry.send(s.id, 'run the gate', { by: him })
+    await settle()
+    await registry.pauseRun(s.id)
+    await settle()
+    expect(() => registry.queueAdd(s.id, ORDER, { order: true, orderId: 'o-1', by: him })).toThrow(ORDER_HELD_PAUSED)
+    expect(registry.queueList(s.id)).toEqual([])
+    expect(orderRows(s.id)).toHaveLength(0)
+  })
+
+  it('a queued board order whose first harness is gone and whose replacement loses the reply: not put back, and its row reads sent (R21-S2, R21-S3)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Busy' })
+    await registry.send(s.id, 'go')
+    await settle()
+    expect(registry.queueAdd(s.id, ORDER, { order: true, orderId: 'o-1', by: him }).kind).toBe('queued')
+    knobs.dead.add(s.id)
+    knobs.uncertainSilent = 1
+    finish(s.id)
+    await settle(80)
+    expect(spawns.get(s.id)).toBe(2)
+    expect(registry.queueList(s.id)).toEqual([])
+    // Released again: nothing of it goes.
+    finish(s.id)
+    registry.queueAdd(s.id, 'and then this', { by: him })
+    await settle(80)
+    expect(sends.get(s.id)?.filter((t) => t.includes(ORDER))).toHaveLength(1)
+    expect(orderRows(s.id)).toHaveLength(1)
+    expect(receipt(s.id, orderRows(s.id)[0]?.steerId)).toEqual(['sent'])
+  })
+
+  it('an order queued after a refusal, then released and uncertain: its row moves from queued to sent (R21-S3)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Busy' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    // The harness refuses it mid-turn: it waits in the queue, its row Queued.
+    knobs.sendError = 'Muse Code is still running a turn'
+    expect(registry.queueAdd(s.id, ORDER, { steer: true, order: true, orderId: 'o-1', by: him }).kind).toBe('steered')
+    await settle()
+    knobs.sendError = null
+    const steerId = orderRows(s.id)[0]?.steerId
+    expect(receipt(s.id, steerId).at(-1)).toBe('queued')
+    knobs.uncertainSilent = 1
+    finish(s.id)
+    await settle(80)
+    expect(registry.queueList(s.id)).toEqual([])
+    expect(receipt(s.id, steerId).at(-1)).toBe('sent')
+    expect(sends.get(s.id)?.filter((t) => t.includes(ORDER))).toHaveLength(1)
+    expect(orderRows(s.id)).toHaveLength(1)
+  })
+
+  // R20: an order's words have one route, the driver handoff.
+  it('a board order into a master waiting on its threads: the wait ends with no order text, and the order reaches the harness once (R20-S1)', async () => {
+    const { projectId, master } = await pinnedMaster()
+    const a = await child(projectId, master, 'A')
+    const waiting = orchWaitForAgent(registry.get(master)!, { agentId: a })
+    await settle()
+    expect(registry.queueAdd(master, ORDER, { order: true, orderId: 'o-1', by: him }).kind).toBe('steered')
+    const report = await waiting
+    const copies = (sends.get(master)?.filter((t) => t.includes(ORDER)).length ?? 0) + (report.includes(ORDER) ? 1 : 0)
+    expect(copies).toBe(1)
+    expect(JSON.parse(report)).toMatchObject({ status: 'steered' })
+  })
+
+  it('a board order the queue releases, its start reply lost: it is not put back, and nothing sends it again (R20-S2)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Busy' })
+    await registry.send(s.id, 'go')
+    await settle()
+    expect(registry.queueAdd(s.id, ORDER, { order: true, orderId: 'o-1', by: him }).kind).toBe('queued')
+    knobs.uncertainSilent = 1
+    finish(s.id)
+    await settle(60)
+    expect(registry.queueList(s.id)).toEqual([])
+    // A later release sends nothing of it.
+    registry.queueAdd(s.id, 'and then this', { by: him })
+    await settle(60)
+    expect(sends.get(s.id)?.filter((t) => t.includes(ORDER))).toHaveLength(1)
+    expect(orderRows(s.id)).toHaveLength(1)
+    // Its own row says where it went (R21-S3).
+    expect(receipt(s.id, orderRows(s.id)[0]?.steerId)).toEqual(['sent'])
+  })
+
+  it('a queued board order sent with Send now, its steer reply lost: it is not put back (R20-S2)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Busy' })
+    await registry.send(s.id, 'go')
+    await settle()
+    const queued = registry.queueAdd(s.id, ORDER, { order: true, orderId: 'o-1', by: him, attachments: [{ kind: 'file', path: '/tmp/a.png', name: 'a.png' }] })
+    expect(queued.kind).toBe('queued')
+    if (queued.kind !== 'queued') return
+    knobs.uncertainSilent = 1
+    await registry.queueSteer(s.id, queued.item.id)
+    await settle(60)
+    expect(registry.queueList(s.id)).toEqual([])
+    finish(s.id)
+    await settle(60)
+    expect(sends.get(s.id)?.filter((t) => t.includes(ORDER))).toHaveLength(1)
+    expect(orderRows(s.id)).toHaveLength(1)
+  })
+
+  it('an uncertain order with no echo is never marked received by a later turn (R20-S4)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Busy' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    knobs.uncertainSilent = 1
+    expect(registry.queueAdd(s.id, ORDER, { steer: true, order: true, orderId: 'o-1', by: him }).kind).toBe('steered')
+    await settle()
+    const steerId = orderRows(s.id)[0]?.steerId
+    expect(receipt(s.id, steerId)).toEqual(['sent'])
+    // The turn ends; an unrelated turn later speaks.
+    finish(s.id)
+    await settle()
+    await registry.send(s.id, 'something else', { by: him })
+    await settle()
+    marks.get(s.id)!('first-content')
+    emit(s.id, { type: 'assistant-text', text: 'ok', delta: false } as AgentEvent)
+    await settle()
+    expect(receipt(s.id, steerId)).toEqual(['sent'])
+  })
+
+  it('his Stop settles an order whose steer reply is pending; the late uncertain reply leaves the Stop receipt (R20-S4)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Busy' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    heldNext = true
+    expect(registry.queueAdd(s.id, ORDER, { steer: true, order: true, orderId: 'o-1', by: him }).kind).toBe('steered')
+    await settle()
+    const steerId = orderRows(s.id)[0]?.steerId
+    await registry.interrupt(s.id, { person: true })
+    await settle()
+    emit(s.id, { type: 'error', message: 'turn ended: interrupted' })
+    idle(s.id)
+    await settle()
+    const stopped = receipt(s.id, steerId).at(-1)
+    knobs.heldUncertain?.()
+    await settle()
+    expect(receipt(s.id, steerId).at(-1)).toBe(stopped)
+    expect(sends.get(s.id)?.filter((t) => t.includes(ORDER))).toHaveLength(1)
+    expect(registry.queueList(s.id)).toEqual([])
+  })
+
+  // R19: an order is handed to a harness at most once, inside the drivers too.
+  it('a board order steered in whose connection closes after its user message landed: received, and never handed over again (R19-S2)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Busy' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    knobs.uncertain = true
+    expect(registry.queueAdd(s.id, ORDER, { steer: true, order: true, orderId: 'o-1', by: him }).kind).toBe('steered')
+    await settle()
+    const steerId = orderRows(s.id)[0]?.steerId
+    expect(registry.queueList(s.id)).toEqual([])
+    emit(s.id, { type: 'assistant-text', text: 'ok', delta: false } as AgentEvent)
+    finish(s.id)
+    await settle(80)
+    expect(sends.get(s.id)?.filter((t) => t.includes(ORDER))).toHaveLength(1)
+    expect(receipt(s.id, steerId).at(-1)).toBe('received')
+    expect(registry.queueList(s.id)).toEqual([])
+    expect(orderRows(s.id)).toHaveLength(1)
   })
 
   it('a question into a master waiting on its threads ends the wait as a question, never as an order', async () => {
@@ -445,10 +1188,191 @@ describe('a steer says where it stands', () => {
     expect(pending.has(s.id)).toBe(false)
     emit(s.id, { type: 'status', status: 'idle' })
     await settle()
-    await registry.send(s.id, 'deploy it')
+    await registry.send(s.id, 'fix it')
     await settle()
+    emit(s.id, { type: 'tool-call', callId: 'd1', name: 'Edit', input: { file_path: join(root, 'a.ts'), old_string: 'x', new_string: 'y' } } as AgentEvent)
+    emit(s.id, { type: 'tool-result', callId: 'd1', output: 'ok', isError: false } as AgentEvent)
     emit(s.id, { type: 'turn-complete' } as AgentEvent)
     expect(pending.has(s.id)).toBe(true)
+  })
+
+  it('only work that went through arms the pass: a shell read and a denied edit do not, nor an interrupted turn\'s edit the next turn (R1-S12, R2-S10)', async () => {
+    const ws = await registry.createWorkspace(root, 'ws-pass2')
+    registry.setTurnPass(ws.id, { verify: true, build: false, commit: 'off' })
+    const s = await registry.create({ cwd: root, provider: 'claude', workspaceId: ws.id, threadType: 'implementation', title: 'Build' })
+    const pending = (registry as unknown as { passPending: Map<string, unknown> }).passPending
+    // Whether the turn armed the pass, read as it completes (its settle runs the pass and takes it).
+    const turn = async (words: string, events: AgentEvent[], ends: 'complete' | 'interrupted' = 'complete'): Promise<boolean> => {
+      await registry.send(s.id, words)
+      await settle()
+      for (const e of events) emit(s.id, e)
+      if (ends === 'complete') emit(s.id, { type: 'turn-complete' } as AgentEvent)
+      else emit(s.id, { type: 'status', status: 'error' })
+      const armed = pending.has(s.id)
+      pending.delete(s.id)
+      emit(s.id, { type: 'status', status: 'idle' })
+      await settle()
+      return armed
+    }
+    const edit = (id: string): AgentEvent => ({ type: 'tool-call', callId: id, name: 'Edit', input: { file_path: join(root, 'a.ts'), old_string: 'x', new_string: 'y' } }) as AgentEvent
+    const result = (id: string, isError = false): AgentEvent => ({ type: 'tool-result', callId: id, output: isError ? 'denied' : 'ok', isError }) as AgentEvent
+    // A plain question answered in words; one answered with a shell read; a denied edit.
+    expect(await turn('when does the rollout start?', [{ type: 'assistant-text', text: 'At nine.', delta: false } as AgentEvent])).toBe(false)
+    expect(await turn('what branch is this?', [{ type: 'tool-call', callId: 'b1', name: 'Bash', input: { command: 'git branch --show-current' } } as AgentEvent, result('b1')])).toBe(false)
+    expect(await turn('fix the typo', [edit('e0'), result('e0', true)])).toBe(false)
+    // An edit in a turn that is stopped leaves nothing for the reply after it.
+    await turn('fix the typo', [edit('e1'), result('e1')], 'interrupted')
+    expect(await turn('and why?', [{ type: 'assistant-text', text: 'Because.', delta: false } as AgentEvent])).toBe(false)
+    expect(await turn('fix the typo', [edit('e2'), result('e2')])).toBe(true)
+    // A patch that only deletes a file is work too (R3-S5).
+    const remove = { type: 'tool-call', callId: 'p1', name: 'apply_patch', input: [{ path: join(root, 'old.ts'), kind: { type: 'delete' } }] } as AgentEvent
+    expect(await turn('remove the obsolete file', [remove, result('p1')])).toBe(true)
+  })
+
+  it('a shell turn arms no pass, even while the shared checkout changes under it; nor a shell that rewrote files (R5-S1)', async () => {
+    const { execFileSync } = await import('node:child_process')
+    const { mkdirSync, writeFileSync } = await import('node:fs')
+    const repo = join(root, 'repo')
+    mkdirSync(repo, { recursive: true })
+    execFileSync('git', ['init', '-q'], { cwd: repo })
+    writeFileSync(join(repo, 'gen.ts'), 'old\n')
+    const ws = await registry.createWorkspace(repo, 'ws-shell')
+    registry.setTurnPass(ws.id, { verify: true, build: false, commit: 'off' })
+    const s = await registry.create({ cwd: repo, provider: 'claude', workspaceId: ws.id, threadType: 'implementation', title: 'Build' })
+    const passes = (): number => registry.eventsAfter(s.id, 0).filter((r) => r.event.type === 'turn-pass').length
+    const turn = async (words: string, command: string, during: () => void): Promise<void> => {
+      await registry.send(s.id, words)
+      await settle(100)
+      emit(s.id, { type: 'tool-call', callId: words, name: 'Bash', input: { command } } as AgentEvent)
+      during()
+      emit(s.id, { type: 'tool-result', callId: words, output: 'ok', isError: false } as AgentEvent)
+      emit(s.id, { type: 'turn-complete' } as AgentEvent)
+      emit(s.id, { type: 'status', status: 'idle' })
+      await settle(300)
+    }
+    // He saves a file in the editor (or another thread does) while this one only reads the branch.
+    await turn('what branch is this?', 'git branch --show-current', () => writeFileSync(join(repo, 'notes.md'), 'his edit\n'))
+    expect(passes()).toBe(0)
+    // A generator that rewrote a file: no record says the edit is this turn's alone, so no pass either.
+    await turn('regenerate the types', 'bun run gen', () => writeFileSync(join(repo, 'gen.ts'), 'new and longer\n'))
+    expect(passes()).toBe(0)
+  })
+
+  it('a completed plan stays complete through a question; a turn that changes its file opens it again, by any tool, and a denied edit does not (R1-S12, R2-S10)', async () => {
+    const { writeFileSync } = await import('node:fs')
+    const planPath = join(root, 'plan.md')
+    writeFileSync(planPath, '# The plan\n')
+    const s = await registry.create({ cwd: root, provider: 'claude', threadType: 'planning', title: 'Plan' })
+    const store = (registry as unknown as { store: Store }).store
+    store.updateSession(s.id, { planPath, planCompletedAt: 5 })
+    const turn = async (words: string, during: () => void): Promise<void> => {
+      await registry.send(s.id, words)
+      await settle()
+      during()
+      emit(s.id, { type: 'turn-complete' } as AgentEvent)
+      emit(s.id, { type: 'status', status: 'idle' })
+      await settle()
+    }
+    await turn('when would the rollout start?', () => emit(s.id, { type: 'assistant-text', text: 'Once you start the build.', delta: false } as AgentEvent))
+    expect(registry.get(s.id)!.planCompletedAt).toBe(5)
+    // An Edit he denied: a call, no change.
+    await turn('tighten step two', () => {
+      emit(s.id, { type: 'tool-call', callId: 'w0', name: 'Edit', input: { file_path: planPath, old_string: 'a', new_string: 'b' } } as AgentEvent)
+      emit(s.id, { type: 'tool-result', callId: 'w0', output: 'denied', isError: true } as AgentEvent)
+    })
+    expect(registry.get(s.id)!.planCompletedAt).toBe(5)
+    // A shell that rewrites it: no edit call, a change.
+    await turn('add a step', () => {
+      emit(s.id, { type: 'tool-call', callId: 'sh', name: 'Bash', input: { command: 'echo step >> plan.md' } } as AgentEvent)
+      writeFileSync(planPath, '# The plan\n- one more\n')
+      emit(s.id, { type: 'tool-result', callId: 'sh', output: '', isError: false } as AgentEvent)
+    })
+    expect(registry.get(s.id)!.planCompletedAt).toBeNull()
+  })
+
+  it('a plan completed earlier, auto-start now on: a question answered in words starts no build; plan_complete in a turn does (R2-S4)', async () => {
+    const { writeFileSync } = await import('node:fs')
+    const planPath = join(root, 'rollout.md')
+    writeFileSync(planPath, '# Roll it out\n\n- [ ] one\n')
+    const s = await registry.create({ cwd: root, provider: 'claude', threadType: 'planning', title: 'Plan' })
+    const store = (registry as unknown as { store: Store }).store
+    // Completed while auto-start was off, no build since; the setting is on now (the default).
+    store.updateSession(s.id, { planPath, planCompletedAt: 5 })
+    const threads = (): number => registry.list().length
+    const before = threads()
+    await registry.send(s.id, 'what would the rollout look like?')
+    await settle()
+    emit(s.id, { type: 'assistant-text', text: 'Three stages.', delta: false } as AgentEvent)
+    emit(s.id, { type: 'turn-complete' } as AgentEvent)
+    emit(s.id, { type: 'status', status: 'idle' })
+    await settle(60)
+    expect(threads()).toBe(before)
+    expect(registry.get(s.id)!.implementationId).toBeFalsy()
+    expect(registry.get(s.id)!.planCompletedAt).toBe(5)
+    // A turn that calls plan_complete and then fails, or is stopped, leaves nothing for the next turn (R3-S2).
+    await registry.send(s.id, 'finish it')
+    await settle()
+    await registry.completePlan(s.id)
+    emit(s.id, { type: 'error', message: 'stream ended: overloaded' })
+    emit(s.id, { type: 'status', status: 'error' })
+    await settle(60)
+    expect(registry.get(s.id)!.implementationId).toBeFalsy()
+    await registry.send(s.id, 'what does the plan cover?')
+    await settle()
+    emit(s.id, { type: 'assistant-text', text: 'Three stages.', delta: false } as AgentEvent)
+    emit(s.id, { type: 'turn-complete' } as AgentEvent)
+    emit(s.id, { type: 'status', status: 'idle' })
+    await settle(100)
+    expect(threads()).toBe(before)
+    expect(registry.get(s.id)!.implementationId).toBeFalsy()
+    await registry.send(s.id, 'finish it')
+    await settle()
+    await registry.completePlan(s.id)
+    await registry.interrupt(s.id, { person: true })
+    emit(s.id, { type: 'error', message: 'turn ended: interrupted' })
+    emit(s.id, { type: 'status', status: 'idle' })
+    await settle(60)
+    await registry.send(s.id, 'and the rollout?')
+    await settle()
+    emit(s.id, { type: 'turn-complete' } as AgentEvent)
+    emit(s.id, { type: 'status', status: 'idle' })
+    await settle(100)
+    expect(registry.get(s.id)!.implementationId).toBeFalsy()
+    // Error then Idle with his follow-up already queued: the queued send starts as the turn settles, and the failed
+    // turn's completion still starts nothing (R4-S1).
+    await registry.send(s.id, 'finish it')
+    await settle()
+    await registry.completePlan(s.id)
+    expect(registry.queueAdd(s.id, 'and the risks?').kind).toBe('queued')
+    emit(s.id, { type: 'error', message: 'stream ended: overloaded' })
+    emit(s.id, { type: 'status', status: 'idle' })
+    await settle(100)
+    expect(registry.get(s.id)!.implementationId).toBeFalsy()
+    emit(s.id, { type: 'turn-complete' } as AgentEvent)
+    emit(s.id, { type: 'status', status: 'idle' })
+    await settle(100)
+    expect(registry.get(s.id)!.implementationId).toBeFalsy()
+    // Pause, then Stop, then a question answered in words: the paused turn's completion is gone (R4-S1).
+    await registry.send(s.id, 'finish it')
+    await settle()
+    await registry.completePlan(s.id)
+    await registry.pauseRun(s.id)
+    await registry.interrupt(s.id, { person: true })
+    await settle()
+    await registry.send(s.id, 'what does it cover?')
+    await settle()
+    emit(s.id, { type: 'turn-complete' } as AgentEvent)
+    emit(s.id, { type: 'status', status: 'idle' })
+    await settle(100)
+    expect(registry.get(s.id)!.implementationId).toBeFalsy()
+    // A turn that calls plan_complete and goes through starts the build at its settle.
+    await registry.send(s.id, 'finish it')
+    await settle()
+    await registry.completePlan(s.id)
+    emit(s.id, { type: 'turn-complete' } as AgentEvent)
+    emit(s.id, { type: 'status', status: 'idle' })
+    await settle(100)
+    expect(registry.get(s.id)!.implementationId).toBeTruthy()
   })
 
   it('a typed command is never a question: it goes as typed, and its row carries no mark', async () => {
@@ -480,7 +1404,7 @@ describe('a steer says where it stands', () => {
     await registry.send(s.id, 'hello')
     await settle()
     expect(lastUser(s.id).steerId).toBeUndefined()
-    expect(sendOpts.get(s.id)?.at(-1)).toBeUndefined()
+    expect(sendOpts.get(s.id)?.at(-1)?.steerId).toBeUndefined()
     expect(steerRows(s.id)).toEqual([])
   })
 })
@@ -907,6 +1831,28 @@ describe('a chat pins itself (docs/master-threads.md)', () => {
     expect(heard).toContain('<master-pinned>')
     expect(heard).not.toContain(MASTER_TOOLS_DEFERRED)
   })
+
+  it("the bridge hears which batch tools a thread lists: a chat that may pin itself and a master, never a plain thread; report_findings a reviewer's", async () => {
+    setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
+    setAppToolsRegistry(registry)
+    const env = (id: string): Record<string, string> => bridgeMcpConfig(id)!.env as Record<string, string>
+    try {
+      const { projectId, chat } = await chatMidTurn('codex')
+      expect(env(chat)).toMatchObject({ TEMP_CODE_MAY_PIN: '1' })
+      expect(env(chat).TEMP_CODE_MASTER).toBeUndefined()
+      // Pinned mid-life: the next harness is a master's (heardPin puts this one down at the next turn).
+      await startFrom(chat)
+      expect(env(chat)).toMatchObject({ TEMP_CODE_MASTER: '1' })
+      expect(env(chat).TEMP_CODE_MAY_PIN).toBeUndefined()
+      const impl = await registry.create({ cwd: root, provider: 'codex', projectId, threadType: 'implementation', title: 'Impl' })
+      expect(Object.keys(env(impl.id)).filter((k) => /MASTER|MAY_PIN|REVIEWER/.test(k))).toEqual([])
+      const reviewer = await registry.create({ cwd: root, provider: 'codex', projectId, agentType: 'reviewer', parentId: impl.id, title: 'Review: a → b' })
+      expect(env(reviewer.id)).toMatchObject({ TEMP_CODE_REVIEWER: '1' })
+    } finally {
+      setAppBridge(null)
+      setAppToolsRegistry(null as never)
+    }
+  })
 })
 
 describe('the master edits until a thread is live', () => {
@@ -1073,6 +2019,86 @@ describe('sub-masters (docs/master-threads.md)', () => {
     expect(batches.get(master).done).not.toContain(sub)
     expect(batches.liveChild(master)?.id).toBe(sub)
     expect(masterEditRefusal(registry.get(master)!)).toContain('"Sub"')
+    // A sibling queued after it waits until the red step is put right, not just until it idles.
+    expect(registry.scheduler.afterState({ after: sub })).toMatchObject({ met: false })
+    row.steps.find((s) => s.kind === 'land')!.status = 'passed'
+    expect(registry.scheduler.afterState({ after: sub })).toEqual({ met: true })
+  })
+})
+
+describe('round 24: one registration, and the pin (B-end-matrix.md "Round 24")', () => {
+  it("R10-S1: a far-owned planner's build started with app_start_thread is handed its master's host in its create, before its first send", async () => {
+    const ws = await registry.createWorkspace(root, 'ws')
+    const project = await registry.createProject(ws.id, 'P', 'local')
+    // A planner here whose master lives on another host, which owns it here.
+    const planner = await registry.create({ cwd: root, provider: 'claude', projectId: project.id, threadType: 'planning', title: 'Plan', masterId: 'farM' })
+    setBatchOwnerLookup((id) => (id === planner.id ? 'env_mac' : null))
+    const joined: { id: string; starters: string[]; sent: boolean }[] = []
+    ;(registry as unknown as { joinFarMaster: (t: SessionMeta, starters: string[]) => void }).joinFarMaster = (t, starters) => void joined.push({ id: t.id, starters, sent: sends.has(t.id) })
+    try {
+      const started = await startFrom(planner.id, { title: 'Build the menu' })
+      const build = (started as { threadId: string }).threadId
+      expect(registry.get(build)).toMatchObject({ masterId: 'farM', startedBy: planner.id })
+      expect(joined).toEqual([{ id: build, starters: [planner.id], sent: false }])
+    } finally {
+      setBatchOwnerLookup(null)
+    }
+  })
+
+  it("R11-S2: a subagent of a far-owned root starts a root with app_start_thread: registered through its root's owner before its first send; startedBy stays the subagent", async () => {
+    const ws = await registry.createWorkspace(root, 'ws')
+    const project = await registry.createProject(ws.id, 'P', 'local')
+    // A root here whose master lives on another host, which owns it here; and a subagent of it.
+    const owned = await registry.create({ cwd: root, provider: 'claude', projectId: project.id, threadType: 'implementation', title: 'Root', masterId: 'farM' })
+    const sub = await registry.create({ cwd: root, provider: 'claude', projectId: project.id, title: 'Sub', parentId: owned.id })
+    setBatchOwnerLookup((id) => (id === owned.id ? 'env_mac' : null))
+    const joined: { id: string; starters: string[]; sent: boolean }[] = []
+    ;(registry as unknown as { joinFarMaster: (t: SessionMeta, starters: string[]) => void }).joinFarMaster = (t, starters) => void joined.push({ id: t.id, starters, sent: sends.has(t.id) })
+    try {
+      const started = await startFrom(sub.id, { title: 'A new root' })
+      const made = (started as { threadId: string }).threadId
+      expect(registry.get(made)).toMatchObject({ masterId: 'farM', startedBy: sub.id, parentId: null })
+      expect(joined).toEqual([{ id: made, starters: [owned.id], sent: false }])
+    } finally {
+      setBatchOwnerLookup(null)
+    }
+  })
+
+  it('R10-S3: pinned again through setMaster, a master whose run stopped with its release owed goes on from the pin itself', async () => {
+    const steps: string[] = []
+    let open!: () => void
+    const held = new Promise<void>((r) => (open = r))
+    batches.dispose()
+    batches = new Batches({
+      registry,
+      store,
+      runGate: async (o) => {
+        steps.push(o.step)
+        if (steps.length === 1) await held
+        return { ok: true, log: o.step === 'release' ? `pushed master at ${'a'.repeat(40)} and release-277 to origin\nreleased v277 (tag release-277, package.json 1.0.277)` : 'stub', ms: 1, exitCode: 0 }
+      },
+      branchOf: async () => 'master',
+      revParse: async () => 'a'.repeat(40)
+    })
+    batches.attach()
+    setBatches(batches)
+    const { chat } = await chatMidTurn()
+    const impl = ((await startFrom(chat)) as { threadId: string }).threadId
+    await settle()
+    idle(chat)
+    await settle()
+    finish(impl)
+    for (let i = 0; i < 100 && steps.length === 0; i++) await settle(10)
+    expect(steps).toEqual(['gate'])
+    // He takes the pin away while the gate runs; it comes back green: the release stays owed.
+    registry.setMaster(chat, false)
+    open()
+    await settle(80)
+    expect(steps).toEqual(['gate'])
+    // The pin again, and nothing else: the run goes on from it.
+    registry.setMaster(chat, true)
+    for (let i = 0; i < 100 && !steps.includes('release'); i++) await settle(10)
+    expect(steps).toEqual(['gate', 'gate', 'release'])
   })
 })
 

@@ -97,6 +97,80 @@ describe('a successor master', () => {
     await vi.waitFor(() => expect(registry.get(old)!.archived).toBe(true))
   })
 
+  it('a master whose batch stopped on a failed gate stays in view: the successor neither archives it nor calls its batch closed', async () => {
+    const old = await oldMaster()
+    // Its batch's end ran red: the gate failed, and the master read it and went idle.
+    batches.flush()
+    const row = JSON.parse(store.getSetting(`batch:${old}`)!) as { steps: { id: string; kind: string; status: string }[] }
+    for (const step of row.steps) if (step.kind === 'gate') step.status = 'failed'
+    store.setSetting(`batch:${old}`, JSON.stringify(row))
+    batches.dispose()
+    batches = new Batches({ registry, store })
+    setBatches(batches)
+    expect(batches.open(old)).toBe(false)
+    expect(batches.unfinished(old)).toBe(true)
+    await registry.createSession({ id: 'm40', provider: 'claude', projectId: 'p39', firstMessage: 'Start Update 40.', successor: { fromId: old } })
+    expect(sends.get('m40')![0]).toContain('is still running: leave its threads to it')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(registry.get(old)!.archived).toBe(false)
+  })
+
+  it("a master whose batch still owes its last word (a far host out of reach after the steps passed) stays: the successor neither archives it nor calls its batch closed (R8-S1)", async () => {
+    const old = await oldMaster()
+    // Every end step passed, the last word owed and the end's guard let go, as while a far host's link is down.
+    batches.flush()
+    const row = JSON.parse(store.getSetting(`batch:${old}`)!) as { steps: { status: string }[]; phase?: unknown; finishedAt: number | null }
+    for (const step of row.steps) step.status = 'passed'
+    row.phase = { at: 'owed' }
+    row.finishedAt = null
+    store.setSetting(`batch:${old}`, JSON.stringify(row))
+    batches.dispose()
+    batches = new Batches({ registry, store })
+    setBatches(batches)
+    expect(batches.open(old)).toBe(true)
+    expect(batches.unfinished(old)).toBe(true)
+    await registry.createSession({ id: 'm40', provider: 'claude', projectId: 'p39', firstMessage: 'Start Update 40.', successor: { fromId: old } })
+    expect(sends.get('m40')![0]).toContain('is still running: leave its threads to it')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(registry.get(old)!.archived).toBe(false)
+  })
+
+  it('a restart that cut the old master\'s archive after the first row: boot finishes it, unless its batch no longer may close', async () => {
+    const old = await oldMaster()
+    await registry.createSession({ id: 'm40', provider: 'claude', projectId: 'p39', successor: { fromId: old } })
+    // The first row is on disk, the archive is owed, and the host went down before it ran.
+    store.setSetting(`successor-archive:${old}`, 'm40')
+    registry.resetStaleStatuses()
+    await vi.waitFor(() => expect(registry.get(old)!.archived).toBe(true))
+    await vi.waitFor(() => expect(store.getSetting(`successor-archive:${old}`)).toBeNull())
+    // An old master that has work again stays, and the record is spent.
+    const other = await oldMaster()
+    ctxs.get(other)!.emit({ type: 'status', status: 'running' })
+    store.setSetting(`successor-archive:${other}`, 'm41')
+    registry.finishFollowedArchives()
+    expect(store.getSetting(`successor-archive:${other}`)).toBeNull()
+    expect(registry.get(other)!.archived).toBe(false)
+  })
+
+  it('a self-handover a restart cut: the mark is kept with the first row, and boot archives an old master at rest through the one durable archive', async () => {
+    const old = await oldMaster()
+    // The old master's turn asked for its successor, and the host went down before that turn settled.
+    store.setSetting(`successor-handover:${old}`, 'm40')
+    registry.resetStaleStatuses()
+    await vi.waitFor(() => expect(registry.get(old)!.archived).toBe(true))
+    await vi.waitFor(() => expect(store.getSetting(`successor-archive:${old}`)).toBeNull())
+    expect(store.getSetting(`successor-handover:${old}`)).toBeNull()
+    // One with work again keeps the mark for the settle that ends that work.
+    const busy = await oldMaster()
+    ctxs.get(busy)!.emit({ type: 'status', status: 'running' })
+    store.setSetting(`successor-handover:${busy}`, 'm41')
+    registry.finishFollowedArchives()
+    expect(store.getSetting(`successor-handover:${busy}`)).toBe('m41')
+    ctxs.get(busy)!.emit({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(registry.get(busy)!.archived).toBe(true))
+    expect(store.getSetting(`successor-archive:${busy}`)).toBeNull()
+  })
+
   it('a create with no message archives nothing until its first send, which carries the seed and the block', async () => {
     const old = await oldMaster()
     await registry.createSession({ id: 'm40', provider: 'claude', projectId: 'p39', successor: { fromId: old } })

@@ -277,7 +277,7 @@ describe("TurnEnd of a watching thread", () => {
     const one = { status: "idle", busy: false, blocks: [user, reply], background: { tasks: [], agents: ["c1"], watchingSince: null } } as unknown as TurnSession;
     expect(end(one).container.querySelector('[role="status"]')!.getAttribute("aria-label")).toBe("Waiting on Review the perf pass");
     const three = { ...one, background: { tasks: [], agents: ["c1", "c2", "c3"], watchingSince: null } } as unknown as TurnSession;
-    expect(end(three).container.querySelector('[role="status"]')!.textContent).toBe("Waiting onReview the perf pass and 2 more");
+    expect(end(three).container.querySelector('[role="status"]')!.textContent).toBe("Waiting onReview the perf passand 2 more");
     sessionStore.reset();
   });
 
@@ -310,7 +310,7 @@ describe("TurnEnd of a watching thread", () => {
     const amber = row.querySelectorAll(".text-warning");
     expect(amber).toHaveLength(1);
     expect(amber[0].textContent).toBe(", no output for 11m");
-    expect(row.textContent).toMatch(/^Runningthe phone build and 1 more45m( \d+s)?, no output for 11m$/);
+    expect(row.textContent).toMatch(/^Runningthe phone buildand 1 more45m( \d+s)?, no output for 11m$/);
   });
 
   it("is never amber for being old: a run of 45 minutes that still prints is working", () => {
@@ -319,12 +319,12 @@ describe("TurnEnd of a watching thread", () => {
   });
 
   it("says a command that never started with its lead in amber", () => {
-    const unstarted = { ...watching, busyWith: { line: "Not started Read the run's final reply", since: now - 23 * 60_000, item: "b1", notStarted: true } } as TurnSession;
+    const unstarted = { ...watching, busyWith: { line: "Not started: read the run's final reply", since: now - 23 * 60_000, item: "b1", notStarted: true } } as TurnSession;
     const row = end(unstarted, false).container.querySelector('[role="status"]')!;
     const word = row.querySelector('[data-slot="status-word"]')!;
-    expect(word.textContent).toBe("Not started");
+    expect(word.textContent).toBe("Not started:");
     expect(word.className).toContain("text-warning");
-    expect(row.querySelector('[data-slot="status-detail"]')?.textContent).toBe("Read the run's final reply");
+    expect(row.querySelector('[data-slot="status-detail"]')?.textContent).toBe("read the run's final reply");
   });
 
   it("says a never-printed item's quiet with in, not for", () => {
@@ -414,6 +414,20 @@ describe("the Watching line's age", () => {
     unmount();
     const bare = render(<WatchingLine since={null} line="Waiting on a subagent" />);
     expect(bare.container.querySelector<HTMLElement>('[data-slot="status-mark"]')!.className).not.toContain("content-[',']");
+  });
+
+  it("keeps the count of the rest whole: what the line names is cut first, and the comma goes after the count", () => {
+    const { container } = render(<WatchingLine since={t - 22 * 60_000} line="Running the commit-tier gate and 2 more" onOpen={() => {}} />);
+    const detail = container.querySelector<HTMLElement>('[data-slot="status-detail"]')!;
+    const more = container.querySelector<HTMLElement>('[data-slot="status-more"]')!;
+    expect(detail.textContent).toBe("the commit-tier gate");
+    expect(detail.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
+    expect(more.textContent).toBe("and 2 more");
+    expect(more.className.split(" ")).toContain("shrink-0");
+    // The mark shrinks, the count does not; the comma before the age stands after the count alone.
+    expect(container.querySelector<HTMLElement>('[data-slot="status-mark"]')!.className).not.toContain("content-[',']");
+    expect(more.className).toContain("after:content-[',']");
+    expect(container.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("Running the commit-tier gate and 2 more");
   });
 
   it("holds still in a hidden pane", () => {

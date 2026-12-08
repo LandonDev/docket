@@ -6,6 +6,8 @@ import { MessageQueue } from "./MessageQueue";
 /** The thread "waiting" sits in a wait_for_agent; every other id has no meta. */
 vi.mock("../lib/tcserver/store", () => ({
   useSessionMeta: (id: string | undefined) => (id === "waiting" ? { id, awaiting: ["a1"] } : null),
+  // The tray reads the thread's status to hold Send now on a queued /compact; none of these threads runs.
+  useSessionStatus: () => "idle",
 }));
 
 const noop = () => {};

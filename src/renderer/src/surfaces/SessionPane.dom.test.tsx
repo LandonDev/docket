@@ -11,7 +11,7 @@ const { retryLoad, block, store } = vi.hoisted(() => ({
   store: { draft: true, work: false },
 }));
 vi.mock("../lib/tcserver/store", () => ({
-  sessionStore: { retryLoad, isDraft: () => store.draft, isProvisional: () => false },
+  sessionStore: { retryLoad, isDraft: () => store.draft, isProvisional: () => false, subscribe: () => () => {}, get: () => undefined },
   useSessionMetaValue: (_id: string, read: (meta: { scope?: string }) => unknown) => read(store.work ? { scope: "work" } : {}),
   useQueue: () => [],
 }));

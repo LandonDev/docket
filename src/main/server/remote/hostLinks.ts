@@ -29,6 +29,8 @@ export interface HostTransport {
   /** Why a host is not reachable for threads: null when it is. */
   refusal(id: string): string | null
   call<T>(id: string, method: string, params: unknown, deadlineMs: number): Promise<T>
+  /** Whether a host says it does `what`: its registration's offers, or its hello's features over a link. */
+  offers(id: string, what: string): boolean
 }
 
 export interface HostLinksDeps {
@@ -40,6 +42,8 @@ export interface HostLinksDeps {
   link: (id: string) => LinkRequest | null
   /** Every saved host this process keeps a link to, up or not. */
   linkIds: () => string[]
+  /** The features a linked host named in its last hello; null before one. */
+  features?: (id: string) => readonly string[] | null
 }
 
 export class HostLinks implements HostTransport {
@@ -61,6 +65,11 @@ export class HostLinks implements HostTransport {
     if (this.via(id)) return null
     if (this.deps.calls.online(id)) return `host offline for threads: ${id} is linked but offers no threads (an older app there)`
     return `host offline: ${id} has no live link to this host`
+  }
+
+  offers(id: string, what: string): boolean {
+    if (this.deps.calls.online(id, this.deps.offer)) return this.deps.calls.online(id, what)
+    return !!this.deps.link(id) && !!this.deps.features?.(id)?.includes(what)
   }
 
   async call<T>(id: string, method: string, params: unknown, deadlineMs: number): Promise<T> {

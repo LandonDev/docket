@@ -440,7 +440,8 @@ export class PortSweep {
       const listener = serverCommand(chain, stops) ?? l.command
       const label = portLabel(l.port, { command: named ?? listener, process: l.command })
       const made = this.deps.resources.record(sessionId, this.deps.environmentId, {
-        created: [{ kind: 'port', identifier: String(l.port), label, branch: null, pid: l.pid, callId, what: listenerWords(listener, label) }],
+        // Sure only where the listener writes the call's own output file; a call found by its time is a guess.
+        created: [{ kind: 'port', identifier: String(l.port), label, branch: null, pid: l.pid, callId, what: listenerWords(listener, label), ...(verdict.credit.by === 'output-file' && callId ? { callSure: true } : {}) }],
         removed: []
       })
       if (made.length) {

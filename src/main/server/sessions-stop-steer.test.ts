@@ -16,6 +16,9 @@ import type { AgentEvent } from '../../shared/events'
 const emits = new Map<string, (e: AgentEvent) => void>()
 const sends = new Map<string, { text: string; steerId?: string }[]>()
 const interrupts = new Map<string, number>()
+const compactions = new Map<string, number>()
+/** Set: the fake harness's start waits for it (a cold boot). */
+let bootGate: Promise<void> | null = null
 /** What the fake harness's interruptHeld cancels: every steer it was handed and has not read. */
 const unread = new Map<string, Set<string>>()
 /** Set: the fake harness's cancel receipt waits for it (a stop that settles first). */
@@ -26,6 +29,7 @@ vi.mock('./drivers', () => ({
       id: 'claude',
       start: async (ctx: DriverCtx): Promise<DriverHandle> => {
         const id = ctx.session.id
+        if (bootGate) await bootGate
         emits.set(id, ctx.emit)
         const bump = (): void => void interrupts.set(id, (interrupts.get(id) ?? 0) + 1)
         return {
@@ -33,6 +37,11 @@ vi.mock('./drivers', () => ({
           send: async (text, _attachments, opts) => {
             sends.set(id, [...(sends.get(id) ?? []), { text, steerId: opts?.steerId }])
             if (opts?.steerId) unread.set(id, new Set([...(unread.get(id) ?? []), opts.steerId]))
+            ctx.emit({ type: 'status', status: 'running' })
+          },
+          // Claude's compaction: a turn of its own that the harness settles (the test emits the settle).
+          compact: async () => {
+            compactions.set(id, (compactions.get(id) ?? 0) + 1)
             ctx.emit({ type: 'status', status: 'running' })
           },
           interrupt: bump,
@@ -61,6 +70,8 @@ beforeEach(async () => {
   emits.clear()
   sends.clear()
   interrupts.clear()
+  compactions.clear()
+  bootGate = null
   unread.clear()
   receipt = null
 })
@@ -109,6 +120,20 @@ describe('Stop with a steer waiting', () => {
     expect(steerStates(id)).toEqual(['sent', 'queued', 'sent'])
     const stop = registry.eventsAfter(id, 0).find((r) => r.event.type === 'error')
     expect(stop?.event).toMatchObject({ stopped: true })
+  })
+
+  it('a board order the harness cancelled at his Stop is not sent again: its receipt reads not delivered (R20-S3)', async () => {
+    const id = await busy()
+    const order = "Run the batch's Gate step again."
+    expect(registry.queueAdd(id, order, { steer: true, order: true, orderId: 'o-1', by: HIM }).kind).toBe('steered')
+    await settle()
+    await registry.interrupt(id, PERSON)
+    stoppedSettle(id)
+    await settle()
+    expect(sends.get(id)!.filter((t) => t.text.includes(order))).toHaveLength(1)
+    expect(registry.queueList(id)).toEqual([])
+    expect(steerStates(id).at(-1)).toBe('failed')
+    expect(userRows(id)).toEqual(['go', order])
   })
 
   it('a second press, while the stop ends or just after, never reaches the turn that answers', async () => {
@@ -715,5 +740,398 @@ describe('Sol round 8', () => {
     registry.queueAdd(id, 'then this', { by: HIM })
     expect(answer).not.toHaveBeenCalled()
     expect(registry.queueList(id).map((m) => m.text)).toEqual(['/compact', 'then this'])
+  })
+})
+
+describe('R1: Stop and a steer, the seams', () => {
+  type Handle = { backgroundCall?: (c: string) => Promise<boolean>; interruptHeld?: () => Promise<string[]>; alive?: () => boolean }
+  type Reg = {
+    handleFor: (id: string) => Promise<Handle>
+    callsInFlight: { open: Map<string, Map<string, { startedAt: number }>> }
+    dropHandle: (id: string) => Promise<void>
+  }
+  const reg = (): Reg => registry as unknown as Reg
+  const steerRows = (id: string) => registry.eventsAfter(id, 0).flatMap((r) => (r.event.type === 'steer' ? [r.event] : []))
+
+  it('Stop pressed after the steer\'s own move request began, the harness never answering, is carried out (R1-S1)', async () => {
+    const id = await busy()
+    const handle = await reg().handleFor(id)
+    let asked = 0
+    handle.backgroundCall = () => {
+      asked++
+      return new Promise<boolean>(() => {})
+    }
+    emit(id, { type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'make build' } })
+    reg().callsInFlight.open.get(id)!.get('c1')!.startedAt -= 6_000
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    expect(asked).toBe(1)
+    const pressed = registry.interrupt(id, PERSON)
+    const done = await Promise.race([pressed.then(() => 'done'), new Promise((r) => setTimeout(() => r('held'), 4_000))])
+    expect(done).toBe('done')
+    expect(interrupts.get(id)).toBe(1)
+    stoppedSettle(id)
+    await settle()
+    expect(sends.get(id)!.at(-1)!.text).toBe('Status?')
+  }, 10_000)
+
+  it('after a move that let the model read his steer, the next press stops the turn (R1-S2)', async () => {
+    const id = await busy()
+    const handle = await reg().handleFor(id)
+    handle.backgroundCall = async () => true
+    emit(id, { type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'make build' } })
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    await registry.interrupt(id, PERSON)
+    expect(interrupts.get(id) ?? 0).toBe(0)
+    // The model reads it, and he presses again before it has said a word.
+    emit(id, { type: 'steer', steerId: sends.get(id)![1].steerId!, state: 'received', how: 'in-turn' })
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6_000)
+    await registry.interrupt(id, PERSON)
+    vi.restoreAllMocks()
+    expect(interrupts.get(id)).toBe(1)
+  })
+
+  it('a harness with no cancel receipt says the steer it held was not delivered; no later turn marks it read (R1-S3)', async () => {
+    const id = await busy()
+    const handle = await reg().handleFor(id)
+    delete handle.interruptHeld
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    await registry.interrupt(id, PERSON)
+    stoppedSettle(id)
+    await settle()
+    await registry.send(id, 'next')
+    await settle()
+    emit(id, { type: 'assistant-text', text: 'On it.', delta: false })
+    expect(steerStates(id)).toEqual(['sent', 'failed'])
+    expect(steerRows(id)[1].reason).toBe('the turn was stopped before it read this')
+  })
+
+  it('a cancel request that failed is no receipt: the steer is said not delivered, never sent again (R2-S6)', async () => {
+    const id = await busy()
+    const handle = await reg().handleFor(id)
+    let alive = true
+    handle.alive = () => alive
+    handle.interruptHeld = async () => {
+      alive = false
+      throw new Error('harness gone')
+    }
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    const before = sends.get(id)!.length
+    await registry.interrupt(id, PERSON)
+    stoppedSettle(id)
+    await settle()
+    expect(sends.get(id)!.length).toBe(before)
+    expect(steerStates(id)).toEqual(['sent', 'failed'])
+  })
+
+  it('a harness put down with his steer unread says it not delivered; nothing goes again (R2-S6)', async () => {
+    const id = await busy()
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    await reg().dropHandle(id)
+    expect(steerStates(id)).toEqual(['sent', 'failed'])
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    expect(registry.queueList(id)).toEqual([])
+    expect(userRows(id)).toEqual(['go', 'Status?'])
+  })
+
+  it("a Stop's receipt still pending when the harness is put down: the steer is said not delivered, and a late receipt sends nothing (R2-S6)", async () => {
+    const id = await busy()
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    let land = (): void => {}
+    receipt = new Promise((r) => (land = r))
+    const stopping = registry.interrupt(id, PERSON)
+    await settle()
+    await reg().dropHandle(id)
+    expect(steerStates(id)).toEqual(['sent', 'failed'])
+    land()
+    await stopping
+    await settle(60)
+    expect(steerStates(id)).toEqual(['sent', 'failed'])
+    // Sent once, wrapped as his steer; never again as a turn of its own.
+    expect(sends.get(id)!.filter((t) => t.text === 'Status?')).toHaveLength(0)
+  })
+
+  it('a carried steer the turn ended without reading is never stamped read by the next turn\'s first output (R2-S6)', async () => {
+    const id = await busy()
+    const handle = (await reg().handleFor(id)) as { carriesSteers?: boolean }
+    handle.carriesSteers = true
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    emit(id, { type: 'turn-complete' } as AgentEvent)
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    await registry.send(id, 'next', { by: HIM })
+    await settle()
+    emit(id, { type: 'assistant-text', text: 'On the next thing.', delta: false })
+    // The next turn's first output, as a driver's phase mark reports it.
+    ;(registry as unknown as { steerFallback: (id: string) => void }).steerFallback(id)
+    expect(steerStates(id)).toEqual(['sent'])
+    // Its own receipt says it.
+    emit(id, { type: 'steer', steerId: sends.get(id)![1].steerId!, state: 'received', how: 'next-turn' })
+    expect(steerStates(id)).toEqual(['sent', 'received'])
+  })
+
+  it('after a restart a steer left at Sent or Queued is said not delivered, once (R1-S3)', async () => {
+    const id = await busy()
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    const again = new SessionRegistry(new Store(db))
+    expect(again.settleSteersAtBoot()).toBe(1)
+    expect(again.settleSteersAtBoot()).toBe(0)
+    await again.close()
+    expect(steerStates(id)).toEqual(['sent', 'failed'])
+  })
+
+  it('after a restart a queued steer far back in a long log is said not delivered too (R2-S6)', async () => {
+    const id = await busy()
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    ;(registry as unknown as { stampSteer: (id: string, steerId: string, state: string) => void }).stampSteer(id, 'old', 'queued')
+    for (let i = 0; i < 450; i++) registry.append(id, { type: 'assistant-text', text: `line ${i}`, delta: false })
+    // What the old process wrote is on disk before the next one reads it.
+    ;(registry as unknown as { store: Store }).store.flushEvents()
+    const again = new SessionRegistry(new Store(db))
+    expect(again.settleSteersAtBoot()).toBe(2)
+    const last = new Map(again.eventsAfter(id, 0).flatMap((r) => (r.event.type === 'steer' ? [[r.event.steerId, r.event.state] as const] : [])))
+    expect(last.get('old')).toBe('failed')
+    await again.close()
+  })
+
+  it('an older client\'s Ask goes again as a question after a Stop (R1-S8)', async () => {
+    const id = await busy()
+    registry.queueAdd(id, 'Why so slow?', { steer: true, by: HIM, ask: true })
+    await settle()
+    await registry.interrupt(id, PERSON)
+    stoppedSettle(id)
+    await settle()
+    const replay = sends.get(id)!.at(-1)!.text
+    expect(replay).toContain('<user-question>')
+    expect(replay).toContain('Why so slow?')
+  })
+})
+
+describe('R1: one compaction (R1-S13)', () => {
+  it('Compact pressed, then ⌥⏎, or two quick presses: one /compact, the message after it', async () => {
+    const id = await busy()
+    const first = registry.queueAdd(id, '/compact', { by: HIM })
+    const second = registry.queueAdd(id, '/compact', { by: HIM })
+    registry.queueAdd(id, 'then this', { by: HIM })
+    expect(first.kind === 'queued' && second.kind === 'queued' && first.item.id === second.item.id).toBe(true)
+    expect(registry.queueList(id).map((m) => m.text)).toEqual(['/compact', 'then this'])
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    // Running now: another press is that compaction, never a second.
+    expect(registry.queueAdd(id, '/compact', { by: HIM }).kind).toBe('steered')
+    expect(registry.queueList(id).map((m) => m.text)).toEqual(['then this'])
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    expect(sends.get(id)!.filter((s) => s.text === '/compact')).toHaveLength(1)
+  })
+
+  it("Queue compact (queue.compactNext) while a /compact waits or runs is that one, never a second", async () => {
+    const id = await busy()
+    registry.queueAdd(id, 'older words', { by: HIM })
+    const first = registry.queueCompactNext(id, { by: HIM })
+    // Another window's press, or the phone's, before this one shows: the one waiting.
+    const second = registry.queueCompactNext(id, { by: HIM })
+    expect(first.kind === 'queued' && second.kind === 'queued' && first.item.id === second.item.id).toBe(true)
+    expect(registry.queueList(id).map((m) => m.text)).toEqual(['/compact', 'older words'])
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    // Running now: a press is that compaction.
+    expect(registry.queueCompactNext(id, { by: HIM }).kind).toBe('steered')
+    expect(registry.queueList(id).map((m) => m.text)).toEqual(['older words'])
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    expect(sends.get(id)!.filter((s) => s.text === '/compact')).toHaveLength(1)
+  })
+})
+
+describe('R2: Archive with a steer unread (R2-S2)', () => {
+  it('a cancel still out: the steer reads Not delivered, and nothing starts a turn under the archive', async () => {
+    const id = await busy()
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    expect(registry.queueAdd(id, 'later', { by: HIM }).kind).toBe('queued')
+    // The harness's cancel never answers while the archive goes on.
+    receipt = new Promise<void>(() => {})
+    const before = sends.get(id)!.length
+    await registry.setArchived(id, true)
+    await settle()
+    expect(sends.get(id)!.length).toBe(before)
+    expect(steerStates(id)).toEqual(['sent', 'failed'])
+    expect(registry.get(id)?.archived).toBe(true)
+    expect(registry.get(id)?.status).toBe('idle')
+  })
+})
+
+describe('R2: a late move answer (R2-S5)', () => {
+  type Reg = {
+    handleFor: (id: string) => Promise<{ backgroundCall?: (c: string) => Promise<boolean> }>
+    callsInFlight: { open: Map<string, Map<string, { startedAt: number }>> }
+  }
+  const reg = (): Reg => registry as unknown as Reg
+
+  it("a move's false after its turn settled and another began on the same handle stops nothing", async () => {
+    const id = await busy()
+    const handle = await reg().handleFor(id)
+    let answer: (moved: boolean) => void = () => {}
+    handle.backgroundCall = () => new Promise<boolean>((r) => (answer = r))
+    emit(id, { type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'make build' } })
+    reg().callsInFlight.open.get(id)!.get('c1')!.startedAt -= 6_000
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    const pressed = registry.interrupt(id, PERSON)
+    // The call ends and the turn settles before the move answers; another client starts a turn on the same harness.
+    emit(id, { type: 'tool-result', callId: 'c1', output: 'ok', isError: false })
+    emit(id, { type: 'steer', steerId: sends.get(id)![1].steerId!, state: 'received', how: 'in-turn' })
+    emit(id, { type: 'turn-complete' } as AgentEvent)
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    await registry.send(id, 'next', { by: HIM })
+    await settle()
+    expect(registry.get(id)?.status).toBe('running')
+    answer(false)
+    await pressed
+    await settle()
+    expect(interrupts.get(id) ?? 0).toBe(0)
+    expect(registry.get(id)?.status).toBe('running')
+  })
+})
+
+describe('R2: Compact beside the meter, then ⌥⏎ (R2-S8)', () => {
+  it('the idle press claims the compaction: ⌥⏎ while it runs adds no second one, and the message goes after it', async () => {
+    const id = await busy()
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    const handle = (await (registry as unknown as { handleFor: (id: string) => Promise<{ compact?: () => Promise<void> }> }).handleFor(id))
+    let compactions = 0
+    handle.compact = async () => {
+      compactions++
+      emit(id, { type: 'status', status: 'running' })
+    }
+    await registry.compact(id)
+    expect(registry.get(id)?.status).toBe('running')
+    // ⌥⏎: the command, then his message.
+    registry.queueAdd(id, '/compact', { by: HIM })
+    registry.queueAdd(id, 'then this', { by: HIM })
+    expect(registry.queueList(id).map((m) => m.text)).toEqual(['then this'])
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    expect(compactions).toBe(1)
+    expect(sends.get(id)!.filter((t) => t.text === '/compact')).toHaveLength(0)
+    expect(sends.get(id)!.at(-1)!.text.endsWith('then this')).toBe(true)
+  })
+})
+
+describe('R3: a Stop receipt after Archive (R3-S1)', () => {
+  it("his Stop's late receipt, once Archive has returned, starts nothing of the queue and leaves the thread archived", async () => {
+    const id = await busy()
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    expect(registry.queueAdd(id, 'shelved for later', { by: HIM }).kind).toBe('queued')
+    let land = (): void => {}
+    receipt = new Promise((r) => (land = r))
+    const stopping = registry.interrupt(id, PERSON)
+    await settle()
+    const before = sends.get(id)!.length
+    await registry.setArchived(id, true)
+    land()
+    await stopping
+    await settle(60)
+    expect(registry.get(id)?.archived).toBe(true)
+    expect(sends.get(id)!.length).toBe(before)
+  })
+})
+
+describe('R3: the typed /compact while Compact boots (R3-S6)', () => {
+  it('Compact pressed on a put-down thread, then /compact typed while it boots: one compaction', async () => {
+    const id = await busy()
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    await (registry as unknown as { dropHandle: (id: string) => Promise<void> }).dropHandle(id)
+    const pressed = registry.compact(id).catch(() => {})
+    // While the harness boots the thread still reads idle; the typed command is the same compaction, never words sent again.
+    expect(registry.get(id)?.status).toBe('idle')
+    expect(await registry.send(id, '/compact', { by: HIM })).toBe('sent')
+    await pressed
+    await settle()
+    expect(sends.get(id)!.filter((t) => t.text === '/compact')).toHaveLength(0)
+  })
+})
+
+describe('R3: a replayed steer, then Archive (R3-S7)', () => {
+  it('a steer the Stop sent again reads Not delivered when Archive puts its new harness down before its receipt', async () => {
+    const id = await busy()
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    await registry.interrupt(id, PERSON)
+    stoppedSettle(id)
+    await settle()
+    // Sent again as a fresh turn's first input: Sent once more, and no receipt yet.
+    expect(steerStates(id)).toEqual(['sent', 'queued', 'sent'])
+    // Archive's own cancel never answers: the teardown alone ends the attempt.
+    receipt = new Promise<void>(() => {})
+    await registry.setArchived(id, true)
+    expect(steerStates(id)).toEqual(['sent', 'queued', 'sent', 'failed'])
+  })
+})
+
+describe('R4: Compact pressed, then ⌥⏎ with text, while the harness boots (R4-S4)', () => {
+  it('one compaction, and the text waits in the queue through its settle, then goes', async () => {
+    const id = await busy()
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    await (registry as unknown as { dropHandle: (id: string) => Promise<void> }).dropHandle(id)
+    let boot = (): void => {}
+    bootGate = new Promise((r) => (boot = r))
+    const pressed = registry.compact(id)
+    await settle()
+    // ⌥⏎ while the thread still reads idle: the command, then his words.
+    registry.queueAdd(id, '/compact', { by: HIM })
+    registry.queueAdd(id, 'then this', { by: HIM })
+    await settle()
+    expect(registry.queueList(id).map((m) => m.text)).toEqual(['then this'])
+    boot()
+    await pressed
+    await settle()
+    expect(registry.get(id)?.status).toBe('running')
+    expect(registry.queueList(id).map((m) => m.text)).toEqual(['then this'])
+    expect(sends.get(id)!.some((t) => t.text.endsWith('then this'))).toBe(false)
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    expect(compactions.get(id)).toBe(1)
+    expect(sends.get(id)!.filter((t) => t.text === '/compact')).toHaveLength(0)
+    expect(sends.get(id)!.at(-1)!.text.endsWith('then this')).toBe(true)
+  })
+})
+
+describe('R4: a replayed steer cancelled again (R4-S5)', () => {
+  it('a second deliberate Stop before the replay is read ends it Not delivered; later output never marks it read', async () => {
+    const id = await busy()
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    await registry.interrupt(id, PERSON)
+    stoppedSettle(id)
+    await settle()
+    expect(steerStates(id)).toEqual(['sent', 'queued', 'sent'])
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10_000)
+    await registry.interrupt(id, PERSON)
+    stoppedSettle(id)
+    await settle()
+    later.mockRestore()
+    expect(steerStates(id)).toEqual(['sent', 'queued', 'sent', 'failed'])
+    expect(sends.get(id)!.filter((t) => t.text === 'Status?')).toHaveLength(1)
+    await registry.send(id, 'next', { by: HIM })
+    await settle()
+    emit(id, { type: 'assistant-text', text: 'Something else.', delta: false })
+    ;(registry as unknown as { steerFallback: (id: string) => void }).steerFallback(id)
+    expect(steerStates(id)).toEqual(['sent', 'queued', 'sent', 'failed'])
   })
 })

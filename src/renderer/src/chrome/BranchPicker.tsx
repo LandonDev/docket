@@ -3,7 +3,7 @@ import { registry } from "../lib/connection";
 import { environmentOfCwd } from "../lib/tcserver/projects";
 import { ChevronDown, GitBranch } from "./icons";
 import { ROW_CONTROL } from "./composerRow";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   gitCheckout,
   gitCommit,
@@ -41,6 +41,25 @@ type Props = {
 };
 
 
+/** Whether an element is not drawn (a container query's `hidden`), watched as its box changes; a callback ref. */
+function useGone(): [(el: HTMLElement | null) => void, boolean] {
+  const [el, ref] = useState<HTMLElement | null>(null);
+  const [gone, setGone] = useState(false);
+  useLayoutEffect(() => {
+    if (!el) {
+      setGone(false);
+      return;
+    }
+    const measure = () => setGone(getComputedStyle(el).display === "none");
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el]);
+  return [ref, gone];
+}
+
 type PendingSwitch =
   | { kind: "create"; name: string }
   | { kind: "checkout"; name: string; remote: string | null };
@@ -56,6 +75,7 @@ export function BranchPicker({
   needsRepo = true,
 }: Props) {
   const head = variant === "head";
+  const [nameRef, gone] = useGone();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
@@ -261,11 +281,14 @@ export function BranchPicker({
         {head ? (
           <span className="truncate">{label}</span>
         ) : (
-          <TruncateTip text={label}>
-            {/* Mono only for a real branch name: "No repo" is words. */}
-            {/* In a narrow draft row the word gives way and the glyph stays, as the host's and the type's do; the tooltip names it. */}
-            <span className={cn("truncate text-xs @max-[24rem]/draft-row:hidden", current && "font-mono")}>{label}</span>
-          </TruncateTip>
+          // In a narrow draft row the word gives way and the glyph stays, as the host's and the type's do; the button's
+          // own tip names it then (`gone`), as a cut name's tip does while it shows.
+          <span ref={nameRef} data-branch-name className="flex min-w-0 @max-[24rem]/draft-row:hidden">
+            <TruncateTip text={label}>
+              {/* Mono only for a real branch name: "No repo" is words. */}
+              <span className={cn("truncate text-xs", current && "font-mono")}>{label}</span>
+            </TruncateTip>
+          </span>
         )}
       </Region>
       {/* A menu trigger's still chevron, as every picker in the draft row has. */}
@@ -278,7 +301,7 @@ export function BranchPicker({
       <div className="relative min-w-0">
         <LazyPopover
           trigger={trigger}
-          tip={tip ? { label: tip } : undefined}
+          tip={tip ? { label: tip } : gone && !awaitingBranch ? { label } : undefined}
           open={open}
           onOpenChange={(next) => {
             if (next) setOpen(true);

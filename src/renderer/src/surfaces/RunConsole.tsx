@@ -71,8 +71,9 @@ export function RunConsole({
   const fitRef = useRef<() => void>(() => {});
   const [behind, setBehind] = useState(false);
   const [failed, setFailed] = useState(false);
-  /** Nothing has been read yet: the console says so until the first output. */
-  const [empty, setEmpty] = useState(true);
+  /** A read came back with nothing to show: the console says so until the first output. Before any read has come
+   *  back it says nothing, which is no fact yet. */
+  const [empty, setEmpty] = useState(false);
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState("");
   const [hit, setHit] = useState<{ at: number; count: number }>({ at: -1, count: 0 });
@@ -182,14 +183,16 @@ export function RunConsole({
 
   // The read: from the offset last read, once a second while on screen. A hidden console keeps what it has and
   // catches up from its offset when it shows again.
-  const offset = useRef<{ key: string; from: number | undefined; shown: TaskLog["source"] | null; empty: boolean; file?: string }>({ key: "", from: undefined, shown: null, empty: true });
+  // `blank`: null until a read comes back, then whether nothing has been written. `mark`: the last file read's mark of
+  // the bytes just before `from`, which the next read's `seam` must match for its text to follow on.
+  const offset = useRef<{ key: string; from: number | undefined; shown: TaskLog["source"] | null; blank: boolean | null; file?: string; mark?: string }>({ key: "", from: undefined, shown: null, blank: null });
   useEffect(() => {
     const term = termRef.current;
     if (!term || !active) return;
     const key = `${sessionId}\n${taskId}\n${index ?? ""}`;
-    if (offset.current.key !== key) offset.current = { key, from: undefined, shown: null, empty: true };
+    if (offset.current.key !== key) offset.current = { key, from: undefined, shown: null, blank: null };
     const state = offset.current;
-    setEmpty(state.empty);
+    setEmpty(state.blank === true);
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const head = () => {
@@ -198,6 +201,16 @@ export function RunConsole({
     if (state.shown === null) head();
     const again = () => {
       if (alive) timer = setTimeout(poll, RUN_POLL_MS);
+    };
+    // Start over: the terminal and its head line cleared, nothing said until the next read, read again at once.
+    const restart = () => {
+      term.reset();
+      head();
+      state.from = undefined;
+      state.mark = undefined;
+      state.blank = null;
+      setEmpty(false);
+      timer = setTimeout(poll, 0);
     };
     const took = (log: TaskLog) => {
       if (!alive) return;
@@ -209,25 +222,21 @@ export function RunConsole({
       }
       if (state.shown !== null && log.source !== state.shown && log.source !== "none" && state.from !== undefined) {
         // The output moved (the item's file gave way to the call's result): start over on it.
-        term.reset();
-        head();
-        state.from = undefined;
-        state.empty = true;
-        setEmpty(true);
         state.shown = log.source;
-        timer = setTimeout(poll, 0);
+        restart();
         return;
       }
-      if (log.source === "file" && state.file !== undefined && log.file !== undefined && log.file !== state.file && state.from !== undefined) {
-        // The path holds another file now (the log was removed and made again): start over on it, from its tail.
-        term.reset();
-        head();
-        state.from = undefined;
-        state.file = log.file;
-        state.empty = true;
-        setEmpty(true);
-        timer = setTimeout(poll, 0);
-        return;
+      if (log.source === "file" && state.from !== undefined) {
+        // The path holds another file now (the log was removed and made again), or the bytes before the place read
+        // are not the ones read there (written over in place, and maybe grown past that place since): start over,
+        // from its tail. A host that sends no `file` or `seam` is read on as before.
+        const other = state.file !== undefined && log.file !== undefined && log.file !== state.file;
+        const over = state.mark !== undefined && log.seam !== undefined && log.seam !== state.mark;
+        if (other || over) {
+          if (log.file !== undefined) state.file = log.file;
+          restart();
+          return;
+        }
       }
       if (log.file !== undefined) state.file = log.file;
       if (state.from !== undefined && log.source !== "none" && log.next < state.from) {
@@ -235,16 +244,16 @@ export function RunConsole({
         term.reset();
         head();
       }
-      if (log.data) {
-        if (state.empty) {
-          state.empty = false;
-          setEmpty(false);
-        }
-        term.write(log.data);
+      if (log.data) term.write(log.data);
+      const blank = state.blank !== false && !log.data;
+      if (blank !== state.blank) {
+        state.blank = blank;
+        setEmpty(blank);
       }
       if (log.source !== "none") {
         state.from = log.next;
         state.shown = log.source;
+        state.mark = log.source === "file" ? log.mark : undefined;
       } else if (state.shown === null) state.shown = "none";
       // A call's result in the transcript is the whole of its output: nothing more will come.
       if (log.source !== "transcript") again();

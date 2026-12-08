@@ -1,26 +1,38 @@
 import type { ServerPush } from '@shared/contract'
+import { queuedNote } from './deliver'
+import { gaveUpReport } from '@shared/limitResume'
 import type { MacBridgePush } from '@shared/contract-macbridge'
 import {
   BOX_HOST_ALIAS,
   CROSS_HOST_CALL_MS,
+  CROSS_HOST_PLACING_PROTOCOL,
+  START_ONCE,
   CROSS_HOST_CALL_SLACK_MS,
   CROSS_HOST_READ_MS,
   CROSS_HOST_WAIT_WINDOW_MS,
   CrossHostLandingSchema,
   CrossHostSettledSchema,
   CrossHostStatusSchema,
+  CrossHostChildSchema,
   MAC_HOST_ALIAS,
   decodeAgentId,
   encodeAgentId,
+  CROSS_HOST_OWNER_PROTOCOL,
+  CROSS_HOST_PROTOCOL,
+  CROSS_HOST_MASTER_WORD_PROTOCOL,
   isCrossHostReportMethod,
   type CrossHostCaller,
   type CrossHostLanding,
   type CrossHostStatus,
+  type CrossHostChild,
   type CrossHostLandingResult,
   type CrossHostPeerMethod,
   type CrossHostSettled,
   type CrossHostThreadState,
+  type FarPrototype,
   type ThreadAdoptResult,
+  type ThreadJoinResult,
+  type ThreadAskRuleResult,
   type ThreadCheckResult,
   type ThreadEventsResult,
   type ThreadReadResult,
@@ -33,11 +45,13 @@ import {
 import type { SessionMeta, SessionStatus } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
 import type { EffectiveRules } from '@shared/standingRules'
-import { sessionScopeOf } from '@shared/work/ids'
-import { batchMembershipOf, CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS, taskTitle, type ResolvedSpawn } from './orchestration'
+import { sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
+import { batchGone, batchMembershipFrom, CODE_REPLY_IS_MATERIAL, farMasterWords, OWN_HOST_ONLY, INTERRUPT_WORDS, taskTitle, type ResolvedSpawn } from './orchestration'
 import { landsNothing } from './landsNothing'
 import type { HostTransport } from './remote/hostLinks'
-import { PeerOfflineError, servePeerCall, type LinkRequest } from './remote/peerCalls'
+import { nanoid } from 'nanoid'
+import { ARCHIVE_THREADS_TOOL_NAME } from '@shared/gate'
+import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from './remote/peerCalls'
 import { WorkRefused } from './work/scope'
 
 /**
@@ -75,8 +89,18 @@ import { WorkRefused } from './work/scope'
  */
 
 export const CHILDREN_PREFIX = 'crossHost.children.'
+/** The stop of a far thread whose give-up a parent here was last told, by `host:session`: each is told once. */
+const GAVE_UP_TOLD_PREFIX = 'crossHost.gaveUpTold.'
 /** The threads of a master's batch on other hosts: pointers into the parents' child records. */
 export const BATCH_PREFIX = 'crossHost.batch.'
+/** The thread here that holds a far thread its host started from one held here (`<envId>.<sessionId>`): its reports name the starter there. */
+export const HOLDER_PREFIX = 'crossHost.holder.'
+/** A far prototype archived out of a batch (`<envId>.<sessionId>`): its master and holder, for the builds its later picks start. */
+export const ARCHIVED_STARTER_PREFIX = 'crossHost.archivedStarter.'
+/** The far threads that left a master's batch here (`<masterId>`: encoded ids, newest last, capped): a line from one is
+ *  dropped, where one from a thread not yet taken in is asked again (crossHost.status). */
+export const LEFT_PREFIX = 'crossHost.left.'
+const LEFT_MAX = 500
 /** Threads one thread may have on other hosts (started and spawned together). */
 export const CROSS_HOST_MAX_PER_THREAD = 64
 
@@ -101,17 +125,70 @@ export interface RemoteChildRecord {
   linkCode?: boolean
   /** A Work thread started there (a Work start, or a code thread's start into a linked job): it lands no branch. */
   work?: boolean
+  /** A prototype's looks as its host last told them: its pins, whether it still works, how many it shows him. */
+  prototype?: Omit<FarPrototype, 'builds'>
   seenAt: number
+  /** A batch's start whose host has not answered it yet (its answer lost, or still out). Sent again, the same start
+   *  under the same id, at every read of that host until it answers (`resendStarts`); the batch keeps it meanwhile. */
+  pending?: true
+  /** The start as it was sent, kept with a pending record so it can be sent again unchanged. */
+  resend?: ThreadStartArgs
+  /** A start its host keeps and is still placing (a `starting` answer, or a read that says `placing`): no member yet,
+   *  read by the end as placement (batch.ts `inPlacement`). A read without it ends it on a host that says it
+   *  (`CROSS_HOST_PLACING_PROTOCOL`); an older host's `starting` keeps it until its status moves on. */
+  placing?: true
+  /** Whether the host that took the start's first send said it takes starts idempotently (`START_ONCE`), read as
+   *  that send went: kept with the start, across reconnects and an upgrade there. False: an older host, which may
+   *  have started it under an id of its own, so it is never sent again and taking it out is done here alone.
+   *  Absent with `unsent`: no send has reached its host yet, and the first that does decides. Absent without it (a
+   *  record saved before round 37): what its first send reached is unknown, so it is taken as an older host's. */
+  startOnce?: boolean
+  /** The start's first send went nowhere (its host out of reach): nothing of it reached a host yet. */
+  unsent?: true
   /** When its host read the state kept here, by that host's clock: an older one arriving later is dropped (`touch`). */
   hostAt?: number
   /** merge_branch still runs for it on its host: the batch does not count it done. */
   landing?: boolean
   /** stopped on a usage limit or a cut turn that its host resumes by itself: not done either. Set by a host's read once it says so (`CrossHostThreadState.resumes`). */
   resumes?: boolean
+  /** its last turn failed on its host (`CrossHostThreadState.failed`): not done, and a blocker, as a failed thread here.
+   *  Set by every full read; an older host never says it. */
+  failed?: boolean
+  /** its last turn ended on his Stop there with none completed (`CrossHostThreadState.stopped`): not done, and a blocker
+   *  ("was stopped"), as such a thread here. Set by every full read; an older host never says it. */
+  stopped?: boolean
+  /** it has completed no turn on its host (`CrossHostThreadState.kickoff`): not done. From the adopt reply and every
+   *  read; a settle ends it until the read its review makes. An older host never says it. */
+  kickoff?: boolean
+  /** a planner in its handoff there (`CrossHostThreadState.handoff`): its plan complete and its build not yet taken in
+   *  here; not done. Set by every full read; an older host never says it. */
+  handoff?: boolean
+  /** with `kickoff`, its brief arrived there (`CrossHostThreadState.briefIn`): its first turn ran and ended without
+   *  completing, judged as such a thread here. Without it, the brief is on its way (or a host before round 16 says
+   *  nothing of it): a wait. */
+  briefIn?: boolean
+  /** The stop its host's newest read named (`CrossHostThreadState.stop`; null: none): a give-up about another is over. */
+  stop?: string | null
   /** The commit of its last landing the engine here has counted: a read naming another is a landing whose report was
    *  lost, counted once. null: none yet; absent on a record from before this field, whose first read sets it */
   landedSha?: string | null
+  /** What its host's last read said it knows (`CrossHostThreadState.protocol`); 0 from an older host; absent until a
+   *  read. The end's automatic archive is made only where it is at least CROSS_HOST_PROTOCOL. */
+  hostProtocol?: number
+  /** Every landing commit the engine here has counted for it, newest last (capped): a receipt is counted by its
+   *  commit, so an older one arriving after a newer is counted once and never takes the newer's place (`counted`). */
+  landedShas?: string[]
 }
+
+/** How many counted landing commits a record keeps. */
+const COUNTED_MAX = 32
+/** The landing commits counted for a record: the list, and the last one a record from before it kept. */
+const countedOf = (r: Pick<RemoteChildRecord, 'landedSha' | 'landedShas'>): string[] => [...(r.landedShas ?? []), ...(r.landedSha && !r.landedShas?.includes(r.landedSha) ? [r.landedSha] : [])]
+/** The record's counted commits with one more. */
+const withCounted = (r: Pick<RemoteChildRecord, 'landedSha' | 'landedShas'>, sha: string): Pick<RemoteChildRecord, 'landedSha' | 'landedShas'> => ({
+  landedSha: sha,
+  landedShas: [...countedOf(r).filter((x) => x !== sha), sha].slice(-COUNTED_MAX)
+})
 
 /** An archive of a batch thread whose host was out of reach: owed to that host, made once it answers (`retryArchives`). */
 interface OwedArchive {
@@ -136,13 +213,19 @@ export interface RemoteLanding {
   masterId: string
   environmentId: string
   sessionId: string
-  phase: 'ask' | 'landed'
+  phase: 'ask' | 'landed' | 'hold' | 'confirm'
   branch: string
   target: string
   subjects: string[]
   sha?: string
   /** with `ask`: the thread's Stop came while its host asked; the hold that ask recorded is let go of (batch.ts remoteLanding) */
   withdraw?: boolean
+  /** with `hold`, `confirm` and their withdraw: the landing's own id (batch.ts remoteLanding) */
+  holdId?: string
+  /** with `landed`: when it landed, by its host's clock */
+  at?: number
+  /** the repository its host's checkout reads: where it actually lands (batch.ts otherDestination) */
+  repo?: string
 }
 
 /**
@@ -166,7 +249,7 @@ export interface CrossHostAgentsDeps {
   sessions: {
     get(id: string): SessionMeta | null | undefined
     append(id: string, event: { type: 'agent-spawned'; childSessionId: string; environmentId?: string }): void
-    deliverAgentReport(id: string, report: { agentId: string; title: string; status: string; text: string; settle?: boolean }): void
+    deliverAgentReport(id: string, report: { agentId: string; title: string; status: string; text: string; settle?: boolean; settledAt?: number; gaveUp?: boolean }): void
   }
   /** How the other hosts are reached (remote/hostLinks.ts). */
   links: HostTransport
@@ -189,7 +272,7 @@ export interface CrossHostAgentsDeps {
   /** A batch child on another host changed state: the engine reviews the batch (batch.ts schedule). */
   batchChanged?: (masterId: string) => void
   /** A batch child on another host said where it stands, or noted a decision: one entry of its master's timeline (batchTimeline.ts `said`). */
-  said?: (masterId: string, entry: { kind: 'thread-status' | 'decision'; at: number; sessionId: string; title: string; text: string }) => void
+  said?: (masterId: string, entry: { kind: 'thread-status' | 'decision'; at: number; sessionId: string; title: string; text: string; seq?: number; work: boolean }) => void
   /**
    * A Work thread's workspace as another host can match it (work/scope.ts
    * workHomeOf), or 'orphan' when it has none here. Unset, a Work thread
@@ -220,6 +303,11 @@ export interface RemoteWaitReport {
   /** The link to the host dropped during the wait: the state is the last one seen. */
   linkDown?: true
   note?: string
+  /** The host answered a settle: the reply is the one its settle report carries (a timeout, a lost link or a wait
+   *  another agent ended has none), so the caller holds that settle. */
+  settled?: true
+  /** When the host read it, by its clock: the caller holds the settles read by then, not one after (absent from an older host). */
+  at?: number
 }
 
 export type RemoteBatchAction = 'pause' | 'resume' | 'archive'
@@ -228,6 +316,11 @@ export type RemoteBatchAction = 'pause' | 'resume' | 'archive'
 export type ForeignThreadRead =
   | ({ ok: true; hostName: string } & ThreadReadResult)
   | { ok: false; hostName: string; why: string }
+
+/** A pending start sent once to a host that may have started it under an id of its own: one an older host took
+ *  (`startOnce` false), or one saved before round 37, whose first send is unknown (no `startOnce`, not `unsent`). It is
+ *  never sent again, and taking it out is done here alone, its outcome there unknown. */
+const legacyStart = (r: Pick<RemoteChildRecord, 'pending' | 'startOnce' | 'unsent'>): boolean => !!r.pending && (r.startOnce === false || (r.startOnce === undefined && !r.unsent))
 
 export class CrossHostAgents {
   private readonly log: (line: string) => void
@@ -240,6 +333,14 @@ export class CrossHostAgents {
 
   private now(): number {
     return this.deps.now?.() ?? Date.now()
+  }
+
+  private lastRulesAt = 0
+  /** When this host read a master's rules, for `rulesAt`: strictly later at each read, so two reads in one millisecond
+   *  are still ordered and the host that keeps the mirror takes the later one (masterRules.ts `setMirror`). */
+  private rulesStamp(): number {
+    this.lastRulesAt = Math.max(this.now(), this.lastRulesAt + 1)
+    return this.lastRulesAt
   }
 
   // ── which host ─────────────────────────────────────────────────────
@@ -328,39 +429,96 @@ export class CrossHostAgents {
    * What a host said of a thread, into its record. A state its host read before the one kept (a settle and a read
    * crossing on the way) is dropped. A read (`at` with it) says whether a landing still runs, and names the last
    * landing: one the engine has not counted is a `landed` report lost on the way, and is counted here, once.
+   * False when the state was dropped as older than the one kept: whoever heard it tells nobody of it either.
    */
-  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes'>): void {
+  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing'>): boolean {
     const list = this.children(parentId)
     const i = list.findIndex((r) => r.environmentId === envId && r.sessionId === state.sessionId)
-    if (i < 0) return
+    if (i < 0) return true
     const before = list[i]
-    if (state.at !== undefined && before.hostAt !== undefined && state.at < before.hostAt) return
+    if (state.at !== undefined && before.hostAt !== undefined && state.at < before.hostAt) return false
     const read = state.at !== undefined && 'parentSessionId' in state
     const landed = read ? (state.landed ?? null) : undefined
-    let counted = before.landedSha
-    if (landed && before.landedSha === undefined) counted = landed.sha
-    else if (landed && before.landedSha !== landed.sha && before.masterId && this.deps.landing) {
+    let counted: Pick<RemoteChildRecord, 'landedSha' | 'landedShas'> | undefined
+    if (landed && before.landedSha === undefined) counted = withCounted({}, landed.sha)
+    else if (landed && !countedOf(before).includes(landed.sha) && before.masterId && this.deps.landing) {
       // Counted first, marked after: an engine that refuses it (closing) leaves it for the next read.
       try {
-        this.deps.landing({ masterId: before.masterId, environmentId: envId, sessionId: state.sessionId, phase: 'landed', branch: landed.branch, target: landed.target, subjects: landed.subjects, sha: landed.sha })
+        this.deps.landing({ masterId: before.masterId, environmentId: envId, sessionId: state.sessionId, phase: 'landed', branch: landed.branch, target: landed.target, subjects: landed.subjects, sha: landed.sha, ...(landed.at !== undefined ? { at: landed.at } : {}), ...(landed.repo ? { repo: landed.repo } : {}) })
         this.log(`${envId}: the landing of ${state.sessionId} at ${landed.sha.slice(0, 10)} was read, its report never came; counted now`)
-        counted = landed.sha
+        counted = withCounted(before, landed.sha)
       } catch (err) {
         this.log(`${envId}: the landing of ${state.sessionId} read but not counted (${err instanceof Error ? err.message : String(err)})`)
       }
     }
-    if (read && counted === undefined) counted = null
+    if (read && counted === undefined && before.landedSha === undefined) counted = { landedSha: null }
+    // A full read is its host's whole word: one that sends no looks (an older host, a thread no longer a prototype)
+    // clears what an earlier read said, and only a partial message (a settle) keeps them.
+    const full = 'parentSessionId' in state
+    const proto = state.prototype
+      ? { pinned: state.prototype.pinned, atWork: state.prototype.atWork, showing: state.prototype.showing, ...(state.prototype.archivable !== undefined ? { archivable: state.prototype.archivable } : {}) }
+      : full
+        ? undefined
+        : before.prototype
+    const { prototype: _was, placing: _placing, ...kept } = before
+    // Placement as its host says it: `placing` on a read; a read without it from a host that says it, or any status
+    // but `starting`, ends it; an older host's `starting` keeps what was known.
+    const placing = !!state.placing || (state.status === 'starting' && !!before.placing && !(read && (state.protocol ?? 0) >= CROSS_HOST_PLACING_PROTOCOL))
     list[i] = {
-      ...before,
+      ...kept,
+      ...(placing ? { placing: true as const } : {}),
       status: state.status,
       title: state.title,
+      ...(proto ? { prototype: proto } : {}),
       seenAt: this.now(),
       ...(state.at !== undefined ? { hostAt: state.at } : {}),
-      ...(read ? { landing: !!state.landing, resumes: !!state.resumes } : {}),
-      ...(counted !== undefined ? { landedSha: counted } : {})
+      ...(read ? { landing: !!state.landing, resumes: !!state.resumes, kickoff: !!state.kickoff, briefIn: !!state.briefIn, handoff: !!state.handoff, failed: !!state.failed, stopped: !!state.stopped, ...(state.stop !== undefined ? { stop: state.stop } : {}) } : {}),
+      // Any read says what its host knows: an older host's says nothing, which is 0.
+      ...('parentSessionId' in state ? { hostProtocol: state.protocol ?? 0 } : {}),
+      // A host settles a thread only once it owes it no resume (crossHostThreads.ts holds the settle back meanwhile):
+      // a settle ends that state here, and the batch looks again.
+      ...(!read && before.resumes ? { resumes: false } : {}),
+      // A settle is a turn finished: the first one is no longer owed.
+      ...(!read && before.kickoff ? { kickoff: false } : {}),
+      ...(counted ?? {})
     }
     this.saveChildren(parentId, list)
-    if (before.masterId && (before.status !== state.status || (read && (!!before.landing !== !!state.landing || !!before.resumes !== !!state.resumes)))) this.deps.batchChanged?.(before.masterId)
+    // A settle for a thread its last read said failed (or stopped) is a turn that ended there, maybe a clean retry: the
+    // batch looks again, and its review reads the host, which alone says whether the flag stands (a settle carries none).
+    // A build his pick started on its host joins the batch here, as a thread a far start made does.
+    const joined = before.masterId ? this.joinBuilds(parentId, envId, before.masterId, state.prototype?.builds ?? []) : false
+    if (before.masterId && (joined || !!before.placing !== placing || JSON.stringify(before.prototype) !== JSON.stringify(proto) || before.status !== state.status || (read && (!!before.landing !== !!state.landing || !!before.resumes !== !!state.resumes || !!before.kickoff !== !!state.kickoff || !!before.briefIn !== !!state.briefIn || !!before.handoff !== !!state.handoff || !!before.failed !== !!state.failed || !!before.stopped !== !!state.stopped)) || (!read && (before.resumes || before.kickoff || before.failed || before.stopped))))
+      this.deps.batchChanged?.(before.masterId)
+    return true
+  }
+
+  /** A far prototype's builds that this host has no record of yet, recorded under the prototype's parent in its master's batch; whether one joined. */
+  private joinBuilds(parentId: string, envId: string, masterId: string, builds: readonly CrossHostThreadState[]): boolean {
+    return builds.map((b) => this.recordBuild(parentId, envId, masterId, b)).some(Boolean)
+  }
+
+  /**
+   * One far thread started from a thread held here, recorded once under that thread's holder in its master's batch,
+   * with the holder kept by its id for the reports that name its starter there; whether it is new.
+   */
+  private recordBuild(parentId: string, envId: string, masterId: string, b: Pick<CrossHostThreadState, 'sessionId' | 'title' | 'cwd' | 'provider' | 'model' | 'agentType' | 'threadType'> & { status: string }): boolean {
+    this.deps.store.setSetting(`${HOLDER_PREFIX}${envId}.${b.sessionId}`, parentId)
+    if (this.batchChildren(masterId).some((r) => r.environmentId === envId && r.sessionId === b.sessionId)) return false
+    this.record(parentId, {
+      environmentId: envId,
+      sessionId: b.sessionId,
+      title: b.title,
+      kind: 'started',
+      status: b.status as SessionStatus,
+      cwd: b.cwd,
+      provider: b.provider,
+      model: b.model,
+      agentType: b.agentType,
+      threadType: b.threadType,
+      masterId,
+      seenAt: this.now()
+    })
+    return true
   }
 
   /** The record a parent may act on for an encoded id, with the id of the
@@ -446,7 +604,7 @@ export class CrossHostAgents {
     const parent = this.deps.sessions.get(p.parentId)
     const caller: CrossHostCaller = parent
       ? this.callerOf(parent)
-      : { environmentId: this.deps.environmentId, sessionId: p.parentId, title: '', permission: 'safe' }
+      : { environmentId: this.deps.environmentId, sessionId: p.parentId, title: '', permission: 'safe', protocol: CROSS_HOST_OWNER_PROTOCOL }
     return { parentId: p.parentId, caller }
   }
 
@@ -461,10 +619,13 @@ export class CrossHostAgents {
     for (const r of recs) byHost.set(r.environmentId, [...(byHost.get(r.environmentId) ?? []), r])
     const unreachable: string[] = []
     const gone: string[] = []
+    const archivedThere: string[] = []
     for (const [host, list] of byHost) {
       const first = this.batchCaller(masterId, list[0])
       if (!first) continue
       try {
+        // A start its host has not answered goes again first, the same start under the same id.
+        await this.resendStarts(masterId, host, list)
         const states = await this.deps.links.call<CrossHostThreadState[]>(
           host,
           'thread.list',
@@ -473,19 +634,35 @@ export class CrossHostAgents {
         )
         for (const s of states) {
           const p = this.pointers(masterId).find((x) => x.environmentId === host && x.sessionId === s.sessionId)
-          if (p) this.touch(p.parentId, host, s)
+          if (!p) continue
+          // Refused in placement after its host answered `starting`: it leaves the batch, and its starter hears why.
+          if (s.refused) {
+            this.refusedThere(p.parentId, masterId, host, s.sessionId, s.refused)
+            continue
+          }
+          // A prototype its host archived on this batch's call (Archive done, the reply lost on the way): off the
+          // board, as a good reply takes it, its link to the batch kept for a later pick (`forgetFromBatch`). One he
+          // archived there by hand stays a member, to come back when he restores it. A thread that lands is not
+          // taken out by a read: its hold is the batch's until he takes it out by name.
+          if (s.archivedByBatch && s.threadType === 'prototype') {
+            this.touch(p.parentId, host, { sessionId: s.sessionId, status: 'done', title: s.title })
+            archivedThere.push(encodeAgentId(host, s.sessionId))
+          } else this.touch(p.parentId, host, s)
         }
         // The host answered without it: deleted there (or moved on), so it
         // leaves the batch instead of holding its end open for ever.
         const answered = new Set(states.map((s) => s.sessionId))
-        gone.push(...list.filter((r) => !answered.has(r.sessionId)).map((r) => encodeAgentId(host, r.sessionId)))
+        // A pending start the host does not list yet stays pending (its answer was lost, or its start is still under way
+        // there); one it lists has started, and is pending no more.
+        gone.push(...list.filter((r) => !answered.has(r.sessionId) && !r.pending).map((r) => encodeAgentId(host, r.sessionId)))
+        for (const r of list) if (r.pending && answered.has(r.sessionId)) this.settlePending(masterId, host, r.sessionId)
         // The host is in reach: it hears an edit to the rules it missed while it was not.
         void this.syncRules(masterId, [host])
       } catch {
         unreachable.push(host)
       }
     }
-    if (gone.length) this.forgetFromBatch(masterId, gone)
+    if (gone.length || archivedThere.length) this.forgetFromBatch(masterId, [...gone, ...archivedThere])
     return { children: this.batchChildren(masterId), unreachable }
   }
 
@@ -494,9 +671,9 @@ export class CrossHostAgents {
 
   /**
    * A master's standing rules told to the hosts that hold threads of its
-   * batch (thread.rules): once per change per host. A host out of reach
-   * hears at the batch's next refresh; one that refuses the method (a build
-   * from before it) is not asked again until the rules change.
+   * batch (thread.rules): once per change per host. A host that did not
+   * take them (out of reach, a timeout, a refusal) hears at the batch's next
+   * refresh.
    */
   async syncRules(masterId: string, only?: readonly string[]): Promise<void> {
     const rules = this.deps.rulesOf?.(masterId)
@@ -514,10 +691,12 @@ export class CrossHostAgents {
       // Marked before the call: a second change while this one is in flight sends again, the same one does not.
       this.rulesSent.set(key, json)
       try {
-        await this.deps.links.call(host, 'thread.rules', { caller: who.caller, args: { masterId, rules } }, CROSS_HOST_CALL_MS)
+        const r = await this.deps.links.call<{ ok: true; threads?: number } | null>(host, 'thread.rules', { caller: who.caller, args: { masterId, rules, rulesAt: this.rulesStamp() } }, CROSS_HOST_CALL_MS)
+        // Kept by no thread there (none of the batch's is that host's yet): not an update, so the next refresh sends it again.
+        if (r?.threads === 0 && this.rulesSent.get(key) === json) this.rulesSent.delete(key)
       } catch (err) {
-        // Out of reach: the next refresh sends them. Any other refusal stands until the rules change.
-        if (err instanceof PeerOfflineError && this.rulesSent.get(key) === json) this.rulesSent.delete(key)
+        // Not taken, whatever the cause (out of reach, a timeout, a refusal): the next refresh sends them again.
+        if (this.rulesSent.get(key) === json) this.rulesSent.delete(key)
         this.log(`rules of ${masterId} not taken by ${host}: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
@@ -527,20 +706,27 @@ export class CrossHostAgents {
    * Pause, resume or archive the batch's children on other hosts (the master's cascade, `batch.archive`): each on its
    * host, every outcome kept. `atRest`: an archive its host makes only while the thread is still at rest there. An
    * archive whose host is out of reach takes the thread out of the batch here all the same (`away`): a host gone for
-   * good would hold the batch's end for ever. Its host archives it once it answers (`retryArchives`).
+   * good would hold the batch's end for ever. Docket tries to archive it when its host answers, if at rest (`retryArchives`).
    */
   async batchAction(
     masterId: string,
     action: RemoteBatchAction,
     ids?: readonly string[],
     opts: { atRest?: boolean } = {}
-  ): Promise<{ succeeded: string[]; failed: { sessionId: string; error: string }[]; away: string[] }> {
+  ): Promise<{ succeeded: string[]; failed: { sessionId: string; error: string }[]; away: string[]; unknown?: string[] }> {
     const succeeded: string[] = []
     const failed: { sessionId: string; error: string }[] = []
     const away: string[] = []
+    const unknown: string[] = []
     for (const rec of this.batchChildren(masterId)) {
       const encoded = encodeAgentId(rec.environmentId, rec.sessionId)
       if (ids && !ids.includes(encoded)) continue
+      // A start an older host took without answering: that host cannot find it by this id, so it leaves the batch here
+      // alone, and what happened there is unknown.
+      if (action === 'archive' && legacyStart(rec)) {
+        unknown.push(encoded)
+        continue
+      }
       const who = this.batchCaller(masterId, rec)
       if (!who) continue
       try {
@@ -548,14 +734,23 @@ export class CrossHostAgents {
         if (action === 'archive') this.touch(who.parentId, rec.environmentId, { sessionId: rec.sessionId, status: 'done', title: rec.title })
         succeeded.push(encoded)
       } catch (err) {
-        if (action === 'archive' && err instanceof PeerOfflineError) {
+        // A pending start its host refuses by id and no longer takes once (rolled back to a build from before
+        // idempotent starts and tombstones): it cannot find it, so it leaves the batch here alone, its outcome unknown.
+        if (action === 'archive' && rec.pending && err instanceof PeerRefusal && !this.deps.links.offers(rec.environmentId, START_ONCE)) {
+          unknown.push(encoded)
+          continue
+        }
+        // An archive at rest is its host's to judge when it arrives (a far prototype's Archive done): with its host
+        // out of reach nothing is judged, so the thread stays in the batch and the archive waits for a press that can
+        // reach it. A plain archive leaves the batch here and is owed to its host.
+        if (action === 'archive' && err instanceof PeerOfflineError && !opts.atRest) {
           this.owe({ environmentId: rec.environmentId, sessionId: rec.sessionId, parentId: who.parentId })
           away.push(encoded)
         } else failed.push({ sessionId: encoded, error: this.offlineText(err, rec) })
       }
     }
-    if (action === 'archive' && (succeeded.length || away.length)) this.forgetFromBatch(masterId, [...succeeded, ...away])
-    return { succeeded, failed, away }
+    if (action === 'archive' && (succeeded.length || away.length || unknown.length)) this.forgetFromBatch(masterId, [...succeeded, ...away, ...unknown])
+    return { succeeded, failed, away, ...(unknown.length ? { unknown } : {}) }
   }
 
   private owed(): OwedArchive[] {
@@ -587,8 +782,13 @@ export class CrossHostAgents {
       for (const o of this.owed()) {
         if (this.deps.links.refusal(o.environmentId)) continue
         const parent = this.deps.sessions.get(o.parentId)
-        const caller: CrossHostCaller = parent ? this.callerOf(parent) : { environmentId: this.deps.environmentId, sessionId: o.parentId, title: '', permission: 'safe' }
+        const caller: CrossHostCaller = parent ? this.callerOf(parent) : { environmentId: this.deps.environmentId, sessionId: o.parentId, title: '', permission: 'safe', protocol: CROSS_HOST_OWNER_PROTOCOL }
         try {
+          // What the host knows, read first: an older one drops `atRest` and would stop a turn he began there since.
+          const [state] = await this.deps.links.call<CrossHostThreadState[]>(o.environmentId, 'thread.list', { caller, args: { sessionIds: [o.sessionId] } }, CROSS_HOST_CALL_MS)
+          if (state && (state.protocol ?? 0) < CROSS_HOST_PROTOCOL) throw new Error('its host runs an older Docket, which cannot archive only while the thread is at rest')
+          // One its host does not list (a start that has not arrived, or one it no longer has) is archived all the same:
+          // its host keeps a tombstone, so a late start under the id is refused.
           await this.deps.links.call(o.environmentId, 'thread.archive', { caller, args: { sessionId: o.sessionId, atRest: true } }, CROSS_HOST_CALL_MS)
           this.log(`${o.environmentId}: ${o.sessionId} archived there, as owed since its host was out of reach`)
         } catch (err) {
@@ -617,6 +817,8 @@ export class CrossHostAgents {
     const adopted: string[] = []
     const refused: { sessionId: string; why: string }[] = []
     const rules = this.deps.rulesOf?.(master.id)
+    // When the rules were read: a newer word the host heard while this loop waited stands (masterRules.ts `setMirror`).
+    const rulesAt = this.rulesStamp()
     for (const id of new Set(encodedIds)) {
       let decoded: ReturnType<typeof decodeAgentId>
       try {
@@ -632,7 +834,7 @@ export class CrossHostAgents {
         const r = await this.deps.links.call<ThreadAdoptResult>(
           decoded.environmentId,
           'thread.adopt',
-          { caller: this.callerOf(master), args: { sessionId: decoded.sessionId, masterId: master.id, ...(rules ? { rules } : {}) } },
+          { caller: this.callerOf(master), args: { sessionId: decoded.sessionId, masterId: master.id, ...(rules ? { rules, rulesAt } : {}) } },
           CROSS_HOST_CALL_MS
         )
         if (rules) this.rulesSent.set(`${master.id}|${decoded.environmentId}`, JSON.stringify(rules))
@@ -650,6 +852,10 @@ export class CrossHostAgents {
           masterId: master.id,
           seenAt: this.now(),
           ...(r.at !== undefined ? { hostAt: r.at } : {}),
+          hostProtocol: r.protocol ?? 0,
+          // A thread made there for this batch that has completed no turn: the end waits for it (`briefIn`: its brief
+          // arrived, and that turn is judged as one here).
+          ...(r.kickoff ? { kickoff: true, ...(r.briefIn ? { briefIn: true } : {}) } : {}),
           // A landing it made before it joined is not this batch's.
           landedSha: r.landed?.sha ?? null
         })
@@ -665,14 +871,170 @@ export class CrossHostAgents {
     return { adopted, refused }
   }
 
+  /**
+   * A thread made here in the batch of a master this host does not hold (the board's add on this host): the host that
+   * holds the master takes it in (thread.join, which adopts it back over thread.adopt), so its end waits for it, a
+   * later edit reaches it, and its landing counts there. Every reachable host is asked; true when one took it.
+   */
+  async joinMaster(session: Pick<SessionMeta, 'id' | 'title'>, masterId: string): Promise<ThreadJoinResult> {
+    const caller: CrossHostCaller = { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: 'safe', protocol: CROSS_HOST_OWNER_PROTOCOL }
+    const hosts = this.deps.links.reachable().map((h) => h.id).filter((id) => id !== this.deps.environmentId)
+    // Answered as soon as one host took it in, or the one holding the master said why not: a stalled third host never
+    // holds the create past its wait. Else, once every host has answered, nobody took it.
+    return new Promise<ThreadJoinResult>((resolve) => {
+      let left = hosts.length
+      const heard = (answer: ThreadJoinResult | null): void => {
+        if (answer?.joined === true) return resolve({ joined: true })
+        if (answer?.why) return resolve({ joined: false, why: answer.why })
+        if (--left <= 0) resolve({ joined: false })
+      }
+      if (!left) return resolve({ joined: false })
+      for (const host of hosts)
+        this.deps.links.call<ThreadJoinResult>(host, 'thread.join', { caller, args: { sessionId: session.id, masterId } }, CROSS_HOST_CALL_MS).then(heard, () => heard(null))
+    })
+  }
+
+  /** A question here under a master another host rules (`owner`, the host that started or took in `via`): that host's
+   *  ask setting now (thread.askRule), or null when it cannot be asked; then the question asks him. */
+  async askRule(owner: string, via: string, args: { masterId?: string; parentId?: string }): Promise<ThreadAskRuleResult | null> {
+    const caller: CrossHostCaller = { environmentId: this.deps.environmentId, sessionId: via, title: '', permission: 'safe' }
+    try {
+      const r = await this.deps.links.call<ThreadAskRuleResult>(owner, 'thread.askRule', { caller, args }, CROSS_HOST_CALL_MS)
+      const ask = r?.ask === 'never' || r?.ask === 'interview' ? r.ask : null
+      return { ask, ...(r?.further?.masterId ? { further: r.further } : {}) }
+    } catch {
+      return null
+    }
+  }
+
   /** Archived children leave the batch index (their records stay with their parent, marked done). */
+  /** Batch starts this process has sent and not yet heard back on, by id. */
+  private readonly startsOut = new Set<string>()
+
+  /** A host's pending starts, sent again unchanged (same id) until it answers one: the answer settles the record; a
+   *  refusal the host makes (a tombstone, a rule) drops it; no answer leaves it pending for the next read. Only to a
+   *  host that takes a start idempotently (`START_ONCE`, asked as the read reaches it): an older one would start a
+   *  second thread under an id of its own, so its start went once and stays pending until he takes it out. */
+  private async resendStarts(masterId: string, host: string, list: readonly RemoteChildRecord[]): Promise<void> {
+    for (const r of list) {
+      if (!r.pending || !r.resend || this.startsOut.has(r.sessionId)) continue
+      // Sent to an older host once already, or a record whose first send is unknown: never again, whatever that host
+      // says now (`legacyStart`).
+      if (legacyStart(r)) continue
+      const once = this.deps.links.offers(host, START_ONCE)
+      // No send has reached its host yet: this one does, and what the host says now is kept with the start.
+      if (r.startOnce === undefined) this.markStartOnce(masterId, host, r.sessionId, once)
+      // A sent start goes again only to a host that still says it takes it once: one rolled back to an older build
+      // would start a second thread under an id of its own. It stays pending until a read finds it.
+      else if (!once) continue
+      const who = this.batchCaller(masterId, r)
+      if (!who) continue
+      try {
+        const result = await this.deps.links.call<ThreadStartResult>(host, 'thread.start', { caller: who.caller, args: r.resend }, CROSS_HOST_CALL_MS)
+        // Answered under another id (a host that took it as an older build does): that thread is the record, as the
+        // first send's legacy answer is, and the proposed id goes.
+        if (result.sessionId !== r.sessionId) {
+          const { pending: _p, resend: _r, startOnce: _s, unsent: _u, placing: _pl, ...rest } = r
+          this.dropPending(who.parentId, masterId, host, r.sessionId, false)
+          this.record(who.parentId, { ...rest, sessionId: result.sessionId, title: result.title || r.title, cwd: result.cwd, status: 'running', seenAt: this.now() })
+        } else this.settlePending(masterId, host, r.sessionId, result)
+        this.deps.batchChanged?.(masterId)
+      } catch (err) {
+        if (!(err instanceof PeerRefusal)) throw err
+        this.log(`${host}: the start of ${r.sessionId} sent again was refused (${err.message}); it leaves the batch`)
+        this.refusedThere(who.parentId, masterId, host, r.sessionId, err.message)
+      }
+    }
+  }
+
+  /** What the host that took a start's first send says it does, kept with the start (`startOnce`). */
+  private markStartOnce(masterId: string, host: string, sessionId: string, once: boolean): void {
+    const p = this.pointers(masterId).find((x) => x.environmentId === host && x.sessionId === sessionId)
+    if (!p) return
+    this.saveChildren(
+      p.parentId,
+      this.children(p.parentId).map((r) => (r.environmentId === host && r.sessionId === sessionId ? (({ unsent: _u, ...rest }) => ({ ...rest, startOnce: once }))(r) : r))
+    )
+  }
+
+  /** A pending start its host answered or lists: no longer pending, with what the answer said (`starting` while placed). */
+  private settlePending(masterId: string, host: string, sessionId: string, answer?: ThreadStartResult): void {
+    const p = this.pointers(masterId).find((x) => x.environmentId === host && x.sessionId === sessionId)
+    if (!p) return
+    this.saveChildren(
+      p.parentId,
+      this.children(p.parentId).map((r) =>
+        r.environmentId === host && r.sessionId === sessionId
+          ? (({ pending: _p, resend: _r, ...rest }) => ({ ...rest, ...(answer ? { title: answer.title || rest.title, cwd: answer.cwd, status: answer.starting ? ('starting' as const) : rest.status, ...(answer.starting ? { placing: true as const } : {}) } : {}) }))(r)
+          : r
+      )
+    )
+  }
+
+  /** A start its host refused after the call that sent it (in placement, or sent again): it leaves the batch, and the
+   *  thread that started it hears why, as a far thread's settle is told. The batch's wake resumes its saved run. */
+  private refusedThere(parentId: string, masterId: string, host: string, sessionId: string, why: string): void {
+    const rec = this.children(parentId).find((r) => r.environmentId === host && r.sessionId === sessionId)
+    this.dropPending(parentId, masterId, host, sessionId)
+    if (!rec) return
+    const agentId = encodeAgentId(host, sessionId)
+    this.deps.sessions.deliverAgentReport(parentId, {
+      agentId,
+      title: rec.title,
+      status: 'failed',
+      settle: true,
+      text: `<subagent-report>\nAutomatic notification: the thread "${rec.title}" (${agentId}) was refused by its host ${this.deps.hostName?.(host) ?? host} before it started: ${why}\nNothing started there, and it has left the batch. Continue your work accordingly — do not reply to this notification itself.\n</subagent-report>`
+    })
+  }
+
+  /** A pending start its host refused, or answered under another id: its record and its place in the batch go. */
+  private dropPending(parentId: string, masterId: string, host: string, sessionId: string, tell = true): void {
+    this.saveChildren(parentId, this.children(parentId).filter((r) => !(r.environmentId === host && r.sessionId === sessionId)))
+    const keep = this.pointers(masterId).filter((p) => !(p.environmentId === host && p.sessionId === sessionId))
+    this.deps.store.setSetting(`${BATCH_PREFIX}${masterId}`, keep.length ? JSON.stringify(keep) : null)
+    if (tell) this.deps.batchChanged?.(masterId)
+  }
+
   private forgetFromBatch(masterId: string, encodedIds: readonly string[]): void {
     const all = this.pointers(masterId)
     const gone = all.filter((p) => encodedIds.includes(encodeAgentId(p.environmentId, p.sessionId)))
     const keep = all.filter((p) => !gone.includes(p))
     this.deps.store.setSetting(`${BATCH_PREFIX}${masterId}`, keep.length ? JSON.stringify(keep) : null)
-    for (const p of gone) this.dropMaster(p.parentId, p.environmentId, p.sessionId)
+    if (gone.length) {
+      const left = [...this.leftBatch(masterId).filter((id) => !encodedIds.includes(id)), ...gone.map((p) => encodeAgentId(p.environmentId, p.sessionId))]
+      this.deps.store.setSetting(`${LEFT_PREFIX}${masterId}`, JSON.stringify(left.slice(-LEFT_MAX)))
+    }
+    for (const p of gone) {
+      // A far prototype archived out of the batch still owns the builds his later picks start there: its link to
+      // this batch is kept, off the board, so such a build joins the batch as one from a live prototype does.
+      if (this.children(p.parentId).find((r) => r.environmentId === p.environmentId && r.sessionId === p.sessionId)?.threadType === 'prototype')
+        this.deps.store.setSetting(`${ARCHIVED_STARTER_PREFIX}${p.environmentId}.${p.sessionId}`, JSON.stringify({ masterId, parentId: p.parentId }))
+      this.dropMaster(p.parentId, p.environmentId, p.sessionId)
+    }
     this.deps.batchChanged?.(masterId)
+  }
+
+  /** The far threads that left the master's batch here, by encoded id. */
+  private leftBatch(masterId: string): string[] {
+    try {
+      const raw = this.deps.store.getSetting(`${LEFT_PREFIX}${masterId}`)
+      const parsed = raw ? (JSON.parse(raw) as unknown) : []
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []
+    } catch {
+      return []
+    }
+  }
+
+  /** The batch link kept for a far prototype archived out of it: where a build his later pick starts there joins. */
+  private archivedStarter(envId: string, sessionId: string, masterId: string): BatchPointer | null {
+    try {
+      const raw = this.deps.store.getSetting(`${ARCHIVED_STARTER_PREFIX}${envId}.${sessionId}`)
+      const kept = raw ? (JSON.parse(raw) as { masterId?: unknown; parentId?: unknown }) : null
+      if (!kept || kept.masterId !== masterId || typeof kept.parentId !== 'string') return null
+      return { parentId: kept.parentId, environmentId: envId, sessionId }
+    } catch {
+      return null
+    }
   }
 
   private dropMaster(parentId: string, envId: string, sessionId: string): void {
@@ -687,7 +1049,7 @@ export class CrossHostAgents {
   // ── the calls ──────────────────────────────────────────────────────
 
   private callerOf(session: SessionMeta): CrossHostCaller {
-    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission }
+    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, master: !!session.isMaster }
   }
 
   private call<T>(envId: string, session: SessionMeta, method: CrossHostPeerMethod, args: unknown, deadlineMs = CROSS_HOST_CALL_MS): Promise<T> {
@@ -708,7 +1070,7 @@ export class CrossHostAgents {
     caller: SessionMeta,
     environmentId: string | null | undefined,
     args: StartOnHostArgs
-  ): Promise<{ threadId: string; title: string; host: string; cwd: string; projectId: string | null; cwdNote?: string }> {
+  ): Promise<{ threadId: string; title: string; host: string; cwd: string; projectId: string | null; cwdNote?: string; pending?: string }> {
     const session = this.fresh(caller)
     // A Work thread starts a thread there only as a Work start, which a host from before Work refuses (contract-crosshost.ts).
     // Or as a start across a workspace link, whose message rides `link` (docs/agents/workspace-links.md).
@@ -718,35 +1080,95 @@ export class CrossHostAgents {
     const host = this.resolveHost(session.id, environmentId)
     if (this.children(session.id).length >= CROSS_HOST_MAX_PER_THREAD)
       throw new Error(`this thread already has ${CROSS_HOST_MAX_PER_THREAD} threads on other hosts`)
-    // The batch follows the starter here as on this host (orchestration.ts batchMembershipOf).
-    const membership = batchMembershipOf(session)
+    // The batch follows the starter here as on this host (orchestration.ts batchMembershipFrom), read from this host's rows.
+    const from = batchMembershipFrom(session, (id) => this.deps.sessions.get(id) ?? null)
+    // A far batch thread starts threads only on its own host: never on its master's host, nor on a third. Refused
+    // before anything runs.
+    if (from?.owner) throw new Error(host === from.owner ? OWN_HOST_ONLY : farMasterWords(this.deps.hostName?.(from.owner) ?? from.owner))
+    const membership: { masterId: string; masterHost: string } | Record<string, never> = from ? { masterId: from.masterId, masterHost: from.owner ?? this.deps.environmentId } : {}
     const { projectId, ...rest } = args
     const project = this.projectFacts(projectId)
     const rules = 'masterId' in membership ? this.deps.rulesOf?.(membership.masterId) : undefined
-    const wire: ThreadStartArgs = { ...rest, workRoot: this.deps.workRoot(), ...membership, ...(rules ? { rules } : {}), ...(project ? { project } : {}) }
-    const result = await this.call<ThreadStartResult>(host, session, 'thread.start', wire)
+    // A batch's start names its thread's id, and is the batch's before it is sent: an answer that never comes leaves a
+    // thread the batch can find. Every start is a new id: none is reused by matching its words.
+    const childId = 'masterId' in membership ? nanoid(12) : undefined
+    const wire: ThreadStartArgs = { ...rest, workRoot: this.deps.workRoot(), ...membership, ...(childId ? { childId } : {}), ...(rules ? { rules, rulesAt: this.rulesStamp() } : {}), ...(project ? { project } : {}) }
+    // What the host that takes this send says it does, read as it goes; none while it is out of reach (nothing goes).
+    const startOnce = childId && this.deps.links.via(host) ? this.deps.links.offers(host, START_ONCE) : undefined
+    const started = (result: { sessionId: string; title: string; cwd: string; starting?: true }, pending?: true): void =>
+      this.record(session.id, {
+        environmentId: host,
+        sessionId: result.sessionId,
+        title: result.title,
+        kind: 'started',
+        status: result.starting ? 'starting' : 'running',
+        ...(result.starting ? { placing: true as const } : {}),
+        cwd: result.cwd,
+        provider: args.provider,
+        model: args.model ?? '',
+        ...(args.reasoning ? { reasoning: args.reasoning } : {}),
+        agentType: 'implementer',
+        threadType: args.threadType,
+        ...('masterId' in membership ? { masterId: membership.masterId } : {}),
+        ...(args.link?.kind === 'code' ? { linkCode: true } : {}),
+        ...(args.work ? { work: true } : {}),
+        seenAt: this.now(),
+        landedSha: null,
+        ...(pending ? { pending, resend: wire, ...(startOnce !== undefined ? { startOnce } : { unsent: true as const }) } : {})
+      })
+    if (childId && 'masterId' in membership) {
+      started({ sessionId: childId, title: args.title ?? '', cwd: args.cwd }, true)
+      this.deps.batchChanged?.(membership.masterId)
+    }
+    let result: ThreadStartResult
+    // Out until it answers or fails: a read meanwhile does not send it a second time (`resendStarts`).
+    if (childId) this.startsOut.add(childId)
+    try {
+      result = await this.call<ThreadStartResult>(host, session, 'thread.start', wire)
+    } catch (err) {
+      if (!childId || !('masterId' in membership)) throw err
+      // The host's own refusal: nothing started there, and nothing of it is kept.
+      if (err instanceof PeerRefusal) {
+        this.dropPending(session.id, membership.masterId, host, childId)
+        throw err
+      }
+      // No answer (the link dropped, a deadline): not a refusal. It stays the batch's under its id until its host says.
+      const why = err instanceof Error ? err.message : String(err)
+      this.log(`thread=${session.id} start of ${childId} on ${host}: no answer (${why}); kept pending`)
+      return {
+        threadId: encodeAgentId(host, childId),
+        title: args.title ?? '',
+        host,
+        cwd: args.cwd,
+        projectId: null,
+        pending: `${this.deps.hostName?.(host) ?? host} did not answer the start (${why.slice(0, 200)}): it may have started: check it before starting again. ${startOnce !== false ? 'The batch keeps it under this id until its host says.' : `That host is older: it takes a start once, so this one is not sent again, and the batch keeps it under this id until you take it out (${ARCHIVE_THREADS_TOOL_NAME}).`}`
+      }
+    } finally {
+      if (childId) this.startsOut.delete(childId)
+    }
+    // Taken out (archive_threads) while its answer was on the way: it stays out, and its host has the tombstone.
+    if (childId && 'masterId' in membership && !this.pointers(membership.masterId).some((p) => p.environmentId === host && p.sessionId === childId))
+      throw new Error(`it was taken out of the batch before ${this.deps.hostName?.(host) ?? host} answered its start; that host sends it no brief or archives it, and nothing of it is kept here`)
     if (rules && 'masterId' in membership) this.rulesSent.set(`${membership.masterId}|${host}`, JSON.stringify(rules))
-    this.record(session.id, {
-      environmentId: host,
-      sessionId: result.sessionId,
-      title: result.title,
-      kind: 'started',
-      status: 'running',
-      cwd: result.cwd,
-      provider: args.provider,
-      model: args.model ?? '',
-      ...(args.reasoning ? { reasoning: args.reasoning } : {}),
-      agentType: 'implementer',
-      threadType: args.threadType,
-      ...('masterId' in membership ? { masterId: membership.masterId } : {}),
-      ...(args.link?.kind === 'code' ? { linkCode: true } : {}),
-      ...(args.work ? { work: true } : {}),
-      seenAt: this.now(),
-      landedSha: null
-    })
+    // A host from before `childId` picked its own id: the record is the thread it started, and the pending one goes.
+    if (childId && 'masterId' in membership && result.sessionId !== childId) this.dropPending(session.id, membership.masterId, host, childId, false)
+    started(result)
     if ('masterId' in membership) this.deps.batchChanged?.(membership.masterId)
     this.log(`thread=${session.id} started ${result.sessionId} on ${host} in ${result.cwd}`)
-    return { threadId: encodeAgentId(host, result.sessionId), title: result.title, host, cwd: result.cwd, projectId: result.projectId, ...(result.cwdNote ? { cwdNote: result.cwdNote } : {}) }
+    return {
+      threadId: encodeAgentId(host, result.sessionId),
+      title: result.title,
+      host,
+      cwd: result.cwd,
+      projectId: result.projectId,
+      ...(result.cwdNote ? { cwdNote: result.cwdNote } : {}),
+      ...(result.starting ? { starting: this.keptWords(host) } : {})
+    }
+  }
+
+  /** What a start its host answered `starting` is: kept there, its thread still being placed. */
+  private keptWords(host: string): string {
+    return `kept; starting on ${this.deps.hostName?.(host) ?? host}: that host has the brief and is placing the thread. check_agent reads it meanwhile; if its host refuses it, you are told why.`
   }
 
   /** app.spawnAgent on a host: one resolved entry becomes a child there, the parent's log records it here. */
@@ -824,22 +1246,62 @@ export class CrossHostAgents {
     const rec = this.childOf(session, agentId)
     if (!rec) return this.notChild(agentId)
     try {
-      await this.call(rec.environmentId, session, 'thread.send', { sessionId: rec.sessionId, message })
-      return 'sent'
+      // No longer a master, to a thread there that still names it so: a host too old to read the caller's role takes
+      // the message as a master's order. Its role is read first when no read has said how old it is.
+      if (!session.isMaster && rec.masterId === session.id) {
+        let known = rec.hostProtocol
+        if (known === undefined) {
+          const [state] = await this.call<CrossHostThreadState[]>(rec.environmentId, session, 'thread.list', { sessionIds: [rec.sessionId] })
+          known = state?.protocol ?? 0
+        }
+        if (known < CROSS_HOST_MASTER_WORD_PROTOCOL)
+          return `refused: ${this.deps.hostName?.(rec.environmentId) ?? rec.environmentId} runs an older Docket, which would take this as a master's order though this thread is no master now; it goes once Docket there is updated.`
+      }
+      const r = await this.call<{ ok: true; kind?: 'sent' | 'steered' | 'queued'; paused?: boolean }>(rec.environmentId, session, 'thread.send', { sessionId: rec.sessionId, message })
+      // An older host says ok alone: sent, as it always read.
+      return r?.kind === 'queued' ? queuedNote(!!r.paused) : 'sent'
     } catch (err) {
       return `failed: ${this.offlineText(err, rec)}`
     }
   }
 
-  async check(caller: SessionMeta, agentId: string): Promise<string> {
+  /** `read`: told the status the host answered live (never a last-seen one) and when the host read it, so the caller
+   *  can count the settles it read. */
+  async check(caller: SessionMeta, agentId: string, read?: (status: SessionStatus, at: number | undefined) => void): Promise<string> {
     const session = this.fresh(caller)
     const rec = this.childOf(session, agentId)
     if (!rec) return this.notChild(agentId)
     try {
       const r = await this.call<ThreadCheckResult>(rec.environmentId, session, 'thread.check', { sessionId: rec.sessionId })
       this.touch(rec.owner, rec.environmentId, r)
-      return JSON.stringify({ agentId, host: rec.environmentId, title: r.title, status: r.status, idleForSeconds: r.idleForSeconds, currentTurn: r.currentTurn, pending: r.pending, tasks: r.tasks, cwd: r.cwd })
+      read?.(r.status, r.at)
+      return JSON.stringify({
+        agentId,
+        host: rec.environmentId,
+        title: r.title,
+        status: r.status,
+        idleForSeconds: r.idleForSeconds,
+        currentTurn: r.currentTurn,
+        pending: r.pending,
+        tasks: r.tasks,
+        cwd: r.cwd,
+        ...(r.placing ? { note: this.keptWords(rec.environmentId) } : {})
+      })
     } catch (err) {
+      // Its host answered (a refusal): the link is up, and the answer is what is said.
+      if (err instanceof PeerRefusal)
+        return JSON.stringify({
+          agentId,
+          host: rec.environmentId,
+          title: rec.title,
+          status: rec.status,
+          // Said by what its host offers now: one that no longer takes a start once is never sent it again.
+          note: legacyStart(rec) || (rec.pending && !this.deps.links.offers(rec.environmentId, START_ONCE))
+            ? `its host is older and takes a start once (${err.message}): it may have started there under an id of its own, and it is not sent again. ${ARCHIVE_THREADS_TOOL_NAME} takes it out of the batch.`
+            : rec.pending
+            ? `its host has not taken this start yet (${err.message}): it is sent again, under the same id, at each read of that host until it answers. ${ARCHIVE_THREADS_TOOL_NAME} takes it out, and its host then refuses it if it arrives late.`
+            : err.message
+        })
       return JSON.stringify({ agentId, host: rec.environmentId, title: rec.title, status: rec.status, linkDown: true, note: this.offlineText(err, rec) })
     }
   }
@@ -906,11 +1368,13 @@ export class CrossHostAgents {
           r = await this.call<ThreadWaitResult>(rec.environmentId, session, 'thread.wait', { sessionId: rec.sessionId, deadlineMs: window }, window + CROSS_HOST_CALL_SLACK_MS)
         } catch (err) {
           const latest = this.childOf(session, agentId) ?? rec
+          // Its host answered (a refusal): the link is up, and the answer is what is said.
+          if (err instanceof PeerRefusal) return { agentId, status: latest.status, reply: '', title: latest.title, note: err.message }
           return { agentId, status: latest.status, reply: '', title: latest.title, linkDown: true, note: this.offlineText(err, rec) }
         }
         this.touch(rec.owner, rec.environmentId, r)
-        if (r.settled) return { agentId, status: r.status, reply: r.reply || '(no reply yet)', ...(r.pending ? { pending: r.pending } : {}), title: r.title }
-        if (this.now() >= end) return { agentId, status: r.status, reply: '', title: r.title, note: 'timeout — still running; check_agent shows progress' }
+        if (r.settled) return { agentId, status: r.status, reply: r.reply || '(no reply yet)', ...(r.pending ? { pending: r.pending } : {}), title: r.title, settled: true, ...(r.at !== undefined ? { at: r.at } : {}) }
+        if (this.now() >= end) return { agentId, status: r.status, reply: '', title: r.title, note: r.placing ? this.keptWords(rec.environmentId) : 'timeout — still running; check_agent shows progress' }
       }
     } finally {
       this.release(agentId)
@@ -951,7 +1415,12 @@ export class CrossHostAgents {
       try {
         const states = await this.call<CrossHostThreadState[]>(host, session, 'thread.list', { sessionIds: list.map((r) => r.sessionId) })
         live = new Map(states.map((s) => [s.sessionId, s]))
-        for (const s of states) this.touch(list.find((r) => r.sessionId === s.sessionId)?.owner ?? session.id, host, s)
+        for (const s of states) {
+          const rec = list.find((r) => r.sessionId === s.sessionId)
+          // Refused in placement: its host says so once, so this read takes it as the batch's read does.
+          if (s.refused && rec?.masterId) this.refusedThere(rec.owner, rec.masterId, host, s.sessionId, s.refused)
+          else this.touch(rec?.owner ?? session.id, host, s)
+        }
       } catch {
         live = null
       }
@@ -967,7 +1436,8 @@ export class CrossHostAgents {
           agentType: r.agentType,
           kind: r.kind,
           ...(r.masterId ? { batch: r.masterId } : {}),
-          status: s?.status ?? r.status,
+          status: s?.refused ? 'refused' : (s?.status ?? r.status),
+          ...(s?.refused ? { note: `its host refused it before it started: ${s.refused}` } : {}),
           ...(s ? { idleForSeconds: s.idleForSeconds } : { linkDown: true, lastSeenAt: r.seenAt }),
           cwd: s?.cwd ?? r.cwd
         })
@@ -990,7 +1460,31 @@ export class CrossHostAgents {
   /** The parent that holds the record of a thread on a host: the thread that spawned it, else any thread of a batch that started it. */
   private parentOf(from: string, sessionId: string, hint?: string | null): string | null {
     if (hint && this.children(hint).some((r) => r.environmentId === from && r.sessionId === sessionId)) return hint
+    // A thread its host started from one held here (a far prototype's build) names its starter there, not the
+    // thread here that holds it: the holder kept when it was recorded.
+    const holder = this.deps.store.getSetting(`${HOLDER_PREFIX}${from}.${sessionId}`)
+    if (holder && this.children(holder).some((r) => r.environmentId === from && r.sessionId === sessionId)) return holder
     return null
+  }
+
+  /**
+   * crossHost.child from a host: a thread it started from one of a batch here (a far prototype's build, on his pick)
+   * joins that batch beside its starter, as a far start does. The same one again is one child; a starter not held
+   * here is answered `known: false`.
+   */
+  child(from: string, params: CrossHostChild): { ok: true; known: boolean } {
+    if (params.from !== from) throw new Error('the report names another host')
+    // Its starter in the batch, or a prototype archived out of it, while the batch is still there (its master here,
+    // a master still and not archived): a batch that is gone takes no build, and its host keeps the build its own.
+    const master = this.deps.sessions.get(params.masterId)
+    // The master is this host's to hold: none here (deleted) is a batch as gone as one archived.
+    if (!master || batchGone(master)) return { ok: true, known: false }
+    const starter =
+      this.pointers(params.masterId).find((p) => p.environmentId === from && p.sessionId === params.starterId) ??
+      (master ? this.archivedStarter(from, params.starterId, params.masterId) : null)
+    if (!starter) return { ok: true, known: false }
+    if (this.recordBuild(starter.parentId, from, params.masterId, params)) this.deps.batchChanged?.(params.masterId)
+    return { ok: true, known: true }
   }
 
   /** crossHost.settled from a host: the parent here learns of it as it would of a local child, unless a wait already covers it. */
@@ -1000,38 +1494,82 @@ export class CrossHostAgents {
     const parentId = this.parentOf(from, params.sessionId, params.parentSessionId)
     if (!parentId) return { ok: true }
     const rec = this.children(parentId).find((r) => r.environmentId === from && r.sessionId === params.sessionId)
-    this.touch(parentId, from, { sessionId: params.sessionId, status: params.status as SessionStatus, title: params.title, ...(params.at !== undefined ? { at: params.at } : {}) })
+    // A settle its host made before the state kept here (a read crossed it on the way) is dropped, and the parent is
+    // not told a state the record no longer holds.
+    const touched = this.touch(parentId, from, { sessionId: params.sessionId, status: params.status as SessionStatus, title: params.title, ...(params.at !== undefined ? { at: params.at } : {}) })
+    // A give-up is told once for its stop, even when a newer read of the same state won the race to the record: the
+    // read carries no failure, and the parent would never hear what stopped it.
+    if (params.gaveUp) {
+      const key = `${GAVE_UP_TOLD_PREFIX}${from}:${params.sessionId}`
+      if (this.deps.store.getSetting(key) === params.gaveUp.stop) return { ok: true }
+      // A newer read already holds the state: the give-up stands only if that read is of the same stop. One about a stop
+      // the thread has left (it went on, or stopped anew) is over, and says nothing true now.
+      const now = this.children(parentId).find((r) => r.environmentId === from && r.sessionId === params.sessionId)
+      if (!touched && now?.stop !== undefined && now.stop !== params.gaveUp.stop) return { ok: true }
+      this.deps.store.setSetting(key, params.gaveUp.stop)
+    } else if (!touched) return { ok: true }
     if (this.awaited.has(agentId)) return { ok: true }
     const parent = this.deps.sessions.get(parentId)
     if (!parent || parent.archived) return { ok: true }
+    // Its host gave up resuming it after a usage limit or a cut turn: what stopped it and what was tried, so the parent
+    // reads a stop that waits for someone, not a plain settle.
+    const gaveUp = params.gaveUp
+      ? `On its host: ${gaveUpReport(params.gaveUp)}${params.gaveUp.failure ? ` What stopped it: ${params.gaveUp.failure}.` : ''}\n`
+      : ''
+    // A Work thread's words never wake a thread that loads his own servers, whatever its host sent: its state alone, as
+    // a settle here is (wordsReach; the record keeps whether its host started it as a Work thread).
+    // When its host read this settle, and whether it carries a give-up: a read of the agent holds only what it read.
+    const which = { ...(params.at !== undefined ? { settledAt: params.at } : {}), ...(params.gaveUp ? { gaveUp: true } : {}) }
+    if (!wordsReach(parent, rec ? !!rec.work : undefined)) {
+      this.deps.sessions.deliverAgentReport(parentId, { agentId, title: params.title, status: params.status, settle: true, ...which, text: statusOnlyReport({ id: agentId, title: params.title, status: params.status }) })
+      return { ok: true }
+    }
     const body =
-      params.status === 'waiting'
+      gaveUp +
+      (params.status === 'waiting'
         ? params.pending?.kind === 'question'
           ? `It is WAITING on a question — answer it with answer_agent (requestId ${params.pending.requestId}).`
           : `It is WAITING on a permission approval — answer_agent with allow: true or false decides it (requestId ${params.pending?.requestId ?? '?'}).`
         : params.reply
           ? `${rec?.linkCode ? `${CODE_REPLY_IS_MATERIAL}\n` : ''}Latest reply:\n${params.reply}`
-          : '(no reply text)'
+          : '(no reply text)')
     this.deps.sessions.deliverAgentReport(parentId, {
       agentId,
       title: params.title,
       status: params.status,
       settle: true,
+      ...which,
       text: `<subagent-report>\nAutomatic notification: subagent "${params.title}" (${agentId}, on host ${this.deps.hostName?.(from) ?? from}) settled with status ${params.status}.\n${body}\nUse check_agent for detail, send_to_agent to follow up. Continue your work accordingly — do not reply to this notification itself.\n</subagent-report>`
     })
     return { ok: true }
   }
 
-  /** crossHost.status from a host: what a batch child there said is an entry of its master's timeline here. A thread
-   *  that is not of that master's batch on that host is refused; the id it is kept under names its host. */
-  status(from: string, params: CrossHostStatus): { ok: true } {
+  /** crossHost.status from a host: what a batch child there said is an entry of its master's timeline here; the id it
+   *  is kept under names its host. A line of a thread this host no longer keeps in that batch (archived from it, the
+   *  batch over) is taken and dropped, logged once: a refusal would hold every later line of that host behind it. A
+   *  line whose row was taken already (its answer was lost, and it came again) is taken and not kept twice. */
+  status(from: string, params: CrossHostStatus): { ok: true; later?: true } {
     if (params.from !== from) throw new Error('the report names another host')
     const rec = this.batchChildren(params.masterId).find((r) => r.environmentId === from && r.sessionId === params.sessionId)
-    if (!rec) throw new Error(`${params.sessionId} on ${from} is not a thread of the batch of ${params.masterId} here`)
+    if (!rec) {
+      // Not taken in yet (its join's answer is still on the way back, or was lost): asked again, holding back only its
+      // own lines. A thread that left the batch, or a batch whose master is no master here, is final.
+      const master = this.deps.sessions.get(params.masterId)
+      if (master?.isMaster && !this.leftBatch(params.masterId).includes(encodeAgentId(from, params.sessionId))) return { ok: true, later: true }
+      const key = `${from}:${params.sessionId}:${params.masterId}`
+      if (!this.droppedSaid.has(key)) {
+        this.droppedSaid.add(key)
+        this.log(`${params.sessionId} on ${from} is not a thread of the batch of ${params.masterId} here: its lines are dropped`)
+      }
+      return { ok: true }
+    }
+    // `seq` is the receipt: the timeline keeps one fact per row of the thread (Store.addBatchFact), in the write itself.
     // Never later than now here: the two hosts' clocks may differ, and an entry in the future would sit above every update.
-    this.deps.said?.(params.masterId, { kind: params.kind, at: Math.min(params.at, Date.now()), sessionId: encodeAgentId(from, params.sessionId), title: params.title, text: params.text })
+    this.deps.said?.(params.masterId, { kind: params.kind, at: Math.min(params.at, Date.now()), sessionId: encodeAgentId(from, params.sessionId), title: params.title, text: params.text, ...(params.seq !== undefined ? { seq: params.seq } : {}), work: !!rec.work })
     return { ok: true }
   }
+  /** Far threads whose lines this host dropped, each logged once since this boot. */
+  private readonly droppedSaid = new Set<string>()
 
   private markLanded(masterId: string, envId: string, sessionId: string, sha: string): void {
     const p = this.pointers(masterId).find((x) => x.environmentId === envId && x.sessionId === sessionId)
@@ -1039,7 +1577,7 @@ export class CrossHostAgents {
     const list = this.children(p.parentId)
     const i = list.findIndex((r) => r.environmentId === envId && r.sessionId === sessionId)
     if (i < 0) return
-    list[i] = { ...list[i], landedSha: sha }
+    list[i] = { ...list[i], ...withCounted(list[i], sha) }
     this.saveChildren(p.parentId, list)
   }
 
@@ -1050,7 +1588,7 @@ export class CrossHostAgents {
     if (!rec) throw new Error(`${params.sessionId} on ${from} is not a thread of the batch of ${params.masterId} here`)
     if (!this.deps.landing) return { hold: false }
     // Counted once: a read may have found it first (its report was late), and a report counts it for the reads after.
-    if (params.phase === 'landed' && params.sha && rec.landedSha === params.sha) return { hold: false }
+    if (params.phase === 'landed' && params.sha && countedOf(rec).includes(params.sha)) return { hold: false }
     const answer = this.deps.landing({
       masterId: params.masterId,
       environmentId: from,
@@ -1060,7 +1598,10 @@ export class CrossHostAgents {
       target: params.target,
       subjects: params.subjects,
       ...(params.sha ? { sha: params.sha } : {}),
-      ...(params.withdraw ? { withdraw: true } : {})
+      ...(params.withdraw ? { withdraw: true } : {}),
+      ...(params.holdId ? { holdId: params.holdId } : {}),
+      ...(params.at !== undefined ? { at: params.at } : {}),
+      ...(params.repo ? { repo: params.repo } : {})
     })
     if (params.phase === 'landed' && params.sha) this.markLanded(params.masterId, from, params.sessionId, params.sha)
     return answer
@@ -1077,6 +1618,7 @@ export class CrossHostAgents {
       async (method, params) => {
         if ((method as string) === 'crossHost.settled') return this.settled(from, CrossHostSettledSchema.parse(params))
         if ((method as string) === 'crossHost.status') return this.status(from, CrossHostStatusSchema.parse(params))
+        if ((method as string) === 'crossHost.child') return this.child(from, CrossHostChildSchema.parse(params))
         return this.landing(from, CrossHostLandingSchema.parse(params))
       },
       request,

@@ -20,10 +20,12 @@ public struct UserTextEvent: Codable, Hashable, Sendable {
         public struct Case2: Codable, Hashable, Sendable {
             public let sessionId: String
             public let environmentId: String?
+            public let master: Bool?
 
-            public init(sessionId: String, environmentId: String? = nil) {
+            public init(sessionId: String, environmentId: String? = nil, master: Bool? = nil) {
                 self.sessionId = sessionId
                 self.environmentId = environmentId
+                self.master = master
             }
         }
         public struct Case3: Codable, Hashable, Sendable {
@@ -91,8 +93,12 @@ public struct UserTextEvent: Codable, Hashable, Sendable {
     public let steerId: String?
     public let ask: Bool?
     public let by: By?
+    public let forward: Bool?
+    public let submittedAt: Int?
+    public let order: Bool?
+    public let orderId: String?
 
-    public init(text: String, attachments: [Attachment]? = nil, preamble: PreambleStamp? = nil, model: String? = nil, reasoning: String? = nil, context1m: Bool? = nil, fast: Bool? = nil, ultrafast: Bool? = nil, newPass: Bool? = nil, steerId: String? = nil, ask: Bool? = nil, by: By? = nil) {
+    public init(text: String, attachments: [Attachment]? = nil, preamble: PreambleStamp? = nil, model: String? = nil, reasoning: String? = nil, context1m: Bool? = nil, fast: Bool? = nil, ultrafast: Bool? = nil, newPass: Bool? = nil, steerId: String? = nil, ask: Bool? = nil, by: By? = nil, forward: Bool? = nil, submittedAt: Int? = nil, order: Bool? = nil, orderId: String? = nil) {
         self.text = text
         self.attachments = attachments
         self.preamble = preamble
@@ -105,6 +111,10 @@ public struct UserTextEvent: Codable, Hashable, Sendable {
         self.steerId = steerId
         self.ask = ask
         self.by = by
+        self.forward = forward
+        self.submittedAt = submittedAt
+        self.order = order
+        self.orderId = orderId
     }
 }
 

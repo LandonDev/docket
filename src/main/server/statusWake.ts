@@ -67,8 +67,6 @@ export interface StatusWakeDeps {
   lastTurnAt(masterId: string): number
   /** Whether the batch holds news the master has not read (batchTimeline.ts `unreadNews`), or a moved finish is held for it (eta/host.ts). */
   unreadNews(masterId: string): boolean
-  /** Give a master with no news mark its mark, at the start of its batch's facts (batchTimeline.ts `startNews`). */
-  startNews(masterId: string): void
   /** Wake a watching master with one line, dropping held lines it stands in for (sessions.ts `wakeSettled`); false when it would not. */
   wake(masterId: string, text: string, drop: readonly string[]): boolean
   now?: () => number
@@ -88,8 +86,6 @@ export class StatusWake {
     const open = new Set(this.deps.openMasters())
     for (const id of [...this.wokenAt.keys()]) if (!open.has(id)) this.wokenAt.delete(id)
     for (const masterId of open) {
-      // Before anything is judged: what its threads say from the batch's start is news to it.
-      this.deps.startNews(masterId)
       const statusAt = await this.deps.statusAt(masterId)
       const now = this.now()
       const facts: StatusWakeFacts = { master: this.deps.meta(masterId), statusAt, lastTurnAt: this.deps.lastTurnAt(masterId), lastWokenAt: this.wokenAt.get(masterId) ?? 0 }

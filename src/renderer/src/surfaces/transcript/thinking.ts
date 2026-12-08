@@ -1,9 +1,15 @@
 // A9 (thinking): a span's words and a streaming thought's finished sentences, pure.
 
-/** "4s", "1m 12s", "2m": a span never shorter than one second. */
+/** "4s", "1m 12s", "2m", "8h 3m": a span never shorter than one second, in hours and minutes from an hour on. */
 export function spanWords(ms: number): string {
   const total = Math.max(1, Math.round(ms / 1000));
   if (total < 60) return `${total}s`;
+  // From an hour on, hours and minutes, as the times beside it read ("8h 3m", not "483m").
+  if (total >= 3600) {
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
+  }
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
   return seconds ? `${minutes}m ${seconds}s` : `${minutes}m`;

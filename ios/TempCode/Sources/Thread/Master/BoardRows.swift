@@ -41,10 +41,14 @@ struct BoardThreadRow: View {
     var onTick: () -> Void = {}
     /// His message to the master, as if typed (End review and land); nil for a key that cannot send it.
     var onTell: ((String) -> Void)?
+    /// End review and land's receipt for this row (`EnvironmentClient.orders`), whichever order holds it: it rests
+    /// while one goes out or was taken, and opens the chat while one is not confirmed.
+    var reviewLook = OrderReceipts.Look()
     /// The row stands under a heading that says "Done by": its clock is its finish, or nothing.
     var times = false
     /// When he last looked at the board (the drawn mark's); nil on a host that keeps no mark.
     var lookedAt: Int?
+    let onUnqueue: (String) -> Void
     @State private var failure: String?
     @Environment(\.boardMotion) private var board
 
@@ -55,7 +59,8 @@ struct BoardThreadRow: View {
         let clock = due ?? MasterBoard.clock(placed, now: now)
         // The quieter facts belong to the line of what it runs; a thread that posted a status has said where it stands.
         let busy = placed.group == .working && !line.own && line.detail == StatusDetail.text(row.meta?.busyWith?.line)
-        let facts = placed.group == .landed ? .none : MasterBoard.facts(placed, now: now, busy: busy, timed: due?.isEmpty == false)
+        // The row's host out of reach: what it printed since is not known, so no fact of life is said.
+        let facts = placed.group == .landed ? .none : MasterBoard.facts(placed, now: now, busy: busy, timed: due?.isEmpty == false, heard: client?.status.transport == .open)
         let when = MasterBoard.statusWhen(of: placed, line: line, now: now)
         // A stopped thread under Needs you shows its one verb at rest; every other verb is in the row's menu.
         let verb = tick == nil && placed.group == .needs && row.environmentId == nil ? MasterBoard.verb(row.status) : nil
@@ -81,6 +86,7 @@ struct BoardThreadRow: View {
                     ruled: placed.group == .working,
                     when: when,
                     newLine: MasterBoard.newLine(placed, line: line, lookedAt: lookedAt),
+                    bare: line.restates(placed.group) && facts.run.isEmpty,
                     tally: MasterBoard.tally(placed),
                     // The tally opens the task list in place; while he selects, the row is one press and it rests.
                     tasks: tick == nil ? tasks : [],
@@ -100,7 +106,7 @@ struct BoardThreadRow: View {
                 .accessibilityIdentifier("master-row-\(row.key)")
         } else {
             linked(label)
-                .modifier(RowActions(row: row, client: client, review: MasterBoard.inReview(placed.digest?.state) ? onTell : nil))
+                .modifier(RowActions(row: row, client: client, review: MasterBoard.inReview(placed.digest?.state) ? onTell : nil, reviewLook: reviewLook, onUnqueue: onUnqueue))
                 .alert("Couldn't do that", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                     Button("OK", role: .cancel) {}
                 } message: {
@@ -209,6 +215,46 @@ private struct RowKindGlyph: View {
 /// first line and its status mark on its second, a step's or a request's
 /// mark on its first. One column, so every title on the board stands on one
 /// edge (the desktop's rows read the same way).
+/// Working's two sort presses, on a row of their own under its heading, each on the edge of the figure it orders:
+/// "Done" on the title's edge, where each row's percent stands, and "Done by" on the trailing edge over the finishes.
+/// At an accessibility size the finish joins the row's one stack, so no column stands under either: the two are one
+/// group of sort controls on the leading edge, named "Sort by".
+struct WorkingSortRow: View {
+    let sort: MasterBoard.WorkingSort
+    let onSort: (MasterBoard.WorkingSort.By) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+                    Text(MasterBoard.sortByWords).textStep(.stamp)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Layout.sectionGap) { presses }
+                        VStack(alignment: .leading, spacing: MasterLayout.lineGap) { presses }
+                    }
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+                    Lead()
+                    SortPress(by: .percent, sort: sort) { onSort(.percent) }
+                    Spacer(minLength: Layout.rowGap)
+                    SortPress(by: .finish, sort: sort) { onSort(.finish) }
+                }
+            }
+        }
+        .padding(.horizontal, Layout.textEdge)
+        .padding(.bottom, MasterLayout.lineGap)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var presses: some View {
+        SortPress(by: .percent, sort: sort) { onSort(.percent) }
+        SortPress(by: .finish, sort: sort) { onSort(.finish) }
+    }
+}
+
 private struct Lead<Mark: View>: View {
     @ScaledMetric(relativeTo: .subheadline) private var width = Layout.glyphWidth
     @ViewBuilder let mark: Mark
@@ -274,6 +320,8 @@ private struct LiveRowLabel: View {
     var when: String?
     /// The thread's own status was written after his last look.
     var newLine = false
+    /// The line would only say what the heading over the row says ("Needs you" under Needs you): the mark alone.
+    var bare = false
     let tally: MasterBoard.Tally?
     /// The thread's tasks, which the tally opens in place; none where the tally is no press.
     var tasks: [MasterBoard.TaskLine] = []
@@ -317,10 +365,12 @@ private struct LiveRowLabel: View {
                                 if large { finish(alignment: .leading) }
                                 // The fade's phases stand above the line's words: clear at once, then whole over
                                 // `crossFade`. Opacity is all a phase changes, and only the sentence takes it.
-                                PhaseAnimator(WordsPhase.allCases, trigger: wordsPulse) { phase in
-                                    statusWords(opacity: phase == .clear ? 0 : 1)
-                                } animation: { phase in
-                                    phase == .whole ? Motion.crossFade : nil
+                                if !bare {
+                                    PhaseAnimator(WordsPhase.allCases, trigger: wordsPulse) { phase in
+                                        statusWords(opacity: phase == .clear ? 0 : 1)
+                                    } animation: { phase in
+                                        phase == .whole ? Motion.crossFade : nil
+                                    }
                                 }
                                 if let when {
                                     // When the status was said: muted whatever the sentence's ink, never wrapped.
@@ -422,13 +472,15 @@ private struct LiveRowLabel: View {
     /// The row's trailing column, every text of it on one edge: the model's mark and the clock on line one (a
     /// finish in the row's size, semibold; any other clock a caption), under the finish how late it is, in
     /// `foreground` medium and never amber, under that the one amber fact, a command gone quiet. Beside a quiet
-    /// command the finish and its lateness read muted: two signals on a row do not disagree.
+    /// command the finish and its lateness read muted: two signals on a row do not disagree. Where the model's
+    /// name stands with its mark (an iPad) the two take the column's last line, in their own step: a caption
+    /// beside the larger finish would float at whatever x the finish's width left it.
     private func finish(alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: MasterLayout.lineGap) {
             HStack(alignment: .center, spacing: Layout.tagGap) {
-                if alignment == .trailing { model }
+                if alignment == .trailing, !modelNamed { model }
                 clockText(alignment: alignment)
-                if alignment == .leading { model }
+                if alignment == .leading, !modelNamed { model }
             }
             if !facts.late.isEmpty {
                 Text(facts.late)
@@ -447,15 +499,19 @@ private struct LiveRowLabel: View {
                     // Its whole height at a large size: a squeezed fact would end in an ellipsis.
                     .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
             }
+            if modelNamed { model }
         }
         .fixedSize(horizontal: alignment == .trailing, vertical: false)
     }
+
+    /// The model's name stands with its mark: where the board is wide (an iPad), at the usual sizes.
+    private var modelNamed: Bool { sizeClass == .regular && !typeSize.isAccessibilitySize }
 
     /// The model keeps its mark on every row; its name stands with it where the board is wide (an iPad) and is
     /// said to a reader everywhere.
     @ViewBuilder
     private var model: some View {
-        if sizeClass == .regular, !typeSize.isAccessibilitySize {
+        if modelNamed {
             ModelMark(provider: row.provider, model: row.model)
         } else {
             // The mark alone to the eye; a reader hears the provider and the model, as beside the name.
@@ -492,7 +548,8 @@ private struct LiveRowLabel: View {
     }
 
     /// The row's line: the state's word where the heading does not say it, medium, then the detail; with
-    /// neither, the state's own word, so the mark never stands alone. In the row's own size, whole (a thread's
+    /// neither, the state's own word, unless the heading over the row says that word: then the mark stands alone
+    /// (`bare`, `BoardLine.restates`). In the row's own size, whole (a thread's
     /// status of the cap's hundred characters fits four lines beside the trailing column). What he must answer
     /// reads in `foreground`, a failure in `destructive`, a status new to him in `foreground`, everything else
     /// muted. A count or a sign of life belongs to the line of what the thread runs and is one comma sentence
@@ -791,7 +848,9 @@ private struct AgentAskLine: View {
 /// What the master raised that only he can do: the amber mark, the title (what
 /// he must do) and its detail while the title fits one line, and a quiet
 /// reply glyph at its end: a tap brings the master's chat forward to answer.
-/// A swipe or a long press dismisses it (`batch.clearNeed`). At an
+/// A swipe or VoiceOver's action dismisses it (`batch.clearNeed`); it has no
+/// menu, since one held open over the board would cover updates the visit's
+/// dwell still counts as read. At an
 /// accessibility size nothing is cut: the title and the detail both wrap.
 struct BoardNeedRow: View {
     let need: NeedsYou
@@ -821,11 +880,6 @@ struct BoardNeedRow: View {
         .swipeActions(edge: .trailing) {
             Button("Dismiss", icon: .xmark, action: onDismiss)
                 .tcSwipe()
-                .disabled(block != nil)
-        }
-        .contextMenu {
-            Button("Reply", icon: .arrowshapeTurnUpLeft, action: onReply)
-            Button("Dismiss", icon: .xmark, action: onDismiss)
                 .disabled(block != nil)
         }
         .accessibilityElement(children: .combine)
@@ -915,6 +969,8 @@ struct BoardStepRow: View {
     let onToggle: () -> Void
     let onStop: () -> Void
     let onRunAgain: () -> Void
+    /// Run again's press as its receipt stands (`OrderReceipts`): Sending, Sent or Not confirmed.
+    var press = OrderReceipts.Look()
     /// Under a heading that says "Done by": the step's finish ("" with none), in place of how long it has run.
     var due: String?
     /// The host's time for that finish: what a fade of it answers to.
@@ -981,8 +1037,10 @@ struct BoardStepRow: View {
                     }
                 }
                 if failed {
-                    PillButton("Run again", action: onRunAgain)
-                        .disabled(block != nil)
+                    // Not confirmed, the press opens the chat to check (`onRunAgain` knows): never a second order.
+                    // Not confirmed it is live, link or no link: opening the chat needs no host.
+                    PillButton(press.title ?? "Run again", action: onRunAgain)
+                        .disabled(press.line == nil && (block != nil || press.rests))
                         .modifier(UnderWords())
                 }
             }
@@ -1065,6 +1123,8 @@ private struct RowActions: ViewModifier {
     let client: EnvironmentClient?
     /// The thread is in a review and his key may tell the master: End review and land sends these words.
     var review: ((String) -> Void)?
+    var reviewLook = OrderReceipts.Look()
+    let onUnqueue: (String) -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.boardMotion) private var board
     @State private var failure: String?
@@ -1073,11 +1133,13 @@ private struct RowActions: ViewModifier {
         if row.environmentId == nil, let client, let meta = row.meta {
             let block = client.operateBlock
             content
-                .threadRowActions(client: client, meta: meta) {
+                // Its menu over the board rests the visit while it is up, as the board's other menus do.
+                .threadRowActions(client: client, meta: meta, onMenu: { board?.menu($0) }) {
                     if meta.status == .queued {
                         Button { act { try await client.start(meta.id) } } label: { Label("Start now", icon: .play) }
                             .disabled(block != nil)
-                        Button { act { try await client.setArchived(meta.id, true) } } label: { Label("Remove from queue", icon: .xmark) }
+                        // Out of the queue only while it still waits: one that started meanwhile is left running.
+                        Button { onUnqueue(meta.id) } label: { Label("Remove from queue", icon: .xmark) }
                             .disabled(block != nil)
                     } else {
                         if ThreadBatch.hasRunningTurn(meta) {
@@ -1105,7 +1167,11 @@ private struct RowActions: ViewModifier {
                         }
                     }
                     if let review {
-                        Button { review(MasterBoard.endReviewWords([MasterBoard.OrderThread(row)])) } label: { Label("End review and land", icon: .arrowTriangleMerge) }
+                        let words = MasterBoard.endReviewWords([MasterBoard.OrderThread(row)])
+                        Button { review(words) } label: {
+                            Label(reviewLook.line != nil ? OrderReceipts.checkWords : reviewLook.title ?? "End review and land", icon: .arrowTriangleMerge)
+                        }
+                        .disabled(reviewLook.rests && reviewLook.line == nil)
                     }
                 }
                 .alert("Couldn't do that", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {

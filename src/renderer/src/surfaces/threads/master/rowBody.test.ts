@@ -346,12 +346,15 @@ describe("boardLine", () => {
     });
   });
 
-  it("Needs you: a prototype showing looks says how many wait on his pick, in amber; its own question or stop comes first", () => {
-    const looks = { count: 4, round: 1, showing: true, thumbs: [] };
+  it("Needs you: a prototype showing looks asks for his pick in amber, the pictures saying how many; its own question or stop comes first (R1-S16)", () => {
+    const thumbs = ["a", "b", "c", "d"].map((id) => ({ id, title: id }));
+    const looks = { count: 4, round: 1, showing: true, thumbs };
     const proto = (over: Partial<SessionMeta> = {}) => m({ threadType: "prototype", ...over });
-    expect(boardLine(proto(), { looks }, at("needs"))).toEqual({ state: "waiting", word: false, detail: "Showing you 4 looks", toned: true });
+    expect(boardLine(proto(), { looks }, at("needs"))).toEqual({ state: "waiting", word: false, detail: "Pick a look", toned: true });
+    // More looks than the strip draws: the line says the rest are in the thread.
+    expect(boardLine(proto(), { looks: { ...looks, count: 7 } }, at("needs")).detail).toBe("Pick a look, 3 more in the thread");
     // Watching the preview it left running: the line is the looks, never the server's command.
-    expect(boardLine(proto({ status: "watching", statusDetail: "bun run dev" }), { looks: { ...looks, count: 1 } }, at("needs")).detail).toBe("Showing you 1 look");
+    expect(boardLine(proto({ status: "watching", statusDetail: "bun run dev" }), { looks: { ...looks, count: 1, thumbs: thumbs.slice(0, 1) } }, at("needs")).detail).toBe("Pick a look");
     expect(boardLine(proto({ status: "waiting" }), { looks, question: "Which page?" }, at("needs")).detail).toBe("Which page?");
     expect(boardLine(proto({ status: "stopped" }), { looks }, at("needs"))).toMatchObject({ state: "stopped", word: "Stopped" });
   });
@@ -402,6 +405,15 @@ describe("boardLine", () => {
     expect(boardLine(m({ status: "idle", threadType: "implementation" }), { todos }, at("landed")).detail).toBe("Not landed");
     expect(boardLine(m({ status: "idle", threadType: "implementation" }), { todos }, at("landed", { landed: true })).detail).toBe("");
     expect(boardLine(m({ status: "idle", threadType: "planning" }), {}, at("landed")).detail).toBe("");
+  });
+
+  it("Needs you for a subagent's ask: the running thread's own line stays plain, the agent's line says the ask (R1-O6)", () => {
+    expect(boardLine(m({ status: "running", activity: "Running ios:test" }), {}, at("needs"))).toMatchObject({ state: "working", toned: false });
+  });
+
+  it("Landed: a finished Work build owes no branch and says Finished, never Not landed (R1-S14)", () => {
+    expect(boardLine(m({ status: "idle", threadType: "implementation", scope: "work" }), { todos }, at("landed")).detail).toBe("Finished");
+    expect(boardLine(m({ status: "idle", threadType: "implementation", scope: "code" }), { todos }, at("landed")).detail).toBe("Not landed");
   });
 
   it("a master of its own batch says its own status, one line, wherever it is not asking him something", () => {

@@ -28,6 +28,14 @@ export interface HeldSteer {
   text: string
   by?: UserTextBy
   attachments?: Attachment[]
+  /** Sent as a question (an older client's Ask mark): the replay is one too. */
+  ask?: boolean
+  /** A forward: the replay is data, as the send was. */
+  forward?: boolean
+  /** A board order: the replay is one too, never a card's answer. */
+  order?: boolean
+  /** That order's own id, carried to the replay's row. */
+  orderId?: string
   /** The thread's output count when the model was shown the steer (received): none since is unanswered. */
   seenAt?: number
 }

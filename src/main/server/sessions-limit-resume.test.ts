@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '@shared/events'
-import { gaveUpWords, RESUME_BACKOFF_MS, RESUME_CAP, resumedWords } from '@shared/limitResume'
+import { CUT_BACKOFF_MS, gaveUpWords, RESUME_BACKOFF_MS, RESUME_CAP, resumedWords } from '@shared/limitResume'
 import { openDb, Store } from './db'
 import { BootResumer } from './resumeAfterBoot'
 import { LIMIT_CONTINUE_DELAY_MS, SessionRegistry, type AccountRouter } from './sessions'
@@ -17,27 +17,41 @@ vi.mock('./drivers', () => ({
     claude: {
       id: 'claude',
       start: async (ctx: { session: { id: string; model: string | null; reasoning?: unknown; context1m?: unknown }; emit: (event: AgentEvent) => void }) => {
-        await boot.gate
+        await (bootGates.get(ctx.session.id) ?? boot.gate)
         emits.set(ctx.session.id, ctx.emit)
         spawned.push({ id: ctx.session.id, model: ctx.session.model, reasoning: ctx.session.reasoning, context1m: ctx.session.context1m })
         return {
-          send: async (text: string) => {
+          send: async (text: string, _attachments?: unknown, opts?: { still?: () => boolean }) => {
             if (failSends.has(ctx.session.id)) throw new Error('the harness refused the message')
+            // The driver's own preparation (a skills reload, slash expansion), then its last word before the input.
+            await preparing.gate
+            if (opts?.still && !opts.still()) throw new (await import('./drivers/types')).SendStoodDown()
             sends.push({ id: ctx.session.id, text })
             await sending.gate
           },
           interrupt: () => {},
-          dispose: async () => {}
+          alive: () => !dead.has(ctx.session.id),
+          dispose: async () => {
+            await disposing.gate
+          }
         }
       }
     }
   }
 }))
 
+/** A driver prepares a send (before its text enters the harness) until this resolves. */
+const preparing: { gate: Promise<void> } = { gate: Promise.resolve() }
 /** A send resolves once this does: a test holds it to act while a message is going out. */
 const sending: { gate: Promise<void> } = { gate: Promise.resolve() }
 /** Threads whose harness refuses every send. */
 const failSends = new Set<string>()
+/** A harness being put down waits on this: a test holds it to act while an old harness goes. */
+const disposing: { gate: Promise<void> } = { gate: Promise.resolve() }
+/** Threads whose harness process has died. */
+const dead = new Set<string>()
+/** One thread's harness boot waits on its own gate here, when it has one. */
+const bootGates = new Map<string, Promise<void>>()
 /** A harness boot waits on this: a test holds it to act while one is coming up. */
 const boot: { gate: Promise<void> } = { gate: Promise.resolve() }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -74,6 +88,7 @@ function open(): void {
 
 beforeEach(async () => {
   emits.clear()
+  dead.clear()
   sends.length = 0
   spawned.length = 0
   room = { own: false, elsewhere: false, opus: false }
@@ -164,7 +179,7 @@ describe('a usage limit with no room anywhere', () => {
       expect(continues(id)).toHaveLength(n)
       await fail(id, LIMIT)
     }
-    expect(registry.get(id)?.failure?.resume).toEqual({ made: RESUME_CAP, state: 'spent' })
+    expect(registry.get(id)?.failure?.resume).toMatchObject({ made: RESUME_CAP, state: 'spent' })
     now += RESUME_BACKOFF_MS[2]
     await registry.resumer.tick()
     await sleep(20)
@@ -173,6 +188,7 @@ describe('a usage limit with no room anywhere', () => {
     expect(notices(id).filter((m) => m.includes('waiting for you'))).toHaveLength(1)
     // His own message starts the night's count over: the next stop is resumed again.
     await registry.send(id, 'continue', { by: { kind: 'owner' } })
+    now += 1
     emits.get(id)!({ type: 'status', status: 'idle' })
     await fail(id, LIMIT)
     expect(continues(id)).toHaveLength(RESUME_CAP + 1)
@@ -221,7 +237,7 @@ describe('a usage limit with no room anywhere', () => {
     await sleep(30)
     expect(sends).toHaveLength(1)
     room.own = true
-    now += RESUME_BACKOFF_MS[1]
+    now += CUT_BACKOFF_MS[1]
     await registry.resumer.tick()
     expect(continues(id)).toHaveLength(1)
     // The report parked before the restart rides along with the one parked after it.
@@ -249,8 +265,30 @@ describe('another account has room', () => {
     await fail(id, LIMIT)
     await sleep(20)
     expect(continues(id)).toHaveLength(RESUME_CAP)
-    expect(registry.get(id)?.failure?.resume).toEqual({ made: RESUME_CAP, state: 'spent' })
+    expect(registry.get(id)?.failure?.resume).toMatchObject({ made: RESUME_CAP, state: 'spent' })
     expect(notices(id).at(-1)).toContain('waiting for you')
+  })
+})
+
+describe('a limit the harness says in words', () => {
+  it('charges the account that refused, as the gateway saw it, never the row\'s (R1-S4)', async () => {
+    const charged: (string | null)[] = []
+    registry.limits = { ...gateway(), failover: async (_id, info) => (charged.push(info.account), null) }
+    const { id } = await running()
+    expect(registry.get(id)?.account).toBe('a@x.com')
+    // The live CLI still spent from b when the provider refused it; the row had moved to a.
+    registry.noteRefusal(id, { status: 429, code: null, account: 'b@x.com' })
+    await fail(id, LIMIT)
+    expect(charged).toEqual(['b@x.com'])
+    expect(registry.get(id)?.failure?.account).toBe('b@x.com')
+  })
+
+  it('with no gateway word, the row\'s account', async () => {
+    const charged: (string | null)[] = []
+    registry.limits = { ...gateway(), failover: async (_id, info) => (charged.push(info.account), null) }
+    const id = await stopped(LIMIT)
+    expect(charged).toEqual(['a@x.com'])
+    expect(registry.get(id)?.failure?.account).toBe('a@x.com')
   })
 })
 
@@ -315,7 +353,7 @@ describe('a turn the provider cut', () => {
     expect(registry.get(id)?.failure).toMatchObject({ kind: 'network', resume: { made: 0, state: 'owed' } })
     await registry.resumer.tick()
     expect(continues(id)).toHaveLength(0)
-    now += RESUME_BACKOFF_MS[0]
+    now += CUT_BACKOFF_MS[0]
     await registry.resumer.tick()
     expect(continues(id)).toHaveLength(1)
     expect(continues(id)[0].text).toContain('the provider cutting the turn (Could not reach Anthropic)')
@@ -328,7 +366,7 @@ describe('a turn the provider cut', () => {
     emit(CUT)
     emit({ type: 'assistant-text', text: 'carrying on', delta: false } as AgentEvent)
     emit({ type: 'status', status: 'idle' })
-    now += RESUME_BACKOFF_MS[0]
+    now += CUT_BACKOFF_MS[0]
     await registry.resumer.tick()
     expect(continues(id)).toHaveLength(0)
     expect(registry.resumer.list()).toEqual([])
@@ -394,7 +432,7 @@ describe('what a host resume never touches', () => {
     await fail(kids[0], CUT)
     await fail(kids[1], CUT)
     await registry.stopSubtree(kids[0])
-    now += RESUME_BACKOFF_MS[0]
+    now += CUT_BACKOFF_MS[0]
     await registry.resumer.tick()
     expect(continues(kids[1])).toHaveLength(1)
     expect(continues(kids[0])).toHaveLength(0)
@@ -436,7 +474,7 @@ describe('reports for a thread the host is about to resume', () => {
     registry.deliverAgentReport(id, { text: '<subagent-report>child done</subagent-report>', agentId: 'kid', title: 'Kid', status: 'idle' })
     await sleep(30)
     expect(sends).toHaveLength(before)
-    now += RESUME_BACKOFF_MS[0]
+    now += CUT_BACKOFF_MS[0]
     await registry.resumer.tick()
     expect(sends.slice(before)).toHaveLength(1)
     expect(sends.at(-1)!.text).toContain('<continue-run>')
@@ -448,7 +486,7 @@ describe('reports for a thread the host is about to resume', () => {
     for (let n = 0; n < RESUME_CAP; n++) registry.resumer.take(id)
     room.own = true
     await registry.resumer.tick()
-    expect(registry.get(id)?.failure?.resume).toEqual({ made: RESUME_CAP, state: 'spent' })
+    expect(registry.get(id)?.failure?.resume).toMatchObject({ made: RESUME_CAP, state: 'spent' })
     const before = sends.length
     registry.deliverAgentReport(id, { text: '<subagent-report>child done</subagent-report>', agentId: 'kid', title: 'Kid', status: 'idle' })
     await sleep(30)
@@ -484,7 +522,7 @@ describe('while a host resume boots its harness', () => {
   /** A cut turn whose resume is out, held at the boot; `open` lets the harness come up. */
   async function booting(): Promise<{ id: string; resumed: Promise<void>; open: () => void }> {
     const id = await stopped(CUT)
-    now += RESUME_BACKOFF_MS[0]
+    now += CUT_BACKOFF_MS[0]
     let open: () => void = () => {}
     boot.gate = new Promise((resolve) => (open = resolve))
     const resumed = registry.resumer.tick()
@@ -524,7 +562,7 @@ describe('while a host resume boots its harness', () => {
 
   it('a Stop while the nudge is going out keeps the failure showing, so what is parked still waits for him', async () => {
     const id = await stopped(CUT, {}, 'watching')
-    now += RESUME_BACKOFF_MS[0]
+    now += CUT_BACKOFF_MS[0]
     let sent: () => void = () => {}
     sending.gate = new Promise((resolve) => (sent = resolve))
     const resumed = registry.resumer.tick()
@@ -681,7 +719,7 @@ describe('a held thread\'s reports stay on disk until the send that carries them
   it('the host\'s resume: gone once its continue is out', async () => {
     const id = await stopped(CUT, {}, 'watching')
     registry.deliverAgentReport(id, report)
-    now += RESUME_BACKOFF_MS[0]
+    now += CUT_BACKOFF_MS[0]
     await registry.resumer.tick()
     expect(continues(id)[0].text).toContain('child done')
     expect(onDisk()).toEqual([])
@@ -710,12 +748,12 @@ describe('a held thread\'s reports stay on disk until the send that carries them
   it('a send that fails puts them back on the list and the disk', async () => {
     const id = await stopped(CUT, {}, 'watching')
     registry.deliverAgentReport(id, report)
-    now += RESUME_BACKOFF_MS[0]
+    now += CUT_BACKOFF_MS[0]
     failSends.add(id)
     await registry.resumer.tick()
     failSends.delete(id)
     expect(onDisk()).toEqual(['kid'])
-    now += RESUME_BACKOFF_MS[1]
+    now += CUT_BACKOFF_MS[1]
     await registry.resumer.tick()
     expect(continues(id).at(-1)!.text).toContain('child done')
     expect(onDisk()).toEqual([])
@@ -795,5 +833,453 @@ describe('reports a restart carried over', () => {
     registry.startLimitResumer(60_000)
     await sleep(50)
     expect(sends).toHaveLength(before)
+  })
+})
+
+describe('the host\'s own fallback to Opus 5.5 is held to the press\'s standard (R1-S2, R1-O1)', () => {
+  const FABLE_MODEL = 'claude-fable-5-1'
+  /** A Fable stop waiting for Opus room; then Opus has room and the resume is held at the Opus harness's boot. */
+  async function moving(): Promise<{ id: string; resumed: Promise<void>; open: () => void }> {
+    const id = await stopped(FABLE, { model: FABLE_MODEL })
+    expect(continues(id)).toHaveLength(0)
+    let open: () => void = () => {}
+    boot.gate = new Promise((resolve) => (open = resolve))
+    room.opus = true
+    const resumed = registry.resumer.tick()
+    await sleep(30)
+    return { id, resumed, open }
+  }
+  afterEach(() => {
+    boot.gate = Promise.resolve()
+    failSends.clear()
+  })
+  const resumedRows = (id: string) => notices(id).filter((m) => m.startsWith('Resumed'))
+
+  it('a Stop while the Opus harness boots: nothing is sent, no row says it resumed, and the row stays on Fable', async () => {
+    const { id, resumed, open } = await moving()
+    // The Opus harness boots for the nudge alone: the row says Fable until the nudge is in.
+    expect(registry.get(id)?.model).toBe(FABLE_MODEL)
+    await registry.interrupt(id)
+    open()
+    await resumed
+    await sleep(50)
+    expect(continues(id)).toHaveLength(0)
+    expect(resumedRows(id)).toEqual([])
+    expect(registry.get(id)?.model).toBe(FABLE_MODEL)
+  })
+
+  it('the switch turned off, or Opus filling, while it boots: the same', async () => {
+    for (const change of [() => registry.setLimitSettings({ fableFallback: false }), () => (room.opus = false)]) {
+      const { id, resumed, open } = await moving()
+      change()
+      open()
+      await resumed
+      await sleep(50)
+      expect(continues(id)).toHaveLength(0)
+      expect(resumedRows(id)).toEqual([])
+      expect(registry.get(id)?.model).toBe(FABLE_MODEL)
+      registry.setLimitSettings({ fableFallback: true })
+      room.opus = false
+    }
+  })
+
+  it('a send the harness refuses: no "Resumed" row, and the model goes back, try after try', async () => {
+    const id = await stopped(FABLE, { model: FABLE_MODEL })
+    failSends.add(id)
+    room.opus = true
+    for (let n = 0; n < 2; n++) {
+      now += RESUME_BACKOFF_MS[2]
+      await registry.resumer.tick()
+      await sleep(50)
+    }
+    expect(resumedRows(id)).toEqual([])
+    expect(registry.get(id)?.model).toBe(FABLE_MODEL)
+  })
+
+  it('a nudge that went keeps Opus and writes the row after it, once', async () => {
+    const { id, resumed, open } = await moving()
+    expect(resumedRows(id)).toEqual([])
+    open()
+    await resumed
+    await sleep(50)
+    expect(continues(id)).toHaveLength(1)
+    expect(resumedRows(id)).toEqual([resumedWords('fallback', 1)])
+    expect(registry.get(id)?.model).toBe('claude-opus-5-5')
+  })
+
+  it('his own message with a model change, started while the resume boots, voids the claim', async () => {
+    const { id, resumed, open } = await booting()
+    const mine = registry.send(id, 'my own word', { by: { kind: 'owner' }, model: 'claude-opus-5-5' })
+    await sleep(10)
+    open()
+    await Promise.all([resumed, mine])
+    await sleep(50)
+    expect(continues(id)).toHaveLength(0)
+    expect(sends.filter((s) => s.id === id).at(-1)!.text).toContain('my own word')
+  })
+
+  it('each thread of a tree hears its own reason: a cut sibling is never told it moved to Opus', async () => {
+    const { id: parent } = await running()
+    const kids: string[] = []
+    for (const model of [FABLE_MODEL, 'claude-sonnet-5-5']) {
+      const child = await registry.create({ cwd: root, provider: 'claude', model, parentId: parent })
+      await registry.send(child.id, 'go')
+      emits.get(child.id)!({ type: 'status', status: 'idle' })
+      kids.push(child.id)
+    }
+    await fail(kids[0], FABLE)
+    await fail(kids[1], CUT)
+    room.opus = true
+    now += CUT_BACKOFF_MS[0]
+    await registry.resumer.tick()
+    await sleep(50)
+    expect(continues(kids[0])[0].text).toContain('moved this thread to Opus 5.5')
+    expect(continues(kids[1])[0].text).not.toContain('Opus')
+    expect(continues(kids[1])[0].text).toContain('the provider cutting the turn')
+  })
+
+  /** A cut turn whose resume is out, held at the boot. */
+  async function booting(): Promise<{ id: string; resumed: Promise<void>; open: () => void }> {
+    const id = await stopped(CUT)
+    now += CUT_BACKOFF_MS[0]
+    let open: () => void = () => {}
+    boot.gate = new Promise((resolve) => (open = resolve))
+    const resumed = registry.resumer.tick()
+    await sleep(30)
+    return { id, resumed, open }
+  }
+})
+
+describe('his word and the night\'s count (R1-S5)', () => {
+  it('a message the host refused clears nothing', async () => {
+    room.own = true
+    const id = await stopped(LIMIT)
+    for (let n = 0; n < RESUME_CAP; n++) registry.resumer.take(id)
+    now += 1
+    registry.turnRefusalOf = () => 'Mail did not load'
+    await expect(registry.send(id, 'go on', { by: { kind: 'owner' } })).rejects.toThrow('Mail did not load')
+    registry.turnRefusalOf = null
+    expect(registry.resumer.made(id)).toBe(RESUME_CAP)
+  })
+
+  it('his message to a child\'s parent starts the child\'s count over; his Continue on a sibling does not', async () => {
+    const { id: parent, emit } = await running()
+    const kids: string[] = []
+    for (let i = 0; i < 2; i++) {
+      const child = await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', parentId: parent })
+      await registry.send(child.id, 'go')
+      emits.get(child.id)!({ type: 'status', status: 'idle' })
+      kids.push(child.id)
+    }
+    emit({ type: 'status', status: 'running' })
+    for (let n = 0; n < RESUME_CAP; n++) registry.resumer.take(parent)
+    await fail(kids[0], LIMIT)
+    await fail(kids[1], LIMIT)
+    expect(registry.get(kids[0])?.failure?.resume?.state).toBe('spent')
+    now += 1
+    registry.tookOver(kids[1])
+    expect(registry.resumesItself(kids[0])).toBe(false)
+    // A restart keeps it so.
+    await registry.close()
+    db.close()
+    open()
+    expect(registry.resumesItself(kids[0])).toBe(false)
+    emits.get(parent)!({ type: 'status', status: 'idle' })
+    await registry.send(parent, 'carry on', { by: { kind: 'owner' } })
+    expect(registry.resumesItself(kids[0])).toBe(true)
+  })
+})
+
+describe('a report drain that waits on a harness (R1-S7)', () => {
+  afterEach(() => {
+    disposing.gate = Promise.resolve()
+  })
+
+  it('his Stop while its stale harness is put down: nothing boots or is sent, and the reports go back on the parked list', async () => {
+    registry.setLimitSettings({ resume: false })
+    const id = await stopped(CUT, {}, 'watching')
+    // Its harness is stale (a tune while it watched): the drain puts it down before it boots another.
+    await registry.tune(id, { fast: true })
+    let put: () => void = () => {}
+    disposing.gate = new Promise((resolve) => (put = resolve))
+    const before = { sends: sends.length, spawned: spawned.length }
+    registry.deliverAgentReport(id, { text: '<subagent-report>child done</subagent-report>', agentId: 'kid', title: 'Kid', status: 'idle' })
+    await sleep(20)
+    await registry.interrupt(id)
+    put()
+    await sleep(50)
+    expect(sends.slice(before.sends).filter((s) => s.id === id)).toHaveLength(0)
+    expect(spawned.slice(before.spawned).filter((s) => s.id === id)).toHaveLength(0)
+    expect(store.listParkedReports().find((r) => r.sessionId === id)?.reports).toHaveLength(1)
+  })
+})
+
+describe('a stop the pause found, and a harness death under one (R1-O3, R1-O4, R1-S9)', () => {
+  it('his Resume of a paused tree gives a member stopped on a limit back to the host', async () => {
+    const { id: parent, emit } = await running()
+    const child = await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', parentId: parent })
+    await registry.send(child.id, 'go')
+    emits.get(child.id)!({ type: 'status', status: 'idle' })
+    emit({ type: 'status', status: 'running' })
+    await fail(child.id, LIMIT)
+    expect(registry.resumesItself(child.id)).toBe(true)
+    await registry.pauseRun(parent)
+    expect(registry.resumesItself(child.id)).toBe(false)
+    await registry.resumePausedRun(parent)
+    expect(registry.resumesItself(child.id)).toBe(true)
+    room.own = true
+    await registry.resumer.tick()
+    await sleep(30)
+    expect(continues(child.id)).toHaveLength(1)
+  })
+
+  it('a Stop after the pause keeps it his', async () => {
+    const id = await stopped(LIMIT)
+    await registry.pauseRun(id)
+    await registry.interrupt(id)
+    await registry.resumePausedRun(id)
+    expect(registry.resumesItself(id)).toBe(false)
+  })
+
+  it('a watching master stopped on a limit whose harness dies is still resumed when room is back', async () => {
+    registry.setLimitSettings({ fableFallback: false })
+    const id = await stopped(FABLE, { model: 'claude-fable-5-1' }, 'watching')
+    // The liveness sweep found its harness gone: the row reads stopped, as settleGoneHarness leaves a master's.
+    store.updateSession(id, { status: 'stopped' })
+    expect(registry.resumesItself(id)).toBe(true)
+    room.own = true
+    await registry.resumer.tick()
+    await sleep(30)
+    expect(continues(id)).toHaveLength(1)
+  })
+
+  it('a death in an open turn that no error reported is a cut the host resumes', async () => {
+    const { id, emit } = await running()
+    emit({ type: 'status', status: 'running' })
+    dead.add(id)
+    registry.sweepLiveness(0, Date.now() + 1)
+    registry.sweepLiveness(0, Date.now() + 60_000)
+    expect(registry.get(id)?.status).toBe('stopped')
+    expect(registry.get(id)?.failure?.kind).toBe('harness_crashed')
+    now += CUT_BACKOFF_MS[0]
+    await registry.resumer.tick()
+    await sleep(30)
+    expect(continues(id)).toHaveLength(1)
+  })
+
+  it('a crash between the error and its settle: the row is settled at boot, and the host resumes it', async () => {
+    const { id, emit } = await running()
+    emit({ type: 'status', status: 'running' })
+    emit(CUT)
+    // The host goes down before the settle: the row still says running.
+    await registry.close()
+    db.close()
+    open()
+    expect(store.getSession(id)?.status).toBe('running')
+    registry.resetStaleStatuses()
+    expect(store.getSession(id)?.status).toBe('idle')
+    registry.startLimitResumer(60_000)
+    now += CUT_BACKOFF_MS[0]
+    await registry.resumer.tick()
+    await sleep(30)
+    expect(continues(id)).toHaveLength(1)
+  })
+})
+
+describe('the owed stamp moves both ways (R1-S10)', () => {
+  it('a Fable stop with the resume switch off is owed once Opus 5.5 has room, and not once that room is gone', async () => {
+    registry.setLimitSettings({ resume: false })
+    // Held from going on by itself: the stamp alone is under test.
+    const id = await stopped(FABLE, { model: 'claude-fable-5-1' }, 'idle')
+    expect(registry.get(id)?.failure?.resume).toBeUndefined()
+    registry.resumer.close()
+    room.opus = true
+    registry.restampLimits()
+    expect(registry.get(id)?.failure?.resume).toEqual({ made: 0, state: 'owed' })
+    room.opus = false
+    registry.restampLimits()
+    expect(registry.get(id)?.failure?.resume).toBeUndefined()
+  })
+})
+
+describe('his Stop while the driver prepares a host send (R2-S1)', () => {
+  afterEach(() => {
+    preparing.gate = Promise.resolve()
+  })
+
+  it('a host resume: nothing reaches the harness, the failure still shows, and what is parked waits', async () => {
+    const id = await stopped(CUT, {}, 'watching')
+    registry.deliverAgentReport(id, { text: '<subagent-report>child done</subagent-report>', agentId: 'kid', title: 'Kid', status: 'idle' })
+    await sleep(20)
+    let ready: () => void = () => {}
+    preparing.gate = new Promise((resolve) => (ready = resolve))
+    now += CUT_BACKOFF_MS[0]
+    const resumed = registry.resumer.tick()
+    await sleep(30)
+    await registry.interrupt(id)
+    ready()
+    await resumed
+    await sleep(30)
+    expect(continues(id)).toHaveLength(0)
+    expect(registry.get(id)?.canContinue).toBe(true)
+    expect(store.listParkedReports().find((r) => r.sessionId === id)?.reports).toHaveLength(1)
+  })
+
+  it('a report drain: nothing reaches the harness, and the reports go back on the parked list', async () => {
+    registry.setLimitSettings({ resume: false })
+    const id = await stopped(CUT, {}, 'watching')
+    let ready: () => void = () => {}
+    preparing.gate = new Promise((resolve) => (ready = resolve))
+    const before = sends.length
+    registry.deliverAgentReport(id, { text: '<subagent-report>child done</subagent-report>', agentId: 'kid', title: 'Kid', status: 'idle' })
+    await sleep(20)
+    await registry.interrupt(id)
+    ready()
+    await sleep(50)
+    expect(sends.slice(before).filter((s) => s.id === id)).toHaveLength(0)
+    expect(store.listParkedReports().find((r) => r.sessionId === id)?.reports).toHaveLength(1)
+  })
+})
+
+describe('room is read again before delivery (R2-S3)', () => {
+  afterEach(() => {
+    boot.gate = Promise.resolve()
+  })
+
+  it('a limit resume whose account fills while the harness boots sends nothing, and waits', async () => {
+    const id = await stopped(LIMIT)
+    let open: () => void = () => {}
+    boot.gate = new Promise((resolve) => (open = resolve))
+    room.own = true
+    const resumed = registry.resumer.tick()
+    await sleep(30)
+    room.own = false
+    open()
+    await resumed
+    await sleep(30)
+    expect(continues(id)).toHaveLength(0)
+    expect(registry.resumesItself(id)).toBe(true)
+  })
+
+  it('a fallback whose Fable comes back while the Opus harness boots sends nothing on Opus, and the row stays on Fable', async () => {
+    const id = await stopped(FABLE, { model: 'claude-fable-5-1' })
+    let open: () => void = () => {}
+    boot.gate = new Promise((resolve) => (open = resolve))
+    room.opus = true
+    const resumed = registry.resumer.tick()
+    await sleep(30)
+    expect(registry.get(id)?.model).toBe('claude-fable-5-1')
+    room.own = true
+    open()
+    await resumed
+    await sleep(50)
+    expect(continues(id).filter((s) => s.text.includes('Opus'))).toHaveLength(0)
+    expect(registry.get(id)?.model).toBe('claude-fable-5-1')
+  })
+
+  it('a cut turn goes on its clock whatever the usage says', async () => {
+    const id = await stopped(CUT)
+    now += CUT_BACKOFF_MS[0]
+    await registry.resumer.tick()
+    expect(continues(id)).toHaveLength(1)
+  })
+})
+
+describe('his Stop is not taken for a death (R2-O3)', () => {
+  it('Stop, then the harness dies before any status: no cut is written and nothing resumes it', async () => {
+    const { id, emit } = await running()
+    emit({ type: 'status', status: 'running' })
+    await registry.interrupt(id)
+    dead.add(id)
+    registry.sweepLiveness(0, Date.now() + 1)
+    registry.sweepLiveness(0, Date.now() + 60_000)
+    expect(registry.get(id)?.failure?.kind).not.toBe('harness_crashed')
+    expect(registry.resumer.rowOf(id)).toBeUndefined()
+    now += CUT_BACKOFF_MS[2]
+    await registry.resumer.tick()
+    expect(continues(id)).toHaveLength(0)
+  })
+})
+
+describe('a message the thread\'s fence refuses changes nothing (R2-S6)', () => {
+  it('a refused provider change on a stopped fenced thread keeps its count and its stop', async () => {
+    const session = await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5' }, { linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread' } })
+    await registry.send(session.id, 'hello')
+    emits.get(session.id)!({ type: 'status', status: 'idle' })
+    await fail(session.id, LIMIT)
+    for (let n = 0; n < RESUME_CAP; n++) registry.resumer.take(session.id)
+    now += 1
+    await expect(registry.send(session.id, 'go on', { by: { kind: 'owner' }, provider: 'cursor' })).rejects.toThrow('not offered for Work')
+    expect(registry.resumer.made(session.id)).toBe(RESUME_CAP)
+    expect(registry.resumer.rowOf(session.id)?.halted).toBeFalsy()
+  })
+})
+
+describe('a try that failed keeps its own clock (R2-S8)', () => {
+  afterEach(() => failSends.clear())
+
+  it('a host that wakes two hours late, and a send the harness refuses: the next try still waits its full wait', async () => {
+    const id = await stopped(CUT)
+    failSends.add(id)
+    now += 2 * 60 * 60_000
+    await registry.resumer.tick()
+    await sleep(30)
+    expect(registry.resumer.made(id)).toBe(1)
+    // A minute on: the second try's ten minutes run from the failed try, not from the stop two hours ago.
+    now += 60_000
+    await registry.resumer.tick()
+    await sleep(30)
+    expect(registry.resumer.made(id)).toBe(1)
+    now += CUT_BACKOFF_MS[1]
+    failSends.clear()
+    await registry.resumer.tick()
+    await sleep(30)
+    expect(registry.resumer.made(id)).toBe(2)
+    expect(continues(id)).toHaveLength(1)
+  })
+
+  it('the 24-hour limit still runs from the first stop', async () => {
+    const id = await stopped(CUT)
+    failSends.add(id)
+    now += 23 * 60 * 60_000
+    await registry.resumer.tick()
+    await sleep(30)
+    now += 2 * 60 * 60_000
+    await registry.resumer.tick()
+    await sleep(30)
+    expect(notices(id).at(-1)).toBe(gaveUpWords('stale', 1))
+  })
+})
+
+describe('the give-up at the failure itself reaches a far owner (R3-S7)', () => {
+  it('a thread whose night is spent when it fails again is told to the listeners of an ended resume, watching too', async () => {
+    const ended: string[] = []
+    registry.onResumeEnded((id) => ended.push(id))
+    const id = await stopped(CUT, {}, 'watching')
+    for (let n = 0; n < RESUME_CAP; n++) registry.resumer.take(id)
+    now += 1
+    await fail(id, CUT, 'watching')
+    await sleep(20)
+    expect(registry.get(id)?.failure?.resume?.state).toBe('spent')
+    expect(ended).toContain(id)
+  })
+})
+
+describe('the give-up says what happened (R3-S8)', () => {
+  afterEach(() => failSends.clear())
+
+  it('a night spent on sends the harness refused never says it resumed', async () => {
+    const id = await stopped(CUT)
+    failSends.add(id)
+    for (const wait of [CUT_BACKOFF_MS[0], CUT_BACKOFF_MS[1], CUT_BACKOFF_MS[2]]) {
+      now += wait + 1
+      await registry.resumer.tick()
+      await sleep(30)
+    }
+    now += CUT_BACKOFF_MS[2] + 1
+    await registry.resumer.tick()
+    await sleep(30)
+    expect(registry.get(id)?.failure?.resume).toMatchObject({ made: RESUME_CAP, state: 'spent', why: 'cap', sent: 0 })
+    expect(notices(id).at(-1)).toBe('Tried 3 times in 12 hours, and none went in; waiting for you')
   })
 })

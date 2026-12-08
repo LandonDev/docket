@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useStore } from "zustand";
 import type { ThreadResource } from "@shared/contract-resources";
-import type { LookBuilt, LookPoint, ThreadLooks } from "@shared/looks";
+import type { Look, LookBuilt, LookPoint, ThreadLooks } from "@shared/looks";
 import { imageDataFor } from "../chrome/lightboxStore";
 import { registry } from "./connection";
 import { LOCAL_ENVIRONMENT_ID } from "./connection/registry";
+import type { ForwardHost } from "@server/shared/contract-ports";
 import { rowOpen } from "./devPorts";
+import { portForwardsStore, startPortForwards } from "./portForwards";
 import { macBridgeStore } from "./macBridge";
 import { isWebMode } from "./nativeWeb";
 import { afterOpen } from "./tcserver/openPhase";
@@ -91,9 +93,29 @@ export function useLooks(environmentId: string | null | undefined, sessionId: st
   return doc;
 }
 
-/** His pick ("Build this"): the host starts the implementation thread and answers it. */
-export async function buildLook(environmentId: string, sessionId: string, lookId: string, notes?: string): Promise<LookBuilt> {
-  return (await registry.linkOf(environmentId).request("looks.build", { sessionId, lookId, ...(notes ? { notes } : {}) })) as LookBuilt;
+/** Whether an address is on this computer's loopback, where a look's endpoint must vouch for it; any other opens as written. */
+export function onLoopback(url: string): boolean {
+  try {
+    return LOOPBACK.has(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a look's address is live at its own thread's endpoint now, as main reads the endpoints for a ticket
+ * (`look-live:reachable`): Open live asks before it opens, so a server that stopped since the ledger last said opens
+ * nothing. True where the window has no way to ask (the web window holds the press anyway).
+ */
+export async function lookReachable(url: string, sessionId: string): Promise<boolean> {
+  const bridge = typeof window === "undefined" ? undefined : window.tcLook;
+  if (!bridge?.reachable) return true;
+  return bridge.reachable(url, sessionId).catch(() => false);
+}
+
+/** His pick ("Build this") of the picture he sees (`rev`): the host starts the implementation thread and answers it. */
+export async function buildLook(environmentId: string, sessionId: string, look: Pick<Look, "id" | "rev">, notes?: string): Promise<LookBuilt> {
+  return (await registry.linkOf(environmentId).request("looks.build", { sessionId, lookId: look.id, ...(look.rev ? { rev: look.rev } : {}), ...(notes ? { notes } : {}) })) as LookBuilt;
 }
 
 /** He writes a note on a look, or on a point of it: kept with the look at once, sent with `sendLookNotes`. */
@@ -101,7 +123,7 @@ export async function noteLook(
   environmentId: string,
   sessionId: string,
   lookId: string,
-  note: { text: string; point?: LookPoint; size?: string; theme?: string },
+  note: { text: string; point?: LookPoint; rev?: string; size?: string; theme?: string },
 ): Promise<void> {
   put(environmentId, (await registry.linkOf(environmentId).request("looks.note", { sessionId, lookId, ...note })) as ThreadLooks);
 }
@@ -255,17 +277,27 @@ export function useLookImage(environmentId: string, path: string | undefined, fi
 // ── a look running live ───────────────────────────────────────────────
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"]);
+const NO_ROWS: readonly ThreadResource[] = [];
 
 /**
  * Where a look's live address opens in this window's browser, or null when
- * it cannot (its port is not forwarded here: the server stopped, or this
- * computer does not carry it). An address on the thread's host's loopback
- * opens as it is on that host's own window, whether its server is up or
- * not (no ledger says a local server stopped), and through the Mac's forward of that port from another
- * (lib/devPorts.ts `rowOpen`: the same number, or the next free one), found
- * by the host's live `port` row for it. Any other address opens as written.
+ * it cannot. An address on its host's loopback opens only while that host
+ * holds a live `port` row at its number filed under the look's own thread:
+ * as written on that host's own window, and through the Mac's forward of
+ * that port from another (lib/devPorts.ts `rowOpen`: the same number, or the
+ * next free one). A server that stopped, a port filed under another thread
+ * and one not forwarded here open nothing. Any other address opens as
+ * written.
  */
-export function lookOpenUrl(url: string, environmentId: string, rows: readonly ThreadResource[], localId: string | null): string | null {
+export function lookOpenUrl(
+  url: string,
+  environmentId: string,
+  rows: readonly ThreadResource[],
+  localId: string | null,
+  threadId: string,
+  /** This Mac's forwards as they stand now (lib/portForwards.ts); absent where the window has none to read. */
+  forwarding?: readonly ForwardHost[],
+): string | null {
   let at: URL;
   try {
     at = new URL(url);
@@ -274,10 +306,18 @@ export function lookOpenUrl(url: string, environmentId: string, rows: readonly T
   }
   if (at.protocol !== "http:" && at.protocol !== "https:") return null;
   if (!LOOPBACK.has(at.hostname)) return at.href;
-  if (environmentId === LOCAL_ENVIRONMENT_ID || environmentId === localId) return at.href;
   const number = at.port || (at.protocol === "https:" ? "443" : "80");
-  const row = rows.find((r) => r.kind === "port" && !r.removedAt && r.identifier === number && r.environmentId === environmentId);
-  const open = row ? rowOpen(row, localId) : null;
+  const own = environmentId === LOCAL_ENVIRONMENT_ID || environmentId === localId;
+  // The look's own thread's server, live on its host: the endpoint the fence would grant, and no other.
+  const row = rows.find((r) => r.kind === "port" && !r.removedAt && r.identifier === number && r.sessionId === threadId && (own || r.environmentId === environmentId));
+  if (!row) return null;
+  if (own) return at.href;
+  // From another host, the forward this Mac holds now: a row keeps the number it last heard, and a link that dropped
+  // took the forward down before the host could say so.
+  const host = forwarding?.find((h) => h.environmentId === environmentId);
+  const held = host?.connected && host.enabled ? host.forwards.find((f) => f.port === Number(number) && f.macPort !== null && !f.error) : undefined;
+  if (forwarding && !held) return null;
+  const open = held ? { url: `http://localhost:${held.macPort}` } : rowOpen(row, localId);
   if (!open) return null;
   // The forward carries the connection as it is: the address keeps its own scheme, and takes this computer's name and port.
   const here = new URL(open.url);
@@ -287,8 +327,12 @@ export function lookOpenUrl(url: string, environmentId: string, rows: readonly T
 }
 
 /** `lookOpenUrl` for a look on screen, following the hosts' port rows: a string, so a push that moves nothing redraws nothing. */
-export function useLookOpenUrl(url: string | undefined, environmentId: string): string | null {
+export function useLookOpenUrl(url: string | undefined, environmentId: string, threadId: string): string | null {
   useEffect(() => startThreadResources(), []);
+  useEffect(() => startPortForwards(), []);
   const localId = useStore(macBridgeStore, (s) => s.localId);
-  return useStore(threadResourcesStore, (s) => (url && !isWebMode() ? lookOpenUrl(url, environmentId, Object.values(s.bySession).flat(), localId) : null));
+  // The forwards as they stand, once this Mac's server has said them (an older one says none: the rows stand in).
+  const hosts = useStore(portForwardsStore, (s) => s.hosts);
+  const forwarding = hosts.length ? hosts : undefined;
+  return useStore(threadResourcesStore, (s) => (url && !isWebMode() ? lookOpenUrl(url, environmentId, s.bySession[threadId] ?? NO_ROWS, localId, threadId, forwarding) : null));
 }

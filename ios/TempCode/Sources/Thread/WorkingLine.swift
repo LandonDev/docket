@@ -92,7 +92,8 @@ struct TurnLineRow: View {
                         .frame(width: TranscriptMetrics.glyphSlot)
                         .iconSwapTransition()
                 }
-                MorphText(key: look.key, value: LineWords(look: look)) { words in
+                // At an accessibility size the line wraps whole: the command's name is the part that matters.
+                MorphText(key: look.key, value: LineWords(look: look), lines: typeSize.isAccessibilitySize ? nil : 1) { words in
                     words.view
                 }
                 .padding(.leading, look.saying ? TranscriptMetrics.glyphSlot + TranscriptMetrics.glyphGap : 0)
@@ -101,7 +102,7 @@ struct TurnLineRow: View {
             // line says it (`RunWords.lineFact`), amber only once it has gone quiet.
             if look.saying, let busy, busy.item != nil {
                 Tick(every: MasterLayout.tick) { tick in
-                    if let fact = RunWords.lineFact(busy, now: Int(tick.timeIntervalSince1970 * 1000)) {
+                    if let fact = RunWords.lineFact(busy, now: Int(tick.timeIntervalSince1970 * 1000), heard: client.status.transport == .open) {
                         Text(fact.text)
                             .transcriptType(TranscriptType.line)
                             .foregroundStyle(fact.warn ? Tint.warningText : Ink.muted)
@@ -421,7 +422,7 @@ private struct WatchingLine: View {
             let nowMs = Int(tick.timeIntervalSince1970 * 1_000)
             let aged = ticking && busy.since != nil
             let age = busy.since.map { RunWords.lineAge(ms: max(0, nowMs - $0)) }
-            let fact = aged ? RunWords.lineFact(busy.busy, now: nowMs) : nil
+            let fact = aged ? RunWords.lineFact(busy.busy, now: nowMs, heard: client.status.transport == .open) : nil
             let comma = aged ? "," : ""
             VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {

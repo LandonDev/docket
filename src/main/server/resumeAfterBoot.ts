@@ -55,7 +55,7 @@ export interface BootResumeNotice {
 export interface BootResumerDeps {
   store: Pick<Store, 'listResumeAfterBoot' | 'clearResumeAfterBoot' | 'getSession'>
   registry: Pick<SessionRegistry, 'resumeStopped' | 'resumePending'> &
-    Partial<Pick<SessionRegistry, 'bootResumeRoom' | 'queueResume' | 'limitOwned'>>
+    Partial<Pick<SessionRegistry, 'bootResumeRoom' | 'queueResume' | 'limitOwned' | 'restartRefusal' | 'deferToOwedStart'>>
   /** How many harnesses boot at once. */
   width?: number
   /** The pause a worker takes between two of its threads. */
@@ -162,6 +162,12 @@ export class BootResumer {
     const worker = async (): Promise<void> => {
       while (this.next < queue.length) {
         const item = queue[this.next++]!
+        // The scheduler owes this thread its start (a boot nudge queued before this restart): its record is in charge,
+        // with the restart time it keeps, free slots or not.
+        if (registry.deferToOwedStart?.(item.id)) {
+          result.queued.push(item.id)
+          continue
+        }
         // A thread that had already failed on a usage limit or a cut turn is the limit resumer's (limitResume.ts):
         // its cap and its clock decide, and that one nudge is all it gets. It waits on `resumePending` until this
         // resumer has passed the thread over, so the two never race.
@@ -174,7 +180,10 @@ export class BootResumer {
         // A slot under the cap, not counting the threads still waiting here
         // (their rows say running with no harness behind them yet).
         const room = registry.bootResumeRoom?.([item.id, ...queue.slice(this.next).map((q) => q.id)]) ?? Number.POSITIVE_INFINITY
-        if (room <= 0 && registry.queueResume) {
+        // A thread of a tree he paused is owed as the boot resume it is: queued with its nudge and its record kept,
+        // across any number of restarts, until his Resume of the tree.
+        const held = (registry.restartRefusal?.(item.id) ?? null) !== null
+        if ((room <= 0 || held) && registry.queueResume) {
           registry.queueResume(item.id, item.restartedAt)
           result.queued.push(item.id)
           continue

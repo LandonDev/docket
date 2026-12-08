@@ -42,9 +42,9 @@ const row = (digest: BoardDigest, group: "needs" | "working" | "landed" = "needs
 afterEach(cleanup);
 
 describe("a prototype's row on the master board", () => {
-  it("showing looks: the line says how many, and the newest round's pictures sit under it", () => {
+  it("showing looks: the line asks for a pick and says the look the strip leaves out, and the newest round's pictures sit under it", () => {
     const container = row({ looks });
-    expect(container.querySelector("[data-row-status]")!.textContent).toBe("Showing you 5 looks");
+    expect(container.querySelector("[data-row-status]")!.textContent).toBe("Pick a look, 1 more in the thread");
     const strip = container.querySelector("[data-look-strip]")!;
     expect(strip.children).toHaveLength(4);
     expect([...strip.querySelectorAll("img")].map((img) => [img.getAttribute("alt"), img.getAttribute("src")])).toEqual([

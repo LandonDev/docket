@@ -10,9 +10,12 @@
 
 /** The message that goes: its thread, its row in that thread's log when the window knows it, its words and who wrote it
  *  there (absent: not recorded, a row from before rows said). `whole`: the words are a whole reply of several rows (a closing line's), `seq` its last: they go as given. */
-export type ForwardSource = { sessionId: string; seq?: number; text: string; wrote?: "person" | "thread"; whole?: boolean };
+export type ForwardSource = { sessionId: string; seq?: number; text: string; wrote?: "person" | "thread"; whole?: boolean; files?: string[]; forward?: boolean };
 
-export type SendToThreadAsk = { kind: "send" | "report"; source: ForwardSource } | { kind: "target" };
+/** A send that failed, opened again where it was: the thread he picked and the line he wrote. */
+export type SendAgain = { targetId: string; words: string };
+
+export type SendToThreadAsk = { kind: "send" | "report"; source: ForwardSource; again?: SendAgain } | { kind: "target" };
 
 type Listener = (ask: SendToThreadAsk) => void;
 const listeners = new Set<Listener>();

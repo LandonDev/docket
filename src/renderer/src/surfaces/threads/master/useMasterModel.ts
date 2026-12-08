@@ -15,12 +15,12 @@ import {
 } from "@server/shared/contract-batch";
 import type { BatchEta } from "@server/shared/contract-eta";
 import { BOARD_GROUPS, boardGroupOf, waitOf, type BoardGroupId } from "./boardModel";
-import { batchThreadId, remoteArchivePlan, type ArchiveWhich, type BatchDone } from "./boardActions";
-import { AgentSummaries } from "./agentSummary";
+import { archiveToasts, batchThreadId, names, type ArchiveWhich, type HostIdOf } from "./boardActions";
+import { loadToast } from "../../../components/ui/toaster";
+import { AgentSummaries, subtreeOf } from "./agentSummary";
 import { registry } from "../../../lib/connection";
 import { useEnvironmentStatuses } from "../../../lib/connection/status";
 import { degradedNow } from "../../../lib/connection/degraded";
-import * as commands from "../../../lib/tcserver/commands";
 import { failureReason } from "../../../lib/threadActionFailure";
 import type { SessionBatchResult } from "@server/shared/contract";
 import type { EnvironmentStatus } from "../../../lib/connection/types";
@@ -286,52 +286,45 @@ export async function stopBatchStep(environmentId: string, masterId: string, ste
   if (answer?.stopped === false) throw new Error("The step could not be stopped");
 }
 
-/** Archive the batch's done children, or every one (the title bar's
- *  menu): `batch.archive` on the master's host, then each other host's own
- *  `session.batch` for the rows of that host the answer left out
- *  (`remoteArchivePlan`). A host that fails leaves the others to finish;
- *  the first failure is thrown once all have answered. */
+/** Archive the batch's done children, or every one (the title bar's menu): one `batch.archive` on the master's host,
+ *  which archives its own children and, each on its host, the far ones (Archive done's only while still at rest
+ *  there). What it only took out of the batch, or left at work, is said in a toast; a thread it could not archive is
+ *  named with why, thrown. No second pass from this window: an archive here would skip the host's at-rest check. */
 export async function archiveBatch(
   master: Pick<SessionMeta, "id" | "environmentId">,
   rows: readonly MasterRowModel[],
   which: ArchiveWhich,
   removeResources: boolean,
-  batch?: BatchDone | null,
+  hostIdOf?: HostIdOf,
 ): Promise<void> {
   const link = registry.link(master.environmentId);
   if (!link) throw new Error("The master's host is not connected");
   const result = await link.request<SessionBatchResult | null>("batch.archive", { masterId: master.id, which, removeResources });
-  const plan = remoteArchivePlan(rows, master, which, result?.succeeded ?? [], batch);
-  const outcomes = await Promise.allSettled(
-    plan.map(async ({ environmentId, stop, archive }) => {
-      if (stop.length) await commands.sessionBatch(environmentId, "stop", stop);
-      return commands.sessionBatch(environmentId, "archive", archive, { cleanup: removeResources });
-    }),
-  );
-  const rejected = outcomes.find((o): o is PromiseRejectedResult => o.status === "rejected");
-  if (rejected) throw rejected.reason;
-  // A thread the hosts answered for but could not archive is named, with why.
-  const failed = [...(result?.failed ?? []), ...outcomes.flatMap((o) => (o.status === "fulfilled" ? (o.value?.failed ?? []) : []))];
-  if (failed.length) {
-    const titleOf = (id: string) => rows.find((r) => r.meta.id === id || `${r.meta.environmentId}:${r.meta.id}` === id)?.title || id;
-    throw new Error(failed.map((f) => `${titleOf(f.sessionId)}: ${failureReason(new Error(f.error))}`).join("\n"));
-  }
+  const titleOf = (id: string) => rows.find((r) => batchThreadId(r.meta, master, hostIdOf) === id || `${r.meta.environmentId}:${r.meta.id}` === id)?.title || id;
+  const said = archiveToasts(result, titleOf);
+  if (said.length) void loadToast().then((toast) => said.forEach((w) => toast.message(w.title, { description: w.description })));
+  const failed = result?.failed ?? [];
+  if (failed.length) throw new Error(failed.map((f) => `${titleOf(f.sessionId)}: ${failureReason(new Error(f.error))}`).join("\n"));
 }
 
 /** Existing root threads of the project, on any host, join the batch
  *  ("Add existing thread…"): one `batch.adopt` on the master's host, a
  *  thread of another host named in the cross-host id form. The server's
  *  refusals come back as one error naming each. */
-export async function adoptThreads(master: Pick<SessionMeta, "id" | "environmentId">, threads: readonly Pick<SessionMeta, "id" | "environmentId" | "title">[]): Promise<void> {
+export async function adoptThreads(
+  master: Pick<SessionMeta, "id" | "environmentId">,
+  threads: readonly Pick<SessionMeta, "id" | "environmentId" | "title">[],
+  hostIdOf: HostIdOf = (slot) => sessionStore.hostIdOf(slot),
+): Promise<void> {
   const link = registry.link(master.environmentId);
   if (!link) throw new Error("The master's host is not connected");
   const result = await link.request<{ refused?: { sessionId: string; why: string }[] } | null>("batch.adopt", {
     masterId: master.id,
-    sessionIds: threads.map((t) => batchThreadId(t, master)),
+    sessionIds: threads.map((t) => batchThreadId(t, master, hostIdOf)),
   });
   const refused = result?.refused ?? [];
   if (refused.length) {
-    const titleOf = (id: string) => threads.find((t) => batchThreadId(t, master) === id)?.title || id;
+    const titleOf = (id: string) => threads.find((t) => batchThreadId(t, master, hostIdOf) === id)?.title || id;
     throw new Error(refused.map((r) => `${titleOf(r.sessionId)}: ${r.why}`).join("\n"));
   }
 }
@@ -957,6 +950,10 @@ export type LayoutFacts = {
   digestOf?: (id: string) => Pick<BoardDigest, "wait" | "since" | "looks" | "eta"> | undefined;
   /** The child the batch names as blocking its end. */
   blocked?: BatchState["blocked"];
+  /** A window's slot as its host's own id, which the batch names a far child by (R1-S6). */
+  hostIdOf?: HostIdOf;
+  /** Whether a live subagent under the row waits on him (R1-O6). */
+  asks?: (id: string) => boolean;
 };
 
 const NO_FACTS: LayoutFacts = {};
@@ -1006,8 +1003,8 @@ export function boardLayout(
     const digest = facts.digestOf?.(row.meta.id);
     const wait = waitOf(row.meta, digest?.wait, down.has(row.meta.id));
     // The batch's blocker by its id here or as `<env>:<session>`; a host out of reach is a wait, never his to fix.
-    const blocks = !!blocked && blocked.why !== "unreachable" && (blocked.sessionId === row.meta.id || blocked.sessionId === `${row.meta.environmentId}:${row.meta.id}`);
-    const group = boardGroupOf(row.meta, { wait: wait?.kind ?? null, blocked: blocks, showing: !!digest?.looks?.showing });
+    const blocks = !!blocked && blocked.why !== "unreachable" && names(blocked.sessionId, row.meta, facts.hostIdOf);
+    const group = boardGroupOf(row.meta, { wait: wait?.kind ?? null, blocked: blocks, showing: !!digest?.looks?.showing, asks: !!facts.asks?.(row.meta.id) });
     const ref: BoardRowRef = {
       key: row.key,
       id: row.meta.id,
@@ -1061,7 +1058,10 @@ export function useBoardLayout(
     },
     [digests],
   );
-  const facts = useMemo<LayoutFacts>(() => ({ digestOf: digests ? (id) => digests.get(id) : undefined, blocked }), [digests, blocked]);
+  const facts = useMemo<LayoutFacts>(
+    () => ({ digestOf: digests ? (id) => digests.get(id) : undefined, blocked, hostIdOf: (slot) => sessionStore.hostIdOf(slot), asks: agentAsks }),
+    [digests, blocked],
+  );
   // A child the store held and no longer does was removed by its host: the
   // batch's list, answered before that, must not stand it back up.
   const gone = useRef<{ held: Set<string>; removed: Set<string> }>({ held: new Set(), removed: new Set() });
@@ -1097,6 +1097,11 @@ export function rowModels(layout: BoardLayout): MasterRowModel[] {
     out.push({ key: ref.key, meta, plan, title: plan?.title || meta.title });
   }
   return out;
+}
+
+/** Whether a live subagent under a row waits on him: read with the layout, which every meta change already reads. */
+function agentAsks(id: string): boolean {
+  return subtreeOf({ get: sessionStore.childrenOf }, id).some((m) => m.status === "waiting");
 }
 
 /** The rows' subagents: only changed subtrees are rebuilt; a new layout

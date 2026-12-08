@@ -518,6 +518,30 @@ it('a command its timeout moved to the background leaves its row when it ends la
   expect(taskRows()).toEqual([{ type: 'background-task', taskId: 't', description: 'Run the whole suite', status: 'completed', ranMs: 900_000 }])
 })
 
+it('a command the Bash time limit moves is listed from the move, with its start and its call, and wakes the thread at its end', () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(2_000_000)
+  startTurn()
+  handleMessage(ctx, state, startedBy('t', 'call-1', 'Run the whole suite'))
+  expect(itemLists().at(-1) ?? []).toEqual([])
+  // Ten minutes on, the CLI moves it: from here it is a background task, begun when its call did.
+  vi.setSystemTime(2_000_000 + 600_000)
+  handleMessage(ctx, state, msg({ type: 'system', subtype: 'task_updated', task_id: 't', patch: { is_backgrounded: true } }))
+  expect(itemLists().at(-1)).toEqual([{ id: 't', label: 'Run the whole suite', kind: 'shell', startedAt: 2_000_000, callId: 'call-1' }])
+  // The receipt, then the turn ends: the thread waits on it.
+  handleMessage(ctx, state, toolResult('call-1', 'Command running in background with ID: t. Output is being written to: /tmp/claude-999/x/tasks/t.output'))
+  handleMessage(ctx, state, result())
+  expect(statuses()).toEqual(['watching'])
+  // A level that follows keeps it listed.
+  handleMessage(ctx, state, level([{ task_id: 't', description: 'Run the whole suite' }]))
+  expect(taskLists().at(-1)).toEqual(['Run the whole suite'])
+  // Its end is a row of its own and the list empties.
+  vi.setSystemTime(2_000_000 + 1_800_000)
+  handleMessage(ctx, state, notification('t', 'completed'))
+  expect(taskRows()).toEqual([{ type: 'background-task', taskId: 't', description: 'Run the whole suite', status: 'completed', ranMs: 1_800_000 }])
+  expect(taskLists().at(-1)).toEqual([])
+})
+
 it("a task the CLI marks ended before it says so keeps its name and its time for its row", () => {
   vi.useFakeTimers()
   vi.setSystemTime(2_000_000)

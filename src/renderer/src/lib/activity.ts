@@ -1,14 +1,15 @@
-import { useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { unwrapBashCommand } from "@server/shared/bashMarks";
 import type { BackgroundTaskKind, EndedTask, RunLife } from "@server/shared/events";
 import type { MacBridgeRequest } from "@server/shared/contract-macbridge";
+import type { TaskLog } from "@server/shared/contract";
 import { STALE_WATCH_MS, isStaleWatch } from "@server/shared/watch";
 import { COMPUTER_TIER_WORDS } from "@server/shared/statusWords";
 import { FRESH_MS, endedWords, lifeWords } from "@server/shared/runWords";
 import { stopComputer, useComputerEntries, type ComputerEntry } from "./computerSessions";
 import { stopLiveServer, useLiveDevServers, type LiveServer } from "./devServers";
 import { stopMacBridgeAll, useMacBridgeRunning } from "./macBridge";
-import { killBackground, stopTask } from "./tcserver/commands";
+import { killBackground, stopTask, taskLog } from "./tcserver/commands";
 import { watchSection, type Section } from "./rightPanel";
 import { useSessionMeta } from "./tcserver/store";
 import { useSessionTree } from "./tcserver/metaSelect";
@@ -284,11 +285,112 @@ export function rowFact(row: ActivityRow, now: number): RowFact | null {
 /** Which of a row's sources a console reads: the index the reader chose, else the one the host says to open first
  *  (the log its command names, where the output is; its own output while that log is not there or is another
  *  run's); the last source is the item's own output, which the host reads with no index. */
-export function sourceOf(row: ActivityRow, chosen: number | undefined): { index: number; own: boolean } {
+export function sourceOf(row: Pick<ActivityRow, "sources" | "opens">, chosen: number | undefined): { index: number; own: boolean } {
   const count = row.sources?.length ?? 1;
   const first = row.opens !== undefined && row.opens < count ? row.opens : 0;
   const index = chosen !== undefined && chosen < count ? chosen : first;
   return { index, own: index === count - 1 };
+}
+
+/** How long after a read of a log that fell to "Output" it is tried again, while "Output" stands in for it. */
+export const FELL_RETRY_MS = 5_000;
+
+type ReadLog = (sessionId: string, taskId: string, from?: number, source?: number) => Promise<TaskLog>;
+
+/** The retry read in flight, by reader, then by thread, item and source: kept outside any one effect, so a pane hidden
+ *  and shown again waits on the read it started rather than sending another. True when the log read as the run's. */
+const retrying = new WeakMap<ReadLog, Map<string, Promise<boolean>>>();
+
+/**
+ * A log a console meant to read, which the host answered with the item's own output in place of (the log is being
+ * written over, or refused for a moment): "Output" stands in for it (`standIn`), the place meant kept apart and never
+ * moved, until the host's word on what opens first moves (`opens`: the log is back, or gone for good), `clear` (his
+ * press on a place), or a read of the log succeeds again, when the log meant opens once more. While it stands in and is
+ * on screen (`active`), the log is read again every FELL_RETRY_MS, one read at a time per item and source: the next
+ * waits for the last to answer, so a slow link never stacks them. Activity's console and the narrow one under the
+ * working line share it, so both come back to the log the same way.
+ */
+export function useLogFallback({
+  sessionId,
+  taskId,
+  item,
+  opens,
+  index,
+  active,
+  read = taskLog,
+}: {
+  sessionId: string;
+  taskId: string | undefined;
+  /** The item the console shows (its call, else its task): a fallback is kept per item. */
+  item: string | null;
+  /** The host's word on what opens first. */
+  opens: number | null;
+  /** The log meant, by its index; undefined when the place meant is the item's own output. */
+  index: number | undefined;
+  active: boolean;
+  read?: ReadLog;
+}): { standIn: boolean; fall: () => void; clear: () => void } {
+  const [fell, setFell] = useState<Record<string, { opens: number | null; index: number }>>({});
+  const at = item ? fell[item] : undefined;
+  // The host's word moved: the fallback is spent, whatever it says next.
+  if (item && at !== undefined && at.opens !== opens) setFell((prev) => without(prev, item));
+  const standIn = !!item && index !== undefined && at?.opens === opens && at.index === index;
+  const retryItem = standIn ? item : null;
+  useEffect(() => {
+    if (!retryItem || !taskId || index === undefined || !active) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const key = `${sessionId}\n${taskId}\n${index}`;
+    const pending = retrying.get(read) ?? new Map<string, Promise<boolean>>();
+    retrying.set(read, pending);
+    const again = (): void => {
+      if (alive) timer = setTimeout(retry, FELL_RETRY_MS);
+    };
+    // The first read that is the run's again spends the fallback, and the log opens in a console of its own.
+    const heard = (back: Promise<boolean>): void => {
+      void back.then((good) => {
+        if (!alive) return;
+        if (!good) return again();
+        setFell((prev) => (prev[retryItem]?.opens === opens && prev[retryItem]?.index === index ? without(prev, retryItem) : prev));
+      });
+    };
+    const retry = (): void => {
+      timer = null;
+      const back = read(sessionId, taskId, undefined, index).then(
+        (log) => !log.own && log.source !== "none",
+        () => false,
+      );
+      pending.set(key, back);
+      void back.then(() => {
+        if (pending.get(key) === back) pending.delete(key);
+      });
+      heard(back);
+    };
+    const inFlight = pending.get(key);
+    if (inFlight) heard(inFlight);
+    else again();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [retryItem, taskId, index, opens, active, sessionId, read]);
+  return {
+    standIn,
+    fall: () => {
+      if (!item || index === undefined) return;
+      setFell((prev) => (prev[item]?.opens === opens && prev[item]?.index === index ? prev : { ...prev, [item]: { opens, index } }));
+    },
+    clear: () => {
+      if (item) setFell((prev) => (prev[item] === undefined ? prev : without(prev, item)));
+    },
+  };
+}
+
+/** A map with one key gone. */
+function without<T>(map: Record<string, T>, key: string): Record<string, T> {
+  const next = { ...map };
+  delete next[key];
+  return next;
 }
 
 /** A row whose work may be stuck: it has gone quiet past what is normal for it, or never started (the host's `life`).

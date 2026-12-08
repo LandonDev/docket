@@ -34,3 +34,8 @@ export function steerFailureWords(error: unknown, live: boolean): string {
   if (/not running|no live harness|no (active |running )?turn|already (ended|finished|stopped)|has ended|unknown (session|thread)|no such (session|thread)|not found/i.test(raw)) return live ? `${verb}. It has already finished.` : `${verb}. This agent is gone.`;
   return `${verb}. Try again.`;
 }
+
+/** Where a message the host queued waits: a paused thread's until he continues it, a busy one's until its turn ends. */
+export function queuedWords(meta: { status: string }): string {
+  return meta.status === "paused" ? "Queued until it continues" : "Queued for its next turn";
+}

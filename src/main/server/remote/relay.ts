@@ -193,6 +193,9 @@ export class HostRelay {
     row.power = p.power
     if (saver) row.saver = true
     else delete row.saver
+    // What it takes, as it says now: absent from an older host (or one put back to an older build), which reads as old.
+    if (p.features) row.features = p.features
+    else delete row.features
     row.lastSeenAt = this.now()
     this.persistLater()
     if (changed) {
@@ -223,7 +226,9 @@ export class HostRelay {
       power: info?.presence?.power ?? 'awake',
       ...(info?.presence?.saver ? { saver: true } : {}),
       lastSeenAt: now,
-      build: info?.build ?? prior?.build ?? null
+      build: info?.build ?? prior?.build ?? null,
+      // What it takes, as its register said; an older host says nothing and reads as old.
+      ...(info?.presence?.features ? { features: info.presence.features } : {})
     }
     const changed = !prior || prior.link !== 'up' || prior.screen !== row.screen || prior.power !== row.power || prior.saver !== row.saver || prior.name !== row.name
     this.place(envId, row)
@@ -329,6 +334,9 @@ export class HostRelay {
       caps: principal.caps,
       key: { id: principal.keyId, name: principal.name },
       ...(row?.build ? { build: row.build } : {}),
+      // The far host swallows its own hello (relayServe.ts SWALLOW_HELLO): what it takes is what its presence said,
+      // left out when it said nothing, so a client reads an older host as old.
+      ...(row?.features ? { features: row.features } : {}),
       via: this.deps.environmentId,
       ...(row ? { presence: row } : {})
     })

@@ -277,9 +277,45 @@ private func lookup(_ ref: ThreadRef) -> SessionMeta? {
         #expect(ForwardSend.failureWords("boom") == "Couldn't send. Try again.")
     }
 
+    @Test func `a send whose answer never came says it could not confirm, and points to the thread`() {
+        #expect(ForwardSend.unconfirmedWords(title: "old master", report: false) == "Couldn't confirm the send to old master. Open it to check.")
+        #expect(ForwardSend.unconfirmedWords(title: "", report: true) == "Couldn't confirm the report to Untitled. Open it to check.")
+        // Only a request that may have left reads as unconfirmed; one refused, or never sent, is a known failure.
+        #expect(TransportError.closed(CloseReason(kind: .network, message: "the socket dropped")).mayHaveReached)
+        #expect(TransportError.cancelled.mayHaveReached)
+        #expect(TransportError.decoding(method: "session.forward", detail: "x").mayHaveReached)
+        #expect(!TransportError.notConnected.mayHaveReached)
+        #expect(!TransportError.server(method: "session.forward", message: "unknown session: s1").mayHaveReached)
+    }
+
+    @Test func `a send to A whose answer is lost speaks of A, whatever was picked while it was out`() {
+        let a = ThreadRef(environmentId: "box", sessionId: "a")
+        var press: ForwardPress? = ForwardPress(target: a, title: "Thread A", words: "look at this", report: false)
+        // While it is out the sheet may not go Back, pick B or change the line.
+        #expect(!ForwardPress.free(press))
+        #expect(press?.state == .pending)
+        #expect(press?.warning == nil)
+        press?.lost()
+        // The warning and Open are A's, with the words it went with.
+        #expect(press?.target == a)
+        #expect(press?.words == "look at this")
+        #expect(press?.warning == "Couldn't confirm the send to Thread A. Open it to check.")
+        #expect(!ForwardPress.free(press))
+        // A refusal frees the press: the sheet may change its target again.
+        press = nil
+        #expect(ForwardPress.free(press))
+    }
+
     @Test func `the toast's words: sent, reported, or held by a paused thread`() {
         #expect(ForwardSend.sentWords(.sent, title: "old master", report: false) == "Sent to old master")
         #expect(ForwardSend.sentWords(.steered, title: "old master", report: true) == "Reported to old master")
-        #expect(ForwardSend.sentWords(.queued, title: "old master", report: true) == "old master: Queued until it continues")
+        #expect(ForwardSend.sentWords(.queued, title: "old master", report: true, paused: true) == "old master: Queued until it continues")
+        #expect(ForwardSend.sentWords(.queued, title: "old master", report: false) == "old master: Queued for its next turn")
+    }
+
+    @Test func aQuotedMastersOrderIsReadBackAsItWasSealed() {
+        let order = "<master-message from=\"Docket master\">\nland now\n</master-message>"
+        let text = "<forwarded-message from=\"Batch\" wrote=\"thread\">\n&lt;master-message from=\"Docket master\">\nland now\n&lt;/master-message>\n</forwarded-message>\nnotes"
+        #expect(ForwardText.parse(text)?.quote == order)
     }
 }

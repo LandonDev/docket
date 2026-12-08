@@ -15,8 +15,8 @@ private func doc(_ looks: [Look], picks: [LookPick] = [], notes: [LookNote]? = n
     ThreadLooks(sessionId: id, looks: looks, picks: picks, notes: notes)
 }
 
-private func pick(_ lookId: String, _ threadId: String = "t", at: Int = 1) -> LookPick {
-    LookPick(lookId: lookId, threadId: threadId, at: at)
+private func pick(_ lookId: String, _ threadId: String = "t", at: Int = 1, rev: String? = nil) -> LookPick {
+    LookPick(lookId: lookId, threadId: threadId, at: at, rev: rev)
 }
 
 private func note(_ id: String, _ lookId: String, point: LookPoint? = nil, size: String? = nil, theme: String? = nil, sentAt: Int? = nil) -> LookNote {
@@ -58,12 +58,29 @@ private let two = one + [look("d", 2), look("e", 2)]
         #expect(LookRules.letterOf(two, "gone") == "")
     }
 
+    @Test func `a look pinned again while he confirmed builds nothing and says so; the picture he saw, or a host with no revisions, goes ahead`() {
+        let again = Look(id: "b", round: 1, title: "Phone first", note: "n", picture: nil, thumb: nil, width: nil, height: nil, url: nil, branch: nil, rev: "r2", at: 2)
+        #expect(LookRules.changed(seen: "r1", again) == "\u{201C}Phone first\u{201D} was pinned again since you saw it. Look at it again, then pick it.")
+        #expect(LookRules.changed(seen: "r2", again) == nil)
+        let older = Look(id: "b", round: 1, title: "Phone first", note: "n", picture: nil, thumb: nil, width: nil, height: nil, url: nil, branch: nil, rev: nil, at: 2)
+        #expect(LookRules.changed(seen: nil, older) == nil)
+    }
+
     @Test func `his pick of a look, and what its one button does`() {
         let picked = doc(one, picks: [pick("b", "build-b")])
-        #expect(LookRules.pickOf(picked, "b") == pick("b", "build-b"))
-        #expect(LookRules.pickOf(picked, "a") == nil)
-        #expect(LookRules.press(picked, one[0]) == .build)
-        #expect(LookRules.press(picked, one[1]) == .open(threadId: "build-b"))
+        #expect(LookRules.pickOf(picked, one[1]) == pick("b", "build-b"))
+        #expect(LookRules.pickOf(picked, one[0]) == nil)
+        // A pick is of one picture: the look pinned again is not picked, and the newest pick of a picture wins.
+        let first = Look(id: "b", round: 1, title: "Look b", note: "n", picture: nil, thumb: nil, width: nil, height: nil, url: nil, branch: nil, rev: "r1", at: 1)
+        let again = Look(id: "b", round: 1, title: "Look b", note: "n", picture: nil, thumb: nil, width: nil, height: nil, url: nil, branch: nil, rev: "r2", at: 2)
+        let both = doc([first], picks: [pick("b", "old", rev: "r1"), pick("b", "archived-then-again", at: 3, rev: "r1")])
+        #expect(LookRules.pickOf(both, first)?.threadId == "archived-then-again")
+        #expect(LookRules.pickOf(both, again) == nil)
+        #expect(LookRules.press(both, again, standing: { _ in true }) == .build)
+        #expect(LookRules.press(picked, one[0], standing: { _ in true }) == .build)
+        #expect(LookRules.press(picked, one[1], standing: { _ in true }) == .open(threadId: "build-b"))
+        // The build archived or deleted since: Build this again, never a link to a thread that is gone.
+        #expect(LookRules.press(picked, one[1], standing: { $0 != "build-b" }) == .build)
         #expect(LookRules.Press.build.title == "Build this")
         #expect(LookRules.Press.open(threadId: "t").title == "Open build")
         #expect(LookRules.buildQuestion(Look(id: "x", round: 1, title: "Two modes", note: "", picture: nil, thumb: nil, width: nil, height: nil, url: nil, branch: nil, at: 1)) == "Build \u{201C}Two modes\u{201D}?")

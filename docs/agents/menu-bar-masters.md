@@ -62,14 +62,18 @@ the same names. The page's own rule is src/shared/mastersPage.ts
   its own turn is on or paused (`starting`, `running`, `waiting`,
   `watching`, `paused`), or a thread of its batch is still out
   (`threadOut`: a turn on, `queued` or `paused`, on any host; the rule
-  sessions.ts `backgroundOf` counts a local batch by).
+  sessions.ts `backgroundOf` counts a local batch by), or a step of its
+  batch's end runs (`MasterBrief.runningStep`, from the first answer and
+  every `batch` push): a master whose harness died while the tests run is
+  listed as at work, its line the step ("Tests running", `restWords`).
 - A master **needs him** (`needsHim`, the first of `needsOf`, which the
   Masters page lists whole), in this order of what the row says:
   1. a needs-you item it raised (`needs_you`, M1): the item's title, the
      oldest open one; an expired item is dropped at once;
   2. its own question or approval (status `waiting`): "Needs you";
   3. a batch thread that waits on him: "<its title> needs you";
-  4. a failed step, the newest: "<step> failed";
+  4. a failed step, the newest: "<step> failed", the step said as the
+     board says it (src/shared/stepWord.ts: the stored "Gate" is "Tests");
   5. its own failed turn: the failure's summary. A stop with no verdict is
      no failure (Stopped is a muted state, and most often his own press):
      such a master says "Stopped" while its batch has threads out, and
@@ -138,7 +142,11 @@ is said moves, comes or goes (docs/agents/etas.md "Kept current").
   (`reconcileThreads`): each thread named is out as it says, and any other
   thread of that host a master elsewhere holds is not out, whatever was
   heard before. So a thread that ended, or asked, while its host's link
-  was down is right again at the link's return.
+  was down is right again at the link's return. The watch keeps each
+  host's `out` (mastersWatch.ts `outs`, moved by that host's own `session`
+  pushes through `foldOut`) and lays it over the briefs of any host that
+  answers after it while its link is up, so the order two hosts answer in
+  at a start never hides a question or brings back one he answered (R1-S3).
 - **The read changes nothing on the host.** Every part of it is a plain
   read: the threads undecorated (`registry.listRaw`; decorating a watching
   master, which a batch thread may itself be, loads its batch into the
@@ -201,15 +209,6 @@ the app's own and was there before (docs/agents/linux-agent-host.md).
 Left open at the review's cap (council, 2026-12-06: Opus 9, Sol 7), both
 rare and both righted by the next push:
 
-- **A thread's host that answers before its master's host.** A host's
-  `out` is applied to the masters held when it arrives and then let go. A
-  master whose host answers later starts from its own record of that
-  thread, which may be older (a question answered since, or one raised
-  since), until the thread's host or the master's batch pushes again. The
-  same gap, narrower: a thread's push that lands during its master's
-  refill, followed by the thread host's own reconnect, can be replayed
-  after it. The cure is one store of each host's word of its threads, kept
-  apart from the masters and laid over them at read time.
 - **A late read mark on a paused master.** A step that fails while the
   master is paused does not move the master's `updatedAt`; a read mark for
   the look before the failure, arriving late, equals it and counts as

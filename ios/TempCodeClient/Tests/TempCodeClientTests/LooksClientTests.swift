@@ -161,16 +161,16 @@ private func noted(_ notes: [LookNote], picks: [LookPick] = []) -> ThreadLooks {
     @Test func `Build this asks the host and answers the build's thread; a read key is refused before the wire`() async throws {
         let rig = try LooksRig()
         let fake = try await rig.open()
-        let building = Task { try await rig.client.buildLook("s1", lookId: "b") }
+        let building = Task { try await rig.client.buildLook("s1", lookId: "b", rev: "r2") }
         let build = try #require(await rig.request(fake, "looks.build"))
-        #expect(build.params == .object(["sessionId": .string("s1"), "lookId": .string("b")]))
+        #expect(build.params == .object(["sessionId": .string("s1"), "lookId": .string("b"), "rev": .string("r2")]))
         fake.answer(id: build.id, result: json(LookBuilt(threadId: "build-b", title: "Build Look b")))
         #expect(try await building.value == LookBuilt(threadId: "build-b", title: "Build Look b"))
         await rig.client.stop()
 
         let reader = try LooksRig(caps: [.read])
         let readerFake = try await reader.open()
-        await #expect(throws: ActionError.blocked(.readOnly)) { try await reader.client.buildLook("s1", lookId: "b") }
+        await #expect(throws: ActionError.blocked(.readOnly)) { try await reader.client.buildLook("s1", lookId: "b", rev: nil) }
         await #expect(throws: ActionError.blocked(.readOnly)) { try await reader.client.noteLook("s1", lookId: "a", text: "x") }
         #expect(reader.sent(readerFake, "looks.build") == 0)
         #expect(reader.sent(readerFake, "looks.note") == 0)

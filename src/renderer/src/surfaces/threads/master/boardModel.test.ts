@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { SessionMeta } from "../../../lib/tcserver/types";
 import { limitLinesOf } from "@shared/limitStrip";
 import {
   ageWords,
@@ -123,6 +124,17 @@ describe("a limit is one row", () => {
     expect(limitRows([])).toEqual([]);
   });
 
+  it("a row with no stamp offers Resume only when session.resume moves every thread: stopped or paused, never errored (R1-S11)", () => {
+    const held = (id: string, status: SessionMeta["status"]) => ({ id, title: id, model: "Fable 5.2", environmentId: "local", status });
+    // A paused root counts on the row and is no target: the row's Resume sends only its stopped threads (R23-S6).
+    const mixed = limitRows([held("a", "stopped"), held("b", "paused"), { ...held("c", "stopped"), treeHasPaused: true }])[0];
+    expect([mixed.ids, mixed.resumable, mixed.resumeIds]).toEqual([["a", "b", "c"], true, ["a"]]);
+    // A row of paused trees alone offers no Resume: his tree Resume is the way on.
+    expect(limitRows([held("b", "paused")])[0].resumable).toBeUndefined();
+    expect(limitRows([held("a", "stopped"), held("b", "error")])[0].resumable).toBeUndefined();
+    expect(limitRows([{ id: "a", title: "a", model: "Fable 5.2", environmentId: "local" }])[0].resumable).toBeUndefined();
+  });
+
   it("says a limit the hosts stamped as the rail's limits strip does, with the threads each press would move", () => {
     const now = new Date(2026, 11, 6, 14, 0).getTime();
     const until = now + 70 * 60_000;
@@ -149,11 +161,12 @@ describe("a limit is one row", () => {
       { id: "b", title: "Board bones", model: "Fable 5.2", environmentId: "box" },
     ]);
     expect(self.map((r) => [r.detail, r.quiet, r.targets])).toEqual([["2 threads resume then", true, { resume: [], fallback: [] }]]);
-    // Owed, yet Opus is a way on he may take now: a row with a press is never quiet.
+    // Owed, and Opus is a way on he may take now: the host clears it by itself, so the row stays quiet under Waiting
+    // and keeps the press, muted (R1-S10).
     const opus = limitRowsOf(limitLinesOf([{ ...owed("a"), failure: { ...owed("a").failure, limit: { ...owed("a").failure.limit, fallback: true } } }], () => "3:10 PM", now), [
       { id: "a", title: "Inbox swipe", model: "Fable 5.2", environmentId: "box" },
     ]);
-    expect(opus.map((r) => [r.quiet, r.targets?.fallback])).toEqual([[undefined, [{ id: "a", environmentId: "box" }]]]);
+    expect(opus.map((r) => [r.quiet, r.targets?.fallback])).toEqual([[true, [{ id: "a", environmentId: "box" }]]]);
     // Each press names its threads on the host the board lists them on.
     expect(rows.map((r) => [r.key, r.title, r.detail, r.ids, r.targets])).toEqual([
       [

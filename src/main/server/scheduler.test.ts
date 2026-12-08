@@ -108,8 +108,9 @@ describe('no cap configured', () => {
     const user = rows.find((r) => r.event.type === 'user-text')
     expect(user?.event).toMatchObject({ type: 'user-text', text: 'do it' })
     expect(rows.filter((r) => r.event.type === 'user-text')).toHaveLength(1)
-    // The held message is on the wire marked stored: the composer's queue leaves it to the transcript.
-    expect(registry.queueList(s.id)).toMatchObject([{ text: 'do it', stored: true }])
+    // The held message is the start the scheduler owes, on its one record: no follow-up in the queue, once on the transcript.
+    expect(registry.queueList(s.id)).toEqual([])
+    expect(store.owedStart(s.id)).toMatchObject({ kind: 'brief', input: { text: 'do it' }, state: 'waiting' })
     expect(store.firstUserPreamble(s.id)).toEqual((user?.event as { preamble?: unknown }).preamble ?? null)
     await registry.startQueued(s.id)
     await settle()
@@ -383,6 +384,22 @@ describe('the scheduler alone', () => {
   }
   const row = (id: string, createdAt: number, status: SessionMeta['status'] = 'queued'): SessionMeta =>
     ({ id, createdAt, status, archived: false, parentId: null, after: null, title: id }) as unknown as SessionMeta
+
+  it('a sibling waiting on a sub-master he stopped waits for its batch, and starts once the batch closes', async () => {
+    const sub = { ...row('sub', 1, 'idle'), isMaster: true } as SessionMeta
+    const waiter = { ...row('wait', 2), after: 'sub' } as SessionMeta
+    const { reg, started } = fakeRegistry([sub, waiter])
+    let open = true
+    reg.batchOpen = (id) => id === 'sub' && open
+    const scheduler = new ThreadScheduler(reg)
+    expect(scheduler.afterState(waiter)).toEqual({ met: false, title: 'sub', why: 'running' })
+    await scheduler.tick()
+    expect(started).toEqual([])
+    open = false
+    expect(scheduler.afterState(waiter)).toEqual({ met: true })
+    await scheduler.tick()
+    expect(started).toEqual(['wait'])
+  })
 
   it('a pass reserves the slots of the starts it picks: passes in a row never start past the cap', async () => {
     const { reg, started } = fakeRegistry([row('e', 5), row('a', 1), row('c', 3), row('b', 2), row('d', 4)])

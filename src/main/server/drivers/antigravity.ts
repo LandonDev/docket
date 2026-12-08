@@ -12,7 +12,7 @@ import { startAppTools, type AgyAppTools } from './harness/antigravityTools'
 import { withReset } from './harness/antigravityWords'
 import { createTranslator } from './harness/toAgentEvent'
 import type { HarnessEvent } from './harness/types'
-import type { DriverCtx, DriverHandle, HarnessDriver, SendOpts } from './types'
+import { SendRefused, SendStoodDown, type DriverCtx, type DriverHandle, type HarnessDriver, type SendOpts } from './types'
 
 /**
  * HarnessDriver for Google's Antigravity CLI: one unmodified `agy acp` per
@@ -278,29 +278,48 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   let unread = live.handshake.systemPromptAppend ? null : antigravitySystemPrompt(session)
 
   /** Opens a turn with these blocks; `squeeze` marks it agy's `/compact`. */
-  const openTurn = async (text: string, attachments: Attachment[], squeeze: boolean): Promise<void> => {
-    turnOpen = true
-    firstFrame = false
-    translator.beginTurn()
-    emit({ type: 'phase', phase: 'waiting-provider' })
+  const openTurn = async (text: string, attachments: Attachment[], squeeze: boolean, still?: () => boolean): Promise<void> => {
+    // The setup first: the model, the skills, the prompt's blocks. The turn opens only once the prompt goes.
+    let blocks: Awaited<ReturnType<typeof promptBlocks>> | null = null
+    let failed: unknown = null
     try {
       await live.select(session.model ?? '', session.reasoning)
       // A /skill in the message is a pointer to the skill agy lists itself (slash.ts).
       const asked = squeeze ? text : await expandSlashRefs('antigravity', session.cwd, text)
       const said = unread && !squeeze ? `<thread-instructions>\n${unread}\n</thread-instructions>\n\n${asked}` : asked
-      if (!squeeze) unread = null
-      const blocks = await promptBlocks(said, attachments, live.handshake)
-      if (squeeze) {
-        compacting = { before: live.state.contextTokens, startedAt: Date.now() }
-        emit({ type: 'compaction', phase: 'start', trigger: 'manual' })
-      }
-      void live.prompt(blocks).then(onTurnEnd)
+      blocks = await promptBlocks(said, attachments, live.handshake)
     } catch (err) {
-      // agy died under the call: its exit has said so and ended the turn already.
-      if (disposed || !turnOpen) return
-      emit({ type: 'error', message: err instanceof Error ? err.message : String(err) })
-      settle()
+      failed = err
     }
+    // agy died under the setup: its exit has told the registry the harness is gone.
+    if (disposed || (failed !== null && !live.alive())) {
+      // A host send returns unsent to its owner, who keeps what it owes; nothing reached agy.
+      // The registry may have put the handle down already at agy's exit (`harnessGone`): the send is unsent all the same.
+      if (still) throw new Error('harness gone: agy exited during its setup')
+      return
+    }
+    // A host send's setup that failed before its last check rejects, with no turn opened: its owner settles it.
+    if (failed !== null && still) throw new SendRefused(failed instanceof Error ? failed.message : String(failed))
+    // A host send's last check, once, right before session/prompt: his Pause or Stop since wins, the turn never
+    // opens, nothing says running, and the thread's instructions wait for the next prompt.
+    if (failed === null && still && !still()) throw new SendStoodDown()
+    // A reply agy began by itself during the setup ends here: this prompt opens the next turn.
+    if (turnOpen) settle()
+    turnOpen = true
+    firstFrame = false
+    translator.beginTurn()
+    emit({ type: 'phase', phase: 'waiting-provider' })
+    if (failed !== null || !blocks) {
+      emit({ type: 'error', message: failed instanceof Error ? failed.message : String(failed) })
+      settle()
+      return
+    }
+    if (!squeeze) unread = null
+    if (squeeze) {
+      compacting = { before: live.state.contextTokens, startedAt: Date.now() }
+      emit({ type: 'compaction', phase: 'start', trigger: 'manual' })
+    }
+    void live.prompt(blocks).then(onTurnEnd)
   }
 
   /** Whether this session can run `/compact`: yes unless it has said what it offers and that is not among it. */
@@ -318,7 +337,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       if (opts.steerId) opts.notInTurn?.()
       // A reply agy began by itself is still streaming: this message opens the next turn.
       if (turnOpen) settle()
-      await openTurn(text, attachments, /^\/compact(?:\s|$)/.test(text.trim()) && compacts())
+      await openTurn(text, attachments, /^\/compact(?:\s|$)/.test(text.trim()) && compacts(), opts.still)
     },
     interrupt(): void {
       cards.abort()

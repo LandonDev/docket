@@ -37,7 +37,7 @@ public enum RunWords {
     /// `lead(of: "Blocked, A errored")` is (nil, "Blocked, A errored").
     public static func lead(of line: String?) -> (lead: String?, about: String) {
         let text = (line ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let match = text.prefixMatch(of: #/(Not started|[A-Z][a-z]+ing(?: on)?)(?=,?\s|$)/#) else { return (nil, text) }
+        guard let match = text.prefixMatch(of: #/(Not started:?|[A-Z][a-z]+ing(?: on)?)(?=,?\s|$)/#) else { return (nil, text) }
         let lead = String(match.1)
         var about = Substring(text.dropFirst(lead.count))
         if let gap = about.prefixMatch(of: #/,?\s+/#) { about = about[gap.range.upperBound...] }
@@ -102,8 +102,10 @@ public enum RunWords {
     /// ("last output 4m ago", a wait's "written 4m ago"). Nil when the host has seen no output of it (a wait on agents,
     /// a landing, a command whose file it cannot see), and for one that never started, whose lead says so.
     /// `lineFact(BusyWith(line: "Running x", lastOutputAt: 0), now: 6 * 60_000)` is "last output 6m ago", not a warning.
-    public static func lineFact(_ busy: SessionMeta.BusyWith?, now: Int) -> LineFact? {
-        guard let busy, busy.notStarted != true, now > 0 else { return nil }
+    /// Nil while the thread's host is not heard (`heard` false): what it printed since is not known, and a quiet that
+    /// counts up from the last word heard would read as a stuck thread.
+    public static func lineFact(_ busy: SessionMeta.BusyWith?, now: Int, heard: Bool = true) -> LineFact? {
+        guard heard, let busy, busy.notStarted != true, now > 0 else { return nil }
         let watches = busy.watches.map { !$0.isEmpty } ?? false
         if let quiet = busy.quietSince {
             let span = minutes(now - quiet)

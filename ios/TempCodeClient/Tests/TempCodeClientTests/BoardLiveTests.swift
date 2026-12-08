@@ -93,6 +93,31 @@ import Testing
         #expect(gate.live(now: t0 + 400_000 + 1))
     }
 
+    @Test("a row that changes section is a crosser, and its change is drawn in place; one that stays or is new is not") func crossers() {
+        let old = places(["a", "b"], in: "working") + places(["c"], in: "landed")
+        let new = places(["b"], in: "working") + places(["a", "c"], in: "landed") + places(["d"], in: "waiting")
+        #expect(BoardLive.crossers(old: old, new: new) == ["a"])
+        #expect(BoardLive.crossers(old: nil, new: new).isEmpty)
+        #expect(BoardLive.crossers(old: new, new: new).isEmpty)
+        // A change that only reorders a section, or brings a new row, has none: its rows keep their travel.
+        let reordered = places(["b", "a"], in: "working") + places(["c"], in: "landed")
+        #expect(BoardLive.crossers(old: old, new: reordered).isEmpty)
+        #expect(BoardLive.arrival(old: old, new: reordered))
+    }
+
+    @Test("a reorder inside one section is drawn in place, as a section change is; a row that only comes or goes travels") func reorders() {
+        let old = places(["a", "b", "c"], in: "working") + places(["d", "e"], in: "landed")
+        // A sort by finish inside Landed, and inside Working: the rows would slide through each other.
+        #expect(BoardLive.reordered(old: old, new: places(["a", "b", "c"], in: "working") + places(["e", "d"], in: "landed")))
+        #expect(BoardLive.inPlace(old: old, new: places(["b", "a", "c"], in: "working") + places(["d", "e"], in: "landed")))
+        // A row lands (crosses) with Landed's order kept: in place too.
+        #expect(BoardLive.inPlace(old: old, new: places(["b", "c"], in: "working") + places(["a", "d", "e"], in: "landed")))
+        // A row that comes or goes, the others in their order: it travels.
+        #expect(!BoardLive.inPlace(old: old, new: places(["a", "c"], in: "working") + places(["d", "e"], in: "landed")))
+        #expect(!BoardLive.inPlace(old: old, new: places(["a", "n", "b", "c"], in: "working") + places(["d", "e"], in: "landed")))
+        #expect(!BoardLive.inPlace(old: nil, new: old))
+    }
+
     @Test("rows travel for an arrival, and come in still at a first draw or when more than three are new") func arrivals() {
         #expect(!BoardLive.arrival(old: nil, new: places(["a", "b"])))
         #expect(!BoardLive.arrival(old: [], new: places(["a", "b"])))

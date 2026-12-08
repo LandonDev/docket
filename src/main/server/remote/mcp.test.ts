@@ -64,6 +64,7 @@ beforeAll(async () => {
   await server.registry.createProject(ws.id, 'main-work', 'local')
   vi.spyOn(server.registry, 'send').mockImplementation(async (id: string, text: string) => {
     server.registry.append(id, { type: 'user-text', text })
+    return 'sent' as const
   })
   botKey = (
     await server.remoteAuth.createKey({

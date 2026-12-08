@@ -307,7 +307,11 @@ not a subagent or batch thread of this session".
 **The batch follows the starter.** `batchMembershipOf(starter)`
 (orchestration.ts) is the one rule: a thread a master starts carries the
 master's id; a thread a batch root starts inherits that root's
-`masterId`; a thread anyone else starts carries none. `startedBy` stays
+`masterId`, unless that batch is gone (`batchGone`: its master archived, or
+no longer a master); a thread anyone else starts carries none. A gone
+batch holds no landing: a thread that still names it lands as his own, and
+its receipt records nothing on the former batch (no reopened row, no
+each-landing command). `startedBy` stays
 the caller in every case. It runs in `app_start_thread` (with `after`
 when the thread is in a batch), in the cross-host `thread.start`
 (`crossHostAgents.startThread` puts `masterId` in the args and the other
@@ -322,7 +326,15 @@ passes the plan's `masterId`, `after` and `startedBy` explicitly). Every
 one of these starts with its first message in the same step
 (`SessionRegistry.startWith`, which calls `create`): the brief is the
 thread's first row, or the thread is removed and the caller hears why, so
-the board never holds a titled child with no rows. From
+the board never holds a titled child with no rows. A host that exits between
+the row and the brief removes the thread at its next boot: the thread is
+owed its brief (`oweBrief`) until the brief is on disk or the row is gone,
+so a boot cut again mid-delete leaves it owed for the boot after. A
+window's folded step that fails before the brief keeps its thread for him
+to retry, and owes it nothing, so a restart keeps it too. A prototype's
+build whose brief Looks keeps to send at boot (`PENDING_BUILD`,
+`finishBuilds`) is left to that brief: boot awaits the gateway between the
+two, so the delete could otherwise remove a build its brief was reaching. From
 the board, + (Add thread) opens the add sheet (type, every one with Chat
 first, model, effort, context, host, after, brief) and passes `masterId` and `startedBy` = the master
 itself, on whichever linked host was picked. Why the starter and not
@@ -442,8 +454,14 @@ nothing, in every batch, many times a day.
   wrote to the thread (its brief taken up, the answer to an order),
   every settle that is not `watching`, every settle of a subagent
   (its parent may sleep on the reply), and a prototype showing looks.
-  If the watch then ends with no turn (its preview killed: `watching`
-  to `idle`), the listeners hear that end (`quietWatches`), since the
+  The hold is decided for the settle being reported, never carried: the
+  quiet watch's bit (`quietWatches`) ends as soon as the thread leaves
+  that watch, so a `watching` → `waiting`, `error` or `stopped` with no
+  turn between, and the turn after it, wake as any settle does
+  (sessions-watch-settle.test.ts). A quiet report that takes the place of
+  a due one still parked for the same agent stays due: the wake the older
+  one was owed is kept. If the watch ends with no turn (its preview
+  killed: `watching` to `idle`), the listeners hear that end, since the
   settle before it woke nobody; after a settle they did hear, that move
   adds nothing, as before. A thread on another host already told its
   owner nothing on `watching` (crossHostThreads.ts `unsettled`).
@@ -455,8 +473,20 @@ nothing, in every batch, many times a day.
   the parked one for the agent they have just answered for
   (`collected` in orchestration.ts, `dropSettleReports`), and a newer
   settle of one agent takes the place of the one still parked, so a
-  reader gets one report an agent, the newest. A landing's report, a
-  plan's and Work's notice are not settles and are never dropped.
+  reader gets one report an agent, the newest. An agent on another host
+  counts the same way only when its host answered its settle: a
+  `check_agent` the host answered live in a settled state, or a wait whose
+  answer is the settle (`RemoteWaitReport.settled`); a timeout, a lost
+  link's last-seen state or a wait another agent ended carries no reply,
+  and the parked report stays. Such a read drops only the settles its host
+  had read by then: a far settle report keeps its host's read time
+  (`AgentReport.settledAt`, from `crossHost.settled`'s `at`), the far
+  answer says when it read (`ThreadWaitResult.at`, a check's `at`), and a
+  settle read after it (a follow-up he sent while a group wait went on)
+  stays parked. A report that carries a give-up (`gaveUp`) is never
+  dropped by a read, which does not repeat its reason, and an older host's
+  answer with no time drops nothing (sessions-watch-settle.test.ts). A landing's
+  report, a plan's and Work's notice are not settles and are never dropped.
 
 Proof: sessions-watch-settle.test.ts.
 
@@ -558,16 +588,91 @@ before). A landing between the land step and the gate, or right after an
 all-at-once landing, is no hole: the gate reads the head at its own turn
 and judges whatever is there. A branch another host held, and the plain
 merge the end falls back to, take a turn of their own at the queue, so no
-batch's end moves the checkout under another batch's gate or release. The
+batch's end moves the checkout under another batch's gate or release. A
+held branch, of this host or another, can be withdrawn (his Stop, its
+thread taken out) until that turn comes: the end reads its hold again then. The
 end waits for a thread's landing that is still out before it calls the
 batch done, and looks again after it archived (one that lands arms the
-next cycle). A publish ships the commit its release left (read in the
-release's own turn, `StoredBatch.released`): a landing that waited behind
+next cycle). From its first write, the end has one saved phase
+(`StoredBatch.phase`), written in one statement at each change: its steps
+running; after a deploy that passed, the steps after it and the last word are owed; once
+every step has passed, the last word is owed, written with the last outcome
+the automatic end accepts (and a release's version and the commit it pushed)
+in one write, whatever stood before. The code that decides whether a step goes
+round decides that: a gate whose branch gained a commit while it ran, sent
+round, goes back to pending and owes nothing; a list that ends at the land
+step owes the word with the land step's pass. One completion check decides the last word, from every door:
+the steps' own end, a thread's settle, the host watch, and boot, which goes
+straight to it when the row owes the last word. While the steps run, the
+phase is the run's record, written with each outcome the run accepts: the
+run's id, the next step it owes, what it decided at its start (no thread
+lands, so the built-in gate and release skip), and each accepted step's
+words for its report. Boot resumes a run from that record alone, at the step
+it owes, and never reads the step rows to decide what to run: they are for
+show, and may hold an earlier run's or a batch_gate's results. A release
+still owed after its gate was accepted is bound to a gate run in this
+process: that gate alone runs again, and the run goes on at the step it owes,
+with nothing between them run twice. Every armed batch is looked at once at
+boot, with its far hosts read afresh. A row master saved before the record
+resumes from its after-deploy mark (`afterDeploy`), from the deploy. A red step of the end's own, the deploy's follower among
+them, ends the phase. The check judges every known thread
+by the rule the end starts with (`memberDone`), before the last word and
+again after the archive's waits: one here at work again (a follow-up during
+the release), one on a current host that is not done there (at work,
+landing, owed a resume, or idle after a failed turn: its host's read says
+`failed`, and its at-rest archive refuses it too; or idle with none of its
+turns completed, after its brief arrived: its host's read says `kickoff`
+and `briefIn`, with `stopped` when his Stop ended it, and it blocks as such
+a thread here does, "was stopped" or "ended its turn without completing";
+the at-rest archive there refuses it too; a prototype's stop is its own
+business on every host, and it is never archived by the batch; an older
+host says nothing of it), one on any host that cannot be read, or one whose
+archive at rest its host refuses because it began work after that read
+holds the word. An older host's thread is left only when a read answered it
+idle or done. A thread here brings the check back with its settle, the host
+watch a far one each minute, with the queue free; the done report gives no
+count of what was archived. The check carries each thread's one reason to the land
+step's log and to the master's report, told once per reason, in one wording
+whatever it is (a thread that failed or was stopped, a host out of reach, an
+archive its host did not take, a timeout among them): the steps have run
+(naming those that passed), and the last word waits until the batch's
+remaining threads are done; the way out stays (archive_threads, putting the
+thread right, or the archive tried again at the next look). A thread at work
+or landing is no news. The threads here are judged first: while one holds
+the word, no other host is read, and the row is written only when the
+reason changed. A host out of reach
+is told only when the read before also found that same host out of reach,
+each host on its own (the board's one block is for show): the first failed
+read after a restart of this host (the batch's own deploy of it among them)
+is logged, not told, and two hosts down are each told at their second read. A stall report in
+that phase says the same first. While a phase stands the batch is open
+(`open()`, so `unfinished()`): the master stays watching, and a successor
+neither archives it nor calls its batch closed. A row master saved before
+the phase carries its mark (`afterDeploy`), read into it at load. The end owns its phase: only a red step of
+the automatic end clears it. A batch_gate the master runs while the last word
+waits writes the gate and release rows with its own result, and touches
+neither the phase nor what the end's steps did, which the phase keeps for
+its report (`line`, `ran`). Lost to a restart, that batch_gate run is told
+as lost, and boot still goes to the completion check. A thread on an
+older host is left, as before, and the report says so. A publish ships the commit its release named as pushed
+(`StoredBatch.released`; a release that names none, from an older script,
+stops the publish, which says so, and no commit is read from the branch in
+its place): a landing that waited behind
 the release and moved the branch since sends the gate and the release
-round again first, so nothing is published that no gate judged. An each-landing step waits
-its turn behind a release like anything else. Left as it was: a push that
-reaches origin alone from another host between the gate and the release's
-own push (the release script's part). The call does not
+round again first, so nothing is published that no gate judged; a deploy of
+the branch does the same. They take that round only when the release directly
+follows its gate and no step is written between the release and them, so a
+round never runs a step twice; otherwise the publish or deploy stops and
+says which step is in the way. An each-landing step waits
+its turn behind a release like anything else. A push that reaches origin
+alone from another host between the gate and the release's own push is the
+release script's: release.ts fetches origin's branch (no tags) right before
+its bump and stops with nothing released when the fetched commit is one the
+checkout lacks, moves the branch and makes the tag in one ref transaction (a
+release-N already here refuses both), pushes
+the branch and the tag in one atomic push, and takes its own bump and tag back
+when that push is refused. The release step then fails in those words; no
+round is taken for it. The call does not
 hold the child's turn through all that: a message from the master (or
 from him) makes it answer "NOT LANDED YET" at once, the landing runs on,
 and its outcome reaches the child as a `<merge-report>`
@@ -618,7 +723,7 @@ app's work. `BatchRulesSchema` (src/shared/contract-batch.ts):
 | --- | --- | --- | --- |
 | `land` | `as-they-finish` \| `all-at-once` | as-they-finish | merge_branch fast-forwards each branch as its thread lands; or answers "HELD: the batch lands all at once; the master will merge <branch> when every thread is done", records the branch, and the engine merges the held branches in landing order at the end |
 | `steps` | `BatchStepSpec[]`, at most 32 | land, gate, release | the steps in the order written, each by its kind (below) |
-| `then` | `notify` \| `archive-children` | notify | a `batch` notice row on the master and a wake; or the same, and every done child archived (each read afresh at its turn; a far one's host read right before and asked to archive it only while it is still at rest there; the report counts what was archived) |
+| `then` | `notify` \| `archive-children` | notify | a `batch` notice row on the master and a wake; or the same, and every done child archived (each read afresh at its turn; a far one's host read right before and asked to archive it only while it is still at rest there; the board shows what was archived) |
 | `summary` | one line | — | the rules in the master's words, e.g. "Land all seven, gate once, release, then tell me" |
 
 A step is `{ id, name, kind, run?, cwd?, when? }`: an id unique in the
@@ -631,7 +736,7 @@ kind:
 | `gate` | `bun scripts/gate.ts --tier commit` once on the project checkout at the project branch's head |
 | `release` | `bun scripts/release.ts --notes-file <tmp> --push`, the notes (the master's title, then each landed subject's first line, cut at whole subjects to 16 KiB with "… and N more") in a temp file removed after the run: the tag, and master with it, pushed to origin; with nothing new since the last `release-N` the step is skipped as "nothing to release since release-N" and the steps after it take that version |
 | `publish` | the Mac's publish job for that commit over the peer link (below); a person's decision; skipped "needs a release" without a release before it |
-| `deploy` | the box's deploy trigger (docs/box.md "Deploy from the app"): `v1.0.N` when a publish passed, `master` otherwise; skipped "needs a release" when no release step comes before it (a skipped release step counts) |
+| `deploy` | the box's deploy trigger (docs/box.md "Deploy from the app"): `v1.0.N` when a publish passed, `master` otherwise, with the commit this cycle's release pushed, as release.ts names it ("pushed master at <sha> and release-N to origin", `releasedCommit`; a skipped release names the commit it pushed too), kept as `released`; a release that names none (an older release.ts) stops the deploy and says so, and no commit is read from the branch in its place, the same field the publish ships: a branch that moved since sends the gate and release round again on it (`MOVED_ROUNDS`), as the publish does, and past those rounds the deploy stops): the box builds nothing if `master` moved before it fetched. A box that cannot bind it (its installed updater, or its app, older than the check: `DeployStatus.unbound`) deploys master as fetched, as before, and the step reads what went live from the run's own fact (`HostJobStatus.built`: the box reads box-update's source line from the whole log on disk, at boot too, and the Mac reads it from the box's status), else the step log's tail (`builtCommit`): the released commit passes, another fails naming both, and one not known passes saying so; either way its detail names `bash scripts/box/apply.sh --from 85 --through 87`, and the master is told once a batch that until it is run on the box as root a deploy can pick up a commit pushed after the release; skipped "needs a release" when no release step comes before it (a skipped release step counts) |
 | `shell` | `run` through the login shell in `cwd` (default the project checkout), detached in its own process group, stdout and stderr line by line into the step's log; exit 0 passes, anything else fails with "exit N after 3s · <last line>" |
 
 `when` is `all-done` (the default: the end of the batch) or
@@ -681,7 +786,15 @@ blocks as `interrupted` ("was stopped") when a person's Stop ended that
 turn (`Store.lastTurnStopped`: the `last_turn_stopped` mark on
 `session_folds`, set by an error row stamped `stopped`, cleared by a user
 row or a completed turn) and as `no-turn` otherwise. `blocked` names the child, the master is told once as a
-`<batch-report>`, and nothing runs until it is fixed or archived.
+`<batch-report>`, and nothing runs until it is fixed or archived. Once
+per reason while it stays blocked: a thread seen done and in reach has its
+told reasons forgotten (`forgetTold`), so if it fails again later, in this
+cycle or another, the master hears it again, before the end and with the
+last word owed. One retrying a failed turn goes through running, never
+done, so it is told once. An archive its host did not take (a timeout) is
+the exception: the thread reads done all the while, so that warning stays
+until its archive goes through or it leaves the batch (`archiveTold`), and
+archives that keep timing out are told once.
 
 **A host that does not answer holds the end.** With a child on another
 host, every end is behind one read of that host (`review`:
@@ -702,7 +815,20 @@ through `BatchChild.linkDown`: the thread's row sits under Waiting as
 pushed (`setUnreachable`). A done thread sends nothing to say its host is
 back, so the stall watch's timer reads again each minute every batch that
 found a host out of reach (`checkHosts`, also while a local thread still
-works). The reads of one master's hosts go one at a time, with at most
+works). A settle a far thread sent while its link was down is lost, and the
+watch takes no batch whose last read said that thread works: so a link
+coming up reviews once every armed batch, and every one whose last word is
+owed, with a thread on that host, its hosts read afresh (`linkUp`, from
+index.ts `linkOpened`, and a host registering its link with this one).
+It is due whatever read is out, since a read of several hosts may already
+have passed that one: its review shares the one read waiting after the one
+out, and an end that holds the batch reads it when it lets go. A link that
+comes up while the last word's own read is in hand, or during the archive's
+waits after it, makes that read stale for the host: its thread may have
+taken a follow-up while the link was down. The completion check stops
+there, before the first archive or before completion is saved, the word
+stays owed, and the review the reconnect left due reads the hosts afresh
+when the end lets go. The reads of one master's hosts go one at a time, with at most
 one more waiting that every ask made meanwhile shares (`readHosts`): an
 answer never reaches the records out of the order it was asked in, and
 the read asked last decides (`lastRead`, read in the review itself), so
@@ -719,8 +845,8 @@ recorded; 2026-12-07, after an Archive done dropped every held branch and
 the batch shipped without them). A host gone for
 good need not hold the batch for ever: `archive_threads` of its thread takes it
 out of the batch here (`away`), the answer says it stays on its host, and
-the archive is made there once the host answers, only if the thread is
-still at rest (`retryArchives`, on the same minute timer). The block's
+Docket tries the archive there once the host answers, only if that host
+checks rest (protocol 1) and the thread is still at rest (`retryArchives`, on the same minute timer). The block's
 words name that way out. After a restart a row stored blocked as
 `unreachable` counts its host out of reach until a read of it begins (a
 review while the end holds the batch, a deploy followed on, keeps the
@@ -731,16 +857,35 @@ block), and the watch reads it at once.
 its host's time of reading (`CrossHostThreadState.at`): the owner keeps
 it on the record (`hostAt`) and drops a state its host read before the
 one it holds, so a settle and a read crossing on the way never put an old
-state back, whichever arrives first. A read also says when merge_branch
+state back, whichever arrives first; a settle dropped so wakes nobody
+either. A read also says when merge_branch
 still runs for the thread there (`landing`: a steer let the call go and
 the turn ended idle): such a thread is not done, and the minute watch
 reads its host again, since a landing that does not land reports nothing.
 A read that says `resumes` (stopped on a usage limit its host resumes by
-itself) is not done either.
+itself: `stateOf` asks the registry's `resumesItself`) is not done either,
+and its host refuses the end's at-rest archive of it; the settle that host
+sends once it owes no resume clears the mark and the batch looks again,
+and the minute watch reads such a host meanwhile. Every read also says
+what its host knows (`protocol`, CROSS_HOST_PROTOCOL: 1 archives only at
+rest when asked and says when a landing runs; the owner keeps it as
+`hostProtocol`, 0 from an older host). The end's automatic archive, and an
+archive owed since a host was out of reach (read first), go only to a host
+at 1: an older one drops `atRest` and would stop a turn he began there.
+The done report names what landed and what is left, with no count of what
+was archived: the board shows the archive.
+The end leaves such a thread and its done report names it, since that
+host's idle may also hide a landing (one made later reopens the batch).
+His own archive is sent as before.
 And a read names the thread's last landing, kept on its host as it lands
 (`keepLanded`): an owner whose `landed` report was lost on the way counts
-it from the read (`landedSha` on the record), once; the late report then
-counts nothing more. A host older than 2026-12-07 sends none of these, and
+it from the read, once; the late report then counts nothing more. The
+record keeps every commit it counted (`landedShas`), so receipts of two
+landings in either order count each once. Each receipt, and the read's
+last landing, carry when the thread landed by its host's clock (`at`), and
+the batch keeps the newest one's branch and subjects (`farLandedAt`): an
+earlier landing reported late keeps its commit and never takes the newer
+one's place. A host older than 2026-12-07 sends none of these, and
 its threads are followed as before.
 
 **The held branches at the end (all-at-once).** Every branch of a batch
@@ -846,15 +991,44 @@ that fails is the report and nothing runs, and so is a commit a far host
 named in its `landed` receipt that the target still lacks after it (that
 host landed with `push: false`; the row keeps those commits as
 `farCommits`). The project checkout is shared, so a gate or release step
-runs only while it is on the target at its turn, and a gate whose checkout
-left the target or moved while it ran is no pass. It reads the head as the
+runs only while it is on the target at its turn, and the gate runs in the
+app's own clean checkout of the head it read (mergeReview.ts `gateTree`,
+the landings' `treeAt` and lock, a `batch-gate` folder of its own): an edit
+nobody committed in the shared checkout, or a switch away and back while
+it ran, is never what it judges, and a checkout that did not stay that
+commit while it ran is no pass. It reads the head as the
 gate's turn begins and again as the release's does: a branch that landed
 between them is not tagged unchecked; nothing is tagged, and the report
 says to call `batch_gate` again. The release passes that head to
-release.ts (`--expect <branch>@<sha>`), which reads the checkout again
-before and after its own gate and tags and pushes only the release commit
-made on it; the end's release is tied to its gate's head the same way. A `batch_gate` run lost to a restart is told to call it again
-(`gateCall` on the row). A second
+release.ts (`--expect <branch>@<sha>`, with `--green-from <the gate's own
+checkout>`, whose typecheck green record it carries over where this
+checkout's typecheck inputs hash the same, so it does not run that typecheck
+again; the build and any release-only tier still run), which reads the checkout again
+before and after its own gate and after the origin read, makes the bump as
+a commit on that commit alone (a scratch index; the branch moves to it only
+while it still names that commit, so a checkout switched meanwhile cannot
+take it), and tags and pushes only that; the end's release is tied to its gate's head the same way. A
+thread on another host that lands while `batch_gate`'s gate runs pushed to
+origin, not here, so the release gives way and the report says to call
+`batch_gate` again. release.ts with `--push` reads origin's branch right
+before the bump, and one that moved past HEAD stops it with nothing
+committed; the branch and the tag go up in one `--atomic` push, so origin
+never keeps a tag its branch refused. A push origin refuses (another host
+pushed after the read) is read back from origin: where it did not go, the
+run takes back its own bump and tag, each only while it still names what
+the run made, and puts release.json and package.json back only while the
+checkout and its index still hold the bump's own (a file a sibling changed
+meanwhile is kept, and the words say the refs alone went back), so the checkout is never a release ahead of origin that the
+next sync cannot fast-forward over; where origin cannot be read, the tag
+stays and the words say so. A `batch_gate` run lost to a restart is told to call it again
+(`gateCall` on the row: `started`, then the step that began), once: boot
+tells it whether a step of it was running or it was still taking origin
+in, and clears the mark, as an end that starts does. "Nothing ran" only
+when the mark proves no step began; a release lost while it ran may
+already have pushed its tag (it packs the update after the push), so
+the master is told to read origin's tags before calling batch_gate
+again, and an older build's mark (`true`, whatever step its run had
+reached) gets the words for an outcome not known here. A second
 call while the batch's steps run answers their state and starts nothing. The steps after land
 run whenever the batch ends: they run on the project checkout at the
 project branch's head, which does not depend on how the branches got
@@ -1000,9 +1174,15 @@ the run before when a restart came between the row's write and the
 request) fails it as "its outcome is not known here", in words that say
 so. A done status carries the log's last line (`DeployStatus.last`), so a
 failure's words survive a missed stream. A deploy that passed writes what
-it still owes with the pass (`afterDeploy`): a restart before the steps
-after it are done runs what is left at boot, once, and the report comes
-once. A host older than the id names none, and is followed as before.
+it still owes with the pass (`phase`, after the deploy): a restart before
+the steps after it are done runs what is left at boot, once, and the report
+comes once. Ids must match on both sides. A status that names no deploy (a
+host older than ids), or a follower with no id of its own (a row or watch
+from before them), is taken at its word only while one follower watched
+one run with no gap: not after a restart, and not once the box's link came
+back meanwhile (`DeployLike.seam`, counted by remote/peerDeploy.ts
+`linkUp`). Otherwise it is shown in the log and never passes the step or
+the watch: the outcome is "not known here", in words.
 
 **What a restart finds running** (`resumeAfterBoot`). A deploy is
 followed, as above. A publish is closed by the version this host now
@@ -1019,13 +1199,14 @@ from the first landing until the end closes it, so one found open lost
 nothing. It stays open, the master hears nothing (on 2026-12-06 a deploy
 mid-batch told a master its step "Land" was lost and to run the end
 again, with threads still out), and if the end itself was merging what it
-held, the row is armed again: a merge is safe to make twice. A batch the
-restart left ready to end (its land step open or a step lost, the end
-armed, every thread on this host done) has no settle coming to review
-it, so it is looked at once; a thread on another host is asked through
-that review's read, never taken by what was last seen of it, since its
-settle may have been sent while this host was down. A row whose publish
-was running is left to the publish's own report. The master itself comes back through the boot ledger
+held, the row is armed again: a merge is safe to make twice. Every armed
+batch is looked at once at boot, whatever its land step says, when every
+thread on this host is done (one still out reviews it when it settles):
+no settle may be coming to review it. A thread on another host is asked
+through that review's fresh read, never taken by what was last seen of
+it, since its settle may have been sent while this host was down. A row
+whose publish boot reported is left to that report: the end waits for a
+rules call. The master itself comes back through the boot ledger
 (below).
 
 **A step that ends after the engine is closed writes nothing.** The
@@ -1049,7 +1230,10 @@ passed with its time, or FAILED with the exit and the log's last line.
 The watch keeps the deploy's id: a master whose deploy ended unseen is
 told it cannot be followed, never the outcome of the one after it. The
 report is parked before the row's watch is cleared, in one synchronous
-stretch. The watch survives the restart the deploy makes: `resumeAfterBoot`
+stretch, as the batch's settle under the master's own id (so the transcript
+shows it as the batch's) with the watch's own key (`settleKey`): a hard stop
+between the two gives the report again at boot and the registry keeps one
+of that watch parked, while a second watch in the same turn keeps its own. The watch survives the restart the deploy makes: `resumeAfterBoot`
 follows the trigger again, and its exit file closes it.
 
 ## The master stays live, and the person reaches it
@@ -1217,9 +1401,12 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   one); MASTER_MECHANICS (orchestration.ts) tells a master it is his one
   account of the batch and to post when the picture changes, not only at
   milestones and not at every wake; the notes mechanics name the tool. `update_notes`
-  still refuses a master's State whose first line is over the cap
+  still refuses any thread's State whose first line is over the cap
   (`appUpdateNotes`), and a longer line from another edit (his panel, the
-  file) is recorded cut at a word (`fitLine`, contract-batch.ts).
+  file) is recorded cut at a word for every thread (`fitLine`,
+  contract-batch.ts); the notes keep it whole, and the board reads the
+  same cut line (`boardLine`, boardDigest.ts), so a row's `stateAt` stays
+  the time of the line it shows (postStatus.test.ts).
 - **The master is the gatekeeper.** Landon, 2026-12-07: "the benefit of
   master is it should know everything and be able to be the gatekeeper to
   me for what I should know and interact with." Two rules follow, each held
@@ -1243,11 +1430,30 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   status since it last read, each decision a thread took without him
   (`note_decision`), each landing, failure, limit and step's end, newest
   first, `NEWS_LINES_MAX` (40) lines at most, each told once. The mark
-  (`batchNewsHeard:<masterId>` in settings; the first read only sets it)
-  is the number of the last fact read in the order facts were recorded
-  (`Store.batchFactsAfter`), not a time, so a line another host tells late
-  is still told, and what a block has no room for waits for the next wake.
-  It is never a wake of its own. A kind this code does not know reads by
+  (`batchNewsHeard:<masterId>` in settings) is the number of the last fact
+  read in the order facts were recorded (`Store.batchFactsAfter`), not a
+  time, so a line another host tells late is still told, and what a block
+  has no room for waits for the next wake. It starts just before the
+  master's first fact (`BatchTimeline.add`, the first thread's start), so a
+  thread that speaks and settles before anything else happens is told at
+  the first wake. Reading moves no mark: `news` answers the block and a
+  `heard` that the send which carried it calls once its harness took it
+  (`takeNotices` hands it to that send alone, never a slot another send
+  could take); a send the harness refused leaves it unread for the next
+  wake. Such a send passes `SendOpts.receipt` (held lines, reports, news),
+  so a harness that answers a start later waits for it: Codex returns only
+  once `turn/start` is answered and throws on a refusal
+  (statusWake.test.ts, codex.test.ts). A Work thread in a code master's batch
+  (a linked job's, here or on another host) is told by its state alone,
+  "posted a status" or "decided without him" with its id for
+  `app_read_thread`, never its words, as its settle report is: each fact
+  keeps its source's scope (`TimelineEntry.work`, from the row here or the
+  far child's record), and one without it, or of a thread gone, counts as
+  Work (`wordsReach`, src/shared/work/ids.ts; statusWake.test.ts,
+  crossHostAgents.test.ts). A step is named as the
+  board names it (`stepWord`, src/shared/stepWord.ts: "Tests" for the
+  stored "Gate"). It starts no turn by itself; the one wake it causes is
+  the fresh-status wake below. A kind this code does not know reads by
   its title and text, so a later lane's fact (a moved time) is told too
   (statusFeed.test.ts).
 - **Every status in one feed.** A batch thread's status is an entry of its
@@ -1258,11 +1464,26 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   `decision`, under its master (a sub-master's under its own master; a
   subagent's and a thread of no batch nowhere). A thread another host runs
   is told by that host: `crossHost.status { from, sessionId, masterId,
-  title, kind, text, at }` (remote/crossHostThreads.ts `onRow`, on the
-  path a settle takes; what is said while the link is down is held, 200
-  lines at most, tried again every 30 s and sent oldest first, ahead of
-  any settle), and the owner writes the same fact under the thread's far id
-  (`crossHostAgents.status`, never later than its own clock). His message
+  title, kind, text, at, seq? }` (remote/crossHostThreads.ts `onRow`, on
+  the path a settle takes; what is said while the link is down is held,
+  200 lines at most, kept on disk under `crossHost.unsaid` so a restart
+  loses none, tried again every 30 s and sent oldest first, ahead of any
+  settle), and the owner writes the same fact under the thread's far id
+  (`crossHostAgents.status`, never later than its own clock), with `seq`,
+  the row on the thread's own log, so a press opens the far thread at that
+  line. `seq` is the receipt too, in the write itself: the timeline keeps
+  one fact per thread and row (`Store.addBatchFact` writes it only when
+  none is kept, in one statement), so a line told again after its answer
+  was lost is kept once, and one whose write failed is written at its next
+  try. A line of a thread that left that batch here (the
+  owner keeps the ones that left, `crossHost.left.<masterId>`), or of a
+  batch whose master is no master now, is answered ok and dropped, logged
+  once. A line of a thread not yet taken in (its join's answer still on
+  the way back, or lost) is answered `{ later: true }`: the sender holds
+  back that thread's lines, in order, for up to a day, and the other
+  threads' go on; a link that is down, or an older host without the
+  method, stop the whole queue until the retry (crossHostAgents.test.ts,
+  crossHostThreads.test.ts). His message
   to the master carries `seq`, its row, so a press on it in the timeline
   scrolls the chat there (`requestTranscriptJump`). A thread's history from
   before 2026-12-07 is not in the feed.
@@ -1398,10 +1619,9 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   it has not read (`BatchTimeline.unreadNews`: a thread's post or
   decision, a landing, a failure, a limit, a step's end; asking moves no
   mark) or a moved finish is held for it (`<eta-moved>`,
-  `SessionRegistry.holdsNotice`). Every open batch's master with no news
-  mark yet (one pinned in the turn that started its threads) is given one
-  at the start of its facts on the same pass (`startNews`), so what its
-  threads say from the batch's start is news to it. The wake is one
+  `SessionRegistry.holdsNotice`). A master's mark starts with its batch's
+  first fact, so what its threads say from the batch's start is news to
+  it, whether or not a pass has run. The wake is one
   message: the `<batch-news>` block it would read at any wake, then
   `statusFreshLine` ("Your status is 18 min old and your threads have
   moved since: the news is above…"), which asks for one plain sentence if
@@ -1484,7 +1704,10 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   review", and "Review round" for a thread that began before the change).
 - **Needs you.** `needs_you` (a master tool, Claude and the codex bridge's
   `app.needsYou`): `title` raises an item, `clear` clears one by id,
-  neither lists the open ones. A title is at most `NEEDS_TITLE_MAX` (60)
+  neither lists the open ones. It is for an act only he can do, never a
+  question or a choice: the master decides those, and a rule to ask him
+  nothing still holds (its description says so, `NEEDS_YOU_TOOL_DESCRIPTION`
+  in src/shared/gate.ts and its bridge copy; app-bridge.test.ts). A title is at most `NEEDS_TITLE_MAX` (60)
   characters and starts with what he must do, a detail at most
   `NEEDS_DETAIL_MAX` (80); longer is refused, never cut. At most
   `NEEDS_YOU_OPEN_MAX` (5) open;

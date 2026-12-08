@@ -43,6 +43,8 @@ export type RowFacts = {
   blocked: boolean;
   /** A prototype showing looks he has not picked from (the digest's `looks.showing`): the pick is his alone. */
   showing?: boolean;
+  /** A live subagent of it waits on him (a question, an approval): the thread runs, yet he is needed (R1-O6). */
+  asks?: boolean;
 };
 
 /**
@@ -75,7 +77,7 @@ export function waitOf(
  */
 export function boardGroupOf(meta: GroupedMeta, facts: RowFacts): BoardGroupId {
   const { status } = meta;
-  if (status === "waiting") return "needs";
+  if (status === "waiting" || facts.asks) return "needs";
   if (facts.wait === "limit") return "waiting";
   if (status === "error" || status === "stopped" || facts.blocked || facts.showing) return "needs";
   if (facts.wait || status === "queued") return "waiting";
@@ -105,7 +107,13 @@ export function causeWords(wait: BoardWait, model: string, fallback = "", hostNa
 
 /** One thread a limit holds. `ruled`: its host stamped the limit on its failure, or it has moved on since the board's
  *  word of it, so the limits strip's rule alone says whether it is in a row. */
-export type LimitHeld = { id: string; title: string; model: string; environmentId: string; since?: number; until?: number; ruled?: boolean };
+export type LimitHeld = { id: string; title: string; model: string; environmentId: string; since?: number; until?: number; ruled?: boolean; status?: SessionMeta["status"]; treeHasPaused?: boolean };
+
+/** What the limit row's Resume moves: a stopped thread (a fresh harness on its transcript). A tree he paused is his
+ *  tree Resume's, never a limit press's, and an errored thread stays where it is however often it is asked (R1-S11). */
+const resumeTarget = (t: LimitHeld): boolean => t.status === "stopped" && !t.treeHasPaused;
+/** A thread of a tree he paused: counted on the row, moved by no press. */
+const pausedTree = (t: LimitHeld): boolean => t.status === "paused" || !!t.treeHasPaused;
 
 /** A thread a press moves, on the host the board lists it on. */
 export type LimitTarget = { id: string; environmentId: string };
@@ -127,6 +135,11 @@ export type LimitRow = {
   targets?: Record<LimitPress, LimitTarget[]>;
   /** Its host resumes every thread by itself and no press is offered: it asks nothing of him, so it heads Waiting in no amber. */
   quiet?: true;
+  /** A row with no stamp (`targets` absent) whose threads are each a stopped thread `session.resume` moves or one of a
+   *  tree he paused, with at least one of the first: only such a row offers Resume, over `resumeIds` alone. */
+  resumable?: true;
+  /** The threads that row's Resume sends: its stopped threads, never one whose tree is paused. */
+  resumeIds?: string[];
 };
 
 /** The limit rows: one a model, in the order the first thread of each stopped. */
@@ -148,6 +161,9 @@ export function limitRows(held: readonly LimitHeld[]): LimitRow[] {
       detail: until ? `${who} until ${clockTime(until)}` : who,
       since: sinces.length ? Math.min(...sinces) : null,
       until,
+      ...(threads.every((t) => resumeTarget(t) || pausedTree(t)) && threads.some(resumeTarget)
+        ? { resumable: true as const, resumeIds: threads.filter(resumeTarget).map((t) => t.id) }
+        : {}),
     };
   });
 }
@@ -195,8 +211,9 @@ export function limitRowsOf(lines: readonly LimitLine[], held: readonly LimitHel
       since: sinces.length ? Math.min(...sinces) : null,
       until: line.resetsAt,
       targets: { resume: at(line.presses.resume), fallback: at(line.presses.fallback) },
-      // A way on he may take (Resume as Opus while the host waits for Fable) keeps the row where he looks for one.
-      ...(line.needsHim || line.presses.resume.length || line.presses.fallback.length ? {} : { quiet: true as const }),
+      // Only a limit the host will not clear by itself asks him (`needsHim`): one it resumes at the reset is quiet,
+      // however many ways on it offers (Resume as Opus stays on the muted row, his to take or leave: R1-S10).
+      ...(line.needsHim ? {} : { quiet: true as const }),
     };
   });
   return [...rows, ...limitRows(held.filter((h) => !covered.has(h.id) && !h.ruled))];

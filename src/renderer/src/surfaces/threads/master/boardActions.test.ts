@@ -8,9 +8,10 @@ import {
   boardMenuItems,
   doneRows,
   linkedHosts,
+  openableIds,
   pairedProjectIds,
   pausedRows,
-  remoteArchivePlan,
+  archiveToasts,
   selectionMenuItems,
   selectionPick,
 } from "./boardActions";
@@ -40,9 +41,6 @@ describe("the board's menus", () => {
     expect(archiveCopy("done", listed.length, 0).title).toBe("Archive 3 done threads?");
     // An older host sends no list: the old rule less the child its block names.
     expect(doneRows(rows, { blocked: { sessionId: "n", why: "no-turn" } }).map((r) => r.meta.id)).toEqual(["a", "b", "f"]);
-    expect(remoteArchivePlan(rows, { environmentId: "local" }, "done", ["a", "b"], { done: ["a", "b", "box:f"], blocked: null })).toEqual([
-      { environmentId: "box", stop: [], archive: ["f"] },
-    ]);
   });
 
   it("disables a switch with nothing to act on", () => {
@@ -132,24 +130,18 @@ describe("the batch across hosts", () => {
     expect(batchThreadId({ id: "t2", environmentId: "box" }, { environmentId: "local" })).toBe("box:t2");
   });
 
-  it("plans the archive the master's host left to the others: done rows per host, live ones stopped first under all", () => {
-    const rows = [
-      { meta: meta({ id: "home-done" }) },
-      { meta: meta({ id: "box-done", environmentId: "box", status: "done" }) },
-      { meta: meta({ id: "box-run", environmentId: "box", status: "running" }) },
-      { meta: meta({ id: "box-err", environmentId: "box", status: "error" }) },
-      { meta: meta({ id: "studio-idle", environmentId: "studio" }) },
-      { meta: meta({ id: "box-covered", environmentId: "box" }) },
-    ];
-    expect(remoteArchivePlan(rows, { environmentId: "local" }, "done", ["home-done", "box-covered"])).toEqual([
-      { environmentId: "box", stop: [], archive: ["box-done"] },
-      { environmentId: "studio", stop: [], archive: ["studio-idle"] },
+  it("says what an archive did not archive: out of the batch (host out of reach), or at work again and still in it (R1-S1)", () => {
+    const titleOf = (id: string) => ({ "env_mac:x1": "Far one", b: "Docs" })[id] ?? id;
+    expect(archiveToasts({ away: ["env_mac:x1"], left: ["b"] }, titleOf)).toEqual([
+      { title: "Out of the batch", description: "Far one: its host is out of reach; Docket tries to archive it there when the host answers, if at rest" },
+      { title: "Still in the batch", description: "Docs: it is at work again, so not archived" },
     ]);
-    expect(remoteArchivePlan(rows, { environmentId: "local" }, "all", [])).toEqual([
-      { environmentId: "box", stop: ["box-run"], archive: ["box-done", "box-run", "box-err", "box-covered"] },
-      { environmentId: "studio", stop: [], archive: ["studio-idle"] },
+    expect(archiveToasts({ away: ["a", "b"] }, (id) => id)[0].description).toBe("a, b: their hosts are out of reach; Docket tries to archive them there when the hosts answer, if at rest");
+    expect(archiveToasts({}, titleOf)).toEqual([]);
+    // Archive all with an older host's unanswered start: out of the batch, never archived, its outcome there unknown (B R36-S2).
+    expect(archiveToasts({ unknown: ["env_mac:x1"] }, titleOf)).toEqual([
+      { title: "Out of the batch", description: "Far one: its host runs an older Docket, so whether it started there is unknown" },
     ]);
-    expect(remoteArchivePlan(rows, { environmentId: "local" }, "all", ["box-done", "box-run", "box-err", "box-covered", "studio-idle"])).toEqual([]);
   });
 });
 
@@ -202,5 +194,23 @@ describe("the orders in the + menu and the selection's menu", () => {
     expect(selectionPick("selection:stop")).toBe("stop");
     expect(selectionPick("selection:archiveDone")).toBe("archiveDone");
     expect(selectionPick("stop")).toBeNull();
+  });
+});
+
+describe("openableIds: a far thread's line finds its row (R1-S7)", () => {
+  it("a Mac child of a box master, in this window's local slot, is found by the Mac's own id the box names it by", () => {
+    const ids = openableIds([{ id: "proof", environmentId: "local" }, { id: "b1", environmentId: "box" }], (slot) => (slot === "local" ? "env_mac" : slot));
+    expect(ids.get("env_mac:proof")).toBe("proof");
+    expect(ids.get("local:proof")).toBe("proof");
+    expect(ids.get("b1")).toBe("b1");
+  });
+});
+
+describe("Archive done and the adopt sheet name a Mac-local child of a box master as the box does (R1-S6)", () => {
+  it("doneRows reads the host's env_mac:<id> as this window's local row", () => {
+    const rows = [{ meta: meta({ id: "proof", environmentId: "local", status: "done" }) }];
+    const hostIdOf = (slot: string) => (slot === "local" ? "env_mac" : slot);
+    expect(doneRows(rows, { done: ["env_mac:proof"], blocked: null }, hostIdOf).map((r) => r.meta.id)).toEqual(["proof"]);
+    expect(doneRows(rows, { done: ["env_mac:proof"], blocked: null }).map((r) => r.meta.id)).toEqual([]);
   });
 });

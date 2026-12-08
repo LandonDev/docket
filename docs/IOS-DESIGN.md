@@ -765,13 +765,17 @@ what needs him, and whether anything is stuck. It is no second board.
   desktop's order: something only he can do, at work, still, finished; by
   title inside each. A row is two lines: the title in the title step
   (medium while the host's read mark is older than its news) with its
-  workspace after it in muted ink (a project thread's through its
-  project), then its status in its own words in the meta step, two lines
+  workspace on the trailing edge in the stamp step, muted, over the age
+  (a project thread's through its project): one column of quiet facts at
+  the same x on every row, never trailing the title. Then its status in its own words in the meta step, two lines
   at most, with that status's age at the first line's end in the stamp step
-  ("12m ago"); while the master is at work and its host gives one, a
+  ("12 min ago", the board's own words for an age); while the master is at work and its host gives one, a
   third line says its batch's finish in its board's own words, in the
   stamp step ("Done about 9:40 AM" in `foreground`, then ", 45 min later
   than planned" muted; `MastersPage.finish`, the desktop's `finishOf`).
+  At an accessibility size the title, the workspace and the status wrap
+  whole, the age on a line of its own under them: a cut there loses words
+  no scroll brings back.
   With no status it says its state's
   word (a master busy without talking says "Waiting on background work",
   never "Watching"); a failed step is named as the board names it ("Tests
@@ -792,9 +796,17 @@ what needs him, and whether anything is stuck. It is no second board.
   under the failure's words on their edge at accessibility sizes, the
   spinner while it goes) where the key may send and the host is in
   reach; it sends the board's words and the line leaves until the step
-  fails again. Elsewhere the line opens the master. A sub-master that
-  needs him stands one step in (`Layout.indent`), a line for each thing it
-  needs with its name leading and what it needs under it, as a batch
+  fails again. It shares its receipt with the board's own Run again
+  (one order per ask, below): a refusal keeps the line and says the host's
+  words in an alert, and the host's "answer the question first" opens the
+  master; an answer that never came reads "Not confirmed" on the press,
+  its alert says "Not confirmed: open the chat" and its OK opens the
+  master's chat. The alert stays up while the host link changes. On the
+  phone, the pager keeps Chat in view as the thread lays out. The press
+  opens the master to check, never a second order. Elsewhere the
+  line opens the master. A sub-master that needs him stands one step in
+  (`Layout.indent`), a line for each thing it needs with its name leading
+  and what it needs under it, as a batch
   thread that asks reads ("Watch app" over "Needs your answer"); its own
   host out of reach says so on its last line.
 - **Out of reach.** A host the phone has no link to keeps its masters as
@@ -1583,7 +1595,8 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   reveal's catch-up and its last fade, and no longer, so a row that never
   reported its drain off cannot hold the line or wake it forever),
   the mark leaves as an icon swap and the words morph into "Worked for 2m
-  4s" ("Worked" until the time lands) and slide 22 pt to the prose edge.
+  4s" ("Worked" until the time lands; "Worked for 8h 3m" from an hour
+  on, `ThoughtLine.spanWords`) and slide 22 pt to the prose edge.
   A turn's end ends every text still streaming (`ThreadFold`), so a block
   whose final row never came cannot hold the line open. A settled turn
   that mounts draws its closing line at once, still; Copy Answer, Send to
@@ -1601,8 +1614,15 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   field takes his line, the message that goes stands under it in muted cut to
   three lines, Send (Report) in the bar and Back at its start. Report to
   Docket opens on step 2 with the kept master; with none it lists the
-  masters alone ("No master yet") and keeps the pick. The sheet closes at
-  once on Send and the toast says where it went.
+  masters alone ("No master yet") and keeps the pick. The sheet closes
+  when the host takes the message and the toast says where it went; a
+  refusal leaves his line in the sheet and the toast says why. While
+  the send is out, Back goes, Cancel rests, the line cannot change and a
+  swipe does not close the sheet. A send whose answer never came may be
+  there: the sheet stays, says "Couldn't confirm the send to <thread>.
+  Open it to check." in amber under the message, naming the thread the
+  send went to (`ForwardPress`, kept from the press), and the bar's press
+  is Open, to that thread, never Send again.
 - **The busy line**: under the thread's last closing line while the
   thread watches (`WatchWords.isWatching`: watching, or idle or done with
   subagents still working): the ring, then the host's words for what it
@@ -1612,12 +1632,15 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   commit-tier gate"), never "Watching". Then a comma and its age (seconds
   for the first minute, whole minutes after, `RunWords.lineAge`), then one
   fact of whether it is alive (`RunWords.lineFact`: "428 of 1471", "last
-  output 4m ago"), amber only when quiet ("no output for 11m"); a lead of
+  output 4m ago"), amber only when quiet ("no output for 11m"), and none
+  while the thread's host is out of reach (what it printed since is not
+  known; a quiet that counts up would read as stuck); a lead of
   "Not started" is amber. VoiceOver reads the line and the fact. The
   working line of an open turn ends in the same one fact after a comma
   while the host names the command it waits on (", no output for 11m" in
-  amber); at an accessibility size the fact stands under the line, on its
-  words' edge, so neither is squeezed. It opens
+  amber); at an accessibility size the line wraps whole (a command's name
+  is never cut) and the fact stands under it, on its words' edge, so
+  neither is squeezed. It opens
   the agents list when it waits on subagents, and when the line names a
   command or a wait of the thread's own (the working line of an open turn
   too, while the host names one), **what that prints**: a sheet in
@@ -1626,7 +1649,14 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   seconds while the sheet is up, colour codes out, the newest 60,000
   characters kept, following the tail until he scrolls up; once the host
   answers from the command's own output in a log's place the sheet
-  follows that; read only).
+  follows that; a log rewritten or replaced is read again from its start
+  at once, its old text on screen until that answer replaces it; "No
+  output yet" only after a good empty read of the source as it is now; a
+  line redrawn across two answers reads as its last drawing; while the
+  host does not answer, "<computer> isn't answering" stands in the fact's
+  place over the text it has, and an empty console says the same (opened
+  offline, or after a drop), or a refused read's own words
+  (`TaskTail.hostLine`, `emptyWords`); read only).
   Under the busy line, while a root thread that is no master works and its
   host gives a time, **"Done about 3:40 PM"** in muted with the time in
   medium (`ThreadFinishLine`, `eta.get` each minute and when the task
@@ -2353,21 +2383,28 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   no estimate"); with neither, nothing. A finish whose moment passed two
   minutes ago with no new one is not drawn, and none is while the
   master's host is out of reach.
-  While something besides the head's update is unseen and either some of
-  it is folded ("N more" closed, or older ones still on the host) or the
-  rule under the unseen updates cannot be read on screen (measured as a
-  row is, not merely mounted), one press (a ghost word) stands before the
+  While something besides the head's update is unseen and the rule under
+  the unseen updates is not on screen (its words' line in the board
+  pane's visible area, below the pinned heading, `SeenRules.visible`; in
+  two panes that area runs to the board list's own foot, which nothing covers,
+  and a rule drawn anew keeps its place as the old view goes,
+  `SeenRules.RuleSight`; not merely mounted; `BoardAccount.showUnseen`),
+  one press (a ghost word) stands before the
   ⋯, or on a short line of its own under the finish where both do not
-  fit. Its words are the rule's, so the first screen says since when what
-  stands under it is new: **"New since 3:50 AM"** ("New since yesterday at
-  10:41 PM"; "New to you" before he ever looked; "Show unseen", the
-  desktop's word, where no look is claimed; `BoardAccount.unseenWords`).
-  It opens what "N more" folds and brings
-  the oldest unseen update into view, or the press that reads older ones.
+  fit. It says **"Show unseen"**, the desktop's word, and claims no time:
+  the rule under the unseen updates is the one place that says since when
+  ("You last looked at 3:50 AM"), so however the two are laid out (thread
+  lines on, the iPad's tall board) no time is said twice
+  (`BoardAccount.showUnseenWords`). It opens what "N more" folds and
+  brings the oldest unseen update into view, or the press that reads older
+  ones. While the rule is in view its "N more" is the press, so the head's
+  press goes.
   An old update is no call on him: its age stays muted, never amber, and
   there is no Ask button on the head (a status is posted when something
   happens); Ask for a status is one row of the ⋯, there only while the
-  status is out of date, and sends the master his message. Before the
+  status is out of date, and sends the master his message as an order
+  (below: never a card's answer, one receipt, held while the status stays
+  out of date). Before the
   first answer the sentence is bones; with no status, "No status yet" in
   muted; when no read answered, "Couldn't load the batch" in red with
   Retry. At an accessibility text size the head is the list's first row
@@ -2406,14 +2443,18 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   then its mark the same way, a request's mark, a fold's chevron.
 - **Working by finish, and by percent done** (Landon: "an option to
   sort the working threads by estimate done time each way", then "an
-  option to sort threads by percent done as well"). Working's heading
-  holds two words, each a press (`SortPress`): "Done", which cycles most
+  option to sort threads by percent done as well"). Under Working's
+  heading a row of its own holds two words, each a press (`SortPress`,
+  `WorkingSortRow`), each on the edge of the figure it orders: "Done",
+  on the title's edge where each row's percent stands, which cycles most
   done first, least done first and the board's own order, and "Done by",
-  over the finish column, which cycles soonest first, latest first and
-  the board's own (`MasterBoard.WorkingSort`, five values, `workingOrder`,
-  the twins of boardModel.ts); where the two cannot stand whole beside
-  the heading (an accessibility size) "Done" stands over "Done by" on the
-  trailing edge. One sort at a time: a press on the other
+  on the trailing edge over the finish column, which cycles soonest
+  first, latest first and the board's own (`MasterBoard.WorkingSort`,
+  five values, `workingOrder`, the twins of boardModel.ts). At an
+  accessibility size the finish joins the row's one stack and no column
+  stands under either word: the two are one group of sort controls on
+  the leading edge under "Sort by", side by side or one over the other.
+  One sort at a time: a press on the other
   word starts that word's sort at its first way. While a word's sort is
   on an arrow stands before it (up for the small end first: soonest,
   least done) and it reads in `foreground`; its name says the order on
@@ -2441,10 +2482,11 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   ride), else what it runs in the host's words (`busyWith.line`: "Running
   the whole suite", "Waiting on 3 of 7 threads", "Landing, behind 2 in the
   queue"), else the task in hand (without the minutes its name ends
-  with), else its activity. The line takes two lines where it must (as many
-  as it needs at an accessibility size, where no word is cut): a phone has no hover, and the end of a
-  thread's sentence is often the part that matters; its mark stays on the
-  first. No line is led by "Watching". Its own status
+  with), else its activity. The line takes two lines at most at the
+  default sizes, cut at its end (Landon: "nothing in the master view wraps
+  to a third line"; the whole of it is in the thread a tap opens), and as
+  many as it needs at an accessibility size, where no word is cut; its
+  mark stays on the first. No line is led by "Watching". Its own status
   reads in `foreground`, not muted, while it was written after his last
   look (`BoardDigest.stateAt` against the drawn mark): the one sign of
   something new on a thread, which never raises a mark of its own.
@@ -2462,7 +2504,11 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   the edges still hold. **The thread's column**: the type glyph and the
   title in medium, whole on up to two lines, a far host's glyph after
   it; under the title, on its edge, the status mark (in the lead column)
-  and the row's line in the row's own size, whole on up to four lines;
+  and the row's line in the row's own size, whole on up to four lines
+  (what a waiting thread waits on, its card's question; a line that
+  would only say what the heading says, "Needs you" under Needs you, is
+  left off and the mark stands alone, FleetView's rule,
+  `BoardLine.restates`);
   under the line **when the status was said** ("21 min ago", the stamp
   step, muted even while the status reads new: `MasterBoard.statusWhen`,
   the words and rule as before, only for a line that is the thread's own
@@ -2494,13 +2540,17 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   the fill and its band slide to their new length (not under Reduce
   Motion). **The trailing column**, every
   text of it ending on the board's right edge under "Done by": the
-  provider's mark (with the model's name where the board is wide, an
-  iPad; the name is said to a reader everywhere) and the **finish** in
+  provider's mark (on an iPad, with the model's name, it takes the
+  column's last line instead, in the stamp step: a caption beside the
+  larger finish would stand at whatever x the finish's width left it; the
+  name is said to a reader everywhere) and the **finish** in
   the row's size, semibold (76 pt, kept empty for a row with no finish
   so nothing else stands under that word); under the finish **how late**
   it is in `foreground` medium ("28 min late", never amber); under that
   the amber **"no output for 11m"** of a command gone quiet past what is
-  normal, the row's one amber thing besides a mark. A row both late and
+  normal, the row's one amber thing besides a mark (never while the
+  row's host is out of reach: the board cannot know what it printed
+  since; `heard`). A row both late and
   quiet says both (`MasterBoard.facts`, rowBody.ts `rowFacts`), and
   beside a quiet command the finish and its lateness read muted, so two
   signals on a row do not disagree. The command's count or sign of life
@@ -2512,7 +2562,11 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   there is one column: the finish, its lateness and the quiet fact stand
   first under the title on its edge. A stopped thread shows **Resume**
   at the row's end (under its words at an accessibility size); every
-  other verb is in the row's menu. A subagent that waits on him is one
+  other verb is in the row's menu. Its Remove from queue is the
+  selection's own `session.batch` `unqueue` for that one thread: a thread
+  that started before the press reached the host stays running and the
+  alert says so, never an archive that would stop it. A subagent that
+  waits on him is one
   line under its thread's row (the amber mark, its title, what it asks)
   and opens the agent's own thread; working subagents are not listed:
   they are in the thread.
@@ -2540,11 +2594,13 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   chevron that turns; opened, its rows follow it. Kept per master for the
   app's run.
 - **The rows that are not threads.** What the master raised: the amber
-  mark, the title (what he must do) and its detail under it, each on a
-  second line where it must (the detail is never dropped for want of
-  room: it says what his answer is for), and a small muted reply glyph
+  mark, the title (what he must do) on a second line where it must, and
+  its detail under it on one line, cut at its end (the whole ask is in the
+  chat a tap opens), and a small muted reply glyph
   at its end. A tap brings the master's chat forward to answer; a swipe or
-  a long press dismisses it (`batch.clearNeed`). At an accessibility size
+  VoiceOver's Dismiss action dismisses it (`batch.clearNeed`). It has no
+  long-press menu: one held open would cover updates the visit still
+  counts as read. At an accessibility size
   the title and the detail both wrap: where to press is never cut. A
   usage limit is one row a limit that is out, in the limits strip's words
   (the client package's `LimitStrip`, the desktop's src/shared/limitStrip.ts
@@ -2575,7 +2631,39 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   a publish), under Needs you once it failed (what failed in red, under
   "Failed" unless the words already say so: "Tests failed", never "Failed
   Tests failed"; Run again, which sends the master his message; no host
-  call runs a step for the board). The Stop word ends at the clock's edge
+  call runs a step for the board). **One order, one receipt**: an order
+  (Run again, End review and land, Ask for a status: every press that
+  words the master) is never an answer, so the host refuses it while the
+  master waits on a question, in words that bring the chat forward to
+  the card, and a question the master asks after taking it waits for
+  him. An order goes only to a host whose hello names `queue.order`
+  (`OrderGate`; through the box's relay the carrier composes the hello
+  with the features the far host published with its presence, none for
+  an older host): an older host would drop the mark and could take the words as
+  the card's answer, so to it nothing is sent, and the press says "Its
+  computer needs an update to take this from the board." and opens the
+  master on OK. Each order has one receipt in the client
+  of the master's host, by master and what it asked (`OrderReceipts`,
+  `EnvironmentClient.orders`), which the board and the Masters page both
+  read and which outlives a rebuilt view and a dropped link. Pending, the
+  press reads "Sending" and rests; taken, "Sent", resting until the step
+  leaves failed or a minute passes, as Stop holds; refused, it is free
+  again and the host's words are said; not confirmed (the answer never
+  came), the press reads "Not confirmed" (two words, so the pill never
+  crowds its row) and the toast, the alert and the menus say the whole
+  phrase, "Not confirmed: open the chat"; the press is drawn live (the link down
+  included, since opening the chat needs no host), spent until the step leaves failed or a read of the master
+  identifies the order (by the id it was sent with, which the host
+  carries to the order's entry in the account; never by its words, which
+  the entry clips and another order may repeat; a host that carries no id
+  leaves it not confirmed), which makes it "Sent" for both screens; its press brings
+  the chat forward: there is no retry, since nothing can prove a repeat
+  is the same order. End review and land holds the same, for each thread
+  of the order on its own: a row, or a selection with any of them in it,
+  reads the order's state (a menu row "Not confirmed: open the chat"
+  brings the chat forward; Sending and Sent rest), and one thread leaving
+  review lets only its own go; the toast says "Sent to <master>". The table of states and events is r1/J-order-matrix.md's,
+  tested by OrderReceiptsTests. The Stop word ends at the clock's edge
   and adds no height. A tap on its name opens the step's console under its
   row: the progress count and label, a 2 pt bar, then the
   newest lines in mono in a field that grows to 220 pt and then scrolls
@@ -2592,7 +2680,9 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   ("12:08 PM": the app's one clock, in the phone's zone;
   `BoardAccount.timeWords`), read again at the board's half-minute tick;
   the column holds the widest of them, so a time that changes its words
-  moves nothing beside it. A thread's line and his own message say their
+  moves nothing beside it, and every time ends on its right edge in
+  tabular figures ("33 min ago" and "5:03 AM" end at one x; at an
+  accessibility size the time stands over the words on their edge). A thread's line and his own message say their
   time the same way. Then the sentence
   in the title step, three lines at most (a status of the cap's hundred
   characters is whole); the update the head shows is not said again. **An
@@ -2634,13 +2724,17 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   in reach. The choice is his for this board, kept on the device across
   launches (`BoardFeed.messages`, UserDefaults), not on the wire.
   Hidden, they fill no page either: a first read and Older go on past
-  them (`BoardTimeline.accountLines`). While the batch's ⋯ is open over
-  the rows the visit rests (`BoardFeed.menuOpen`): a row under a menu
-  is not before him, though the press that opened it was a touch. It is
-  the system's menu behind a press that tells when its menu is about to
-  show and when it has ended (`MenuPress`, a `UIButton` over the
-  glyph), so the rest holds however the menu was opened: a finger,
-  VoiceOver, a key.
+  them (`BoardTimeline.accountLines`). While this menu or the batch's ⋯
+  is open over the rows the visit rests (`BoardFeed.menuOpen`): a row
+  under a menu is not before him, though the press that opened it was a
+  touch. Both are the system's menus behind a press that tells when its
+  menu is about to show and when it has ended (`MenuPress`, a `UIButton`
+  over the glyph), so the rest holds however the menu was opened: a
+  finger, VoiceOver, a key. A thread row's long-press menu (Pause, Stop,
+  Start now, Remove from queue, End review and land) rests the visit the
+  same way: its preview is the row itself, whose appearing and going tell
+  the board (`RowMenu` in Design/ThreadRowActions.swift); once it has
+  gone, every row's dwell starts over.
   **Summarize** (Landon: "I want a 'summarize' button to press when
   there is more than 2 unread status updates that will turn ALL the past
   status updates into one status line for me and archive the rest"; the
@@ -2662,7 +2756,16 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   taken the order (`BoardTimelineReader.ordering`), then for as long as
   the host says a summary is asked (`FeedSummary.asking`, read from each
   timeline answer, so a second device and a relaunch show it too), and
-  the list stands still. When the summary lands it is the head's
+  the list stands still. The rule and its busy press stay while the press
+  is busy, though Mark seen (or another device) left nothing unseen: both
+  read one thing (`BoardAccount.Input.ordering` with `asking`), so a look
+  while the order is still out keeps them too, and the list brings the
+  rule into view when the fold of what he has seen would move it off
+  screen. An order whose answer never came is not confirmed (an alert
+  titled "Couldn't confirm it": "Not confirmed: the summary may still
+  come."): the press stays busy
+  until the next timeline read says where Summarize stands
+  (`BoardTimelineReader.unconfirmed`), never a second order. When the summary lands it is the head's
   sentence, and the head's age says "Summarized 2 min ago" in place of
   "Updated": that word is its one mark there, so it never gives way to
   a finish that says more and takes the short line under it instead.
@@ -2775,13 +2878,20 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
     drawn from it: a clock's own tick ("4 min ago" becoming "5 min ago",
     an elapsed "14m", a finish rounded anew) is no change and never
     fades.
-  - **A row that changes group or place** (a landing, a new order under
-    a sort by finish) travels there over `slow` on ease-in-out, its
-    neighbours closing the gap, as the list's own animation
-    (`Motion.boardTravel`); a burst is one motion. A row is placed by its
-    section as well as its order, so the board's only Working row
-    landing still moves. More than three new rows at once are a page read
-    and come in still (`BoardLive.arrival`).
+  - **A row that comes or goes** travels over `slow` on ease-in-out, its
+    neighbours closing or opening the gap, as the list's own animation
+    (`Motion.boardTravel`); a burst is one motion. **A row that changes
+    group or place** (a landing, a new order under a sort by finish) is
+    placed by its section as well as its order, so the board's only
+    Working row landing still changes the list. The list draws a move between sections
+    as one copy leaving and another arriving at once, two copies for a
+    moment over a neighbour, and a reorder inside one section (a sort by
+    finish) as rows sliding through each other: either change is drawn in
+    place, with no travel, as under Reduce Motion (`BoardLive.inPlace`). A
+    row that only comes or goes still travels, its neighbours closing or
+    opening the gap.
+    More than three new rows at once are a page read and come in still
+    (`BoardLive.arrival`).
   Reduce Motion keeps the fades and the wash and drops every movement.
   Every animation is finite and ends by itself: nothing runs when
   nothing changed.
@@ -6790,7 +6900,13 @@ inside it stays clear of it.
 - **Open or shut.** One toggle for the window, on the first time, in its own
   defaults key (`PanelToggle`, `desk.panel.shown`; the navigation snapshot
   is not widened). The column is drawn where there is something to show
-  (`PanelSections.drawn`): agents, results, changes or written notes. A plain
+  (`PanelSections.drawn`): agents, results, changes or written notes. A
+  master's notes that are only State count as unwritten
+  (`Notes.writtenForPanel`): its State is the status the board's head
+  shows, and a status post reaches the notes and the board by two paths
+  that land apart, so judging by the notes alone keeps the pane choice
+  still while they catch up; real notes open the column, and his press on
+  Panel still opens Notes. A plain
   chat with no notes gets none and reads centred; a press on Panel there
   opens it on Notes for that visit, and a column shown once in a visit stays
   for the visit (`PanelVisits`).
@@ -6846,6 +6962,13 @@ inside it stays clear of it.
   holds them). By a key nothing moves; under Reduce Motion it fades
   (`PanelSlide`). The pager's re-assertions of its page are coalesced in the
   desk (`PagerSettle`), so a quick open and shut cannot put back an old page.
+  The phone's own settle of a page laid out late (a master opened on Chat,
+  remembered or from the Masters alert's OK) takes the same ticket, and his
+  tap on a segment or his swipe of the pager (its scroll phase going to
+  tracking or interacting, never a scroll the code made) asks anew: its
+  delayed write, after its frame's delay too, finds the ask no longer the
+  newest and writes nothing, so a quick tap or swipe to Board is never
+  undone.
 
 ### Two panes, and a thread beside its changes or its file
 

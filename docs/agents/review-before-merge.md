@@ -132,17 +132,26 @@ the call are two things (`Flight` in mergeReview.ts):
   host's batch pushes its branch, then asks the master's host whether to
   hold (remote/crossHostThreads.ts `landingHold`), and the landing's
   cancel goes with it. Stopped during the push, that host is not asked.
-  Stopped while it was asked, a hold it answered is let go of: the ask
-  goes again with `withdraw` (contract-crosshost.ts), and with nothing
-  held the landing is cancelled. A master's host that keeps the hold (one
-  that does not know `withdraw` answers it as a plain ask, or its end has
-  begun to merge it) answers HELD, and the thread hears that the hold
-  stands. A lost answer is asked again once: an ask is the same hold of
-  the same commit there, so the second answer says what that host holds;
-  two lost answers refuse the landing, saying the hold may stand. The
-  master's host letting go of a hold is the batch engine's half
-  (batch.ts `remoteLanding`); until it is built every withdraw reads as
-  a hold that stands.
+  The master's host says what it knows on every call it makes there
+  (`CrossHostCaller.protocol`, CROSS_HOST_OWNER_PROTOCOL), and the source
+  keeps it per host; a call that names none (a Work read or call) leaves
+  what was heard as it is. To one that knows it, a landing is a `hold` that names
+  the landing's own id (`holdId`), which that host keeps provisional (its
+  end merges nothing of it, and the thread is not done there) until a
+  `confirm` of the same id, sent before the thread reads HELD. Both phases
+  are ones an older host refuses before it stores anything. Stopped while
+  it was asked, the source sends a withdraw of that id and the landing is
+  cancelled. A lost answer is asked again once; two lost answers refuse
+  the landing, and nothing is held. What the landing owes is on disk
+  (`crossHost.owedLandings`) before the owner is asked: a withdrawal of
+  that id, which becomes the confirm once the hold is taken, cleared only
+  when the owner answers. A host that exits mid-handshake (before the
+  ask's answer, or with the confirm in flight) sends it at its next start;
+  one still up sends it at the retry. A confirm the owner answers "not
+  held" is no HELD: the landing is refused and nothing merged. A master's host that says nothing
+  (older) gets the `ask` it knows and never a confirm, so no confirm sent
+  late can read there as a fresh ask over a newer hold; its own answer to
+  a Stop is what the thread is told (it may keep the hold).
 - **A stopped reviewer is no failed review.** The thread's Stop and Pause
   reach its children, the reviewer among them. A reviewer that ended
   without reporting because a person stopped or paused it
@@ -171,7 +180,8 @@ the call are two things (`Flight` in mergeReview.ts):
   still runs reads idle. The batch asks `MergeReviews.landing(id)`
   (`BatchesDeps.landing`, batch.ts `done`): such a child is not done, so
   the batch's end does not run without its branch, and the landing's end
-  has the batch look again (`onFlightEnd`). A child on another host is
+  has the batch look again (`onFlightEnd`). His Merge anyway press counts
+  the same from the press to its end, though it has no flight. A child on another host is
   asked through its host's read: `thread.list` says `landing` while that
   host's `MergeReviews.landing(id)` is set (crossHostThreads.ts `stateOf`,
   a read only), and the batch counts it not done; the read also names its
@@ -187,15 +197,26 @@ the call are two things (`Flight` in mergeReview.ts):
   (`landing:promised:`) is written then, while the store is open. From
   there nothing of a landing is written or told (no row, report, line,
   `onLanded`, run record), a new `merge_branch` or Merge anyway is
-  refused, and the boot report timer is cleared; the next boot tells each
+  refused (one already waiting in the gate queue leaves it, and one whose
+  turn began reads the close again at each step and in the instant before
+  the target moves), and the boot report timer is cleared; the next boot tells each
   thread whose landing was cut off to read git (`reportLost`). A held
   landing at the batch's end stops at its next step on either close
   (`landHeld`) with a `ShuttingDown` refusal, which the end reads as its own
   close, never a failed merge: its land step stays running, nothing is
   told, and the next boot runs the end again. `fastForwardFromOrigin` and
-  `fetchFastForward` take the engine's signal and read it after the fetch
-  and again in the instant before the target's ref moves; batch.ts passes
-  it to both.
+  `fetchFastForward` take the engine's signal and read it after the fetch,
+  in the instant before the target's ref moves, and again right before the
+  push to origin (the one check a close gets when the target already held
+  the commit; a move already made stays, and the next pass pushes it);
+  batch.ts passes it to both, and Merge anyway's close and a held landing's
+  own (plain and rebased, `landHeld`) are read the same way. Merge anyway
+  refused at the push, after the move, says the target here holds the
+  branch, not pushed, rather than that nothing was merged. The batch's
+  check that its master is still there (`landHeld`'s `live`) is read where
+  the rebase and the gate start, and a merge's at its first write (the move,
+  or the push when the target already holds the commit: mergeBranch.ts
+  `atFirstWrite`); a merge that started moves, pushes and reports together.
 - **No deadline on the bridge.** A Codex or Muse thread's `merge_branch`
   had the bridge's two-minute client deadline, shorter than a review; the
   call now waits as `wait_for_agent` does (`clientTimeoutMs`).
@@ -204,7 +225,10 @@ the call are two things (`Flight` in mergeReview.ts):
   joined (gateQueue.ts `keepIn`; a run that starts at once writes nothing). A landing waiting in line or
   running its gate, where nothing is merged yet, also keeps `landing:rearm:<thread>` (its id, branch, push
   and stage). When the host closes, the line is frozen first (`freeze`), so the landings that leave it then
-  leave their records as they were. At boot, once the resume is done (index.ts), `rearm` runs each such
+  leave their records as they were. From the boot's first read until a flight takes it over or the record
+  is dropped, such a landing is the thread's landing (`landing()`): a batch here, its owner's read of this
+  host and the at-rest archive all see it landing, so no end runs past it and no archive drops it. At boot,
+  once the resume is done (index.ts), `rearm` runs each such
   landing again with no call on it: it reads the branch, skips a review its head already passed, takes its
   old place (ahead of every run that joined since; a kept turn's follower still goes first), and reports
   to its thread as a let-go landing does; the record is the new landing's at once, so a second restart
@@ -213,8 +237,13 @@ the call are two things (`Flight` in mergeReview.ts):
   places left are forgotten (at the latest 10 minutes after boot). A thread archived or gone drops its
   landing, and one already landing again keeps its own; either way what was owed is answered at once
   (`answerLost`). A thread's `cancel` before the boot runs its landing again stops it there
-  (`cancelRearm`). A batch step the boot runs again takes its place by its key; one it does not (an
-  end that had not armed again) leaves its place to be forgotten. A landing that had begun its merge
+  (`cancelRearm`). A landing that cancel or the boot drops gives its place up at once (`forgetPlace`), so
+  nothing in its repo's line waits for `settle` behind it; one the thread's new landing took over keeps it,
+  and gives it up when that landing ends before it rejoins its line (refused at its start, held, nothing
+  to merge).
+  A batch step the boot runs again takes its place by its key; one the boot fails as
+  lost gives its place up at once (`forgetPlace`, batch.ts `resumeAfterBoot`), so the runs behind it do
+  not wait for `settle`. A landing that had begun its merge
   is not run again: the paragraph below tells its thread.
 - **A restart owes the report.** A call that let go writes
   `landing:promised:<thread>` in settings (`Owed`: the landing's id and
@@ -331,7 +360,8 @@ a sandbox or a second user would stop that, and neither is built.
   out once cannot put one repo in two lines; its real path, so every worktree and checkout of one repo
   share a line and two repos never do). Every run that moves a repo's branch takes that repo's line: a
   landing, a batch's held merge (the hold's own checkout's repo; a far host's landing and the origin sync,
-  the project's), the batch's gate, release and shell steps. The app's checkout folder of a repo is
+  the project's), the batch's gate and release, and its shell steps (the repo of the step's own working
+  directory, each-landing ones too, else the project's). The app's checkout folder of a repo is
   keyed by its git dir too (`treesDirOf`), so two bare git dirs in one folder are two folders. Inside a repo the order is strict, since the commit judged must be
   the commit that lands; across repos nothing waits (a Docket landing once waited 40 minutes behind Sky's
   builds and a lifeos landing; he ended waits that spare the box on Nov 26 and Dec 8). A batch's kept

@@ -47,9 +47,7 @@ const { taskLogDeps, runWatch } = wireRuns({
   registry,
   row: (id) => store.getSession(id),
   pastTask: (sid, taskId) => store.backgroundTaskItem(sid, taskId),
-  // No port sweep here: the CLI's file is found by the session and the task id alone, the path the host builds.
-  fileOfCall: () => null,
-  fileOfTask: () => null,
+  // The CLI's file is found by the session and the task id alone, the path the host builds.
   serves: () => false
 })
 

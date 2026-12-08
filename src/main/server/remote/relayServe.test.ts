@@ -167,6 +167,7 @@ describe('RelayServer', () => {
     browserEndpoints?: () => BrowserEndpoints
     onBrowserEndpoints?: (id: string, endpoints: BrowserEndpoints) => void
     exchangeBrowserEndpoints?: RelayServerDeps['exchangeBrowserEndpoints']
+    features?: readonly string[]
   } = {}) {
     const presence = new MacPresenceWatcher({ initial: { screen: 'unlocked' }, now: () => 500 })
     const requests: { to: string; method: string; params: unknown }[] = []
@@ -207,6 +208,7 @@ describe('RelayServer', () => {
       browserEndpoints: opts.browserEndpoints,
       onBrowserEndpoints: opts.onBrowserEndpoints,
       exchangeBrowserEndpoints: opts.exchangeBrowserEndpoints,
+      features: opts.features,
       retryMs: 0,
       log: () => {}
     })
@@ -294,6 +296,21 @@ describe('RelayServer', () => {
     expect(closed[0].mock.calls[0][1].toString()).toBe('link down')
     expect(closed[1]).not.toHaveBeenCalled()
     expect(server.laneCount()).toBe(1)
+  })
+
+  // The carrier composes a relayed lane's hello, so it must know what this host takes before any lane opens: the
+  // features ride the presence, in peer.register and in every peer.presence (J round 5).
+  it('publishes what this host takes with its presence: in the registration and in each peer.presence', async () => {
+    vi.useFakeTimers()
+    const { server, presence, requests } = make({ heartbeatMs: 1_000, features: ['forward', 'queue.order'] })
+    expect(server.registration().presence).toEqual({ screen: 'unlocked', power: 'awake', at: 500, features: ['forward', 'queue.order'] })
+    server.linkUp('env_box')
+    presence.set({ screen: 'locked' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(requests.filter((r) => r.method === 'peer.presence').map((r) => r.params)).toEqual([
+      { from: 'env_mac', presence: { screen: 'locked', power: 'awake', at: 500, features: ['forward', 'queue.order'] } }
+    ])
+    server.close()
   })
 
   it('publishes presence on change and every heartbeat to each link that is up', async () => {

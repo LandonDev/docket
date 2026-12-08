@@ -101,6 +101,39 @@ describe("BranchPicker: no branch yet", () => {
     expect(trigger.className.split(" ")).toContain("h-6");
   });
 
+  it("in a narrow draft row the name gives way and the button's tip names the branch; wide, no tip says it twice", async () => {
+    const hover = (el: HTMLElement) => {
+      fireEvent.pointerEnter(el, { pointerType: "mouse" });
+      fireEvent.mouseEnter(el);
+      fireEvent.mouseMove(el);
+    };
+    // The container query's `hidden`, as a draft row under 24rem draws it.
+    const narrow = document.createElement("style");
+    narrow.textContent = "[data-branch-name] { display: none; }";
+    document.head.append(narrow);
+    try {
+      render(<BranchPicker cwd="/u/me/app" />);
+      // The name once in the hidden label, once in the tip (the first hover warms the tooltips; the next opens one).
+      await waitFor(
+        () => {
+          hover(screen.getByRole("button", { name: "Branch main" }));
+          expect(screen.getAllByText("main")).toHaveLength(2);
+        },
+        { timeout: 15_000, interval: 300 },
+      );
+    } finally {
+      narrow.remove();
+    }
+    cleanup();
+    // Wide, the name shows and is whole: no tip says it again, however long the pointer rests.
+    render(<BranchPicker cwd="/u/me/app" />);
+    for (let i = 0; i < 5; i++) {
+      hover(screen.getByRole("button", { name: "Branch main" }));
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    expect(screen.getAllByText("main")).toHaveLength(1);
+  });
+
   it("a branch name keeps the mono face", () => {
     render(<BranchPicker cwd="/u/me/app" />);
     expect(within(screen.getByRole("button", { name: "Branch main" })).getByText("main").className).toContain("font-mono");

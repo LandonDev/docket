@@ -228,6 +228,21 @@ describe('fitLine', () => {
     expect(fitLine(`${'x'.repeat(8)}😀tail`, 10)).toBe(`${'x'.repeat(8)}…`)
   })
 })
+describe("a board order's id in the timeline (R8-S2)", () => {
+  const at = (event: AgentEvent, ts = 10) => rowEntry({ sessionId: 'm', seq: 4, ts, event })
+
+  it('a message row that carries an order id gives it to its entry, however its words are clipped', () => {
+    // End review and land of two threads: a line break before each, and longer than the entry's cap.
+    const order = `End review and land these two threads, then tell me when both are merged and the batch can go on to its next step:\n- Offline writes (t1)\n- Sync log (t2)`
+    const entry = at({ type: 'user-text', text: order, by: { kind: 'key', keyId: 'phone', owner: true }, orderId: 'o-7f3a' } as AgentEvent)
+    expect(entry).toMatchObject({ kind: 'message', orderId: 'o-7f3a' })
+    expect(entry?.text).toBe(messageLine(order))
+    expect(entry?.text).not.toBe(order)
+    // A message with no id (typed, or from an older host) has none.
+    expect(at({ type: 'user-text', text: order, by: { kind: 'owner' } } as AgentEvent)).not.toHaveProperty('orderId')
+  })
+})
+
 describe('Summarize in the timeline', () => {
   const at = (event: AgentEvent, ts = 10) => rowEntry({ sessionId: 'm', seq: 4, ts, event })
 

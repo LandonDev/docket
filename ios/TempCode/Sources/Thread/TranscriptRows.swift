@@ -93,9 +93,9 @@ struct UserTurnRow: View {
     private static let foldLines = 6
 
     /// A message he sent on from another thread (Send to thread…, Report to Docket…): the quote stands apart from his
-    /// own line. Only a row the host stamped as his reads as one; a row a thread wrote, or one from before the stamp,
-    /// is drawn as it went.
-    private var forwarded: Forwarded? { turn.wroteBy == .person ? ForwardText.parse(turn.text) : nil }
+    /// own line. Only a row the host stamped as his reads as one, and only one it marked a forward, or one from before
+    /// the mark by its shape: his own text shaped like one is drawn as he wrote it (the desktop's fold.ts rule).
+    private var forwarded: Forwarded? { turn.wroteBy == .person && turn.forward != false ? ForwardText.parse(turn.text) : nil }
 
     /// The chips a Work message carried and his words around them (`SentChips`, the desktop's `sentChipsOf`); a
     /// message with no chip lines is its text untouched, read with one prefix check.
@@ -105,7 +105,7 @@ struct UserTurnRow: View {
     /// once the host has echoed it; one not echoed yet is his own send.
     private var source: ForwardSource? {
         guard let thread else { return nil }
-        return ForwardSource(thread: thread, seq: turn.seq >= 0 ? turn.seq : nil, text: turn.text, wrote: turn.wroteBy)
+        return ForwardSource(thread: thread, seq: turn.seq >= 0 ? turn.seq : nil, text: turn.text, wrote: turn.wroteBy, forward: turn.forward)
     }
 
     /// Long enough that the fold is worth a tap.

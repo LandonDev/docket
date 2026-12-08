@@ -370,6 +370,21 @@ describe('supervision across a link', () => {
     expect(job).toBeTruthy()
   })
 
+  it("a linked code thread's message into a running Work thread names that thread, never the person, in the harness and in a wait's answer (R2-S1)", async () => {
+    const { orchSendToAgent } = await import('../../orchestration')
+    const { workThread, codeThread } = await setup()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(registry.get(workThread.id)?.status).toBe('running')
+    const waiting = registry.nextSteer(workThread.id).promise
+    expect(await orchSendToAgent(registry.get(codeThread.id)!, workThread.id, 'what does the job say')).not.toMatch(/^refused/)
+    await new Promise((r) => setTimeout(r, 10))
+    const read = sent.get(workThread.id)!.at(-1)!
+    expect(read).toContain(`<thread-message from="${registry.get(codeThread.id)!.title}">`)
+    expect(read).not.toContain('<user-steer>')
+    expect(read).not.toContain('The person wrote')
+    expect(await waiting).toMatchObject({ text: 'what does the job say', from: 'thread', fromTitle: registry.get(codeThread.id)!.title })
+  })
+
   it('nothing reaches across a link that is not there', async () => {
     const { orchCheckAgent, orchSendToAgent } = await import('../../orchestration')
     const { appListThreads } = await import('../../apptools')

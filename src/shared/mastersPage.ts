@@ -1,8 +1,9 @@
 import { blockedWords } from './batchWords'
 import type { BatchState, MasterBrief } from './contract-batch'
 import { fitLine } from './fitLine'
+import { stepWord } from './stepWord'
 import type { Eta } from './contract-eta'
-import { finishOf, masterLive, needsOf, stateWords, threadOut, unread, type HeldMaster, type MasterNeed, type MastersByHost } from './mastersRules'
+import { finishOf, masterLive, needsOf, restWords, threadOut, unread, type HeldMaster, type MasterNeed, type MastersByHost } from './mastersRules'
 
 /**
  * The Masters page (docs/agents/master-threads.md "The Masters page"): every
@@ -78,7 +79,8 @@ const TURN_ON = new Set<string>(['starting', 'running'])
  * A thread on another host kept as its host's word that it is done is not out.
  */
 function working(brief: HeldMaster): boolean {
-  if (TURN_ON.has(brief.status)) return true
+  // A step of its batch's end runs: at work, its own harness gone or not (R1-S8).
+  if (TURN_ON.has(brief.status) || brief.runningStep) return true
   if (brief.threads.some((t) => TURN_ON.has(t.status) || t.status === 'watching')) return true
   return brief.status === 'watching' && !brief.blocked && !brief.threads.some((t) => threadOut(t.status))
 }
@@ -122,7 +124,8 @@ function pageNeed(hostId: string, masterId: string, need: MasterNeed): PageNeed 
     case 'thread':
       return { key: `thread:${need.host}:${need.id}`, kind: need.kind, title: need.title || 'Untitled', detail: NEEDS_ANSWER, open: { hostId: need.host, id: need.id } }
     case 'step':
-      return { key: `step:${need.name}`, kind: need.kind, title: `${need.name} failed`, open: master, step: need.name }
+      // Said as the board says it ("Tests failed"); `step` stays the stored name, which Run again's message names.
+      return { key: `step:${need.name}`, kind: need.kind, title: `${stepWord(need.name)} failed`, open: master, step: need.name }
     case 'failure':
       return { key: 'failure', kind: need.kind, title: need.summary, open: master }
   }
@@ -232,7 +235,7 @@ export function pageRows(hosts: MastersByHost, now: number): PageRow[] {
       title: brief.title || 'Untitled',
       tier,
       mark: tier === 'needs' ? 'waiting' : finished ? 'done' : failed ? 'failed' : blocked ? blockedMark(blocked.why, brief) : tier === 'working' ? 'working' : stillMark(brief),
-      line: landed ?? failed ?? (blocked ? blockedLine(blocked) : (status ?? stateWords(brief.status))),
+      line: landed ?? failed ?? (blocked ? blockedLine(blocked) : (status ?? restWords(brief))),
       at: finished ? finished.at : !failed && !blocked && status ? brief.lineAt : null,
       // Beside what landed, a failure or a thread that blocks the batch, a finish would promise against the line.
       ...(!finished && !failed && !blocked && finishOf(brief) ? { eta: finishOf(brief)! } : {}),

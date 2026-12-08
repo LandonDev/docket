@@ -13,7 +13,7 @@ let transport = "open";
 const link = { request: vi.fn(() => new Promise((resolve, reject) => asked.push({ resolve, reject }))) };
 
 vi.mock("../lib/connection/registry", () => ({
-  registry: { link: () => link, statusOf: () => ({ transport }) },
+  registry: { link: () => link, statusOf: () => ({ transport }), onLink: () => () => {} },
 }));
 vi.mock("../lib/connection/status", () => ({
   useEnvironments: () => ENVIRONMENTS,

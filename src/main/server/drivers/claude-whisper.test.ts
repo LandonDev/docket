@@ -90,3 +90,21 @@ it('a dispose hands back what is pending, and nothing twice', () => {
   returnWhispers(ctx, state)
   expect(returned).toEqual([['c']])
 })
+
+it("a line sent until read is answered at the hook's hand-over, not when it was queued", () => {
+  const heard: boolean[] = []
+  whisperInto(state, 'rules', (h) => heard.push(h))
+  expect(heard).toEqual([])
+  expect(whisperHookOutput(state)).toMatchObject({ hookSpecificOutput: { additionalContext: 'rules' } })
+  expect(heard).toEqual([true])
+})
+
+it('a line sent until read that the turn never reached is answered unread and not handed back to be held', () => {
+  const heard: boolean[] = []
+  whisperInto(state, 'notes')
+  whisperInto(state, 'rules', (h) => heard.push(h))
+  handleMessage(ctx, state, result())
+  expect(heard).toEqual([false])
+  // Its sender keeps it owed on disk (masterRules.ts): only the plain line is held in memory.
+  expect(returned).toEqual([['notes']])
+})

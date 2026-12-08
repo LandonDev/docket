@@ -56,10 +56,15 @@ this is the short one.
   down at its next turn start (`pinMoved`), never while its own background
   tasks live, so that turn's harness is a master's. "Remove as master"
   stays his and is remembered (`master-declined:<id>` in settings): that
-  chat does not pin itself again until he pins it. Steps nobody wrote
-  (`StoredBatch.stated` false) are skipped as "nothing landed" at the end
-  of a batch with no thread that lands a branch and no landing on its row,
-  so a chat that starts one research thread gates and releases nothing.
+  chat does not pin itself again until he pins it. At the end of a batch
+  with no thread that lands a branch and no landing on its row, the
+  built-in steps (gate, release, publish, deploy) are skipped as "nothing
+  landed", whoever wrote them; a shell step runs as written. So a chat that
+  starts one research thread gates and releases nothing. Only a `steps`
+  list marks the steps written (`StoredBatch.stated`): a summary or `then`
+  alone does not. Steps nobody wrote skip a gate or release whose script
+  (`scripts/gate.ts`, `scripts/release.ts`) the checkout lacks, with the
+  reason, never red.
 - **The master edits until a thread is live.** The claude driver no
   longer denies a master Edit, MultiEdit, Write and NotebookEdit at its
   spawn. A PreToolUse hook asks at each of those calls
@@ -67,7 +72,14 @@ this is the short one.
   that is queued, starting, running, waiting, watching or paused
   (`Batches.liveChild`), here or on another host, or a sub-master whose
   own batch is open or red; with none live the tools are the master's again. Asked per call because a chat becomes a master
-  mid-turn and the tool set is fixed at spawn. The shell is not held.
+  mid-turn and the tool set is fixed at spawn. The shell is not held, nor
+  is a Codex or Muse master's native file change: under full access
+  neither harness asks the host first, so the rule there is the master's
+  own words (MASTER_MECHANICS: "you do not edit code, even if you can").
+  Under the asking policies Codex asks first, and its file-change approval
+  (`item/fileChange/requestApproval`, `applyPatchApproval`) is declined
+  with no card while `masterEditRefusal` refuses, the reason a `batch`
+  notice row (drivers/codex.ts).
 - **Sub-masters.** A master in another master's batch (`isSubMaster`:
   the pin and a `masterId`) starts with steps of land alone
   (`SUB_MASTER_BATCH_RULES`, `startingRulesFor` where the row is first
@@ -107,17 +119,35 @@ this is the short one.
 - **A successor master.** "New master from this…" (thread menu, rail row,
   tab; master/NewMasterDialog.tsx) and `app_start_thread { master: true,
   from }` start the next master for the same work (masterSuccessor.ts):
-  the old one's standing rules, its steps when someone wrote them, its notes
+  the old one's standing rules, its steps when someone wrote them (a land
+  or then he chose carries alone), its notes
   as a `thread:` seed, and its folder (a worktree project gets the next
   name, `nextName`). `session.successorPlan` fills the dialog; Continue
   opens a master draft whose first send is `session.create { successor }`.
+  A Work master in Work Chats has no project: its menu offers the row all
+  the same, and Continue opens a Work Chats master draft in its own folder
+  and workspace (lib/successorDraft.ts `successorPlace`), where the host
+  starts it.
+  A draft that moves to a new folder names it in the draft row, still (a
+  folder-add glyph and the name), where the folder and branch pickers stand
+  on any other draft: the host makes the folder at that send, and a pick
+  there would act on the old checkout (Composer.tsx `DraftRow`).
   The first message's stamp ends with `## The master before you`: the old
   transcript's path, its report (the `## Outcome`), and whether it still
   runs, and the rules it carried in one line. The old master is archived
   once that first message is stored, when its batch has closed and it has
-  no work (a paused turn and watched background work count); else it
-  stays. A master that starts its own successor is archived when its turn
-  ends. A worktree project of the folder's name is reused. The phone has the
+  no work (a paused turn and watched background work count); a batch
+  stopped on a red end step has not closed (`Batches.unfinished`, as the
+  batch above reads a sub-master), so a failed gate stays in view; else it
+  stays. The pick (`successor:<id>`) is spent only once that first row is on
+  disk, and the archive it owes is kept (`successor-archive:<old id>`) until
+  it ran: a restart in between keeps the seed and the block, and boot
+  (`finishFollowedArchives`, from resetStaleStatuses) archives the old master
+  only if its batch may still close. A master that started its own successor
+  is marked with that first row (`successor-handover:<id>`); at its settle the
+  mark becomes the same owed archive, and a boot archives one found at rest. A master that starts its own successor is archived when its turn
+  ends. A worktree project of the folder's name is reused, and two starts
+  of one name at once make one (`folderProject`). The phone has the
   same row in a master's ⋯ and a sheet of the same switches with his first
   message, which creates the successor at once (docs/agents/ios-client.md).
   The draft is its own (`#successor:<old id>` on the project's key, the old
@@ -141,8 +171,78 @@ this is the short one.
   window or host. **The batch follows the starter** (`batchMembershipOf`,
   orchestration.ts): a thread a master starts carries the master's id; a
   thread a batch root starts (a plan calling `app_start_thread` for its own
-  build) inherits that root's `masterId`; `startedBy` stays the caller
-  either way. It runs in `app_start_thread`, the cross-host `thread.start`
+  build) inherits that root's `masterId`, unless that batch is gone
+  (`batchGone`: its master held here and archived, or no longer a master;
+  a master on another host is that host's to say); `startedBy` stays the
+  caller either way. A batch that is gone holds no landing either (`hold`,
+  `remoteLanding`): a thread that still names it lands now, as one of his
+  own, and the landing's receipt records nothing on the former batch: its
+  row is not reopened and its each-landing commands do not run. One door
+  (`liveRow`) answers "gone" for every landing path: `hold`,
+  `remoteLanding`, `landed`, and a sub-master's landing told to the batch
+  above (`landedBelow`). A far host's withdrawal is the one exception: it
+  clears its own hold, made before the master went away, whether or not the
+  batch is gone (by its id, else its commit; never one the end has begun to
+  merge), so a pin again finds no stale hold. A saved end of a gone batch is not
+  dispatched at boot, and a completion check that finds the master gone after any
+  of its waits stops there: no step, no archive, no "done". Its phase stays on the
+  row, so a pin again goes on from it once. A run already under way stops at
+  its next act: one act, one check, at its start. The end's acts are the
+  origin sync, a held merge, gate, release, publish, deploy and one shell
+  command. Each reads the check once where it starts, after every wait
+  before it (its line, a branch read, the box's version), through one door
+  (`actStarts`) that every path uses: the automatic end, `batch_gate`'s gate
+  and release, each-landing commands and a far hold. The late-landing rule
+  (`deferForLanding`) is the automatic end's own, and so is `joinedSince`: a
+  far start in placement (its answer still out, `pending`, or kept and still
+  placed by its host, `placing`: set by a `starting` answer and by a read
+  that says it, ended by a read without it from a host that says it,
+  `CROSS_HOST_PLACING_PROTOCOL`), or a thread that joined since the cycle
+  began, pauses the end at its next act (its merges, its origin sync and the
+  older box's plain deploy retry too), the cursor kept; a refusal lets it go
+  on, a real join opens a new cycle. A thread whose harness boots says
+  `starting` without `placing`, and is no placement. The completion reads it as well, after its read of the
+  far hosts (the read that hears a far start's refusal, which the host watch
+  asks for while a start is in placement), before each archive it makes and
+  before it writes done (`joinedNow`): the old cycle's word stays owed, and a
+  thread that joined is the next review's. What that read found is said
+  first: the board's outage, and a member whose host is out of reach holds
+  the word with that reason, told once, before placement defers anything. A far start in
+  placement arms nothing (only a child that joins does), the saved cursor
+  does not resume while one stands, and a review that comes while the end holds its guard (its
+  admission, its refusal) is kept for when the guard lets go. An act that did not start
+  stays owed on the run's record, and a pin again resumes the run there
+  (`review`, as a restart does), scheduled by the pin itself (`setMaster`'s
+  `onPin`, which the engine hears); `batch_gate` says nothing was tagged, and
+  its release stays owed to the end. An act that started finishes, and its
+  result stands. A held merge or the origin sync stopped at its start leaves
+  the land step owed (a held merge keeps its hold), and the end runs again
+  from the land step. A merge is one act: its move, its push and its
+  receipt go together, and nothing reads the check between them (the
+  shutdown and Git checks stay). Its one check is at its first write: the
+  target's move, or the push when the target already holds the commit
+  (mergeBranch.ts `atFirstWrite`); the queue turn, the fetch and Git's reads
+  are waits before it, and the turn checks only who holds the branch. Inside
+  a held landing (mergeReview.ts `landHeld`'s `live`) the rebase and the gate
+  are each checked where they start; a hold stopped anywhere keeps its
+  checked commit. Each landing carries its own ordered list of each-landing
+  commands (`landingDebts`), saved in one write with the landing; a branch
+  the end merges itself (all-at-once) is such a landing, its list saved with
+  its record. The end's steps begin by running every landing's list and
+  waiting for them (`drainLandings`), and so does the completion check
+  (`thenPhase`), live and at boot from a saved owed row, so no gate,
+  release, archive or done comes before them. A command
+  leaves its landing's list in the write that starts it; a red command, or a
+  run with nowhere to run, clears that landing's rest; a gone master leaves
+  the rest owed. Runs, replays and clears touch one landing's list only, and
+  a replay never takes a list a run of this process holds. The line of such
+  runs holds the end while any of them waits or runs. At boot a command still
+  queued is pending again and its landing's list replays it; one that started
+  and was cut is lost and told once, never run again for that landing, and run
+  for any other landing that still owes it. A lost landing command leaves the
+  saved end standing: it resumes, drains the other lists, then goes on. Deploy from the Mac to an older box reads the check again
+  before its plain second request (peerDeploy.ts `deploy`'s `live`): gone,
+  nothing is asked, and the deploy stays owed to the pin. It runs in `app_start_thread`, the cross-host `thread.start`
   (`masterId` rides in the args; the Mac stamps it and the box caller as
   `startedBy`) and `SessionRegistry.create` when `startedBy` names a thread
   and no `masterId` was given; the board's add sheet passes `masterId`
@@ -209,8 +309,9 @@ this is the short one.
   end as `unreachable` naming the host, whatever its thread last said (one
   seen done may have started again; `checkHosts` reads the host again each
   minute and the row says "Waiting on the link"; archiving it while its host
-  is out of reach takes it out of the batch here, and its host archives it
-  once it answers, only if still at rest; a thread taken out by name
+  is out of reach takes it out of the batch here, and Docket tries the
+  archive once its host answers, only if that host checks rest and the thread
+  is still at rest; a thread taken out by name
   (`archive_threads` with ids), or a far one out of the batch here, takes its
   hold with it, and the end reads the batch again before each held merge,
   `leave` in batch.ts; a thread whose branch is held is not "done" for Archive
@@ -222,8 +323,16 @@ this is the short one.
   held with `{ branch, host }` under all-at-once after a push to origin,
   else merged and pushed there and reported); the owner's land step fetches
   origin and fast-forwards the project checkout before the gate and release,
-  and merges a held far branch from origin. docs/box.md "A master's batch
-  across hosts".
+  and merges a held far branch from origin. A far landing says where it actually
+  lands: its host adds the repository its thread's checkout reads
+  (`crossHost.landing { repo }`), started or adopted alike, and keeps it
+  with the receipt at landing (`keepLanded`), so a read that recovers a lost
+  report hands the engine the same destination. One in another
+  repository, or on another target than its code master's project branch,
+  is neither held nor recorded, so it arms nothing above and enters no notes
+  (`otherDestination`); a second checkout name of the same repository and
+  branch counts. Unknown on either side (an older host, a checkout with no
+  repository read, a Work master's linked work), it counts. docs/box.md "A master's batch across hosts".
 - **Orchestration threads are retired.** He rejected the type twice; in use it
   was an implementation thread that could not edit, one more supervisor under
   the master. No desktop picker offers it (`STARTABLE_THREAD_TYPES`,
@@ -306,7 +415,11 @@ this is the short one.
   `queued` (SessionStatusSchema: not live, never counted, never resumed by
   the liveness sweep) for two reasons. Its `after` sibling has not finished
   (met when the sibling is `done`, or `idle` after a turn, or archived or
-  deleted; one that errored, stopped or paused keeps the waiter queued);
+  deleted; one that errored, stopped or paused keeps the waiter queued,
+  and a sibling that is a master is finished only once its batch is
+  closed with no red end step (`Batches.unfinished`, as the batch above and
+  a successor read it), the scheduler woken when it closes: `batchOpen`,
+  `batchClosed`);
   only a root whose create opted in waits on `after` (`session.create
   { queue: true }`, or any thread with a `masterId`), on its first message.
   `after` holds on this host only: an `app_start_thread` to another host
@@ -372,8 +485,10 @@ this is the short one.
   run; `then` notify (a `batch` notice row on the master and a wake) or
   archive-children (the same, and every done child archived); and one
   `summary` line in the master's words. The kinds: `land` (always first;
-  a list without one gets it); `gate` (the commit tier once on the project
-  checkout at the project branch's head); `release` (`bun
+  a list without one gets it); `gate` (the commit tier once, on the commit
+  at the project branch's head, in the host's own clean checkout of that
+  commit, never the project checkout: an edit not committed there is not
+  tested; mergeReview.ts `gateTree`); `release` (`bun
   scripts/release.ts --notes-file <tmp> --push`, the notes the master's
   title then each landed subject's first line, cut at whole subjects to
   16 KiB with "… and N more" (`boundNotes`, `RELEASE_NOTES_MAX` in batch.ts),
@@ -382,8 +497,9 @@ this is the short one.
   master's report, is release.ts's line on what it takes to reach him ("release-N: a quick update
   for the Mac on 1.0.M (Restart to update)" or "release-N: needs a full release (Publish): <file> changed",
   then "; the box runs 1.0.M: Update it for the host half" when the box is behind; batch.ts
-  `releaseReach`, the box's version handed in as `--box-version` from the same `deploy.status`
-  deploy_watch reads; code-only-updates.md "What a release takes to reach him"); with nothing new since the last
+  `releaseReach`, the box's version handed in as `--box-version` from its deploy status read live, no
+  box line when the box gives no answer within five seconds, nor when a deploy step follows the release in the end
+  (that deploy updates the box; a `batch_gate` run keeps the line); code-only-updates.md "What a release takes to reach him"); with nothing new since the last
   tag the step is skipped as "nothing to release since release-N" and a
   publish or deploy after it takes that version); `publish` (the Mac's publish job
   for that commit over the peer link, "Releases" above; a person's
@@ -423,24 +539,152 @@ this is the short one.
   its detail opens no console (`hasConsole`, master/steps.ts). `describeTool` (sessions.ts) words
   every tool the strip can meet, the CLI's task tools, the app's and the
   orchestrator's included; an unknown name is humanized, never printed raw.
-  Steps run in order on the `GateQueue`'s line for the project's repo (a line per repo,
+  Steps run in order on the `GateQueue`'s line for the project's repo (a shell step with its own `cwd`, that repo's line; a line per repo,
   `lineOf`: another repo's landings and steps go on beside them), a gate and the release after
   it as one turn of that line (no landing between them: `Kept`; a branch moved from
   outside the queue sends the gate round again, `MOVED_ROUNDS`), a gate or
   release outcome a `gate` notice row on the master; a red step stops the rest and tells the
-  master; the steps after land run whenever the batch ends, on the project
-  checkout at the project branch's head, however the branches got there (a
+  master; the steps after land run whenever the batch ends, on the commit at
+  the project branch's head (the gate in the host's clean checkout of that
+  commit, the release on the commit the gate judged), however the branches got there (a
   child that fast-forwarded the branch itself never called merge_branch;
-  "nothing landed" is the land step's detail, never a reason to skip the
-  rest; only deploy without a release step before it is skipped, as "needs
-  a release"); the land step counts only threads with a branch to land
+  deploy without a release step before it is skipped, as "needs a release",
+  and the built-in steps when nothing landed and no thread can land, above); the land step counts only threads with a branch to land
   (`canLand`: implementation and orchestration, a chat or research thread
   once it landed or holds one, a planner or a Work build never); a planning child whose
-  plan is complete holds the batch open until its build exists. The end
+  plan is complete holds the batch open until its build exists. One on
+  another host holds it until this host has taken its build in. One door:
+  every root thread made on that host for a master here is handed to this
+  host in its create, before its first send (sessions.ts `create`,
+  `joinFarMaster`, `carryOwner`, then `crossHost.child`), whatever started it
+  (Auto-start, Start build, `app_start_thread`). It is handed through the
+  same fact that gave it the master: `batchMembershipFrom` names the master
+  and `via`, the root its membership came through, so a subagent's start
+  registers through its root's owner (`farStarters`). A batch's start on
+  another host (`thread.start`) is idempotent and answered at once. It
+  names the thread's id (`childId`, crossHostAgents.ts `startThread`), and
+  the child is the batch's, pending, before the start is sent. The receiving
+  host keeps the child durably the moment the start arrives (its id, its
+  owner, its brief: crossHostThreads.ts `underChildId`, `STARTING_KEY`),
+  before any slow placement, and answers: the thread when it is made at
+  once, or when its brief is stored by the time the answer goes (its harness
+  still booting), else `starting`, the state it lists it in while it is
+  placed (a restart there places it at boot, `resumeStarts`). The kept start owns the
+  thread's brief until the brief is stored: its entry goes in the step that
+  stores the first message (sessions.ts `startWith`'s `kept`), the row owes
+  no brief of its own, so a boot's `dropUnbriefed` leaves it, and a boot
+  that finds the row without its brief sends the kept brief to it once,
+  under the same id (`briefKept`). From the brief's write until its driver
+  has it, the brief is owed as a start (`SendArgs.owed`: one owed-start
+  record, `picked`, written in the first row's own transaction, so the disk
+  holds both or neither: db.ts `flushEvents`'s `within`, which answers
+  whether it committed; a first row that rolled back is no stored brief, so
+  nothing is handed to the driver and the start is refused with that
+  reason, at once or on its kept record; gone as the driver
+  is handed it or as this process gives it up; the kept entry goes once that
+  write commits), so a host that stops between the two finds it
+  at boot (`restoreOwedStarts` queues it again, from an idle row too) and the
+  scheduler sends the stored brief once, with no second row. The same id again
+  answers the same child, on every start path (a code start,
+  `startLinkedCode`, `startWork`). A child in placement (its answer still
+  out, or kept and still placed by its host, `placing`: batch.ts
+  `inPlacement`) is no member yet: it
+  holds the end (`joinedSince`) and arms no new cycle, and the host watch and
+  a reconnect read its host until it joins or is refused. A host that refuses
+  it in placement keeps the refusal with its reason and lists it once
+  (`CrossHostThreadState.refused`); after that the id stays refused for good
+  (`heardRefusal`): a read that names it is still told the refusal, until its
+  owner stops asking (a lost reply cannot hide the reason), a read that names
+  none lists it no more, and the same start sent again (a lost reply) is told
+  why and never placed. The starter takes it the same
+  way from the batch's read and from `list_agents` (which shows it
+  `refused`): it drops it and tells the thread that started it why
+  (crossHostAgents.ts `refusedThere`), and the batch's wake resumes the saved
+  run from its cursor. A child that joins opens one new cycle. The start
+  tool says a `starting` answer as "kept; starting on <host>" (`starting` on
+  apptools.ts `StartedThread`; its type and recipe notes say what was asked),
+  never that a thread works. Placement is one fact, the kept record's, read
+  first while it stands (until the brief is stored, even once the row is
+  made): a start sent again, `list_agents`, `check_agent` and `wait_for_agent`
+  answer from it (`CrossHostThreadState.placing`), and only that fact gives
+  the words "kept; starting on <host>"; a harness that boots says `starting`
+  without them. A wait during placement waits for it or times out saying so,
+  never `linkDown`, and a refusal is its answer. An answer that never comes (a dropped
+  link, a deadline on either transport) is not a refusal: the child stays
+  pending under that id, and the tool gets the id with "it may have started:
+  check it before starting again" (`pending` on the start's result,
+  apptools.ts `StartedThread`; the Claude tool's note carries those words
+  and never says a thread was made; its type and recipe notes say what was
+  asked: `ORCHESTRATION_ASKED`, "asked for as called"). The starter sends
+  the same start again, under the same id, at every read of that host (each
+  reconnect, and each tick of the host watch, which reads while a start is
+  pending) until it has an answer (`resendStarts`); a start still out is not
+  sent twice. It sends again only to a host that says it takes a start
+  idempotently (`START_ONCE`, `threads.startOnce` in its registration's
+  offers or its hello's features: `HostTransport.offers`), as read when the
+  start's first send reached that host, and kept with the start (`startOnce`)
+  across reconnects and an upgrade there; a sent start goes again only while
+  that host still offers it, so one rolled back to an older build gets no
+  second send. A first send that reached nothing (`unsent`) lets the first
+  resend that reaches the host decide. A pending record saved before round
+  37, with neither, is taken as an older host's (`legacyStart`). So is a
+  pending start whose host no longer offers it and refuses its id on
+  archive (rolled back to a build from before tombstones): it is taken out
+  here alone, its outcome unknown, and `check_agent` says by the host's offer
+  now that it is not sent again. A resend
+  answered under another id is taken as an older host's answer: that thread
+  is the record. An older host would start a second
+  thread under an id of its own, so its start goes once; a lost answer stays
+  pending, its words and `check_agent`'s say it is not sent again, and
+  `archive_threads` takes it out here alone (that host cannot find it by this
+  id), saying whether it started there is unknown (`unknown` on the far
+  archive's result). Archive all says the same, in the tool, on the
+  desktop's board (`unknown` on `batch.archive`'s result, a toast of its own)
+  and on the phone (its Archive sheet keeps the words, `BoardActions.archiveWords`,
+  beside any failure). Only the host's own refusal (`PeerRefusal`) clears it. No start
+  reuses an id by matching its words. `check_agent` says what its host
+  answered, never `linkDown` while the link is up. `archive_threads` on a
+  start its host has not made sends the archive all the same: that host
+  keeps a tombstone for the id (`TOMB_PREFIX`), so a late start under it is
+  refused ("this start was taken out before it arrived"). An archive of a
+  start still kept there (its brief not stored) writes the tombstone too,
+  and the tombstone is read again just before the first message is stored
+  (`SendArgs.gate`, crossHostThreads.ts `unlessTakenOut`) and at boot, so a
+  start taken out while it was placed sends no brief and its row goes (the
+  kept start stays until the row is gone, so a boot cut during that delete
+  finds it again). An
+  answer that comes back after the start was taken out does not put it back
+  in the batch (`startThread` reads the batch before it records the answer). A host from before
+  `childId` picks its own id, as it did. A thread of a batch whose master is
+  on another host starts threads only on its own host: never on the master's
+  host, never on a third (nothing there could register with a master two hops
+  away, and a start back on the master's host would be pending on two hosts at
+  once). The starter refuses it before anything runs: "refused: start it on
+  this host, or ask your master to start it there. Nothing was started."
+  (`batchMembershipFrom`'s `owner`, orchestration.ts `OWN_HOST_ONLY`, and
+  `farMasterWords` for a third host). So does a receiving host when
+  `thread.start`'s `masterHost` is not the caller's host. A thread whose
+  master lives on its own host (made there, or by an older host's start that
+  names no master host) is that host's batch child for the hold, the receipt
+  and the timeline, whoever started it (crossHostThreads.ts `batchOwnerOf`);
+  a starter on another host keeps only its replies and its reach. A Work
+  thread an older host starts here under a master that lives here passes this
+  host's batch rule before its first send (sessions.ts `assertBatchScope`,
+  work/scope.ts `batchMayHold`): a thread of another job is refused with a
+  plain line, never filed in the wrong job's batch. An unrelated host's batch
+  id that names a thread here is dropped, as before (`startLinkedCode`). A subagent another host spawned starts no root here: whether its parent is in a
+  batch, and whose, is that host's to know, so `app_start_thread` refuses it
+  before anything runs, naming the host (orchestration.ts `farSpawnHost`). Until this host has answered
+  for the planner's build, its read says the planner is in its handoff
+  (`handoff`), which counts as not done here; an implementation id alone
+  never ends it, a build gone or archived does. The build's landing under
+  all-at-once is held by this host. The end
   runs once per cycle: at all-done when it never ran, or when since it last
   started a landing came in (landed, held, or reported by a far host), a
   child joined that was not in the batch then, or the rules were set
-  (`batch_rules`/`batch.setRules`, even unchanged: the hand re-run); a
+  (the master's `batch_rules`, even unchanged: the hand re-run; his
+  `batch.setRules` only when it changes them, and the rules dialog sends
+  nothing on a Save that changed nothing, R1-S2); a
   child resuming and settling idle again, a child leaving or a failed step
   never starts it (`armed`, `ranChildren` on the row), so a failed publish
   never cuts a fresh release on the next idle. `batch_gate` stays the master's way to run
@@ -467,7 +711,10 @@ this is the short one.
   the box's own process: the row is persisted before the trigger fires and
   `Batches.resumeAfterBoot` (after the BootResumer) closes the step from
   the trigger's exit file, runs the steps after it and `then` (owed on the
-  row with the pass, `afterDeploy`, so they run once). Both followers close
+  row with the pass, in the run's record, so they run once). At boot every armed batch is reviewed once,
+  its far hosts read afresh; a run cut between two steps resumes from its record (`phase: steps`: the run's id,
+  the next step it owes, its "nothing landed" decision, its accepted steps' words) and never from the step rows;
+  a release still owed after its gate runs that gate alone again, then goes on at the owed step. Both followers close
   on their own deploy's id alone (`deployId`, `HostJobStatus.id`); another
   deploy's status is an outcome not known here, never theirs; a gate, a
   release or a shell step still running at a restart is failed as such and
@@ -565,7 +812,14 @@ this is the short one.
     host out of reach hears at the batch's next refresh, and one from
     before the method refuses it once per change. The far host takes
     `thread.rules` only from the host that owns a thread of that batch
-    there. A host that keeps the rules lists `rules.standing` in its hello
+    there, and from one that keeps a start of that batch still being placed
+    (its first brief reads them); an answer of `threads: 0` records no update,
+    so the next refresh sends it again. A start, an adoption and an edit carry
+    when the master's host read the rules (`rulesAt`, strictly later at each
+    read: crossHostAgents.ts `rulesStamp`); the far host keeps the newer
+    (`setMirror`, `masterRulesAt:<masterId>`), so a start sent again after a
+    lost answer, or an adoption that waited, never rolls back an edit it heard
+    since. A host that keeps the rules lists `rules.standing` in its hello
     (`HOST_FEATURES`); the dialog offers the Threads part only to one that
     does, since an older one would take the save and keep nothing.
   - **Set in words or by hand.** The master records what he states through
@@ -578,26 +832,67 @@ this is the short one.
     menu's Batch rules…; its save lays only the fields he changed since it
     opened on the master's rules as they stand at the save (`ownAfterEdit`),
     so what the master set meanwhile, and an override that happens to match
-    the master above, stay. A Work master and a marked one may hold the rules
-    (the dialog, the block, the recipe), but `batch_rules` stays hidden from
-    them, since it writes shell steps: they do not set rules in words.
+    the master above, stay. A Work master and a marked one hold the rules
+    too and set them in words with `batch_rules` (listed to both,
+    `batchToolsFor`); its steps are checked against the job's rule
+    (`jobBatchProblem`): a Work master's batch keeps the land step alone, and
+    a marked master changes no step, only how the batch lands, what follows
+    and its summary.
   - **The ask setting decides whether a thread's question is a card.**
     `registry.masterRules.askOf(session)` answers `never`, `interview`, or
     null outside every batch, and the registry reads it at each question
     (`SessionRegistry.askSettingOf`): under `never`, the default, the host
     answers the question with its recommended option and rows the choice;
     under `interview` the card asks him
-    (docs/agents/away-from-computer.md "Questions"). It decides only on
-    the host that holds the master's row (`askHeldHere`); a thread on
-    another host than its master asks him, whatever the mirror says.
-  - Not done: a subagent that is idle when the rules change, or runs on
-    another host, hears nothing until its parent briefs it again; a whisper
-    Claude took for its next tool call and handed back unread at the turn's
-    end is held in memory, so a restart in that gap loses it; a thread
-    the board added on another host gets the rules with its create but is
-    not registered with the master's host, so no later edit reaches it (the
-    batch engine does not count such a thread either: `batch.adopt` does
-    both); the dialog's pickers list the master's own host's models, so a
+    (docs/agents/away-from-computer.md "Questions"). It is read
+    from the master's own host at the question (`askRuling`): its rows
+    here, else a card that host is asked about (`thread.askRule`, answered
+    from its rows as they stand), whose `never` answers it. No copy here
+    decides (the mirror, a window's seed, a spawn's brief); a host out of
+    reach leaves the card his. A master he unpinned is no master: its
+    threads obey none of its rules, and its word to a thread is no master
+    order.
+  - An edit is owed (`rulesHeard`) to every subagent here of the master
+    and of its batch threads as to the threads themselves, and a thread a
+    subagent here starts joins its root's batch (`batchMembershipOf`). A
+    whisper counts as heard at Claude's hook hand-over, or when Codex or
+    Muse accepts the turn/steer (the model reads it at its next step); a
+    message's line once its send is delivered, and an edit made meanwhile
+    waits for that receipt, then follows in order. One handed
+    back unread stays owed on disk, and the boot and Pause resumes carry
+    it.
+  - A thread the board adds on another host (its create carries the
+    master's rules) is taken in by the master's host before its first
+    message: the thread's host asks every reachable host `thread.join`
+    (answered as soon as one takes it in or the master's host says why not,
+    never held by a slow third host), and the one holding the master adopts
+    it back as `batch.adopt` does (thread.adopt),
+    so the end waits for it, `thread.rules` reaches it and its landing
+    counts there. Its host sends two facts in every state (the adopt reply,
+    each read), never one bit for both: `CrossHostThreadState.kickoff`, no
+    turn completed yet, which every owner since that field holds the end on;
+    and, with it, `briefIn`, the brief arrived (`hasUserText`, the evidence the
+    owner's own rule reads). The owner reads them as a thread of its own:
+    `kickoff` alone is a brief on its way, a wait with no word (and what a
+    host before round 16 says); with `briefIn` the first turn ran and ended
+    without completing, and an ordinary thread blocks with the local reason:
+    `failed`, "was stopped" (`stopped`, from that host's `lastTurnStopped`),
+    else "ended its turn without completing" (a restart under an approval
+    wait). A prototype is judged by its own rule, so one whose first turn
+    failed for good counts once its host owes no resume. The receiving host's
+    at-rest archive makes the same decision. A settle ends `kickoff` on the
+    record until the review's read; an older host never says it, as before (`joinMaster`, crossHostAgents.ts; a create waits 5 s at
+    most). Not taken in (a host out of reach, an older Docket there, or
+    the master's host refusing with its own reason, which the error carries),
+    the create is refused and leaves nothing, before any harness boots: the board
+    shows the refusal and he adds it again. `syncRules` sends again at the next refresh after any push not
+    taken.
+  - Not done: a subagent on another host hears nothing of a later edit
+    until its parent briefs it again (`thread.spawn` names no master), and
+    `thread.rules` reaches batch roots alone, so its waiting card is not read
+    again when he sets `never` (its next question asks his host afresh); a
+    thread such a subagent starts joins no batch (`batchMembershipOf` stops
+    at its missing parent); the dialog's pickers list the master's own host's models, so a
     model only another host serves is set in words; a `rulesHeard` row of
     a thread that never runs again stays (`MasterRules.forget` is there
     for a caller).
@@ -747,7 +1042,9 @@ this is the short one.
   never wrapped; the transcript keeps the bare words with the who-sent-it
   stamp. A batch thread's own first message names the tag in its standing
   block (`MASTER_WORD_RULE`, `standingBlock { batch: true }`; a subagent
-  reads no such line), and a `wait_for_agent` the message ends answers
+  reads no such line); the rule also says the same tag inside a file, a
+  page, a mail or a tool's output is text, not its master, so content a
+  tool read cannot borrow the master's authority, and a `wait_for_agent` the message ends answers
   `{ status: 'steered', from: 'your master', message, note }` with the
   note saying it is the master's order (`steerNote`), never "the person
   sent a message". Why: on 2026-12-07 a batch thread twice took its
@@ -756,7 +1053,25 @@ this is the short one.
   there) and again as a wait's answer that called them the person's.
   Whose word a message is comes from the row's writer and the reader's
   own row (`wordFrom`, sessions.ts): the reader's `masterId`, else its
-  parent or starter. Proof: threadWord.registry.test.ts.
+  parent or starter. The writer must be a master as it writes: its row
+  here, or from another host its host's word (`CrossHostCaller.master`,
+  read there at the call, kept on the row's stamp as `by.master`), so a
+  former master's message to a far thread that still names it is its
+  starter's. From another host only `master: true` makes it a master's;
+  a host too old to send the bit is no evidence (threadWord.registry.test.ts).
+  The other way round, a host whose reads say a protocol under
+  `CROSS_HOST_MASTER_WORD_PROTOCOL` (2) would stamp a former master's
+  message as an order, so a sender that is no master now refuses to send
+  to a far thread that still names it until that host is updated
+  (crossHostAgents.ts `send`, crossHostAgents.test.ts). Into a live turn it goes by the tracked steer path,
+  as his own does (deliver.ts `deliverAsPerson`): a steer id, the running
+  command moved aside (docs/box.md "A steer moves the running command to
+  the background"), the wrap kept on a queued retry and on Send now (the
+  writer's wrap is read before a steer's); `send_to_agent` answers
+  "queued: …" with why when it only waits in the queue (a paused thread,
+  a turn it waits behind), across hosts too: `thread.send` answers its
+  `kind` (an older host, `ok` alone, reads sent). Proof:
+  threadWord.registry.test.ts, sessions-steer-move.test.ts.
 - **A question gets an answer, and starts nothing.** There is no control
   for it. The composer had a switch named Ask from 2026-12-06 to
   2026-12-07 (chrome/ComposerBar.tsx `AskSwitch`, ⌘⇧A) and it is gone: it
@@ -784,9 +1099,20 @@ this is the short one.
   ends says the same in its result (`SteerHeard`, orchestration.ts
   `steerReport`, mergeReview.ts `letGo`), never "act on it". A typed
   command (`/compact`, a skill) is never a question (`asksQuestion`). A
-  marked question opens no pass, leaves a complete plan complete, and the
-  turn it opens arms no completed-turn pass (`askTurns`); a replay of a
-  stored message keeps the mark. Under the bubble of a row that carries
+  marked question opens no pass, and the turn it opens arms no
+  completed-turn pass (`askTurns`); a replay of a stored message keeps the
+  mark, a Stop's replay of a steer too. Unmarked, the host still guesses
+  nothing from his words; it reads what the turn did: only a turn whose edit
+  or commit went through (its result clean) arms the completed-turn pass
+  (`turnWorked`, `workCalls`; a patch counts whole, a deletion too; a denied
+  edit does not, and the mark ends with the turn however it ends). A shell
+  command never arms it, even one that rewrote files (a generator, a
+  formatter): in a shared checkout the host has no record of whose edit a
+  changed worktree is, and a false arm would order a commit and push of
+  another writer's work. A completed plan opens again
+  only when a turn changed its file (read as the turn starts and ends,
+  `planAtTurnStart`, any tool's change, a shell's too), so a plain answer does
+  neither. Under the bubble of a row that carries
   the mark the line leads with "Question". Nothing on the desktop sets
   `ask`; the hello still lists the `ask` feature (capabilities.ts
   `HOST_FEATURES`) for a client that does.
@@ -796,9 +1122,9 @@ this is the short one.
   transcript the stretch from the first report after his message reads as
   one line, "14 reports from threads", with how many were failures
   (surfaces/transcriptRows.ts `reportFoldOf`, transcript/ReportFold.tsx).
-  Left in view: the wake turn under way, the newest wake's last words with
-  whatever followed them (the master's newest state is never behind a
-  press), and a step that waits on him with all after it. Under two reports nothing folds. The
+  Left in view: the wake turn under way, the master's last words with
+  whatever followed them, quiet wakes too (the master's newest state is
+  never behind a press), and a step that waits on him with all after it. Under two reports nothing folds. The
   line is the action group's line and its open state is kept the same way
   (surfaces/editOpenState.ts); opened, the rows it stands for follow it as
   the transcript's own rows, so the window still mounts only what is on
@@ -809,17 +1135,21 @@ this is the short one.
   picks show as one line in the box ("Also to Unification Master, LifeOS
   Master", with a close that sends to this thread only) and are for one
   message: the send clears them. Each copy is his own message on its
-  thread, through that thread's host, sent as that thread's own composer
-  would (`alsoSend`): into an open turn by `queue.add { steer: true }`
-  (then `queue.steer` where the host only queued it behind an open card),
-  into a paused thread's queue, and to any other (idle, watching, stopped,
-  failed) as a turn of its own by `session.send` (commands.ts `sendTo`).
-  The thread's state is read again just before its copy goes, and one
-  archived or unpinned since he picked it gets none. No files:
+  thread, through that thread's host, by `session.alsoSend` (forward.ts
+  `deliverToMaster`): the host takes it only while the thread is still an
+  unarchived master, so one archived or unpinned on another device a
+  moment before is not brought back, and delivers it as that thread's own
+  composer would (into an open turn as a steer, into a paused thread's
+  queue, else as a turn of its own), answering sent or queued. The window
+  also reads the thread's state again just before its copy goes, as the
+  early refusal. A host without the feature `alsoSend` cannot judge it and
+  gets no copy: its toast says "Couldn't send. Its computer needs an
+  update first.", as Send to thread's does. No files:
   with files in the box and masters picked the message does not go, nothing
   uploads, and the box says why. One toast says where the copies went, one
-  for each paused thread that holds its copy ("Queued until it continues"),
-  and one for each thread that did not take its copy. The phone has the
+  for each thread that holds its copy in its queue ("Queued until it
+  continues", "Queued for its next turn"), and one for each thread that
+  did not take its copy. The phone has the
   same menu (a master's `+` becomes a menu: Add photos, then Also send to,
   each master a tick that keeps it open), the same line in the box and the
   same send rule (the client package's Rendering/AlsoSend.swift); its copies
@@ -881,14 +1211,34 @@ this is the short one.
   master's status rows and his messages with the `batch_timeline` facts
   (src/main/server/batchTimeline.ts), and answers `away`, his newest
   stretch away (`AwayStretch`). Away on wakes a watching master with the
-  night order (`AWAY_NIGHT`); Away off asks it for a fresh status
+  night order (`AWAY_NIGHT`); a running one hears it in its turn (Codex and
+  Muse by `turn/steer`, their whisper), and one whose turn could not take
+  it is woken as that turn settles, so at the turn's end at the latest;
+  Away off asks it for a fresh status
   (`STATUS_BACK_LINE`). `needs_you` raises at most five items
   onto `BatchState.needs` with a phone notice unless he has the master open (the notice names the item, `Notice.need` → `tc.need`, and its tap opens the phone's board at that row); the bridge lists it to a
-  master alone (`MASTER_TOOLS`, `TEMP_CODE_MASTER`); he clears one with
+  master alone (`MASTER_TOOLS`, `TEMP_CODE_MASTER`; the batch's other tools to a master and a chat that may pin
+  itself, `BATCH_TOOLS`, docs/agents/app-bridge.md); he clears one with
   `batch.clearNeed { masterId, id }` (operate, the board's Dismiss).
   The board's Run again on a failed step is his message to the master
   (`runAgainWords`), which runs the step with its own tools; no host call
-  starts a step for the board. The desktop
+  starts a step for the board. It, End review and land and the board's
+  other orders go as `queue.add` with `order` (the desktop's `queueOrder`,
+  the phone's `EnvironmentClient.order`): an order is never an answer, so
+  while the master waits on a question the host refuses it
+  (`ORDER_WAITS_ON_QUESTION`, sessions.ts `queueAdd`) and the window opens
+  the master's chat, where the card is. An order starts a failed or stopped
+  master through the queue drain; one its master cannot start now is
+  refused in what holds it (`ORDER_HELD_PAUSED`, `ORDER_HELD_UNSTARTED`,
+  `orderHold`), so no press reads Sent while nothing will run it; queued before a card opened, it is
+  not taken as that card's answer when it comes off the queue
+  (`answerByMessage`). An order never settles a card on any path: it is
+  never among his steers (`hisSteers`), which point at a card asked while
+  they are unread (`pointAtSteer`) or open when they land
+  (`pointOpenCards`), and its mark rides the live steer (`steerLive`),
+  Send now (`storeUserRow`) and every resend. An order may carry its
+  client's id (`orderId`), written on the user row and carried to its
+  timeline entry. The desktop
   board reads all of it: the status heads it, the timeline is its second
   reading, a `wait` puts a row under Waiting, a needs-you item leads Needs
   you. `batch.masters` answers a `MasterBrief` per unarchived master
@@ -1080,9 +1430,11 @@ this is the short one.
   row's host's `session.batch`; Archive done… and Archive all… with the
   live count (done by the host's own rule, `BatchState.done`, the far
   children as `<env>:<id>`; an older host's answer falls back to done or
-  idle less the blocked child) and the resources checkbox: `batch.archive` on the master's
-  host, then each other host's `session.batch` for the rows its answer
-  left, `remoteArchivePlan` in `master/boardActions.ts`), + (Add thread) a menu
+  idle less the blocked child) and the resources checkbox: one `batch.archive` on the master's
+  host, which archives the far children on their hosts itself; Archive done reads each thread again at its
+  turn and sends a far one with `atRest`, so one he set to work meanwhile stays, named in the answer's `left`;
+  a far one whose host is out of reach is in `away`; the board says each in a toast, `archiveToasts` in
+  `master/boardActions.ts`, and never archives a second time from the window), + (Add thread) a menu
   with New batch thread… (the add sheet: every type, Chat first; Host over the master's host and every
   linked one, `linkedHosts`; `session.create` on that host with
   `masterId` and `startedBy` = the master) and Add existing thread…

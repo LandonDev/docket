@@ -87,4 +87,23 @@ export default [
     name: "waiting on an approval",
     props: props(meta({ id: "c5", title: "Delete the old cache", status: "waiting", activity: "rm -rf build", busySince: null }), agents([])),
   },
+  {
+    // A prototype showing seven looks: the line asks for the pick and names only the three the strip leaves out (R1-S16).
+    name: "a prototype asks for a pick",
+    props: {
+      ...props(meta({ id: "c6", title: "Menu looks", threadType: "prototype", status: "idle", busySince: null }), agents([])),
+      group: "needs" as const,
+      digest: { since: now - 4 * 60_000, looks: { count: 7, round: 1, showing: true, thumbs: ["a", "b", "c", "d"].map((id) => ({ id, title: id })) } },
+    },
+  },
+  {
+    // A Work build that finished owes no branch: Finished, never Not landed (R1-S14).
+    name: "a Work build finished",
+    props: { ...props(meta({ id: "c7", title: "Fall league schedule", status: "idle", scope: "work", busySince: null }), agents([])), group: "landed" as const, clock: "9:31 PM" },
+  },
+  {
+    // Its subagent asks him: under Needs you, the row's own line plain and the agent's line the ask in amber (R1-O6).
+    name: "a running row whose subagent asks",
+    props: { ...props(meta({ id: "c8", statusDetail: "Wiring the rows to the store" }), agents([line("a1", "Run the tests", "waiting", "Approve Bash")])), group: "needs" as const },
+  },
 ];

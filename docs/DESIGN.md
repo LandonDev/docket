@@ -887,7 +887,8 @@ hairline and no number (the heading's "Queued 2" is the one count), so the
 composer's card stays the one line there; Send's glyph while it queues is a
 list with a plus (`ListPlus`). What the thread does is the transcript's
 working line, a pending approval or question is its card, and a watching
-thread's state is the transcript's closing line (its line then its age, in
+thread's line stands in the place of the transcript's last closing line,
+which comes back once the thread is at rest (its line then its age, in
 seconds for the first minute and whole minutes after, each turned on its
 second: a second hand on a long wait is motion that says nothing; then one
 muted fact of whether it is alive, "428 of 1471" or "last output 4m ago",
@@ -4031,8 +4032,9 @@ box's right edge, ghost controls in 12px muted text (`ROW_CONTROL`).
   shrinks, and the filing control at the left gives way first. While its job approves everything automatically,
   "Approving automatically" (a ghost control) sits at the left and opens that setting.
 - **One settings glyph** at the right (`SlidersHorizontal`, 24px, "Thread settings"): a 288px popover over it, aligned
-  to its end. A draft's first row is Chat | Research, a full-width segmented toggle; then a 32px row, the label 13px
-  muted at the left, the control at the right: Access. The model is the row's, before the glyph (the model menu, its
+  to its end. A draft's first row is Chat | Research, a full-width segmented toggle; then 32px rows, the label 13px
+  muted at the left, the control at the right: a research draft's Options ("Default", or "Custom" once set; its press
+  closes the popover and opens the options dialog a code research draft opens from its glyph), then Access. The model is the row's, before the glyph (the model menu, its
   tabs, favourites and search held to the providers Work allows, src/shared/work/providers.ts), so it shows once; a
   thread with nothing to set (FX, which has no access modes) has no glyph. Access names each mode by what the thread does on
   its own: "Asks first", "Edits on its own", "Works on its own", each with one line of what it changes and asks; the
@@ -4969,7 +4971,9 @@ account is docs/agents/send-to-thread.md). A picker, never a page.
   thread in foreground stand before it, the hint is "Add a line", and the
   field's end holds the composer's own round Send at 24px with its key in
   the tip. Under the rule, in a row's inset, the message that goes: 13px
-  muted, three lines. Enter sends with or without a line; ⌫ in the empty
+  muted, three lines; under it, only where the message's files cannot go
+  to that thread, one 12px muted line naming them, "Not sent: build.log",
+  cut at its end. Enter sends with or without a line; ⌫ in the empty
   field goes back to the list with his search as he left it. A held Enter
   that picked the thread sends nothing. For a reader the field is "Add a
   line", described by who it goes to.
@@ -4979,7 +4983,9 @@ account is docs/agents/send-to-thread.md). A picker, never a page.
   masters alone ("No master yet" with none pinned); the pick is kept before anything goes, a 14px spinner at
   the field's end while it is, one red line if it could not be.
 - **The send closes the picker** and a toast says where it went or why it
-  did not. Nothing waits on screen for a thread that must boot.
+  did not. Nothing waits on screen for a thread that must boot. A send that
+  did not go opens the picker again on its second step, the same thread
+  and his line in the field.
 - **Nothing found** is one `PickerNote`: "No thread matches".
 
 #### Open beside chat
@@ -6314,10 +6320,11 @@ on the bottom line. The rows over and under the box (the slot, the queue's
 heading, the row under the box, the draft row) take the box row's 6px inset,
 so their first glyph sits on `+`'s axis. Under the box, 4px below it, a 24px row holds the model
 at the left and the context meter and the permission mode at the right,
-ghost controls in 12px muted text; it is always there, so nothing moves on
+ghost controls in 12px muted text; past 30% full the word Compact leads
+the right-hand controls (docs/LAYOUT.md "Composer (all thread types)"). The row is always there, so nothing moves on
 focus, and at a narrow width it gives way in order (the meter's percent,
-then the model's effort, then the mode's label, then the model's name,
-leaving their glyphs). The row has no control for the kind of message: a
+then the model's effort, then the mode's label, then Compact's word (under
+16rem), then the model's name, leaving their glyphs). The row has no control for the kind of message: a
 toggle named Ask stood there for a day (2026-12-06) and was removed. A
 lesson it left: a ghost control's pressed look must differ from its hover
 look by more than a fill a few levels apart, or a press under the pointer
@@ -6448,7 +6455,7 @@ live turn's time is the slot above the composer's: the transcript draws
 the closing line once the turn is over, and a paused turn is not over (only
 a surface with no slot, the fleet's agent detail, draws the live state as
 its last row, working on the still dot under the working line's moving mark). A thread still watching ends in its line (what it runs or waits on) with its
-age under its last closing line, on every surface; in a pane it opens what
+age, in the place of its last closing line, on every surface; in a pane it opens what
 it names: that command's output in the Activity section, or its subagents.
 An approval card carries the amber glyph and its two buttons, not the
 word; the call's row above it keeps its tool icon, so the mark shows once,
@@ -6537,7 +6544,7 @@ chevron that opens a command's or a tool's body under the line). It folds away
 while a step waits on the person (the card says so) and while the turn is
 paused, and comes back in the same element; a Stop turns it into Stopped at
 once. When the turn ends, and its text has finished appearing, it becomes the
-closing line, which reads "Worked for 2m 4s" ("Worked" until the time lands), its copy, note, send, hand-off and second-opinion
+closing line, which reads "Worked for 2m 4s" ("Worked" until the time lands; "Worked for 8h 3m" from an hour on, never "483m"), its copy, note, send, hand-off and second-opinion
 buttons showing on hover or keyboard focus; a turn the person stopped
 closes on "Stopped" instead, with the same buttons. Every notice (a gate, a review, a compaction, a
 pass, a batch, a second opinion asked of another harness) is one muted
@@ -6559,10 +6566,10 @@ report after the person's message, everything the master did and said for
 its threads (each report wakes a turn of its own) reads as one line of the
 same kind, the agents' glyph, "14 reports from threads", the failed mark
 with its count when some were failures, a chevron
-(transcript/ReportFold.tsx). The newest wake's last words (with whatever
-it ran or raised after them), the turn under way and a step that waits on
+(transcript/ReportFold.tsx). The master's last words (with whatever
+it ran, raised or was told after them), the turn under way and a step that waits on
 the person stay outside it; under two reports nothing folds. Only a hand opens
-or closes it, with no motion but the chevron's turn: the rows it stands
+or closes it (a jump to a row inside it, a search hit, opens it and lands on the row), with no motion but the chevron's turn: the rows it stands
 for then follow it as the transcript's own rows, at their own gaps, and
 the press holds the page where it is (the transcript stops following its
 end, so the line he pressed never leaves from under the pointer). An

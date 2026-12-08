@@ -73,8 +73,8 @@ final class BoardFeed {
     @ObservationIgnored private var bottom: CGFloat = 0
     /// The rows that can be read in that window, as last judged.
     @ObservationIgnored private var reads = Set<Int>()
-    /// Where the rule is on screen.
-    @ObservationIgnored private var ruleRect: CGRect?
+    /// Where the rule is on screen, as the view that draws it now says (`SeenRules.RuleSight`).
+    @ObservationIgnored private var ruleSight = SeenRules.RuleSight()
     /// The unseen update the head shows, once its sentence is drawn.
     @ObservationIgnored private var headAt: Int?
     /// The head is the list's first row (a large text size), and where it is on screen; pinned over the list, it
@@ -224,10 +224,10 @@ final class BoardFeed {
         judge()
     }
 
-    /// Where the rule under the unseen updates is on screen; nil while the list does not draw it.
-    func ruleFrame(_ frame: CGRect?) {
-        guard ruleRect != frame else { return }
-        ruleRect = frame
+    /// Where the rule under the unseen updates is on screen, as the rule's view `view` says; nil as that view goes. A
+    /// view that goes after its successor has reported takes nothing away.
+    func ruleFrame(_ view: Int, _ frame: CGRect?) {
+        guard ruleSight.report(view, frame) else { return }
         judge()
     }
 
@@ -281,8 +281,14 @@ final class BoardFeed {
             headRead = head
             sight.head(head, now: now)
         }
-        let rule = ruleRect.map { canRead($0, covered: cover) } ?? false
+        // The rule counts as shown while its words are in the pane's visible area (`SeenRules.visible`), not by the
+        // dwell's four fifths: its presses at the pane's foot do not hide it.
+        let rule = ruleSight.frame.map { SeenRules.visible(top: $0.minY, bottom: $0.maxY, windowTop: window.minY, windowBottom: min(window.maxY, bottom), covered: cover) } ?? false
         if rule != ruleShown { ruleShown = rule }
+        #if DEBUG
+        // The proof reads what the rule was judged against (R3-S6 on the iPad).
+        LayoutProbe.note("board.ruleSight", ruleSight.frame.map { "rule \(Int($0.minY))-\(Int($0.maxY)) window \(Int(window.minY))-\(Int(window.maxY)) foot \(Int(min(window.maxY, bottom))) cover \(Int(cover)) shown \(rule)" } ?? "no rule")
+        #endif
         // A new dwell began: one wake at its end. A scroll that changes nothing readable arms nothing.
         if !came.isEmpty || headMoved { armDue() }
     }
@@ -349,6 +355,8 @@ final class BoardFeed {
 
     /// The list drew these rows.
     func drew(_ places: [BoardLive.Place]) { drawn = places }
+    /// The rows as last drawn, for the board to tell which change section (`BoardLive.crossers`).
+    var drawnPlaces: [BoardLive.Place]? { drawn }
 
     /// The updates whose rows join Updates on the head's own entrance in this draw: the one the head held as a
     /// newer one arrives while he looks, and any displaced earlier whose row the timeline had not handed over yet
@@ -375,7 +383,12 @@ final class BoardFeed {
 
     /// The board's read is owed again (its host back in reach, the board back in front), and has answered.
     func boardOwed() { motion.owe(.board) }
-    func boardRead() { motion.caught(.board, now: Self.nowMs) }
+    func boardRead() {
+        motion.caught(.board, now: Self.nowMs)
+        // A visit begun on the mark held from before draws from the host's answer now, and holds it.
+        visit.read()
+        if visiting { reader.drawFrom(visit.drawn?.at) }
+    }
     /// The timeline is read under `reach`: owed again when the reach changed, never because the batch moved.
     /// The debt is paid by the reader itself, when a read asked after it answers (`onCaughtUp`), whoever ran it.
     func timelineOwed(reach: String) {
@@ -464,6 +477,10 @@ final class BoardFeed {
         }
         try await visit.markSeen(newest)
         reader.drawFrom(visit.drawn?.at)
+        #if DEBUG
+        // The proof reads what held Summarize's receipt when Mark seen took the last unseen update (R3-S4).
+        LayoutProbe.note("board.markSeen", "asking \(reader.summary?.asking != nil) ordering \(reader.ordering) unconfirmed \(reader.unconfirmed)")
+        #endif
     }
 
     /// Summarize: his order to the master to sum its past updates up in one (`BoardTimelineReader.summarize`).
@@ -476,6 +493,8 @@ final class BoardFeed {
         Task {
             do {
                 if try await reader.summarize(client, masterId: masterId) == false { summarizeFailure = BoardAccount.summarizeLateWords }
+            } catch is Unconfirmed {
+                summarizeFailure = OrderReceipts.summaryUnconfirmed
             } catch {
                 summarizeFailure = ActionError.wrap(error).message
             }

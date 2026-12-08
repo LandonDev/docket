@@ -17,7 +17,7 @@
 import { join } from 'node:path'
 import type { Attachment, SessionMeta } from '@shared/events'
 import type { ProjectMeta } from '@shared/domain'
-import type { BatchRules } from '@shared/contract-batch'
+import { DEFAULT_BATCH_RULES, type BatchRules } from '@shared/contract-batch'
 import { SUCCESSOR_FOLDER_MAX, type CreateSessionInput, type SuccessorPick, type SuccessorPlan } from '@shared/contract'
 import { SUCCESSOR_HEADING } from '@shared/preamble'
 import { mirrorRelPath } from './mirror'
@@ -27,6 +27,9 @@ import { effectiveStanding, standingLine, type EffectiveRules } from '@shared/st
 export const SUCCESSOR_PREFIX = 'successor:'
 /** A master that started its own successor: archived when the turn that asked ends (sessions.ts). */
 export const HANDOVER_PREFIX = 'successor-handover:'
+/** An old master to archive now that its successor's first message is on record (value: the successor's id); boot
+ *  finishes one a restart cut (`successorArchiveDue`). */
+export const ARCHIVE_PREFIX = 'successor-archive:'
 
 export interface SuccessorDeps {
   getSession(id: string): SessionMeta | null
@@ -36,7 +39,7 @@ export interface SuccessorDeps {
   /** The batch's rules, and whether the master or he wrote them (StoredBatch.stated): defaults nobody wrote carry nothing. */
   batchRules(masterId: string): { rules: BatchRules; stated: boolean } | null
   setBatchRules(masterId: string, rules: Partial<BatchRules>): void
-  /** Batches.open: children exist and the end has not run on them all done. */
+  /** the master's batch still needs it: open, or stopped on a red end step (Batches.unfinished) */
   batchOpen(masterId: string): boolean
   hasNotes(sessionId: string): boolean
   setArchived(sessionId: string, archived: boolean): Promise<void>
@@ -77,7 +80,7 @@ export function successorPlan(deps: SuccessorDeps, fromId: string): SuccessorPla
     folder: project?.mode === 'worktree' ? (nextName(project.name) ?? `${project.name} 2`).slice(0, SUCCESSOR_FOLDER_MAX).trim() : null,
     carry: {
       rules: !!from!.threadRules?.standing,
-      steps: !!batch?.stated,
+      steps: !!batch && (batch.stated || batch.rules.land !== DEFAULT_BATCH_RULES.land || batch.rules.then !== DEFAULT_BATCH_RULES.then),
       notes: deps.hasNotes(from!.id)
     },
     open: stillRuns(deps, from!)
@@ -106,9 +109,7 @@ export async function successorCreate(
   const old = from!.projectId ? deps.getProject(from!.projectId) : null
   const folder = pick.folder?.trim()
   if (folder && old?.mode !== 'worktree') throw new Error(`refused: "${from!.title}" runs in a checkout, not a worktree project; leave folder out and it runs there.`)
-  // A worktree project of that name already in the workspace (made by hand, or by an earlier successor) is the folder.
-  const same = folder ? deps.listProjects().find((p) => p.workspaceId === old!.workspaceId && p.mode === 'worktree' && !p.archived && p.name === folder) : null
-  const project = folder ? (same ?? (await deps.createProject(old!.workspaceId, folder, 'worktree'))) : old
+  const project = folder ? await folderProject(deps, old!.workspaceId, folder) : old
   const standing = pick.rules !== false ? from!.threadRules?.standing : undefined
   // It takes the old one's place: in the batch above when that one was a sub-master, else in none, whoever starts it.
   const { successor: _pick, masterId: _master, after: _after, ...rest } = raw
@@ -127,10 +128,34 @@ export async function successorCreate(
     from: from!,
     started(created) {
       const batch = pick.steps !== false ? deps.batchRules(from!.id) : null
-      if (batch?.stated) deps.setBatchRules(created.id, { land: batch.rules.land, steps: batch.rules.steps, then: batch.rules.then })
+      // Steps carry only when someone wrote them; a land or then he chose carries on its own.
+      const chosen = batch && (batch.rules.land !== DEFAULT_BATCH_RULES.land || batch.rules.then !== DEFAULT_BATCH_RULES.then)
+      if (batch && (batch.stated || chosen)) deps.setBatchRules(created.id, { land: batch.rules.land, then: batch.rules.then, ...(batch.stated ? { steps: batch.rules.steps } : {}) })
       // The rest waits for the first message, so a create that never sends archives nothing (successorAtFirst).
       deps.setSetting(SUCCESSOR_PREFIX + created.id, JSON.stringify({ fromId: from!.id, notes: pick.notes !== false, rules: !!standing } satisfies Pending))
     }
+  }
+}
+
+/** The creates of a successor's folder in flight, by workspace and name. */
+const making = new Map<string, Promise<ProjectMeta>>()
+
+/**
+ * A worktree project of that name already in the workspace (made by hand, or by an earlier successor) is the folder,
+ * else it is made. Find and create run one at a time per workspace and name: two starts at once make one folder,
+ * never a second with a suffixed branch under the same name.
+ */
+async function folderProject(deps: Pick<SuccessorDeps, 'listProjects' | 'createProject'>, workspaceId: string, folder: string): Promise<ProjectMeta> {
+  const key = `${workspaceId}\0${folder}`
+  for (let prior = making.get(key); prior; prior = making.get(key)) await prior.catch(() => undefined)
+  const same = deps.listProjects().find((p) => p.workspaceId === workspaceId && p.mode === 'worktree' && !p.archived && p.name === folder)
+  if (same) return same
+  const made = deps.createProject(workspaceId, folder, 'worktree')
+  making.set(key, made)
+  try {
+    return await made
+  } finally {
+    if (making.get(key) === made) making.delete(key)
   }
 }
 
@@ -144,7 +169,7 @@ type Pending = { fromId: string; notes: boolean; rules?: boolean }
 export function successorAtFirst(deps: SuccessorDeps, sessionId: string): { block: string; seed: Attachment | null; archive: string | null; handover: string | null } | null {
   const raw = deps.getSetting(SUCCESSOR_PREFIX + sessionId)
   if (!raw) return null
-  deps.setSetting(SUCCESSOR_PREFIX + sessionId, null)
+  // The pending row stays until the first message is on record (`successorStored`): a restart before it keeps the seed.
   let pending: Pending
   try {
     pending = JSON.parse(raw) as Pending
@@ -168,6 +193,20 @@ export function successorAtFirst(deps: SuccessorDeps, sessionId: string): { bloc
     archive: fate === 'archived' && !from.archived ? from.id : null,
     handover: fate === 'handover' ? from.id : null
   }
+}
+
+/** The successor's first message is on record: the pick is spent, and the archive it owes is kept until it ran. */
+export function successorStored(deps: Pick<SuccessorDeps, 'setSetting'>, sessionId: string, taken: { archive: string | null; handover?: string | null }): void {
+  if (taken.archive) deps.setSetting(ARCHIVE_PREFIX + taken.archive, sessionId)
+  // A master that started its own successor: archived when the turn that asked ends (sessions.ts), kept through a restart.
+  if (taken.handover) deps.setSetting(HANDOVER_PREFIX + taken.handover, sessionId)
+  deps.setSetting(SUCCESSOR_PREFIX + sessionId, null)
+}
+
+/** At boot, an archive a restart cut: the old master is archived only if its batch may still close and it has no work. */
+export function successorArchiveDue(deps: SuccessorDeps, oldId: string): boolean {
+  const from = deps.getSession(oldId)
+  return !!from && !from.archived && !stillRuns(deps, from)
 }
 
 type Fate = 'runs' | 'handover' | 'archived'

@@ -72,9 +72,10 @@ public enum LookRules {
         return lookLetter(index)
     }
 
-    /// His pick of one look, when he has made it.
-    public static func pickOf(_ doc: ThreadLooks, _ lookId: String) -> LookPick? {
-        doc.picks.first { $0.lookId == lookId }
+    /// His pick of a look as it stands, when he has made it: of that very revision, never another picture of the
+    /// look (shared/looks.ts `pickOf`). The newest such pick wins, as the host keeps one a revision.
+    public static func pickOf(_ doc: ThreadLooks, _ look: Look) -> LookPick? {
+        doc.picks.last { $0.lookId == look.id && ($0.rev ?? "") == (look.rev ?? "") }
     }
 
     // MARK: its state (looks.ts)
@@ -110,7 +111,7 @@ public enum LookRules {
         let round = newestRound(doc.looks)
         guard round > 0 else { return 0 }
         let shown = looksOfRound(doc.looks, round)
-        if shown.contains(where: { pickOf(doc, $0.id) != nil }) { return 0 }
+        if shown.contains(where: { pickOf(doc, $0) != nil }) { return 0 }
         return shown.count
     }
 
@@ -133,7 +134,7 @@ public enum LookRules {
         let round = newestRound(doc.looks)
         guard round > 0 else { return nil }
         let shown = looksOfRound(doc.looks, round)
-        let picked = shown.enumerated().compactMap { pickOf(doc, $0.element.id) != nil ? lookLetter($0.offset) : nil }
+        let picked = shown.enumerated().compactMap { pickOf(doc, $0.element) != nil ? lookLetter($0.offset) : nil }
         if !picked.isEmpty { return "Picked \(andList(picked))" }
         let showing = showingCount(thread, doc)
         if showing > 0 { return showingWords(showing) }
@@ -145,7 +146,7 @@ public enum LookRules {
     /// before the newest what he picked from it ("4 looks, picked B").
     public static func roundFacts(_ doc: ThreadLooks, round: Int, newest: Bool = false) -> String {
         let shown = looksOfRound(doc.looks, round)
-        let picked = newest ? [] : shown.filter { pickOf(doc, $0.id) != nil }.map { letterOf(doc.looks, $0.id) }
+        let picked = newest ? [] : shown.filter { pickOf(doc, $0) != nil }.map { letterOf(doc.looks, $0.id) }
         let count = "\(shown.count) look\(shown.count == 1 ? "" : "s")"
         return picked.isEmpty ? count : "\(count), picked \(andList(picked))"
     }
@@ -199,12 +200,23 @@ public enum LookRules {
         }
     }
 
-    public static func press(_ doc: ThreadLooks, _ look: Look) -> Press {
-        pickOf(doc, look.id).map { .open(threadId: $0.threadId) } ?? .build
+    /// Open build while the build of the picture he picked is there and not archived (`standing`, the thread as this
+    /// window holds it now); a build archived or deleted since leaves Build this, which starts a fresh one, as on the
+    /// desktop (LookParts.tsx `BuildPress`).
+    public static func press(_ doc: ThreadLooks, _ look: Look, standing: (String) -> Bool) -> Press {
+        guard let pick = pickOf(doc, look), standing(pick.threadId) else { return .build }
+        return .open(threadId: pick.threadId)
     }
 
     /// The confirmation's title, since a press starts a thread: `Build "Two modes"?`.
     public static func buildQuestion(_ look: Look) -> String { "Build \u{201C}\(look.title)\u{201D}?" }
+
+    /// The look was pinned again while he confirmed (`seen`, the revision on screen at his press, is not the one held
+    /// now): nothing is built, and these words say why, as the host's refusal does (looks.ts `build`). Nil while the
+    /// picture is the one he saw, and on a host that keeps no revisions.
+    public static func changed(seen: String?, _ look: Look) -> String? {
+        (seen ?? "") == (look.rev ?? "") ? nil : "\u{201C}\(look.title)\u{201D} was pinned again since you saw it. Look at it again, then pick it."
+    }
 
     /// A look's caption title: its letter and its title, `A  Two modes`.
     public static func caption(_ doc: ThreadLooks, _ look: Look) -> (letter: String, title: String) {

@@ -23,6 +23,8 @@ describe("moveTargets", () => {
     const macDown = (id: string): Status => (id === "local" ? { transport: "offline", lastHello: null } : open());
     expect(moveTargets(idle, ENVS, macDown, false)[0]).toMatchObject({ ok: false, reason: "this Mac's server is not connected" });
     expect(moveTargets(idle, ENVS, () => open(), true)[0]).toMatchObject({ ok: false, reason: "a move is already running" });
+    // A prototype with looks pinned stays on its host: the row is held with why, before any press.
+    expect(moveTargets({ ...idle, looksPinned: true }, ENVS, () => open(), false)[0]).toMatchObject({ ok: false, reason: "its looks stay on the computer that pinned them" });
   });
 
   it("offers no target where the other host's key is not an admin key, even while the thread is busy", () => {

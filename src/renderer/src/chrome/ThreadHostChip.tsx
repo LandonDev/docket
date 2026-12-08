@@ -24,6 +24,7 @@ import { Server } from "./icons";
 import { nameInLine } from "../lib/hostWords";
 import type { MenuRow } from "./menuRows";
 import { useWorkSessionId } from "../lib/workRow";
+import { useLooks } from "../lib/looks";
 
 /** The move's confirm rides the dialogs chunk, drawn only once Move is pressed (chrome/dialogs.ts). */
 const ConfirmDialog = dialogsChunk.surface("ConfirmDialog");
@@ -54,6 +55,9 @@ export function useThreadHost(sessionId: string | null): {
   const queue = useQueue(sessionId ?? "");
   const moving = useMoving();
   const { projects, workspaces } = useWorkspaceCatalog();
+  // A prototype's looks keep it on its host: the move row says so before the press, not the confirm after it.
+  const prototype = session?.threadType === "prototype" && !session.parentId;
+  const looks = useLooks(prototype ? session.environmentId : null, prototype ? session.id : null);
   const [confirm, setConfirm] = useState<{ to: string; name: string } | null>(null);
   const env = session ? environments.find((e) => e.id === session.environmentId) : undefined;
   // A window with one host has nothing to say here.
@@ -72,6 +76,7 @@ export function useThreadHost(sessionId: string | null): {
       treeHasPaused: session.treeHasPaused,
       draft: !meta,
       queued: queue.length,
+      looksPinned: !!looks?.looks.length,
     },
     environments,
     (id) => statuses.get(id) ?? { transport: "offline", lastHello: null },

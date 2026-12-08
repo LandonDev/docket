@@ -15,6 +15,7 @@ import type { LinkFrom } from '@shared/events'
 import { encodedBytes, eventsPageAsync, projectRow, seedRowJson, type EventRead, type EventWindow, type RemoteEventRead } from './wire'
 import type { EventsPage } from '@shared/wire'
 import type { AgentEvent, EndedTask, EventRow, Failure, PreambleStamp, SessionMeta, SessionStatus } from '@shared/events'
+
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import type { StartOn } from '@shared/defaults'
 import { DesignSystemSchema, type DesignSystem } from '@shared/designSystem'
@@ -28,6 +29,19 @@ import { resolveModel, type ProviderId } from '@shared/catalog'
  * Two tables: sessions (the tree) and events (append-only log, the
  * source of truth the transcript is rendered from — T3-style).
  */
+
+/** Where the scheduler's owed start is: waiting its turn, taken by a start, taken and then stopped by him (his Stop on
+ *  disk before its settle), or cancelled with its row (Remove from queue, Archive), kept exact for his Restore.
+ *  `dispatched` is a value older builds wrote: the record goes in the write that dispatches it. */
+export type OwedStartState = 'waiting' | 'picked' | 'stopped' | 'cancelled' | 'dispatched'
+/** The one start the scheduler owes a queued thread: the brief (its text and send options) or the boot nudge, and
+ *  whether a teardown (Archive, Delete) sent his saved Stop. The words queued behind it are saved apart
+ *  (`saved_queues`), so no write of the record drops them. */
+export type OwedStart = {
+  kind: 'brief' | 'boot'
+  input: { text?: string; opts?: Record<string, unknown>; restartedAt?: number; teardown?: boolean }
+  state: OwedStartState
+}
 
 /** The cold file beside the hot one: `temp-code.db` → `temp-code-cold.db`. */
 export function coldPathFor(path: string): string {
@@ -213,7 +227,8 @@ export function openDb(path: string): DatabaseSync {
     -- Threads the host owes a resume (limitResume.ts): a row from the failure
     -- that stopped the thread (a usage limit, a turn the provider cut) until
     -- the thread moves again. told: 1 = the host said it resumes it no more,
-    -- 2 = he stopped or paused it himself.
+    -- 2 = he stopped it himself, 3, 4, 5 = he paused its tree while it was owed, given up, or owed nothing (his
+    -- Resume gives back just that).
     CREATE TABLE IF NOT EXISTS limit_stops (
       session_id TEXT PRIMARY KEY,
       why        TEXT NOT NULL,
@@ -226,6 +241,36 @@ export function openDb(path: string): DatabaseSync {
       at      INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS limit_resumes_root ON limit_resumes (root_id, at);
+    -- What his Pause wrote on each row it paused, once (sessions.ts pauseTree): cut = 1 when the row was live (its
+    -- frozen time on the row), 0 when it stood only for its tree; and the status it found. His Resume continues only a
+    -- cut row, and puts any other back as it found it.
+    CREATE TABLE IF NOT EXISTS pause_records (
+      session_id TEXT PRIMARY KEY,
+      cut        INTEGER NOT NULL,
+      was        TEXT
+    );
+    -- The one start the scheduler owes each queued thread (sessions.ts startQueued): its kind (brief, the message
+    -- its start sends, or boot, the restart nudge), its exact input as JSON (the brief's text and send options, or the
+    -- boot's restart time), and its state: waiting, picked once a start took it, stopped when his Stop came first,
+    -- cancelled with its row. The record goes in the write that dispatches it (older builds wrote dispatched).
+    CREATE TABLE IF NOT EXISTS owed_starts (
+      session_id TEXT PRIMARY KEY,
+      kind       TEXT NOT NULL,
+      input      TEXT NOT NULL,
+      state      TEXT NOT NULL
+    );
+    -- The words queued behind a thread's owed start, as JSON, kept across a restart: written by the queue alone
+    -- (sessions.ts notifyQueue), gone when the queue empties or the thread goes. Apart from owed_starts, so no write of
+    -- the record drops them.
+    CREATE TABLE IF NOT EXISTS saved_queues (
+      session_id TEXT PRIMARY KEY,
+      items      TEXT NOT NULL
+    );
+    -- When he last wrote to each thread (or to a thread above it): the night's count of host resumes starts there.
+    CREATE TABLE IF NOT EXISTS limit_heard (
+      session_id TEXT PRIMARY KEY,
+      at         INTEGER NOT NULL
+    );
     -- Reports parked for a thread between turns (sessions.ts pendingReports): its
     -- children's settles and its batch's wakes, kept so a restart does not lose
     -- what a held master is owed.
@@ -381,6 +426,8 @@ export function openDb(path: string): DatabaseSync {
     `ALTER TABLE thread_resources ADD COLUMN pid INTEGER`,
     `ALTER TABLE thread_resources ADD COLUMN call_id TEXT`,
     `ALTER TABLE thread_resources ADD COLUMN what TEXT`,
+    // Whether a port row's call is its listener's by an identity the host verified, not a guess (threadPorts.ts).
+    `ALTER TABLE thread_resources ADD COLUMN call_sure INTEGER`,
     // Work's core columns (docs/agents/work.md): all defaulted, so a build from before them
     // still reads and writes the database. A Work table is never added here: each is made by
     // the module that owns it, in its own `ensure` (work/schema.ts `ensureWorkTables`).
@@ -401,7 +448,10 @@ export function openDb(path: string): DatabaseSync {
     // The LifeOS project this project mirrors.
     `ALTER TABLE projects ADD COLUMN lifeos_project_id TEXT`,
     // What paired the key: 'desktop' | 'phone' (`KeyClient`); NULL for a key from before, a browser's or a bot's.
-    `ALTER TABLE remote_keys ADD COLUMN client TEXT`
+    `ALTER TABLE remote_keys ADD COLUMN client TEXT`,
+    // 1: the first message's preamble is owed to the thread's next real turn (his Stop dropped its first brief); on the
+    // row, so a host move carries it.
+    `ALTER TABLE sessions ADD COLUMN owes_first INTEGER NOT NULL DEFAULT 0`
   ]) {
     try {
       db.exec(stmt)
@@ -438,6 +488,19 @@ export function openDb(path: string): DatabaseSync {
     db.exec(`ALTER TABLE sessions ADD COLUMN read_at INTEGER NOT NULL DEFAULT 0`)
     db.exec(`UPDATE sessions SET read_at = updated_at`)
   }
+  // The limit resume's columns, each checked and added by itself: an exit between two of them leaves the next boot
+  // adding only what is still missing.
+  const addLimitColumn = (table: string, column: string, type: string): void => {
+    if (!db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+  }
+  // A host resume is charged to each thread it tried (limitResume.ts); a row from before this has no thread and is
+  // charged to every thread of its root, so an upgrade grants no fresh tries.
+  addLimitColumn('limit_resumes', 'session_id', 'TEXT')
+  // Whether the try's nudge went in (the harness took it): a give-up says "resumed" only for those. A row from before
+  // the column is taken as gone in, as the host then counted it.
+  addLimitColumn('limit_resumes', 'sent', 'INTEGER NOT NULL DEFAULT 1')
+  // When the host last tried a stop and the try failed with no new stop (limitResume.ts): the next try's clock.
+  addLimitColumn('limit_stops', 'tried_at', 'INTEGER')
   // The cold file holds the logs of archived threads, same schema, on the
   // same connection: an archived thread's rows leave the hot file so every
   // scan of `events` (boot folds, search, the WAL) covers only live work.
@@ -720,6 +783,10 @@ export type SessionRowChange =
   | { id: string; row: SessionMeta | null }
   | { id: string; context: { tokens: number; window: number | null } | null }
 
+/** limit_stops.told for a stop his pause halted, by what the pause found (3 is the code from before it was told apart). */
+const PAUSE_CODE = { owed: 3, told: 4, off: 5 } as const
+const PAUSED_OF: Record<number, 'owed' | 'told' | 'off' | undefined> = { 3: 'owed', 4: 'told', 5: 'off' }
+
 /** One row of limit_stops: a thread the host owes a resume (limitResume.ts). */
 export interface LimitStopRow {
   sessionId: string
@@ -729,6 +796,12 @@ export interface LimitStopRow {
   told: boolean
   /** He stopped or paused it, or took it over: the host resumes it no more, and what is parked for it waits for him. */
   halted?: boolean
+  /** When the host last tried it and the try failed with no new stop: the next try's clock runs from here; the
+   *  24-hour limit still from `stoppedAt`. */
+  triedAt?: number
+  /** Halted by a pause of its tree, and what the pause found: given up (`told`), owed a resume, or owed nothing (`off`).
+   *  His Resume of the tree puts that back (limitResume.ts `unpaused`). */
+  paused?: 'owed' | 'told' | 'off'
 }
 
 export interface ResumeAfterBootRow {
@@ -1099,9 +1172,18 @@ export class Store {
     ).run(sessionId, text, updatedAt)
   }
 
-  /** One fact of a master's batch (batchTimeline.ts); `masterId` '' for the host's own. */
-  addBatchFact(masterId: string, at: number, kind: string, sessionId: string | null, payload: string): void {
-    this.stmt(`INSERT INTO batch_timeline (master_id, at, kind, session_id, payload) VALUES (?, ?, ?, ?, ?)`).run(masterId, at, kind, sessionId, payload)
+  /** One fact of a master's batch (batchTimeline.ts); `masterId` '' for the host's own. `seq`: the row of the thread's
+   *  own log the fact was said in, which is its receipt: a fact of that thread and row already kept is not kept twice,
+   *  in the one statement that writes it (a line told again after its answer was lost, or after a failed write). */
+  addBatchFact(masterId: string, at: number, kind: string, sessionId: string | null, payload: string, seq?: number): void {
+    if (seq === undefined || sessionId === null) {
+      this.stmt(`INSERT INTO batch_timeline (master_id, at, kind, session_id, payload) VALUES (?, ?, ?, ?, ?)`).run(masterId, at, kind, sessionId, payload)
+      return
+    }
+    this.stmt(
+      `INSERT INTO batch_timeline (master_id, at, kind, session_id, payload) SELECT ?, ?, ?, ?, ?
+         WHERE NOT EXISTS (SELECT 1 FROM batch_timeline WHERE master_id = ? AND session_id = ? AND json_extract(payload, '$.seq') = ?)`
+    ).run(masterId, at, kind, sessionId, payload, masterId, sessionId, seq)
   }
 
   /** Whether the master's timeline already holds a fact of this kind for the child. */
@@ -1201,7 +1283,14 @@ export class Store {
     const delTimeline = this.stmt(`DELETE FROM batch_timeline WHERE master_id = ?`)
     const delParked = this.stmt(`DELETE FROM parked_reports WHERE session_id = ?`)
     const delStop = this.stmt(`DELETE FROM limit_stops WHERE session_id = ?`)
+    const delHeard = this.stmt(`DELETE FROM limit_heard WHERE session_id = ?`)
+    const delPause = this.stmt(`DELETE FROM pause_records WHERE session_id = ?`)
+    const delOwed = this.stmt(`DELETE FROM owed_starts WHERE session_id = ?`)
+    const delSaved = this.stmt(`DELETE FROM saved_queues WHERE session_id = ?`)
     for (const sid of ids) {
+      delPause.run(sid)
+      delOwed.run(sid)
+      delSaved.run(sid)
       delEvents.run(sid)
       delCold.run(sid)
       delFold.run(sid)
@@ -1209,6 +1298,7 @@ export class Store {
       delTimeline.run(sid)
       delParked.run(sid)
       delStop.run(sid)
+      delHeard.run(sid)
       del.run(sid)
       this.nextSeq.delete(sid)
       this.coldIds.delete(sid)
@@ -1551,17 +1641,24 @@ export class Store {
 
   /** A thread stopped on a usage limit or a cut turn (limitResume.ts); a newer stop of the same thread replaces the row. */
   putLimitStop(row: LimitStopRow): void {
-    this.stmt(`INSERT OR REPLACE INTO limit_stops (session_id, why, stopped_at, told) VALUES (?, ?, ?, ?)`).run(row.sessionId, row.why, row.stoppedAt, row.halted ? 2 : row.told ? 1 : 0)
+    this.stmt(`INSERT OR REPLACE INTO limit_stops (session_id, why, stopped_at, told, tried_at) VALUES (?, ?, ?, ?, ?)`).run(
+      row.sessionId,
+      row.why,
+      row.stoppedAt,
+      row.halted ? (row.paused ? PAUSE_CODE[row.paused] : 2) : row.told ? 1 : 0,
+      row.triedAt ?? null
+    )
   }
 
   listLimitStops(): LimitStopRow[] {
-    const rows = this.stmt(`SELECT session_id, why, stopped_at, told FROM limit_stops ORDER BY stopped_at, rowid`).all() as unknown as {
+    const rows = this.stmt(`SELECT session_id, why, stopped_at, told, tried_at FROM limit_stops ORDER BY stopped_at, rowid`).all() as unknown as {
       session_id: string
       why: string
       stopped_at: number
       told: number
+      tried_at: number | null
     }[]
-    return rows.map((r) => ({ sessionId: r.session_id, why: r.why === 'limit' ? 'limit' : 'cut', stoppedAt: r.stopped_at, told: r.told === 1, ...(r.told === 2 ? { halted: true } : {}) }))
+    return rows.map((r) => ({ sessionId: r.session_id, why: r.why === 'limit' ? 'limit' : 'cut', stoppedAt: r.stopped_at, told: r.told === 1, ...(r.told >= 2 ? { halted: true } : {}), ...(PAUSED_OF[r.told] ? { paused: PAUSED_OF[r.told] } : {}), ...(r.tried_at !== null ? { triedAt: r.tried_at } : {}) }))
   }
 
   dropLimitStop(sessionId: string): void {
@@ -1589,19 +1686,132 @@ export class Store {
     })
   }
 
-  /** One host resume of a root's tree, counted against the night's cap. */
-  addLimitResume(rootId: string, at: number): void {
-    this.stmt(`INSERT INTO limit_resumes (root_id, at) VALUES (?, ?)`).run(rootId, at)
+  /** One host resume of a root's tree, counted against the night's cap. Rows older than `keepSince` go on the way:
+   *  a count is a read on hot paths, so the sweep is here and not there. */
+  addLimitResume(rootId: string, at: number, keepSince = -Infinity, sessionIds: readonly string[] = []): void {
+    this.stmt(`DELETE FROM limit_resumes WHERE at < ?`).run(keepSince)
+    // One row per thread it tried; none named is the whole root's, as a row from before the column.
+    // A try's row says it went in once the harness took its nudge (`markLimitResumesSent`); a root-wide row is taken as gone in.
+    const put = this.stmt(`INSERT INTO limit_resumes (root_id, at, session_id, sent) VALUES (?, ?, ?, ?)`)
+    for (const id of sessionIds.length ? sessionIds : [null]) put.run(rootId, at, id, id === null ? 1 : 0)
   }
 
-  /** The host resumes a root's tree has had since `since`; older rows are swept on the way. */
-  countLimitResumes(rootId: string, since: number): number {
-    this.stmt(`DELETE FROM limit_resumes WHERE at < ?`).run(since)
-    return (this.stmt(`SELECT COUNT(*) AS n FROM limit_resumes WHERE root_id = ?`).get(rootId) as { n: number }).n
+  /** A host resume's try charged to these threads and its time kept on each one's stop, in one transaction
+   *  (limitResume.ts `charge`): a restart finds the try and the clock it set together, or neither. */
+  chargeLimitResume(rootId: string, at: number, keepSince: number, stops: readonly LimitStopRow[]): void {
+    this.db.exec('BEGIN')
+    try {
+      this.addLimitResume(rootId, at, keepSince, stops.map((r) => r.sessionId))
+      for (const row of stops) this.putLimitStop(row)
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  /** The host resumes a root's tree has had since `since`: with `sessionId`, those that tried that thread (and the
+   *  root-wide rows from before tries were per thread). */
+  countLimitResumes(rootId: string, since: number, sessionId?: string): number {
+    if (sessionId === undefined) return (this.stmt(`SELECT COUNT(DISTINCT at) AS n FROM limit_resumes WHERE root_id = ? AND at >= ?`).get(rootId, since) as { n: number }).n
+    return (
+      this.stmt(`SELECT COUNT(*) AS n FROM limit_resumes WHERE root_id = ? AND at >= ? AND (session_id = ? OR session_id IS NULL)`).get(rootId, since, sessionId) as { n: number }
+    ).n
+  }
+
+  /** These threads' newest tries went in: their harness took the nudge. */
+  markLimitResumesSent(rootId: string, sessionIds: readonly string[]): void {
+    const st = this.stmt(`UPDATE limit_resumes SET sent = 1 WHERE rowid = (SELECT MAX(rowid) FROM limit_resumes WHERE root_id = ? AND session_id = ?)`)
+    for (const id of sessionIds) st.run(rootId, id)
+  }
+
+  /** Of a thread's tries since `since`, those whose nudge went in (root-wide rows from before included). */
+  countLimitResumesSent(rootId: string, since: number, sessionId: string): number {
+    return (
+      this.stmt(`SELECT COUNT(*) AS n FROM limit_resumes WHERE root_id = ? AND at >= ? AND sent = 1 AND (session_id = ? OR session_id IS NULL)`).get(rootId, since, sessionId) as {
+        n: number
+      }
+    ).n
+  }
+
+  /** Each resume of a root's tree since `since`, oldest first: what a move to another host carries. */
+  listLimitResumes(rootId: string, since: number): number[] {
+    return (this.stmt(`SELECT DISTINCT at FROM limit_resumes WHERE root_id = ? AND at >= ? ORDER BY at`).all(rootId, since) as { at: number }[]).map((r) => r.at)
   }
 
   clearLimitResumes(rootId: string): void {
     this.stmt(`DELETE FROM limit_resumes WHERE root_id = ?`).run(rootId)
+  }
+
+  /** What his Pause wrote on a paused row: whether it cut a live turn, and the status it found. Null for a row with no
+   *  record (one paused before records were kept reads as cut, as it always did). */
+  pauseRecord(sessionId: string): { cut: boolean; was: SessionStatus | null } | null {
+    const row = this.stmt(`SELECT cut, was FROM pause_records WHERE session_id = ?`).get(sessionId) as { cut: number; was: string | null } | undefined
+    return row ? { cut: row.cut === 1, was: (row.was as SessionStatus | null) ?? null } : null
+  }
+
+  /** Writes a row's pause record; null drops it. */
+  putPauseRecord(sessionId: string, record: { cut: boolean; was: SessionStatus } | null): void {
+    if (record === null) this.stmt(`DELETE FROM pause_records WHERE session_id = ?`).run(sessionId)
+    else this.stmt(`INSERT OR REPLACE INTO pause_records (session_id, cut, was) VALUES (?, ?, ?)`).run(sessionId, record.cut ? 1 : 0, record.was)
+  }
+
+  /** The start the scheduler owes a queued thread, or null when it owes none. */
+  owedStart(sessionId: string): OwedStart | null {
+    const row = this.stmt(`SELECT kind, input, state FROM owed_starts WHERE session_id = ?`).get(sessionId) as { kind: string; input: string; state: string } | undefined
+    if (!row) return null
+    return { kind: row.kind as OwedStart['kind'], input: JSON.parse(row.input) as OwedStart['input'], state: row.state as OwedStartState }
+  }
+
+  /** Writes the owed start; null drops it. */
+  putOwedStart(sessionId: string, owed: OwedStart | null): void {
+    if (owed === null) this.stmt(`DELETE FROM owed_starts WHERE session_id = ?`).run(sessionId)
+    else this.stmt(`INSERT OR REPLACE INTO owed_starts (session_id, kind, input, state) VALUES (?, ?, ?, ?)`).run(sessionId, owed.kind, JSON.stringify(owed.input), owed.state)
+  }
+
+  setOwedState(sessionId: string, state: OwedStartState): void {
+    this.stmt(`UPDATE owed_starts SET state = ? WHERE session_id = ?`).run(state, sessionId)
+  }
+
+  listOwedStarts(): { sessionId: string; state: OwedStartState }[] {
+    return (this.stmt(`SELECT session_id, state FROM owed_starts`).all() as { session_id: string; state: string }[]).map((r) => ({ sessionId: r.session_id, state: r.state as OwedStartState }))
+  }
+
+  /** The first message's preamble is owed to this thread's next real turn: his Stop dropped its first brief before it went. */
+  owesFirst(sessionId: string): boolean {
+    return (this.stmt(`SELECT owes_first FROM sessions WHERE id = ?`).get(sessionId) as { owes_first: number } | undefined)?.owes_first === 1
+  }
+
+  setOwesFirst(sessionId: string, on: boolean): void {
+    this.stmt(`UPDATE sessions SET owes_first = ? WHERE id = ?`).run(on ? 1 : 0, sessionId)
+  }
+
+  /** The words saved behind a thread's owed start (`saved_queues`), or null when none are saved. */
+  savedQueue(sessionId: string): unknown[] | null {
+    const row = this.stmt(`SELECT items FROM saved_queues WHERE session_id = ?`).get(sessionId) as { items: string } | undefined
+    return row ? (JSON.parse(row.items) as unknown[]) : null
+  }
+
+  /** Saves the thread's queue; null or empty drops it. */
+  putSavedQueue(sessionId: string, items: readonly unknown[] | null): void {
+    if (!items?.length) this.stmt(`DELETE FROM saved_queues WHERE session_id = ?`).run(sessionId)
+    else this.stmt(`INSERT OR REPLACE INTO saved_queues (session_id, items) VALUES (?, ?)`).run(sessionId, JSON.stringify(items))
+  }
+
+  listSavedQueues(): { sessionId: string; items: unknown[] }[] {
+    return (this.stmt(`SELECT session_id, items FROM saved_queues`).all() as { session_id: string; items: string }[]).map((r) => ({ sessionId: r.session_id, items: JSON.parse(r.items) as unknown[] }))
+  }
+
+  /** He wrote to these threads at `at` (limitResume.ts `heard`); rows older than `keepSince` go on the way. */
+  putLimitHeard(sessionIds: readonly string[], at: number, keepSince = -Infinity): void {
+    this.stmt(`DELETE FROM limit_heard WHERE at < ?`).run(keepSince)
+    const put = this.stmt(`INSERT OR REPLACE INTO limit_heard (session_id, at) VALUES (?, ?)`)
+    for (const id of sessionIds) put.run(id, at)
+  }
+
+  /** When he last wrote to the thread or a thread above it; 0 for never. */
+  limitHeardAt(sessionId: string): number {
+    return (this.stmt(`SELECT at FROM limit_heard WHERE session_id = ?`).get(sessionId) as { at: number } | undefined)?.at ?? 0
   }
 
   /** Every session, or only the archived / unarchived ones. */
@@ -1713,9 +1923,20 @@ export class Store {
   }
 
   /** Land the rows appended since the last flush in one transaction. */
-  flushEvents(): void {
+  /** `within`: a write that commits with these rows, in their transaction (a kept far start's owed record with its
+   *  first row: both on disk or neither). Answers whether they committed (nothing pending is committed); a caller with
+   *  a companion write reads it, the others need not. */
+  flushEvents(within?: () => void): boolean {
     this.flushScheduled = false
-    if (this.pendingEvents.length === 0) return
+    if (this.pendingEvents.length === 0) {
+      try {
+        within?.()
+        return true
+      } catch (error) {
+        console.error('[db] a write with the event flush failed:', error)
+        return false
+      }
+    }
     const rows = this.pendingEvents
     const serializeMs = this.pendingSerializeMs
     this.pendingEvents = []
@@ -1724,7 +1945,7 @@ export class Store {
       this.db.exec('BEGIN')
     } catch (error) {
       // Closed under us: the owner flushed before close(), these are strays.
-      if ((error as NodeJS.ErrnoException).code === 'ERR_INVALID_STATE') return
+      if ((error as NodeJS.ErrnoException).code === 'ERR_INVALID_STATE') return false
       throw error
     }
     const writeAt = performance.now()
@@ -1744,6 +1965,7 @@ export class Store {
           this.nextSeq.set(row.sessionId, seq + 1)
           row.seq = seq
         }
+        // A newer turn's own row: the pending move to Opus 5.5 it takes over goes in the same write.
       }
       const flags = new Map<string, { user: number; completed: number; stopped: number; last: number; prev: number; whole: boolean }>()
       for (const row of rows) {
@@ -1790,6 +2012,7 @@ export class Store {
           )
       }
       this.turnIndex.insertLanded(rows)
+      within?.()
       commitAt = performance.now()
       this.db.exec('COMMIT')
       end = performance.now()
@@ -1804,6 +2027,7 @@ export class Store {
     const commitMs = commitAt === undefined ? undefined : end - commitAt
     recordSlowFlush(end - writeAt, serializeMs, writeMs, commitMs)
     if (committed && commitMs !== undefined) recordFlush(rows.length, serializeMs, writeMs, commitMs)
+    return committed
   }
 
   // ── workspaces & projects ──────────────────────────────────────────
@@ -2586,6 +2810,17 @@ export class Store {
       if ((event.type === 'question-request' || event.type === 'approval-request') && !resolved.has(event.requestId)) open.push(event)
     }
     return open
+  }
+
+  /** Each steer's last state in a thread's whole log (its `steer` rows alone, however far back), by steer id. */
+  steerStates(sessionId: string): Map<string, string> {
+    this.flushEvents()
+    const rows = this
+      .stmt(
+        `SELECT json_extract(payload, '$.steerId') AS id, json_extract(payload, '$.state') AS state FROM ${this.eventsTable(sessionId)} WHERE session_id = ? AND json_extract(payload, '$.type') = 'steer' ORDER BY seq`
+      )
+      .all(sessionId) as unknown as { id: string; state: string }[]
+    return new Map(rows.map((r) => [r.id, r.state]))
   }
 
   lastEvents(sessionId: string, limit: number): EventRow[] {

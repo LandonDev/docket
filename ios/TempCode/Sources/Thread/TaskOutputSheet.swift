@@ -8,8 +8,9 @@ import TempCodeContract
 /// every two seconds while the sheet is up, in mono on the console's ground.
 /// It follows the tail while he is at the bottom and stops once he scrolls
 /// up; a line arriving never animates. Under the title, the one fact of the
-/// line that opened it ("last output 4m ago", amber "no output for 11m").
-/// Read only: nothing here stops or steers the command.
+/// line that opened it ("last output 4m ago", amber "no output for 11m"), or,
+/// while the host does not answer, a quiet line that says so over the text it
+/// has. Read only: nothing here stops or steers the command.
 struct TaskOutputSheet: View {
     let client: EnvironmentClient
     let sessionId: String
@@ -17,7 +18,10 @@ struct TaskOutputSheet: View {
     /// What the busy line names ("Running the whole suite").
     let title: String
     @State private var tail = TaskTail()
-    @State private var failure: String?
+    /// The last read got no answer (the link dropped while it was out): the host is not heard.
+    @State private var unanswered = false
+    /// The words of the last read the host refused; nil once one is answered.
+    @State private var refusal: String?
     @State private var follow = true
     @Environment(\.dismiss) private var dismiss
 
@@ -44,11 +48,17 @@ struct TaskOutputSheet: View {
             while !Task.isCancelled {
                 do {
                     tail.take(try await client.taskLog(sessionId, taskId: taskId, from: tail.next, own: tail.own))
-                    failure = nil
+                    unanswered = false
+                    refusal = nil
+                    // The source changed: its read from the start goes at once, the old text on screen until then.
+                    if !tail.read { continue }
                 } catch {
                     if Task.isCancelled { return }
-                    // What was read stays; with none of it the page says why.
-                    failure = ActionError.wrap(error).message
+                    // What was read stays, and the page says why no more comes: no answer, or the host's refusal.
+                    switch ActionError.wrap(error) {
+                    case .blocked: unanswered = true
+                    case .refused(let message, _): refusal = message
+                    }
                 }
                 try? await Task.sleep(for: TaskOutputSheet.every)
             }
@@ -59,11 +69,21 @@ struct TaskOutputSheet: View {
     /// How often the tail is asked for more.
     private static let every: Duration = .seconds(2)
 
-    /// The line's one fact, from the thread's own busy words while they still name this item.
+    /// The host is heard: its link is up and the last read got an answer.
+    private var heard: Bool { client.status.transport == .open && !unanswered }
+
+    /// The line's one fact, from the thread's own busy words while they still name this item; while the host does
+    /// not answer, or refused the read, a quiet line that says so, over the text read before.
     @ViewBuilder
     private func fact(now: Int) -> some View {
         let busy = client.session(sessionId)?.busyWith
-        if busy?.item == taskId, let fact = RunWords.lineFact(busy, now: now) {
+        if !tail.text.isEmpty, let line = TaskTail.hostLine(heard: heard, refusal: refusal, host: client.environment.name) {
+            Text(line)
+                .textStep(.meta)
+                .lineLimit(1)
+                .padding(.horizontal, Layout.textEdge)
+                .padding(.bottom, Layout.rowVertical)
+        } else if busy?.item == taskId, let fact = RunWords.lineFact(busy, now: now, heard: heard) {
             Text(fact.text.prefix(1).uppercased() + fact.text.dropFirst())
                 .textStep(.meta, tint: fact.warn ? Tint.warningText : nil)
                 .lineLimit(1)
@@ -77,8 +97,9 @@ struct TaskOutputSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if tail.text.isEmpty {
-                        Text(empty)
-                            .foregroundStyle(failure != nil && !tail.read ? Tint.destructiveText : Ink.muted)
+                        // The same host state as a console with text: an outage or a refusal is never "No output yet".
+                        Text(tail.emptyWords(heard: heard, refusal: refusal, host: client.environment.name))
+                            .foregroundStyle(heard && refusal != nil ? Tint.destructiveText : Ink.muted)
                     } else {
                         Text(tail.text)
                             .transaction { $0.animation = nil }
@@ -108,12 +129,6 @@ struct TaskOutputSheet: View {
     }
 
     private static let end = "tail"
-
-    /// With no text: why (a read that failed), that there is none yet, or that it is being read.
-    private var empty: String {
-        if !tail.read { return failure ?? "Reading the output…" }
-        return "No output yet"
-    }
 }
 
 /// A thread's running item whose output the busy line opens: the thread, the item and what the line calls it.

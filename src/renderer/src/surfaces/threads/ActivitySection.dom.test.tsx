@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BackgroundWork, Busy } from "@server/shared/events";
+import type { TaskLog } from "@server/shared/contract";
 import { PaneVisibilityContext } from "../../hooks/paneVisibility";
 import { STALE_WATCH_MS } from "@server/shared/watch";
 import type { LiveServer } from "../../lib/devServers";
@@ -22,7 +23,7 @@ vi.mock("../../lib/tcserver/store", () => ({ useSessionMeta: () => null, useSess
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
 
 import type { ReactNode } from "react";
-import { activityPick, activityRows, type ActivityRow } from "../../lib/activity";
+import { FELL_RETRY_MS, activityPick, activityRows, type ActivityRow } from "../../lib/activity";
 import { resetTooltips, tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
 import { ActivityRows } from "./ActivitySection";
 
@@ -286,6 +287,108 @@ describe("several things running", () => {
     expect(consoleEl()?.dataset.source).toBe("own");
     view.rerender(<ActivityRows threadId="s1" rows={activityRows({ meta: ready, devServers: [], macCalls: [] })} meta={ready} at={now} Console={Console} />);
     expect(consoleEl()?.dataset.source).toBe("0");
+  });
+
+  it("moves back to the log from Output on the first read of it that succeeds, with nothing else changed; his own Output stays", async () => {
+    vi.useFakeTimers();
+    try {
+      const task = { id: "b1", label: "Run the suite", kind: "shell" as const, startedAt: now - 2 * MIN, sources: ["suite.log", "Output"] };
+      const meta: Meta = { id: "s1", status: "watching", background: bg({ tasks: [task] }), busyWith: { line: "Running the suite", item: "b1" } };
+      const answers: TaskLog[] = [{ source: "file", data: "own\n", next: 4, own: true }, { source: "none", data: "", next: 0 }, { source: "file", data: "", next: 0 }];
+      const readLog = vi.fn((): Promise<TaskLog> => Promise.resolve(answers.shift() ?? { source: "file", data: "", next: 0 }));
+      const rows = activityRows({ meta, devServers: [], macCalls: [] });
+      const view = render(<ActivityRows threadId="s1" rows={rows} meta={meta} at={now} Console={Console} readLog={readLog} />);
+      const wait = () => act(async () => { await vi.advanceTimersByTimeAsync(FELL_RETRY_MS); });
+      // Nothing fell: the log is read by the console alone, never tried here.
+      await wait();
+      expect(readLog).not.toHaveBeenCalled();
+      act(() => consoleOwn.at(-1)?.());
+      expect(consoleEl()?.dataset.source).toBe("own");
+      // Still another run's, then nothing there: Output stays.
+      await wait();
+      await wait();
+      expect(consoleEl()?.dataset.source).toBe("own");
+      expect(readLog).toHaveBeenLastCalledWith("s1", "b1", undefined, 0);
+      // The log reads as the run's again: the automatic choice is the log once more.
+      await wait();
+      expect(readLog).toHaveBeenCalledTimes(3);
+      expect(consoleEl()?.dataset.source).toBe("0");
+      // His own pick of Output, after a fall, is his: nothing tries the log over it.
+      act(() => consoleOwn.at(-1)?.());
+      fireEvent.click(screen.getByRole("button", { name: "suite.log" }));
+      fireEvent.click(screen.getByRole("button", { name: "Output" }));
+      readLog.mockClear();
+      await wait();
+      await wait();
+      expect(readLog).not.toHaveBeenCalled();
+      expect(consoleEl()?.dataset.source).toBe("own");
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps his own pick of a log through a refusal: Output stands in, one read of his log at a time, and the first good one returns him to it", async () => {
+    vi.useFakeTimers();
+    try {
+      const reads: ((log: TaskLog) => void)[] = [];
+      const readLog = vi.fn(() => new Promise<TaskLog>((resolve) => reads.push(resolve)));
+      const rows = activityRows({ meta: suite, devServers: [], macCalls: [] });
+      const view = render(<ActivityRows threadId="s1" rows={rows} meta={suite} at={now} Console={Console} readLog={readLog} />);
+      const wait = () => act(async () => { await vi.advanceTimersByTimeAsync(FELL_RETRY_MS); });
+      fireEvent.click(screen.getByRole("button", { name: "bundle10.log" }));
+      expect(consoleEl()?.dataset.source).toBe("1");
+      // His log cannot be read for a moment: Output stands in for it, never the host's first log.
+      act(() => consoleOwn.at(-1)?.());
+      expect(consoleEl()?.dataset.source).toBe("own");
+      expect(screen.getByRole("button", { name: "Output" }).getAttribute("aria-pressed")).toBe("true");
+      // The retry asks for his log, and a slow answer holds the next: one read in flight across many intervals.
+      for (let i = 0; i < 4; i++) await wait();
+      expect(readLog).toHaveBeenCalledTimes(1);
+      expect(readLog).toHaveBeenLastCalledWith("s1", "suite", undefined, 1);
+      // It answers as the run's: back on his log, not the first one.
+      await act(async () => { reads[0]({ source: "file", data: "", next: 0 }); });
+      expect(consoleEl()?.dataset.source).toBe("1");
+      expect(screen.getByRole("button", { name: "bundle10.log" }).getAttribute("aria-pressed")).toBe("true");
+      await wait();
+      expect(readLog).toHaveBeenCalledTimes(1);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps one read of his log in flight across a pane hidden and shown again, and its answer still returns him to it", async () => {
+    vi.useFakeTimers();
+    try {
+      const reads: ((log: TaskLog) => void)[] = [];
+      const readLog = vi.fn(() => new Promise<TaskLog>((resolve) => reads.push(resolve)));
+      const rows = activityRows({ meta: suite, devServers: [], macCalls: [] });
+      const at = (shown: boolean) => (
+        <PaneVisibilityContext.Provider value={shown}>
+          <ActivityRows threadId="s1" rows={rows} meta={suite} at={now} Console={Console} readLog={readLog} />
+        </PaneVisibilityContext.Provider>
+      );
+      const view = render(at(true));
+      const wait = () => act(async () => { await vi.advanceTimersByTimeAsync(FELL_RETRY_MS); });
+      fireEvent.click(screen.getByRole("button", { name: "bundle10.log" }));
+      act(() => consoleOwn.at(-1)?.());
+      await wait();
+      expect(readLog).toHaveBeenCalledTimes(1);
+      // He switches panes and comes back while that read is unanswered: the shown pane waits on it, sending no other.
+      view.rerender(at(false));
+      view.rerender(at(true));
+      for (let i = 0; i < 3; i++) await wait();
+      expect(readLog).toHaveBeenCalledTimes(1);
+      // It answers as the run's: back on his log.
+      await act(async () => { reads[0]({ source: "file", data: "", next: 0 }); });
+      expect(consoleEl()?.dataset.source).toBe("1");
+      await wait();
+      expect(readLog).toHaveBeenCalledTimes(1);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("an ended row with no output of its own still says how it ended", () => {

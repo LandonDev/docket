@@ -4,6 +4,10 @@ import type { SessionMeta } from "./tcserver/types";
 const calls: { id: string; params: Record<string, unknown> }[] = [];
 const h = vi.hoisted(() => ({ fail: false, kind: "sent" as "sent" | "steered" | "queued" }));
 vi.mock("./tcserver/commands", () => ({
+  forwardFilesLeft: async (id: string, from: unknown) => {
+    calls.push({ id, params: { files: from } });
+    return ["r.log"];
+  },
   forwardTo: async (id: string, params: Record<string, unknown>) => {
     if (h.fail) throw new Error("not connected");
     calls.push({ id, params });
@@ -14,7 +18,8 @@ vi.mock("./tcserver/commands", () => ({
 import { registry } from "./connection";
 import { sessionStore } from "./tcserver/store";
 import { workspaceStore } from "./tcserver/workspaces";
-import { FORWARD_NEEDS_UPDATE, forwardMessage, forwardOrder, forwardRows, forwardedWords, reportTarget, saveReportTarget } from "./forward";
+import { filesLeft, filesLeftFor, FORWARD_NEEDS_UPDATE, forwardMessage, forwardOrder, forwardRows, forwardTold, forwardedWords, reportTarget, saveReportTarget } from "./forward";
+import { onSendToThread } from "./sendToThreadPort";
 
 const meta = (id: string, extra: Partial<SessionMeta> = {}): SessionMeta =>
   ({ id, title: id, status: "idle", environmentId: "local", parentId: null, projectId: null, workspaceId: null, archived: false, updatedAt: 1, isMaster: false, ...extra }) as SessionMeta;
@@ -89,6 +94,12 @@ describe("forwardMessage", () => {
     });
   });
 
+  it("a row from another computer carries its forward mark with its words (R3-S4)", async () => {
+    vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => (id === "source" ? meta("source", { title: "R files" }) : byId(id)));
+    await forwardMessage("new master", { sessionId: "source", seq: 12, text: "<forwarded-message …>", wrote: "person", forward: false }, "");
+    expect(calls[0].params.from).toMatchObject({ text: "<forwarded-message …>", wrote: "person", forward: false });
+  });
+
   it("a whole reply, and a row the window cannot name, go with their words; a report says so", async () => {
     await forwardMessage("old master", { sessionId: "source", seq: 12, text: "all of it", wrote: "thread", whole: true }, "", true);
     await forwardMessage("old master", { sessionId: "source", text: "just sent", wrote: "person" }, "");
@@ -108,11 +119,42 @@ describe("forwardMessage", () => {
     expect(calls).toEqual([]);
   });
 
-  it("the toast's words: sent, reported, or held by a paused thread", () => {
+  it("the toast's words: sent, reported, or where the host queued it (a paused thread, a busy one) (R1-S10)", () => {
     const target = byId("old master")!;
     expect(forwardedWords({ ok: true, target, kind: "sent" }, false)).toBe("Sent to old master");
     expect(forwardedWords({ ok: true, target, kind: "steered" }, true)).toBe("Reported to old master");
-    expect(forwardedWords({ ok: true, target, kind: "queued" }, true)).toBe("old master: Queued until it continues");
+    expect(forwardedWords({ ok: true, target: { ...target, status: "paused" }, kind: "queued" }, true)).toBe("old master: Queued until it continues");
+    expect(forwardedWords({ ok: true, target: { ...target, status: "running" }, kind: "queued" }, false)).toBe("old master: Queued for its next turn");
+  });
+
+  it("a send that did not go opens the picker again on the same thread with his line (R1-S10)", async () => {
+    vi.doMock("../components/ui/toaster", () => ({ loadToast: async () => Object.assign(() => {}, { error: () => {} }) }));
+    const opened: unknown[] = [];
+    const off = onSendToThread((ask) => void opened.push(ask));
+    h.fail = true;
+    const source = { sessionId: "source", seq: 3, text: "x", wrote: "thread" as const };
+    await forwardTold("old master", source, "Why did this fail?");
+    off();
+    expect(opened).toEqual([{ kind: "send", source, again: { targetId: "old master", words: "Why did this fail?" } }]);
+  });
+
+  it("asks the receiving host's own verdict where it can: a host that says forwardFiles answers which stay (R2-S9)", async () => {
+    vi.spyOn(registry, "statusOf").mockReturnValue({ lastHello: { features: ["forward", "forwardFiles"] } } as never);
+    const source = { sessionId: "source", seq: 3, text: "x", wrote: "person" as const, files: ["r.log"] };
+    expect(await filesLeftFor(source, byId("old master")!)).toEqual(["r.log"]);
+    expect(calls).toEqual([{ id: "old master", params: { files: { sessionId: "source", seq: 3 } } }]);
+    // Another computer's thread is never asked: its files cannot ride.
+    expect(await filesLeftFor(source, byId("new master")!)).toEqual(["r.log"]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("names the files that stay behind: none to a code thread on the same computer, all across computers or into Work (R1-S11)", () => {
+    const source = { sessionId: "source", seq: 3, text: "What does this log show?", wrote: "person" as const, files: ["build.log"] };
+    expect(filesLeft(source, byId("old master")!)).toEqual([]);
+    expect(filesLeft(source, byId("new master")!)).toEqual(["build.log"]);
+    expect(filesLeft(source, { ...byId("old master")!, scope: "work" } as SessionMeta)).toEqual(["build.log"]);
+    expect(filesLeft({ ...source, seq: undefined }, byId("old master")!)).toEqual(["build.log"]);
+    expect(filesLeft({ ...source, files: undefined }, byId("new master")!)).toEqual([]);
   });
 });
 

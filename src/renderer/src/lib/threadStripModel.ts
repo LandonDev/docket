@@ -398,9 +398,10 @@ export function composerSlotOf(state: ThreadState): "timer" | "held" | null {
   return null;
 }
 
-/** An undecided question in a transcript (the question card's pending case). */
-export function hasPendingQuestion(blocks: readonly { question?: { answers?: unknown } | null }[]): boolean {
-  return blocks.some((b) => b.question != null && b.question.answers === undefined);
+/** An undecided question in a transcript (the question card's pending case): no answer, and its tool still open. A
+ *  card a Stop ended with no resolved row is settled with its turn (fold.ts `settleTools`), as the host's open cards are. */
+export function hasPendingQuestion(blocks: readonly { question?: { answers?: unknown } | null; tool?: { status?: string } | null }[]): boolean {
+  return blocks.some((b) => b.question != null && b.question.answers === undefined && (b.tool?.status === undefined || b.tool.status === "running" || b.tool.status === "waiting"));
 }
 
 /** Roots with live work anywhere in their tree — what Pause All pauses. */

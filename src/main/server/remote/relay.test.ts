@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Principal } from '@shared/capabilities'
+import { HOST_FEATURES, type Principal } from '@shared/capabilities'
 import { ClientRequestSchema, type ServerFrame, type ServerPush } from '@shared/contract'
 import { RELAY_HOSTS_MAX, relayRefusal, type HostPresence, type RelayFacadeResult, type RelayOpenResult, type RelayPrincipal } from '@shared/contract-relay'
 import { PeerOfflineError, type PeerInfo } from './peerCalls'
@@ -299,6 +299,36 @@ describe('HostRelay lanes', () => {
     expect(transport.opens).toHaveLength(1)
     expect(transport.opens[0]).toMatchObject({ envId: 'env_mac', principal: { keyId: 'k1', name: 'Phone', audience: 'client', caps: ['read', 'operate'] } })
     expect(relay.laneCount()).toBe(1)
+  })
+
+  // The far host swallows its own hello (relayServe.ts SWALLOW_HELLO), so the lane's hello is composed here: it must say
+  // what that host takes, or a current host reads as old and every board order is refused (J round 5).
+  it("a current host's relayed hello carries the features it published with its presence, from its register on", () => {
+    const ctx = make()
+    ctx.calls.register('env_mac', { name: 'Studio', build, presence: { screen: 'unlocked', power: 'awake', at: T0, features: [...HOST_FEATURES] } })
+    const first = new FakeWs()
+    ctx.relay.attachRelayed(first, principal(), 'env_mac')
+    expect((first.sent[0] as { features?: string[] }).features).toContain('queue.order')
+    // A host registered before it said them says them with its next presence; the next lane's hello carries them.
+    const later = make()
+    later.calls.register('env_mac', { name: 'Studio', build, presence: { screen: 'unlocked', power: 'awake', at: T0 } })
+    later.relay.onPeerPresence('env_mac', { screen: 'unlocked', power: 'awake', at: T0, features: ['queue.order'] })
+    const ws = new FakeWs()
+    later.relay.attachRelayed(ws, principal(), 'env_mac')
+    expect(ws.sent[0]).toMatchObject({ push: 'hello', features: ['queue.order'] })
+  })
+
+  it("an older host's presence, without the field, gives a hello without features: it reads as old", () => {
+    const { ws } = lane({ presence: { screen: 'unlocked' } })
+    expect(ws.sent[0]).toMatchObject({ push: 'hello', environmentId: 'env_mac' })
+    expect('features' in (ws.sent[0] as object)).toBe(false)
+    // A host that said them and now says none (an older build put back) reads as old again.
+    const ctx = make()
+    ctx.calls.register('env_mac', { name: 'Studio', build, presence: { screen: 'unlocked', power: 'awake', at: T0, features: ['queue.order'] } })
+    ctx.relay.onPeerPresence('env_mac', { screen: 'unlocked', power: 'awake', at: T0 })
+    const again = new FakeWs()
+    ctx.relay.attachRelayed(again, principal(), 'env_mac')
+    expect('features' in (again.sent[0] as object)).toBe(false)
   })
 
   it('a contract mismatch on open closes 4012; an open failure closes 4010 after failing what waited', async () => {

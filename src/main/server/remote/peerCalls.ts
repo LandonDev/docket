@@ -87,6 +87,14 @@ interface PendingCall {
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
   a.size === b.size && [...a].every((x) => b.has(x))
 
+/** The far host answered, and its answer was an error: a refusal it made, never a call lost on the way. */
+export class PeerRefusal extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'PeerRefusal'
+  }
+}
+
 export class PeerOfflineError extends Error {
   constructor(envId: string) {
     super(`Mac offline: ${envId} has no live link to this host`)
@@ -329,7 +337,7 @@ export class PeerCalls {
       this.settle(
         params.callId,
         call,
-        new Error(params.error || `${call.method} failed on the Mac`)
+        new PeerRefusal(params.error || `${call.method} failed on the Mac`)
       )
       return { ok: true }
     }

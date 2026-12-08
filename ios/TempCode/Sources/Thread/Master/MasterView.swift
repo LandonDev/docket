@@ -102,7 +102,8 @@ struct MasterView: View {
     }
 
     var body: some View {
-        let state = client.batchState(sessionId) ?? .empty(masterId: sessionId)
+        let batch = client.batchState(sessionId)
+        let state = batch ?? .empty(masterId: sessionId)
         let board = client.board(sessionId)
         let hostNames = Dictionary(app.registry.ordered.map { ($0.environment.id, $0.environment.name) }, uniquingKeysWith: { first, _ in first })
         let paired = farMetas(state)
@@ -119,6 +120,8 @@ struct MasterView: View {
         // The head's update: the board's own, or a newer one the timeline already holds (`BoardAccount.head`);
         // none while the newest known is one a summary has archived and the summary itself is being read.
         let (status, reading) = headStatus(board)
+        // A status is posted when something happens, so an old one is no call on him; he may still ask.
+        let stale = status.map { MasterBoard.isStale($0, now: Self.nowMs) } == true
         let headAt = status.flatMap { $0.line.isEmpty ? nil : $0.at }
         // Not one a summary has archived: the timeline can say the edge a moment before the board says the
         // summary that took the head.
@@ -126,6 +129,7 @@ struct MasterView: View {
         let input = accountInput(status, headAt: headAt, seen: seen)
         let account = BoardAccount.items(input, moveWords: BoardFeed.moveWords)
         let hidden = hiddenUnseen(account)
+        let orderAsks = MasterView.asks(state: batch, placed: placed, digestsLoaded: board?.loaded == true, stale: status.map { MasterBoard.isStale($0, now: Self.nowMs) })
         // At an accessibility text size the head would take the screen from the list: it scrolls with the rows.
         let large = typeSize.isAccessibilitySize
         let head = BoardHead(
@@ -138,7 +142,6 @@ struct MasterView: View {
                 // The master's host out of reach: its times are from when it was last heard, so none is drawn.
                 eta: client.status.transport == .open ? board?.eta : nil,
                 onShowUnseen: hidden.map { target in { showUnseen(target) } },
-                unseenWords: unseenWords(account),
                 // As the list's first row the update is before him only while its sentence is in the list's window.
                 onSentence: large ? { feed.headFrame($0) } : nil,
                 onRetry: { Task { if await client.loadBoard(sessionId) { feed.boardRead() } } }
@@ -156,7 +159,8 @@ struct MasterView: View {
                     // The sheet edits the batch's own rules: before they are read it would save the defaults over them.
                     onRules: client.batchState(sessionId) == nil ? nil : { sheet = .rules },
                     // A status is posted when something happens, so an old one is no call on him; he may still ask.
-                    onAsk: status.map { MasterBoard.isStale($0, now: Self.nowMs) } == true ? { tell(MasterBoard.askStatus) } : nil,
+                    onAsk: stale ? { pressOrder(.status, MasterBoard.askStatus) } : nil,
+                    askLook: client.orders.look(key(.status), asked: stale, now: Self.nowMs),
                     onOpen: { feed.menu($0) }
                 )
             }
@@ -250,12 +254,20 @@ struct MasterView: View {
             feed.reader.rest()
         }
         .onChange(of: board?.seen) { feed.hostMoved() }
+        // An ask that is gone (the step no longer failed, the thread out of review) lets its order's receipt go.
+        .onChange(of: orderAsks, initial: true) { _, asks in
+            client.settleOrders(masterId: sessionId, steps: asks.steps, reviews: asks.reviews, stale: asks.stale)
+        }
+        // A read whose entries carry the id of an order not confirmed settles it for every screen (`confirmOrders`).
+        .onChange(of: feed.reader.pages, initial: true) { _, pages in
+            client.confirmOrders(masterId: sessionId, ids: Self.orderIds(pages))
+        }
         // A press on Summarize that came to nothing is said once, here, with the board before him and nothing
         // over it (a sheet, a dialog, another alert: it waits for that to go): the host's refusal at once, a
         // master that did not answer when its three minutes are over.
         .onChange(of: saysSummarizeFailure ? feed.summarizeFailure : nil, initial: true) { _, words in
             guard let words else { return }
-            failureTitle = BoardAccount.summarizeFailedTitle
+            failureTitle = BoardAccount.summarizeTitle(words)
             failure = words
             feed.saidSummarizeFailure()
         }
@@ -266,7 +278,7 @@ struct MasterView: View {
         .onChange(of: selection != nil, initial: true) { _, on in onSelecting(on) }
         .onDisappear { onSelecting(false) }
         .confirmationDialog(MasterBoard.endReviewsTitle(ending.count), isPresented: Binding(get: { !ending.isEmpty }, set: { if !$0 { ending = [] } }), titleVisibility: .visible) {
-            Button("End \(ending.count)") { tell(MasterBoard.endReviewWords(ending)) }
+            Button("End \(ending.count)") { pressOrder(.review(ending.map(\.id)), MasterBoard.endReviewWords(ending), say: true) }
         } message: {
             Text(MasterBoard.endReviewsBody(ending))
         }
@@ -280,7 +292,8 @@ struct MasterView: View {
             Text(pauseCopy(rows).body)
         }
         .alert(failureTitle, isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil; failureTitle = "Couldn't do that" } })) {
-            Button("OK", role: .cancel) {}
+            let showQuestion = failure.map(OrderReceipts.opensMaster) ?? false
+            Button("OK", role: .cancel) { if showQuestion { onReply() } }
         } message: {
             Text(failure ?? "")
         }
@@ -375,38 +388,14 @@ struct MasterView: View {
             loading: !pages.read && !feed.reader.failed,
             failed: !pages.read && feed.reader.failed,
             messages: feed.messages,
-            summary: feed.reader.summary
+            summary: feed.reader.summary,
+            ordering: feed.reader.ordering || feed.reader.unconfirmed
         )
     }
 
-    /// Where Show unseen lands, when something besides the head's update is unseen and either some of it is folded
-    /// (or still on the host) or the rule cannot be read on screen: the oldest unseen update, or the press for
-    /// older pages. Nil when all of it is in view.
+    /// Where Show unseen lands, while the rule cannot be read (`BoardAccount.showUnseen`).
     private func hiddenUnseen(_ account: [BoardAccount.Item]) -> String? {
-        var oldest: String?
-        var folded = false
-        var gap: String?
-        for item in account {
-            switch item {
-            case .update(_, _, _, true, _, _): oldest = item.id
-            case .more(_, false): folded = true
-            case .older(_, true): gap = item.id
-            default: break
-            }
-        }
-        guard oldest != nil || folded || gap != nil else { return nil }
-        guard folded || gap != nil || !feed.ruleShown else { return nil }
-        return gap ?? oldest ?? BoardAccount.Item.more(count: 0, open: false).id
-    }
-
-    /// The head's press, in the rule's own words: since when what stands above the rule is new.
-    private func unseenWords(_ account: [BoardAccount.Item]) -> String {
-        for item in account {
-            if case .rule(let lookedAt, let never, _, let day, _, _) = item {
-                return BoardAccount.unseenWords(lookedAt: lookedAt, never: never, day: day) { MasterBoard.whole(MasterBoard.clockTime($0)) }
-            }
-        }
-        return BoardAccount.unseenWords(lookedAt: 0, never: false, day: "") { _ in "" }
+        BoardAccount.showUnseen(account, ruleShown: feed.ruleShown)
     }
 
     /// Show unseen: what "N more" folds is opened, and the oldest unseen update comes to the list's foot with the
@@ -422,13 +411,6 @@ struct MasterView: View {
             let oldest = items.last { if case .update(_, _, _, true, _, _) = $0 { true } else { false } }
             reveal = Reveal(id: gap?.id ?? oldest?.id ?? target, anchor: .center)
         }
-    }
-
-    /// Working's two sort presses, "Done" and "Done by".
-    @ViewBuilder
-    private var sortPresses: some View {
-        SortPress(by: .percent, sort: feed.sort) { feed.cycleSort(.percent) }
-        SortPress(by: .finish, sort: feed.sort) { feed.cycleSort(.finish) }
     }
 
     /// The one list: the groups and the master's account between them, or the empty board's way in.
@@ -464,9 +446,10 @@ struct MasterView: View {
         )
         let places = sections.flatMap { section in section.items.map { BoardLive.Place(section: section.id, id: $0.id) } }
         // An arrival: a live change of no more than three new rows. Reduce Motion drops the travel and keeps the
-        // entrance's fade.
+        // entrance's fade. A row that changes section, or two rows of a section that change order, the list draws one
+        // over another for a moment: such a change switches in place, as under Reduce Motion (`BoardLive.inPlace`).
         let arrival = feed.travels(to: places)
-        let travels = !reducedMotion && arrival
+        let travels = !reducedMotion && arrival && !BoardLive.inPlace(old: feed.drawnPlaces, new: places)
         // The update the head held, as a newer one arrives while he looks: its row comes in on the head's entrance.
         let rising = arrival ? feed.rising(headAt: input.headAt) : []
         let heldUpdates = Set(input.entries.filter { $0.kind == .status }.map(\.at))
@@ -498,6 +481,12 @@ struct MasterView: View {
                 }
                 ForEach(sections) { section in
                     Section {
+                        if case .group(.working) = section.kind, section.times {
+                            WorkingSortRow(sort: feed.sort) { feed.cycleSort($0) }
+                                .listRowInsets(EdgeInsets())
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                        }
                         ForEach(section.items) { item in
                             row(item, in: section, agents: agents, hostNames: hostNames, rows: rows, lookedAt: lookedAt, stepDue: stepDue, now: now, rising: rising)
                                 // Rows of navigation have no rules between them; the one fill is the row a notice opened, neutral and brief.
@@ -559,6 +548,8 @@ struct MasterView: View {
                 tickable: tickable,
                 counts: scope.map { ThreadBatch.counts(client.listedSessions, client.batchSelection($0, now: Date(timeIntervalSince1970: Double(now) / 1000))) } ?? [:],
                 reviews: selection.map { MasterBoard.reviewing(placed, in: $0).count } ?? 0,
+                // The order that holds any selected thread, as its rows' menus say it too.
+                reviewLook: selection.map { client.orders.look(key(.review(MasterBoard.reviewing(placed, in: $0).map(\.id))), asked: true, now: now) } ?? OrderReceipts.Look(),
                 block: client.operateBlock,
                 onAll: { selection?.toggleAll(tickable) },
                 onSwitch: { action in
@@ -569,7 +560,11 @@ struct MasterView: View {
                     guard let selection else { return }
                     let threads = MasterBoard.reviewing(placed, in: selection)
                     // One thread's order goes as its row's would; several ask first, naming them.
-                    if threads.count == 1 { tell(MasterBoard.endReviewWords(threads)) } else { ending = threads }
+                    // An order that holds any of them rests the press, or opens the chat while not confirmed.
+                    let held = client.orders.look(key(.review(threads.map(\.id))), asked: true, now: Self.nowMs)
+                    if held.line != nil { return onReply() }
+                    if held.rests { return }
+                    if threads.count == 1 { pressOrder(.review(threads.map(\.id)), MasterBoard.endReviewWords(threads), say: true) } else { ending = threads }
                 },
                 onDone: { selection = nil }
             ))
@@ -647,20 +642,13 @@ struct MasterView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { feed.heading($0) }
         case .group(let group):
             SectionHeader(section.label) {
-                if section.times {
-                    if group == .working {
-                        // Working sorts on a press of either word: "Done" by how far along, "Done by" by finish.
-                        // Side by side, or one over the other on the trailing edge where both cannot stand whole.
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: Layout.sectionGap) { sortPresses }
-                            VStack(alignment: .trailing, spacing: MasterLayout.lineGap) { sortPresses }
-                        }
-                    } else {
-                        Text(MasterBoard.doneBy)
-                            .textStep(.stamp)
-                            .lineLimit(1)
-                            .accessibilityHidden(true)
-                    }
+                // Working sorts on a press of either word, on a row of their own under it (`WorkingSortRow`): each on
+                // the edge of the figure it orders.
+                if section.times, group != .working {
+                    Text(MasterBoard.doneBy)
+                        .textStep(.stamp)
+                        .lineLimit(1)
+                        .accessibilityHidden(true)
                 }
             }
             .modifier(SectionAir(ground: ground.color))
@@ -681,10 +669,14 @@ struct MasterView: View {
                 now: now,
                 tick: selection.flatMap { MasterBoard.ticks(placed.row) ? $0.contains(placed.row.sessionId) : nil },
                 onTick: { selection?.toggle(placed.row.sessionId) },
-                onTell: client.operateBlock == nil ? { tell($0) } : nil,
+                // With the link down the row keeps its press only while its order is not confirmed: that opens the chat.
+                onTell: client.operateBlock == nil || client.orders.look(key(.review([placed.row.batchKey])), asked: true, now: now).line != nil ? { pressOrder(.review([placed.row.batchKey]), $0, say: true) } : nil,
+                reviewLook: client.orders.look(key(.review([placed.row.batchKey])), asked: true, now: now),
                 // A row of a host out of reach says no finish.
                 times: times && placed.row.environmentId.map { app.registry.client($0)?.status.transport == .open } != false,
-                lookedAt: lookedAt
+                lookedAt: lookedAt,
+                // The alert stays on the board if the thread starts and moves to another section.
+                onUnqueue: { id in act { try await client.unqueue(id) } }
             )
         case .need(let need):
             BoardNeedRow(need: need, block: client.operateBlock, onReply: onReply) { dismiss(need) }
@@ -698,7 +690,8 @@ struct MasterView: View {
                 block: client.operateBlock,
                 onToggle: { toggle(step.id) },
                 onStop: { stop(step.id) },
-                onRunAgain: { tell(MasterBoard.runAgainWords(step.name)) },
+                onRunAgain: { pressOrder(.step(step.name), MasterBoard.runAgainWords(step.name)) },
+                press: client.orders.look(key(.step(step.name)), asked: true, now: now),
                 due: times ? MasterBoard.due(stepDue[step.id] ?? nil, now: now) : nil,
                 dueAt: stepDue[step.id] ?? nil
             )
@@ -761,6 +754,12 @@ struct MasterView: View {
         Task {
             do {
                 try await feed.markSeen(newest)
+                // What he has seen folds away; while his summary is being written the rule stays, busy, and is kept
+                // in view (the least scroll that shows it, none when it already shows).
+                if feed.reader.summary?.asking != nil || feed.reader.ordering || feed.reader.unconfirmed {
+                    await Task.yield()
+                    reveal = Reveal(id: BoardAccount.ruleId, anchor: nil)
+                }
             } catch {
                 failure = ActionError.wrap(error).message
             }
@@ -827,10 +826,56 @@ struct MasterView: View {
         }
     }
 
-    /// His message to the master, as if typed: Ask for a fresh status, Run again for a failed step. It goes into the
-    /// master's live turn or waits for its next one (`queue.add`); no host call runs a step for the board.
-    private func tell(_ words: String) {
-        act { try await client.queue(sessionId, text: words) }
+    private func key(_ ask: OrderReceipts.Ask) -> OrderReceipts.Key { OrderReceipts.Key(masterId: sessionId, ask: ask) }
+
+    /// The ids of the orders the master's account as read shows (a host that carries none: none).
+    private static func orderIds(_ pages: BoardTimeline.Pages) -> Set<String> {
+        Set(pages.entries.compactMap { $0.kind == .message ? $0.orderId : nil })
+    }
+
+    /// A press that words the master: an order on its receipt. Not confirmed, it sends nothing and the chat comes
+    /// forward, where he can see whether it went; while it is out or taken, nothing.
+    private func pressOrder(_ ask: OrderReceipts.Ask, _ words: String, say: Bool = false) {
+        if case .unconfirmed? = client.orders.state(key(ask)) { return onReply() }
+        order(ask, words, say: say)
+    }
+
+    /// An order to the master from a press (Run again, End review and land, Ask for a status), on its one receipt in
+    /// the client (`EnvironmentClient.order`, `OrderReceipts`): the Masters page reads the same one, and it outlives
+    /// this view. A refusal is said, and the host's "answer the question first", or a host that takes no orders, brings
+    /// the chat forward on OK; no answer leaves it not confirmed, with no retry. `say`: a press with no word of its own
+    /// (a menu row) says it went.
+    private func order(_ ask: OrderReceipts.Ask, _ words: String, say: Bool = false) {
+        // What the answer changes is his own act: nothing moves for it while it is out, as with Stop.
+        feed.asking()
+        Task {
+            defer { feed.answered() }
+            switch await client.order(key(ask), text: words, asked: true) {
+            case .taken?:
+                if say { FleetToastCenter.shared.post(note: ForwardSend.sentWords(.sent, title: session?.title ?? "the master", report: false)) }
+            case .refused(let words)?:
+                failure = words
+            case .unconfirmed?:
+                FleetToastCenter.shared.post(message: OrderReceipts.unconfirmedLine)
+            case nil:
+                break
+            }
+        }
+    }
+
+    /// What the master's orders may still ask for: its failed steps by name, its threads in review by id, and whether
+    /// its status is stale (nil: not known yet).
+    private struct Asks: Equatable {
+        let steps: Set<String>?
+        let reviews: Set<String>?
+        let stale: Bool?
+    }
+
+    private static func asks(state: BatchState?, placed: [MasterBoard.Placed], digestsLoaded: Bool, stale: Bool?) -> Asks {
+        let steps = OrderReceipts.failedBoardSteps(state)
+        guard digestsLoaded else { return Asks(steps: steps, reviews: nil, stale: stale) }
+        let reviewing = placed.filter { MasterBoard.inReview($0.digest?.state) }.map(\.row.batchKey)
+        return Asks(steps: steps, reviews: Set(reviewing), stale: stale)
     }
 
     private func dismiss(_ need: NeedsYou) {
@@ -911,7 +956,8 @@ private struct FeedAsk: Hashable {
 /// A row to bring into the list's window, and where in it.
 private struct Reveal: Equatable {
     let id: String
-    let anchor: UnitPoint
+    /// nil: the least scroll that shows the row.
+    let anchor: UnitPoint?
 }
 
 /// What makes the board read for a tapped notice: the notice, once the socket is open.
@@ -969,6 +1015,9 @@ private struct SelectFoot: ViewModifier {
     let tickable: [String]
     let counts: [BatchAction: Int]
     let reviews: Int
+    /// The receipt of an order that holds any selected thread in review: Sending, Sent, or not confirmed (the press
+    /// opens the chat).
+    var reviewLook = OrderReceipts.Look()
     let block: ActionBlock?
     let onAll: () -> Void
     let onSwitch: (BatchAction) -> Void
@@ -986,8 +1035,10 @@ private struct SelectFoot: ViewModifier {
                     Menu {
                         Button(action: onAll) { Label(selection.allTicked(tickable) ? "Deselect all" : "Select all", icon: .checkmarkCircle) }
                         Divider()
-                        Button(action: onEndReviews) { Label(reviews > 1 ? "End reviews and land" : "End review and land", icon: .arrowTriangleMerge) }
-                            .disabled(reviews == 0 || block != nil)
+                        Button(action: onEndReviews) {
+                            Label(reviewLook.line != nil ? OrderReceipts.checkWords : reviewLook.title ?? (reviews > 1 ? "End reviews and land" : "End review and land"), icon: .arrowTriangleMerge)
+                        }
+                        .disabled(reviews == 0 || (reviewLook.line == nil && (block != nil || reviewLook.rests)))
                         Divider()
                         ForEach(BatchAction.allCases, id: \.self) { action in
                             Button(role: action == .stop ? .destructive : nil) { onSwitch(action) } label: {
@@ -1042,8 +1093,10 @@ private struct BoardMenu: View {
     let onArchive: (BoardActions.Which) -> Void
     /// nil until the batch's rules are read.
     let onRules: (() -> Void)?
-    /// His message to the master for a fresh status; nil while its status is current.
+    /// His order to the master for a fresh status; nil while its status is current.
     var onAsk: (() -> Void)?
+    /// That order's receipt (`OrderReceipts`): Sending, Sent, or not confirmed (the press opens the chat).
+    var askLook = OrderReceipts.Look()
     /// The menu opened over the board's rows, or closed.
     var onOpen: (Bool) -> Void = { _ in }
 
@@ -1066,7 +1119,7 @@ private struct BoardMenu: View {
                 .init(title: "Archive all…", icon: .archivebox, disabled: rows.isEmpty || block != nil, action: { onArchive(.all) })
             ],
             [.init(title: "When done…", icon: .checklist, disabled: onRules == nil, action: { onRules?() })],
-            onAsk.map { [MenuPress.Row(title: "Ask for a status", icon: .arrowClockwise, disabled: block != nil, id: "board-ask", action: $0)] } ?? [],
+            onAsk.map { [MenuPress.Row(title: askLook.line != nil ? OrderReceipts.checkWords : askLook.title ?? "Ask for a status", icon: .arrowClockwise, disabled: askLook.line == nil && (block != nil || askLook.rests), id: "board-ask", action: $0)] } ?? [],
             // Why its rows are off, as the menu's last line.
             block.map { [MenuPress.Row(title: $0.text(now: Date().timeIntervalSince1970 * 1000))] } ?? []
         ]

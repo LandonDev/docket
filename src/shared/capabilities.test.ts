@@ -180,6 +180,7 @@ describe('METHOD_CAPABILITY', () => {
         'crossHost.settled',
         'crossHost.landing',
         'crossHost.status',
+        'crossHost.child',
         // A thread on this host asked for by another host's main process over its link (contract-crosshost.ts).
         ...methods.filter((m) => m.startsWith('thread.')),
         // The relay (contract-relay.ts): a host's lane frames, closes and notices, over its own admin link.

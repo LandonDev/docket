@@ -46,6 +46,18 @@ export interface OutMark {
   until: number | null
 }
 
+/** A host resume's route for a thread: the account it vouched for and the vault service that account is in, made once
+ *  at the vouch (AccountsService.vouchedAccount) and read alike by `routeFor`, the gateway's ask and this process. */
+export interface HeldRoute {
+  account: string
+  serviceId: ServiceId
+}
+
+/** A thread a host resume holds (AccountsService.heldThreads). */
+export interface HeldThread extends HeldRoute {
+  thread: string
+}
+
 /** Main's copy of the accounts, as much as the child's forward reads: pushed whole on every change. */
 export interface AccountsState {
   profiles: Partial<Record<ServiceId, string[]>>
@@ -76,6 +88,10 @@ export interface StartState {
   /** The marker's pid: the liveness answer names it, and the child exits when it is gone. */
   mainPid: number
   accounts: AccountsState
+  /** The threads a host resume holds (AccountsService.heldThreads), taken the moment this is posted: the child asks
+   *  main's `substitute` about each of their requests on the held service. Never part of `accounts`, which an update
+   *  replaces whole; only an `out` message changes it. Absent from an older main. */
+  held?: HeldThread[]
 }
 
 /** A forwarded answer's word for main's hooks: only the limit headers they read. */
@@ -125,7 +141,7 @@ export type WireMessage =
   // main → child
   | { t: 'start'; state: StartState }
   | { t: 'accounts'; state: AccountsState }
-  | { t: 'out'; out: OutMark[] }
+  | { t: 'out'; out: OutMark[]; held?: HeldThread[] }
   /** Forget cached credentials of one service (`claude`, `codex`), or all for null. */
   | { t: 'credentials.drop'; service: string | null }
   | { t: 'warm.set'; id: string }

@@ -30,7 +30,8 @@ import { masters as mastersFeed } from "../lib/native";
 import { usePageEscape } from "../lib/pageEscape";
 import { IS_MAC } from "../lib/platform";
 import { resolveTabGroupLabel } from "../lib/tabGroups";
-import { queueAdd } from "../lib/tcserver/commands";
+import { queueOrder } from "../lib/tcserver/commands";
+import { opensMaster } from "@shared/batchWords";
 import { sessionStore, useSessionMeta } from "../lib/tcserver/store";
 import { aliasKeys } from "../lib/linkedRail";
 import { useWorkspaces } from "../lib/tcserver/workspaces";
@@ -474,7 +475,7 @@ function hostKeyIn(statuses: ReadonlyMap<string, { lastHello?: { environmentId?:
  * fails again. Held, with
  * the link's words, while this window's link to the master's host is away.
  */
-function RunAgain({ owner, hostKey, step, stop }: { owner: Target & { title: string }; hostKey: string; step: string; stop: LineStop }) {
+function RunAgain({ owner, hostKey, step, stop, onOpenMaster }: { owner: Target & { title: string }; hostKey: string; step: string; stop: LineStop; onOpenMaster: () => void }) {
   const held = useHostHeld(hostKey);
   const [busy, setBusy] = useState(false);
   const run = () => {
@@ -485,10 +486,15 @@ function RunAgain({ owner, hostKey, step, stop }: { owner: Target & { title: str
       .then(() => {
         // A master this window has not listed yet (its host's list is still on its way) is held by a provisional entry, as a press from the menu bar item is.
         if (!sessionStore.get(owner.id)) sessionStore.provisional(owner.id, hostKey);
-        return queueAdd(owner.id, runAgainWords(step), [], {}, true);
+        // An order, never an answer: refused while the master waits on a question (it then says so).
+        return queueOrder(owner.id, runAgainWords(step));
       })
       .then(() => mastersFeed.ack(owner.hostId, owner.id, "step"))
-      .catch((err: unknown) => actionFailed("ask for it again", owner.title, err))
+      .catch((err: unknown) => {
+        actionFailed("ask for it again", owner.title, err);
+        // The master waits on a question, or its host takes no orders: nothing went, and the master opens.
+        if (opensMaster(err)) onOpenMaster();
+      })
       .finally(() => setBusy(false));
   };
   return (
@@ -543,9 +549,9 @@ export function MastersView({ besideRail = false, onClose, onToggleSidebar, onOp
       if (!need.step || hostOf(owner.hostId).down) return null;
       const hostKey = hostKeyIn(statuses, owner.hostId);
       if (!capsMay(statuses.get(hostKey)?.lastHello, "session.send")) return null;
-      return <RunAgain owner={owner} hostKey={hostKey} step={need.step} stop={stop} />;
+      return <RunAgain owner={owner} hostKey={hostKey} step={need.step} stop={stop} onOpenMaster={() => onOpen(owner, true)} />;
     },
-    [statuses, hostOf],
+    [statuses, hostOf, onOpen],
   );
   return (
     <div role="region" aria-label="Masters" data-masters className="flex min-h-0 min-w-0 flex-1 flex-col text-foreground">

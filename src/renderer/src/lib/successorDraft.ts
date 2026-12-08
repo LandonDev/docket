@@ -2,11 +2,22 @@ import type { SuccessorPick } from "@server/shared/contract";
 
 /**
  * "New master from this…" (surfaces/threads/master/NewMasterDialog.tsx): the dialog decides what the new master
- * carries, then the window opens a master draft in the old master's project, titled, its composer focused for his
+ * carries, then the window opens a master draft in the old master's project (a Work Chats master's: its workspace and
+ * folder, no project), titled, its composer focused for his
  * kickoff line. Its first send is `session.create { master, successor }` (lib/tcserver/commands.ts), and the host does
  * the rest (src/main/server/masterSuccessor.ts). App.tsx sets the port.
  */
-export type SuccessorDraft = { environmentId: string; projectId: string; title: string; pick: SuccessorPick };
+export type SuccessorDraft = {
+  environmentId: string;
+  /** The old master's project; null for a Work master in Work Chats, whose successor starts in its workspace and folder. */
+  projectId: string | null;
+  workspaceId?: string | null;
+  cwd?: string;
+  /** "work": the old master is a Work thread, so the draft is a Work Chat's. */
+  scope?: "work";
+  title: string;
+  pick: SuccessorPick;
+};
 
 /**
  * The key a successor's draft lives under: its project's, then the master it follows. A draft of its own, so the
@@ -42,4 +53,17 @@ export function successorPickOf(fromId: string, form: { folder: string | null; r
     ...(form.notes ? {} : { notes: false }),
     ...(folder ? { folder } : {}),
   };
+}
+
+/** Where a successor's draft opens: the old project's folder and workspace, or for a Work master in Work Chats (no
+ *  project) the old master's own folder and workspace (R1-S9). Null when the project is not in the catalog. */
+export function successorPlace(
+  draft: Pick<SuccessorDraft, "environmentId" | "projectId" | "workspaceId" | "cwd">,
+  projects: readonly { id: string; environmentId: string; cwd: string; workspaceId?: string | null }[],
+): { cwd: string; workspaceId: string | null } | null {
+  if (draft.projectId) {
+    const found = projects.find((p) => p.id === draft.projectId && p.environmentId === draft.environmentId);
+    return found ? { cwd: found.cwd, workspaceId: found.workspaceId ?? null } : null;
+  }
+  return draft.cwd ? { cwd: draft.cwd, workspaceId: draft.workspaceId ?? null } : null;
 }

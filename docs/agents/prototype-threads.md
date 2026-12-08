@@ -34,7 +34,7 @@ looks that never land):
 
 1. **The design system first.** `designSystemNote(session, designSystem)`
    says it. Where the workspace names one (below, "The design system"), it
-   is `designSystemWords`: the library, its docs (the first three) and
+   is `designSystemWords`: the library, its docs (the first two) and
    add-on, the preview command, and the sizes and themes each look must
    hold at. Where it names none, where to find it: the repo's own docs (a
    docs/DESIGN.md, a components README, a tokens file) and any add-on that
@@ -57,7 +57,9 @@ looks that never land):
    words carry its fields; the message does not repeat them.
 5. **Stop and say** how the looks differ and which it would pick. It
    never merges, pushes or opens a PR. On his word ("build B") it calls
-   `build_look`; it does not build the pick itself.
+   `build_look`; it does not build the pick itself, and the host refuses
+   the call until he has written in the thread (below, "Pick, then
+   build").
 6. **No review unasked.** `/sol-loop` and `/council` run only when the
    brief or the master's rules ask for one.
 
@@ -131,8 +133,18 @@ chat (the view, below).
 - The picture must be an absolute path to a png, jpg, webp or gif of at
   most 10 MiB, and its first bytes must be that kind of picture's
   (`isPicture`): the app keeps the file where a window may read it, so a
-  name or a link alone does not pass. The file is read once, bounded
-  (`readCapped`), and the bytes checked are the bytes kept. The copy is
+  name or a link alone does not pass. It must be the thread's own file
+  (`ownFile`), judged where its links lead and by what the host recorded:
+  in either folder its attachments sit in (`attachmentDirsOf`), in a
+  worktree its ledger recorded it making (`ownWorktrees`, the `worktree`
+  rows; a branch the pin names is no authority), or in its folder, though
+  never in another thread's attachments nor in any checkout nested there
+  (a `.git` on the way up, listed or not). Anything else is refused with
+  where to save it, so a pin never copies what another thread or
+  workspace kept. The file is opened once through taskLog.ts's
+  `openChecked` (judged, opened without following a last link, and judged
+  again where the open file really is), read bounded from that open file,
+  and the bytes checked are the bytes kept. The copy is
   `<the thread's attachment folder>/looks/<id>-<rev>.<ext>` (the folder
   must be the thread's own and no link elsewhere), so the look outlives
   its scratch worktree and goes when the thread's attachments do, with a
@@ -148,14 +160,21 @@ chat (the view, below).
   HTML document (512,000 characters at most), for a thread with no dev
   server and no way to save a screenshot: the host draws it 1280px wide in
   `html_preview`'s window (`drawPage`, wired in index.ts) and keeps that
-  PNG as the look's picture, checked and stored as a file's bytes are.
+  PNG as the look's picture, checked and stored as a file's bytes are, and
+  the page itself beside it (`page`, `<id>-<rev>.html`), which the build
+  reads. A page taller than a capture holds (`LOOK_PAGE_MAX_HEIGHT`,
+  4,000px) keeps its own height (`pageHeight`): the tool's answer, the
+  build's brief and the stage ("Cut at 4,000px of 6,212px"; after "…, so
+  this is its picture" where a live page did not load) say how much of it
+  the picture shows.
   `picture` and `html` together are refused; a host with no window to draw
   in says to pass a file.
 - **Rounds.** `round` is the round a look belongs to: the newest when
   left out, and the next number starts a round ("round 2 mocks": `round:
   2` on each of its looks, which starts it once). Earlier rounds stay; a
   number past the next is refused. A look pinned again under its title in
-  the same round replaces the first and keeps its place. A round holds 12
+  the same round replaces the first and keeps its place and its id, with a
+  revision of its own (`rev`): a pick names the revision he saw. A round holds 12
   looks, a thread 20 rounds. A look's letter is its place in its round (A,
   B, …): how he and the thread name it.
 - Pins of one thread run one at a time (a harness may call the tool
@@ -165,13 +184,23 @@ chat (the view, below).
   another.
 - The looks of a thread are one settings row, `looks:<sessionId>`
   (`looksRowKey`; `ThreadLooks`: the looks in the order pinned, and his
-  picks in the order made, one a look). No table and no event type: the
+  picks in the order made, one a revision of a look). No table and no event type: the
   phone cannot decode an unknown event. The row goes when the thread is
   deleted.
 - **His notes on a look.** `looks.note` (operate) keeps a note of his on a
   look, or on a point of it (`point`: fractions across and down, and what a
   live page says is there; the size and theme he had), in the row's
-  `notes`, at once. `looks.notes.send` sends every unsent note as ONE
+  `notes`, at once. A point is bound to the picture it was placed on
+  (`rev`, the look's revision then): once the look is pinned again under
+  its title it is no pin on the new picture (`pinsFor`, `pointHere`), and
+  his message and a build's brief say it was "on the picture before it
+  was pinned again" (`notePointWords`), and its muted line on the stage
+  says "Earlier picture" (`noteFacts`). A point placed and not yet written
+  on keeps its revision too: pinned again while he types, its pin goes from
+  the new picture, his words stay, and the line over the field says
+  "Earlier picture". The host keeps a point only with the revision it was
+  placed on: one sent with none (an older window) is words alone, as is a
+  point kept before points had a revision. `looks.notes.send` sends every unsent note as ONE
   message of his, each look named (`notesMessage`), on the thread's
   record or not at all (`deliverOnRecord`, forward.ts): the next turn of a
   thread at rest, a steer into an open turn. The host's queue lives in
@@ -185,7 +214,9 @@ chat (the view, below).
   waiting first). So a send that fails after its row is written counts as
   sent, and a second press never writes the words twice; one that answers
   well with no row does not; and a restart never leaves notes marked sent
-  that no thread holds. (The row and the stamp are two writes: a host that
+  that no thread holds. The exact notes a send carries are held from its
+  first line until it ends (`reserved`): Remove on one of them is refused
+  until then, so a note he took back never goes. (The row and the stamp are two writes: a host that
   dies between them leaves the notes unsent with their message on the log,
   and a second press sends them again.) Two sends at once send once. `looks.note.remove` takes back an unsent
   note; a sent one stays. All three are his alone (`writtenByOwner`: his
@@ -197,7 +228,10 @@ chat (the view, below).
   ones included.
 - **A thread with looks does not move to another host** (`moveBlocker`,
   sessions.ts): the row and the pictures are this host's and no move
-  carries them, so the move is refused in the confirm's red line.
+  carries them. The thread menu's move rows are held with why ("its looks
+  stay on the computer that pinned them", `threadBlocker` in
+  lib/threadMove.ts, read by ThreadHostChip.tsx), and the host refuses it
+  besides.
 - Windows read them with `looks.get` (read) and follow the `looks` push,
   which every client gets; the renderer's copy is lib/looks.ts
   (`useLooks`), read again each time a view of the thread mounts and, for
@@ -222,10 +256,20 @@ leave its dev server running ends its turn `watching` that task for good,
 so a watch counts as work before any look is pinned, while a subagent of
 the thread is still out (`background.agents`), and while it waits on any
 background task that is not a shell task (a monitor, a workflow, a cron).
-With looks pinned and only shell tasks left, what it watches is its own
-preview: it shows its looks, and its batch does not wait on it. The rule
-cannot tell a dev server from a long shell build: a thread that pins a
-look and then ends its turn on a build reads as showing until it wakes.
+With looks pinned and only its preview left, it shows its looks, and its
+batch does not wait on it. On the host its preview is the dev servers its
+own shell calls opened, by an identity the host verified: the `callId` of
+its live `port` rows whose call is sure (`callSure`, `call_sure`: the
+call's own output named the port, or the listener writes the call's own
+output file), never a call the poll or the sweep filed by a guess
+(`previewCallsOf`, `Looks.held`, `LooksDoc.previews`). So a build or a
+capture still running after its turn is work, and so is any task after a
+restart that left no row naming it. A row filed under a guess takes the
+call its proof names when that proof comes for the same listener (the
+launcher printing the address after the poll found it). The batch, the board's
+digest and the settle report read it so. A window holds no ledger and
+reads every shell task as the preview (the rail's dot, the thread's own
+state line).
 
 The rail, a project's card and the Dock's count hold no looks, so they
 read `watchesPreview` (the same rule without the pin): a root prototype
@@ -243,8 +287,10 @@ lib/threadGroups.ts).
 - **The master's board** (surfaces/threads/master/) files a row whose
   `looks.showing` is true under Needs you (`boardGroupOf`'s `showing`,
   boardModel.ts; the layout hears the flag move through the digests'
-  facts, useMasterModel.ts), says `showingWords(looks.count)` on its line
-  in amber (`boardLine`, rowBody.ts), and draws `LookStrip`
+  facts, useMasterModel.ts), says "Pick a look" on its line in amber, with
+  how many more are in the thread when the strip leaves some out ("Pick a
+  look, 3 more in the thread"; `pickWords`, `boardLine`, rowBody.ts), and
+  draws `LookStrip`
   (surfaces/threads/prototype/LookStrip.tsx) under the line
   (MasterRow.tsx). Once he has picked, the row sits under Landed and says
   "Picked <look>", its preview still running or not (`groupOf` reads
@@ -263,21 +309,77 @@ A prototype never lands, so it is never one of the land step's threads
 its own. Beyond that (`done`, `blockOf`, `archivable`):
 
 - It holds the batch open only while it works (`looksAtWork`, above).
+  One on another host is judged by its own host's word: that host's
+  answer about it (`thread.list`, `CrossHostThreadState.prototype`,
+  crossHostThreads.ts `prototypeOf`) carries its pins, whether it still
+  works by that host's rule, how many looks it shows him, and the builds
+  his picks started there; the master's host keeps them on its record
+  (`RemoteChildRecord.prototype`). A full read that sends none (an older
+  host) clears them, and a working status is work whatever was said
+  before: only a watch asks its host's facts.
   Once it has stopped, whatever the reason (showing looks, watching the
   preview it left running, a question, failed, stopped, paused), the
-  batch's end runs without it.
+  batch's end runs without it. A resume its host owes it (a usage limit or
+  a cut turn that host brings back by itself: `resumesItself` here, the
+  read's `resumes` there) is a wait, not a stop: the end waits until that
+  host gives it up, and a failure left standing then is its own business.
 - One no message has reached yet has not started: a thread is idle
   between its create and its first send, and the end does not run in that
   gap (`hasUserText`; the row and the `starting` status land together).
+  One on another host the same, by its host's word (`kickoff` with no
+  `briefIn`: no turn completed and no message arrived): a first turn that
+  ran and ended without completing there (`briefIn`) has started, and is
+  judged as above.
 - It never blocks the end, cut mid-turn included: no "the batch cannot
   finish" for a prototype.
 - Watching only its preview, it is no live thread of the batch
   (`liveChild`): the master's editing tools come back while the server
   runs.
-- Archive done and `then: archive-children` leave a prototype that is
-  showing looks he has not picked from; Archive all takes it.
+- Archive done, its count and `then: archive-children` take a prototype
+  only once it settled cleanly (idle, done or watching, with no failure)
+  and shows no looks he has not picked from: one asking him a question,
+  paused, failed or showing looks stays (`archivable`), and so does one his
+  Stop ended before a turn completed: done for the batch, it is work he may
+  pick up. A far one is taken only on its host's word
+  (`FarPrototype.archivable`, by `prototypeRest`: the same rule, and no
+  landing or resume owed), and
+  stays where its host says nothing; Archive done's archive reaches its
+  host with `atRest`, which applies that rule again when it arrives, so one
+  that went back to work, paused or asked something since stays. With its
+  host out of reach nothing is judged: it stays in the batch and no
+  archive is owed. Archive all takes it.
 - A batch of one prototype ends when the prototype stops ("nothing
-  landed"), and opens again when his pick starts the build.
+  landed"), and opens again when his pick starts the build. A build his
+  pick starts on the prototype's host when its master is on another is
+  that owner's too (`carryOwner`, through `LooksDeps.onBuilt`): its host
+  tells the master's host at once (`crossHost.child`), keeps that word
+  (`crossHost.childrenOwed`) across a link drop and a restart and sends it
+  again until it is answered, and the master's host records the build once
+  beside the prototype in its batch (crossHostAgents.ts `child`,
+  `recordBuild`; a read's `joinBuilds` the same), keeping its holder
+  (`crossHost.holder`) so a settle naming the prototype reaches it. Its
+  status lines and its landing are a known thread's from then on. The
+  word owed is written before the owner mark, so a host that stops between
+  the two leaves a build with no owner, which the recovery of its first
+  message hands its owner again (`adoptBuild`), word and all. A far
+  prototype Archive done took keeps its link to the batch, off the board
+  (`crossHost.archivedStarter`; an archive whose reply was lost is read
+  as taken at the next read, which says `archivedByBatch`), so a build he starts from it later (the
+  Prototypes page) joins the batch the same way while its master is there.
+  Only the batch's own archive is read so: the far host marks a thread its
+  owner's `thread.archive` archived (`crossHost.batchArchived`) and drops
+  the mark when the thread is restored, so a far prototype he archives by
+  hand stays a member and comes back to the board when he restores it, as
+  a local one does. With the batch gone (its master archived, deleted, or
+  no longer a master) the answer is `known: false` and the far host takes
+  the build out of the batch (`leaveBatch`), then takes back its owner
+  mark, then drops the word owed: a host that stops between any two keeps
+  the word, and the same answer at the retry finishes the rest. A build
+  made where the master is held joins no gone batch to begin with
+  (`batchMembershipOf`, `batchGone`): a master with no row here is gone,
+  and an inherited master id is kept only where this host holds that
+  master live, or the starter has a recorded owner on another host that
+  answers for it. A gone batch holds no landing (`liveRow`).
 
 ## Pick, then build
 
@@ -307,22 +409,63 @@ its own. Beyond that (`done`, `blockOf`, `archivable`):
   thread's end, the newest 12, so neither a long thread nor a long run of
   reports hides his latest word), then what he said with the pick. The prototype thread and the look's picture ride
   along as attachments.
-- The pick is kept on the row (`picks`: the look and the build thread,
-  one a look). A look already picked answers its own build while that
+- The pick is kept on the row (`picks`: the look, its revision, the build
+  thread and who started it, `by`: him or the thread; one a revision),
+  written on the build's first durable row (startWith's `before`), before
+  its message goes. The build's id is chosen first and kept with its first
+  message and attachments (`lookBuild:<id>`) before its row exists, until
+  that message is on its log: a host that exits after the row, before or
+  after the pick, leaves what the next press or boot (`finishBuild`)
+  needs to store the original brief once, and a press finds a build of
+  that picture still owed its message (`owedBuild`) and finishes it, never
+  starting another. Before either first send, the same step
+  (`adoptBuild`) makes the build its look's pick, replacing one of an
+  archived or gone build, and hands a far owner's build its owner. A start
+  that made no row owes nothing. A look already picked answers its own build while that
   thread is not archived, whatever he has picked since; two presses at
   once on one look start one build, and a press on another look while a
-  build starts is refused until it has started.
+  build starts is refused until it has started; so is one on another
+  picture of the same look (the build in flight is matched by id and
+  revision).
+- **The pick is of the picture he saw.** His press sends the revision on
+  his screen (`looks.build`'s `rev`), on the desktop and the phone (its
+  confirm holds the picture he pressed on); one pinned over since is
+  refused, and so is a press that names none. The phone sends nothing when
+  the push swapped the picture while its confirm was up, says the look was
+  pinned again (`LookRules.changed`), and reads the looks again after any
+  answer. A look pinned again is a
+  picture he has not picked: `pickOf` matches the revision exactly, and a
+  build of it is a pick of its own beside the earlier one, which stays
+  named. A row from before revisions gives each look a lasting one
+  (`legacy-<at>`) and its picks their look's (`withRevisions`).
 - **A second look he picks is a second build.** The first build runs on,
   its look keeps its edge and Open build, and no press on either starts a
   duplicate. A look whose build was archived may be built again; that
   replaces its own pick.
 - **The press is his** (`pressRefusal`): `looks.build` from a thread on
   the local socket (a shell's tc-local) is refused. A thread picks through
-  its own `build_look`, which answers for the calling thread alone.
-- **The master is told** which look he picked, by a `<subagent-report>` to
-  the prototype's master, else to whoever started it. It never says the
-  other looks lost: a second pick's report names the earlier builds that
-  still stand, "until he says otherwise".
+  its own `build_look`, which answers for the calling thread alone, and
+  only on his own word submitted after the look as it stands was pinned
+  (`spokeSince`): the host keeps, per prototype, when he last wrote in it
+  or answered its card himself, once it was taken (`Looks.heard`,
+  `looksHeard:<id>`): a row of his as it lands on the log, at the time he
+  submitted it (a queued message's row carries its queue time,
+  `submittedAt`), and an answer its card settled (`session.answer`). So a
+  message he queued before the pin, one he took back, and an answer a card
+  declined are no pick. A forward (Send now on a queued forward that
+  answers a card included: it stays a forward), the notes message the
+  host writes from his notes, a dismissed card and a master's or thread's
+  message grant nothing, and the host keeps when, never what.
+  Before that it is refused, in words that say to show the looks and wait,
+  so a thread never builds its own recommendation. The build's brief says
+  who started it.
+- **The master is told** which look was picked and by whom ("he picked",
+  or "the prototype thread started the build … after a message of his"),
+  by a `<subagent-report>` to the prototype's master, else to whoever
+  started it. It never says the other looks lost: a second pick's report
+  names the earlier builds that still stand and who started each ("he
+  picked …", "the thread started … on his word"), "until he says
+  otherwise".
 
 ## The view
 
@@ -337,6 +480,13 @@ surfaces/threads/prototype/:
   same wherever a look is drawn.
 - `LookStage`: one look at full size, or two to four side by side
   (`COMPARE_MAX`), with the size and theme switches, the strip, ← and →.
+  In Compare a look's caption keeps to its frame's width as drawn, never
+  under 192px (`CompareLook`), so a portrait look's Build this sits over
+  its picture. In a header under 30rem the Compare toggle is its glyph.
+- Build this, or Open build while the build of the picture he picked is
+  there and not archived; a build archived or deleted leaves Build this,
+  which starts a fresh one (`BuildPress`; the phone's `LookRules.press`
+  the same).
 - `LiveFrame`: a look's own page in a fenced frame (below).
 - `LookNotes`: his notes on a look, the field, the pins, and `NotesPress`
   (the same behind one glyph where there is no room).
@@ -357,14 +507,19 @@ where it names none), read from the window's own workspace list.
 guest.
 
 A look's live address opens in the browser where it runs here
-(`lookOpenUrl`, lib/looks.ts): as written on the thread's own host, and
-through this Mac's forward of that port from another, found by the host's
-live `port` row. From another host the press is held ("Not reachable from
-here") while no live row carries the port: the server stopped, or this
-computer does not forward it; the web window holds it always. On the
-thread's own host a loopback address always opens, server up or not: no
-ledger there says a server stopped, and a held press over a working
-address would be the worse mistake.
+(`lookOpenUrl`, lib/looks.ts) only while its host holds a live `port` row
+at that number filed under the look's own thread, the endpoint the fence
+grants: as written on the thread's own host, and from another through the
+forward this Mac holds now (lib/portForwards.ts: the host connected and
+forwarding, the forward bound), never the number a row last heard. The
+press is held ("Not reachable from here") while none stands: the server
+stopped, the number is another thread's, the link dropped, or this
+computer does not forward it; the web window holds it always. A public
+address opens as written. A loopback one is asked of main at the address
+this computer opens (a forward's number here), live at its own thread's
+endpoint as a ticket reads it (`look-live:reachable`, `lookReachable`):
+where it is not the press opens nothing and holds a moment, then is his
+to try again.
 
 ## Live looks
 
@@ -414,8 +569,19 @@ officeLive.ts):
   every two seconds (`LOOK_REVOKE_MS`, `sweepGrants`; the listeners with
   them where a guest runs at a row of this host); once its listener is
   gone, restarted as another process, or joined on the number by a
-  stranger, the guest is closed and what its session kept is cleared
-  (`revoke`), and the view falls back to the picture with Try again. A
+  stranger, the guest is closed and its session cut off as a withdrawal
+  does (`cutOff`: requests refused, the dead proxy, connections closed,
+  then its storage cleared, one promise for the whole cut), so a worker
+  that outlives the guest
+  reaches nothing, and the view falls back to the picture with Try again.
+  Every session a grant made is followed this way from the grant on,
+  guest or not: one no guest has used for a whole sweep is cut off too (a
+  ticket asked again makes it anew), and a cut-off that did not confirm is
+  tried again at each sweep. A cut-off stays pending until every step,
+  the storage clear included, has confirmed. A forward's release takes such
+  a pending cut-off of its endpoint as its own (`cutting` keeps the endpoint
+  and the cut): it awaits that very cut, and runs the whole cut again
+  where it failed, before the number goes. A
   ticket whose endpoint went before the attach is no ticket. A scan that
   fails leaves no row standing.
 - **A forward's number is never let go under a look.** The Mac's end of
@@ -545,11 +711,16 @@ workspace's design-system dialog in place.
 
 ## Tests
 
-- src/main/server/looks.test.ts: the pin (a file, a page), rounds, the
-  refusals, the state's words, the watch rule, the digest, Build this and
-  a second pick, his notes in the thread and on a look (kept, sent once,
-  stamped, removed, in the brief), the words of a note, `looks.list`, the
-  settle report's lines.
+- src/main/server/looks.test.ts: the pin (a file, a page, a cut page, the
+  thread's own files), rounds, the refusals, the state's words, the watch
+  rule, the digest, Build this and a second pick, a pick of a revision, one
+  build for one pick, build_look only after his word, his notes in the
+  thread and on a look (kept, sent once, stamped, removed, held while
+  sent, in the brief), the words of a note, `looks.list`, the settle
+  report's lines.
+- remote/crossHostThreads.test.ts ("a prototype on another host than its
+  master"): a far pin read on the master's host, at rest and at work, its
+  settle's looks, and his pick's far build joining the batch.
 - src/shared/designSystem.test.ts, src/main/server/designSystemDetect.test.ts,
   remote/workspaceDesignSystem.pair.test.ts: the setting's rules and words,
   the fill from a folder, and the setting across the pair.
@@ -557,11 +728,14 @@ workspace's design-system dialog in place.
   look, with the real forward and listener: the cut-off confirmed,
   stalled and refused, the link dropping, the app closing.
   remote/portForward.test.ts: the release awaited before the listener
-  closes, and a number kept while it is not confirmed.
+  closes, a number kept while it is not confirmed, and a list the host
+  sends again during the wait bound once the teardown is done.
 - src/main/server/looks.registry.test.ts: the whole path on a real
   registry, store and batch, a turn that ends watching its dev server,
   and the refused move.
-- src/main/server/batchPrototype.test.ts: the batch's rules.
+- src/main/server/batchPrototype.test.ts: the batch's rules, Archive done
+  leaving a prototype that asks, is paused or failed, and a build beside
+  the preview.
 - src/main/server/boardLooks.test.ts: the row's digest and its pushes.
 - mergeReview.test.ts, threads.test.ts, app-bridge.test.ts,
   promptBudget.test.ts: the refusal, the first message, the two tools on
@@ -583,7 +757,8 @@ workspace's design-system dialog in place.
   master/rowBody.test.ts, master/useMasterModel.test.ts: the row on the
   master's board.
 - lib/sidebarRows.test.ts, lib/projectCardModel.test.ts: the rail's dot
-  and word for a prototype watching its preview.
+  and word for a prototype watching its preview. lib/threadMove.test.ts:
+  the held move.
 
 ## What is left
 
@@ -621,20 +796,22 @@ workspace's design-system dialog in place.
   a look, never on a point, and edits no design system.
 - Looks that move with their thread: the row and the pictures in the
   move's manifest. Until then a thread with looks stays on its host.
-- Compare caps no caption at its frame's width: a portrait look's Build
-  this sits at its column's end, away from a narrow picture.
-- From the last review round, not fixed: a look pinned as `html` keeps its
-  picture and not the page, so its build's brief says there is no code to
-  start from; a page taller than the 4,000px a capture holds is cut with
-  no word to the thread; Open build stays on a look whose build was
-  archived or deleted, though the host would start it again on a press;
-  Open live on the thread's own host opens a loopback address whose server
-  may have stopped; a prototype on another host that watches its preview
-  holds its master's batch, since that host's pins are not known here.
+- A window reads every shell task a prototype watches as its preview (it
+  holds no ledger): the rail's dot and the thread's own state line can say
+  looks are ready while a build it left running still works; the batch,
+  the board and the master read the host's rule.
+- In a pane too narrow for the board and the chat, nothing on the header
+  says looks have arrived while the chat lies over them. The conversation
+  toggle is a toggle of the chat (its pressed state is the chat shown), so
+  a "Show looks" label on it would say the opposite of its state; it needs
+  SplitShell to say when the chat lies over the board, and a word of its
+  own.
+- A pin's picture from a folder the app made for a thread outside its own
+  (a screenshot tool's temp folder) is refused: the thread saves it in its
+  worktree or folder first.
 - No reader for a row saved with `pick`, the shape before `picks`: the
   type had not shipped, so no such row exists.
-- A prototype on another host than its master. Its looks are that host's:
-  the master's board carries no digest for it, Archive done leaves it, its
-  settle report there lists no looks, and a build its pick starts is
-  unseen by the master's host, as a far plan's build is
-  (docs/agents/workspace-links.md "Left").
+- A prototype on another host than its master. The board reads its looks
+  from its own host (`useFarDigests` asks that host for `batch.board`, whose
+  digest carries them), and the batch, Archive done, its settle report and
+  his pick's build follow its host's word (above, "In a batch").

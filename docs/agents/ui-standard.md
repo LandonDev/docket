@@ -167,6 +167,13 @@ outside a stage stands at its edge and width, as tall as its rows, so the
 whole sheet shows; in a stage it keeps the stage's height.
 A preview can export a numeric `previewClock` to hold elapsed time during
 the render.
+
+A static page shows no motion. The master board's motion has its own live
+scene and recorder: `bun scripts/record-board-motion.ts [--only <case,…>]
+[--out <dir>] [--sheets]` bundles master/boardMotion.preview.tsx for the
+browser, serves it on 127.0.0.1 and records each case's frames over the
+DevTools Protocol with animations on (docs/LAYOUT.md "Motion"). The sweep
+skips that file: it exports no component.
 Run `bun scripts/ui-preview-pair.ts --shot --out /tmp/docket-pair` to
 capture the browser pairing page with its fixture replies.
 

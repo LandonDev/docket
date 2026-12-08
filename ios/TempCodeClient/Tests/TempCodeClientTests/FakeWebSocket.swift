@@ -75,9 +75,12 @@ final class FakeWebSocket: WebSocketConnection {
         push(.text(text))
     }
 
-    func hello(environmentId: String = "env_test", contract: Int = contractVersion, caps: [String] = ["read"]) {
+    /// `features`: what the host takes beyond the contract (capabilities.ts HOST_FEATURES); nil, an older host's
+    /// hello that names none.
+    func hello(environmentId: String = "env_test", contract: Int = contractVersion, caps: [String] = ["read"], features: [String]? = nil) {
         let capsText = caps.map { "\"\($0)\"" }.joined(separator: ",")
-        deliver(#"{"push":"hello","environmentId":"\#(environmentId)","contract":\#(contract),"caps":[\#(capsText)],"key":{"id":"K1","name":"iphone"}}"#)
+        let featuresText = features.map { #","features":[\#($0.map { "\"\($0)\"" }.joined(separator: ","))]"# } ?? ""
+        deliver(#"{"push":"hello","environmentId":"\#(environmentId)","contract":\#(contract),"caps":[\#(capsText)]\#(featuresText),"key":{"id":"K1","name":"iphone"}}"#)
     }
 
     func answer(id: String, result: String) {
@@ -166,4 +169,12 @@ final class FakeSocketFactory: Sendable {
         Issue.record("socket \(index) was never opened")
         return FakeWebSocket()
     }
+}
+
+/// An order's request without its press id (`orderId`, a fresh UUID each press), after checking it carries one (R8-S2).
+func withoutOrderId(_ params: JSONValue) -> JSONValue {
+    // With no id the request matches nothing a test expects.
+    guard case .object(var fields) = params, case .string(let id)? = fields["orderId"], !id.isEmpty else { return .string("no orderId") }
+    fields["orderId"] = nil
+    return .object(fields)
 }

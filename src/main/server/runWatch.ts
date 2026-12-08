@@ -1,5 +1,4 @@
 import { realpathSync } from 'node:fs'
-import { realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, resolve, sep } from 'node:path'
 import type { BackgroundTask, RunLife } from '@shared/events'
@@ -43,6 +42,8 @@ export interface RunSource {
   path: string
   /** The file a waiter watches: another command's output, never the item's own. */
   watched?: boolean
+  /** The command adds to it (`>>`, `tee -a`): what it held before the run began is not the run's. */
+  appends?: boolean
 }
 
 export interface RunWatchDeps {
@@ -56,9 +57,15 @@ export interface RunWatchDeps {
   started: (item: WatchedItem) => boolean | undefined
   /** The item serves (a dev server the thread opened): silent by nature, never quiet. Asked only when it would turn quiet. */
   serves?: (item: WatchedItem) => boolean
-  stat: (path: string) => Promise<{ size: number; mtimeMs: number } | null>
-  /** The last `bytes` of a file as text. */
-  tail: (path: string, bytes: number) => Promise<string>
+  /** A look at one of the item's files: null where it is not there, UNSEEN where it is there and the host may not look
+   *  (behind a link out of the allowed folders, another run's). An unseen file is no sign either way: what the host
+   *  cannot see is never silence. */
+  stat: (path: string, item: WatchedItem, src?: RunSource) => Promise<{ size: number; mtimeMs: number } | null | typeof UNSEEN>
+  /** The last `bytes` of a file as text, under the same rule (the run's own bytes only). */
+  tail: (path: string, item: WatchedItem, bytes: number, src?: RunSource) => Promise<string>
+  /** The source a reader opens first (the wire's `opens`): said with the item's life, so a log that becomes readable,
+   *  or stops being the run's, moves the wire with nothing else changed. */
+  opensOf?: (item: WatchedItem) => number
   /** These threads' rows changed: say their metas again. */
   onChange: (sessionIds: string[]) => void
   /** Called each tick, for whatever else rides the same clock (rows crossing their floor, ended rows expiring): the threads
@@ -76,6 +83,9 @@ interface FileSeen {
   mtimeMs: number
 }
 
+/** What a look says of a file that is there and that the host may not read. */
+export const UNSEEN = 'unseen'
+
 interface Watched {
   item: WatchedItem
   /** Files whose growth is the item's life. */
@@ -85,6 +95,17 @@ interface Watched {
   /** The harness's own output file for the item, once known. */
   own: string | null
   sources: RunSource[]
+  /** Where its standard output goes, of the places the host can name: when one of these cannot be seen, its own
+   *  output stays empty however hard it works. */
+  stdout: Set<string>
+  /** Its standard output goes where the host cannot name or read (a variable, a home, a device, outside the thread's
+   *  folders): a stream of the run is unseen for its whole life, whatever the files it can see say. */
+  hidden: boolean
+  /** The files whose last look found them there and not the host's to read. */
+  unseen: Set<string>
+  /** At its last look the host had a file that can say it is alive, or a wait's file it may look for; without one it
+   *  says nothing of it. */
+  sees: boolean
   waiterAlone: boolean
   seenFiles: Map<string, FileSeen>
   lastGrowthAt?: number
@@ -119,21 +140,28 @@ export function readableLog(path: string, cwd: string | null, tempRoots: readonl
  * Whether a file, at its REAL path, may be read for a thread's reader: under the thread's folder (by that folder's
  * own real path too, for a checkout reached through a link), under a temp folder, or in the folder Claude's CLI
  * keeps this session's task files in, wherever CLAUDE_CODE_TMPDIR puts it. That folder is derived under the temp
- * root's real path and never resolved itself: one a thread turned into a link opens nothing.
+ * root's real path and never resolved itself: one a thread turned into a link opens nothing. Synchronous: the host
+ * asks it of a log as it decorates a thread (`opens`), and of every file it reads (taskLog.ts `openChecked`).
  */
-export async function readableFor(
+export function readableFor(
   realPath: string,
   row: { cwd: string; nativeId: string | null } | null,
   tempRoots: readonly string[],
-  real: (path: string) => Promise<string | null> = (path) => realpath(path).catch(() => null)
-): Promise<boolean> {
+  real: (path: string) => string | null = (path) => {
+    try {
+      return realpathSync(path)
+    } catch {
+      return null
+    }
+  }
+): boolean {
   const cwd = row?.cwd ?? null
   if (readableLog(realPath, cwd, tempRoots)) return true
   if (!row) return false
-  const realCwd = await real(row.cwd)
+  const realCwd = real(row.cwd)
   if (realCwd && readableLog(realPath, realCwd, [])) return true
   for (const root of claudeTempRoots()) {
-    const at = await real(root)
+    const at = real(root)
     if (at && claudeTaskDirs(row.cwd, row.nativeId, undefined, [at]).some((dir) => readableLog(realPath, dir, []))) return true
   }
   return false
@@ -182,7 +210,7 @@ export class RunWatch {
    *  host can see (nothing true can be said of its output) unless it never started. */
   lifeOf(item: Pick<WatchedItem, 'sessionId' | 'id' | 'callId'>): RunLife | undefined {
     const w = this.watched.get(key(item))
-    return w && (w.life.length > 0 || w.told?.notStarted) ? w.told : undefined
+    return w && (w.sees || w.told?.notStarted) ? w.told : undefined
   }
 
   /** The files one item's output can be read from besides its own, the first the one to open: the logs its command names, then the file a waiter watches. */
@@ -190,9 +218,15 @@ export class RunWatch {
     return (this.watched.get(key(item)) ?? this.adopt(item)).sources
   }
 
-  private adopt(item: WatchedItem): Watched {
-    const cwd = this.deps.cwdOf(item.sessionId)
-    const shape = item.command ? commandShape(item.command) : null
+  /** The places a command's output goes, for a call the host has only just seen (its logs as they stand at its start). */
+  sourcesOfCommand(sessionId: string, command: string): RunSource[] {
+    return this.placesOf(sessionId, command).sources
+  }
+
+  /** Where a command of a thread sends its output and what it watches, resolved and kept to readable places. */
+  private placesOf(sessionId: string, command: string | undefined) {
+    const cwd = this.deps.cwdOf(sessionId)
+    const shape = command ? commandShape(command) : null
     // A command may name its log through the folder as the thread knows it or by the folder's real path.
     const realCwd = cwd ? (this.deps.realOf ?? realOf)(cwd) : null
     const readable = (written: string): string | null => {
@@ -200,20 +234,35 @@ export class RunWatch {
       return path && (readableLog(path, cwd, this.tempRoots) || readableLog(path, realCwd, [])) ? path : null
     }
     const writes = (shape?.writes ?? []).map(readable).filter((p): p is string => !!p)
+    const appends = new Set((shape?.appends ?? []).map(readable).filter((p): p is string => !!p))
+    // Its standard output sent where the host cannot read (a variable, a home, a device, a folder it moved to that
+    // cannot be told, a place outside the thread's): its own output stays empty however hard it works, so it is no
+    // sign of life. Its life is then the logs the host can read, and with none it has no life to judge.
+    const hidden = (shape?.stdout ?? []).some((written) => !readable(written))
+    const stdout = new Set((shape?.stdout ?? []).map(readable).filter((p): p is string => !!p))
     const watches = shape?.waiter || shape?.follower ? (shape.watches.map(readable).filter((p): p is string => !!p)[0] ?? null) : null
-    const own = this.deps.ownFile(item)
     const sources: RunSource[] = []
-    for (const path of writes) if (!sources.some((s) => s.path === path)) sources.push({ name: fileName(path), path })
+    for (const path of writes) if (!sources.some((s) => s.path === path)) sources.push({ name: fileName(path), path, ...(appends.has(path) ? { appends: true } : {}) })
     if (watches && !sources.some((s) => s.path === watches)) sources.push({ name: fileName(watches), path: watches, watched: true })
+    return { shape, writes, hidden, stdout, watches, sources }
+  }
+
+  private adopt(item: WatchedItem): Watched {
+    const { shape, writes, hidden, stdout, watches, sources } = this.placesOf(item.sessionId, item.command)
+    const own = this.deps.ownFile(item)
     // A waiter's own output says nothing of the work it waits for: its life is the file it watches.
     const waiter = !!shape && (shape.waiter || shape.follower)
-    const life = waiter ? (watches ? [watches] : []) : [...writes, ...(own ? [own] : [])]
+    const life = waiter ? (watches ? [watches] : []) : [...writes, ...(own && !hidden ? [own] : [])]
     const entry: Watched = {
       item,
       life,
       watches,
       own,
       sources,
+      stdout,
+      hidden,
+      unseen: new Set(),
+      sees: false,
       // A monitor's events come when they come: its silence is no sign.
       waiterAlone: (waiter && !watches) || item.kind === 'monitor',
       seenFiles: new Map(),
@@ -277,7 +326,12 @@ export class RunWatch {
   private async look(w: Watched, now: number): Promise<boolean> {
     let grewAt: number | undefined
     for (const path of w.life) {
-      const st = await this.deps.stat(path)
+      const st = await this.deps.stat(path, w.item, w.sources.find((src) => src.path === path))
+      if (st === UNSEEN) {
+        w.unseen.add(path)
+        continue
+      }
+      w.unseen.delete(path)
       if (!st) continue
       const prev = w.seenFiles.get(path)
       w.seenFiles.set(path, { size: st.size, mtimeMs: st.mtimeMs })
@@ -295,12 +349,25 @@ export class RunWatch {
       if (w.lastGrowthAt !== undefined) w.longestGapMs = Math.max(w.longestGapMs, grewAt - w.lastGrowthAt)
       w.lastGrowthAt = Math.max(w.lastGrowthAt ?? 0, grewAt)
       if (w.lastGrown) {
-        const text = await this.deps.tail(w.lastGrown, COUNT_TAIL_BYTES).catch(() => '')
+        const lastGrown = w.lastGrown
+        const text = await this.deps.tail(lastGrown, w.item, COUNT_TAIL_BYTES, w.sources.find((src) => src.path === lastGrown)).catch(() => '')
         // The count its tool printed last stays until it prints another: plain lines after it say nothing of it.
         w.count = countOf(text) ?? w.count
       }
     }
-    const seen: RunSeen = { startedAt: w.item.startedAt, hasFile: w.life.length > 0, waiterAlone: w.waiterAlone, lastGrowthAt: w.lastGrowthAt, longestGapMs: w.longestGapMs }
+    // What can say the item is alive: its files the host may read, never one it may not (that is not silence), and
+    // not its own output when its standard output goes to such a file. A file other than its own output counts once
+    // the host has seen it there: a marker a wait watches, written at the end, is no sign yet, and the wait is old,
+    // never quiet, until it appears.
+    const blind = [...w.stdout].some((path) => w.unseen.has(path))
+    const hasFile = w.life.some((path) => !w.unseen.has(path) && (path === w.own ? !blind : w.seenFiles.has(path)))
+    // A wait says what it watches before that file is there.
+    w.sees = hasFile || (!!w.watches && !w.unseen.has(w.watches))
+    // Silence is judged only when every stream the run is known to write is one the host can see: with one hidden (its
+    // stdout in a log linked out of the checkout, say), the files it can see may be quiet while the work prints on.
+    // What it saw grow still shows; only the verdict of quiet is withheld.
+    const judged = hasFile && !w.hidden && !w.life.some((path) => w.unseen.has(path))
+    const seen: RunSeen = { startedAt: w.item.startedAt, hasFile: judged, waiterAlone: w.waiterAlone, lastGrowthAt: w.lastGrowthAt, longestGapMs: w.longestGapMs }
     const silent = quietSince(seen, now)
     const quiet = silent !== null && (isServer(w.item) || this.deps.serves?.(w.item)) ? null : silent
     const notStarted = !!w.item.foreground && this.deps.started(w.item) === false && now - w.item.startedAt >= NOT_STARTED_MS
@@ -324,7 +391,7 @@ export class RunWatch {
       ...(w.watches ? { watches: fileName(w.watches) } : {})
     }
     // Where its output is read from is said with its life: a list that changed (a command known late) is a change.
-    const lifeKey = JSON.stringify([life, w.sources.map((src) => src.name)])
+    const lifeKey = JSON.stringify([life, w.sources.map((src) => src.name), this.deps.opensOf?.(w.item) ?? 0])
     const had = w.told !== undefined
     if (lifeKey === w.toldKey && had) return false
     w.told = life

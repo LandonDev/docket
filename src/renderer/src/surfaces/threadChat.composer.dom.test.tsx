@@ -6,27 +6,53 @@
  * render no composer. A render of ThreadComposer under a proxy that records
  * every field it reads fails when it starts reading one the list lacks.
  */
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRef } from "react";
-const h = vi.hoisted(() => ({ composers: 0, gesture: null as null | (() => void) }));
+const h = vi.hoisted(() => ({
+  composers: 0,
+  gesture: null as null | (() => void),
+  // The store as the queue reads it: the thread's queue, its status, its transcript blocks and who listens.
+  queue: [] as unknown[],
+  status: "watching",
+  blocks: [] as unknown[],
+  listeners: new Set<() => void>(),
+  // What each render of the queue was told about an open question.
+  asking: [] as (boolean | undefined)[],
+}));
 vi.mock("../lib/tcserver/store", () => ({
-  sessionStore: { isDraft: () => false, metaOf: () => null },
-  useQueue: () => [],
+  sessionStore: {
+    isDraft: () => false,
+    metaOf: () => null,
+    subscribe: (listener: () => void) => {
+      h.listeners.add(listener);
+      return () => h.listeners.delete(listener);
+    },
+    get: () => ({ blocks: h.blocks }),
+  },
+  useQueue: () => h.queue,
   useSessionMetasWhen: () => [],
+  useSessionMetaValue: (_id: string, pick: (meta: { status: string }) => unknown) => pick({ status: h.status }),
 }));
 vi.mock("../chrome/ConnectionLine", () => ({ useEnvironmentBlock: () => ({ degraded: null, name: "local", text: null }), ConnectionLine: () => null }));
 vi.mock("../chrome/Composer", () => ({
-  Composer: ({ onGesture }: { onGesture: () => void }) => {
+  // Its top slot holds the queue: drawn, so the queue's props can be read.
+  Composer: ({ onGesture, topSlot }: { onGesture: () => void; topSlot?: React.ReactNode }) => {
     h.composers++;
     h.gesture = onGesture;
-    return <div data-testid="composer" />;
+    return <div data-testid="composer">{topSlot}</div>;
   },
 }));
 vi.mock("../chrome/MacBridgeCards", () => ({ MacBridgeThreadCards: () => null }));
 vi.mock("../lib/macBridge", () => ({ useMacBridgeRequests: () => [] }));
 vi.mock("../chrome/AppshotFlyIn", () => ({ AppshotFlyIn: () => null }));
-vi.mock("../chrome/MessageQueue", () => ({ MessageQueue: () => null, visibleQueue: (items: unknown[]) => items }));
+vi.mock("../chrome/MessageQueue", () => ({
+  MessageQueue: ({ asking }: { asking?: boolean }) => {
+    h.asking.push(asking);
+    return null;
+  },
+  visibleQueue: (items: unknown[]) => items,
+}));
 vi.mock("../chrome/SessionReview", () => ({ SessionReview: () => null }));
 vi.mock("./DeferredMount", () => ({ DeferredMount: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("./AgentTranscript", () => ({ AgentTranscript: () => <div data-testid="transcript" /> }));
@@ -41,6 +67,11 @@ const actions = { onSubmit: noop, onStop: noop, onApproval: noop } as unknown as
 afterEach(() => {
   cleanup();
   h.composers = 0;
+  h.queue = [];
+  h.status = "watching";
+  h.blocks = [];
+  h.listeners.clear();
+  h.asking = [];
 });
 
 function Chat({ session }: { session: Session }) {
@@ -82,5 +113,32 @@ describe("the composer and the meta it does not draw", () => {
     const allowed = new Set<string>(COMPOSER_FIELDS);
     expect([...read].filter((key) => !allowed.has(key))).toEqual([]);
     expect(read.size).toBeGreaterThan(5);
+  });
+
+  // R11-S2: the queue's Send now on a board order follows the question card as the store has it, not the session the
+  // composer kept (blocks are no composer field): status stays waiting while only the blocks change.
+  it("the queue hears an open question live from the store while the status stays waiting and the kept session does not change", async () => {
+    // The queue is a lazy chunk: loaded first, so it draws on the first render.
+    const { messageQueueChunk } = await import("./chunks");
+    await messageQueueChunk.load();
+    h.queue = [{ id: "o", text: "Run the batch's Gate step again.", ts: 1, order: true }, { id: "m", text: "and check the log", ts: 1 }];
+    h.status = "waiting";
+    const notify = () => {
+      for (const listener of [...h.listeners]) listener();
+    };
+    await act(async () => {
+      render(<Chat session={master({ status: "waiting" })} />);
+    });
+    expect(h.asking.at(-1)).toBe(false);
+    act(() => {
+      h.blocks = [{ question: { requestId: "q1", questions: [] }, tool: { status: "running" } }];
+      notify();
+    });
+    expect(h.asking.at(-1)).toBe(true);
+    act(() => {
+      h.blocks = [{ question: { requestId: "q1", questions: [], answers: [["Tabs"]] }, tool: { status: "done" } }];
+      notify();
+    });
+    expect(h.asking.at(-1)).toBe(false);
   });
 });

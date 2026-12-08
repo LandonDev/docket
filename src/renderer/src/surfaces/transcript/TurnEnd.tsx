@@ -15,6 +15,7 @@ import { type Block, type HarnessId } from "../../lib/session";
 import { bareAgentId, busyLine, waitSubject } from "@server/shared/watch";
 import { lineFact } from "@shared/runWords";
 import { lineOpens } from "../../lib/activity";
+import { splitMore } from "../../lib/lineMore";
 import { Button } from "../../components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../components/ui/tooltip";
 import { isTurnHeld, isTurnPaused, turnElapsed, useClock } from "../../lib/turnClock";
@@ -253,16 +254,23 @@ export function WatchingLine({
   const now = useClock(since != null && shown);
   const aged = since != null && now > 0;
   const fact = aged ? lineFact(life, now) : null;
+  // The count of the rest never shrinks: a long line cuts what it names first, so "and 2 more" is never "and …".
+  const { head, more } = splitMore(line);
   const body = (
     <>
       {/* The line and the age are two facts of one style: a comma parts them, as Facts does
           ("Running the commit-tier gate, 22m"). */}
       <StatusMark
         state="watching"
-        detail={line}
+        detail={head}
         wordClassName={notStarted ? "text-warning" : undefined}
-        className={cn("min-w-0 text-[13px]", onOpen && WATCH_LIFT, aged && "[&_[data-slot=status-detail]]:after:content-[',']")}
+        className={cn("min-w-0 text-[13px]", onOpen && WATCH_LIFT, aged && !more && "[&_[data-slot=status-detail]]:after:content-[',']")}
       />
+      {more ? (
+        <span data-slot="status-more" className={cn("shrink-0", aged && "after:content-[',']")}>
+          {more}
+        </span>
+      ) : null}
       {aged ? (
         <span aria-hidden className="shrink-0">
           {/* Seconds for the first minute, whole minutes after: a second hand on a long wait is motion that says

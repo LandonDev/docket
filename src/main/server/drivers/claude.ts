@@ -25,6 +25,7 @@ import { QUESTION_HOOK_TIMEOUT_S } from '@shared/questions'
 import { limitField } from '../limitText'
 import { currentLag } from '../stalls'
 import type { DriverCtx, DriverHandle, HarnessDriver, SendOpts } from './types'
+import { SendStoodDown } from './types'
 import { FIRST_OUTPUT_SILENCE } from './silence'
 import { parsePartialJson } from './partial-json'
 import { toolDisplay } from './display'
@@ -198,7 +199,8 @@ export interface StreamState {
    *  landed and the refused turn goes again when that turn's result comes */
   recovery: 'compacting' | 'compacted' | null
   /** the last whole turn sent, for the one resend after an overflow */
-  lastTurn: { text: string; attachments?: Attachment[] } | null
+  /** The turn the overflow recovery may send again; never a board order (`order`: the recovery surfaces its cut turn). */
+  lastTurn: { text: string; attachments?: Attachment[]; order?: boolean } | null
   /** the turn running is that resend: a second overflow fails the turn */
   resent: boolean
   /** a compaction's start was emitted and its outcome has not come: the
@@ -250,6 +252,8 @@ export interface StreamState {
   mcpStartedAt?: number
   /** when the last message was pushed and the CLI has not spoken since (the first-output watchdog) */
   sentAt: number | null
+  /** The record of the send that armed `sentAt` (SendOpts.retry): what the host sends again on its silence. */
+  retry?: unknown
   /** a message was pushed and its turn has not ended (its result is still to come) */
   pendingSend: boolean
   /** the pending send has had content of its own (text, thinking, a tool
@@ -276,6 +280,26 @@ export interface StreamState {
   /** host lines (DriverHandle.whisper) waiting for the open turn's next
    *  tool result, where the PostToolUse hook hands them to the model */
   pendingWhispers: string[]
+  /** the lines of pendingWhispers sent `untilRead`, each answered when the hook hands it over or it comes back unread */
+  readWaits: Array<{ text: string; read: (heard: boolean) => void }>
+}
+
+/** A Stop's cancel of the steers the CLI holds: the ids it cancelled, never to run there. An older CLI ignores
+ *  cancel_queued and lists none: its steers run as before. A request that failed is no receipt at all: it rejects,
+ *  so the host never takes a steer the CLI may still hold for one it dropped (sessions.ts stopHeld). */
+export async function cancelHeld(
+  interrupt: (o: { cancelQueued: boolean }) => Promise<{ cancelled?: string[] } | void>,
+  state: Pick<StreamState, 'steers' | 'cancelledSteers'>
+): Promise<string[]> {
+  const receipt = await interrupt({ cancelQueued: true })
+  // The CLI names what it cancelled by the uuid it was sent under: a replay rides a fresh one (`as` the row's id), so
+  // each is read back to the row's own id before the lookup is cleared.
+  return ((receipt && receipt.cancelled) ?? []).map((uuid) => {
+    const row = state.steers.get(uuid)?.as ?? uuid
+    state.steers.delete(uuid)
+    state.cancelledSteers.add(row)
+    return row
+  })
 }
 
 export function newStreamState(): StreamState {
@@ -314,7 +338,8 @@ export function newStreamState(): StreamState {
     noticeResult: null,
     steers: new Map(),
     cancelledSteers: new Set(),
-    pendingWhispers: []
+    pendingWhispers: [],
+    readWaits: []
   }
 }
 
@@ -323,9 +348,14 @@ export function newStreamState(): StreamState {
  *  stream: a message the CLI reads after its result runs as a turn of its
  *  own, and that is how a whisper once kept a thread looping. False with
  *  no turn open. */
-export function whisperInto(state: Pick<StreamState, 'working' | 'pendingWhispers'>, text: string): boolean {
+export function whisperInto(
+  state: Pick<StreamState, 'working' | 'pendingWhispers'> & Partial<Pick<StreamState, 'readWaits'>>,
+  text: string,
+  read?: (heard: boolean) => void
+): boolean {
   if (!state.working) return false
   state.pendingWhispers.push(text)
+  if (read) (state.readWaits ??= []).push({ text, read })
   return true
 }
 
@@ -333,8 +363,10 @@ export function whisperInto(state: Pick<StreamState, 'working' | 'pendingWhisper
  *  (every tool, MCP tools too); nothing waiting adds nothing. The result of
  *  a call the host moved to the background for a steer carries the
  *  hand-over first (movedNote). */
-export function whisperHookOutput(state: Pick<StreamState, 'pendingWhispers' | 'moved'>, hookInput?: unknown): HookJSONOutput {
+export function whisperHookOutput(state: Pick<StreamState, 'pendingWhispers' | 'moved'> & Partial<Pick<StreamState, 'readWaits'>>, hookInput?: unknown): HookJSONOutput {
   const lines = [movedNote(state, hookInput), ...state.pendingWhispers.splice(0)].filter((l): l is string => !!l)
+  // Every waiting line goes in this hand-over: those sent `untilRead` are read now.
+  for (const wait of state.readWaits?.splice(0) ?? []) wait.read(true)
   if (!lines.length) return { continue: true }
   return { continue: true, hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: lines.join('\n\n') } }
 }
@@ -376,9 +408,15 @@ export function keepForeground(state: Pick<StreamState, 'moved' | 'foreground' |
 /** The turn ended (its result, a dead stream, a watchdog abort, a dispose)
  *  with host lines the model never read: the registry holds them for the
  *  next real message. */
-export function returnWhispers(ctx: Pick<DriverCtx, 'returnWhispers'>, state: Pick<StreamState, 'pendingWhispers'>): void {
-  if (!state.pendingWhispers.length) return
-  ctx.returnWhispers?.(state.pendingWhispers.splice(0))
+export function returnWhispers(ctx: Pick<DriverCtx, 'returnWhispers'>, state: Pick<StreamState, 'pendingWhispers'> & Partial<Pick<StreamState, 'readWaits'>>): void {
+  const lines = state.pendingWhispers.splice(0)
+  // A line sent `untilRead` is answered unread and stays with its sender (it is owed on disk), never held twice.
+  for (const wait of state.readWaits?.splice(0) ?? []) {
+    const at = lines.indexOf(wait.text)
+    if (at >= 0) lines.splice(at, 1)
+    wait.read(false)
+  }
+  if (lines.length) ctx.returnWhispers?.(lines)
 }
 
 /** PostToolUse: the dev-server tail on Bash alone, the host's whispers on
@@ -1072,6 +1110,8 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
   state.armedAt = null
   state.nudged = false
   state.sentAt = null
+  // The turn spoke: nothing of it is sent again.
+  state.retry = undefined
   // A message after a notice turn's result: the CLI went on to the pending
   // send, so that result was the notice's alone.
   clearNoticeResult(state)
@@ -1208,9 +1248,18 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
       } else if (msg.subtype === 'task_updated') {
         const st = msg.patch.status
         if (st === 'completed' || st === 'failed' || st === 'killed') retireTask(ctx, state, msg.task_id, false)
-        // The CLI says it moved the task to the background: the turn waits on it no longer.
-        const movedCall = msg.patch.is_backgrounded === true ? state.known.get(msg.task_id)?.callId : undefined
-        if (movedCall !== undefined) state.awaited.delete(movedCall)
+        // The CLI says it moved the task to the background (the Bash tool's time limit): the turn waits on it no
+        // longer, and it runs on as a background task does, listed from now with its start and its call.
+        if (msg.patch.is_backgrounded === true) {
+          const info = state.known.get(msg.task_id)
+          if (info?.callId !== undefined) state.awaited.delete(info.callId)
+          const ended = st === 'completed' || st === 'failed' || st === 'killed'
+          if (state.foreground.delete(msg.task_id) && info && !ended && !state.ambient.has(msg.task_id) && !state.tasks.has(msg.task_id)) {
+            const before = liveKey(state)
+            state.tasks.set(msg.task_id, info)
+            liveSetChanged(ctx, state, before)
+          }
+        }
       }
       // task_progress: chatter.
       break
@@ -1497,6 +1546,8 @@ export const LOST_NATIVE_SESSION = /No conversation found with session ID/i
 /** The error row of a turn the window could not hold even after the host
  *  compacted (failureKind.ts reads it as `context_overflow`). */
 export const CONTEXT_OVERFLOW_MESSAGE = 'Prompt is too long: the conversation outgrew its context window'
+/** The overflow recovery's word when the cut turn was a board order: compacted, and the order not sent again. */
+export const ORDER_NOT_RESENT_MESSAGE = 'The conversation was compacted to make room, and the board order was not sent again'
 
 /**
  * The host's recovery when the API refuses a request as too long and the
@@ -1512,7 +1563,7 @@ export const CONTEXT_OVERFLOW_MESSAGE = 'Prompt is too long: the conversation ou
 export function overflowRecovery(
   state: StreamState,
   msg: SDKMessage
-): { kind: 'compact' } | { kind: 'resend'; turn: NonNullable<StreamState['lastTurn']> } | { kind: 'fail' } | null {
+): { kind: 'compact' } | { kind: 'resend'; turn: NonNullable<StreamState['lastTurn']> } | { kind: 'interrupted' } | { kind: 'fail' } | null {
   if (state.overflowed && !state.working) {
     state.overflowed = false
     if (state.compactRecoveryTried) return null
@@ -1525,6 +1576,8 @@ export function overflowRecovery(
   state.recovery = null
   if (!landed) return { kind: 'fail' }
   if (!state.lastTurn) return null
+  // A board order is handed to the harness at most once: the compaction made room, and the turn it cut is surfaced.
+  if (state.lastTurn.order) return { kind: 'interrupted' }
   state.resent = true
   return { kind: 'resend', turn: state.lastTurn }
 }
@@ -2237,6 +2290,7 @@ export const claudeDriver: HarnessDriver = {
           }
           const step = overflowRecovery(state, msg)
           if (step?.kind === 'fail') emit({ type: 'error', message: CONTEXT_OVERFLOW_MESSAGE })
+          else if (step?.kind === 'interrupted') emit({ type: 'error', message: ORDER_NOT_RESENT_MESSAGE })
           else if (step) {
             state.working = true
             emit({ type: 'status', status: 'running' })
@@ -2310,22 +2364,30 @@ export const claudeDriver: HarnessDriver = {
 
     /** Calls the harness confirmed it moved to the background (backgroundCall). */
     const movedCalls = new Set<string>()
-
     return {
       confirmsSteers: true,
-      async whisper(text: string): Promise<boolean> {
+      carriesSteers: true,
+      async whisper(text: string, opts?: { untilRead?: boolean }): Promise<boolean> {
         if (dead || disposed) return false
-        return whisperInto(state, text)
+        if (!opts?.untilRead) return whisperInto(state, text)
+        return new Promise<boolean>((resolve) => {
+          if (!whisperInto(state, text, resolve)) resolve(false)
+        })
       },
       async send(text: string, attachments?: Attachment[], opts?: SendOpts): Promise<void> {
         if (dead) throw new Error('harness gone')
         // A steer into a CLI with no turn open runs as a turn of its own;
         // into an open turn it is read after the running call (announcesSend).
+        // A host send (`still`) takes the turn only once its text goes in: until then the CLI and the row are as they
+        // were, so a stand-down has nothing to put back and his word meanwhile opens a turn of its own.
+        const host = opts?.still !== undefined
         const midTurn = state.working
-        const announces = announcesSend(state)
-        state.working = true
-        noteSend(state)
-        if (announces) {
+        let announces = false
+        const take = (): void => {
+          announces = announcesSend(state)
+          state.working = true
+          noteSend(state)
+          if (!announces) return
           emit({ type: 'status', status: 'running' })
           // Until the CLI's init has come once, the wait is its boot; on a live
           // CLI it is the provider's. Said again after the running, before
@@ -2336,35 +2398,41 @@ export const claudeDriver: HarnessDriver = {
             setPhase(ctx, state, word)
           }
         }
+        if (!host) take()
         // The store moved since the CLI loaded its skills: it re-reads them before this turn (never mid-turn).
         if (!midTurn) await reloadSkillsIfMoved()
         // The harness only runs a LEADING /command natively; mid-message
         // and additional skill references get expanded server-side.
-        const expanded = await expandSlashRefs('claude', session.cwd, text)
+        // A forward is data: none of its /names is a request (SendOpts.literal).
+        const expanded = opts?.literal ? text : await expandSlashRefs('claude', session.cwd, text)
         const steerId = opts?.steerId
         const uuid = steerId && state.cancelledSteers.delete(steerId) ? randomUUID() : steerId
         if (steerId && uuid) state.steers.set(uuid, { afterResult: !midTurn, ...(uuid !== steerId ? { as: steerId } : {}) })
-        if (!midTurn) {
-          state.lastTurn = { text: expanded, ...(attachments?.length ? { attachments } : {}) }
+        // A host send asks once more at the point of enqueue: his Stop during the reload or the expansion wins.
+        if (opts?.still && !opts.still()) {
+          if (steerId && uuid) state.steers.delete(uuid)
+          throw new SendStoodDown()
+        }
+        if (host) take()
+        if (host ? announces : !midTurn) {
+          state.lastTurn = { text: expanded, ...(attachments?.length ? { attachments } : {}), ...(opts?.order ? { order: true } : {}) }
           state.resent = false
         }
         input.push(expanded, attachments, uuid)
-        if (announces) state.sentAt = Date.now()
+        // The send that opens the turn arms the first-output timer, and the timer keeps that send's record alone.
+        if (announces) {
+          state.sentAt = Date.now()
+          state.retry = opts?.retry
+        }
       },
+      watched: () => state.retry,
       interrupt(): void {
         void q.interrupt()
       },
       async interruptHeld(): Promise<string[]> {
         // The SDK's typing has no options yet; its runtime passes cancel_queued
-        // (CLI capability interrupt_cancel_queued_v1). An older CLI ignores it
-        // and lists nothing cancelled: its steers run as today.
-        const receipt = await (q.interrupt as (o: { cancelQueued: boolean }) => ReturnType<typeof q.interrupt>)({ cancelQueued: true }).catch(() => undefined)
-        const cancelled = receipt?.cancelled ?? []
-        for (const id of cancelled) {
-          state.steers.delete(id)
-          state.cancelledSteers.add(id)
-        }
-        return cancelled
+        // (CLI capability interrupt_cancel_queued_v1).
+        return cancelHeld((o) => (q.interrupt as (o: { cancelQueued: boolean }) => Promise<{ cancelled?: string[] } | void>)(o), state)
       },
       async stopTask(taskId: string): Promise<void> {
         if (dead) throw new Error('harness gone')

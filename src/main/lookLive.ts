@@ -291,23 +291,61 @@ function lookSession(partition: string, grant: LookGrant): Promise<void> {
     ses.on('will-download', (event) => event.preventDefault())
   }
   withdrawn.delete(partition)
+  cutting.delete(partition)
+  idle.delete(partition)
   const ready = ses.setProxy(lookProxy(grant)).then(() => ses.forceReloadProxyConfig())
   sessions.set(partition, { ses, grant, ready })
+  // Followed from its grant on, guest or not, until it is cut off (sweepGrants).
+  revoker ??= setInterval(() => void sweepGrants(), LOOK_REVOKE_MS)
+  revoker.unref?.()
   return ready
 }
 
-/** A grant whose row is gone: its guests are closed, and what its session kept is cleared. */
+/** A grant whose row is gone: its guests are closed and it is held no more. What its session kept is cleared as a
+ *  step of the cut that follows (`cutOff`, `withdrawLook`), awaited with the rest of it. */
 function revoke(partition: string): void {
   for (const [id, guest] of guests) {
     if (guest.partition !== partition) continue
     guests.delete(id)
     if (!guest.contents.isDestroyed()) guest.contents.close()
   }
-  const held = sessions.get(partition)
   sessions.delete(partition)
   attaching.delete(partition)
-  void held?.ses.clearStorageData().catch(() => undefined)
 }
+
+/**
+ * A grant whose listener went under a live guest: its guests closed and its storage cleared (`revoke`), its requests
+ * refused, and its proxy left with no way through, its open connections closed, as a withdrawal does. Nothing waits
+ * on it (no number is held for it): a service worker that outlives its guest reaches nothing from here on.
+ */
+function cutOff(partition: string): void {
+  const held = sessions.get(partition)
+  const ses = held?.ses ?? cutting.get(partition)?.ses
+  const key = held?.grant.key ?? cutting.get(partition)?.key
+  withdrawn.add(partition)
+  revoke(partition)
+  if (!ses || !key) return
+  // One cut, its storage clear a step of it: kept until every step is confirmed, and a step that fails is tried again
+  // at the next sweep. A grant that comes back for the partition meanwhile (`lookSession`) is its own, and the cut
+  // stops there. A forward's release finds it here and waits on this very cut (`withdrawLook`).
+  const cut = ses
+    .setProxy({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>' })
+    .then(() => ses.forceReloadProxyConfig())
+    .then(() => (withdrawn.has(partition) ? ses.closeAllConnections().then(() => ses.clearStorageData()) : undefined))
+    .then(
+      () => {
+        if (cutting.get(partition) === mine) cutting.delete(partition)
+        return true
+      },
+      () => false
+    )
+  const mine = { ses, key, cut }
+  cutting.set(partition, mine)
+}
+/** Sessions cut off by the sweep whose proxy, connections or storage did not confirm: tried again until they do. */
+const cutting = new Map<string, { ses: Session; key: string; cut: Promise<boolean> }>()
+/** Sessions the last sweep found with no guest: cut off at the next one if they still have none. */
+const idle = new Set<string>()
 
 /**
  * An endpoint is about to go (the Mac is closing a forward's listener): every look session held to it is cut off,
@@ -325,20 +363,33 @@ export async function withdrawLook(key: string): Promise<boolean> {
     withdrawn.add(partition)
     revoke(partition)
   }
+  // A cut-off the sweep began and has not confirmed is this endpoint's too: its storage clear included, it is awaited
+  // here before the number goes, and done again only where it failed.
+  const begun = new Map<string, Promise<boolean>>()
+  for (const [partition, each] of [...cutting]) {
+    if (each.key !== key) continue
+    pending.set(partition, each.ses)
+    begun.set(partition, each.cut)
+    cutting.delete(partition)
+  }
   if (pending.size) uncut.set(key, pending)
   await Promise.all(
     [...pending].map(async ([partition, ses]) => {
       let waited: NodeJS.Timeout | undefined
       const late = new Promise<boolean>((done) => (waited = setTimeout(() => done(false), LOOK_WITHDRAW_MS)))
-      const shut = ses
-        .setProxy({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>' })
-        .then(() => ses.forceReloadProxyConfig())
-        .then(() => ses.closeAllConnections())
-        .then(() => ses.clearStorageData())
-        .then(
-          () => true,
-          () => false
-        )
+      const shut = (begun.get(partition) ?? Promise.resolve(false)).then((done) =>
+        done
+          ? true
+          : ses
+              .setProxy({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>' })
+              .then(() => ses.forceReloadProxyConfig())
+              .then(() => ses.closeAllConnections())
+              .then(() => ses.clearStorageData())
+              .then(
+                () => true,
+                () => false
+              )
+      )
       const confirmed = await Promise.race([shut, late])
       clearTimeout(waited)
       if (confirmed) pending.delete(partition)
@@ -360,16 +411,29 @@ async function sweepGrants(): Promise<void> {
     // A read that fails, or does not come back, vouches for no listener: a guest at a row of this host is closed.
     let waited: NodeJS.Timeout | undefined
     const late = new Promise<boolean>((done) => (waited = setTimeout(() => done(false), LOOK_READ_MS)))
-    const fresh = await Promise.race([refreshLookPorts({ listeners: [...guests.values()].some((guest) => guest.grant.key.startsWith('row-')) }).then(() => true, () => false), late])
+    const fresh = await Promise.race([refreshLookPorts({ listeners: [...sessions.values()].some((held) => held.grant.key.startsWith('row-')) }).then(() => true, () => false), late])
     clearTimeout(waited)
-    for (const partition of new Set([...guests.values()].map((guest) => guest.partition))) {
-      const held = sessions.get(partition)
-      if (!held || (!fresh && held.grant.key.startsWith('row-')) || !store.alive(held.grant)) revoke(partition)
+    // Every session a grant made, guest or not: a service worker outlives its last guest, so a session is followed
+    // until it is cut off. One whose endpoint went is cut off; one with no guest for a whole sweep is cut off too, as
+    // nothing of his needs its way to the port (a ticket asked again makes it anew).
+    const occupied = new Set([...guests.values()].map((guest) => guest.partition))
+    // The cuts an earlier sweep left unconfirmed are tried again; this sweep's own are not.
+    const unconfirmed = [...cutting.keys()].filter((partition) => !sessions.has(partition))
+    for (const [partition, held] of [...sessions]) {
+      const gone = (!fresh && held.grant.key.startsWith('row-')) || !store.alive(held.grant)
+      const unused = !occupied.has(partition) && idle.has(partition)
+      if (occupied.has(partition)) idle.delete(partition)
+      else idle.add(partition)
+      if (gone || unused) {
+        idle.delete(partition)
+        cutOff(partition)
+      }
     }
+    for (const partition of unconfirmed) if (!sessions.has(partition) && cutting.has(partition)) cutOff(partition)
   } finally {
     sweeping = false
   }
-  if (guests.size === 0 && revoker) {
+  if (sessions.size === 0 && cutting.size === 0 && revoker) {
     clearInterval(revoker)
     revoker = null
   }
@@ -467,6 +531,8 @@ export function resetLookLive(): void {
   sweeping = false
   withdrawn.clear()
   uncut.clear()
+  cutting.clear()
+  idle.clear()
   sessions.clear()
   guests.clear()
   attaching.clear()
@@ -488,6 +554,13 @@ export function registerLookLive(): void {
       return { ok: false, error: NO_ADDRESS }
     }
     return { ok: true, src: ticket.src, partition: ticket.partition }
+  })
+  // Whether a look's address is live at its own thread's endpoint now (Open live's press): the endpoints read as a
+  // ticket reads them, and no ticket issued. Only the window's own page asks.
+  ipcMain.handle('look-live:reachable', async (event, url: unknown, sessionId: unknown): Promise<boolean> => {
+    if (event.senderFrame !== event.sender.mainFrame) return false
+    await refreshLookPorts().catch(() => undefined)
+    return typeof store.grantFor(url, sessionId) !== 'string'
   })
   ipcMain.handle('look-live:scheme', (event, guestId: unknown, scheme: unknown) => {
     const entry = typeof guestId === 'number' ? guests.get(guestId) : undefined

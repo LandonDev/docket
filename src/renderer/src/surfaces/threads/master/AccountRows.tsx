@@ -2,6 +2,7 @@ import { createContext, memo, useCallback, useContext, useState, type KeyboardEv
 import { Check, Clock } from "../../../chrome/icons";
 import { Region } from "../../../components/bones";
 import { CutTip } from "../../../components/cutTip";
+import { HeldTip } from "../../../components/heldTip";
 import { BusyLabel, Button } from "../../../components/ui/button";
 import { ItemButton } from "../../../components/ui/item";
 import { ROW_PRESS } from "../../../components/ui/press";
@@ -76,6 +77,8 @@ export type AccountPresses = {
   onRetry: () => Promise<unknown> | void;
   /** Mark everything up to `newest` seen, settling when the host has answered; absent for a key that may only read. */
   onMarkSeen?: (newest: number) => Promise<unknown>;
+  /** Why Mark seen is held (the master's host out of reach, in the link's own words), as the board's other presses are. */
+  held?: string | null;
   /** His order to the master to sum its past updates up in one, settling when the host has taken it (the rule's
    *  `summarizing` says the rest); absent where he may not write to the master, and on a host that has no such order. */
   onSummarize?: () => Promise<unknown>;
@@ -233,7 +236,7 @@ function You({ item, presses }: { item: Extract<AccountItem, { kind: "you" }>; p
 const lookedWords = (item: Extract<AccountItem, { kind: "rule" }>): string =>
   item.lookedAt > 0 ? `You last looked ${item.day ? `${item.day} ` : ""}at ${clockTime(item.lookedAt)}` : item.never ? "New to you" : "";
 
-function Rule({ item, onMarkSeen, onSummarize, ruleRef }: { item: Extract<AccountItem, { kind: "rule" }>; onMarkSeen: AccountPresses["onMarkSeen"]; onSummarize: AccountPresses["onSummarize"]; ruleRef: AccountPresses["ruleRef"] }) {
+function Rule({ item, onMarkSeen, onSummarize, ruleRef, held = null }: { item: Extract<AccountItem, { kind: "rule" }>; onMarkSeen: AccountPresses["onMarkSeen"]; onSummarize: AccountPresses["onSummarize"]; ruleRef: AccountPresses["ruleRef"]; held?: string | null }) {
   const sight = useCallback((el: HTMLDivElement | null) => (el && ruleRef ? ruleRef(el) : undefined), [ruleRef]);
   const words = lookedWords(item);
   // Summarize is his order to the master: busy from the press until the host has taken it, then for as long as the
@@ -251,7 +254,7 @@ function Rule({ item, onMarkSeen, onSummarize, ruleRef }: { item: Extract<Accoun
   // The split goes when the host has answered: until then the press is busy, and a refusal leaves it to press again.
   const [busy, setBusy] = useState(false);
   const mark = () => {
-    if (busy || !onMarkSeen) return;
+    if (busy || held || !onMarkSeen) return;
     setBusy(true);
     void onMarkSeen(item.newest)
       .catch(() => undefined)
@@ -278,9 +281,11 @@ function Rule({ item, onMarkSeen, onSummarize, ruleRef }: { item: Extract<Accoun
       ) : null}
       {onMarkSeen ? (
         // Its word ends on the clock column's edge, as the heading's press does: the spinner's room is before it.
-        <Button variant="ghost" size="xs" className="-me-2 shrink-0 font-normal text-muted-foreground" onClick={mark} disabled={busy} aria-busy={busy || undefined} data-mark-seen>
-          <BusyLabel busy={busy} label="Mark seen" align="end" />
-        </Button>
+        <HeldTip held={held} className="shrink-0">
+          <Button variant="ghost" size="xs" className="-me-2 shrink-0 font-normal text-muted-foreground" onClick={mark} disabled={busy || !!held} aria-busy={busy || undefined} data-mark-seen>
+            <BusyLabel busy={busy} label="Mark seen" align="end" />
+          </Button>
+        </HeldTip>
       ) : null}
     </div>
   );
@@ -354,7 +359,7 @@ export const AccountRow = memo(function AccountRow({ item, presses, first = fals
     case "more":
       return <FoldLine label={moreWords(item.count)} open={item.open} onToggle={presses.onMore} name="unseen" lead="time" />;
     case "rule":
-      return <Rule item={item} onMarkSeen={presses.onMarkSeen} onSummarize={presses.onSummarize} ruleRef={presses.ruleRef} />;
+      return <Rule item={item} onMarkSeen={presses.onMarkSeen} onSummarize={presses.onSummarize} ruleRef={presses.ruleRef} held={presses.held} />;
     case "earlier":
       // Under the rule everything is seen, and may be newer than what stands above it: the fold says what it holds.
       return <FoldLine label={item.seen ? "Seen updates" : "Earlier updates"} open={item.open} onToggle={presses.onEarlier} name="earlier" lead="time" />;

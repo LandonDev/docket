@@ -69,6 +69,13 @@ function fitLine(lead: string, about: string, more: number): string {
   return `${lead} ${cutAtWord(about, room)}${tail}`.trim()
 }
 
+/** The line of an item that never started: the fact, then what it would have run, as one phrase ("Not started: read
+ *  the run's final reply"). The colon stays with the lead, which every client draws in amber. */
+export function notStartedLine(label: string, more = 0): string {
+  const text = label.trim()
+  return fitLine('Not started:', /^[A-Z][a-z]+\b/.test(text) ? text[0].toLowerCase() + text.slice(1) : text, more)
+}
+
 /** What a wait on these agents says: the first named by its title and the rest counted ("Waiting on Council Opus on the
  *  frame r1 and 1 more"), "Waiting on 3 subagents" while no title is known. `more` counts whatever else the thread waits on. */
 function agentsLine(ids: readonly string[], titleOf: AgentTitleOf | undefined, more = 0): string {
@@ -104,7 +111,7 @@ export function busyLine(bg: BackgroundWork | null | undefined, titleOf?: AgentT
   if (head && (alarmed || (!out && !agents.length))) {
     const more = tasks.length - 1 + agents.length + (out ? out.out : 0)
     const { lead, about } = runPhrase(head.label)
-    const line = head.notStarted ? fitLine('Not started', head.label, more) : fitLine(lead, about, more)
+    const line = head.notStarted ? notStartedLine(head.label, more) : fitLine(lead, about, more)
     return { line, ...itemTimes(head, tasks.find((t) => t.id === head.id)?.life) }
   }
   if (out) return plain(fitLine('Waiting on', `${out.out} of ${out.total} threads`, tasks.length + agents.length))

@@ -128,7 +128,7 @@ describe('pageRows: what a row says', () => {
       { key: 'item:n1', kind: 'item', title: 'Enter the code Apple sent to your phone', detail: 'Push notifications, on the Mac', open: { hostId: 'box', id: 'm1' } },
       { key: 'ask', kind: 'ask', title: 'Needs your answer', open: { hostId: 'box', id: 'm1' } },
       { key: 'thread:mac:c2', kind: 'thread', title: 'Pricing survey', detail: 'Needs your answer', open: { hostId: 'mac', id: 'c2' } },
-      { key: 'step:Gate', kind: 'step', title: 'Gate failed', open: { hostId: 'box', id: 'm1' }, step: 'Gate' },
+      { key: 'step:Gate', kind: 'step', title: 'Tests failed', open: { hostId: 'box', id: 'm1' }, step: 'Gate' },
       { key: 'failure', kind: 'failure', title: 'The harness died mid-turn', open: { hostId: 'box', id: 'm1' } }
     ])
     // the failure is an item under the row, so the line keeps the master's own words
@@ -319,5 +319,22 @@ describe('a finished batch', () => {
     const long = landedLine(landed(['A thread whose title runs on for a very long time indeed, past any row', 'And another whose title is no shorter than the first one was'], 40))!
     expect(long.length).toBeLessThanOrEqual(LANDED_LINE_MAX)
     expect(long.endsWith('…')).toBe(true)
+  })
+})
+
+describe('a step of the batch’s end that runs on after the master’s harness died (R1-S8)', () => {
+  it('keeps the master listed as at work on the page and in the menu bar, its line the step', () => {
+    // The last thread finished, the batch started its tests, and the master's harness died: Stopped, nothing out.
+    const stopped = brief({ status: 'stopped', line: null, lineAt: null, threads: [], runningStep: { name: 'Gate', at: NOW - 3 * MIN } })
+    expect(pageRows(box(stopped), NOW)).toMatchObject([{ id: 'm1', tier: 'working', mark: 'working', line: 'Tests running' }])
+    expect(masterRows(box(stopped), NOW)).toMatchObject([{ id: 'm1', says: 'Tests running', needsHim: false }])
+    // The step ends: nothing of it runs, and it is no longer listed.
+    expect(pageRows(box({ ...stopped, runningStep: undefined }), NOW)).toEqual([])
+    expect(masterRows(box({ ...stopped, runningStep: undefined }), NOW)).toEqual([])
+  })
+
+  it('a failed step reads as the board says it: Tests failed, while Run again still names the stored step', () => {
+    const rows = pageRows(box(brief({ failedStep: { name: 'Gate', at: NOW - MIN }, readAt: 0 })), NOW)
+    expect(rows[0].needs).toMatchObject([{ kind: 'step', title: 'Tests failed', step: 'Gate' }])
   })
 })

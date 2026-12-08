@@ -11,11 +11,11 @@ import { useEnvironmentStatuses } from "../lib/connection";
 import { degradedNow, useGraceEnd } from "../lib/connection/degraded";
 import { registry } from "../lib/connection/registry";
 import { limitHostOf, runLimitPress } from "../lib/limitPress";
-import { limitHeld, setLimitShown, useStripSeat } from "../lib/limitShown";
+import { limitHeldOf, sameHeld, setLimitShown, useStripSeat } from "../lib/limitShown";
 import { useLinksMay } from "../lib/linkMayCore";
 import { resetClock } from "../lib/resetClock";
 import { continueSession, rerouteSession } from "../lib/tcserver/commands";
-import { useSessionMetasWhere } from "../lib/tcserver/metaSelect";
+import { useSessionMetasDerived } from "../lib/tcserver/metaSelect";
 import type { SessionMeta } from "../lib/tcserver/types";
 import { useSlowClock } from "../lib/turnClock";
 import { useAccounts } from "../stores/accounts";
@@ -42,7 +42,8 @@ const placeOf = (m: SessionMeta): AccountProvider => routedProviderOf(m.provider
 
 export function LimitStrip({ provider }: { provider: AccountProvider }) {
   useStripSeat();
-  const held = useSessionMetasWhere(limitHeld);
+  // Each held thread with its root's pause: a root's push alone takes its threads off the presses.
+  const held = useSessionMetasDerived(limitHeldOf, sameHeld);
   const now = useSlowClock(held.length > 0) || Date.now();
   const lines = useMemo(
     () => limitLinesOf(held.filter((m) => placeOf(m) === provider), (at) => unbroken(resetClock(at, now)), now),

@@ -71,7 +71,7 @@ export function ForwardedBubbles() {
       <div className="flex w-full flex-col gap-4">
         {FORWARDS.map((f) => (
           <TranscriptSessionContext.Provider key={f.id} value="steer-plain">
-            <UserMessageBlock block={{ id: f.id, role: "user", text: f.text, seq: 3, wroteBy: "person" }} stickyIndex={1} environmentId="local" />
+            <UserMessageBlock block={{ id: f.id, role: "user", text: f.text, seq: 3, wroteBy: "person", forward: true }} stickyIndex={1} environmentId="local" />
           </TranscriptSessionContext.Provider>
         ))}
       </div>

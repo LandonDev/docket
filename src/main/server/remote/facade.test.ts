@@ -126,6 +126,7 @@ beforeAll(async () => {
   vi.spyOn(server.registry, 'send').mockImplementation(async (id: string, text: string) => {
     sent.push({ id, text })
     server.registry.append(id, { type: 'user-text', text })
+    return 'sent' as const
   })
 }, 60_000)
 afterAll(async () => {
@@ -415,11 +416,11 @@ describe('send_message', () => {
     expect(sent.map((s) => s.text)).toEqual(['one', 'three'])
     expect(
       await sendMessage(ctx(), { session: t.id, text: 'four', when: 'interrupt' })
-    ).toMatchObject({ delivered: 'interrupted', queued: 1 })
-    // The fake harness settles the stop idle and the queue drains in order.
+    ).toMatchObject({ delivered: 'interrupted' })
+    // The fake harness settles the stop idle; his queued words go once the thread is at rest, after the interrupting one.
     expect(server.registry.get(t.id)!.status).toBe('idle')
-    expect(sent.map((s) => s.text)).toEqual(['one', 'three', 'four'])
-    expect(server.registry.queueList(t.id).map((m) => m.text)).toEqual(['two'])
+    expect(sent.map((s) => s.text)).toEqual(['one', 'three', 'four', 'two'])
+    expect(server.registry.queueList(t.id)).toEqual([])
     await expect(sendMessage(ctx(), { session: 'nope', text: 'x' })).rejects.toThrow(
       /no session "nope"/
     )

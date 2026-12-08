@@ -4,7 +4,7 @@
  * where it came from, and the bubble's own ways out (Copy, and the Send icon beside it).
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { composeForward } from "@shared/forward";
 import type { Block } from "../../lib/session";
 import { SelectSessionContext } from "../AgentMarkdown";
@@ -21,7 +21,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const bubble = (text: string): Block => ({ id: "u", role: "user", text, seq: 4, wroteBy: "person" });
+const bubble = (text: string): Block => ({ id: "u", role: "user", text, seq: 4, wroteBy: "person", forward: true });
 const mount = (text: string, onSelect = vi.fn(), sessionId: string | null = "here") => {
   const out = render(
     <SelectSessionContext.Provider value={onSelect}>
@@ -81,6 +81,17 @@ describe("a forwarded message's bubble", () => {
     }
   });
 
+  it("his own message shaped like a forward, with no mark from the host, is drawn as he wrote it (R1-S18)", () => {
+    const text = composeForward({ words: "The shape is:", quote: "an example", from: { title: "Docs", wrote: "thread" } });
+    const { container } = render(
+      <TranscriptSessionContext.Provider value="here">
+        <UserMessageBlock block={{ id: "u", role: "user", text, seq: 4, wroteBy: "person" }} stickyIndex={1} environmentId="local" />
+      </TranscriptSessionContext.Provider>,
+    );
+    expect(container.querySelector("[data-forwarded]")).toBeNull();
+    expect(container.querySelector("pre")!.textContent).toBe(text);
+  });
+
   it("Copy takes the forward as plain words; a send carries the row as stored, for its host to read", async () => {
     const text = composeForward({ words: "Is this right?", quote: "The reply.", from: { title: "R files", wrote: "thread", ref: { threadId: "src", seq: 12 } } });
     const copied: string[] = [];
@@ -102,5 +113,51 @@ describe("a forwarded message's bubble", () => {
     inThread.unmount();
     mount("just words", vi.fn(), null);
     expect(screen.queryByRole("button", { name: "Send to another thread" })).toBeNull();
+  });
+
+  it("with no layout yet (a still page), a long quote has Show more from its first paint and a short one none (R2-S12)", () => {
+    const long = composeForward({ words: "Is this right?", quote: `${"The .R files open as plain text because the Files place asks the editor by extension.".repeat(2)}\n\nTwo fixes: add R to the code kinds, or fall back to the code editor.`, from: { title: "R files", wrote: "thread" } });
+    const { unmount } = mount(long);
+    expect(screen.getByRole("button", { name: "Show more" })).toBeTruthy();
+    unmount();
+    mount(composeForward({ words: "", quote: "Built and signed.", from: { title: "R files", wrote: "thread" } }));
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  });
+
+  it("a quote cut only once its pane narrows gains Show more, which opens it whole", () => {
+    // The quote's box, as the browser lays it out: it fits until the pane narrows.
+    let narrow = false;
+    const quoteHeight = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.tagName === "BLOCKQUOTE" ? (narrow ? 160 : 80) : 0;
+    });
+    const boxHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.tagName === "BLOCKQUOTE" ? 80 : 0;
+    });
+    const watched: Array<() => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(fn: () => void) {
+          watched.push(fn);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const text = composeForward({ words: "Which one?", quote: "Option one.\nOption two.\nOption three.\nOption four.\nOption five.", from: { title: "Plans", wrote: "thread", ref: { threadId: "src", seq: 12 } } });
+      const { container } = mount(text);
+      expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+      narrow = true;
+      act(() => watched.forEach((fn) => fn()));
+      act(() => {
+        fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+      });
+      expect(container.querySelector("blockquote")!.className).not.toContain("line-clamp-4");
+    } finally {
+      quoteHeight.mockRestore();
+      boxHeight.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });

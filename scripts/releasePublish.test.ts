@@ -1,7 +1,10 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseProofLine, redProofsNotice } from '../src/shared/releasePhases'
+import { askedSkips, ASK_COMPUTER, computerDueLine, type Step } from './gate'
 
 // release-publish.sh's order, read from the script: what stands between a
 // commit and the feed, and what runs only after it.
@@ -39,8 +42,8 @@ describe('release-publish.sh', () => {
     expect(proofs).toContain('if [ -n "$GATE_SKIP" ]; then echo "phase – proofs skipped"; return 0; fi')
     expect(proofs).toContain('|| true; } |')
     expect(proofs).toMatch(/grep --line-buffered -E '\^\(phase\|proof\) ' \|\| true$/m)
-    // the proofs' base: the last published v1.0.N that HEAD holds, never this one
-    expect(proofs).toContain(`git tag --merged HEAD --list 'v1.0.*' --sort=-v:refname | grep -vx "v$VERSION" | head -1`)
+    // the proofs' base: the version the feed served before this publish, never this one (R17-S3, proofs_base)
+    expect(proofs).toContain('PREV=$(proofs_base "$VERSION" "$FEED_BEFORE")')
   })
 
   it('uploads to the draft beside the ShipIt check, and leaves draft only once the check and the upload are done', () => {
@@ -97,6 +100,72 @@ describe('release-publish.sh', () => {
       expect(windows).toBeGreaterThan(total)
       expect(code.indexOf('run_proofs\n', total)).toBeGreaterThan(windows)
     }
+  })
+})
+
+describe("the publish's proofs: the release they are measured from (R17-S3)", () => {
+  it('is the version the feed served before this publish, not a tag a failed publish left: three tags, the middle one never published', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'tc-publish-base-'))
+    const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
+    const git = (...args: string[]): string => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8' }).trim()
+    const commit = (path: string, tag: string): void => {
+      mkdirSync(join(repo, path, '..'), { recursive: true })
+      writeFileSync(join(repo, path), tag)
+      git('add', '-A')
+      git('commit', '-q', '-m', tag)
+      git('tag', tag)
+    }
+    try {
+      git('init', '-q', '-b', 'master')
+      // 475 is live. 476 changed the computer code, pushed its tag and failed before the feed. 477 changes only the renderer.
+      commit('README.md', 'v1.0.475')
+      commit('native/tc-computer/Sources/A.swift', 'v1.0.476')
+      commit('src/renderer/a.ts', 'v1.0.477')
+      // The feed's version, captured before 477 was promoted.
+      const base = (feed: string): string => execFileSync('sh', ['-c', `. "${resolve(__dirname, 'lib/release-baseline.sh')}"; proofs_base 1.0.477 "${feed}"`], { cwd: repo, encoding: 'utf8' }).trim()
+      expect(base('1.0.475')).toBe('v1.0.475')
+      const changed = git('diff', '--name-only', 'v1.0.475', 'HEAD').split('\n')
+      expect(computerDueLine(base('1.0.475'), changed)).toBe('proof – computer-proofs due and not run: native/tc-computer/Sources/A.swift changed since v1.0.475; ask with --computer')
+      // The screen rows stay off by default: only asked for.
+      const screen: Step = { name: 'e2e-tc-computer', tier: 'publish', lane: 'computer', mac: true, screen: true, cmd: 'true', args: [], why: '' }
+      expect(askedSkips([screen], {})).toEqual(new Map([['e2e-tc-computer', ASK_COMPUTER]]))
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
+  })
+
+  it('release-publish.sh reads the feed before it promotes the release, and the proofs take that version', () => {
+    // In a real publish, read once the feed phase begins and before the release leaves draft; a dry run reads it too.
+    const capture = code.lastIndexOf('FEED_BEFORE=$(feed_version latest-mac.yml 20 || true)')
+    expect(capture).toBeGreaterThan(at('begin feed'))
+    expect(capture).toBeLessThan(at('gh release edit "v$VERSION" --repo "$REPO" --draft=false'))
+    expect(code.indexOf('FEED_BEFORE=$(feed_version latest-mac.yml 20 || true)\n  run_proofs')).toBeGreaterThan(-1)
+    const proofs = code.slice(at('run_proofs() {'), code.indexOf('\n}\n', at('run_proofs() {')))
+    expect(proofs).toContain('PREV=$(proofs_base "$VERSION" "$FEED_BEFORE")')
+    expect(code).toContain('. scripts/lib/release-baseline.sh')
+  })
+})
+
+describe("the publish's proofs when the feed cannot be read before the promotion (R18-S5)", () => {
+  it('the read has a deadline, and with no published baseline the proofs run every row and say the baseline is unknown', () => {
+    // The pre-promotion read is bounded: a stalled request cannot hold the promotion.
+    expect(code).toMatch(/^feed_version\(\) \{ curl -sL \$\{2:\+--max-time "\$2"\}/m)
+    expect(code).toContain('FEED_BEFORE=$(feed_version latest-mac.yml 20 || true)\ngh release edit "v$VERSION" --repo "$REPO" --draft=false')
+    const repo = mkdtempSync(join(tmpdir(), 'tc-publish-base-'))
+    const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
+    try {
+      for (const args of [['init', '-q', '-b', 'master'], ['commit', '-q', '--allow-empty', '-m', 'a'], ['tag', 'v1.0.475'], ['commit', '-q', '--allow-empty', '-m', 'b'], ['tag', 'v1.0.476']]) execFileSync('git', args, { cwd: repo, env })
+      const base = (feed: string): string => execFileSync('sh', ['-c', `. "${resolve(__dirname, 'lib/release-baseline.sh')}"; proofs_base 1.0.477 "${feed}"`], { cwd: repo, encoding: 'utf8' }).trim()
+      // The feed unread, or a version this checkout has no tag for: no baseline, not the unpublished 476.
+      expect(base('')).toBe('')
+      expect(base('1.0.470')).toBe('')
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
+    // gate.ts with no baseline: every row runs (no path skips), and the left screen rows' line says it is unknown.
+    expect(computerDueLine('', null)).toBe('proof – computer-proofs not run, and the published baseline is unknown (the feed could not be read before the release), so a change to the computer code is not known; ask with --computer')
+    const screen: Step = { name: 'e2e-tc-computer', tier: 'publish', lane: 'computer', mac: true, screen: true, cmd: 'true', args: [], why: '' }
+    expect(askedSkips([screen], {})).toEqual(new Map([['e2e-tc-computer', ASK_COMPUTER]]))
   })
 })
 

@@ -1,4 +1,7 @@
+import { randomUUID } from 'node:crypto'
+import { MERGE_BRANCH_TOOL_NAME } from '@shared/review'
 import { existsSync, readdirSync, statSync } from 'node:fs'
+import { deliverAsPerson } from '../deliver'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
 import { assertMayAnswer } from '@shared/addons'
 import { isAbsolute, join } from 'node:path'
@@ -10,6 +13,7 @@ import {
   CROSS_HOST_MAX_THREADS_CAP,
   CROSS_HOST_MAX_THREADS_PREFIX,
   CROSS_HOST_OFFER,
+  START_ONCE,
   CROSS_HOST_REPLY_MAX,
   CROSS_HOST_ROW_TEXT_MAX,
   CrossHostCallerSchema,
@@ -20,6 +24,11 @@ import {
   ThreadEventsArgsSchema,
   ThreadReadArgsSchema,
   ThreadRulesArgsSchema,
+  ThreadJoinArgsSchema,
+  type ThreadJoinResult,
+  ThreadAskRuleArgsSchema,
+  type ThreadAskRuleResult,
+  encodeAgentId,
   ThreadInterruptArgsSchema,
   ThreadListArgsSchema,
   ThreadPauseArgsSchema,
@@ -27,15 +36,19 @@ import {
   ThreadSpawnArgsSchema,
   ThreadStartArgsSchema,
   ThreadWaitArgsSchema,
+  CROSS_HOST_OWNER_PROTOCOL,
+  CROSS_HOST_READS_PROTOCOL,
   isCrossHostPeerMethod,
   type CrossHostCallParams,
   type CrossHostCaller,
   type CrossHostLanded,
   type CrossHostLanding,
   type CrossHostStatus,
+  type CrossHostSettled,
   type CrossHostLandingResult,
   type CrossHostPeerMethod,
   type CrossHostThreadState,
+  type FarPrototype,
   type ThreadCheckResult,
   type ThreadEventsResult,
   type ThreadReadResult,
@@ -54,10 +67,13 @@ import {
 import type { WorkspaceMeta } from '@shared/domain'
 import { sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import type { EventRow, SessionMeta, SessionStatus, UserTextBy } from '@shared/events'
+import { looksAtWork, showingCount, type LooksDoc } from '@shared/looks'
 import { threadFact } from '../batchTimeline'
 import type { EnsureLinkedArgs, ProjectLinkFacts } from '@shared/projectLinks'
 import type { EnsureLinkedResult } from '@shared/wireSchemas'
 import {
+  OWN_HOST_ONLY,
+  farMasterWords,
   latestTurnRows,
   pendingOf,
   todoProgress,
@@ -67,13 +83,14 @@ import {
   worktreeFor
 } from '../orchestration'
 import { attachmentDirsOf } from '../attachmentDir'
+import { batches } from '../batch'
 import { NO_MERGE_PREFIX } from '../landsNothing'
 import { pushBranch as pushBranchToOrigin } from '../mergeBranch'
 import { remapper, stripSlash, type HistoryMapping } from '../pathMap'
 import type { SessionRegistry } from '../sessions'
 import type { HostTransport } from './hostLinks'
 import { servePeerCall, type LinkRequest } from './peerCalls'
-import { checkLinked, linkedWorkspaceName, scopeFactsOf, sideOf, WORK_OFF, workEnabled } from '../work/scope'
+import { LINK_PULL_WAIT_MS, checkLinked, linkedWorkspaceName, scopeFactsOf, sideOf, WORK_OFF, workEnabled } from '../work/scope'
 import { notItsProjectWords, notLinkedWords, unaskedWords } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
@@ -117,21 +134,59 @@ import { completedTurn } from '../masterNews'
  *    joins no batch on another host.
  */
 
+/** What a settle's reply carries at most (CrossHostSettledSchema): the reply's tail, then a prototype's looks. */
+const SETTLE_REPLY_MAX = 2_000
 export const OWNER_PREFIX = 'crossHost.owner.'
 export const STARTED_PREFIX = 'crossHost.started.'
+/** A batch's start this host took and has not made yet, by its id: its caller and its brief, kept from the moment it
+ *  arrives until the thread exists, so a restart in between makes it all the same. One refused in placement is kept
+ *  with its reason (`refused`) until its owner has heard it once (`thread.list`, or the start sent again). */
+export const STARTING_KEY = 'crossHost.starting'
+/** An id its owner took out before this host made it: a start under it is refused (`thread.archive`). */
+export const TOMB_PREFIX = 'crossHost.tomb.'
+/** What a start under a tombstoned id is told. */
+export const TOMB_WORDS = 'this start was taken out before it arrived (its batch archived it); nothing was started.'
+/** How often a wait on a kept start looks whether its placement has ended. */
+const PLACED_POLL_MS = 200
+/** What a kept start taken out while it was placed is told, at its first send: no brief goes. */
+export const TAKEN_OUT_WORDS = 'this start was taken out while it was placed (its batch archived it); no brief was sent.'
+type StartingEntry = { caller: CrossHostCaller; args: ThreadStartArgs; at: number; refused?: string; heard?: true }
 /** Between a settle and the report, so a thread that goes straight into its next queued turn is not announced twice. */
 const SETTLE_DEBOUNCE_MS = 300
 /** How many lines a host holds for an owner it cannot reach. */
 const UNSAID_MAX = 200
+/** Where the lines not yet told are kept, so a restart loses none (the settings table, `{ [owner]: CrossHostStatus[] }`). */
+export const UNSAID_KEY = 'crossHost.unsaid'
 /** How long after a line could not be told it is tried again. */
 const UNSAID_RETRY_MS = 30_000
+/** How long a thread's lines wait for its owner to finish taking it into the batch (a join whose answer was lost waits
+ *  for the next one) before they are dropped as of a thread it will never take. */
+const UNSAID_JOIN_WAIT_MS = 24 * 60 * 60_000
+/** The builds this host started from a thread another host owns, owed word to that owner (crossHost.child). */
+const CHILDREN_OWED = 'crossHost.childrenOwed'
+interface OwedChild {
+  owner: string
+  starterId: string
+  sessionId: string
+  masterId: string
+}
+/** Where a landing's word owed to its owner waits (a confirm or a withdraw whose send failed): sent once the link is back. */
+const OWED_LANDINGS = 'crossHost.owedLandings'
+/** What each owner host last said it knows (`CrossHostCaller.protocol`), kept across a restart: a landing asks it in
+ *  the words it knows (a provisional `hold`, else the older `ask`). */
+const OWNER_PROTOCOLS = 'crossHost.ownerProtocols'
 
 export interface CrossHostThreadsDeps {
   /** This Mac's own environment id. */
   environmentId: string
+  /** A prototype's looks as this host holds them (looks.ts `held`): what a far master's batch judges it by. */
+  looks?: (sessionId: string) => LooksDoc | null
+  /** What a prototype's settle carries to its owner, as a local one's does (orchestration.ts `prototypeLooksLines`). */
+  settleLines?: (meta: SessionMeta) => string
   store: {
     getSetting(key: string): string | null
     setSetting(key: string, value: string | null): void
+    settingsWithPrefix?(prefix: string): Map<string, string>
   }
   registry: Pick<
     SessionRegistry,
@@ -152,10 +207,11 @@ export interface CrossHostThreadsDeps {
     | 'listProjects'
     | 'list'
     | 'hasCompletedTurn'
+    | 'hasUserText'
     | 'lastTurnStopped'
     | 'turnStartedBy'
   > &
-    Partial<Pick<SessionRegistry, 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'masterRules' | 'batchChildren' | 'setLinkPull'>>
+    Partial<Pick<SessionRegistry, 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull'>>
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
   /** How to send on the link to a host, while it is up: the reply path of a `peer.call` served here. */
@@ -193,6 +249,14 @@ export interface CrossHostThreadsDeps {
 
 /** The last landing of a thread here that another host's batch counts (`keepLanded`), per thread. */
 const LANDED_PREFIX = 'crossHost.landed.'
+/** A report the owner can never take: a build without the method, or a host this one is no longer linked to. */
+const NEVER_TAKEN = /unknown method|method not found|invalid discriminator|no such method|is not linked|unknown host|not paired/i
+/** A give-up this host owes another host's thread (its settle, held while it was resumed here), by session: the owner. */
+const GAVE_UP_PREFIX = 'crossHost.gaveUp.'
+/** A thread its owner's call archived (`thread.archive`), until he restores it: the read says so (`archivedByBatch`). */
+const BATCH_ARCHIVED_PREFIX = 'crossHost.batchArchived.'
+/** The stop whose give-up the owner took, by session: its plain settle is not sent after it. */
+const GAVE_UP_TOLD_PREFIX = 'crossHost.gaveUpSent.'
 
 const isDir = (path: string): boolean => {
   try {
@@ -336,7 +400,7 @@ export type WorkCallHandler = (from: string, call: Extract<ThreadWork, { kind: '
 export type LinkAskHandler = (from: string, ask: Extract<ThreadWork, { kind: 'link' }>) => Promise<unknown>
 
 /** A row another host's thread wrote here: that thread, on that host (events.ts UserTextBySchema). */
-const farBy = (caller: CrossHostCaller): UserTextBy => ({ kind: 'thread', sessionId: caller.sessionId, environmentId: caller.environmentId })
+const farBy = (caller: CrossHostCaller): UserTextBy => ({ kind: 'thread', sessionId: caller.sessionId, environmentId: caller.environmentId, ...(caller.master !== undefined ? { master: caller.master } : {}) })
 
 export class CrossHostThreads {
   private workCalls: WorkCallHandler | null = null
@@ -365,13 +429,68 @@ export class CrossHostThreads {
     this.log = deps.log ?? ((line) => console.log(`[cross-host] ${line}`))
     this.offMeta = deps.registry.onMeta((meta) => this.onMeta(meta))
     this.offEvent = deps.registry.onEvent((row) => this.onRow(row))
-    // A thread this host stopped resuming by itself: its owner hears the settle that was held back.
+    // A word a landing owed its owner when this host stopped (a withdraw after his Stop, a confirm) goes now.
+    void this.sendOwedLandings()
+    // So does word of a build his pick started here that its owner had not heard of.
+    if (this.childrenOwed().length) void this.tellChildren()
+    // A thread this host stopped resuming by itself: its owner hears the settle that was held back, a watching one's too
+    // (its background work keeps it alive, not its turn), and the word is kept until the owner has it.
     this.offResumeEnded = deps.registry.onResumeEnded?.((sessionId) => {
       const owner = this.ownerOf(sessionId)
-      const latest = this.deps.registry.get(sessionId)
-      if (owner && latest && !unsettled(latest.status)) void this.reportSettle(owner, latest)
+      if (!owner) return
+      // Kept with the stop it is about: a newer stop of the thread supersedes it, and its retry is dropped.
+      this.deps.store.setSetting(`${GAVE_UP_PREFIX}${sessionId}`, JSON.stringify({ owner, stop: this.deps.registry.limitStopId?.(sessionId) ?? null }))
+      void this.tellGaveUp(sessionId)
     })
+    // What a restart found still owed goes out once the links are up.
+    for (const key of this.deps.store.settingsWithPrefix?.(GAVE_UP_PREFIX).keys() ?? []) this.gaveUpAgain(key.slice(GAVE_UP_PREFIX.length))
+    // So do the lines its batch threads said that their owners had not yet taken.
+    for (const owner of this.loadSaid()) void this.flushSaid(owner)
   }
+
+  /** Tell a thread's owner the host gave it up; on failure (the link is down) try again until it goes through. */
+  private async tellGaveUp(sessionId: string): Promise<void> {
+    const key = `${GAVE_UP_PREFIX}${sessionId}`
+    const raw = this.deps.store.getSetting(key)
+    let kept: { owner: string; stop: string | null } | null = null
+    try {
+      const v = raw ? (JSON.parse(raw) as unknown) : null
+      // A record from before the stop was kept with it is the owner's name alone.
+      kept = v && typeof v === 'object' && typeof (v as { owner?: unknown }).owner === 'string' ? (v as { owner: string; stop: string | null }) : raw ? { owner: raw, stop: null } : null
+    } catch {
+      kept = raw ? { owner: raw, stop: null } : null
+    }
+    const latest = this.deps.registry.get(sessionId)
+    const stop = this.deps.registry.limitStopId?.(sessionId) ?? null
+    // Moved on meanwhile (a turn of its own runs, it was resumed by hand), owed a resume again, or stopped anew: this
+    // word is about a stop that is over, and the thread's own settle says what is true now.
+    if (!kept || !latest || latest.status === 'starting' || latest.status === 'running' || this.deps.registry.resumesItself?.(sessionId) || (kept.stop !== null && stop !== kept.stop))
+      return this.deps.store.setSetting(key, null)
+    const failure = latest.failure
+    const told = await this.reportSettle(kept.owner, latest, {
+      stop: kept.stop ?? `${sessionId}:stop`,
+      failure: (failure?.summary ?? 'its last turn failed').slice(0, 300),
+      made: Math.min(100, failure?.resume?.made ?? 0),
+      ...(failure?.resume?.why ? { why: failure.resume.why } : {}),
+      ...(failure?.resume?.sent !== undefined ? { sent: Math.min(100, failure.resume.sent) } : {})
+    })
+    // Taken, or never takeable (an owner too old for the report, or one no longer linked): no more tries. Taken, the
+    // stop it was about is kept: that stop's plain settle is not sent after it (`onMeta`).
+    if (told === 'told' && kept.stop) this.deps.store.setSetting(`${GAVE_UP_TOLD_PREFIX}${sessionId}`, kept.stop)
+    if (told !== 'later') this.deps.store.setSetting(key, null)
+    else this.gaveUpAgain(sessionId)
+  }
+
+  private gaveUpAgain(sessionId: string): void {
+    if (this.gaveUpTimers.has(sessionId)) return
+    const timer = setTimeout(() => {
+      this.gaveUpTimers.delete(sessionId)
+      void this.tellGaveUp(sessionId)
+    }, UNSAID_RETRY_MS)
+    timer.unref()
+    this.gaveUpTimers.set(sessionId, timer)
+  }
+  private readonly gaveUpTimers = new Map<string, NodeJS.Timeout>()
 
   close(): void {
     this.offMeta()
@@ -379,8 +498,15 @@ export class CrossHostThreads {
     this.offResumeEnded?.()
     for (const t of this.settleTimers.values()) clearTimeout(t)
     this.settleTimers.clear()
+    if (this.owedTimer) clearTimeout(this.owedTimer)
+    this.owedTimer = null
+    this.closed = true
+    if (this.childAgain) clearTimeout(this.childAgain)
+    this.childAgain = null
     for (const t of this.sayAgain.values()) clearTimeout(t)
     this.sayAgain.clear()
+    for (const t of this.gaveUpTimers.values()) clearTimeout(t)
+    this.gaveUpTimers.clear()
   }
 
   /** The host that started a thread here, while it exists. */
@@ -473,6 +599,9 @@ export class CrossHostThreads {
     if (!env) throw new Error('this Mac does not know that host')
     const caller = CrossHostCallerSchema.parse(params?.caller)
     if (caller.environmentId !== ctx.from) throw new Error('the call names another host as its caller')
+    // What a host says it knows, kept: a call that says nothing of it (a Work read or call, an older path) leaves what
+    // was heard as it is. Only a host that has never said reads as an older owner.
+    if (caller.protocol !== undefined) this.heardOwner(ctx.from, caller.protocol)
     const line = (what: string): void => this.log(`${env.name} (${env.id}) thread=${caller.sessionId} ${method} → ${what}`)
     const args = params.args as Record<string, unknown>
     switch (method) {
@@ -496,10 +625,14 @@ export class CrossHostThreads {
           line(`work call ${start.work.module}.${start.work.verb}`)
           return answer
         }
+        // A batch's start comes from its master's own host or not at all: a far batch thread starts threads only on its own
+        // host. One aimed back at its master's host (this one), or naming a third, is refused before anything is made.
+        if (start.masterId && start.masterHost && start.masterHost !== caller.environmentId)
+          throw new Error(start.masterHost === this.deps.environmentId ? OWN_HOST_ONLY : farMasterWords(this.hostName(start.masterHost)))
         // The master's standing rules come with its thread (masterRules.ts): kept here, so the first message carries them and so does everything the thread starts.
-        if (start.masterId && start.rules) this.deps.registry.masterRules?.setMirror(start.masterId, start.rules)
-        const result =
-          start.link?.kind === 'code' ? await this.startLinkedCode(caller, start, start.link) : start.work ? await this.startWork(caller, start, start.work) : await this.start(caller, start)
+        // A newer word heard since (an edit between a lost answer and this start sent again) stands (`rulesAt`).
+        if (start.masterId && start.rules) this.deps.registry.masterRules?.setMirror(start.masterId, start.rules, start.rulesAt)
+        const result = await this.underChildId(caller, start, (id) => this.dispatchStart(caller, start, id))
         line(`started ${result.sessionId} in ${result.cwd}${result.cwdNote ? ' (work root)' : ''}${result.scope === 'work' ? ' as a Work thread' : ''}`)
         return result
       }
@@ -511,19 +644,48 @@ export class CrossHostThreads {
       }
       case 'thread.send': {
         const a = ThreadSendArgsSchema.parse(args)
-        this.own(caller, a.sessionId)
-        await this.deps.registry.send(a.sessionId, a.message, { by: farBy(caller) })
-        line(`sent to ${a.sessionId}`)
-        return { ok: true }
+        const target = this.own(caller, a.sessionId)
+        // A live turn takes it by the tracked steer path, as a local master's word goes (deliver.ts).
+        const { queueAdd, queueSteer, send, steerOutcome } = this.deps.registry
+        let kind: 'sent' | 'steered' | 'queued' = 'sent'
+        if (queueAdd && queueSteer) {
+          const reg = this.deps.registry
+          kind = await deliverAsPerson(
+            {
+              queueAdd: queueAdd.bind(reg),
+              queueSteer: queueSteer.bind(reg),
+              send: send.bind(reg),
+              ...(steerOutcome ? { steerOutcome: steerOutcome.bind(reg) } : {})
+            },
+            target,
+            a.message,
+            farBy(caller)
+          )
+        } else await send.call(this.deps.registry, a.sessionId, a.message, { by: farBy(caller) })
+        line(`${kind === 'queued' ? 'queued for' : 'sent to'} ${a.sessionId}`)
+        // Where it went, and the thread's state then (paused or busy), for the caller to say; an older caller reads ok.
+        return { ok: true, kind, ...(kind === 'queued' ? { paused: target.status === 'paused' } : {}) }
       }
       case 'thread.list': {
         const a = ThreadListArgsSchema.parse(args)
         const ids = a.sessionIds ?? this.startedBy(caller)
+        // A kept start still being placed reads as `starting`; one refused in placement is listed once, with its reason,
+        // and then no more (it stays refused under its id: `heardRefusal`).
         return ids
           .filter((id) => this.ownerOf(id) === caller.environmentId)
-          .map((id) => this.deps.registry.get(id))
-          .filter((m): m is SessionMeta => !!m)
-          .map((m) => this.stateOf(m))
+          .flatMap((id): CrossHostThreadState[] => {
+            // Placement is the kept record's to say, until the brief is stored (its row may be made already).
+            const kept = this.startingOf(id)
+            // A refusal is said to every read that names its id, until its owner stops asking (it drops the child as it
+            // hears it), so a lost reply cannot hide it; a read that names none lists it once.
+            if (kept && (!kept.heard || (!!kept.refused && !!a.sessionIds))) {
+              const state = this.startingState(id, kept)
+              if (kept.refused) this.heardRefusal(id)
+              return [state]
+            }
+            const m = this.deps.registry.get(id)
+            return m ? [this.stateOf(m)] : []
+          })
       }
       case 'thread.events': {
         const a = ThreadEventsArgsSchema.parse(args)
@@ -555,18 +717,56 @@ export class CrossHostThreads {
         // that owns a thread of that batch here: no other host speaks for the master.
         const a = ThreadRulesArgsSchema.parse(args)
         const threads = (this.deps.registry.batchChildren?.(a.masterId) ?? []).filter((t) => this.ownerOf(t.id) === caller.environmentId)
-        if (threads.length && this.deps.registry.masterRules) this.deps.registry.masterRules.setMirror(a.masterId, a.rules)
-        line(`rules of ${a.masterId} for ${threads.length} thread${threads.length === 1 ? '' : 's'}`)
-        return { ok: true, threads: threads.length }
+        // A start of that batch this host keeps and is still placing counts as its thread: its first brief reads them.
+        const kept = Object.entries(this.startings()).filter(([id, e]) => !e.refused && e.args.masterId === a.masterId && !threads.some((t) => t.id === id) && this.ownerOf(id) === caller.environmentId)
+        const count = threads.length + kept.length
+        if (count && this.deps.registry.masterRules) this.deps.registry.masterRules.setMirror(a.masterId, a.rules, a.rulesAt)
+        line(`rules of ${a.masterId} for ${count} thread${count === 1 ? '' : 's'}`)
+        return { ok: true, threads: count }
+      }
+      case 'thread.askRule': {
+        // Who answers a question there for him is read here, from the rows as they stand now: a pin gone, a rule he
+        // changed, a master this host does not hold (null) all mean the question asks him.
+        const a = ThreadAskRuleArgsSchema.parse(args)
+        const rules = this.deps.registry.masterRules
+        const ruling = rules ? rules.askRuling({ id: caller.sessionId, parentId: a.parentId ?? null, masterId: a.masterId ?? null, isMaster: false }) : { ask: null }
+        // The master is on yet another host (or on the caller's, as when a far root sent a subagent back there): say
+        // which master, and which host owns the thread here it was reached through, for the asker to read or ask.
+        const further = 'far' in ruling && ruling.far.masterId && ruling.far.masterId !== a.masterId ? { masterId: ruling.far.masterId, ...(this.ownerOf(ruling.far.via) ? { host: this.ownerOf(ruling.far.via)! } : {}) } : null
+        const ask = 'ask' in ruling ? ruling.ask : null
+        line(`ask rule ${a.masterId ? `of ${a.masterId}` : `under ${a.parentId}`} → ${ask ?? (further ? `master ${further.masterId} elsewhere` : 'ask him')}`)
+        return { ask, ...(further ? { further } : {}) } satisfies ThreadAskRuleResult
+      }
+      case 'thread.join': {
+        // The caller's own thread, made there in the batch of a master this host holds (the board's add on that
+        // host): taken in as `batch.adopt` takes it (thread.adopt back on the caller), so the end waits for it, an edit
+        // reaches it and its landing counts here.
+        const a = ThreadJoinArgsSchema.parse(args)
+        if (a.sessionId !== caller.sessionId) throw new Error('a host asks to join only its own thread')
+        const master = this.deps.registry.get(a.masterId)
+        const engine = batches()
+        if (!engine || !master?.isMaster || master.parentId || master.archived) return { joined: false } satisfies ThreadJoinResult
+        const r = await engine.adoptAll(a.masterId, [encodeAgentId(ctx.from, a.sessionId)])
+        const joined = r.adopted.length > 0
+        line(joined ? `joined the batch of ${a.masterId}` : `not joined: ${r.refused[0]?.why ?? 'refused'}`)
+        return { joined, ...(joined ? {} : { why: r.refused[0]?.why ?? 'refused' }) } satisfies ThreadJoinResult
       }
       case 'thread.check': {
         const a = ThreadCheckArgsSchema.parse(args)
+        // A kept start still being placed answers as placement (its row may be made already); one refused, its reason.
+        const kept = this.startingOf(a.sessionId)
+        if (kept && this.ownerOf(a.sessionId) === caller.environmentId) {
+          if (kept.refused) throw new Error(kept.refused)
+          return { ...this.startingState(a.sessionId, kept), currentTurn: { toolCalls: [], lastText: '' }, pending: null, tasks: null }
+        }
         return this.check(this.own(caller, a.sessionId))
       }
       case 'thread.wait': {
         const a = ThreadWaitArgsSchema.parse(args)
-        this.own(caller, a.sessionId)
         const budget = Math.max(0, Math.min(a.deadlineMs, ctx.deadlineAt - Date.now() - 2_000))
+        // A kept start still being placed: the wait waits for its placement, then for the thread as any wait does.
+        if (this.startingOf(a.sessionId) && this.ownerOf(a.sessionId) === caller.environmentId) return this.waitPlaced(a.sessionId, budget)
+        this.own(caller, a.sessionId)
         return this.wait(a.sessionId, budget)
       }
       case 'thread.interrupt': {
@@ -595,7 +795,8 @@ export class CrossHostThreads {
           return { ok: true, kind: 'approval' }
         }
         if (!a.answers) throw new Error('this thread is waiting on a question: pass answers')
-        await this.deps.registry.answer(a.sessionId, a.requestId, a.answers)
+        if (!(await this.deps.registry.answer(a.sessionId, a.requestId, a.answers)))
+          throw new Error(`${a.requestId} is no longer open (its turn ended, or it was answered meanwhile); nothing was answered`)
         line(`answered ${a.requestId} on ${a.sessionId}`)
         return { ok: true, kind: 'question' }
       }
@@ -617,13 +818,52 @@ export class CrossHostThreads {
       }
       case 'thread.archive': {
         const a = ThreadArchiveArgsSchema.parse(args)
+        // An id this host has not made (a start that never arrived, or one still being placed): its owner took it out,
+        // and a tombstone keeps a start under it from making it (`underChildId`, `makeStarting`).
+        // One kept here whose brief is not stored yet is taken out the same way: its first send reads the tombstone.
+        if ((!this.deps.registry.get(a.sessionId) || this.startingOf(a.sessionId)) && (!this.ownerOf(a.sessionId) || this.ownerOf(a.sessionId) === caller.environmentId)) {
+          this.deps.store.setSetting(`${TOMB_PREFIX}${a.sessionId}`, caller.environmentId)
+          if (this.startingOf(a.sessionId)?.refused) this.saveStarting(a.sessionId, null)
+          line(`tombstone for ${a.sessionId}: taken out before it was made`)
+          return { ok: true }
+        }
         const meta = this.own(caller, a.sessionId)
         if (!this.deps.registry.setArchived) throw new Error('this host cannot archive threads over the link')
-        // The end's archive: one that started again since its owner read it (his message here) is his, and stays live.
-        if (a.atRest && ((meta.status !== 'idle' && meta.status !== 'done') || this.deps.landing?.(meta.id)))
-          throw new Error(`it is at work again on its host (${this.deps.landing?.(meta.id) ? 'landing' : meta.status}), so it was not archived`)
-        // setArchived stops a live thread's tree first, as the fleet's archive does.
-        await this.deps.registry.setArchived(meta.id, true)
+        // The end's archive: one that started again since its owner read it (his message here) is his, and stays live;
+        // one this host owes a resume (a usage limit) has work left, and an archive would drop it from the resumer.
+        // A root prototype at rest by its own done rule: settled cleanly, nothing left to pick (prototypeRest).
+        const proto = a.atRest && meta.threadType === 'prototype' && !meta.parentId
+        // A thread this host resumes by itself (a usage limit) is a wait, said first on every path, a prototype's too:
+        // its owner reads it as at work, and wakes nobody to fix a limit this host puts right.
+        if (a.atRest && this.deps.registry.resumesItself?.(meta.id))
+          throw new Error('it is at work again on its host (owed a resume after a usage limit), so it was not archived')
+        if (proto) {
+          const why = this.prototypeRest(meta)
+          if (why) throw new Error(`${why} on its host, so it was not archived`)
+        } else if (a.atRest && meta.failure && !this.deps.registry.resumesItself?.(meta.id))
+          // Failed after its owner's read (a follow-up that ended in an error): his to see, and to put right. One this
+          // host resumes by itself (a usage limit) is a wait, said as the owed resume below, so its owner wakes nobody.
+          throw new Error(`its last turn failed on its host (${meta.failure.summary}), so it was not archived`)
+        else if (a.atRest && ((meta.status !== 'idle' && meta.status !== 'done') || this.deps.landing?.(meta.id) || this.deps.registry.resumesItself?.(meta.id)))
+          throw new Error(
+            `it is at work again on its host (${this.deps.landing?.(meta.id) ? 'landing' : this.deps.registry.resumesItself?.(meta.id) ? 'owed a resume after a usage limit' : meta.status}), so it was not archived`
+          )
+        else if (a.atRest && this.firstTurnOwed(meta.id) && this.deps.registry.hasUserText(meta.id))
+          // At rest, its first turn ran and ended without completing (his Stop, or a restart under an approval wait):
+          // not done, as its owner judges a thread of its own, and an archive would shelve the work it never did.
+          throw new Error(
+            this.deps.registry.lastTurnStopped(meta.id) ? 'it was stopped before a turn completed on its host, so it was not archived' : 'its first turn did not complete on its host, so it was not archived'
+          )
+        // setArchived stops a live thread's tree first, as the fleet's archive does. The batch's archive is marked
+        // before it lands, so no archive of the batch's reads as one of his by hand; a failed one takes its mark back.
+        const mark = `${BATCH_ARCHIVED_PREFIX}${meta.id}`
+        this.deps.store.setSetting(mark, caller.environmentId)
+        try {
+          await this.deps.registry.setArchived(meta.id, true)
+        } catch (err) {
+          if (!this.deps.registry.get(meta.id)?.archived) this.deps.store.setSetting(mark, null)
+          throw err
+        }
         line(`archived ${a.sessionId}`)
         return { ok: true }
       }
@@ -648,7 +888,7 @@ export class CrossHostThreads {
                     : null
         if (why) throw new Error(why)
         if (!this.deps.registry.setBatchMembership) throw new Error('this host cannot adopt threads over the link')
-        if (a.rules) this.deps.registry.masterRules?.setMirror(a.masterId, a.rules)
+        if (a.rules) this.deps.registry.masterRules?.setMirror(a.masterId, a.rules, a.rulesAt)
         if (meta!.masterId !== a.masterId) this.deps.registry.setBatchMembership(a.sessionId, a.masterId)
         this.remember(caller, a.sessionId)
         this.lastStatus.set(a.sessionId, meta!.status)
@@ -721,7 +961,187 @@ export class CrossHostThreads {
     }
   }
 
-  private async start(caller: CrossHostCaller, args: ThreadStartArgs): Promise<ThreadStartResult> {
+  /** The start path a start takes: a code start, a code start across a link, or a Work start. */
+  private dispatchStart(caller: CrossHostCaller, start: ThreadStartArgs, id?: string): Promise<ThreadStartResult> {
+    const { link, work } = start
+    if (link?.kind === 'code') return this.startLinkedCode(caller, start, link, id)
+    return work?.kind === 'start' ? this.startWork(caller, start, work, id) : this.start(caller, start, id)
+  }
+
+  /**
+   * A batch's start under the id its caller chose (`childId`), on every start path: idempotent and answered at once.
+   * The child is kept durably (its id, its owner, its brief) the moment it arrives, before any slow placement, and the
+   * answer goes back: the thread itself, when it is made at once, else `starting`, the state the host lists it in while
+   * it is placed. The same id again answers the same child. An id its owner took out first (a tombstone) is refused.
+   * A refusal its first checks make at once is still the answer; one found later leaves no child, and its host's next
+   * read answers without it.
+   */
+  private async underChildId(caller: CrossHostCaller, start: ThreadStartArgs, run: (id?: string) => Promise<ThreadStartResult>): Promise<ThreadStartResult> {
+    const childId = start.childId
+    if (!childId) return run()
+    if (this.deps.store.getSetting(`${TOMB_PREFIX}${childId}`)) throw new Error(TOMB_WORDS)
+    const mine = (): void => {
+      if (this.ownerOf(childId) !== caller.environmentId) throw new Error(`thread id ${childId} is taken on this host`)
+    }
+    // The kept record answers first, while it stands (placement, until the brief is stored), even once its row is made.
+    const kept = this.startingOf(childId)
+    if (kept) {
+      mine()
+      // Refused in placement: the same start again hears why, as often as it comes, and is never placed again.
+      if (kept.refused) {
+        this.heardRefusal(childId)
+        throw new Error(kept.refused)
+      }
+      return { sessionId: childId, title: kept.args.title ?? '', cwd: kept.args.cwd, projectId: null, starting: true }
+    }
+    const had = this.deps.registry.get(childId)
+    if (had) {
+      mine()
+      return { sessionId: had.id, title: had.title, cwd: had.cwd, projectId: had.projectId ?? null, ...(sessionScopeOf(had) === 'work' ? { scope: 'work' as const } : {}) }
+    }
+    // Durable first: the child's id, its owner and its brief, before anything slow.
+    this.remember(caller, childId)
+    this.saveStarting(childId, { caller, args: start, at: Date.now() })
+    const made = this.makeStarting(childId, run)
+    // A refusal its first checks make at once is still the caller's answer; a placement that waits answers `starting`.
+    const now = await Promise.race([made.then((r) => ({ r }), (e: unknown) => ({ e })), new Promise<null>((resolve) => setTimeout(() => resolve(null), 0))])
+    if (now && 'e' in now) throw now.e
+    if (now && 'r' in now) return now.r
+    // The answer reads as the same start sent again would: placement while the kept record stands, else the thread
+    // (its brief stored already, its harness still booting).
+    const placed = this.startingOf(childId) ? null : this.deps.registry.get(childId)
+    if (placed) return { sessionId: placed.id, title: placed.title, cwd: placed.cwd, projectId: placed.projectId ?? null, ...(sessionScopeOf(placed) === 'work' ? { scope: 'work' as const } : {}) }
+    return { sessionId: childId, title: start.title ?? '', cwd: start.cwd, projectId: null, starting: true }
+  }
+
+  /** The kept start's placement and create, under its id: made, the kept entry goes; refused with no thread made, the
+   *  entry is kept with the reason, for good (`heardRefusal`); made under an id its owner took out
+   *  meanwhile, it is archived at once. */
+  private makeStarting(childId: string, run: (id?: string) => Promise<ThreadStartResult>): Promise<ThreadStartResult> {
+    const made = run(childId).then(
+      (r) => {
+        this.saveStarting(childId, null)
+        if (this.deps.store.getSetting(`${TOMB_PREFIX}${childId}`)) void this.deps.registry.setArchived?.(childId, true)
+        return r
+      },
+      (err: unknown) => {
+        const why = err instanceof Error ? err.message : String(err)
+        const kept = this.startingOf(childId)
+        if (this.deps.registry.get(childId) || !kept || this.deps.store.getSetting(`${TOMB_PREFIX}${childId}`)) this.saveStarting(childId, null)
+        else this.saveStarting(childId, { ...kept, refused: why })
+        this.log(`start ${childId} refused while it was placed: ${why}`)
+        throw err
+      }
+    )
+    made.catch(() => {})
+    return made
+  }
+
+  /** A refused start its owner has heard: listed no more, and still refused under its id, so a start sent again after
+   *  a lost reply never places it (its owner mark stays, so that start is told why). */
+  private heardRefusal(childId: string): void {
+    const kept = this.startingOf(childId)
+    if (kept && !kept.heard) this.saveStarting(childId, { ...kept, heard: true })
+  }
+
+  private startings(): Record<string, StartingEntry> {
+    try {
+      const v = JSON.parse(this.deps.store.getSetting(STARTING_KEY) ?? '{}') as unknown
+      return v && typeof v === 'object' ? (v as Record<string, StartingEntry>) : {}
+    } catch {
+      return {}
+    }
+  }
+
+  private startingOf(childId: string): StartingEntry | null {
+    return this.startings()[childId] ?? null
+  }
+
+  private saveStarting(childId: string, entry: StartingEntry | null): void {
+    const all = this.startings()
+    if (entry) all[childId] = entry
+    else delete all[childId]
+    this.deps.store.setSetting(STARTING_KEY, Object.keys(all).length ? JSON.stringify(all) : null)
+  }
+
+  /** The starts kept when this host last stopped, made now (index.ts calls it once the host is up). A kept start owns
+   *  its brief until the brief is stored (`keptBy`): one whose row was made and whose brief was not gets that brief,
+   *  once, under its id; one whose brief is stored is done; one never made is placed and made. */
+  resumeStarts(): void {
+    for (const [childId, entry] of Object.entries(this.startings())) {
+      const row = this.deps.registry.get(childId)
+      if (row && this.deps.registry.hasUserText(childId)) {
+        this.saveStarting(childId, null)
+        continue
+      }
+      // Taken out while it was kept: no brief goes, and a row made for it goes too. The kept entry stays until the row
+      // is gone, so a boot cut while the delete runs finds it again (as `dropUnbriefed` keeps its own).
+      if (this.deps.store.getSetting(`${TOMB_PREFIX}${childId}`)) {
+        if (!row) this.saveStarting(childId, null)
+        else
+          void this.deps.registry.delete?.(childId).then(
+            () => {
+              if (!this.deps.registry.get(childId)) this.saveStarting(childId, null)
+            },
+            () => {}
+          )
+        continue
+      }
+      if (entry.refused) continue
+      if (this.deps.registry.get(childId)) void this.makeStarting(childId, () => this.briefKept(childId, entry))
+      else void this.makeStarting(childId, (id) => this.dispatchStart(entry.caller, entry.args, id))
+    }
+  }
+
+  /** What a kept start's row is told: the receiver owns its brief until it is stored, and its entry goes in that step. */
+  private keptBy(id: string | undefined): { kept?: { stored: () => void; gate: () => void } } {
+    return id && this.startingOf(id) ? { kept: { stored: () => this.saveStarting(id, null), gate: () => this.unlessTakenOut(id) } } : {}
+  }
+
+  /** Read just before a kept start's brief is stored: an id its owner took out meanwhile gets no brief. */
+  private unlessTakenOut(id: string): void {
+    if (this.deps.store.getSetting(`${TOMB_PREFIX}${id}`)) throw new Error(TAKEN_OUT_WORDS)
+  }
+
+  /** A kept start whose row was made and whose brief never reached disk (this host stopped between them): the brief it
+   *  kept goes to that row once, as the start would have sent it. Not stored, the row goes, as `startWith` takes one. */
+  private async briefKept(childId: string, entry: StartingEntry): Promise<ThreadStartResult> {
+    const { link, work, firstMessage } = entry.args
+    const text = link?.kind === 'code' ? link.message : work?.kind === 'start' ? work.message : firstMessage
+    try {
+      await this.deps.registry.send(childId, text, { by: farBy(entry.caller), gate: () => this.unlessTakenOut(childId), owed: true, onStored: () => this.saveStarting(childId, null) })
+    } catch (err) {
+      if (this.deps.registry.get(childId) && !this.deps.registry.hasUserText(childId)) await this.deps.registry.delete?.(childId)
+      throw err
+    }
+    const m = this.deps.registry.get(childId)
+    if (!m) throw new Error(`the thread ${childId} is gone`)
+    this.lastStatus.set(childId, m.status)
+    return { sessionId: childId, title: m.title, cwd: m.cwd, projectId: m.projectId ?? null, ...(sessionScopeOf(m) === 'work' ? { scope: 'work' as const } : {}) }
+  }
+
+  /** How a kept start reads while it is placed: `starting`, its first turn still to come. */
+  private startingState(childId: string, entry: StartingEntry): CrossHostThreadState {
+    return {
+      sessionId: childId,
+      title: entry.args.title ?? '',
+      provider: entry.args.provider,
+      model: entry.args.model ?? '',
+      agentType: 'implementer',
+      threadType: entry.args.threadType ?? null,
+      status: 'starting',
+      cwd: entry.args.cwd,
+      idleForSeconds: 0,
+      parentSessionId: entry.caller.sessionId,
+      at: Date.now(),
+      kickoff: true,
+      placing: true,
+      protocol: CROSS_HOST_READS_PROTOCOL,
+      ...(entry.refused ? { refused: entry.refused } : {})
+    }
+  }
+
+  private async start(caller: CrossHostCaller, args: ThreadStartArgs, id?: string): Promise<ThreadStartResult> {
     // Admission first: a refused start creates no copy of the project here.
     this.admitted(caller)
     const placed = await this.place(args.cwd, args.workRoot, args.project)
@@ -733,6 +1153,7 @@ export class CrossHostThreads {
     // leaves no thread here, and the caller's tool hears why.
     const thread = await this.deps.registry.startWith(
       {
+        ...(id ? { id } : {}),
         provider: args.provider,
         model: args.model,
         reasoning: args.reasoning,
@@ -750,7 +1171,7 @@ export class CrossHostThreads {
         cwd: placed.cwd
       },
       args.firstMessage,
-      { by: farBy(caller) }
+      { by: farBy(caller), ...this.keptBy(id) }
     )
     this.remember(caller, thread.id)
     this.lastStatus.set(thread.id, thread.status)
@@ -818,7 +1239,7 @@ export class CrossHostThreads {
    * for the sector, or a refusal. Its message came inside `work`, so a host
    * that does not reach this line never started anything.
    */
-  private async startWork(caller: CrossHostCaller, args: ThreadStartArgs, work: Extract<ThreadWork, { kind: 'start' }>): Promise<ThreadStartResult> {
+  private async startWork(caller: CrossHostCaller, args: ThreadStartArgs, work: Extract<ThreadWork, { kind: 'start' }>, id?: string): Promise<ThreadStartResult> {
     if (!workEnabled(this.deps.store)) throw new Error(WORK_OFF)
     // A code thread of another host starts a Work thread here only in a job its workspace is linked to (docs/agents/workspace-links.md).
     const across = args.link?.kind === 'work' ? args.link : null
@@ -833,6 +1254,7 @@ export class CrossHostThreads {
     this.admitted(caller)
     const thread = await this.deps.registry.startWith(
       {
+        ...(id ? { id } : {}),
         scope: 'work',
         provider: args.provider,
         model: args.model,
@@ -847,7 +1269,7 @@ export class CrossHostThreads {
         ...(args.masterId ? { masterId: args.masterId } : {})
       },
       work.message,
-      { farWork: true, by: farBy(caller), ...(across ? { linkFrom: { host: across.from.host, workspaceId: across.from.workspaceId, by: 'thread' as const } } : {}) }
+      { farWork: true, by: farBy(caller), ...(across ? { linkFrom: { host: across.from.host, workspaceId: across.from.workspaceId, by: 'thread' as const } } : {}), ...this.keptBy(id) }
     )
     const created = this.deps.registry.get(thread.id) ?? thread
     // The row decides: a thread that is not a Work thread here is removed, never left running.
@@ -865,7 +1287,7 @@ export class CrossHostThreads {
    * in a code workspace of this host the job is linked to, by this host's copy of the links, at his New threads
    * access for that workspace, marked. Its message came inside `link`, so a host from before links refused it.
    */
-  private async startLinkedCode(caller: CrossHostCaller, args: ThreadStartArgs, link: Extract<ThreadLink, { kind: 'code' }>): Promise<ThreadStartResult> {
+  private async startLinkedCode(caller: CrossHostCaller, args: ThreadStartArgs, link: Extract<ThreadLink, { kind: 'code' }>, id?: string): Promise<ThreadStartResult> {
     const facts = { ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }
     const code = (this.deps.registry.listWorkspaces?.() ?? []).find((w) => w.id === link.workspaceId)
     if (!code || workspaceKindOf(code) === 'work') throw new Error(`this host has no code workspace ${link.workspaceId}`)
@@ -882,6 +1304,7 @@ export class CrossHostThreads {
     this.admitted(caller)
     const thread = await this.deps.registry.startWith(
       {
+        ...(id ? { id } : {}),
         provider: args.provider,
         model: args.model,
         reasoning: args.reasoning,
@@ -892,12 +1315,12 @@ export class CrossHostThreads {
         startedBy: caller.sessionId,
         ...(project ? { projectId: project.id } : { workspaceId: code.id }),
         // The batch follows the starter (docs/master-threads.md): a Work master's code thread sits in its batch, on whichever
-        // host it runs. The id is the job host's own: one that names a thread of this host is dropped, so no other host
-        // files a marked thread under a master of his here.
+        // host it runs. The id is the job host's own: one that names a thread of this host otherwise is dropped, so no
+        // other host files a marked thread under a master of his here.
         ...(args.masterId && !this.deps.registry.get(args.masterId) ? { masterId: args.masterId } : {})
       },
       link.message,
-      { by: farBy(caller), linkFrom: { host: link.from.host, workspaceId: link.from.workspaceId, by: 'thread' } }
+      { by: farBy(caller), linkFrom: { host: link.from.host, workspaceId: link.from.workspaceId, by: 'thread' }, ...this.keptBy(id) }
     )
     this.remember(caller, thread.id)
     this.lastStatus.set(thread.id, thread.status)
@@ -906,6 +1329,21 @@ export class CrossHostThreads {
   }
 
   /** One pull of a job host's link rows, through Work's links ask (`changed`); null while Work has not registered it. */
+  /** The job host's link rows pulled here now, within LINK_PULL_WAIT_MS: true once that host answered. */
+  private async askedLinks(host: string): Promise<boolean> {
+    const pull = this.linkPull()
+    if (!pull) return false
+    let timer: NodeJS.Timeout | undefined
+    const late = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), LINK_PULL_WAIT_MS)
+    })
+    try {
+      return await Promise.race([pull(host).then((unreached) => !(unreached ?? []).some((u) => u.host === host), () => false), late])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   private linkPull(): ((host: string) => Promise<readonly { host: string }[] | null>) | null {
     const asks = this.linkAsks
     return asks ? async (host) => ((await asks(host, { kind: 'link', op: 'changed' })) as readonly { host: string }[] | null) : null
@@ -1013,7 +1451,9 @@ export class CrossHostThreads {
 
   private stateOf(m: SessionMeta): CrossHostThreadState {
     const landed = this.landedOf(m.id)
+    const prototype = m.threadType === 'prototype' && !m.parentId ? this.prototypeOf(m) : null
     return {
+      ...(prototype ? { prototype } : {}),
       sessionId: m.id,
       title: m.title,
       provider: m.provider,
@@ -1026,7 +1466,27 @@ export class CrossHostThreads {
       parentSessionId: m.parentId,
       at: Date.now(),
       ...(this.deps.landing?.(m.id) ? { landing: true as const } : {}),
-      ...(landed ? { landed } : {})
+      // Stopped on a limit or a cut turn this host resumes by itself: its owner's batch counts it as not done, and
+      // does not ask the master to fix what this host will bring back.
+      ...(this.deps.registry.resumesItself?.(m.id) ? { resumes: true as const } : {}),
+      ...(m.failure ? { failed: true as const } : {}),
+      // Archived here by its owner's call: an owner whose archive reply was lost takes the prototype off its board
+      // from this read. One he archived by hand is not said, so its batch keeps it for when he restores it.
+      ...(m.archived && this.deps.store.getSetting(`${BATCH_ARCHIVED_PREFIX}${m.id}`) ? { archivedByBatch: true as const } : {}),
+      // Its last turn ended on his Stop and none has completed: its owner judges it as one of its own stopped so
+      // (batch.ts blockOf, `interrupted`). Stopped after a completed turn, it is done there, and so here.
+      ...(this.deps.registry.lastTurnStopped(m.id) && !this.deps.registry.hasCompletedTurn(m.id) ? { stopped: true as const } : {}),
+      // Two facts, never one bit for both. No turn completed (`kickoff`): what every owner since that field holds the
+      // end on. And, with it, whether the brief arrived (`briefIn`, the evidence the owner's own rule reads): a first
+      // turn that ran and ended without completing is judged as one of the owner's own, a brief on its way is a wait.
+      ...(this.firstTurnOwed(m.id) ? { kickoff: true as const, ...(this.deps.registry.hasUserText(m.id) ? { briefIn: true as const } : {}) } : {}),
+      // A planner in its handoff: its plan complete and its build not yet its owner's (none made yet, or one this host
+      // still owes its owner word of): not done there, as a planner of the owner's own with a complete plan and no build.
+      ...(this.inHandoff(m) ? { handoff: true as const } : {}),
+      // The stop it is on now: a give-up about another stop is over by the time its owner reads this.
+      ...(this.deps.registry.limitStopId ? { stop: this.deps.registry.limitStopId(m.id) } : {}),
+      ...(landed ? { landed } : {}),
+      protocol: CROSS_HOST_READS_PROTOCOL
     }
   }
 
@@ -1035,8 +1495,10 @@ export class CrossHostThreads {
    * read of it carries (`stateOf`), so an owner whose `landed` report was lost on the way counts it from a read.
    */
   keepLanded(session: SessionMeta, landed: CrossHostLanded): void {
-    if (!this.remoteBatchOwner(session)) return
-    this.deps.store.setSetting(`${LANDED_PREFIX}${session.id}`, JSON.stringify({ sha: landed.sha, branch: landed.branch, target: landed.target, subjects: landed.subjects }))
+    if (!this.batchOwnerOf(session)) return
+    // Where it landed is kept with the receipt, read now: the report and a read of it after a lost report agree.
+    const repo = this.withRepo({ sessionId: session.id }).repo
+    this.deps.store.setSetting(`${LANDED_PREFIX}${session.id}`, JSON.stringify({ sha: landed.sha, branch: landed.branch, target: landed.target, subjects: landed.subjects, at: Date.now(), ...(repo ? { repo } : {}) }))
   }
 
   private landedOf(sessionId: string): CrossHostLanded | null {
@@ -1047,6 +1509,164 @@ export class CrossHostThreads {
       return null
     }
   }
+
+  /** A root prototype's looks, for its owner's batch: its state by this host's rule, and the builds his picks started here. */
+  private prototypeOf(m: SessionMeta): FarPrototype | null {
+    const doc = this.deps.looks?.(m.id)
+    if (!doc) return null
+    const owner = this.ownerOf(m.id)
+    const builds = doc.picks
+      .map((pick) => this.deps.registry.get(pick.threadId))
+      .filter((b): b is SessionMeta => !!b && !b.archived && !!owner && this.ownerOf(b.id) === owner)
+      .map((b) => this.stateOf(b))
+    return { pinned: doc.looks.length, atWork: looksAtWork(m, doc.looks.length, doc.previews), showing: showingCount(m, doc), archivable: this.prototypeRest(m) === null, builds }
+  }
+
+  /**
+   * Why a root prototype here is not one Archive done may take, by this host's rule (batch.ts `archivable` for a
+   * local one), or null: settled cleanly (idle, done, or watching only its preview), no failure, nothing of his left
+   * to pick, no landing or resume owed. Where this host holds no looks it cannot say, and the prototype stays.
+   */
+  private prototypeRest(m: SessionMeta): string | null {
+    const doc = this.deps.looks?.(m.id)
+    if (!doc) return 'its looks cannot be read'
+    if (m.status !== 'idle' && m.status !== 'done' && m.status !== 'watching') return `it is ${m.status}`
+    if (m.failure) return 'its last turn failed'
+    if (looksAtWork(m, doc.looks.length, doc.previews)) return 'it is at work'
+    if (showingCount(m, doc) > 0) return 'it is showing him looks to pick from'
+    if (this.deps.landing?.(m.id)) return 'it is landing'
+    if (this.deps.registry.resumesItself?.(m.id)) return 'it is owed a resume after a usage limit'
+    // His Stop ended it before a turn completed: done for its batch, and left where it is, work he may pick up.
+    if (this.deps.registry.lastTurnStopped(m.id) && this.firstTurnOwed(m.id)) return 'it was stopped before a turn completed'
+    return null
+  }
+
+  /** A planner in its handoff (`CrossHostThreadState.handoff`): its plan complete and its build not yet its owner's.
+   *  It ends only when the build is that owner's and the owner has answered for it (no word still owed), or when the
+   *  build is gone or archived (the handoff ended with none, as for a planner there with no build). An implementation
+   *  id alone ends nothing: it says nothing of which host holds the build. */
+  private inHandoff(m: SessionMeta): boolean {
+    if (m.threadType !== 'planning' || !m.planCompletedAt) return false
+    if (!m.implementationId) return true
+    const build = this.deps.registry.get(m.implementationId)
+    if (!build || build.archived) return false
+    return this.ownerOf(build.id) !== this.ownerOf(m.id) || this.childrenOwed().some((c) => c.sessionId === build.id)
+  }
+
+  /** It has completed no turn yet (`CrossHostThreadState.kickoff`). */
+  private firstTurnOwed(sessionId: string): boolean {
+    return !this.deps.registry.hasCompletedTurn(sessionId)
+  }
+
+  /**
+   * A thread one of this host's threads started for a far owner's thread (a prototype's build, on his pick) is the
+   * owner's as its starter is: its list, settles and landing go there, and its master's host counts it in the batch.
+   */
+  /**
+   * A root thread made here for a master on another host (sessions.ts `create`, whatever started it): handed the owner
+   * of the first of its starters that this host holds for that same master, before its first send (`carryOwner`, then
+   * `crossHost.child`). One with an owner already (a start the master's host asked for) is that owner's.
+   */
+  joinFarMaster(thread: SessionMeta, starters: readonly string[]): void {
+    if (this.ownerOf(thread.id)) return
+    const from = starters.find((id) => !!this.ownerOf(id) && this.deps.registry.get(id)?.masterId === thread.masterId)
+    if (from) this.carryOwner(from, thread.id)
+  }
+
+  carryOwner(fromId: string, toId: string): void {
+    const owner = this.ownerOf(fromId)
+    if (!owner || this.ownerOf(toId)) return
+    const meta = this.deps.registry.get(toId)
+    if (meta) this.lastStatus.set(toId, meta.status)
+    // Its owner hears of it now, not at a read that a finished batch may never make: kept until the owner answers.
+    // The debt is written before the owner mark: a host that stops between the two leaves a build with no owner,
+    // which the next boot's recovery of its first message hands its owner again (looks.ts adoptBuild), debt and all;
+    // never an owner with no word owed.
+    const masterId = meta?.masterId ?? this.deps.registry.get(fromId)?.masterId
+    if (masterId) this.saveChildren([...this.childrenOwed().filter((c) => c.sessionId !== toId), { owner, starterId: fromId, sessionId: toId, masterId }])
+    this.deps.store.setSetting(`${OWNER_PREFIX}${toId}`, owner)
+    if (masterId) void this.tellChildren()
+  }
+
+  /** The children this host owes their owner word of (crossHost.child), kept across a restart. */
+  private childrenOwed(): OwedChild[] {
+    try {
+      const v = JSON.parse(this.deps.store.getSetting(CHILDREN_OWED) ?? '[]') as unknown
+      return Array.isArray(v) ? (v as OwedChild[]).filter((c) => c && typeof c.sessionId === 'string' && typeof c.owner === 'string') : []
+    } catch {
+      return []
+    }
+  }
+
+  private saveChildren(list: OwedChild[]): void {
+    this.deps.store.setSetting(CHILDREN_OWED, list.length ? JSON.stringify(list.slice(-200)) : null)
+  }
+
+  /**
+   * Tell each owner of the children it is owed (crossHost.child): one answer (known or not) settles one; a link down
+   * or an older owner leaves it for the next try, by itself after UNSAID_RETRY_MS and at the next boot. One run at a
+   * time; a second ask joins it. Exposed for tests.
+   */
+  tellChildren(): Promise<void> {
+    this.telling ??= (async (): Promise<boolean> => {
+      let left = false
+      for (const c of this.childrenOwed()) {
+        const meta = this.deps.registry.get(c.sessionId)
+        const done = (): void => this.saveChildren(this.childrenOwed().filter((x) => x.sessionId !== c.sessionId))
+        if (!meta) {
+          done()
+          continue
+        }
+        try {
+          const answer = await this.reportTo<{ known?: boolean }>(c.owner, 'crossHost.child', {
+            from: this.deps.environmentId,
+            starterId: c.starterId,
+            masterId: c.masterId,
+            sessionId: meta.id,
+            title: meta.title.slice(0, 300),
+            status: meta.status,
+            cwd: meta.cwd,
+            provider: meta.provider,
+            model: meta.model,
+            agentType: meta.agentType,
+            threadType: meta.threadType ?? null
+          })
+          // Its owner holds no batch it could join (the batch is gone): the build is this host's own, as any thread
+          // started here is, and its reports and landing stay here. Its membership goes with the owner mark: a
+          // master that runs no batch would hold its landing for an end that never comes.
+          // Membership first, then the owner mark, then the debt: a host that stops between any two keeps the debt,
+          // and the retry's same answer finishes what is left (a build that already left its batch leaves again as nothing).
+          if (answer?.known === false) {
+            if (meta.masterId === c.masterId) this.deps.registry.leaveBatch?.(meta.id, c.masterId)
+            if (this.ownerOf(meta.id) === c.owner) this.deps.store.setSetting(`${OWNER_PREFIX}${meta.id}`, null)
+          }
+          done()
+        } catch (err) {
+          left = true
+          this.log(`${c.owner}: the build ${c.sessionId} not told yet (${err instanceof Error ? err.message : String(err)})`)
+        }
+      }
+      if (left && !this.childAgain && !this.closed) {
+        this.childAgain = setTimeout(() => {
+          this.childAgain = null
+          void this.tellChildren()
+        }, UNSAID_RETRY_MS)
+        this.childAgain.unref?.()
+      }
+      // A debt written while this pass was out (a second pick in the same visit) joined it and was not on its list:
+      // with nothing failed there is no retry coming, so it gets a pass of its own.
+      return !left && !this.closed && this.childrenOwed().length > 0
+    })()
+      .catch(() => false)
+      .then((more): Promise<void> | void => {
+        this.telling = null
+        return more ? this.tellChildren() : undefined
+      })
+    return this.telling
+  }
+  private telling: Promise<void> | null = null
+  private closed = false
+  private childAgain: NodeJS.Timeout | null = null
 
   private check(meta: SessionMeta): ThreadCheckResult {
     const rows = this.deps.registry.eventsAfter(meta.id, 0)
@@ -1072,8 +1692,23 @@ export class CrossHostThreads {
       settled,
       reply: turnText(turn).slice(-CROSS_HOST_REPLY_MAX),
       pending: meta.status === 'waiting' ? pendingShape(turn) : null,
-      title: meta.title
+      title: meta.title,
+      at: Date.now()
     }
+  }
+
+  /** A wait on a kept start: until its brief is stored (the thread's own wait takes the rest), or the budget ends, when
+   *  it answers placement. A refusal in placement is its answer. */
+  private async waitPlaced(sessionId: string, budgetMs: number): Promise<ThreadWaitResult> {
+    const until = Date.now() + budgetMs
+    let kept = this.startingOf(sessionId)
+    while (kept && !kept.refused && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, Math.min(PLACED_POLL_MS, Math.max(0, until - Date.now()))))
+      kept = this.startingOf(sessionId)
+    }
+    if (kept?.refused) throw new Error(kept.refused)
+    if (kept) return { sessionId, status: 'starting', settled: false, reply: '', pending: null, title: kept.args.title ?? '', at: Date.now(), placing: true }
+    return this.wait(sessionId, Math.max(0, until - Date.now()))
   }
 
   private async wait(sessionId: string, budgetMs: number): Promise<ThreadWaitResult> {
@@ -1089,6 +1724,8 @@ export class CrossHostThreads {
   // ── a settle reported back to the box ──────────────────────────────
 
   private onMeta(meta: SessionMeta): void {
+    // Restored (by him, or by anything): the batch's archive is over, and a later one by hand is his alone.
+    if (!meta.archived && this.deps.store.getSetting(`${BATCH_ARCHIVED_PREFIX}${meta.id}`)) this.deps.store.setSetting(`${BATCH_ARCHIVED_PREFIX}${meta.id}`, null)
     const owner = this.ownerOf(meta.id)
     if (!owner) return
     const before = this.lastStatus.get(meta.id)
@@ -1102,6 +1739,11 @@ export class CrossHostThreads {
       if (!latest || unsettled(latest.status)) return
       // Stopped on a usage limit or a cut turn this host resumes by itself: nothing for the owner to do, so no wake (limitResume.ts).
       if (this.deps.registry.resumesItself?.(meta.id)) return
+      // Given up as it stopped: its give-up report is this settle, with what stopped it (tellGaveUp), owed or already
+      // taken; a plain settle for the same stop would take its place at the parent.
+      if (this.deps.store.getSetting(`${GAVE_UP_PREFIX}${meta.id}`)) return
+      const told = this.deps.store.getSetting(`${GAVE_UP_TOLD_PREFIX}${meta.id}`)
+      if (told && told === this.deps.registry.limitStopId?.(meta.id)) return
       void this.reportSettle(owner, latest)
     }, SETTLE_DEBOUNCE_MS)
     timer.unref()
@@ -1116,14 +1758,35 @@ export class CrossHostThreads {
     if (!fact?.text) return
     const meta = this.deps.registry.get(row.sessionId)
     if (!meta || meta.parentId) return
-    const owner = this.remoteBatchOwner(meta)
+    const owner = this.batchOwnerOf(meta)
     if (!owner || !meta.masterId) return
     const held = this.unsaid.get(owner) ?? []
-    held.push({ from: this.deps.environmentId, sessionId: meta.id, masterId: meta.masterId, title: meta.title.slice(0, 300), kind: fact.kind as CrossHostStatus['kind'], text: fact.text.slice(0, 600), at: row.ts })
+    held.push({ from: this.deps.environmentId, sessionId: meta.id, masterId: meta.masterId, title: meta.title.slice(0, 300), kind: fact.kind as CrossHostStatus['kind'], text: fact.text.slice(0, 600), at: row.ts, seq: row.seq })
     // A link down all night keeps the newest lines: the oldest give way. The one list is kept, since a send in flight reads its head.
     if (held.length > UNSAID_MAX) held.splice(0, held.length - UNSAID_MAX)
     this.unsaid.set(owner, held)
+    this.saveSaid()
     void this.flushSaid(owner)
+  }
+
+  /** The lines a restart found not yet told, back on their lists; answers the owners they are for. */
+  private loadSaid(): string[] {
+    let kept: Record<string, CrossHostStatus[]> = {}
+    try {
+      const raw = this.deps.store.getSetting(UNSAID_KEY)
+      const parsed = raw ? (JSON.parse(raw) as unknown) : null
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) kept = parsed as Record<string, CrossHostStatus[]>
+    } catch {
+      // A row that does not parse holds nothing.
+    }
+    for (const [owner, lines] of Object.entries(kept)) if (Array.isArray(lines) && lines.length) this.unsaid.set(owner, lines.slice(-UNSAID_MAX))
+    return [...this.unsaid.keys()]
+  }
+
+  /** What is not yet told, on disk as it stands. */
+  private saveSaid(): void {
+    const kept = Object.fromEntries([...this.unsaid].filter(([, lines]) => lines.length))
+    this.deps.store.setSetting(UNSAID_KEY, Object.keys(kept).length ? JSON.stringify(kept) : null)
   }
 
   /** Send what is held for an owner, oldest first; what does not go through stays for the next try (the next line,
@@ -1133,29 +1796,35 @@ export class CrossHostThreads {
     if (out) return out
     if (!this.unsaid.get(owner)?.length) return Promise.resolve()
     const run = (async () => {
+      // Threads the owner has not finished taking into its batch: their lines wait, in order, and the others go on.
+      const joining = new Set<string>()
       try {
-        for (let held = this.unsaid.get(owner); held?.length; held = this.unsaid.get(owner)) {
-          const line = held[0]
-          await this.reportTo(owner, 'crossHost.status', line)
-          // Gone only once it went through; the cap may have dropped it meanwhile.
-          if (held[0] === line) held.shift()
+        for (;;) {
+          const held = this.unsaid.get(owner) ?? []
+          const line = held.find((l) => !joining.has(l.sessionId))
+          if (!line) break
+          const answer = await this.reportTo<{ later?: boolean } | null>(owner, 'crossHost.status', line)
+          if (answer?.later && Date.now() - line.at < UNSAID_JOIN_WAIT_MS) {
+            joining.add(line.sessionId)
+            continue
+          }
+          // Gone only once it went through (or was waited for a day); the cap may have dropped it meanwhile.
+          const i = held.indexOf(line)
+          if (i >= 0) held.splice(i, 1)
+          this.saveSaid()
         }
-        this.unsaid.delete(owner)
-        // Nothing left to try again.
-        clearTimeout(this.sayAgain.get(owner))
-        this.sayAgain.delete(owner)
+        if (!this.unsaid.get(owner)?.length) {
+          this.unsaid.delete(owner)
+          this.saveSaid()
+          // Nothing left to try again.
+          clearTimeout(this.sayAgain.get(owner))
+          this.sayAgain.delete(owner)
+        } else this.sayLater(owner)
       } catch (err) {
         // An older host has no crossHost.status, or the link is down: the lines wait, and are tried again by
         // themselves, so a link that comes back with no new line or settle still carries them.
         this.log(`${owner}: a thread's status not told (${err instanceof Error ? err.message : String(err)})`)
-        if (!this.sayAgain.has(owner)) {
-          const timer = setTimeout(() => {
-            this.sayAgain.delete(owner)
-            void this.flushSaid(owner)
-          }, UNSAID_RETRY_MS)
-          timer.unref()
-          this.sayAgain.set(owner, timer)
-        }
+        this.sayLater(owner)
       }
       // Forgotten only once it has settled, a step after it is kept: a send that ends at once is never left behind as the one in flight.
     })().finally(() => this.saying.delete(owner))
@@ -1164,16 +1833,39 @@ export class CrossHostThreads {
   }
   private readonly saying = new Map<string, Promise<void>>()
   private readonly sayAgain = new Map<string, NodeJS.Timeout>()
+  /** What is held for an owner is tried again by itself in UNSAID_RETRY_MS. */
+  private sayLater(owner: string): void {
+    if (this.sayAgain.has(owner)) return
+    const timer = setTimeout(() => {
+      this.sayAgain.delete(owner)
+      void this.flushSaid(owner)
+    }, UNSAID_RETRY_MS)
+    timer.unref()
+    this.sayAgain.set(owner, timer)
+  }
 
   /** One report to the owner of a thread here, whichever way its socket runs. */
-  private reportTo<T>(owner: string, method: 'crossHost.settled' | 'crossHost.landing' | 'crossHost.status', params: unknown): Promise<T> {
+  private reportTo<T>(owner: string, method: 'crossHost.settled' | 'crossHost.landing' | 'crossHost.status' | 'crossHost.child', params: unknown): Promise<T> {
+    // A landing says where it actually lands: the repository its thread's checkout reads here (batch.ts otherDestination).
+    if (method === 'crossHost.landing') params = this.withRepo(params as { sessionId?: string })
     if (this.deps.links) return this.deps.links.call<T>(owner, method, params, CROSS_HOST_CALL_MS)
     const request = this.deps.link(owner)
     if (!request) return Promise.reject(new Error(`${owner} is not linked`))
     return request(method, params, { timeoutMs: CROSS_HOST_CALL_MS }) as Promise<T>
   }
 
-  private async reportSettle(owner: string, meta: SessionMeta): Promise<void> {
+  private withRepo<P extends { sessionId?: string }>(params: P): P & { repo?: string } {
+    const meta = params.sessionId ? this.deps.registry.get(params.sessionId) : null
+    const project = meta?.projectId ? this.deps.registry.listProjects().find((p) => p.id === meta.projectId) : null
+    // A thread at a workspace's own folder has no project: its workspace still names the repository it lands in.
+    const workspaceId = project?.workspaceId ?? meta?.workspaceId
+    const repo = workspaceId ? this.deps.registry.listWorkspaces?.().find((w) => w.id === workspaceId)?.githubRepo : null
+    return repo ? { ...params, repo } : params
+  }
+
+  /** Answers whether the owner took it: `told`, `never` when it never can (an older host without the method, a host
+   *  no longer linked), else `later`. */
+  private async reportSettle(owner: string, meta: SessionMeta, gaveUp?: CrossHostSettled['gaveUp']): Promise<'told' | 'never' | 'later'> {
     // When the state it reports was read: the owner drops it if it holds a newer read.
     const at = Date.now()
     const report = this.report(meta, true)
@@ -1189,23 +1881,31 @@ export class CrossHostThreads {
         parentSessionId: meta.parentId ?? meta.startedBy ?? null,
         title: meta.title,
         status: meta.status,
-        reply: statusOnly ? '' : report.reply.slice(-600),
+        // A prototype names the looks it shows, as a local one's settle does: the master has them without opening it.
+        reply: statusOnly ? '' : `${report.reply.slice(-600)}${this.deps.settleLines?.(meta) ?? ''}`.slice(0, SETTLE_REPLY_MAX),
         pending: statusOnly && report.pending ? { kind: report.pending.kind, requestId: report.pending.requestId } : report.pending,
         completedTurn: completedTurn(this.deps.registry, meta),
-        at
+        at,
+        // The status rule covers the give-up too: what stopped a linked Work thread (its login, its limit) is its words.
+        ...(gaveUp ? { gaveUp: statusOnly ? { ...gaveUp, failure: '' } : gaveUp } : {})
       })
+      return 'told'
     } catch (err) {
       // An older host has no crossHost.settled, or the link is down; a wait still sees the state.
-      this.log(`${owner}: settle of ${meta.id} not reported (${err instanceof Error ? err.message : String(err)})`)
+      const words = err instanceof Error ? err.message : String(err)
+      this.log(`${owner}: settle of ${meta.id} not reported (${words})`)
+      return NEVER_TAKEN.test(words) ? 'never' : 'later'
     }
   }
 
   // ── a batch thread here landing (merge_branch on this host) ────────
 
-  /** True when a thread here belongs to another host's batch: its owner decides its landing. */
-  private remoteBatchOwner(session: SessionMeta): string | null {
-    const owner = this.ownerOf(session.id)
-    return owner && session.masterId ? owner : null
+  /** The host whose batch a thread here is, when not this host's: its owner decides its hold, hears its receipt and
+   *  its timeline. One fact: a thread whose master lives here is this host's own batch child, whoever started it; its
+   *  starter keeps only its replies and its reach (the owner mark). */
+  batchOwnerOf(session: SessionMeta): string | null {
+    if (!session.masterId || this.deps.registry.get(session.masterId)) return null
+    return this.ownerOf(session.id)
   }
 
   /**
@@ -1223,8 +1923,29 @@ export class CrossHostThreads {
    * the same hold of the same commit there, and its answer says what the
    * owner holds now, where a guess would refuse a commit its end merges.
    */
+  /** What an owner host said it knows, as of its last call (0: an older owner, or none heard). */
+  private ownerProtocol(owner: string): number {
+    try {
+      const v = JSON.parse(this.deps.store.getSetting(OWNER_PROTOCOLS) ?? '{}') as Record<string, unknown>
+      return typeof v[owner] === 'number' ? (v[owner] as number) : 0
+    } catch {
+      return 0
+    }
+  }
+
+  private heardOwner(owner: string, protocol: number): void {
+    if (this.ownerProtocol(owner) === protocol) return
+    let all: Record<string, number> = {}
+    try {
+      all = JSON.parse(this.deps.store.getSetting(OWNER_PROTOCOLS) ?? '{}') as Record<string, number>
+    } catch {
+      all = {}
+    }
+    this.deps.store.setSetting(OWNER_PROTOCOLS, JSON.stringify({ ...all, [owner]: protocol }))
+  }
+
   async landingHold(session: SessionMeta, landing: { cwd: string; branch: string; target: string; subjects: string[]; head?: string }, signal?: AbortSignal): Promise<string | null> {
-    const owner = this.remoteBatchOwner(session)
+    const owner = this.batchOwnerOf(session)
     if (!owner) return null
     // A branch that IS the project branch has nothing to hold: pushing it to origin for the owner to merge later would
     // be the landing itself, done before the batch's word and whatever `push` says. It lands by its own push, and the owner hears it landed.
@@ -1243,6 +1964,83 @@ export class CrossHostThreads {
       ...(landing.head ? { sha: landing.head } : {})
     }
     const ownerName = this.deps.environments().find((e) => e.id === owner)?.name ?? owner
+    const held = `HELD: the batch lands all at once; the master (on ${ownerName}) will merge ${landing.branch} from origin when every thread is done.`
+    // An owner older than the provisional hold gets the hold it knows, `ask`, taken at once, and never a `hold` or a
+    // `confirm` (it would refuse both, and a retried confirm must never read as a fresh ask there). Its real answer
+    // to a Stop is what the thread is told.
+    if (this.ownerProtocol(owner) < CROSS_HOST_OWNER_PROTOCOL) return this.legacyHold(owner, ownerName, params, held, landing, signal)
+    // This landing's own id, on every word of it: the owner's hold of it is provisional (nothing its end merges) until
+    // the confirm below, so a hold whose answer was lost, and then his Stop, leaves the owner nothing to merge.
+    const holdId = randomUUID()
+    const hold: CrossHostLanding = { ...params, phase: 'hold', holdId }
+    const withdrawWord: CrossHostLanding = { ...hold, withdraw: true }
+    // On disk before the owner hears of it, and kept until the owner answers the handshake's last word: a host that
+    // exits mid-handshake (before the ask's answer, or with the confirm in flight) sends at its next start what it
+    // owes, a withdrawal until the hold is taken here, the confirm after. This process sends it itself meanwhile.
+    this.handshaking.add(holdId)
+    this.oweLanding(owner, withdrawWord)
+    try {
+      const ask = (): Promise<CrossHostLandingResult> => this.reportTo<CrossHostLandingResult>(owner, 'crossHost.landing', signal?.aborted ? withdrawWord : hold)
+      /** Nothing is held here: the owner is told to let go of any hold of this id, now or once the link is back. */
+      const withdraw = async (): Promise<void> => {
+        await this.reportTo(owner, 'crossHost.landing', withdrawWord).then(
+          () => this.paidLanding(holdId),
+          () => undefined
+        )
+      }
+      let verdict: CrossHostLandingResult
+      try {
+        verdict = await ask()
+      } catch {
+        try {
+          verdict = await ask()
+        } catch (err) {
+          await withdraw()
+          throw new Error(
+            `the master's host (${ownerName}) could not be asked about this landing: ${err instanceof Error ? err.message : String(err)}. Nothing is held: a hold it may have recorded before its answer was lost is let go of once it answers. Call ${MERGE_BRANCH_TOOL_NAME} again once it is back.`
+          )
+        }
+      }
+      if (!verdict.hold) {
+        // The owner answered and holds nothing of it: nothing is owed.
+        this.paidLanding(holdId)
+        return null
+      }
+      // His Stop came while the owner was asked, and it holds the branch: it lets go of it (now, or once it answers).
+      if (signal?.aborted) {
+        await withdraw()
+        return null
+      }
+      // The hold is taken here: what is owed is now the confirm, on disk before it goes. One that does not go through
+      // is sent once the link is back; until then the owner's end waits for it.
+      const confirm: CrossHostLanding = { ...params, phase: 'confirm', holdId }
+      this.oweLanding(owner, confirm)
+      let confirmed: CrossHostLandingResult | null = null
+      try {
+        confirmed = await this.reportTo<CrossHostLandingResult>(owner, 'crossHost.landing', confirm)
+      } catch {
+        confirmed = null
+      }
+      if (confirmed) this.paidLanding(holdId)
+      // The owner answered and no longer holds it (its thread left the batch, a newer landing took its place): it is
+      // not HELD, and nothing was merged here either.
+      if (confirmed && !confirmed.hold)
+        throw new Error(`the master's host (${ownerName}) no longer holds ${landing.branch} for this landing, so it was not held and nothing was merged. Call ${MERGE_BRANCH_TOOL_NAME} again to land it.`)
+      this.log(`${owner}: ${landing.branch} of ${session.id} held for the batch's end (pushed to origin)`)
+      return `${held} Your work is recorded; you are done with it.`
+    } finally {
+      this.handshaking.delete(holdId)
+      // A word the handshake could not get answered is the retry's now.
+      if (this.owedLandingList().some((o) => o.word.holdId === holdId)) {
+        this.log(`${owner}: this landing's ${this.owedLandingList().find((o) => o.word.holdId === holdId)!.word.withdraw ? 'withdrawal' : 'confirm'} is owed (${holdId}); sent once it answers`)
+        this.owedAgain()
+      }
+    }
+  }
+
+  /** The hold as an owner older than `hold` knows it: one `ask`, asked again once if its answer is lost, and a Stop
+   *  told with that owner's own answer to the withdrawal (it may keep the hold). No confirm is ever sent it. */
+  private async legacyHold(owner: string, ownerName: string, params: CrossHostLanding, held: string, landing: { branch: string; head?: string }, signal?: AbortSignal): Promise<string | null> {
     const ask = (): Promise<CrossHostLandingResult> => this.reportTo<CrossHostLandingResult>(owner, 'crossHost.landing', { ...params, ...(signal?.aborted ? { withdraw: true } : {}) })
     let verdict: CrossHostLandingResult
     try {
@@ -1252,18 +2050,65 @@ export class CrossHostThreads {
         verdict = await ask()
       } catch (err) {
         throw new Error(
-          `the master's host (${ownerName}) could not be asked about this landing: ${err instanceof Error ? err.message : String(err)}. It may have recorded the hold before its answer was lost; if it did, the batch's end merges ${landing.head ? landing.head.slice(0, 10) : landing.branch} from origin.`
+          `the master's host (${ownerName}) could not be asked about this landing: ${err instanceof Error ? err.message : String(err)}. It runs an older Docket and may have recorded the hold before its answer was lost; if it did, the batch's end merges ${landing.head ? landing.head.slice(0, 10) : landing.branch} from origin unless the master takes this thread out of the batch.`
         )
       }
     }
-    // His Stop came while the owner was asked, and it holds the branch: it is asked to let go of it.
     if (verdict.hold && signal?.aborted) verdict = await ask().catch(() => verdict)
     if (!verdict.hold) return null
-    this.log(`${owner}: ${landing.branch} of ${session.id} held for the batch's end (pushed to origin)`)
-    const held = `HELD: the batch lands all at once; the master (on ${ownerName}) will merge ${landing.branch} from origin when every thread is done.`
     return signal?.aborted
-      ? `${held} The Stop came while the master's host was being asked, and it still holds the branch: the batch's end merges it unless the master leaves this thread out.`
+      ? `${held} The Stop came while the master's host was being asked, and it still holds the branch: the batch's end merges it unless the master takes this thread out of the batch.`
       : `${held} Your work is recorded; you are done with it.`
+  }
+
+  private owedLandingList(): { owner: string; word: CrossHostLanding }[] {
+    try {
+      const v = JSON.parse(this.deps.store.getSetting(OWED_LANDINGS) ?? '[]') as unknown
+      return Array.isArray(v) ? (v as { owner: string; word: CrossHostLanding }[]).filter((o) => o && typeof o.owner === 'string' && o.word?.holdId) : []
+    } catch {
+      return []
+    }
+  }
+
+  /** A landing's word its owner has not answered: kept on disk (one per landing id, the newest) until it answers. */
+  private oweLanding(owner: string, word: CrossHostLanding): void {
+    const list = [...this.owedLandingList().filter((o) => o.word.holdId !== word.holdId), { owner, word }].slice(-200)
+    this.deps.store.setSetting(OWED_LANDINGS, JSON.stringify(list))
+    if (!this.handshaking.has(word.holdId!)) this.owedAgain()
+  }
+
+  private owedAgain(): void {
+    if (this.owedTimer) return
+    this.owedTimer = setTimeout(() => {
+      this.owedTimer = null
+      void this.sendOwedLandings()
+    }, UNSAID_RETRY_MS)
+    this.owedTimer.unref?.()
+  }
+  private owedTimer: NodeJS.Timeout | null = null
+
+  /** The owner answered a landing's last word: nothing of it is owed any more. */
+  private paidLanding(holdId: string): void {
+    this.deps.store.setSetting(OWED_LANDINGS, JSON.stringify(this.owedLandingList().filter((x) => x.word.holdId !== holdId)))
+  }
+  /** the landings whose handshake runs in this process now: their owed word is theirs to send, not the retry's */
+  private readonly handshaking = new Set<string>()
+
+  /** Sends what landings owe their owners; what does not go through stays, and is tried again. */
+  async sendOwedLandings(): Promise<void> {
+    const owed = this.owedLandingList().filter((o) => !this.handshaking.has(o.word.holdId!))
+    for (const o of owed) {
+      try {
+        const answer = await this.reportTo<CrossHostLandingResult>(o.owner, 'crossHost.landing', o.word)
+        // Sent by the handshake itself meanwhile, or replaced by a newer word of it: only this word is paid.
+        const now = this.owedLandingList().find((x) => x.word.holdId === o.word.holdId)
+        if (now && now.word.phase === o.word.phase && !!now.word.withdraw === !!o.word.withdraw) this.paidLanding(o.word.holdId!)
+        this.log(`${o.owner}: the owed ${o.word.withdraw ? 'withdrawal' : 'confirm'} of ${o.word.holdId} sent${o.word.phase === 'confirm' && !answer?.hold ? '; it no longer holds it' : ''}`)
+      } catch {
+        // Still out of reach: tried again.
+      }
+    }
+    if (this.owedLandingList().some((o) => !this.handshaking.has(o.word.holdId!))) this.owedAgain()
   }
 
   /**
@@ -1279,6 +2124,11 @@ export class CrossHostThreads {
     const job = linkedWorkspaceName(facts, from, 'work')
     const code = (this.deps.registry.listWorkspaces?.() ?? []).find((w) => w.id === session.workspaceId)
     if (!code) return `refused: this thread is in no code workspace of this host, so no link of ${job} names it; nothing was merged`
+    // A job on another host keeps its links, and the rows here are a copy that can lag his unlink (the link to that
+    // host down, its tell delayed): the job's host is asked first, and the rows read after its answer; a host that
+    // cannot be asked lets nothing land. Only a marked thread pays for this, and only a pull of the link rows.
+    if (from.host !== facts.host && !(await this.askedLinks(from.host)))
+      return `refused: ${this.hostName(from.host)} keeps the links of ${job} and could not be asked whether ${code.name} is still linked to it; nothing was merged. Call merge_branch again in a moment.`
     const found = await checkLinked(facts, from, sideOf(facts, code), from.host, this.linkPull())
     if (found === 'linked') return null
     if (found === 'unasked') return `refused: ${this.hostName(from.host)} keeps the links of ${job} and could not be asked whether ${code.name} is still linked to it; nothing was merged. Call merge_branch again in a moment.`
@@ -1287,7 +2137,7 @@ export class CrossHostThreads {
 
   /** merge_branch's landed hook for a thread of another host's batch: the owner's land step counts it and fetches origin. */
   landingDone(session: SessionMeta, landed: { branch: string; target: string; sha: string; subjects: string[] }): boolean {
-    const owner = this.remoteBatchOwner(session)
+    const owner = this.batchOwnerOf(session)
     if (!owner) return false
     const params: CrossHostLanding = {
       from: this.deps.environmentId,
@@ -1297,7 +2147,12 @@ export class CrossHostThreads {
       branch: landed.branch,
       target: landed.target,
       subjects: landed.subjects,
-      sha: landed.sha
+      sha: landed.sha,
+      // The time kept with it (`keepLanded`), so the receipt and a read of it agree on when it landed.
+      at: (() => {
+        const kept = this.landedOf(session.id)
+        return kept?.sha === landed.sha && typeof kept.at === 'number' ? kept.at : Date.now()
+      })()
     }
     void this.reportTo(owner, 'crossHost.landing', params).catch((err: unknown) => {
       this.log(`${owner}: landing of ${session.id} not reported (${err instanceof Error ? err.message : String(err)})`)
@@ -1307,4 +2162,4 @@ export class CrossHostThreads {
 }
 
 /** The offer this Mac adds to its peer.register: it runs threads for the hosts it links to. */
-export const crossHostOffers = (): string[] => [CROSS_HOST_OFFER]
+export const crossHostOffers = (): string[] => [CROSS_HOST_OFFER, START_ONCE]

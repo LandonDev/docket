@@ -12,12 +12,39 @@ import TempCodeContract
 struct MastersScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(ShellNavigator.self) private var navigator
+    @State private var orderFailure: MasterOrderFailure?
 
     var body: some View {
+        masterList
+        // A link change can replace the failed step's row while its alert is up.
+        .alert(
+            orderFailure?.title ?? "",
+            isPresented: Binding(get: { orderFailure != nil }, set: { if !$0 { orderFailure = nil } }),
+            presenting: orderFailure
+        ) { (failure: MasterOrderFailure) in
+            Button("OK", role: .cancel) {
+                guard let target = failure.chat else { return }
+                ThreadScreenModel.land(target.id, on: .chat)
+                self.open(target, master: true)
+            }
+        } message: { (failure: MasterOrderFailure) in
+            Text(failure.words)
+        }
+        .refreshable { await model.registry.refreshMasters() }
+        .navigationTitle("Masters")
+        .tcTitle("Masters")
+        .pageMeasure(.page)
+        .listOnScreen("masters")
+        .onAppear { model.registry.showMasters(true) }
+        .onDisappear { model.registry.showMasters(false) }
+        .accessibilityIdentifier("masters")
+    }
+
+    private var masterList: some View {
         let registry = model.registry
         let clients = registry.ordered
         let hosts = registry.mastersForShell
-        Tick(every: MasterLayout.tick) { tick in
+        return Tick(every: MasterLayout.tick) { tick in
             let now = Int(tick.timeIntervalSince1970 * 1000)
             let rows = MastersPage.pageRows(hosts, now: now)
             let loading = TestHooks.action == "masters-bones"
@@ -33,7 +60,7 @@ struct MastersScreen: View {
                     .tcRow()
                 } else {
                     ForEach(rows) { row in
-                        MasterBlock(row: row, now: now, host: facts(row.hostId), hostOf: facts, open: open)
+                        MasterBlock(row: row, now: now, host: facts(row.hostId), hostOf: facts, open: open, onFailure: showOrderFailure)
                             .tcRow()
                     }
                 }
@@ -46,14 +73,10 @@ struct MastersScreen: View {
             }
             .animation(Motion.rowAppear, value: rows.map(\.id))
         }
-        .refreshable { await registry.refreshMasters() }
-        .navigationTitle("Masters")
-        .tcTitle("Masters")
-        .pageMeasure(.page)
-        .listOnScreen("masters")
-        .onAppear { registry.showMasters(true) }
-        .onDisappear { registry.showMasters(false) }
-        .accessibilityIdentifier("masters")
+    }
+
+    private func showOrderFailure(_ failure: MasterOrderFailure) {
+        orderFailure = failure
     }
 
     /// What a row reads of its host: its name, and whether its link is down (its rows are as last heard).
@@ -78,6 +101,12 @@ extension ClientRegistry {
     }
 }
 
+private struct MasterOrderFailure {
+    let title: String
+    let words: String
+    let chat: MastersPage.Target?
+}
+
 /// A host as the page reads it.
 struct MasterHost {
     let name: String
@@ -98,6 +127,7 @@ private struct MasterBlock: View {
     let host: MasterHost
     var hostOf: (String) -> MasterHost = { _ in MastersSample.host }
     let open: (MastersPage.Target, Bool) -> Void
+    var onFailure: (MasterOrderFailure) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -107,10 +137,10 @@ private struct MasterBlock: View {
             .buttonStyle(.pressable)
             .accessibilityIdentifier("master-\(row.masterId)")
             ForEach(row.needs) { need in
-                NeedLine(need: need, owner: row.masterId, ownerHost: host, hostOf: hostOf, open: open)
+                NeedLine(need: need, owner: row.masterId, ownerHost: host, hostOf: hostOf, open: open, onFailure: onFailure)
             }
             ForEach(row.subs) { sub in
-                SubBlock(sub: sub, host: hostOf(sub.hostId), hostOf: hostOf, open: open)
+                SubBlock(sub: sub, host: hostOf(sub.hostId), hostOf: hostOf, open: open, onFailure: onFailure)
             }
         }
     }
@@ -126,18 +156,23 @@ private struct MasterLines: View {
     var body: some View {
         // Medium while the host's read mark is older than the master's news.
         let unread = host.client?.masters.briefs.first { $0.id == row.masterId }.map(MastersPage.unread) ?? false
-        let lines = typeSize.isAccessibilitySize ? CardMetrics.wrapLines : 1
+        // At an accessibility size the name and the status wrap whole: a cut there loses words no scroll brings back.
+        let lines: Int? = typeSize.isAccessibilitySize ? nil : 1
         VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
-            // Large text: the workspace takes its own line rather than lose letters beside the title.
-            let head = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: MasterLayout.lineGap)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Layout.tagGap))
+            // The workspace stands on the trailing edge over the time, in the time's step: one column of quiet facts
+            // that keeps its edge on every row, never trailing the title wherever its words end. Large text: it
+            // takes its own line under the title rather than lose letters beside it.
+            let large = typeSize.isAccessibilitySize
+            let head = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: MasterLayout.lineGap)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Layout.rowGap))
             head {
                 Text(row.title)
                     .textStep(.title, weight: unread ? .medium : .regular, tint: host.down ? Ink.muted : nil)
                     .lineLimit(lines)
                     .layoutPriority(1)
                 if let workspace = workspace {
+                    if !large { Spacer(minLength: 0) }
                     Text(workspace)
-                        .textStep(.title, tint: Ink.muted)
+                        .textStep(large ? .title : .stamp, tint: Ink.muted)
                         .lineLimit(lines)
                 }
             }
@@ -180,17 +215,18 @@ private struct MasterLines: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Two lines at most, so a landed line or a long status ends on a word; at an accessibility size, the title's.
-    private func status(_ lines: Int) -> some View {
+    /// Two lines at most, so a landed line or a long status ends on a word; whole at an accessibility size.
+    private func status(_ lines: Int?) -> some View {
         Text(row.line)
             .textStep(.meta, tint: row.mark == .failed && !host.down ? Tint.destructiveText : nil)
-            .lineLimit(max(lines, MastersLook.statusLines))
+            .lineLimit(lines == nil ? nil : MastersLook.statusLines)
     }
 
     /// The age of the status, or of the finish; a host out of reach says so there instead.
     private var when: String? {
         if host.down { return host.noLink }
-        return row.at.map { MasterBoard.ageWords(ms: now - $0) }
+        // The board's own words for a status's age ("33 min ago"), as its head and Updates say it.
+        return row.at.map { MasterBoard.agoWords(ms: now - $0) }
     }
 
     /// When the master's batch is expected done, in its board's own words ("Done about 9:40 AM, 45 min later than
@@ -219,7 +255,7 @@ private struct NeedLine: View {
     var who: String? = nil
     let hostOf: (String) -> MasterHost
     let open: (MastersPage.Target, Bool) -> Void
-    @State private var running = false
+    let onFailure: (MasterOrderFailure) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .footnote) private var markWidth = GlyphMetrics.small
 
@@ -243,38 +279,54 @@ private struct NeedLine: View {
             }
             Spacer(minLength: 0)
         }
-        if let step = need.step, ownerHost.mayRun, let client = ownerHost.client {
-            let large = typeSize.isAccessibilitySize
-            let layout = large
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Layout.rowVertical))
-                : AnyLayout(HStackLayout(alignment: .center, spacing: Layout.rowGap))
-            layout {
-                words
-                Button {
-                    running = true
-                    Task {
-                        try? await client.runStepAgain(masterId: owner, step: step)
-                        running = false
+        Group {
+            if let step = need.step, ownerHost.mayRun, let client = ownerHost.client {
+                let large = typeSize.isAccessibilitySize
+                let layout = large
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: Layout.rowVertical))
+                    : AnyLayout(HStackLayout(alignment: .center, spacing: Layout.rowGap))
+                layout {
+                    words
+                    // The order's one receipt, which the board reads too (`EnvironmentClient.orders`): it outlives this line.
+                    let key = OrderReceipts.Key(masterId: owner, ask: .step(step))
+                    let look = client.orders.look(key, asked: true, now: Int(Date.now.timeIntervalSince1970 * 1000))
+                    Button {
+                        // Not confirmed: no second order; the press opens the master to check.
+                        if look.line != nil { return open(need.open, true) }
+                        Task {
+                            // Taken: the step's failure leaves the page. Refused: it stays, and he is told why; the host's
+                            // "answer the question first" opens the master, where the card is. No answer: not confirmed.
+                            switch await client.runStepAgain(masterId: owner, step: step) {
+                            case .refused(let words)?:
+                                let opensChat = OrderReceipts.opensMaster(words) || words == OrderReceipts.unconfirmedLine
+                                let chat = opensChat ? need.open : nil
+                                onFailure(MasterOrderFailure(title: "Couldn't do that", words: words, chat: chat))
+                            case .unconfirmed?:
+                                onFailure(MasterOrderFailure(title: "Couldn't confirm it", words: OrderReceipts.unconfirmedLine, chat: need.open))
+                            case .taken?, nil:
+                                break
+                            }
+                        }
+                    } label: {
+                        if case .pending? = client.orders.state(key) { ProgressView() } else { Text(look.title ?? "Run again") }
                     }
-                } label: {
-                    if running { ProgressView() } else { Text("Run again") }
+                    .tcButton(.secondary, size: .small)
+                    .disabled(look.rests && look.line == nil)
+                    .accessibilityIdentifier("run-again-\(owner)")
+                    .padding(.leading, large ? markWidth + Layout.rowGap : 0)
                 }
-                .tcButton(.secondary, size: .small)
-                .disabled(running)
-                .accessibilityIdentifier("run-again-\(owner)")
-                .padding(.leading, large ? markWidth + Layout.rowGap : 0)
+                .padding(.vertical, Layout.rowVertical)
+                .frame(minHeight: Layout.rowHeight)
+            } else {
+                Button { open(need.open, need.kind != .thread) } label: {
+                    words
+                        .padding(.vertical, Layout.rowVertical)
+                        .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
+                .accessibilityElement(children: .combine)
             }
-            .padding(.vertical, Layout.rowVertical)
-            .frame(minHeight: Layout.rowHeight)
-        } else {
-            Button { open(need.open, need.kind != .thread) } label: {
-                words
-                    .padding(.vertical, Layout.rowVertical)
-                    .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .accessibilityElement(children: .combine)
         }
     }
 }
@@ -285,11 +337,12 @@ private struct SubBlock: View {
     let host: MasterHost
     let hostOf: (String) -> MasterHost
     let open: (MastersPage.Target, Bool) -> Void
+    let onFailure: (MasterOrderFailure) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(sub.needs) { need in
-                NeedLine(need: need, owner: sub.masterId, ownerHost: host, who: sub.title, hostOf: hostOf, open: open)
+                NeedLine(need: need, owner: sub.masterId, ownerHost: host, who: sub.title, hostOf: hostOf, open: open, onFailure: onFailure)
             }
         }
         .padding(.leading, Layout.indent)

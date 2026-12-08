@@ -103,11 +103,13 @@ belong to the phone and the desk must not change them for it:
   alone),
   `Design/Tokens.swift` (`Surface.hover`), `Design/Lists.swift`
   (`MeasuredHeaderInset`: a section header steps in by the measure's extra).
-- `Thread/Master/**`: the master's board has no desk branch. In the desk it is the hero column beside the chat (or the
-  Board page where two panes do not fit), the phone's own view at the column's width: the head's three lines, the
-  four groups, the Threads | Timeline switch (the desktop's side-by-side reading at 1,040 px is not taken: the
-  column is the thread's, shared with the chat). A wider column only lets more rows keep their one line and more
-  titles their model mark. A needs-you row's Reply and a notice's row choose a segment through the thread
+- `Thread/Master/**`: the master's board has no desk branch. A master has two segments, Board and Chat
+  (`ThreadFrame.swift`). In the desk, where two panes fit, the Board is the hero column beside the chat; where they
+  do not, Board and Chat are pages of the pager. Either way the board is the phone's own view at the column's
+  width: one list of the head, Needs you, Updates (the master's account, with the thread lines and his messages on
+  its heading's presses), then Working, Waiting and Landed. There is no Timeline page or switch; Updates is inside
+  the board. A wider column only lets more rows keep their lines whole and shows the model's name beside its mark.
+  The board's own account is docs/agents/ios-client.md ("The board's updates, times and busy words"). A needs-you row's Reply and a notice's row choose a segment through the thread
   screen, which in two panes shows both. Proven with `TC_PAD=13l TC_PROOF_SET=master`.
 - `Thread/ThreadScreen.swift`: `PanelBeside` round the thread, the pane
   beside the chat, the Panel button, `cue`, `openEdit(seq:)`, the pager's

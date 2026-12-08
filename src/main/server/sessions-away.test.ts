@@ -228,6 +228,9 @@ describe('a flip', () => {
     await registry.send(id, 'next')
     await flush()
     expect(sent(id).at(-1)!.startsWith(AWAY_OFF)).toBe(true)
+    // It never tells a thread its master's rules say to ask nothing to ask again.
+    expect(AWAY_OFF).toContain('Ask as your rules allow.')
+    expect(AWAY_OFF).not.toContain('as usual')
   })
 
   it("rides a settled thread's wake, the path a watching master's reports take", async () => {

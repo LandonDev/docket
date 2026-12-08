@@ -55,6 +55,36 @@ describe('commandShape', () => {
     expect(commandShape('bun test | tee -a out/run.log').writes).toEqual(['out/run.log'])
   })
 
+  it('reads where its standard output goes, which logs it adds to, and a relative log under the folder it moved to', () => {
+    expect(commandShape('bun run gate > "$LOG" 2>&1').stdout).toEqual(['$LOG'])
+    expect(commandShape('bun run build > /dev/null 2>&1').stdout).toEqual(['/dev/null'])
+    expect(commandShape('make 2>/dev/null').stdout).toEqual([])
+    expect(commandShape('make >&2; make > /dev/stderr').stdout).toEqual([])
+    expect(commandShape('bun test 2>&1 | tee -a out/run.log')).toMatchObject({ stdout: [], writes: ['out/run.log'], appends: ['out/run.log'] })
+    expect(commandShape('cd .claude/worktrees/x && bun run build > build.log 2>&1').writes).toEqual(['.claude/worktrees/x/build.log'])
+    expect(commandShape('cd /srv/a && cd b && make >> out/m.log')).toMatchObject({ writes: ['/srv/a/b/out/m.log'], appends: ['/srv/a/b/out/m.log'] })
+    // A folder that cannot be told names no file.
+    expect(commandShape('cd $W && make > m.log').writes).toEqual(['$W/m.log'])
+    expect(commandShape('cd - && make > m.log').writes).toEqual(['$OLDPWD/m.log'])
+    // A log named before the move stays where it was.
+    expect(commandShape('make > a.log; cd sub').writes).toEqual(['a.log'])
+  })
+
+  it("watches only the files a wait reads as files, never a word of its search pattern", () => {
+    expect(commandShape('until grep -q build.out gate.log; do sleep 5; done').watches).toEqual(['gate.log'])
+    expect(commandShape('until grep -q "artifacts/app.zip uploaded" /tmp/deploy.log; do sleep 30; done').watches).toEqual(['/tmp/deploy.log'])
+    expect(commandShape('until grep -m 1 -e done.txt out/run.log; do sleep 5; done').watches).toEqual(['out/run.log'])
+    expect(commandShape('while ! test -s out/result.json; do sleep 10; done').watches).toEqual(['out/result.json'])
+    expect(commandShape('tail -n 50 -f build.log | grep --line-buffered error.log').watches).toEqual(['build.log'])
+    // A loop that names a file only inside what it prints reads none.
+    expect(commandShape('while true; do echo waiting for gate.log; sleep 5; done').watches).toEqual([])
+    // A search form with an option the host cannot tell from an operand names no file: the wait shows its Output.
+    expect(commandShape("until rg -q --glob '*.log' ready.log gate.log; do sleep 5; done").watches).toEqual([])
+    expect(commandShape("until grep -q --include='*.log' ready.log gate.log; do sleep 5; done").watches).toEqual([])
+    expect(commandShape('until grep -qE -m1 "ready" gate.log; do sleep 5; done').watches).toEqual(['gate.log'])
+    expect(commandShape('tail -n +1 -F out/run.log').watches).toEqual(['out/run.log'])
+  })
+
   it('names the program past a queue, a clock and an environment', () => {
     expect(commandShape('NODE_ENV=test timeout 3000 bunx vitest run > /tmp/suite.log 2>&1').program).toBe('bunx vitest run')
     expect(commandShape('cd /srv/x && /srv/agents/work/temp-code/.temp-code/bin/heavy --tc bun run typecheck:web').program).toBe('bun run typecheck:web')
@@ -305,6 +335,8 @@ describe('leadOf', () => {
     expect(leadOf('Waiting on Review the payment flow')).toEqual({ lead: 'Waiting on', about: 'Review the payment flow' })
     expect(leadOf('Waiting for test.log')).toEqual({ lead: 'Waiting', about: 'for test.log' })
     expect(leadOf('Landing, behind 2 in the queue')).toEqual({ lead: 'Landing', about: 'behind 2 in the queue' })
+    expect(leadOf("Not started: read the run's final reply")).toEqual({ lead: 'Not started:', about: "read the run's final reply" })
+    // An older host's line, the two run together.
     expect(leadOf("Not started Read the run's final reply")).toEqual({ lead: 'Not started', about: "Read the run's final reply" })
   })
 

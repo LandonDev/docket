@@ -1179,12 +1179,20 @@ export const AgentTranscript = memo(function AgentTranscript({
     }
     const index = rowOf(block.id);
     if (index === undefined) return;
+    // A row inside a closed report fold maps to the fold's line: open the fold and keep the jump, so the rows made
+    // again bring this back and it lands on the row itself.
+    const row = rows[index];
+    if (row?.kind === "fold" && !row.open) {
+      setEditOpen(`${sessionId}:${row.key}`, true);
+      setFoldsChanged((n) => n + 1);
+      return;
+    }
     const sc = scroller.current;
     // No layout (a display:none ancestor) means no viewport to land in.
     if (!sc || sc.clientHeight === 0) return;
     takeTranscriptJump(sessionId);
     scrollToRow(index);
-  }, [sessionId, visible, blocks, rowOf, jumpTick, scrollToRow]);
+  }, [sessionId, visible, blocks, rows, rowOf, jumpTick, scrollToRow]);
 
   const shown = rows.slice(mounted.start, Math.min(mounted.end, rows.length));
 

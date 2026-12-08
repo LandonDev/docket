@@ -181,7 +181,7 @@ export function useDraftRow(sessionId: string | undefined, shell = false): boole
   );
 }
 
-const GLYPH = { send: ArrowUp, queue: ListPlus, steer: CornerDownRight, pause: Pause, compact: ArrowUp } as const;
+const GLYPH = { send: ArrowUp, queue: ListPlus, steer: CornerDownRight, pause: Pause, compact: ArrowUp, answer: ArrowUp } as const;
 
 /**
  * The composer's one primary: its glyph is what Enter would do (send,

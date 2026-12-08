@@ -663,6 +663,18 @@ describe("the board's layout with the digests' facts and the batch's blocker", (
     expect(lay([home, far], { blocked: { sessionId: "other", why: "errored" } }).rows.map((r) => r.group)).toEqual(["landed", "working"]);
   });
 
+  it("a running row whose subagent waits on him is under Needs you; once the agent is answered it is back under Working (R1-O6)", () => {
+    const busy = child("busy", "running", { createdAt: 1 });
+    expect(lay([busy], { asks: (id) => id === "busy" }).rows.map((r) => r.group)).toEqual(["needs"]);
+    expect(lay([busy], { asks: () => false }).rows.map((r) => r.group)).toEqual(["working"]);
+  });
+
+  it("a box master's child on this Mac, in the window's local slot, is the one the box names by the Mac's own id (R1-S6)", () => {
+    const mine = child("proof", "running", { createdAt: 1, environmentId: "local" });
+    const hostIdOf = (slot: string) => (slot === "local" ? "env_mac" : slot);
+    expect(lay([mine], { blocked: { sessionId: "env_mac:proof", why: "paused" }, hostIdOf }).rows.map((r) => r.group)).toEqual(["needs"]);
+  });
+
   it("puts a child the batch's list marks linkDown under Waiting on the host link, and an errored one there still needs him", () => {
     const listed: BatchChild[] = [
       { sessionId: "fl", environmentId: "box", title: "Far", status: "running", linkDown: true },

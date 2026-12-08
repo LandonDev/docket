@@ -374,7 +374,8 @@ export function classifyFailure(ctx: FailureContext): Failure {
   // The stop a board reads: which window, and when the model is back (src/shared/limitResume.ts).
   // Antigravity's accounts are not on the host's books: the reset is the one agy itself named, kept in the row's words.
   const resetsAt = cap ? (ctx.opensAt?.() ?? (ctx.provider === 'antigravity' ? resetIn(ctx.message) : null)) : null
-  const limit = cap && (ctx.limit || resetsAt !== null) ? { limit: { ...(ctx.limit ? { window: ctx.limit.window } : {}), resetsAt } } : {}
+  // A quota stop always carries it, with no window and no reset known too: the limits strip reads stops by it.
+  const limit = cap && (ctx.limit || resetsAt !== null || kind === 'quota') ? { limit: { ...(ctx.limit ? { window: ctx.limit.window } : {}), resetsAt } } : {}
   return { kind, account: refusedAccount(ctx), summary, cause, ...(room === null ? {} : { roomElsewhere: room }), ...limit }
 }
 

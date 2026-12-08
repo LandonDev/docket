@@ -128,6 +128,12 @@ public struct BatchToast: Sendable, Hashable {
 }
 
 public enum ThreadBatch {
+    /// Why Remove from queue did not take a thread out, in words: the host's own (one that started meanwhile is
+    /// left running), or that its computer is too old to know the action, which a refusal naming it means.
+    public static func unqueueWords(_ raw: String) -> String {
+        raw.range(of: "unqueue", options: .caseInsensitive) != nil ? "Its computer needs an update to take a thread out of the queue." : raw
+    }
+
     /// Idle for at least this long before Archive done takes a thread.
     public static let archiveDoneAgeMs = 10 * 60_000
 

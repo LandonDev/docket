@@ -1,5 +1,5 @@
 import type { MasterBriefs } from '@shared/contract-batch'
-import { ackMaster, adoptBrief, dropDirect, foldMasterPush, masterRows, nextExpiry, reconcileThreads, type MasterPush, type MasterRow, type MastersByHost } from '@shared/mastersMenu'
+import { ackMaster, adoptBrief, dropDirect, foldMasterPush, foldOut, masterRows, nextExpiry, reconcileThreads, type MasterPush, type MasterRow, type MastersByHost } from '@shared/mastersMenu'
 import type { MastersState } from '@shared/mastersRules'
 
 /**
@@ -50,6 +50,9 @@ export class MastersWatch {
   private readonly holders = new Set<string>()
   /** hosts whose first ask has settled, answered or not: until every host in reach has, a reader is still loading */
   private readonly settled = new Set<string>()
+  /** each host's word of its threads in other hosts' batches, as it last answered and pushed since: laid over the
+   *  briefs of a host that answers after it, so the order the answers come in never hides a question (R1-S3) */
+  private readonly outs = new Map<string, MasterBriefs['out']>()
 
   constructor(private readonly deps: MastersWatchDeps) {}
 
@@ -86,6 +89,7 @@ export class MastersWatch {
     this.held.clear()
     this.asking.clear()
     this.settled.clear()
+    this.outs.clear()
     this.holders.clear()
   }
 
@@ -107,6 +111,7 @@ export class MastersWatch {
       this.held.delete(id)
       dropDirect(this.held, id)
     }
+    for (const id of [...this.outs.keys()]) if (!saved.has(id)) this.outs.delete(id)
     this.emit()
   }
 
@@ -157,6 +162,8 @@ export class MastersWatch {
     // What arrives while an answer is on its way is folded again over the answer: the asked host's own pushes, and
     // another host's word of a thread whose master the answer brings.
     for (const ask of this.asking.values()) ask.missed.push({ from, push })
+    const out = this.outs.get(from)
+    if (out) this.outs.set(from, foldOut(out, push))
     const result = foldMasterPush(this.held, from, push, this.now())
     if (result === 'unknown') this.fill(from)
     if (result !== 'none') this.emit()
@@ -189,6 +196,12 @@ export class MastersWatch {
         // just said (its masters, and its threads in other hosts' batches), and another host's word of a thread
         // over this host's fresh rows alone, so an older answer never rewinds another host's rows.
         const own: MastersByHost = new Map([[hostId, fresh]])
+        // Another host's word of its threads in these masters' batches, heard before this answer (its own answer came
+        // first): a thread's own host knows it better than the master's record, while its link is up (a word from
+        // before a drop is no newer than the record).
+        const up = new Set(this.deps.hosts().filter((h) => h.up).map((h) => h.id))
+        for (const [from, out] of this.outs) if (from !== hostId && up.has(from)) reconcileThreads(own, from, out)
+        this.outs.set(hostId, answer.out)
         for (const missed of ask.missed) if (foldMasterPush(missed.from === hostId ? this.held : own, missed.from, missed.push, this.now()) === 'unknown') ask.again = true
       })
       .catch((err: unknown) => this.deps.log?.(`${hostId}: masters not read (${err instanceof Error ? err.message : String(err)})`))

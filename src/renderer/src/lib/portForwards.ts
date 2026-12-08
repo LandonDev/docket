@@ -28,6 +28,10 @@ async function load(): Promise<void> {
 }
 
 let started = false
+/** Follow this Mac's forwards (once): Settings' groups and a look's Open live read them. */
+export function startPortForwards(): void {
+  start()
+}
 function start(): void {
   if (started || isWebMode()) return
   const link = local()

@@ -38,7 +38,9 @@ struct ForwardSheetHost: ViewModifier {
         let center = ForwardCenter.shared
         content
             .sheet(item: Binding(get: { center.pending }, set: { center.pending = $0 })) { ask in
-                ForwardSheet(ask: ask, registry: model.registry)
+                ForwardSheet(ask: ask, registry: model.registry) { ref in
+                    model.router.pending = .thread(environmentId: ref.environmentId, sessionId: ref.sessionId, seq: nil)
+                }
             }
     }
 }
@@ -67,10 +69,15 @@ struct ForwardMenuItems: View {
 /// Report to Docket… opens on step 2 with the master the global defaults name (`reportTo`). With none it opens on
 /// step 1 over the masters alone and keeps the pick (laid on the set as it stands, where this phone's key may write
 /// settings; else for this report alone); one from inside that master picks any thread for this once.
-/// The send closes the sheet at once and one toast says where it went or why it did not.
+/// The send closes the sheet once the host takes it, and one toast says where it went; a refusal leaves the sheet as it
+/// was, his line in it, with the reason in a toast. While the send is out the target and the line hold and the sheet
+/// cannot be swiped away. A send whose answer never came may be there: the sheet stays, says it could not confirm the
+/// send to the thread it went to, and its one press opens that thread, never a second send (`ForwardPress`).
 struct ForwardSheet: View {
     let ask: ForwardAsk
     let registry: ClientRegistry
+    /// Opens a thread in the shell, under the sheet once it has gone.
+    let onOpen: (ThreadRef) -> Void
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
     @ScaledMetric(relativeTo: .subheadline) private var glyphWidth = Layout.glyphWidth
@@ -88,15 +95,17 @@ struct ForwardSheet: View {
     @State private var words = ""
     @State private var saving = false
     @State private var failed = false
-    /// The send is spent: a second press before the sheet has gone sends nothing.
-    @State private var sent = false
+    /// His press of Send, with the thread and words it went with: while it is out or unconfirmed the target and the line
+    /// hold, and what the sheet says of the send is of that thread (`ForwardPress`).
+    @State private var press: ForwardPress?
     /// The target is the master reports are kept for (Settings' pick or one just picked to keep), so Send checks it
     /// is still a master.
     @State private var toKept = false
 
-    init(ask: ForwardAsk, registry: ClientRegistry) {
+    init(ask: ForwardAsk, registry: ClientRegistry, onOpen: @escaping (ThreadRef) -> Void) {
         self.ask = ask
         self.registry = registry
+        self.onOpen = onOpen
         _loading = State(initialValue: ask.kind == .report)
     }
 
@@ -124,6 +133,8 @@ struct ForwardSheet: View {
             .toolbar { toolbar }
         }
         .tcSheet(.picker)
+        // A swipe never takes the sheet away while its send is out: the answer is said here.
+        .interactiveDismissDisabled(press?.state == .pending)
         .task { await open() }
     }
 
@@ -134,18 +145,20 @@ struct ForwardSheet: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            if target != nil, !fixed, !loading {
+            if target != nil, !fixed, !loading, ForwardPress.free(press) {
                 Button("Back") {
                     target = nil
                     toKept = false
                 }
             } else {
                 Button("Cancel") { dismiss() }
+                    // While the send is out, its answer is still to be said here.
+                    .disabled(press?.state == .pending)
             }
         }
         if target != nil, !loading {
             ToolbarItem(placement: .confirmationAction) {
-                Button(report ? "Report" : "Send") { send() }
+                Button(press?.state == .unconfirmed ? "Open" : report ? "Report" : "Send") { press?.state == .unconfirmed ? openTarget() : send() }
                     .font(.body.weight(.semibold))
             }
             .highVisibility()
@@ -246,12 +259,19 @@ struct ForwardSheet: View {
                     .textStep(.title)
                     .focused($focused)
                     .tcField(focused: focused)
+                    .disabled(!ForwardPress.free(press))
                     .onChange(of: words) { if words.count > 4_000 { words = String(words.prefix(4_000)) } }
                 Text(ask.source.text.trimmingCharacters(in: .whitespacesAndNewlines))
                     .textStep(.meta)
                     .lineLimit(3)
                     .padding(.horizontal, Layout.fieldPadding)
                     .accessibilityLabel(Text("Message: \(ask.source.text)"))
+                if let warning = press?.warning {
+                    Text(warning)
+                        .textStep(.meta, tint: Tint.warningText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, Layout.fieldPadding)
+                }
             }
             .padding(Layout.textEdge)
         }
@@ -291,7 +311,7 @@ struct ForwardSheet: View {
     }
 
     private func pick(_ ref: ThreadRef) {
-        guard !saving else { return }
+        guard !saving, ForwardPress.free(press) else { return }
         failed = false
         guard keeps, let writer = registry.ordered.first(where: { !$0.environment.isRelayed && $0.environment.allows(.admin) && $0.operateBlock == nil }) else {
             // A key that may not write settings keeps the pick for this report alone.
@@ -316,8 +336,15 @@ struct ForwardSheet: View {
         }
     }
 
+    /// The thread the unconfirmed send went to, whatever the sheet shows.
+    private func openTarget() {
+        guard let press else { return }
+        dismiss()
+        onOpen(press.target)
+    }
+
     private func send() {
-        guard !sent, let target else { return }
+        guard ForwardPress.free(press), let target else { return }
         // The kept master lost its pin, or went, since the sheet opened: none is picked, so the masters are listed again.
         if report, !ForwardTargets.reportGoes(toKept: toKept, meta: meta(target)) {
             self.target = nil
@@ -326,7 +353,6 @@ struct ForwardSheet: View {
             toKept = false
             return
         }
-        sent = true
         let source = ask.source
         let words = words
         let report = report
@@ -334,21 +360,35 @@ struct ForwardSheet: View {
         let built = ForwardSend.params(target: target, targetMeta: meta(target), features: client?.status.lastHello?.features, source: source,
                                        sourceMeta: meta(source.thread), words: words, report: report)
         let title = meta(target)?.title ?? ""
-        dismiss()
+        press = ForwardPress(target: target, title: title, words: words, report: report)
+        let paused = meta(target)?.status == .paused
+        // The sheet stays, his line in it, until the host takes the message: a send that does not go leaves it as it was.
         Task {
             switch built {
             case .failure(let refusal):
                 FleetToastCenter.shared.post(message: refusal.words)
+                press = nil
             case .success(let params):
-                guard let client else { return FleetToastCenter.shared.post(message: ForwardSend.gone) }
+                guard let client else {
+                    press = nil
+                    return FleetToastCenter.shared.post(message: ForwardSend.gone)
+                }
                 // A key that may not act there says where to send from, never "Try again".
                 if let block = client.operateBlock {
+                    press = nil
                     return FleetToastCenter.shared.post(message: block.sendText(now: Date().timeIntervalSince1970 * 1000, host: client.environment.name))
                 }
                 do {
                     let kind = try await client.forward(params)
-                    FleetToastCenter.shared.post(note: ForwardSend.sentWords(kind, title: title, report: report))
+                    dismiss()
+                    FleetToastCenter.shared.post(note: ForwardSend.sentWords(kind, title: title, report: report, paused: paused))
+                } catch is Unconfirmed {
+                    // It may be there: the press stays spent, and the sheet's one press opens the thread to look.
+                    focused = false
+                    press?.lost()
+                    AccessibilityNotification.Announcement(ForwardSend.unconfirmedWords(title: title, report: report)).post()
                 } catch {
+                    press = nil
                     FleetToastCenter.shared.post(message: ForwardSend.failureWords(ActionError.wrap(error).message))
                 }
             }

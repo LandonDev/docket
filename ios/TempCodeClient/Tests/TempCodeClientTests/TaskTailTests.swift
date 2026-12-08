@@ -3,8 +3,8 @@ import Testing
 import TempCodeContract
 @testable import TempCodeClient
 
-private func log(_ data: String, next: Int, source: Methods.SessionTaskLog.Output.Source = .file, file: String? = "f1", lastAt: Int? = nil, own: Bool? = nil) -> Methods.SessionTaskLog.Output {
-    Methods.SessionTaskLog.Output(source: source, data: data, next: next, lastAt: lastAt, own: own, file: file)
+private func log(_ data: String, next: Int, source: Methods.SessionTaskLog.Output.Source = .file, file: String? = "f1", lastAt: Int? = nil, own: Bool? = nil, mark: String? = nil, seam: String? = nil) -> Methods.SessionTaskLog.Output {
+    Methods.SessionTaskLog.Output(source: source, data: data, next: next, lastAt: lastAt, own: own, file: file, mark: mark, seam: seam)
 }
 
 @Suite("TaskTail")
@@ -25,19 +25,76 @@ struct TaskTailTests {
         #expect(tail.lastAt == 200)
     }
 
+    @Test func `a file written over in place and grown past the place read starts over, and an older host's answers join as before`() {
+        var tail = TaskTail()
+        tail.take(log("step 1 of 3\nstep 2 of 3\n", next: 24, mark: "m1"))
+        tail.take(log("step 3 of 3\n", next: 36, mark: "m2", seam: "m1"))
+        #expect(tail.text == "step 1 of 3\nstep 2 of 3\nstep 3 of 3\n")
+        // The same file, written over from its start and grown past 36 before the next ask: the bytes before the
+        // place asked from are not the ones read.
+        tail.take(log("linking\n", next: 60, mark: "m9", seam: "m5"))
+        #expect(tail.text == "step 1 of 3\nstep 2 of 3\nstep 3 of 3\n")
+        #expect(tail.stale)
+        #expect(tail.next == nil)
+        tail.take(log("run two: compiling\nlinking\n", next: 60, mark: "m9"))
+        #expect(!tail.stale)
+        #expect(tail.text == "run two: compiling\nlinking\n")
+        // A host from before the marks sends neither: answers join by their offsets alone.
+        var older = TaskTail()
+        older.take(log("one\n", next: 4))
+        older.take(log("two\n", next: 8))
+        #expect(older.text == "one\ntwo\n")
+    }
+
+    @Test func `while the text read again from its start is due, the old text stays on screen until the answer replaces it`() {
+        var tail = TaskTail()
+        tail.take(log("step 1 of 3\n", next: 12, mark: "m1"))
+        #expect(tail.read)
+        // Written over in place: the old text stays, never "No output yet", until the new text comes; a read is due.
+        tail.take(log("linking\n", next: 40, mark: "m9", seam: "m5"))
+        #expect(tail.text == "step 1 of 3\n")
+        #expect(!tail.read)
+        #expect(tail.stale)
+        tail.take(log("run two: compiling\nlinking\n", next: 40, mark: "m9"))
+        #expect(tail.read)
+        #expect(tail.text == "run two: compiling\nlinking\n")
+        // A file that became another reads the same way.
+        tail.take(log("tail of the new\n", next: 60, file: "f2"))
+        #expect(!tail.read)
+        // The new file is empty when read from its start: only now is there no output, and the old text goes.
+        tail.take(log("", next: 0, file: "f2"))
+        #expect(tail.read)
+        #expect(tail.text == "")
+        #expect(!tail.stale)
+    }
+
+    @Test func `a line redrawn across two answers reads as its last drawing, and a colour code cut between them goes`() {
+        var tail = TaskTail()
+        tail.take(log("tests [2/9]", next: 11))
+        tail.take(log("\rtests [4/9]\n", next: 24))
+        #expect(tail.text == "tests [4/9]\n")
+        // Split right after the return: the return is kept for the next answer, whose words replace the line.
+        tail.take(log("tests [5/9]\r", next: 36))
+        tail.take(log("tests [6/9]\n", next: 48))
+        #expect(tail.text == "tests [4/9]\ntests [6/9]\n")
+        tail.take(log("\u{1B}[3", next: 52))
+        tail.take(log("2mok\u{1B}[0m\n", next: 64))
+        #expect(tail.text == "tests [4/9]\ntests [6/9]\nok\n")
+    }
+
     @Test func `a file that became another, or an offset that went back, starts over and is read again from its start`() {
         var tail = TaskTail()
         tail.take(log("old run\n", next: 8))
         // The answer came from the old file's offset into the new file: it may be the new one's tail alone.
         tail.take(log("tail of the new\n", next: 40, file: "f2"))
-        #expect(tail.text == "")
+        #expect(tail.text == "old run\n")
         #expect(tail.next == nil)
         tail.take(log("new run\ntail of the new\n", next: 40, file: "f2"))
         #expect(tail.text == "new run\ntail of the new\n")
         #expect(tail.next == 40)
         // The same file cut short.
         tail.take(log("again\n", next: 6, file: "f2"))
-        #expect(tail.text == "")
+        #expect(tail.text == "new run\ntail of the new\n")
         #expect(tail.next == nil)
         tail.take(log("again\n", next: 6, file: "f2"))
         #expect(tail.text == "again\n")
@@ -52,7 +109,7 @@ struct TaskTailTests {
         #expect(tail.next == 7)
         // The host's keep gave way to the call's result: read again from its start, never laid on at the old offset.
         tail.take(log("line 2\n", next: 14, source: .transcript, file: nil))
-        #expect(tail.text == "")
+        #expect(tail.text == "line 1\n")
         #expect(tail.next == nil)
         tail.take(log("line 1\nline 2\n", next: 14, source: .transcript, file: nil))
         #expect(tail.text == "line 1\nline 2\n")
@@ -87,6 +144,23 @@ struct TaskTailTests {
         tail.take(log("own line 2\n", next: 22, source: .live, file: nil))
         #expect(tail.text == "own line 1\nown line 2\n")
         #expect(tail.own)
+    }
+
+    @Test func `an empty console says the host's state first: opened offline, a drop after an empty answer, a refusal`() {
+        var tail = TaskTail()
+        // Opened with the link down: never "Reading the output…" for ever.
+        #expect(tail.emptyWords(heard: false, refusal: nil, host: "box") == "box isn't answering")
+        #expect(tail.emptyWords(heard: true, refusal: nil, host: "box") == "Reading the output…")
+        tail.take(log("", next: 0, source: Methods.SessionTaskLog.Output.Source.none, file: nil))
+        // A good empty read with the host in reach: none yet.
+        #expect(tail.emptyWords(heard: true, refusal: nil, host: "box") == "No output yet")
+        // The link drops after that: the outage, not "No output yet".
+        #expect(tail.emptyWords(heard: false, refusal: nil, host: "box") == "box isn't answering")
+        // A read the host refused: its words.
+        #expect(tail.emptyWords(heard: true, refusal: "unknown task: t1", host: "box") == "unknown task: t1")
+        // Over text, the same line, and none while the host answers.
+        #expect(TaskTail.hostLine(heard: false, refusal: nil, host: "box") == "box isn't answering")
+        #expect(TaskTail.hostLine(heard: true, refusal: nil, host: "box") == nil)
     }
 
     @Test func `nothing to read yet says so until output comes`() {

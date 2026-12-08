@@ -102,10 +102,18 @@ so a file the line names never stands in for it.
 
 A second line follows when the box runs an older version than the release
 and `src/main` or `src/shared` changed since that version's tag:
-`the box runs 1.0.473: Update it for the host half`. The box's version is the
-one deploy_watch reads (`deploy.status`), asked by the batch before its
-release step's turn and handed in as `--box-version`; with none (the post-commit train on the box) release.ts asks
-the host on its own machine (`host.deployStatus` through tc-local). These are
+`the box runs 1.0.473: Update it for the host half`. The box's version is
+its deploy status read live (`deploy.status({ live: true })`: never the
+status the Mac kept from before its link dropped, which deploy_watch may
+still show), asked by the batch before its release step's turn and handed
+in as `--box-version`. A box that gives no answer within five seconds is
+handed in as `--box-version none`, and the release says nothing of the box.
+So is the end's release when a deploy step follows it in the rules (Gate,
+Release, Publish, Deploy): the batch's own deploy updates the box next, so
+there is nothing for him to press. A `batch_gate` run deploys nothing, and
+keeps the line.
+With no flag at all (the post-commit train on the box) release.ts asks the
+host on its own machine (`host.deployStatus` through tc-local). These are
 words only: Publish and the box's Update stay his presses.
 
 ### The base stamp

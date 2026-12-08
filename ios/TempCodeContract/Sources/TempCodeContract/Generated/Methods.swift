@@ -2278,8 +2278,10 @@ public enum Methods {
             public let attachments: [Attachment]?
             public let steer: Bool?
             public let ask: Bool?
+            public let order: Bool?
+            public let orderId: String?
 
-            public init(sessionId: String, text: String, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, attachments: [Attachment]? = nil, steer: Bool? = nil, ask: Bool? = nil) {
+            public init(sessionId: String, text: String, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, attachments: [Attachment]? = nil, steer: Bool? = nil, ask: Bool? = nil, order: Bool? = nil, orderId: String? = nil) {
                 self.sessionId = sessionId
                 self.text = text
                 self.provider = provider
@@ -2288,6 +2290,8 @@ public enum Methods {
                 self.attachments = attachments
                 self.steer = steer
                 self.ask = ask
+                self.order = order
+                self.orderId = orderId
             }
         }
 
@@ -2509,8 +2513,9 @@ public enum Methods {
                 public let title: String?
                 public let wrote: Wrote?
                 public let work: Bool?
+                public let forward: Bool?
 
-                public init(sessionId: String, seq: Int? = nil, environmentId: String? = nil, text: String? = nil, title: String? = nil, wrote: Wrote? = nil, work: Bool? = nil) {
+                public init(sessionId: String, seq: Int? = nil, environmentId: String? = nil, text: String? = nil, title: String? = nil, wrote: Wrote? = nil, work: Bool? = nil, forward: Bool? = nil) {
                     self.sessionId = sessionId
                     self.seq = seq
                     self.environmentId = environmentId
@@ -2518,6 +2523,7 @@ public enum Methods {
                     self.title = title
                     self.wrote = wrote
                     self.work = work
+                    self.forward = forward
                 }
             }
 
@@ -2565,6 +2571,86 @@ public enum Methods {
 
             public init(kind: Kind) {
                 self.kind = kind
+            }
+        }
+    }
+
+    public enum SessionAlsoSend: ContractMethod {
+        public static let name = "session.alsoSend"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let text: String
+
+            public init(sessionId: String, text: String) {
+                self.sessionId = sessionId
+                self.text = text
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+                case sent
+                case steered
+                case queued
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "sent": self = .sent
+                    case "steered": self = .steered
+                    case "queued": self = .queued
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .sent: "sent"
+                    case .steered: "steered"
+                    case .queued: "queued"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+
+            public let kind: Kind
+
+            public init(kind: Kind) {
+                self.kind = kind
+            }
+        }
+    }
+
+    public enum SessionForwardFiles: ContractMethod {
+        public static let name = "session.forwardFiles"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public struct From: Codable, Hashable, Sendable {
+                public let sessionId: String
+                public let seq: Int
+
+                public init(sessionId: String, seq: Int) {
+                    self.sessionId = sessionId
+                    self.seq = seq
+                }
+            }
+
+            public let sessionId: String
+            public let from: From
+
+            public init(sessionId: String, from: From) {
+                self.sessionId = sessionId
+                self.from = from
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let left: [String]
+
+            public init(left: [String]) {
+                self.left = left
             }
         }
     }
@@ -2624,14 +2710,18 @@ public enum Methods {
             public let lastAt: Int?
             public let own: Bool?
             public let file: String?
+            public let mark: String?
+            public let seam: String?
 
-            public init(source: Source, data: String, next: Int, lastAt: Int? = nil, own: Bool? = nil, file: String? = nil) {
+            public init(source: Source, data: String, next: Int, lastAt: Int? = nil, own: Bool? = nil, file: String? = nil, mark: String? = nil, seam: String? = nil) {
                 self.source = source
                 self.data = data
                 self.next = next
                 self.lastAt = lastAt
                 self.own = own
                 self.file = file
+                self.mark = mark
+                self.seam = seam
             }
         }
     }
@@ -3799,11 +3889,13 @@ public enum Methods {
         public struct Params: Codable, Hashable, Sendable {
             public let sessionId: String
             public let lookId: String
+            public let rev: String?
             public let notes: String?
 
-            public init(sessionId: String, lookId: String, notes: String? = nil) {
+            public init(sessionId: String, lookId: String, rev: String? = nil, notes: String? = nil) {
                 self.sessionId = sessionId
                 self.lookId = lookId
+                self.rev = rev
                 self.notes = notes
             }
         }
@@ -3819,14 +3911,16 @@ public enum Methods {
             public let lookId: String
             public let text: String
             public let point: LookPoint?
+            public let rev: String?
             public let size: String?
             public let theme: String?
 
-            public init(sessionId: String, lookId: String, text: String, point: LookPoint? = nil, size: String? = nil, theme: String? = nil) {
+            public init(sessionId: String, lookId: String, text: String, point: LookPoint? = nil, rev: String? = nil, size: String? = nil, theme: String? = nil) {
                 self.sessionId = sessionId
                 self.lookId = lookId
                 self.text = text
                 self.point = point
+                self.rev = rev
                 self.size = size
                 self.theme = theme
             }

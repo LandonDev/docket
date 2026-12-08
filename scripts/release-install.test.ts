@@ -20,7 +20,7 @@ function fixture() {
   const home = join(dir, 'home')
   mkdirSync(join(home, '.bun/bin'), { recursive: true })
   mkdirSync(join(dir, 'scripts/lib'), { recursive: true })
-  for (const lib of ['release-install.sh', 'release-notes.sh']) {
+  for (const lib of ['release-install.sh', 'release-notes.sh', 'release-baseline.sh']) {
     copyFileSync(join(__dirname, 'lib', lib), join(dir, 'scripts/lib', lib))
   }
   // Use the real phase helpers, exit trap, and install call; stop before any gate or build.

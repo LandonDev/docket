@@ -13,6 +13,7 @@ import {
   type ChildEvent,
   type MainCall,
   type OutMark,
+  type HeldThread,
   type StartState,
   type Wire,
   type WireMessage
@@ -47,7 +48,9 @@ export class PortControl implements ControlPlane {
     private readonly calls: Pick<Calls<MainCall>, 'call'>,
     private readonly tell: (event: ChildEvent) => void,
     state: AccountsState,
-    private readonly now: () => number = Date.now
+    private readonly now: () => number = Date.now,
+    /** The threads a host resume holds; an accounts update never replaces it (`setOut` does). */
+    private held: HeldThread[] = []
   ) {
     this.state = state
   }
@@ -60,8 +63,10 @@ export class PortControl implements ControlPlane {
     this.state = state
   }
 
-  setOut(out: OutMark[]): void {
+  /** The live marks, posted on their own: out accounts, and the threads a host resume holds. */
+  setOut(out: OutMark[], held?: HeldThread[]): void {
     this.state = { ...this.state, out }
+    if (held) this.held = held
   }
 
   /** Forget the credentials of one service (`claude`, `codex`), or every one for null. */
@@ -110,9 +115,10 @@ export class PortControl implements ControlPlane {
     return this.calls.call({ m: 'usage', serviceId, force })
   }
 
-  /** Main decides only for an account it took out of routing; any other account stays where it is without asking. */
+  /** Main decides for an account it took out of routing, and for a thread a host resume holds on the account it checked;
+   *  any other request stays where it is without asking. */
   async substitute(info: ScopedRequest): Promise<string | null> {
-    if (!this.isOut(info.serviceId, info.account)) return null
+    if (!this.isOut(info.serviceId, info.account) && !this.held.some((h) => h.thread === info.thread && h.serviceId === info.serviceId)) return null
     return this.calls.call({ m: 'substitute', info })
   }
 
@@ -252,7 +258,7 @@ export function runGatewayChild(wire: Wire, deps: ChildDeps): { stop: () => Prom
       secrets: { mode: 'fileKey', path: join(tmpdir(), 'temp-code-gateway-has-no-vault', 'none') },
       role: () => (state.seams.role === 'owner' ? 'owner' : 'standby')
     })
-    control = new PortControl(calls, (event) => wire.post({ t: 'event', event }), state.accounts)
+    control = new PortControl(calls, (event) => wire.post({ t: 'event', event }), state.accounts, undefined, state.held ?? [])
     core = new GatewayCore({
       control,
       tls: state.tls,
@@ -329,7 +335,7 @@ export function runGatewayChild(wire: Wire, deps: ChildDeps): { stop: () => Prom
         control?.setState(message.state)
         return
       case 'out':
-        control?.setOut(message.out)
+        control?.setOut(message.out, message.held)
         return
       case 'credentials.drop':
         control?.dropCredentials(message.service)

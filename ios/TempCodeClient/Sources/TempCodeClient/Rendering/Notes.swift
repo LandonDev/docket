@@ -139,6 +139,21 @@ public enum Notes {
         return parse(text).sections.first { $0.heading == heading }?.body ?? ""
     }
 
+    /// Whether all the notes say is under State.
+    public static func onlyState(_ text: String) -> Bool {
+        let parsed = parse(text)
+        let written = parsed.sections.filter { !$0.body.isEmpty }
+        return parsed.preamble.isEmpty && written.count == 1 && written[0].heading == canonical("State")
+    }
+
+    /// Whether the notes count as written for the iPad's panel, which opens a column for written notes. A master's
+    /// State is the status its board's head shows (a status post writes both, by two paths that land apart), so a
+    /// master's notes that are only State never open the column by themselves, whatever order the two arrive in; real
+    /// notes do, and his own press on Panel always shows them.
+    public static func writtenForPanel(_ text: String, master: Bool) -> Bool {
+        !isEmpty(text) && !(master && onlyState(text))
+    }
+
     /// The first line under State, stripped of list and checkbox markers:
     /// what a row shows while the thread waits on the person.
     public static func stateLine(_ text: String) -> String? {

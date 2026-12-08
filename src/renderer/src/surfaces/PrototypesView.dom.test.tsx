@@ -47,7 +47,12 @@ vi.mock("../lib/connection", async (importOriginal) => ({
 }));
 vi.mock("../lib/linkMay", () => ({ useLinkMay: (_env: string, verb: string) => (verb === "looks.note" ? store.mayNote : store.may) }));
 vi.mock("../lib/connection/degraded", () => ({ useHostHeld: () => null }));
-vi.mock("../lib/tcserver/store", async (importOriginal) => ({ ...(await importOriginal<object>()), useSessionMetas: () => store.metas }));
+vi.mock("../lib/tcserver/store", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useSessionMetas: () => store.metas,
+  // Every build a pick names is there to open.
+  useSessionChrome: (id: string | null | undefined) => (id ? { id, archived: false } : undefined),
+}));
 vi.mock("../lib/tcserver/workspaces", async (importOriginal) => ({ ...(await importOriginal<object>()), useWorkspaceCatalog: () => store.catalog }));
 const settings = vi.fn();
 vi.mock("../lib/monaco/debugTab", () => ({ requestSettings: (...args: unknown[]) => settings(...args) }));
@@ -138,7 +143,7 @@ describe("PrototypesPage", () => {
   it("Build this starts that look's build; a picked look opens its build", async () => {
     const { onOpen } = page();
     fireEvent.click(within(document.querySelector<HTMLElement>('[data-prototype="menu"] [data-look="a"]')!).getByRole("button", { name: "Build this" }));
-    expect(store.build).toHaveBeenCalledWith("box", "menu", "a");
+    expect(store.build).toHaveBeenCalledWith("box", "menu", expect.objectContaining({ id: "a" }));
     await flush();
     fireEvent.click(section("menu").getByRole("button", { name: "Open build" }));
     expect(onOpen).toHaveBeenCalledWith("build-b");

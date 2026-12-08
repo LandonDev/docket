@@ -61,9 +61,13 @@ export interface ReleaseArgs {
   /** `--expect <branch>@<sha>` (a batch's release step): the checkout must be on that branch at that commit, the one
    *  its gate judged, and the tag and the push name the release commit made on it; a hand run passes none */
   expect?: { branch: string; sha: string }
-  /** `--box-version 1.0.N` (a batch's release step, from the deploy status deploy_watch reads): the version the box
-   *  runs, for the line that says whether its host half waits on his Update (scripts/lib/releaseReach.ts) */
-  boxVersion?: string
+  /** `--green-from <dir>` (a batch's release step): the app's own checkout its gate just ran in, at the same commit;
+   *  its typecheck's green record is carried over where this checkout's typecheck inputs are the same */
+  greenFrom?: string
+  /** `--box-version 1.0.N` (a batch's release step, from the box's deploy status read live): the version the box
+   *  runs, for the line that says whether its host half waits on his Update (scripts/lib/releaseReach.ts); null for
+   *  `--box-version none`, the box asked and silent, so no line */
+  boxVersion?: string | null
 }
 
 /** release.ts's arguments: the notes positionally (the post-commit train, a
@@ -75,13 +79,15 @@ export function parseReleaseArgs(args: readonly string[], readFile: (path: strin
   const file = at >= 0 ? args[at + 1] : undefined
   const ex = args.indexOf('--expect')
   const named = ex >= 0 ? (args[ex + 1] ?? '') : null
+  const gf = args.indexOf('--green-from')
   const bx = args.indexOf('--box-version')
-  const valued = (i: number): boolean => [at, ex, bx].some((o) => o >= 0 && (i === o || i === o + 1))
+  const valued = (i: number): boolean => [at, ex, gf, bx].some((o) => o >= 0 && (i === o || i === o + 1))
   const rest = args.filter((_, i) => !valued(i))
   const raw = file ? readFile(file) : rest.find((a) => !a.startsWith('--'))
-  const out: ReleaseArgs = { notes: raw?.trim() || null, full: rest.includes('--full'), push: rest.includes('--push') }
+  const out: ReleaseArgs = { notes: raw?.trim() || null, full: rest.includes('--full'), push: rest.includes('--push'), ...(gf >= 0 && args[gf + 1] ? { greenFrom: args[gf + 1] } : {}) }
   const box = bx >= 0 ? args[bx + 1] : undefined
   if (box && /^1\.0\.\d+$/.test(box)) out.boxVersion = box
+  else if (box === 'none') out.boxVersion = null
   if (named === null) return out
   const cut = named.lastIndexOf('@')
   // A malformed --expect binds to nothing a checkout can be: the release refuses rather than run unbound.

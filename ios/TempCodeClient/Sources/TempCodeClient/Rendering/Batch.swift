@@ -721,6 +721,39 @@ public enum BoardActions {
         }
     }
 
+    /// What Archive all or Archive done says beyond what was archived (the board's `archiveToasts`): the threads
+    /// not archived (`failed`, the first's reason), threads out of the batch whose host is out of reach, which Docket tries to
+    /// archive there when the host answers, if at rest (`away`), far starts an older host took without answering, out of the batch here alone
+    /// with their outcome there unknown (`unknown`), and threads at work again that stay (`left`). Nil when all that
+    /// was asked was archived.
+    public static func archiveWords(_ result: SessionBatchResult) -> String? {
+        var words: [String] = []
+        if let first = result.failed.first {
+            // The host's reason may come without a full stop; the sentence after it needs one.
+            let reason = first.error.trimmingCharacters(in: .whitespaces)
+            words.append("\(result.failed.count) not archived: \(reason)\(reason.hasSuffix(".") ? "" : ".")")
+        }
+        let away = result.away ?? []
+        if away.count == 1 {
+            words.append("1 left the batch here: its host is out of reach; Docket tries to archive it there when the host answers, if at rest.")
+        } else if away.count > 1 {
+            words.append("\(away.count) left the batch here: their hosts are out of reach; Docket tries to archive them there when the hosts answer, if at rest.")
+        }
+        let unknown = result.unknown ?? []
+        if unknown.count == 1 {
+            words.append("1 left the batch here alone: its host runs an older Docket, so whether it started there is unknown.")
+        } else if unknown.count > 1 {
+            words.append("\(unknown.count) left the batch here alone: their hosts run an older Docket, so whether they started there is unknown.")
+        }
+        let left = result.left ?? []
+        if left.count == 1 {
+            words.append("1 is at work again, so it stays in the batch.")
+        } else if left.count > 1 {
+            words.append("\(left.count) are at work again, so they stay in the batch.")
+        }
+        return words.isEmpty ? nil : words.joined(separator: " ")
+    }
+
     /// Finished, by the batch engine's rule (done, or idle after a turn); a stopped or errored row stays.
     public static func doneRows(_ rows: [MasterBoard.Row]) -> [MasterBoard.Row] {
         rows.filter { $0.status == .idle || $0.status == .done }

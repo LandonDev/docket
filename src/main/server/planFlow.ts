@@ -192,6 +192,9 @@ export async function completePlan(
           : 'auto-start is off here: the person starts the build from the plan view (or you, with app_start_thread, only if they asked).'
     }
   }
+  // The turn that called it runs the flow when it settles, and only that turn: a later question answered in words
+  // settles with the stamp still there and starts nothing (takeCompletion).
+  pendingCompletions.add(sessionId)
   return {
     ok: true,
     planPath: meta.planPath,
@@ -213,6 +216,15 @@ export function reopenPlan(reg: Pick<PlanFlowRegistry, 'patch'>, meta: SessionMe
 }
 
 // ── the thread settled with a complete plan ───────────────────────────
+
+/** Plans whose plan_complete came mid-turn and whose flow waits for that turn's settle. */
+const pendingCompletions = new Set<string>()
+
+/** Whether a plan_complete waits for this settle; taken once. The stamp alone says the plan is complete (its view),
+ *  never that a settle should start a build or tell the starter again. */
+export function takeCompletion(sessionId: string): boolean {
+  return pendingCompletions.delete(sessionId)
+}
 
 const settling = new Set<string>()
 const autoStarts = new Set<string>()
@@ -422,6 +434,7 @@ export function linkPlanHandoff(reg: PlanFlowRegistry, created: SessionMeta): vo
 
 /** Test seam: forget in-flight state between cases. */
 export function resetPlanFlowForTests(): void {
+  pendingCompletions.clear()
   settling.clear()
   autoStarts.clear()
 }

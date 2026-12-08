@@ -5,6 +5,31 @@ type Blocked = NonNullable<BatchState['blocked']>
 /** What blocks a batch's end, in words: "Blocked: Inbox ended its turn
  *  without completing". The board's foot and the host's watching-master
  *  line both say it; the phone's `MasterBoard.blockedLine` is the same. */
+/** The host's refusal of a board order (Run again, End review and land) while the master waits on a question: an
+ *  order is never an answer to a card he has not read (sessions.ts `queueAdd`'s `order`). The phone and the desktop
+ *  open the master's chat when they hear it, so he sees the card. */
+export const ORDER_WAITS_ON_QUESTION = 'The master is waiting on a question. Answer it, then press again.'
+
+/** The host's refusal of a board order its master cannot start now, in what holds it: the order is not kept, so no
+ *  press reads Sent while nothing will run it (sessions.ts `queueAdd`'s `orderHold`). */
+export const ORDER_HELD_PAUSED = 'The master is paused. Resume it, then press again.'
+export const ORDER_HELD_UNSTARTED = 'The master has not started yet. Press again once it is running.'
+
+/** Why a board order (Run again, End review and land, Ask for a status) went nowhere: the master's host does not name
+ *  `queue.order` in its hello (capabilities.ts), so it would drop the `order` mark and could take the words as a card's
+ *  answer. Nothing is sent; the phone and the desktop say this and open the master's chat. */
+export const ORDER_NEEDS_UPDATE = 'Its computer needs an update to take this from the board.'
+
+/** Whether an order's failure opens the master: it waits on a question, or its host takes no orders. */
+export function opensMaster(err: unknown): boolean {
+  return err instanceof Error && (err.message.includes(ORDER_WAITS_ON_QUESTION) || err.message.includes(ORDER_NEEDS_UPDATE))
+}
+
+/** Whether a host takes board orders, by its hello: false before one, and from a host older than the `order` mark. */
+export function takesOrders(hello: { features?: readonly string[] } | null | undefined): boolean {
+  return hello?.features?.includes('queue.order') === true
+}
+
 export function blockedWords(blocked: Blocked, who: string | null | undefined, host?: string | null): string {
   const name = who?.trim() || 'a thread'
   return `Blocked: ${name} ${blockedReason(blocked.why, host)}`

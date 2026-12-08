@@ -12,6 +12,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -48,7 +49,7 @@ import {
   type Session,
 } from "../lib/session";
 import * as serverCommands from "../lib/tcserver/commands";
-import { sessionStore, useQueue } from "../lib/tcserver/store";
+import { sessionStore, useQueue, useSessionMetaValue } from "../lib/tcserver/store";
 import { useShownAccess } from "../lib/shownAccess";
 import type { ThreadType } from "../lib/tcserver/types";
 import type { DraftPlace } from "../lib/projectDrafts";
@@ -63,6 +64,11 @@ import { askOnGesture } from "../lib/preconnect";
 import { useKept } from "../lib/keptValue";
 import { macBridgeChunk, messageQueueChunk, sessionReviewChunk } from "./chunks";
 import { useWorkSession } from "../lib/workRow";
+import { hasPendingQuestion } from "../lib/threadStripModel";
+import type { SessionMeta } from "../lib/tcserver/types";
+
+/** The thread waits on him (the Composer's `metaWaiting`): a stable read for the store hook. */
+const metaWaiting = (meta: SessionMeta): boolean => meta.status === "waiting";
 
 /** A box thread's waiting Mac bridge card, loaded once one waits. */
 const MacBridgeThreadCards = macBridgeChunk.surface("MacBridgeThreadCards");
@@ -183,6 +189,13 @@ export const ThreadComposer = memo(function ThreadComposer({
   const paused = session.status === "paused";
   const queued = session.status === "queued";
   const queueItems = useQueue(session.id);
+  // The thread waits on his answer to a question card, as the store has it now (the Composer's own read): the kept
+  // session changes only with a field the composer draws, and a card's blocks are none.
+  const waiting = useSessionMetaValue(session.id, metaWaiting) === true;
+  const asking = useSyncExternalStore(sessionStore.subscribe, () => {
+    const live = waiting ? sessionStore.get(session.id) : undefined;
+    return !!live && hasPendingQuestion(live.blocks);
+  });
   const queue = visibleQueue(queueItems, queued);
   const id = session.id;
   const queueStrip =
@@ -192,6 +205,9 @@ export const ThreadComposer = memo(function ThreadComposer({
         queued={queued}
         sessionId={id}
         paused={paused}
+        // His answer to a question card is awaited: a board order waits behind it, read live from the store as the
+        // Composer reads it (the kept session holds no blocks).
+        asking={asking}
         onSteer={(item) => void serverCommands.queueSteer(id, item).catch(() => undefined)}
         onRemove={(item) => void serverCommands.queueRemove(id, item).catch(() => undefined)}
         onUpdate={(item, text) => void serverCommands.queueUpdate(id, item, text).catch(() => undefined)}

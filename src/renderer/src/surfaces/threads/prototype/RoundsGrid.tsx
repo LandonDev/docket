@@ -45,7 +45,7 @@ export function RoundsGrid({
         const grid = (
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(17rem,100%),1fr))] gap-x-4 gap-y-6">
             {shown.map((look) => {
-              const picked = !!pickOf(actions, look.id);
+              const picked = !!pickOf(actions, look);
               return (
                 <li key={look.id} data-look={look.id} data-picked={picked || undefined} className="flex min-w-0 flex-col gap-2">
                   <LookFrame look={look} environmentId={actions.environmentId} picked={picked} onOpen={() => onOpenLook(look)} className="aspect-[16/10] w-full" />

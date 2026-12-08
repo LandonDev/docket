@@ -42,6 +42,9 @@ export interface ThreadResource {
   pid?: number | null
   /** port only: the tool call whose command opened it (its transcript row offers the link). */
   callId?: string | null
+  /** port only: `callId` is the listener's by an identity the host verified (the call's own output named the port,
+   *  or the listener writes the call's output file); absent, a guess. A prototype's preview needs it. */
+  callSure?: boolean
   /** port only: what the listening process is, in plain words ("Vite dev server"); absent on a row from before it was kept. */
   what?: string | null
   /** port only: where it is forwarded (a Mac's number for it; contract-ports.ts). */

@@ -43,8 +43,16 @@ export const CONTRACT_VERSION = 1
  *  `rules.standing`: the host keeps a master's standing rules (`ThreadRules.standing`,
  *  `session.create`'s `masterRules`); an older one would take the save and keep nothing. `masters`: `batch.masters`,
  *  every unarchived master in one answer (the Mac's menu bar item).
- *  `forward`: it takes `session.forward` (Send to thread…, Report to Docket). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward'] as const
+ *  `forward`: it takes `session.forward` (Send to thread…, Report to Docket). `alsoSend`: it takes
+ *  `session.alsoSend` (Also send to's copy, judged a master on the host). `forwardFiles`: it takes
+ *  `session.forwardFiles` (the picker asks which files would stay behind). `queue.order`: `queue.add`'s `order`
+ *  mark, a board order never taken as a question card's answer (sessions.ts `queueAdd`): an older host drops the mark
+ *  unread and could take the words as one, so the phone and the desktop send an order only to a host that names it
+ *  (batchWords.ts `takesOrders`). Through the box's relay the carrier composes the hello with what the far host
+ *  published with its presence (MacPresence.features, relay.ts `attachRelayed`). `threads.startOnce`: it takes a
+ *  batch's start idempotently under its caller's id, so a start whose answer was lost may be sent again
+ *  (contract-crosshost.ts `START_ONCE`). */
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce'] as const
 export type HostFeature = (typeof HOST_FEATURES)[number]
 
 /** Every contract method and the capability it needs. A new method without
@@ -249,6 +257,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'session.create': 'operate', // permission: 'auto' needs approve (requiredCapability)
   'session.send': 'operate',
   'session.forward': 'operate',
+  'session.alsoSend': 'operate',
+  'session.forwardFiles': 'operate',
   'session.interrupt': 'operate',
   'session.preconnect': 'operate',
   'session.focus': 'operate',
@@ -489,6 +499,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'crossHost.settled': 'admin',
   'crossHost.landing': 'admin',
   'crossHost.status': 'admin',
+  'crossHost.child': 'admin',
   'thread.start': 'admin',
   'thread.spawn': 'admin',
   'thread.send': 'admin',
@@ -504,6 +515,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'thread.adopt': 'admin',
   'thread.read': 'admin',
   'thread.rules': 'admin',
+  'thread.join': 'admin',
+  'thread.askRule': 'admin',
   // The relay (contract-relay.ts): a host's presence and its relayed lanes' frames, over its own link.
   'peer.presence': 'admin',
   'relay.browserEndpoints': 'admin',
@@ -669,6 +682,7 @@ export const DEVICE_METHODS: ReadonlySet<string> = new Set([
   'crossHost.settled',
   'crossHost.landing',
   'crossHost.status',
+  'crossHost.child',
   'accounts.pull',
   'accounts.headroom',
   'catalog.exchange',

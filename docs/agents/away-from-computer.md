@@ -179,15 +179,33 @@ in sessions.ts.
   days: the CLI turns it into a timer, which holds at most 2^31 ms). No
   other driver times a question. Only an answer, Skip, Stop, Pause (it
   interrupts the turn, as Stop does), a message or Away closes one. A
+  question whose turn ended with no resolved row (a Stop of a Codex
+  question) is closed with its turn: the window shows it Dismissed, and
+  the host answers only a question the thread still waits on, before it
+  asks the driver (Codex keeps a question's call past its turn), so a late
+  answer from a card, a parent's `answer_agent` or another host starts
+  nothing, and each of them says the question is closed. A
   question that waits keeps its harness and its slot under the running cap
   for as long as it waits: nothing puts a waiting harness down yet.
 - **It outlives a restart.** At boot a `waiting` row is stale, and an
   approval's call died with the process, so that row resets to idle. A row
   with an open question stays `waiting` (`resetStaleStatuses`): the rail and
   its master's board still say it needs him. Open means asked since the
-  thread's last turn ended and not resolved since (`openQuestions`, read in
-  order from the newest rows), so a card an older build's restart left
-  unresolved, or an id a later harness used again, is never counted. With no
+  thread's last turn ended and not resolved since (`openQuestions`), so a
+  card an older build's restart left unresolved, or an id a later harness
+  used again, is never counted. The open cards are kept on disk by request
+  id as the rows are written (`keepOpenCards`, `openCards:<id>`), so a wait
+  buried under any number of later rows (background work while it waits)
+  is still found. The log is the truth: the record moves only after its row is flushed
+  to disk, and at boot every waiting thread, every thread cut mid-turn, and
+  every thread that has a record, has it rebuilt from its committed rows,
+  read back a page at a time to its turn's start (`recoverOpenCards`). A
+  crash between a card's row and its record, or a wait from before the
+  record, is set right there. A thread that died between a question's row
+  and the `waiting` status after it still reads running: boot puts it back
+  to `waiting` and takes it out of the boot resume, so no turn starts under
+  the card. If the CLI's 23-day hook limit ever ends the call first, its turn's
+  end closes the card: not handled. With no
   harness behind the card, an answer settles it and starts a turn on
   "Answers to your earlier questions" (`answer`, `closeStaleWait`), Skip
   dismisses it and idles the thread, and Stop does the same; an approval the
@@ -204,7 +222,23 @@ in sessions.ts.
   may not run (`turnRefusalOf`: it keeps its card), carries none.
   The flip to away answers the cards already waiting the same way, those
   kept across a restart too, and a boot with Away already on answers the
-  ones it kept once its resume is done (`answerAwayWaiting`). While a card
+  ones it kept once its resume is done (`answerAwayWaiting`). A saved "on"
+  may be one he turned off on another host while this one was down, so a
+  boot doubts it (`AwayService.on`, which every decision Away makes reads:
+  questions, approvals, the computer). Each kind is judged by its own writer
+  (`codeBy`, `workBy` beside each kind's stamp, `awayWritersOf`; a state saved
+  before them has one `by` for both), since he turns Code on at one computer
+  and Work off at another. One another host last set is not away
+  until a peer's state is applied or he sets that kind here, the same value
+  again included; a host whose peers are gone for good leaves that wait by
+  his own press. One this host set, on a host with a linked peer (one has
+  synced its state here, `away:synced`, or this is the first boot of the
+  build that keeps these marks, `away:marks`, and cannot tell), is in doubt
+  only until the first peer state arrives, which a live link brings in
+  seconds, or two minutes pass with none (`AWAY_DOUBT_MS`); then it stands,
+  so a box a batch deploys at night while his Mac sleeps still answers for
+  him. A host with no linked peer trusts its own "on" at once. A
+  confirmation reaches the registry as a flip, which answers what waited. While a card
   of the thread's own wait still asks him, a driver's `running` is dropped
   (`stillAsked`): a card answered beside another, or a message a harness
   takes with a card open, leaves the thread waiting.
@@ -215,7 +249,7 @@ in sessions.ts.
   or the phone (`queueAdd`, `send`), is the answer: every open question gets
   his words as free text (`answerByMessage`), his message is the user row
   (with a steer id, stamped received), and the card's resolved row carries
-  `via: 'message'`, so the card reads "Answered in your message" once. A
+  `via: 'message'`, so the card reads "Answered in your message:" and what was asked, once. A
   message with files cannot ride an answer: it goes into the turn as a
   steer, and once the harness has it the card is answered with
   `MESSAGE_QUESTION_REPLY`, a line saying his message follows
@@ -224,8 +258,10 @@ in sessions.ts.
   behind the card the message is the next turn, ahead of the queue. From
   him only: an agent's or the app's message queues as before; an Ask (a
   question of his own, which changes nothing) waits behind the card as
-  before; a codex `/goal` and a send that switches model are never answers. The composer's
-  button still says Queue or Steer.
+  before; a codex `/goal` and a send that switches model are never answers. While a card is open, the newest
+  or one under an answered one, the composer's button says Answer, for either key, and sends as a
+  steer (lib/composerAction.ts `answering`, lib/threadStripModel.ts `hasPendingQuestion`); a command, a
+  harness switch, an empty box (Pause) and an approval keep their own.
 - **A question asked over an unread message is not a card.** The steer the
   study found held 10.5 minutes was sent while the model was still writing
   its question: the harness had the message but would read it only after
@@ -252,10 +288,28 @@ in sessions.ts.
   no card, he being here or not; a question with no option gets
   `UNASKED_QUESTION_REPLY`. `interview` and the card asks him. A thread
   outside every batch, and a master of his own, always ask. The setting
-  decides only where this host holds the word itself
-  (`masterRules.askHeldHere`: the row of every master up to the one that set
-  it): a master kept on another host is read from a mirror, which may be
-  behind a change, so its threads on this host ask him.
+  is read from the master's own host at the question (`masterRules.askRuling`):
+  the rows here when every master up to the one that set it is here; else
+  the card is written and that host is asked (`thread.askRule`, from the
+  owner of the thread or of a far subagent's parent), and its `never`
+  answers the card. A host that does not hold the master names it and the
+  host that owns its thread (`further`): the asker reads the master's row
+  itself when it holds it (a far root's subagent sent back home), its pin
+  read live, else asks that host. No copy here decides: not the mirror that host sent,
+  not a window's seed, not the ask a spawn's brief carried. An unpinned
+  master decides nothing, and a host that cannot be asked leaves the card
+  his until it is back: a link coming up and the end of a boot's resume read
+  every waiting thread again (`recheckWaiting`), and a read that got no
+  reply at all (a call that timed out with the link still up) is asked again
+  after 30 s, doubling to 10 minutes, while the question is open
+  (`retryFarRuling`), and so is a second host the first one named that
+  does not answer; a reply that leaves the card his stands. A read is for
+  the questions open when it was asked: a reply that comes after a later
+  read was answered is dropped, and a `never` answers only those questions
+  (`askFarRuling`). A change of the setting reads the open questions again
+  (`recheckAsks`, from `MasterRules.tell`): one he moves to `never` answers
+  the cards already waiting, here and, through `thread.rules`, on the
+  thread's host.
 
 The card (components/ui/question-card.tsx): a set of several questions,
 each with a marked option, starts its actions with **Take all

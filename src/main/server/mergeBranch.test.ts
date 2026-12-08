@@ -350,6 +350,40 @@ describe('the fast-forward', () => {
       expect(git(repo, 'rev-parse', 'master')).toBe(before)
     })
 
+    it('a close after the fetch, the target already holding the commit (an earlier pass moved it, its push failed): nothing goes to origin (R3-S7)', async () => {
+      git(repo, 'push', 'origin', 'feature')
+      const before = inOrigin('rev-parse', 'master')
+      // The earlier pass: master here moved to the feature's commit, and origin never got it.
+      git(repo, 'merge', '--ff-only', 'feature')
+      await expect(fastForwardFromOrigin(repo, 'feature', 'master', true, undefined, reads({ 1: () => true }))).rejects.toThrow(/shutting down/)
+      expect(inOrigin('rev-parse', 'master')).toBe(before)
+      // Back up: the next pass pushes it.
+      expect((await fastForwardFromOrigin(repo, 'feature', 'master', true)).pushed).toBe(true)
+      expect(inOrigin('rev-parse', 'master')).toBe(git(repo, 'rev-parse', 'feature'))
+    })
+
+    it('R14-S1: the master gone while its branch was fetched: read at the first write, nothing moves and nothing is pushed', async () => {
+      git(repo, 'push', 'origin', 'feature')
+      const before = git(repo, 'rev-parse', 'master')
+      const gone = (): void => {
+        throw new Error('the master is gone')
+      }
+      await expect((fastForwardFromOrigin as (...a: unknown[]) => Promise<unknown>)(repo, 'feature', 'master', true, undefined, undefined, gone)).rejects.toThrow('the master is gone')
+      expect(git(repo, 'rev-parse', 'master')).toBe(before)
+      expect(inOrigin('rev-parse', 'master')).toBe(before)
+    })
+
+    it('R14-S1: a push-only retry (the target already holds the commit) whose master went during its Git reads pushes nothing', async () => {
+      git(repo, 'push', 'origin', 'feature')
+      const before = inOrigin('rev-parse', 'master')
+      git(repo, 'merge', '--ff-only', 'feature')
+      const gone = (): void => {
+        throw new Error('the master is gone')
+      }
+      await expect((fastForwardFromOrigin as (...a: unknown[]) => Promise<unknown>)(repo, 'feature', 'master', true, undefined, undefined, gone)).rejects.toThrow('the master is gone')
+      expect(inOrigin('rev-parse', 'master')).toBe(before)
+    })
+
     it('names the commits a ref lacks: one landed on another host only, and one never seen here', async () => {
       const far = await farLanding()
       await fetchFastForward(repo, 'master')

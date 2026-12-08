@@ -177,6 +177,7 @@ if [[ $source_kind == source ]]; then
   as_agents git -C "$candidate" -c advice.detachedHead=false checkout --quiet --detach "$sha"
   echo "SOURCE: clone of $ref at $sha"
 fi
+expect_commit "$ref" "$sha" || exit 1
 release="$builds/$sha-$(basename "$candidate" | cut -d- -f2-)"
 mv "$candidate" "$release"; candidate=$release
 # node_modules: the current build's tree, hardlinked, when bun.lock is the

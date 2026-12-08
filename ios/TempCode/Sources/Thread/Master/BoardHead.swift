@@ -10,8 +10,8 @@ import TempCodeContract
 /// whole at every width, with more room over it than under. No badge, no
 /// colour and no "new" label: the weight is the cue. Under it on its edge
 /// how old the update is ("Updated 20 min ago", "Summarized …") and, while
-/// something he has not seen is folded or off screen, one press that says
-/// since when it is new ("New since 3:50 AM"), the batch's ⋯ at the trailing
+/// something he has not seen is folded or off screen, one press, "Show
+/// unseen" (no time: the rule below says since when), the batch's ⋯ at the trailing
 /// end of the first of them. Then the batch's two figures, each a quiet word
 /// over its figure: "Done" over the percent on the leading edge, "Done
 /// about" over the finish on the trailing edge with how late under it (with
@@ -31,8 +31,6 @@ struct BoardHead<Menu: View>: View {
     let eta: BatchEta?
     /// The way to what he has not seen; nil when all of it is in view.
     let onShowUnseen: (() -> Void)?
-    /// That press's words: since when the updates under it are new (`BoardAccount.unseenWords`).
-    var unseenWords = "Show unseen"
     /// Where the sentence is on screen, for the seen dwell: the update is the sentence, not the figures under it.
     var onSentence: ((CGRect?) -> Void)?
     let onRetry: () -> Void
@@ -208,7 +206,7 @@ struct BoardHead<Menu: View>: View {
             // Words of the line's own size, in `foreground` medium; the touch reaches past them, so the line is as
             // tall as its words and nothing under it is covered.
             Button(action: onShowUnseen) {
-                Text(unseenWords)
+                Text(BoardAccount.showUnseenWords)
                     .textStep(.stamp, weight: .medium, tint: Ink.foreground)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)

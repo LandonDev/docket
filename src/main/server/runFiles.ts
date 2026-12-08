@@ -55,12 +55,15 @@ const TASK_ID = /^[A-Za-z0-9_-]{1,64}$/
 /** The file the CLI writes a task's output to, when it is on disk: null for an id that is no task's, a thread with
  *  no native session, or a file that is gone. */
 export function claudeTaskFile(meta: { cwd: string; nativeId: string | null } | null | undefined, taskId: string, exists: (path: string) => boolean = existsSync): string | null {
-  if (!meta || !TASK_ID.test(taskId)) return null
-  for (const dir of claudeTaskDirs(meta.cwd, meta.nativeId)) {
-    const path = join(dir, `${taskId}.output`)
-    if (exists(path)) return path
-  }
-  return null
+  return claudeTaskPaths(meta, taskId).find((path) => exists(path)) ?? null
+}
+
+/** Every place the CLI may write a task's output to, each under a temp root's REAL path (macOS's /tmp is
+ *  /private/tmp): the exact paths a file read as that task's own output must really be at. */
+export function claudeTaskPaths(meta: { cwd: string; nativeId: string | null } | null | undefined, taskId: string, roots: readonly string[] = claudeTempRoots()): string[] {
+  if (!meta || !TASK_ID.test(taskId)) return []
+  const real = [...new Set(roots.map(realOf))]
+  return claudeTaskDirs(meta.cwd, meta.nativeId, undefined, real).map((dir) => join(dir, `${taskId}.output`))
 }
 
 const KEEP = 'keep:'

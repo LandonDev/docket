@@ -44,6 +44,7 @@ import {
 import { createTranslator } from './harness/toAgentEvent'
 import { FIRST_OUTPUT_SILENCE } from './silence'
 import type { DriverCtx, DriverHandle, HarnessDriver, SendOpts } from './types'
+import { SendStoodDown, SteerUncertain } from './types'
 
 /**
  * HarnessDriver for Meta's Muse Code: one `muse serve` per thread over the
@@ -166,6 +167,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   const approvals = new Map<string, { request: ApprovalRequestParams; allow?: boolean; decided: Set<string> }>()
   const questions = new Map<string, { request: UserInputRequestParams; requestId: string }>()
   let questionSeq = 0
+  // A question's id is this harness start's own: a later harness of the thread asks under new ids, never an earlier one's.
+  const questionStart = Date.now().toString(36)
 
   const stderrLines: string[] = []
   const onStderr = (chunk: string): void => {
@@ -173,6 +176,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     if (stderrLines.length > 20) stderrLines.splice(0, stderrLines.length - 20)
   }
 
+  /** The record of the send that armed the watchdog (SendOpts.retry): what the host sends again on its silence. */
+  let watchedRetry: unknown
   const clearWatchdog = (): void => {
     if (watchdog) clearTimeout(watchdog)
     watchdog = null
@@ -190,6 +195,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   const sawFrame = (): void => {
     if (firstFrame) return
     firstFrame = true
+    // The turn spoke: nothing of it is sent again.
+    watchedRetry = undefined
     ctx.mark?.('first-message')
     clearWatchdog()
   }
@@ -374,7 +381,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
 
   const onQuestion = (params: UserInputRequestParams): void => {
     if (questions.has(params.userInputId)) return
-    const requestId = `muse-${++questionSeq}`
+    const requestId = `muse-${questionStart}-${++questionSeq}`
     questions.set(params.userInputId, { request: params, requestId })
     emit({ type: 'question-request', requestId, questions: questionsOf(params), callId: params.toolCallId || params.itemId })
     emit({ type: 'status', status: 'waiting', detail: 'awaiting answer' })
@@ -522,10 +529,13 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
         return false
       }
     },
+    watched: () => watchedRetry,
     async send(text: string, attachments: Attachment[] = [], opts: SendOpts = {}): Promise<void> {
       if (disposed || !host?.alive()) throw new Error('muse serve is gone')
       // A /skill in the message is a pointer to the skill Muse lists itself (slash.ts).
-      const input = await turnInput(await expandSlashRefs('muse', session.cwd, text), attachments)
+      const input = await turnInput(opts.literal ? text : await expandSlashRefs('muse', session.cwd, text), attachments)
+      // A host send asks once more at the point of handing off: his Stop during the skill lookup wins, and nothing is opened.
+      if (opts.still && !opts.still()) throw new SendStoodDown()
       const effort = reasoningEffortOf(session.reasoning)
       if (turnOpen && currentTurnId && opts.steerId) {
         const commandId = conn.mintCommandId()
@@ -534,6 +544,9 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
           await command('turn/steer', { sessionId: nativeId, expectedTurnId: currentTurnId, input, ...(effort ? { reasoningEffort: effort } : {}) }, commandId)
         } catch (err) {
           steers.delete(commandId)
+          // A board order is handed over again only on Muse's own refusal (an MSP error): a connection that closed under
+          // the steer may have taken it.
+          if (opts.order && !(err instanceof MspError)) throw new SteerUncertain(err instanceof Error ? err.message : String(err))
           throw err
         }
         return
@@ -542,6 +555,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       turnOpen = true
       translator.beginTurn()
       emit({ type: 'phase', phase: 'waiting-provider' })
+      // The send that opens the turn arms the first-output timer, and the timer keeps that send's record alone.
+      watchedRetry = opts.retry
       armWatchdog()
       try {
         const ack = (await command('turn/start', { sessionId: nativeId, input, ifBusy: 'queue', ...(effort ? { reasoningEffort: effort } : {}) })) as unknown as TurnStartResult
@@ -549,6 +564,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
         ctx.mark?.('delivered')
       } catch (err) {
         settle()
+        // A board order is handed over again only on Muse's own refusal: a start whose reply was lost may have been taken.
+        if (opts.order && !(err instanceof MspError)) throw new SteerUncertain(err instanceof Error ? err.message : String(err))
         throw err
       }
     },

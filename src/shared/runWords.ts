@@ -16,8 +16,14 @@ export interface CommandShape {
   waiter: boolean
   /** It follows a file as it grows (`tail -f`). */
   follower: boolean
-  /** Files it sends its output to (redirects, `tee`), as written. */
+  /** Files it sends its output to (redirects, `tee`), as written; a relative one after a `cd` or `pushd` is written
+   *  under that folder ("$OLDPWD/x.log" where the folder cannot be told, which names no file). */
   writes: string[]
+  /** Of those, the ones it adds to rather than writes over (`>>`, `tee -a`): what was in them before is not its own. */
+  appends: string[]
+  /** Where its standard output is sent away from its own output (`>`, `1>`, `&>`), devices too ("/dev/null"), in
+   *  the same form: its own output says nothing of its work when the host cannot read any of these. */
+  stdout: string[]
   /** Files it reads to decide or to show (a waiter's `grep`, a follower's `tail`), as written. */
   watches: string[]
   /** A bare `sleep`: its seconds. */
@@ -27,8 +33,10 @@ export interface CommandShape {
 }
 
 const PATH_WORD = `(?:"[^"\\n]+"|'[^'\\n]+'|[^\\s;&|<>()"'\`]+)`
-const REDIRECT = new RegExp(`(?:^|[\\s;&|(])(?:[12]?>>?|&>>?)\\s*(${PATH_WORD})`, 'g')
-const TEE = new RegExp(`\\btee\\s+(?:-a\\s+)?(${PATH_WORD})`, 'g')
+const REDIRECT = new RegExp(`(?:^|[\\s;&|(])([12]?>>?|&>>?)\\s*(${PATH_WORD})`, 'g')
+const TEE = new RegExp(`\\btee\\s+(-a\\s+)?(${PATH_WORD})`, 'g')
+/** A change of folder that later relative paths are under: `cd x`, `pushd x`, a bare `cd` (home). */
+const CD = new RegExp(`(?:^|[\\s;&|(])(?:cd|pushd)(?:[ \\t]+(${PATH_WORD}))?(?=[ \\t]*(?:&&|\\|\\||;|\\n|$))`, 'g')
 /** A word that reads as a file a wait could watch: a path, or a name with a log-like ending. */
 const FILE_WORD = /^(?:~|\.{1,2})?(?:\/[\w.@%+$-]+)+$|^[\w.@%+$/-]+\.(?:log|txt|out|err|md|json|jsonl|status|done|lock|pid|output)$/
 const BARE_SLEEP = /^\s*sleep\s+(\d+(?:\.\d+)?)([smh]?)\s*$/
@@ -86,6 +94,11 @@ function isFileTarget(path: string): boolean {
   return !!path && !path.startsWith('/dev/') && !path.startsWith('&') && !/^\d+$/.test(path)
 }
 
+/** Whether a stdout target takes the output away from the command's own: a file or a sink, not another descriptor. */
+function sendsAway(path: string): boolean {
+  return !!path && !path.startsWith('&') && !/^\d+$/.test(path) && !/^\/dev\/(?:stdout|stderr|fd\/[12])$/.test(path)
+}
+
 function unique(list: string[]): string[] {
   return [...new Set(list)]
 }
@@ -115,30 +128,100 @@ function programOf(command: string): string | undefined {
   return out.length ? out.join(' ') : undefined
 }
 
+const WORD = new RegExp(PATH_WORD, 'g')
+/** Words in front of a command in a loop or a condition: not the program. */
+const LEAD_WORD = /^(?:until|while|if|then|do|else|elif|!|\[\[|time)$/
+/** The search and read forms whose every option the host can tell from an operand: a known flag, or a known option
+ *  with its value. Any other option (`--glob '*.log'`, `--include`, a program not listed) makes the part name no file:
+ *  the wait shows its own Output rather than a guess. */
+const SEARCHES = /^(?:grep|egrep|fgrep)$/
+const SEARCH_FLAGS = /^-[qsiEFHhlLnvwxcrIaoz]+$|^--(?:quiet|silent|ignore-case|fixed-strings|extended-regexp|line-buffered|count|invert-match|word-regexp|line-regexp)$/
+const SEARCH_VALUE = /^-m$|^--max-count$/
+const SEARCH_JOINED = /^-m\d+$|^--max-count=\d+$/
+const SEARCH_PATTERN = /^-e$|^--regexp$/
+const READERS = /^(?:tail|head|cat)$/
+const READER_FLAGS = /^-[fFq]+$|^--(?:follow|retry|quiet)$|^--follow=(?:name|descriptor)$|^-[nc]\+?\d+$|^--(?:lines|bytes)=\+?\d+$/
+const READER_VALUE = /^-[nc]$|^--(?:lines|bytes)$/
+
+/** The words a command reads as files: a search's files after its pattern, a test's operand (`[ -f F ]`), a reader's
+ *  files (`tail -f F`, `cat F`), each only in a form whose every option is known. One pass over its parts. */
+function fileOperands(command: string): string[] {
+  const out: string[] = []
+  for (const part of command.split(/[;|&\n()]/)) {
+    const words = [...part.matchAll(WORD)].map((m) => bare(m[0]))
+    let i = 0
+    while (i < words.length && LEAD_WORD.test(words[i])) i++
+    const program = words[i]?.split('/').pop() ?? ''
+    const args = words.slice(i + 1)
+    const found: string[] = []
+    let known = true
+    if (program === '[' || program === 'test') {
+      for (let k = 0; k < args.length - 1; k++) if (/^-[efsrdwxLh]$/.test(args[k])) found.push(args[k + 1])
+    } else if (SEARCHES.test(program)) {
+      let pattern = false
+      for (let k = 0; k < args.length && known; k++) {
+        const a = args[k]
+        if (SEARCH_PATTERN.test(a)) {
+          pattern = true
+          k++
+        } else if (SEARCH_VALUE.test(a)) k++
+        else if (SEARCH_FLAGS.test(a) || SEARCH_JOINED.test(a)) continue
+        else if (a.startsWith('-')) known = false
+        else if (!pattern) pattern = true
+        else found.push(a)
+      }
+    } else if (READERS.test(program)) {
+      for (let k = 0; k < args.length && known; k++) {
+        const a = args[k]
+        if (READER_VALUE.test(a)) k++
+        else if (READER_FLAGS.test(a)) continue
+        else if (a.startsWith('-')) known = false
+        else found.push(a)
+      }
+    }
+    if (known) out.push(...found)
+  }
+  return out
+}
+
 /** Read a command's shape. A heuristic: it never fails, and what it cannot read is plain work with no files. */
 export function commandShape(raw: string): CommandShape {
   const command = plainCommand(raw)
   const sleep = BARE_SLEEP.exec(command)
   if (sleep) {
     const unit = sleep[2] === 'h' ? 3600 : sleep[2] === 'm' ? 60 : 1
-    return { waiter: true, follower: false, writes: [], watches: [], sleeps: Number(sleep[1]) * unit }
+    return { waiter: true, follower: false, writes: [], appends: [], stdout: [], watches: [], sleeps: Number(sleep[1]) * unit }
   }
-  const writes = unique(
-    [...command.matchAll(REDIRECT), ...command.matchAll(TEE)].map((m) => bare(m[1])).filter(isFileTarget)
-  )
+  // Each redirect's target, under the folder the command moved to before it (one pass, the cds in order).
+  const cds = [...command.matchAll(CD)].map((m) => ({ at: m.index ?? 0, to: m[1] === undefined ? '~' : bare(m[1]) }))
+  let dir = ''
+  let next = 0
+  const under = (at: number, target: string): string => {
+    for (; next < cds.length && cds[next].at < at; next++) {
+      const to = cds[next].to === '-' ? '$OLDPWD' : cds[next].to
+      dir = !dir || /^[/~$]/.test(to) ? to : `${dir}/${to}`
+    }
+    return !dir || /^[/~$&]/.test(target) || /^\d+$/.test(target) ? target : `${dir.replace(/\/+$/, '')}/${target}`
+  }
+  const targets = [
+    ...[...command.matchAll(REDIRECT)].map((m) => ({ at: m.index ?? 0, op: m[1], path: bare(m[2]) })),
+    ...[...command.matchAll(TEE)].map((m) => ({ at: m.index ?? 0, op: m[1] ? 'tee -a' : 'tee', path: bare(m[2]) }))
+  ]
+    .sort((a, b) => a.at - b.at)
+    .map((t) => ({ ...t, path: under(t.at, t.path) }))
+  const writes = unique(targets.map((t) => t.path).filter(isFileTarget))
+  const appends = unique(targets.filter((t) => t.op.endsWith('>>') || t.op === 'tee -a').map((t) => t.path).filter(isFileTarget))
+  const stdout = unique(targets.filter((t) => !t.op.startsWith('2') && !t.op.startsWith('tee') && sendsAway(t.path)).map((t) => t.path))
   const follower = follows(command)
   const waiter = !follower && loopsWithSleep(command)
+  // Only a file the command reads as a file (a grep's files, a test's operand, a tail's file): a word of a search
+  // pattern that looks like a file name is no file it watches.
   const watches =
     waiter || follower
-      ? unique(
-          command
-            .split(/[\s;|&<>()]+/)
-            .map(bare)
-            .filter((w) => FILE_WORD.test(w) && !writes.includes(w) && !/^(?:\/usr|\/bin|\/opt|\/dev)\//.test(w) && !/\/(?:bin|sbin)\/[^/]+$/.test(w))
-        )
+      ? unique(fileOperands(command).filter((w) => FILE_WORD.test(w) && !writes.includes(w) && !/^(?:\/usr|\/bin|\/opt|\/dev)\//.test(w) && !/\/(?:bin|sbin)\/[^/]+$/.test(w)))
       : []
   const program = waiter || follower ? undefined : programOf(command)
-  return { waiter, follower, writes, watches, ...(program ? { program } : {}) }
+  return { waiter, follower, writes, appends, stdout, watches, ...(program ? { program } : {}) }
 }
 
 /** A file's name as a row says it: the last part of its path. */
@@ -368,6 +451,8 @@ export function runPhrase(label: string): RunPhrase {
   const space = text.indexOf(' ')
   const first = space < 0 ? text : text.slice(0, space)
   const rest = space < 0 ? '' : text.slice(space + 1)
+  // "Watch" is said as what it does, never as the state word: a watch for something is a wait, any other a follow.
+  if (/^watch(?:ing)?$/i.test(first) && rest) return /^for\b/i.test(rest) ? { lead: 'Waiting', about: rest } : { lead: 'Following', about: rest }
   const turned = TURNED[first.toLowerCase()]
   // "Build 6 server" names a build, it does not ask for one: a verb takes words after it, never a number.
   if (turned && rest && !/^[\d#]/.test(rest)) return { lead: turned, about: rest }
@@ -604,7 +689,7 @@ export function landingWords(stage: { name: 'start' | 'review' | 'queue' | 'gate
  *  lead's weight parts it, so its comma goes); a line with no lead of ours ("Blocked, A errored") has none. */
 export function leadOf(line: string | null | undefined): { lead: string | null; about: string } {
   const text = line?.trim() ?? ''
-  const lead = /^(Not started|[A-Z][a-z]+ing(?: on)?)(?=,?\s|$)/.exec(text)
+  const lead = /^(Not started:?|[A-Z][a-z]+ing(?: on)?)(?=,?\s|$)/.exec(text)
   if (!lead) return { lead: null, about: text }
   return { lead: lead[1], about: text.slice(lead[1].length).replace(/^,?\s+/, '') }
 }

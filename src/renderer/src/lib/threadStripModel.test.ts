@@ -300,6 +300,12 @@ describe("marksAtRest and hasPendingQuestion", () => {
   it("finds an undecided question, not an answered or dismissed one", () => {
     expect(hasPendingQuestion([{ question: { answers: undefined } }])).toBe(true);
     expect(hasPendingQuestion([{ question: { answers: [["Yes"]] } }, { question: { answers: null } }, {}])).toBe(false);
+    // An older card still open under a newer answered one is pending: the composer's Answer reads this (C R2-S11).
+    expect(hasPendingQuestion([{ question: {} }, { question: { answers: [["a"]] } }])).toBe(true);
+    // A card his Stop ended without a resolved row is settled with its turn: not open, so a later approval wait reads
+    // Approve, not Answer (C R6-O2).
+    expect(hasPendingQuestion([{ question: {}, tool: { status: "cancelled" } }])).toBe(false);
+    expect(hasPendingQuestion([{ question: {}, tool: { status: "running" } }])).toBe(true);
   });
 });
 

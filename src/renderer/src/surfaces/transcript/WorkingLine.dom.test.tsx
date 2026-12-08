@@ -19,6 +19,23 @@ import { TurnLine } from "./WorkingLine";
 import { openedLive, setOpenedLive } from "./workingOpen";
 import { revealDrainForTest } from "../revealDrain";
 import { clockForTest } from "../../lib/turnClock";
+import { sessionStore } from "../../lib/tcserver/store";
+import type { SessionMeta } from "../../lib/tcserver/types";
+import type { TaskLog } from "@server/shared/contract";
+import { FELL_RETRY_MS } from "../../lib/activity";
+
+// The output console's stand-in: xterm draws nothing in jsdom; what it was asked to read is what matters here.
+const { consoleOwn } = vi.hoisted(() => ({ consoleOwn: [] as ((() => void) | undefined)[] }));
+vi.mock("../TerminalView", () => ({
+  RunConsole: ({ source, active, onOwn }: { source: { sessionId: string; taskId: string; source?: number; command?: string }; active: boolean; onOwn?: () => void }) => {
+    consoleOwn.push(onOwn);
+    return <div data-slot="run-console" data-session={source.sessionId} data-task={source.taskId} data-source={source.source ?? "own"} data-command={source.command ?? ""} data-active={String(active)} />;
+  },
+}));
+
+// The reads the console's fallback makes of the log it fell from (the console itself is the stand-in above).
+const { readLog } = vi.hoisted(() => ({ readLog: vi.fn(() => Promise.resolve({ source: "file", data: "", next: 0 } as TaskLog)) }));
+vi.mock("../../lib/tcserver/commands", async (original) => ({ ...(await original<object>()), taskLog: readLog }));
 
 beforeAll(() => setEditorConfigForTest(null));
 beforeEach(() => {
@@ -320,7 +337,14 @@ describe("a turn held by one long command", () => {
     fireEvent.click(button);
     expect(open).toHaveBeenCalledTimes(1);
     expect(button.getAttribute("aria-expanded")).toBe("true");
-    // Open in place, the next press closes it: it asks for no panel.
+    // Open in place, it prints the command's live output under the card: the console Activity would have shown.
+    await wait(50);
+    const console = lineEl(view.container)!.parentElement!.querySelector<HTMLElement>('[data-slot="live-output"] [data-slot="run-console"]');
+    expect(console?.dataset.task).toBe("call:b1");
+    expect(console?.dataset.session).toBe("s1");
+    expect(console?.dataset.command).toBe("");
+    expect(console?.dataset.active).toBe("true");
+    // The next press closes it: it asks for no panel.
     fireEvent.click(button);
     expect(open).toHaveBeenCalledTimes(1);
     expect(button.hasAttribute("aria-expanded")).toBe(false);
@@ -331,6 +355,81 @@ describe("a turn held by one long command", () => {
     expect(own.getAttribute("aria-label")).toBe("Running the whole suite on the key-code fix");
     fireEvent.click(own);
     expect(own.getAttribute("aria-expanded")).toBe("true");
+    await wait(50);
+    expect(plain.container.querySelector<HTMLElement>('[data-slot="live-output"] [data-slot="run-console"]')?.dataset.task).toBe("call:b1");
+  });
+
+  it("opens in place on the log the command writes to, as Activity would, and on its own output when the host says so", async () => {
+    const task = { id: "call:b1", label: "Run the suite", kind: "shell", startedAt: Date.now() - 60_000, callId: "b1", foreground: true, sources: ["suite.log", "Output"] };
+    const meta = (opens?: number) =>
+      ({ id: "s1", provider: "claude", model: "claude-sonnet-5-5", permission: "edits", title: "t", cwd: CWD, environmentId: "local", archived: false, status: "running", createdAt: 0,
+        background: { tasks: [{ ...task, ...(opens === undefined ? {} : { opens }) }], agents: [], batch: null, watchingSince: null } }) as unknown as SessionMeta;
+    const push = (m: SessionMeta) => act(async () => { sessionStore.injectPush({ push: "session", session: m }, "local"); await new Promise((r) => setTimeout(r, 50)); });
+    // jsdom's frames stop once an earlier test has run on a fake clock: the store's pushes are heard on a timer here.
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 0));
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
+    try {
+      await push(meta());
+      const view = render(held({ line: "Running the suite", since: Date.now() - 60_000, item: "call:b1" }, () => false));
+      await hold();
+      fireEvent.click(lineEl(view.container)!.querySelector("button")!);
+      await wait(50);
+      const shown = () => view.container.querySelector<HTMLElement>('[data-slot="live-output"] [data-slot="run-console"]');
+      expect(shown()?.dataset.task).toBe("call:b1");
+      expect(shown()?.dataset.source).toBe("0");
+      // The host says the log is not there or not the run's: its own output, with no index.
+      await push(meta(1));
+      expect(shown()?.dataset.source).toBe("own");
+      // The log is the run's again; a read of it answered with its own output stands in until the host's word moves.
+      await push(meta());
+      expect(shown()?.dataset.source).toBe("0");
+      act(() => consoleOwn.at(-1)?.());
+      expect(shown()?.dataset.source).toBe("own");
+      await push(meta(1));
+      await push(meta());
+      expect(shown()?.dataset.source).toBe("0");
+    } finally {
+      sessionStore.reset();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("returns to the log by itself once a read of it is the run's again, the host's word unchanged, as Activity does", async () => {
+    const task = { id: "call:b1", label: "Run the suite", kind: "shell", startedAt: Date.now() - 60_000, callId: "b1", foreground: true, sources: ["suite.log", "Output"] };
+    const meta = { id: "s1", provider: "claude", model: "claude-sonnet-5-5", permission: "edits", title: "t", cwd: CWD, environmentId: "local", archived: false, status: "running", createdAt: 0,
+      background: { tasks: [task], agents: [], batch: null, watchingSince: null } } as unknown as SessionMeta;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 0));
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
+    readLog.mockClear();
+    try {
+      await act(async () => { sessionStore.injectPush({ push: "session", session: meta }, "local"); await new Promise((r) => setTimeout(r, 50)); });
+      const view = render(held({ line: "Running the suite", since: Date.now() - 60_000, item: "call:b1" }, () => false));
+      await hold();
+      fireEvent.click(lineEl(view.container)!.querySelector("button")!);
+      await wait(50);
+      const shown = () => view.container.querySelector<HTMLElement>('[data-slot="live-output"] [data-slot="run-console"]');
+      expect(shown()?.dataset.source).toBe("0");
+      vi.useFakeTimers();
+      const later = () => act(async () => { await vi.advanceTimersByTimeAsync(FELL_RETRY_MS); });
+      // One read of the log is refused: its own output stands in, and the host says nothing new.
+      act(() => consoleOwn.at(-1)?.());
+      expect(shown()?.dataset.source).toBe("own");
+      // The log is tried again; still refused, Output stays.
+      readLog.mockResolvedValueOnce({ source: "transcript", data: "", next: 0, own: true });
+      await later();
+      expect(readLog).toHaveBeenLastCalledWith("s1", "call:b1", undefined, 0);
+      expect(shown()?.dataset.source).toBe("own");
+      // The next read is the run's: back on the log, with no word from the host.
+      await later();
+      expect(readLog).toHaveBeenCalledTimes(2);
+      expect(shown()?.dataset.source).toBe("0");
+      await later();
+      expect(readLog).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      sessionStore.reset();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("says the count its tool printed, muted, while it prints", async () => {
@@ -350,10 +449,23 @@ describe("a turn held by one long command", () => {
   });
 
   it("says a command that never started with its lead in amber", async () => {
-    const view = render(held({ line: "Not started Read the run's final reply", since: Date.now() - 23 * 60_000, item: "call:b1", notStarted: true }));
+    const view = render(held({ line: "Not started: read the run's final reply", since: Date.now() - 23 * 60_000, item: "call:b1", notStarted: true }));
     await hold();
-    expect(label(view.container)).toBe("Not started Read the run's final reply");
-    expect(lineEl(view.container)!.querySelector(".text-warning")?.textContent).toBe("Not started");
+    expect(label(view.container)).toBe("Not started: read the run's final reply");
+    expect(lineEl(view.container)!.querySelector(".text-warning")?.textContent).toBe("Not started:");
+  });
+
+  it("keeps the count of the rest whole after the shimmer: what the line names is cut first", async () => {
+    const view = render(held({ line: "Running the commit-tier gate and 2 more", since: Date.now() - 22 * 60_000, item: "call:b1" }));
+    await hold();
+    expect(label(view.container)).toBe("Running the commit-tier gate and 2 more");
+    const words = lineEl(view.container)!.querySelector<HTMLElement>('[data-slot="working-text"]')!;
+    const more = lineEl(view.container)!.querySelector<HTMLElement>('[data-slot="status-more"]')!;
+    expect(words.textContent).toBe("Running the commit-tier gate");
+    expect(words.className.split(" ")).toContain("truncate");
+    expect(more.textContent).toBe("and 2 more");
+    expect(more.className.split(" ")).toContain("shrink-0");
+    expect(words.contains(more)).toBe(false);
   });
 
   it("keeps the body under the line for a call that is no row in Activity (a landing's stage)", async () => {
@@ -365,6 +477,9 @@ describe("a turn held by one long command", () => {
     fireEvent.click(button);
     expect(open).not.toHaveBeenCalled();
     expect(button.getAttribute("aria-expanded")).toBe("true");
+    // No row in Activity, no output the host reads for it: the card alone.
+    await wait(50);
+    expect(view.container.querySelector('[data-slot="live-output"]')).toBeNull();
   });
 });
 

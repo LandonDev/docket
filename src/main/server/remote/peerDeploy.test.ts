@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { describe, expect, it, vi } from 'vitest'
 import type { DeployStatus, HostLogPush } from '@shared/contract-host'
 import { PeerDeploy } from './peerDeploy'
@@ -74,6 +75,45 @@ describe('PeerDeploy', () => {
     expect(heard[1].append).toBe('SOURCE: release asset\n')
     await expect(peer.status()).resolves.toMatchObject({ phase: 'running' })
   })
+  it("an older box app that refuses the bound ref: the same deploy is asked once more as the plain ref, and its answer says unbound (R3-S2, by R1's ruling)", async () => {
+    const calls: { ref: string; id?: string }[] = []
+    const request = async (_method: string, params: unknown) => {
+      const p = params as { ref: string; id?: string }
+      calls.push(p)
+      // The older app's rule, as its error reads.
+      if (p.ref.includes('@')) throw new Error('ref: master or a v1.0.N tag only')
+      return { job: 'deploy', phase: 'pending', target: p.ref, startedAt: 1, finishedAt: null, exit: null, stoppable: false, installed: true, installHint: '', version: '1.0.1' }
+    }
+    const peer = new PeerDeploy({ links: () => [{ id: 'box', name: 'The box' }], link: () => request as never })
+    const status = await peer.deploy('master', 'deploy-9', 'c'.repeat(40))
+    expect(calls).toEqual([{ ref: `master@${'c'.repeat(40)}`, id: 'deploy-9' }, { ref: 'master', id: 'deploy-9' }])
+    expect(status.unbound).toBe('the box app (an older Docket)')
+    // Any other refusal is the answer: no second ask.
+    const other = new PeerDeploy({ links: () => [{ id: 'box', name: 'The box' }], link: () => (async () => { throw new Error('a deploy of master is in progress') }) as never })
+    await expect(other.deploy('master', 'deploy-10', 'c'.repeat(40))).rejects.toThrow('in progress')
+  })
+
+  it('counts each time the box\'s link comes back, and no other host\'s (R3-S8)', () => {
+    const peer = new PeerDeploy({ links: () => [{ id: 'box', name: 'The box' }], link: () => null })
+    expect(peer.seam()).toBe(0)
+    peer.linkUp('box')
+    peer.linkUp('elsewhere')
+    expect(peer.seam()).toBe(1)
+  })
+
+  it("a batch's deploy of the branch carries the commit it released to the box (R2-S3)", async () => {
+    const calls: { method: string; params: unknown }[] = []
+    const request = async (method: string, params: unknown) => (calls.push({ method, params }), { job: 'deploy', phase: 'pending', target: 'master', startedAt: 1, finishedAt: null, exit: null, stoppable: false, installed: true, installHint: '', version: '1.0.1' })
+    const peer = new PeerDeploy({ links: () => [{ id: 'box', name: 'The box' }], link: () => request as never })
+    await peer.deploy('master', 'deploy-9', 'c'.repeat(40))
+    expect(calls[0]).toEqual({ method: 'host.deploy', params: { ref: `master@${'c'.repeat(40)}`, id: 'deploy-9' } })
+    // A box older than the bound ref refuses it before anything is built (its rule, as it stood), where a field it does
+    // not know would have been dropped and master built as it stands (R3-S2).
+    const olderBox = z.object({ ref: z.string().regex(/^(master|v1\.0\.\d+)$/), id: z.string().optional() })
+    expect(olderBox.safeParse(calls[0].params).success).toBe(false)
+    expect(olderBox.safeParse({ ref: 'master', id: 'x', commit: 'c'.repeat(40) }).success).toBe(true)
+  })
+
 
   it('after the box restarted into the new build, the fresh snapshot feeds only the unseen tail and its done status closes the step', async () => {
     const { peer, setSnapshot, disconnect, reconnect } = setup()

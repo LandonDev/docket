@@ -54,6 +54,9 @@ describe("errorRowOf", () => {
     expect(errorRowOf(closed, closed.blocks[0])).toMatchObject({ canRetry: false });
     const paused = session([err(1)], { status: "paused" });
     expect(errorRowOf(paused, paused.blocks[0])).toMatchObject({ canRetry: false });
+    // A child at rest in a tree its root says is paused: his tree Resume is the way on, never Retry (R22-S1).
+    const inPausedTree = session([err(1)], { status: "idle", treeHasPaused: true });
+    expect(errorRowOf(inPausedTree, inPausedTree.blocks[0])).toMatchObject({ canRetry: false });
   });
 
   it("offers Retry on a watching thread whose own last turn failed, which the tree's flag leaves out", () => {

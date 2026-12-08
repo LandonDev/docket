@@ -132,6 +132,15 @@ private func entry(_ item: TranscriptItem) -> ThreadEntry { ThreadEntry(item: it
         #expect(ThoughtLine.spanWords(ms: 124_000) == "2m 4s")
         #expect(ThoughtLine.spanWords(ms: 120_000) == "2m")
     }
+
+    // R5-O4: past an hour a span reads in hours and minutes, as the times beside it do ("Worked for 8h 3m", not 483m).
+    @Test func `a span of an hour or more reads in hours and minutes`() {
+        #expect(ThoughtLine.spanWords(ms: 3_599_000) == "59m 59s")
+        #expect(ThoughtLine.spanWords(ms: 3_600_000) == "1h")
+        #expect(ThoughtLine.spanWords(ms: 3_630_000) == "1h")
+        #expect(ThoughtLine.spanWords(ms: 3_660_000) == "1h 1m")
+        #expect(ThoughtLine.spanWords(ms: 483 * 60_000) == "8h 3m")
+    }
 }
 
 @Suite struct HeldPhaseTests {

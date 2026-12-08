@@ -239,7 +239,12 @@ extension MasterBoard {
                 let sent = reach.isEmpty ? moved : reach
                 return Press(press: kind, label: LimitStrip.pressLabel(kind, count: sent.count, total: rows.count), rows: sent, off: reach.isEmpty)
             }
-            guard let targets else { return quiet ? [] : [press(.resume, rows)] }
+            // A row with no stamp: Resume over its threads, never one whose tree he paused (his tree Resume is its way on);
+            // that one still counts.
+            guard let targets else {
+                let moved = rows.filter { $0.meta?.treeHasPaused != true && $0.meta?.status != .paused }
+                return quiet || moved.isEmpty ? [] : [press(.resume, moved)]
+            }
             return LimitStrip.Press.allCases.compactMap { kind in
                 guard let moved = targets[kind], !moved.isEmpty else { return nil }
                 return press(kind, moved)
@@ -277,7 +282,6 @@ extension MasterBoard {
         var covered = Set<String>()
         let said = LimitStrip.lines(read.compactMap(\.stopped), clock: clock, now: now).map { line in
             covered.formUnion(line.ids)
-            let asks = line.needsHim || !line.resume.isEmpty || !line.fallback.isEmpty
             return LimitRow(
                 id: "limit:\(line.key)",
                 model: line.name,
@@ -286,8 +290,9 @@ extension MasterBoard {
                 detail: line.detail,
                 until: line.resetsAt,
                 targets: [.resume: rows(line.resume), .fallback: rows(line.fallback)],
-                // A way on he may take (Resume as Opus while the host waits for Fable) keeps the row where he looks for one.
-                quiet: !asks
+                // Only a limit the host will not clear by itself asks him (`needsHim`): Resume as Opus while the host waits
+                // for Fable stays on the muted row, his to take or leave (the desktop's rule, R1-S10).
+                quiet: !line.needsHim
             )
         }
         let old = zip(held, read).filter { !covered.contains($0.0.row.key) && !$0.1.ruled }.map(\.0)
@@ -799,6 +804,13 @@ extension MasterBoard {
             self.own = own
         }
 
+        /// Whether the line would only say what the heading over its row already says ("Needs you" under Needs you):
+        /// it is left off and the mark stands alone (FleetView's rule, `ActivityLine.restates`). What the thread waits
+        /// on, when known, is its detail, and stays.
+        public func restates(_ group: Group) -> Bool {
+            detail.isEmpty && (word ?? state.word) == group.label
+        }
+
         /// The line as one string, for an accessibility label.
         public var plain: String {
             guard let word else { return detail }
@@ -967,16 +979,6 @@ extension MasterBoard {
     public static func isStale(_ status: MasterStatus, now: Int) -> Bool {
         guard let moved = status.movedAt else { return false }
         return moved > status.at && now - status.at > statusStaleMs
-    }
-
-    /// "just now", "12m ago", "1h 10m ago": a status's age, short, for a row away from the board. `coarse` (a
-    /// stale status) says whole hours past the first, whole days past the second day: "1h ago", "11h ago", "3d ago".
-    public static func ageWords(ms: Int, coarse: Bool = false) -> String {
-        let minutes = max(0, ms) / 60_000
-        if minutes < 1 { return "just now" }
-        guard coarse, minutes >= 60 else { return "\(minuteAge(ms: ms)) ago" }
-        let hours = minutes / 60
-        return hours < 48 ? "\(hours)h ago" : "\(hours / 24)d ago"
     }
 
     /// The head's age, in the board's own words (boardModel.ts `ageWords`): "Updated just now", "Updated 20 min

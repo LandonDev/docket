@@ -15,6 +15,7 @@ vi.mock('./drivers', () => ({
     claude: {
       id: 'claude',
       start: async (ctx: { session: { id: string; model: string | null }; emit: (event: AgentEvent) => void }) => {
+        if (boot.failIds.has(ctx.session.id) && ctx.session.model === boot.fails) throw new Error('harness did not start')
         await boot.gate
         if (boot.fails === ctx.session.model) throw new Error('harness did not start')
         emits.set(ctx.session.id, ctx.emit)
@@ -36,11 +37,12 @@ vi.mock('./drivers', () => ({
 }))
 
 /** A harness boot waits on `gate`, and fails for the model `fails` names; a harness going down waits on `down`. */
-const boot: { gate: Promise<void>; down: Promise<void>; compacting: Promise<void>; fails: string | null } = {
+const boot: { gate: Promise<void>; down: Promise<void>; compacting: Promise<void>; fails: string | null; failIds: Set<string> } = {
   gate: Promise.resolve(),
   down: Promise.resolve(),
   compacting: Promise.resolve(),
-  fails: null
+  fails: null,
+  failIds: new Set()
 }
 /** Hold a gate until the answer is called. */
 const held = (which: 'gate' | 'down' | 'compacting'): (() => void) => {
@@ -82,6 +84,7 @@ beforeEach(async () => {
   boot.down = Promise.resolve()
   boot.compacting = Promise.resolve()
   boot.fails = null
+  boot.failIds = new Set()
   timed = true
   now = Date.now()
   read = now - 60_000
@@ -329,9 +332,110 @@ describe('Resume as Opus', () => {
     expect(continues(fable)).toHaveLength(0)
     expect(registry.get(fable)).toMatchObject({ model: 'claude-fable-5-2', canContinue: true })
     expect(notices(fable)).toEqual([])
-    // The failed boot left an error of its own; the thread shows the limit it is stopped on again, and the strip keeps it.
+    // The failed boot wrote nothing to the row: the thread shows the limit it is stopped on, and the strip keeps it.
     expect(registry.get(fable)?.failure).toMatchObject({ kind: 'rate_limited', limit: { window: { model: 'Fable' }, room: false, fallback: true } })
     expect(lines()[0]).toMatchObject({ ids: [fable], presses: { resume: [], fallback: [fable] } })
+  })
+
+  it('a restart while the Opus harness boots, before the nudge is accepted: the host comes back with the thread on Fable and its stop (R7-S2)', async () => {
+    room.opus = true
+    const fable = await stopped(FABLE, { model: 'claude-fable-5-2' })
+    // The Opus harness boots and the host goes down while it does: no nudge went.
+    const open = held('gate')
+    const press = registry.batch('continueAsFallback', [fable])
+    // The Opus harness boots for the nudge alone: the row says the model it had until the nudge is in.
+    await sleep(30)
+    expect(registry.get(fable)?.model).toBe('claude-fable-5-2')
+    expect(continues(fable)).toHaveLength(0)
+    // The same database, opened by the host that comes back.
+    const db2 = openDb(join(root, 'test.db'))
+    const store2 = new Store(db2)
+    const back = new SessionRegistry(store2)
+    back.limitClock = () => now
+    back.limits = gateway()
+    back.setLimitSettings({ resume: false, fableFallback: false })
+    back.startLimitResumer(60_000)
+    try {
+      await vi.waitFor(() => expect(back.get(fable)?.model).toBe('claude-fable-5-2'))
+      expect(back.get(fable)?.failure).toMatchObject({ kind: 'rate_limited', limit: { window: { model: 'Fable' } } })
+      expect(continues(fable)).toHaveLength(0)
+    } finally {
+      await back.close()
+      db2.close()
+      open()
+      await press.catch(() => {})
+    }
+  })
+
+  it('a restart while a second thread boots, after the first one\'s boot failed: the host comes back with both on Fable and the first\'s Fable stop, his (R8-S3)', async () => {
+    room.opus = true
+    const parent = await stopped(FABLE, { model: 'claude-fable-5-2' })
+    const kid = await stopped(FABLE, { model: 'claude-fable-5-2', parentId: parent })
+    // The first thread the press boots (the subagent) fails to start on Opus, quietly; the second's boot hangs.
+    boot.fails = 'claude-opus-5-5'
+    boot.failIds = new Set([kid])
+    const open = held('gate')
+    const press = registry.batch('continueAsFallback', [parent, kid])
+    await sleep(100)
+    expect([registry.get(parent)?.model, registry.get(kid)?.failure?.kind]).toEqual(['claude-fable-5-2', 'rate_limited'])
+    // The host goes down here; the same database is opened by the host that comes back.
+    const db2 = openDb(join(root, 'test.db'))
+    const store2 = new Store(db2)
+    const back = new SessionRegistry(store2)
+    back.limitClock = () => now
+    back.limits = gateway()
+    back.setLimitSettings({ resume: false, fableFallback: false })
+    back.startLimitResumer(60_000)
+    try {
+      await vi.waitFor(() => expect([back.get(parent)?.model, back.get(kid)?.model]).toEqual(['claude-fable-5-2', 'claude-fable-5-2']))
+      expect(back.get(parent)?.failure).toMatchObject({ kind: 'rate_limited', limit: { window: { model: 'Fable' } } })
+      expect(back.get(kid)?.failure).toMatchObject({ kind: 'rate_limited', limit: { window: { model: 'Fable' } } })
+      // The stop the press took is his: the host resumes it no more.
+      expect(back.resumer.list().find((r) => r.sessionId === kid)?.halted).toBe(true)
+      expect(continues()).toHaveLength(0)
+    } finally {
+      await back.close()
+      db2.close()
+      open()
+      await press.catch(() => {})
+    }
+  })
+
+  /** The host that comes back: the same database, its resumer started. */
+  function comeBack(): { back: SessionRegistry; store2: Store; done: () => Promise<void> } {
+    const db2 = openDb(join(root, 'test.db'))
+    const store2 = new Store(db2)
+    const back = new SessionRegistry(store2)
+    back.limitClock = () => now
+    back.limits = gateway()
+    back.setLimitSettings({ resume: false, fableFallback: false })
+    back.startLimitResumer(60_000)
+    return { back, store2, done: async () => (await back.close(), db2.close()) }
+  }
+
+  it('a clean shutdown while a second thread boots, after the first one\'s boot failed: the host that comes back has the first\'s Fable stop, his (R9-S3)', async () => {
+    room.opus = true
+    const parent = await stopped(FABLE, { model: 'claude-fable-5-2' })
+    const kid = await stopped(FABLE, { model: 'claude-fable-5-2', parentId: parent })
+    boot.fails = 'claude-opus-5-5'
+    boot.failIds = new Set([kid])
+    const open = held('gate')
+    const press = registry.batch('continueAsFallback', [parent, kid])
+    await sleep(100)
+    // The host shuts down cleanly; the second boot returns while the database is still open, and the press winds down.
+    const closing = registry.close()
+    open()
+    await press.catch(() => {})
+    await closing
+    const { back, done } = comeBack()
+    try {
+      await vi.waitFor(() => expect([back.get(parent)?.model, back.get(kid)?.model]).toEqual(['claude-fable-5-2', 'claude-fable-5-2']))
+      expect(back.get(kid)?.failure).toMatchObject({ kind: 'rate_limited', limit: { window: { model: 'Fable' } } })
+      expect(back.resumer.list().find((r) => r.sessionId === kid)?.halted).toBe(true)
+      expect(continues()).toHaveLength(0)
+    } finally {
+      await done()
+    }
   })
 
   it('judges Fable again before the switch: room that comes back while the old harness goes down moves nothing', async () => {
@@ -465,6 +569,70 @@ describe('his Stop and Pause against a press', () => {
       expect(continues(id)).toHaveLength(0)
     })
   }
+
+  it('his new message while the press boots ends the press: only his message reaches the harness (R9-S1)', async () => {
+    const id = await stopped(LIMIT)
+    room.own = true
+    const before = sends.filter((s) => s.id === id).length
+    const open = held('gate')
+    const press = registry.batch('continueLimit', [id])
+    await sleep(20)
+    const mine = registry.send(id, 'a new instruction', { by: { kind: 'owner' } })
+    await sleep(20)
+    open()
+    const [result] = await Promise.all([press, mine])
+    await sleep(50)
+    expect(result.succeeded).toEqual([])
+    expect(continues(id)).toHaveLength(0)
+    expect(sends.filter((s) => s.id === id).slice(before).map((s) => s.text)).toEqual([expect.stringContaining('a new instruction')])
+  })
+
+  it('his new message while Resume as Opus boots ends the press, and the press puts back neither model nor stop over his turn (R9-S1)', async () => {
+    room.opus = true
+    const id = await stopped(FABLE, { model: 'claude-fable-5-2' })
+    const open = held('gate')
+    const press = registry.batch('continueAsFallback', [id])
+    // The Opus harness boots for the nudge alone: the row says the model it had until the nudge is in.
+    await sleep(30)
+    expect(registry.get(id)?.model).toBe('claude-fable-5-2')
+    const mine = registry.send(id, 'a new instruction', { by: { kind: 'owner' } })
+    await sleep(20)
+    open()
+    const [result] = await Promise.all([press, mine])
+    await sleep(50)
+    expect(result.succeeded).toEqual([])
+    expect(continues(id)).toHaveLength(0)
+    expect(sends.filter((s) => s.id === id).at(-1)?.text).toContain('a new instruction')
+    // His turn took the boot's model, Opus, and ends: the old press changes nothing over it.
+    emits.get(id)!({ type: 'status', status: 'idle' })
+    await sleep(50)
+    expect(registry.get(id)?.model).toBe('claude-opus-5-5')
+    expect(registry.get(id)?.failure?.kind).not.toBe('rate_limited')
+  })
+
+  it('his message to the parent while a child\'s Resume as Opus boots leaves the child as it was when the press stands down: Fable with its stop (R10-O1)', async () => {
+    room.opus = true
+    const parent = await stopped(LIMIT)
+    const kid = await stopped(FABLE, { model: 'claude-fable-5-2', parentId: parent })
+    const open = held('gate')
+    const press = registry.batch('continueAsFallback', [kid])
+    // The Opus harness boots for the nudge alone: the row says the model it had until the nudge is in.
+    await sleep(30)
+    expect(registry.get(kid)?.model).toBe('claude-fable-5-2')
+    // A second on, he writes to the parent; then Fable gets room back before the child's Opus harness is up, and the
+    // press stands down.
+    now += 1_000
+    const mine = registry.send(parent, 'a word to the parent', { by: { kind: 'owner' } })
+    await sleep(20)
+    room.own = true
+    open()
+    const [result] = await Promise.all([press, mine])
+    await sleep(50)
+    expect(result.succeeded).toEqual([])
+    expect(continues(kid)).toHaveLength(0)
+    expect(registry.get(kid)?.model).toBe('claude-fable-5-2')
+    expect(registry.get(kid)?.failure).toMatchObject({ kind: 'rate_limited', limit: { window: { model: 'Fable' } } })
+  })
 
   it('a Stop in the very tick after the press still ends it: the press is judged by what he had said when it arrived', async () => {
     const id = await stopped(LIMIT)

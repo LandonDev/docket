@@ -51,6 +51,18 @@ describe("NewMasterDialog", () => {
     expect(h.opened).toEqual([{ environmentId: "box", projectId: "p39", title: "Update 40 Master", pick: { fromId: "m39", folder: "update-40-hotfix", notes: false } }]);
   });
 
+  it("a Work master in Work Chats, with no project, continues into a Work Chats draft in its workspace and folder (R1-S9)", async () => {
+    h.metas.set("w1", { id: "w1", environmentId: "box", projectId: null, workspaceId: null, scope: "work", cwd: "/srv/work/purdue", title: "Fall league Master", isMaster: true, parentId: null });
+    h.request.mockResolvedValue({ ...PLAN, title: "Fall league Master 2", folder: null });
+    render(<NewMasterDialog masterId="w1" onClose={vi.fn()} />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await flush();
+    expect(h.opened).toEqual([
+      { environmentId: "box", projectId: null, workspaceId: null, cwd: "/srv/work/purdue", scope: "work", title: "Fall league Master 2", pick: { fromId: "w1" } },
+    ]);
+  });
+
   it("a checkout master has no folder field, says it keeps running, and lists only what it has", async () => {
     h.request.mockResolvedValue({ title: "Core 2", folder: null, carry: { rules: false, steps: true, notes: false }, open: true });
     render(<NewMasterDialog masterId="m39" onClose={() => {}} />);

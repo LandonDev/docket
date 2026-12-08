@@ -4,7 +4,7 @@ import { stateLine } from './notes'
 import { durationOf } from './work/duration'
 import type { Eta } from './contract-eta'
 import { etaLive, etaWords, laterWords } from './etaWords'
-import { finishOf, masterLive, needWords, needsOf, openNeeds, stateWords, stepToken, threadOut, turnToken, unread, type HeldMaster, type HeldThread, type MastersByHost } from './mastersRules'
+import { finishOf, masterLive, needWords, needsOf, openNeeds, restWords, stepToken, threadOut, turnToken, unread, type HeldMaster, type HeldThread, type MastersByHost } from './mastersRules'
 
 export { finishOf, masterLive, needWords, needsOf, nextExpiry, stateWords, threadOut, unread, type HeldMaster, type HeldThread, type MasterNeed, type MastersByHost } from './mastersRules'
 
@@ -119,12 +119,14 @@ export function blockedOf(blocked: BatchState['blocked'] | undefined, children: 
 }
 
 /** The part of a brief the batch's state holds, as the master's host says it. */
-export function briefOfBatch(state: BatchPart, now: number): Pick<MasterBrief, 'needs' | 'failedStep' | 'threads' | 'landed' | 'blocked'> {
+export function briefOfBatch(state: BatchPart, now: number): Pick<MasterBrief, 'needs' | 'failedStep' | 'runningStep' | 'threads' | 'landed' | 'blocked'> {
   const failedAt = (s: BatchPart['steps'][number]): number => s.endedAt ?? s.at ?? 0
   const failed = state.steps.filter((s) => s.status === 'failed').sort((a, b) => failedAt(b) - failedAt(a))[0]
+  const running = state.steps.find((s) => s.status === 'running')
   return {
     needs: openNeeds(state.needs ?? [], now),
     failedStep: failed ? { name: failed.name, at: failedAt(failed) } : null,
+    ...(running ? { runningStep: { name: running.name, at: running.startedAt ?? running.at ?? 0 } } : {}),
     threads: (state.children ?? []).filter((c) => threadOut(c.status)).map((c) => ({ id: c.sessionId, title: c.title, status: c.status, host: c.environmentId })),
     landed: landedOf(state.landed, state.children, state.finishedAt, state.landedCount),
     blocked: blockedOf(state.blocked, state.children)
@@ -234,6 +236,23 @@ export function reconcileThreads(hosts: MastersByHost, from: string, out: Master
   }
 }
 
+/**
+ * A host's word of its threads in other hosts' batches (`MasterBriefs.out`) kept current by its own pushes: a root
+ * thread's meta replaces its entry, and one no longer out (settled, archived, out of every batch) leaves it. The
+ * watch keeps one per host, so an answer that came before its masters' host answered is laid over that host's
+ * briefs when they come (`reconcileThreads`).
+ */
+export function foldOut(out: MasterBriefs['out'], push: MasterPush): MasterBriefs['out'] {
+  const metas = push.push === 'session' ? [push.session] : push.push === 'sessions' ? push.sessions : []
+  let next = out
+  for (const meta of metas) {
+    if (meta.parentId) continue
+    const rest = next.filter((t) => t.id !== meta.id)
+    next = meta.masterId && !meta.archived && threadOut(meta.status) ? [...rest, { id: meta.id, title: meta.title, status: meta.status, masterId: meta.masterId }] : rest
+  }
+  return next
+}
+
 /** A host left the saved list: what it said of threads on other hosts' masters is let go (their records stand again). Answers the hosts whose masters held some. */
 export function dropDirect(hosts: MastersByHost, from: string): string[] {
   const touched: string[] = []
@@ -271,13 +290,15 @@ export function foldMasterPush(hosts: MastersByHost, from: string, push: MasterP
     case 'batch': {
       const held = own?.get(push.state.masterId)
       if (!own || !held) return 'none'
-      const { needs, failedStep, threads, landed, blocked } = briefOfBatch(push.state, now)
+      const { needs, failedStep, runningStep, threads, landed, blocked } = briefOfBatch(push.state, now)
       // A state with no `children` (an older host) cannot name what landed: what was held stands. One that says
       // nothing of what blocks it (`blocked` absent, never null) leaves that as held too.
+      const { runningStep: _was, ...rest } = held
       const next = {
-        ...held,
+        ...rest,
         needs,
         failedStep,
+        ...(runningStep ? { runningStep } : {}),
         threads: push.state.children ? mergeThreads(threads, held.threads) : held.threads,
         landed: push.state.children ? landed : held.landed,
         blocked: push.state.blocked === undefined ? held.blocked : blocked
@@ -367,7 +388,7 @@ function rowOf(hostId: string, brief: HeldMaster, now: number, zone?: string, aw
       ? brief.failure.summary
       : brief.line && brief.lineAt !== null
         ? `${done ? `${done}. ` : ''}${fitLine(brief.line, MENU_LINE_MAX - 20 - (done ? done.length + 2 : 0))} (${ageWords(now - brief.lineAt).replace(/ /g, NBSP)})`
-        : done || stateWords(brief.status))
+        : done || restWords(brief))
   // `says` is within the cap by construction where it carries an age; anything else is cut at a word.
   return { hostId, id: brief.id, title: fitLine(brief.title, MENU_TITLE_MAX) || 'Untitled', says: says.length <= MENU_LINE_MAX ? says : fitLine(says, MENU_LINE_MAX), needsHim: need !== null }
 }

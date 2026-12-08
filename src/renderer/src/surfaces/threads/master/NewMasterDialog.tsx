@@ -56,8 +56,16 @@ export function NewMasterDialog({ masterId, onClose }: Props) {
         failed={failed}
         onClose={onClose}
         onContinue={
-          projectId && host
-            ? (title, form) => successorDraftPort.get()?.({ environmentId: host, projectId, title, pick: successorPickOf(masterId, form) })
+          // A Work master in Work Chats has no project: its successor opens in the same workspace and folder (R1-S9).
+          host && (projectId || master?.scope === "work")
+            ? (title, form) =>
+                successorDraftPort.get()?.({
+                  environmentId: host,
+                  projectId,
+                  ...(projectId ? {} : { workspaceId: master!.workspaceId ?? null, cwd: master!.cwd, scope: "work" as const }),
+                  title,
+                  pick: successorPickOf(masterId, form),
+                })
             : undefined
         }
       />

@@ -82,7 +82,8 @@ export function bannerThreads(
     if (GLOBAL_ROOT(m)) {
       if (m.treeHasPaused) allPaused.push(m);
       // Its own failure's card carries Continue; a failed descendant's does not.
-      if (m.treeCanContinue && !limited.has(m.id) && !(m.id === activeSessionId && m.status === "error")) recovery.push(m);
+      // A tree he paused is his Resume's: Continue takes none of it.
+      if (m.treeCanContinue && !m.treeHasPaused && !limited.has(m.id) && !(m.id === activeSessionId && m.status === "error")) recovery.push(m);
     }
     if (ROOT(m, projectId) && m.status === "waiting" && m.id !== activeSessionId && !approvals.has(m.id)) {
       needsYou.push(m);

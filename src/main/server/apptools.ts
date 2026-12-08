@@ -150,6 +150,7 @@ import type { ProjectPlans } from './projectPlan'
 import { successorPlan, successorRefusal } from './masterSuccessor'
 import {
   batchMembershipOf,
+  farSpawnHost,
   chatPinsItself,
   hostCatalogView,
   hostParamDescription,
@@ -412,6 +413,7 @@ export function workScopeEnv(session: Pick<SessionMeta, 'scope' | 'linkFrom'> | 
  *  (the isolated codex steer/view proof modes). */
 export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'parts' | 'none' } = {}): Record<string, unknown> | null {
   if (!bridge) return null
+  const row = registry?.get(sessionId)
   // Here where computer use runs, else a box thread whose Mac bridge offers it (computer/bridge.ts).
   const desktop = farDesktopOk(sessionId)
   // A marked code thread is given no desktop, here or on a Mac (docs/agents/workspace-links.md).
@@ -441,13 +443,18 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       ...workBridgeEnv(sessionId),
       // A Work thread says so to its bridge, which lists less for it (the code tools: merge, plan, batch gate); a marked
       // code thread keeps the code tools but the gate early (docs/agents/workspace-links.md).
-      ...workScopeEnv(registry?.get(sessionId)),
+      ...workScopeEnv(row),
       // A prototype is listed pin_look and build_look (the bridge's PROTOTYPE_TOOLS), fixed at spawn: a retype reboots the harness.
-      ...(isPrototype(registry?.get(sessionId)) ? { TEMP_CODE_PROTOTYPE: '1' } : {}),
-      // A master is listed needs_you (the bridge's MASTER_TOOLS), and a Work master its batch_rules, fixed at spawn like the rest.
-      ...(registry?.get(sessionId) && isMaster(registry.get(sessionId)!) ? { TEMP_CODE_MASTER: '1' } : {}),
+      ...(isPrototype(row) ? { TEMP_CODE_PROTOTYPE: '1' } : {}),
+      // A master is listed its batch's tools, needs_you and plan_threads (the bridge's BATCH_TOOLS, MASTER_TOOLS), a Work master of
+      // the code tools only batch_rules; fixed at spawn like the rest. A pin later puts the harness down for the next turn (sessions.ts heardPin).
+      ...(row && isMaster(row) ? { TEMP_CODE_MASTER: '1' } : {}),
+      // A code chat that may pin itself is listed the batch's tools, as Claude's lists them deferred: its pin lands mid-turn (batchToolsFor).
+      ...(row && chatPinsItself(row) ? { TEMP_CODE_MAY_PIN: '1' } : {}),
+      // report_findings, a merge reviewer's alone: known on the row at create, before the eager boot (mergeReview.ts).
+      ...(row?.agentType === 'reviewer' ? { TEMP_CODE_REVIEWER: '1' } : {}),
       // A thread whose workspace has a link is listed app_linked_workspaces (docs/agents/workspace-links.md).
-      ...(registry && registry.get(sessionId) && hasLinks(registry, registry.get(sessionId)!) ? { TEMP_CODE_LINKED: '1' } : {}),
+      ...(registry && row && hasLinks(registry, row) ? { TEMP_CODE_LINKED: '1' } : {}),
       // The computer tools, on a Mac only: the thread's own token, so its bridge never acts as another thread (computer/rpc.ts).
       ...(computer
         ? { TEMP_CODE_COMPUTER_TOKEN: computer.tokens.tokenFor(sessionId), TEMP_CODE_COMPUTER_IMAGES: opts.computerImages ?? 'none' }
@@ -663,16 +670,37 @@ export const MASTER_HERE_ONLY = 'refused: a master starts on this host only; lea
 /** Create a thread and kick it off exactly as if the user had — same
  *  preambles, plan seed, project context, thread-reference digests.
  *  Returns a corrective refusal string on invalid input. */
+/** What app_start_thread answers when it does not refuse: a thread started, or a start whose answer never came
+ *  (`pending`, crossHostAgents.ts `startThread`: it may have started, and its words say to check it), which no answer
+ *  may call created. */
+export interface StartedThread {
+  threadId: string
+  title: string
+  host?: string
+  cwd?: string
+  cwdNote?: string
+  status?: string
+  typeNote?: string
+  recipe?: string
+  pending?: string
+  /** Its host answered `starting`: the start is kept there and its thread still being placed. The words to say. */
+  starting?: string
+}
+
 export async function appStartThread(
   reg: SessionRegistry,
   caller: SessionMeta,
   asked: StartThreadArgs
-): Promise<{ threadId: string; title: string; host?: string; cwd?: string; cwdNote?: string; status?: string; typeNote?: string; recipe?: string } | string> {
+): Promise<StartedThread | string> {
   // Orchestration threads are retired: a brief or batch file that still names the type gets an implementation thread, and the result says so.
   if (asked.threadType !== 'orchestration') return startThreadAs(reg, caller, asked)
   const started = await startThreadAs(reg, caller, { ...asked, threadType: 'implementation' })
-  return typeof started === 'string' ? started : { ...started, typeNote: ORCHESTRATION_RETIRED }
+  // A pending start says what was asked: whether it started is what the caller checks.
+  return typeof started === 'string' ? started : { ...started, typeNote: started.pending || started.starting ? ORCHESTRATION_ASKED : ORCHESTRATION_RETIRED }
 }
+
+/** The same, for a start whose answer never came: what was asked, not what started. */
+export const ORCHESTRATION_ASKED = 'Orchestration threads are retired: this asked for an implementation thread, which has the same spawn tools.'
 
 /** What app_start_thread says when it was asked for an orchestration thread. */
 export const ORCHESTRATION_RETIRED = 'Orchestration threads are retired: this started an implementation thread, which has the same spawn tools.'
@@ -687,12 +715,21 @@ async function startThreadAs(
   reg: SessionRegistry,
   caller: SessionMeta,
   asked: StartThreadArgs
-): Promise<{ threadId: string; title: string; host?: string; cwd?: string; cwdNote?: string; status?: string; recipe?: string } | string> {
+): Promise<StartedThread | string> {
+  // A subagent another host spawned: whether its parent is in a batch, and whose, is that host's to know. It starts no
+  // root here, which could only be a batch child nobody holds.
+  const spawnedFrom = farSpawnHost(reg.get(caller.id) ?? caller, (id) => reg.get(id) ?? null)
+  if (spawnedFrom) {
+    const name = crossHost?.hostsOnline().find((h) => h.id === spawnedFrom)?.name ?? spawnedFrom
+    return `refused: this thread's parent runs on ${name}, so its batch cannot be read here; start the thread from its parent there. Nothing was started.`
+  }
   const view = hostCatalogView(caller.id, asked.environmentId)
   if (typeof view === 'string') return view
   const recipe = recipeFill(reg, caller, asked, view)
   const started = await startThread(reg, caller, recipe.args, view)
-  return typeof started === 'string' || !recipe.note ? started : { ...started, recipe: recipe.note }
+  if (typeof started === 'string' || !recipe.note) return started
+  // A pending start's recipe note says what was asked, never that it started.
+  return { ...started, recipe: started.pending || started.starting ? recipe.note.replace(/started as called$/, 'asked for as called') : recipe.note }
 }
 
 /** A start laid against the recipe of the batch's master: the call as it runs, and what the answer says of the recipe. */
@@ -727,7 +764,7 @@ async function startThread(
   caller: SessionMeta,
   args: StartThreadArgs,
   view: Exclude<ReturnType<typeof hostCatalogView>, string>
-): Promise<{ threadId: string; title: string; host?: string; cwd?: string; cwdNote?: string; status?: string } | string> {
+): Promise<StartedThread | string> {
   // A thread is a person's choice, whoever starts it: the model policy
   // (shared/rules.ts) governs subagents only. What is checked here is the
   // catalog: the model exists for some provider (a gpt model requested under
@@ -1076,8 +1113,8 @@ export function appUpdateNotes(reg: SessionRegistry, caller: SessionMeta, args: 
   if (args.content.length > NOTES_MAX_CHARS) return `refused: content over ${NOTES_MAX_CHARS} characters — notes are a brief, not a transcript.`
   if (reg.notesStreak(caller.id) === 'stop') return NOTES_STREAK_STOP
   const mode = args.mode ?? 'replace'
-  // A master's status is the first line of its State: one sentence, held to the cap (COMMON.md "keep the master view short").
-  if (section === 'State' && isMaster(caller)) {
+  // A thread's status is the first line of its State: one sentence, held to the cap, whichever tool writes it.
+  if (section === 'State') {
     const line = stateLine(applyNoteEdit(reg.notes.read(caller.id).text || emptyNotes(), { section, mode, content: args.content })) ?? ''
     if (line.length > STATUS_MAX_CHARS) return `refused: your status, the first line of State, is ${line.length} characters; make it one sentence of at most ${STATUS_MAX_CHARS}, and post it with ${POST_STATUS_TOOL_NAME}.`
   }
@@ -1547,9 +1584,14 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
           return text(
             JSON.stringify({
               ...result,
-              note: result.status
-                ? 'thread created and queued — it starts on its own when it may; visible to the user now'
-                : 'thread created and working — visible to the user now'
+              // A pending start, or one its host keeps and still places, claims no thread: its words are the note.
+              note: result.pending
+                ? result.pending
+                : result.starting
+                  ? result.starting
+                  : result.status
+                  ? 'thread created and queued — it starts on its own when it may; visible to the user now'
+                  : 'thread created and working — visible to the user now'
             })
           )
         }

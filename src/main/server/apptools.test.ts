@@ -450,9 +450,12 @@ it('app_start_thread from a batch thread (a plan starting its build) inherits it
   const plan = { ...caller, id: 'plan-1', projectId: 'p1', masterId: 'master-1', startedBy: 'master-1' } as SessionMeta
   const registry = {
     ...fakeRegistry,
-    get: (id: string) => (id === plan.id ? plan : null),
+    get: (id: string) => (id === plan.id ? plan : id === master.id ? master : null),
     getProject: (id: string) => (id === 'p1' ? { id: 'p1', cwd: '/tmp/p1' } : null)
   } as unknown as SessionRegistry
+  // Its master is a live master here: one with no row is gone, and a gone batch takes no new thread.
+  const master = { ...caller, id: 'master-1', isMaster: true } as SessionMeta
+  setOrchestrationRegistry(registry)
   await appStartThread(registry, plan, {
     threadType: 'implementation',
     provider: 'claude',

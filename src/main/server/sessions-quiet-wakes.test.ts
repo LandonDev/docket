@@ -142,6 +142,19 @@ describe('a master is news only for what matters to him', () => {
     expect(finished(master)).toHaveLength(1)
   })
 
+  it('one parked settle per settle key, the sender id kept for the transcript (R4-S6: two deploy watches of one batch)', async () => {
+    const master = await readMaster()
+    const parked = (): { agentId: string; text: string }[] => (registry as unknown as { pendingReports: Map<string, { agentId: string; text: string }[]> }).pendingReports.get(master) ?? []
+    const send = (key: string, text: string) => registry.deliverAgentReport(master, { agentId: master, title: 'Batch', status: 'done', text, settle: true, settleKey: key }, { hold: true })
+    send('deploy-watch:1', 'A passed')
+    send('deploy-watch:2', 'B passed')
+    expect(parked().map((r) => r.text)).toEqual(['A passed', 'B passed'])
+    // The same watch given again (a replay at boot): one of it.
+    send('deploy-watch:1', 'A passed')
+    expect(parked().map((r) => r.text)).toEqual(['B passed', 'A passed'])
+    expect(new Set(parked().map((r) => r.agentId))).toEqual(new Set([master]))
+  })
+
   it('2. a turn the app woke that ends asking him something: unread, a badge and a notice', async () => {
     const master = await readMaster()
     registry.deliverAgentReport(master, { agentId: 'x', title: 'Helper', status: 'idle', text: '<subagent-report>done</subagent-report>' })

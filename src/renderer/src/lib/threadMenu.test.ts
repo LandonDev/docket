@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MenuRow } from "../chrome/menuRows";
 import { THREAD_MENU_ICONS } from "../surfaces/threads/threadTypes";
 import type { ThreadType } from "./tcserver/types";
-import { canCompact, THREAD_MENU_METHODS, threadMenuRows, type ThreadMenuFacts } from "./threadMenu";
+import { canCompact, continueTargetOf, THREAD_MENU_METHODS, threadMenuRows, treeFactsOf, type ThreadMenuFacts } from "./threadMenu";
 import { capabilityRefusal, requiredCapability } from "@shared/capabilities";
 
 const facts = (over: Partial<ThreadMenuFacts> = {}): ThreadMenuFacts => ({
@@ -70,6 +70,41 @@ describe("threadMenuRows by status", () => {
     expect(row(got, "remove-queue")).toMatchObject({ label: "Remove from queue" });
     expect(ids(got)).not.toContain("archive");
     expect(ids(got)).not.toContain("compact");
+  });
+});
+
+describe("continueTargetOf", () => {
+  it("a stopped child's Continue in a tree its root says is paused is the tree's Resume, through the root (R23-S4)", () => {
+    const rows: Record<string, { parentId?: string | null; treeHasPaused?: boolean }> = {
+      root: { parentId: null, treeHasPaused: true },
+      kid: { parentId: "root", treeHasPaused: false },
+    };
+    const get = (id: string) => rows[id];
+    expect(continueTargetOf("kid", get)).toBe("root");
+    rows.root.treeHasPaused = false;
+    expect(continueTargetOf("kid", get)).toBe("kid");
+    expect(continueTargetOf("root", get)).toBe("root");
+  });
+});
+
+describe("treeFactsOf", () => {
+  it("an open subagent's menu reads its root's published tree facts, not its own cached copy (R21-S2)", () => {
+    const rows: Record<string, { parentId?: string | null; treeHasLiveWork?: boolean; treeHasPaused?: boolean }> = {
+      root: { parentId: null, treeHasLiveWork: true, treeHasPaused: false },
+      kid: { parentId: "root", treeHasLiveWork: false, treeHasPaused: false },
+      grandkid: { parentId: "kid", treeHasLiveWork: false },
+    };
+    const get = (id: string) => rows[id];
+    expect(treeFactsOf("kid", get)).toEqual({ treeHasLiveWork: true, treeHasPaused: false });
+    expect(treeFactsOf("grandkid", get)).toEqual({ treeHasLiveWork: true, treeHasPaused: false });
+    // A resume in flight shows Pause in the open subagent's menu.
+    expect(ids(threadMenuRows(facts({ parentId: "root", ...treeFactsOf("kid", get) })))).toContain("pause");
+    // The root let go: the stale true on the child no longer shows Pause.
+    rows.root.treeHasLiveWork = false;
+    rows.kid.treeHasLiveWork = true;
+    expect(treeFactsOf("kid", get).treeHasLiveWork).toBe(false);
+    // A root not loaded: the thread's own facts.
+    expect(treeFactsOf("lost", (id) => (id === "lost" ? { parentId: "gone", treeHasLiveWork: true } : undefined))).toEqual({ treeHasLiveWork: true, treeHasPaused: undefined });
   });
 });
 
@@ -150,9 +185,11 @@ describe("threadMenuRows: the master pin", () => {
     expect(ids(threadMenuRows(facts({ master: true, projectId: null })))).toContain("batch-rules");
   });
 
-  it("New master from this… is a master root's, in a project, once sent, for a key that may start threads", () => {
+  it("New master from this… is a master root's, in a project or in Work Chats, once sent, for a key that may start threads", () => {
     for (const over of [{}, { master: true, parentId: "root" }, { master: true, draft: true }, { master: true, projectId: null }, { master: true, jobStarted: true }, { master: true, may: (method: string) => method !== "session.create" }])
       expect(ids(threadMenuRows(facts(over as never)))).not.toContain("master-next");
+    // A Work master in Work Chats has no project, and its successor starts in the same workspace (R1-S9).
+    expect(ids(threadMenuRows(facts({ master: true, projectId: null, work: true })))).toContain("master-next");
   });
 
   it("a key that may not change a thread's rules has no Batch rules row", () => {

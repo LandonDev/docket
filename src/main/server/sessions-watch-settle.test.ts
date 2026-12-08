@@ -16,7 +16,7 @@ import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { Batches, setBatches } from './batch'
 import { cancelMirrors } from './mirror'
-import { orchCheckAgent, orchSendToAgent, orchWaitForAgent, setOrchestrationRegistry } from './orchestration'
+import { orchCheckAgent, orchSendToAgent, orchWaitForAgent, setCrossHostAgents, setOrchestrationRegistry } from './orchestration'
 import { quietWatchSettle } from './quietWakes'
 import type { DriverCtx, DriverHandle } from './drivers/types'
 import type { AgentEvent } from '../../shared/events'
@@ -217,6 +217,65 @@ describe("a batch thread that ends its turn still watching its own work", () => 
     expect(status(b)).toBe('running')
   })
 
+  it("whose watch then asks something, and goes on to end: the master hears both, the quiet watch before them notwithstanding", async () => {
+    const master = await pinnedMaster()
+    const a = await child(master, 'A')
+    to(master, 'idle')
+    watch(a)
+    await settle()
+    to(master, 'idle')
+    await settle()
+    ownWake(a)
+    say(a, 'Watching the batch.')
+    watch(a)
+    await settle()
+    const before = heard(master).length
+    // watching → waiting with no turn between: a settle of its own, never parked as the quiet watch was.
+    emit(a, { type: 'status', status: 'waiting' })
+    await settle()
+    expect(heard(master)).toHaveLength(before + 1)
+    expect(heard(master).at(-1)).toContain('settled with status waiting')
+    to(master, 'idle')
+    await settle()
+    // Answered, it runs on and ends idle (waiting is no turn edge): its last report wakes too.
+    to(a, 'running')
+    say(a, 'Done.')
+    emit(a, { type: 'turn-complete' } as AgentEvent)
+    to(a, 'idle')
+    await settle()
+    expect(heard(master)).toHaveLength(before + 2)
+    expect(heard(master).at(-1)).toContain('settled with status idle')
+  })
+
+  it("a quiet watch that takes the place of a due report keeps the wake that report was owed", async () => {
+    const master = await pinnedMaster()
+    const a = await child(master, 'A')
+    to(master, 'idle')
+    watch(a)
+    await settle()
+    to(master, 'idle')
+    await settle()
+    // The master orders A mid-turn of its own; A's answer is due, parked behind the master's turn.
+    await registry.send(master, 'check on A', { by: { kind: 'owner' } })
+    await settle()
+    const before = heard(master).length
+    ownWake(a)
+    expect(await orchSendToAgent(registry.get(master)!, a, 'Land it.')).toContain('sent')
+    say(a, 'Landing now.')
+    watch(a)
+    await settle()
+    // Its short command ends and it watches again, quietly: that report replaces the due one, and stays due.
+    ownWake(a)
+    say(a, 'Landed; the preview is still up.')
+    watch(a)
+    await settle()
+    expect(heard(master)).toHaveLength(before)
+    to(master, 'idle')
+    await settle()
+    expect(heard(master)).toHaveLength(before + 1)
+    expect(heard(master).at(-1)).toContain('Landed; the preview is still up.')
+  })
+
   it('a watch that ends with no turn after a settle the master did hear adds nothing, as before', async () => {
     const master = await pinnedMaster()
     const a = await child(master, 'A')
@@ -330,5 +389,102 @@ describe('a settle the reader already holds', () => {
     expect(heard(parent)).toHaveLength(2)
     expect(heard(parent)[1]).toContain('Second look: it is read three times.')
     expect(heard(parent)[1]!.match(/subagent "Kid"/g)).toHaveLength(1)
+  })
+})
+
+describe("a far agent's settle the reader holds", () => {
+  const FAR = `env_${'m'.repeat(22)}:s1`
+  /** A busy parent with a far agent's settle parked for its turn's end, and the far host as `answer` says. */
+  /** The far host's clock: the parked settle was read there at 100, and its reads answer at 200. */
+  async function busyParentWithFarSettle(answer: { check?: string; wait: Record<string, unknown>; gaveUp?: boolean }): Promise<string> {
+    setCrossHostAgents({
+      isRemote: (id: string) => id === FAR,
+      check: async (_caller: unknown, agentId: string, read?: (status: string, at?: number) => void) => {
+        // The host answered live: a link that is down answers the last-seen state and tells nothing.
+        if (answer.check) read?.(answer.check, 200)
+        return JSON.stringify({ agentId, status: answer.check ?? 'running', ...(answer.check ? {} : { linkDown: true }) })
+      },
+      wait: async (_caller: unknown, agentId: string) => ({ agentId, title: 'Far', reply: '', ...answer.wait })
+    } as never)
+    const parent = await registry.create({ cwd: root, provider: 'claude', title: 'Parent' })
+    await registry.send(parent.id, 'go')
+    await settle()
+    registry.deliverAgentReport(parent.id, { agentId: FAR, title: 'Far', status: 'idle', settle: true, settledAt: 100, ...(answer.gaveUp ? { gaveUp: true } : {}), text: '<subagent-report>Far: the cap is read twice.</subagent-report>' } as never)
+    return parent.id
+  }
+  afterEach(() => setCrossHostAgents(null))
+
+  it('is not replayed once check_agent read it live from its host', async () => {
+    const parent = await busyParentWithFarSettle({ check: 'idle', wait: {} })
+    await orchCheckAgent(registry.get(parent)!, FAR)
+    to(parent, 'idle')
+    await settle()
+    expect(heard(parent)).toHaveLength(1)
+  })
+
+  it('still wakes the parent after a check that found the link down', async () => {
+    const parent = await busyParentWithFarSettle({ wait: {} })
+    await orchCheckAgent(registry.get(parent)!, FAR)
+    to(parent, 'idle')
+    await settle()
+    expect(heard(parent)).toHaveLength(2)
+    expect(heard(parent)[1]).toContain('Far: the cap is read twice.')
+  })
+
+  it('still wakes the parent after a wait that ended on a lost link, alone or beside a local agent', async () => {
+    const parent = await busyParentWithFarSettle({ wait: { status: 'running', linkDown: true, note: 'the link dropped' } })
+    expect(JSON.parse(await orchWaitForAgent(registry.get(parent)!, { agentId: FAR }))).toMatchObject({ linkDown: true })
+    const kid = await registry.create({ cwd: root, provider: 'claude', parentId: parent, title: 'Kid' })
+    await registry.send(kid.id, 'work')
+    await settle()
+    emit(kid.id, { type: 'turn-complete' } as AgentEvent)
+    to(kid.id, 'idle')
+    await settle()
+    await orchWaitForAgent(registry.get(parent)!, { agentIds: [kid.id, FAR], mode: 'all' })
+    to(parent, 'idle')
+    await settle()
+    expect(heard(parent)).toHaveLength(2)
+    expect(heard(parent)[1]).toContain('Far: the cap is read twice.')
+    // The local agent's settle the wait returned is not replayed.
+    expect(heard(parent)[1]).not.toContain('subagent "Kid"')
+  })
+
+  it('is not replayed once a wait returned it settled', async () => {
+    const parent = await busyParentWithFarSettle({ wait: { status: 'idle', reply: 'Far: the cap is read twice.', settled: true, at: 200 } })
+    await orchWaitForAgent(registry.get(parent)!, { agentId: FAR })
+    to(parent, 'idle')
+    await settle()
+    expect(heard(parent)).toHaveLength(1)
+  })
+
+  it('a settle read after the wait read its first one stays parked: a group wait collects only what it carries (R2-S3)', async () => {
+    // The far agent settled (A, read there at 100 by the wait's answer), then he asked it a follow-up from the other
+    // device while the group wait went on: its second settle (B) was read there at 150 and parked here.
+    const parent = await busyParentWithFarSettle({ wait: { status: 'idle', reply: 'A', settled: true, at: 100 } })
+    registry.deliverAgentReport(parent, { agentId: FAR, title: 'Far', status: 'idle', settle: true, settledAt: 150, text: '<subagent-report>Far: B, the follow-up.</subagent-report>' } as never)
+    const kid = await registry.create({ cwd: root, provider: 'claude', parentId: parent, title: 'Kid' })
+    await registry.send(kid.id, 'work')
+    await settle()
+    emit(kid.id, { type: 'turn-complete' } as AgentEvent)
+    to(kid.id, 'idle')
+    await settle()
+    await orchWaitForAgent(registry.get(parent)!, { agentIds: [kid.id, FAR], mode: 'all' })
+    to(parent, 'idle')
+    await settle()
+    expect(heard(parent)).toHaveLength(2)
+    expect(heard(parent)[1]).toContain('Far: B, the follow-up.')
+  })
+
+  it("keeps a give-up report a live check read, and a settle an older host's answer names no time for", async () => {
+    const gaveUp = await busyParentWithFarSettle({ check: 'stopped', wait: {}, gaveUp: true })
+    await orchCheckAgent(registry.get(gaveUp)!, FAR)
+    to(gaveUp, 'idle')
+    await settle()
+    expect(heard(gaveUp)).toHaveLength(2)
+    const older = await busyParentWithFarSettle({ wait: { status: 'idle', reply: 'A', settled: true } })
+    await orchWaitForAgent(registry.get(older)!, { agentId: FAR })
+    to(older, 'idle')
+    await settle()
+    expect(heard(older)).toHaveLength(2)
   })
 })

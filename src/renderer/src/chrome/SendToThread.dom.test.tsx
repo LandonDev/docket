@@ -11,9 +11,9 @@ import type { SessionMeta } from "../lib/tcserver/types";
 const meta = (id: string, isMaster: boolean): SessionMeta => ({ id, title: id, isMaster, environmentId: "local", parentId: null, projectId: null, workspaceId: null, archived: false, updatedAt: 1, threadType: "chat" }) as SessionMeta;
 const MASTERS = [meta("Core", true), meta("Work workspaces", true)];
 const THREADS = [meta("R files", false)];
-const h = vi.hoisted(() => ({ target: null as unknown, saved: [] as string[], sent: [] as unknown[][], failSave: false }));
+const h = vi.hoisted(() => ({ target: null as unknown, saved: [] as string[], sent: [] as unknown[][], failSave: false, left: [] as string[], metas: [] as unknown[] }));
 
-vi.mock("../lib/tcserver/store", () => ({ useSessionMetas: () => [] }));
+vi.mock("../lib/tcserver/store", () => ({ useSessionMetas: () => h.metas }));
 vi.mock("../lib/tcserver/workspaces", () => ({ useWorkspaceCatalog: () => ({ workspaces: [], projects: [] }) }));
 vi.mock("../lib/forward", () => ({
   forwardOrder: () => ["x"],
@@ -28,6 +28,7 @@ vi.mock("../lib/forward", () => ({
     h.saved.push(m.id);
   },
   forwardTold: async (...args: unknown[]) => void h.sent.push(args),
+  filesLeftFor: async () => h.left,
 }));
 
 import { SendToThread } from "./SendToThread";
@@ -42,6 +43,8 @@ beforeEach(() => {
   h.saved.length = 0;
   h.sent.length = 0;
   h.failSave = false;
+  h.left = [];
+  h.metas = [];
 });
 afterEach(cleanup);
 
@@ -157,5 +160,39 @@ describe("Report to Docket…", () => {
     expect(h.saved).toEqual(["Work workspaces"]);
     expect(onClose).toHaveBeenCalled();
     expect(h.sent).toEqual([]);
+  });
+});
+
+describe("Send to thread…, again and its files", () => {
+  it("a send that did not go opens on the thread he picked, his line in the field, and ⌫ still goes back to the list (R1-S10)", () => {
+    h.metas = [...MASTERS, ...THREADS];
+    render(<SendToThread ask={{ kind: "send", source: SOURCE, again: { targetId: "R files", words: "Why?" } }} onClose={() => {}} />);
+    expect(input().value).toBe("Why?");
+    expect(document.body.textContent).toContain("R files");
+    fireEvent.change(input(), { target: { value: "" } });
+    fireEvent.keyDown(input(), { key: "Backspace" });
+    expect(screen.getByRole("listbox")).toBeTruthy();
+  });
+
+  it("a retry whose thread is gone opens on the list, and his line is there once he picks another (R2-S7)", () => {
+    h.metas = [...MASTERS, ...THREADS];
+    render(<SendToThread ask={{ kind: "send", source: SOURCE, again: { targetId: "gone", words: "Why?" } }} onClose={() => {}} />);
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(input().value).toBe("Why?");
+  });
+
+  it("names the files that stay behind under the message, and nothing when all ride (R1-S11)", async () => {
+    h.metas = [...MASTERS, ...THREADS];
+    h.left = ["build.log", "shot.png"];
+    const { unmount } = render(<SendToThread ask={{ kind: "send", source: SOURCE, again: { targetId: "Core", words: "" } }} onClose={() => {}} />);
+    // The host's verdict lands a moment after the picker opens on the thread.
+    await act(async () => {});
+    expect(document.querySelector("[data-files-left]")!.textContent).toBe("Not sent: build.log, shot.png");
+    unmount();
+    h.left = [];
+    render(<SendToThread ask={{ kind: "send", source: SOURCE, again: { targetId: "Core", words: "" } }} onClose={() => {}} />);
+    await act(async () => {});
+    expect(document.querySelector("[data-files-left]")).toBeNull();
   });
 });

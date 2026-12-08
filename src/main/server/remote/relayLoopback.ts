@@ -1,4 +1,4 @@
-import type { Principal } from '@shared/capabilities'
+import { HOST_FEATURES, type Principal } from '@shared/capabilities'
 import type { HostPresence, RelayCallParams, RelayFacadeResult, RelayOpenResult, RelayPrincipal } from '@shared/contract-relay'
 import { MacPresenceWatcher } from '../../presence'
 import type { FacadeContext } from './facade'
@@ -97,7 +97,10 @@ export function startLoopbackHosts(opts: {
   const watchers = new Map<string, MacPresenceWatcher>()
   const servers: RelayServer[] = []
   for (const host of opts.hosts) {
-    opts.relay.seedForTests(host.environmentId, { name: host.name, ...host.row })
+    // A seeded host runs this build, so it takes what this build takes unless its spec says otherwise (an older host's
+    // fixture names fewer): its presence publishes them and the carrier's relayed hello says them.
+    const features = host.row.features ?? [...HOST_FEATURES]
+    opts.relay.seedForTests(host.environmentId, { name: host.name, ...host.row, features })
     if (host.row.link === 'down') continue
     const watcher = new MacPresenceWatcher({ initial: { screen: host.row.screen, power: host.row.power } })
     const server = new RelayServer({
@@ -109,6 +112,7 @@ export function startLoopbackHosts(opts: {
       facade: () => ({ ...opts.facade(), environmentId: host.environmentId, hostName: host.name }),
       deliversNotices: () => true,
       hostname: host.name,
+      features,
       log: () => {}
     })
     server.linkUp(opts.carrierId)

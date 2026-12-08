@@ -107,22 +107,27 @@ export function UserMessageBlock({
   const full = card && card.kind !== "handoff" ? "" : block.text;
   // A message he sent on from another thread (Send to thread…, Report to Docket…): the quote stands apart from his own line.
   // Only a row the host stamped as his reads as one: a row a thread wrote, or one from before the stamp, is drawn as it went.
-  const his = block.wroteBy === "person";
-  const { forwarded, own, plain, ready } = useForwarded(his ? full : "");
+  // And only one the host marked as a forward (or from before the mark): his own words shaped like one are his words.
+  const shaped = block.wroteBy === "person" && !!block.forward;
+  const { forwarded, own, plain, ready } = useForwarded(shaped ? full : "");
   const Quote = forwarded ? talkChunk.loaded()?.ForwardedQuote : undefined;
   // What the message was about went as lines the model reads; here they are chips, and the rest his words.
-  const sent = useSentChips(his ? own : full);
+  const sent = useSentChips(shaped ? own : full);
   const text = sent.text;
   // What a copy takes of it: a forward as plain words, never its tags, reference or notes.
-  const whole = his ? plain : full;
+  const whole = shaped ? plain : full;
   const sessionId = useTranscriptSession();
   // Read at the press: the row's seq lands with the host's echo. The words go as stored; the host reads a forward back itself.
   // Who wrote it is the row's stamp; one not echoed yet is his own send, and one from before the stamp says nothing.
   const wrote = block.wroteBy ?? (block.pending ? ("person" as const) : undefined);
-  const source = () => (sessionId && full && ready ? { sessionId, seq: block.seq, text: full, ...(wrote ? { wrote } : {}) } : null);
+  // Its files by name: the picker says which stay behind where they cannot ride.
+  const files = (block.attachments ?? []).map((a) => a.name);
+  const source = () => (sessionId && full && ready ? { sessionId, seq: block.seq, text: full, ...(wrote ? { wrote } : {}), ...(files.length ? { files } : {}), forward: !!block.forward } : null);
   // A Work thread's rules live in its project's settings, never as a row over his message.
   const work = useWorkSessionId(sessionId);
 
+  // Whether the clamp cuts anything, read again whenever the words, the quote's part (it lands with talkChunk) or a
+  // clamped box's size change: a pane made narrower can cut what fit before.
   useLayoutEffect(() => {
     const cut = (el: HTMLElement | null) => !!el && el.scrollHeight > el.clientHeight + 1;
     if (!text && !forwarded) {
@@ -130,8 +135,18 @@ export function UserMessageBlock({
       return;
     }
     if (expanded) return;
-    setOverflows(cut(textRef.current) || cut(quoteRef.current));
-  }, [text, forwarded, expanded]);
+    // Laid out, the boxes say; with no layout yet (a still page, a box not drawn) the words' own estimate stands, so
+    // the control is there from the first paint and the measurement only corrects it.
+    const check = () => {
+      const boxes = [textRef.current, quoteRef.current];
+      const laidOut = boxes.some((el) => !!el && el.clientHeight > 0);
+      setOverflows(laidOut ? boxes.some(cut) : likelyCut(text, TEXT_LINES) || (!!forwarded && likelyCut(forwarded.quote, QUOTE_LINES)));
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    for (const el of [textRef.current, quoteRef.current]) if (el) observer.observe(el);
+    return () => observer.disconnect();
+  }, [text, forwarded, expanded, Quote]);
 
   const toggle = () => setExpanded((value) => !value);
 
@@ -276,6 +291,17 @@ const SentChips = workCanvasChunk.surface("SentChips");
 /** A thread mention on the bubble's line: the line's height holds, and its hit area reaches 24px through `after`. */
 export const MENTION_CHIP = "h-auto gap-1 px-1 align-baseline font-normal after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-['']";
 const NO_CHIPS = { chips: [] as const };
+
+/** The clamps (Tailwind's line-clamp-12 on his words, line-clamp-4 on a quote) and the measure a narrow pane wraps at. */
+const TEXT_LINES = 12;
+const QUOTE_LINES = 4;
+const WRAP_CHARS = 60;
+
+/** Whether words likely run past a clamp of `lines` before any layout: their own lines, each long one wrapped at a
+ *  narrow pane's measure. A browser's measurement replaces it as soon as there is one. */
+function likelyCut(words: string, lines: number): boolean {
+  return words.split("\n").reduce((count, line) => count + Math.max(1, Math.ceil(line.length / WRAP_CHARS)), 0) > lines;
+}
 
 /**
  * A message he sent on from another thread (Send to thread…, Report to

@@ -203,6 +203,19 @@ describe('DeployTrigger', () => {
     trigger.dispose()
   })
 
+  it('host.deploy of master@<sha> is master bound to that commit: the request names master, want names the commit (R3-S2)', async () => {
+    const dir = triggerDir()
+    const repo = join(__dirname, '../../../scripts/box')
+    const trigger = new DeployTrigger({ dir, version: '1.0.270', pollMs: 5, helpers: { runner: join(repo, 'deploy-runner.sh'), update: join(repo, 'box-update.sh'), lib: join(repo, 'box-update-lib.sh') } })
+    const sha = 'd'.repeat(40)
+    const req = ClientRequestSchema.parse({ id: 'r1', method: 'host.deploy', params: { ref: `master@${sha}`, id: 'bound' } })
+    await handleHost(req, { deploy: trigger } as never, {} as never, 'linux')
+    expect(readFileSync(join(dir, 'request'), 'utf8')).toBe('master\n')
+    expect(readFileSync(join(dir, 'want'), 'utf8')).toBe(`${sha}\n`)
+    expect(ClientRequestSchema.safeParse({ id: 'r2', method: 'host.deploy', params: { ref: `main@${sha}` } }).success).toBe(false)
+    trigger.dispose()
+  })
+
   it('withdraws a request nobody picks up and says the trigger is not installed', async () => {
     const dir = triggerDir()
     let now = 5_000

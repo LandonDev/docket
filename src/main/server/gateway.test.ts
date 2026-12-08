@@ -362,21 +362,21 @@ describe('Gateway forwarding', () => {
     expect(calls[1].body).toBe('{"model":"gpt-6-astra","input":"hi"}')
     expect(unauthorized).toEqual(['t1:dead:gpt-6-astra'])
     expect(routed).toEqual(['t1→alive'])
-    // Later requests go straight to the substitute; the row is told once.
+    // Later requests go straight to the substitute; every answer names its account (the registry compares it with the row).
     expect((await send('/codex/api/codex/accounts/check', 'GET')).status).toBe(200)
     expect(calls[2].auth).toBe('Bearer TOKEN-alive')
-    expect(routed).toEqual(['t1→alive'])
+    expect(routed).toEqual(['t1→alive', 't1→alive'])
     // The plain port's claude-style scoped path takes the same route.
     const plain = await fetch(`http://127.0.0.1:${g.status().port}/codex/~t=t2;a=dead/v1/responses`, { method: 'POST', headers: { authorization: 'Bearer CLI' }, body: '{}' })
     expect(plain.status).toBe(200)
     expect(calls[3].auth).toBe('Bearer TOKEN-alive')
-    expect(routed).toEqual(['t1→alive', 't2→alive'])
+    expect(routed).toEqual(['t1→alive', 't1→alive', 't2→alive'])
     // The account answers again: the thread returns to its own scope, and the row follows.
     out.clear()
     dead.delete('TOKEN-dead')
     expect((await send('/backend-api/codex/responses')).status).toBe(200)
     expect(calls[4].auth).toBe('Bearer TOKEN-dead')
-    expect(routed).toEqual(['t1→alive', 't2→alive', 't1→dead'])
+    expect(routed).toEqual(['t1→alive', 't1→alive', 't2→alive', 't1→dead'])
     // Nothing left to name: the 401 goes through as it came, once.
     dead.add('TOKEN-dead').add('TOKEN-alive').add('TOKEN-spare')
     const last = await send('/backend-api/codex/responses')

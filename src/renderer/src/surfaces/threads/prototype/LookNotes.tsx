@@ -11,7 +11,7 @@ import { Toggle } from "../../../components/ui/toggle";
 import { cn } from "../../../lib/cn";
 import { noteLook, removeLookNote } from "../../../lib/looks";
 import { actionFailed } from "../../../lib/threadActionToast";
-import { noteFacts, numberedNotes } from "./stageModel";
+import { earlierPicture, noteFacts, numberedNotes } from "./stageModel";
 
 /**
  * His notes on one look (docs/LAYOUT.md "Prototype", "Notes"): each as a
@@ -29,7 +29,7 @@ export type NotesTarget = { environmentId: string; sessionId: string; may: boole
 export type NoteView = { size?: string; theme?: string };
 
 /** A point he has placed and not yet written on, with the view it was placed in: its note is of that size and theme, whatever he switches to before he writes. */
-export type Pending = ({ point: LookPoint } & NoteView) | null;
+export type Pending = ({ point: LookPoint; rev?: string } & NoteView) | null;
 
 /** What he has typed and not kept, by thread and look: a step to another look and back finds it, and Enter never keeps it on another look. */
 const drafts = new Map<string, string>();
@@ -37,6 +37,13 @@ const draftKey = (target: NotesTarget, lookId: string): string => `${target.envi
 /** Test seam. */
 export function resetNoteDrafts(): void {
   drafts.clear();
+}
+
+/** The line over the field for a point placed and not yet written on: `At the button "Save", Phone, Dark`. */
+function pendingWords(pending: NonNullable<Pending>, look: Look, view: NoteView | undefined): string {
+  const otherView = pending.size && (pending.size !== view?.size || pending.theme !== view?.theme) ? [pending.size, pending.theme] : [];
+  const line = [earlierPicture(pending, look) ? "earlier picture" : "", pending.point.what ? `at ${pending.point.what}` : "at this point", ...otherView].filter(Boolean).join(", ");
+  return line[0].toUpperCase() + line.slice(1);
 }
 
 /** A pin's place over a frame, from a point's fractions. */
@@ -113,7 +120,7 @@ export function LookNotes({
     // A pointed note is of the view its point was placed in.
     const placed = pending;
     const at = pending ?? view;
-    void noteLook(target.environmentId, target.sessionId, look.id, { text: words, ...(pending ? { point: pending.point } : {}), ...(at?.size ? { size: at.size } : {}), ...(at?.theme ? { theme: at.theme } : {}) })
+    void noteLook(target.environmentId, target.sessionId, look.id, { text: words, ...(pending ? { point: pending.point, ...(pending.rev ? { rev: pending.rev } : {}) } : {}), ...(at?.size ? { size: at.size } : {}), ...(at?.theme ? { theme: at.theme } : {}) })
       .then(() => {
         setText("");
         // Its own point alone: one he has placed since, on this look or another, stays.
@@ -149,7 +156,7 @@ export function LookNotes({
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-[13px]/5 text-pretty break-words text-foreground">{note.text}</p>
-                {noteFacts(note) ? <p className="text-xs/4 text-muted-foreground">{noteFacts(note)}</p> : null}
+                {noteFacts(note, look) ? <p className="text-xs/4 text-muted-foreground">{noteFacts(note, look)}</p> : null}
               </div>
               {target.may && note.sentAt === undefined ? (
                 <span className={reveal("row")}>
@@ -168,10 +175,9 @@ export function LookNotes({
         <div className="flex min-w-0 flex-col gap-1">
           {pending ? (
             <p data-note-pending className="flex min-w-0 items-center gap-1 text-xs/4 text-muted-foreground">
-              {/* Placed in another size or theme than the one on the stage now: the line names the one it is of. */}
-              <span className="min-w-0 truncate">
-                {[pending.point.what ? `At ${pending.point.what}` : "At this point", ...(pending.size && (pending.size !== view?.size || pending.theme !== view?.theme) ? [pending.size, pending.theme] : [])].filter(Boolean).join(", ")}
-              </span>
+              {/* Placed in another size or theme than the one on the stage now, or on the picture before the look was
+                  pinned again: the line names the one it is of. */}
+              <span className="min-w-0 truncate">{pendingWords(pending, look, view)}</span>
             </p>
           ) : null}
           <HeldTip held={target.held}>

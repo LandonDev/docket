@@ -88,8 +88,9 @@ public struct Forwarded: Sendable, Hashable {
 
 public enum ForwardText {
     static let tag = "forwarded-message"
-    /// The tags that bound a person's message as a harness reads it: this block, and a steer's and a question's wrappers.
-    private static let bounds = "\(tag)|user-steer|user-question"
+    /// The tags that bound a message as a harness reads it: this block, a steer's and a question's wrappers, and those a
+    /// master's, a parent's or another thread's message goes in (the desktop's shared/forward.ts BOUNDS).
+    private static let bounds = "\(tag)|user-steer|user-question|master-message|parent-message|thread-message"
     // `$` in the desktop's pattern is the end of the text (no `m` flag): `\z` here.
     private static let block = try! NSRegularExpression(pattern: "(?:^|\\n)<\(tag) ([^>\\n]*)>\\n([\\s\\S]*?)\\n</\(tag)>(?:\\n[^\\n]*)?\\z")
     private static let sealedTag = try! NSRegularExpression(pattern: "&lt;(/?(?:\(bounds)))")
@@ -177,13 +178,17 @@ public struct ForwardSource: Hashable, Sendable {
     public var text: String
     public var wrote: Forwarded.Wrote?
     public var whole: Bool
+    /// The row's own forward mark (`UserTurn.forward`): carried with its words to another computer, so text of his
+    /// shaped like a forward stays his words there too.
+    public var forward: Bool?
 
-    public init(thread: ThreadRef, seq: Int?, text: String, wrote: Forwarded.Wrote?, whole: Bool = false) {
+    public init(thread: ThreadRef, seq: Int?, text: String, wrote: Forwarded.Wrote?, whole: Bool = false, forward: Bool? = nil) {
         self.thread = thread
         self.seq = seq
         self.text = text
         self.wrote = wrote
         self.whole = whole
+        self.forward = forward
     }
 
     /// The row's stamp as the source's writer (`Block.wroteBy`): the owner, or a key that may approve, is his.
@@ -302,7 +307,8 @@ public enum ForwardSend {
             text: carriesText ? source.text : nil,
             title: far ? (sourceMeta?.title ?? "") : nil,
             wrote: carriesText ? source.wrote.flatMap(wire) : nil,
-            work: far ? sourceMeta?.scope == .work : nil
+            work: far ? sourceMeta?.scope == .work : nil,
+            forward: carriesText ? source.forward : nil
         )
         return .success(Methods.SessionForward.Params(sessionId: target.sessionId, words: words.trimmingCharacters(in: .whitespacesAndNewlines), from: from, report: report ? true : nil))
     }
@@ -315,10 +321,16 @@ public enum ForwardSend {
         }
     }
 
-    /// "Sent to TempCode Core", "Reported to TempCode Core"; a paused thread holds it (`forwardedWords`).
-    public static func sentWords(_ kind: Methods.SessionForward.Output.Kind, title: String, report: Bool) -> String {
-        if kind == .queued { return "\(title): Queued until it continues" }
+    /// "Sent to TempCode Core", "Reported to TempCode Core"; where the host queued it, why it waits: a paused thread
+    /// until he continues it, a busy one (a compaction ahead of it) until its turn ends (`forwardedWords`, `queuedWords`).
+    public static func sentWords(_ kind: Methods.SessionForward.Output.Kind, title: String, report: Bool, paused: Bool = false) -> String {
+        if kind == .queued { return "\(title): \(paused ? "Queued until it continues" : "Queued for its next turn")" }
         return "\(report ? "Reported" : "Sent") to \(title)"
+    }
+
+    /// A send whose answer never came: it may be there, so he is sent to look, never to send again.
+    public static func unconfirmedWords(title: String, report: Bool) -> String {
+        "Couldn't confirm the \(report ? "report" : "send") to \(title.isEmpty ? "Untitled" : title). Open it to check."
     }
 
     /// Why a message did not go, worded once, never the host's raw line (`steerFailureWords(error, false)`).
@@ -330,6 +342,45 @@ public enum ForwardSend {
         if matches("not running|no live harness|no (active |running )?turn|already (ended|finished|stopped)|has ended|unknown (session|thread)|no such (session|thread)|not found") { return "\(verb). This agent is gone." }
         return "\(verb). Try again."
     }
+}
+
+/// A press that may have done its work: the request left and no answer came (`TransportError.mayHaveReached`). A
+/// forward, or an order to a master, that throws it is never offered again as if nothing went.
+public struct Unconfirmed: Error, Hashable, Sendable {
+    public init() {}
+}
+
+/// One press of Send (or Report) in Send to thread…, kept with the thread, title and words it went with, so whatever
+/// the sheet does after, what it says of the send is of that one. Pending: the sheet holds its target and line and
+/// cannot be swiped away. Taken: the sheet goes. Refused: the press is free again (`nil`). Unconfirmed: spent, its
+/// warning and Open are of the thread it went to, never one picked since.
+public struct ForwardPress: Hashable, Sendable {
+    public enum State: Hashable, Sendable {
+        case pending
+        case unconfirmed
+    }
+
+    public let target: ThreadRef
+    public let title: String
+    public let words: String
+    public let report: Bool
+    public private(set) var state = State.pending
+
+    public init(target: ThreadRef, title: String, words: String, report: Bool) {
+        self.target = target
+        self.title = title
+        self.words = words
+        self.report = report
+    }
+
+    /// The answer never came: it may be there.
+    public mutating func lost() { state = .unconfirmed }
+
+    /// Said under the message once the send is unconfirmed; nil while it is out.
+    public var warning: String? { state == .unconfirmed ? ForwardSend.unconfirmedWords(title: title, report: report) : nil }
+
+    /// Whether the sheet may change its target or line: only while no press is out or spent.
+    public static func free(_ press: ForwardPress?) -> Bool { press == nil }
 }
 
 public struct ForwardRefusal: Error, Hashable, Sendable {

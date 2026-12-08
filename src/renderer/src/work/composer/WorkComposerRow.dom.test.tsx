@@ -320,6 +320,22 @@ describe("a Work draft's composer", () => {
     expect(onRuntimeModeChange).toHaveBeenCalledWith("full-access");
   });
 
+  it("a research draft's settings hold its per-run options, as a code draft's do; a chat draft's hold none", async () => {
+    seedDraft("d-chat");
+    const chat = mount("d-chat");
+    await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Thread settings" })));
+    expect(within(await screen.findByRole("dialog", { name: "Thread settings" })).queryByText("Options")).toBeNull();
+    chat.unmount();
+    seedDraft("d-research", { threadType: "research", threadRules: { conduct: { maxParallel: 3 } } });
+    mount("d-research");
+    await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Thread settings" })));
+    const pop = await screen.findByRole("dialog", { name: "Thread settings" });
+    expect(within(pop).getByText("Options")).toBeTruthy();
+    await act(async () => fireEvent.click(within(pop).getByRole("button", { name: "Custom" })));
+    expect(await screen.findByRole("dialog", { name: "Research options" }, COLD_CHUNK)).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Thread settings" })).toBeNull();
+  });
+
   it("the + menu offers to mention a task, mail, file or thread", async () => {
     seedDraft("d1");
     mount("d1");

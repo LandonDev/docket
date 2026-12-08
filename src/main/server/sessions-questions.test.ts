@@ -6,8 +6,14 @@ import type { AgentEvent, SessionMeta, UserTextBy } from '@shared/events'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { MESSAGE_QUESTION_REPLY, UNASKED_QUESTION_REPLY } from './awayPrompts'
-import { setOrchestrationRegistry } from './orchestration'
+import { setCrossHostAgents, setOrchestrationRegistry } from './orchestration'
+import type { CrossHostAgents } from './crossHostAgents'
+import { OWNER_PREFIX } from './remote/crossHostThreads'
+import { AWAY_SETTING, AWAY_SYNCED_SETTING, AwayService } from './away'
+import { awayStateOf } from '@shared/away'
+import { ORDER_WAITS_ON_QUESTION } from '@shared/batchWords'
 import { cancelMirrors } from './mirror'
+import { Looks } from './looks'
 
 /**
  * Question cards, the registry's side (docs/agents/away-from-computer.md
@@ -232,6 +238,54 @@ describe('a question he has not answered stays open', () => {
     expect(status(id)).toBe('starting')
   })
 
+  it("on a host whose Away another host sets, a restart's sweep waits for a fresh state: an on turned off elsewhere answers nothing, one still on answers", async () => {
+    const id = await startThread()
+    ask(id)
+    // Saved here before the restart: Away on, stamped 1000, and another host has set it before.
+    store.setSetting(AWAY_SETTING, JSON.stringify(awayStateOf({ code: true, work: true }, 1000, 'env_mac')))
+    store.setSetting(AWAY_SYNCED_SETTING, '1')
+    await restart()
+    const bootedAll: AwayService[] = []
+    const boot = (): AwayService => {
+      const svc = new AwayService({ getSetting: (k) => store.getSetting(k), setSetting: (k, v) => store.setSetting(k, v), environmentId: 'env_box' })
+      bootedAll.push(svc)
+      registry.away = svc
+      // As server/index.ts: a flip, a confirmation included, reaches the registry.
+      svc.onChange((_s, changed) => {
+        if (changed.length) registry.awayChanged(changed)
+      })
+      return svc
+    }
+    let svc = boot()
+    expect(svc.confirmed()).toBe(false)
+    registry.answerAwayWaiting()
+    await flush()
+    expect(resolved(id)).toEqual([])
+    // A new question from a turn running before the state is confirmed is no more decided from the stale "on".
+    const running = await startThread()
+    ask(running, 'q-new')
+    await flush()
+    expect(answers).toEqual([])
+    expect(status(running)).toBe('waiting')
+    // The other host says it turned Away off meanwhile: the card stays his.
+    svc.apply(awayStateOf({ code: false, work: false }, 2000, 'env_mac'))
+    await flush()
+    expect(resolved(id)).toEqual([])
+    expect(status(id)).toBe('waiting')
+    // Another restart, with Away on there still: the card is answered once the state is confirmed.
+    store.setSetting(AWAY_SETTING, JSON.stringify(awayStateOf({ code: true, work: true }, 3000, 'env_mac')))
+    await restart()
+    svc = boot()
+    registry.answerAwayWaiting()
+    await flush()
+    expect(resolved(id)).toEqual([])
+    svc.apply(awayStateOf({ code: true, work: true }, 3000, 'env_mac'))
+    await flush()
+    expect(resolved(id)).toEqual([{ type: 'question-resolved', requestId: 'q1', answers: [['Spaces (Recommended)'], ['3000']] }])
+    // Their tally timers stop with the test, before its store closes.
+    for (const booted of [...bootedAll]) booted.dispose()
+  })
+
   it('a thread that may not run keeps its card through the Away sweep: nothing is settled, and no row says it was', async () => {
     const id = await startThread()
     ask(id)
@@ -281,6 +335,30 @@ describe('his message into a thread that waits on a question', () => {
     }
   })
 
+  it('a board order (Run again, End review and land) is never an answer: refused while the card is open, which stays', async () => {
+    const id = await startThread()
+    ask(id)
+    for (const steer of [false, true]) {
+      expect(() => registry.queueAdd(id, "Run the batch's Gate step again.", { steer, order: true, by: HIM })).toThrow(ORDER_WAITS_ON_QUESTION)
+    }
+    expect(answers).toEqual([])
+    expect(resolved(id)).toEqual([])
+    expect(registry.queueList(id)).toEqual([])
+    expect(userTexts(id)).toEqual(['build it'])
+    expect(status(id)).toBe('waiting')
+    // His own words still answer it.
+    registry.queueAdd(id, 'Tabs', { by: HIM })
+    expect(resolved(id)[0]?.via).toBe('message')
+  })
+
+  it('an order that reaches the queue before a card opens is not taken as its answer when it comes off the queue', async () => {
+    const id = await startThread()
+    ask(id)
+    await registry.send(id, "Run the batch's Gate step again.", { by: HIM, order: true })
+    expect(answers).toEqual([])
+    expect(resolved(id)).toEqual([])
+  })
+
   it('carries a steer id stamped received at once: the harness has it as the question\'s result', async () => {
     const id = await startThread()
     ask(id)
@@ -298,6 +376,212 @@ describe('his message into a thread that waits on a question', () => {
     expect(answers).toEqual([{ sessionId: id, requestId: 'q1', answers: [['Spaces'], ['Spaces']] }])
     expect(resolved(id)[0]?.via).toBe('message')
     expect(sent(id)).toHaveLength(1)
+  })
+
+  it('a wait from before the open cards were kept, buried under the tail, is read back to its turn once at boot and stays his card', async () => {
+    const id = await startThread()
+    ask(id)
+    for (let i = 0; i < 12; i++) ctx(id).emit({ type: 'assistant-text', text: `a background line ${i}` } as AgentEvent)
+    // As an older build left it: no record.
+    store.setSetting(`openCards:${id}`, null)
+    const tail = 5
+    registry.cardTailRows = tail
+    await restart()
+    expect(status(id)).toBe('waiting')
+    expect(JSON.parse(store.getSetting(`openCards:${id}`)!).map((r: { requestId: string }) => r.requestId)).toEqual(['q1'])
+    registry.cardTailRows = tail
+    await registry.send(id, 'Spaces', { by: HIM })
+    expect(resolved(id).at(-1)).toMatchObject({ requestId: 'q1', via: 'message' })
+  })
+
+  it('boot rebuilds the open-card record from the committed log even when one exists: a card shown answered is dropped, a second open one is kept (R3-S4)', async () => {
+    // A crash after the answer's row but before its record cleared: the record still names the answered card.
+    const answered = await startThread()
+    ask(answered)
+    const stale = store.getSetting(`openCards:${answered}`)
+    await registry.answer(answered, 'q1', [['Tabs'], ['3000']])
+    await flush()
+    store.setSetting(`openCards:${answered}`, stale)
+    // A crash after a second request's row but before its record moved: the record names the first alone.
+    const two = await startThread()
+    ask(two, 'q1')
+    const first = store.getSetting(`openCards:${two}`)
+    ask(two, 'q2')
+    store.setSetting(`openCards:${two}`, first)
+    await restart()
+    expect(store.getSetting(`openCards:${answered}`)).toBeNull()
+    expect(status(answered)).not.toBe('waiting')
+    expect(JSON.parse(store.getSetting(`openCards:${two}`)!).map((r: { requestId: string }) => r.requestId)).toEqual(['q1', 'q2'])
+  })
+
+  it('a question his turn ended without an answer (a Stop) takes no answer later: nothing is resolved and no turn starts (C R6-S1)', async () => {
+    const id = await startThread()
+    ask(id)
+    await flush()
+    // The turn ends with the card open and no resolved row, as his Stop of a Codex question leaves it.
+    ctx(id).emit({ type: 'status', status: 'idle' })
+    await flush()
+    await restart()
+    const before = userTexts(id).length
+    expect(await registry.answer(id, 'q1', [['Tabs'], ['3000']])).toBe(false)
+    await flush()
+    expect(resolved(id)).toEqual([])
+    expect(userTexts(id)).toHaveLength(before)
+  })
+
+  it('a question his Stop ended is refused even with the driver still alive: no answer reaches the harness (C R7-S1)', async () => {
+    const id = await startThread()
+    ask(id)
+    await flush()
+    ctx(id).emit({ type: 'status', status: 'idle' })
+    await flush()
+    const before = answers.length
+    expect(await registry.answer(id, 'q1', [['Tabs'], ['3000']])).toBe(false)
+    expect(answers.length).toBe(before)
+    expect(resolved(id)).toEqual([])
+  })
+
+  it('a draft whose first message rides its steps is owed it: a host exit during the steps removes it at boot; a step failure that keeps the draft keeps it (C R8-S3)', async () => {
+    let made = ''
+    void registry.createSession({ projectId: 'p1', threadType: 'implementation', provider: 'claude', send: { text: 'build it' } } as never, undefined, { before: async (created) => { made = created.id; await new Promise(() => {}) } }).catch(() => {})
+    await flush()
+    expect(store.getSession(made)).toBeTruthy()
+    let kept = ''
+    await registry.createSession({ projectId: 'p1', threadType: 'implementation', provider: 'claude', send: { text: 'build that' } } as never, undefined, { before: async (created) => { kept = created.id; throw new Error('The chat did not start') } }).catch(() => {})
+    expect(store.getSession(kept)).toBeTruthy()
+    await restart()
+    await flush()
+    expect(store.getSession(made)).toBeNull()
+    expect(store.getSession(kept)).toBeTruthy()
+  })
+
+  it('a thread made with its brief whose host exits before the brief is stored is removed at the next boot; one whose brief is stored stays (C R6-O1)', async () => {
+    const kept = await registry.startWith({ projectId: 'p1', threadType: 'implementation', provider: 'claude' }, 'build it')
+    let made = ''
+    // The host exits while the create's steps run, before the brief's row: the start never comes back.
+    void registry.startWith({ projectId: 'p1', threadType: 'implementation', provider: 'claude' }, 'build that', { before: async (created) => { made = created.id; await new Promise(() => {}) } }).catch(() => {})
+    await flush()
+    expect(made).not.toBe('')
+    expect(store.getSession(made)).toBeTruthy()
+    // The host exits inside the create itself, after its row (a far join still out): owed from the row's write (C R6-S2).
+    const cut = await registry.create({ projectId: 'p1', threadType: 'implementation', provider: 'claude' }, { owesBrief: true })
+    await restart()
+    await flush()
+    expect(store.getSession(made)).toBeNull()
+    expect(store.getSession(cut.id)).toBeNull()
+    expect(store.getSession(kept.id)).toBeTruthy()
+  })
+
+  it('R18-S4: a folded step that fails before the brief keeps its thread for him to retry, and a restart keeps it too', async () => {
+    let made = ''
+    await expect(
+      registry.startWith({ projectId: 'p1', threadType: 'implementation', provider: 'claude' }, 'build it', {
+        before: async (created) => {
+          made = created.id
+          throw new Error('The chat did not start')
+        }
+      })
+    ).rejects.toThrow('The chat did not start')
+    expect(store.getSession(made)).toBeTruthy()
+    await restart()
+    await flush()
+    expect(store.getSession(made)).toBeTruthy()
+  })
+
+  it('R18-S4: a boot cut while it deletes an interrupted add leaves it owed, so the next boot deletes it', async () => {
+    let made = ''
+    void registry.startWith({ projectId: 'p1', threadType: 'implementation', provider: 'claude' }, 'build that', { before: async (created) => { made = created.id; await new Promise(() => {}) } }).catch(() => {})
+    await flush()
+    expect(made).not.toBe('')
+    // The next boot begins its delete, and the host is cut again before the delete is done (it stops the thread's tree).
+    await registry.close()
+    ctxs.clear()
+    sends.clear()
+    registry = newRegistry()
+    ;(registry as unknown as { delete: (id: string) => Promise<void> }).delete = () => new Promise(() => {})
+    registry.resetStaleStatuses()
+    await flush()
+    expect(store.getSession(made)).toBeTruthy()
+    // The boot after it deletes it.
+    await restart()
+    await flush()
+    expect(store.getSession(made)).toBeNull()
+  })
+
+  it("R19 lead: a prototype's build owed its brief, which its pending build sends at boot, is left to that brief: the owed-brief delete does not remove it", async () => {
+    let made = ''
+    void registry.startWith({ projectId: 'p1', threadType: 'implementation', provider: 'claude' }, 'build that', { before: async (created) => { made = created.id; await new Promise(() => {}) } }).catch(() => {})
+    await flush()
+    // Looks keeps the build's brief to send at boot (looks.ts `PENDING_BUILD`, `finishBuilds`), as a pick's build does.
+    store.setSetting(`lookBuild:${made}`, JSON.stringify({ protoId: 'p', lookId: 'l', text: 'build that', attachments: [], by: { kind: 'owner' } }))
+    await restart()
+    await flush()
+    expect(store.getSession(made)).toBeTruthy()
+    // Its brief, as the pending build sends it, reaches it.
+    await registry.send(made, 'build that')
+    expect(store.hasUserText(made)).toBe(true)
+  })
+
+  it('a death between a question and its Waiting status: boot puts the running row back to waiting, with or without the record, and resumes no turn under the card (R4-S7)', async () => {
+    const noRecord = await startThread()
+    ctx(noRecord).emit(question('q1'))
+    await flush()
+    store.setSetting(`openCards:${noRecord}`, null)
+    const withRecord = await startThread()
+    ctx(withRecord).emit(question('q1'))
+    // A running thread that asked nothing is left to the boot resume as before.
+    const plain = await startThread()
+    await flush()
+    expect([noRecord, withRecord, plain].map(status)).toEqual(['running', 'running', 'running'])
+    await restart()
+    expect([noRecord, withRecord, plain].map(status)).toEqual(['waiting', 'waiting', 'running'])
+    expect(store.listResumeAfterBoot().map((r) => r.sessionId)).toEqual([plain])
+    for (const id of [noRecord, withRecord]) expect(JSON.parse(store.getSetting(`openCards:${id}`)!).map((r: { requestId: string }) => r.requestId)).toEqual(['q1'])
+    await registry.send(noRecord, 'Spaces', { by: HIM })
+    expect(resolved(noRecord).at(-1)).toMatchObject({ requestId: 'q1', via: 'message' })
+  })
+
+  it('the open-card record moves only once its row is on disk: a crash between them never splits the card from the record', async () => {
+    const id = await startThread()
+    const order: string[] = []
+    const shadow = store as unknown as { flushEvents: () => void; setSetting: (k: string, v: string | null) => void }
+    const flushEvents = store.flushEvents.bind(store)
+    const setSetting = store.setSetting.bind(store)
+    shadow.flushEvents = () => {
+      order.push('flush')
+      flushEvents()
+    }
+    shadow.setSetting = (k, v) => {
+      if (k === `openCards:${id}`) order.push('record')
+      setSetting(k, v)
+    }
+    try {
+      ask(id)
+      expect(order.indexOf('record')).toBeGreaterThan(0)
+      expect(order[order.indexOf('record') - 1]).toBe('flush')
+    } finally {
+      delete (shadow as Partial<typeof shadow>).flushEvents
+      delete (shadow as Partial<typeof shadow>).setSetting
+    }
+  })
+
+  it('a question buried under more rows than the tail read takes (background work while it waits) is still the open card, here and after a restart', async () => {
+    const id = await startThread()
+    registry.cardTailRows = 5
+    ask(id)
+    for (let i = 0; i < 12; i++) ctx(id).emit({ type: 'assistant-text', text: `a background line ${i}` } as AgentEvent)
+    await registry.send(id, 'Spaces', { by: HIM })
+    expect(answers).toEqual([{ sessionId: id, requestId: 'q1', answers: [['Spaces'], ['Spaces']] }])
+    // Asked again and buried, the host goes down: the card is still found and his message answers it.
+    answers.length = 0
+    ctx(id).emit({ type: 'question-resolved', requestId: 'q1', answers: [['Spaces'], ['Spaces']] })
+    ask(id, 'q2')
+    for (let i = 0; i < 12; i++) ctx(id).emit({ type: 'assistant-text', text: `more ${i}` } as AgentEvent)
+    await restart()
+    registry.cardTailRows = 5
+    expect(status(id)).toBe('waiting')
+    await registry.send(id, 'Tabs', { by: HIM })
+    expect(resolved(id).at(-1)).toMatchObject({ requestId: 'q2', via: 'message' })
   })
 
   it('a Skip that races his message settles nothing twice: the card is the message\'s until the driver says so', async () => {
@@ -319,6 +603,43 @@ describe('his message into a thread that waits on a question', () => {
     await registry.answer(id, 'q1', null)
     await flush()
     expect(resolved(id)).toEqual([{ type: 'question-resolved', requestId: 'q1', answers: [['Tabs'], ['Tabs']], via: 'message' }])
+  })
+
+  it('Send now on a message queued before the card opened answers it, and its row keeps when he submitted it (I R4-S4)', async () => {
+    const id = await startThread()
+    // Queued while the thread works; the card opens later (a prototype pins a look in between, and dates his words by this row).
+    const queued = registry.queueAdd(id, 'Tabs', { by: HIM })
+    if (queued.kind !== 'queued') throw new Error('expected the words to queue behind the running turn')
+    await flush()
+    ask(id)
+    expect(await registry.queueSteer(id, queued.item.id)).toBe('sent')
+    await flush()
+    expect(resolved(id).map((e) => e.via)).toEqual(['message'])
+    const row = rows(id).filter((e) => e.type === 'user-text').at(-1)
+    expect(row).toMatchObject({ text: 'Tabs', submittedAt: queued.item.ts })
+  })
+
+  it("Send now on a queued forward that answers a card keeps it a forward: its row says so, and a prototype's build_look takes no word from it (I R5-S2)", async () => {
+    const s = await registry.create({ projectId: 'p1', threadType: 'prototype', provider: 'claude', title: 'Menu looks' })
+    const looks = new Looks({ registry, store, attachmentDir: (session) => join(root, 'attachments', session.id) })
+    const off = looks.attach()
+    try {
+      await registry.send(s.id, 'Prototype the menu')
+      await flush()
+      ctx(s.id).emit({ type: 'status', status: 'running' })
+      await looks.pin(registry.get(s.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/a' })
+      // He forwards a finding to the busy prototype: it queues behind the turn. Then the card, and his Send now.
+      const queued = registry.queueAdd(s.id, 'From the review: the header wraps', { by: HIM, forward: true })
+      if (queued.kind !== 'queued') throw new Error('expected the forward to queue behind the running turn')
+      ask(s.id)
+      expect(await registry.queueSteer(s.id, queued.item.id)).toBe('sent')
+      await flush()
+      expect(rows(s.id).filter((e) => e.type === 'user-text').at(-1)).toMatchObject({ text: 'From the review: the header wraps', forward: true })
+      // A forward is no word of his on a look: the prototype's own build_look is still refused.
+      expect(await looks.build(registry.get(s.id)!, { look: 'A' }, { kind: 'thread', sessionId: s.id })).toMatch(/^refused: he has written nothing/)
+    } finally {
+      off()
+    }
   })
 
   it('a later answer from the card is not marked as a message', async () => {
@@ -700,6 +1021,97 @@ describe('a question asked while his message is still unread', () => {
     expect(answers).toHaveLength(3)
   })
 
+  // R8-S1: an order never settles a card, on any path. A board order (Ask for a status, Run again, End review and land)
+  // taken while no card is open goes into the running turn; a question the master opens before the model has read it
+  // waits for him, as an Ask's does.
+  it('a board order steered into a running turn settles no question asked after it was handed over, while unread', async () => {
+    knobs.confirms = true
+    const id = await startThread()
+    expect(registry.queueAdd(id, 'Update your status now.', { steer: true, order: true, by: HIM }).kind).toBe('steered')
+    await flush()
+    ask(id)
+    await flush()
+    expect(answers).toEqual([])
+    expect(resolved(id)).toEqual([])
+    expect(status(id)).toBe('waiting')
+  })
+
+  it('a board order still on its way when a question arrives settles no question when it lands', async () => {
+    knobs.confirms = true
+    const id = await startThread()
+    registry.queueAdd(id, 'Update your status now.', { steer: true, order: true, by: HIM })
+    ask(id)
+    await flush()
+    expect(answers).toEqual([])
+    expect(resolved(id)).toEqual([])
+    expect(status(id)).toBe('waiting')
+  })
+
+  // R8-S2: the press's own id rides its user row, steered or queued, so the master's account names the order it is.
+  it("a board order's id is on its user row, steered into the turn or queued", async () => {
+    const id = await startThread()
+    registry.queueAdd(id, 'Update your status now.', { steer: true, order: true, orderId: 'o-steer', by: HIM })
+    const queued = await startThread()
+    registry.queueAdd(queued, "Run the batch's Gate step again.", { order: true, orderId: 'o-queued', by: HIM })
+    const item = registry.queueList(queued)[0]
+    await registry.queueSteer(queued, item.id)
+    await flush()
+    const ids = (sid: string) => rows(sid).flatMap((e) => (e.type === 'user-text' && e.orderId ? [e.orderId] : []))
+    expect(ids(id)).toEqual(['o-steer'])
+    expect(ids(queued)).toEqual(['o-queued'])
+  })
+
+  // R9-S1: the open-card check is at admission only. Once taken, an order keeps its id through every internal handoff
+  // until it reaches the harness or waits in the queue: a card that opens on the way holds it, never drops it.
+  it('an order the harness refuses mid-turn, a card opening during its handover, waits in the queue with its id and runs once after the answer', async () => {
+    knobs.refusesMidTurn = true
+    const id = await startThread()
+    expect(registry.queueAdd(id, "Run the batch's Gate step again.", { steer: true, order: true, orderId: 'o-1', by: HIM }).kind).toBe('steered')
+    // The question opens before the harness's refusal comes back to the fallback.
+    ask(id)
+    await flush()
+    expect(answers).toEqual([])
+    expect(status(id)).toBe('waiting')
+    expect(registry.queueList(id).map((m) => [m.text, m.order, m.orderId])).toEqual([["Run the batch's Gate step again.", true, 'o-1']])
+    // One row for the order, however it went back.
+    expect(userTexts(id).filter((t) => t.includes('Gate step'))).toHaveLength(1)
+    await registry.answer(id, 'q1', [['Tabs'], ['3000']])
+    knobs.refusesMidTurn = false
+    ctx(id).emit({ type: 'status', status: 'idle' })
+    await flush()
+    expect(sent(id).filter((t) => t.includes('Gate step'))).toHaveLength(1)
+    expect(registry.queueList(id)).toEqual([])
+  })
+
+  it('Send now on a queued order while a card is open leaves the order queued, with its id, the card open', async () => {
+    knobs.refusesMidTurn = true
+    const id = await startThread()
+    const queued = registry.queueAdd(id, "Run the batch's Gate step again.", { order: true, orderId: 'o-2', by: HIM })
+    expect(queued.kind).toBe('queued')
+    if (queued.kind !== 'queued') return
+    ask(id)
+    await flush()
+    expect(await registry.queueSteer(id, queued.item.id)).toBe('queued')
+    await flush()
+    expect(answers).toEqual([])
+    expect(status(id)).toBe('waiting')
+    expect(registry.queueList(id).map((m) => [m.id, m.order, m.orderId])).toEqual([[queued.item.id, true, 'o-2']])
+  })
+
+  it('a board order released from the queue into the running turn (Send now) settles no question asked after it', async () => {
+    knobs.confirms = true
+    const id = await startThread()
+    const queued = registry.queueAdd(id, "Run the batch's Gate step again.", { order: true, by: HIM })
+    expect(queued.kind).toBe('queued')
+    if (queued.kind !== 'queued') return
+    await registry.queueSteer(id, queued.item.id)
+    await flush()
+    ask(id)
+    await flush()
+    expect(answers).toEqual([])
+    expect(status(id)).toBe('waiting')
+  })
+
   it('a question that arrives while his message is still on its way is answered when the message lands', async () => {
     knobs.confirms = true
     const id = await startThread()
@@ -818,33 +1230,267 @@ describe("a master's own standing rules decide whether its threads ask him (mast
     expect([alone, sub, master].map(status)).toEqual(['waiting', 'waiting', 'waiting'])
   })
 
-  it('a master kept on another host decides nothing here: its mirror may be behind, so the thread asks him', async () => {
+  it("a master on another host is asked at the question, from its own host: never answers the card; a pin gone, a host out of reach or a copy here never does", async () => {
+    const BOX = 'env_box'
+    // What the master's host says now, asked at each question (thread.askRule): null is "ask him" or "not reached".
+    let says: 'never' | 'interview' | null = 'never'
+    const asked: { owner: string; via: string; args: unknown }[] = []
+    setCrossHostAgents({ hostsOnline: () => [], askRule: async (owner: string, via: string, args: unknown) => (asked.push({ owner, via, args }), { ask: says }) } as unknown as CrossHostAgents)
+    try {
+      const child = await startThread()
+      registry.setBatchMembership(child, 'far-master')
+      store.setSetting(`${OWNER_PREFIX}${child}`, BOX)
+      // Copies here say never: neither decides.
+      registry.masterRules.seedMirror('far-master', { ...registry.masterRules.effectiveOf('far-master'), ask: 'never' })
+      registry.masterRules.setMirror('far-master', { ...registry.masterRules.effectiveOf('far-master'), ask: 'never' })
+      says = null
+      ask(child)
+      await flush()
+      expect(asked).toEqual([{ owner: BOX, via: child, args: { masterId: 'far-master' } }])
+      expect(answers).toEqual([])
+      expect(status(child)).toBe('waiting')
+      await registry.answer(child, 'q1', [['Tabs'], ['3000']])
+      answers.length = 0
+      // Its host says never now: the card is answered with the recommended options.
+      says = 'never'
+      ask(child, 'q2')
+      await flush()
+      expect(answers.map((a) => a.requestId)).toEqual(['q2'])
+    } finally {
+      setCrossHostAgents(null)
+    }
+  })
+
+  it("a far master's host whose read failed with the link still up is asked again while the question is open; its answer that leaves the card his stands", async () => {
+    let reply: { ask: 'never' | 'interview' | null } | null = null
+    let calls = 0
+    setCrossHostAgents({ hostsOnline: () => [], askRule: async () => (calls++, reply) } as unknown as CrossHostAgents)
     const child = await startThread()
-    // The master's row is on another host; this host has that host's word for its rules, saying never.
-    registry.masterRules.setMirror('far-master', { ...registry.masterRules.effectiveOf('far-master'), ask: 'never' })
     registry.setBatchMembership(child, 'far-master')
-    expect(registry.masterRules.askOf(store.getSession(child)!)).toBe('never')
-    expect(registry.masterRules.askHeldHere(store.getSession(child)!)).toBeNull()
+    store.setSetting(`${OWNER_PREFIX}${child}`, 'env_box')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      // The call times out (no reply at all): the card stays his for now.
+      ask(child)
+      await vi.advanceTimersByTimeAsync(50)
+      expect([calls, answers.length]).toEqual([1, 0])
+      // That host answers again: its never answers the card.
+      reply = { ask: 'never' }
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(calls).toBe(2)
+      expect(answers.map((a) => a.requestId)).toEqual(['q1'])
+      // An explicit answer that leaves the card his is not asked again.
+      answers.length = 0
+      reply = { ask: null }
+      ask(child, 'q2')
+      await vi.advanceTimersByTimeAsync(50)
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(calls).toBe(3)
+      expect(answers).toEqual([])
+    } finally {
+      vi.useRealTimers()
+      setCrossHostAgents(null)
+    }
+  })
+
+  it("a third host that holds the master and does not answer is asked again as the first is: its silence is never taken as 'ask him' (R4-S4)", async () => {
+    // The root's host (the Mac) points at the master's host (the box), which stalls once and then says never.
+    let box: { ask: 'never' | 'interview' | null } | null = null
+    const asked: string[] = []
+    setCrossHostAgents({
+      hostsOnline: () => [],
+      askRule: async (owner: string) => (asked.push(owner), owner === 'env_mac' ? { ask: null, further: { masterId: 'master-on-the-box', host: 'env_box' } } : box)
+    } as unknown as CrossHostAgents)
+    const sub = await registry.create({ projectId: 'p1', provider: 'claude', parentId: 'root-on-the-mac', title: 'Third host' })
+    await registry.send(sub.id, 'look')
+    await flush()
+    ctx(sub.id).emit({ type: 'status', status: 'running' })
+    store.setSetting(`${OWNER_PREFIX}${sub.id}`, 'env_mac')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      ask(sub.id)
+      await vi.advanceTimersByTimeAsync(50)
+      expect(asked).toEqual(['env_mac', 'env_box'])
+      expect(answers).toEqual([])
+      box = { ask: 'never' }
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(asked).toEqual(['env_mac', 'env_box', 'env_mac', 'env_box'])
+      expect(answers.map((a) => a.requestId)).toEqual(['q1'])
+    } finally {
+      vi.useRealTimers()
+      setCrossHostAgents(null)
+    }
+  })
+
+  it("a far host's late never for a question he already answered answers no later question (R4-S5)", async () => {
+    const held: ((reply: { ask: 'never' | 'interview' | null }) => void)[] = []
+    let now: 'never' | 'interview' | null | 'hold' = 'hold'
+    setCrossHostAgents({
+      hostsOnline: () => [],
+      askRule: () => (now === 'hold' ? new Promise((resolve) => held.push(resolve)) : Promise.resolve({ ask: now }))
+    } as unknown as CrossHostAgents)
+    try {
+      const child = await startThread()
+      registry.setBatchMembership(child, 'far-master')
+      store.setSetting(`${OWNER_PREFIX}${child}`, 'env_box')
+      // The first question's read is held on the wire; he answers the card himself.
+      ask(child)
+      await flush()
+      expect(held).toHaveLength(1)
+      await registry.answer(child, 'q1', [['Tabs'], ['3000']])
+      await flush()
+      answers.length = 0
+      // He sets the master to Interview and the thread asks again: that read leaves the card his.
+      now = 'interview'
+      ctx(child).emit({ type: 'status', status: 'running' })
+      ask(child, 'q2')
+      await flush()
+      expect(answers).toEqual([])
+      // The old never arrives with the second card open: it answers nothing.
+      held[0]({ ask: 'never' })
+      await flush()
+      expect(answers).toEqual([])
+      expect(status(child)).toBe('waiting')
+    } finally {
+      setCrossHostAgents(null)
+    }
+  })
+
+  it("a far host's late never answers no later question that a new harness gave the same id (C R5-S1)", async () => {
+    const held: ((reply: { ask: 'never' | 'interview' | null }) => void)[] = []
+    setCrossHostAgents({ hostsOnline: () => [], askRule: () => new Promise((resolve) => held.push(resolve)) } as unknown as CrossHostAgents)
+    try {
+      const child = await startThread()
+      registry.setBatchMembership(child, 'far-master')
+      store.setSetting(`${OWNER_PREFIX}${child}`, 'env_box')
+      // The first question's read is held on the wire; he answers the card himself.
+      ask(child)
+      await flush()
+      expect(held).toHaveLength(1)
+      await registry.answer(child, 'q1', [['Tabs'], ['3000']])
+      await flush()
+      answers.length = 0
+      // He sets the master to Interview; a new harness asks again under the same id, and that read is on the wire too.
+      ctx(child).emit({ type: 'status', status: 'running' })
+      ask(child, 'q1')
+      await flush()
+      expect(held).toHaveLength(2)
+      // The old never arrives first, the second card open and its own read still out: it answers nothing.
+      held[0]({ ask: 'never' })
+      await flush()
+      expect(answers).toEqual([])
+      expect(status(child)).toBe('waiting')
+      held[1]({ ask: 'interview' })
+      await flush()
+      expect(answers).toEqual([])
+    } finally {
+      setCrossHostAgents(null)
+    }
+  })
+
+  it("a far master's host out of reach at the question is asked again when a link comes up, and once after a boot", async () => {
+    let says: 'never' | 'interview' | null = null
+    setCrossHostAgents({ hostsOnline: () => [], askRule: async () => ({ ask: says }) } as unknown as CrossHostAgents)
+    try {
+      const child = await startThread()
+      registry.setBatchMembership(child, 'far-master')
+      store.setSetting(`${OWNER_PREFIX}${child}`, 'env_box')
+      // The box restarts as the thread asks: the card stays his.
+      ask(child)
+      await flush()
+      expect(answers).toEqual([])
+      // The link comes back (index.ts linkOpened, peerCalls.onRegister): its never answers the card.
+      says = 'never'
+      registry.recheckWaiting()
+      await flush()
+      expect(answers.map((a) => a.requestId)).toEqual(['q1'])
+      // Asked again with the host away, then this host restarts: the boot's sweep asks once more.
+      answers.length = 0
+      says = null
+      ask(child, 'q2')
+      await flush()
+      await restart()
+      says = 'never'
+      registry.answerAwayWaiting()
+      await flush()
+      expect(resolved(child).at(-1)).toMatchObject({ requestId: 'q2', answers: [['Spaces (Recommended)'], ['3000']] })
+    } finally {
+      setCrossHostAgents(null)
+    }
+  })
+
+  it("a subagent a far root sent back to its master's host is ruled by the master's row here, read live, as the parent's host points (R3-S5)", async () => {
+    const asked: { owner: string; args: unknown }[] = []
+    let further: { masterId: string; host?: string } | undefined
+    setCrossHostAgents({ hostsOnline: () => [], askRule: async (owner: string, _via: string, args: unknown) => (asked.push({ owner, args }), { ask: null, ...(further ? { further } : {}) }) } as unknown as CrossHostAgents)
+    try {
+      // The master is here (never, the default); its root runs on the Mac and spawned this subagent back here.
+      const master = await startThread()
+      registry.setMaster(master, true)
+      const sub = await registry.create({ projectId: 'p1', provider: 'claude', parentId: 'root-on-the-mac', title: 'Back home' })
+      await registry.send(sub.id, 'look')
+      await flush()
+      ctx(sub.id).emit({ type: 'status', status: 'running' })
+      store.setSetting(`${OWNER_PREFIX}${sub.id}`, 'env_mac')
+      further = { masterId: master, host: 'env_box' }
+      ask(sub.id)
+      await flush()
+      expect(asked).toEqual([{ owner: 'env_mac', args: { parentId: 'root-on-the-mac' } }])
+      expect(answers.map((a) => a.sessionId)).toEqual([sub.id])
+      // He unpins the master here: the same pointer answers nothing for him.
+      answers.length = 0
+      registry.setMaster(master, false)
+      ask(sub.id, 'q2')
+      await flush()
+      expect(answers).toEqual([])
+    } finally {
+      setCrossHostAgents(null)
+    }
+  })
+
+  it('a subagent another host spawned here asks by its parent\'s host now, not the ask its brief carried', async () => {
+    let says: 'never' | 'interview' | null = 'interview'
+    const asked: unknown[] = []
+    setCrossHostAgents({ hostsOnline: () => [], askRule: async (_owner: string, _via: string, args: unknown) => (asked.push(args), { ask: says }) } as unknown as CrossHostAgents)
+    try {
+      const sub = await registry.create({ projectId: 'p1', provider: 'claude', parentId: 'thread-on-the-box', title: 'Far sub' })
+      await registry.send(sub.id, 'look', { standing: { ...registry.masterRules.effectiveOf('x'), ask: 'never' } })
+      await flush()
+      ctx(sub.id).emit({ type: 'status', status: 'running' })
+      store.setSetting(`${OWNER_PREFIX}${sub.id}`, 'env_box')
+      ask(sub.id)
+      await flush()
+      expect(asked).toEqual([{ parentId: 'thread-on-the-box' }])
+      expect(answers).toEqual([])
+      expect(status(sub.id)).toBe('waiting')
+    } finally {
+      setCrossHostAgents(null)
+    }
+  })
+
+  it('a rule he changes to never answers a question already waiting under interview', async () => {
+    const master = await startThread()
+    registry.setMaster(master, true)
+    registry.patchStanding(master, { ask: 'interview' })
+    const child = await startThread({ masterId: master })
+    ask(child)
+    await flush()
+    expect(status(child)).toBe('waiting')
+    expect(answers).toEqual([])
+    registry.patchStanding(master, { ask: 'never' })
+    await flush()
+    expect(answers).toEqual([{ sessionId: child, requestId: 'q1', answers: [['Spaces (Recommended)'], ['3000']] }])
+  })
+
+  it('a master he unpinned answers nothing for him: its thread asks him', async () => {
+    const master = await startThread()
+    registry.setMaster(master, true)
+    const child = await startThread({ masterId: master })
+    registry.setMaster(master, false)
     ask(child)
     await flush()
     expect(answers).toEqual([])
     expect(status(child)).toBe('waiting')
-    // A sub-master held here that sets nothing of its own follows the far master: its threads ask too.
-    const mid = await startThread()
-    registry.setMaster(mid, true)
-    registry.setBatchMembership(mid, 'far-master')
-    const leaf = await startThread({ masterId: mid })
-    ask(leaf)
-    await flush()
-    expect(answers).toEqual([])
-    expect(status(leaf)).toBe('waiting')
-    // Once that sub-master says it itself, its word is held here and decides.
-    await registry.answer(leaf, 'q1', [['Tabs'], ['3000']])
-    answers.length = 0
-    registry.patchStanding(mid, { ask: 'never' })
-    ask(leaf, 'q2')
-    await flush()
-    expect(answers.map((a) => a.requestId)).toEqual(['q2'])
   })
 
   it('a sub-master obeys the master above it, and its own threads obey its own setting', async () => {
@@ -950,5 +1596,21 @@ describe("a master's ask setting (the seam lane E1 fills)", () => {
     ctx(child).emit({ type: 'approval-request', requestId: 'a1', toolName: 'Bash', input: { command: 'ls' } })
     await flush()
     expect(rows(child).some((e) => e.type === 'approval-request')).toBe(true)
+  })
+})
+
+describe('/compact sent straight while a card is open (R1-S5)', () => {
+  it('answers no card and reaches no harness as words: it waits in the queue for the turn to end', async () => {
+    const id = await startThread()
+    ask(id)
+    const before = sends.get(id)!.length
+    // A window whose snapshot took the thread for idle sends the command straight.
+    await registry.send(id, '/compact', { by: HIM })
+    await flush()
+    expect(resolved(id)).toEqual([])
+    expect(answers).toEqual([])
+    expect(status(id)).toBe('waiting')
+    expect(sends.get(id)!.length).toBe(before)
+    expect(registry.queueList(id).map((m) => m.text)).toEqual(['/compact'])
   })
 })

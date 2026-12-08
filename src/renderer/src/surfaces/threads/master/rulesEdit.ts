@@ -9,7 +9,7 @@ import { BatchStepKindSchema, stepsProblem, type BatchStepKind, type BatchStepSp
 
 export const KIND_LABEL: Record<BatchStepKind, string> = {
   land: "Merge the branches",
-  gate: "Gate the merged tree",
+  gate: "Run the tests on the merged tree",
   release: "Release",
   publish: "Publish the Mac release",
   deploy: "Deploy to the box",
@@ -38,8 +38,9 @@ export const pinned = (step: Pick<BatchStepSpec, "kind"> | undefined): boolean =
 
 /** What a built-in step is called until the person renames it; a shell step is named by hand. */
 export function defaultName(kind: BatchStepKind): string {
+  // The gate's stored name stays "Gate" (the host and the master name it so); he reads it as "Tests" (stepWord).
   if (kind === "shell") return "";
-  return KIND_LABEL[kind].split(" ")[0];
+  return kind === "gate" ? "Gate" : KIND_LABEL[kind].split(" ")[0];
 }
 
 /** The muted word after a step's name: its kind, or a shell step's command. */

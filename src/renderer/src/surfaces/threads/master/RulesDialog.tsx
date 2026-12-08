@@ -175,8 +175,8 @@ function RulesForm({
         const changed = (["land", "steps", "then", "summary"] as const).filter((key) => JSON.stringify(rules[key] ?? null) !== JSON.stringify(openedRules[key] ?? null));
         // A summary he emptied goes as "", which the host reads as none: a key left out would keep the old one.
         const patch = Object.fromEntries(changed.map((key) => [key, key === "summary" ? (whole.summary ?? "") : whole[key]])) as Partial<Rules>;
-        if (!standing) await onSave(whole);
-        else if (changed.length) await onSave(patch);
+        // A Save that changed nothing sends nothing, on either form; an older host (no standing rules) takes the whole list.
+        if (changed.length) await onSave(standing ? patch : whole);
       }
       if (close) close(onClose);
       else onClose();

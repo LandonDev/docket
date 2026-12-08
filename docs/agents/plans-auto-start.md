@@ -42,7 +42,15 @@
   to start (threads.ts). A project plan's milestone offers Plan milestone N
   and Build milestone N (an implementation thread from the project plan,
   `startMilestoneBuild`, `milestoneBuildBrief`).
-  Sending into a completed plan whose build has not started reopens it.
+  A completed plan whose build has not started reopens when a turn changed its
+  file (sessions.ts `reopenIfPlanChanged`: the file as the turn started
+  against it as the turn ended, so a shell's edit counts and a denied Edit
+  does not), never because a message came: a question answered leaves it
+  complete. Only a turn that called plan_complete runs the flow at its settle
+  (planFlow.ts `takeCompletion`), and only if that turn went through: its end
+  takes the record however it ends, so one that failed or was stopped after
+  the call starts nothing, then or at a later turn's settle. A stamp from an
+  earlier turn starts no build.
   Unit tests: planFlow.test.ts, plans.test.ts; proof
   `bun run script:e2e-plan-auto-implement` (three haiku planners on an
   in-process registry; `scripts/lib/electron-stub.ts` is the Bun preload

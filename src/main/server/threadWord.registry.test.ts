@@ -22,6 +22,8 @@ import { orchSendToAgent, orchSpawnAgent, orchWaitForAgent, setOrchestrationRegi
 import { CrossHostThreads } from './remote/crossHostThreads'
 
 const sends = new Map<string, string[]>()
+/** The steer id each send carried, by thread, in order (undefined: a plain send). */
+const steerIds = new Map<string, (string | undefined)[]>()
 const ctxs = new Map<string, DriverCtx>()
 vi.mock('./drivers', () => ({
   BUILT_IN_DRIVERS: {
@@ -31,8 +33,9 @@ vi.mock('./drivers', () => ({
         const id = ctx.session.id
         ctxs.set(id, ctx)
         return {
-          send: async (text: string) => {
+          send: async (text: string, _files?: unknown, opts?: { steerId?: string }) => {
             sends.set(id, [...(sends.get(id) ?? []), text])
+            steerIds.set(id, [...(steerIds.get(id) ?? []), opts?.steerId])
             ctx.emit({ type: 'status', status: 'running' })
           },
           whisper: async () => true,
@@ -60,6 +63,7 @@ beforeEach(async () => {
   store.insertProject({ id: projectId, workspaceId: 'w', name: 'Rail', mode: 'local', branch: null, cwd: root, archived: false, createdAt: 1 })
   setOrchestrationRegistry(registry)
   sends.clear()
+  steerIds.clear()
   ctxs.clear()
 })
 afterEach(async () => {
@@ -194,13 +198,44 @@ describe('a master on another host', () => {
       ctx
     )) as { sessionId: string }
     expect(heard(started.sessionId)[0]).toContain(MASTER_WORD_RULE)
-    await svc.handle('thread.send', { caller, args: { sessionId: started.sessionId, message: 'Land it now.' } }, ctx)
+    await svc.handle('thread.send', { caller: { ...caller, master: true }, args: { sessionId: started.sessionId, message: 'Land it now.' } }, ctx)
     // The master's row is not on this host, so the tag names no title.
     expect(heard(started.sessionId)[1]!.startsWith(`<${MASTER_TAG}>\nLand it now.\n</${MASTER_TAG}>\n`)).toBe(true)
+    // A host too old to say whether its thread is a master now is no evidence that it is: its word is a starter's (R2-S6).
+    await svc.handle('thread.send', { caller, args: { sessionId: started.sessionId, message: 'And the docs.' } }, ctx)
+    expect(heard(started.sessionId).at(-1)!.startsWith(`<${STARTER_TAG}>\nAnd the docs.\n</${STARTER_TAG}>\n`)).toBe(true)
 
     const spawn = { provider: 'claude' as const, model: 'claude-sonnet-5-5', reasoning: 'medium' as const, context1m: false, agentType: 'explorer' as const, task: 'look around', title: 'Look', useWorktree: false, cwd: root }
     const sub = (await svc.handle('thread.spawn', { caller, args: spawn }, ctx)) as { sessionId: string }
     await svc.handle('thread.send', { caller, args: { sessionId: sub.sessionId, message: 'Look at the tests too.' } }, ctx)
     expect(heard(sub.sessionId)[1]!.startsWith(`<${STARTER_TAG}>\nLook at the tests too.\n</${STARTER_TAG}>\n`)).toBe(true)
+  })
+
+  it("its message into the running turn of a thread it started here goes by the tracked steer path, with an id (R1-S2)", async () => {
+    const svc = far()
+    const started = (await svc.handle(
+      'thread.start',
+      { caller: { ...caller, master: true }, args: { threadType: 'implementation', provider: 'claude', firstMessage: 'from the box', title: 'Mac side', cwd: root, masterId: 'box-master', rules: DEFAULT_STANDING } },
+      ctx
+    )) as { sessionId: string }
+    expect(registry.get(started.sessionId)?.status).toBe('running')
+    expect(await svc.handle('thread.send', { caller: { ...caller, master: true }, args: { sessionId: started.sessionId, message: 'Stop reviewing and land.' } }, ctx)).toMatchObject({ ok: true, kind: 'steered' })
+    expect(heard(started.sessionId)[1]!.startsWith(`<${MASTER_TAG}>\nStop reviewing and land.\n</${MASTER_TAG}>\n`)).toBe(true)
+    expect(steerIds.get(started.sessionId)?.[1]).toBeTruthy()
+  })
+
+  it("once he unpins it there, its message to the thread it started here is its starter's word, never a master's order", async () => {
+    const svc = far()
+    const started = (await svc.handle(
+      'thread.start',
+      { caller: { ...caller, master: true }, args: { threadType: 'implementation', provider: 'claude', firstMessage: 'from the box', title: 'Mac side', cwd: root, masterId: 'box-master', rules: DEFAULT_STANDING } },
+      ctx
+    )) as { sessionId: string }
+    // The thread here still names it as its master; its host says it is no master now.
+    expect(registry.get(started.sessionId)?.masterId).toBe('box-master')
+    await svc.handle('thread.send', { caller: { ...caller, master: false }, args: { sessionId: started.sessionId, message: 'Land it now.' } }, ctx)
+    const said = heard(started.sessionId)[1]!
+    expect(said.startsWith(`<${STARTER_TAG}>\nLand it now.\n</${STARTER_TAG}>\n`)).toBe(true)
+    expect(said).not.toContain(MASTER_TAG)
   })
 })

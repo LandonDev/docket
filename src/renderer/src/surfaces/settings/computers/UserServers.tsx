@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { UserServer, UserServerRule, UserServers as UserServersAnswer } from "@server/shared/userServers";
 import { ChevronDown } from "../../../chrome/icons";
 import { PageEmpty, PageRow } from "../../../components/page";
@@ -49,6 +49,31 @@ export function ruleWith(rule: UserServerRule, workspaces: readonly Workspace[],
 export function UserServers({ host, rows }: { host: Host; rows: "here" | "pc" }) {
   const servers = useComputerRead<UserServersAnswer>(host, "userServers.get");
   const manage = host.may("userServers.set", { cap: 1 });
+  // A write whose answer never came may have been taken: the computer is read again, now and at every open of its link,
+  // until a read started after that write answers; only such a read ends the doubt (a later write's answer does not).
+  const [doubt, setDoubt] = useState(0);
+  const { set } = servers;
+  const link = host.link;
+  useEffect(() => {
+    if (!doubt || !link) return;
+    let live = true;
+    const read = (): void =>
+      void host.request<UserServersAnswer>("userServers.get").then(
+        (answer) => {
+          if (!live) return;
+          set(answer);
+          setDoubt(0);
+        },
+        () => {},
+      );
+    read();
+    const off = link.onOpen(read);
+    return () => {
+      live = false;
+      off();
+    };
+  }, [doubt, link, host, set]);
+  const onDoubt = (): void => setDoubt((n) => n + 1);
   if (servers.value === undefined && lacksMethod(servers.error)) return null;
   return (
     <SettingSection of={`${rows}.servers`} description="A thread that loads one starts its own copy.">
@@ -57,7 +82,7 @@ export function UserServers({ host, rows }: { host: Host; rows: "here" | "pc" })
           <>
             {value.servers.length === 0 ? <PageEmpty>None</PageEmpty> : null}
             {value.servers.map((server) => (
-              <ServerRow key={server.name} host={host} server={server} workspaces={value.workspaces} onAnswer={servers.set} manage={manage} />
+              <ServerRow key={server.name} host={host} server={server} workspaces={value.workspaces} onAnswer={servers.set} onDoubt={onDoubt} manage={manage} />
             ))}
           </>
         )}
@@ -71,17 +96,20 @@ function ServerRow({
   server,
   workspaces,
   onAnswer,
+  onDoubt,
   manage,
 }: {
   host: Host;
   server: UserServer;
   workspaces: readonly Workspace[];
   onAnswer: (answer: UserServersAnswer) => void;
+  onDoubt: () => void;
   manage: boolean;
 }) {
   const saved = useSaved();
   // The menu stays open between ticks, so a second tick can come before the computer answered the first: each tick
-  // builds on what the menu shows, the newest write's answer is the one kept, and a refusal shows the confirmed rule.
+  // builds on what the menu shows, every answer is kept as it comes (each is the computer's rule after that write), and
+  // only the newest write clears the draft. One that fails shows the last confirmed rule and reads the computer again.
   const [draft, setDraft] = useState<UserServerRule | null>(null);
   const sent = useRef(0);
   const rule = draft ?? server.rule;
@@ -89,13 +117,13 @@ function ServerRow({
     const mine = ++sent.current;
     setDraft(next);
     const settle = (answer?: UserServersAnswer): void => {
-      if (sent.current !== mine) return;
       if (answer) onAnswer(answer);
-      setDraft(null);
+      if (sent.current === mine) setDraft(null);
     };
     void saved.run(() =>
       host.request<UserServersAnswer>("userServers.set", { name: server.name, rule: next }).then(settle, (err: unknown) => {
         settle();
+        onDoubt();
         throw err;
       }),
     );

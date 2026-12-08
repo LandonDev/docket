@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { modelInfo, type Reasoning } from '@shared/catalog'
 import type { Attachment, PermissionPolicy } from '@shared/events'
-import type { DriverCtx, DriverHandle, HarnessDriver } from './types'
+import { SendStoodDown, type DriverCtx, type DriverHandle, type HarnessDriver, type SendOpts } from './types'
 import { harnessEnv, resolveBinary } from './binaries'
 import { spawnLowered } from '../childPriority'
 import { expandSlashRefs } from '../slash'
@@ -397,13 +397,16 @@ export const cursorDriver: HarnessDriver = {
     }
 
     return {
-      async send(text: string, attachments: Attachment[] = []): Promise<void> {
+      async send(text: string, attachments: Attachment[] = [], opts?: SendOpts): Promise<void> {
         if (proc) throw new Error('cursor session is still running a turn')
-        emit({ type: 'status', status: 'running' })
         // cursor-agent has no native attachment input — everything rides as
         // path references it can read itself.
         const refs = attachments.map((a) => a.path)
-        const expanded = await expandSlashRefs('cursor', session.cwd, text)
+        const expanded = opts?.literal ? text : await expandSlashRefs('cursor', session.cwd, text)
+        // A host send's last check, once, at the process spawn: his Pause or Stop during the lookup wins, nothing spawns
+        // and nothing says running.
+        if (opts?.still && !opts.still()) throw new SendStoodDown()
+        emit({ type: 'status', status: 'running' })
         runTurn(
           refs.length
             ? `${expanded}\n\n${refs.map((p) => `Attached file: ${p}`).join('\n')}`

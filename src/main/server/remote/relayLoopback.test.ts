@@ -104,6 +104,8 @@ describe('the loopback relay (the iOS test server seed)', () => {
     const { lane, attached, loop } = setup()
     const ws = lane(AVAILABLE)
     expect(ws.sent[0]).toMatchObject({ push: 'hello', environmentId: AVAILABLE, via: 'env_carrier0000000000000' })
+    // A seeded host runs this build: its relayed hello says it takes board orders.
+    expect((ws.sent[0] as { features?: string[] }).features).toContain('queue.order')
     await tick()
     expect(attached).toEqual(['Phone via Test box'])
     ws.request('1', 'session.list')

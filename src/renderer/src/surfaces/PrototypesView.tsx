@@ -261,11 +261,11 @@ function PrototypeSection({ row, now, onOpen }: { row: PlaceRow; now: number; on
   const build = (look: Look): void => {
     if (building) return;
     setBuilding(look.id);
-    void buildLook(environmentId, thread.id, look.id)
+    void buildLook(environmentId, thread.id, look)
       .catch((err: unknown) => actionFailed("start the build", look.title, err))
       .finally(() => setBuilding(null));
   };
-  const actions: LookActions = { environmentId, building, picks: doc.picks, mayBuild, held, onBuild: build, onOpenBuild: (threadId) => onOpen(threadId) };
+  const actions: LookActions = { environmentId, sessionId: thread.id, building, picks: doc.picks, mayBuild, held, onBuild: build, onOpenBuild: (threadId) => onOpen(threadId) };
   const target: NotesTarget = { environmentId, sessionId: thread.id, may: mayNote, held };
   const title = thread.title || "Prototype";
   // Notes written here wait as they do in the thread: the same press sends them, at the end of the thread's own line.

@@ -52,7 +52,7 @@ export interface LimitLine {
   needsHim: boolean
 }
 
-type StoppedMeta = LimitStopMeta & Partial<Pick<SessionMeta, 'canContinue' | 'parentId'>>
+type StoppedMeta = LimitStopMeta & Partial<Pick<SessionMeta, 'canContinue' | 'parentId' | 'treeHasPaused'>>
 
 /** A thread the strip counts: stopped on a usage limit, and not moving again. A thread a press has just
  *  continued keeps its failure until its first new row; `canContinue` is already false, and it has left. */
@@ -76,7 +76,8 @@ export function limitLinesOf(sessions: readonly StoppedMeta[], clock: (at: numbe
   const byId = new Map(stopped.map((s) => [s.id, s]))
   return limitStopsOf(stopped).map((group) => {
     const stops = group.sessionIds.map((id) => byId.get(id)!.failure!)
-    const ids = (keep: (failure: Failure) => boolean): string[] => group.sessionIds.filter((_, i) => keep(stops[i]))
+    // A thread of a tree he paused is his Resume's, never a press's.
+    const ids = (keep: (failure: Failure) => boolean): string[] => group.sessionIds.filter((id, i) => byId.get(id)?.treeHasPaused !== true && keep(stops[i]))
     const waiting = stops.filter((f) => f.limit?.room !== true)
     const back = waiting.length === 0
     // The soonest reset still ahead among the threads that wait: one with room keeps its last time, which says nothing now.

@@ -1,0 +1,4 @@
+{"dir":"include","file":"open.jsonl"}
+{"dir":"client","frame":{"jsonrpc":"2.0","id":3,"method":"session/set_config_option","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","configId":"model","value":"gemini-3.8-flash"}}}
+{"dir":"stderr","text":"panic: lost the language server"}
+{"dir":"exit","code":2}
