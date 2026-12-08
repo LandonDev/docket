@@ -1,5 +1,5 @@
 {
-  "n": 473,
-  "notes": "The change to code-only staging is taken back (it failed the packaged update proof), and the gate now fails a build whose boot.js shares a chunk with the app",
-  "ts": 1796698987916
+  "n": 474,
+  "notes": "Docket Philosophy, the review pass: Work's Undo fixes",
+  "ts": 1796703553631
 }
