@@ -1709,17 +1709,19 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
       // One an earlier press of this row put back, as it recorded: back, and said no more.
       const was = things.map((t) => !!wentBack.get(id)?.has(t.key))
       things.forEach((t, i) => {
+        if (was[i]) return
         if (same[i] && !proved[i]) {
           left.push(UNDO_UNPROVED(t.name))
           again = true
-        } else if (!same[i] && !was[i]) {
+        } else if (!same[i]) {
           // Only a thing read and found otherwise is proven changed. One the read did not find (a VM call dropped, a
           // peer away, or taken elsewhere) is not known either way: left as it is, said, and his Undo stays for it.
           left.push(now.entries[i] ? UNDO_STALE(t.name) : UNDO_UNFOUND(t.name))
           if (!now.entries[i]) again = true
         }
       })
-      const goes = things.map((_, i) => same[i] && proved[i])
+      // What the row recorded as back is never taken again, wherever it lies now (a teammate may have moved it since).
+      const goes = things.map((_, i) => same[i] && proved[i] && !was[i])
       const still = paths.filter((_, i) => goes[i])
       if (!still.length) return
       const going = things.filter((_, i) => goes[i])

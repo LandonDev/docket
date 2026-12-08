@@ -616,6 +616,24 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(existsSync(general('A.txt')) && readFileSync(general('Old', 'C.txt'), 'utf8') === 'C').toBe(true)
   })
 
+  it('pressed again, it never takes back a second time what the row recorded as back, though a teammate moved it again since (Sol R4-S6)', async () => {
+    await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    const id = journal()[0]!.id
+    writeSeams.beforeRename = (to) => void (to.endsWith('B.txt') && writeFileSync(general('B.txt'), 'theirs'))
+    try {
+      expect((await undoAsSeen(id)).undoneAt).toBeNull()
+    } finally {
+      writeSeams.beforeRename = undefined
+    }
+    // A teammate moves the same A.txt back into Budgets on purpose, and B.txt's old name comes free.
+    renameSync(general('A.txt'), general('Budgets', 'A.txt'))
+    rmSync(general('B.txt'))
+    const done = await undoAsSeen(id)
+    expect(done.undoneAt).toBeTruthy()
+    expect(readFileSync(general('B.txt'), 'utf8')).toBe('B.txt')
+    expect(existsSync(general('Budgets', 'A.txt')) && !existsSync(general('A.txt'))).toBe(true)
+  })
+
   it('nothing goes, one for the disk and one for another reason: it waits for his press, and his press runs it afresh', async () => {
     writeSeams.across = (src) => src.endsWith('B.txt')
     const t = toolCtx(ctx)
