@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutboxItem, WorkResult } from "@shared/contract-work-outbox";
 
-const world = vi.hoisted(() => ({ calls: [] as { method: string; params: Record<string, unknown> }[], items: [] as OutboxItem[], results: [] as WorkResult[], writesDown: false, listDown: false, resultsDown: false, resultsGate: null as Promise<void> | null, requests: [] as unknown[] }));
+const world = vi.hoisted(() => ({ calls: [] as { method: string; params: Record<string, unknown> }[], items: [] as OutboxItem[], results: [] as WorkResult[], writesDown: false, listDown: false, resultsDown: false, resultsGate: null as Promise<void> | null, requests: [] as unknown[], undoAnswer: null as ((r: WorkResult) => WorkResult) | null }));
 
 vi.mock("../../lib/connection", async (original) => {
   const link = {
@@ -31,6 +31,7 @@ vi.mock("../../lib/connection", async (original) => {
       if (method === "work.outbox.results") return { results: params.since !== undefined ? world.results.filter((r) => r.createdAt >= (params.since as number)) : world.results };
       if (method === "work.outbox.undo") {
         const r = world.results.find((x) => x.id === params.id)!;
+        if (world.undoAnswer) return world.undoAnswer(r);
         r.undoneAt = 99;
         return r;
       }
@@ -70,6 +71,7 @@ beforeEach(() => {
   world.resultsDown = false;
   world.resultsGate = null;
   world.requests = [];
+  world.undoAnswer = null;
   world.items = [held("h1", "held", "Post message with Slack: “Standup at 10”"), held("h2", "failed", "Post message with Slack: “Lunch”")];
   world.results = [result("r1", "Added Dietary needs", true), result("r2", "Sent to Dana Lee", false, { ref: { held: { at: "lifeos", id: "o1" } } })];
   workSwitch.reset();
@@ -177,6 +179,31 @@ describe("the return from Away", () => {
     const { wantedOutbox, wantOutbox } = await import("../../lib/outboxWant");
     expect(wantedOutbox()).toBe("request:box:r1");
     wantOutbox(null);
+  });
+
+  it("shows the Result the host answers for an Undo from there: one file still out keeps its words and its Undo (Sol R4-S3)", async () => {
+    const found = await gatherAway([{ environmentId: "box", decided: { since: 1_500, threads: [] } }], 3_000);
+    const kept = `Moved 2 things in General. Not undone: B.txt: A file named "B.txt" is already there.`;
+    world.undoAnswer = (r) => ({ ...r, summary: kept, undoneAt: null, ref: { partly: true, notUndone: true } });
+    render(<AwayReturnWork report={found!.report} onClose={() => undefined} onOpenSession={() => undefined} onOpenOutbox={() => undefined} />);
+    const written = within(await screen.findByRole("dialog")).getByRole("region", { name: "Written on your files" });
+    await act(async () => fireEvent.click(within(written).getByRole("button", { name: "Undo" })));
+    expect(within(written).getByText(kept)).toBeTruthy();
+    expect(within(written).queryByText("Undone")).toBeNull();
+    // Pressed again once the name is free, the host says it is all back.
+    world.undoAnswer = (r) => ({ ...r, summary: "Moved 2 things in General", undoneAt: 99, ref: { partly: true, notUndone: false } });
+    await act(async () => fireEvent.click(within(written).getByRole("button", { name: "Undo" })));
+    expect(within(written).getByText("Undone")).toBeTruthy();
+    expect(within(written).queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("says Partly undone for an Undo from there that left something as it was (Sol R4-S3)", async () => {
+    const found = await gatherAway([{ environmentId: "box", decided: { since: 1_500, threads: [] } }], 3_000);
+    world.undoAnswer = (r) => ({ ...r, summary: "Moved 12 things in General", undoneAt: 99, ref: { notUndone: true } });
+    render(<AwayReturnWork report={found!.report} onClose={() => undefined} onOpenSession={() => undefined} onOpenOutbox={() => undefined} />);
+    const written = within(await screen.findByRole("dialog")).getByRole("region", { name: "Written on your files" });
+    await act(async () => fireEvent.click(within(written).getByRole("button", { name: "Undo" })));
+    expect(within(written).getByText("Partly undone")).toBeTruthy();
   });
 
   it("keeps a failed read of the writes as a partial read with one Retry, never an empty list", async () => {

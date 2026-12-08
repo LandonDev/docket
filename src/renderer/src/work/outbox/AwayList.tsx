@@ -14,7 +14,7 @@ import { workSwitch } from "../../lib/workSwitch";
 import { storeTitleOf } from "../../lib/threadMentions";
 import { useWorkspaces } from "../../lib/tcserver/workspaces";
 import { AWAY_HEADING, awayLine, awaySections, byWorkspace, spanWords, WORK_CHATS_KEY, type AwayCounts } from "./model";
-import { resultsSince, undoResult, type HostResult } from "./results";
+import { partlyUndone, resultsSince, undoResult, type HostResult } from "./results";
 import { loadHost, outboxNow, useOutbox, wantOutboxItem, type HostItem } from "./store";
 import { askedItemKeys, loadRequests, openRequestsNow, requestKey, requestName, useOpenRequests } from "./requests";
 import { rowWords } from "./OutboxView";
@@ -277,12 +277,13 @@ function Row({ title, line, tone, media, children }: { title: string; line?: str
 
 function WrittenRow({ row }: { row: HostResult }) {
   const [busy, setBusy] = useState(false);
-  const [undone, setUndone] = useState(!!row.undoneAt);
+  // The row is the Result the host answered last: an Undo that left some as they were keeps its words and its Undo.
+  const [shown, setShown] = useState(row);
   const undo = async () => {
     setBusy(true);
     try {
-      await undoResult(row);
-      setUndone(true);
+      const done = await undoResult(shown);
+      setShown({ ...shown, ...done });
     } catch (err) {
       toastError(err);
     } finally {
@@ -290,12 +291,12 @@ function WrittenRow({ row }: { row: HostResult }) {
     }
   };
   return (
-    <Row title={row.summary} line={row.account}>
-      {undone ? (
-        <span className="text-xs text-muted-foreground">Undone</span>
-      ) : row.undo ? (
+    <Row title={shown.summary} line={shown.account}>
+      {shown.undoneAt ? (
+        <span className="text-xs text-muted-foreground">{partlyUndone(shown) ? "Partly undone" : "Undone"}</span>
+      ) : shown.undo ? (
         <Button variant="ghost" size="xs" disabled={busy} onClick={() => void undo()}>
-          <BusyLabel busy={busy} label={row.undo.label ?? "Undo"} />
+          <BusyLabel busy={busy} label={shown.undo.label ?? "Undo"} />
         </Button>
       ) : null}
     </Row>
