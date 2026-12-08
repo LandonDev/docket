@@ -203,7 +203,7 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
     // In the moment before A.txt's rename, sync moves Old aside and makes another folder at its name. Nothing is
     // renamed after: no return by path, which could take a teammate's file put at A.txt's name meanwhile.
     let renames = 0
-    writeSeams.beforeRename = (to) => {
+    writeSeams.beforeRename = () => {
       renames++
       if (renames > 1) return
       renameSync(general('Old'), general('Old gone'))
