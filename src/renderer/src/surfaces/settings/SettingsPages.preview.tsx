@@ -807,9 +807,23 @@ let workBefore: Pick<typeof registry, "statusOf" | "statuses" | "environment"> |
 const ownEnvironmentsOf = registry.environmentsSnapshot.bind(registry);
 
 
-/** Mail as LifeOS answers it (work-kit's fixture client): pictures that ask, two senders whose pictures always show. */
+/**
+ * Mail as LifeOS answers it (work-kit's fixture client): pictures that ask, two senders whose pictures always show, two
+ * views, and a domain LifeOS hosts with its two mailboxes, a forward and a closed address.
+ */
 const MAIL_CLIENT = (() => {
-  const client = createFixtureMailClient({ write: async ({ run }) => run(), instant: true, threads: corpusThreads(), signatures: corpusSignatures, settings: { pictures: "ask" } });
+  const client = createFixtureMailClient({
+    write: async ({ run }) => run(),
+    instant: true,
+    threads: corpusThreads(),
+    signatures: corpusSignatures,
+    settings: { pictures: "ask", wakeNotify: true },
+    views: [
+      { id: "v-work", name: "Work", accountIds: ["a-unify", "a-purdue"] },
+      { id: "v-home", name: "Home", accountIds: ["a-personal", "a-me"] },
+    ],
+    host: true,
+  });
   return Object.assign(Object.create(client), { useImageSenders: () => ["news@purdue.edu", "events@cosmicgames.com"] }) as typeof client;
 })();
 /** The same client before LifeOS has answered: the page holds its sections' shape. */

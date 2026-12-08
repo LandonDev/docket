@@ -1,4 +1,5 @@
 import { createContext, createElement, useContext, useLayoutEffect, useMemo, useRef, type ComponentProps } from "react";
+import { useConvex } from "convex/react";
 import { Mailbox, type ComposeMessage, type MailClient, type MailWrite, type OutboxActions, type ThreadSummary } from "work-kit/mail";
 import { createLifeosMailClient } from "work-kit/lifeos";
 import type { MailSeen, MailSendAnswer } from "@shared/contract-work-mail";
@@ -7,6 +8,7 @@ import { mayMarkRevealRead, onRevealReadChange } from "../../lib/revealRead";
 import { registry } from "../../lib/connection";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { workOpenPort } from "../../lib/workSwitch";
+import { saveOriginal } from "./original";
 import { mailPeopleFor } from "./people";
 import { lastSentFrom, newMailFrom, rememberSentFrom } from "./newMailFrom";
 import { claimAnswer } from "./writeAnswer";
@@ -161,6 +163,7 @@ function wrapClient(env: string, inner: MailClient, scope: string): MailClient {
     ...(job ? jobFrom(inner, job) : {}),
     useMailActions() {
       const actions = inner.useMailActions();
+      const convex = useConvex();
       const openId = useContext(MailReadThread);
       const pending = useRef<ThreadSummary | null>(null);
       useLayoutEffect(() => {
@@ -184,7 +187,11 @@ function wrapClient(env: string, inner: MailClient, scope: string): MailClient {
           if (pending.current?.id === thread.id) pending.current = null;
           actions.markRead(thread, read, quiet);
         },
-      } satisfies typeof actions), [actions, openId]);
+        // The kit draws "Download original" only on a mail LifeOS received itself.
+        exportEml(messageId) {
+          void write({ message: "Original saved to Downloads", failed: "download the original", run: () => saveOriginal(convex, messageId) });
+        },
+      } satisfies typeof actions), [actions, openId, convex]);
     },
     useOutboxActions() {
       const actions = inner.useOutboxActions();

@@ -430,9 +430,12 @@ each page in `GUARDED_PAGES` and each file in `WORDED_FILES`.
   on: Writing (New mail goes from, Replies go to, Undo send), Reading (Pictures from the web; Pictures always show
   from, a dialog of senders while pictures ask; List rows; Mark as read), Signatures (each opens a dialog with
   work-kit's `MailEditor`; Delete… asks first; New signature… on the heading), Accounts (each opens a dialog: Name,
-  Job, the signature each address takes, Notify me; its row names signatures in quotes, `accountWords`). Without asking you: the same grants sheet the Work page opens.
-  A down session is the page's one line (`LifeosLine`). work-kit's own settings screen stays LifeOS's; its pin is
-  unchanged.
+  Job, the signature each address takes, Notify me, One-time codes, Bots may sort this mailbox; a mailbox LifeOS hosts
+  adds its addresses and Close mailbox…; its row names signatures in quotes, `accountWords`), Notifications (each
+  mailbox's notices, Snoozed mail that returns), Views (`MailViewSettings.tsx`), Addresses and New mailbox… while
+  LifeOS hosts his domains (`MailHostSettings.tsx`); docs/agents/work-mail.md "Settings". Without asking you: the
+  same grants sheet the Work page opens. A down session is the page's one line (`LifeosLine`). work-kit's own
+  settings screen stays LifeOS's.
 - **Files** (`work/shell/WorkPageFiles.tsx`, the sections in `work/office/TeamsFilesRow.tsx`). Folders on
   <computer>: a section per desktop computer with Work on, and Folders in the Windows VM for a computer that keeps
   one (`vm`: the guest's libraries). Only that computer's own window changes its list; another's rows are words with

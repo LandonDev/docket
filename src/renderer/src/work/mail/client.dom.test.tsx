@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { renderHook } from "@testing-library/react";
+import { ConvexProvider, type ConvexReactClient } from "convex/react";
 import { createElement, type PropsWithChildren } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { ThreadSummary } from "work-kit/mail";
@@ -10,6 +11,10 @@ const markRead = vi.hoisted(() => vi.fn());
 vi.mock("work-kit/lifeos", () => ({
   createLifeosMailClient: () => ({ useMailActions: () => ({ markRead }) }),
 }));
+
+const saveOriginal = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("./original", () => ({ saveOriginal }));
+const convex = { watchQuery: vi.fn() } as unknown as ConvexReactClient;
 
 const thread = { id: "m1" } as ThreadSummary;
 beforeEach(() => markRead.mockClear());
@@ -54,4 +59,12 @@ it("keeps an explicit read decision instead of replaying an older quiet mark", (
   r.actions().markRead(thread, false);
   r.press();
   expect(markRead.mock.calls).toEqual([[thread, false, undefined]]);
+});
+
+it("saves a mail's original through LifeOS's Convex, with its own toast", async () => {
+  const actions = renderHook(() => mailClientFor("local", "", "all").useMailActions(), {
+    wrapper: ({ children }: PropsWithChildren) => createElement(ConvexProvider, { client: convex }, children),
+  });
+  actions.result.current.exportEml?.("msg-1");
+  await vi.waitFor(() => expect(saveOriginal).toHaveBeenCalledWith(convex, "msg-1"));
 });

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { ConvexProvider } from "convex/react";
-import { MailClientProvider, MailEditor, MailKitProvider, signatureLine, useMailClient, type MailClient, type MailEditorProps } from "work-kit/mail";
-import type { MailAccount, MailNotify, MailSignature, SignatureDefault } from "work-kit/mail";
+import { MailClientProvider, MailEditor, MailKitProvider, signatureLine, useMailClient, useMailKit, type MailClient, type MailEditorProps } from "work-kit/mail";
+import type { HostActions, MailAccount, MailAddressView, MailDomainView, MailNotify, MailSignature, MailView, SignatureDefault, ViewActions } from "work-kit/mail";
 import { identitiesOf, isPurdue, type ComposeAccount } from "work-kit/mail/lib/compose";
 import { fromMailHtml, toMailHtml } from "work-kit/mail/lib/mail-html";
 import { SECTOR_KEYS, type SectorKey } from "work-kit/lifeos/types";
@@ -12,12 +12,14 @@ import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
 import { Field, FieldRow } from "../../chrome/DialogField";
 import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
 import { ChoiceSelect } from "../../components/choice-select";
+import { SettingSwitch } from "../../components/setting-switch";
 import { PageEmpty, PageRow, PageRowsSkeleton, PageSection } from "../../components/page";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
+import { Switch } from "../../components/ui/switch";
 import { registry, useEnvironments } from "../../lib/connection";
-import { workErrorWords } from "../../lib/workErrorWords";
 import { useWorkHosts, workHome } from "../../lib/workSwitch";
+import { SaveMark } from "../../surfaces/settings/parts/SaveMark";
 import { OpenCue, SettingRow, SettingSection } from "../../surfaces/settings/parts/SettingRow";
 import { useSaved } from "../../surfaces/settings/parts/useSaved";
 import { settingTitle } from "../../lib/settings/map";
@@ -27,11 +29,15 @@ import { useLifeosSession } from "../shell/lifeos";
 import { GrantsRow } from "../shell/WorkPageSends";
 import { mailClientFor } from "./client";
 import { tempcodeMailKit } from "./kit";
+import { AddressDialog, AddressesSection, MailboxDialog, lifeosWords, openDomains } from "./MailHostSettings";
+import { ViewsSection } from "./MailViewSettings";
 
 /**
  * Settings → Mail (docs/agents/work-mail.md "Settings", docs/agents/settings.md "The pages: Work"): mail's settings
  * drawn through the page's own parts over work-kit's mail client, so the page reads as every other: Writing, Reading,
- * Signatures and Accounts, then the one open row to the send grants Work shows too. LifeOS keeps every value, on the
+ * Notifications, Signatures, Views, Accounts and Addresses, then the one open row to the send grants Work shows too.
+ * Views draw for a client that has them, and New mailbox, Addresses and a hosted mailbox's own rows for a client that
+ * reaches the mailboxes LifeOS hosts (work-kit's `useMailViews`, `useMailDomains`; MailHostSettings.tsx). LifeOS keeps every value, on the
  * computer's whole LifeOS session (mail belongs to no one job), so LifeOS desktop and the phone read the same. A row
  * moves at once and goes back if LifeOS refuses; a signature and an account open in a dialog; Delete… asks first.
  * work-kit's own settings screen stays LifeOS's.
@@ -104,9 +110,6 @@ const NOTIFY: { value: MailNotify; label: string }[] = [
   { value: "all", label: "All new mail" },
 ];
 
-/** A LifeOS refusal in the house's words. */
-const lifeosWords = (err: unknown, fallback: string): string => workErrorWords(err, { write: true }) || fallback;
-
 /**
  * Whether an address still takes the signature its provider keeps for it: it has one there, and nobody has chosen
  * for it here (work-kit's own rule, mail/settings.tsx, which its index does not export).
@@ -117,23 +120,21 @@ export function takesOwnSignature(account: Pick<MailAccount, "signatureDefaults"
   return identitiesOf(sends).some((i) => i.address.toLowerCase() === at && Boolean(i.signatureHtml));
 }
 
-const NOTIFY_LINE: Record<MailNotify, string> = { never: "never notifies", needsMe: "notifies when mail needs me", all: "notifies on all new mail" };
-
 /**
  * What an account's row says under its address: its signatures, by name in quotes so a name never reads as a claim
- * ("“Short” on new mail and replies"), and its notices (work-kit's `accountLine`, worded for the page).
+ * ("“Short” on new mail and replies"), or Closed (work-kit's `accountLine`, worded for the page). Its notices have
+ * their own rows, under Notifications.
  */
-export function accountWords(account: Pick<MailAccount, "address" | "provider" | "signatureDefaults" | "notify">, signatures: readonly MailSignature[], own = false): string {
-  const notify = NOTIFY_LINE[account.notify ?? "never"];
-  if (account.provider === "outlook-forwarded") return `Outlook adds its own signature, ${notify}`;
+export function accountWords(account: Pick<MailAccount, "address" | "provider" | "signatureDefaults" | "closedAt">, signatures: readonly MailSignature[], own = false): string {
+  if (account.closedAt !== undefined) return "Closed";
+  if (account.provider === "outlook-forwarded") return "Outlook adds its own signature";
   const entry = account.signatureDefaults?.find((d) => d.address.toLowerCase() === account.address.toLowerCase());
   const name = (id: string | undefined): string | undefined => {
     const found = signatures.find((s) => s.id === id)?.name;
     return found ? `“${found}”` : undefined;
   };
   const [fresh, reply] = [name(entry?.newMail), name(entry?.reply)];
-  const signature =
-    fresh && reply
+  return fresh && reply
       ? fresh === reply
         ? `${fresh} on new mail and replies`
         : `${fresh} on new mail, ${reply} on replies`
@@ -144,11 +145,40 @@ export function accountWords(account: Pick<MailAccount, "address" | "provider" |
           : !entry && own
             ? "Its own signature"
             : "No signature";
-  return `${signature}, ${notify}`;
 }
 
 /** The settings under whatever mail client is round them (the mail preview's fixture client draws them in a page). */
 export function MailSettingsBody() {
+  const client = useMailClient();
+  // Each optional part of the client is read in a component of its own, so a render never calls a hook the last one did not.
+  return client.useMailViews && client.useViewActions ? <WithViews /> : <WithHost views={null} />;
+}
+
+/** The client's views, or null when it has none; the mailboxes LifeOS hosts likewise. Undefined while either loads. */
+type ViewsOf = { views: MailView[]; actions: ViewActions } | null;
+type HostOf = { domains: MailDomainView[]; addresses: MailAddressView[]; actions: HostActions } | null;
+
+function WithViews() {
+  const client = useMailClient();
+  const views = client.useMailViews!();
+  const actions = client.useViewActions!();
+  return <WithHost views={views ? { views, actions } : undefined} />;
+}
+
+function WithHost({ views }: { views: ViewsOf | undefined }) {
+  const client = useMailClient();
+  return client.useMailDomains && client.useMailAddresses && client.useHostActions ? <WithHosted views={views} /> : <MailSettingsPage views={views} hosted={null} />;
+}
+
+function WithHosted({ views }: { views: ViewsOf | undefined }) {
+  const client = useMailClient();
+  const domains = client.useMailDomains!();
+  const addresses = client.useMailAddresses!();
+  const actions = client.useHostActions!();
+  return <MailSettingsPage views={views} hosted={domains && addresses ? { domains, addresses, actions } : undefined} />;
+}
+
+function MailSettingsPage({ views, hosted }: { views: ViewsOf | undefined; hosted: HostOf | undefined }) {
   const client = useMailClient();
   const settings = client.useMailSettings();
   const accounts = client.useMailAccounts();
@@ -158,7 +188,9 @@ export function MailSettingsBody() {
   const actions = client.useSettingsActions();
   const [signature, setSignature] = useState<MailSignature | "new" | null>(null);
   const [account, setAccount] = useState<string | null>(null);
-  if (!settings || !accounts || !signatures)
+  const [mailbox, setMailbox] = useState(false);
+  // A client with views, or with the mailboxes LifeOS hosts, waits for those too: the page draws once, whole.
+  if (!settings || !accounts || !signatures || views === undefined || hosted === undefined)
     return (
       <>
         <SettingSection of="mail.from">
@@ -166,6 +198,9 @@ export function MailSettingsBody() {
         </SettingSection>
         <SettingSection of="mail.pictures">
           <PageRowsSkeleton rows={3} control="select" />
+        </SettingSection>
+        <SettingSection of="mail.notify">
+          <PageRowsSkeleton rows={2} control="select" />
         </SettingSection>
         <SettingSection of="mail.signatures">
           <PageRowsSkeleton rows={2} description control="none" />
@@ -180,13 +215,16 @@ export function MailSettingsBody() {
       throw new Error(lifeosWords(err, "LifeOS did not save that."));
     });
   const opened = accounts.find((a) => a.id === account);
+  // A closed mailbox sends nothing and tells of nothing: only open ones are offered for either.
+  const open = accounts.filter((a) => a.closedAt === undefined);
+  const makes = hosted ? openDomains(hosted.domains) : [];
   return (
     <MailKitProvider kit={tempcodeMailKit}>
       <SettingSection of="mail.from">
         <Choice
           id="mail.from"
-          value={settings.defaultAccountId && accounts.some((a) => a.id === settings.defaultAccountId) ? settings.defaultAccountId : NONE}
-          options={[{ value: NONE, label: "The last one used" }, ...accounts.map((a) => ({ value: a.id, label: a.address }))]}
+          value={settings.defaultAccountId && open.some((a) => a.id === settings.defaultAccountId) ? settings.defaultAccountId : NONE}
+          options={[{ value: NONE, label: "The last one used" }, ...open.map((a) => ({ value: a.id, label: a.address }))]}
           save={(next) => set({ defaultAccountId: next === NONE ? undefined : next })}
         />
         <Choice id="mail.replies" value={settings.replyDefault} options={REPLIES} save={(next) => set({ replyDefault: next as MailSettings["replyDefault"] })} />
@@ -198,6 +236,18 @@ export function MailSettingsBody() {
         <Choice id="mail.density" value={settings.density} options={DENSITY} save={(next) => set({ density: next as MailSettings["density"] })} />
         <Choice id="mail.markRead" value={settings.markRead} options={MARK_READ} save={(next) => set({ markRead: next as MailSettings["markRead"] })} />
       </SettingSection>
+      {open.length ? (
+        <SettingSection of="mail.notify">
+          {open.map((a) => (
+            <NotifyRow key={a.id} account={a} save={(notify) => actions.updateAccount(a.id, { notify })} />
+          ))}
+          {settings.wakeNotify === undefined ? null : (
+            <SettingRow id="mail.wakeNotify">
+              <SettingSwitch label={settingTitle("mail.wakeNotify")} on={settings.wakeNotify} onChange={(wakeNotify) => set({ wakeNotify })()} />
+            </SettingRow>
+          )}
+        </SettingSection>
+      ) : null}
       <SettingSection
         of="mail.signatures"
         action={
@@ -216,7 +266,17 @@ export function MailSettingsBody() {
           <PageEmpty>No signatures yet</PageEmpty>
         )}
       </SettingSection>
-      <SettingSection of="mail.accounts">
+      {views ? <ViewsSection views={views.views} accounts={accounts} actions={views.actions} /> : null}
+      <SettingSection
+        of="mail.accounts"
+        action={
+          makes.length ? (
+            <Button variant="ghost" size="sm" onClick={() => setMailbox(true)}>
+              New mailbox…
+            </Button>
+          ) : null
+        }
+      >
         {accounts.length ? (
           accounts.map((a) => (
             <PageRow
@@ -242,9 +302,18 @@ export function MailSettingsBody() {
           onDelete={(id) => actions.removeSignature(id)}
         />
       ) : null}
+      {hosted ? <AddressesSection domains={hosted.domains} addresses={hosted.addresses} accounts={accounts} host={hosted.actions} /> : null}
       {opened ? (
-        <AccountDialog account={opened} sends={compose?.find((c) => c.id === opened.id)} signatures={signatures} onClose={() => setAccount(null)} onSave={(patch) => actions.updateAccount(opened.id, patch)} />
+        <AccountDialog
+          account={opened}
+          sends={compose?.find((c) => c.id === opened.id)}
+          signatures={signatures}
+          host={hosted && opened.provider === "lifeos" ? { actions: hosted.actions, domains: hosted.domains } : undefined}
+          onClose={() => setAccount(null)}
+          onSave={(patch) => actions.updateAccount(opened.id, patch)}
+        />
       ) : null}
+      {hosted && mailbox ? <MailboxDialog domains={makes} create={hosted.actions.createMailbox} onClose={() => setMailbox(false)} /> : null}
     </MailKitProvider>
   );
 }
@@ -266,6 +335,34 @@ function Choice({ id, value, options, save }: { id: string; value: string; optio
         }}
       />
     </SettingRow>
+  );
+}
+
+/** One mailbox's notices: a select that moves at once, as every row of the page does. */
+function NotifyRow({ account, save }: { account: MailAccount; save: (notify: MailNotify) => Promise<unknown> }) {
+  const saved = useSaved();
+  const [shown, setShown] = useState<MailNotify | null>(null);
+  const name = account.label.trim() || account.address;
+  return (
+    <PageRow data-notify={account.id} title={name} error={saved.error}>
+      <SaveMark state={saved.state} />
+      <ChoiceSelect
+        size="sm"
+        label={`Notify me about ${name}`}
+        value={shown ?? account.notify ?? "never"}
+        options={NOTIFY}
+        onChange={(next) => {
+          setShown(next);
+          void saved
+            .run(() =>
+              save(next).catch((err: unknown) => {
+                throw new Error(lifeosWords(err, "LifeOS did not save that."));
+              }),
+            )
+            .finally(() => setShown(null));
+        }}
+      />
+    </PageRow>
   );
 }
 
@@ -429,26 +526,36 @@ function SignatureForm({
   );
 }
 
-type AccountPatch = { label?: string; defaultSector?: SectorKey | null; signatureDefaults?: SignatureDefault[]; notify?: MailNotify };
+type AccountPatch = { label?: string; defaultSector?: SectorKey | null; signatureDefaults?: SignatureDefault[]; codes?: boolean; botSort?: boolean };
+/** A mailbox LifeOS hosts: its acts, and the domains an address can be made on. */
+type Hosted = { actions: HostActions; domains: MailDomainView[] };
+type Chosen = SignatureDefault & { own?: boolean };
 
-/** An account's name, its job, the signature each of its addresses takes, and when LifeOS tells of its mail. */
+/**
+ * An account's name, its job, the signature each of its addresses takes, and whether bots may sort it. A mailbox
+ * LifeOS hosts (`host`) also shows what only LifeOS changes: its addresses, the name each sends under, the one new mail
+ * leaves from, and its closing. All waits for Save but a new address and the closing, which ask in their own dialogs;
+ * an address removed goes after Save, with Undo.
+ */
 function AccountDialog({
   account,
   sends,
   signatures,
+  host,
   onClose,
   onSave,
 }: {
   account: MailAccount;
   sends: ComposeAccount | undefined;
   signatures: MailSignature[];
+  host: Hosted | undefined;
   onClose: () => void;
   onSave: (patch: AccountPatch) => Promise<unknown>;
 }) {
   const [pending, setPending] = useState(false);
   return (
     <Modal onClose={onClose} title={account.address} size="sm" busy={pending}>
-      <AccountForm account={account} sends={sends} signatures={signatures} onClose={onClose} onSave={onSave} pending={pending} setPending={setPending} />
+      <AccountForm account={account} sends={sends} signatures={signatures} host={host} onClose={onClose} onSave={onSave} pending={pending} setPending={setPending} />
     </Modal>
   );
 }
@@ -457,6 +564,7 @@ function AccountForm({
   account,
   sends,
   signatures,
+  host,
   onClose,
   onSave,
   pending,
@@ -465,6 +573,7 @@ function AccountForm({
   account: MailAccount;
   sends: ComposeAccount | undefined;
   signatures: MailSignature[];
+  host: Hosted | undefined;
   onClose: () => void;
   onSave: (patch: AccountPatch) => Promise<unknown>;
   pending: boolean;
@@ -472,85 +581,227 @@ function AccountForm({
 }) {
   const close = useModalClose();
   const jobName = useJobName();
-  const addresses = sends ? identitiesOf(sends).map((i) => i.address.toLowerCase()) : [account.address.toLowerCase()];
+  const { toast } = useMailKit();
+  const own = account.address.toLowerCase();
+  const identities = sends ? identitiesOf(sends) : [];
+  const closed = account.closedAt !== undefined;
   const outlook = sends ? isPurdue(sends) : account.provider === "outlook-forwarded";
   const [label, setLabel] = useState(account.label);
   const [job, setJob] = useState<string>(account.defaultSector ?? NONE);
-  const [notify, setNotify] = useState<MailNotify>(account.notify ?? "never");
+  const [codes, setCodes] = useState(account.codes ?? false);
+  const [botSort, setBotSort] = useState(account.botSort ?? true);
+  // What he changed and has not saved: a signature, a sender name, the default address, an alias to drop.
+  const [picked, setPicked] = useState<Record<string, Chosen>>({});
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [main, setMain] = useState<string>();
+  const [removed, setRemoved] = useState<readonly string[]>([]);
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The addresses are read live, so one added from here shows at once.
+  const addresses = (sends ? identities.map((i) => i.address.toLowerCase()) : [own]).filter((a) => !removed.includes(a));
+  const several = addresses.length > 1;
   // `own`: nobody has chosen for the address, and it still takes its provider's signature.
-  const [start] = useState<(SignatureDefault & { own?: boolean })[]>(() =>
-    addresses.map((address) => ({ address, ...account.signatureDefaults?.find((d) => d.address.toLowerCase() === address), ...(takesOwnSignature(account, sends, address) && { own: true }) })),
+  const rows: Chosen[] = addresses.map(
+    (address) => picked[address] ?? { address, ...account.signatureDefaults?.find((d) => d.address.toLowerCase() === address), ...(takesOwnSignature(account, sends, address) && { own: true }) },
   );
-  const [defaults, setDefaults] = useState(start);
+  const nameWas = (address: string): string => identities.find((i) => i.address.toLowerCase() === address)?.name ?? "";
+  const mainWas = identities.find((i) => i.isDefault)?.address.toLowerCase() ?? own;
+  const from = main !== undefined && addresses.includes(main) ? main : addresses.includes(mainWas) ? mainWas : own;
   const options = [{ value: NONE, label: "None" }, ...signatures.map((s) => ({ value: s.id, label: s.name }))];
   const ownOptions = [{ value: OWN, label: "Its own signature" }, ...options];
   // A choice for either kind of mail is a choice for the address: the provider's signature is then off for both.
-  const pick = (address: string, side: "newMail" | "reply", id: string) =>
-    setDefaults((list) =>
-      list.map((d) => {
-        if (d.address !== address || id === OWN) return d;
-        const { own: _own, ...chosen } = d;
-        return { ...chosen, [side]: id === NONE ? undefined : id };
-      }),
-    );
+  const pick = (row: Chosen, side: "newMail" | "reply", id: string) => {
+    if (id === OWN) return;
+    const { own: _own, ...chosen } = row;
+    setPicked((all) => ({ ...all, [row.address]: { ...chosen, [side]: id === NONE ? undefined : id } }));
+  };
+  const addable = host && !closed ? openDomains(host.domains) : [];
+  // The mailbox that takes a domain's unknown mail stays open: LifeOS refuses to close it.
+  const closable = host && !host.domains.some((d) => d.defaultAccountId === account.id);
   const done = (): void => (close ? close(onClose) : onClose());
+
+  /** The writes only a hosted mailbox has, after the account's: sender names and the default, then the addresses dropped. */
+  const settle = async (actions: HostActions): Promise<void> => {
+    const accountId = account.id;
+    for (const address of addresses) {
+      const typed = names[address]?.trim();
+      const named = typed !== undefined && typed !== nameWas(address);
+      const chosen = address === from && address !== mainWas;
+      if (named || chosen) await actions.setSender({ accountId, address, ...(named && { senderName: typed }), ...(chosen && { isDefault: true }) });
+    }
+    const gone = removed.map((address) => ({ address, name: nameWas(address) }));
+    for (const { address } of gone) await actions.removeAlias(address);
+    const [first] = gone;
+    if (!first) return;
+    toast({
+      message: gone.length === 1 ? `Removed ${first.address}` : `Removed ${gone.length} addresses`,
+      action: {
+        label: "Undo",
+        run: () =>
+          void (async () => {
+            for (const { address, name } of gone) {
+              await actions.addAlias({ accountId, address });
+              if (name) await actions.setSender({ accountId, address, senderName: name });
+            }
+          })().catch((err: unknown) => toast({ message: lifeosWords(err, "LifeOS did not put the addresses back."), state: "error" })),
+      },
+    });
+  };
   const save = async (): Promise<void> => {
     const sector = job === NONE ? null : (job as SectorKey);
     const patch: AccountPatch = {
       ...(label.trim() && label.trim() !== account.label && { label: label.trim() }),
       ...(sector !== (account.defaultSector ?? null) && { defaultSector: sector }),
-      ...(notify !== (account.notify ?? "never") && { notify }),
+      ...(account.codes !== undefined && codes !== account.codes && { codes }),
+      ...(botSort !== (account.botSort ?? true) && { botSort }),
       // Untouched, the signatures stay as they were: an address nobody chose for keeps its provider's.
-      ...(!outlook && defaults !== start && { signatureDefaults: defaults.filter((d) => !d.own).map(({ own: _own, ...d }) => d) }),
+      ...(!outlook && Object.keys(picked).length > 0 && { signatureDefaults: rows.filter((d) => !d.own).map(({ own: _own, ...d }) => d) }),
     };
     setPending(true);
     setError(null);
     try {
-      await onSave(patch);
+      if (Object.keys(patch).length) await onSave(patch);
+      if (host) await settle(host.actions);
       done();
     } catch (err) {
       setError(lifeosWords(err, "LifeOS did not save the account."));
     }
     setPending(false);
   };
+  const shut = async (actions: HostActions): Promise<void> => {
+    const sure = await confirmAction({
+      title: `Close ${account.address}?`,
+      body: `${several ? "Mail to its addresses is refused." : "Mail to it is refused."} Nothing is deleted.`,
+      action: "Close mailbox",
+      run: async () => {
+        await actions.closeMailbox(account.id).catch((err: unknown) => {
+          throw new Error(lifeosWords(err, "LifeOS did not close the mailbox."));
+        });
+      },
+    });
+    if (sure) done();
+  };
+  const reopen = async (actions: HostActions): Promise<void> => {
+    setPending(true);
+    setError(null);
+    try {
+      await actions.reopenMailbox(account.id);
+    } catch (err) {
+      setError(lifeosWords(err, "LifeOS did not reopen the mailbox."));
+    }
+    setPending(false);
+  };
+  // The new address's dialog stands beside the form, not in it: a submit in a portal still bubbles through React's tree.
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-    >
-      <ModalBody className="gap-0">
-        <FieldRow label="Name">
-          <Input aria-label="Name" value={label} disabled={pending} className="w-48" onChange={(event) => setLabel(event.target.value)} />
-        </FieldRow>
-        <FieldRow label="Job">
-          <ChoiceSelect size="sm" className="w-48" label="Job" value={job} disabled={pending} options={[{ value: NONE, label: "None" }, ...SECTOR_KEYS.map((key) => ({ value: key, label: jobName(key) }))]} onChange={setJob} />
-        </FieldRow>
-        {outlook ? (
-          <p className="py-3 text-xs text-muted-foreground">Outlook adds its own signature.</p>
-        ) : (
-          defaults.map((d) => (
-            <div key={d.address} className="flex flex-col">
-              {/* The title names the account's own address; only an alias is written out. */}
-              {addresses.length > 1 ? <span className="truncate pt-3 text-xs font-medium text-muted-foreground">{d.address === account.address.toLowerCase() ? "Primary address" : d.address}</span> : null}
-              <FieldRow label="Signature on new mail">
-                <ChoiceSelect size="sm" className="w-48" label={`Signature on new mail from ${d.address}`} value={d.own ? OWN : (d.newMail ?? NONE)} disabled={pending} options={d.own ? ownOptions : options} onChange={(id) => pick(d.address, "newMail", id)} />
-              </FieldRow>
-              <FieldRow label="Signature on replies">
-                <ChoiceSelect size="sm" className="w-48" label={`Signature on replies from ${d.address}`} value={d.own ? OWN : (d.reply ?? NONE)} disabled={pending} options={d.own ? ownOptions : options} onChange={(id) => pick(d.address, "reply", id)} />
-              </FieldRow>
+    <>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!pending) void save();
+        }}
+      >
+        <ModalBody className="gap-0">
+          <FieldRow label="Name">
+            <Input aria-label="Name" value={label} disabled={pending} className="w-48" onChange={(event) => setLabel(event.target.value)} />
+          </FieldRow>
+          <FieldRow label="Job">
+            <ChoiceSelect size="sm" className="w-48" label="Job" value={job} disabled={pending} options={[{ value: NONE, label: "None" }, ...SECTOR_KEYS.map((key) => ({ value: key, label: jobName(key) }))]} onChange={setJob} />
+          </FieldRow>
+          {host && several ? (
+            <FieldRow label="Default address">
+              <ChoiceSelect size="sm" className="w-48" label="Default address" value={from} disabled={pending} options={addresses.map((a) => ({ value: a, label: a }))} onChange={setMain} />
+            </FieldRow>
+          ) : null}
+          {outlook ? (
+            <p className="py-3 text-xs text-muted-foreground">Outlook adds its own signature.</p>
+          ) : (
+            rows.map((d) => (
+              <div key={d.address} data-sender={d.address} className="flex flex-col">
+                {/* The title names the account's own address; only an alias is written out. */}
+                {several ? (
+                  <div className="flex min-h-8 items-center gap-3 pt-3">
+                    <span className="me-auto min-w-0 truncate text-xs font-medium text-muted-foreground">{d.address === own ? "Primary address" : d.address}</span>
+                    {host && !closed && d.address !== own ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        className="-me-2 text-muted-foreground hover:text-destructive"
+                        aria-label={`Remove ${d.address}`}
+                        disabled={pending}
+                        onClick={() => setRemoved((list) => [...list, d.address])}
+                      >
+                        Remove
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+                {host ? (
+                  <FieldRow label="Sender name">
+                    <Input
+                      value={names[d.address] ?? nameWas(d.address)}
+                      maxLength={80}
+                      disabled={pending}
+                      className="w-48"
+                      onChange={(event) => setNames((all) => ({ ...all, [d.address]: event.target.value }))}
+                    />
+                  </FieldRow>
+                ) : null}
+                <FieldRow label="Signature on new mail">
+                  <ChoiceSelect size="sm" className="w-48" label={`Signature on new mail from ${d.address}`} value={d.own ? OWN : (d.newMail ?? NONE)} disabled={pending} options={d.own ? ownOptions : options} onChange={(id) => pick(d, "newMail", id)} />
+                </FieldRow>
+                <FieldRow label="Signature on replies">
+                  <ChoiceSelect size="sm" className="w-48" label={`Signature on replies from ${d.address}`} value={d.own ? OWN : (d.reply ?? NONE)} disabled={pending} options={d.own ? ownOptions : options} onChange={(id) => pick(d, "reply", id)} />
+                </FieldRow>
+              </div>
+            ))
+          )}
+          {addable.length ? (
+            <div className="flex min-h-11 items-center">
+              <Button type="button" variant="ghost" size="sm" className="-ms-2.5" disabled={pending} onClick={() => setAdding(true)}>
+                Add address…
+              </Button>
             </div>
-          ))
-        )}
-        <FieldRow label="Notify me">
-          <ChoiceSelect size="sm" className="w-48" label="Notify me" value={notify} disabled={pending} options={NOTIFY} onChange={setNotify} />
-        </FieldRow>
-        <ErrorLine error={error} />
-      </ModalBody>
-      <DialogFooter onCancel={done} confirmLabel="Save" pending={pending} />
-    </form>
+          ) : null}
+          {/* Only where LifeOS reads the mailbox for codes: a one-time code is set aside with its own notice. */}
+          {account.codes !== undefined ? (
+            <FieldRow label="One-time codes">
+              <Switch aria-label="One-time codes" checked={codes} disabled={pending} onCheckedChange={setCodes} />
+            </FieldRow>
+          ) : null}
+          <FieldRow label="Bots may sort this mailbox">
+            <Switch aria-label="Bots may sort this mailbox" checked={botSort} disabled={pending} onCheckedChange={setBotSort} />
+          </FieldRow>
+          <ErrorLine error={error} />
+        </ModalBody>
+        <DialogFooter
+          start={
+            host && closed ? (
+              <Button type="button" variant="ghost" className="text-muted-foreground" disabled={pending} onClick={() => void reopen(host.actions)}>
+                Reopen mailbox
+              </Button>
+            ) : host && closable ? (
+              <Button type="button" variant="ghost" className="text-muted-foreground hover:text-destructive" disabled={pending} onClick={() => void shut(host.actions)}>
+                Close mailbox…
+              </Button>
+            ) : undefined
+          }
+          onCancel={done}
+          confirmLabel="Save"
+          pending={pending}
+        />
+      </form>
+      {host && adding ? (
+        <AddressDialog
+          title="New address"
+          action="Add"
+          failed="LifeOS did not add the address."
+          domains={addable}
+          domain={own.split("@")[1]}
+          run={(address) => host.actions.addAlias({ accountId: account.id, address })}
+          onClose={() => setAdding(false)}
+        />
+      ) : null}
+    </>
   );
 }
-

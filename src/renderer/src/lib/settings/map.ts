@@ -260,8 +260,12 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("mail.senders", "mail", "Reading", "Pictures always show from", "lifeos", "lifeos", ["Work › Mail › Reading › Always from"], "open"),
   e("mail.density", "mail", "Reading", "List rows", "lifeos", "lifeos", ["Work › Mail › Reading › List rows"]),
   e("mail.markRead", "mail", "Reading", "Mark as read", "lifeos", "lifeos", ["Work › Mail › Reading › Mark as read"]),
+  e("mail.notify", "mail", "Notifications", "Notifications", "lifeos", "lifeos", [], "list"),
+  e("mail.wakeNotify", "mail", "Notifications", "Snoozed mail that returns", "lifeos", "lifeos", []),
   e("mail.signatures", "mail", "Signatures", "Signatures", "lifeos", "lifeos", ["Work › Mail › Signatures"], "list"),
+  e("mail.views", "mail", "Views", "Views", "lifeos", "lifeos", [], "list"),
   e("mail.accounts", "mail", "Accounts", "Accounts", "lifeos", "lifeos", ["Work › Mail › Accounts"], "list"),
+  e("mail.addresses", "mail", "Addresses", "Addresses", "lifeos", "lifeos", [], "list"),
   e("mail.grants", "mail", "Without asking you", "Things threads may send on their own", "work", "host", [], "open"),
 
   e("files.folders", "files", "Folders on {computer}", "Folders on {computer}", "computer", "host", ["Work › Folders"], "list"),

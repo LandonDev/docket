@@ -687,6 +687,19 @@ mail gave no name is named for its type by work-kit (`fileName`:
 store and main writes them: the file's address in the store is never handed
 to the browser, which would save it under the store's key.
 
+**Download original**, in the reader's More on a mail LifeOS received itself
+(the kit draws it only there), saves the mail as it arrived, an `.eml` named
+for its Subject ("Original message.eml" when the subject is encoded or
+missing). Docket's `exportEml` (work/mail/original.ts, wired in client.ts)
+asks LifeOS's `mailSafety:exportEml`, watches `mailSafety:eml` for the
+file's link under a "Getting the original…" toast, and gives up after two
+minutes with LifeOS's reason or "LifeOS did not fetch the original in
+time"; the bytes go into Downloads as above.
+
+Views (a name over some mailboxes) are kept in LifeOS and edited in
+Settings → Mail; Mail here has no view in its menu, since each job's Mail
+is that job's sector already.
+
 ## Attachments
 
 A file of a mail opens where TempCode shows such a file, beside the mail;
@@ -1123,6 +1136,26 @@ around work-kit's `MailEditor`; deleting a signature asks first. work-kit's
 own `MailSettings` screen stays LifeOS's. Signed out, the page's one line
 says "Not signed in to LifeOS" with Sign in opening the sign-in in place.
 
+Beside those (work/mail/MailHostSettings.tsx, MailViewSettings.tsx), drawn
+only when LifeOS answers for them:
+
+- **Notifications**: each mailbox's notices on LifeOS's phone (Never, When
+  mail needs me, All new mail) and whether a snoozed mail that returns tells
+  (`settings.mail.wakeNotify`).
+- **Views**: New view… and each view in its dialog (a name, its mailboxes,
+  Delete), moved up and down the list where there is more than one.
+- **An account's dialog** has One-time codes (a mailbox LifeOS hosts, or a
+  personal one) and Bots may sort this mailbox, for every provider. A mailbox
+  LifeOS hosts adds its addresses, each with its sender name and Remove,
+  saved with the dialog; and Close mailbox…, which asks first, on a mailbox
+  that is not his main one.
+- **Addresses** (with a host) lists every address LifeOS holds on his
+  domains: where each goes, the catch-all line "Everything else", Close and
+  Reopen. **New mailbox…** makes one on a domain, its name following the
+  address until he types his own.
+
+LifeOS refuses with its own words, and the page shows them.
+
 ## The Outbox
 
 `mail.send`'s own view: From, To, Cc, Bcc, Subject, then the words as
@@ -1163,6 +1196,19 @@ the open Duo.
   opens a file in Quick Look from LifeOS's store: it has no host slot.
 - **Agenda** shows the host's clash lines and leave times
   (`LifeActions.mark(of:)`, from `work.clashes.list`).
+
+The phone's Mail is LifeKitUI's at the work-kit pin, so a one-time code mail
+(`LifeSheet.code`) and the views picker come with the pin and need no Swift
+of Docket's.
+
+Docket's phone sends no mail notices and no code notices: LifeOS's phone
+does. LifeOS's worker pushes a notice only to a device that registered with
+`devices:register` and the notice version it reads
+(LifeOS's docs/mail-notices.md), under
+LifeOS's own APNs topic. Docket's app would need LifeOS to push under a
+second topic, plus a notification extension that loads a sender's picture
+only from its own host. On a phone with both apps, each mail would also
+announce itself twice. Docket's pushes stay about its threads.
 
 ## Proving it
 
