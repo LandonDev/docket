@@ -93,7 +93,8 @@ export interface Step {
   whenAsked?: boolean
   /** A publish row's ground: the paths whose change since the row last
    *  passed makes it run after a release (rowSkips). Every publish row has
-   *  them; EVERY_ROW_PATHS are added to each. */
+   *  them; EVERY_ROW_PATHS are added to each. A commit row with paths runs
+   *  only when one changed since `--since` (commitPathSkips). */
   paths?: readonly string[]
 }
 
@@ -333,6 +334,16 @@ export const STEPS: Step[] = [
     lane: 'build',
     capMs: 3 * 60_000,
     why: "the built app booted headless on a scratch home, then one read of every Work pillar, as a deploy's trial asks (scripts/boot-built-probe.ts): an import cycle only the bundle's order trips is invisible to vitest"
+  },
+  {
+    name: 'computer-win',
+    tier: 'commit',
+    cmd: 'sh',
+    args: ['scripts/computer-win-test.sh'],
+    lane: 'cargo',
+    capMs: 10 * 60_000,
+    why: 'the Windows computer-use service (native/tc-computer-win): cargo test of its wire, door, steps and video wire on the box; runs only when its paths changed since --since (commitPathSkips)',
+    paths: ['native/tc-computer-win/**', 'scripts/computer-win-test.sh']
   },
   {
     name: 'sheet-typing',
@@ -613,6 +624,15 @@ export function screenOnlySkips(
 export function atPublishSkips(steps: readonly Step[], pulled: ReadonlySet<Tier>): Map<string, string> {
   const out = new Map<string, string>()
   for (const s of steps) if (s.onlyAtPublish && pulled.has(s.tier)) out.set(s.name, 'runs at publish')
+  return out
+}
+
+/** The commit rows with paths of their own that a commit's changes leave out: none changed since `since`. A run
+ *  with no `--since` (by hand) runs them. */
+export function commitPathSkips(steps: readonly Step[], since: string | undefined, changed: readonly string[] | null): Map<string, string> {
+  const out = new Map<string, string>()
+  if (!since || !changed) return out
+  for (const s of steps) if (s.tier === 'commit' && s.paths && !rowTouched(s, changed)) out.set(s.name, `no change to its paths since ${since.slice(0, 9)}`)
   return out
 }
 
@@ -1467,8 +1487,8 @@ function publishDue(dir: string, repo: string, head: string | undefined, release
 export async function gate(opts: GateOptions): Promise<Report> {
   const tiers = new Set(opts.tiers)
   const pulled = new Set<Tier>()
-  if (opts.since) {
-    const changed = changedPathsSince(opts.repo, opts.since)
+  const changed = opts.since ? changedPathsSince(opts.repo, opts.since) : null
+  if (changed) {
     for (const [tier, hits] of tiersForPaths(changed)) {
       if (tiers.has(tier)) continue
       tiers.add(tier)
@@ -1485,7 +1505,7 @@ export async function gate(opts: GateOptions): Promise<Report> {
   if (barrier) rmSync(barrier.file, { force: true })
   const pathSkipped = after ? rowSkips(steps, opts.afterRelease!, readRowsGreen(dir), (sha) => isAncestor(opts.repo, sha), changedSinceOrNull(opts.repo)) : new Map<string, string>()
   // a row left out for its paths says so, whatever else would skip it
-  const skipped = new Map([...macOnlySkips(steps, opts.platform), ...atPublishSkips(steps, pulled), ...whenAskedSkips(steps, opts), ...askedSkips(steps, opts), ...pathSkipped])
+  const skipped = new Map([...macOnlySkips(steps, opts.platform), ...atPublishSkips(steps, pulled), ...whenAskedSkips(steps, opts), ...askedSkips(steps, opts), ...commitPathSkips(steps, opts.since, changed), ...pathSkipped])
   for (const [name, note] of screenOnlySkips(
     steps.filter((s) => !skipped.has(s.name)),
     opts.readScreen ?? (() => readMacScreen(join(dir, 'logs'))),

@@ -3,7 +3,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { endGroups, STEPS, TIER_PATHS, LANE_AFTER, formatReport, gateDir, matchPath, parseArgs, readStoredHash, runSteps, selectSteps, shouldSkipTypecheck, storeHash, tiersForPaths, typecheckHash, type Step, macOnlySkips, judgeReport, spawnStep, stepArgs, atPublishSkips, fmtCap, SOAK_CAP_MS, BUILD_WAIT_MS, proofCap, STORE_MEASURED_MS, STORE_CAP_MS, COMPUTER_MEASURED_MS, COMPUTER_CAP_MS, buildBarrier, gate, screenOnlySkips, EVERY_ROW_PATHS, rowTouched, rowBase, rowSkips, readRowsGreen, storeRowsGreen, proofLines, proofsPhaseLine, fmtPhase, SECOND_TRY_PASSED, SECOND_TRY_FAILED, whenAskedSkips, askedSkips, ASK_COMPUTER, computerChange, readDue, GUARD_TESTS, rerunVerdict, type Report } from './gate'
+import { endGroups, STEPS, TIER_PATHS, LANE_AFTER, formatReport, gateDir, matchPath, parseArgs, readStoredHash, runSteps, selectSteps, shouldSkipTypecheck, storeHash, tiersForPaths, typecheckHash, type Step, macOnlySkips, judgeReport, spawnStep, stepArgs, atPublishSkips, fmtCap, SOAK_CAP_MS, BUILD_WAIT_MS, proofCap, STORE_MEASURED_MS, STORE_CAP_MS, COMPUTER_MEASURED_MS, COMPUTER_CAP_MS, buildBarrier, gate, screenOnlySkips, EVERY_ROW_PATHS, rowTouched, rowBase, rowSkips, readRowsGreen, storeRowsGreen, proofLines, proofsPhaseLine, fmtPhase, SECOND_TRY_PASSED, SECOND_TRY_FAILED, whenAskedSkips, askedSkips, ASK_COMPUTER, computerChange, readDue, GUARD_TESTS, rerunVerdict, type Report, commitPathSkips, computerDueLine } from './gate'
 import { SCREEN_ROWS } from '../src/shared/computerProofsDue'
 import { BENCH_TIMING } from './lib/computerBench'
 import { parseProofLine } from '../src/shared/releasePhases'
@@ -48,11 +48,11 @@ describe('the step list', () => {
   })
 
   it('selects by tier, honours --only and --skip, and refuses an unknown name', () => {
-    expect(selectSteps({ tiers: new Set(['commit']) }).map((s) => s.name)).toEqual(['typecheck', 'vitest', 'guards', 'build', 'bundle-size', 'boot-built', 'sheet-typing'])
+    expect(selectSteps({ tiers: new Set(['commit']) }).map((s) => s.name)).toEqual(['typecheck', 'vitest', 'guards', 'build', 'bundle-size', 'boot-built', 'computer-win', 'sheet-typing'])
     expect(selectSteps({ tiers: new Set(['publish']) }).map((s) => s.name)).toEqual(['renderer-soak', 'renderer-soak-chat', 'renderer-soak-typing', 'renderer-soak-scroll', 'renderer-soak-reconnect', 'renderer-soak-idle', 'renderer-soak-nav', 'renderer-soak-long', 'e2e-remote-fence', 'e2e-addons', 'e2e-addon-grants', 'e2e-skills-store', 'e2e-skills-drivers', 'hub', 'ios', 'ios-client', 'computer-swift', 'e2e-tc-computer', 'e2e-computer-bridge', 'e2e-computer-preview', 'computer-bench'])
     expect(selectSteps({ tiers: new Set(['commit', 'publish']) }).length).toBe(STEPS.length)
     expect(selectSteps({ tiers: new Set(['commit']), only: ['vitest'] }).map((s) => s.name)).toEqual(['vitest'])
-    expect(selectSteps({ tiers: new Set(['commit']), skip: ['vitest'] }).map((s) => s.name)).toEqual(['typecheck', 'guards', 'build', 'bundle-size', 'boot-built', 'sheet-typing'])
+    expect(selectSteps({ tiers: new Set(['commit']), skip: ['vitest'] }).map((s) => s.name)).toEqual(['typecheck', 'guards', 'build', 'bundle-size', 'boot-built', 'computer-win', 'sheet-typing'])
     expect(() => selectSteps({ tiers: new Set(['commit']), only: ['nope'] })).toThrow(/no gate step named nope/)
   })
 
@@ -948,6 +948,17 @@ describe('the proofs after a release', () => {
     expect(rowSkips([row('hub', ['infra/hub/**'])], 'v1.0.362', { hub: 'newer' }, () => true, (ref) => (ref === 'newer' ? [] : ['infra/hub/a.ts'])).get('hub')).toBe(
       'no change to its paths since its last pass at newer'
     )
+  })
+
+  it('runs a commit row with paths only when one changed since --since, and always when run by hand', () => {
+    const steps = [{ ...row('computer-win', ['native/tc-computer-win/**']), tier: 'commit' as const }, { ...row('build', []), tier: 'commit' as const, paths: undefined }]
+    expect([...commitPathSkips(steps, 'abc1234567', ['src/a.ts'])]).toEqual([['computer-win', 'no change to its paths since abc123456']])
+    expect(commitPathSkips(steps, 'abc1234567', ['native/tc-computer-win/src/act.rs']).size).toBe(0)
+    expect(commitPathSkips(steps, 'abc1234567', ['scripts/gate.ts']).size).toBe(0)
+    expect(commitPathSkips(steps, undefined, null).size).toBe(0)
+    const win = STEPS.find((s) => s.name === 'computer-win')
+    expect(win).toMatchObject({ tier: 'commit', cmd: 'sh', args: ['scripts/computer-win-test.sh'] })
+    expect(win?.paths).toContain('native/tc-computer-win/**')
   })
 
   it('keeps each publish row’s last pass by HEAD, and never a commit row’s', () => {
