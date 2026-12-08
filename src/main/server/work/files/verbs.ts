@@ -411,6 +411,11 @@ async function moveInside(ctx: WorkCtx, w: Where, fence: WriteFence, dir: string
   try {
     fileMoved(ctx, { path: w.path, key: w.key }, { path: moved, key })
   } catch (err) {
+    // His Undo's way back, proved where it lies: what hangs on it not following is logged, never repaired by a path.
+    if (prove) {
+      ctx.log(`files: what hangs on ${basename(w.path)} could not follow it: ${message(err)}`)
+      return moved
+    }
     // Back by the same bound: what went as one rename goes back as one.
     await moveNoReplace(fence, moved, dirname(w.path), basename(w.path), { inPlace }).catch((back) => ctx.log(`files: ${basename(w.path)} could not be moved back after a fault: ${message(back)}`))
     throw err

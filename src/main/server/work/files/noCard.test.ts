@@ -247,6 +247,32 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
     expect(readFileSync(general('Budgets', 'A by them.txt'), 'utf8')).toBe('A')
   })
 
+  it("his Undo of a folder rename whose writer finds it renamed another folder is a refusal that keeps Undo, never Undone (Sol R4-S5)", async () => {
+    mkdirSync(general('Drafts'))
+    await call('files_move', { place: GENERAL, paths: ['Drafts'], name: 'Archive' }, toolCtx(ctx))
+    // After the identity check and before the rename, sync puts another folder at Archive.
+    writeSeams.beforeRename = (to) => {
+      if (!to.endsWith('Drafts')) return
+      writeSeams.beforeRename = undefined
+      renameSync(general('Archive'), general('Elsewhere'))
+      mkdirSync(general('Archive'))
+      writeFileSync(general('Archive', 'theirs.txt'), 'theirs')
+    }
+    let kept: WorkResult
+    try {
+      kept = await undoAsSeen(journal()[0]!.id)
+    } catch (err) {
+      writeSeams.beforeRename = undefined
+      throw err
+    }
+    expect(kept.undoneAt).toBeNull()
+    expect(kept.undo).toBeTruthy()
+    expect(kept.summary.slice(kept.summary.indexOf(NOT_UNDONE))).toContain('Drafts now in General is not the one the change moved, so it was not undone.')
+    // Left where it landed, never renamed back by path.
+    expect(readdirSync(general('Drafts'))).toEqual(['theirs.txt'])
+    expect(existsSync(general('Elsewhere'))).toBe(true)
+  })
+
   it('his Undo leaves a folder its receipt holds no identity for where it is, a replacement at that name untouched, and keeps Undo (Sol R4-S1)', async () => {
     mkdirSync(general('Drafts'))
     await call('files_move', { place: GENERAL, paths: ['Drafts'], name: 'Archive' }, toolCtx(ctx))

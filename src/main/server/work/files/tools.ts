@@ -468,6 +468,11 @@ export const fileActKind: ActKindDef<FileAct, never> = {
       // The name it showed was taken, or a thing it names changed, between the check and the write: nothing was done.
       if (err instanceof Error && (isNameTaken(err.message) || isHeldMoved(err.message))) throw new ActStale(err.message)
       if (err instanceof ActNotSent || err instanceof ActStale) throw err
+      // His Undo's way back the writer could not prove (it landed in another folder, or moved another thing, or an
+      // identity could not be read): refused as such, never read as done from what lies at the paths now.
+      if (err instanceof Error && UNPROVED.test(err.message)) throw new ActNotSent(err.message)
+      // An Undo's way back counts as done only on the writer's own answer: one whose answer was lost may have gone.
+      if (via === 'undo') throw err
       // Before the row is marked, the things are looked at: all as they were is not sent, the change there to see is
       // done, and only what cannot be told may have gone.
       const seen = await seenAfter(toolCtx, p).catch(() => null)
@@ -1633,6 +1638,9 @@ export function batchOf(acts: readonly { id: string; payload: FileAct; result: {
   const notDone = missed.length ? `; not done: ${missed.slice(0, 8).join(', ')}${missed.length > 8 ? ` and ${missed.length - 8} more` : ''}` : ''
   return { summary: `${said.charAt(0).toUpperCase()}${said.slice(1)}${places.size === 1 ? ` in ${[...places][0]}` : ''}${moved ? `; each moved thing takes ${MOVED_TAKES}` : ''}${notDone}`, undo }
 }
+
+/** A writer's refusal of his Undo's way back it could not prove (write.ts `NOT_ITS_FOLDER`, `NOT_ITS_THING`, `UNCHECKABLE`). */
+const UNPROVED = / so it was not undone\.| could not be checked as the one that moved, so nothing was done\./
 
 /** A held thing found otherwise than held, in a refusal's words (write.ts `HELD_MOVED`): it never comes back. */
 const HELD_NOT_AS = (text: string): boolean => / is not as it was when this was held, so nothing was done\./.test(text)
