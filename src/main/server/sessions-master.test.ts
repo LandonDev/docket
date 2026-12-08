@@ -1103,7 +1103,8 @@ describe('a batch where nothing can land', () => {
   it('an implementation thread still counts, landed or not: the steps run', async () => {
     let gates = 0
     batches.dispose()
-    batches = new Batches({ registry, store, runGate: async () => (gates++, { ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master' })
+    // The gate judges the head it reads, or nothing (batch.ts): the stub project names one.
+    batches = new Batches({ registry, store, runGate: async () => (gates++, { ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master', revParse: async () => 'a'.repeat(40) })
     batches.attach()
     setBatches(batches)
     const { chat } = await chatMidTurn()
