@@ -158,7 +158,7 @@ describe('the registry over the real antigravity driver', () => {
   it('a quota stop lands as a limit with the window and the reset agy gave', async () => {
     // The host's books (AccountsService): the limit is charged to this host's first Antigravity row, and the card reads its reset from there.
     let opens: number | null = null
-    const observeQuota = vi.fn((_p: string, _account: string, _w: string, resetsAt: number) => void (opens = resetsAt))
+    const observeQuota = vi.fn((_p: unknown, _account: unknown, _w: unknown, resetsAt: number) => void (opens = resetsAt))
     registry.limits = {
       routeFor: () => ({ route: null, current: null }),
       failover: async () => null,
