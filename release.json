@@ -1,5 +1,5 @@
 {
-  "n": 472,
-  "notes": "Docket Philosophy, the review pass: a batch's tests and its release run as one turn at the queue, so what is merged gets released",
-  "ts": 1796697430217
+  "n": 473,
+  "notes": "The change to code-only staging is taken back (it failed the packaged update proof), and the gate now fails a build whose boot.js shares a chunk with the app",
+  "ts": 1796698987916
 }
