@@ -3585,6 +3585,15 @@ one block lasts it writes straight to stalls.log, at 5 s and at 30 s:
   2 s: its state from `/proc/<pid>/task/<pid>/stat`, its syscall with an fd
   argument named by its path, and its kernel wait, all readable without root.
 
+Every such line says when its block began (`block from <time>`), as the
+`loop-blocked <ms> from <time> …` line written when the loop is back does, so
+the two logs match on it: on 2026-12-07 a 5 s line written at 23:46:41Z belonged
+to the 27.5 s block that began at 23:46:33.7Z. Before it settles for the
+kernel's view a try waits up to 1 s for the thread to be back in JavaScript,
+and a block still going with no stack written tries again at 10 s and at 20 s,
+writing a line only when it gets one: that 27.5 s block was in JavaScript in 26
+of 36 samples, yet its 5 s line found it in a disk wait.
+
 Where it may end the process: only on a headless host that a service
 manager starts again, the box's service (`TEMP_CODE_HEADLESS=1`, headless.ts
 `isHeadless`, and systemd's `INVOCATION_ID`; the unit has `Restart=always`).

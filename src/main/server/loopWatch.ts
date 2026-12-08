@@ -51,14 +51,16 @@ export function sampleName(syscall: string, wchan: string): string {
 }
 
 /** The stall line's words for a block's samples: the most seen first. */
-export function blockLine(ms: number, samples: readonly string[]): string {
-  if (samples.length === 0) return `loop-blocked ${Math.round(ms)}ms`
+export function blockLine(ms: number, samples: readonly string[], from?: number): string {
+  // When the block began, as the stuck lines written during it say it: the two logs match on it.
+  const head = `loop-blocked ${Math.round(ms)}ms${from ? ` from ${new Date(from).toISOString()}` : ''}`
+  if (samples.length === 0) return head
   const counts = new Map<string, number>()
   for (const s of samples) counts.set(s, (counts.get(s) ?? 0) + 1)
   const ranked = [...counts].sort((a, b) => b[1] - a[1])
   const [top, n] = ranked[0]
   const rest = ranked.slice(1, 3).map(([s, k]) => `${s} ${k}`).join(', ')
-  return `loop-blocked ${Math.round(ms)}ms in ${top}, ${n} of ${samples.length} samples${rest ? `; also ${rest}` : ''}`
+  return `${head} in ${top}, ${n} of ${samples.length} samples${rest ? `; also ${rest}` : ''}`
 }
 
 export const LATE_MS = 1_000
@@ -67,6 +69,11 @@ const SAMPLE_MS = 250
 const MAX_SAMPLES = 2_000
 /** When an unbroken block gets a `loop-stuck` line with the main thread's stack. */
 export const STUCK_STACK_AT_MS = [5_000, 30_000] as const
+/** When a block with no stack yet tries for one again (a block that goes between JavaScript and disk waits is in
+ *  JavaScript at some try): a line only when it gets one. */
+export const STUCK_RETRY_AT_MS = [10_000, 20_000] as const
+/** How long a try waits for a thread in a syscall to be back in JavaScript before it takes the kernel's word. */
+const RUNNING_WAIT_MS = 1_000
 /** When an unbroken block ends the process (systemd starts it again). */
 export const STUCK_KILL_AT_MS = 120_000
 /** A gap this long between two of the worker's own looks means the whole process did not run (or the machine slept). */
@@ -78,6 +85,7 @@ export interface Watchdog {
   /** End the process at `killAtMs`; else the lines alone. */
   kill: boolean
   stackAtMs?: readonly number[]
+  retryAtMs?: readonly number[]
   killAtMs?: number
 }
 
@@ -104,7 +112,9 @@ const FD_SYSCALLS = [0, 1, 3, 5, 8, 16, 17, 18, 19, 20, 72, 73, 74, 75, 77, 217,
 const WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads')
 const { readFileSync, readlinkSync, appendFileSync } = require('node:fs')
-const { beat, pid, lateMs, sampleMs, maxSamples, watchdog, jumpMs, syscalls, fdSyscalls } = workerData
+const { beat, pid, lateMs, sampleMs, maxSamples, watchdog, jumpMs, syscalls, fdSyscalls, runningWaitMs } = workerData
+// The marks of one block, in order: a line, a retry for a stack, the end.
+const marks = watchdog ? [...watchdog.stackAt.map((at) => ({ at, kind: 'line' })), ...watchdog.retryAt.map((at) => ({ at, kind: 'retry' })), ...(watchdog.kill ? [{ at: watchdog.killAt, kind: 'kill' }] : [])].sort((a, b) => a.at - b.at) : []
 const linux = process.platform === 'linux'
 const at = new Float64Array(beat)
 const base = '/proc/' + pid + '/task/' + pid + '/'
@@ -130,7 +140,8 @@ function kernel() {
   const state = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0] || '?'
   const raw = read('syscall').trim()
   const wchan = read('wchan').trim()
-  let call = raw || '?'
+  // In no syscall yet asleep on the disk: a page of its memory being read back in (memory short, pages evicted).
+  let call = raw === 'running' && state === 'D' ? 'a page fault' : raw || '?'
   if (raw && raw !== 'running') {
     const parts = raw.split(' ')
     const nr = Number(parts[0])
@@ -187,16 +198,32 @@ async function stack() {
     return null
   }
 }
-async function stuck(ms) {
+// Whether the block has had its stack written: a retry is for a block with none.
+let named = false
+// The thread back in JavaScript within the wait (a block between JavaScript and disk waits), or still in a syscall.
+async function running() {
+  if (!linux) return true
+  const end = performance.now() + runningWaitMs
+  for (;;) {
+    if (read('syscall').trim() === 'running') return true
+    if (performance.now() >= end) return false
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
+async function stuck(mark) {
   busy = true
   try {
-    const last = watchdog.kill && watchdog.killAt <= ms
-    const tail = last ? ', ending the process for systemd to start it again' : ''
+    if (mark.kind === 'retry' && named) return
+    const last = mark.kind === 'kill'
+    const head = 'loop-stuck ' + Math.round(mark.at / 1000) + 's '
+    const tail = ', block from ' + new Date(since).toISOString() + (last ? ', ending the process for systemd to start it again' : '')
     // A thread in a syscall is no thread to pause: the kernel's word alone, and no port opened.
-    const inSyscall = linux && read('syscall').trim() !== 'running'
-    const frames = inSyscall ? null : await stack()
-    if (frames) line('loop-stuck ' + Math.round(ms / 1000) + 's in JavaScript' + tail + ': ' + frames)
-    else line('loop-stuck ' + Math.round(ms / 1000) + 's not in JavaScript' + (inSyscall ? '' : ' (no pause in 2 s)') + tail + ': ' + kernel())
+    const inJs = await running()
+    const frames = inJs ? await stack() : null
+    if (frames) {
+      named = true
+      line(head + 'in JavaScript' + tail + ': ' + frames)
+    } else if (mark.kind !== 'retry') line(head + 'not in JavaScript' + (inJs ? ' (no pause in 2 s)' : '') + tail + ': ' + kernel())
     if (last) process.kill(pid, 'SIGKILL')
   } finally {
     busy = false
@@ -215,10 +242,9 @@ setInterval(() => {
     if (!since) { since = last; samples = [] }
     if (linux && samples.length < maxSamples) samples.push([read('syscall'), read('wchan')])
     if (watchdog) {
-      if (!blockFrom) { blockFrom = mono; stage = 0; debuggerBefore = at[1] === 1 }
+      if (!blockFrom) { blockFrom = mono; stage = 0; named = false; debuggerBefore = at[1] === 1 }
       const held = mono - blockFrom
-      const marks = watchdog.kill ? watchdog.stackAt.concat([watchdog.killAt]) : watchdog.stackAt
-      if (!busy && !debuggerBefore && stage < marks.length && held + lateMs >= marks[stage]) {
+      if (!busy && !debuggerBefore && stage < marks.length && held + lateMs >= marks[stage].at) {
         stage++
         void stuck(marks[stage - 1])
       }
@@ -227,7 +253,7 @@ setInterval(() => {
     // Counted from after the jump.
     blockFrom = 0
   } else {
-    if (since && linux) parentPort.postMessage({ ms: last - since, samples, opened })
+    if (since && linux) parentPort.postMessage({ ms: last - since, from: since, samples, opened })
     opened = false
     since = 0
     samples = []
@@ -264,7 +290,8 @@ export function startLoopWatch(log: (line: string) => void, o: { lateMs?: number
         jumpMs: JUMP_MS,
         syscalls: SYSCALLS,
         fdSyscalls: FD_SYSCALLS,
-        watchdog: dog ? { file: dog.file, kill: dog.kill, stackAt: [...(dog.stackAtMs ?? STUCK_STACK_AT_MS)], killAt: dog.killAtMs ?? STUCK_KILL_AT_MS } : null
+        runningWaitMs: RUNNING_WAIT_MS,
+        watchdog: dog ? { file: dog.file, kill: dog.kill, stackAt: [...(dog.stackAtMs ?? STUCK_STACK_AT_MS)], retryAt: [...(dog.retryAtMs ?? STUCK_RETRY_AT_MS)], killAt: dog.killAtMs ?? STUCK_KILL_AT_MS } : null
       }
     })
   } catch {
@@ -272,8 +299,8 @@ export function startLoopWatch(log: (line: string) => void, o: { lateMs?: number
     return () => {}
   }
   worker.unref()
-  worker.on('message', (m: { ms: number; samples: [string, string][]; opened?: boolean }) => {
-    log(blockLine(m.ms, m.samples.map(([s, w]) => sampleName(s, w))))
+  worker.on('message', (m: { ms: number; from?: number; samples: [string, string][]; opened?: boolean }) => {
+    log(blockLine(m.ms, m.samples.map(([s, w]) => sampleName(s, w)), m.from))
     // The inspector the watchdog opened during the block goes with it.
     if (m.opened) {
       try {

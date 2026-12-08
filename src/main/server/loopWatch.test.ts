@@ -27,6 +27,8 @@ describe('blockLine', () => {
       'loop-blocked 82477ms in write (wait_transaction_locked), 2 of 3 samples; also fdatasync (jbd2_log_wait_commit) 1'
     )
     expect(blockLine(1200, [])).toBe('loop-blocked 1200ms')
+    // with when it began, as the stuck lines say it
+    expect(blockLine(27560, ['JavaScript'], Date.UTC(2026, 11, 7, 23, 46, 33, 705))).toBe('loop-blocked 27560ms from 2026-12-07T23:46:33.705Z in JavaScript, 1 of 1 samples')
   })
 })
 
@@ -51,11 +53,11 @@ describe.runIf(process.platform === 'linux')('startLoopWatch', () => {
   }
 
   it('names a block in a syscall', async () => {
-    expect(await watched('wait')).toMatch(/^loop-blocked \d+ms in futex/)
+    expect(await watched('wait')).toMatch(/^loop-blocked \d+ms from \S+Z in futex/)
   })
 
   it('names a block in JavaScript', async () => {
-    expect(await watched('spin')).toMatch(/^loop-blocked \d+ms in JavaScript/)
+    expect(await watched('spin')).toMatch(/^loop-blocked \d+ms from \S+Z in JavaScript/)
   })
 })
 
@@ -85,7 +87,7 @@ describe('watchdogFor', () => {
  * SIGSTOP for longer than the kill mark is left alone.
  */
 describe.runIf(process.platform === 'linux')('the watchdog', () => {
-  type Mode = 'spin' | 'read' | 'stop' | 'desktop'
+  type Mode = 'spin' | 'read' | 'stop' | 'desktop' | 'wait-then-spin'
   const run = async (mode: Mode): Promise<{ lines: string[]; signal: NodeJS.Signals | null; code: number | null; fifo: string }> => {
     const dir = mkdtempSync(join(tmpdir(), 'loopwatch-'))
     const file = join(dir, 'stalls.log')
@@ -98,12 +100,14 @@ describe.runIf(process.platform === 'linux')('the watchdog', () => {
       `import { openSync, readSync, constants } from 'node:fs'
 const { startLoopWatch } = await import(${JSON.stringify(pathToFileURL(resolve(__dirname, 'loopWatch.ts')).href)})
 const mode = ${JSON.stringify(mode)}
-startLoopWatch(() => {}, { lateMs: 300, watchdog: { file: ${JSON.stringify(file)}, kill: mode !== 'desktop', stackAtMs: [1000, 2000], killAtMs: 4000 } })
+startLoopWatch(() => {}, { lateMs: 300, watchdog: { file: ${JSON.stringify(file)}, kill: mode !== 'desktop', ...(mode === 'wait-then-spin' ? { stackAtMs: [1000, 3000], retryAtMs: [2000, 2500] } : { stackAtMs: [1000, 2000] }), killAtMs: 4000 } })
 function step(x) { return (x * 7 + 1) % 1000003 }
 function spinOnPurpose() { let x = 0; for (;;) x = step(x) }
 // A read on a pipe nobody writes: the thread waits in the kernel, as on a stuck mount or a locked file.
 function readOnPurpose() { readSync(openSync(${JSON.stringify(fifo)}, constants.O_RDWR), Buffer.alloc(1)) }
 if (mode === 'spin' || mode === 'desktop') setTimeout(spinOnPurpose, 800)
+// A block that begins in a wait and goes on in JavaScript, as one that goes between disk waits and code.
+else if (mode === 'wait-then-spin') setTimeout(() => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2500); spinOnPurpose() }, 800)
 else if (mode === 'read') setTimeout(readOnPurpose, 800)
 else setTimeout(() => process.exit(0), 7000)
 `
@@ -126,10 +130,10 @@ else setTimeout(() => process.exit(0), 7000)
     const { lines, signal } = await run('spin')
     expect(signal).toBe('SIGKILL')
     expect(lines).toHaveLength(3)
-    expect(lines[0]).toMatch(/ loop-stuck 1s in JavaScript: (step|spinOnPurpose) \(child\.mjs:\d+:\d+\)/)
+    expect(lines[0]).toMatch(/ loop-stuck 1s in JavaScript, block from \S+Z: (step|spinOnPurpose) \(child\.mjs:\d+:\d+\)/)
     expect(lines[0]).toContain('spinOnPurpose')
-    expect(lines[1]).toMatch(/ loop-stuck 2s in JavaScript: .*spinOnPurpose/)
-    expect(lines[2]).toMatch(/ loop-stuck 4s in JavaScript, ending the process for systemd to start it again: .*spinOnPurpose/)
+    expect(lines[1]).toMatch(/ loop-stuck 2s in JavaScript, block from \S+Z: .*spinOnPurpose/)
+    expect(lines[2]).toMatch(/ loop-stuck 4s in JavaScript, block from \S+Z, ending the process for systemd to start it again: .*spinOnPurpose/)
   }, 30_000)
 
   it('names a block in the kernel by its state, its call and the file it waits on, then ends it', async () => {
@@ -137,9 +141,24 @@ else setTimeout(() => process.exit(0), 7000)
     expect(signal).toBe('SIGKILL')
     expect(lines).toHaveLength(3)
     for (const l of lines) expect(l).toContain(`not in JavaScript`)
-    expect(lines[0]).toMatch(/ loop-stuck 1s not in JavaScript: kernel: state=S \(sleeping\) read\(fd \d+ /)
+    expect(lines[0]).toMatch(/ loop-stuck 1s not in JavaScript, block from \S+Z: kernel: state=S \(sleeping\) read\(fd \d+ /)
     expect(lines[0]).toContain(fifo)
-    expect(lines[2]).toMatch(/ loop-stuck 4s not in JavaScript, ending the process for systemd to start it again: kernel: /)
+    expect(lines[2]).toMatch(/ loop-stuck 4s not in JavaScript, block from \S+Z, ending the process for systemd to start it again: kernel: /)
+  }, 30_000)
+
+  it('tries for the stack again while a block goes on, and names the function once the thread is back in JavaScript', async () => {
+    const { lines, signal } = await run('wait-then-spin')
+    expect(signal).toBe('SIGKILL')
+    expect(lines).toHaveLength(4)
+    expect(lines[0]).toMatch(/ loop-stuck 1s not in JavaScript, block from \S+Z: kernel: state=S \(sleeping\) futex/)
+    // the retry at 2 s finds it in JavaScript; the one at 2.5 s has nothing more to find
+    expect(lines[1]).toMatch(/ loop-stuck 2s in JavaScript, block from \S+Z: .*spinOnPurpose/)
+    expect(lines[2]).toMatch(/ loop-stuck 3s in JavaScript, block from \S+Z: .*spinOnPurpose/)
+    expect(lines[3]).toMatch(/ loop-stuck 4s in JavaScript, block from \S+Z, ending the process/)
+    // every line names the one block by when it began
+    const from = lines.map((l) => / block from (\S+Z)/.exec(l)![1])
+    expect(new Set(from).size).toBe(1)
+    expect(Date.parse(lines[0].slice(0, 24)) - Date.parse(from[0])).toBeGreaterThanOrEqual(1_000)
   }, 30_000)
 
   it('only writes in a desktop app, and never ends it', async () => {
