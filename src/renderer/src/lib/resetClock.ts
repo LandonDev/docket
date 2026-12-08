@@ -11,7 +11,7 @@ export function dayClockTime(ts: number, now: number, locale?: string): string {
   const key = `${shape}|${locale ?? ""}`;
   let clock = dayClocks.get(key);
   if (!clock) {
-    clock = new Intl.DateTimeFormat(locale, shape === "date" ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } : { weekday: "short", hour: "numeric", minute: "2-digit" });
+    clock = new Intl.DateTimeFormat(locale, shape === "date" ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true } : { weekday: "short", hour: "numeric", minute: "2-digit", hour12: true });
     dayClocks.set(key, clock);
   }
   return clock.format(ts);

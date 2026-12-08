@@ -93,7 +93,7 @@ socket only: `mac.*`, `macBridge.policy.*`, `macBridge.decide`,
 | `session.setMaster` | none | operate (a read key shows the control disabled) |
 | `session.markRead`, `session.markUnread` | none (the host's read mark, `SessionMeta.readAt`) | operate (a read key keeps its marks on the phone) |
 | `session.notes.get`, `session.notes.set` | `ThreadNotesDoc` | read, operate |
-| `queue.list`, `queue.add`, `queue.remove`, `queue.update`, `queue.reorder`, `queue.steer` | `[QueuedMessage]`, none | read, operate |
+| `queue.list`, `queue.add`, `queue.remove`, `queue.update`, `queue.reorder`, `queue.steer`, `queue.compactNext` | `[QueuedMessage]`, none | read, operate |
 | `batch.get`, `batch.children` | `BatchState`, `{ children: [SessionMeta] }` | read |
 | `batch.board`, `batch.timeline` | `{ children, digests: [String: BoardDigest], state: BatchState, status: MasterStatus? }` (and the socket hears the master's board pushes for a minute), `BatchTimeline` | read |
 | `batch.setRules`, `batch.stopStep`, `batch.adopt`, `batch.archive`, `batch.clearNeed` | `BatchState`, `{ stopped }`, `BatchAdoptResult`, `SessionBatchResult`, `BatchState` | operate |

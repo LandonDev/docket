@@ -1,7 +1,7 @@
 import type { GrantOffer, OutboxItem } from "@shared/contract-work-outbox";
 import type { ActKind } from "@shared/work";
 import type { ThreadState } from "../../components/ui/status";
-import { minuteAge } from "../../lib/duration";
+import { clockTime, minuteAge } from "../../lib/duration";
 
 /**
  * The Outbox's words and shapes, with no React (docs/agents/work-outbox.md,
@@ -40,7 +40,7 @@ export function timeOf(at: number, now = Date.now()): string {
   const date = new Date(at);
   const today = dayOf(at, now) === "Today";
   return today
-    ? date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+    ? clockTime(at)
     : date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
@@ -512,7 +512,7 @@ export function awaySections(c: AwayCounts): AwaySection[] {
 
 /** "5:40 PM to 9:55 PM": the stretch he was away. */
 export function spanWords(since: number, until: number): string {
-  const t = (at: number) => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const t = clockTime;
   const sameDay = new Date(since).toDateString() === new Date(until).toDateString();
   return sameDay ? `${t(since)} to ${t(until)}` : `${timeOf(since, until)}, ${t(since)} to ${t(until)}`;
 }

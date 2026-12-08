@@ -12,6 +12,7 @@ import { ProjectLogos } from './projectLogos'
 import { AccountsService, accountsPusher } from './accounts'
 import { REVEAL_INVALID, type RevealParams } from '@shared/contract-work-reveal'
 import { isRoutedProvider, PROVIDER_OF, SERVICE_OF } from '@shared/accounts'
+import { COMPACT_COMMAND } from '@shared/compactCommand'
 import { gateway as runningGateway, startGateway, type Gateway, type SpawnGatewayChild } from './gateway'
 import { BootResumer } from './resumeAfterBoot'
 import { Admission } from './admission'
@@ -2375,6 +2376,7 @@ export async function startServer(
   batchRuns.attach()
   batchRuns.startStallWatch()
   setBatches(batchRuns)
+  registry.followBatches(batchRuns)
   // A prototype thread's looks (looks.ts): what it pinned, his pick, and the build the pick starts.
   const threadLooks = new Looks({
     registry,
@@ -4776,6 +4778,9 @@ export async function startServer(
                 by: userTextByOf(principal)
               })
             })
+            break
+          case 'queue.compactNext':
+            sendFrame({ id: req.id, ok: true, result: registry.queueAdd(req.params.sessionId, COMPACT_COMMAND, { by: userTextByOf(principal) }, true) })
             break
           case 'queue.remove':
             registry.queueRemove(req.params.sessionId, req.params.messageId)

@@ -442,6 +442,7 @@ export const SUBSET: SubsetEntry[] = [
   method('queue.remove', z.null()),
   method('queue.update', z.null()),
   method('queue.reorder', z.null()),
+  method('queue.compactNext', W.QueueAddResultSchema),
   method('queue.steer', z.null()),
   method('session.forward', W.ForwardResultSchema),
   // a running item's output, read from an offset: the phone's follow-the-tail page

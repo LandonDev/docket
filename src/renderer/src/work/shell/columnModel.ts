@@ -133,7 +133,7 @@ const daysBetween = (at: number, now: number): number => Math.round((startOfDay(
 /** A thread row's time: "10:02 AM" today, "Tue" within the week, "Nov 3" this year, "Nov 3, 2025" before. */
 export function threadTime(at: number, now: number): string {
   const ago = daysBetween(at, now);
-  if (ago <= 0) return format("clock", { hour: "numeric", minute: "2-digit" }).format(at);
+  if (ago <= 0) return format("clock", { hour: "numeric", minute: "2-digit", hour12: true }).format(at);
   if (ago < 7) return format("weekday", { weekday: "short" }).format(at);
   if (new Date(at).getFullYear() === new Date(now).getFullYear()) return format("day", { month: "short", day: "numeric" }).format(at);
   return format("year", { month: "short", day: "numeric", year: "numeric" }).format(at);

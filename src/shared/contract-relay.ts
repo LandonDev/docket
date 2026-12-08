@@ -194,6 +194,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'queue.remove': 'link',
   'queue.update': 'link',
   'queue.reorder': 'link',
+  'queue.compactNext': 'link',
   'queue.steer': 'link',
   'plan.implement': 'link',
   'projectPlan.get': 'link',

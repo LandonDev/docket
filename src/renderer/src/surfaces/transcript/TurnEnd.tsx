@@ -16,9 +16,9 @@ import { bareAgentId, busyLine, waitSubject } from "@server/shared/watch";
 import { lineFact } from "@shared/runWords";
 import { lineOpens } from "../../lib/activity";
 import { Button } from "../../components/ui/button";
-import { TooltipProvider } from "../../components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../components/ui/tooltip";
 import { isTurnHeld, isTurnPaused, turnElapsed, useClock } from "../../lib/turnClock";
-import { duration, minuteAge } from "../../lib/duration";
+import { duration, minuteAge, sinceWords } from "../../lib/duration";
 import { threadStatus } from "../../lib/threadStripModel";
 import { useTurnState, type TurnSession } from "../turnState";
 import { usePaneVisible } from "../../hooks/paneVisibility";
@@ -266,8 +266,11 @@ export function WatchingLine({
       {aged ? (
         <span aria-hidden className="shrink-0">
           {/* Seconds for the first minute, whole minutes after: a second hand on a long wait is motion that says
-              nothing, and it ticks whether or not the work is alive. */}
-          {now - since < 60_000 ? duration(Math.max(0, now - since)) : minuteAge(now - since)}
+              nothing, and it ticks whether or not the work is alive. Its hover says the start on his clock. */}
+          <Tooltip>
+            <TooltipTrigger render={<span data-slot="line-age" />}>{now - since < 60_000 ? duration(Math.max(0, now - since)) : minuteAge(now - since)}</TooltipTrigger>
+            <TooltipContent>{sinceWords(since, now)}</TooltipContent>
+          </Tooltip>
           {fact ? <span data-slot={fact.warn ? "quiet-fact" : "life-fact"} className={fact.warn ? "text-warning" : undefined}>, {fact.text}</span> : null}
         </span>
       ) : null}

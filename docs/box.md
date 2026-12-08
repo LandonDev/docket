@@ -673,7 +673,13 @@ always the turn after it; mid-turn the composer reads Queue while one
 waits. A compaction that fails, or that the harness refuses ("compaction
 did not start: …"), lets the message go next, even one that arrives after
 the failure. A pending
-harness switch takes the plain send path.
+harness switch takes the plain send path. A turn that ends into a wait on
+background work (a command, a subagent, a batch) is a settle: the queued
+`/compact` runs then, as its own turn, and Claude's driver ends it back in
+the same watch, the task list untouched, so the command's end still wakes
+the thread after it (claude-tasks.test.ts, sessions-stop-steer.test.ts). The
+composer's Queue compact button queues it first, ahead of what waits, in
+the same step (`queue.compactNext`; docs/LAYOUT.md "Composer").
 The Send button's tooltip names the key. A steer sent while the thread
 compacts is read after it; `steerAfterCompacting` (lib/contextUsage.ts) is
 the bubble's state for saying so. Proof: `bun run script:e2e-stop-steer`;

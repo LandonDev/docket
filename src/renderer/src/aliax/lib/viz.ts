@@ -1,6 +1,7 @@
 // The words and numbers the Stats page prints; colours are tokens (aliax/charts/palette.ts).
 import { CATALOG } from '@shared/catalog'
 import { modelLabel as catalogName } from '@renderer/lib/threads/agents'
+import { clockTime } from '@renderer/lib/duration'
 
 export const compact = (n: number): string => {
   if (!Number.isFinite(n)) return '0'
@@ -25,8 +26,7 @@ export const shortDay = (iso: string): string =>
   new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 
 /** Local clock time, e.g. "5:30 PM". */
-export const localTime = (ms: number): string =>
-  new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+export const localTime = (ms: number): string => clockTime(ms)
 
 /** The viewer's timezone, named once so every clock label is unambiguous. */
 export const TIMEZONE =

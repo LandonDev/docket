@@ -46,7 +46,7 @@ export interface DayEvent {
 
 const REPLY: Partial<Record<CalendarOpKind, string>> = { accept: "Yes", decline: "No", tentative: "Maybe" };
 
-const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", hour12: true });
 const day = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
 
 const sameDay = (a: number, b: number): boolean => new Date(a).toDateString() === new Date(b).toDateString();

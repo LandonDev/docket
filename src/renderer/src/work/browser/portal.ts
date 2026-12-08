@@ -1,6 +1,7 @@
 import type { BrowserState, PortalSource } from "@shared/contract-work-browser";
 import type { OutboxItem } from "@shared/contract-work-outbox";
 import { BROWSER_BUNDLES } from "@shared/computer/outward";
+import { clockTime } from "../../lib/duration";
 
 /**
  * What the browser canvas reads off the held item and the pillar's state
@@ -81,7 +82,7 @@ export type BarFace =
   | { face: "needs"; words: string }
   | { face: "agent" };
 
-const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const clock = (at: number): string => clockTime(at);
 
 /** What the kind's bar says, in one place: a held submit wins, then his driving (Hand back is never out of reach), then how a submit ended. */
 export function barFaceOf(state: BrowserState | null, held: OutboxItem | null): BarFace {

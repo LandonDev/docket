@@ -610,7 +610,7 @@ export function leadOf(line: string | null | undefined): { lead: string | null; 
 }
 
 /** A watching thread's line from a host that sends only what it waits on ("3 subagents", a label): "Waiting on" in
- *  front, unless it is a sentence of its own (a master's "Blocked, A errored", "Gate running since 14:02"). */
+ *  front, unless it is a sentence of its own (a master's "Blocked, A errored", "Gate running"). */
 export function olderWatchLine(subject: string | null | undefined): string {
   const text = subject?.trim() ?? ''
   if (!text) return 'Waiting on background work'

@@ -37,6 +37,24 @@ export const CONTEXT_WARN_RATIO = 0.9;
 /** Past this percent of the window the composer's row offers Compact beside the meter (chrome/ContextMeter.tsx `CompactNow`). */
 export const COMPACT_OFFER_PERCENT = 30;
 
+/** Which Compact a thread offers: compact now at rest, queue it mid-turn, or the one already queued (a press cancels it). */
+export type CompactState = "now" | "queue" | "queued";
+
+/** The words of each, the row's button and the meter's popover alike. */
+export const COMPACT_WORDS: Record<CompactState, { label: string; hint: string }> = {
+  now: { label: "Compact", hint: "Compact the context now" },
+  queue: { label: "Queue compact", hint: "Compacts once this turn ends" },
+  queued: { label: "Compact queued", hint: "Cancel the queued compact" },
+};
+
+/** The Compact on offer: the queued one first, mid-turn (or paused) a queued one where the harness's compaction is a
+ *  turn the queue waits behind, at rest one now where the thread can; null when none. */
+export function compactState(s: { busy: boolean; queued: boolean; canNow: boolean; canQueue: boolean }): CompactState | null {
+  if (s.queued) return "queued";
+  if (s.busy) return s.canQueue ? "queue" : null;
+  return s.canNow ? "now" : null;
+}
+
 /** The context meter's ink: muted, then amber from 90% of the way to the
  *  compaction point (a 1M window at 765K, a 200k one at 141K). */
 export function contextTone(used: number, window: number): "text-muted-foreground" | "text-warning" {

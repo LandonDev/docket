@@ -15,7 +15,7 @@ export const surveyTitle = (title: string): string => `Follow-up survey: ${title
 
 /** The event's day and time in his zone, as a thread reads it. */
 const whenOf = (event: Pick<LifeEvent, 'startsAt' | 'allDay'>, zone: string): string =>
-  new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'long', month: 'long', day: 'numeric', ...(event.allDay ? {} : { hour: 'numeric', minute: '2-digit' }) }).format(event.startsAt)
+  new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'long', month: 'long', day: 'numeric', ...(event.allDay ? {} : { hour: 'numeric', minute: '2-digit', hour12: true }) }).format(event.startsAt)
 
 /** The thread's first message: the meeting by name and time, who was on it, and the two steps, each held for his press. */
 export function surveyMessage(event: Pick<LifeEvent, 'title' | 'startsAt' | 'allDay' | 'attendees' | 'description'>, zone: string): string {

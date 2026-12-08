@@ -217,6 +217,28 @@ it('a turn that ends with a live task settles to watching, not idle', () => {
   expect(state.watching).toBe(true)
 })
 
+it('a /compact run while watching ends back in the same watch, and the task\'s wake still comes after it', () => {
+  startTurn()
+  handleMessage(ctx, state, level([{ task_id: 't1', description: 'upload the build' }]))
+  handleMessage(ctx, state, result())
+  expect(statuses()).toEqual(['watching'])
+  events.length = 0
+  // The host releases the queued /compact into the watch: its own turn compacts and settles.
+  sendTurn()
+  handleMessage(ctx, state, msg({ type: 'system', subtype: 'status', status: 'compacting' }))
+  handleMessage(ctx, state, msg({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 300_000, post_tokens: 9_000 } }))
+  handleMessage(ctx, state, result())
+  expect(statuses()).toEqual(['watching'])
+  expect(state.tasks.has('t1')).toBe(true)
+  events.length = 0
+  // The command ends: the CLI's wake turn runs and settles idle, as it would have without the compaction.
+  handleMessage(ctx, state, level([]))
+  handleMessage(ctx, state, notification('t1', 'completed'))
+  handleMessage(ctx, state, assistant())
+  handleMessage(ctx, state, result())
+  expect(statuses()).toEqual(['running', 'idle'])
+})
+
 it('ambient tasks are invisible: no task list, and the turn settles idle', () => {
   startTurn()
   handleMessage(ctx, state, level([{ task_id: 'a1', description: 'housekeeping', ambient: true }]))

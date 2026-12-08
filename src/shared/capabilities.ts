@@ -319,6 +319,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'queue.remove': 'operate',
   'queue.update': 'operate',
   'queue.reorder': 'operate',
+  'queue.compactNext': 'operate',
   'queue.steer': 'operate',
 
   // approve: anything that lets a thread act without a prompt

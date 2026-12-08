@@ -47,6 +47,15 @@
   on one line are `Facts` (4px apart, commas between, `lib/factsGuard.test.ts`).
 - Use `text-xs` for 12px. `lib/typeScaleGuard.test.ts` refuses the literal
   `text-[12px]` in renderer source.
+- A time he reads is `clockTime`, `dayTime` or `sinceWords` (lib/duration.ts),
+  or `clockWords` and its kin (shared/etaWords.ts): 12-hour, in the zone of the
+  device he reads on, made from an instant the host sends, never a host's
+  words. `lib/clockGuard.test.ts` refuses `toLocaleTimeString`, a 24-hour cycle,
+  `HH:mm`, an hour format without `hour12: true` and hours glued to minutes in
+  renderer, shared and host source; its list of exceptions is field values and
+  parts, each with its reason. Known limit: the formatters are cached, so a
+  device time-zone change while the app runs keeps the old zone until it
+  restarts (END-SWEEP.md).
 - Colour comes from the tokens in both themes: a value that differs by
   theme is a token with a value in each block of index.css, text is
   `foreground`, `muted-foreground` or `faint-foreground` (never an opacity

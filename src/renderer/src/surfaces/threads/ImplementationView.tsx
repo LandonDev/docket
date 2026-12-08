@@ -64,7 +64,7 @@ import { cn } from "../../lib/cn";
 const WHEN_FMT = new Intl.DateTimeFormat(undefined, {
   month: "short",
   day: "numeric",
-  hour: "numeric",
+  hour: "numeric", hour12: true,
   minute: "2-digit",
 });
 

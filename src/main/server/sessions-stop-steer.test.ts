@@ -280,6 +280,34 @@ describe('Stop and the queue', () => {
   })
 })
 
+describe('/compact queued behind a turn that ends into a watch', () => {
+  it('runs as the turn ends watching, alone, and the thread goes back to watching with nothing else sent', async () => {
+    const id = await busy()
+    expect(registry.queueAdd(id, '/compact', { by: HIM }).kind).toBe('queued')
+    // The turn ends with a command still running in the background: the harness watches it.
+    emit(id, { type: 'background-tasks', tasks: ['npm test'], items: [{ id: 't1', label: 'npm test', kind: 'shell', startedAt: 1 }] } as AgentEvent)
+    emit(id, { type: 'status', status: 'watching' })
+    await settle()
+    expect(sends.get(id)!.map((s) => s.text)).toEqual(['go', '/compact'])
+    expect(registry.queueList(id)).toEqual([])
+    // The compaction's turn ends into the same watch: nothing more goes in, and the watch's own wake is the next turn.
+    emit(id, { type: 'status', status: 'watching' })
+    await settle()
+    expect(sends.get(id)!.map((s) => s.text)).toEqual(['go', '/compact'])
+    expect(registry.get(id)?.status).toBe('watching')
+  })
+
+  it('queued first, it runs ahead of a message that waited before it, even when the turn settles at once', async () => {
+    const id = await busy()
+    registry.queueAdd(id, 'older words', { by: HIM })
+    registry.queueAdd(id, '/compact', { by: HIM }, true)
+    emit(id, { type: 'status', status: 'watching' })
+    await settle()
+    expect(sends.get(id)!.map((s) => s.text)).toEqual(['go', '/compact'])
+    expect(registry.queueList(id).map((m) => m.text)).toEqual(['older words'])
+  })
+})
+
 describe('Compact, then send', () => {
   it('Compact, then send on a settled thread: the command starts, and the message never steers into its turn', async () => {
     const id = await busy()

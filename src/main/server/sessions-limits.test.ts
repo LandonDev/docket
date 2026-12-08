@@ -755,7 +755,7 @@ it('an account that left this host clears the pin it was, says so once in the th
   expect(store.listWorkspaces().find((w) => w.id === ws.id)?.accountPins).toEqual({ codex: 'cx' })
   expect(registry.get(id)?.account).toBe('b@x.com')
   expect(notices()).toEqual([
-    { type: 'notice', kind: 'account-gone', account: 'ws@x.com', message: expect.stringMatching(/^Account ws@x\.com is gone from this host; routing automatically from here \(\d{1,2}:\d{2}/) }
+    { type: 'notice', kind: 'account-gone', account: 'ws@x.com', message: 'Account ws@x.com is gone from this host; routing automatically from here' }
   ])
   // Once: another pass adds no row.
   registry.refreshAccounts()

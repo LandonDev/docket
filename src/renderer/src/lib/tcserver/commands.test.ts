@@ -16,7 +16,7 @@ import {
   queueAdd,
   queueList,
   queueRemove,
-  queueReorder,
+  queueCompactNext, queueReorder,
   queueSteer,
   queueUpdate,
   readFile,
@@ -671,6 +671,12 @@ describe("queue", () => {
     expect(link.of("queue.remove")[0]).toEqual({ sessionId: "s1", messageId: "q1" });
     await queueSteer("s1", "q2");
     expect(link.of("queue.steer")[0]).toEqual({ sessionId: "s1", messageId: "q2" });
+  });
+
+  it("Queue compact asks for /compact next by a method of its own, which an older host refuses", async () => {
+    await queueCompactNext("s1");
+    expect(link.of("queue.compactNext")[0]).toEqual({ sessionId: "s1" });
+    expect(link.of("queue.add")).toEqual([]);
   });
 
   it("reorder is optimistic and the push wins", async () => {

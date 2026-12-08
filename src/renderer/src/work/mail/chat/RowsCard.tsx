@@ -8,13 +8,14 @@ import { workErrorWords } from "../../../lib/workErrorWords";
 import { answerOf } from "../writeAnswer";
 import { localOf } from "./AddRow";
 import { CARD, FOOT, HEAD } from "./cardParts";
+import { clockTime } from "../../../lib/duration";
 
 type Rows = Extract<MailOffer, { rows: unknown }>["rows"];
 
 /** The press's verb and its past, by act: "Archive 3", "Archived 3". */
 const VERB: Record<Rows["act"], [string, string]> = { archive: ["Archive", "Archived"], read: ["Mark read", "Marked read"], needsMe: ["Mark needs me", "Marked needs me"], snooze: ["Snooze", "Snoozed"] };
 
-const clock = (ms: number): string => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const clock = (ms: number): string => clockTime(ms);
 const day = (ms: number): string => new Date(ms).toLocaleDateString([], { month: "short", day: "numeric" });
 
 /** The act in words, for the line a refusal leaves: "LifeOS did not archive them". */

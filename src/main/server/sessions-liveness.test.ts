@@ -8,6 +8,7 @@ import { Batches, setBatches } from './batch'
 import { cancelMirrors } from './mirror'
 import { orchWaitForAgent, setOrchestrationRegistry } from './orchestration'
 import type { DriverCtx, DriverHandle } from './drivers/types'
+import type { SessionMeta } from '../../shared/events'
 import type { AgentEvent } from '../../shared/events'
 
 /**
@@ -223,6 +224,35 @@ describe('the watching master', () => {
     await settle(150)
     expect(spawns.get(master)).toBe(spawnedBefore + 1)
     expect(sends.get(master)?.at(-1)).toContain('<subagent-report>')
+  })
+
+  it('a watching master with its gate running says so at once, no clock in the words, its start as an instant', async () => {
+    const { master } = await pinnedMaster()
+    const a = await child(master, 'A', 'implementation')
+    idle(master)
+    await settle()
+    expect(status(master)).toBe('watching')
+    const said: SessionMeta[] = []
+    registry.followBatches(batches)
+    registry.onMeta((meta) => {
+      if (meta.id === master) said.push(meta)
+    })
+    hangGate.on = true
+    finish(a)
+    await settle(150)
+    // The land step starts while the master still watches: pushed at once, no turn of its own carrying it.
+    const land = batches.get(master).steps.find((s) => s.id === 'land')!
+    expect(said.find((m) => m.status === 'watching' && m.activity === 'Land running')?.busyWith).toEqual({ line: 'Land running', since: land.startedAt })
+    // A's report gave the master a turn; it settles watching on the running gate.
+    idle(master)
+    await settle(120)
+    const gate = batches.get(master).steps.find((s) => s.id === 'gate')!
+    expect(gate.status).toBe('running')
+    const meta = registry.get(master)!
+    expect(meta.status).toBe('watching')
+    // The box words no time in its own zone: the reader says the start, or its age, in his.
+    expect(meta.activity).toBe('Gate running')
+    expect(meta.busyWith).toEqual({ line: 'Gate running', since: gate.startedAt })
   })
 
   it('P3 a gate running at a restart is failed, the master told, and the batch closes', async () => {

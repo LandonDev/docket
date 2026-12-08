@@ -3,7 +3,7 @@ import { COMPACTING_WORDS } from "@shared/statusWords";
 import { BusyLabel, Button } from "../components/ui/button";
 import { cn } from "../lib/cn";
 import { useContextReading } from "../lib/contextCache";
-import { COMPACT_OFFER_PERCENT, contextPercent, contextRatio, contextTone, formatTokens, type ContextUsage } from "../lib/contextUsage";
+import { COMPACT_OFFER_PERCENT, COMPACT_WORDS, contextPercent, contextRatio, contextTone, formatTokens, type CompactState, type ContextUsage } from "../lib/contextUsage";
 import { timeAgo } from "../lib/duration";
 import { SwapIcon } from "../motion/IconSwap";
 import { FoldVertical } from "./icons";
@@ -27,15 +27,14 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
  * stream carries no usage, and a ring guessing at a number is worse than
  * none. A click opens the harness's breakdown (categories, memory files, MCP
  * tools) through the shared `session.context` cache, polled only while the
- * popover is open and the turn has settled, and Compact when the thread can.
+ * popover is open and the turn has settled, and the Compact on offer in the row's words.
  */
 export function ContextMeter({
   sessionId,
   usage,
   busy = false,
   compacting = false,
-  compactable = false,
-  onCompact,
+  compact,
   finalFocus,
   tokens = false,
   compactedAt = null,
@@ -44,9 +43,8 @@ export function ContextMeter({
   usage?: ContextUsage;
   busy?: boolean;
   compacting?: boolean;
-  /** `canCompact` (lib/threadMenu.ts): no turn in flight. */
-  compactable?: boolean;
-  onCompact?: () => void;
+  /** The Compact on offer, which the popover's foot says by its state, as the row's button does. */
+  compact?: CompactOffer | null;
   /** Where the focus goes when the popover closes: the composer's field. */
   finalFocus?: FocusTarget;
   /** The words are the tokens of the window, not the percent. */
@@ -86,13 +84,16 @@ export function ContextMeter({
       <span className="tabular-nums @max-[25rem]/composer-bar:hidden">{tokens ? ofWindow : `${percent}%`}</span>
     </Button>
   );
-  const compact =
-    compactable && onCompact
-      ? () => {
+  const foot = compact
+    ? {
+        state: compact.state,
+        pending: !!compact.pending,
+        onPress: () => {
           setOpen(false);
-          onCompact();
-        }
-      : undefined;
+          void Promise.resolve(compact.press()).catch(() => {});
+        },
+      }
+    : undefined;
   return (
     <LazyPopover
       trigger={trigger}
@@ -105,43 +106,39 @@ export function ContextMeter({
       finalFocus={finalFocus}
       className="w-80 gap-0 p-3"
     >
-      <Breakdown reading={reading} usage={usage} busy={busy} compacting={compacting} onCompact={compact} />
+      <Breakdown reading={reading} usage={usage} busy={busy} compacting={compacting} compact={compacting ? undefined : foot} />
     </LazyPopover>
   );
 }
 
+/** The Compact a thread offers (`compactState`, lib/contextUsage.ts) and what a press does: compact now (a rejection
+ *  is a failure), queue /compact (false: refused) or take the queued one back. */
+export type CompactOffer = { state: CompactState; press: () => Promise<unknown> | boolean; pending?: boolean };
+
 /**
- * Compact in one press, first of the row's right-hand controls (docs/LAYOUT.md "Composer"): drawn once the window is
- * past `COMPACT_OFFER_PERCENT`, only where the meter is, in the meter's ink. Idle it compacts as the popover's Compact
- * does (`onCompact`); mid-turn it queues `/compact` as the command (`onQueue`) and its tooltip says so. It gives way to
- * the meter's spinner while the harness compacts, to a /compact already queued, and to its own press until either.
+ * Compact in one press, first of the row's right-hand controls (docs/LAYOUT.md "Composer"): drawn past
+ * `COMPACT_OFFER_PERCENT`, only where the meter is, in the meter's ink, its word the state's (`COMPACT_WORDS`). At rest
+ * "Compact" compacts now; mid-turn "Queue compact" queues /compact behind the turn, which runs as soon as the turn ends,
+ * into a wait on background work too; "Compact queued" stays while it waits, and a press takes it back. It gives way
+ * to the meter's spinner while the harness compacts, and after a "Compact" press until the harness starts or the
+ * level moves. Its width changes move nothing: the right-hand controls hang from the row's end and it is the first.
  */
-export function CompactNow({
-  usage,
-  busy = false,
-  compacting = false,
-  queued = false,
-  onCompact,
-  onQueue,
-}: {
-  usage?: ContextUsage;
-  busy?: boolean;
-  compacting?: boolean;
-  /** A /compact already waits in the thread's queue. */
-  queued?: boolean;
-  /** Idle: compact now; absent when the thread cannot (`canCompact`, the key, a held host). A rejection offers it again. */
-  onCompact?: () => Promise<unknown>;
-  /** Mid-turn: queue /compact behind the turn; absent where the harness's compaction opens no turn. False: refused. */
-  onQueue?: () => boolean;
-}) {
-  // The level a press was made at: it holds the button away until the harness compacts or the level moves.
+export function CompactNow({ usage, compacting = false, offer }: { usage?: ContextUsage; compacting?: boolean; offer?: CompactOffer | null }) {
+  // The level a "Compact" press was made at: it holds the button away until the harness compacts or the level moves.
   const [pressedAt, setPressedAt] = useState<number | null>(null);
   if (pressedAt !== null && (compacting || usage?.used !== pressedAt)) setPressedAt(null);
   const percent = contextPercent(usage);
-  const act = busy ? onQueue : onCompact;
-  if (!usage?.window || percent === null || percent <= COMPACT_OFFER_PERCENT) return null;
-  if (compacting || queued || pressedAt !== null || !act) return null;
+  if (!usage?.window || percent === null || !offer || compacting || pressedAt !== null) return null;
+  if (offer.state !== "queued" && percent <= COMPACT_OFFER_PERCENT) return null;
+  const state = offer.state;
+  const words = COMPACT_WORDS[state];
   const warn = contextTone(usage.used, usage.window) === "text-warning";
+  const press = () => {
+    if (offer.state === "now") {
+      setPressedAt(usage.used);
+      Promise.resolve(offer.press()).catch(() => setPressedAt(null));
+    } else void offer.press();
+  };
   return (
     <Tooltip>
       <TooltipTrigger
@@ -149,27 +146,23 @@ export function CompactNow({
           <Button
             variant="ghost"
             size="xs"
-            aria-label="Compact"
-            data-compact-now={busy ? "queue" : "now"}
-            onClick={() => {
-              setPressedAt(usage.used);
-              if (busy) {
-                if (onQueue?.() === false) setPressedAt(null);
-              } else onCompact?.().catch(() => setPressedAt(null));
-            }}
+            aria-label={words.label}
+            data-compact-now={state}
+            disabled={!!offer.pending}
+            onClick={press}
             className={cn(
               ROW_CONTROL,
-              "shrink-0 transition-[background-color,color,opacity] starting:opacity-0 @max-[16rem]/composer-bar:px-1.5",
+              "shrink-0 transition-[background-color,color,opacity] starting:opacity-0 disabled:opacity-100 @max-[16rem]/composer-bar:px-1.5",
               warn && "text-warning hover:text-warning",
             )}
           />
         }
       >
-        {/* Under 16rem the word gives way to the thread menu's Compact glyph, so the narrowest row keeps the press. */}
-        <span className="@max-[16rem]/composer-bar:hidden">Compact</span>
+        {/* Under 16rem the words give way to the thread menu's Compact glyph, so the narrowest row keeps the press. */}
+        <span className="@max-[16rem]/composer-bar:hidden">{words.label}</span>
         <FoldVertical className="size-3.5 @min-[16rem]/composer-bar:hidden" aria-hidden />
       </TooltipTrigger>
-      <TooltipContent>{busy ? "Queues /compact after this turn" : "Compact the context now"}</TooltipContent>
+      <TooltipContent>{words.hint}</TooltipContent>
     </Tooltip>
   );
 }

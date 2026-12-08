@@ -136,7 +136,7 @@ Read the file a task touches before changing that subject.
   Run the two-instance proof with `bun run journeys --only J-computers`. [docs/agents/settings.md](docs/agents/settings.md)
 - **UI standard** — docs/DESIGN.md wins every conflict; Kobra on Base UI under
   src/renderer/src/components/ui, mapped in components/README.md; guards in
-  src/renderer/src/lib. Typecheck, run touched tests; `ui:preview` for parts (sweep:
+  src/renderer/src/lib; a time he reads is `clockTime`/`clockWords`, 12-hour from an instant (lib/clockGuard.test.ts). Typecheck, run touched tests; `ui:preview` for parts (sweep:
   `script:preview-smoke`), `script:docket-walk` for windows. No prettier on the renderer. [docs/agents/ui-standard.md](docs/agents/ui-standard.md)
 - **Appearance** — a theme for Code, one for Work (lib/appearance.ts); a
   window wears its place's (`placeKind`, `changeScheme`, lib/placeScheme.ts),
@@ -272,7 +272,8 @@ Read the file a task touches before changing that subject.
 - **Background work and watching** — what a thread runs, in one line
   (`busyWith`, runWords.ts); a steer backgrounds the command
   (steerMove.ts); his Stop with a steer waiting answers it once, a press is
-  one press, `/compact` queues as the command, ⌥⏎ compacts then sends
+  one press, `/compact` queues as the command (the composer's Compact / Queue compact / Compact queued, first in the queue,
+  run at the turn's end, a watch's too), ⌥⏎ compacts then sends
   (stopSteer.ts; docs/box.md "Stop with a steer waiting, and /compact").
   [docs/agents/background-work-and-watching.md](docs/agents/background-work-and-watching.md)
 - **Review before merge** — `merge_branch`: review and gate in the app's own checkouts of the commit (`treeAt`), steer, `cancel`, a ref-bound fast-forward. The box keeps global Reviews. [docs/agents/review-before-merge.md](docs/agents/review-before-merge.md)

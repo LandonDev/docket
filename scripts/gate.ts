@@ -220,6 +220,7 @@ export const GUARD_TESTS = [
   'src/renderer/src/lib/accessGuard.test.ts',
   'src/renderer/src/lib/bonesGuard.test.ts',
   'src/renderer/src/lib/busyLabelGuard.test.ts',
+  'src/renderer/src/lib/clockGuard.test.ts',
   'src/renderer/src/lib/colourGuard.test.ts',
   'src/renderer/src/lib/depthGuard.test.ts',
   'src/renderer/src/lib/dialogShapeGuard.test.ts',

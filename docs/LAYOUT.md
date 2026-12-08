@@ -1213,22 +1213,28 @@ composer.
 
 Past 30% of the window (`COMPACT_OFFER_PERCENT`, beside `contextTone`'s
 threshold in lib/contextUsage.ts) the row also offers Compact in one press
-(`CompactNow` in chrome/ContextMeter.tsx): the word "Compact" as a 24px ghost
-`Button` in the meter's ink, muted and amber with it, the first of the
-right-hand controls, so it fills the row's free space and moves none of the
-others (on a master, Tell/Ask stands between it and the meter). Idle it
-compacts as the popover's Compact does; mid-turn or paused it queues
-`/compact` as the command, as a typed one is, and its tooltip says "Queues
-/compact after this turn" ("Compact the context now" idle); a dialog's
-composer that closes on a send (New pass) stays open. It is absent wherever
-the meter is absent, at 30% and below, where the thread cannot compact (the
-popover's rule and a driver that compacts, Claude, Codex and Muse, idle;
-mid-turn only a harness whose compaction is a turn, Claude and Codex), while
-the harness compacts (the meter's spinner says so), while a /compact waits
-in the queue, and after its own press until the harness starts or the level
-moves. It
-fades in over `--dur-hover`. The popover keeps its Compact, and a Work
-thread's row draws the same button before its meter.
+(`CompactNow` in chrome/ContextMeter.tsx), a 24px ghost `Button` in the
+meter's ink, muted and amber with it, the first of the right-hand controls,
+so it fills the row's free space and its words, whatever their length, move
+none of the others (on a master, Tell/Ask stands between it and the meter).
+Its words are its state (`compactState`, `COMPACT_WORDS`): at rest "Compact"
+compacts now, as the popover's does; mid-turn or paused "Queue compact"
+queues `/compact` as the command first in the queue, in the one step that
+queues it (`queue.compactNext`, a method an older host refuses rather than queuing it last), and it runs as soon as the turn ends, into a wait on background work too (the host releases the
+queue on a settle into watching, and the watch and its wake go on after the
+compaction); "Compact queued" stays while it waits, the press reading so at
+once, and a press takes it back out of the queue (`queue.remove`). Its
+tooltip says what a press does ("Compact the context now", "Compacts once
+this turn ends", "Cancel the queued compact"). A dialog's composer that
+closes on a send (New pass) stays open for it. It is absent wherever the
+meter is absent, at 30% and below (a queued one stays), where the thread
+cannot compact (the popover's rule and a driver that compacts, Claude, Codex
+and Muse, at rest; mid-turn only a harness whose compaction is a turn,
+Claude and Codex), while the harness compacts (the meter's spinner says so),
+and after a "Compact" press until the harness starts or the level moves. It
+fades in over `--dur-hover`. The popover's foot says the same by state:
+Compact, Queue compact, or "Compact queued" with Cancel; a Work thread's row
+draws the same button before its meter.
 
 The row under the box is the `composer-bar` size container, so a narrow box
 gives way in one order, by container variants and never by script: the

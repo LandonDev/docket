@@ -594,7 +594,7 @@ const besideDays = new Map<string, Intl.DateTimeFormat>();
 export function dayWords(ts: number, now = Date.now(), locale?: string): string {
   const day = (t: number): number => new Date(t).setHours(0, 0, 0, 0);
   const ago = Math.round((day(now) - day(ts)) / 86_400_000);
-  if (ago === 0) return new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(ts);
+  if (ago === 0) return new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", hour12: true }).format(ts);
   const near = ago > 0 && ago < 7;
   const key = `${locale ?? ""}:${near}`;
   let fmt = besideDays.get(key);

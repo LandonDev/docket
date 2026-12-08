@@ -7,6 +7,8 @@ vi.mock("../../lib/clipboard", () => ({ COPIED_MS: 1200, copyText: (text: string
 vi.mock("../../lib/sounds", () => ({ playCue: () => {} }));
 
 import { TurnDuration, TurnEnd, WatchingLine } from "./TurnEnd";
+import { TooltipProvider, tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
+import { minuteAge, sinceWords } from "../../lib/duration";
 import { PaneVisibilityContext } from "../../hooks/paneVisibility";
 import { TurnStateContext, type TurnSession } from "../turnState";
 import type { Block } from "../../lib/session";
@@ -335,6 +337,27 @@ describe("TurnEnd of a watching thread", () => {
     const { container } = end(idle);
     expect(container.querySelector('[role="status"]')).toBeNull();
     expect(container.textContent).toBe("Worked for 2s");
+  });
+});
+
+describe("the Watching line's start, on hover", () => {
+  afterEach(cleanup);
+  it("says since when on his clock, 12-hour in the reader's zone, from the instant the host sent", async () => {
+    await tooltipChunk.load();
+    warmTooltips();
+    const since = Date.now() - 80 * 60_000;
+    const { container } = render(
+      <TooltipProvider>
+        <WatchingLine since={since} line="Gate running" />
+      </TooltipProvider>,
+    );
+    const age = container.querySelector<HTMLElement>('[data-slot="line-age"]')!;
+    expect(age.textContent).toBe(minuteAge(80 * 60_000));
+    fireEvent.pointerEnter(age, { pointerType: "mouse" });
+    fireEvent.mouseEnter(age);
+    fireEvent.mouseMove(age);
+    const tip = await screen.findByText(/^Since /, {}, { timeout: 1500 });
+    expect(tip.textContent).toBe(sinceWords(since, Date.now()));
   });
 });
 

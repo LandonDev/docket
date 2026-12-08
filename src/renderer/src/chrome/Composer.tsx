@@ -1,5 +1,5 @@
 import { altOnly, modKey } from '../lib/keys'
-import { COMPACT_COMMAND, isCompactCommand } from '@shared/compactCommand'
+import { isCompactCommand } from '@shared/compactCommand'
 import { composerOnScreen } from '../lib/shownSubagent'
 import { registry } from '../lib/connection'
 import { environmentOfCwd, hostOfCwd } from '../lib/tcserver/projects'
@@ -29,10 +29,10 @@ import {
   pickAttachments,
   revokeAttachment
 } from '../lib/attachments'
-import { compactedAt, isCompacting, type ContextUsage } from '../lib/contextUsage'
+import { compactedAt, compactState, isCompacting, type ContextUsage } from '../lib/contextUsage'
 import { canCompact } from '../lib/threadMenu'
-import { compact as compactSession } from '../lib/tcserver/commands'
-import { CompactNow, ContextMeter } from './ContextMeter'
+import { compact as compactSession, queueCompactNext, queueRemove } from '../lib/tcserver/commands'
+import { CompactNow, ContextMeter, type CompactOffer } from './ContextMeter'
 import { useComposerAsks } from './composerAsks'
 import { HeldTip } from '../components/heldTip'
 import { loadProjectFiles, peekProjectFiles, subscribeProjectFilesDropped } from '../lib/fileIndex'
@@ -201,9 +201,8 @@ type Props = {
   children?: ReactNode
 }
 
-/** What a send carries beside its words: the other masters a master's message also goes to (their thread ids).
- *  `command`: the row's Compact queued /compact; none of his words went, so a caller's after-send stays put. */
-export type ComposerExtra = { alsoTo?: string[]; command?: boolean }
+/** What a send carries beside its words: the other masters a master's message also goes to (their thread ids). */
+export type ComposerExtra = { alsoTo?: string[] }
 
 /** The masters picked for a thread's unsent message, kept while its composer is away (a pane switched, a tab
  *  closed and opened): he comes back to them as to his words. */
@@ -1014,6 +1013,43 @@ export function Composer({
     sessionId ? isCompacting(sessionStore.get(sessionId)) : false
   )
   const lastCompacted = useSyncExternalStore(sessionStore.subscribe, () => (sessionId ? compactedAt(sessionStore.get(sessionId)) : null))
+  // A Queue compact press reads as queued at once, in the row and the popover alike, until the queue holds it, the
+  // turn ends or the request fails (then it is offered again).
+  const [compactQueuing, setCompactQueuing] = useState(false)
+  if (compactQueuing && (compactQueued || compacting || !(busy || paused))) setCompactQueuing(false)
+  const compactWhich = compactState({
+    busy: busy || paused,
+    queued: compactQueued || compactQueuing,
+    canNow: compactable && asks.mayCompact && !blocked && COMPACTABLE_HARNESSES.has(harness),
+    canQueue: canCompactFirst
+  })
+  const compactOffer: CompactOffer | null =
+    sessionId && compactWhich
+      ? {
+          state: compactWhich,
+          // Queued here and not yet held by the host: nothing to take back yet.
+          ...(compactQueuing && !compactQueued ? { pending: true } : {}),
+          press:
+            compactWhich === 'now'
+              ? () => compactSession(sessionId)
+              : compactWhich === 'queue'
+                ? () => {
+                    // First in the queue, ahead of what waits there: it runs as soon as this turn ends.
+                    setCompactQueuing(true)
+                    void queueCompactNext(sessionId)
+                      .catch((err) => {
+                        setCompactQueuing(false)
+                        console.warn('[compact]', err)
+                      })
+                    return true
+                  }
+                : () => {
+                    const item = sessionStore.queueOf(sessionId).find((m) => isCompactCommand(m.text))
+                    if (item) void queueRemove(sessionId, item.id).catch((err) => console.warn('[compact]', err))
+                    return true
+                  }
+        }
+      : null
   // One meter for both rows; a Work row says the tokens of the window, its only place to read them.
   const meter = sessionId ? (
     <ContextMeter
@@ -1023,22 +1059,13 @@ export function Composer({
       compacting={compacting}
       compactedAt={lastCompacted}
       tokens={work}
-      compactable={compactable && asks.mayCompact && !blocked}
-      onCompact={() => void compactSession(sessionId).catch((err) => console.warn('[context-meter]', err))}
+      compact={compactOffer}
       finalFocus={fieldTarget}
     />
   ) : null
-  // Compact in one press past 30%: now when idle, else queued as the command behind the turn (as a typed /compact is).
-  const compactNow = sessionId ? (
-    <CompactNow
-      usage={context}
-      busy={busy || paused}
-      compacting={compacting}
-      queued={compactQueued}
-      onCompact={compactable && asks.mayCompact && !blocked && COMPACTABLE_HARNESSES.has(harness) ? () => compactSession(sessionId) : undefined}
-      onQueue={canCompactFirst ? () => { const taken = onSubmit(COMPACT_COMMAND, [], 'queue', { command: true }); return taken !== false && typeof taken !== 'string' } : undefined}
-    />
-  ) : null
+  // Compact in one press past 30%: now at rest, mid-turn queued as the command (as a typed /compact is), and the
+  // queued one taken back; the meter's popover offers the same.
+  const compactNow = sessionId ? <CompactNow usage={context} compacting={compacting} offer={compactOffer} /> : null
 
   // From what is picked now, so two presses in one breath both land.
   const toggleAlso = useCallback((id: string, on: boolean) => setAlsoTo((was) => (on ? [...was.filter((p) => p !== id), id] : was.filter((p) => p !== id))), [])

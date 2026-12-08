@@ -38,35 +38,52 @@ export function minuteAge(ms: number): string {
 
 const clocks = new Map<string, Intl.DateTimeFormat>();
 
-/** The app's one clock time, "2:02 PM" (12-hour with AM/PM where the
- *  locale writes it so, "14:02" where it does not); `locale` for a test. */
-export function clockTime(ts: number, locale?: string): string {
-  const key = locale ?? "";
+/** The app's one clock time, "2:02 PM": 12-hour on every locale, in the zone of the device it is read on (shared
+ *  etaWords.ts `clockWords` says the same with its day); `locale` and `zone` for a test. Never a host's words or a
+ *  24-hour form. */
+export function clockTime(ts: number, locale?: string, zone?: string): string {
+  const key = `${locale ?? ""}:${zone ?? ""}`;
   let clock = clocks.get(key);
   if (!clock) {
-    clock = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
+    clock = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", hour12: true, timeZone: zone });
     clocks.set(key, clock);
   }
   return clock.format(ts);
 }
 
+const dates = new Map<string, Intl.DateTimeFormat>();
+
+/** The day an instant falls on in `zone` (the device's when absent), as a count of days. */
+function dayNumber(t: number, zone?: string): number {
+  const key = zone ?? "";
+  let fmt = dates.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "numeric", day: "numeric", timeZone: zone });
+    dates.set(key, fmt);
+  }
+  const p = Object.fromEntries(fmt.formatToParts(t).map((x) => [x.type, Number(x.value)]));
+  return Date.UTC(p.year!, p.month! - 1, p.day!) / 86_400_000;
+}
+
 const days = new Map<string, Intl.DateTimeFormat>();
 
-/** A clock time that names its day when that is not today: "2:02 PM" today, "Mon 2:02 PM" within the last six
- *  days, "Nov 3, 2:02 PM" before that. `now` and `locale` for a test. */
-export function dayTime(ts: number, now = Date.now(), locale?: string): string {
-  const day = (t: number): number => new Date(t).setHours(0, 0, 0, 0);
-  const ago = Math.round((day(now) - day(ts)) / 86_400_000);
-  if (ago === 0) return clockTime(ts, locale);
+/** A clock time that names its day when that is not today in the zone it is read in: "2:02 PM" today, "Mon 2:02 PM"
+ *  within the last six days, "Nov 3, 2:02 PM" before that. `now`, `locale` and `zone` for a test. */
+export function dayTime(ts: number, now = Date.now(), locale?: string, zone?: string): string {
+  const ago = dayNumber(now, zone) - dayNumber(ts, zone);
+  if (ago === 0) return clockTime(ts, locale, zone);
   const near = ago > 0 && ago < 7;
-  const key = `${locale ?? ""}:${near}`;
+  const key = `${locale ?? ""}:${zone ?? ""}:${near}`;
   let fmt = days.get(key);
   if (!fmt) {
-    fmt = new Intl.DateTimeFormat(locale, near ? { weekday: "short" } : { month: "short", day: "numeric" });
+    fmt = new Intl.DateTimeFormat(locale, near ? { weekday: "short", timeZone: zone } : { month: "short", day: "numeric", timeZone: zone });
     days.set(key, fmt);
   }
-  return near ? `${fmt.format(ts)} ${clockTime(ts, locale)}` : `${fmt.format(ts)}, ${clockTime(ts, locale)}`;
+  return near ? `${fmt.format(ts)} ${clockTime(ts, locale, zone)}` : `${fmt.format(ts)}, ${clockTime(ts, locale, zone)}`;
 }
+
+/** When a thing still going began, on his clock: "Since 3:40 PM", "Since Mon 11:50 PM" (the watching line's hover). */
+export const sinceWords = (ts: number, now = Date.now(), zone?: string): string => `Since ${dayTime(ts, now, undefined, zone)}`;
 
 /** Epoch ms on the shared second hand while `active` and the pane is on screen; a still 0 otherwise. */
 export function useNow(active: boolean): number {

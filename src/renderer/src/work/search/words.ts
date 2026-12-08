@@ -57,7 +57,7 @@ export function factOf(hit: SearchHit, now = Date.now(), query = ""): string | u
   return hit.detail;
 }
 
-const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", hour12: true });
 const monthDay = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
 /** When an event is: today's as a time ("All day" when it has none), any other as its day. Never a year: an event is found only within months of today. */

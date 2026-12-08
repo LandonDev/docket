@@ -40,7 +40,7 @@ const when = (iso: string | undefined): string | null => {
   const at = localOf(iso);
   if (!at || Number.isNaN(at.getTime())) return null;
   const dayOnly = DAY_ONLY.test(iso!);
-  return at.toLocaleString([], dayOnly ? { weekday: "short", month: "short", day: "numeric" } : { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return at.toLocaleString([], dayOnly ? { weekday: "short", month: "short", day: "numeric" } : { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
 };
 
 type MailActions = ReturnType<MailClient["useMailActions"]>;

@@ -2313,8 +2313,8 @@ export class SessionRegistry {
     const name = vanished.pin ?? vanished.sticky
     if (!name || this.accountsGone.get(meta.id) === name) return
     this.accountsGone.set(meta.id, name)
-    const time = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-    this.append(meta.id, { type: 'notice', kind: 'account-gone', account: name, message: `Account ${name} is gone from this host; routing automatically from here (${time})` })
+    // No clock in the words: the host's zone is not his, and the row carries its own time.
+    this.append(meta.id, { type: 'notice', kind: 'account-gone', account: name, message: `Account ${name} is gone from this host; routing automatically from here` })
     console.log(`[accounts] ${meta.id}: account ${name} is gone from this host${vanished.pin ? ' (pin cleared)' : ''}; routing automatically`)
   }
 
@@ -7627,10 +7627,9 @@ export class SessionRegistry {
 
   /** A watching master's real reason, from its batch: a blocked child
    *  (line "Blocked: <title> errored", detail "Blocked, <title> errored"), a
-   *  step running ("Gate running since 14:02"), else null (watchLine's
-   *  words). Never re-entered: the batch's state reads the children's rows,
-   *  never the master's. */
-  private batchReason(session: SessionMeta): { line: string; detail: string } | null {
+   *  step running ("Gate running", `since` its start: the reader words the time in its own zone, never the host), else
+   *  null (watchLine's words). Never re-entered: the batch's state reads the children's rows, never the master's. */
+  private batchReason(session: SessionMeta): { line: string; detail: string; since?: number } | null {
     if (!session.isMaster || session.parentId || this.decoratingBatch.has(session.id)) return null
     const engine = batches()
     if (!engine) return null
@@ -7645,10 +7644,8 @@ export class SessionRegistry {
       }
       const running = state.steps.find((s) => s.status === 'running')
       if (running) {
-        const at = running.startedAt ? new Date(running.startedAt) : null
-        const hhmm = at ? `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` : null
-        const line = `${running.name} running${hhmm ? ` since ${hhmm}` : ''}`
-        return { line, detail: line }
+        const line = `${running.name} running`
+        return { line, detail: line, ...(running.startedAt ? { since: running.startedAt } : {}) }
       }
       return null
     } catch {
@@ -8951,6 +8948,22 @@ export class SessionRegistry {
   /** A Work subagent's record for its row; set by Work (work/working.ts). */
   workingOf: ((session: SessionMeta) => WorkingOn | null) | null = null
 
+  /** A watching master's line is its batch's (`batchReason`): a step that starts or a child that blocks says it again
+   *  at once, with no turn of the master's to carry it. */
+  followBatches(engine: { onChange(listener: (state: { masterId: string }) => void): () => void }): () => void {
+    // The line last said for each master: a change that leaves it (a log line, a count) says nothing again.
+    const said = new Map<string, string>()
+    return engine.onChange((state) => {
+      const meta = this.indexOf().byId.get(state.masterId)
+      if (meta?.status !== 'watching') return void said.delete(state.masterId)
+      const reason = this.batchReason(meta)
+      const key = reason ? `${reason.line}\n${reason.since ?? ''}` : ''
+      if (said.get(state.masterId) === key) return
+      said.set(state.masterId, key)
+      this.refreshOwnMeta([state.masterId])
+    })
+  }
+
   /** Says these threads' metas again: what Work folds into them changed (an Outbox item, a Result). Unknown ids are skipped. */
   refreshMeta(ids: Iterable<string>): void {
     const index = this.indexOf()
@@ -8992,7 +9005,7 @@ export class SessionRegistry {
   ): Pick<SessionMeta, 'activity' | 'statusDetail' | 'busyWith'> {
     if (session.status === 'watching') {
       const reason = this.batchReason(session)
-      if (reason) return { activity: reason.line, statusDetail: reason.detail, busyWith: { line: reason.detail } }
+      if (reason) return { activity: reason.line, statusDetail: reason.detail, busyWith: { line: reason.detail, ...(reason.since ? { since: reason.since } : {}) } }
       // What it runs or waits on, as one line with its lead ("Running the whole suite", "Waiting on Review the
       // payment flow"): a current reader draws it with no state word before it; `statusDetail` and `activity`
       // keep the subject alone for a reader that still says "Watching" in front.

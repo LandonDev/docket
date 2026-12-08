@@ -1,4 +1,5 @@
 import type { SectorKey } from './ids'
+import { clockWords } from '../etaWords'
 
 /**
  * The messages pillar's names and pure rules (docs/agents/work-messages.md).
@@ -216,10 +217,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export function syncWhen(at: number, now: number): string {
   const d = new Date(at)
   const n = new Date(now)
-  if (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate()) {
-    const h = d.getHours()
-    return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
-  }
+  if (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate()) return clockWords(at, now)
   return `${MONTHS[d.getMonth()]} ${d.getDate()}`
 }
 

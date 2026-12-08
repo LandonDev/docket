@@ -1,6 +1,7 @@
 import type { CloudBack, CopyBack } from "@shared/contract-work-files";
 import { extOf, FILE_TEXT_MAX, kindOfEntry, PROSE_EXTS } from "@shared/work/files";
 import type { SavedLine } from "../canvas/kind";
+import { clockTime } from "../../lib/duration";
 
 /**
  * A text file as the `file` kind edits it (docs/agents/work-files.md "The file kind"), and the words of the save
@@ -56,7 +57,7 @@ export function triedAsText(name: string, size: number | undefined): boolean {
 /** Prose wraps and has no line numbers; code keeps its lines. */
 export const isProse = (name: string): boolean => (PROSE_EXTS as readonly string[]).includes(extOf(name)) || extOf(name) === "";
 
-const clock = (at: number): string => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const clock = (at: number): string => clockTime(at);
 const sameDay = (a: number, b: number): boolean => new Date(a).toDateString() === new Date(b).toDateString();
 /** "1:52 PM" today, "Nov 21, 1:52 PM" before. */
 export function whenWords(at: number, now = Date.now()): string {

@@ -439,6 +439,12 @@ export async function queueAdd(
   throw new Error("The server did not queue the message");
 }
 
+/** /compact first in the thread's queue, in one step on the host (the composer's Queue compact). A host that does not
+ *  know the method refuses it, and the caller offers it again. */
+export async function queueCompactNext(sessionId: string): Promise<QueueAddResult> {
+  return linkFor(sessionId).request<QueueAddResult>("queue.compactNext", { sessionId });
+}
+
 export async function queueRemove(sessionId: string, messageId: string): Promise<void> {
   const link = linkFor(sessionId);
   await link.request("queue.remove", { sessionId, messageId });

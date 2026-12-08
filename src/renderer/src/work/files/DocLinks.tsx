@@ -12,6 +12,7 @@ import { useLast, useSince, useStage } from "../canvas/useCalm";
 import { KindGlyph } from "./KindGlyph";
 import { openSaveAs } from "./saveAsPort";
 import { kindOfEntry } from "@shared/work/files";
+import { clockTime } from "../../lib/duration";
 
 /**
  * A document's Save As… in its header, and the files it is linked to (docs/DESIGN.md "Save As…"): the first link as one
@@ -21,7 +22,7 @@ import { kindOfEntry } from "@shared/work/files";
  * only when a link needs him. Read from the workspace's host, and again whenever its files say they changed.
  */
 
-const clock = (at: number): string => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const clock = (at: number): string => clockTime(at);
 
 export function useDocLinks(link: string, workspaceId: string, source: CanvasSource): [DocLink[], (links: DocLink[]) => void] {
   const [links, setLinks] = useState<DocLink[]>([]);

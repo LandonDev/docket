@@ -52,7 +52,7 @@ const GROUP: Record<ChipKind, string> = {
   meet: "Polls and booking pages",
 };
 
-const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", hour12: true });
 const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const dayYear = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 

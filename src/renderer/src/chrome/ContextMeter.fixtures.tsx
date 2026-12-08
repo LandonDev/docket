@@ -38,7 +38,7 @@ const reading: ContextReading = {
 export default [
   {
     name: "40% with the breakdown, its lists past six, and Compact",
-    props: { sessionId: "s", usage: { used: 80_000, window: 200_000 }, reading, compactable: true, onCompact: "fn" },
+    props: { sessionId: "s", usage: { used: 80_000, window: 200_000 }, reading, compact: { state: "now", press: "fn" } },
   },
   {
     name: "88%: amber",
@@ -46,8 +46,7 @@ export default [
       sessionId: "s",
       usage: { used: 176_000, window: 200_000 },
       reading: { ...reading, totalTokens: 176_000, percentage: 88 },
-      compactable: true,
-      onCompact: "fn",
+      compact: { state: "now", press: "fn" },
     },
   },
   {
@@ -64,13 +63,13 @@ export default [
   },
 ];
 
-/** The row's Compact (`CompactNow`) by level and state: none at 30%, the word past it, amber with the meter. */
+/** The row's Compact (`CompactNow`) by level and state: none at 30%, the state's words past it, amber with the meter. */
 export const compactStates = [
   { name: "30%: no Compact", props: { usage: { used: 60_000, window: 200_000 } } },
-  { name: "42%: Compact beside the meter", props: { usage: { used: 84_000, window: 200_000 } } },
-  { name: "Mid-turn at 60%: Compact queues", props: { usage: { used: 120_000, window: 200_000 }, busy: true } },
+  { name: "42% at rest: Compact", props: { usage: { used: 84_000, window: 200_000 } } },
+  { name: "Mid-turn at 60%: Queue compact", props: { usage: { used: 120_000, window: 200_000 }, busy: true } },
+  { name: "Queued: Compact queued, a press cancels", props: { usage: { used: 120_000, window: 200_000 }, busy: true, queued: true } },
   { name: "88%: amber with the meter", props: { usage: { used: 176_000, window: 200_000 } } },
   { name: "Compacting: the meter's spinner alone", props: { usage: { used: 150_000, window: 200_000 }, busy: true, compacting: true } },
-  { name: "A /compact queued: none", props: { usage: { used: 150_000, window: 200_000 }, busy: true, queued: true } },
   { name: "A 240px box: Compact's glyph", props: { usage: { used: 84_000, window: 200_000 }, width: 240 } },
 ];

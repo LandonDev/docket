@@ -1092,7 +1092,7 @@ export function peopleWords(names: readonly string[], total: number): string | n
 export const WEEK_OF = 'Week of '
 export const weekWords = (week: Pick<ReviewWeek, 'from'>, tz: string): string => `${WEEK_OF}${format('md', tz, { month: 'short', day: 'numeric' }).format(week.from)}`
 
-const clock = (at: number, tz: string): string => format('clock', tz, { hour: 'numeric', minute: '2-digit' }).format(at)
+const clock = (at: number, tz: string): string => format('clock', tz, { hour: 'numeric', minute: '2-digit', hour12: true }).format(at)
 const weekday = (at: number, tz: string): string => format('wd', tz, { weekday: 'short' }).format(at)
 const monthDay = (at: number, tz: string): string => format('md', tz, { month: 'short', day: 'numeric' }).format(at)
 

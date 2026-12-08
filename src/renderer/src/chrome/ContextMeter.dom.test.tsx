@@ -5,7 +5,7 @@
  * Compacting context with a spinner; the breakdown popover with its categories, its
  * two lists cut at six, a skeleton before the first reading and one line
  * mid-turn; Compact only when the thread can, which runs the handler.
- * CompactNow: the row's Compact past 30%, now when idle, queued mid-turn.
+ * CompactNow: the row's Compact past 30%: Compact at rest, Queue compact mid-turn, Compact queued (a press cancels).
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -22,7 +22,7 @@ vi.mock("../lib/contextCache", () => ({
 import { TooltipProvider, tooltipChunk, warmTooltips } from "../components/ui/tooltip";
 import { menuChunk } from "../surfaces/chunks";
 import { ContextBreakdown, memoryLabel } from "./ContextBreakdown";
-import { CompactNow, ContextMeter } from "./ContextMeter";
+import { CompactNow, ContextMeter, type CompactOffer } from "./ContextMeter";
 import { COMPACT_OFFER_PERCENT } from "../lib/contextUsage";
 import { warmMenus } from "./menuRows";
 
@@ -154,19 +154,23 @@ describe("ContextMeter", () => {
     expect(cache.live.at(-1)).toBe(false);
   });
 
-  it("offers Compact only when the thread can compact; it runs the handler and closes", async () => {
+  it("offers the Compact on offer in the row's words; a press runs it and closes", async () => {
     cache.reading = READING;
-    const onCompact = vi.fn();
-    render(<ContextMeter sessionId="s" usage={{ used: 84_000, window: 200_000 }} onCompact={onCompact} />);
+    const press = vi.fn(() => true);
+    render(<ContextMeter sessionId="s" usage={{ used: 84_000, window: 200_000 }} />);
     await act(async () => fireEvent.click(meter()));
     await screen.findByRole("dialog", { name: "Context" });
     expect(screen.queryByRole("button", { name: "Compact" })).toBeNull();
     cleanup();
-    render(<ContextMeter sessionId="s" usage={{ used: 84_000, window: 200_000 }} compactable onCompact={onCompact} />);
-    await act(async () => fireEvent.click(meter()));
-    await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Compact" })));
-    expect(onCompact).toHaveBeenCalledOnce();
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Context" })).toBeNull());
+    for (const [state, name] of [["now", "Compact"], ["queue", "Queue compact"], ["queued", "Cancel"]] as const) {
+      render(<ContextMeter sessionId="s" usage={{ used: 84_000, window: 200_000 }} busy={state !== "now"} compact={{ state, press }} />);
+      await act(async () => fireEvent.click(meter()));
+      if (state === "queued") expect(await screen.findByText("Compact queued")).toBeTruthy();
+      await act(async () => fireEvent.click(await screen.findByRole("button", { name })));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Context" })).toBeNull());
+      cleanup();
+    }
+    expect(press).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -234,19 +238,19 @@ describe("ContextBreakdown", () => {
     expect(document.querySelector("[data-context-loading]")).toBeNull();
   });
 
-  it("says Compacting context while the harness compacts, and draws Compact only with a handler", () => {
-    const onCompact = vi.fn();
+  it("says Compacting context while the harness compacts, and draws Compact only with one on offer", () => {
+    const onPress = vi.fn();
     const { rerender } = render(<ContextBreakdown reading={READING} compacting />);
     expect(screen.getByText("Compacting context")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Compact" })).toBeNull();
-    rerender(<ContextBreakdown reading={READING} onCompact={onCompact} />);
+    rerender(<ContextBreakdown reading={READING} compact={{ state: "now", onPress }} />);
     fireEvent.click(screen.getByRole("button", { name: "Compact" }));
-    expect(onCompact).toHaveBeenCalledOnce();
+    expect(onPress).toHaveBeenCalledOnce();
   });
 
   it("a reading with no categories (Codex) keeps the head line and Compact", () => {
     const { container } = render(
-      <ContextBreakdown reading={{ totalTokens: 9_000, maxTokens: 400_000, percentage: 2 }} onCompact={() => {}} />,
+      <ContextBreakdown reading={{ totalTokens: 9_000, maxTokens: 400_000, percentage: 2 }} compact={{ state: "now", onPress: () => {} }} />,
     );
     expect(container.querySelector("[data-context-categories]")).toBeNull();
     expect(screen.getByText("9K of 400K")).toBeTruthy();
@@ -255,113 +259,96 @@ describe("ContextBreakdown", () => {
 });
 
 describe("CompactNow", () => {
-  const compactNow = () => screen.queryByRole("button", { name: "Compact" });
+  const button = () => document.querySelector<HTMLButtonElement>("[data-compact-now]");
   const at = (percent: number) => ({ used: percent * 2_000, window: 200_000 });
+  const now = (press: CompactOffer["press"] = vi.fn(async () => {})): CompactOffer => ({ state: "now", press });
   const hover = async (el: HTMLElement, text: string) => {
     fireEvent.pointerEnter(el, { pointerType: "mouse" });
     fireEvent.mouseEnter(el);
     fireEvent.mouseMove(el);
     await waitFor(() => expect(screen.getByText(text)).toBeTruthy(), { timeout: 1500 });
   };
+  const tipped = (ui: React.ReactElement) => <TooltipProvider>{ui}</TooltipProvider>;
 
-  it("is absent at 30% and below, present above, and absent with no usage", () => {
-    const onCompact = vi.fn(async () => {});
+  it("is absent at 30% and below, present above, and absent with no usage or nothing on offer", () => {
     expect(COMPACT_OFFER_PERCENT).toBe(30);
     for (const percent of [10, 30]) {
-      render(<CompactNow usage={at(percent)} onCompact={onCompact} />);
-      expect(compactNow()).toBeNull();
+      render(<CompactNow usage={at(percent)} offer={now()} />);
+      expect(button()).toBeNull();
       cleanup();
     }
-    render(<CompactNow usage={at(31)} onCompact={onCompact} />);
-    expect(compactNow()).toBeTruthy();
+    render(<CompactNow usage={at(31)} offer={now()} />);
+    expect(button()).toBeTruthy();
     cleanup();
-    render(<CompactNow usage={undefined} onCompact={onCompact} />);
-    expect(compactNow()).toBeNull();
+    render(<CompactNow usage={undefined} offer={now()} />);
+    expect(button()).toBeNull();
     cleanup();
-    render(<CompactNow usage={{ used: 90_000, window: 0 }} onCompact={onCompact} />);
-    expect(compactNow()).toBeNull();
+    render(<CompactNow usage={{ used: 90_000, window: 0 }} offer={now()} />);
+    expect(button()).toBeNull();
+    cleanup();
+    render(<CompactNow usage={at(80)} offer={null} />);
+    expect(button()).toBeNull();
   });
 
-  it("compacts now when idle, says so on hover, and gives way until the harness compacts", async () => {
+  it("at rest reads Compact, compacts now, and gives way until the harness compacts", async () => {
     await tooltipChunk.load();
     warmTooltips();
-    const onCompact = vi.fn(async () => {});
-    const view = render(
-      <TooltipProvider>
-        <CompactNow usage={at(42)} onCompact={onCompact} onQueue={vi.fn(() => true)} />
-      </TooltipProvider>,
-    );
-    expect(compactNow()!.dataset.compactNow).toBe("now");
-    await hover(compactNow()!, "Compact the context now");
-    await act(async () => fireEvent.click(compactNow()!));
-    expect(onCompact).toHaveBeenCalledOnce();
-    // Pressed: no second press while the harness has not begun.
-    expect(compactNow()).toBeNull();
-    view.rerender(
-      <TooltipProvider>
-        <CompactNow usage={at(42)} busy compacting onCompact={onCompact} />
-      </TooltipProvider>,
-    );
-    expect(compactNow()).toBeNull();
+    const press = vi.fn(async () => {});
+    const view = render(tipped(<CompactNow usage={at(42)} offer={now(press)} />));
+    expect(button()!.textContent).toBe("Compact");
+    expect(button()!.dataset.compactNow).toBe("now");
+    await hover(button()!, "Compact the context now");
+    await act(async () => fireEvent.click(button()!));
+    expect(press).toHaveBeenCalledOnce();
+    expect(button()).toBeNull();
+    view.rerender(tipped(<CompactNow usage={at(42)} compacting offer={now(press)} />));
+    expect(button()).toBeNull();
     // Compacted to a level still past 30%: offered again.
-    view.rerender(
-      <TooltipProvider>
-        <CompactNow usage={at(35)} onCompact={onCompact} />
-      </TooltipProvider>,
-    );
-    expect(compactNow()).toBeTruthy();
+    view.rerender(tipped(<CompactNow usage={at(35)} offer={now(press)} />));
+    expect(button()).toBeTruthy();
   });
 
   it("offers it again when the compact call fails", async () => {
-    const onCompact = vi.fn(() => Promise.reject(new Error("harness gone")));
-    render(<CompactNow usage={at(50)} onCompact={onCompact} />);
-    await act(async () => fireEvent.click(compactNow()!));
-    await waitFor(() => expect(compactNow()).toBeTruthy());
+    render(<CompactNow usage={at(50)} offer={now(() => Promise.reject(new Error("harness gone")))} />);
+    await act(async () => fireEvent.click(button()!));
+    await waitFor(() => expect(button()).toBeTruthy());
   });
 
-  it("queues /compact while a turn runs and says so, never the idle compact", async () => {
+  it("mid-turn reads Queue compact and queues on a press; queued it reads Compact queued, held until the host has it, then a press cancels it", async () => {
     await tooltipChunk.load();
     warmTooltips();
-    const onCompact = vi.fn(async () => {});
-    const onQueue = vi.fn(() => true);
-    const view = render(
-      <TooltipProvider>
-        <CompactNow usage={at(60)} busy onCompact={onCompact} onQueue={onQueue} />
-      </TooltipProvider>,
-    );
-    expect(compactNow()!.dataset.compactNow).toBe("queue");
-    await hover(compactNow()!, "Queues /compact after this turn");
-    await act(async () => fireEvent.click(compactNow()!));
-    expect(onQueue).toHaveBeenCalledOnce();
-    expect(onCompact).not.toHaveBeenCalled();
-    // Pressed: no second /compact before the queue says it holds one.
-    expect(compactNow()).toBeNull();
-    // The queued /compact holds it away, past a new level too; a harness that cannot queue one draws none mid-turn.
-    view.rerender(<CompactNow usage={at(61)} busy queued onQueue={onQueue} />);
-    expect(compactNow()).toBeNull();
-    view.rerender(<CompactNow usage={at(60)} busy onCompact={onCompact} />);
-    expect(compactNow()).toBeNull();
-  });
-
-  it("offers it again when the queue refuses the /compact", async () => {
-    render(<CompactNow usage={at(50)} busy onQueue={() => false} />);
-    await act(async () => fireEvent.click(compactNow()!));
-    expect(compactNow()).toBeTruthy();
+    const queue = vi.fn(() => true);
+    const view = render(tipped(<CompactNow usage={at(60)} offer={{ state: "queue", press: queue }} />));
+    expect(button()!.textContent).toBe("Queue compact");
+    await hover(button()!, "Compacts once this turn ends");
+    await act(async () => fireEvent.click(button()!));
+    expect(queue).toHaveBeenCalledOnce();
+    // Taken, not yet the host's: it says so, and there is nothing to take back yet.
+    view.rerender(tipped(<CompactNow usage={at(60)} offer={{ state: "queued", pending: true, press: queue }} />));
+    expect(button()!.textContent).toBe("Compact queued");
+    expect(button()!.disabled).toBe(true);
+    // The queue holds it: a press takes it back.
+    const cancel = vi.fn(() => true);
+    view.rerender(tipped(<CompactNow usage={at(61)} offer={{ state: "queued", press: cancel }} />));
+    expect(button()!.textContent).toBe("Compact queued");
+    expect(button()!.disabled).toBe(false);
+    await hover(button()!, "Cancel the queued compact");
+    await act(async () => fireEvent.click(button()!));
+    expect(cancel).toHaveBeenCalledOnce();
+    view.rerender(tipped(<CompactNow usage={at(61)} offer={{ state: "queue", press: queue }} />));
+    expect(button()!.textContent).toBe("Queue compact");
   });
 
   it("is hidden while the harness compacts, where the meter shows its spinner", () => {
-    render(<CompactNow usage={at(80)} compacting onCompact={vi.fn(async () => {})} onQueue={vi.fn(() => true)} />);
-    expect(compactNow()).toBeNull();
+    render(<CompactNow usage={at(80)} compacting offer={{ state: "queued", press: () => true }} />);
+    expect(button()).toBeNull();
   });
 
-  it("is absent where the thread cannot compact, and wears the meter's amber", () => {
-    render(<CompactNow usage={at(80)} />);
-    expect(compactNow()).toBeNull();
+  it("wears the meter's amber, muted before it", () => {
+    render(<CompactNow usage={{ used: 190_000, window: 200_000 }} offer={now()} />);
+    expect(button()!.className).toContain("text-warning");
     cleanup();
-    render(<CompactNow usage={{ used: 190_000, window: 200_000 }} onCompact={vi.fn(async () => {})} />);
-    expect(compactNow()!.className).toContain("text-warning");
-    cleanup();
-    render(<CompactNow usage={at(40)} onCompact={vi.fn(async () => {})} />);
-    expect(compactNow()!.className).not.toContain("text-warning");
+    render(<CompactNow usage={at(40)} offer={now()} />);
+    expect(button()!.className).not.toContain("text-warning");
   });
 });

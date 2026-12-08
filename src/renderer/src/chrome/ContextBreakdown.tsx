@@ -4,7 +4,7 @@ import { Region } from "../components/bones";
 import { Spinner } from "../components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import type { ContextCategory, ContextReading } from "../lib/contextCache";
-import { formatTokens, type ContextUsage } from "../lib/contextUsage";
+import { COMPACT_WORDS, formatTokens, type CompactState, type ContextUsage } from "../lib/contextUsage";
 
 const LIST_ROWS = 6;
 
@@ -21,14 +21,14 @@ export function ContextBreakdown({
   usage,
   busy = false,
   compacting = false,
-  onCompact,
+  compact,
 }: {
   reading: ContextReading | null;
   usage?: ContextUsage;
   busy?: boolean;
   compacting?: boolean;
-  /** Absent: the thread cannot compact now, and the foot is not drawn. */
-  onCompact?: () => void;
+  /** The Compact on offer (`compactState`): "Compact", "Queue compact", or "Compact queued" with Cancel. Absent: no foot. */
+  compact?: { state: CompactState; onPress: () => void; pending?: boolean };
 }) {
   const total = usage?.used ?? reading?.totalTokens ?? 0;
   const max = usage?.window ?? reading?.maxTokens ?? 0;
@@ -75,10 +75,11 @@ export function ContextBreakdown({
           <ListRows list={list} />
         </div>
       ))}
-      {onCompact ? (
-        <div className="-mb-1 -me-2.5 flex justify-end">
-          <Button variant="ghost" size="sm" onClick={onCompact} className="font-normal">
-            Compact
+      {compact ? (
+        <div className="-mb-1 -me-2.5 flex items-center justify-end gap-2">
+          {compact.state === "queued" ? <span className="text-[13px] text-muted-foreground">{COMPACT_WORDS.queued.label}</span> : null}
+          <Button variant="ghost" size="sm" onClick={compact.onPress} disabled={compact.pending} className="font-normal">
+            {compact.state === "queued" ? "Cancel" : COMPACT_WORDS[compact.state].label}
           </Button>
         </div>
       ) : null}

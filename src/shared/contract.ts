@@ -1245,6 +1245,13 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       ask: z.boolean().optional()
     })
   }),
+  // /compact first in the queue, ahead of what waits there, in one step (the composer's Queue compact). A method of
+  // its own, so a host that does not know it refuses it rather than queuing the compact last.
+  z.object({
+    id: z.string(),
+    method: z.literal('queue.compactNext'),
+    params: z.object({ sessionId: z.string() })
+  }),
   z.object({
     id: z.string(),
     method: z.literal('queue.remove'),

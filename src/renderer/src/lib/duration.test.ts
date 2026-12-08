@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockTime, dayTime, minuteAge } from "./duration";
+import { clockTime, dayTime, minuteAge, sinceWords } from "./duration";
 
 describe("minuteAge", () => {
   it("writes an age in whole minutes, never seconds", () => {
@@ -27,8 +27,9 @@ describe("clockTime", () => {
     expect(clockTime(afternoon, "en-US")).toMatch(/^2:02[  ]PM$/);
   });
 
-  it("follows a 24-hour locale", () => {
-    expect(clockTime(afternoon, "en-GB")).toBe("14:02");
+  it("stays 12-hour on a locale that writes 24-hour: he reads one clock everywhere", () => {
+    expect(clockTime(afternoon, "en-GB")).not.toContain("14");
+    expect(clockTime(afternoon, "en-GB").replace(/[  ]/g, " ").toLowerCase()).toBe("2:02 pm");
   });
 });
 
@@ -46,5 +47,27 @@ describe("dayTime", () => {
     // a week or more back, a weekday would name the wrong day
     expect(plain(new Date(2026, 10, 4, 14, 2).getTime())).toBe("Nov 4, 2:02 PM");
     expect(plain(new Date(2026, 9, 20, 9, 5).getTime())).toBe("Oct 20, 9:05 AM");
+  });
+});
+
+describe("sinceWords", () => {
+  const CT = "America/Chicago";
+  const ET = "America/New_York";
+  const plain = (s: string) => s.replace(/\u202f/g, " ");
+
+  it("says the start 12-hour in the zone it is read in, from one instant", () => {
+    const now = Date.UTC(2026, 11, 7, 21, 0);
+    const began = now - 80 * 60_000;
+    expect(plain(sinceWords(began, now, CT))).toBe("Since 1:40 PM");
+    expect(plain(sinceWords(began, now, ET))).toBe("Since 2:40 PM");
+  });
+
+  it("names the day across midnight in that zone, and not where it is still the same day", () => {
+    const midnightCT = Date.UTC(2026, 11, 8, 6, 0);
+    const began = midnightCT - 10 * 60_000;
+    const now = midnightCT + 10 * 60_000;
+    expect(plain(sinceWords(began, now, CT))).toBe("Since Mon 11:50 PM");
+    // The same instants on the East coast are both past its midnight: today there, no day said.
+    expect(plain(sinceWords(began, now, ET))).toBe("Since 12:50 AM");
   });
 });

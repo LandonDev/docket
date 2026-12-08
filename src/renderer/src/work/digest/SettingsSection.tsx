@@ -26,6 +26,7 @@ import { SettingRow, SettingSection } from "../../surfaces/settings/parts/Settin
 import { useSaved } from "../../surfaces/settings/parts/useSaved";
 import { refusedLine } from "./notice";
 import { hostsHold, loadDigest, openDigestSheet, setDigest, useDigest } from "./store";
+import { clockTime } from "../../lib/duration";
 
 /**
  * Settings → Digest (docs/DESIGN.md "The digest", docs/agents/settings.md "The pages: Work"): when the day's one
@@ -65,7 +66,7 @@ const LEVEL_WIDTH = "w-44";
 const LEVEL_BONE = "h-7 w-44";
 
 /** "7:30 AM": a wall time as the page says it, in 12 hours with no leading zero. */
-export const clock12 = (at: string): string => new Date(`2000-01-01T${at}`).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+export const clock12 = (at: string): string => clockTime(new Date(`2000-01-01T${at}`).getTime());
 
 /** Every quarter hour of the day, and the time held now where it is off that step, in order. */
 export function timeChoices(held: string): { value: string; label: string }[] {

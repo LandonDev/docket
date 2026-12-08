@@ -19,6 +19,7 @@ import type { SessionMeta } from "../lib/tcserver/types";
 import { registry } from "../lib/connection";
 import { sessionStore } from "../lib/tcserver/store";
 import { workComposerChunk } from "../surfaces/chunks";
+import * as commands from "../lib/tcserver/commands";
 import { Composer } from "./Composer";
 
 const META = {
@@ -121,17 +122,30 @@ describe("Compact, then send", () => {
 describe("Compact beside the meter", () => {
   const compactNow = (root: HTMLElement) => root.querySelector<HTMLElement>("[data-compact-now]");
 
-  it("queues /compact mid-turn past 30%, leaving his words in the field, first of the row's right-hand controls", () => {
+  it("queues /compact mid-turn past 30% first in the queue, reads Compact queued at once, leaves his words in the field", async () => {
     vi.spyOn(sessionStore, "metaOf").mockReturnValue({ ...META, status: "running" });
+    const add = vi.spyOn(commands, "queueCompactNext").mockResolvedValue({ kind: "queued", item: { id: "c1", text: "/compact", ts: 1 } } as never);
     const { field, onSubmit } = mount("half a thought", { busy: true, context: { used: 120_000, window: 200_000 } });
     const bar = document.querySelector<HTMLElement>("[data-composer-bar]")!;
     const button = compactNow(bar)!;
     expect(button.dataset.compactNow).toBe("queue");
     expect(button.parentElement!.firstElementChild).toBe(button);
     expect(button.compareDocumentPosition(bar.querySelector("[data-context-meter]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(button);
-    expect(onSubmit.mock.calls[0]).toEqual(["/compact", [], "queue", { command: true }]);
+    await act(async () => fireEvent.click(button));
+    // Ahead of whatever waits, in the one step that queues it: it runs as soon as this turn ends.
+    expect(add).toHaveBeenCalledWith("thread-1");
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(compactNow(bar)!.textContent).toBe("Compact queued");
     expect(field.textContent).toBe("half a thought");
+  });
+
+  it("offers Queue compact again when the host refuses it, an older one that does not know the method too", async () => {
+    vi.spyOn(sessionStore, "metaOf").mockReturnValue({ ...META, status: "running" });
+    vi.spyOn(commands, "queueCompactNext").mockRejectedValue(new Error("unknown method queue.compactNext"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    mount("", { busy: true, context: { used: 120_000, window: 200_000 } });
+    await act(async () => fireEvent.click(compactNow(document.body)!));
+    expect(compactNow(document.body)!.textContent).toBe("Queue compact");
   });
 
   it("is absent at 30% and below, and where the harness cannot compact", () => {
@@ -157,5 +171,20 @@ describe("Compact beside the meter", () => {
     const button = compactNow(bar)!;
     expect(button.dataset.compactNow).toBe("now");
     expect(button.compareDocumentPosition(bar.querySelector("[data-context-meter]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("reads Queue compact mid-turn and Compact queued once the queue holds it; a press takes it out of the queue", () => {
+    vi.spyOn(sessionStore, "metaOf").mockReturnValue({ ...META, status: "running" });
+    mount("", { busy: true, context: { used: 120_000, window: 200_000 } });
+    expect(compactNow(document.body)!.textContent).toBe("Queue compact");
+    cleanup();
+    vi.spyOn(sessionStore, "queueOf").mockReturnValue([{ id: "q1", text: "/compact", ts: 1 }] as never);
+    const remove = vi.spyOn(commands, "queueRemove").mockResolvedValue();
+    const { onSubmit } = mount("", { busy: true, context: { used: 120_000, window: 200_000 } });
+    const button = compactNow(document.body)!;
+    expect(button.textContent).toBe("Compact queued");
+    fireEvent.click(button);
+    expect(remove).toHaveBeenCalledWith("thread-1", "q1");
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

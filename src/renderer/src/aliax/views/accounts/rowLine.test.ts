@@ -165,8 +165,8 @@ describe("resetWords", () => {
     expect(plain(new Date(2026, 10, 12, 9, 0).getTime())).toBe("Resets Nov 12, 9:00 AM");
   });
 
-  it("follows a 24-hour locale", () => {
-    expect(resetWords(new Date(2026, 10, 5, 16, 15).getTime(), now, "en-GB")).toBe("Resets 16:15");
+  it("stays 12-hour on a locale that writes 24-hour", () => {
+    expect(resetWords(new Date(2026, 10, 5, 16, 15).getTime(), now, "en-GB").replace(/[  ]/g, " ").toLowerCase()).toBe("resets 4:15 pm");
   });
 });
 

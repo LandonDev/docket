@@ -215,7 +215,7 @@ const labelOf = (sector: SectorKey, opts: ClashWordsOpts): string => opts.label?
 
 const formats = new Map<string, Intl.DateTimeFormat>()
 const SHAPES = {
-  time: { hour: 'numeric', minute: '2-digit' },
+  time: { hour: 'numeric', minute: '2-digit', hour12: true },
   day: { weekday: 'short' },
   date: { month: 'short', day: 'numeric' },
   dayDate: { weekday: 'short', month: 'short', day: 'numeric' },

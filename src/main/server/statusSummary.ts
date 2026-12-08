@@ -105,7 +105,7 @@ export function summaryRefusal(master: SessionMeta | null, paused: boolean): str
 /** His order as the master reads it: what to post, then the updates it covers, oldest first. */
 export function summaryOrder(id: string, newestFirst: readonly { at: number; line: string }[], zone?: string, more = false): string {
   const clock = (at: number): string => {
-    const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
+    const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }
     try {
       return new Intl.DateTimeFormat('en-US', { ...options, ...(zone ? { timeZone: zone } : {}) }).format(at)
     } catch {
