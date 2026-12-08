@@ -5,6 +5,7 @@ import { pickLabel, sameStanding, type EffectiveRules, type RolePick, type RuleR
 import { WORK_PROVIDERS } from "@server/shared/work/providers";
 import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { Field, FieldRow } from "../../../chrome/DialogField";
+import { HarnessIcon } from "../../../chrome/HarnessIcon";
 import { ModelPicker } from "../../../chrome/ModelPicker";
 import { Tip, TruncateTip } from "../../../components/tip";
 import { ChevronDown, ChevronUp, X } from "../../../chrome/icons";
@@ -410,8 +411,11 @@ function RolePicker({
     return (
       <span role="group" aria-label={label} className={cn("flex min-h-7 min-w-0 items-center gap-1", clear ? "-me-1.5" : null)} data-role-model="named">
         {/* The picker's own words: the name in ink, the effort and the window muted after it. A long id is cut, never the Clear. */}
+        {/* Its provider's mark stays with its name, as on the rows beside it (the picker's recipe: 14px, 6px before the name); none for a row that names no provider. */}
+        {pick.provider ? <HarnessIcon harness={harness} className="me-0.5 size-3.5 shrink-0" /> : null}
         <TruncateTip text={named}>
-          <span className="max-w-56 truncate text-[13px] text-foreground">{named}</span>
+          {/* The mark takes its 20px from the name's cap, so the group is no wider with it and Clear stays where it was. */}
+          <span className={cn("truncate text-[13px] text-foreground", pick.provider ? "max-w-51" : "max-w-56")}>{named}</span>
         </TruncateTip>
         {rest ? <span className="shrink-0 text-[13px] text-muted-foreground">{rest}</span> : null}
         {clear}

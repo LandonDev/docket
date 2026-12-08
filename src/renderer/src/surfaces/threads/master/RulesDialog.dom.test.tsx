@@ -345,6 +345,16 @@ describe("RulesDialog: the master's standing rules", () => {
     expect(row.textContent).toContain("some-far-model");
     expect(row.textContent).toContain("High");
     expect(screen.getByRole("button", { name: "Clear the mac and computer use model" })).toBeTruthy();
+    // It names no provider, so it draws no provider's mark: the master's own would be a wrong one.
+    const named = () => role("computer").querySelector('[data-role-model="named"]')!;
+    expect(named().firstElementChild!.textContent).toBe("some-far-model");
+    cleanup();
+    // One that names its provider keeps that provider's mark before its name, as the rows beside it do.
+    const withProvider = effectiveStanding([{ recipe: { computer: { provider: "codex", model: "some-far-model", reasoning: "high" } } }]);
+    render(<RulesDialog standing={standing({ effective: withProvider }).props} onClose={() => {}} />);
+    expect(named().firstElementChild!.textContent).toBe("");
+    expect(named().firstElementChild!.getAttribute("class")).toContain("size-3.5");
+    expect(named().children[1].textContent).toBe("some-far-model (Codex)");
   });
 
   it("a row that is the master above's own has no Clear, listed on this host or not; each picker is named by its role", () => {
