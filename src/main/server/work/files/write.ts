@@ -103,8 +103,6 @@ export const UNCHECKABLE = (name: string): string => `${name} could not be check
 /** His Undo's way back that landed where its proof does not hold: left there, said, and his Undo kept for it. */
 export const NOT_ITS_FOLDER = (name: string, folder: string): string => `${name} is now in ${folder}, which is not the folder it left, so it was not undone.`
 export const NOT_ITS_THING = (name: string, folder: string): string => `${name} now in ${folder} is not the one the change moved, so it was not undone.`
-/** A way back that can go once the writer can prove it (an identity it cannot read now, or one that landed unproved): his Undo stays for it. */
-export const isUnprovedBack = (text: string): boolean => / could not be checked as the one that moved, so nothing was done\.| so it was not undone\.$/.test(text)
 export const isHeldMoved = (text: string): boolean => / is not as it was when this was held, so nothing was done\.$/.test(text)
 
 /** Throws FileRefused('name') with nameProblem's sentence when `name` is not one path component a place takes. */

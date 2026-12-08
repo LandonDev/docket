@@ -674,7 +674,7 @@ const renamesFolder = (p: Pick<FileAct, 'verb'>, thing: FileAct['things'][number
 const PAST_ACT: Record<FileActVerb, string> = { make: 'Made', rename: 'Renamed', move: 'Moved', copy: 'Copied', trash: 'Deleted' }
 
 /** A refusal's words for a press where nothing changed: they say so, and that a press sends it again. */
-export const notSent = (text: string): string => (/Nothing changed/.test(text) ? text : `${text.trim().replace(/\.?$/, '.')} Nothing changed; press again.`)
+export const notSent = (text: string): string => (/Nothing changed| so it was not undone\./.test(text) ? text : `${text.trim().replace(/\.?$/, '.')} Nothing changed; press again.`)
 
 /** The folder a disk ref lies in. */
 function parentRef(ref: FileRef): FileRef | null {
@@ -1631,6 +1631,9 @@ export function batchOf(acts: readonly { id: string; payload: FileAct; result: {
   return { summary: `${said.charAt(0).toUpperCase()}${said.slice(1)}${places.size === 1 ? ` in ${[...places][0]}` : ''}${moved ? `; each moved thing takes ${MOVED_TAKES}` : ''}${notDone}`, undo }
 }
 
+/** A held thing found otherwise than held, in a refusal's words (write.ts `HELD_MOVED`): it never comes back. */
+const HELD_NOT_AS = (text: string): boolean => / is not as it was when this was held, so nothing was done\./.test(text)
+
 /** A change an Undo of many could not find (another tree's, one that was pressed, one from before): said to him and to a thread alike. */
 const UNDO_NOT_FOUND = 'Some of it could not be found, so it stays as it is.'
 /** A thread's own call for a batch's way back: that Undo is the owner's press alone. */
@@ -1717,6 +1720,10 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
         left.push(`${names(waits)} now ${waits.length === 1 ? 'needs' : 'need'} your press to go back: it waits in the Outbox.`)
       }
       if (got?.held === undefined || got.ran !== undefined) (answer.isError ? left : back).push(text.split('\n')[0]!.split(' Not done: ')[0]!)
+      // A way back refused whole keeps his Undo as a refusal of part of it does (a name taken since, an identity the
+      // writer cannot read now, one that landed unproved): only a thing that is not the one the change moved never
+      // comes back.
+      if (answer.isError && got?.held === undefined && !HELD_NOT_AS(text)) again = true
       // What went back of the folders no identity was read for: said, never as checked.
       if (!answer.isError && got?.held === undefined) {
         const refusedNames = new Set((got?.refused ?? []).map((r) => r.name))

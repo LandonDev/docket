@@ -209,14 +209,17 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
       renameSync(general('Old'), general('Old gone'))
       mkdirSync(general('Old'))
     }
+    let kept: WorkResult
     try {
-      await expect(undoAsSeen(journal()[0]!.id)).rejects.toThrow('A.txt is now in Old, which is not the folder it left, so it was not undone.')
+      kept = await undoAsSeen(journal()[0]!.id)
     } finally {
       writeSeams.beforeRename = undefined
     }
     expect(renames).toBe(1)
-    expect(journal()[0]!.undoneAt).toBeNull()
-    expect(journal()[0]!.undo).toBeTruthy()
+    expect(kept.summary.slice(kept.summary.indexOf(NOT_UNDONE))).toContain('A.txt is now in Old, which is not the folder it left, so it was not undone.')
+    expect(kept.summary).not.toContain('Nothing changed')
+    expect(kept.undoneAt).toBeNull()
+    expect(kept.undo).toBeTruthy()
     expect(readFileSync(general('Old', 'A.txt'), 'utf8')).toBe('A')
     expect(readdirSync(general('Old gone'))).toEqual([])
     expect(existsSync(general('Budgets', 'A.txt'))).toBe(false)
@@ -474,6 +477,29 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(done.summary).not.toContain(NOT_UNDONE)
     expect(readFileSync(general('B.txt'), 'utf8')).toBe('B.txt')
     expect(existsSync(general('Drafts'))).toBe(true)
+  })
+
+  it('a batch where one way back succeeds and another is refused whole for now keeps its Undo for that one, and a second press finishes it (Sol R3-S5)', async () => {
+    const t = toolCtx(ctx)
+    mkdirSync(general('Old'))
+    writeFileSync(general('Old', 'C.txt'), 'C')
+    await call('files_move', { place: GENERAL, paths: ['A.txt'], name: 'A2.txt' }, t)
+    await call('files_move', { place: GENERAL, paths: ['Old/C.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    const id = journal()[0]!.id
+    expect(journal()).toHaveLength(1)
+    // C.txt's old name is taken for now: its whole way back is refused; A2.txt's goes.
+    writeFileSync(general('Old', 'C.txt'), 'theirs')
+    const partly = await undoAsSeen(id)
+    expect(existsSync(general('A.txt')) && !existsSync(general('A2.txt'))).toBe(true)
+    expect(partly.undoneAt).toBeNull()
+    expect(partly.undo).toBeTruthy()
+    expect((partly.undo!.args as { acts: string[] }).acts).toHaveLength(1)
+    expect(partly.summary.slice(partly.summary.indexOf(NOT_UNDONE))).toContain('C.txt')
+    rmSync(general('Old', 'C.txt'))
+    const done = await undoAsSeen(id)
+    expect(done.undoneAt).toBeTruthy()
+    expect(done.summary).not.toContain(NOT_UNDONE)
+    expect(readFileSync(general('Old', 'C.txt'), 'utf8')).toBe('C')
   })
 
   it('nothing goes, one for the disk and one for another reason: it waits for his press, and his press runs it afresh', async () => {
