@@ -347,3 +347,47 @@ describe('eligible', () => {
     expect(eligible('a', { ...input, tiers: ['Fable'], now: NOW + 3_600_000 })).toBe(true)
   })
 })
+
+describe('chooseAccount for antigravity', () => {
+  // This host's Google accounts as G9 lists them, `<slot>@<host>`; another host's never reach this snapshot.
+  function agySnapshot(reports: Record<string, { label: string; usedPercent: number; resetsAt?: number }[]>): AccountsSnapshot {
+    const snap = emptyAccounts()
+    snap.providers.antigravity = {
+      pinned: null,
+      owner: null,
+      profiles: Object.keys(reports).map((name) => ({ name, createdAt: 1, active: false, static: true })),
+      reports: Object.entries(reports).map(([profileName, windows]) => ({ profileName, windows }))
+    }
+    return snap
+  }
+  const base = { model: 'gemini-3-pro', provider: 'antigravity' as const, now: NOW }
+  const snap = agySnapshot({ 'work@box': [full('5h'), fine('Weekly')], 'home@box': [fine('5h'), fine('Weekly')] })
+
+  it('with the switch off, holds a thread on its account though its window is full', () => {
+    expect(chooseAccount({ ...base, hold: true, pin: null, current: 'work@box', snapshot: snap })).toEqual({ route: { account: 'work@box', pin: false }, current: 'work@box' })
+  })
+
+  it('with the switch on, moves a thread off a full account to one with room', () => {
+    expect(chooseAccount({ ...base, pin: null, current: 'work@box', snapshot: snap }).current).toBe('home@box')
+  })
+
+  it('the pin wins, held or not', () => {
+    expect(chooseAccount({ ...base, hold: true, pin: 'work@box', current: 'home@box', snapshot: snap })).toEqual({ route: { account: 'work@box', pin: true }, current: 'work@box' })
+    expect(chooseAccount({ ...base, pin: 'work@box', current: 'home@box', snapshot: snap }).route).toEqual({ account: 'work@box', pin: true })
+  })
+
+  it('names only this host\'s accounts: a pin or an account from another host is no route here', () => {
+    // Both read as vanished, and the thread takes a first pick among this host's accounts.
+    expect(chooseAccount({ ...base, hold: true, pin: 'work@mac', current: 'home@mac', snapshot: snap })).toEqual({
+      route: { account: 'home@box', pin: false },
+      current: 'home@box',
+      vanished: { pin: 'work@mac', sticky: 'home@mac' }
+    })
+  })
+
+  it('a first start takes an account with room; one a limit just stopped (`out`) is left', () => {
+    expect(chooseAccount({ ...base, hold: true, pin: null, current: null, snapshot: snap }).current).toBe('home@box')
+    const roomy = agySnapshot({ 'work@box': [], 'home@box': [] })
+    expect(chooseAccount({ ...base, pin: null, current: null, snapshot: roomy, out: ['work@box'] }).current).toBe('home@box')
+  })
+})

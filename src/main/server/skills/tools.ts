@@ -5,7 +5,9 @@ import { andList, visibleRows, writerWords, type Writer } from '@shared/addons'
 import type { SkillFile, SkillInput, SkillMeta } from '@shared/contract-skills'
 import type { SessionMeta } from '@shared/events'
 import {
-  SKILL_HARNESSES,
+  SKILL_VIEWS,
+  appsNamed,
+  encodeApps,
   harnessWords,
   harnessesFrom,
   runsOn,
@@ -15,8 +17,7 @@ import {
   skillProblem,
   skillRemoveCard,
   skillWriteAsks,
-  type SkillHarness,
-  type SkillHarnesses
+  type SkillViewer,
 } from '@shared/skills'
 import type { ApprovalRequest } from '../drivers/types'
 import { readSkillDir } from '../skillFiles'
@@ -87,7 +88,6 @@ function writerOf(deps: SkillToolDeps, caller: SessionMeta): Writer {
   return { kind: 'thread', sessionId: root.id, environmentId: deps.environmentId, title: (root.title ?? '').slice(0, 200) }
 }
 
-const encodeHarnesses = (h: SkillHarnesses): string => (h === 'all' ? 'all' : JSON.stringify(h))
 const bytesOf = (files: readonly SkillFile[]): StoredFile[] => files.map((f) => ({ path: f.path, bytes: fileBytes(f), executable: f.executable === true }))
 const fileKey = (f: StoredFile): string => `${f.executable ? 1 : 0}:${createHash('sha256').update(f.bytes).digest('hex')}`
 
@@ -117,16 +117,16 @@ export function skillChanges(before: readonly StoredFile[], after: readonly Stor
 /** skill_list: the skills a thread in the caller's workspace sees, every CLI's, disabled ones included. */
 export async function skillList(deps: SkillToolDeps, caller: SessionMeta): Promise<string> {
   const ws = deps.workspaceOf(caller)
-  const own = (SKILL_HARNESSES as readonly string[]).includes(caller.provider) ? (caller.provider as SkillHarness) : null
+  const own = (SKILL_VIEWS as readonly string[]).includes(caller.provider) ? (caller.provider as SkillViewer) : null
   const rows = visibleRows(deps.skills.list(), ws?.id ?? null).map((s) => ({
     name: s.name,
     description: s.description,
-    harnesses: s.harnesses,
+    harnesses: appsNamed(s).length === SKILL_VIEWS.length ? 'all' : appsNamed(s),
     scope: s.workspaceId === null ? 'global' : 'workspace',
     version: s.version,
     enabled: s.enabled,
     writtenBy: writerWords(s.writtenBy),
-    here: own !== null && s.enabled && runsOn(s.harnesses, own)
+    here: own !== null && s.enabled && runsOn(s, own)
   }))
   return JSON.stringify(rows)
 }
@@ -157,16 +157,16 @@ export async function skillWrite(deps: SkillToolDeps, caller: SessionMeta, args:
   const next = bytesOf(files)
   const problem = skillProblem(args.name, next)
   if (problem) return `refused: ${problem}`
-  const harnesses = harnessesFrom(args.harnesses)
+  const apps = harnessesFrom(args.harnesses)
   const existing = deps.skills.byName(scope.workspaceId, args.name)
   // Windows keeps no execute bit: a folder read there keeps each replaced file's.
   if (args.dir !== undefined && existing && process.platform === 'win32') keepExecBits(next, deps.skills.files(existing.id))
   const digest = skillDigest(next)
-  if (existing && existing.digest === digest && encodeHarnesses(existing.harnesses) === encodeHarnesses(harnesses)) return `unchanged: ${args.name} v${existing.version}`
+  if (existing && existing.digest === digest && encodeApps(existing) === encodeApps(apps)) return `unchanged: ${args.name} v${existing.version}`
   const bytes = next.reduce((n, f) => n + f.bytes.length, 0)
   if (existing && skillWriteAsks(existing)) {
     const card = skillChangeCard(
-      { name: args.name, harnesses, fileCount: next.length, bytes, changes: skillChanges(deps.skills.files(existing.id), next) },
+      { name: args.name, ...apps, fileCount: next.length, bytes, changes: skillChanges(deps.skills.files(existing.id), next) },
       existing,
       { workspaceName: scope.workspaceName }
     )
@@ -175,13 +175,13 @@ export async function skillWrite(deps: SkillToolDeps, caller: SessionMeta, args:
   }
   const writer = writerOf(deps, caller)
   const answer = await deps.write(
-    { ...(existing ? { id: existing.id } : { addedBy: writer }), name: args.name, workspaceId: scope.workspaceId, harnesses, files, writtenBy: writer },
+    { ...(existing ? { id: existing.id } : { addedBy: writer }), name: args.name, workspaceId: scope.workspaceId, ...apps, files, writtenBy: writer },
     existing?.updatedAt ?? 0
   )
   if (typeof answer === 'string') return MOVED.test(answer) ? `refused: ${args.name} changed since this thread read it; call skill_write again` : answer
   const settled = await deps.settle()
   const { skill } = answer
-  return `wrote ${skill.name} v${skill.version} (${skill.fileCount} ${skill.fileCount === 1 ? 'file' : 'files'}, ${sizeWords(skill.bytes)}) for ${harnessWords(skill.harnesses)} in ${inWords(scope)}; ${settled ? SEEN : STILL_WRITING}`
+  return `wrote ${skill.name} v${skill.version} (${skill.fileCount} ${skill.fileCount === 1 ? 'file' : 'files'}, ${sizeWords(skill.bytes)}) for ${harnessWords(skill)} in ${inWords(scope)}; ${settled ? SEEN : STILL_WRITING}`
 }
 
 /** skill_remove: a skill by name, in the caller's workspace or every workspace. */

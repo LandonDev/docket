@@ -1047,9 +1047,11 @@ public enum Methods {
 
         public struct Params: Codable, Hashable, Sendable {
             public let sessionId: String
+            public let account: String?
 
-            public init(sessionId: String) {
+            public init(sessionId: String, account: String? = nil) {
                 self.sessionId = sessionId
+                self.account = account
             }
         }
 
@@ -1334,11 +1336,13 @@ public enum Methods {
                 public let claude: String?
                 public let codex: String?
                 public let meta: String?
+                public let antigravity: String?
 
-                public init(claude: String? = nil, codex: String? = nil, meta: String? = nil) {
+                public init(claude: String? = nil, codex: String? = nil, meta: String? = nil, antigravity: String? = nil) {
                     self.claude = claude
                     self.codex = codex
                     self.meta = meta
+                    self.antigravity = antigravity
                 }
             }
 
@@ -1362,11 +1366,13 @@ public enum Methods {
                 public let claude: String?
                 public let codex: String?
                 public let meta: String?
+                public let antigravity: String?
 
-                public init(claude: String? = nil, codex: String? = nil, meta: String? = nil) {
+                public init(claude: String? = nil, codex: String? = nil, meta: String? = nil, antigravity: String? = nil) {
                     self.claude = claude
                     self.codex = codex
                     self.meta = meta
+                    self.antigravity = antigravity
                 }
             }
 

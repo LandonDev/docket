@@ -25,6 +25,7 @@ import {
   PROVIDER_OF,
   SERVICE_OF,
   emptyAccounts,
+  isHeldProvider,
   pickedProviderOf,
   isRoutedProvider,
   routedProviderOf,
@@ -83,6 +84,10 @@ export interface AccountsDeps {
   agyProfiles: () => ProfileView[]
   /** Charge an Antigravity row's window: its quota lives on the row, not in the usage cache `observeLimit` charges. */
   agyCharge: (name: string, limit: Limit) => void
+  /** The host's "Switch Google accounts when Antigravity runs out" setting; off holds every Antigravity thread on its account. */
+  agySwitch?: () => boolean
+  /** This host's Antigravity rows agy refused (signed out): never a pick. */
+  agyOut?: () => readonly string[]
 }
 
 /** The accounts a failover moved between. */
@@ -429,20 +434,23 @@ export class AccountsService {
   routeFor(meta: SessionMeta, pin: ResolvedPin | null, opts?: RouteOptions): { route: AccountRoute | null; current: string | null } {
     // A Meta row under either harness spends from the meta keys (shared/accounts.ts routedProviderOf).
     const routed = routedProviderOf(meta.provider, meta.model)
-    // A muse thread is picked by its windows alone: no gateway load marks, no headroom.
+    // A muse or Antigravity thread is picked by its windows alone: no gateway load marks, no headroom.
     const picked = pickedProviderOf(meta.provider, meta.model)
+    // A Google account moves only by his pick, or by the switch he turned on; and then only off an account without room.
+    const held = isHeldProvider(picked)
     return chooseAccount({
       pin: pin?.name ?? null,
       current: meta.account ?? null,
       stored: meta.account ?? null,
-      fresh: opts?.fresh ?? false,
+      fresh: held ? false : (opts?.fresh ?? false),
+      hold: held && !(this.deps.agySwitch?.() ?? false),
       // The row's last change is the thread's last answer or status: the prompt-cache clock.
       lastActiveAt: meta.updatedAt,
       model: meta.model ?? null,
       provider: meta.provider,
       snapshot: this.snap,
       load: picked ? (opts?.load ?? this.deps.load(picked)) : {},
-      out: routed ? this.outFor(routed) : [],
+      out: [...(routed || held ? this.outFor(picked!) : []), ...(opts?.avoid ?? [])],
       headroom: routed ? this.headroomFor(routed, meta.model ?? null) : undefined,
       now: this.deps.now()
     })
@@ -510,6 +518,7 @@ export class AccountsService {
     for (const [name] of this.out.get(provider) ?? []) if (this.isOut(provider, name)) names.add(name)
     for (const r of this.snap.providers[provider].reports) if (r.expired) names.add(r.profileName)
     for (const name of this.deps.held?.(provider) ?? []) names.add(name)
+    if (provider === 'antigravity') for (const name of this.deps.agyOut?.() ?? []) names.add(name)
     return [...names]
   }
 

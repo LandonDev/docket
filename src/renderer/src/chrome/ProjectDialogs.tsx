@@ -36,7 +36,7 @@ import { AccountPinFields, projectInheritLabel } from "./AccountPinFields";
 import { registry } from "../lib/connection";
 import { managedElsewhere, useLinkMay } from "../lib/linkMay";
 import { refusalWords } from "../lib/settingsHome";
-import { ROUTED_PROVIDERS, emptyAccounts, type AccountPins } from "@server/shared/accounts";
+import { PIN_PROVIDERS, emptyAccounts, type AccountPins } from "@server/shared/accounts";
 import type { BuildConfig } from "@server/shared/build";
 import { TURN_PASS_OFF, passEnabled, type TurnPass } from "@server/shared/turnpass";
 import { prettyCwd } from "../lib/paths";
@@ -66,7 +66,7 @@ const samePass = (a: TurnPass | null, b: TurnPass | null) =>
   a === b || (!!a && !!b && a.verify === b.verify && a.build === b.build && a.commit === b.commit);
 
 const samePins = (a: AccountPins, b: AccountPins) =>
-  ROUTED_PROVIDERS.every((p) => (a[p] ?? "") === (b[p] ?? ""));
+  PIN_PROVIDERS.every((p) => (a[p] ?? "") === (b[p] ?? ""));
 
 const sameReview = (a: ReviewSettings | null, b: ReviewSettings | null) =>
   a === b || (!!a && !!b && JSON.stringify(a) === JSON.stringify(b));

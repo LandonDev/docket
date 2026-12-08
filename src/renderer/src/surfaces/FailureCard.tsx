@@ -1,4 +1,4 @@
-import { workErrorWords } from "../lib/workErrorWords";
+import { errorLine } from "../lib/errorLine";
 import { Fragment, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import type { Failure } from "@server/shared/events";
 import { SERVICE_OF, isPickedProvider } from "@server/shared/accounts";
@@ -9,7 +9,7 @@ import { useHostHeld } from "../lib/connection/degraded";
 import { HeldTip } from "../components/heldTip";
 import { useLinkMay } from "../lib/linkMayCore";
 import { defineChunk } from "../lib/lazyChunk";
-import { scopeOf } from "../lib/accountScope";
+import { scopeOf, shortName } from "../lib/accountScope";
 import {
   failureActions,
   failureNote,
@@ -75,6 +75,8 @@ export function FailureCardView({
         return "Retrying…";
       case "route":
         return "Routing…";
+      case "pick-account":
+        return "Switching…";
       case "sign-in":
         return "Signing in…";
       case "compact-retry":
@@ -199,6 +201,21 @@ export function FailureCard({
 
   const settle = (outcome: string | null) => setState({ pending: null, outcome });
 
+  // His pick of another Google account (docs/agents/antigravity.md "Holding and switching"): it holds from the next start, which the continue is.
+  const pickGoogle = antigravity && scope && !scope.inherited
+    ? (name: string) => {
+        setPicking(false);
+        setState({ pending: "pick-account", outcome: null });
+        void rerouteSession(sessionId, name)
+          .then(() => {
+            const profile = accounts?.profiles.find((p) => p.name === name);
+            setState({ pending: "retry", outcome: `Now on ${profile ? shortName(profile) : name}` });
+            return continueSession(sessionId).catch((err: unknown) => settle(errorLine(err)));
+          })
+          .catch((err: unknown) => settle(errorLine(err)));
+      }
+    : undefined;
+
   const onAction = (id: FailureActionId) => {
     switch (id) {
       case "retry":
@@ -301,21 +318,11 @@ export function FailureCard({
               accounts={accounts}
               scope={scope}
               now={now}
+              onPick={pickGoogle}
             />
           ) : null
         }
       />
     </>
   );
-}
-
-/**
- * A press that failed, in words: a refusal the host words for a thread (a
- * paused one) by its own sentence, a known one as `workErrorWords` says it,
- * else one fixed line. Never the thrown text with its ids and sockets.
- */
-export function errorLine(err: unknown): string {
-  const text = (err instanceof Error ? err.message : String(err ?? "")).replace(/\s+/g, " ").trim();
-  if (/\bis manually paused\b/i.test(text)) return "This thread is paused. Resume it, then try again.";
-  return workErrorWords(text) || "That did not go through. Try again.";
 }

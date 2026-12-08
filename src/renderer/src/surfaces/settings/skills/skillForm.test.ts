@@ -38,23 +38,26 @@ describe("skillForm", () => {
   });
 
   it("turns the CLIs choice to and from all, never unticking the last", () => {
-    expect(choiceOf("all")).toEqual({ claude: true, codex: true, muse: true });
-    expect(harnessesOf({ claude: true, codex: true, muse: true })).toBe("all");
-    expect(harnessesOf(choiceOf(["codex"]))).toEqual(["codex"]);
-    expect(harnessesOf({ claude: true, codex: false, muse: true })).toEqual(["claude", "muse"]);
-    expect(canUntick(choiceOf(["codex"]), "codex")).toBe(false);
-    expect(canUntick(choiceOf(["codex", "muse"]), "codex")).toBe(true);
-    expect(canUntick(choiceOf(["codex"]), "claude")).toBe(true);
+    expect(choiceOf({ harnesses: "all" })).toEqual({ claude: true, codex: true, muse: true, antigravity: true });
+    expect(harnessesOf({ claude: true, codex: true, muse: true, antigravity: true })).toEqual({ harnesses: "all" });
+    expect(harnessesOf({ claude: true, codex: true, muse: true, antigravity: false })).toEqual({ harnesses: ["claude", "codex", "muse"], antigravity: false });
+    expect(harnessesOf(choiceOf({ harnesses: ["codex"] }))).toEqual({ harnesses: ["codex"], antigravity: false });
+    expect(harnessesOf(choiceOf({ harnesses: ["codex"], antigravity: true }))).toEqual({ harnesses: ["codex"], antigravity: true });
+    expect(canUntick(choiceOf({ harnesses: ["codex"] }), "codex")).toBe(false);
+    expect(canUntick(choiceOf({ harnesses: ["codex"], antigravity: true }), "codex")).toBe(false);
+    expect(canUntick(choiceOf({ harnesses: ["codex"], antigravity: true }), "antigravity")).toBe(true);
+    expect(canUntick(choiceOf({ harnesses: ["codex", "muse"] }), "codex")).toBe(true);
+    expect(canUntick(choiceOf({ harnesses: ["codex"] }), "claude")).toBe(true);
   });
 
   it("tells a changed field or file from one opened and left alone", () => {
-    const initial: SkillDraft = { name: "polish", workspaceId: null, choice: choiceOf("all"), drafts: {} };
+    const initial: SkillDraft = { name: "polish", workspaceId: null, choice: choiceOf({ harnesses: "all" }), drafts: {} };
     expect(isDirty(initial, initial, FILES)).toBe(false);
     expect(isDirty(initial, { ...initial, drafts: { "SKILL.md": FILES[1]!.text! } }, FILES)).toBe(false);
     expect(isDirty(initial, { ...initial, drafts: { "SKILL.md": "edited" } }, FILES)).toBe(true);
     expect(isDirty(initial, { ...initial, workspaceId: "ws_1" }, FILES)).toBe(true);
-    expect(isDirty(initial, { ...initial, choice: choiceOf(["claude"]) }, FILES)).toBe(true);
-    const fresh: SkillDraft = { name: "", workspaceId: null, choice: choiceOf("all"), drafts: {} };
+    expect(isDirty(initial, { ...initial, choice: choiceOf({ harnesses: ["claude"] }) }, FILES)).toBe(true);
+    const fresh: SkillDraft = { name: "", workspaceId: null, choice: choiceOf({ harnesses: "all" }), drafts: {} };
     expect(isDirty(fresh, { ...fresh, name: "x" }, [])).toBe(true);
     expect(isDirty(fresh, fresh, [])).toBe(false);
   });

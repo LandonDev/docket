@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { SKILL_HARNESSES, SKILL_MD, SKILL_NAME_RE, sizeWords, skillProblem } from "@shared/skills";
+import { SKILL_HARNESSES, SKILL_MD, SKILL_VIEWS, SKILL_NAME_RE, sizeWords, skillProblem } from "@shared/skills";
 import type { Skill, SkillMeta } from "@shared/contract-skills";
 import { DialogFooter, ErrorLine, confirmAction } from "../../../chrome/ConfirmDialog";
 import { CheckRow, Field, FieldRow } from "../../../chrome/DialogField";
@@ -11,6 +11,7 @@ import { Dialog } from "../../../components/ui/dialog";
 import { Input } from "../../../components/ui/input";
 import type { Link } from "../../../lib/connection";
 import { useHostRead } from "../../../lib/connection/hostRead";
+import { harnessOffered } from "../../../lib/models";
 import { refusalWords } from "../../../lib/settingsHome";
 import { editorChunk } from "../../chunks";
 import { ReadFailure } from "../parts/ReadFailure";
@@ -51,7 +52,7 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export function SkillDialog({ link, skill, workspaces, home, onClose, onSaved }: Props) {
   const read = useHostRead<{ skill: Skill }>(skill ? link : null, () => link.request<{ skill: Skill }>("skills.get", { id: skill!.id }), skill?.id ?? "");
   const loaded = read.value?.skill ?? null;
-  const initial = useRef<SkillDraft>({ name: skill?.name ?? "", workspaceId: skill?.workspaceId ?? null, choice: choiceOf(skill?.harnesses ?? "all"), drafts: {} });
+  const initial = useRef<SkillDraft>({ name: skill?.name ?? "", workspaceId: skill?.workspaceId ?? null, choice: choiceOf(skill ?? { harnesses: "all" }), drafts: {} });
   const [name, setName] = useState(initial.current.name);
   const [workspaceId, setWorkspaceId] = useState(initial.current.workspaceId);
   const [choice, setChoice] = useState<CliChoice>(initial.current.choice);
@@ -77,6 +78,8 @@ export function SkillDialog({ link, skill, workspaces, home, onClose, onSaved }:
 
   const title = skill ? `Edit ${skill.name}` : "New skill";
   const files = skill ? (loaded ? orderFiles(loaded.files) : null) : newSkillFiles(name.trim(), drafts);
+  // agy's line where agy is offered on this computer, or the skill names it already; hidden, its tick rides along unchanged.
+  const apps = harnessOffered("antigravity", link.environmentId) || skill?.antigravity ? SKILL_VIEWS : SKILL_HARNESSES;
   const dirty = isDirty(initial.current, { name, workspaceId, choice, drafts }, loaded?.files ?? []);
   const askClose = () => {
     if (pending || asking.current) return;
@@ -110,7 +113,7 @@ export function SkillDialog({ link, skill, workspaces, home, onClose, onSaved }:
     setPending(true);
     link
       .request<{ skill: SkillMeta }>("skills.set", {
-        skill: { ...(skill ? { id: skill.id } : {}), name: skillName, workspaceId, harnesses: harnessesOf(choice), enabled: skill?.enabled ?? true, files: out },
+        skill: { ...(skill ? { id: skill.id } : {}), name: skillName, workspaceId, ...harnessesOf(choice), enabled: skill?.enabled ?? true, files: out },
         // The list row's stamp, whose fields the form started from: a skill that moved since is refused, never written over.
         expectUpdatedAt: skill?.updatedAt ?? 0,
       })
@@ -160,9 +163,9 @@ export function SkillDialog({ link, skill, workspaces, home, onClose, onSaved }:
                 <ChoiceSelect label="Where" size="sm" value={workspaceId ?? ""} onChange={(v) => setWorkspaceId(v || null)} options={where} />
               </FieldRow>
               <FieldRow label="Agent apps">
-                {/* One app a line, so the three never crowd the dialog's edge at any width. */}
+                {/* One app a line, so they never crowd the dialog's edge at any width. */}
                 <div role="group" className="flex flex-col items-start gap-2">
-                  {SKILL_HARNESSES.map((h) => (
+                  {apps.map((h) => (
                     <CheckRow
                       key={h}
                       label={CLI_LABELS[h]}

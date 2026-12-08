@@ -4,10 +4,13 @@ import {
   SKILL_MAX_FILE_BYTES,
   SKILL_MAX_FILES,
   SKILL_NAME_RE,
+  decodeApps,
+  encodeApps,
   generationDirName,
   harnessesFrom,
   harnessWords,
   isNativeBinary,
+  runsOn,
   skillChangeCard,
   skillDigest,
   skillFrontmatter,
@@ -147,7 +150,7 @@ describe('the cards', () => {
     const card = skillChangeCard({ name: 'tidy', harnesses: 'all', fileCount: 4, bytes: 12 * 1024, changes: 'SKILL.md changed' }, person, { workspaceName: null })
     expect(card).toEqual({
       title: 'Change the skill tidy',
-      input: { where: 'Every workspace', harnesses: 'Claude, Codex and Muse', files: '4 files, 12 KB', changes: 'SKILL.md changed', writtenBy: 'You' }
+      input: { where: 'Every workspace', harnesses: 'Claude, Codex, Muse and Antigravity', files: '4 files, 12 KB', changes: 'SKILL.md changed', writtenBy: 'You' }
     })
     // The card lists its rows in this order: what changed sits right after the files.
     expect(Object.keys(card.input)).toEqual(['where', 'harnesses', 'files', 'changes', 'writtenBy'])
@@ -167,13 +170,30 @@ describe('the cards', () => {
     expect(skillWriteAsks(null)).toBe(false)
     expect(skillWriteAsks({ writtenBy: { kind: 'thread', sessionId: 's', environmentId: 'e', title: 't' } })).toBe(false)
     expect(skillWriteAsks(person)).toBe(true)
-    expect(harnessWords(['codex'])).toBe('Codex')
+    expect(harnessWords({ harnesses: ['codex'] })).toBe('Codex')
+    expect(harnessWords({ harnesses: ['codex'], antigravity: true })).toBe('Codex and Antigravity')
+    expect(harnessWords({ harnesses: 'all' })).toBe('Claude, Codex, Muse and Antigravity')
   })
 
   it('reads skill_write\'s harnesses argument', () => {
-    expect(harnessesFrom(undefined)).toBe('all')
-    expect(harnessesFrom(['all'])).toBe('all')
-    expect(harnessesFrom(['muse', 'claude'])).toEqual(['claude', 'muse'])
-    expect(harnessesFrom(['codex', 'claude', 'muse'])).toBe('all')
+    expect(harnessesFrom(undefined)).toEqual({ harnesses: 'all' })
+    expect(harnessesFrom(['all'])).toEqual({ harnesses: 'all' })
+    expect(harnessesFrom(['muse', 'claude'])).toEqual({ harnesses: ['claude', 'muse'], antigravity: false })
+    // The three Code apps without agy stay a list; with it they are every app.
+    expect(harnessesFrom(['codex', 'claude', 'muse'])).toEqual({ harnesses: ['claude', 'codex', 'muse'], antigravity: false })
+    expect(harnessesFrom(['codex', 'claude', 'muse', 'antigravity'])).toEqual({ harnesses: 'all' })
+    expect(harnessesFrom(['codex', 'antigravity'])).toEqual({ harnesses: ['codex'], antigravity: true })
+    // agy alone names no Code app, which a row cannot hold: it reads as every app.
+    expect(harnessesFrom(['antigravity'])).toEqual({ harnesses: 'all' })
+  })
+
+  it('keeps agy in the harnesses column, where older hosts read it', () => {
+    expect(encodeApps({ harnesses: ['codex'], antigravity: true })).toBe('["codex","antigravity"]')
+    expect(decodeApps('["codex","antigravity"]')).toEqual({ harnesses: ['codex'], antigravity: true })
+    expect(decodeApps('["codex"]')).toEqual({ harnesses: ['codex'], antigravity: false })
+    expect(decodeApps('all')).toEqual({ harnesses: 'all' })
+    expect(runsOn({ harnesses: ['codex'], antigravity: true }, 'antigravity')).toBe(true)
+    expect(runsOn({ harnesses: ['codex'] }, 'antigravity')).toBe(false)
+    expect(runsOn({ harnesses: 'all' }, 'antigravity')).toBe(true)
   })
 })

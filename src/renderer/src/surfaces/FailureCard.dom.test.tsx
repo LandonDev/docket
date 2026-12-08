@@ -2,29 +2,45 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent } from "@testing-library/react";
 import type { Failure, FailureKind } from "@server/shared/events";
+import type { ProviderAccounts } from "@server/shared/accounts";
 import { mountProbe } from "../test/renderProbe";
 import { failureActions, failureNote, SIGN_IN_ELSEWHERE_NOTE } from "../lib/failureActions";
 import { OPEN_MODEL_PICKER, type ModelPickerRequest } from "../lib/modelPickerSignal";
 
 const continueSession = vi.fn<(id: string, run?: Record<string, string>) => Promise<void>>();
-const rerouteSession = vi.fn<(id: string) => Promise<{ account: string | null; moved: boolean }>>();
+const rerouteSession = vi.fn<(id: string, account?: string) => Promise<{ account: string | null; moved: boolean }>>();
 const tune = vi.fn<(id: string, patch: Record<string, unknown>) => Promise<void>>();
 vi.mock("../lib/tcserver/commands", () => ({
   tune: (id: string, patch: Record<string, unknown>) => tune(id, patch),
   continueSession: (id: string, run?: Record<string, string>) => (run ? continueSession(id, run) : continueSession(id)),
-  rerouteSession: (id: string) => rerouteSession(id),
+  rerouteSession: (id: string, account?: string) => (account ? rerouteSession(id, account) : rerouteSession(id)),
   reasoningOf: (s: { modelSettings: Record<string, string> }) => s.modelSettings.effort,
 }));
 
 // The thread the card belongs to: null (a claude thread by default) unless a test names one.
-let threadMeta: { provider: string; model: string; environmentId?: string; context1m?: boolean; failure?: Failure } | null = null;
+let threadMeta: { provider: string; model: string; environmentId?: string; context1m?: boolean; account?: string; failure?: Failure } | null = null;
 vi.mock("../lib/tcserver/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/tcserver/store")>()),
   useSessionMeta: () => threadMeta,
 }));
 
+// This host's Google accounts, laid over the store's snapshot when a test names them.
+let google: ProviderAccounts | null = null;
+vi.mock("../stores/accounts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../stores/accounts")>();
+  return {
+    ...real,
+    useAccounts: (environmentId: string) => {
+      const state = real.useAccounts(environmentId);
+      return google ? { ...state, snapshot: { ...state.snapshot, providers: { ...state.snapshot.providers, antigravity: google } } } : state;
+    },
+  };
+});
+
 import { shell } from "../stores/shell";
-import { FailureCard, FailureCardView, canSignInHere, errorLine } from "./FailureCard";
+import { accountsChunk } from "./chunks";
+import { errorLine } from "../lib/errorLine";
+import { FailureCard, FailureCardView, canSignInHere } from "./FailureCard";
 
 const failure = (kind: FailureKind, over: Partial<Failure> = {}): Failure => ({
   kind,
@@ -133,6 +149,7 @@ describe("FailureCard wired", () => {
   afterEach(() => {
     delete (window as { aliax?: unknown }).aliax;
     threadMeta = null;
+    google = null;
     vi.restoreAllMocks();
   });
 
@@ -222,6 +239,35 @@ describe("FailureCard wired", () => {
     expect(rerouteSession).toHaveBeenCalledWith("s1");
     expect(continueSession).toHaveBeenCalledWith("s1");
     expect(probe.container.textContent).toContain("Now on b@example.com");
+    probe.unmount();
+  });
+
+  it("an Antigravity quota stop: his pick of another Google account moves the thread there, then continues it", async () => {
+    await accountsChunk.load();
+    google = {
+      pinned: null,
+      owner: "temp-code",
+      reports: [],
+      profiles: [
+        { name: "work@env_box", email: "work@school.edu" },
+        { name: "home@env_box", email: "me@gmail.com" },
+      ],
+    } as unknown as ProviderAccounts;
+    threadMeta = { provider: "antigravity", model: "gemini-3-pro", account: "work@env_box" };
+    rerouteSession.mockResolvedValue({ account: "home@env_box", moved: true });
+    const probe = mountProbe(<FailureCard sessionId="s1" failure={failure("quota", { account: "work@env_box", roomElsewhere: true })} />);
+    expect(buttons(probe.container)).toEqual(["Pick another account", "Continue on another model", "Retry"]);
+    await act(async () => {
+      fireEvent.click(probe.container.querySelector("button[data-failure-action=pick-account]")!);
+      await vi.waitFor(() => expect(document.querySelector("[role=option]")).not.toBeNull());
+    });
+    const home = [...document.querySelectorAll<HTMLElement>("[role=option]")].find((o) => o.textContent?.includes("me@gmail.com"))!;
+    await act(async () => {
+      fireEvent.click(home);
+    });
+    expect(rerouteSession).toHaveBeenCalledWith("s1", "home@env_box");
+    expect(continueSession).toHaveBeenCalledWith("s1");
+    expect(probe.container.textContent).toContain("Now on me");
     probe.unmount();
   });
 

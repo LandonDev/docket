@@ -3,6 +3,7 @@
 import type { Failure } from "@server/shared/events";
 import { limitLinesOf, type LimitLine, type LimitPress } from "@server/shared/limitStrip";
 import type { UsageMeter } from "@server/shared/usageMeter";
+import { Button } from "../components/ui/button";
 import { resetClock } from "../lib/resetClock";
 import { LimitLineView, unbroken, type OfferedPress } from "./LimitStrip";
 import { MeterRowView, StripHead } from "./UsageMeter";
@@ -15,9 +16,9 @@ const TODAY = NOW + 70 * MIN;
 const THURSDAY = NOW + 4 * 24 * HOUR + 70 * MIN;
 
 type Limit = NonNullable<Failure["limit"]>;
-const stop = (id: string, limit: Partial<Limit>, state: "owed" | "spent" = "spent") => ({
+const stop = (id: string, limit: Partial<Limit>, state: "owed" | "spent" = "spent", provider: "claude" | "antigravity" = "claude") => ({
   id,
-  provider: "claude" as const,
+  provider,
   canContinue: true,
   failure: {
     kind: "rate_limited" as const,
@@ -103,10 +104,36 @@ export const NoRowOfItsOwn = () => <Foot stops={three({ resetsAt: null, window: 
 export const Pressing = () => <Foot stops={[stop("a", { room: true }), stop("b", { fallback: true }), stop("c", { fallback: true })]} busy="resume" width={260} />;
 export const HostAway = () => <Foot stops={[stop("a", { room: true }), stop("b", { fallback: true }), stop("c", { fallback: true })]} held="The box is offline" width={260} />;
 
+/**
+ * An Antigravity account out, its threads going on there at the reset by themselves; another Google account on this
+ * computer has room, so Switch account is his to press (docs/agents/antigravity.md "Holding and switching").
+ */
+export const GoogleOut = () => {
+  const stops = ["a", "b"].map((id) => stop(id, { window: "5h" }, "owed", "antigravity"));
+  return (
+    <div className="flex flex-col bg-sidebar px-2 py-2" style={{ width: 200 }}>
+      <MeterRowView provider="antigravity" meter={spent} now={NOW} said={[TODAY]} />
+      {linesOf(stops).map((line) => (
+        <LimitLineView
+          key={line.key}
+          line={line}
+          presses={[]}
+          onPress={() => {}}
+          pick={
+            <Button variant="secondary" size="xs">
+              Switch account
+            </Button>
+          }
+        />
+      ))}
+    </div>
+  );
+};
+
 /** Every state in one look. */
 export const All = () => (
   <div className="flex flex-wrap items-start gap-4 p-4">
-    {[OutWithOpus, Back, Split, ResumesThen, AboutOneThread, NoTime, TwoLimits, NoRowOfItsOwn, OutWithOpusWide, BackWide, Pressing, HostAway].map((State, i) => (
+    {[OutWithOpus, Back, Split, ResumesThen, AboutOneThread, NoTime, TwoLimits, NoRowOfItsOwn, OutWithOpusWide, BackWide, Pressing, HostAway, GoogleOut].map((State, i) => (
       <State key={i} />
     ))}
   </div>

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Skill } from "@shared/contract-skills";
+import type { Skill, SkillMeta } from "@shared/contract-skills";
 import { fakeStoreHost, type FakeStoreHost } from "../storeHost.testkit";
 
 const h = vi.hoisted(() => ({ cut: new Set<string>() }));
@@ -126,6 +126,14 @@ describe("Settings → Skills", () => {
     host.state.refuse.delete("skills.list");
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Retry" })));
     expect(rowOf("tidy")).toBeTruthy();
+  });
+
+  it("names Antigravity on a row where agy runs, or where the skill names it", async () => {
+    const { skillFacts } = await import("./SkillRow");
+    const every = { harnesses: "all", version: 1 } as SkillMeta;
+    expect(skillFacts(every, null)[0]).toBe("Claude Code, Codex and Muse Code");
+    expect(skillFacts(every, null, true)[0]).toBe("Claude Code, Codex, Muse Code and Antigravity");
+    expect(skillFacts({ ...every, harnesses: ["codex"], antigravity: true }, null)[0]).toBe("Codex and Antigravity");
   });
 
   it("says No skills for an empty host", async () => {

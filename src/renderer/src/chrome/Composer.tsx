@@ -74,6 +74,7 @@ import { ModelPicker } from './ModelPicker'
 import { consumeQuoteRequest, type QuoteRequest } from '../lib/quoteDraft'
 import { loadMidTurnDefault, subscribeMidTurnDefault } from '../lib/settings'
 import { AddMenu, COMPOSER_SURFACE, ComposerBar, SendButton, useDraftRow } from './ComposerBar'
+import { GoogleAccountControl } from './GoogleAccountControl'
 import { openBesidePicker } from '../lib/besidePort'
 import { Button } from '../components/ui/button'
 import { Collapsible, CollapsibleContent } from '../components/ui/collapsible'
@@ -1296,6 +1297,7 @@ export function Composer({
                     settings={{ values: modelSettings, onChange: changeModelSettings }}
                   />
                 }
+                account={sessionId && harness === 'antigravity' ? <GoogleAccountControl sessionId={sessionId} /> : undefined}
                 context={meter}
                 compact={compactNow}
               />

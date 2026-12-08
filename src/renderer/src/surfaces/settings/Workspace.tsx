@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PROVIDER_NAME } from "@server/shared/usageMeter";
 import { wordCount } from "@server/shared/preamble";
 import { lookSizesOf, lookThemesOf, type DesignSystem } from "@server/shared/designSystem";
-import { ROUTED_PROVIDERS, type AccountPins } from "@server/shared/accounts";
+import { PIN_PROVIDERS, type PinProvider, type AccountPins } from "@server/shared/accounts";
 import { BuildEditor, takeRequestedBuildFocus } from "../../chrome/rail/buildSettings";
 import { TurnPassEditor, useTurnPassRead } from "../../chrome/TurnPassFields";
 import { ProjectSettingsDialog } from "../../chrome/ProjectDialogs";
@@ -208,7 +208,7 @@ function AccountsSection({ workspace }: { workspace: WorkspaceMeta }) {
       </SettingSection>
     );
   }
-  const rows = ROUTED_PROVIDERS.filter((provider) => pinRowShown(provider, snapshot.providers[provider].profiles, pins[provider] ?? ""));
+  const rows = PIN_PROVIDERS.filter((provider) => pinRowShown(provider, snapshot.providers[provider].profiles, pins[provider] ?? ""));
   if (rows.length === 0) return null;
   return (
     <SettingSection of="ws.accounts">
@@ -219,9 +219,9 @@ function AccountsSection({ workspace }: { workspace: WorkspaceMeta }) {
   );
 }
 
-type Profile = ReturnType<typeof useAccounts>["snapshot"]["providers"][(typeof ROUTED_PROVIDERS)[number]]["profiles"][number];
+type Profile = ReturnType<typeof useAccounts>["snapshot"]["providers"][PinProvider]["profiles"][number];
 
-function AccountRow({ workspace, provider, profiles, may }: { workspace: WorkspaceMeta; provider: (typeof ROUTED_PROVIDERS)[number]; profiles: Profile[]; may: boolean }) {
+function AccountRow({ workspace, provider, profiles, may }: { workspace: WorkspaceMeta; provider: PinProvider; profiles: Profile[]; may: boolean }) {
   const saved = useSaved();
   const [picked, setPicked] = useState<string | null>(null);
   const pins = workspace.accountPins ?? {};
@@ -345,7 +345,7 @@ const projectWords = (project: ProjectMeta): string => project.name;
 
 /** The accounts a project's threads spend from (its pins over the workspace's), one span per agent app; nothing when none is pinned. */
 function pinsLine(pins: AccountPins, snapshot: ReturnType<typeof useAccounts>["snapshot"]): ReactNode {
-  const pinned = ROUTED_PROVIDERS.filter((provider) => pins[provider]);
+  const pinned = PIN_PROVIDERS.filter((provider) => pins[provider]);
   if (pinned.length === 0) return undefined;
   return (
     <span className="flex flex-wrap items-center gap-2">

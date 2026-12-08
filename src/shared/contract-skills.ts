@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { WriterSchema } from './addons'
-import { SKILL_HARNESSES, SKILL_MAX_FILES, SKILL_NAME_RE } from './skills'
+import { SKILL_HARNESSES, SKILL_MAX_FILES, SKILL_NAME_RE, SKILL_VIEWS } from './skills'
 import { ToolScopeSchema, type StoreHome } from './contract-addons'
 
 export { SKILL_HARNESSES }
@@ -38,6 +38,8 @@ export const SkillMetaSchema = z.object({
   /** SKILL.md's frontmatter `description` */
   description: z.string(),
   harnesses: SkillHarnessesSchema,
+  /** With a list of `harnesses`: agy gets it too (`runsOn`). Absent on an older host's rows. */
+  antigravity: z.boolean().optional(),
   enabled: z.boolean(),
   /** 1 on create, +1 on every write that changes the digest, harnesses or enabled */
   version: z.number().int(),
@@ -62,6 +64,8 @@ export const SkillInputSchema = z.object({
   workspaceId: z.string().nullable(),
   /** default 'all' */
   harnesses: SkillHarnessesSchema.optional(),
+  /** with a list of `harnesses`, agy too; absent keeps the row's */
+  antigravity: z.boolean().optional(),
   /** default true */
   enabled: z.boolean().optional(),
   files: z.array(SkillFileSchema).min(1).max(SKILL_MAX_FILES),
@@ -95,7 +99,7 @@ export interface SkillsList {
 export const SkillWriteArgsSchema = z.object({
   name: z.string(),
   /** ["all"] or any of the CLIs; `harnessesFrom` turns it into the row's value */
-  harnesses: z.array(z.enum(['all', ...SKILL_HARNESSES])).min(1).max(4).optional(),
+  harnesses: z.array(z.enum(['all', ...SKILL_VIEWS])).min(1).max(5).optional(),
   scope: ToolScopeSchema.optional(),
   files: z.array(z.object({ path: z.string().max(1_024), text: z.string(), executable: z.boolean().optional() })).max(SKILL_MAX_FILES).optional(),
   dir: z.string().optional()

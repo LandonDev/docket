@@ -40,8 +40,9 @@ const TABLE_FROM: Record<number, { row: string; bars: string }> = {
  * Every saved account of one provider, in Aliax's own row order, each said
  * as the Accounts page says it: the page's state line and plan facts under
  * the name (RowFacts) and its usage columns (UsageBars), read-only. A
- * thread is always auto, and adding, editing, pinning or removing accounts
- * stays on the page.
+ * thread is auto, and adding, editing, pinning or removing accounts stays
+ * on the page; an Antigravity thread under no pin is his to move, and with
+ * `onPick` a row picks its Google account (docs/agents/antigravity.md "Holding and switching").
  *
  * With a thread in scope a line says where its account comes from, a check
  * marks the account it spends from and a pin marks its project's or
@@ -55,12 +56,15 @@ export function AccountsList({
   accounts,
   scope,
   now,
+  onPick,
 }: {
   provider: AccountProvider;
   accounts: ProviderAccounts;
   /** The thread the list describes; null shows the global pin. */
   scope: AccountScope | null;
   now: number;
+  /** A row picks the thread's account; absent, the list only reads. */
+  onPick?: (name: string) => void;
 }) {
   const reportOf = (name: string) => accounts.reports.find((r) => r.profileName === name);
   // Every row reserves the same columns so bars line up down the list.
@@ -74,7 +78,7 @@ export function AccountsList({
     <div
       role="listbox"
       aria-label={`${provider} accounts`}
-      aria-readonly
+      aria-readonly={!onPick}
       data-account-picker
       className="@container/accounts max-w-full"
       style={{ width: `${listRem(n)}rem` }}
@@ -93,6 +97,7 @@ export function AccountsList({
           columns={columns}
           barsWidth={barsRem(n)}
           table={TABLE_FROM[n]}
+          onPick={onPick && profile.name !== checked ? () => onPick(profile.name) : undefined}
         />
       ))}
       {accounts.note ? <p className="px-3 pb-1 pt-2 text-xs text-muted-foreground">{accounts.note}</p> : null}
@@ -111,6 +116,7 @@ function AccountRow({
   columns,
   barsWidth,
   table,
+  onPick,
 }: {
   profile: ProfileView;
   report: UsageReport | undefined;
@@ -127,6 +133,7 @@ function AccountRow({
   barsWidth: number;
   /** The classes that lay the row as a table line once the list is wide enough. */
   table: { row: string; bars: string };
+  onPick?: () => void;
 }) {
   const name = displayName(profile);
   // The host that refreshes it is the page's to say; here only what limits a pick.
@@ -136,8 +143,11 @@ function AccountRow({
     <div
       role="option"
       aria-selected={checked}
-      aria-disabled
-      className={cn("flex w-full flex-wrap items-start gap-x-6 gap-y-2 rounded-lg px-3 py-2 text-left", table.row)}
+      aria-disabled={!onPick}
+      tabIndex={onPick ? 0 : undefined}
+      onClick={onPick}
+      onKeyDown={onPick ? (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onPick()) : undefined}
+      className={cn("flex w-full flex-wrap items-start gap-x-6 gap-y-2 rounded-lg px-3 py-2 text-left", onPick && "cursor-default outline-none hover:bg-foreground/5 focus-visible:bg-foreground/5", table.row)}
     >
       <span className="flex min-w-0 flex-1 items-start gap-2">
         <span

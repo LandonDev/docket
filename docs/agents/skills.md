@@ -17,9 +17,14 @@ and .temp-code/plan-JBpcLz-eGMhp.md (the drivers).
   provider (claude, codex, muse) has a `global` view, and a workspace has
   a `ws-<id>` view only when what its threads get differs. agy has a
   `global` view too (`SKILL_VIEWS`, shared/skills.ts): the skills every
-  app gets (`'all'`, or a list naming all three), never one named for some
-  of them; the synced `harnesses` field and the picker still name three
-  apps. materialize.ts
+  app gets (`'all'`) and those that name agy. A row names agy with the
+  `antigravity` flag beside `harnesses`, which still names only the three, so
+  an older host or the phone reads the row as before and drops the flag; the
+  store's column keeps it as a trailing `"antigravity"` in the JSON list
+  (`encodeApps`, `decodeApps`), and all four named is `'all'` (`appsOf`).
+  Settings' skill dialog offers the Antigravity box where agy is offered or
+  the skill already names it (SkillDialog.tsx); `skill_write`'s `harnesses`
+  takes `antigravity` too. materialize.ts
   (`SkillMaterializer`) writes each view as a generation,
   `<userData>/harness/<provider>/<view>@<12 hex>/skills/<name>/`, built
   beside its place and renamed in, files 0444, an unchanged skill

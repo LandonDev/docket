@@ -17,10 +17,20 @@ vi.mock("../../chunks", async (original) => ({
   },
 }));
 
+// Whether this computer offers agy, the one harness a host may not.
+const offer = vi.hoisted(() => ({ agy: false }));
+vi.mock("../../../lib/models", async (original) => ({
+  ...(await original<typeof import("../../../lib/models")>()),
+  harnessOffered: (harness: string) => harness !== "antigravity" || offer.agy,
+}));
+
 const { SkillDialog } = await import("./SkillDialog");
 const { ConfirmHost } = await import("../../../chrome/ConfirmDialog");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  offer.agy = false;
+});
 
 const MD = "---\nname: polish\ndescription: Polish the UI\n---\n\nBody\n";
 const FILES: SkillFile[] = [
@@ -92,7 +102,7 @@ describe("SkillDialog", () => {
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Save" })));
     const [sent] = host.sent("skills.set") as { skill: { files: SkillFile[] }; expectUpdatedAt: number }[];
     expect(sent).toEqual({
-      skill: { id: "sk_polish", name: "polish", workspaceId: null, harnesses: ["claude", "codex"], enabled: true, files: [FILES[0], { path: "SKILL.md", text: `${MD}More\n` }, FILES[2]] },
+      skill: { id: "sk_polish", name: "polish", workspaceId: null, harnesses: ["claude", "codex"], antigravity: false, enabled: true, files: [FILES[0], { path: "SKILL.md", text: `${MD}More\n` }, FILES[2]] },
       expectUpdatedAt: 50,
     });
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: "sk_polish", version: 4 }));
@@ -147,16 +157,36 @@ describe("SkillDialog", () => {
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "tidy" } });
     expect(editor().value).toBe("---\nname: tidy\ndescription: \n---\n\n");
     fireEvent.change(editor(), { target: { value: "---\nname: tidy\ndescription: Tidy the code\n---\n" } });
-    // A box can be unticked, never the last one ticked.
+    // A box can be unticked, never the last one ticked. With agy not on this computer its line is hidden, and a new
+    // skill, every app's by default, keeps it.
+    expect(within(dialog).queryByRole("checkbox", { name: "Antigravity" })).toBeNull();
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "Muse Code" }));
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Create" })));
     expect(host.sent("skills.set")).toEqual([
       {
-        skill: { name: "tidy", workspaceId: null, harnesses: ["claude", "codex"], enabled: true, files: [{ path: "SKILL.md", text: "---\nname: tidy\ndescription: Tidy the code\n---\n" }] },
+        skill: { name: "tidy", workspaceId: null, harnesses: ["claude", "codex"], antigravity: true, enabled: true, files: [{ path: "SKILL.md", text: "---\nname: tidy\ndescription: Tidy the code\n---\n" }] },
         expectUpdatedAt: 0,
       },
     ]);
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ name: "tidy" }));
+  });
+
+  it("ticks Antigravity where this computer offers agy, never as a skill's only app", async () => {
+    offer.agy = true;
+    const { host, dialog } = await open(metaOf({ ...polish, harnesses: ["codex"] }));
+    const agy = within(dialog).getByRole("checkbox", { name: "Antigravity" });
+    expect(agy.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(agy);
+    // Codex stays the one Code app, so it cannot be unticked; agy beside it can.
+    expect(within(dialog).getByRole("checkbox", { name: "Codex" }).hasAttribute("data-disabled")).toBe(true);
+    expect(agy.hasAttribute("data-disabled")).toBe(false);
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Save" })));
+    expect((host.sent("skills.set")[0] as { skill: object }).skill).toMatchObject({ harnesses: ["codex"], antigravity: true });
+  });
+
+  it("shows Antigravity on a skill that names it, even where agy is gone", async () => {
+    const { dialog } = await open(metaOf({ ...polish, harnesses: ["codex"], antigravity: true }));
+    expect(within(dialog).getByRole("checkbox", { name: "Antigravity" }).getAttribute("aria-checked")).toBe("true");
   });
 
   it("keeps the last agent app ticked", async () => {

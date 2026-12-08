@@ -117,6 +117,11 @@ export class AntigravitySignIn {
     this.report()
   }
 
+  /** The slots the last check or a thread's refusal found signed out. */
+  signedOutSlots(): string[] {
+    return [...this.checks].filter(([, c]) => c.signedIn === false).map(([slot]) => slot)
+  }
+
   /** Every account checked again, then G1 told; at boot. */
   async refresh(): Promise<void> {
     this.checks.clear()

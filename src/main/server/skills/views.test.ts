@@ -43,9 +43,15 @@ describe('planViews', () => {
     expect(planView(rows, 'codex', 'w2').view).toBe('global')
   })
 
-  it('gives agy the skills every other app gets, never one named for some of them', () => {
-    const rows = [row({ name: 'tidy' }), row({ name: 'deploy', harnesses: ['claude', 'codex', 'muse'] }), row({ name: 'only', harnesses: ['claude'] })]
-    expect(planView(rows, 'antigravity', null).skills.map((s) => s.name)).toEqual(['deploy', 'tidy'])
+  it('gives agy every app\'s skills and those that name it, never one named only for Code apps', () => {
+    const rows = [
+      row({ name: 'tidy' }),
+      row({ name: 'deploy', harnesses: ['claude', 'codex', 'muse'] }),
+      row({ name: 'only', harnesses: ['claude'] }),
+      row({ name: 'agy', harnesses: ['codex'], antigravity: true })
+    ]
+    expect(planView(rows, 'antigravity', null).skills.map((s) => s.name)).toEqual(['agy', 'tidy'])
+    expect(planView(rows, 'claude', null).skills.map((s) => s.name)).toEqual(['deploy', 'only', 'tidy'])
   })
 
   it('a disabled or a harness-excluded workspace row shadows the global one of its name', () => {

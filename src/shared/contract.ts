@@ -1204,11 +1204,12 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   }),
   // The failure card's "Route automatically": re-pick the thread's account
   // fresh (a dead one is out of routing) and respawn there on the next send.
-  // Answers { account, moved }.
+  // With `account`, his pick of an Antigravity thread's Google account on its
+  // host instead (docs/agents/antigravity.md "Holding and switching"). Answers { account, moved }.
   z.object({
     id: z.string(),
     method: z.literal('session.reroute'),
-    params: z.object({ sessionId: z.string() })
+    params: z.object({ sessionId: z.string(), account: z.string().min(1).optional() })
   }),
   z.object({
     id: z.string(),

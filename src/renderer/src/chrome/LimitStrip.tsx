@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { isAccountProvider, routedProviderOf, type AccountProvider } from "@server/shared/accounts";
 import { limitLinesOf, limitPressLabel, type LimitLine, type LimitPress } from "@server/shared/limitStrip";
 import { HeldTip } from "../components/heldTip";
 import { Tip } from "../components/tip";
 import { BusyLabel, Button } from "../components/ui/button";
+import { shortName } from "../lib/accountScope";
 import { cn } from "../lib/cn";
 import { useEnvironmentStatuses } from "../lib/connection";
 import { degradedNow, useGraceEnd } from "../lib/connection/degraded";
@@ -12,9 +14,12 @@ import { limitHostOf, runLimitPress } from "../lib/limitPress";
 import { limitHeld, setLimitShown, useStripSeat } from "../lib/limitShown";
 import { useLinksMay } from "../lib/linkMayCore";
 import { resetClock } from "../lib/resetClock";
+import { continueSession, rerouteSession } from "../lib/tcserver/commands";
 import { useSessionMetasWhere } from "../lib/tcserver/metaSelect";
 import type { SessionMeta } from "../lib/tcserver/types";
 import { useSlowClock } from "../lib/turnClock";
+import { useAccounts } from "../stores/accounts";
+import { AccountsPopover } from "./AccountsPopover";
 import { hostsHeld } from "./hostOffline";
 
 /**
@@ -92,7 +97,64 @@ function LiveLine({ line }: { line: LimitLine }) {
       () => setBusy(null),
     );
   };
-  return <LimitLineView line={line} presses={offered} busy={busy} onPress={press} />;
+  const pick = useGooglePick(line, offered.length === 0);
+  return <LimitLineView line={line} presses={offered} busy={busy} onPress={press} pick={pick} />;
+}
+
+/** The words for a failure come with Work's error table, which the rail's first paint leaves out (entryGraph.test.ts);
+ *  outside the hook, since the React Compiler refuses an import(). */
+function sayMoveFailed(failed: unknown[], total: number, to: string): void {
+  void import("../lib/errorLine").then(({ errorLine }) => {
+    if (failed.length === total) toast.error(errorLine(failed[0]));
+    else toast.warning(`${total - failed.length} of ${total} moved to ${to}`, { description: errorLine(failed[0]) });
+  });
+}
+
+/**
+ * An Antigravity line's pick (docs/agents/antigravity.md "Holding and switching"): nothing
+ * moves a thread off its Google account by itself, so while the threads'
+ * computer holds another signed-in Google account, he picks one here. Each
+ * unpinned thread moves to it and goes on; a pinned one keeps its account
+ * and waits for the reset. Threads on several computers have no one list
+ * to pick from, so none is offered.
+ */
+function useGooglePick(line: LimitLine, first: boolean): ReactNode {
+  const hosts = new Set(line.ids.map(limitHostOf));
+  const host = line.provider === "antigravity" && hosts.size === 1 ? [...hosts][0] : "";
+  const accounts = useAccounts(host).snapshot.providers.antigravity;
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const now = useSlowClock(open) || Date.now();
+  if (!host || !accounts || !accounts.profiles.some((p) => !line.accounts.includes(p.name))) return null;
+  const pick = (name: string): void => {
+    setOpen(false);
+    if (line.accounts.includes(name)) return;
+    setBusy(true);
+    const profile = accounts.profiles.find((p) => p.name === name);
+    void Promise.allSettled(line.ids.map((id) => rerouteSession(id, name).then(() => continueSession(id)))).then((results) => {
+      setBusy(false);
+      const failed = results.flatMap((r) => (r.status === "rejected" ? [r.reason as unknown] : []));
+      const to = profile ? shortName(profile) : name;
+      if (failed.length === 0) toast.success(`Moved to ${to}`);
+      else sayMoveFailed(failed, results.length, to);
+    });
+  };
+  return (
+    <AccountsPopover
+      open={open}
+      onOpenChange={setOpen}
+      provider="antigravity"
+      accounts={accounts}
+      scope={null}
+      now={now}
+      onPick={pick}
+      trigger={
+        <Button variant={first ? "secondary" : "ghost"} size="xs" className={first ? undefined : "hover:bg-chrome-hover-ghost"} disabled={busy} aria-busy={busy || undefined} data-press="google">
+          <BusyLabel busy={busy} label="Switch account" />
+        </Button>
+      }
+    />
+  );
 }
 
 /** "On a@x.com", "On a@x.com and b@x.com", "On a@x.com, b@x.com and 3 more". */
@@ -115,12 +177,15 @@ export function LimitLineView({
   presses,
   busy = null,
   onPress,
+  pick = null,
 }: {
   line: Pick<LimitLine, "key" | "title" | "detail" | "needsHim" | "accounts" | "ids">;
   /** The presses drawn, in order; none is a block of words alone. */
   presses: readonly OfferedPress[];
   busy?: LimitPress | null;
   onPress: (press: LimitPress) => void;
+  /** An Antigravity line's Switch account, after the presses. */
+  pick?: ReactNode;
 }) {
   return (
     <div role="group" aria-label={line.title} aria-live="polite" data-limit={line.key} className="flex flex-col px-3 pt-1 pb-2">
@@ -134,7 +199,7 @@ export function LimitLineView({
           </span>
         </div>
       </Tip>
-      {presses.length > 0 ? (
+      {presses.length > 0 || pick ? (
         <div className="mt-2 flex flex-col gap-1">
           {presses.map(({ press, ids, held }, index) => (
             <HeldTip key={press} held={held} className="flex-col">
@@ -152,6 +217,7 @@ export function LimitLineView({
               </Button>
             </HeldTip>
           ))}
+          {pick}
         </div>
       ) : null}
     </div>

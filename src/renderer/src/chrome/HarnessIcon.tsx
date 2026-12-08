@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import antigravity from "../assets/providers/antigravity.svg";
 import claude from "../assets/providers/claude.svg";
 import codex from "../assets/providers/codex.svg";
 import cursor from "../assets/providers/cursor.svg";
@@ -13,8 +14,8 @@ import type { HarnessId } from "../lib/session";
 /** A harness, or a model maker whose rows a harness serves (catalog `vendor`). */
 export type MarkId = HarnessId | "meta";
 
-/** Antigravity has no mark until its desktop slice draws one (docs/agents/antigravity.md); no list shows it before then. */
-export const HARNESS_ICONS: Record<Exclude<MarkId, "antigravity">, string> = {
+export const HARNESS_ICONS: Record<MarkId, string> = {
+  antigravity,
   claude,
   codex,
   cursor,
@@ -140,7 +141,6 @@ export function HarnessIcon({
       </MonoIcon>
     );
   }
-  if (harness === "antigravity") return null;
   return (
     <img
       src={HARNESS_ICONS[harness]}

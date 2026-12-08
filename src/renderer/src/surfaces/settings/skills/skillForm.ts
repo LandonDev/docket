@@ -1,4 +1,4 @@
-import { SKILL_HARNESSES, SKILL_MD, type SkillHarness, type SkillHarnesses } from "@shared/skills";
+import { SKILL_HARNESSES, SKILL_MD, SKILL_VIEWS, appsOf, runsOn, type SkillHarnesses, type SkillViewer } from "@shared/skills";
 import type { SkillFile } from "@shared/contract-skills";
 
 /**
@@ -43,22 +43,20 @@ export function filesToSave(files: readonly SkillFile[], drafts: Readonly<Record
 /** The files of a new skill: SKILL.md, from its draft or the template for this name. */
 export const newSkillFiles = (name: string, drafts: Readonly<Record<string, string>>): SkillFile[] => [{ path: SKILL_MD, text: drafts[SKILL_MD] ?? skillTemplate(name) }];
 
-/** The CLIs ticked. */
-export type CliChoice = Record<SkillHarness, boolean>;
+/** The CLIs ticked, agy's among them. */
+export type CliChoice = Record<SkillViewer, boolean>;
 
-export const choiceOf = (harnesses: SkillHarnesses): CliChoice =>
-  Object.fromEntries(SKILL_HARNESSES.map((h) => [h, harnesses === "all" || harnesses.includes(h)])) as CliChoice;
+export const choiceOf = (skill: { harnesses: SkillHarnesses; antigravity?: boolean }): CliChoice =>
+  Object.fromEntries(SKILL_VIEWS.map((h) => [h, runsOn(skill, h)])) as CliChoice;
 
-/** All three ticked is `all`, else the ticked ones in order. */
-export function harnessesOf(choice: CliChoice): SkillHarnesses {
-  const picked = SKILL_HARNESSES.filter((h) => choice[h]);
-  return picked.length === SKILL_HARNESSES.length ? "all" : picked;
-}
+/** All four ticked is `all`, else the Code apps ticked in order and agy's flag. */
+export const harnessesOf = (choice: CliChoice): { harnesses: SkillHarnesses; antigravity?: boolean } => appsOf(SKILL_VIEWS.filter((h) => choice[h]));
 
-/** Whether a CLI may be unticked: never the last one ticked. */
-export const canUntick = (choice: CliChoice, harness: SkillHarness): boolean => !choice[harness] || SKILL_HARNESSES.some((h) => h !== harness && choice[h]);
+/** Whether a CLI may be unticked: agy always, a Code app unless it is the last one ticked, since a skill names one. */
+export const canUntick = (choice: CliChoice, harness: SkillViewer): boolean =>
+  !choice[harness] || harness === "antigravity" || SKILL_HARNESSES.some((h) => h !== harness && choice[h]);
 
-export const CLI_LABELS: Record<SkillHarness, string> = { claude: "Claude Code", codex: "Codex", muse: "Muse Code" };
+export const CLI_LABELS: Record<SkillViewer, string> = { claude: "Claude Code", codex: "Codex", muse: "Muse Code", antigravity: "Antigravity" };
 
 /** The editor's fields as they stand. */
 export interface SkillDraft {

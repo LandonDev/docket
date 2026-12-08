@@ -29,7 +29,7 @@ describe("the settings map", () => {
 
   it("says where each moved setting was: a setting that is kept somewhere has an old home or is new by name", () => {
     // New in Settings 2 or since (the usage-limit switches, the menu bar item), or a second door to a control that did not move (Away: the rail's switch stands).
-    const NEW = new Set(["appearance.theme", "defaults.reset", "sub.reset", "away.code", "away.work", "here.resume", "here.fableFallback", "pc.resume", "pc.fableFallback", "general.menuBar"]);
+    const NEW = new Set(["appearance.theme", "defaults.reset", "sub.reset", "away.code", "away.work", "here.resume", "here.fableFallback", "pc.resume", "pc.fableFallback", "here.agySwitch", "pc.agySwitch", "general.menuBar"]);
     for (const entry of SETTINGS_MAP) {
       if ((entry.kind ?? "setting") !== "setting" || NEW.has(entry.id)) continue;
       expect(entry.was.length, entry.id).toBeGreaterThan(0);

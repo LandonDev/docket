@@ -50,8 +50,12 @@ routed to (aliax-core's `forward`). Two listeners:
   (antigravityUsage.ts: each profile at most once in 5 minutes, its `5h` and
   `Weekly` windows on the account's row and from there in the Accounts
   snapshot); and a limit stop waits on the thread's own row
-  (`limitProviderOf`, `agyRowOf` in sessions.ts) until G11 routes between
-  accounts. [antigravity.md](antigravity.md) "Quota"
+  (`limitProviderOf`, `agyRowOf` in sessions.ts). A thread holds its Google
+  account (`hold` in `chooseAccount`): it moves only by his pick (the composer's
+  Google account control, the failure card, the limits strip's Switch account,
+  all `session.reroute {account}`), or at a quota stop by the host's switch
+  `limits.agySwitch`, off by default. [antigravity.md](antigravity.md) "Quota",
+  "Holding and switching"
 - **The byte path runs in its own process.** On the Mac and the box the
   listeners, the forward, the SSE relay and the upstream pools run in an
   Electron utility process (`out/main/gateway.js`: src/main/gatewayProcess.ts
@@ -575,11 +579,13 @@ routed to (aliax-core's `forward`). Two listeners:
   until 3:10 PM, 3 threads stopped on it" (the reader's clock; the host
   writes no clock time into a row). The board, the limits strip and the
   timeline read stops through these.
-  Settings → Threads has the two switches for each computer, both on:
+  Settings → Threads has the two switches for each computer, both on by default:
   "Resume after a usage limit or a dropped turn" (under it "Up to 3 times
   in 12 hours") and "Switch to Opus 5.5 when Fable runs out" (`limits.settings`, `limits.settings.set`, admin;
   src/shared/contract-limits.ts; the settings rows `limits.resume` and
-  `limits.fableFallback`). A switch turned off lets go of what its waiting
+  `limits.fableFallback`). Where agy is offered a third row, off until he turns
+  it on: "Switch Google accounts when Antigravity runs out" (`limits.agySwitch`,
+  antigravity.md "Holding and switching"). A switch turned off lets go of what its waiting
   stops held back (`switched`). A computer on an older Docket does not
   know the method and draws neither row (`lacksMethod`); any other failed
   read is said with Retry.

@@ -1,4 +1,4 @@
-import { SKILL_HARNESSES } from "@shared/skills";
+import { appsNamed } from "@shared/skills";
 import { andList } from "@shared/addons";
 import { CLI_LABELS } from "./skillForm";
 import type { SkillMeta } from "@shared/contract-skills";
@@ -13,10 +13,10 @@ import { Facts } from "../hosts/Facts";
 export type SkillMenuPick = "edit" | "remove";
 const MENU: MenuRow[] = [{ kind: "item", id: "edit", label: "Edit…" }, { kind: "sep" }, { kind: "item", id: "remove", label: "Remove…", danger: true }];
 
-/** The row's third line: which agent apps get it, the workspace it is for (every workspace is the list's rule, said on
- *  no row), and its version. */
-export const skillFacts = (skill: SkillMeta, workspaceName: string | null): string[] => [
-  andList((skill.harnesses === "all" ? [...SKILL_HARNESSES] : SKILL_HARNESSES.filter((h) => skill.harnesses.includes(h))).map((h) => CLI_LABELS[h])),
+/** The row's third line: which agent apps get it (Antigravity where agy runs or the skill names it), the workspace it
+ *  is for (every workspace is the list's rule, said on no row), and its version. */
+export const skillFacts = (skill: SkillMeta, workspaceName: string | null, agy = false): string[] => [
+  andList(appsNamed(skill).filter((h) => h !== "antigravity" || agy || skill.antigravity).map((h) => CLI_LABELS[h])),
   ...(workspaceName ? [workspaceName] : []),
   `v${skill.version}`,
 ];
@@ -31,6 +31,7 @@ export const skillFacts = (skill: SkillMeta, workspaceName: string | null): stri
 export function SkillRowView({
   skill,
   workspaceName,
+  agy,
   blocked,
   readOnly = false,
   error,
@@ -39,6 +40,8 @@ export function SkillRowView({
 }: {
   skill: SkillMeta;
   workspaceName: string | null;
+  /** agy is offered on this computer. */
+  agy?: boolean;
   blocked: boolean;
   /** This window's key may not change skills there: the row is words alone. */
   readOnly?: boolean;
@@ -69,7 +72,7 @@ export function SkillRowView({
           </span>
           <span className="mt-1 block">
             {/* With no switch to read (a key that may not write, the box out of reach), an off skill says so first. */}
-            <Facts parts={readOnly && !skill.enabled ? ["Off", ...skillFacts(skill, workspaceName)] : skillFacts(skill, workspaceName)} />
+            <Facts parts={readOnly && !skill.enabled ? ["Off", ...skillFacts(skill, workspaceName, agy)] : skillFacts(skill, workspaceName, agy)} />
           </span>
         </>
       }

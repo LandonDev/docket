@@ -26,7 +26,7 @@ import { ArrowUp, AtSign, CornerDownRight, ListPlus, PanelLeft, Paperclip, Pause
  * text. It is always there, so nothing moves on focus; its edges are the
  * box's. It is the `composer-bar` size container, so a narrow box gives way
  * in order: the free space, then the meter's percent (under 25rem, down to
- * its ring), then the model's effort word (under 23rem), then the mode's
+ * its ring), then the model's effort word and a Google account (under 23rem), then the mode's
  * label (under 20rem, down to its icon), then the model's name (under 9rem,
  * down to its harness icon), then Compact's word, down to its glyph (under 16rem). Every
  * control fits a 220px box. The `+` menu
@@ -36,6 +36,7 @@ import { ArrowUp, AtSign, CornerDownRight, ListPlus, PanelLeft, Paperclip, Pause
 export function ComposerBar({
   harness,
   model,
+  account,
   runtimeMode,
   onRuntimeModeChange,
   onClose,
@@ -47,6 +48,8 @@ export function ComposerBar({
   harness: HarnessId;
   /** The model button and its menu. */
   model: ReactNode;
+  /** An Antigravity thread's Google account (GoogleAccountControl), after the model. */
+  account?: ReactNode;
   runtimeMode: RuntimeMode;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
   onClose: () => void;
@@ -62,6 +65,7 @@ export function ComposerBar({
   return (
     <div data-composer-bar className="@container/composer-bar mt-1 flex h-6 min-w-0 items-center gap-1 px-1.5">
       {model}
+      {account}
       <div className="ms-auto flex shrink-0 items-center gap-1">
         {compact}
         {context}

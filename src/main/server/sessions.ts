@@ -79,7 +79,7 @@ import {
   type GoalState,
   type RootTreeSummary
 } from '@shared/session-lifecycle'
-import { isAccountProvider, pickedProviderOf, routedProviderOf, type AccountPins, type AccountProvider, type AccountRoute } from '@shared/accounts'
+import { isAccountProvider, isHeldProvider, pickedProviderOf, routedProviderOf, type AccountPins, type AccountProvider, type AccountRoute } from '@shared/accounts'
 import { resolvePin, type ResolvedPin, type RouteOptions } from './accountRouting'
 import type { AwayNotice, EndedTask, LimitWindow, LinkFrom, PreambleStamp, RunLife, UserTextBy } from '@shared/events'
 import { writtenByOwner } from '@shared/events'
@@ -115,9 +115,8 @@ export const CONTINUE_AFTER_COMPACT = 'the conversation outgrowing its context w
 
 /** How long a delta-only stream may run before its fold watermark lands. */
 const FOLD_LAND_MS = 2_000
-/** The account provider whose picture says when a thread's limit lifts: the routed one, or Antigravity, whose rows carry agy's quota but route nothing yet. */
-const limitProviderOf = (meta: Pick<SessionMeta, 'provider' | 'model'>): AccountProvider | null =>
-  pickedProviderOf(meta.provider, meta.model) ?? (meta.provider === 'antigravity' ? 'antigravity' : null)
+/** The account provider whose picture says when a thread's limit lifts. */
+const limitProviderOf = (meta: Pick<SessionMeta, 'provider' | 'model'>): AccountProvider | null => pickedProviderOf(meta.provider, meta.model)
 const isDelta = (event: AgentEvent): boolean =>
   (event.type === 'assistant-text' || event.type === 'thinking') && event.delta
 import {
@@ -713,6 +712,7 @@ export const LIMIT_CONTINUE_DELAY_MS = 250
 /** The settings rows behind `limits.settings` (src/shared/contract-limits.ts). */
 export const LIMIT_RESUME_SETTING = 'limits.resume'
 export const FABLE_FALLBACK_SETTING = 'limits.fableFallback'
+export const AGY_SWITCH_SETTING = 'limits.agySwitch'
 
 /** The public http(s) urls a shell command reads with curl or wget — a
  *  research agent's page reads outside any fetch tool. Nothing else
@@ -1158,6 +1158,8 @@ export class SessionRegistry {
   limits: AccountRouter | null = null
   /** Whether an account is on file for a provider; null when the host cannot say (no snapshot yet). Set by the server. */
   accountKnown: ((provider: AccountProvider, name: string) => boolean | null) | null = null
+  /** agy refused an Antigravity thread's Google account (its row's name): the account reads signed out from now on. */
+  agySignedOut: ((account: string) => void) | null = null
   /** The gateway's last refusal per thread (a 401, a 429), read once by the failure classifier while fresh. */
   private refusals = new Map<string, GatewayRefusal & { ts: number }>()
   /** When each thread last booted on focus (focusBoot), and the threads whose handle came from one, for the send's span. */
@@ -2165,14 +2167,22 @@ export class SessionRegistry {
    *  model now (a dead one is out of routing), and if that is somewhere
    *  new drop the harness so the next send respawns there (a watching
    *  thread's at its next turn start, so its background work runs on until
-   *  then). Answers where the thread landed and whether it moved. */
-  async reroute(sessionId: string): Promise<{ account: string | null; moved: boolean }> {
+   *  then). Answers where the thread landed and whether it moved. `pick` is
+   *  his choice of a Google account for an Antigravity thread under no pin
+   *  (docs/agents/antigravity.md "Holding and switching"): the thread keeps it from its next start. */
+  async reroute(sessionId: string, pick?: string): Promise<{ account: string | null; moved: boolean }> {
     const meta = this.store.getSession(sessionId)
     if (!meta) throw new Error(`unknown session ${sessionId}`)
     if ((LIVE_STATUSES.has(meta.status) && meta.status !== 'watching') || this.starting.has(sessionId)) throw new Error('the thread is still working')
     const before = meta.account ?? null
     this.signIns.delete(sessionId)
-    this.expectAccount(sessionId, { fresh: true })
+    if (pick !== undefined) {
+      const picked = pickedProviderOf(meta.provider, meta.model)
+      if (!picked || !isHeldProvider(picked)) throw new Error('only an Antigravity thread takes a picked account')
+      if (this.accountKnown?.(picked, pick) !== true) throw new Error(`no Google account ${pick} on this computer`)
+      if (this.pinOf(meta)) throw new Error('a pin applies to this thread: change the pin instead')
+      this.setAccount(sessionId, pick)
+    } else this.expectAccount(sessionId, { fresh: true })
     const after = this.store.getSession(sessionId)?.account ?? null
     const moved = after !== before
     if (moved && meta.status === 'watching') this.pendingReboot.add(sessionId)
@@ -2408,7 +2418,8 @@ export class SessionRegistry {
     }
     if (this.capHolds.has(sessionId) && (
       this.limits?.hasRoom?.(routed, meta.model ?? null, meta.account ?? null) === true ||
-      this.limits?.roomElsewhere?.(routed, meta.model ?? null, meta.account ?? null) === true
+      // A Google account's room elsewhere counts only where the thread may move there (roomNow).
+      (routed === 'antigravity' ? this.roomNow(meta) === true : this.limits?.roomElsewhere?.(routed, meta.model ?? null, meta.account ?? null) === true)
     )) {
       this.expectAccount(sessionId, { fresh: true, load: load?.(routed) })
       this.releaseCapHold(sessionId, { drain: true })
@@ -2503,8 +2514,11 @@ export class SessionRegistry {
     // The stop this switch is for: a Stop, a pause or a continue takes it off the books, a newer failure replaces it,
     // and his own message clears the failure it was made by.
     const stop = this.resumer.rowOf(sessionId)
-    const switching = this.limits
-      .failover(sessionId, { provider: routed, model: meta.model ?? null, window, account: meta.account ?? null })
+    const next =
+      routed === 'antigravity'
+        ? Promise.resolve(this.agySwitchFor(meta))
+        : this.limits.failover(sessionId, { provider: routed, model: meta.model ?? null, window, account: meta.account ?? null })
+    const switching = next
       .then((switched) => {
         if (this.closed || !switched || !stop || this.resumer.rowOf(sessionId) !== stop || !this.storedContinuableError(sessionId)) return
         this.setAccount(sessionId, switched.to)
@@ -2518,6 +2532,15 @@ export class SessionRegistry {
       })
     this.limited.set(sessionId, { switching })
     if (!LIVE_STATUSES.has(meta.status) || meta.status === 'watching') this.continueAfterLimit(sessionId)
+  }
+
+  /** A Google account a thread moves to at its quota stop: none unless he turned the switch on, and never off a pin
+   *  (docs/agents/antigravity.md "Holding and switching"). The cached picture alone picks it; no poll, no other host. */
+  private agySwitchFor(meta: SessionMeta): Switched | null {
+    const from = meta.account
+    if (!from || !this.limitSettings().agySwitch) return null
+    const to = this.limits?.routeFor(meta, this.pinOf(meta), { avoid: [from] }).route?.account ?? null
+    return to && to !== from ? { from, to } : null
   }
 
   /** The limited session has settled: once the switch has landed (or found
@@ -2536,22 +2559,27 @@ export class SessionRegistry {
 
   // ── threads resume by themselves (limitResume.ts) ───────────────────
 
-  /** The computer's two switches, both on until he turns one off. */
-  limitSettings(): LimitSettings {
+  /** The computer's switches: the first two on until he turns one off, the Google one off until he turns it on. */
+  limitSettings(): Required<LimitSettings> {
     const on = (key: string, fallback: boolean): boolean => {
       const raw = this.store.getSetting(key)
       return raw === null ? fallback : raw === '1'
     }
-    return { resume: on(LIMIT_RESUME_SETTING, DEFAULT_LIMIT_SETTINGS.resume), fableFallback: on(FABLE_FALLBACK_SETTING, DEFAULT_LIMIT_SETTINGS.fableFallback) }
+    return {
+      resume: on(LIMIT_RESUME_SETTING, DEFAULT_LIMIT_SETTINGS.resume),
+      fableFallback: on(FABLE_FALLBACK_SETTING, DEFAULT_LIMIT_SETTINGS.fableFallback),
+      agySwitch: on(AGY_SWITCH_SETTING, DEFAULT_LIMIT_SETTINGS.agySwitch)
+    }
   }
 
   setLimitSettings(patch: Partial<LimitSettings>): LimitSettings {
     const before = this.limitSettings()
     if (patch.resume !== undefined) this.store.setSetting(LIMIT_RESUME_SETTING, patch.resume ? '1' : '0')
     if (patch.fableFallback !== undefined) this.store.setSetting(FABLE_FALLBACK_SETTING, patch.fableFallback ? '1' : '0')
+    if (patch.agySwitch !== undefined) this.store.setSetting(AGY_SWITCH_SETTING, patch.agySwitch ? '1' : '0')
     const after = this.limitSettings()
     // The stops on the books follow the switch: their stamps, and what a stop no longer owed had held back.
-    if (after.resume !== before.resume || after.fableFallback !== before.fableFallback) this.resumer.switched()
+    if (after.resume !== before.resume || after.fableFallback !== before.fableFallback || after.agySwitch !== before.agySwitch) this.resumer.switched()
     return after
   }
 
@@ -2603,8 +2631,10 @@ export class SessionRegistry {
     const model = meta.model ?? null
     const account = routed === 'antigravity' ? agyRowOf(meta.account) : (meta.account ?? null)
     if (this.limits?.hasRoom?.(routed, model, account) === true) return true
-    // Muse and Antigravity have no gateway to move a thread's request: its own account's room is the whole answer.
-    return routed === 'muse' || routed === 'antigravity' ? false : (this.limits?.roomElsewhere?.(routed, model, account) ?? null)
+    // Muse has no gateway to move a thread's request: its own account's room is the whole answer. So has a Google
+    // account, unless his switch lets an unpinned thread move to another (docs/agents/antigravity.md "Holding and switching").
+    if (routed === 'antigravity') return this.limitSettings().agySwitch && !this.pinOf(meta) && this.limits?.roomElsewhere?.(routed, model, account) === true
+    return routed === 'muse' ? false : (this.limits?.roomElsewhere?.(routed, model, account) ?? null)
   }
 
   /** A Fable thread while Opus 5.5 has room: it could go on as Opus now. */
@@ -6675,6 +6705,8 @@ export class SessionRegistry {
       const classified = event.failure ?? this.classify(sessionId, event)
       // A usage cap's stop says what the limits strip's presses read, by the picture now (limitNow).
       const failure = classified.limit && owner ? { ...classified, limit: this.limitNow(owner, classified.limit) } : classified
+      // The switcher and the offered rule see a Google account agy refused at once, not at the next check.
+      if (classified.kind === 'oauth_expired' && owner?.provider === 'antigravity' && owner.account) this.agySignedOut?.(owner.account)
       // A failure the host can resume by itself is a stop on its books, and the row says what it is owed (limitResume.ts).
       this.limitReasons.delete(sessionId)
       this.failureGen.set(sessionId, (this.failureGen.get(sessionId) ?? 0) + 1)

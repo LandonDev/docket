@@ -46,7 +46,8 @@ facts with `setAntigravityHost({ installed })` (fed by G2's binary lookup) and
   `offeredHarnesses` (lib/models.ts) list Antigravity only while its host lists
   models for it. The model picker, Settings → Model picker, a computer's agent
   apps, the provider select and second-opinion targets all go through them.
-- `HarnessIcon` draws nothing for it until G11 adds the mark.
+- `HarnessIcon` draws its mark (assets/providers/antigravity.svg, from
+  lobe-icons by way of T3 Code, MIT) wherever a provider's mark shows.
 - `BUILT_IN_DRIVERS.antigravity` is `antigravityDriver` (drivers/antigravity.ts,
   "The driver" below). A thread reaches it only on a host that offers the provider.
 - The CATALOG row has no models of its own: the probe fills them ("Models"
@@ -76,7 +77,7 @@ facts with `setAntigravityHost({ installed })` (fed by G2's binary lookup) and
   `catalog.get {refresh}`), and `probeCatalogOf('antigravity')` once after a
   sign-in; never on a timer. Several profiles: the union by id, the first
   profile's order and default first; `antigravityCatalogOf(slot)` keeps each
-  account's own list for G11's pickers. A signed-out profile drops out; any
+  account's own list. A signed-out profile drops out; any
   other failure keeps the rows the host had.
 
 ## Accounts
@@ -96,7 +97,7 @@ keeps only rows that name and place each account.
 - **One row per account per host.** `saveAntigravityAccount({slot, label,
   email?, tier?, color?})` writes this host's row (it refuses when the host
   has no environment id); `antigravityAccounts(host)` lists one host's rows.
-  Routing (G11) picks only rows whose `host` is the thread's host.
+  Routing picks only rows whose `host` is the thread's host.
 - **Quota** comes only from `agy usage --json` run on the row's host
   ("Quota" below). `recordAntigravityQuota(name, windows)` keeps it, and
   refuses a row of another host. `accounts.usage`/`usageOf` return the stored
@@ -116,8 +117,9 @@ keeps only rows that name and place each account.
   names another host, and replaces only `from`'s rows. A computer gets no
   Google grant from another: it signs in for itself or goes without. Docket's
   account sync (`remote/accountSync.ts` `SERVICES`) and the giver's lists
-  (`devices/given.ts`, `devices/giverDevices.ts`) leave `antigravity` out;
-  wiring the notices into a sync leg is G11's.
+  (`devices/given.ts`, `devices/giverDevices.ts`) leave `antigravity` out.
+  No sync leg carries the notices: a thread uses only the accounts of its own
+  host, and each host's window reads that host's snapshot.
 - **Limit text** (`limits/text.ts`, provider `antigravity`): a 5-hour window
   (`'5h'`), a weekly window (`'weekly'`), a model group's bucket
   (`{model: '<group>'}` from "limit reached for Gemini Pro"), and capacity
@@ -159,8 +161,8 @@ in. src/main/server/antigravitySignIn.ts (`AntigravitySignIn`, made at boot as
   answer is true, anything else is null. Kept 10 minutes per slot, read again at
   boot (`refresh`). G1's `setAntigravityHost({signedIn})` is true when any row
   is not known to be signed out: a null counts as signed in, so an agy slow to
-  answer never hides an account that works. `markSignedOut(slot)` is the seam
-  for a thread that met "Authentication required" (G4's driver or G11).
+  answer never hides an account that works. `markSignedOut(slot)` also takes a
+  thread that met "Authentication required" ("Holding and switching").
 - **Sign out** (`antigravity.signOut {slot}`): ACP `logout` to agy in the
   folder, then the folder (`removeProfile`), then the Aliax row. A folder whose
   agy cannot answer is removed all the same.
@@ -181,7 +183,8 @@ menu behind a confirm. A thread that failed signed out (`oauth_expired` on
 `antigravity`) offers Sign in on its failure card when this window's key may sign
 in on that host (failureActions.ts `signInHere`); the dialog comes in the lazy
 chunk `antigravity-sign-in` and signs in again the slot the failure's account
-names. Antigravity never offers a route to another account.
+names. It never offers Route automatically: a Google account moves only by
+his pick ("Holding and switching").
 
 **Starting a sign-in from code (G8).** From a window:
 `hostRequest(envId, 'antigravity.signIn.start', {slot?})`, open `url`, then
@@ -210,16 +213,18 @@ sign-in, and whether a Mac still needs the fake `SSH_CONNECTION` to print the li
 The phone shows Antigravity only where its host does: its model pickers list
 a provider only while the host's catalog has models for it, and Antigravity
 comes last in the order (`providerOrder` in ComposerStyles.swift and
-ProjectSettings.swift), with the generic chip glyph until the desktop has a
-mark. The accounts snapshot's `providers` is a record keyed by provider id
+ProjectSettings.swift), with the generic chip glyph. The accounts snapshot's `providers` is a record keyed by provider id
 (src/shared/wireSchemas.ts), so the phone reads `providers.antigravity` with no
 type of its own, and `AccountProfile.host` names a login's host. The account
 chip and menu (`PickedProvider`, Client/Accounts.swift) list only the logins
-whose `host` is the thread's host, and offer This thread alone until the
-host's pins (`AccountPinsSchema`, contract-m3a.ts) name `antigravity`. The phone
+whose `host` is the thread's host. The host's pins (`AccountPinsSchema`,
+contract-m3a.ts) name `antigravity`, so the menu pins a project or workspace
+(`pinnable`); This thread asks `session.reroute` with no account, which leaves a
+held thread where it is, and the phone has no way yet to pick one Google account
+for one thread (the desktop's `account` argument). The phone
 gets a row's name, nickname, host, colour and usage windows, never a token,
 and it signs in to nothing. For the menu to show logins, the host must fill
-`providers.antigravity` with its rows and their `host` (G5, G11).
+`providers.antigravity` with its rows and their `host` (G9 does).
 
 A pin bump of aliax-core changes the code-only base: his Mac takes it only
 with a signed release.
@@ -349,7 +354,58 @@ src/main/server/antigravityUsage.ts reads it; nothing else runs `agy usage`.
   read's time kept, so the next tick past the reset reads again. Limit resume
   (`roomNow`, `limitNow`, `limitKnown` in sessions.ts, through
   `limitProviderOf`) waits on the thread's own row: its routed account, else
-  the first profile's (`agyRowOf`), as the driver picks until G11 routes.
+  the first profile's (`agyRowOf`), as the driver picks for a thread with none.
+
+## Holding and switching
+
+Google's forum names using several accounts in turn as one cause of a
+suspension, and a second suspension is for good. So an Antigravity thread
+keeps its Google account, and moves only when he says so.
+
+- **A thread holds its account.** `isHeldProvider` (shared/accounts.ts) marks
+  Antigravity; `AccountsService.routeFor` passes `hold` to `chooseAccount`
+  (accountRouting.ts), which answers the pin, else the account the thread has
+  whether or not it has room, else a first pick among this host's rows. The
+  driver turns the account into its profile folder (`antigravityProfile`,
+  `agySlotOf`) at each start, so a change takes effect at the thread's next
+  start. A quota stop asks no failover: the thread waits on its own row and
+  limit resume continues it there at the reset.
+- **Pins.** A project or workspace may pin a Google account of its host
+  (`PIN_PROVIDERS`, AccountPinFields.tsx). A pinned thread never leaves it.
+- **His pick.** `session.reroute {sessionId, account}` (`registry.reroute`)
+  sets an unpinned Antigravity thread's account for its next start; it refuses
+  another provider, an account this host lacks and a pinned thread. Three
+  places call it: the composer's Google account control (GoogleAccountControl.tsx,
+  drawn on an Antigravity thread when its host holds two or more Google accounts;
+  under a pin its rows only read), the failure card's Pick another account
+  at a quota stop, and the limits strip's Switch account on an Antigravity line
+  whose threads share one host (LimitStrip.tsx `useGooglePick`: each thread
+  moves and goes on).
+- **The switch.** Settings → Threads on each computer: "Switch Google accounts
+  when Antigravity runs out" (`limits.agySwitch`, off by default, `LimitSettings.agySwitch`;
+  a host from before it sends none and the row is not drawn, nor where agy is not offered).
+  On, an unpinned thread at a quota stop moves to another of the host's
+  accounts with room (`agySwitchFor` in sessions.ts, the stopped account
+  avoided) and goes on; `chooseAccount` then routes it like a Muse thread, by
+  its windows. Off, `roomNow` counts only the thread's own account, while
+  `roomElsewhere` still tells the strip and the card there is an account to pick.
+- **Signed out.** A thread agy refuses as signed out (`oauth_expired`) marks
+  its slot signed out at once (`registry.agySignedOut`, `markSignedOut`), and a
+  signed-out row is never a pick (`agyOut`, `signedOutSlots()`) until it signs
+  in again.
+- **Host-local.** Every pick, pin and switch names only rows of the thread's
+  own host. No account, and no token, moves between hosts.
+
+Tests use fake windows alone: sessions-agy-accounts.test.ts (hold, resume at
+the reset, the switch, pins, his pick and its refusals, the signed-out mark),
+accountRouting.test.ts, sessions-limit-resume.test.ts,
+GoogleAccountControl.dom.test.tsx, LimitStrip.dom.test.tsx,
+FailureCard.dom.test.tsx, failureActions.test.ts, AccountsList.dom.test.tsx.
+`ui:preview` fixtures: LimitStrip `GoogleOut`, the three Antigravity
+FailureCard states, Settings pages `here-antigravity` and
+`computer-box-antigravity`. Unproven until a second Google account signs in:
+a real move between two accounts, a real quota stop and its reset, and a real
+sign-out met mid-thread. No proof may move a thread between real accounts.
 
 ## Not yet proven (needs a Google account)
 
@@ -511,13 +567,12 @@ neither.
 
 - **Models and quota (G9, done):** "Models" and "Quota" above.
   `ctx.observeUsage` is not called (agy sends no usage windows over ACP).
-- **For G11:** `antigravityCatalogOf(slot)` and `antigravityForeignModels()`
-  for per-account pickers; `AGY_FOREIGN_MODELS_SHOWN` for his answer on
-  Claude and GPT through agy; `chooseAccount` still answers null for
-  `antigravity` (`pickedProviderOf`), so the snapshot's rows and quota wait for
-  routing and pins; `agyRowOf` is the one place a thread's row is guessed.
-- **Switching (G11):** `antigravityProfile(route)` is the one place a thread's
-  account becomes a folder.
+- **Switching (G11, done):** "Holding and switching" above.
+  `antigravityProfile(route)` is the one place a thread's account becomes a
+  folder, and `agyRowOf` the one place a thread's row is guessed.
+- **Left:** `antigravityCatalogOf(slot)` for a picker that lists one account's
+  models (the pickers use the union); `AGY_FOREIGN_MODELS_SHOWN` waits for his
+  answer on Claude and GPT through agy.
 
 ### Instructions, skills, notes and times (G10)
 
@@ -535,8 +590,9 @@ neither.
   Muse wherever the app bridge runs, so the first message offers it the app's
   tools, `update_notes`, `post_status` and the merge note.
 - **Skills.** The store writes a view for agy (`SKILL_VIEWS`, shared/skills.ts):
-  the skills all three apps get. A skill named for some apps only is not agy's,
-  and Settings names no fourth app yet (G11). The global view only, since one
+  the skills every app gets, and those whose row names agy (the
+  `antigravity` flag beside `harnesses`; docs/agents/skills.md). Settings'
+  skill dialog offers Antigravity where agy is offered or the skill names it. The global view only, since one
   profile serves an account's threads in every workspace. A `/skill` in a message
   becomes a pointer to the skill's path (slash.ts), and the slash menu lists the
   view (commands.ts). On Windows the link is a junction (`linkEntry`).

@@ -2,7 +2,7 @@ import type { ProfileView } from "aliax-core/shared/types";
 import {
   pickedProviderOf,
   type PickedProvider,
-  type RoutedProvider,
+  type PinProvider,
   type ProviderAccounts,
 } from "@server/shared/accounts";
 import type { ProjectMeta, WorkspaceMeta } from "@server/shared/domain";
@@ -55,19 +55,19 @@ export function scopeOf(
 }
 
 /**
- * Whether a pin row is drawn for a provider: always for the harnesses, and
- * for Meta once the host holds a key or the scope already pins one. A host
- * with no Meta key has nothing to choose, so it is not offered.
+ * Whether a pin row is drawn for a provider: always for Claude and Codex, and
+ * for Meta or Antigravity once the host holds a key or a Google account, or the
+ * scope already pins one. A host with none has nothing to choose, so it is not offered.
  */
-export function pinRowShown(provider: RoutedProvider, profiles: readonly unknown[], current: string): boolean {
-  return provider !== "meta" || profiles.length > 0 || current !== "";
+export function pinRowShown(provider: PinProvider, profiles: readonly unknown[], current: string): boolean {
+  return provider === "claude" || provider === "codex" || profiles.length > 0 || current !== "";
 }
 
 /** One line on where the thread's account comes from. */
 export function sourceLine(scope: AccountScope): string {
   const source = scope.inherited ? `From ${scope.inherited.level} ${scope.inherited.from}` : "Auto, picked by model";
-  // A Muse thread's host reads its account when it starts: a pick lands at the next start, never mid-turn.
-  return scope.provider === "muse" ? `${source}; applies at the next start` : source;
+  // A Muse or Antigravity thread's host reads its account when it starts: a pick lands at the next start, never mid-turn.
+  return scope.provider === "muse" || scope.provider === "antigravity" ? `${source}; applies at the next start` : source;
 }
 
 /** The nickname, else the email's local part, else the profile name; a key is its name. */

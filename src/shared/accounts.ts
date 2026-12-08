@@ -7,7 +7,7 @@ import { isMetaModel, type ProviderId } from './catalog'
  * harnesses' Meta rows (catalog `vendor: 'meta'`) and are never a harness of
  * their own, `muse`, Muse Code, whose login its own harness reads, and
  * `antigravity`, whose Google sign-in agy keeps on its host: its rows carry
- * names and quota alone, and no thread is routed by them yet.
+ * names and quota alone, and a thread names one by its slot at start.
  */
 export type AccountProvider = 'claude' | 'codex' | 'cursor' | 'meta' | 'muse' | 'antigravity'
 
@@ -37,6 +37,10 @@ export const isAccountProvider = (id: string): id is AccountProvider => id in SE
 /** The providers whose traffic goes through the gateway, so a thread can name its account. */
 export type RoutedProvider = 'claude' | 'codex' | 'meta'
 export const ROUTED_PROVIDERS: RoutedProvider[] = ['claude', 'codex', 'meta']
+
+/** The providers a project or workspace may pin: the gateway's, and Antigravity's Google account on its host. */
+export type PinProvider = RoutedProvider | 'antigravity'
+export const PIN_PROVIDERS: PinProvider[] = [...ROUTED_PROVIDERS, 'antigravity']
 export const isRoutedProvider = (id: string): id is RoutedProvider => id === 'claude' || id === 'codex' || id === 'meta'
 
 /**
@@ -51,7 +55,7 @@ export function routedProviderOf(provider: string, model: string | null | undefi
 }
 
 /** The account a person signs in to for each picked provider (Meta: a key, not a sign-in). */
-export const SIGN_IN_NAME: Record<PickedProvider, string> = { claude: 'Claude', codex: 'ChatGPT', meta: 'Meta', muse: 'Muse Code' }
+export const SIGN_IN_NAME: Record<PickedProvider, string> = { claude: 'Claude', codex: 'ChatGPT', meta: 'Meta', muse: 'Muse Code', antigravity: 'Antigravity' }
 
 /**
  * A key account's row on the Accounts page: the profile plus the account id
@@ -65,17 +69,27 @@ export const maskedKey = (accountId: string): string => `LLM_${accountId.slice(0
 
 /** The providers whose threads the host routes to an account: the routed
  *  ones through the gateway's scope, muse through the config dir its
- *  `muse serve` reads (museConfigDirs.ts). Pins, the sticky account, the
- *  vanished rule and the chip apply to all of them; only the routed ones
- *  switch mid-turn and see the gateway's headroom. */
-export type PickedProvider = RoutedProvider | 'muse'
-export const PICKED_PROVIDERS: PickedProvider[] = ['claude', 'codex', 'meta', 'muse']
-export const isPickedProvider = (id: string): id is PickedProvider => isRoutedProvider(id) || id === 'muse'
+ *  `muse serve` reads (museConfigDirs.ts), antigravity through the agy
+ *  profile it starts under. Pins, the sticky account, the vanished rule and
+ *  the chip apply to all of them; only the routed ones switch mid-turn and
+ *  see the gateway's headroom. An Antigravity thread holds its account
+ *  (`HELD_PROVIDERS`). */
+export type PickedProvider = RoutedProvider | 'muse' | 'antigravity'
+export const PICKED_PROVIDERS: PickedProvider[] = ['claude', 'codex', 'meta', 'muse', 'antigravity']
+export const isPickedProvider = (id: string): id is PickedProvider => isRoutedProvider(id) || id === 'muse' || id === 'antigravity'
 
-/** `routedProviderOf` plus muse: what a thread's account is picked for, else null. */
+/** `routedProviderOf` plus muse and antigravity: what a thread's account is picked for, else null. */
 export function pickedProviderOf(provider: string, model: string | null | undefined): PickedProvider | null {
-  return provider === 'muse' ? 'muse' : routedProviderOf(provider, model)
+  return provider === 'muse' || provider === 'antigravity' ? provider : routedProviderOf(provider, model)
 }
+
+/**
+ * A provider whose threads never change account by themselves: Google names
+ * rotation between accounts as a cause of suspension (docs/agents/antigravity.md
+ * "Holding and switching"). Its thread keeps the account it started on; only his pick, a pin,
+ * or the host's "Switch Google accounts" setting moves it.
+ */
+export const isHeldProvider = (provider: PickedProvider | null): boolean => provider === 'antigravity'
 
 /**
  * One explicit account per provider, on a project or a workspace: threads of

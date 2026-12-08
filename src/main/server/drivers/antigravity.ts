@@ -67,8 +67,11 @@ export function antigravitySystemPrompt(session: SessionMeta): string | null {
  * sign-in made it); with no route yet, the first profile on this computer.
  * None at all means nobody has signed in here.
  */
+/** The agy profile slot of an Antigravity row's name (`<slot>@<host>`). */
+export const agySlotOf = (account: string): string => account.replace(/@env_[^@]*$/, '')
+
 export function antigravityProfile(route: DriverCtx['route']): string {
-  const slot = route?.account.replace(/@env_[^@]*$/, '') || profileSlots()[0]
+  const slot = (route && agySlotOf(route.account)) || profileSlots()[0]
   if (!slot) throw new Error(`${AGY_SIGNED_OUT}: no Google account has a profile here`)
   return profileDir(slot)
 }

@@ -12,7 +12,7 @@ import type { ServerPush, SessionMeta } from '../lib/tcserver/types'
 import { resetThreadBatchForTests, useBatchNotices } from '../lib/threadBatch'
 import { accountsStore } from '../stores/accounts'
 import { workspaceStore } from '../lib/tcserver/workspaces'
-import { limitStripChunk, menuChunk } from '../surfaces/chunks'
+import { accountsChunk, limitStripChunk, menuChunk } from '../surfaces/chunks'
 import { mountProbe } from '../test/renderProbe'
 import { resetLimitShownForTests, useStripSeated } from '../lib/limitShown'
 import { LimitLineView, LimitStrip, accountsWords, unbroken, type OfferedPress } from './LimitStrip'
@@ -24,6 +24,7 @@ beforeAll(async () => {
   await menuChunk.load()
   warmMenus()
   await limitStripChunk.load()
+  await accountsChunk.load()
 })
 
 const HOUR = 3_600_000
@@ -76,9 +77,13 @@ const meta = (id: string, extra: Partial<SessionMeta> = {}): SessionMeta =>
 const stopped = (id: string, limit: Partial<Limit> = {}, extra: Partial<SessionMeta> = {}, state: 'owed' | 'spent' | null = 'spent'): SessionMeta =>
   meta(id, { canContinue: true, treeCanContinue: true, failure: failure(limit, state), ...extra })
 
+/** This host's Google accounts, as a test names them. */
+let google: { name: string; email: string }[] = []
+
 function snapshot(): AccountsSnapshot {
   const s = emptyAccounts()
   s.updatedAt = 1
+  s.providers.antigravity = { pinned: null, owner: 'temp-code', reports: [], profiles: google.map((p) => ({ ...p, createdAt: 1, active: true })) }
   s.providers.claude = {
     pinned: null,
     owner: 'temp-code',
@@ -123,6 +128,7 @@ let probe: ReturnType<typeof mountProbe> | null = null
 afterEach(() => {
   probe?.unmount()
   probe = null
+  google = []
   accountsStore.reset()
   sessionStore.reset()
   workspaceStore.reset()
@@ -354,6 +360,54 @@ describe('LimitStrip', () => {
     })
     expect(batches(link)).toEqual([{ action: 'continueLimit', ids: ['near'] }])
     expect(batches(link.of('mac'))).toEqual([])
+  })
+
+  /** A thread stopped on its Google account's 5-hour window, which the host resumes there at the reset. */
+  const agy = (id: string, extra: Partial<SessionMeta> = {}) =>
+    stopped(id, {}, { provider: 'antigravity', model: 'gemini-3-pro', failure: { ...failure({ window: '5h' }, 'owed'), account: 'work@env_box' }, ...extra })
+
+  it('offers an Antigravity stop his other Google accounts on its computer, and moves each thread to his pick', async () => {
+    google = [{ name: 'work@env_box', email: 'work@school.edu' }, { name: 'home@env_box', email: 'me@gmail.com' }]
+    const link = await linked([agy('a'), agy('b')])
+    probe = mountProbe(<LimitStrip provider="antigravity" />)
+    await probe.act(flush)
+    const [block] = blocks(probe.container)
+    expect(detail(block).textContent).toBe('2 threads resume then')
+    // Nothing is pressed for him: the switch is his, the one press offered.
+    expect(presses(block).map((b) => [b.textContent, b.dataset.variant])).toEqual([['Switch account', 'secondary']])
+    await probe.act(async () => {
+      fireEvent.click(presses(block)[0])
+      await vi.waitFor(() => expect(document.querySelector('[role=option]')).not.toBeNull())
+    })
+    const home = [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent?.includes('me@gmail.com'))!
+    await probe.act(async () => {
+      fireEvent.click(home)
+      await flush()
+    })
+    const sent = link.calls.filter((c) => c.method === 'session.reroute' || c.method === 'session.continue').map((c) => [c.method, c.params])
+    expect(sent).toEqual([
+      ['session.reroute', { sessionId: 'a', account: 'home@env_box' }],
+      ['session.reroute', { sessionId: 'b', account: 'home@env_box' }],
+      ['session.continue', { sessionId: 'a' }],
+      ['session.continue', { sessionId: 'b' }]
+    ])
+  })
+
+  it('offers no switch with one Google account, or threads on two computers', async () => {
+    google = [{ name: 'work@env_box', email: 'work@school.edu' }]
+    await linked([agy('a')])
+    probe = mountProbe(<LimitStrip provider="antigravity" />)
+    await probe.act(flush)
+    expect(presses(probe.container)).toEqual([])
+    probe.unmount()
+    accountsStore.reset()
+    sessionStore.reset()
+    google = [{ name: 'work@env_box', email: 'work@school.edu' }, { name: 'home@env_box', email: 'me@gmail.com' }]
+    await linked([agy('a'), agy('b', { environmentId: 'mac' })], {}, { mac: {} })
+    probe = mountProbe(<LimitStrip provider="antigravity" />)
+    await probe.act(flush)
+    expect(blocks(probe.container)).toHaveLength(1)
+    expect(presses(probe.container)).toEqual([])
   })
 })
 

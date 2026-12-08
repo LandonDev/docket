@@ -45,14 +45,13 @@ const LABELS: Record<FailureActionId, string> = {
 const MAX_ACTIONS = 3;
 
 function ids(kind: FailureKind, ctx: FailureActionContext): FailureActionId[] {
+  if (ctx.provider === "antigravity") return googleIds(kind, ctx);
   const routed = isPickedProvider(ctx.provider);
   const meta = routedProviderOf(ctx.provider, ctx.model) === "meta";
   switch (kind) {
     case "key_invalid":
       return ["open-accounts", "retry"];
     case "oauth_expired":
-      // agy holds its own Google sign-in on the thread's computer: signing in again there is the fix, and no route moves it.
-      if (ctx.provider === "antigravity") return ctx.signInHere ? ["sign-in", "retry"] : ["retry"];
       if (!routed) return ["retry"];
       return ctx.signInHere ? ["sign-in", "route", "retry"] : ["route", "pick-account", "retry"];
     case "account_unknown":
@@ -84,6 +83,25 @@ function ids(kind: FailureKind, ctx: FailureActionContext): FailureActionId[] {
   }
 }
 
+/**
+ * An Antigravity thread's: agy holds its own Google sign-in on the thread's computer, so signing in again there is
+ * the fix for a lapsed one. Nothing routes a Google account by itself (docs/agents/antigravity.md "Holding and switching"): at a quota
+ * stop he picks another of his accounts signed in on that computer, while one has room.
+ */
+function googleIds(kind: FailureKind, ctx: FailureActionContext): FailureActionId[] {
+  switch (kind) {
+    case "oauth_expired":
+      return ctx.signInHere ? ["sign-in", "retry"] : ["retry"];
+    case "rate_limited":
+    case "quota":
+      return ctx.roomElsewhere ? ["pick-account", "pick-model", "retry"] : ["pick-model", "retry"];
+    case "account_unknown":
+      return ["pick-account", "retry"];
+    default:
+      return ids(kind, { ...ctx, provider: "" });
+  }
+}
+
 export function failureActions(kind: FailureKind, ctx: FailureActionContext): FailureAction[] {
   const list = ids(kind, ctx).slice(0, MAX_ACTIONS);
   // Retry closes every set, whatever the kind added before it.
@@ -93,6 +111,6 @@ export function failureActions(kind: FailureKind, ctx: FailureActionContext): Fa
 
 /** The note under the lines when signing in is not something this window can do. */
 export function failureNote(kind: FailureKind, ctx: FailureActionContext): string | null {
-  if (kind !== "oauth_expired" || ctx.signInHere || !isPickedProvider(ctx.provider)) return null;
+  if (kind !== "oauth_expired" || ctx.signInHere || !isPickedProvider(ctx.provider) || ctx.provider === "antigravity") return null;
   return SIGN_IN_ELSEWHERE_NOTE;
 }

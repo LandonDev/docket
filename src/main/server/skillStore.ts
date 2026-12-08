@@ -3,7 +3,7 @@ import { nanoid } from 'nanoid'
 import type { Writer } from '@shared/addons'
 import { SkillInputSchema, type Skill, type SkillFile, type SkillInput, type SkillMeta } from '@shared/contract-skills'
 import { canonical } from './addonStore'
-import { SKILL_MD, skillDigest, skillFrontmatter, skillProblem, visibleSkills, type SkillHarness, type SkillHarnesses } from '@shared/skills'
+import { SKILL_MD, decodeApps, encodeApps, skillDigest, skillFrontmatter, skillProblem, visibleSkills, type SkillViewer } from '@shared/skills'
 
 /**
  * The skills store on this host (CLAUDE.md "Add-ons and skills: one store,
@@ -61,9 +61,6 @@ export function wireFile(f: StoredFile): SkillFile {
 }
 
 const scopeKey = (workspaceId: string | null): string => workspaceId ?? ''
-const encodeHarnesses = (h: SkillHarnesses): string => (h === 'all' ? 'all' : JSON.stringify(h))
-const decodeHarnesses = (s: string): SkillHarnesses => (s === 'all' ? 'all' : (JSON.parse(s) as SkillHarness[]))
-const sameHarnesses = (a: SkillHarnesses, b: SkillHarnesses): boolean => encodeHarnesses(a) === encodeHarnesses(b)
 
 export class SkillStore {
   private readonly listeners = new Set<() => void>()
@@ -135,7 +132,7 @@ export class SkillStore {
   }
 
   /** The enabled skills a `harness` thread in `workspaceId` gets. */
-  visible(workspaceId: string | null, harness: SkillHarness): SkillMeta[] {
+  visible(workspaceId: string | null, harness: SkillViewer): SkillMeta[] {
     return visibleSkills(this.list(), workspaceId, harness)
   }
 
@@ -166,16 +163,17 @@ export class SkillStore {
     if (clash && clash.id !== id) throw new Error(`refused: a skill named ${input.name} already exists there`)
     const md = files.find((f) => f.path === SKILL_MD)!
     const digest = skillDigest(files)
-    const harnesses = input.harnesses ?? existing?.harnesses ?? 'all'
+    // A write that names no CLIs keeps the row's; agy's flag likewise, so an older client's edit keeps it.
+    const apps = decodeApps(encodeApps({ harnesses: input.harnesses ?? existing?.harnesses ?? 'all', antigravity: input.antigravity ?? existing?.antigravity }))
     const enabled = input.enabled ?? existing?.enabled ?? true
-    const moved = !existing || existing.digest !== digest || !sameHarnesses(existing.harnesses, harnesses) || existing.enabled !== enabled
+    const moved = !existing || existing.digest !== digest || encodeApps(existing) !== encodeApps(apps) || existing.enabled !== enabled
     const now = this.now()
     const meta: SkillMeta = {
       id,
       name: input.name,
       workspaceId: input.workspaceId,
       description: skillFrontmatter(new TextDecoder().decode(md.bytes)).description ?? '',
-      harnesses,
+      ...apps,
       enabled,
       version: existing ? existing.version + (moved ? 1 : 0) : 1,
       digest,
@@ -264,7 +262,7 @@ export class SkillStore {
         m.name,
         m.workspaceId,
         m.description,
-        encodeHarnesses(m.harnesses),
+        encodeApps(m),
         m.enabled ? 1 : 0,
         m.version,
         m.digest,
@@ -307,7 +305,7 @@ export class SkillStore {
           name: r.name,
           workspaceId: r.workspace_id,
           description: r.description,
-          harnesses: decodeHarnesses(r.harnesses),
+          ...decodeApps(r.harnesses),
           enabled: r.enabled === 1,
           version: r.version,
           digest: r.digest,

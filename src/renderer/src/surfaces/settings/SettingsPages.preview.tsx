@@ -83,6 +83,7 @@ import { ConfirmDialog } from "../../chrome/ConfirmDialog";
 import type { ToolRulesCard } from "@shared/contract-work-outbox";
 import type { SettingPage } from "../../lib/settings/map";
 import { computerSessionsStore } from "../../lib/computerSessions";
+import { setHarnessModels } from "../../lib/models";
 import type { ComputerServiceState, ComputerSettings } from "@shared/contract-computer";
 import type { AddonGrantView } from "@shared/contract-addonGrants";
 import type { AddonRow, AddonStatus } from "@shared/contract-addons";
@@ -240,7 +241,7 @@ const SKILLS: SkillMeta[] = [
     version: 3,
     writtenBy: { kind: "thread", sessionId: "s2", environmentId: "local", title: "Polish the rail" },
   }),
-  skill({ name: "release-notes", description: "Write the release notes from the commit subjects since the last tag", harnesses: ["claude", "codex"], workspaceId: "w1" }),
+  skill({ name: "release-notes", description: "Write the release notes from the commit subjects since the last tag", harnesses: ["claude", "codex"], antigravity: true, workspaceId: "w1" }),
   skill({ name: "swift-review", description: "Review Swift for data races and retain cycles", harnesses: ["codex"], enabled: false, version: 2 }),
 ];
 const STORE_ANSWERS = {
@@ -902,6 +903,12 @@ const workPage = (over: Partial<(typeof PAGES)[string]> & { body: () => ReactNod
 /** The project the Editor's language servers run for, by its name. */
 const EDITOR_PROJECT = { id: "p1", workspaceId: "w1", name: "CosmicPrisons", mode: "worktree", branch: "tc/cosmic", cwd: "/w", archived: false, createdAt: 1, environmentId: "local" };
 
+/** This Mac offering Antigravity: its live catalog lists a Gemini model, as it does once agy is signed in. */
+function WithGemini({ environmentId, children }: { environmentId?: string; children: ReactNode }) {
+  useState(() => setHarnessModels("antigravity", [{ id: "antigravity:gemini-3-pro", harness: "antigravity", name: "Gemini 3 Pro", nativeId: "gemini-3-pro" }], undefined, environmentId));
+  return children;
+}
+
 /** The updater having read the build this window runs (the store's own setter, as its watch would call it). */
 function WithVersion({ children }: { children: ReactNode }) {
   useState(() => (updateStore as unknown as { set: (snapshot: { phase: "idle"; currentVersion: string; canApply: boolean }) => void }).set({ phase: "idle", currentVersion: "1.0.399", canApply: true }));
@@ -931,6 +938,15 @@ const PAGES: Record<
     environments: THREE_COMPUTERS,
     statuses: { env_box: { lastHello: helloOf(["read", "operate", "approve", "admin"], 397) } },
     body: () => <AsMac><OtherComputerPage environmentId="env_box" /></AsMac>,
+  },
+  // The box offering Antigravity: its Google switch with the other limit rows.
+  "computer-box-antigravity": {
+    title: "The box",
+    description: <ComputerLine environmentId="env_box" />,
+    environments: THREE_COMPUTERS,
+    statuses: { env_box: { lastHello: helloOf(["read", "operate", "approve", "admin"], 397) } },
+    body: () => <AsMac><WithGemini environmentId="env_box"><OtherComputerPage environmentId="env_box" /></WithGemini></AsMac>,
+    answers: { "env_box:limits.settings": { resume: true, fableFallback: true, agySwitch: false } },
   },
   // The box with Work on and ten jobs of its own: its page lists them, with Find a job.
   "computer-box-jobs": {
@@ -996,6 +1012,12 @@ const PAGES: Record<
   },
   general: { title: "General", body: () => <AsMac><GeneralPage /></AsMac> },
   here: { title: "Threads on this Mac", body: () => <AsMac><ThreadsPage /></AsMac> },
+  // agy installed and signed in here: the Google switch joins the limit rows, off as it ships.
+  "here-antigravity": {
+    title: "Threads on this Mac",
+    body: () => <AsMac><WithGemini><ThreadsPage /></WithGemini></AsMac>,
+    answers: { "limits.settings": { resume: true, fableFallback: true, agySwitch: false } },
+  },
   sync: { title: "Sync", description: <SyncLine />, environments: THREE_COMPUTERS, body: () => <AsMac><SyncPage /></AsMac> },
   // The agent settings answered, the agents' memory's own read did not: its row stays, saying so with Retry.
   "sync-memory": {
@@ -1417,12 +1439,12 @@ export const GUARDED_PAGES: Partial<Record<SettingPage, { previews: (keyof typeo
   keybindings: { previews: ["keybindings", "keybindings-work"] },
   appshots: { previews: ["appshots"] },
   computer: { previews: ["computer", "computer-down"] },
-  here: { previews: ["here"] },
+  here: { previews: ["here", "here-antigravity"] },
   sync: { previews: ["sync"] },
   publish: { previews: ["publish"] },
   winvm: { previews: ["winvm"] },
   // Set up from this Mac is the PC's; the box's version, the Work row and the rest are the box's.
-  "computer:*": { previews: ["computer-box", "computer-box-jobs", "computer-pc"] },
+  "computer:*": { previews: ["computer-box", "computer-box-antigravity", "computer-box-jobs", "computer-pc"] },
   // What a computer may do on this Mac is its sheet's: drawn open by "sharing-may", held by MaySheet.dom.test.tsx.
   sharing: {
     previews: ["sharing"],

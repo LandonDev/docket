@@ -13,10 +13,13 @@ export type PinLevel = 'project' | 'workspace'
 
 /** How a thread's account is picked: `fresh` drops the plain preference for
  *  its sticky account (only a warm prompt cache still holds it there);
- *  `load` is the live load when the caller already read it. */
+ *  `load` is the live load when the caller already read it; `avoid` names
+ *  accounts the pick must leave (one a limit just stopped, before the
+ *  snapshot shows it full). */
 export interface RouteOptions {
   fresh?: boolean
   load?: Record<string, number>
+  avoid?: string[]
 }
 
 export interface ResolvedPin {
@@ -26,8 +29,9 @@ export interface ResolvedPin {
 
 /**
  * The explicit pin that applies to a thread: its project's for its provider,
- * else its workspace's. A thread has no pin of its own: it is always auto
- * under whatever scope pin applies.
+ * else its workspace's. A thread has no pin of its own: it is auto under
+ * whatever scope pin applies, and a held thread (`hold`) keeps the account
+ * it has, which his pick sets.
  */
 export function resolvePin(
   meta: { provider: string; model?: string | null },
@@ -69,6 +73,12 @@ export interface ChooseInput {
   lastActiveAt?: number | null
   /** See RouteOptions.fresh. */
   fresh?: boolean
+  /**
+   * The thread keeps its account (shared/accounts.ts `isHeldProvider`, with the
+   * host's switch off): the pin, else the account it has whether or not it has
+   * room, else a first pick. Nothing moves it by itself.
+   */
+  hold?: boolean
   now?: number
 }
 
@@ -128,7 +138,7 @@ export function eligible(name: string, { serviceId, out = [], reports, headroom,
  * win every pick. It has no room here, so a pinned thread expects the
  * fallback, a sticky thread leaves it, and a first spawn never lands on it.
  */
-export function chooseAccount({ pin, current: given, stored = null, model, provider: given_provider, snapshot, load = {}, out = [], headroom, lastActiveAt, fresh = false, now = Date.now() }: ChooseInput): Choice {
+export function chooseAccount({ pin, current: given, stored = null, model, provider: given_provider, snapshot, load = {}, out = [], headroom, lastActiveAt, fresh = false, hold = false, now = Date.now() }: ChooseInput): Choice {
   const provider = pickedProviderOf(given_provider, model)
   if (!provider) return { route: null, current: null }
   const snap = snapshot.providers[provider]
@@ -146,6 +156,8 @@ export function chooseAccount({ pin, current: given, stored = null, model, provi
   const withService = (choice: Choice): Choice => (choice.route && provider === 'meta' ? { ...choice, route: { ...choice.route, ...service } } : choice)
   const room = (name: string): boolean => eligible(name, { serviceId, out, reports: snap.reports, headroom, tiers, now })
   const effectiveLoad = snap.pinned ? { ...load, [snap.pinned]: (load[snap.pinned] ?? 0) + 1 } : load
+  if (hold && known(pin)) return { route: { account: pin, pin: true }, current: pin }
+  if (hold && known(given)) return withVanished({ route: { account: given, pin: false }, current: given })
   if (headroom) return withVanished(withService(chooseScored({ pin, current: given, model, serviceId, snap, known, room, load: effectiveLoad, headroom, lastActiveAt, fresh, now })))
   const pick = (tried: string[]): string | null =>
     pickFromCache({ serviceId, model, scoped: true, profiles: snap.profiles.filter((p) => room(p.name)), reports: snap.reports, tried: [...tried, ...out], load: effectiveLoad, cap: DEFAULT_THREAD_CAP, now })

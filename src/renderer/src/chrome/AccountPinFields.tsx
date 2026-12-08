@@ -3,7 +3,7 @@ import { ChoiceSelect } from "../components/choice-select";
 import { useAccounts } from "../stores/accounts";
 import { pinRowShown, shortName } from "../lib/accountScope";
 import { PROVIDER_NAME } from "@server/shared/usageMeter";
-import { ROUTED_PROVIDERS, type AccountPins , type AccountsSnapshot } from "@server/shared/accounts";
+import { PIN_PROVIDERS, type PinProvider, type AccountPins , type AccountsSnapshot } from "@server/shared/accounts";
 import type { WorkspaceMeta } from "../lib/tcserver/types";
 
 /*
@@ -13,8 +13,9 @@ import type { WorkspaceMeta } from "../lib/tcserver/types";
  */
 
 /**
- * One select per gateway provider: the project's own account, or inherit
- * (the workspace's pin when it has one, else auto).
+ * One select per gateway provider, and Antigravity's Google account on the
+ * host: the project's own account, or inherit (the workspace's pin when it
+ * has one, else auto).
  */
 export function AccountPinFields({
   environmentId,
@@ -29,13 +30,13 @@ export function AccountPinFields({
   value: AccountPins;
   onChange: (next: AccountPins) => void;
   /** What an unset provider falls back to, e.g. "Same as the workspace (a@x)". */
-  inheritLabel: (provider: (typeof ROUTED_PROVIDERS)[number]) => string;
+  inheritLabel: (provider: PinProvider) => string;
 }) {
   const stored = useAccounts(environmentId).snapshot;
   const snapshot = given ?? stored;
   return (
     <div className="flex flex-col">
-      {ROUTED_PROVIDERS.map((provider) => {
+      {PIN_PROVIDERS.map((provider) => {
         const profiles = snapshot.providers[provider].profiles;
         const current = value[provider] ?? "";
         const known = current === "" || profiles.some((p) => p.name === current);
@@ -70,13 +71,13 @@ export function AccountPinFields({
   );
 }
 
-/** The plan the pin names (Claude, Codex, Meta), never the harness. */
-const providerName = (provider: (typeof ROUTED_PROVIDERS)[number]) => PROVIDER_NAME[provider];
+/** The plan the pin names (Claude, Codex, Meta, Antigravity), never the harness. */
+const providerName = (provider: PinProvider) => PROVIDER_NAME[provider];
 
 /** "Same as the workspace (a@x)" / "Same as the workspace (Auto)" for a project under `workspace`: the words the
  *  workspace page uses for the same state. */
 export function projectInheritLabel(workspace: WorkspaceMeta, profiles: { name: string; email?: string; nickname?: string; createdAt: number; active: boolean }[]) {
-  return (provider: (typeof ROUTED_PROVIDERS)[number]): string => {
+  return (provider: PinProvider): string => {
     const name = workspace.accountPins?.[provider];
     if (!name) return "Same as the workspace (Auto)";
     const profile = profiles.find((p) => p.name === name);

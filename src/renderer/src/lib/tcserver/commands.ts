@@ -672,11 +672,12 @@ export function continueAllErrors(environmentId: string): Promise<SessionBatchRe
 /** Retry one errored thread's last turn, optionally on another model or
  *  effort (every restarted thread in its tree switches first). */
 /** The failure card's Route automatically: the thread re-picks its account
- *  fresh and respawns there on the next send. `moved` says it landed somewhere new. */
-export async function rerouteSession(sessionId: string): Promise<{ account: string | null; moved: boolean }> {
+ *  fresh and respawns there on the next send. With `account`, his pick of an
+ *  Antigravity thread's Google account. `moved` says it landed somewhere new. */
+export async function rerouteSession(sessionId: string, account?: string): Promise<{ account: string | null; moved: boolean }> {
   const link = linkFor(sessionId);
   if (sessionStore.isDraft(sessionId)) return { account: null, moved: false };
-  return link.request("session.reroute", { sessionId });
+  return link.request("session.reroute", { sessionId, ...(account ? { account } : {}) });
 }
 
 /** Merge past a held merge review ("Merge anyway" on the review card). */

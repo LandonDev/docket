@@ -8,6 +8,7 @@ import { SettingSwitch } from "../../../components/setting-switch";
 import { Button } from "../../../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { forgetAttachmentSettings } from "../../../lib/attachmentUpload";
+import { harnessOffered } from "../../../lib/models";
 import { computerInLine } from "../../../lib/settings/computerName";
 import { CommitField } from "../hosts/CommitField";
 import { ManagedLine } from "../parts/ManagedLine";
@@ -165,9 +166,13 @@ function AttachmentRow({
 /**
  * What a thread on this computer does at a usage limit (docs/agents/provider-traffic.md "Threads resume by
  * themselves"): go on by itself once the limit resets or after a turn the provider dropped, and switch to Opus 5.5
- * when Fable runs out. Both on until he turns one off. A computer on a Docket from before these rows does not know
+ * when Fable runs out. Both on until he turns one off. A third, where the computer offers Antigravity, moves a
+ * thread to another Google account signed in there when its own runs out: off until he turns it on. A computer on a Docket from before these rows does not know
  * the method, and has no such rows: they are absent there. Any other failed read is said, with Retry.
  */
+/** Why the Google switch is off until he turns it on (docs/agents/antigravity.md "Holding and switching"). */
+const AGY_SWITCH_WORDS = "Google may suspend accounts used in turn";
+
 function LimitRows({ host, rows, manage }: { host: Host; rows: "here" | "pc"; manage: boolean }) {
   const limits = useComputerRead<LimitSettings>(host, "limits.settings");
   if (limits.value === undefined && lacksMethod(limits.error)) return null;
@@ -177,6 +182,9 @@ function LimitRows({ host, rows, manage }: { host: Host; rows: "here" | "pc"; ma
         <>
           <LimitRow host={host} id={`${rows}.resume`} field="resume" label="Resume after a usage limit or a dropped turn" description={RESUME_CAP_WORDS} settings={value} onSettings={limits.set} manage={manage} />
           <LimitRow host={host} id={`${rows}.fableFallback`} field="fableFallback" label="Switch to Opus 5.5 when Fable runs out" settings={value} onSettings={limits.set} manage={manage} />
+          {value.agySwitch !== undefined && harnessOffered("antigravity", host.environmentId) && (
+            <LimitRow host={host} id={`${rows}.agySwitch`} field="agySwitch" label="Switch Google accounts when Antigravity runs out" description={AGY_SWITCH_WORDS} settings={value} onSettings={limits.set} manage={manage} />
+          )}
         </>
       )}
     </SectionRead>
@@ -203,7 +211,7 @@ function LimitRow({
   manage: boolean;
 }) {
   const saved = useSaved();
-  const on = settings[field];
+  const on = settings[field] ?? false;
   return (
     <SettingRow id={id} description={description} saved={manage ? saved : undefined}>
       {manage ? (

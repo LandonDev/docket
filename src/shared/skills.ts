@@ -16,7 +16,7 @@ export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
 export const SKILL_HARNESSES = ['claude', 'codex', 'muse'] as const
 export type SkillHarness = (typeof SKILL_HARNESSES)[number]
 export type SkillHarnesses = 'all' | SkillHarness[]
-/** Every CLI the store writes skills out for: the three a skill can name, and agy, which reads those meant for all of them. */
+/** Every CLI the store writes skills out for: the three Code apps, and agy, which reads those meant for every CLI or naming it (`runsOn`). */
 export const SKILL_VIEWS = [...SKILL_HARNESSES, 'antigravity'] as const
 export type SkillViewer = (typeof SKILL_VIEWS)[number]
 
@@ -159,23 +159,41 @@ export function skillFrontmatter(md: string): { name?: string; description?: str
 
 // ── which skills a CLI gets ─────────────────────────────────────────────
 
-export const runsOn = (harnesses: SkillHarnesses, harness: SkillViewer): boolean =>
-  harnesses === 'all' || (harness === 'antigravity' ? SKILL_HARNESSES.every((h) => harnesses.includes(h)) : harnesses.includes(harness))
+/**
+ * Whether a CLI gets a skill. agy reads one meant for every CLI, or one whose row names it (`antigravity`: older hosts
+ * and the phone read `harnesses` alone, which names only the three, so the flag rides beside it and they drop it).
+ */
+export const runsOn = (skill: Pick<SkillMeta, 'harnesses' | 'antigravity'>, harness: SkillViewer): boolean =>
+  skill.harnesses === 'all' || (harness === 'antigravity' ? skill.antigravity === true : skill.harnesses.includes(harness))
 
-/** skill_write's `harnesses` argument as the row keeps it: absent, `all` or every CLI named is `all`, else the CLIs in order. */
-export function harnessesFrom(arg: readonly string[] | undefined): SkillHarnesses {
-  if (!arg || arg.includes('all')) return 'all'
-  const picked = SKILL_HARNESSES.filter((h) => arg.includes(h))
-  return picked.length === 0 || picked.length === SKILL_HARNESSES.length ? 'all' : picked
+/** The CLIs a skill names, as the row keeps them: all four is `all`; else the Code apps named, flagged when agy is too. None of the three is `all`, since a row names at least one for older hosts. */
+export function appsOf(picked: readonly string[]): { harnesses: SkillHarnesses; antigravity?: boolean } {
+  const code = SKILL_HARNESSES.filter((h) => picked.includes(h))
+  const agy = picked.includes('antigravity')
+  if (code.length === 0 || (agy && code.length === SKILL_HARNESSES.length)) return { harnesses: 'all' }
+  return { harnesses: code, antigravity: agy }
 }
 
+/** skill_write's `harnesses` argument as the row keeps it (`appsOf`): absent or `all` is `all`. */
+export const harnessesFrom = (arg: readonly string[] | undefined): { harnesses: SkillHarnesses; antigravity?: boolean } =>
+  !arg || arg.includes('all') ? { harnesses: 'all' } : appsOf(arg)
+
+/** A row's CLIs as the store's column keeps them: `all`, else the JSON list, agy last when it is named. */
+export const encodeApps = (skill: Pick<SkillMeta, 'harnesses' | 'antigravity'>): string =>
+  skill.harnesses === 'all' ? 'all' : JSON.stringify([...skill.harnesses, ...(skill.antigravity ? ['antigravity'] : [])])
+export const decodeApps = (column: string): { harnesses: SkillHarnesses; antigravity?: boolean } =>
+  column === 'all' ? { harnesses: 'all' } : appsOf(JSON.parse(column) as string[])
+
+/** The CLIs a row names, in order. */
+export const appsNamed = (skill: Pick<SkillMeta, 'harnesses' | 'antigravity'>): SkillViewer[] => SKILL_VIEWS.filter((v) => runsOn(skill, v))
+
 /** The enabled skills a `harness` thread in `workspaceId` gets: the global ones plus its workspace's, a workspace skill shadowing a global one of the same name. */
-export function visibleSkills<T extends Pick<SkillMeta, 'name' | 'workspaceId' | 'enabled' | 'harnesses'>>(
+export function visibleSkills<T extends Pick<SkillMeta, 'name' | 'workspaceId' | 'enabled' | 'harnesses' | 'antigravity'>>(
   skills: readonly T[],
   workspaceId: string | null,
   harness: SkillViewer
 ): T[] {
-  return visibleRows(skills, workspaceId).filter((s) => s.enabled && runsOn(s.harnesses, harness))
+  return visibleRows(skills, workspaceId).filter((s) => s.enabled && runsOn(s, harness))
 }
 
 /** The digest of one view (what a CLI gets): sorted `<name>\0<digest>\n` lines. */
@@ -192,9 +210,8 @@ export const generationDirName = (view: string, digest: string): string => `${vi
 
 // ── the cards ───────────────────────────────────────────────────────────
 
-const HARNESS_WORDS: Record<SkillHarness, string> = { claude: 'Claude', codex: 'Codex', muse: 'Muse' }
-export const harnessWords = (harnesses: SkillHarnesses): string =>
-  andList((harnesses === 'all' ? [...SKILL_HARNESSES] : SKILL_HARNESSES.filter((h) => harnesses.includes(h))).map((h) => HARNESS_WORDS[h]))
+const HARNESS_WORDS: Record<SkillViewer, string> = { claude: 'Claude', codex: 'Codex', muse: 'Muse', antigravity: 'Antigravity' }
+export const harnessWords = (skill: Pick<SkillMeta, 'harnesses' | 'antigravity'>): string => andList(appsNamed(skill).map((h) => HARNESS_WORDS[h]))
 
 /** 12 KB, 2 MB: the attachment size words, rounded. */
 export function sizeWords(bytes: number): string {
@@ -208,7 +225,7 @@ export const skillWriteAsks = (existing: { writtenBy: Writer } | null): boolean 
 
 /** `skill_write`'s card over a person's or an import's skill: what the new version holds, and `changes`, which of its files differ from the stored copy (skills/tools.ts `skillChanges`). */
 export function skillChangeCard(
-  next: { name: string; harnesses: SkillHarnesses; fileCount: number; bytes: number; changes: string },
+  next: { name: string; harnesses: SkillHarnesses; antigravity?: boolean; fileCount: number; bytes: number; changes: string },
   existing: { writtenBy: Writer },
   ctx: { workspaceName: string | null }
 ): { title: string; input: { where: string; harnesses: string; files: string; changes: string; writtenBy: string } } {
@@ -216,7 +233,7 @@ export function skillChangeCard(
     title: `Change the skill ${next.name}`,
     input: {
       where: scopeWords(ctx.workspaceName),
-      harnesses: harnessWords(next.harnesses),
+      harnesses: harnessWords(next),
       files: `${next.fileCount} ${next.fileCount === 1 ? 'file' : 'files'}, ${sizeWords(next.bytes)}`,
       changes: next.changes,
       writtenBy: writerWords(existing.writtenBy)
@@ -241,7 +258,7 @@ export const SKILL_WRITE_DESCRIPTION =
   'Write one skill whole: its SKILL.md and every file beside it, replacing what was there. Pass `files` (text files, each path relative to the skill folder, SKILL.md at its root) or `dir` (a folder on this host holding the whole skill, binaries included), not both. SKILL.md starts with frontmatter giving the skill\'s `name` and a `description` of when to use it. Every thread sees it from its next turn. Changing a skill a person wrote asks them first.'
 export const SKILL_WRITE_PARAMS = {
   name: 'Lowercase letters, digits and dashes, at most 64 characters; SKILL.md\'s `name` must match.',
-  harnesses: 'Which CLIs get it: any of claude, codex, muse, or ["all"] (default).',
+  harnesses: 'Which CLIs get it: any of claude, codex, muse, antigravity (with at least one of the first three), or ["all"] (default).',
   scope: 'workspace (default): threads in this thread\'s workspace. global: every thread.',
   files: 'The skill\'s text files, each { path, text, executable? }.',
   dir: 'Instead of files: a folder on this host holding the whole skill.'

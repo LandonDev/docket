@@ -22,6 +22,19 @@ const card = (
     onAction: "fn",
   };
 };
+/** An Antigravity thread's card: agy keeps its own Google sign-in, and he picks another account (docs/agents/antigravity.md "Holding and switching"). */
+const google = (kind: FailureKind, summary: string, cause: string, roomElsewhere: boolean) => {
+  const at = { provider: "antigravity", model: "gemini-3-pro", signInHere: true, roomElsewhere };
+  return {
+    failure: { kind, account: "work@env_box", summary, cause, roomElsewhere } satisfies Failure,
+    actions: failureActions(kind, at),
+    note: failureNote(kind, at),
+    state: { pending: null, outcome: null },
+    onAction: "fn",
+  };
+};
+const GOOGLE_CAP = "work hit its Antigravity 5-hour limit";
+const GOOGLE_CAP_CAUSE = "The usage window is spent until it resets. Another model can take the thread.";
 const FABLE_CAP = "throwaway@example.com hit its cap for Fable";
 const THRASH = "The context window keeps filling up";
 const THRASH_CAUSE = "4 compactions in 6 minutes; the first request held 167k of a 200k window.";
@@ -60,6 +73,17 @@ export const fixtures = [
   {
     name: "After an action, its outcome under the buttons",
     props: card("rate_limited", "Account work hit its 5-hour limit", "The usage window is spent until it resets; another account with room can take the thread.", { pending: null, outcome: "Routed to personal; it starts on the next turn" }),
+  },
+  { name: "Antigravity: a quota stop, another Google account with room", props: google("quota", GOOGLE_CAP, GOOGLE_CAP_CAUSE, true) },
+  { name: "Antigravity: a quota stop, no other account with room", props: google("quota", GOOGLE_CAP, GOOGLE_CAP_CAUSE, false) },
+  {
+    name: "Antigravity: signed out",
+    props: google(
+      "oauth_expired",
+      "Not signed in to Antigravity",
+      "No Google account is signed in for it on this computer. agy keeps its own sign-in, and each computer signs in for itself.",
+      false,
+    ),
   },
   { name: "A thrashing window, 1M on offer", props: card("context_thrash", THRASH, THRASH_CAUSE, undefined, undefined, true) },
   {

@@ -1,6 +1,6 @@
 import { homedir, hostname, loadavg } from 'node:os'
 import { dropAnswers, failAnswers, FAILED_ANSWER } from './answerSeams'
-import { vault } from 'aliax-core'
+import { antigravityRowName, vault } from 'aliax-core'
 import { configureMuseDirs, configureMuseSkills, migrateMuseDirs, removeGivenMuseDirs } from './museConfigDirs'
 import { hubFromEnv, type HubClient } from './hub'
 import { existsSync, readFileSync } from 'node:fs'
@@ -217,6 +217,7 @@ import { readPage } from './htmlRender'
 import { configureAgyPath, harnessEnv, resolveAppBridgeLaunch, runDoctor, updateProvider } from './drivers/binaries'
 import { configureAntigravityProfiles, configureAntigravitySkills } from './antigravityProfiles'
 import { antigravitySignIn } from './antigravitySignIn'
+import { agySlotOf } from './drivers/antigravity'
 import { antigravityUsage } from './antigravityUsage'
 import { probeCatalogOf, probeCatalogs } from './drivers/catalogProbe'
 import { codexTiersReady, probeCodexTiers, startCodexTiers } from './drivers/codexTiers'
@@ -827,6 +828,8 @@ export async function startServer(
   let given: GivenComputer | null = null
   // Made later in boot; the peer pushes reach them through these.
   let setupLinksRef: SetupLinks | null = null
+  // This host's Google accounts agy refused, once the sign-in service below exists.
+  let agySignedOutRows = (): string[] => []
   let giverDevicesRef: GiverDevices | null = null
   const accounts = new AccountsService({
     load: (provider) => registry.liveLoad(provider),
@@ -835,7 +838,10 @@ export async function startServer(
     headroom: () => headroom,
     // Its paused or dropping given rows stay out of routing; the Accounts page's one line.
     held: (provider) => given?.held(provider) ?? [],
-    given: () => given?.snapshotLine()
+    given: () => given?.snapshotLine(),
+    agySwitch: () => registry.limitSettings().agySwitch,
+    // A Google account agy refused stays out of every pick until it signs in again.
+    agyOut: () => agySignedOutRows()
   })
   registry.limits = accounts
   // A Muse thread's `muse serve` reads its config from a dir of its own under
@@ -866,7 +872,13 @@ export async function startServer(
     void agyUsage.read(slot)
   })
   // Each account's quota from `agy usage --json`, at most every five minutes a profile (antigravityUsage.ts).
-  const agyUsage = antigravityUsage({ signedOut: (slot) => agySignIn.markSignedOut(slot), changed: () => accounts.nudge() })
+  const agySignedOut = (slot: string): void => {
+    agySignIn.markSignedOut(slot)
+    accounts.nudge()
+  }
+  const agyUsage = antigravityUsage({ signedOut: agySignedOut, changed: () => accounts.nudge() })
+  registry.agySignedOut = (account) => agySignedOut(agySlotOf(account))
+  agySignedOutRows = () => agySignIn.signedOutSlots().map((slot) => antigravityRowName(slot, environmentId))
   agyUsage.start()
   // An account gone from the vault explains a thread's 401 outright; with
   // no snapshot yet the host cannot say either way.
@@ -4783,7 +4795,7 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: null })
             break
           case 'session.reroute':
-            sendFrame({ id: req.id, ok: true, result: await registry.reroute(req.params.sessionId) })
+            sendFrame({ id: req.id, ok: true, result: await registry.reroute(req.params.sessionId, req.params.account) })
             break
           case 'session.continue': {
             const { sessionId, provider, model, reasoning, compact } = req.params

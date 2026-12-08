@@ -3,7 +3,7 @@ import type { AccountProvider, ProviderAccounts } from "@server/shared/accounts"
 import type { AccountScope } from "../lib/accountScope";
 import { accountsChunk } from "../surfaces/chunks";
 import { LoadingLine } from "../surfaces/SurfaceSkeleton";
-import { LazyPopover } from "./menuRows";
+import { LazyPopover, type TipProps } from "./menuRows";
 
 // The list itself (chrome/AccountsList.tsx) rides its own chunk.
 const AccountsList = accountsChunk.surface("AccountsList", <LoadingLine label="Loading accounts" />);
@@ -37,6 +37,8 @@ export function AccountsPopover({
   accounts,
   scope,
   now,
+  onPick,
+  tip,
 }: {
   trigger: ReactElement;
   open: boolean;
@@ -46,18 +48,22 @@ export function AccountsPopover({
   /** The thread the list describes; null shows the global pin. */
   scope: AccountScope | null;
   now: number;
+  /** A row picks the thread's account (an Antigravity thread's Google account). */
+  onPick?: (name: string) => void;
+  tip?: TipProps;
 }) {
   return (
     <LazyPopover
       trigger={warming(trigger)}
       open={open}
       onOpenChange={onOpenChange}
+      tip={tip}
       side="top"
       align="start"
       label={`${provider} accounts`}
       className="max-h-(--available-height) w-auto max-w-(--available-width) gap-0 overflow-x-hidden overflow-y-auto p-1 [--scrollbar-inset:var(--radius-xl)]"
     >
-      <AccountsList provider={provider} accounts={accounts} scope={scope} now={now} />
+      <AccountsList provider={provider} accounts={accounts} scope={scope} now={now} onPick={onPick} />
     </LazyPopover>
   );
 }

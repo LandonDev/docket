@@ -3,7 +3,7 @@ import { ChevronRight } from "../../chrome/icons";
 import { makeFunctionReference } from "convex/server";
 import { TargetField } from "work-kit/projects";
 import type { SectorKey } from "@shared/work";
-import { ROUTED_PROVIDERS, type AccountPins } from "@server/shared/accounts";
+import { PIN_PROVIDERS, type AccountPins } from "@server/shared/accounts";
 import { wordCount } from "@server/shared/preamble";
 import { BusyLabel, Button } from "@renderer/components/ui/button";
 import { Spinner } from "@renderer/components/ui/spinner";
@@ -96,7 +96,7 @@ export function accountsFailedLine(saved: readonly string[], why: string): strin
 /** Said once a Save while LifeOS is out of reach saved this host's part: what saved, and where his other words wait. */
 export const KEPT_LINE = "Accounts saved. Your name, state and target changes wait here until LifeOS answers.";
 
-const samePins = (a: AccountPins, b: AccountPins) => ROUTED_PROVIDERS.every((p) => (a[p] ?? "") === (b[p] ?? ""));
+const samePins = (a: AccountPins, b: AccountPins) => PIN_PROVIDERS.every((p) => (a[p] ?? "") === (b[p] ?? ""));
 
 const words = (n: number) => `${n} word${n === 1 ? "" : "s"}`;
 
@@ -432,7 +432,7 @@ export function WorkProjectSettings({ project: opened, workspace, onClose }: { p
 
   // A key that may not pin accounts (a given computer's) is not drawn the rows: the host would refuse the save.
   const mayPin = useLinkMay(project.environmentId, "project.setAccounts");
-  const accountRows = mayPin && ROUTED_PROVIDERS.some((p) => snapshot.providers[p].profiles.length > 0 || !!pins[p]) ? (
+  const accountRows = mayPin && PIN_PROVIDERS.some((p) => snapshot.providers[p].profiles.length > 0 || !!pins[p]) ? (
     <AccountPinFields
       environmentId={project.environmentId}
       value={pins}

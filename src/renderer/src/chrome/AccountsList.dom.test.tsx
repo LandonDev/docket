@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlanInfo } from "aliax-core/shared/types";
 import type { ProviderAccounts } from "@server/shared/accounts";
 import { planFacts } from "../aliax/views/accounts/usage";
@@ -20,6 +20,21 @@ function list(accounts: ProviderAccounts, provider: "claude" | "meta" = "claude"
 }
 
 describe("AccountsList", () => {
+  it("with a pick, every row but the thread's own picks its account, by click or key", () => {
+    const onPick = vi.fn();
+    const accounts = { ...base, profiles: [{ name: "work@env_box", email: "work@school.edu" }, { name: "home@env_box", email: "me@gmail.com" }] } as unknown as ProviderAccounts;
+    render(<AccountsList provider="antigravity" accounts={accounts} scope={{ provider: "antigravity", inherited: null, current: "work@env_box", shown: "work@env_box" }} now={now} onPick={onPick} />);
+    const box = screen.getByRole("listbox", { name: "antigravity accounts" });
+    expect(box.getAttribute("aria-readonly")).toBe("false");
+    const [own, other] = within(box).getAllByRole("option");
+    expect([own.getAttribute("aria-selected"), own.getAttribute("aria-disabled")]).toEqual(["true", "true"]);
+    fireEvent.click(own);
+    expect(onPick).not.toHaveBeenCalled();
+    fireEvent.click(other);
+    fireEvent.keyDown(other, { key: "Enter" });
+    expect(onPick.mock.calls).toEqual([["home@env_box"], ["home@env_box"]]);
+  });
+
   it("draws each window with the page's Progress bar and the page's window names", () => {
     const box = list({
       ...base,

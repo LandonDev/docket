@@ -4,6 +4,7 @@ import { confirmAction } from "../../../chrome/ConfirmDialog";
 import { PageActions, PageEmpty, PageRowsSkeleton } from "../../../components/page";
 import { Button } from "../../../components/ui/button";
 import { registry, type Link } from "../../../lib/connection";
+import { harnessOffered } from "../../../lib/models";
 import { homeNote, refusalWords } from "../../../lib/settingsHome";
 import { useWorkspaces } from "../../../lib/tcserver/workspaces";
 import { scopeName } from "../addons/addonWords";
@@ -41,6 +42,7 @@ export function SkillsBody({ link }: { link: Link }) {
   const { blocked } = homeNote(data?.home);
   usePublishHome("skills", data ? (data.home ?? null) : undefined);
   const host = useHost(link.environmentId);
+  const agy = harnessOffered("antigravity", link.environmentId);
   const readOnly = !host.may("skills.set");
   const filter = useListFilter(data?.skills ?? NONE, skillWords);
 
@@ -105,6 +107,7 @@ export function SkillsBody({ link }: { link: Link }) {
               key={skill.id}
               skill={skill}
               workspaceName={scopeName(skill.workspaceId, names)}
+              agy={agy}
               blocked={blocked}
               // While the box is out of reach a row is words too, as on Add-ons.
               readOnly={readOnly || blocked}

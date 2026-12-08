@@ -43,7 +43,7 @@ import {
 import { CITE_CLAIM_MAX, CITE_TOOL_DESCRIPTION, CITE_TOOL_NAME, CITE_TOOL_PARAMS } from '@shared/research'
 import { NOTES_MAX_CHARS } from '@shared/contract'
 import {
-  SKILL_HARNESSES,
+  SKILL_VIEWS,
   SKILL_LIST_DESCRIPTION,
   SKILL_LIST_TOOL,
   SKILL_MAX_FILES,
@@ -1294,9 +1294,9 @@ export function workSkillRefusal(caller: SessionMeta, scopeWorkspaceId: string |
 export const SKILL_WRITE_SHAPE = {
   name: z.string().describe(SKILL_WRITE_PARAMS.name),
   harnesses: z
-    .array(z.enum(['all', ...SKILL_HARNESSES]))
+    .array(z.enum(['all', ...SKILL_VIEWS]))
     .min(1)
-    .max(4)
+    .max(5)
     .optional()
     .describe(SKILL_WRITE_PARAMS.harnesses),
   scope: z.enum(['workspace', 'global']).optional().describe(SKILL_WRITE_PARAMS.scope),

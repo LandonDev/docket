@@ -100,6 +100,14 @@ describe("failureActions", () => {
     expect(labels("oauth_expired", { provider: "antigravity", signInHere: false })).toEqual(["Retry"]);
     expect(failureNote("oauth_expired", { provider: "antigravity", signInHere: false })).toBeNull();
   });
+
+  it("an Antigravity quota stop offers his pick of another Google account while one has room, never Route automatically", () => {
+    for (const kind of ["rate_limited", "quota"] as const) {
+      expect(labels(kind, { provider: "antigravity", signInHere: true, roomElsewhere: true } as typeof mac)).toEqual(["Pick another account", "Continue on another model", "Retry"]);
+      expect(labels(kind, { provider: "antigravity", signInHere: true, roomElsewhere: false } as typeof mac)).toEqual(["Continue on another model", "Retry"]);
+    }
+    expect(labels("account_unknown", { provider: "antigravity", signInHere: true })).toEqual(["Pick another account", "Retry"]);
+  });
 });
 
 describe("failureActions for a thrashing window", () => {
