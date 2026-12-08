@@ -718,14 +718,14 @@ private func metaAccounts(expired: Bool? = nil, headroom: [String: AccountHeadro
         #expect(look.bar)
     }
 
-    @Test func `it pins only where the host's pins name it`() {
+    @Test func `it pins every provider the host.s pins name`() {
         #expect(PickedProvider.claude.pinnable)
         #expect(PickedProvider.codex.pinnable)
         #expect(PickedProvider.meta.pinnable)
         #expect(!muse.pinnable)
-        #expect(!antigravity.pinnable)
+        #expect(antigravity.pinnable)
         let thread = session(provider: .antigravity, model: "gemini-3-pro")
-        #expect(AccountMenuModel.scopes(session: thread, project: project(), workspace: workspace(), provider: antigravity) == [.thread])
+        #expect(AccountMenuModel.scopes(session: thread, project: project(), workspace: workspace(), provider: antigravity) == [.thread, .project, .workspace])
         #expect(AccountPinsWire.encode(["claude": work, "muse": "m", "meta": metaKey], as: Methods.ProjectSetAccounts.Params.Pins.self)
             .flatMap { AccountPinsWire.decode($0) } == ["claude": work, "meta": metaKey])
     }

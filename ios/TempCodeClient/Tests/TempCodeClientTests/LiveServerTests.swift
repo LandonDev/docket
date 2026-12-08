@@ -613,7 +613,7 @@ struct AccountsLiveTests {
         #expect(thread.provider == .antigravity)
         let scope = try #require(client.accountScope(thread))
         #expect(scope.provider.rawValue == "antigravity")
-        #expect(!scope.provider.pinnable)
+        #expect(scope.provider.pinnable)
         let logins = try #require(client.providerAccounts(scope))
         #expect(logins.profiles.map(\.name) == ["agy-1@\(client.environment.id)"])
         #expect(logins.profiles.allSatisfy { $0.host == client.environment.id })
