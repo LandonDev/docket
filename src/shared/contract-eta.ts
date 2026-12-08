@@ -87,6 +87,22 @@ export const EtaStepSchema = z.object({
 })
 export type EtaStep = z.infer<typeof EtaStepSchema>
 
+/**
+ * A step the host counts after a thread's own list: its review, and its landing (docs/agents/etas.md "Review and
+ * landing from the start"). Parts of the time said, never added to it: runs like it had them, and this says where
+ * in the time they lie. Absent where the thread's own list names the step, or where runs like it seldom have one.
+ */
+export const EtaAfterSchema = z.object({
+  kind: z.enum(['review', 'landing']),
+  /** `in_progress`: the thread is in it now (a reviewer is out, or it has called to land) */
+  status: z.enum(['pending', 'in_progress']),
+  /** when it is expected to end; a landing's is the result's own time */
+  at: z.number().int().optional(),
+  /** a review: how many rounds one like it runs in the middle, never fewer than it has begun */
+  rounds: z.number().int().optional()
+})
+export type EtaAfter = z.infer<typeof EtaAfterSchema>
+
 /** The most steps a thread's time lists. */
 export const ETA_STEPS_MAX = 12
 
@@ -97,6 +113,8 @@ export const ThreadEtaSchema = EtaSchema.extend({
   /** every step not done, ETA_STEPS_MAX at most; `more` counts the rest */
   steps: z.array(EtaStepSchema).optional(),
   more: z.number().int().optional(),
+  /** its review and its landing, in that order, where the host counts them after its list */
+  after: z.array(EtaAfterSchema).optional(),
   /** a thread that has not started: when it is expected to */
   startAt: z.number().int().optional(),
   /** how far through its run it is (`percentOf(progress, asOf, now)`). Absent where a percent would not mean enough: a thread at work with no task list */

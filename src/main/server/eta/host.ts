@@ -26,7 +26,7 @@ import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, t
 import { factsOf, learn, REPLAY_MIN_MS } from './replay'
 import { EtaHistory } from './history'
 import { ESTIMATE_WORDS_VERSION, WORK_ROWS, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
-import { calibKey, calibrate, ownLevel, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
+import { calibKey, calibrate, landingKey, ownLevel, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
 import seed from './seed.json'
 
 /**
@@ -78,6 +78,12 @@ export const TRACK_PAYLOAD_SQL = `CASE json_extract(payload, '$.type')
 export const TRACK_ROWS_MAX = 50_000
 /** The newest gate runs kept for "how long a check has been taking tonight". */
 const GATE_RUNS_KEPT = 5
+/** The middle of a few lengths. */
+const middle = (runs: readonly number[]): number => [...runs].sort((a, b) => a - b)[Math.floor((runs.length - 1) / 2)]
+/** The landings kept for the line's reading (`lineWait`): how many, how fresh one must be to count, and how few make a reading. */
+const LINE_RECENT_KEPT = 8
+const LINE_RECENT_MS = 90 * MIN
+const LINE_RECENT_MIN = 3
 /** What a run on the merge queue takes with nothing known of any: a landing ahead cost about this at the middle (operations.md §3.2). */
 const GATE_RUN_MS = 2.5 * MIN
 /** A command shorter than this teaches nothing: nobody waits on it. */
@@ -107,6 +113,8 @@ export interface EtasDeps {
   gateAhead?(sessionId: string): number | null
   /** The runs ahead of a thread's waiting landing, in order, each with its label and the running one with how long it has run (gateQueue.ts `aheadRuns`); absent: each is priced alike. */
   gateAheadRuns?(sessionId: string): QueueRun[] | null
+  /** Every run on the merge queue now, in order (gateQueue.ts `line`): what a landing still to come would stand behind if it joined now. */
+  gateLine?(): QueueRun[]
   /** The host's 1-minute load average; absent or 0: not known, and nothing is stretched by it. */
   load?(): number
   /** How long the thread's own check has been running on the gate queue, in ms; null when it is not the one running. */
@@ -256,6 +264,10 @@ export class Etas {
   private readonly stepSeen = new Map<string, string>()
   /** the newest runs on the merge queue, by what each was (`gateKind`), at the length it would have had on a quiet box */
   private readonly gateRuns = new Map<string, number[]>()
+  /** The newest landings that went through on this host: when each merged and how long it took from its call. */
+  private landings: { at: number; took: number }[] = []
+  /** The threads whose time shown counts a line at the merge queue for a landing still to come. */
+  private readonly lineShown = new Set<string>()
   private readonly threadListeners = new Set<(sessionIds: string[], together?: boolean, forecast?: { masterId: string; rev: number }) => void>()
   private readonly batchListeners = new Set<(masterId: string, eta: BatchEta, rev: number) => void>()
   /** The number of each batch's forecast as last told: its head carries it, and so do the rows that left with it,
@@ -343,6 +355,14 @@ export class Etas {
       CREATE UNIQUE INDEX IF NOT EXISTS eta_runs_run ON eta_runs(session_id, started_at);
       CREATE TABLE IF NOT EXISTS eta_boots (at INTEGER NOT NULL);
     `)
+    // The newest landings, as far as the kept samples know them (a landing's call to answer, where the call's
+    // answer said it landed): the line's reading starts from them after a restart.
+    try {
+      const kept = deps.db.prepare(`SELECT at, value FROM eta_samples WHERE key LIKE 'landing/u%' AND at >= ? ORDER BY at DESC LIMIT ?`).all(this.now() - LINE_RECENT_MS, LINE_RECENT_KEPT) as unknown as { at: number; value: number }[]
+      this.landings = kept.reverse().map((r) => ({ at: r.at, took: r.value }))
+    } catch {
+      // None read: the reading begins with the next landings.
+    }
     // The restart ledger: one row a start of the host, so how often it restarts is a fact (the report reads it).
     try {
       deps.db.prepare(`INSERT INTO eta_boots (at) VALUES (?)`).run(this.now())
@@ -602,6 +622,7 @@ export class Etas {
       this.tracks.delete(id)
       this.loading.delete(id)
       this.startShown.delete(id)
+      this.lineShown.delete(id)
       this.progress.delete(id)
       this.percents.delete(id)
       this.percents.delete(`batch:${id}`)
@@ -901,7 +922,47 @@ export class Etas {
   // ── a thread's time ─────────────────────────────────────────────────
 
   private facts(meta: SessionMeta, track: Track, now: number): WorkFacts {
-    return factsOf(track, whoOf(meta), now)
+    const facts = factsOf(track, whoOf(meta), now)
+    // A batch thread's result is a landing where it works toward a branch the batch lands; outside a batch the host
+    // cannot say, and runs like it do (work.ts `tailOf`).
+    return meta.masterId && !meta.parentId ? { ...facts, lands: this.deps.landable ? this.deps.landable(meta) : meta.threadType === 'implementation' } : facts
+  }
+
+  /**
+   * The merge queue as it stands, for a thread that has yet to call to land (docs/agents/etas.md "Review and
+   * landing from the start"): how much longer its landing will wait than landings usually take at this hour. The
+   * work left has a usual landing in it already, so only what is over that is a wait of its own. Two readings of
+   * the line now, the longer taken: what the newest landings here took, call to answer (three or more inside the
+   * last hour and a half: the line as landings have met it, its second read before a merge and a refused call
+   * with it), and the runs on the queue now less what will have run by the time this thread gets there, each
+   * priced by its kind (those runs are ahead of it whatever came before). Null with nothing over the usual, for a
+   * thread that will not land, and once its own landing is out (the queue's floor counts that one). A landing
+   * that went through is known from the landing itself (`landed`, mergeReview's `onLanded`: the call's start to
+   * the merge, whatever the call's answer said and whoever pressed it), and the newest are read back at boot
+   * from the kept samples, so a restart on a slow night does not forget the night.
+   */
+  private lineWait(meta: SessionMeta, facts: WorkFacts, work: ReturnType<typeof workLeft>, now: number): KnownWaits['line'] {
+    if (!work || facts.landing || facts.phase?.land !== undefined) return null
+    const listed = facts.steps.findIndex((s) => s.kind === 'land' && s.status !== 'completed')
+    const lands = facts.lands ?? (!!work.tail?.land || listed >= 0)
+    if (!lands) return null
+    // When it will call to land: where its own list names the landing, the end of the step before it (now, where
+    // the landing is the step in hand or the first one left); else where the host counts it after the list; else
+    // the end of the work.
+    let until = work.tail?.land?.from ?? work.left
+    if (listed >= 0) {
+      const before = work.steps.filter((s) => s.index < listed)
+      until = facts.steps[listed].status === 'in_progress' || !before.length ? 0 : before[before.length - 1].until
+    }
+    const line = this.deps.gateLine?.() ?? []
+    const ahead = this.gateAheadMs(line)
+    // What still stands ahead when it gets there, and then its own check: a call's whole length, as the usual one is.
+    const standing = ahead > until ? ahead - until + this.gateEach(this.gateKindOf({ label: 'land', owner: meta.id })) : 0
+    const recent = this.landings.filter((l) => now - l.at <= LINE_RECENT_MS && l.at <= now)
+    const met = recent.length >= LINE_RECENT_MIN ? middle(recent.map((l) => l.took)) : 0
+    const usual = this.model.read(landingKey(now + until))?.median ?? 0
+    const over = Math.max(standing, met) - usual
+    return over >= MIN && Number.isFinite(over) ? { ms: Math.round(over), ahead: line.length } : null
   }
 
   /** The length a thread like this runs before it has begun: finished threads of its type and model with a brief of its size. */
@@ -951,7 +1012,6 @@ export class Etas {
    * little of any), else what the model has, else what a landing ahead has cost.
    */
   private gateBase(kind?: string): number {
-    const middle = (runs: number[]): number => [...runs].sort((a, b) => a - b)[Math.floor((runs.length - 1) / 2)]
     const own = kind ? this.gateRuns.get(kind) : undefined
     if (own?.length) return middle(own)
     // Its own kind's runs from before this boot, ahead of tonight's runs of another kind.
@@ -985,6 +1045,12 @@ export class Etas {
    * landing owes the batch's checks again only from a later turn (`lands`).
    */
   landed(sessionId: string, askedAt?: number): void {
+    // The newest landings that went through, each from its call to its merge: the line as landings have met it (`lineWait`).
+    const now = this.now()
+    if (askedAt !== undefined && askedAt <= now) {
+      this.landings.push({ at: now, took: Math.max(now - askedAt, 1_000) })
+      if (this.landings.length > LINE_RECENT_KEPT) this.landings.shift()
+    }
     this.noteLanding(sessionId, askedAt)
     // Its rows were not read yet: noted as not known now, and again when they are.
     if (!this.tracks.has(sessionId)) void this.ensure(sessionId).then(() => this.renoteLanding(sessionId))
@@ -1100,14 +1166,24 @@ export class Etas {
     const gateRunning = working ? (this.deps.gateRunning?.(meta.id) ?? null) : null
     const aheadRuns = gateAhead ? (this.deps.gateAheadRuns?.(meta.id) ?? null) : null
     const gate = gateAhead || gateRunning !== null ? { ahead: gateAhead, each: this.gateEach(this.gateKindOf({ label: 'land', owner: meta.id })), ...(gateRunning !== null ? { running: gateRunning } : {}), ...(aheadRuns?.length === gateAhead ? { aheadMs: this.gateAheadMs(aheadRuns) } : {}) } : null
-    const waits: KnownWaits = { gate, limit }
+    const waits: KnownWaits = { gate, limit, ...(working && !gate ? { line: this.lineWait(meta, facts, work, now) } : {}) }
     const eta = threadEta({ now, status: meta.status, work, steps: track.steps, waits })
     // A time held from before stands only inside what the host knows: never before the merge queue or a limit's
     // reset allows, and while what the thread runs has gone quiet (runWatch.ts `quietSince`) never sooner than it was.
     // The start table's answer gives way to the running one after the first minute: its range goes with it, though
     // the time may be held.
     const freshRange = this.startShown.has(meta.id) && !work?.start
-    const settled = settle(this.shown.get(meta.id), eta, track.run?.startedAt ?? 0, now, { floor: earliest({ now, status: meta.status, waits }), noSooner: !!meta.busyWith?.quietSince, ...(freshRange ? { freshRange } : {}) })
+    const before = this.shown.get(meta.id)
+    const settled = settle(before, eta, track.run?.startedAt ?? 0, now, { floor: earliest({ now, status: meta.status, waits }), noSooner: !!meta.busyWith?.quietSince, ...(freshRange ? { freshRange } : {}) })
+    // A held time says the waits it was worked out with: a line at the merge queue that came, went or changed by
+    // less than a move worth showing is in neither the time nor its words (a hover never names minutes the time
+    // shown leaves out).
+    if (settled && before && before.run === settled.run && settled.eta.at === before.eta.at && !gate && (waits.line || this.lineShown.has(meta.id))) {
+      const { waits: _fresh, ...basis } = settled.eta.basis
+      settled.eta = { ...settled.eta, basis: { ...basis, ...(before.eta.basis.waits ? { waits: before.eta.basis.waits } : {}) } }
+    }
+    if (settled && !gate && settled.eta.basis.waits?.some((w) => w.kind === 'gate-queue')) this.lineShown.add(meta.id)
+    else this.lineShown.delete(meta.id)
     if (settled) this.shown.set(meta.id, settled)
     else this.shown.delete(meta.id)
     if (settled && work?.start) this.startShown.add(meta.id)
@@ -2167,7 +2243,8 @@ export class Etas {
       reviewRound: Math.max(track?.review?.round ?? 0, track?.run?.rounds ?? 0),
       steps: track?.steps.length ?? 0,
       estimatedAt: track?.estimatedAt ?? 0,
-      gateAhead: this.deps.gateAhead?.(meta.id) ?? 0,
+      // The line it waits in, or the one counted for its landing to come: a longer line is the cause of a later time either way.
+      gateAhead: Math.max(this.deps.gateAhead?.(meta.id) ?? 0, eta.basis.waits?.find((w) => w.kind === 'gate-queue')?.ahead ?? 0),
       ...(eta.step ? { step: eta.step.name } : {}),
       late: !!eta.slip
     }

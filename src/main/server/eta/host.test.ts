@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import type { BatchStep } from '@shared/contract-batch'
+import type { ThreadEta } from '@shared/contract-eta'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { percentOf } from '@shared/etaPercent'
 import { Etas, marksOf, TRACK_PAYLOAD_SQL, type EtasDeps } from './host'
@@ -3946,5 +3947,157 @@ describe("the history of a thread's times (what was said beside what came true)"
     rests(r, 'a', 30)
     r.etas.forget(['a'])
     expect((r.db.prepare(`SELECT COUNT(*) AS n FROM eta_history`).get() as { n: number }).n).toBe(0)
+  })
+})
+
+describe('the line at the merge queue, for a landing still to come', () => {
+  /** A landing of `took` minutes that went through at minute `at`, as mergeReview reports it. */
+  const landed = (r: Rig, id: string, at: number, took: number): void => {
+    r.clock.now = Math.max(r.clock.now, T0 + at * MIN)
+    r.etas.landed(id, T0 + (at - took) * MIN)
+  }
+  const queueWait = (eta: ThreadEta | null) => eta?.basis.waits?.find((w) => w.kind === 'gate-queue')
+  const batch = (r: Rig): void => void r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+  /** Each landing's check has taken twenty minutes tonight. */
+  const slowChecks = (r: Rig): void => {
+    for (let i = 0; i < 5; i++) r.etas.gateRan(20 * MIN, { label: 'land', owner: 'a' })
+  }
+
+  it('counts what the newest landings took over the usual, for a batch thread that has yet to call to land', () => {
+    const line: { label: string; owner?: string }[] = []
+    const r = rig({ gateLine: () => line })
+    batch(r)
+    const meta = started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
+    estimate(r, 'a', [90, 30])
+    const plain = r.etas.eta(meta)!
+    expect(queueWait(plain)).toBeUndefined()
+    // Two landings of forty minutes say nothing yet: three make a reading.
+    landed(r, 'x', 42, 40)
+    landed(r, 'y', 42, 40)
+    r.clock.now += 2_000
+    expect(queueWait(r.etas.eta(meta))).toBeUndefined()
+    landed(r, 'z', 42, 40)
+    r.clock.now += 2_000
+    const waited = r.etas.eta(meta)!
+    const wait = queueWait(waited)!
+    // Forty minutes, less what a landing usually takes here (a minute or so): a wait of its own on top of the work.
+    expect(wait.ms).toBeGreaterThan(35 * MIN)
+    expect(wait.ms).toBeLessThanOrEqual(40 * MIN)
+    expect(wait.ahead).toBe(0)
+    expect(waited.at).toBeGreaterThan(plain.at + 30 * MIN)
+    // An hour and a half on the three are too old to be a reading.
+    r.clock.now = T0 + 42 * MIN + 91 * MIN
+    expect(queueWait(r.etas.eta(meta))).toBeUndefined()
+  })
+
+  it('knows a landing from the landing itself, whatever its call answered: a reviewed merge is a landing', () => {
+    // The answer of a merge that was reviewed first begins with the review's line: read from rows alone it once
+    // counted as a refusal, and three such landings left the line unread.
+    const r = rig({ gateLine: () => [] })
+    batch(r)
+    const meta = started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
+    estimate(r, 'a', [90, 30])
+    for (const id of ['x', 'y', 'z']) {
+      r.meta(id, { masterId: 'm' } as Partial<SessionMeta>)
+      r.row(id, 2, { type: 'user-text', text: 'Build it.' })
+      r.row(id, 2, { type: 'status', status: 'running' })
+      r.row(id, 2, { type: 'tool-call', callId: `${id}-m`, name: 'mcp__app__merge_branch', input: {} })
+      r.row(id, 42, { type: 'tool-result', callId: `${id}-m`, output: 'Reviewed by GPT-6.2 Sol: no blocking findings (1 minor). master is at 1286be6c51, pushed to origin.' })
+      r.etas.landed(id, T0 + 2 * MIN)
+    }
+    // The rows teach the usual landing all the same: a reviewed success is a landing there too.
+    expect((r.db.prepare(`SELECT count(*) AS n FROM eta_samples WHERE key LIKE 'landing/u%'`).get() as { n: number }).n).toBe(3)
+    r.clock.now += 2_000
+    expect(queueWait(r.etas.eta(meta))!.ms).toBeGreaterThan(30 * MIN)
+    // And a restart on a slow night does not forget the night: the newest are read back from what was kept.
+    const again = rig({ gateLine: () => [], now: () => r.clock.now }, r.db)
+    expect((again.etas as unknown as { landings: unknown[] }).landings).toHaveLength(3)
+  })
+
+  it('counts the runs standing on the queue now, less what will have run by the time the thread gets there, and then its own check', () => {
+    const line: { label: string; owner?: string }[] = []
+    const r = rig({ gateLine: () => line })
+    batch(r)
+    slowChecks(r)
+    const meta = started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
+    estimate(r, 'a', [10])
+    const plain = r.etas.eta(meta)!
+    for (let i = 0; i < 6; i++) line.push({ label: 'land', owner: 'a' })
+    r.clock.now += 2_000
+    const waited = r.etas.eta(meta)!
+    // Six runs of twenty minutes stand ahead; the thread is some minutes from its call, so most of them still
+    // will, and its own check of twenty follows them: a call's whole length, less the usual minute.
+    const wait = queueWait(waited)!
+    expect(wait.ahead).toBe(6)
+    expect(wait.ms).toBeGreaterThan(115 * MIN)
+    expect(wait.ms).toBeLessThan(140 * MIN)
+    expect(waited.at).toBeGreaterThan(plain.at + 110 * MIN)
+    // A queue that will have run out by the time it gets there is no wait at all.
+    line.splice(0, 6)
+    r.clock.now += 2_000
+    expect(queueWait(r.etas.eta(meta))).toBeUndefined()
+    // Its own landing on the queue: the queue's floor counts that one, and the line is not counted twice.
+    for (let i = 0; i < 6; i++) line.push({ label: 'land', owner: 'a' })
+    r.row('a', 2, { type: 'tool-call', callId: 'own', name: 'mcp__app__merge_branch', input: {} })
+    r.gate.set('a', 2)
+    r.clock.now += 2_000
+    expect(r.etas.eta(meta)!.basis.waits).toEqual([{ kind: 'gate-queue', ms: 40 * MIN, ahead: 2 }])
+  })
+
+  it('reads when the thread will call from its own list where the list names the landing: a queue still ahead then is counted', () => {
+    // Ten minutes of work, then "Land with merge_branch" of forty by its own word: the call is ten minutes off, not
+    // fifty, so a thirty-minute queue is still twenty minutes deep when it gets there.
+    const line = [{ label: 'land', owner: 'x' }, { label: 'land', owner: 'y' }, { label: 'land', owner: 'z' }]
+    const r = rig({ gateLine: () => line })
+    batch(r)
+    for (let i = 0; i < 5; i++) r.etas.gateRan(10 * MIN, { label: 'land', owner: 'a' })
+    const meta = started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
+    estimate(r, 'a', [5, 5, 40])
+    const wait = queueWait(r.etas.eta(meta))!
+    expect(wait.ahead).toBe(3)
+    // Thirty minutes ahead less about ten of work, and its own check of ten: near thirty, never the nothing that
+    // counting from the result gave.
+    expect(wait.ms).toBeGreaterThan(20 * MIN)
+    expect(wait.ms).toBeLessThan(36 * MIN)
+  })
+
+  it('never names in its words a wait the time shown leaves out: a small line under a held time is in neither', () => {
+    const r = rig({ gateLine: () => [] })
+    batch(r)
+    const meta = started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
+    estimate(r, 'a', [200, 30])
+    const plain = r.etas.eta(meta)!
+    // Three landings of five minutes: four over the usual, under a tenth of what is left. The time holds.
+    for (const id of ['x', 'y', 'z']) landed(r, id, 1, 5)
+    r.clock.now += 2_000
+    const held = r.etas.eta(meta)!
+    expect(held.at).toBe(plain.at)
+    expect(queueWait(held)).toBeUndefined()
+    expect(held.high).toBe(plain.high)
+    // Then five of an hour each, so the middle of the newest is an hour: a move worth showing. The wait is in the time and in its words together.
+    for (const id of ['x', 'y', 'z', 'v', 'w']) landed(r, id, 2, 60)
+    r.clock.now += 2_000
+    const moved = r.etas.eta(meta)!
+    expect(moved.at).toBeGreaterThan(plain.at + 30 * MIN)
+    expect(queueWait(moved)!.ms).toBeGreaterThan(30 * MIN)
+    // And when the line is gone by less than a move worth showing, the words keep the wait the time still holds.
+    r.clock.now = T0 + 95 * MIN
+    const after = r.etas.eta(meta)!
+    if (after.at === moved.at) expect(queueWait(after)).toEqual(queueWait(moved))
+    else expect(queueWait(after)).toBeUndefined()
+  })
+
+  it('counts no line for a thread that will not land', () => {
+    const line = Array.from({ length: 6 }, () => ({ label: 'land', owner: 'a' }))
+    const r = rig({ gateLine: () => line, landable: () => false })
+    batch(r)
+    slowChecks(r)
+    const meta = started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
+    estimate(r, 'a', [10])
+    expect(queueWait(r.etas.eta(meta))).toBeUndefined()
+    // A thread outside a batch whose own list names a landing still to do is in for the line all the same.
+    const solo = started(r, 's')
+    estimate(r, 's', [10])
+    expect(queueWait(r.etas.eta(solo))).toMatchObject({ ahead: 6 })
   })
 })

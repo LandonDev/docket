@@ -3053,6 +3053,64 @@ public struct ThreadEta: Codable, Hashable, Sendable {
             self.at = at
         }
     }
+    public struct After: Codable, Hashable, Sendable {
+        public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+            case review
+            case landing
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "review": self = .review
+                case "landing": self = .landing
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .review: "review"
+                case .landing: "landing"
+                case .unknown(let value): value
+                }
+            }
+        }
+        public enum Status: RawRepresentable, Codable, Hashable, Sendable {
+            case pending
+            case inProgress
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "pending": self = .pending
+                case "in_progress": self = .inProgress
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .pending: "pending"
+                case .inProgress: "in_progress"
+                case .unknown(let value): value
+                }
+            }
+        }
+
+        public let kind: Kind
+        public let status: Status
+        public let at: Int?
+        public let rounds: Int?
+
+        public init(kind: Kind, status: Status, at: Int? = nil, rounds: Int? = nil) {
+            self.kind = kind
+            self.status = status
+            self.at = at
+            self.rounds = rounds
+        }
+    }
     public struct Progress: Codable, Hashable, Sendable {
         public let worked: Int
         public let total: Int
@@ -3077,10 +3135,11 @@ public struct ThreadEta: Codable, Hashable, Sendable {
     public let step: Step?
     public let steps: [EtaStep]?
     public let more: Int?
+    public let after: [After]?
     public let startAt: Int?
     public let progress: Progress?
 
-    public init(at: Int, low: Int, high: Int, asOf: Int, slip: Int? = nil, late: Int? = nil, basis: EtaBasis, step: Step? = nil, steps: [EtaStep]? = nil, more: Int? = nil, startAt: Int? = nil, progress: Progress? = nil) {
+    public init(at: Int, low: Int, high: Int, asOf: Int, slip: Int? = nil, late: Int? = nil, basis: EtaBasis, step: Step? = nil, steps: [EtaStep]? = nil, more: Int? = nil, after: [After]? = nil, startAt: Int? = nil, progress: Progress? = nil) {
         self.at = at
         self.low = low
         self.high = high
@@ -3091,6 +3150,7 @@ public struct ThreadEta: Codable, Hashable, Sendable {
         self.step = step
         self.steps = steps
         self.more = more
+        self.after = after
         self.startAt = startAt
         self.progress = progress
     }

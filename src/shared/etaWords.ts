@@ -1,4 +1,4 @@
-import type { BatchEta, Eta, EtaBasis, EtaMoveWhy, EtaPast, Usual } from './contract-eta'
+import type { BatchEta, Eta, EtaAfter, EtaBasis, EtaMoveWhy, EtaPast, Usual } from './contract-eta'
 
 /**
  * How an expected time is said (docs/agents/etas.md "The words"): a
@@ -253,6 +253,17 @@ export function etaTitle(eta: Eta, now: number, zone?: string): string {
 }
 
 /** The hover of a time that may have slipped: "20 min later than planned. Likely 3:20 to 4:15 PM. From …". */
+/**
+ * The name of a step the host counts after a thread's own list (`ThreadEta.after`): "Review", with how many rounds
+ * one like it runs where that is more than one ("Review, about 2 rounds"), "In review" once the thread is in it,
+ * and "Landing". One function, so the strip, a board and the phone say the same.
+ */
+export function afterWords(step: Pick<EtaAfter, 'kind' | 'status' | 'rounds'>): string {
+  if (step.kind === 'landing') return 'Landing'
+  const rounds = step.rounds && step.rounds > 1 ? `, about ${step.rounds} rounds` : ''
+  return `${step.status === 'in_progress' ? 'In review' : 'Review'}${rounds}`
+}
+
 export function etaHover(eta: Eta, now: number, zone?: string): string {
   const later = laterWords(eta)
   return `${later ? `${later}. ` : ''}${etaTitle(eta, now, zone)}`

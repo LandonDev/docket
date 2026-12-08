@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { EtaPast } from './contract-eta'
 import { PAST_NOT_KEPT, offWords, pastFinish, pastLines, pastSentence } from './etaWords'
-import { basisWords, clockWords, dueAt, dueClock, durationWords, etaHover, etaLine, etaLive, etaMoveWords, etaTitle, etaWords, lateFact, laterWords, moveCause, noFinishParts, noFinishWords, rangeWords, statusTimeClash, usualLeft, usualWords } from './etaWords'
+import { afterWords, basisWords, clockWords, dueAt, dueClock, durationWords, etaHover, etaLine, etaLive, etaMoveWords, etaTitle, etaWords, lateFact, laterWords, moveCause, noFinishParts, noFinishWords, rangeWords, statusTimeClash, usualLeft, usualWords } from './etaWords'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -511,5 +511,16 @@ describe("a finished thread's times, said afterwards", () => {
     expect(pastFinish({ kept: true, moves: [] }, at(9, 0), CT)).toBe('')
     expect(pastFinish({ kept: false, moves: [], finish: at(3, 34) }, at(9, 0), CT)).toBe('Finished 3:34 AM')
     expect(PAST_NOT_KEPT).toBe('No expected times were kept')
+  })
+})
+
+describe('a step the host counts after the list', () => {
+  it('names a review with its rounds where there is more than one, and says when the thread is in it', () => {
+    expect(afterWords({ kind: 'review', status: 'pending', rounds: 1 })).toBe('Review')
+    expect(afterWords({ kind: 'review', status: 'pending', rounds: 2 })).toBe('Review, about 2 rounds')
+    expect(afterWords({ kind: 'review', status: 'in_progress', rounds: 3 })).toBe('In review, about 3 rounds')
+    expect(afterWords({ kind: 'review', status: 'in_progress' })).toBe('In review')
+    expect(afterWords({ kind: 'landing', status: 'pending' })).toBe('Landing')
+    expect(afterWords({ kind: 'landing', status: 'in_progress' })).toBe('Landing')
   })
 })

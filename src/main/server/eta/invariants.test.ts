@@ -434,6 +434,15 @@ function broken(w: ReturnType<typeof world>, before: Map<string, Map<number, num
     const fault = timed(c.title, eta)
     if (fault) return fault
     rows.set(c.id, eta.at)
+    // Its review and its landing after the list: one of each at most, in that order, the review never past the
+    // result and the landing with it.
+    if (eta.after) {
+      if (eta.after.map((s) => s.kind).join() !== [...new Set(eta.after.map((s) => s.kind))].sort((a, b) => (a === 'review' ? -1 : 1) - (b === 'review' ? -1 : 1)).join() || !eta.after.length) return `${c.title}'s steps after its list are ${JSON.stringify(eta.after)}`
+      for (const s of eta.after) {
+        if (s.at === undefined || s.at > eta.at) return `${c.title}'s ${s.kind} ends past its result`
+        if (s.kind === 'landing' && s.at !== eta.at) return `${c.title}'s landing does not end with its result`
+      }
+    }
     // Its percent: a whole number, never 100 before it is done, 0 before it has started; and what it is made of is sound.
     if (eta.progress) {
       const p = eta.progress

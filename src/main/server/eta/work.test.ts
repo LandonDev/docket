@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Model } from './model'
 import type { TrackStep } from './track'
-import { calibKey, calibrate, fitBlend, levelKey, NO_LIMIT_ROUNDS, ownLevel, RANGE_DOWN_Z, RANGE_UP_Z, ratioKey, runKey, START_MS, startKey, startLength, stepKey, workLeft, type BlendRow, type WorkFacts } from './work'
+import { calibKey, calibrate, fitBlend, landingKey, levelKey, NO_LIMIT_ROUNDS, ownLevel, phaseKey, phasesLeft, RANGE_DOWN_Z, RANGE_UP_Z, ratioKey, runKey, shareOf, shareSample, START_MS, startKey, startLength, stepKey, tailOf, workLeft, type BlendRow, type WorkFacts } from './work'
 
 const MIN = 60_000
 
@@ -39,6 +39,9 @@ describe('the start', () => {
     expect(startKey({ type: 'chat', batch: true })).toBe('start/chat/batch')
     // A master's runs are read apart from a chat's.
     expect(startKey({ type: 'chat', master: true, batch: false, first: true })).toBe('start/master/solo/first')
+    // A run whose messages name a round limit is a level of its own; one that names none stays with its class.
+    expect(startKey({ type: 'implementation', batch: true, first: true, capped: true })).toBe('start/implementation/batch/first/capped')
+    expect(startKey({ type: 'implementation', batch: true, first: true, capped: false })).toBe('start/implementation/batch/first')
   })
 
   it('answers before a run has worked from runs of five minutes or more like it, not from every run', () => {
@@ -382,5 +385,130 @@ describe('fitBlend', () => {
 
   it('fits nothing from too few rows', () => {
     expect(fitBlend([{ listed: true, features: [1, 0, 1, 1, 0, 0, 0, 0, 0, 0], truth: MIN }])).toBeNull()
+  })
+})
+
+describe('review and landing as parts of a run', () => {
+  const who = { type: 'implementation', family: 'opus', batch: true, first: true, capped: false }
+  /** Builds started in a batch: 20 min of work, then for three in four a review of 30 min, then for two in three a landing of 5. */
+  function parts(): Model {
+    const m = taught()
+    for (let i = 0; i < 60; i++) {
+      m.add(phaseKey('work', who), (18 + (i % 5)) * MIN)
+      m.add(phaseKey('reviewed', who), shareSample(i % 4 !== 0))
+      m.add(phaseKey('landed', who), shareSample(i % 3 !== 0))
+      m.add(phaseKey('review', who), (26 + (i % 9)) * MIN)
+      m.add(phaseKey('rounds', who), 1 + (i % 3))
+      m.add(phaseKey('land', who), (4 + (i % 3)) * MIN)
+      m.add('start/implementation/batch/first', (40 + (i % 21)) * MIN)
+    }
+    return m
+  }
+  const batch = { batch: true, first: true, capped: false }
+
+  it('keys a part by the thread, the run and the round limit, and a landing by the quarter of the day', () => {
+    expect(phaseKey('review', who)).toBe('phase-review/implementation/batch/first/free/opus')
+    expect(phaseKey('work', { type: 'chat', family: 'fable', master: true, first: false, capped: true })).toBe('phase-work/master/solo/later/capped/fable')
+    expect(landingKey(Date.UTC(2026, 11, 8, 5, 30))).toBe('landing/u0')
+    expect(landingKey(Date.UTC(2026, 11, 8, 19, 0))).toBe('landing/u18')
+  })
+
+  it('keeps a share as a length is kept, and reads it back', () => {
+    const m = parts()
+    expect(shareOf(m, phaseKey('reviewed', who))).toBeCloseTo(0.75, 1)
+    expect(shareOf(m, phaseKey('landed', who))).toBeCloseTo(0.67, 1)
+    // A key never seen says none.
+    expect(shareOf(new Model(), 'phase-reviewed/x')).toBe(0)
+  })
+
+  it('never lets a length, a share and a count of rounds lean on one another: each part is a tree of its own', () => {
+    // One run of thirty minutes with no review and no landing: nothing says runs like it are reviewed or land.
+    const m = new Model()
+    m.add(phaseKey('work', who), 30 * MIN)
+    m.add(phaseKey('reviewed', who), shareSample(false))
+    m.add(phaseKey('landed', who), shareSample(false))
+    expect(shareOf(m, phaseKey('reviewed', who))).toBe(0)
+    expect(m.read(phaseKey('review', who))).toBeNull()
+    expect(m.read(phaseKey('rounds', who))).toBeNull()
+    expect(phasesLeft(facts([], 0, batch), m)).toMatchObject({ review: 0, land: 0 })
+    expect(workLeft(facts([], 0, batch), m)?.tail).toBeUndefined()
+    // And a thread in its review with no review ever seen for runs like it still says so, with one round.
+    m.add('start/implementation/batch/first', 40 * MIN)
+    expect(tailOf(facts([], 20 * MIN, { ...batch, phase: { review: MIN, rounds: 0 } }), m, 30 * MIN)).toBeNull()
+  })
+
+  it('reads what is left by the parts: the work, then a review and a landing by how often runs like it have one', () => {
+    const m = parts()
+    const p = phasesLeft(facts([], 0, batch), m)!
+    expect(p.work / MIN).toBeGreaterThan(15)
+    // Three in four have a review of about 30 min: about 23 counted; two in three a landing of 5.
+    expect(p.review / MIN).toBeGreaterThan(18)
+    expect(p.review / MIN).toBeLessThan(30)
+    expect(p.land / MIN).toBeLessThan(4)
+    // Once its review has begun the work is over, and what is left of the review is read from how long it has run.
+    const inReview = phasesLeft(facts([], 30 * MIN, { ...batch, phase: { review: 10 * MIN, rounds: 1 } }), m)!
+    expect(inReview.work).toBe(0)
+    expect(inReview.review / MIN).toBeGreaterThan(10)
+    // Once it has called to land, only the landing is left, a refused call too (the part runs from the first call
+    // to the run's end); the host's word that it lands counts the landing whole.
+    expect(phasesLeft(facts([], 50 * MIN, { ...batch, phase: { review: 30 * MIN, land: MIN, tried: MIN, rounds: 1 } }), m)).toMatchObject({ work: 0, review: 0 })
+    expect(phasesLeft(facts([], 50 * MIN, { ...batch, phase: { review: 30 * MIN, tried: 8 * MIN, rounds: 1 } }), m)).toMatchObject({ work: 0, review: 0 })
+    expect(phasesLeft(facts([], 0, { ...batch, lands: true }), m)!.land).toBeGreaterThan(p.land * 1.3)
+    expect(phasesLeft(facts([], 0, { ...batch, lands: false }), m)!.land).toBe(0)
+    expect(phasesLeft(facts([], 0, { type: 'research' }), new Model())).toBeNull()
+  })
+
+  it('counts a review and a landing after the list before a thread has one, as parts of the time said', () => {
+    const m = parts()
+    const w = workLeft(facts([], 0, batch), m)!
+    expect(w.start).toBe(true)
+    // The time is the start table's, as it was: the parts are inside it.
+    expect(w.left).toBe(workLeft(facts([], 0, { batch: true, first: true }), m)!.left)
+    expect(w.tail?.review).toMatchObject({ rounds: 2, on: false })
+    expect(w.tail!.review!.until).toBeLessThan(w.left)
+    expect(w.tail!.review!.until).toBeGreaterThan(w.left * 0.5)
+    expect(w.tail?.land).toMatchObject({ until: w.left, on: false, from: w.tail!.review!.until })
+  })
+
+  it('counts no review for a thread whose list names none, and none the list names itself', () => {
+    const m = parts()
+    const list = [step('Build the store', 'in_progress', { began: 0 }), step('Build the view', 'pending')]
+    expect(workLeft(facts(list, 5 * MIN, batch), m)!.tail).toBeUndefined()
+    // The host says it lands: the landing is counted after the list, and the listed steps end that much sooner.
+    const lands = workLeft(facts(list, 5 * MIN, { ...batch, lands: true }), m)!
+    const plain = workLeft(facts(list, 5 * MIN, batch), m)!
+    expect(lands.left).toBe(plain.left)
+    expect(lands.tail).toEqual({ land: { from: expect.any(Number), until: lands.left, on: false } })
+    expect(lands.steps[1].until).toBeLessThan(plain.steps[1].until)
+    expect(lands.steps[1].until).toBeLessThanOrEqual(lands.tail!.land!.from + 1)
+    // A list that names its review and its landing carries them itself.
+    const own = [step('Build the store', 'in_progress', { began: 0 }), step('Review', 'pending'), { ...step('Land', 'pending'), kind: 'land' as const }]
+    expect(workLeft(facts(own, 5 * MIN, { ...batch, lands: true }), m)!.tail).toBeUndefined()
+  })
+
+  it('says a thread is in its review or its landing, and never squeezes the list for a part that has begun', () => {
+    const m = parts()
+    const list = [step('Build the store', 'in_progress', { began: 0 }), step('Build the view', 'pending')]
+    const plain = workLeft(facts(list, 25 * MIN, batch), m)!
+    const reviewing = workLeft(facts(list, 25 * MIN, { ...batch, phase: { review: 4 * MIN, rounds: 3 } }), m)!
+    expect(reviewing.tail?.review).toMatchObject({ on: true, rounds: 3 })
+    expect(reviewing.steps).toEqual(plain.steps)
+    const landing = workLeft(facts(list, 40 * MIN, { ...batch, landing: true, phase: { review: 19 * MIN, land: 0, tried: 0, rounds: 1 } }), m)!
+    expect(landing.tail).toEqual({ land: { from: 0, until: landing.left, on: true } })
+    // A call that was refused: no call is out, the thread works toward the next, and no review is said to be under way.
+    const refused = workLeft(facts(list, 50 * MIN, { ...batch, lands: true, phase: { review: 29 * MIN, tried: 10 * MIN, rounds: 1 } }), m)!
+    expect(refused.tail).toEqual({ land: { from: 0, until: refused.left, on: false } })
+    // The share the counted parts take, never all of it while the work is not over.
+    expect(tailOf(facts([], 0, batch), m, 100 * MIN)!.share).toBeLessThanOrEqual(0.9)
+    expect(tailOf(facts([], 0, { type: 'research' }), new Model(), 100 * MIN)).toBeNull()
+  })
+
+  it('leaves the listed steps where they were when a review has no round limit: what that adds is no part of them', () => {
+    const m = taught()
+    const list = [step('Build the store', 'in_progress', { began: 0 }), step('Build the view', 'pending')]
+    const capped = workLeft(facts(list, 5 * MIN), m)!
+    const open = workLeft(facts(list, 5 * MIN, { noLimit: true }), m)!
+    expect(open.left).toBeGreaterThan(capped.left)
+    expect(open.steps).toEqual(capped.steps)
   })
 })

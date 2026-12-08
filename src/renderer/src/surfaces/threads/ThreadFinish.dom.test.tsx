@@ -3,12 +3,12 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ThreadEta } from "@server/shared/contract-eta";
-import { etaWords } from "@shared/etaWords";
+import { afterWords, dueClock, etaWords } from "@shared/etaWords";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import { registry } from "../../lib/connection/registry";
 import { newSession, type Session } from "../../lib/session";
 import { threadFinishChunk } from "../chunks";
-import { ThreadFinish } from "./ThreadFinish";
+import { FinishHover, ThreadFinish } from "./ThreadFinish";
 import { WorkingStrip } from "./WorkingStrip";
 
 // The strip's finish is a chunk of its own: in, as after the first thread that worked.
@@ -110,6 +110,57 @@ describe("how far through it is", () => {
     await settle();
     expect(finish()).toBeNull();
     expect(percent()).toBeNull();
+  });
+});
+
+describe("the hover's list", () => {
+  const now = new Date(2026, 11, 7, 15, 0).getTime();
+  const steps: ThreadEta["steps"] = [
+    { name: "Write the rule", status: "in_progress", at: now + 20 * MIN },
+    { name: "Tests", status: "pending", at: now + 35 * MIN },
+  ];
+  const review = { kind: "review" as const, status: "pending" as const, at: now + 50 * MIN, rounds: 2 };
+  const landing = { kind: "landing" as const, status: "pending" as const, at: now + 60 * MIN };
+  /** The grid's rows as [name, time]. */
+  const rows = () => [...(document.querySelector("[data-finish-steps]")?.children ?? [])].map((row) => [...row.children].map((cell) => cell.textContent));
+  const named = () => [...document.querySelectorAll("[data-finish-after]")].map((cell) => cell.textContent);
+
+  it("ends the thread's own steps with its review and its landing, in afterWords' words, with their times", () => {
+    render(<FinishHover eta={eta(now, 60, { steps, more: 3, after: [review, landing] })} now={now} />);
+    expect(rows()).toEqual([
+      ["Write the rule", dueClock(now + 20 * MIN, now)],
+      ["Tests", dueClock(now + 35 * MIN, now)],
+      [],
+      [afterWords(review), dueClock(now + 50 * MIN, now)],
+      [afterWords(landing), dueClock(now + 60 * MIN, now)],
+    ]);
+    expect(document.querySelector("[data-finish-steps]")!.children[2].textContent).toBe("and 3 more");
+    expect(named()).toEqual(["Review, about 2 rounds", "Landing"]);
+  });
+
+  it("draws no review or landing whose time has passed", () => {
+    render(<FinishHover eta={eta(now, 60, { steps, after: [{ ...review, at: now - 5 * MIN }, landing] })} now={now} />);
+    expect(named()).toEqual(["Landing"]);
+  });
+
+  it("draws the review and the landing alone when the list has no step to draw", () => {
+    render(<FinishHover eta={eta(now, 60, { after: [{ ...review, status: "in_progress", rounds: undefined }, landing] })} now={now} />);
+    expect(rows()).toEqual([
+      ["In review", dueClock(now + 50 * MIN, now)],
+      ["Landing", dueClock(now + 60 * MIN, now)],
+    ]);
+  });
+
+  it("is the list as before with no after, and nothing with neither", () => {
+    render(<FinishHover eta={eta(now, 60, { steps })} now={now} />);
+    expect(rows()).toEqual([
+      ["Write the rule", dueClock(now + 20 * MIN, now)],
+      ["Tests", dueClock(now + 35 * MIN, now)],
+    ]);
+    expect(named()).toEqual([]);
+    cleanup();
+    render(<FinishHover eta={eta(now, 60)} now={now} />);
+    expect(document.querySelector("[data-finish-steps]")).toBeNull();
   });
 });
 

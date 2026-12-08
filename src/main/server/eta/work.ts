@@ -59,6 +59,14 @@ export interface WorkFacts {
   review?: { round: number; cap: number; since: number }
   /** its messages say its review has no round limit */
   noLimit?: boolean
+  /** its messages name a round limit */
+  capped?: boolean
+  /** where its run stands past the work itself: worked ms since its review began; since the call to land that is
+   *  out now (absent: none is out); since its first call to land, whatever became of it (`tried`: a refused call
+   *  leaves the run in its landing part, with work to do before the next call); and the review rounds begun */
+  phase?: { review?: number; land?: number; tried?: number; rounds: number }
+  /** its result is a landing, by its host's word (a batch thread that works toward a branch); absent: not known, and runs like it say how often */
+  lands?: boolean
 }
 
 export interface StepLeft {
@@ -66,6 +74,14 @@ export interface StepLeft {
   index: number
   /** ms of work from now until this step ends */
   until: number
+}
+
+/** The review and the landing counted after a thread's own list (`tailOf`): when each ends, in ms of work from now, and whether the run is in it. */
+export interface TailLeft {
+  /** `rounds`: how many rounds a review of runs like it has, in the middle, and never fewer than it has begun */
+  review?: { until: number; rounds: number; on: boolean }
+  /** `from`: when it is expected to call to land (0 once it has called, a refused call too: the next is near); `on`: a call is out now */
+  land?: { from: number; until: number; on: boolean }
 }
 
 export interface WorkLeft {
@@ -92,6 +108,8 @@ export interface WorkLeft {
   features: number[]
   /** it is the start reading (`startLength`): the answer before the run has worked, judged into no bucket */
   start?: boolean
+  /** its review and its landing, where they are counted after its own list: parts of `left`, never added to it */
+  tail?: TailLeft
 }
 
 /** The fitted weights (seed.json `blend`): one list for a thread with a task list, one for a thread with none, and each fit's spread. */
@@ -172,13 +190,19 @@ export const runKey = (f: Pick<WorkFacts, 'type' | 'family' | 'brief' | 'tier'>,
  * and whether the run is its first. A level not known ends the path there. (The brief's size under these made
  * the start answer worse, 62.0% of the run off against 60.1%, and a thread waiting to start has no brief to read.)
  */
-export function startKey(f: Pick<WorkFacts, 'type' | 'first' | 'batch' | 'master'>): string {
+export function startKey(f: Pick<WorkFacts, 'type' | 'first' | 'batch' | 'master' | 'capped'>): string {
   // A master's runs are its batch's, a kickoff and then the wakes: read apart from a chat's here. (In the running
   // answer's keys a type of its own moved two of the six cells a tenth of a point the wrong way: left as it was.)
   const path = ['start', f.master ? 'master' : f.type]
   if (f.batch !== undefined) {
     path.push(f.batch ? 'batch' : 'solo')
-    if (f.first !== undefined) path.push(f.first ? 'first' : 'later')
+    if (f.first !== undefined) {
+      path.push(f.first ? 'first' : 'later')
+      // A run whose messages name a round limit for its review is a level of its own: the few that did ran twice
+      // as long (85 min against 45 in the middle). One that names none stays where it was, so a thread reads the
+      // same class waiting to start, where its messages are not yet known, and once started.
+      if (f.capped) path.push('capped')
+    }
   }
   return path.join('/')
 }
@@ -202,9 +226,116 @@ const START_TAIL = 0.08
  * more and a twelfth for runs of an hour or more. This reads runs of five
  * minutes or more alone, by class. Null with too few like it.
  */
-export function startLength(f: Pick<WorkFacts, 'type' | 'first' | 'batch' | 'master'>, model: Model): Length | null {
+export function startLength(f: Pick<WorkFacts, 'type' | 'first' | 'batch' | 'master' | 'capped'>, model: Model): Length | null {
   const read = model.read(startKey(f))
-  return read && read.n >= START_RUNS ? { median: read.median, sd: Math.max(read.sd, START_SD), n: read.n } : null
+  if (!read) return null
+  // The class's own runs; where it has few of its last level (few briefs name a round limit), those of the level
+  // above, which the reading leans on already.
+  const n = read.n >= START_RUNS || !f.capped ? read.n : (model.get(startKey({ ...f, capped: false }))?.n ?? 0)
+  return n >= START_RUNS ? { median: read.median, sd: Math.max(read.sd, START_SD), n } : null
+}
+
+/** The parts of a run that are not its work: its review, from the first sign of one, and its landing, from its first call to land. */
+export type PhasePart = 'work' | 'review' | 'land' | 'reviewed' | 'landed' | 'rounds'
+/**
+ * Runs like it, for the parts of a run: its thread's type (a master's apart), whether it is in a batch, whether
+ * the run is its first, whether its messages name a round limit, its model's family. A level with few runs leans
+ * on the one above it (model.ts SHRINK).
+ */
+export const phaseKey = (part: PhasePart, f: Pick<WorkFacts, 'type' | 'first' | 'batch' | 'master' | 'family' | 'capped'>): string =>
+  // Each part is a tree of its own: a key with few samples leans on its parents (model.ts `read`), and a length, a
+  // share and a count of rounds must never lean on one another.
+  [`phase-${part}`, f.master ? 'master' : f.type, f.batch ? 'batch' : 'solo', f.first === false ? 'later' : 'first', f.capped ? 'capped' : 'free', f.family].join('/')
+
+/**
+ * What one landing takes, from its call to its answer, by the quarter of the day it was made in (UTC, so no zone
+ * is asked): the line at the merge queue is not the same at every hour. A quarter with few landings leans on all
+ * of them (`landing`).
+ */
+export const landingKey = (at: number): string => `landing/u${Math.floor(new Date(at).getUTCHours() / 6) * 6}`
+
+/** A share kept as a length is: each sample e for yes and 1 for no, so the middle's logarithm is the share (and it fades, seeds and leans on its parent as every key does). */
+export const shareSample = (yes: boolean): number => (yes ? Math.E : 1)
+export const shareOf = (model: Model, key: string): number => Math.min(Math.max(Math.log(model.read(key)?.median ?? 1), 0), 1)
+
+export interface PhasesLeft {
+  /** ms left of the work itself, of its review and of its landing: each the middle, the two that have not begun counted by how often runs like it have one */
+  work: number
+  review: number
+  land: number
+}
+
+/**
+ * What is left read by a run's parts: the work, then the review, then the
+ * landing, each from finished runs like it (docs/agents/etas.md "Review and
+ * landing from the start"). A part not begun counts by how often runs like
+ * it have one, and whole where the host says the run lands (`lands`). Null
+ * where no run like it is known.
+ */
+export function phasesLeft(f: WorkFacts, model: Model, /** count a part not begun whole, as a run that has one */ whole = false): PhasesLeft | null {
+  const work = model.read(phaseKey('work', f))
+  if (!work) return null
+  const review = model.read(phaseKey('review', f))
+  const land = model.read(phaseKey('land', f))
+  // In its landing part: a call to land is out, or one was made and refused (the part runs from the first call to the run's end).
+  const tried = f.phase?.tried ?? f.phase?.land
+  const landing = tried !== undefined || f.landing
+  const reviewing = !landing && f.phase?.review !== undefined
+  const lands = f.lands ?? undefined
+  const landLeft = !land || (lands === false && !landing) ? 0 : landing ? leftOf(land.median, land.sd, tried ?? 0) : (lands || whole ? 1 : shareOf(model, phaseKey('landed', f))) * meanOf(land)
+  const reviewLeft = landing || !review ? 0 : reviewing ? leftOf(review.median, review.sd, f.phase!.review!) : (whole ? 1 : shareOf(model, phaseKey('reviewed', f))) * meanOf(review)
+  return { work: landing || reviewing ? 0 : Math.max(leftOf(work.median, work.sd, f.worked), 1_000), review: reviewLeft, land: landLeft }
+}
+
+/** How often runs like it must have a part before it is counted as a step of one not yet in it. */
+const TAIL_SHARE = 0.5
+/** The most of what is left that the steps after the list may take while the work itself is not over. */
+const TAIL_MOST = 0.9
+
+/**
+ * The review and the landing as steps of their own after a thread's list
+ * (docs/agents/etas.md "Review and landing from the start"): parts of the
+ * time already said, never added to it. The answer for the whole run has
+ * them in it, since the runs it is read from had them; this says where in
+ * that time they lie, by how the three parts of runs like it compare. A
+ * part is counted when the run is in it; before the thread has a list,
+ * when most runs like it have one; and a landing whenever the host says
+ * the thread lands. Never one the thread lists itself (a task named for a
+ * review or a landing: its own list carries it), and no review for a
+ * thread whose list names none: of the runs a quarter of the way in whose
+ * list named no review, one in six then had one. A counted part takes the
+ * place of a run that has one (its whole length, not its length times how
+ * often runs have it: counted by the share, the review's end was put at
+ * 0.76 of where it was). `share`: how much of what is left the counted
+ * parts take, which the listed steps give up.
+ */
+export function tailOf(f: WorkFacts, model: Model, left: number): { tail: TailLeft; share: number } | null {
+  const p = phasesLeft(f, model, true)
+  if (!p) return null
+  // A call to land is out now; or one was made and refused, and the thread works toward the next.
+  const calling = f.phase?.land !== undefined || f.landing
+  const landing = calling || f.phase?.tried !== undefined
+  const reviewing = !landing && f.phase?.review !== undefined
+  const lists = (kind: StepKind): boolean => f.steps.some((s) => s.kind === kind)
+  const bare = f.steps.length === 0
+  const review = !lists('review') && !landing && p.review > 0 && (reviewing || (bare && shareOf(model, phaseKey('reviewed', f)) >= TAIL_SHARE))
+  const land = !lists('land') && p.land > 0 && (landing || f.lands === true || (f.lands === undefined && bare && shareOf(model, phaseKey('landed', f)) >= TAIL_SHARE))
+  if (!review && !land) return null
+  const r = review ? p.review : 0
+  const l = land ? p.land : 0
+  const total = p.work + r + l
+  // While the work is not over it keeps a tenth of the time at least.
+  const share = Math.min((r + l) / total, p.work > 0 ? TAIL_MOST : 1)
+  const landShare = r + l > 0 ? (share * l) / (r + l) : 0
+  const rounds = model.read(phaseKey('rounds', f))
+  return {
+    tail: {
+      ...(review ? { review: { until: left * (1 - landShare), rounds: Math.max(Math.round(rounds?.median ?? 1), f.phase?.rounds ?? 0, 1), on: reviewing } } : {}),
+      ...(land ? { land: { from: landing ? 0 : left * (1 - landShare), until: left, on: calling } } : {})
+    },
+    // Once a part has begun the list's own steps keep their times: the list lags the thread, and is not squeezed for it.
+    share: landing || reviewing ? 0 : share
+  }
 }
 
 export const stepKey = (kind: StepKind, f: Pick<WorkFacts, 'family' | 'tier'>, deep = false): string => `step/${kind}/${f.family}${tier(f, deep)}`
@@ -296,6 +427,7 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
   const start = !listed && f.worked < START_MS ? startLength(f, model) : null
   if (start) {
     const base = Math.max(leftOf(start.median, start.sd, f.worked), 60_000)
+    const after = tailOf(f, model, base + more)
     return {
       left: base + more,
       raw: base,
@@ -307,7 +439,8 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
       ...(allowance ? { allowance } : {}),
       ...(more ? { more } : {}),
       features,
-      start: true
+      start: true,
+      ...(after ? { tail: after.tail } : {})
     }
   }
 
@@ -353,9 +486,12 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
     up = sideSpread(model, sideKey(key, 'Up', f.worked)) ?? sd
     down = sideSpread(model, sideKey(key, 'Down', f.worked)) ?? sd
   }
-  const scale = left / said.median
   const base = left
   left += more
+  // Its review and its landing, where they are counted after its list: the listed steps end that much sooner. The
+  // listed steps are scaled from the reading itself: what a review with no round limit adds is no part of them.
+  const after = tailOf(f, model, left)
+  const scale = (base / said.median) * (1 - (after?.share ?? 0))
   return {
     left,
     raw: said.median,
@@ -367,7 +503,8 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
     ...(own ? { ratio: own.ratio } : {}),
     ...(allowance ? { allowance } : {}),
     ...(more ? { more } : {}),
-    features
+    features,
+    ...(after ? { tail: after.tail } : {})
   }
 }
 

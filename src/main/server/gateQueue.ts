@@ -96,6 +96,12 @@ export class GateQueue {
     return [...(this.running ? [{ ...said(this.running), ...(this.runningSince !== null ? { running: Date.now() - this.runningSince } : {}) }] : []), ...this.waiting.slice(0, i).map(said)]
   }
 
+  /** Every run on the queue now, in the order they will go, as `aheadRuns` says each: what a landing that joined now would stand behind. */
+  line(): { label: string; owner?: string; key?: string; running?: number }[] {
+    const said = (e: Entry): { label: string; owner?: string; key?: string } => ({ label: e.label, ...(e.owner ? { owner: e.owner } : {}), ...(e.key ? { key: e.key } : {}) })
+    return [...(this.running ? [{ ...said(this.running), ...(this.runningSince !== null ? { running: Date.now() - this.runningSince } : {}) }] : []), ...this.waiting.map(said)]
+  }
+
   /** What the owner's waiting run is behind: the run that goes first (the running one, else the head of the line). */
   behind(owner: string): RunKind | null {
     const i = this.waiting.findIndex((e) => e.owner === owner)

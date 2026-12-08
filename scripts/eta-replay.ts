@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { join } from 'node:path'
 import { Model, type Stats } from '../src/main/server/eta/model'
-import { START_POINT, batchLooks, batchShots, outlookAllDone, percentMiss, percentRows, momentOf, replay, summarize, summarizeBatches, type BatchShot, type ReplayShot, type Trace } from '../src/main/server/eta/replay'
+import { START_POINT, batchLooks, batchShots, outlookAllDone, percentMiss, percentRows, momentOf, replay, summarize, summarizeBatches, tailRows, type BatchShot, type ReplayShot, type Trace } from '../src/main/server/eta/replay'
 import { fitBlend, type Blend } from '../src/main/server/eta/work'
 import { packTrace } from '../src/main/server/eta/fixture'
 
@@ -102,6 +102,17 @@ const percentTable = (title: string, shots: readonly ReplayShot[]): void => {
   console.log(`\n${title}: ${shots.length} looks; the middle distance between said and true ${percentMiss(shots).toFixed(1)} points`)
   for (const r of percentRows(shots)) console.log(`  said ${String(r.said).padStart(2)}%: truly ${r.truth.toFixed(0).padStart(3)}% in the middle (${r.low.toFixed(0)} to ${r.high.toFixed(0)} for 8 in 10), off by ${r.miss.toFixed(0)} points in the middle; ${r.looks} looks`)
 }
+/** The review and the landing as steps after the list: where the answer put them, against where they were. */
+const tails = (title: string, shots: readonly ReplayShot[]): void => {
+  for (const r of tailRows(shots)) {
+    console.log(`  ${title}, ${r.part === 'review' ? "the review's end" : 'the call to land'}: counted in ${r.counted} answers, ${(r.had * 100).toFixed(0)}% of those runs then had one; for those, said/true ${r.bias.toFixed(2)}, middle miss ${(r.miss * 100).toFixed(0)}% of the truth`)
+  }
+}
+console.log('\nReview and landing counted after the list (ms of work from the answer to the review\'s end and to the call to land)')
+tails('before a run has worked', starts)
+tails('a quarter of the way in', scored.filter((s) => Math.abs(s.point - 0.25) < 1e-6))
+tails('half way in', scored.filter((s) => Math.abs(s.point - 0.5) < 1e-6))
+
 console.log('\nThe percent (the work behind over that and what is said to be left), at every twentieth of each run')
 percentTable('every run', grid)
 percentTable('runs of an hour or more', grid.filter((s) => s.total >= 3_600_000))

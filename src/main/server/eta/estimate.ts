@@ -1,4 +1,4 @@
-import { ETA_STEPS_MAX, type Eta, type EtaMoveWhy, type EtaWait, type ThreadEta } from '@shared/contract-eta'
+import { ETA_STEPS_MAX, type Eta, type EtaAfter, type EtaMoveWhy, type EtaWait, type ThreadEta } from '@shared/contract-eta'
 import { isWorking, type TrackStep } from './track'
 import { RANGE_UP_Z, type WorkLeft } from './work'
 
@@ -20,6 +20,9 @@ export interface KnownWaits {
   limit?: { until: number | null } | null
   /** it has not started: when it should (outlook.ts), and why it waits */
   start?: { at: number; wait: EtaWait } | null
+  /** the merge queue as it stands, for a thread that has yet to call to land: how much longer its landing will
+   *  wait there than landings like it usually take (host.ts `lineWait`), and how many runs are on the queue now */
+  line?: { ms: number; ahead: number } | null
 }
 
 export interface ThreadNow {
@@ -61,7 +64,11 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
     waits.push({ ...t.waits.start.wait, ms: Math.max(base - now, 0) })
   } else return null
 
-  const left = Math.max(work.left, floor)
+  // The line at the merge queue, for a landing still to come: on top of the work, which has a usual landing in it.
+  const line = isWorking(t.status) && !floor && t.waits?.line && t.waits.line.ms >= MIN ? t.waits.line : null
+  if (line) waits.push({ kind: 'gate-queue', ms: Math.round(line.ms), ahead: line.ahead })
+  const queue = line?.ms ?? 0
+  const left = Math.max(work.left, floor) + queue
   const at = minute(base + left)
   const open = t.steps.map((s, index) => ({ s, index })).filter(({ s }) => s.status !== 'completed')
   const untilOf = new Map(work.steps.map((s) => [s.index, s.until]))
@@ -78,16 +85,26 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
     }
   })
   const current = steps.find((s) => s.status === 'in_progress')
+  const shown = Math.max(at, minute(now) + MIN)
+  // Its review and its landing after the list: the review ends inside the time, the landing with it.
+  const after: EtaAfter[] = []
+  const tail = t.status === 'queued' || isWorking(t.status) ? work.tail : undefined
+  // The review follows the list: never said to end before the last task listed does, nor past the result.
+  const listed = Math.max(minute(now) + MIN, ...steps.map((s) => s.at ?? 0))
+  if (tail?.review) after.push({ kind: 'review', status: tail.review.on ? 'in_progress' : 'pending', at: Math.min(Math.max(minute(base + tail.review.until), listed), shown), rounds: tail.review.rounds })
+  if (tail?.land) after.push({ kind: 'landing', status: tail.land.on ? 'in_progress' : 'pending', at: shown })
   return {
-    at: Math.max(at, minute(now) + MIN),
+    at: shown,
     low: minute(base + Math.max(work.low, floor * 0.8)),
-    // The no-limit allowance goes on last: past any wait, and never taken up by the gate's floor.
-    high: Math.max(minute(base + Math.max(work.high, floor * 1.3) + (work.allowance ?? 0)), at),
+    // The no-limit allowance goes on last: past any wait, and never taken up by the gate's floor. The line at the
+    // merge queue moves the far end with the time; the near end stays, since a line may be gone by then.
+    high: Math.max(minute(base + Math.max(work.high, floor * 1.3) + queue + (work.allowance ?? 0)), at),
     asOf: now,
     basis: { from: work.from, samples: work.samples, ...(work.ratio !== undefined ? { ratio: Math.round(work.ratio * 100) / 100 } : {}), ...(waits.length ? { waits } : {}), ...(work.allowance ? { noLimit: work.allowance } : {}) },
     ...(current ? { step: { name: current.name, ...(current.at !== undefined ? { at: current.at } : {}) } } : {}),
     ...(steps.length ? { steps } : {}),
     ...(open.length > ETA_STEPS_MAX ? { more: open.length - ETA_STEPS_MAX } : {}),
+    ...(after.length ? { after } : {}),
     ...(t.status === 'queued' ? { startAt: minute(base) } : {})
   }
 }
@@ -197,6 +214,18 @@ export function settle<E extends Eta>(prev: Shown<E> | undefined, next: E | null
     ;(eta as unknown as ThreadEta).steps = held
     const current = held.find((s) => s.status === 'in_progress')
     if (current) (eta as unknown as ThreadEta).step = { name: current.name, ...(current.at !== undefined ? { at: current.at } : {}) }
+  }
+  const after = (next as unknown as ThreadEta).after
+  if (after) {
+    const before = (prev.eta as unknown as ThreadEta).after ?? []
+    // The steps after the list hold as the list's do, by their kind: the review never past the result shown, the landing with it.
+    // The review follows the list: never said to end before the last task shown does.
+    const listed = Math.max(0, ...((eta as unknown as ThreadEta).steps ?? []).map((s) => s.at ?? 0))
+    ;(eta as unknown as ThreadEta).after = after.map((s) => {
+      const was = before.find((b) => b.kind === s.kind)
+      if (s.kind === 'landing' || s.at === undefined) return { ...s, at }
+      return { ...s, at: Math.min(Math.max(was?.at !== undefined ? hold(was.at, s.at, now) : s.at, listed), at) }
+    })
   }
   // Before it passes, the promise follows only a move worth telling; after, it stands until the result.
   const repromise = !passed && moved({ at: prev.promise, asOf: prev.promisedAt }, { at })

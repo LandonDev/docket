@@ -2424,6 +2424,7 @@ export async function startServer(
     onRemoved: (listener) => registry.onRemoved(listener),
     gateAhead: (sessionId) => gateQueue().aheadOf(sessionId),
     gateAheadRuns: (sessionId) => gateQueue().aheadRuns(sessionId),
+    gateLine: () => gateQueue().line(),
     load: () => loadavg()[0],
     gateRunning: (sessionId) => gateQueue().runningFor(sessionId),
     stepQueue: (masterId, stepId) => gateQueue().stateOf(stepRunKey(masterId, stepId)),

@@ -50,9 +50,13 @@ export interface TrackRun {
   heldLandings: number
   /** reviewer rounds begun in it */
   rounds: number
-  /** what its messages say of reviews (`reviewAsk`): one is asked for, and there is no round limit */
+  /** what its messages say of reviews (`reviewAsk`): one is asked for, there is no round limit, or they name a limit */
   asks: boolean
   noLimit: boolean
+  capped?: boolean
+  /** the worked clock at its first sign of a review (a reviewer spawned, a status that names one) and at its first call to land: where its work gave way to each (work.ts "phases") */
+  reviewAt?: number
+  landAt?: number
 }
 
 export interface Track {
@@ -68,8 +72,8 @@ export interface Track {
   /** ms worked in this run up to `at` */
   worked: number
   run: TrackRun | null
-  /** a merge_branch call that has not answered */
-  landing: { callId: string; since: number } | null
+  /** a merge_branch call that has not answered: when it was made, and the worked clock then */
+  landing: { callId: string; since: number; worked: number } | null
   /** the review round its status line names ("Review round 2 of 5"), with the cap it names, and the worked clock when the round began */
   review: { round: number; cap: number | null; at: number; worked: number } | null
   /** wall time of the newest reviewer spawned (a burst is one round) */
@@ -98,7 +102,7 @@ export interface Track {
 /** What a fold may report: a step that ended, a run that ended. */
 export type TrackFact =
   | { fact: 'step'; kind: StepKind; took: number; at: number; position: number; total: number; est?: number; estTook?: number }
-  | { fact: 'run'; first: boolean; /** the minutes the thread first gave its steps, summed (ms), when every one had some; and the words that asked for them */ said?: number; words: number; startedAt: number; took: number; wall: number; at: number; /** the turn that ended it completed (a stop mid-turn did not) */ turned: boolean; tasks: number; brief: number; steers: number; rounds: number; heldLandings: number; clean: boolean }
+  | { fact: 'run'; first: boolean; /** the minutes the thread first gave its steps, summed (ms), when every one had some; and the words that asked for them */ said?: number; words: number; startedAt: number; took: number; wall: number; at: number; /** the turn that ended it completed (a stop mid-turn did not) */ turned: boolean; tasks: number; brief: number; steers: number; rounds: number; heldLandings: number; clean: boolean; /** the worked clock when its review began and when it first called to land, and whether its messages named a round limit */ reviewAt?: number; landAt?: number; capped?: boolean }
   | { fact: 'landing'; took: number; at: number; ok: boolean }
   | { fact: 'round'; took: number; at: number }
 
@@ -287,7 +291,10 @@ function endRun(t: Track, ts: number, facts: TrackFact[]): void {
     steers: run.steers,
     rounds: run.rounds,
     heldLandings: run.heldLandings,
-    clean: !open
+    clean: !open,
+    ...(run.reviewAt !== undefined ? { reviewAt: run.reviewAt } : {}),
+    ...(run.landAt !== undefined ? { landAt: run.landAt } : {}),
+    ...(run.capped ? { capped: true } : {})
   })
 }
 
@@ -326,7 +333,7 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
       const unfinished = t.steps.some((s) => s.status !== 'completed')
       // A message to a thread at rest begins a run, unless it takes up a list left unfinished (a resume after a limit, "continue").
       if (!t.run || fresh || !unfinished) {
-        t.run = { startedAt: ts, first: t.runs++ === 0, brief, steers: 0, peak: 0, heldLandings: 0, rounds: 0, asks: ask.asks, noLimit: ask.limit === 'none' }
+        t.run = { startedAt: ts, first: t.runs++ === 0, brief, steers: 0, peak: 0, heldLandings: 0, rounds: 0, asks: ask.asks, noLimit: ask.limit === 'none', ...(ask.limit === 'capped' ? { capped: true } : {}) }
         t.worked = 0
         t.review = null
         t.lastReviewer = 0
@@ -360,7 +367,7 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
     case 'tool-result': {
       foldTodo(t.todo, event, ts)
       if (t.landing && event.callId === t.landing.callId) {
-        const ok = /^\s*(merged|landed|fast-forward)/i.test(String(event.output ?? ''))
+        const ok = landedOk(String(event.output ?? ''))
         facts.push({ fact: 'landing', took: ts - t.landing.since, at: ts, ok })
         if (!ok && t.run) t.run.heldLandings++
         t.landing = null
@@ -370,7 +377,8 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
     case 'tool-call': {
       if (event.partial) break
       if (typeof event.name === 'string' && event.name.endsWith('merge_branch')) {
-        if (t.landing?.callId !== event.callId) t.landing = { callId: event.callId, since: ts }
+        if (t.landing?.callId !== event.callId) t.landing = { callId: event.callId, since: ts, worked: t.worked }
+        if (t.run && t.run.landAt === undefined) t.run.landAt = t.worked
         break
       }
       const before = t.todo.list
@@ -394,6 +402,7 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
       } else if (said) {
         // A line that names no pass is the first, or says more of the pass the review is in.
         const round = said.round ?? t.review?.round ?? 1
+        if (t.run && t.run.reviewAt === undefined) t.run.reviewAt = t.worked
         if (!t.review || round !== t.review.round) {
           // The round before it is over: what it took, the fixes after the read included.
           if (t.review && round === t.review.round + 1 && t.worked > t.review.worked) facts.push({ fact: 'round', took: t.worked - t.review.worked, at: ts })
@@ -410,9 +419,24 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
   return facts
 }
 
-/** A reviewer was spawned under the thread (the registry says which children are reviewers): a burst is one round. */
+/**
+ * Whether a merge_branch answer says the branch landed. A landing that was reviewed first answers with the
+ * review's line ahead of the merge's ("Reviewed by Sol: no blocking findings. master is at …": shared/review.ts
+ * `reviewLine`), and one whose review timed out or failed says "merged without it": each is a landing, where
+ * "… blocking findings — merge held" is not. Read from the answer's first words, since the history keeps forty
+ * characters of it (scripts/eta-history.ts).
+ */
+export const landedOk = (output: string): boolean => /^\s*(merged|landed|fast-forward)|^\s*reviewed by [^:]{1,60}: no blocking|merged without it/i.test(output)
+
+/**
+ * A reviewer was spawned under the thread (the registry says which children are reviewers): a burst is one
+ * round. One spawned while the thread's call to land is out is the landing's own second read (review before
+ * merge): part of the landing, no round of the thread's review and no start of one.
+ */
 export function foldReviewer(t: Track, ts: number): void {
+  if (t.landing) return
   if (ts - t.lastReviewer > ROUND_BURST_MS && t.run) t.run.rounds++
+  if (t.run && t.run.reviewAt === undefined) t.run.reviewAt = workedAt(t, ts)
   t.lastReviewer = ts
 }
 
@@ -465,7 +489,10 @@ export const REVIEW_ASK_SQL = {
 /** A message into a run: it may ask for a review, lift its round limit, or set one again. */
 function said(run: TrackRun, ask: ReturnType<typeof reviewAsk>): void {
   run.asks ||= ask.asks
-  if (ask.limit) run.noLimit = ask.limit === 'none'
+  if (ask.limit) {
+    run.noLimit = ask.limit === 'none'
+    run.capped = ask.limit === 'capped'
+  }
 }
 
 /** The worked clock at `now`, past the newest row: a stretch still open counts whole, and is set right by the row that ends it (`strideOf`). */

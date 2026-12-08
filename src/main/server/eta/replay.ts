@@ -2,7 +2,7 @@ import { whoOf, type Who } from './kinds'
 import type { Model } from './model'
 import { outlook, type Length, type OutlookChild } from './outlook'
 import { foldReviewer, foldTrack, isWorking, newTrack, strideOf, workedAt, type Track, type TrackFact } from './track'
-import { calibKey, calibrate, fitBlend, levelKey, ratioKey, runKey, START_MIN_MS, startKey, startLength, stepKey, workLeft, type Blend, type BlendRow, type WorkFacts } from './work'
+import { calibKey, calibrate, fitBlend, landingKey, levelKey, phaseKey, ratioKey, runKey, shareSample, START_MIN_MS, startKey, startLength, stepKey, workLeft, type Blend, type BlendRow, type WorkFacts } from './work'
 
 /**
  * The measure (docs/agents/etas.md "How far off it is"): finished threads
@@ -63,6 +63,8 @@ export interface ReplayShot {
   features: number[]
   /** the run's messages asked for a review */
   asks: boolean
+  /** where the answer put the end of the run's review and its call to land, in ms of work from the point, where it counted them after the list; and where they truly were (absent: the run had none, or was past it) */
+  tail?: { review?: number; land?: number; reviewTruth?: number; landTruth?: number }
 }
 
 /** What the model takes from a thread's facts: the samples the live host records as they happen (host.ts). */
@@ -72,15 +74,29 @@ export function learn(model: Model, fact: TrackFact, ctx: Who): void {
     if (fact.est && fact.estTook !== undefined) model.add(ratioKey(fact.kind, ctx, true), Math.max(fact.estTook, 5_000) / fact.est)
   } else if (fact.fact === 'run') {
     if (!fact.clean || fact.took < 20_000) return
-    const who = { ...ctx, brief: fact.brief, first: fact.first }
+    const who = { ...ctx, brief: fact.brief, first: fact.first, capped: !!fact.capped }
     if (fact.took >= START_MIN_MS) model.add(startKey(who), fact.took)
     // How its own minutes ran, whole: what the run took over what it first said for its steps.
     if (fact.said) model.add(levelKey({ ...ctx, words: fact.words }), fact.took / fact.said)
     model.add(runKey(who, 0, true), fact.took)
     if (fact.tasks > 0) model.add(runKey(who, fact.tasks, true), fact.took)
+    // Its parts (work.ts `phasesLeft`): the work up to its review or its landing, the review up to its landing,
+    // the landing to the end; whether it had each, and how many rounds its review ran.
+    if (fact.took >= START_MIN_MS) {
+      const landAt = fact.landAt !== undefined ? Math.min(fact.landAt, fact.took) : undefined
+      const reviewAt = fact.reviewAt !== undefined && fact.reviewAt < (landAt ?? fact.took) ? fact.reviewAt : undefined
+      model.add(phaseKey('work', who), Math.max(reviewAt ?? landAt ?? fact.took, 30_000))
+      model.add(phaseKey('reviewed', who), shareSample(reviewAt !== undefined))
+      model.add(phaseKey('landed', who), shareSample(landAt !== undefined))
+      if (reviewAt !== undefined) {
+        model.add(phaseKey('review', who), Math.max((landAt ?? fact.took) - reviewAt, 30_000))
+        model.add(phaseKey('rounds', who), Math.max(fact.rounds, 1))
+      }
+      if (landAt !== undefined) model.add(phaseKey('land', who), Math.max(fact.took - landAt, 10_000))
+    }
   } else if (fact.fact === 'round') {
     model.add('review-round', Math.max(fact.took, 30_000))
-  } else if (fact.ok) model.add('landing', Math.max(fact.took, 1_000))
+  } else if (fact.ok) model.add(landingKey(fact.at), Math.max(fact.took, 1_000))
 }
 
 export const factsOf = (t: Track, ctx: Who, now: number): WorkFacts => ({
@@ -94,6 +110,18 @@ export const factsOf = (t: Track, ctx: Who, now: number): WorkFacts => ({
   steers: t.run?.steers ?? 0,
   landing: !!t.landing,
   ...(t.run?.noLimit ? { noLimit: true } : {}),
+  // Its messages name a round limit, or name none: known once it has a run.
+  ...(t.run ? { capped: !!t.run.capped } : {}),
+  ...(t.run && (t.run.reviewAt !== undefined || t.run.landAt !== undefined || t.run.rounds)
+    ? {
+        phase: {
+          ...(t.run.reviewAt !== undefined ? { review: Math.max(workedAt(t, now) - t.run.reviewAt, 0) } : {}),
+          ...(t.landing ? { land: Math.max(workedAt(t, now) - t.landing.worked, 0) } : {}),
+          ...(t.run.landAt !== undefined ? { tried: Math.max(workedAt(t, now) - t.run.landAt, 0) } : {}),
+          rounds: t.run.rounds
+        }
+      }
+    : {}),
   ...(t.review?.cap ? { review: { round: t.review.round, cap: t.review.cap, since: Math.max(workedAt(t, now) - t.review.worked, 0) } } : {})
 })
 
@@ -124,11 +152,26 @@ export function runsOf(trace: Trace): { ends: RunEnd[]; facts: TrackFact[] } {
       facts.push(f)
       if (f.fact !== 'run') continue
       const last = ends[ends.length - 1]
-      if (last && last.startedAt === f.startedAt) Object.assign(last, { took: f.took, clean: f.clean, endedAt: f.at })
-      else ends.push({ startedAt: f.startedAt, took: f.took, clean: f.clean, endedAt: f.at })
+      const parts = { ...(f.reviewAt !== undefined ? { reviewAt: f.reviewAt } : {}), ...(f.landAt !== undefined ? { landAt: f.landAt } : {}) }
+      if (last && last.startedAt === f.startedAt) Object.assign(last, { took: f.took, clean: f.clean, endedAt: f.at, ...parts })
+      else ends.push({ startedAt: f.startedAt, took: f.took, clean: f.clean, endedAt: f.at, ...parts })
     }
   }
   return { ends, facts }
+}
+
+/** A reviewer's spawn on a thread's line of time: no row of the thread's own, so it moves no clock. */
+const REVIEWER = { type: 'agent-spawned' } as const
+
+/** A thread's rows and its reviewers' spawns in the order they happened (null: a reviewer was spawned), a spawn ahead of a row of the same instant. */
+function timelineOf(trace: Trace): [number, Trace['events'][number][1] | null][] {
+  const out: [number, Trace['events'][number][1] | null][] = []
+  const revs = [...trace.reviews]
+  for (const [ts, e] of trace.events) {
+    while (revs.length && revs[0][0] <= ts) out.push([revs.shift()![0], null])
+    out.push([ts, e])
+  }
+  return out
 }
 
 export interface RunEnd {
@@ -136,6 +179,9 @@ export interface RunEnd {
   endedAt: number
   took: number
   clean: boolean
+  /** the worked clock when its review began and when it first called to land */
+  reviewAt?: number
+  landAt?: number
 }
 
 /** A thread asked at a moment of the wall clock, for a look at its batch (`batchShots`): at work in a run, what it said was left and what was; not yet started, the length the host has for one like it and what its first run took. */
@@ -175,13 +221,16 @@ export function scoreThread(
     if (est && end.took - f.worked > 0) wallShots.push({ id, at, left: est.left, low: est.low, high: est.high, truth: end.took - f.worked })
   }
   const t = newTrack()
-  const revs = [...trace.reviews]
   const scored = ends.filter((r) => r.clean && r.took >= REPLAY_MIN_MS)
   const pending = new Map<number, number[]>(scored.map((r) => [r.startedAt, points.map((p) => p * r.took)]))
   const totals = new Map(scored.map((r) => [r.startedAt, r.took]))
+  const runOf = new Map(scored.map((r) => [r.startedAt, r]))
   const judged: { key: string; raw: number; left: number; worked: number; more?: number; truth: number }[] = []
-  for (const [ts, e] of trace.events) {
-    while (revs.length && revs[0][0] <= ts) foldReviewer(t, revs.shift()![0])
+  // The thread's rows and its reviewers' spawns as one line of time: an answer asked between two rows knows of a
+  // reviewer only once it has been spawned (folded ahead of the next row, a quarter-run answer once read a review
+  // begun half an hour after it as under way).
+  for (const [ts, row] of timelineOf(trace)) {
+    const e = row ?? REVIEWER
     while (wallsLeft.length && wallsLeft[0] < ts) askAt(wallsLeft.shift()!, t)
     askedBy(trace, t, ts)
     const targets = t.run ? pending.get(t.run.startedAt) : undefined
@@ -194,10 +243,20 @@ export function scoreThread(
       const est = workLeft(f, model, blend)
       if (!est) continue
       const truth = total - target
-      shots.push({ point: target / total, total, truth, said: est.left, low: est.low, high: est.high, listed: f.steps.length > 0, features: est.features, asks: !!t.run?.asks })
+      // Where it put the review's end and the call to land, beside where they were: a review ends at the call to land, or with the run.
+      const run = runOf.get(t.run!.startedAt)!
+      const tail =
+        est.tail && (est.tail.review || est.tail.land)
+          ? {
+              ...(est.tail.review && !est.tail.review.on ? { review: est.tail.review.until, ...(run.reviewAt !== undefined && run.reviewAt >= target ? { reviewTruth: (run.landAt ?? total) - target } : {}) } : {}),
+              ...(est.tail.land && !est.tail.land.on ? { land: est.tail.land.from, ...(run.landAt !== undefined && run.landAt >= target ? { landTruth: run.landAt - target } : {}) } : {})
+            }
+          : undefined
+      shots.push({ point: target / total, total, truth, said: est.left, low: est.low, high: est.high, listed: f.steps.length > 0, features: est.features, asks: !!t.run?.asks, ...(tail ? { tail } : {}) })
       if (!est.start && REPLAY_POINTS.some((p) => Math.abs(p - target / total) < 1e-6)) judged.push({ key: calibKey(f), raw: est.raw, left: est.left, worked: f.worked, ...(est.more ? { more: est.more } : {}), truth })
     }
-    foldTrack(t, e, ts)
+    if (row) foldTrack(t, row, ts)
+    else foldReviewer(t, ts)
   }
   return {
     shots,
@@ -533,4 +592,27 @@ export function percentRows(shots: readonly ReplayShot[], marks: readonly number
 /** The middle distance, in points, between the percent said and the true one over every look: one number for a correction to beat. */
 export function percentMiss(shots: readonly ReplayShot[], map: (pct: number, shot: ReplayShot) => number = (p) => p): number {
   return middle(shots.map((s) => Math.abs(map(statedPercent(s), s) - (100 * (s.total - s.truth)) / s.total)))
+}
+
+// ── the review and the landing as steps: where they were put, against where they were ─────
+
+/** How the steps counted after a list did, over the answers that counted one: how often the run then had that part, and for those that did, the middle of said/true and of the miss as a share of the truth. */
+export interface TailRow {
+  part: 'review' | 'land'
+  /** answers that counted the part, and the share of them whose run then had it */
+  counted: number
+  had: number
+  bias: number
+  miss: number
+}
+
+export function tailRows(shots: readonly ReplayShot[]): TailRow[] {
+  return (['review', 'land'] as const).map((part) => {
+    const counted = shots.filter((s) => s.tail?.[part] !== undefined)
+    const pairs = counted.flatMap((s) => {
+      const truth = part === 'review' ? s.tail!.reviewTruth : s.tail!.landTruth
+      return truth !== undefined ? [[s.tail![part]!, Math.max(truth, 60_000)] as const] : []
+    })
+    return { part, counted: counted.length, had: pairs.length / Math.max(counted.length, 1), bias: middle(pairs.map(([said, truth]) => said / truth)), miss: middle(pairs.map(([said, truth]) => Math.abs(said - truth) / truth)) }
+  })
 }

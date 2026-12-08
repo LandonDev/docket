@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { kindOf, familyOf, minutesIn, stripEstimate, tierOf, whoOf } from './kinds'
-import { foldReviewer, foldTrack, newTrack, reviewAsk, reviewRound, sawWork, STALE_MS, workedAt, type Track, type TrackFact } from './track'
+import { foldReviewer, foldTrack, landedOk, newTrack, reviewAsk, reviewRound, sawWork, STALE_MS, workedAt, type Track, type TrackFact } from './track'
 
 const MIN = 60_000
 const T0 = 1_000_000_000_000
@@ -366,7 +366,7 @@ describe('the track', () => {
   it('times a landing from its call to its answer, and counts one held', () => {
     const p = threeSteps()
     p.at(5, { type: 'tool-call', callId: 'm1', name: 'mcp__app__merge_branch', input: {} })
-    expect(p.t.landing).toEqual({ callId: 'm1', since: T0 + 5 * MIN })
+    expect(p.t.landing).toEqual({ callId: 'm1', since: T0 + 5 * MIN, worked: 5 * MIN })
     expect(p.at(9, { type: 'tool-result', callId: 'm1', output: 'HELD: typecheck failed on x' })).toEqual([{ fact: 'landing', took: 4 * MIN, at: T0 + 9 * MIN, ok: false }])
     expect(p.t.run?.heldLandings).toBe(1)
     p.at(12, { type: 'tool-call', callId: 'm2', name: 'mcp__app__merge_branch', input: {} })
@@ -385,6 +385,68 @@ describe('the track', () => {
     foldReviewer(p.t, T0 + 7 * MIN)
     foldReviewer(p.t, T0 + 30 * MIN)
     expect(p.t.run?.rounds).toBe(2)
+  })
+
+  it('marks where a run gave way to its review and to its landing, and says so when it ends', () => {
+    const p = play()
+    p.at(0, { type: 'user-text', text: 'Build it. Stop after 2 rounds.' })
+    p.at(0, status('running'))
+    expect(p.t.run).toMatchObject({ capped: true })
+    expect(p.t.run?.reviewAt).toBeUndefined()
+    // A reviewer spawned is the first sign of a review; the worked clock is read at that moment, past the newest row.
+    foldReviewer(p.t, T0 + 20 * MIN)
+    expect(p.t.run?.reviewAt).toBe(20 * MIN)
+    // A later sign moves nothing: the review began once.
+    p.at(31, { type: 'status-update', line: 'In review, second pass: fixing two things' })
+    expect(p.t.run?.reviewAt).toBe(20 * MIN)
+    p.at(40, { type: 'tool-call', callId: 'm1', name: 'mcp__app__merge_branch', input: {} })
+    p.at(42, { type: 'tool-result', callId: 'm1', output: 'HELD: typecheck failed' })
+    p.at(50, { type: 'tool-call', callId: 'm2', name: 'mcp__app__merge_branch', input: {} })
+    // The first call to land is where the landing began, however many calls it took.
+    expect(p.t.run?.landAt).toBe(40 * MIN)
+    p.at(52, { type: 'tool-result', callId: 'm2', output: 'merged x into master' })
+    p.at(53, { type: 'turn-complete' })
+    const run = p.at(53, status('idle')).find((f) => f.fact === 'run')
+    expect(run).toMatchObject({ took: 53 * MIN, reviewAt: 20 * MIN, landAt: 40 * MIN, capped: true })
+  })
+
+  it('reads the start of a review from a status that names one, and leaves a run with neither part unmarked', () => {
+    const p = play()
+    p.at(0, { type: 'user-text', text: 'go' })
+    p.at(0, status('running'))
+    p.at(12, { type: 'status-update', line: 'In review: a reviewer is reading the change' })
+    expect(p.t.run?.reviewAt).toBe(12 * MIN)
+    const q = play()
+    q.at(0, { type: 'user-text', text: 'go' })
+    q.at(0, status('running'))
+    q.at(9, { type: 'turn-complete' })
+    const run = q.at(9, status('idle')).find((f) => f.fact === 'run')!
+    expect(run).not.toHaveProperty('reviewAt')
+    expect(run).not.toHaveProperty('landAt')
+    expect(run).not.toHaveProperty('capped')
+  })
+
+  it('takes a reviewer spawned while a call to land is out as the landing own second read: no round, no review begun', () => {
+    const p = play()
+    p.at(0, { type: 'user-text', text: 'go' })
+    p.at(0, status('running'))
+    p.at(10, { type: 'tool-call', callId: 'm1', name: 'mcp__app__merge_branch', input: {} })
+    foldReviewer(p.t, T0 + 11 * MIN)
+    expect(p.t.run).toMatchObject({ rounds: 0, landAt: 10 * MIN })
+    expect(p.t.run?.reviewAt).toBeUndefined()
+    // The merge that was reviewed first answers with the review's line: a landing all the same.
+    expect(p.at(14, { type: 'tool-result', callId: 'm1', output: 'Reviewed by GPT-6.2 Sol: no blocking findings (2 minor). master is at 1286be6c51.' })).toEqual([{ fact: 'landing', took: 4 * MIN, at: T0 + 14 * MIN, ok: true }])
+    expect(p.t.run?.heldLandings).toBe(0)
+    // A reviewer after the answer is a round of the thread's own.
+    foldReviewer(p.t, T0 + 20 * MIN)
+    expect(p.t.run).toMatchObject({ rounds: 1, reviewAt: 20 * MIN })
+  })
+
+  it('reads whether a merge_branch answer says the branch landed, from its first words', () => {
+    for (const yes of ['Merged x into master. master is at 1286be6c51', 'Reviewed by Claude Opus 5.5: no blocking', 'Reviewed by GPT-6.2 Sol: no blocking fin', 'Review by Sol timed out after 20 min — merged without it', 'Merged anyway: 2 blocking findings overridden', 'fast-forward'])
+      expect(landedOk(yes), yes).toBe(true)
+    for (const no of ['Reviewed by GPT-6.2 Sol: 2 blocking findings — merge held', 'HELD: typecheck failed on x', 'NOT LANDED YET. The landing of x into master is still running', 'refused: a prototype thread shows looks', ''])
+      expect(landedOk(no), no).toBe(false)
   })
 
   it('folds a list written whole (TodoWrite, update_plan) the same way', () => {

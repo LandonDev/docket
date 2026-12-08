@@ -318,3 +318,77 @@ describe('a move worth a line', () => {
     expect(whyMoved(undefined, g(), true)).toEqual({ why: 'other' })
   })
 })
+
+describe('review and landing after the list', () => {
+  const tail = { review: { until: 40 * MIN, rounds: 2, on: false }, land: { from: 40 * MIN, until: 60 * MIN, on: false } }
+  /** The work left with the list's two steps ending a fifth and a half of the way in: ahead of the review, as `tailOf` leaves them. */
+  const tailed = (leftMin: number, more: Partial<WorkLeft> = {}): WorkLeft =>
+    work(leftMin, { steps: [{ index: 1, until: leftMin * MIN * 0.2 }, { index: 2, until: leftMin * MIN * 0.5 }], tail, ...more })
+
+  it('lists the review inside the time and the landing with it', () => {
+    const eta = threadEta({ now: NOW, status: 'running', work: tailed(60), steps })!
+    expect(eta.at).toBe(NOW + 60 * MIN)
+    expect(eta.after).toEqual([
+      { kind: 'review', status: 'pending', at: NOW + 40 * MIN, rounds: 2 },
+      { kind: 'landing', status: 'pending', at: NOW + 60 * MIN }
+    ])
+    // A thread in its review says so; one with neither part says nothing.
+    expect(threadEta({ now: NOW, status: 'running', work: tailed(60, { tail: { review: { ...tail.review, on: true } } }), steps })!.after).toEqual([{ kind: 'review', status: 'in_progress', at: NOW + 40 * MIN, rounds: 2 }])
+    expect(threadEta({ now: NOW, status: 'running', work: work(60), steps })).not.toHaveProperty('after')
+    // A review said to end ahead of a task the list still shows ends with that task: it follows the list.
+    const late = threadEta({ now: NOW, status: 'running', work: work(60, { tail }), steps })!
+    expect(late.steps![1].at).toBe(NOW + 57 * MIN)
+    expect(late.after![0].at).toBe(NOW + 57 * MIN)
+  })
+
+  it('adds the line at the merge queue for a landing still to come, on top of the work, and names it as a wait', () => {
+    const eta = threadEta({ now: NOW, status: 'running', work: tailed(60), steps, waits: { line: { ms: 25 * MIN, ahead: 4 } } })!
+    expect(eta.at).toBe(NOW + 85 * MIN)
+    expect(eta.basis.waits).toEqual([{ kind: 'gate-queue', ms: 25 * MIN, ahead: 4 }])
+    // The review ends where it did; the landing ends with the result, the line in it. The far end moves, the near end stays.
+    expect(eta.after).toEqual([
+      { kind: 'review', status: 'pending', at: NOW + 40 * MIN, rounds: 2 },
+      { kind: 'landing', status: 'pending', at: NOW + 85 * MIN }
+    ])
+    const plain = threadEta({ now: NOW, status: 'running', work: tailed(60), steps })!
+    expect(eta.high - plain.high).toBe(25 * MIN)
+    expect(eta.low).toBe(plain.low)
+    // Under a minute it is no wait; once its own landing is on the queue the queue's floor counts it, never both.
+    expect(threadEta({ now: NOW, status: 'running', work: work(60), steps, waits: { line: { ms: 30_000, ahead: 1 } } })!.at).toBe(NOW + 60 * MIN)
+    const own = threadEta({ now: NOW, status: 'running', work: work(5), steps, waits: { gate: { ahead: 2, each: 10 * MIN }, line: { ms: 25 * MIN, ahead: 4 } } })!
+    expect(own.at).toBe(NOW + 30 * MIN)
+    // A thread stopped on a limit is not in the line.
+    expect(threadEta({ now: NOW, status: 'idle', work: work(60), steps, waits: { limit: { until: NOW + 10 * MIN }, line: { ms: 25 * MIN, ahead: 4 } } })!.at).toBe(NOW + 70 * MIN)
+  })
+
+  it('holds the review step as it holds a task, and keeps the landing on the result', () => {
+    const first = settle(undefined, threadEta({ now: NOW, status: 'running', work: tailed(60), steps }), 1, NOW)!
+    // A minute on, the fresh answer is a minute off: the time and the review hold.
+    const next = threadEta({ now: NOW + MIN, status: 'running', work: tailed(60, { tail: { review: { ...tail.review, until: 41 * MIN }, land: tail.land } }), steps })
+    const held = settle(first, next, 1, NOW + MIN)!
+    expect(held.eta.at).toBe(NOW + 60 * MIN)
+    expect((held.eta as ThreadEta).after).toEqual([
+      { kind: 'review', status: 'pending', at: NOW + 40 * MIN, rounds: 2 },
+      { kind: 'landing', status: 'pending', at: NOW + 60 * MIN }
+    ])
+    // The time moves by enough to show: the landing goes with it, and the review never ends past it.
+    const far = settle(held, threadEta({ now: NOW + 2 * MIN, status: 'running', work: tailed(20, { tail: { review: { ...tail.review, until: 15 * MIN }, land: { ...tail.land, until: 20 * MIN } } }), steps }), 1, NOW + 2 * MIN)!
+    expect(far.eta.at).toBe(NOW + 22 * MIN)
+    expect((far.eta as ThreadEta).after).toEqual([
+      { kind: 'review', status: 'pending', at: NOW + 17 * MIN, rounds: 2 },
+      { kind: 'landing', status: 'pending', at: NOW + 22 * MIN }
+    ])
+  })
+
+  it('never says the review ends before the last task shown does, whatever was held', () => {
+    // Build and review were due +20 and +40; the fresh answer puts them at +42 and +43. The build's time moves
+    // (it is off by more than a hold allows); the review's held +40 would stand ahead of the task it follows.
+    const two: TrackStep[] = [{ name: 'Building', kind: 'build', status: 'in_progress' }]
+    const was = settle(undefined, threadEta({ now: NOW, status: 'running', work: work(60, { steps: [{ index: 0, until: 20 * MIN }], tail: { review: { until: 40 * MIN, rounds: 1, on: false } } }), steps: two }), 1, NOW)!
+    const next = threadEta({ now: NOW, status: 'running', work: work(60, { steps: [{ index: 0, until: 42 * MIN }], tail: { review: { until: 43 * MIN, rounds: 1, on: false } } }), steps: two })
+    const held = settle(was, next, 1, NOW)!.eta as ThreadEta
+    expect(held.steps![0].at).toBe(NOW + 42 * MIN)
+    expect(held.after![0].at!).toBeGreaterThanOrEqual(held.steps![0].at!)
+    expect(held.after![0].at!).toBeLessThanOrEqual(held.at)
+  })
+})

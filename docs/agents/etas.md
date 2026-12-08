@@ -92,7 +92,10 @@ a clock time he can read off the board. Read this before changing
   `runAll/<type>/<family>/<brief>` (any thread of that type, by its brief's
   length: read for one with no list yet), `planRatio/<type>` (a thread's
   length over what its master said), `landing`, `gate` (one check on this
-  host), `bstep/<kind>` (a batch step), `cmd/<key>/<workspace>` (a shell
+  host), `landing/u<0|6|12|18>` (a landing's call to answer, by the
+  quarter of the day), `phase-<part>/…` (a run's work, review and
+  landing, how often it has each, and its rounds: "Review and landing
+  from the start"), `bstep/<kind>` (a batch step), `cmd/<key>/<workspace>` (a shell
   command by what it is: "Commands" below), `calib/<bucket>` (how the answer has missed),
   `calibUp/<bucket>` and `calibDown/<bucket>` (how far the truth fell on
   each side of the time shown).
@@ -321,6 +324,141 @@ a clock time he can read off the board. Read this before changing
   wide, for a risk the range has already paid for in its misses; a
   limit's reset from the provider's text: the limits lane fills
   `resetsAt` (failureKind.ts `opensAt`).
+
+- **Review and landing from the start** (2026-12-08; his order after a
+  night on which three threads ran 13 to 58 minutes late for "the review
+  asked for another round" and "the test queue is longer"). **What the
+  history says** (5,557 clean runs of five minutes or more): of builds
+  started in a batch, 72% are reviewed, and the work before the first
+  sign of a review is 43% of the run in the middle: more than half of
+  such a run is its review and its landing. A run's length goes with its
+  rounds (none: 35 min in the middle; one: 38; two: 81; three: 95; four:
+  132; six or more: 379), and a brief that names a round limit is a
+  longer job (85 min against 45, 1.85 rounds against 1.25). A landing
+  that goes through takes 0.9 min from call to answer in the middle, 3.6
+  for 8 in 10 and 8.1 for 9 in 10, with no pattern by hour worth a rule
+  (0.3 to 1.5 min in the middle), and a run that lands calls three times.
+  **So the first time said has them in it already**, on average: it is
+  read from finished runs, which had them (the start says 0.86 of the
+  truth). What it did not have is the night itself: a line at the merge
+  queue no usual landing knows.
+  **The parts** (`TrackRun.reviewAt`, `landAt`; work.ts `phaseKey`,
+  `phasesLeft`). A run's track marks the worked clock at its first sign
+  of a review (a reviewer spawned, a status that names one) and at its
+  first call to land. At its clean end a run of five minutes or more
+  teaches the three lengths (`phase-work|phase-review|phase-land/<type>/
+  <batch|solo>/<first|later>/<capped|free>/<family>`: the work up to its
+  review or landing, the review up to the call to land, the landing to
+  the end), how often runs like it have each (`phase-reviewed`,
+  `phase-landed`: a share kept as a length is, each sample e for yes and
+  1 for no, so it fades, seeds and leans on its parent as every key
+  does: `shareSample`, `shareOf`), and how many rounds a review ran
+  (`phase-rounds`). Each part is a key tree of its own: a key with few
+  samples leans on its parents, and a length, a share and a count must
+  never lean on one another (under one `phase/` root, a class with one
+  unreviewed run read as always reviewed, for 122 rounds). **A reviewer
+  spawned while the thread's call to land is out** is the landing's own
+  second read (review before merge): part of the landing, no round and
+  no start of a review (`foldReviewer`). **A call that was refused**
+  leaves the run in its landing part with no call out (`phase.tried`):
+  the hover says Landing is still to come, not under way, no review is
+  said to be under way, and the line at the queue counts again. `capped` is whether the run's messages name a round
+  limit (`reviewAsk`'s `capped`): the cap its brief names, as far as the
+  track can know it. **Fence code it cannot know**: no row says what
+  code a thread touches before it has, and the words are a batch's own.
+  **The steps** (`tailOf`, `WorkLeft.tail`, `ThreadEta.after`: `EtaAfter
+  { kind: 'review' | 'landing', status, at, rounds? }`). The review and
+  the landing are listed after a thread's own list as steps with their
+  own times: parts of the time said, never added to it. The review's end
+  falls inside the time by how the three parts of runs like it compare
+  (each counted part at the length of a run that has one), and the
+  landing ends with the result. A part is counted when the thread is in
+  it (`status: 'in_progress'`: a reviewer is out, or it has called to
+  land); before the thread has a list, when half of runs like it or more
+  have one; and a landing whenever the host says the thread lands (a
+  batch thread that works toward a branch, `EtasDeps.landable`). Never a
+  part the thread lists itself (a task named for a review or a landing:
+  its own list carries it, with its own time), and **no review for a
+  thread whose list names none**: of the answers a quarter of the way in
+  that counted one for such a thread, one run in six then had one. The
+  listed steps end that much sooner (`share`), and are left alone once a
+  part has begun. `rounds` is the middle of what reviews of runs like it
+  ran, never fewer than it has begun. `settle` holds the review's time
+  as it holds a task's. Measured before a run has worked: a review was
+  counted in 1,779 answers and 71% of those runs then had one, its end
+  put at 0.73 of where it was (the whole time is 0.86 of the truth
+  there); a landing in 1,373 answers, 51% had one, its call put at 0.91.
+  **The line at the merge queue** (`Etas.lineWait`, `KnownWaits.line`,
+  `GateQueue.line`; a wall-clock wait, judged by the live record). For a
+  thread that has yet to call to land (a batch thread that lands, or
+  one whose list names a landing still to do), the time is later by how
+  much longer its landing will wait than landings usually take at that
+  hour (`landing/u0|u6|u12|u18`: a landing's call to answer by the
+  quarter of the day, UTC; `landingKey`). Two readings of the line now,
+  the longer taken: the middle of what the newest landings here took
+  (three or more inside an hour and a half: the line as landings have
+  met it, the second read before a merge and a refused call with it;
+  each known from the landing itself, `Etas.landed` from mergeReview's
+  `onLanded`, the call's start to the merge, whatever the call answered,
+  and read back at boot from the kept samples), and the runs on the
+  queue now, each priced by its kind (`gateAheadMs`), less what will
+  have run by the time the thread gets there, and then its own check (a
+  call's whole length, as the usual one is). When it gets there is the
+  end of the step before the landing where its own list names one, else
+  where the host counts the landing after the list. It is added
+  on top of the work, since the work left has a usual landing in it, and
+  named as a wait (`gate-queue`, with how many runs stand on the queue),
+  so the hover says "40 min in the test queue behind 6" and a move it
+  causes is told as the queue's. The far end of the range moves with it;
+  the near end does not (a line may be gone by then). **A held time
+  says the waits it was worked out with**: a line that came, went or
+  changed by less than a move worth showing is in neither the time nor
+  its words (`lineShown`), so a hover never names minutes the time
+  shown leaves out. Once the thread's own landing is on the queue, the
+  queue's floor counts that one ("The clock") and this is not counted.
+  **A landing's answer** is read as a landing where it begins with the
+  review's line ("Reviewed by …: no blocking findings", `landedOk`): a
+  reviewed merge was once counted as a refusal by the track.
+  **The start table** takes a run whose messages name a round limit as
+  a level of its own (`start/<type>/<batch>/<first>/capped`; one that
+  names none stays with its class, so a thread reads the same class
+  waiting to start and once started). Start, every run 60.1% to 59.9%;
+  an hour or more 70.4% to 69.9%; no other cell moves.
+  **Tried and not taken: each trades one cell for another**, and the
+  rule is that no cell gets worse (base 39.0, 20.5, 23.6; 51.2, 23.3,
+  10.6). The answer by the parts as a reading of the blend: 37.2, 21.6,
+  23.4; 50.1, 23.3, 10.9 (and with flags for "in review", the rounds
+  begun and "landing": 37.2, 21.8, 23.2; 49.9, 23.5, 10.9). A
+  calibration bucket by the round a review is in: 38.4, 21.6, 21.8;
+  50.7, 24.4, 10.8. A floor from the review's own length while a thread
+  is in one: three quarters of every run 23.6 to 26.0. The start set
+  right by how it has missed: the start 60.1% to 60.9% (said/true 0.86
+  to 0.92, done by held 44% to 47%; an hour or more 70.4% to 67.7%).
+  **Where the answer is short, and stays so**: at the moment a batch
+  build's review begins it says 17 min where 24 are left (0.72 of the
+  truth, done by held 38%), at the second round 30 where 46 are (0.73),
+  and at the first call to land 15 where 9 are (1.26). The bucket by
+  round would bring the second round to 0.81 at the cost above; if those
+  moments matter more than the half-way cell, that is the change to
+  take, and it is one function (`calibKey`).
+  **The review** (GPT-6.2 Sol, one read: 4, four blockers and five
+  more, the cap): a merge's own reviewer read as the thread's review
+  and a refused call as a landing under way; a reviewed merge's answer
+  read as a refusal, so the line's reading never filled; a listed
+  landing task hiding a queue still ahead; the parts' keys leaning on
+  one another through a shared root; the standing queue without the
+  thread's own check; a held time whose words named a wait it left
+  out; a held review time ahead of the task it follows; a no-limit
+  review's allowance stretching the listed steps; the replay folding a
+  reviewer ahead of answers asked before it was spawned; the newest
+  landings lost at a restart. Each is fixed with a test (track.test.ts,
+  work.test.ts, estimate.test.ts, host.test.ts "the line at the merge
+  queue"); the fixes are unread.
+  **Left out**: the cap's number (a status line that says "round 2 of
+  5" is read as before; a brief's "one read" is not parsed: this
+  batch's one-read slice ran 90 minutes from its first reviewer to its
+  call to land, since the fixes are the time); the hour as a level of
+  the landing's part of a run (the call-to-answer key carries the hour).
 
 - **Every answer judged counts alike** (`calibrate`). The replay judges
   each finished run at a quarter, half and three quarters of its length;
@@ -894,7 +1032,8 @@ a clock time he can read off the board. Read this before changing
 
 - **The wire** (`src/shared/contract-eta.ts`). `Eta { at, low, high, asOf,
   late?, basis }`; `ThreadEta` adds `step`, `steps` (12 at most, `more`),
-  `startAt`; `BatchEta { finish?, coming }`. A board row: `BoardDigest.eta`.
+  `after` (its review and its landing where the host counts them after
+  the list), `startAt`, `progress`; `BatchEta { finish?, coming }`. A board row: `BoardDigest.eta`.
   The board: `BatchBoard.eta` and the `board-eta` push. A master's brief
   (the Masters page, the menu bar): `MasterBrief.eta`, as the host last
   showed it (`finishShown`: a read that settles nothing). Reads: `eta.get {
@@ -1046,6 +1185,10 @@ a clock time he can read off the board. Read this before changing
   the waits the host reads live, D the batch's range and a chain's far
   end. With D the batch's last row holds the truth 84% of the time, and
   "every thread done" 81%, from 69%: "The batch's finish, measured".)
+
+  (The slice of 2026-12-08, "Review and landing from the start", moves
+  the start alone: every run 60.1% to 59.9%, an hour or more 70.4% to
+  69.9%.)
 
   | | the first build | counted right (A) | the start table, the level (B) |
   |---|---|---|---|

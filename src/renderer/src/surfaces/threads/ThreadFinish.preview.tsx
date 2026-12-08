@@ -1,7 +1,6 @@
 // bun run ui:preview src/renderer/src/surfaces/threads/ThreadFinish.preview.tsx#StripFinish --shot --fresh
 // A thread's expected time in the strip above its composer: after the turn's time, before Stop; with how far through
-// its expected work it is; the same late; and
-// what its hover says (the tooltip's own words, drawn in the open since a static page has no hover).
+// its expected work it is; the same late; and what its hover says, the second ending with its review and landing (the tooltip's own words, drawn in the open since a static page has no hover).
 import type { ThreadEta } from "@server/shared/contract-eta";
 import { Button } from "../../components/ui/button";
 import { FinishHover, ThreadFinish } from "./ThreadFinish";
@@ -47,6 +46,19 @@ export function StripFinish() {
       <Strip time="1h 12m" value={eta({ slip: 20 * MIN, basis: { from: "history", samples: 240 } })} />
       <div className="max-w-80 rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground" data-preview-hover>
         <FinishHover eta={eta()} now={NOW} />
+      </div>
+      {/* Two tasks left, then its review and its landing: the list's end. */}
+      <div className="max-w-80 rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground" data-preview-hover>
+        <FinishHover
+          eta={eta({
+            steps: eta().steps!.slice(0, 2),
+            after: [
+              { kind: "review", status: "pending", at: NOW + 55 * MIN, rounds: 2 },
+              { kind: "landing", status: "pending", at: NOW + 68 * MIN },
+            ],
+          })}
+          now={NOW}
+        />
       </div>
     </div>
   );

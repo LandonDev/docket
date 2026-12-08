@@ -117,6 +117,8 @@ describe('GateQueue', () => {
     // The runs ahead of C, in the order they will go: the one that runs with how long it has, then the waiter.
     expect(q.aheadRuns('C')).toEqual([{ label: 'land a', owner: 'A', running: expect.any(Number) }, { label: 'land b', owner: 'B' }])
     expect(q.aheadRuns('A')).toBeNull()
+    // The whole line, as a landing that joined now would find it: the one running, then every waiter.
+    expect(q.line()).toEqual([{ label: 'land a', owner: 'A', running: expect.any(Number) }, { label: 'land b', owner: 'B' }, { label: 'land c', owner: 'C' }])
     stop.abort()
     await expect(rb).rejects.toBeInstanceOf(LeftQueue)
     expect(q.labels).toEqual(['land a', 'land c'])

@@ -1,6 +1,6 @@
 import type { EtaPast, ThreadEta } from "@server/shared/contract-eta";
 import { percentWords } from "@shared/etaPercent";
-import { dueClock, etaHover, etaLive, pastFinish, pastSentence } from "@shared/etaWords";
+import { afterWords, dueClock, etaHover, etaLive, pastFinish, pastSentence } from "@shared/etaWords";
 import { FinishWords } from "../../components/finishWords";
 import { Button } from "../../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
@@ -26,10 +26,13 @@ export function FinishHover({ eta, now }: { eta: ThreadEta; now: number }) {
   // A step whose own time has passed with no new one is not listed with a time.
   const steps = (eta.steps ?? []).filter((s) => s.at !== undefined && etaLive({ at: s.at }, now));
   const more = (eta.steps?.length ?? 0) - Math.min(steps.length, STEPS_SHOWN) + (eta.more ?? 0);
+  // Its review and its landing end the same list, after the thread's own tasks, in the same ink: the landing's
+  // time is the finish itself, and a muted clock in this family says a time is unsure.
+  const after = (eta.after ?? []).filter((s) => s.at !== undefined && etaLive({ at: s.at }, now));
   return (
     <span className="flex flex-col gap-1.5">
       <span className="text-pretty">{etaHover(eta, now)}</span>
-      {steps.length ? (
+      {steps.length || after.length ? (
         <span className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5" data-finish-steps>
           {steps.slice(0, STEPS_SHOWN).map((step, i) => (
             // A list's own order names a step: two tasks may share a name.
@@ -38,7 +41,15 @@ export function FinishHover({ eta, now }: { eta: ThreadEta; now: number }) {
               <span className="text-right tabular-nums">{dueClock(step.at!, now)}</span>
             </span>
           ))}
-          {more > 0 ? <span className="col-span-2">and {more} more</span> : null}
+          {steps.length > 0 && more > 0 ? <span className="col-span-2">and {more} more</span> : null}
+          {after.map((step) => (
+            <span key={step.kind} className="contents">
+              <span className="truncate" data-finish-after>
+                {afterWords(step)}
+              </span>
+              <span className="text-right tabular-nums">{dueClock(step.at!, now)}</span>
+            </span>
+          ))}
         </span>
       ) : null}
     </span>
