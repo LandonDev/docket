@@ -120,3 +120,40 @@ describe('an ensure', () => {
     expect(tables()).toEqual(['host_before', 'work_tasks_a'])
   })
 })
+
+describe('two openers of one file upgrading it at once (Sol R3-S8)', () => {
+  it("the one whose read the other's commit beat runs its whole ensure again, once, and keeps its pillar", async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { DONE_TABLE, ensureOutboxTables, HELD_TABLE } = await import('./outbox/store')
+    const dir = mkdtempSync(join(tmpdir(), 'tc-ensure-race-'))
+    const file = join(dir, 'app.db')
+    const first = new DatabaseSync(file)
+    first.exec('PRAGMA journal_mode = WAL')
+    // A database from before the mark: the Outbox's tables with neither the column nor its record.
+    ensureOutboxTables(first)
+    first.exec(`ALTER TABLE ${HELD_TABLE} DROP COLUMN press_only`)
+    first.exec(`DROP TABLE ${DONE_TABLE}`)
+    const second = new DatabaseSync(file)
+    let raced = false
+    const outbox = pillar('outbox', (d) => {
+      if (!raced) {
+        raced = true
+        // This opener reads the schema; the other upgrades the file and commits before it writes.
+        d.prepare(`SELECT name FROM pragma_table_info('${HELD_TABLE}')`).all()
+        expect(ensureWorkTables(first, [pillar('outbox', ensureOutboxTables)]).size).toBe(0)
+      }
+      ensureOutboxTables(d)
+    })
+    try {
+      expect(ensureWorkTables(second, [outbox])).toEqual(new Map())
+      expect((second.prepare(`SELECT name FROM ${DONE_TABLE}`).all() as { name: string }[]).map((r) => r.name)).toEqual(['press_only'])
+      expect(second.isTransaction).toBe(false)
+    } finally {
+      first.close()
+      second.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

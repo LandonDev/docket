@@ -25,11 +25,17 @@ import { WORK_MODULES, type WorkModule } from './modules'
  * running any of it.
  */
 const SAVEPOINT = 'work_ensure'
+/** A fault of two openers upgrading one file at once: a lock, a stale snapshot, or a column the other added since this one read. */
+const RACED = /database is locked|SQLITE_BUSY|busy|duplicate column name|UNIQUE constraint failed/i
 
 export function ensureWorkTables(db: DatabaseSync, modules: WorkModule[] = WORK_MODULES): Map<PillarId, string> {
   const failed = new Map<PillarId, string>()
   for (const module of modules) {
-    const fault = ensureOne(db, module)
+    let fault = ensureOne(db, module)
+    // Another opener of the same file upgraded it meanwhile (its commit beat this one's read, or held the lock): the
+    // whole ensure again, once, in a fresh transaction, reads what that one made. Inside the host's own transaction
+    // there is no fresh one to take.
+    if (fault !== null && RACED.test(fault) && !db.isTransaction) fault = ensureOne(db, module)
     if (!fault) continue
     const why = `work: ${module.id} could not make its tables: ${fault}`
     console.error(`[work] ${why}`)

@@ -100,7 +100,7 @@ export function ensureOutboxTables(db: DatabaseSync): void {
     try {
       if (!columns.includes('press_only')) db.exec(`ALTER TABLE ${HELD_TABLE} ADD COLUMN press_only INTEGER NOT NULL DEFAULT 0`)
       markOldPressOnly(db)
-      db.exec(`INSERT INTO ${DONE_TABLE} (name) VALUES ('press_only')`)
+      db.exec(`INSERT OR IGNORE INTO ${DONE_TABLE} (name) VALUES ('press_only')`)
       db.exec('RELEASE press_only')
     } catch (err) {
       db.exec('ROLLBACK TO press_only')
