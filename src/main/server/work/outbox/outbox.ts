@@ -8,7 +8,7 @@ import { ACT_PILLAR, errorText, needsHim, NotBuilt, PILLAR_MILESTONE, type ActKi
 import type { ActCtx, ActKindDef, WorkCtx } from '../modules'
 import { canonical } from '../../addonStore'
 import { hisZone } from '../clock'
-import { EARN_DAYS, earn, sameWords, wireOffer, wordsOf, type EarnedStore, type StoredOffer } from './earned'
+import { EARN_DAYS, earn, earnedOf, sameWords, wireOffer, wordsOf, type EarnedStore, type StoredOffer } from './earned'
 import { effectOf } from './effects'
 import type { SentFact } from './confirmed'
 import { ActNotSent, ActStale, type ActKinds, PRESS_AFTER_ALL } from './kinds'
@@ -293,8 +293,9 @@ export class Outbox {
       this.deps.notify?.(itemOfRow(row))
       return { row, released: null, grant: null }
     }
-    // A live act is the screen as it was read: only his press carries it out, never a grant.
-    const grant = row.state === 'held' ? this.grantFor({ kind: row.kind, payload, sessionId: row.sessionId, routineRunId: row.routineRunId, createdAt: row.createdAt }, def) : null
+    // A live act is the screen as it was read: a grant carries it out as his press would, reading the window again first
+    // (a computer act's grant names its thread, window and control: computerGrant.ts).
+    const grant = row.state === 'held' || row.state === 'live' ? this.grantFor({ kind: row.kind, payload, sessionId: row.sessionId, routineRunId: row.routineRunId, createdAt: row.createdAt }, def) : null
     if (grant) {
       const claimed = this.store.claim(row.id, `grant:${grant.id}`, grant.id)
       if (claimed) return { row: claimed, released: this.run(claimed, def, { quiet: act.inline === true }), grant }
@@ -991,6 +992,23 @@ export class Outbox {
     const earned = this.deps.earned
     if (!earned) return []
     return earned.open(q).flatMap((o) => (this.offerStands(o) ? [wireOffer(o)] : []))
+  }
+
+  /**
+   * The offer a thread's card shows (requests.ts `view`): one a press of one of its rows earned, or one whose grant
+   * would let a row still waiting on it go. He meets it where he presses, not only on the Outbox page.
+   */
+  offerOn(workspaceId: string | null, rows: readonly { ref: OutboxItem['ref']; item?: OutboxItem; open: boolean }[]): GrantOffer | null {
+    const earned = this.deps.earned
+    if (!earned || !workspaceId) return null
+    const open = earned.open({ workspaceId })
+    if (!open.length) return null
+    for (const r of rows) {
+      const mine = r.open && r.item ? earnedOf(r.item.kind, r.item.payload) : null
+      const o = open.find((o) => (o.from.at === r.ref.at && o.from.id === r.ref.id) || (mine && o.kind === r.item?.kind && o.key.slice(o.key.indexOf('|') + 1) === mine.key))
+      if (o && this.offerStands(o)) return wireOffer(o)
+    }
+    return null
   }
 
   /**

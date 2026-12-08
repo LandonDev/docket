@@ -474,7 +474,8 @@ export class OutboxRequests {
       {
         by,
         via: `request:${id}`,
-        many: true,
+        // One row pressed alone is his press on that act, and may earn a grant (earned.ts); rows pressed together are one gesture.
+        many: chosen.length > 1,
         // On the card every kind goes, a live screen's act and a computer act too, one row at a time in the thread's order.
         card: true,
         // The asking thread hears one note for the whole press, in place of a note per item of its own.
@@ -642,7 +643,10 @@ export class OutboxRequests {
       const result = results.find((r) => refKey(r.ref) === refKey(a.ref)) ?? (chosenHere && results.length && !this.isRunning(row.id) ? { ok: false, error: 'not started' } : undefined)
       return { ref: a.ref, do: a.do, ...(a.at !== undefined ? { at: a.at } : {}), ...(item ? { item } : {}), changed: !!item && item.updatedAt !== a.rev && item.state !== 'stale', open: !!item && needsHim(item) && !chosenHere, ...(result ? { result } : {}) }
     })
+    // A grant he has earned meets him on the card he pressed (earned.ts), and on the next one that asks the same.
+    const offer = this.deps.outbox.offerOn(row.workspace_id, rows)
     return {
+      ...(offer ? { offer } : {}),
       id: row.id,
       n: Number(row.n),
       sessionId: row.session_id,

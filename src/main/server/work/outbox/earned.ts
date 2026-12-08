@@ -6,6 +6,7 @@ import { canonical } from '../../addonStore'
 import { AddonCallPayloadSchema, addonCallWords } from './catch'
 import { CalendarOpPayloadSchema, GRANTABLE_CALENDAR_KINDS, MailSendPayloadSchema } from './lifeosHeld'
 import { refOfRow, type HeldRow } from './store'
+import { ComputerActPayloadSchema, computerGrantLabel, computerMatcherOf } from './computerGrant'
 
 /**
  * Grants he has earned (docs/agents/work-outbox.md "Offered grants"). When
@@ -23,6 +24,9 @@ import { refOfRow, type HeldRow } from './store'
 
 /** Sends in a row that earn an offer. */
 export const EARN_AT = 5
+/** A computer act's grant names its thread, window and control, so fewer presses earn it: a thread's job is one errand he asked for. */
+export const EARN_AT_COMPUTER = 3
+export const earnAt = (kind: ActKind): number => (kind === 'computer.act' ? EARN_AT_COMPUTER : EARN_AT)
 /** The run counts only presses this recent. */
 export const EARN_DAYS = 30
 const DAY = 86_400_000
@@ -116,6 +120,11 @@ export function wordsOf(kind: ActKind, payload: unknown): unknown {
     const p = payload as { chatId?: unknown; text?: unknown } | null
     return typeof p?.chatId === 'string' && typeof p.text === 'string' ? { chatId: p.chatId, text: p.text } : null
   }
+  if (kind === 'computer.act') {
+    // Read from a live screen, never edited: kept so a press of several marks it (`markBatch`) as it does any other.
+    const p = ComputerActPayloadSchema.safeParse(payload)
+    return p.success ? { tool: p.data.tool, args: p.data.args, window: p.data.window, label: p.data.label } : null
+  }
   return null
 }
 
@@ -154,6 +163,7 @@ export function targetOf(kind: ActKind, words: unknown, payload?: unknown): stri
     const p = payload as { specDigest?: string; toolDigest?: string } | null
     return `addon|${String(w.addonId)}|${String(w.tool)}|${p?.specDigest ?? ''}|${p?.toolDigest ?? ''}|${digest(canonical(w.arguments))}`
   }
+  if (kind === 'computer.act') return earnedOf(kind, payload)?.key ?? null
   return null
 }
 
@@ -173,8 +183,9 @@ const digest = (text: string): string => createHash('sha256').update(text).diges
  * share: a mail to one person from one account (a domain is never offered;
  * it is wider than the people he pressed for), an invitation's answer of one
  * kind on one calendar, an invite of one person on one calendar, an add-on
- * call with every argument as it was. A kind with no case earns nothing:
- * a computer act, a Teams post, a form's publish.
+ * call with every argument as it was, a computer act on one control in one
+ * window of one thread (computerGrant.ts). A kind with no case earns
+ * nothing: a Teams post, a form's publish, a file act.
  */
 export function earnedOf(kind: ActKind, payload: unknown): Earned | null {
   if (kind === 'mail.send') {
@@ -219,6 +230,12 @@ export function earnedOf(kind: ActKind, payload: unknown): Earned | null {
       matcher: { addonId, tool, arguments: args },
       label: addonCallWords(p.data).summary.slice(0, 200)
     }
+  }
+  if (kind === 'computer.act') {
+    const p = ComputerActPayloadSchema.safeParse(payload)
+    const matcher = p.success ? computerMatcherOf(p.data) : null
+    if (!p.success || !matcher) return null
+    return { key: `computer|${digest(canonical(matcher))}`, matcher, label: computerGrantLabel(p.data) }
   }
   return null
 }
@@ -397,6 +414,7 @@ function clean(deps: RunDeps, row: HeldRow): boolean {
     row.state === 'sent' &&
     PERSON_PRESS.has(row.decidedBy ?? '') &&
     row.why !== 'unreviewed' &&
+    !row.pressOnly &&
     !deps.notGrantable(row.payload) &&
     deps.earned.unedited(row) &&
     !deps.earned.batched(row.runKey)
@@ -405,7 +423,7 @@ function clean(deps: RunDeps, row: HeldRow): boolean {
 
 /**
  * Whether the press that sent `row` completed a run, and if it did, the
- * offer it made. The run is the newest `EARN_AT` decisions on the same
+ * offer it made. The run is the newest `EARN_AT` (`EARN_AT_COMPUTER` for a computer act) decisions on the same
  * target in the same workspace (and the same routine, or none), all within
  * `EARN_DAYS`: each a send by his own press, alone, of the act as the
  * thread wrote it. Any other decision aimed at that target, as written or
@@ -428,7 +446,8 @@ export function earn(deps: RunDeps, row: HeldRow): StoredOffer | null {
   const target = targetOf(row.kind, wordsOf(row.kind, row.payload), row.payload)
   const run: StoredOffer['run'] = []
   for (const other of deps.decidedSince(row.kind, place.scope, deps.now() - EARN_DAYS * DAY)) {
-    if (other.decidedBy?.startsWith('grant:')) continue
+    // A grant's send is no decision of his; nor is an act that went out of date (a restart, a window that moved).
+    if (other.decidedBy?.startsWith('grant:') || other.state === 'stale') continue
     const at = placeOf(deps, other)
     if (!at || at.routineId !== place.routineId) continue
     const aimed = targetOf(other.kind, wordsOf(other.kind, other.payload), other.payload) === target || targetOf(other.kind, deps.earned.first(other.runKey), other.payload) === target
@@ -437,9 +456,9 @@ export function earn(deps: RunDeps, row: HeldRow): StoredOffer | null {
     // The same people or call to another server, or the tool as it was listed before: no part of this run, and no break in it.
     if (earnedOf(other.kind, other.payload)?.key !== mine.key) continue
     run.push({ runKey: other.runKey, at: other.decidedAt ?? 0 })
-    if (run.length >= EARN_AT) break
+    if (run.length >= earnAt(row.kind)) break
   }
-  if (run.length < EARN_AT) return null
+  if (run.length < earnAt(row.kind)) return null
   // The old offer gives way only to a run that qualifies.
   if (before) deps.earned.drop(before.id)
   return deps.earned.add({ workspaceId: place.scope, kind: row.kind, key, matcher: mine.matcher, label: mine.label, routineId: place.routineId, from: refOfRow(row), run })

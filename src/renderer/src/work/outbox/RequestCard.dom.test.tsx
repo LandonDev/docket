@@ -54,6 +54,8 @@ vi.mock("../../lib/connection", async (original) => {
           return { grants: [] };
         case "work.outbox.offers":
           return { offers: [] };
+        case "work.outbox.takeOffer":
+          return { id: "g1", workspaceId: "ws1", kind: "mail.send", matcher: {}, label: "Mail to m1@purdue.edu", madeFrom: { at: "lifeos", table: "outbox", id: "m1" }, routineId: null, createdAt: Date.now() };
         case "work.outbox.get":
           return item((params.ref as { id: string }).id);
       }
@@ -241,6 +243,35 @@ describe("the request card", () => {
     const again = world.calls.filter((c) => c.method === "work.outbox.decide" && c.params.items);
     // The request's many-ness and the revision the card drew go with it (review finding 10).
     expect(again.map((c) => c.params)).toEqual([{ items: [{ ref: { at: "lifeos", table: "outbox", id: "m2" }, do: "send", rev: 500 }], many: true, via: "outbox" }]);
+  });
+
+  it("a grant he earned meets him on the card he pressed: one line, Stop holding alone, then Grant made with Undo", async () => {
+    const offer = { id: "go_1", workspaceId: "ws1", kind: "mail.send" as const, label: "Mail to m1@purdue.edu", routineId: null, from: { at: "lifeos" as const, table: "outbox", id: "m1" }, count: 5, createdAt: Date.now() };
+    world.request = request({ rows: [request().rows[0]!] });
+    world.answer = (r) => ({ ...r, state: "answered", answeredBy: "owner", answeredAt: Date.now(), offer, rows: [{ ...r.rows[0]!, open: false, item: { ...r.rows[0]!.item!, state: "sent" }, result: { ok: true, state: "sent" } }] });
+    const el = await drawn();
+    await act(async () => fireEvent.click(sendButton()));
+    // Every row went: the card folds to its line, and the offer stands under it on the same glyph column.
+    await waitFor(() => expect(document.querySelector("[data-offer-line]")).toBeTruthy());
+    expect(el.isConnected).toBe(false);
+    const line = document.querySelector("[data-offer-line]") as HTMLElement;
+    expect(line.previousElementSibling?.matches("[data-outbox-request-line]")).toBe(true);
+    expect(line.textContent).toContain("You sent the last 5 like this.");
+    expect(within(line).getAllByRole("button").map((b) => b.textContent)).toEqual(["Stop holding"]);
+    await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Stop holding" })));
+    expect(world.calls.filter((c) => c.method === "work.outbox.takeOffer").map((c) => c.params)).toEqual([{ id: "go_1" }]);
+    await waitFor(() => expect(line.textContent).toContain("Grant made: Mail to m1@purdue.edu"));
+    expect(within(line).getByRole("button", { name: "Undo" })).toBeTruthy();
+  });
+
+  it("an open card whose waiting row the earned grant would cover offers it above the foot", async () => {
+    const offer = { id: "go_2", workspaceId: "ws1", kind: "computer.act" as const, label: "Remove in Discord, window \"Roles\", in this thread", routineId: null, from: { at: "host" as const, id: "h12" }, count: 3, createdAt: Date.now() };
+    world.request = request({ offer });
+    const el = await drawn();
+    const line = el.querySelector("[data-offer-line]") as HTMLElement;
+    expect(line.textContent).toContain("You pressed the last 3 like this.");
+    expect(within(line).queryByRole("button", { name: "Dismiss" })).toBeNull();
+    expect(within(line).getByRole("button", { name: "Stop holding" })).toBeTruthy();
   });
 
   it("Not now collapses the card to one muted line", async () => {

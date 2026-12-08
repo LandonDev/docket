@@ -260,6 +260,8 @@ export interface OutboxRequest {
   rows: OutboxRequestRow[]
   /** answered and its items still going: a read now is not the press's end */
   running?: true
+  /** a grant he has earned that a press on this card completed, or that would let one of its waiting rows go (outbox.ts `offerOn`) */
+  offer?: GrantOffer
 }
 export interface OutboxRequestRow {
   ref: HeldRef
@@ -292,6 +294,16 @@ export const OutboxRequestRowSchema = z.object({
   result: z.object({ ok: z.boolean(), error: z.string().optional(), state: z.string().optional(), unknown: z.literal(true).optional() }).optional()
 })
 export const DecisionResultSchema = z.object({ ref: HeldRefSchema, ok: z.boolean(), item: OutboxItemSchema.optional(), error: z.string().optional() })
+export const GrantOfferSchema = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  kind: ActKindSchema,
+  label: z.string(),
+  routineId: z.string().nullable(),
+  from: HeldRefSchema,
+  count: z.number().int(),
+  createdAt: z.number().int()
+})
 export const OutboxRequestSchema = z.object({
   id: z.string(),
   n: z.number().int(),
@@ -308,7 +320,9 @@ export const OutboxRequestSchema = z.object({
   answeredAt: z.number().int().nullable(),
   rows: z.array(OutboxRequestRowSchema),
   /** Answered and its items still going: a read now is not the press's end (a phone's read-back waits for it to go). */
-  running: z.literal(true).optional()
+  running: z.literal(true).optional(),
+  /** A grant he has earned, offered on the card (outbox.ts `offerOn`). */
+  offer: GrantOfferSchema.optional()
 })
 
 const ListParams = z

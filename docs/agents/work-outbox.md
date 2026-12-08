@@ -980,8 +980,9 @@ press, and a matcher that names arguments fixes the rest: a call that
 carries an argument the grant neither names nor leaves `free` (a `bcc`, a
 second channel) does not fit it. A matcher with no arguments fits any call
 of the tool. For mail, every recipient (copied and blind-copied too) must be a
-person or an exact domain the grant names. A computer act takes no grant.
-Away makes none, and no agent can.
+person or an exact domain the grant names. A computer act takes a grant
+only as offered below ("A computer act"); its matcher names the thread, so
+it ends with the thread's errand. Away makes none, and no agent can.
 
 **No grant sends a Microsoft form's link.** `notGrantable` (outbox.ts) also
 answers true for any act whose payload's words hold a form's link people
@@ -1001,10 +1002,11 @@ holding one (`PAYLOAD_UNREAD`).
 
 He need not think of a grant: one he has earned is offered
 (`work/outbox/earned.ts`). When his own press (`owner` or `owner:remote`,
-never a grant's) has sent five held acts in a row (`EARN_AT`) that one
-narrow matcher fits, each as the thread wrote it and all within 30 days
-(`EARN_DAYS`), the host keeps one offer for that matcher, beside the item
-whose press completed the run. The matcher is the one each act earns on its
+never a grant's) has sent five held acts in a row (`EARN_AT`; three for a
+computer act, `EARN_AT_COMPUTER`) that one narrow matcher fits, each as the
+thread wrote it and all within 30 days (`EARN_DAYS`), the host keeps one
+offer for that matcher, beside the item whose press completed the run, and
+on the thread's card he pressed (below, "Where he meets it"). The matcher is the one each act earns on its
 own (`earnedOf`), so it is never wider than any of them:
 
 | Kind | Earns | Earns nothing |
@@ -1012,8 +1014,9 @@ own (`earnedOf`), so it is never wider than any of them:
 | `mail.send` | its account and its one recipient (named by address; the account, not one of its addresses, is what a mail grant binds) | two or more people (to, cc and bcc together); a domain is never offered |
 | `calendar.op` | an answer (accept, decline, maybe) on one account and calendar; an invite of one person there | a change, a cancel, a proposal, a series, an uninvite, no account |
 | `addon.call` | its server and tool (digests sealed as for any grant) with every argument fixed and none free | a call held without the digests, or held only because the add-on was never reviewed |
+| `computer.act` | its thread, computer (`via`), app, window title, verb, and the control the host read (`button "Remove"`) or, held on the model's own flag alone, that flag (`delete` or `send`) | money (a control named Pay, Buy, Purchase, Order, Checkout, Subscribe, Unsubscribe, Transfer, Donate or Book, or the flag `pay` or `subscribe`), any other flag, a step after the one the host read that is more than a wait or a look, a read the host marked no grant's (a command line), a page's own outward control, opening items (`computer_apps`), a row with no window or held before rows carried their thread |
 
-Every other kind (a computer act, a Teams post, a form, a guest link held from before,
+Every other kind (a Teams post, a form, a guest link held from before,
 Office mail, a Google share, a file act) earns nothing. Why five in thirty days: one
 press shows nothing; five unedited presses on the same narrow target is a
 habit he has already decided on five times, and a month keeps an old habit
@@ -1040,6 +1043,9 @@ from counting.
   held, so deleting or moving a thread changes nothing. A routine's acts
   count only toward that routine's offer, a run the host cannot place
   (`ROUTINE_UNKNOWN`) toward none, and a Work Chat's acts toward none.
+- **What a run passes over.** A grant's send, and an act that went out of
+  date (a restart, a window that moved): neither is a decision of his.
+  A row only his press releases (`pressOnly`) never counts.
 - **Once.** An offer is kept per workspace, kind and matcher
   (`work_grant_offers`), whatever became of it: dismissed, taken, or closed
   by a grant he made by hand that fits its item. None is made while a
@@ -1058,6 +1064,41 @@ from counting.
   like one that stands is that one (`grant` answers it), so taking an
   offer and asking by hand never make two; `takeOffer` makes the grant,
   then marks the offer.
+
+#### A computer act
+
+The case it was built for: in December a Discord thread on the Windows VM
+held 21 role-member removals, and he pressed each on its own card ("Why do
+you need a card for removals? Just do it."). Three presses of the same
+Remove in the same window of the same thread now earn "stop holding it
+there" (`computerGrant.ts`: `computerMatcherOf`, `computerGrantFits`). The
+grant names the thread (`thread` on the row's payload, set at hold), so it
+fits that thread's errand and nothing after; another window, another server,
+another control or another thread waits as before. A grant carries out a
+live act the way his press and "Approve everything automatically" do: the
+window is read again first, and a screen that moved is out of date
+(`hold`, outbox.ts). The thread hears "A standing grant of the owner's
+covers it" (`heldLine`). Widened from the rest of this section, and only so
+far: a computer act may be granted at all, three presses earn it in place
+of five, and a press of one row on a thread's card counts (before, every
+card press was "one of several", so no card press ever counted).
+
+#### Where he meets it
+
+A month of use (CU 5, 2026-12-08) found 168 of 179 held acts pressed by
+hand and no offer ever made: the kinds he pressed (93 file acts, 16
+computer acts) earned nothing, every press on a thread's card counted as
+one of several (`requests.ts` passed `many: true` for a press of one row),
+and an offer showed only under a sent item on the Outbox page, which he
+never opened to press. Now a press of one row on a card counts as his
+press, and the card carries the offer (`OutboxRequest.offer`,
+`Outbox.offerOn`): the card whose press earned it, and an open card whose
+waiting row the grant would cover. On the card it is one muted line under
+the rows, "You pressed the last 3 like this." with Stop holding alone
+(`OfferLine` `card`); folded once every row went, the line sits under the
+card's one line on its glyph column. Taken, it says "Grant made: …" with
+Undo. A card he leaves is his no; the Outbox's line under the sent item
+keeps Dismiss.
 
 ## Computer use
 
@@ -1242,8 +1283,8 @@ rules here are the second line, on top of the rest:
   judged on, always a fresh one for those two apps (an English image).
 - **No grant from it.** Such a read says `grantable: false`; it rides in the
   held act's payload to the Outbox, which offers no grant on it and refuses
-  one asked for (`notGrantable`, `NO_GRANT_FROM_CONSOLE`). Computer acts take
-  no grant today in any case; this holds if that ever changes.
+  one asked for (`notGrantable`, `NO_GRANT_FROM_CONSOLE`). It holds for a computer
+  act's earned grant too (`computerMatcherOf` refuses such a read).
 
 What these still cannot catch, and the image's policies must: a double
 click on a script in Explorer or a file dialog; Explorer's address bar or

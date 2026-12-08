@@ -474,12 +474,22 @@ export function grantFor(item: Pick<OutboxItem, "kind" | "payload">): { matcher:
   return null;
 }
 
-/** An earned grant's line, beside the item that completed its run: "Mail to dana@purdue.edu from landon@purdue.edu: you sent the last 5 as written." */
-export function offerLine(offer: Pick<GrantOffer, "label" | "count" | "routineId">): string {
-  return `${offer.label}${offer.routineId ? " from this routine" : ""}: you sent the last ${offer.count} as written.`;
+/**
+ * An earned grant's line, beside the item that completed its run: "Mail to dana@purdue.edu from landon@purdue.edu: you
+ * sent the last 5 as written." A computer act is pressed, never written: "Remove in Discord, window "Roles", in this
+ * thread: you pressed the last 3."
+ */
+export function offerLine(offer: Pick<GrantOffer, "label" | "count" | "routineId"> & { kind?: GrantOffer["kind"] }): string {
+  const done = offer.kind === "computer.act" ? `pressed the last ${offer.count}` : `sent the last ${offer.count} as written`;
+  return `${offer.label}${offer.routineId ? " from this routine" : ""}: you ${done}.`;
 }
 
-const KIND_WORDS: Partial<Record<ActKind, string>> = { "mail.send": "mail", "office.mail.send": "mail", "addon.call": "add-on call", "teams.post": "post", "calendar.op": "calendar change", "chat.reply": "reply" };
+/** The same offer on the card he pressed, where the act itself is in view: "You pressed the last 3 like this." */
+export function cardOfferLine(offer: Pick<GrantOffer, "count" | "routineId" | "kind">): string {
+  return `You ${offer.kind === "computer.act" ? "pressed" : "sent"} the last ${offer.count} like this${offer.routineId ? " from this routine" : ""}.`;
+}
+
+const KIND_WORDS: Partial<Record<ActKind, string>> = { "mail.send": "mail", "office.mail.send": "mail", "addon.call": "add-on call", "teams.post": "post", "calendar.op": "calendar change", "chat.reply": "reply", "computer.act": "step" };
 
 /** A grant row's muted line, under its workspace's heading: "Made today from a held mail". */
 export function grantLine(kind: ActKind, createdAt: number, now = Date.now()): string {

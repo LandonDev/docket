@@ -2042,7 +2042,11 @@ Around the canvas:
   his press: one row a request (the Outbox glyph, its head sentence, the
   thread, when it asked), and an item a request lists sits under it alone;
   its detail is the request card's body in the detail's column, Not now at
-  the bar's start and the press at its end. A mail or calendar act LifeOS holds after the press says
+  the bar's start and the press at its end. A grant he has earned sits on the card he
+  pressed as one muted 13px line under the rows, the open lock, "You pressed
+  the last 3 like this." and Stop holding alone; once every row went it
+  stands under the card's one line on the same glyph column. Never a
+  second control: a card he leaves is his no. A mail or calendar act LifeOS holds after the press says
   "Queued in LifeOS" with its age on its row, its detail and its toast, never
   sent. Grants are a sheet. The right panel gains Results (the `outbox`
   glyph, two groups). Each kind draws its own payload view; a view on its

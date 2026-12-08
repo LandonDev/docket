@@ -485,3 +485,45 @@ describe('the second review\'s cases', () => {
     expect(rig.tells[0]!.detail).toBeUndefined()
   })
 })
+
+describe('a grant he earns on the card', () => {
+  // A Discord Remove held on the VM, as computerGrant.test.ts draws it: each asked for on a card of its own.
+  const remove = (element: number) =>
+    outboxHostOf(rig.work.ctx)!.outbox.hold({
+      kind: 'computer.act',
+      sessionId: 't-work',
+      state: 'live',
+      payload: { tool: 'computer_act', args: { app: 'Discord', action: 'left_click', element }, app: { name: 'Discord', bundleId: 'discord.exe' }, window: 'Roles | Purdue Esports - Discord', why: 'screen', label: 'Remove', title: 'Remove in Discord', read: { step: 0, why: 'control', label: 'Remove', on: 'button "Remove"' }, picture: null, mark: 'm', targets: [], via: 'vm', thread: 't-work' }
+    }).row
+  const askFor = async (rows: { n: number }[]) => asked(await call('outbox_request', { items: rows.map((r) => ({ ref: `#${r.n}`, do: 'send' })) }))
+  beforeEach(async () => {
+    const { configureHeldComputer } = await import('../../computer/run')
+    configureHeldComputer('vm', { unavailable: () => null, run: async () => ({ steps: ['clicked Remove'], shots: [], body: null, isError: false }) })
+  })
+  afterEach(async () => {
+    const { configureHeldComputer } = await import('../../computer/run')
+    configureHeldComputer('vm', null)
+  })
+
+  it('one row pressed alone counts as his press: the third offers the grant on the card he pressed, and on the next card that asks the same', async () => {
+    let last: OutboxRequest | null = null
+    for (let i = 0; i < 3; i++) {
+      const id = await askFor([remove(100 + i)])
+      const shown = await card(id)
+      last = (await press(id, [shown.rows[0]!.receipt!])).request
+      if (i < 2) expect(last.offer, `press ${i + 1}`).toBeUndefined()
+    }
+    expect((await card(last!.id)).offer).toMatchObject({ kind: 'computer.act', count: 3, label: 'Remove in Discord, window "Roles | Purdue Esports - Discord", in this thread' })
+    // the next Remove's card carries the same offer, before he presses it
+    const next = await card(await askFor([remove(200)]))
+    expect(next.offer?.id).toBe((await card(last!.id)).offer!.id)
+  })
+
+  it('rows pressed together are one gesture and earn nothing', async () => {
+    const id = await askFor([remove(1), remove(2), remove(3)])
+    const shown = await card(id)
+    const done = (await press(id, shown.rows.map((r) => r.receipt!))).request
+    expect(done.offer).toBeUndefined()
+    expect((await rig.rpc<{ offers: unknown[] }>('work.outbox.offers', {})).offers).toEqual([])
+  })
+})

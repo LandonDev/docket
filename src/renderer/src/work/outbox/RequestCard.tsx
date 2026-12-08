@@ -26,7 +26,8 @@ import { rowResultOf } from "./Ticked";
 import { WORK_CHATS_KEY } from "./model";
 import { deletingCount, DeletesLine, DetailColumn, VerbBar, withDeleting } from "./parts";
 import { answerRequest, declineRequest, requestName, useRequest, viewRow, type HostRequest } from "./requests";
-import { askAgain, decideMany, loadHost, notSentWords, useOutbox, wantOutboxItem, type DecideDo, type HostItem } from "./store";
+import { askAgain, decideMany, loadHost, notSentWords, useOutbox, wantOutboxItem, type DecideDo, type HostItem, type HostOffer } from "./store";
+import { OfferLine } from "./OfferLine";
 import { shell } from "../../stores/shell";
 import { ownZone } from "work-kit/mail/lib/zones";
 import { SummaryList, type SummaryRow } from "./SummaryList";
@@ -542,6 +543,10 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
         <BusyLabel busy={auto.busy} label="Approve everything automatically…" align="start" />
       </Button>
     ) : null;
+  // A grant he has earned, on the card he pressed: kept once taken, so its Undo stays after the host stops listing it.
+  const [taken, setTaken] = useState<HostOffer | null>(null);
+  const earned: HostOffer | null = request.offer ? { ...request.offer, environmentId: request.environmentId } : taken;
+  const earnedLine = (flush: boolean) => (earned ? <OfferLine key={earned.id} offer={earned} card flush={flush} onTaken={() => setTaken(earned)} /> : null);
   const [picking, setPicking] = useState(false);
   const noop = () => {};
   useKeyVerbs(commands, { primary: () => void p.send(), edit: noop, discard: noop, later: noop, editing: () => false, cancelEdit: noop });
@@ -585,6 +590,7 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
     <>
       <SummaryList head={null} rows={p.rows} onToggle={p.open ? p.toggle : undefined} onOpen={p.open1} host={host} actions={actions} />
       {p.gone ? <p className="border-t border-border pt-2 text-[13px] leading-5 text-muted-foreground">{p.gone === 1 ? "1 is no longer in the Outbox" : `${p.gone} are no longer in the Outbox`}</p> : null}
+      {earnedLine(false)}
     </>
   );
   const decline = (
@@ -677,7 +683,15 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
       </>
     );
   // Every row he pressed went: the card folds to one line of what happened.
-  if (p.settledAll) return <RequestLine lead={p.head} detail={answeredWords(request, p.mine)} />;
+  if (p.settledAll)
+    return earned ? (
+      <div>
+        <RequestLine lead={p.head} detail={answeredWords(request, p.mine)} />
+        {earnedLine(true)}
+      </div>
+    ) : (
+      <RequestLine lead={p.head} detail={answeredWords(request, p.mine)} />
+    );
   // Return presses the ticked rows while the focus is inside the card, but not on a button, a field or a menu (each keeps
   // its own Return); a tick is a checkbox, so Return there presses too.
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {

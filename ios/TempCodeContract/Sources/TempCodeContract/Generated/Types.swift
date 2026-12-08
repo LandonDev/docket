@@ -7902,6 +7902,120 @@ public struct OutboxRequest: Codable, Hashable, Sendable {
             }
         }
     }
+    public struct Offer: Codable, Hashable, Sendable {
+        public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+            case mailSend
+            case calendarOp
+            case teamsPost
+            case officeMailSend
+            case officeCalendarOp
+            case officeEdit
+            case shareGuestLink
+            case shareGoogle
+            case googleEdit
+            case formPublish
+            case frameioPost
+            case portalSubmit
+            case computerAct
+            case addonCall
+            case chatReply
+            case fileAct
+            case msformMake
+            case msformPublish
+            case msformMove
+            case meetPublish
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "mail.send": self = .mailSend
+                case "calendar.op": self = .calendarOp
+                case "teams.post": self = .teamsPost
+                case "office.mail.send": self = .officeMailSend
+                case "office.calendar.op": self = .officeCalendarOp
+                case "office.edit": self = .officeEdit
+                case "share.guestLink": self = .shareGuestLink
+                case "share.google": self = .shareGoogle
+                case "google.edit": self = .googleEdit
+                case "form.publish": self = .formPublish
+                case "frameio.post": self = .frameioPost
+                case "portal.submit": self = .portalSubmit
+                case "computer.act": self = .computerAct
+                case "addon.call": self = .addonCall
+                case "chat.reply": self = .chatReply
+                case "file.act": self = .fileAct
+                case "msform.make": self = .msformMake
+                case "msform.publish": self = .msformPublish
+                case "msform.move": self = .msformMove
+                case "meet.publish": self = .meetPublish
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .mailSend: "mail.send"
+                case .calendarOp: "calendar.op"
+                case .teamsPost: "teams.post"
+                case .officeMailSend: "office.mail.send"
+                case .officeCalendarOp: "office.calendar.op"
+                case .officeEdit: "office.edit"
+                case .shareGuestLink: "share.guestLink"
+                case .shareGoogle: "share.google"
+                case .googleEdit: "google.edit"
+                case .formPublish: "form.publish"
+                case .frameioPost: "frameio.post"
+                case .portalSubmit: "portal.submit"
+                case .computerAct: "computer.act"
+                case .addonCall: "addon.call"
+                case .chatReply: "chat.reply"
+                case .fileAct: "file.act"
+                case .msformMake: "msform.make"
+                case .msformPublish: "msform.publish"
+                case .msformMove: "msform.move"
+                case .meetPublish: "meet.publish"
+                case .unknown(let value): value
+                }
+            }
+        }
+
+        public let id: String
+        public let workspaceId: String
+        public let kind: Kind
+        public let label: String
+        public let routineId: String?
+        public let from: HeldRef
+        public let count: Int
+        public let createdAt: Int
+
+        public init(id: String, workspaceId: String, kind: Kind, label: String, routineId: String?, from: HeldRef, count: Int, createdAt: Int) {
+            self.id = id
+            self.workspaceId = workspaceId
+            self.kind = kind
+            self.label = label
+            self.routineId = routineId
+            self.from = from
+            self.count = count
+            self.createdAt = createdAt
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, workspaceId, kind, label, routineId, from, count, createdAt
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(workspaceId, forKey: .workspaceId)
+            try container.encode(kind, forKey: .kind)
+            try container.encode(label, forKey: .label)
+            try container.encode(routineId, forKey: .routineId)
+            try container.encode(from, forKey: .from)
+            try container.encode(count, forKey: .count)
+            try container.encode(createdAt, forKey: .createdAt)
+        }
+    }
 
     public let id: String
     public let n: Int
@@ -7918,8 +8032,9 @@ public struct OutboxRequest: Codable, Hashable, Sendable {
     public let answeredAt: Int?
     public let rows: [OutboxRequestRow]
     public let running: Bool?
+    public let offer: Offer?
 
-    public init(id: String, n: Int, sessionId: String, workspaceId: String?, sector: String?, quote: String, head: String, state: State, why: String? = nil, createdAt: Int, expiresAt: Int, answeredBy: String?, answeredAt: Int?, rows: [OutboxRequestRow], running: Bool? = nil) {
+    public init(id: String, n: Int, sessionId: String, workspaceId: String?, sector: String?, quote: String, head: String, state: State, why: String? = nil, createdAt: Int, expiresAt: Int, answeredBy: String?, answeredAt: Int?, rows: [OutboxRequestRow], running: Bool? = nil, offer: Offer? = nil) {
         self.id = id
         self.n = n
         self.sessionId = sessionId
@@ -7935,10 +8050,11 @@ public struct OutboxRequest: Codable, Hashable, Sendable {
         self.answeredAt = answeredAt
         self.rows = rows
         self.running = running
+        self.offer = offer
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, n, sessionId, workspaceId, sector, quote, head, state, why, createdAt, expiresAt, answeredBy, answeredAt, rows, running
+        case id, n, sessionId, workspaceId, sector, quote, head, state, why, createdAt, expiresAt, answeredBy, answeredAt, rows, running, offer
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -7958,6 +8074,7 @@ public struct OutboxRequest: Codable, Hashable, Sendable {
         try container.encode(answeredAt, forKey: .answeredAt)
         try container.encode(rows, forKey: .rows)
         try container.encodeIfPresent(running, forKey: .running)
+        try container.encodeIfPresent(offer, forKey: .offer)
     }
 }
 

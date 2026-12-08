@@ -28,6 +28,7 @@ export const LIKE_ACTS =
 /** The answer to the tool call that was held. */
 export function heldLine(row: Pick<HeldRow, 'n' | 'summary' | 'why'> & { decidedBy?: string | null; kind?: string }): string {
   if (row.decidedBy === 'auto') return `Approved automatically by the owner's setting: item ${row.n} (${row.summary}) is being carried out now. You will hear how it ended; report that, and do not call outbox_request for it.`
+  if (row.decidedBy?.startsWith('grant:')) return `A standing grant of the owner's covers it: item ${row.n} (${row.summary}) is being carried out now. You will hear how it ended; report that, and do not call outbox_request for it.`
   const why =
     row.why === 'unreviewed'
       ? " The owner has not yet said which of this add-on's tools may run by themselves, so every call to it is held until then."

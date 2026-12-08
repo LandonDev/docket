@@ -13,11 +13,13 @@ import { RequestCard } from "./RequestCard";
  * `waiting` (three roster mails, one rewritten since the thread asked), `mixed` (two sends and a discard: Approve 3),
  * `done` (answered: one queued in LifeOS, one not sent, one left out), `page` (the Outbox's detail frame), `loading`
  * (the card while its request is read), `deletes` (a thread's own file changes, five that delete, one move off a drive
- * with no bin), `deletesMany` (the same with one delete of fourteen things, each named under its row). The job's
+ * with no bin), `deletesMany` (the same with one delete of fourteen things, each named under its row), `earned` (his
+ * third Remove in one Discord window pressed: the card folds to its line and offers the grant under it), `earnedNext`
+ * (the next Remove's card, the same offer above its foot). The job's
  * "Approve everything automatically" is off, so the card offers it at its foot. Rendered by nothing in the app.
  */
 
-type State = "waiting" | "mixed" | "done" | "page" | "loading" | "deletes" | "deletesMany";
+type State = "waiting" | "mixed" | "done" | "page" | "loading" | "deletes" | "deletesMany" | "earned" | "earnedNext";
 let state: State = "waiting";
 const NOW = Date.now();
 const WS = { id: "ws1", name: "Purdue Esports", path: "/w", kind: "work", sector: "purdue", createdAt: 1 };
@@ -60,6 +62,24 @@ const files = (id: string, summary: string, deletes?: OutboxItem["deletes"], thi
   ...(deletes ? { deletes } : {}),
 });
 
+/** A Remove a Discord thread held on the Windows VM, as the host keeps it. */
+const remove = (id: string, who: string, sent: boolean): OutboxItem => ({
+  ...mail(id, "x"),
+  ref: { at: "host", id },
+  kind: "computer.act",
+  why: "screen",
+  n: Number(id.slice(1)),
+  summary: `Remove in Discord, window "Roles | Purdue Esports - Discord" (click button "Remove")`,
+  verb: "Remove",
+  account: null,
+  effect: "Takes the Windows VM's screen for a moment.",
+  state: sent ? "sent" : "live",
+  decidedBy: sent ? "owner" : null,
+  decidedAt: sent ? NOW : null,
+  payload: { tool: "computer_act", args: { app: "Discord", action: "left_click", element: 966, confirm: { kind: "delete", what: `Remove ${who} from the Club Leadership role` } }, app: { name: "Discord", bundleId: "discord.exe" }, window: "Roles | Purdue Esports - Discord", why: "screen", label: "Remove", title: `Remove in Discord, window "Roles | Purdue Esports - Discord" (click button "Remove")`, read: { step: 0, why: "control", label: "Remove", on: 'button "Remove"' }, picture: null, mark: "", targets: [], via: "vm", thread: "t1" },
+});
+const EARNED = { id: "go_1", workspaceId: "ws1", kind: "computer.act" as const, label: `Remove in Discord, window "Roles | Purdue Esports - Discord", in this thread`, routineId: null, from: { at: "host" as const, id: "h12" }, count: 3, createdAt: NOW };
+
 const deleting = (): OutboxRequest["rows"] => {
   const trash = { count: 1, forGood: 0, how: "delete" as const, noun: "file" as const };
   const list: [string, OutboxItem["deletes"]][] = [
@@ -82,6 +102,8 @@ const deleting = (): OutboxRequest["rows"] => {
 
 const rows = (): OutboxRequest["rows"] => {
   if (state === "deletes" || state === "deletesMany") return deleting();
+  if (state === "earned") return [{ ref: { at: "host", id: "h12" }, do: "send", item: remove("h12", "kaninop", true), changed: false, open: false, result: { ok: true, state: "sent" } }];
+  if (state === "earnedNext") return [{ ref: { at: "host", id: "h13" }, do: "send", item: remove("h13", "toasty_spl", false), changed: false, open: true, receipt: "a" }];
   const base: OutboxRequest["rows"] = [
     { ref: { at: "lifeos", table: "outbox", id: "m1" }, do: "send", item: mail("m1", "Alex Kim"), changed: false, open: true, receipt: "a" },
     { ref: { at: "lifeos", table: "outbox", id: "m2" }, do: state === "mixed" ? "discard" : "send", item: mail("m2", "Jordan Patel"), changed: false, open: true, receipt: "b" },
@@ -101,14 +123,15 @@ const request = (): OutboxRequest => ({
   sessionId: "t1",
   workspaceId: "ws1",
   sector: "purdue",
-  quote: state === "deletes" || state === "deletesMany" ? "" : "send the roster mails, all three",
-  head: "Send 3 mails",
-  state: state === "done" ? "answered" : "open",
+  quote: state === "deletes" || state === "deletesMany" || state === "earned" || state === "earnedNext" ? "" : "send the roster mails, all three",
+  head: state === "earned" || state === "earnedNext" ? "Remove in Discord" : "Send 3 mails",
+  state: state === "done" || state === "earned" ? "answered" : "open",
   createdAt: NOW - 120_000,
   expiresAt: NOW + 86_400_000,
-  answeredBy: state === "done" ? "owner" : null,
-  answeredAt: state === "done" ? new Date(2026, 10, 24, 9, 41).getTime() : null,
+  answeredBy: state === "done" || state === "earned" ? "owner" : null,
+  answeredAt: state === "done" || state === "earned" ? new Date(2026, 10, 24, 9, 41).getTime() : null,
   rows: rows(),
+  ...(state === "earned" || state === "earnedNext" ? { offer: EARNED } : {}),
 });
 
 const answers = (method: string): unknown => {

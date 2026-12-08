@@ -1,6 +1,5 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { ROUTINE_UNKNOWN, routineRunUp } from '../provenance'
-import { z } from 'zod'
 import type { OutboxItem } from '@shared/contract-work-outbox'
 import { errorText, needsHim, WORK_HOME, workspaceKindOf, type ActKind, type HeldItem, type LifeosOrigin } from '@shared/work'
 import { configureLifeosRow } from '../../addonStore'
@@ -15,6 +14,7 @@ import { addonCallKind, makeAddonGate, sealAddonMatcher } from './catch'
 import { ActKinds, ActNotSent, ActStale } from './kinds'
 import { calendarOpKind, LifeosHeldItems, mailSendKind } from './lifeosHeld'
 import { EarnedStore } from './earned'
+import { ComputerActMatcherSchema, ComputerActPayloadSchema, computerGrantFits, type ComputerActMatcher, type ComputerActPayload } from './computerGrant'
 import { Outbox } from './outbox'
 import { isLifeosRow, isLifeosSpec, type RuleAddons } from './rules'
 import { addonTouch } from '../working'
@@ -34,28 +34,7 @@ import { hisZone } from '../clock'
  */
 
 /** A computer act the host kept for the owner's press: what he is shown, and what must still hold when he presses. */
-export const ComputerActPayloadSchema = z.object({
-  tool: z.string(),
-  /** the call as the model made it; carried out exactly */
-  args: z.record(z.string(), z.unknown()),
-  app: z.object({ name: z.string(), bundleId: z.string().nullable() }),
-  window: z.string().nullable(),
-  /** `screen`: the host read the act as outward; `flag`: the model flagged it */
-  why: z.enum(['screen', 'flag']),
-  /** the act's own word, as the control says it */
-  label: z.string(),
-  /** the whole call in his words */
-  title: z.string(),
-  /** what the host read: which step, and what it lands on */
-  read: z.object({ step: z.number(), why: z.string(), label: z.string(), on: z.string(), grantable: z.literal(false).optional(), kind: z.enum(['send', 'access']).optional() }).nullable(),
-  /** the window as it was read; the file stays on this host and a screen gets its bytes from `work.outbox.get` */
-  picture: z.object({ path: z.string().optional(), mimeType: z.string(), width: z.number(), height: z.number(), data: z.string().optional() }).nullable(),
-  mark: z.string(),
-  targets: z.array(z.object({ step: z.number(), param: z.enum(['element', 'start_element', 'focus', 'point']), sig: z.string(), ordinal: z.number(), count: z.number() })),
-  /** the computer that held it (run.ts `HeldVia`): the Windows VM, or the box browser; absent, this host's own screen */
-  via: z.enum(['vm', 'box']).optional()
-})
-export type ComputerActPayload = z.infer<typeof ComputerActPayloadSchema>
+export { ComputerActPayloadSchema, type ComputerActPayload } from './computerGrant'
 
 /** What the outbox module's handlers reach (work/outbox/index.ts). */
 export interface OutboxHost {
@@ -212,10 +191,12 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     const s = rowOf(deps.registry, sessionId)
     return !!s && !s.archived
   }
-  const computerAct: ActKindDef<ComputerActPayload, never> = {
+  const computerAct: ActKindDef<ComputerActPayload, ComputerActMatcher> = {
     kind: 'computer.act',
     store: 'host',
     payload: ComputerActPayloadSchema,
+    matcher: ComputerActMatcherSchema,
+    matches: computerGrantFits,
     words: (p) => ({ summary: p.title, verb: p.label }),
     async execute(p, act) {
       const id = act.item.ref.at === 'host' ? act.item.ref.id : ''
@@ -261,7 +242,8 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
         picture: call.picture,
         mark: call.mark,
         targets: call.targets,
-        ...(call.via ? { via: call.via } : {})
+        ...(call.via ? { via: call.via } : {}),
+        thread: call.threadId
       }
       // Its way to run is kept before anything may run it: approved automatically, it goes as it is held.
       const { row } = outbox.hold({ kind: 'computer.act', sessionId: call.threadId, payload, why: call.why, origin: 'computer', state: 'live', onRow: (made) => carries.set(made.id, call.carryOut) })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEdits, awayLine, awaySections, byWorkspace, dayOf, decidedWords, grantFor, grantLine, htmlWords, offerLine, parseAddresses, pastOf, payloadView } from "./model";
+import { applyEdits, awayLine, awaySections, byWorkspace, cardOfferLine, dayOf, decidedWords, grantFor, grantLine, htmlWords, offerLine, parseAddresses, pastOf, payloadView } from "./model";
 
 const MAIL = {
   id: "o1",
@@ -186,7 +186,12 @@ describe("the lists", () => {
     expect(grantLine("mail.send", now - 60_000, now)).toBe("Made today from a held mail");
     // His words, never the code's (council R1-A23): a calendar change, and an item for a kind with no word of its own.
     expect(grantLine("calendar.op", now - 60_000, now)).toBe("Made today from a held calendar change");
-    expect(grantLine("computer.act", now - 60_000, now)).toBe("Made today from a held item");
+    expect(grantLine("file.act", now - 60_000, now)).toBe("Made today from a held item");
+    expect(grantLine("computer.act", now - 60_000, now)).toBe("Made today from a held step");
+    // a grant he earned on a computer act says he pressed, never that he sent as written
+    expect(cardOfferLine({ kind: "computer.act", count: 3, routineId: null })).toBe("You pressed the last 3 like this.");
+    expect(offerLine({ kind: "computer.act", count: 3, routineId: null, label: "Remove in Discord" })).toBe("Remove in Discord: you pressed the last 3.");
+    expect(cardOfferLine({ kind: "mail.send", count: 5, routineId: null })).toBe("You sent the last 5 like this.");
     expect([dayOf(now - 3_600_000, now), dayOf(now - 86_400_000, now), dayOf(now - 3 * 86_400_000, now)]).toEqual(["Today", "Yesterday", "Earlier"]);
   });
 });

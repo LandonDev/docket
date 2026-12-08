@@ -72,8 +72,8 @@ describe('what one act earns', () => {
     expect(earnedOf('addon.call', call({ channel: '#team' }, false))).toBeNull()
   })
 
-  it('a kind that takes no grant earns nothing: a computer act, a Teams post, anything else', () => {
-    for (const kind of ['computer.act', 'teams.post', 'forms.publish', 'share.guestLink'] as ActKind[]) expect(earnedOf(kind, { chat: 'x', text: 'y', tool: 'click', args: {} }), kind).toBeNull()
+  it('a kind that takes no grant earns nothing: a Teams post, a file act, anything else', () => {
+    for (const kind of ['teams.post', 'file.act', 'forms.publish', 'share.guestLink'] as ActKind[]) expect(earnedOf(kind, { chat: 'x', text: 'y', tool: 'click', args: {} }), kind).toBeNull()
   })
 
   it("an act's words are what he could change; spacing alone is no edit", () => {
@@ -289,7 +289,7 @@ describe('the run', () => {
     expect(press({ to: ['sam@purdue.edu'] })).not.toBeNull()
   })
 
-  it('a computer act earns nothing, however often he presses it as it was read', () => {
+  it('a computer act with no window or thread to bind earns nothing, however often he presses it (computerGrant.test.ts has the rest)', () => {
     const screen = { tool: 'computer_click', args: { element: 4 }, app: { name: 'Teams', bundleId: null }, window: null, why: 'screen', label: 'Send', title: 'Click Send in Teams', read: null, picture: null, mark: 'm', targets: [] }
     for (let i = 0; i < EARN_AT * 2; i++) expect(press({ kind: 'computer.act', payload: screen })).toBeNull()
   })
