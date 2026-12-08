@@ -12,4 +12,9 @@ describe("partlyUndone", () => {
     // Put back in part, its Undo kept for what a name taken since refused.
     expect(partlyUndone({ undoneAt: null, summary: `Moved 2 things${NOT_UNDONE}B.txt: A file named "B.txt" is already there.`, ref: { batch: ["a"], partly: true } })).toBe(true);
   });
+
+  it("reads the host's mark when the row's words do not carry what was left (Sol R3-S7)", () => {
+    expect(partlyUndone({ undoneAt: 5, summary: "Moved 12 things in General", ref: { notUndone: true } })).toBe(true);
+    expect(partlyUndone({ undoneAt: 5, summary: "Moved 12 things in General", ref: { notUndone: false } })).toBe(false);
+  });
 });

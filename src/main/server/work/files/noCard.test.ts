@@ -516,6 +516,20 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(existsSync(general('Elsewhere'))).toBe(true)
   })
 
+  it('a Result whose words fill the row still says what was not undone, in its words and as data (Sol R3-S7)', async () => {
+    const long = Array.from({ length: 12 }, (_, i) => `${String(i).padStart(2, '0')} ${'quarterly budget review notes '.repeat(6).trim()}.txt`)
+    for (const name of long) writeFileSync(general(name), name)
+    await call('files_move', { place: GENERAL, paths: long, to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    const id = journal()[0]!.id
+    expect(journal()[0]!.summary.length).toBeGreaterThan(1900)
+    writeFileSync(general('Budgets', long[3]!), 'changed since')
+    const undone = await undoAsSeen(id)
+    expect(undone.summary.length).toBeLessThanOrEqual(2000)
+    expect(undone.summary).toContain(`${NOT_UNDONE}${long[3]} changed since`)
+    expect((undone.ref as { notUndone?: boolean }).notUndone).toBe(true)
+    expect(long.filter((name) => existsSync(general('Budgets', name)))).toEqual([long[3]])
+  })
+
   it('nothing goes, one for the disk and one for another reason: it waits for his press, and his press runs it afresh', async () => {
     writeSeams.across = (src) => src.endsWith('B.txt')
     const t = toolCtx(ctx)

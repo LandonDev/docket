@@ -77,6 +77,14 @@ const wire = (r: Row): WorkResult => ({
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 /** The Results table on one host, and the one way to carry a result back. */
+/** A row's words at most `SAID_MAX` long: what an Undo adds (`tail`, at most half of it) is kept whole, the row's own cut to fit. */
+const SAID_MAX = 2000
+export function fitSaid(base: string, tail: string): string {
+  const end = tail.length > SAID_MAX / 2 ? `${tail.slice(0, SAID_MAX / 2 - 1)}…` : tail
+  const room = SAID_MAX - end.length
+  return `${base.length > room ? `${base.slice(0, room - 1)}…` : base}${end}`
+}
+
 export class Results {
   constructor(
     private readonly db: DatabaseSync,
@@ -170,8 +178,9 @@ export class Results {
       const ref = (result.ref as { base?: string; unchecked?: string } | null) ?? {}
       const base = ref.base ?? result.summary.split(NOT_UNDONE)[0]!
       const checked = unchecked ?? ref.unchecked ?? null
-      const said = `${base}${checked ? `. ${checked}` : ''}${kept ? `${NOT_UNDONE}${kept}` : ''}`.slice(0, 2000)
-      const nextRef = JSON.stringify({ ...ref, base, ...(checked ? { unchecked: checked } : {}), ...(kept && again ? { partly: true } : {}) })
+      // What was not undone is data on the row (`notUndone`), and its words keep their room when the row's own are long.
+      const said = fitSaid(base, `${checked ? `. ${checked}` : ''}${kept ? `${NOT_UNDONE}${kept}` : ''}`)
+      const nextRef = JSON.stringify({ ...ref, base, ...(checked ? { unchecked: checked } : {}), notUndone: !!kept, ...(kept && again ? { partly: true } : {}) })
       // What did go back is not run again: the way back the tool says is still to go (`rest`) is the row's from now.
       const undo = kept && again && rest ? JSON.stringify({ ...result.undo, args: rest }) : JSON.stringify(result.undo)
       if (kept && again) this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ?, undo = ?, undone_at = NULL WHERE id = ?`).run(said, nextRef, undo, id)
