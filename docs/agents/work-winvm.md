@@ -457,7 +457,9 @@ its place only once the last host's service has ended, so a spawn that hears "an
 keeper's own knock still ending) asks again for up to 10 s. Its `ComputerSessions` run with `vm: true` and `VM_TIER_GATE`, so a chord, a held key
 and a paste run in the guest, the launch list is the VM's, a console's launch is refused, and the words are a
 Windows PC's. Every act goes through run.ts with the hold as on any computer: a send or submit there is a held
-`computer.act` with its picture in the Outbox. The machine going to sleep ends the service's connection (a clean
+`computer.act` with its picture in the Outbox. A removal and the confirm dialog it opens are one card (work-outbox.md "A click and
+the confirm it opens are one act"); a thread with many like acts holds them all before it asks, and he answers them on
+one card; a held act whose window moved before his press is put away by itself, its thread told to stage it again. The machine going to sleep ends the service's connection (a clean
 exit), and the next call wakes it again.
 
 The guest's service answers `display.get` and, on viogpudo, `display.set`

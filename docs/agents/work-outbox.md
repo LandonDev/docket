@@ -168,7 +168,14 @@ Three tables, made by the module's `ensure` (`work/outbox/store.ts`):
   thread again): then it stays `stale` with `dismissed_by`/`dismissed_at`
   and moves to Done. A database made before this has every stale row put
   away already, and a thread or workspace he removes puts its rows away
-  with it (`dismissed_by = 'host'`).
+  with it (`dismissed_by = 'host'`). A computer act needs nothing from him
+  once it is stale, since no press can bring back the screen it was read
+  from: the host puts it away the moment it goes stale
+  (`STALE_PUTS_ITSELF_AWAY`, store.ts, `dismissed_by = 'host'`), and its
+  thread is told to read the window again and stage the step again
+  (`staleNote`). A one-time step (`stale_away` in `work_outbox_done`) put
+  away the stale computer acts an older build had left waiting, such as
+  the nine Discord rows of 2026-12-03.
 - `work_grants`: standing grants, removed by a mark (`removed_at`).
 - `work_outbox_tool_rules`: the rule he set per add-on tool.
 - `work_held_edits`: the revision his own last edit left, by run key. An
@@ -179,7 +186,7 @@ Three tables, made by the module's `ensure` (`work/outbox/store.ts`):
 
 **One count.** What waits on him is one rule, `needsHim`
 (src/shared/work/outboxCount.ts): held, live, failed, and stale until he
-puts it away. A send under way and a mail he scheduled do not count. The
+puts it away (a computer act's puts itself away). A send under way and a mail he scheduled do not count. The
 host's `waiting` (the rail's number and the push), Today's rows, the
 digest's tells (`syncTells`) and the phone all read it, and one fixture
 (`outboxCount.fixture.ts`) holds each to the same number; the phone's
@@ -1095,6 +1102,30 @@ whole by itself (`state.get` with `element`) at the hold and at the press,
 and bound by its digest; a field that cannot be read whole refuses the hold
 (`HELD_PARTIAL`) and makes the press stale. A deleted thread and a closed workspace make it stale.
 
+**A click and the confirm it opens are one act.** When his press runs a held
+step that the screen read as outward ("Remove"), and the steps open a dialog
+that was not on the screen before asking the same act, the host presses that
+dialog's one confirm as part of the act (`confirmOf`, shared/computer/outward.ts;
+`confirmOpened`, run.ts): a control bearing the act's own verb ("Remove",
+"Remove member"), or a plain Yes, OK or Confirm in a dialog whose words name
+the verb. It runs as its own pressed call, bound to the window as just read,
+so it goes as any press does or not at all, and the thread reads "Confirmed
+in the dialog it opened: button "Remove"." Nothing more is pressed when the
+dialog asks something else, offers two such controls, holds a field with
+text, or was open before; the thread then meets the dialog as before. One bot
+removal in the Discord rebuild took five cards, the click and its confirm
+each needing one.
+
+**Many like acts, one card.** A held computer act's answer tells its thread
+to make every like act the job still has (more removals, more invites) at
+once, without waiting for this one to run, each held as its own item, then
+to ask for them together with `outbox_request` (`LIKE_ACTS`, words.ts); the
+Work preamble says the same for any held kind. He answers the card with one
+press; each row runs in the thread's order against the window as it is at
+that moment, and one whose window moved goes stale by itself and is put away
+while the rest go on. His words of 2026-12-03: "Why can't you just queue all
+the removals together?"
+
 **After a restart.** A `live` row keeps waiting. Its press makes the call
 again from the row's `tool`, `args`, `mark` and `targets`, through its
 thread's queue, on the computer that held it: the payload's `via` (`vm`,
@@ -1656,7 +1687,8 @@ digest's rule decides whether it interrupts:
   item, that notice goes out on the thread through `Notifier.held`, so the
   phone opens the Outbox item as it always did.
 - **An item that went out of date** waits as a held one does: `outbox.held`,
-  "Out of date: …", until he puts it away.
+  "Out of date: …", until he puts it away. A computer act never waits so: it
+  is put away as it goes stale.
 - **A send that failed** is `outbox.failed`, "Not sent: …" with the error
   as its second line, key `unsent:<ref>@<decidedAt>` (the press it
   failed on; a LifeOS item with no press here is `unsent:<ref>`), so a
