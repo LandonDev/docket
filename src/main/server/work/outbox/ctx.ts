@@ -235,7 +235,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
         // By the title the row kept from the window as it was read, whatever the call named it by (a `#id`, a part of
         // its title): the host then finds exactly one window that bears it, and acts in that one by its id (run.ts).
         const args = p.window ? { ...p.args, window: p.window } : p.args
-        carry = () => computer.run(sessionId, p.tool, args, { mark: p.mark, targets: p.targets, rebuilt: true })
+        carry = () => computer.run(sessionId, p.tool, args, { mark: p.mark, targets: p.targets, rebuilt: true, ...(p.read ? { confirm: p.label } : {}) })
       }
       const out = await carry()
       if (out.stale) throw new ActStale(`${HELD_STALE}. Nothing was sent.`)

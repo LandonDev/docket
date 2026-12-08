@@ -30,7 +30,7 @@ import { CONFIRM_KIND_INFO, type ConfirmNeed } from '@shared/computer/policy'
 import { formatHeldLine } from '@shared/computer/scheduleRules'
 import { LOCAL_CARD_WORDS, READER_WAIT_WORDS, UNREAD_WORDS } from '@shared/computer/heldCalls'
 import { awayVerdict } from '@shared/away'
-import { RUN_BOX_EXES, clicksBlind, cutFields, formsPageHost, heldTargets, isBrowserApp, isMirrorUrl, mirrorPage, isCutValue, withValues, namedKeysUnplaced, needsFreshRead, pointerAfter, readOutward, restage, screenMark, screenOfBook, screenOfObservation, type HeldTarget, type OutwardRead, type PointerAt, type Screen } from '@shared/computer/outward'
+import { RUN_BOX_EXES, clicksBlind, confirmOf, cutFields, formsPageHost, heldTargets, isBrowserApp, isMirrorUrl, mirrorPage, isCutValue, withValues, namedKeysUnplaced, needsFreshRead, pointerAfter, readOutward, restage, screenMark, screenOfBook, screenOfObservation, type HeldTarget, type OutwardRead, type PointerAt, type Screen } from '@shared/computer/outward'
 import type { PermissionPolicy, SessionMeta } from '@shared/events'
 import type { ApprovalRequest } from '../drivers/types'
 import { computerAxWaits, planBatch, stoppedBefore, type AxWaitRows } from './batchPlan'
@@ -118,9 +118,16 @@ export interface ComputerToolContext {
    * It runs as it was held, with no card and no second judging, once the
    * window still holds what he was shown. Set only by the hold's own rerun.
    */
-  pressed?: { mark: string; targets: HeldTarget[]; /** made again from its row after a restart: the window is known by its title alone, so exactly one window of the app must bear it */ rebuilt?: boolean }
+  pressed?: {
+    mark: string
+    targets: HeldTarget[]
+    /** made again from its row after a restart: the window is known by its title alone, so exactly one window of the app must bear it */
+    rebuilt?: boolean
+    /** the act's own word as the screen read it ("Remove"): a dialog its steps open that asks the same is confirmed as part of it (outward.ts `confirmOf`) */
+    confirm?: string
+  }
   /** Runs this same call again through the thread's queue (sessions.ts sets it): how a held call is carried out on the press. */
-  rerun?: (pressed: { mark: string; targets: HeldTarget[] }) => Promise<ComputerToolOutcome>
+  rerun?: (pressed: NonNullable<ComputerToolContext['pressed']>) => Promise<ComputerToolOutcome>
 }
 
 // ── the hold on a Work thread's acts (docs/agents/work-outbox.md, docs/computer-protocol.md §19.3) ──
@@ -846,6 +853,8 @@ async function runChecked(
      * call goes to it by its id, never by its title again.
      */
     let pinned: { id: number } | null = null
+    /** the window as his press found it, before its steps ran: what a confirm the steps open is judged against */
+    let pressedOn: Screen | null = null
     if (work && tool !== 'computer_observe') {
       const identity = { bundleId: pin.app.bundleId, name: pin.app.name }
       /** The window as it is now, whole and with frames. The model never sees this read, so the app's next read is full: no diff is taken against it. */
@@ -921,6 +930,7 @@ async function runChecked(
         if (mirrorPage(read)) return refusalOf(hostErrorLine('refused_app', 'mirror'))
         const staged = screen ? restage(steps, ctx.pressed.targets, ctx.pressed.mark, screen, t.pointer ?? null) : null
         if (!obs || !staged) return { ...refusal(HELD_STALE), stale: true } as ComputerToolOutcome
+        pressedOn = screen
         remember(t, args.app!, obs)
         lookupApp(t, args.app!)!.needsFull = true
         steps.splice(0, steps.length, ...staged)
@@ -1003,7 +1013,7 @@ async function runChecked(
               targets,
               picture,
               // (the Outbox calls this once per press it claimed: store.ts `claim`)
-              carryOut: () => rerun({ mark, targets }),
+              carryOut: () => rerun({ mark, targets, ...(read ? { confirm: read.label } : {}) }),
               ...(host.via ? { via: host.via } : {})
             })
           } catch (e) {
@@ -1186,6 +1196,10 @@ async function runChecked(
     if (result.requestLine) return { ...out, body: result.requestLine, isError: true }
     const stoppedLine = abortedLine(signal)
     if (stoppedLine && result.observation) discarded()
+    if (!stoppedLine && pressedOn && ctx.pressed?.confirm && result.steps.every((s) => s.status === 'ok')) {
+      const confirmed = await confirmOpened(host, t, ctx, args, pressedOn, ctx.pressed.confirm, { pid: pin.app.pid, identity: { bundleId: pin.app.bundleId, name: pin.app.name } }, windowOf(true), followed !== null, call, signal)
+      if (confirmed) return { ...out, steps: [...out.steps, ...notes, ...confirmed.steps], shots: [...out.shots, ...confirmed.shots], ...(confirmed.body ? { body: confirmed.body } : {}), isError: out.isError || confirmed.isError }
+    }
     return { ...out, steps: [...out.steps, ...notes], ...(stoppedLine ? { body: stoppedLine, isError: true } : {}) }
   } catch (e) {
     note.threw = true
@@ -1206,7 +1220,49 @@ async function runChecked(
   }
 }
 
-/** computer_apps' items, as the model gave them. */
+/**
+ * His press on a held act whose steps opened a dialog asking the same ("Remove Dana?" after Remove): the dialog's one
+ * confirm is pressed as part of the act, as its own pressed call, bound to the window as it was just read, so it
+ * runs as any press does or not at all. Null when the steps opened no such dialog; else what the confirm did.
+ */
+async function confirmOpened(
+  host: RunHost,
+  t: ThreadComputer,
+  ctx: ComputerToolContext,
+  args: Args,
+  before: Screen,
+  label: string,
+  app: { pid: number; identity: Screen['app'] },
+  window: TargetBase['window'],
+  followed: boolean,
+  call: <M extends ComputerMethod>(m: M, p: ComputerParams<M>) => Promise<ComputerResult<M>>,
+  signal: AbortSignal
+): Promise<ComputerToolOutcome | null> {
+  let obs: Observation
+  try {
+    obs = await call('state.get', { session: t.serviceSession, app: { pid: app.pid }, ...(window ? { window } : {}), launch: false, tabs: 'background', mode: 'full', geometry: true, screenshot: 'never', wait: COMPUTER_WAIT.observe })
+  } catch {
+    return null
+  }
+  const now = screenOfObservation(obs.text, app.identity)
+  const index = now ? confirmOf(before, now, label) : null
+  if (!now || index === null) return null
+  const said = `${now.elements.get(index)!.role} ${JSON.stringify(now.elements.get(index)!.name ?? '')}`
+  const step: ComputerAction = { action: 'left_click', element: index }
+  const targets = heldTargets([step], now)
+  // A field the read printed cut cannot be bound whole here: the dialog is left for the thread, as any new step is.
+  if (!targets || cutFields(now).length) return { steps: [`The dialog it opened was left open: its ${said} could not be bound to the window as read.`], shots: [], isError: false }
+  remember(t, args.app!, obs)
+  lookupApp(t, args.app!)!.needsFull = true
+  // the window the steps followed is the thread's bound one now: named by no title, the call goes to it
+  const confirmArgs = { app: args.app, ...(args.window && !followed ? { window: args.window } : {}), action: 'left_click', element: index }
+  const out = await runComputerTool(host, t, { ...ctx, pressed: { mark: screenMark(now), targets } }, 'computer_act', confirmArgs, signal)
+  if ((out as { stale?: true }).stale) return { steps: [`The dialog it opened was left open: it changed before its ${said} was pressed.`], shots: [], isError: false }
+  const { stale: _stale, ...rest } = out as ComputerToolOutcome & { stale?: true }
+  return { ...rest, steps: [`Confirmed in the dialog it opened: ${said}.`, ...rest.steps] }
+}
+
+/** computer_apps' items, as the model gave them. *//** computer_apps' items, as the model gave them. */
 const openOf = (args: Args): string[] => (Array.isArray(args.open) ? (args.open as string[]) : [])
 
 /**

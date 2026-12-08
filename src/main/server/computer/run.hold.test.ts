@@ -71,6 +71,12 @@ interface Showing {
   choice?: string
   /** TextEdit reads as Windows Terminal, a console (outward.ts CONSOLE_EXES) */
   console?: boolean
+  /** [37] button "close" reads as button "Remove" */
+  remove?: boolean
+  /** once an act ran, every read shows this dialog in place of [38]–[40] (its lines at depth 1 and 2, numbered 38 to 40) */
+  dialog?: string
+  /** set by the fake once an act ran */
+  acted?: boolean
 }
 /** Rewrites what the fake answers before the host reads it; change the returned object to change later answers. */
 const showing = (h: ComputerHarness, show: Showing): Showing => {
@@ -88,6 +94,8 @@ const showing = (h: ComputerHarness, show: Showing): Showing => {
     if (own && show.unseen && /^\[1\] window/m.test(out)) out = `${out}\n  ${show.unseen}`
     if (own && show.renamed) out = out.replace(/button "close"/g, 'button "Send"')
     if (show.send) out = out.replace(/button "close"/g, 'button "Send"')
+    if (show.remove) out = out.replace(/button "close"/g, 'button "Remove"')
+    if (show.dialog && show.acted && /^\[1\] window/m.test(out)) out = out.replace(/ {2}\[38\] button "full screen"[^\n]*\n {2}\[39\] button "minimize"\n {2}\[40\] menu button "document actions"/, show.dialog)
     if (show.menuSend) out = out.replace(/menu button "list style"/g, 'menu button "Send"')
     if (show.chat) out = out.replace(/^app "TextEdit"/, 'app "Slack"')
     if (show.console) out = out.replace(/^app "TextEdit"/, 'app "Terminal"')
@@ -107,6 +115,11 @@ const showing = (h: ComputerHarness, show: Showing): Showing => {
   }
   service.request = async (m, p, o) => {
     const params = p as { geometry?: boolean; screenshot?: string; element?: number }
+    if (m === 'action.run' || m === 'action.batch') {
+      const answer = await request(m, p, o)
+      show.acted = true
+      return walk(answer, false)
+    }
     return walk(await request(m, p, o), m === 'state.get' && params.geometry === true && params.screenshot === 'never', m === 'state.get' && params.element !== undefined)
   }
   return show
@@ -730,6 +743,54 @@ describe('the press finds its targets again', () => {
     const sent = h.requests().filter((r) => r.method === 'action.run')
     expect(sent).toHaveLength(1)
     expect(sent[0].params.action).toMatchObject({ action: 'left_click', element: SEND + 100 })
+  })
+})
+
+describe('a click and the confirm dialog it opens are one act', () => {
+  const REMOVE = 37
+  const asks = `  [38] dialog "Remove Dana from Moderators?"
+    [39] button "Cancel"
+    [40] button "Remove"`
+
+  it('his one press clicks Remove, then the Remove of the dialog it opened, with no second hold and no card', async () => {
+    useHold()
+    const { h } = await thread('work', 'auto', { remove: true, dialog: asks })
+    await click(h, REMOVE)
+    expect(held).toHaveLength(1)
+    expect(held[0]).toMatchObject({ why: 'screen', label: 'Remove' })
+    const out = await held[0].carryOut()
+    expect(out.isError).toBe(false)
+    expect(out.stale).toBeUndefined()
+    const sent = h.requests().filter((r) => r.method === 'action.run' || r.method === 'action.batch')
+    expect(sent.map((r) => (r.params.action as { element?: number }).element)).toEqual([REMOVE, 40])
+    expect(out.steps.join('\n')).toContain('Confirmed in the dialog it opened: button "Remove".')
+    expect(held).toHaveLength(1)
+    expect(h.cards).toHaveLength(0)
+  })
+
+  it('leaves a dialog that asks something else for the thread: one click, nothing more', async () => {
+    useHold()
+    const { h } = await thread('work', 'auto', {
+      remove: true,
+      dialog: `  [38] dialog "Are you sure?"
+    [39] button "Cancel"
+    [40] button "OK"`
+    })
+    await click(h, REMOVE)
+    const out = await held[0].carryOut()
+    expect(out.isError).toBe(false)
+    expect(acts(h)).toBe(1)
+    expect(out.steps.join('\n')).not.toContain('Confirmed')
+  })
+
+  it('a held call made again from its row after a restart confirms the same way', async () => {
+    useHold()
+    const { h } = await thread('work', 'auto', { remove: true, dialog: asks })
+    await click(h, REMOVE)
+    const call = held[0]
+    const out = await h.sessions.run({ threadId: 't1', pressed: { mark: call.mark, targets: call.targets, rebuilt: true, confirm: call.label } }, call.tool, { ...call.args, window: call.window })
+    expect(out.isError).toBe(false)
+    expect(h.requests().filter((r) => r.method === 'action.run').map((r) => (r.params.action as { element?: number }).element)).toEqual([REMOVE, 40])
   })
 })
 

@@ -1386,6 +1386,41 @@ export function screenMark(screen: Screen): string {
   return JSON.stringify(controls.length ? [app, fields, context, controls] : context.length ? [app, fields, context] : [app, fields])
 }
 
+/** The containers a confirm opens in: a web page's or an app's dialog, a Mac sheet, an alert. */
+const DIALOG_ROLES = ['dialog', 'sheet', 'alert']
+/** A confirm's own button that names no verb: it answers the question its dialog asks. */
+const PLAIN_CONFIRMS = ['yes', 'ok', 'okay', 'confirm']
+
+/**
+ * The one control that confirms a held act in a dialog the act's own steps opened, or null: his press on "Remove" is
+ * his answer to the "Remove Dana?" that the click brings up, so the two are one act and one card. `before` is the
+ * window as the press read it, `after` as it is once the steps ran; `label` is the act's own word ("Remove").
+ *
+ * Only a dialog that was not on the screen before counts, so a Remove beside the one he pressed, in a window that was
+ * already a dialog, is never found. In it, the control must carry the act's own verb ("Remove", "Remove member"), or
+ * be a plain Yes, OK or Confirm in a dialog whose words name the verb. Exactly one such control, enabled, or none:
+ * two would make the host choose, and a field in the dialog holding text is something more to send, so nothing then.
+ */
+export function confirmOf(before: Screen, after: Screen, label: string): number | null {
+  const verb = norm(label)
+  if (!verb || !(OUTWARD_VERBS as readonly string[]).includes(verb)) return null
+  const had = new Set([...before.elements.keys()].filter((i) => DIALOG_ROLES.includes(before.elements.get(i)!.role)).map((i) => sigOf(before, i)))
+  const opened = [...after.elements.values()].filter((e) => DIALOG_ROLES.includes(e.role) && !had.has(sigOf(after, e.index)) && !ancestors(after, e.index).some((a) => DIALOG_ROLES.includes(a.role)))
+  const found: number[] = []
+  for (const dialog of opened) {
+    const inside = under(after, dialog.index)
+    if (inside.some((e) => TEXT_ROLES.includes(e.role) && (e.value ?? '').trim() !== '')) return null
+    const words = norm([dialog, ...inside].flatMap((e) => [e.name ?? '', e.role === 'text' ? (e.value ?? '') : '']).join(' '))
+    const asks = words === verb || words.startsWith(`${verb} `) || words.includes(` ${verb} `) || words.endsWith(` ${verb}`)
+    for (const e of inside) {
+      if (!pressable(e) || e.states.includes('disabled')) continue
+      const own = sends(after, e)
+      if (own === verb || (asks && PLAIN_CONFIRMS.includes(norm(e.name ?? '')))) found.push(e.index)
+    }
+  }
+  return found.length === 1 ? found[0]! : null
+}
+
 /**
  * The held steps as they must run on the screen as it is now: each target
  * found again by what it is, its index rewritten when the service numbered

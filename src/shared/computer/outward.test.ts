@@ -10,6 +10,7 @@ import {
   PAGE_OUTWARD,
   clicksBlind,
   coauthorRead,
+  confirmOf,
   cutFields,
   formsPageHost,
   heldTargets,
@@ -1644,5 +1645,56 @@ describe("a page's own outward controls: Microsoft Forms from SharePoint and Exc
     expect(isMirrorUrl('https://remotedesktop.google.com./access')).toBe(true)
     expect(isMirrorUrl('https://remotedesktop.google.com.example.com/')).toBe(false)
     expect(isMirrorUrl('not a url')).toBe(false)
+  })
+})
+
+describe('confirmOf: a click and the confirm dialog it opens are one act', () => {
+  const DISCORD = { bundleId: 'Discord.exe', name: 'Discord' }
+  const members = `[1] window "Discord"
+  [2] list "Members"
+    [3] row "Dana"
+      [4] button "Remove"
+    [5] row "Lee"
+      [6] button "Remove"`
+  const base = screen(`app "Discord" · window "Discord" · 1280×800\n${members}`, DISCORD)
+  const opened = (dialog: string): Screen => screen(`app "Discord" · window "Discord" · 1280×800\n${members}\n${dialog}`, DISCORD)
+
+  it("finds the one control in a dialog the act opened that carries the act's own verb", () => {
+    const after = opened(`  [7] dialog "Remove Dana from Moderators?"
+    [8] button "Cancel"
+    [9] button "Remove"`)
+    expect(confirmOf(base, after, 'Remove')).toBe(9)
+  })
+
+  it('takes a plain Yes, OK or Confirm only in a dialog whose words name the verb', () => {
+    const asks = opened(`  [7] dialog "Remove member"
+    [8] button "Cancel"
+    [9] button "Okay"`)
+    expect(confirmOf(base, asks, 'Remove')).toBe(9)
+    const other = opened(`  [7] dialog "Are you sure?"
+    [8] button "Cancel"
+    [9] button "OK"`)
+    expect(confirmOf(base, other, 'Remove')).toBeNull()
+  })
+
+  it('finds nothing in a dialog that was on the screen before the press, nor another verb, nor two candidates', () => {
+    const before = opened(`  [7] dialog "Manage members"
+    [8] button "Remove"`)
+    expect(confirmOf(before, before, 'Remove')).toBeNull()
+    expect(confirmOf(base, opened(`  [7] dialog "Remove Dana?"
+    [8] button "Send"`), 'Remove')).toBeNull()
+    expect(confirmOf(base, opened(`  [7] dialog "Remove Dana?"
+    [8] button "Remove"
+    [9] button "Remove all"`), 'Remove')).toBeNull()
+  })
+
+  it('finds nothing when a field in the dialog holds text, or the control is disabled, or the act has no outward verb', () => {
+    expect(confirmOf(base, opened(`  [7] dialog "Remove Dana?"
+    [8] input "Reason" = "spam"
+    [9] button "Remove"`), 'Remove')).toBeNull()
+    expect(confirmOf(base, opened(`  [7] dialog "Remove Dana?"
+    [8] button "Remove" disabled`), 'Remove')).toBeNull()
+    expect(confirmOf(base, opened(`  [7] dialog "Save changes?"
+    [8] button "Save"`), 'Save')).toBeNull()
   })
 })
