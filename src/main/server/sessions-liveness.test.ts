@@ -74,7 +74,9 @@ beforeEach(async () => {
       hangGate.on
         ? new Promise((r) => (gateRelease = () => r({ ok: true, log: 'stub', ms: 1, exitCode: 0 })))
         : Promise.resolve({ ok: true, log: 'stub', ms: 1, exitCode: 0 }),
-    branchOf: async () => 'master'
+    branchOf: async () => 'master',
+    // The gate judges the head it reads, or nothing (batch.ts): the stub project names one.
+    revParse: async () => 'a'.repeat(40)
   })
   batches.attach()
   setBatches(batches)
@@ -233,7 +235,7 @@ describe('the watching master', () => {
     finish(a)
     await settle(150)
     expect(batches.get(master).steps.map((s) => `${s.id}:${s.status}`)).toContain('gate:running')
-    const b2 = new Batches({ registry, store, runGate: async () => ({ ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master' })
+    const b2 = new Batches({ registry, store, runGate: async () => ({ ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master', revParse: async () => 'a'.repeat(40) })
     await b2.resumeAfterBoot()
     const gate = b2.get(master).steps.find((s) => s.id === 'gate')
     expect(gate).toMatchObject({ status: 'failed', detail: 'the host restarted during the step' })
