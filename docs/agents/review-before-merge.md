@@ -93,7 +93,7 @@ the call are two things (`Flight` in mergeReview.ts):
   refused until the report comes; one that names a branch while the
   landing has yet to read its own waits for that under the same watch, and
   is never turned into a landing of its own (its turn may be over by
-  then). The host's gate queue stays the one lock across threads.
+  then). The gate queue's line for the repo stays the one lock across threads.
 - **Stop is whole.** The turn that waits in `merge_branch` ending cancels
   the landing before its merge: the reviewer is interrupted, a landing in
   the queue leaves the line at once (`GateQueue.run`'s signal, `LeftQueue`:
@@ -307,8 +307,25 @@ a sandbox or a second user would stop that, and neither is built.
   are on disk, and over 34 box restarts the first landing after each
   gated in a median 68 s against 116 s for later ones
   (.temp-code/reports/eta/hardware-and-load.md, finding 6). It costs one
-  tree on disk per repo (about 120 MB here). The host's gate queue is its only lock: no landing points it
-  outside its turn.
+  tree on disk per repo (about 120 MB here). The gate queue's line for that repo is its only lock: no landing
+  points it outside its turn.
+- **A line per repo.** The gate queue (gateQueue.ts) keeps one line per repo, named by the repo's git dir
+  (`lineOf`: the dir `git rev-parse --git-common-dir` names, read from git's own files so a git that timed
+  out once cannot put one repo in two lines; its real path, so every worktree and checkout of one repo
+  share a line and two repos never do). Every run that moves a repo's branch takes that repo's line: a
+  landing, a batch's held merge (the hold's own checkout's repo; a far host's landing and the origin sync,
+  the project's), the batch's gate, release and shell steps. The app's checkout folder of a repo is
+  keyed by its git dir too (`treesDirOf`), so two bare git dirs in one folder are two folders. Inside a repo the order is strict, since the commit judged must be
+  the commit that lands; across repos nothing waits (a Docket landing once waited 40 minutes behind Sky's
+  builds and a lifeos landing; he ended waits that spare the box on Nov 26 and Dec 8). A batch's kept
+  turn for its release holds its own repo's line. Whatever a waiter is told (its place, who is ahead, the
+  board's "Waiting to merge, 2 ahead", the expected times) counts its own repo's line. Not kept across a
+  restart: a landing that waited when the host stopped is reported lost to its thread
+  (`reportLost`), which calls `merge_branch` again. Per repo already, and unchanged: the release train's
+  `.git/auto-release.lock`, the gate's `<git-dir>/temp-code-gate`, the app's checkout trees
+  (`oneAtATime`); per run: gateRun's notes folder (`mkdtemp`). Host-wide on purpose: the box's deploy
+  trigger (one deploy of the box at a time; only Docket's batches deploy it) and `.temp-code/bin/heavy`,
+  which the app's runs never go through.
 - **The rebase.** A target that moved is rebased onto under the lock
   (`rebaseOnto`). The rebase runs in the gate's checkout, detached at the
   checked head, with no hook, and its result is the commit the landing

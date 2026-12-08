@@ -1,5 +1,9 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { GateQueue, KEEP_MS, Kept, LeftQueue, type GateWait } from './gateQueue'
+import { GateQueue, KEEP_MS, Kept, LeftQueue, lineOf, type GateWait } from './gateQueue'
 
 const deferred = <T>() => {
   let resolve!: (v: T) => void
@@ -118,7 +122,7 @@ describe('GateQueue', () => {
     expect(q.aheadRuns('C')).toEqual([{ label: 'land a', owner: 'A', running: expect.any(Number) }, { label: 'land b', owner: 'B' }])
     expect(q.aheadRuns('A')).toBeNull()
     // The whole line, as a landing that joined now would find it: the one running, then every waiter.
-    expect(q.line()).toEqual([{ label: 'land a', owner: 'A', running: expect.any(Number) }, { label: 'land b', owner: 'B' }, { label: 'land c', owner: 'C' }])
+    expect(q.line('')).toEqual([{ label: 'land a', owner: 'A', running: expect.any(Number) }, { label: 'land b', owner: 'B' }, { label: 'land c', owner: 'C' }])
     stop.abort()
     await expect(rb).rejects.toBeInstanceOf(LeftQueue)
     expect(q.labels).toEqual(['land a', 'land c'])
@@ -309,5 +313,127 @@ describe('GateQueue', () => {
     kept.release()
     await land
     expect(q.busy).toBe(false)
+  })
+})
+
+describe('GateQueue: a line per repo', () => {
+  it("two repos' landings run side by side; each repo's still go one at a time, in order", async () => {
+    const q = new GateQueue()
+    const order: string[] = []
+    const ends = new Map<string, ReturnType<typeof deferred<void>>>()
+    const land = (name: string, line: string) => {
+      const end = deferred<void>()
+      ends.set(name, end)
+      return q.run(name, async () => {
+        order.push(`${name}:start`)
+        await end.promise
+        order.push(`${name}:end`)
+      }, undefined, name, undefined, undefined, { what: 'land', line })
+    }
+    const runs = [land('docket-1', '/srv/docket/.git'), land('sky-1', '/srv/sky/.git'), land('docket-2', '/srv/docket/.git'), land('sky-2', '/srv/sky/.git')]
+    await tick()
+    // One run of each repo at once: Sky's landing does not wait behind Docket's.
+    expect(order).toEqual(['docket-1:start', 'sky-1:start'])
+    // Each waiter is told of its own repo's line alone.
+    expect(q.aheadOf('docket-2')).toBe(1)
+    expect(q.aheadRuns('docket-2')?.map((r) => r.label)).toEqual(['docket-1'])
+    expect(q.aheadRuns('sky-2')?.map((r) => r.label)).toEqual(['sky-1'])
+    expect(q.behind('sky-2')).toBe('land')
+    expect(q.line('/srv/sky/.git').map((r) => r.label)).toEqual(['sky-1', 'sky-2'])
+    expect(q.line('/srv/lifeos/.git')).toEqual([])
+    ends.get('sky-1')!.resolve()
+    await tick()
+    expect(order).toEqual(['docket-1:start', 'sky-1:start', 'sky-1:end', 'sky-2:start'])
+    // Within Docket the order holds: its second landing waits until its first has ended.
+    expect(q.aheadOf('docket-2')).toBe(1)
+    ends.get('docket-1')!.resolve()
+    await tick()
+    expect(order.slice(-2)).toEqual(['docket-1:end', 'docket-2:start'])
+    ends.get('docket-2')!.resolve()
+    ends.get('sky-2')!.resolve()
+    await Promise.all(runs)
+    expect(q.busy).toBe(false)
+  })
+
+  it("a waiter's position counts its own repo's runs only", async () => {
+    const q = new GateQueue()
+    const hold = deferred<void>()
+    const waits: GateWait[] = []
+    const running = [q.run('sky gate', () => hold.promise, undefined, undefined, undefined, undefined, { line: 'sky' }), q.run('lifeos land', () => hold.promise, undefined, 'l', undefined, undefined, { line: 'lifeos' })]
+    const first = q.run('land a', () => hold.promise, undefined, 'a', undefined, undefined, { line: 'docket' })
+    const second = q.run('land b', () => hold.promise, (w) => waits.push(w), 'b', undefined, undefined, { line: 'docket' })
+    await tick()
+    expect(waits.at(-1)).toEqual({ position: 1, ahead: ['land a'] })
+    expect(q.stateOf('land b')).toEqual({ ahead: 1 })
+    expect(q.runningFor('l')).not.toBeNull()
+    hold.resolve()
+    await Promise.all([...running, first, second])
+  })
+
+  it("a batch's gate keeps its turn in its own repo's line; another repo's landing goes on meanwhile", async () => {
+    const q = new GateQueue()
+    const order: string[] = []
+    const kept = new Kept()
+    const gate = q.run('gate', async () => void order.push('gate'), undefined, undefined, undefined, undefined, { what: 'gate', keep: kept, line: 'docket' })
+    await tick()
+    const docketLanding = q.run('land d', async () => void order.push('land d'), undefined, 'd', undefined, undefined, { what: 'land', line: 'docket' })
+    const skyLanding = q.run('land s', async () => void order.push('land s'), undefined, 's', undefined, undefined, { what: 'land', line: 'sky' })
+    await skyLanding
+    await gate
+    await tick()
+    // Docket's line stands still for its release; Sky's landing did not wait for it.
+    expect(order).toEqual(['gate', 'land s'])
+    expect(q.behind('d')).toBe('release')
+    await q.run('release', async () => void order.push('release'), undefined, undefined, undefined, undefined, { what: 'release', follow: kept, line: 'docket' })
+    await docketLanding
+    expect(order).toEqual(['gate', 'land s', 'release', 'land d'])
+  })
+
+  it('two worktrees of one repo share its line; two repos never do', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'tc-gate-lines-'))
+    try {
+      const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { stdio: 'ignore' })
+      for (const repo of ['a', 'b']) {
+        git(root, 'init', '-q', repo)
+        git(join(root, repo), '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'one')
+      }
+      git(join(root, 'a'), 'worktree', 'add', '-q', join(root, 'a-wt'))
+      const a = await lineOf(join(root, 'a'))
+      expect(a).toBe(realpathSync(join(root, 'a', '.git')))
+      expect(await lineOf(join(root, 'a-wt'))).toBe(a)
+      expect(await lineOf(join(root, 'b'))).not.toBe(a)
+      // A folder deeper in the repo, and a worktree of a bare repo, name the repo's git dir too.
+      expect(await lineOf(join(root, 'a-wt'))).toBe(a)
+      git(root, 'clone', '-q', '--bare', join(root, 'b'), join(root, 'c.git'))
+      execFileSync('git', ['--git-dir', join(root, 'c.git'), 'worktree', 'add', '-q', join(root, 'c-wt')], { stdio: 'ignore' })
+      expect(await lineOf(join(root, 'c-wt'))).toBe(realpathSync(join(root, 'c.git')))
+      // A separate git dir whose name ends in a space: the checkout and its worktree still share one line.
+      git(root, 'init', '-q', '--separate-git-dir', join(root, 'store '), join(root, 'd'))
+      git(join(root, 'd'), '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'one')
+      git(join(root, 'd'), 'worktree', 'add', '-q', join(root, 'd-wt'))
+      expect(await lineOf(join(root, 'd'))).toBe(realpathSync(join(root, 'store ')))
+      expect(await lineOf(join(root, 'd-wt'))).toBe(await lineOf(join(root, 'd')))
+      // A `.git` that is a link to a worktree's own git dir: the shared repo's line, as git says.
+      git(root, 'init', '-q', join(root, 'e'))
+      git(join(root, 'e'), '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'one')
+      git(join(root, 'e'), 'worktree', 'add', '-q', join(root, 'e-wt'))
+      mkdirSync(join(root, 'e-link'))
+      symlinkSync(join(root, 'e', '.git', 'worktrees', 'e-wt'), join(root, 'e-link', '.git'))
+      expect(await lineOf(join(root, 'e-link'))).toBe(realpathSync(join(root, 'e', '.git')))
+      // An empty `.git` folder below a repo is not a repo: git finds the one above, and so does the line.
+      mkdirSync(join(root, 'a', 'sub', '.git'), { recursive: true })
+      expect(await lineOf(join(root, 'a', 'sub'))).toBe(a)
+      // Nor is one with only a HEAD: git asks for objects and refs too.
+      mkdirSync(join(root, 'a', 'sub2', '.git'), { recursive: true })
+      writeFileSync(join(root, 'a', 'sub2', '.git', 'HEAD'), 'ref: refs/heads/master\n')
+      expect(await lineOf(join(root, 'a', 'sub2'))).toBe(a)
+      // Each layout as git itself resolves it.
+      const gits = (cwd: string) => realpathSync(execFileSync('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).replace(/\n$/, ''))
+      for (const cwd of ['a', 'a-wt', join('a', 'sub'), join('a', 'sub2'), 'c-wt', 'd', 'd-wt', 'e-link']) expect(await lineOf(join(root, cwd)), cwd).toBe(gits(join(root, cwd)))
+      // The answer is git's own.
+      expect(await lineOf(join(root, 'a-wt'))).toBe(realpathSync(execFileSync('git', ['-C', join(root, 'a-wt'), 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim()))
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

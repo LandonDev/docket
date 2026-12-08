@@ -9,7 +9,7 @@ import { Batches, RELEASE_NOTES_MAX, boundNotes, freshRow, handleBatch, releaseO
 import { BoardDigests, type BoardPush } from './boardDigest'
 import { BoardWatch } from './boardWatch'
 import { FocusSet } from './focus'
-import { GateQueue } from './gateQueue'
+import { GateQueue, lineOf } from './gateQueue'
 import { runGateStep, type GateRunOptions, type GateRunResult } from './gateRun'
 import type { Landed } from './mergeReview'
 import { MergeRefusal as MergeRefusalFor, ShuttingDown as ShuttingDownFor, branchOf as realBranchOf, fetchFastForward as realFetch, missingFrom as realMissing, revParse as realRevParse } from './mergeBranch'
@@ -996,7 +996,8 @@ describe('Batches: the end of the batch', () => {
     w.registry.setArchived = async (id, archived) => (order.push(`archive ${id}`), setArchived(id, archived))
     const queue = new GateQueue()
     let free = (): void => {}
-    void queue.run('another batch', () => new Promise<void>((r) => (free = r)))
+    // Another batch of this repo: in its line, so the gate waits behind it.
+    void queue.run('another batch', () => new Promise<void>((r) => (free = r)), undefined, undefined, undefined, undefined, { line: await lineOf('/repo') })
     const b = w.make({ queue, landHeld: async (_t, h) => (order.push(`land ${h.branch}`), { sha: h.head, merged: true, pushed: true, rebased: false }) })
     b.setRules('m', { land: 'all-at-once', then: 'archive-children' })
     b.hold(w.sessions.get('a')!, holdOf('a', 1))
@@ -3795,10 +3796,18 @@ describe('Batches: a landing while the end runs (R1-O1)', () => {
       b.landed(w.landed('a'))
       await until(() => order.length === 1)
       // b lands as they finish: its landing waits its turn behind the gate, as merge_branch's does.
-      const landing = queue.run('land br-b', async () => {
-        order.push('land b')
-        b.landed(w.landed('b'))
-      })
+      const landing = queue.run(
+        'land br-b',
+        async () => {
+          order.push('land b')
+          b.landed(w.landed('b'))
+        },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { line: await lineOf('/repo') }
+      )
       await flush()
       open()
       await landing
@@ -3891,7 +3900,8 @@ describe('Batches: batch_gate and the head it judged (R1-O1, R1-O2, R1-O11)', ()
     await until(() => order.includes('gate:start'))
     // Another thread's landing joins the line mid-gate, as landings do every few minutes.
     const waits: string[][] = []
-    const land = queue.run('land br-x', async () => void order.push('land'), (wt) => waits.push(wt.ahead), 'x', undefined, undefined, { what: 'land' })
+    // In the project's repo's line, as merge_branch puts a landing on that repo.
+    const land = queue.run('land br-x', async () => void order.push('land'), (wt) => waits.push(wt.ahead), 'x', undefined, undefined, { what: 'land', line: await lineOf('/repo') })
     await flush()
     expect(queue.behind('x')).toBe('gate')
     letGate()
@@ -3901,7 +3911,7 @@ describe('Batches: batch_gate and the head it judged (R1-O1, R1-O2, R1-O11)', ()
     expect(queue.behind('x')).toBe('release')
     expect(queue.aheadOf('x')).toBe(1)
     // A second landing arriving mid-release waits too.
-    const land2 = queue.run('land br-y', async () => void order.push('land2'), undefined, 'y', undefined, undefined, { what: 'land' })
+    const land2 = queue.run('land br-y', async () => void order.push('land2'), undefined, 'y', undefined, undefined, { what: 'land', line: await lineOf('/repo') })
     await flush()
     expect(order).toEqual(['gate:start', 'gate:end', 'release:start'])
     letRelease()
@@ -3923,7 +3933,7 @@ describe('Batches: batch_gate and the head it judged (R1-O1, R1-O2, R1-O11)', ()
       expect(out.status).toBe(mode === 'fails' ? 'failed' : 'done')
       // Nothing holds the line: the next run starts without waiting for a follower that will not come.
       let ran = false
-      await queue.run('land br-x', async () => void (ran = true))
+      await queue.run('land br-x', async () => void (ran = true), undefined, undefined, undefined, undefined, { line: await lineOf('/repo') })
       expect(ran).toBe(true)
       expect(w.runs.map((r) => r.step)).toEqual(['gate'])
     }
@@ -4599,7 +4609,7 @@ describe('Batches: the steps run on the commit they name, in a checkout others s
     const { dir, git, reads } = scratch()
     const queue = new GateQueue()
     let free!: () => void
-    void queue.run('another job', () => new Promise<void>((r) => (free = r)))
+    void queue.run('another job', () => new Promise<void>((r) => (free = r)), undefined, undefined, undefined, undefined, { line: await lineOf('/repo') })
     const w = world()
     const b = w.make({ ...reads, queue })
     b.landed(w.landed('a'))

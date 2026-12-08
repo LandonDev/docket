@@ -42,7 +42,7 @@ import {
   type MergeBundle,
   type MergeResult
 } from './mergeBranch'
-import { LeftQueue, gateQueue, type GateQueue, type GateWait } from './gateQueue'
+import { LeftQueue, gateQueue, lineOf, type GateQueue, type GateWait } from './gateQueue'
 import { runGateStep } from './gateRun'
 import { landsNothing } from './landsNothing'
 import { suppressSettleReports, waitForSettled } from './orchestration'
@@ -1286,6 +1286,9 @@ ${bundle.diff}
       if (stop.aborted) throw new ShuttingDown(`this host is shutting down, so the landing of ${hold.branch} stopped where it stood`)
     }
     open()
+    // Its repo's line: a landing waits on another only where both land on one repo.
+    const line = await lineOf(hold.cwd)
+    open()
     return this.queue.run(
       `land ${hold.branch}`,
       async () => {
@@ -1355,7 +1358,9 @@ ${bundle.diff}
       },
       undefined,
       undefined,
-      stop
+      stop,
+      undefined,
+      { line }
     ).catch((err: unknown) => {
       // Closed while it waited its turn: the same refusal as a close at any later step.
       if (err instanceof LeftQueue) open()
@@ -1373,6 +1378,7 @@ ${bundle.diff}
     if (!run) throw new Error('no held review to merge past')
     const session = this.deps.registry.get(sessionId)
     if (!session) throw new Error(`unknown session: ${sessionId}`)
+    const line = await lineOf(run.cwd)
     const result = await this.queue.run(`land ${run.branch}`, async () => {
       const cwd = await this.branchTree(session, run)
       if (cwd) await this.rebaseIfMoved(run, cwd)
@@ -1383,7 +1389,7 @@ ${bundle.diff}
       const kept = await this.harnessFiles(run.cwd, run.target, head)
       if (kept.length) throw new MergeRefusal(landsNoHarnessFiles(run.branch, run.target, kept).replace(/^refused: /, ''))
       return this.git.fastForwardMerge(run.cwd, run.branch, run.target, run.push, head)
-    })
+    }, undefined, undefined, undefined, undefined, { line })
     run.state = 'done'
     this.forget(run)
     this.row(sessionId, run, 'merged-anyway', true, result.pushed)
@@ -1427,6 +1433,8 @@ ${bundle.diff}
     // once (LeftQueue: those behind move up, and the board stops saying it
     // waits). One that holds the lock ends by its own steps.
     let landing: Landing
+    // Its repo's line: a landing waits on another only where both land on one repo.
+    const line = await lineOf(run.cwd)
     try {
       landing = await this.queue.run(
         `land ${run.branch}`,
@@ -1438,7 +1446,7 @@ ${bundle.diff}
         session.id,
         stop,
         undefined,
-        { what: 'land' }
+        { what: 'land', line }
       )
     } catch (err) {
       if (!(err instanceof LeftQueue)) throw err

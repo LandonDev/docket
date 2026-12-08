@@ -423,8 +423,9 @@ this is the short one.
   its detail opens no console (`hasConsole`, master/steps.ts). `describeTool` (sessions.ts) words
   every tool the strip can meet, the CLI's task tools, the app's and the
   orchestrator's included; an unknown name is humanized, never printed raw.
-  Steps run in order on the host's `GateQueue`, a gate and the release after
-  it as one turn (no landing between them: `Kept`; a branch moved from
+  Steps run in order on the `GateQueue`'s line for the project's repo (a line per repo,
+  `lineOf`: another repo's landings and steps go on beside them), a gate and the release after
+  it as one turn of that line (no landing between them: `Kept`; a branch moved from
   outside the queue sends the gate round again, `MOVED_ROUNDS`), a gate or
   release outcome a `gate` notice row on the master; a red step stops the rest and tells the
   master; the steps after land run whenever the batch ends, on the project
@@ -840,7 +841,10 @@ this is the short one.
   named to its thread); a thread outside any batch runs `bun
   scripts/gate.ts --tier commit --since <merge-base>`. Either runs in the
   app's own checkout of the commit, never the thread's worktree
-  (docs/agents/review-before-merge.md). A red run
+  (docs/agents/review-before-merge.md), in its repo's line of the gate queue: one line per
+  repo, named by its git dir (`lineOf`, so every worktree of one repo shares it), two repos'
+  runs side by side, and a waiter told of its own repo's line alone (its position, who is
+  ahead, the board's wait, the expected times). A red run
   answers "HELD: typecheck failed on <branch> · 3 errors", the last 20
   lines, "call merge_branch again", and lands a `notice` row of kind `gate`
   (`GateNotice`, surfaces/GateCard.tsx). The gate's hub, ios, ios-client and

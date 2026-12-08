@@ -1,14 +1,17 @@
 /**
- * The gate queue: one per host, every gate run on it in turn (CLAUDE.md
- * "Master threads"). A batch child's typecheck in merge_branch, a thread
- * outside a batch's commit tier, and the batch's own gate and release all
- * run through `run`, so two of them never share the box's cores, and a
- * caller waiting its turn hears where it stands. FIFO; a run that throws
- * answers its caller and never holds the next one back. One exception to
- * the order: a batch's gate keeps its turn for the release that follows it
- * (`Kept`), so no landing goes in between and the commit judged is the
- * commit tagged.
+ * The gate queue: one line per repo (CLAUDE.md "Master threads"). A batch child's typecheck in merge_branch, a
+ * thread outside a batch's commit tier, and the batch's own gate and release all run through `run`, in the line of
+ * the repo they land on, and a caller waiting its turn hears where it stands in that line alone. The one reason a run
+ * waits on another is inside a repo: the commit judged must be the commit that lands, and the app keeps one checkout
+ * tree per repo with this as its only lock (docs/agents/review-before-merge.md). Two repos' runs go side by side;
+ * there is no wait across repos to spare the box's cores (he ended that on Nov 26 and again on Dec 8). A line is
+ * named by the repo's git dir (`lineOf`), so two worktrees or checkouts of one repo share it. FIFO in a line; a run
+ * that throws answers its caller and never holds the next one back. One exception to the order: a batch's gate keeps
+ * its turn for the release that follows it (`Kept`), in its own repo's line, so no landing goes in between and the
+ * commit judged is the commit tagged.
  */
+import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 
 export interface GateWait {
   /** 1 = next after the running one */
@@ -57,15 +60,17 @@ interface Entry {
 /** A run that left the line before its turn: its signal aborted while it waited, and it ran nothing. */
 export class LeftQueue extends Error {}
 
-export class GateQueue {
+class Line {
   private running: Entry | null = null
   private runningSince: number | null = null
   private readonly waiting: Entry[] = []
   /** the turn a finished run kept for its follower, and the timer that lets it go */
   private kept: Kept | null = null
   private keptTimer: ReturnType<typeof setTimeout> | null = null
-  private readonly listeners = new Set<(owners: string[]) => void>()
-  private readonly runListeners = new Set<(run: { label: string; key?: string; owner?: string; ms: number }) => void>()
+  constructor(
+    private readonly listeners: ReadonlySet<(owners: string[]) => void>,
+    private readonly runListeners: ReadonlySet<(run: RunEnd) => void>
+  ) {}
 
   /** Labels on the queue: the running one first, then the waiters in order. */
   get labels(): string[] {
@@ -96,8 +101,8 @@ export class GateQueue {
     return [...(this.running ? [{ ...said(this.running), ...(this.runningSince !== null ? { running: Date.now() - this.runningSince } : {}) }] : []), ...this.waiting.slice(0, i).map(said)]
   }
 
-  /** Every run on the queue now, in the order they will go, as `aheadRuns` says each: what a landing that joined now would stand behind. */
-  line(): { label: string; owner?: string; key?: string; running?: number }[] {
+  /** Every run here, the running one first, as `aheadRuns` says each. */
+  runs(): { label: string; owner?: string; key?: string; running?: number }[] {
     const said = (e: Entry): { label: string; owner?: string; key?: string } => ({ label: e.label, ...(e.owner ? { owner: e.owner } : {}), ...(e.key ? { key: e.key } : {}) })
     return [...(this.running ? [{ ...said(this.running), ...(this.runningSince !== null ? { running: Date.now() - this.runningSince } : {}) }] : []), ...this.waiting.map(said)]
   }
@@ -127,17 +132,15 @@ export class GateQueue {
     return i < 0 ? null : { ahead: i + (this.running ? 1 : 0) }
   }
 
-  /** Hears the owners of the runs on the queue each time it moves (a run queued, started or ended). */
-  onChange(listener: (owners: string[]) => void): () => void {
-    this.listeners.add(listener)
-    return () => this.listeners.delete(listener)
+  /** Whether the owner has a run waiting here. */
+  holds(owner: string): boolean {
+    return this.waiting.some((e) => e.owner === owner)
   }
 
-  /** Hears each run as it ends, with how long it ran (not how long it waited): what a check has been taking here
-   *  (eta/host.ts). `key` is the run's own name where it was given one (a batch step's, batch.ts `stepRunKey`). */
-  onRun(listener: (run: { label: string; key?: string; owner?: string; ms: number }) => void): () => void {
-    this.runListeners.add(listener)
-    return () => this.runListeners.delete(listener)
+  /** Whether a run of this key (a run given none, by its label) is running or waiting here. */
+  has(key: string): boolean {
+    const named = (e: Entry): boolean => (e.key ?? e.label) === key
+    return (this.running !== null && named(this.running)) || this.waiting.some(named)
   }
 
   /** Runs `fn` when every earlier run has finished. `onWait` hears the
@@ -289,6 +292,185 @@ export class GateQueue {
     } catch (err) {
       console.warn('[gate-queue] a wait listener threw:', err)
     }
+  }
+}
+
+/** A run as it ended: how long it ran (not how long it waited), and its name where it was given one. */
+export interface RunEnd {
+  label: string
+  key?: string
+  owner?: string
+  ms: number
+}
+
+/**
+ * The host's queue: a line per repo, made when its first run comes (`opts.line`, from `lineOf`; a run that names no
+ * line waits in the host's own). Whoever asks where an owner's or a key's run stands is answered from the line that
+ * holds it: what is ahead of it there, never another repo's runs.
+ */
+export class GateQueue {
+  private readonly lines = new Map<string, Line>()
+  private readonly listeners = new Set<(owners: string[]) => void>()
+  private readonly runListeners = new Set<(run: RunEnd) => void>()
+
+  private lineFor(name: string): Line {
+    let line = this.lines.get(name)
+    if (!line) {
+      line = new Line(this.listeners, this.runListeners)
+      this.lines.set(name, line)
+    }
+    return line
+  }
+
+  /** The line an owner's run waits in (a thread waits for one landing at a time). */
+  private waitingIn(owner: string): Line | undefined {
+    for (const line of this.lines.values()) if (line.holds(owner)) return line
+    return undefined
+  }
+
+  /** Labels on every line: each line's running one first, then its waiters in order. */
+  get labels(): string[] {
+    return [...this.lines.values()].flatMap((line) => line.labels)
+  }
+
+  get busy(): boolean {
+    return [...this.lines.values()].some((line) => line.busy)
+  }
+
+  /** How many runs are ahead of the owner's waiting run in its repo's line (1 = next); null when it waits for none. */
+  aheadOf(owner: string): number | null {
+    return this.waitingIn(owner)?.aheadOf(owner) ?? null
+  }
+
+  /** The runs ahead of the owner's waiting run in its repo's line, in the order they will go (Line `aheadRuns`). */
+  aheadRuns(owner: string): { label: string; owner?: string; key?: string; running?: number }[] | null {
+    return this.waitingIn(owner)?.aheadRuns(owner) ?? null
+  }
+
+  /** Every run in one repo's line now (`lineOf`), in the order they will go, as `aheadRuns` says each: what a
+   *  landing on that repo that joined now would stand behind. Another repo's runs are never in it. */
+  line(name: string): { label: string; owner?: string; key?: string; running?: number }[] {
+    return this.lines.get(name)?.runs() ?? []
+  }
+
+  /** What the owner's waiting run is behind in its repo's line: the run that goes first there. */
+  behind(owner: string): RunKind | null {
+    return this.waitingIn(owner)?.behind(owner) ?? null
+  }
+
+  /** How long the owner's run has been running, in ms; null when none of its runs is running. */
+  runningFor(owner: string): number | null {
+    for (const line of this.lines.values()) {
+      const ms = line.runningFor(owner)
+      if (ms !== null) return ms
+    }
+    return null
+  }
+
+  /** Where a run stands in its repo's line, named by its key (Line `stateOf`); null when it is on no line. */
+  stateOf(key: string): { running: number } | { ahead: number } | null {
+    for (const line of this.lines.values()) if (line.has(key)) return line.stateOf(key)
+    return null
+  }
+
+  /** Hears the owners of the runs on a line each time it moves (a run queued, started or ended). */
+  onChange(listener: (owners: string[]) => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  /** Hears each run as it ends, with how long it ran (not how long it waited): what a check has been taking here
+   *  (eta/host.ts). `key` is the run's own name where it was given one (a batch step's, batch.ts `stepRunKey`). */
+  onRun(listener: (run: RunEnd) => void): () => void {
+    this.runListeners.add(listener)
+    return () => this.runListeners.delete(listener)
+  }
+
+  /** Runs `fn` in its repo's line (`opts.line`) when every earlier run there has finished (Line `run`). */
+  run<T>(
+    label: string,
+    fn: () => Promise<T>,
+    onWait?: (w: GateWait) => void,
+    owner?: string,
+    signal?: AbortSignal,
+    key?: string,
+    opts: { what?: RunKind; keep?: Kept; follow?: Kept; line?: string } = {}
+  ): Promise<T> {
+    const { line, ...rest } = opts
+    return this.lineFor(line ?? '').run(label, fn, onWait, owner, signal, key, rest)
+  }
+}
+
+/**
+ * The line a run in `cwd` waits in: the repo's git dir, its real path, the dir `git rev-parse --git-common-dir`
+ * names, so every worktree and checkout of one repo names the same line, however git reached it. Read from the
+ * files git reads, by git's own rules (`commonDir`), not by running git: a git that timed out once must not put one
+ * repo in two lines, and a lookup costs no process. A folder in no repo names its own line.
+ */
+export async function lineOf(cwd: string): Promise<string> {
+  return lineName(cwd)
+}
+
+/** `lineOf`, answered at once (it reads a few small files): for a reader that cannot wait, the expected times. */
+export function lineName(cwd: string): string {
+  return commonDir(cwd) ?? real(cwd)
+}
+
+/**
+ * git's discovery, as setup.c does it: up from `cwd`, the first `.git` that is a git dir (a folder holding `HEAD`;
+ * an empty `.git` folder is passed over) or a `.git` file (`gitdir: <path>`, the whole rest of the file but its line
+ * end, so a path may end in a space or hold a newline); then that git dir's `commondir`, the repo a linked worktree
+ * shares, whichever way the checkout reached it (a file, a link, a folder).
+ */
+function commonDir(cwd: string): string | null {
+  try {
+    for (let dir = real(cwd); ; dir = dirname(dir)) {
+      const own = gitDirAt(dir)
+      if (own) {
+        const common = join(own, 'commondir')
+        return existsSync(common) ? real(resolve(own, readFileSync(common, 'utf8').replace(/\r?\n$/, ''))) : own
+      }
+      if (dirname(dir) === dir) return null
+    }
+  } catch {
+    return null
+  }
+}
+
+/** The git dir `dir/.git` names, or null when `dir` holds none git would take. */
+function gitDirAt(dir: string): string | null {
+  const dotgit = join(dir, '.git')
+  const st = statSync(dotgit, { throwIfNoEntry: false })
+  // Its real path first: a `.git` that links to a worktree's git dir reads `commondir` from where it lives.
+  if (st?.isDirectory()) return isGitDir(real(dotgit)) ? real(dotgit) : null
+  if (!st?.isFile()) return null
+  const text = readFileSync(dotgit, 'utf8')
+  if (!text.startsWith('gitdir: ')) return null
+  const own = real(resolve(dir, text.slice('gitdir: '.length).replace(/\r?\n$/, '')))
+  return isGitDir(own) ? own : null
+}
+
+/** setup.c `is_git_directory`: `objects` and `refs` in the dir, or in the repo its `commondir` names, and a `HEAD`
+ *  that is a ref ("ref: refs/…", or a link into refs/) or a commit's id. */
+function isGitDir(dir: string): boolean {
+  const named = join(dir, 'commondir')
+  const base = existsSync(named) ? resolve(dir, readFileSync(named, 'utf8').replace(/\r?\n$/, '')) : dir
+  if (!existsSync(join(base, 'objects')) || !existsSync(join(base, 'refs'))) return false
+  const head = join(dir, 'HEAD')
+  const st = lstatSync(head, { throwIfNoEntry: false })
+  if (!st) return false
+  if (st.isSymbolicLink()) return readlinkSync(head).startsWith('refs/')
+  const text = readFileSync(head, 'utf8')
+  return /^ref:\s*refs\//.test(text) || /^[0-9a-f]{40}(?:[0-9a-f]{24})?\s*$/.test(text)
+}
+
+/** The path as the disk has it: `.native` answers with the folder's own spelling on a volume that ignores case (the
+ *  Mac's), where the JavaScript realpath keeps whatever case it was asked in, and `Repo` and `repo` would be two lines. */
+function real(path: string): string {
+  try {
+    return realpathSync.native(path)
+  } catch {
+    return resolve(path)
   }
 }
 

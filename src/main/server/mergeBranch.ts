@@ -508,11 +508,24 @@ export function treesRootOf(dataDir: string): string {
  * never share one.
  */
 export async function treesDirOf(root: string, cwd: string): Promise<string> {
-  const common = (await git(cwd, ['rev-parse', '--git-common-dir'])).trim()
-  const repo = real(resolve(cwd, common, '..'))
+  // Only the line's end comes off: a git dir's name may end in a space.
+  // The disk's own spelling (`.native`): on the Mac's volume, which ignores case, `Repo` and `repo` are one repo.
+  const native = (path: string): string => {
+    try {
+      return realpathSync.native(path)
+    } catch {
+      return real(path)
+    }
+  }
+  const common = native(resolve(cwd, (await git(cwd, ['rev-parse', '--git-common-dir'])).replace(/\r?\n$/, '')))
+  const repo = native(resolve(common, '..'))
   const name = basename(repo).replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 40) || 'repo'
   mkdirSync(root, { recursive: true })
-  return join(real(root), `${name}-${createHash('sha256').update(repo).digest('hex').slice(0, 10)}`)
+  // Keyed by the repo's own `.git` folder (the `.git` of an ordinary repo stays keyed by its repo, as before): two
+  // repos kept as bare git dirs in one folder (/git/a.git, /git/b.git) are two repos, and since each repo has a
+  // line of its own in the gate queue (gateQueue.ts `lineOf`), two landings may run here at once.
+  const key = basename(common) === '.git' ? repo : common
+  return join(real(root), `${name}-${createHash('sha256').update(key).digest('hex').slice(0, 10)}`)
 }
 
 /** Is `dir` a worktree this repo knows (git records real paths)? */

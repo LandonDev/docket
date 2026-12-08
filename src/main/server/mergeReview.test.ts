@@ -7,7 +7,7 @@ import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { DEFAULT_REVIEW_SETTINGS, PROTOTYPE_NO_MERGE, type ReviewSettings } from '@shared/review'
 import { NO_MERGE_PREFIX } from './landsNothing'
 import { MergeRefusal, ShuttingDown, type MergeBundle } from './mergeBranch'
-import { GateQueue } from './gateQueue'
+import { GateQueue, lineOf } from './gateQueue'
 import type { GateRunOptions, GateRunResult } from './gateRun'
 import { MergeReviews, subjectsOf, type Landed, type MergeReviewDeps } from './mergeReview'
 import { settleSuppressed } from './orchestration'
@@ -925,7 +925,7 @@ describe('a landing gives way to a message', () => {
     const { git, calls } = fakeGit()
     const queue = new GateQueue()
     const ahead = gate()
-    void queue.run('gate Batch one', () => ahead.closed)
+    void queue.run('gate Batch one', () => ahead.closed, undefined, undefined, undefined, undefined, { line: await lineOf('/repo') })
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue })
     const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
     const p = reviews.mergeBranch(impl, {})
@@ -1106,7 +1106,7 @@ describe('Stop under a landing', () => {
     const { git, calls } = fakeGit()
     const queue = new GateQueue()
     const ahead = gate()
-    void queue.run('land other', () => ahead.closed)
+    void queue.run('land other', () => ahead.closed, undefined, undefined, undefined, undefined, { line: await lineOf('/repo') })
     const { runs, runGate } = fakeGate()
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue })
     const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
@@ -1285,7 +1285,7 @@ describe('what a freed thread cannot slip past its landing', () => {
     const { git, calls } = fakeGit({ headOf: async () => head })
     const queue = new GateQueue()
     const ahead = gate()
-    void queue.run('land other', () => ahead.closed)
+    void queue.run('land other', () => ahead.closed, undefined, undefined, undefined, undefined, { line: await lineOf('/repo') })
     const { runs, runGate } = fakeGate()
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue })
     const impl = reg.add({ cwd: '/wt', masterId: 'm' })
@@ -1776,7 +1776,7 @@ describe('what is judged is the commit that lands', () => {
     }
     const queue = new GateQueue()
     const ahead = gate()
-    void queue.run('land other', () => ahead.closed)
+    void queue.run('land other', () => ahead.closed, undefined, undefined, undefined, undefined, { line: await lineOf('/repo') })
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue })
     const p = reviews.mergeBranch(reg.add({ cwd: '/wt', masterId: 'm' }), {})
     await ticks()
@@ -2170,7 +2170,7 @@ describe("a landing's report and a restart", () => {
     const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
     const running = gate()
     const queue = new GateQueue()
-    void queue.run('land other', () => running.closed)
+    void queue.run('land other', () => running.closed, undefined, undefined, undefined, undefined, { line: await lineOf('/repo') })
     const p = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue }).mergeBranch(impl, {})
     await tick()
     reg.steer(impl.id, 'answer me')
@@ -2195,7 +2195,7 @@ describe("a landing's report and a restart", () => {
     const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
     const running = gate()
     const queue = new GateQueue()
-    void queue.run('land other', () => running.closed)
+    void queue.run('land other', () => running.closed, undefined, undefined, undefined, undefined, { line: await lineOf('/repo') })
     const p = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue }).mergeBranch(impl, {})
     await tick()
     reg.steer(impl.id, 'answer me')
@@ -2226,7 +2226,7 @@ describe("a landing's report and a restart", () => {
     const { git } = fakeGit()
     const running = gate()
     const queue = new GateQueue()
-    void queue.run('land other', () => running.closed)
+    void queue.run('land other', () => running.closed, undefined, undefined, undefined, undefined, { line: await lineOf('/repo') })
     const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
     const p = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue }).mergeBranch(impl, {})
     await tick()
@@ -2429,7 +2429,7 @@ describe("a branch the batch held, landed at the batch's end", () => {
     // One still waiting its turn in the queue leaves the line and runs nothing.
     const queue = new GateQueue()
     let free = (): void => {}
-    void queue.run('held', () => new Promise<void>((r) => (free = r)))
+    void queue.run('held', () => new Promise<void>((r) => (free = r)), undefined, undefined, undefined, undefined, { line: await lineOf('/repo') })
     const waiting = new AbortController()
     const second = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue }).landHeld(child, hold, { signal: waiting.signal })
     await ticks()

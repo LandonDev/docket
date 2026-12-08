@@ -39,7 +39,7 @@ import { STALE_WATCH_MS } from '@shared/watch'
 import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
 import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, NEEDS_YOU_TOOL_NAME, logTail } from '@shared/gate'
 import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, redProofsNotice } from '@shared/releasePhases'
-import { gateQueue, Kept, LeftQueue, type GateQueue, type GateWait } from './gateQueue'
+import { gateQueue, Kept, LeftQueue, lineOf, type GateQueue, type GateWait } from './gateQueue'
 import { runGateStep, type GateRunResult } from './gateRun'
 import { commandShell, posixShell, shellLine, type ShellSpec } from './loginShell'
 import { adoptTree, killTree, treeSpawnOptions } from './procTree'
@@ -1850,6 +1850,9 @@ export class Batches {
             // checkout under another batch's gate or release (`landHeld` takes its own turn).
             // Until its turn comes the hold can still be withdrawn (his Stop, the thread taken out): read again then.
             const held = h
+            // The line of the repo the merge moves: the project's for a far host's landing (taken from origin into the
+            // project checkout), else the hold's own checkout's (an adopted child may land on another repo).
+            const line = await lineOf(h.host ? project.cwd : held.cwd)
             const turn = <T>(fn: () => Promise<T>): Promise<T> =>
               this.queue.run(
                 `land ${held.branch}`,
@@ -1862,7 +1865,7 @@ export class Batches {
                 undefined,
                 this.closing.signal,
                 undefined,
-                { what: 'land' }
+                { what: 'land', line }
               )
             if (!h.host && this.deps.landHeld && thread) this.merging.add(key)
             result = h.host
@@ -2634,6 +2637,8 @@ export class Batches {
    */
   private async syncOrigin(master: SessionMeta, row: StoredBatch, cwd: string, target: string): Promise<string | null> {
     const land = this.landId(row)
+    // The project's repo's line: the sync moves the target there, as a landing would.
+    const line = await lineOf(cwd)
     const why = await this.queue
       .run(
         `origin ${master.title}`,
@@ -2655,7 +2660,8 @@ export class Batches {
         undefined,
         undefined,
         undefined,
-        `${master.id}/origin`
+        `${master.id}/origin`,
+        { line }
       )
       .catch((err: unknown) => (err instanceof Error ? err.message : String(err)))
     if (why && !this.disposed) {
@@ -2824,6 +2830,9 @@ export class Batches {
     let tip = ''
     // A release names the box's version to release.ts, for its line on the host half.
     const asked = kind === 'release' ? this.boxVersion() : Promise.resolve(undefined)
+    // The project's repo's line: another repo's landings and steps go on beside it.
+    const line = await lineOf(opts.cwd)
+    if (this.disposed) return closed
     const result = await this.queue.run(
       `${spec.name} ${master.title}`,
       async () => {
@@ -2904,7 +2913,7 @@ export class Batches {
       undefined,
       undefined,
       stepRunKey(master.id, id),
-      { what: kind, ...(opts.keep ? { keep: opts.keep } : {}), ...(opts.follow ? { follow: opts.follow } : {}) }
+      { what: kind, line, ...(opts.keep ? { keep: opts.keep } : {}), ...(opts.follow ? { follow: opts.follow } : {}) }
     )
     if (this.disposed) return closed
     if (deferred || moved !== undefined) {
@@ -2957,6 +2966,9 @@ export class Batches {
     this.begin(row, id, 'queued')
     this.save(row)
     let deferred = false
+    // A shell step waits in the project's repo's line, with the batch's gate and release.
+    const line = await lineOf(projectCwd)
+    if (this.disposed) return false
     const result = await this.queue.run(
       `${spec.name} ${master.title}`,
       async () => {
@@ -2984,7 +2996,8 @@ export class Batches {
       },
       undefined,
       undefined,
-      stepRunKey(master.id, id)
+      stepRunKey(master.id, id),
+      { line }
     )
     if (this.disposed) return false
     if (deferred) {

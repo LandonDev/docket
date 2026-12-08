@@ -389,7 +389,8 @@ a clock time he can read off the board. Read this before changing
   put at 0.73 of where it was (the whole time is 0.86 of the truth
   there); a landing in 1,373 answers, 51% had one, its call put at 0.91.
   **The line at the merge queue** (`Etas.lineWait`, `KnownWaits.line`,
-  `GateQueue.line`; a wall-clock wait, judged by the live record). For a
+  `GateQueue.line` of the thread's own repo, `lineName`: another repo's runs are never ahead of it; a
+  wall-clock wait, judged by the live record). For a
   thread that has yet to call to land (a batch thread that lands, or
   one whose list names a landing still to do), the time is later by how
   much longer its landing will wait than landings usually take at that

@@ -325,7 +325,7 @@ import { MastersWatch } from './mastersWatch'
 import type { MasterBriefs } from '@shared/contract-batch'
 import type { EtaBoardResult, ThreadEta } from '@shared/contract-eta'
 import { hostBatchTimeline } from './batchTimeline'
-import { gateQueue } from './gateQueue'
+import { gateQueue, lineName } from './gateQueue'
 import { STATUS_STALE_LINE } from './notesPrompts'
 import { StatusWake } from './statusWake'
 import { BoardWatch } from './boardWatch'
@@ -2424,7 +2424,11 @@ export async function startServer(
     onRemoved: (listener) => registry.onRemoved(listener),
     gateAhead: (sessionId) => gateQueue().aheadOf(sessionId),
     gateAheadRuns: (sessionId) => gateQueue().aheadRuns(sessionId),
-    gateLine: () => gateQueue().line(),
+    // The thread's repo's line: its landing waits behind that repo's runs alone.
+    gateLine: (sessionId) => {
+      const cwd = registry.get(sessionId)?.cwd
+      return cwd ? gateQueue().line(lineName(cwd)) : []
+    },
     load: () => loadavg()[0],
     gateRunning: (sessionId) => gateQueue().runningFor(sessionId),
     stepQueue: (masterId, stepId) => gateQueue().stateOf(stepRunKey(masterId, stepId)),

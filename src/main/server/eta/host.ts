@@ -118,8 +118,9 @@ export interface EtasDeps {
   gateAhead?(sessionId: string): number | null
   /** The runs ahead of a thread's waiting landing, in order, each with its label and the running one with how long it has run (gateQueue.ts `aheadRuns`); absent: each is priced alike. */
   gateAheadRuns?(sessionId: string): QueueRun[] | null
-  /** Every run on the merge queue now, in order (gateQueue.ts `line`): what a landing still to come would stand behind if it joined now. */
-  gateLine?(): QueueRun[]
+  /** Every run on the merge queue's line of the thread's repo now, in order (gateQueue.ts `line`): what its landing
+   *  still to come would stand behind if it joined now. Another repo's runs are never ahead of it. */
+  gateLine?(sessionId: string): QueueRun[]
   /** The host's 1-minute load average; absent or 0: not known, and nothing is stretched by it. */
   load?(): number
   /** How long the thread's own check has been running on the gate queue, in ms; null when it is not the one running. */
@@ -1081,7 +1082,7 @@ export class Etas {
       const before = work.steps.filter((s) => s.index < listed)
       until = facts.steps[listed].status === 'in_progress' || !before.length ? 0 : before[before.length - 1].until
     }
-    const line = this.deps.gateLine?.() ?? []
+    const line = this.deps.gateLine?.(meta.id) ?? []
     const ahead = this.gateAheadMs(line)
     // What still stands ahead when it gets there, and then its own check: a call's whole length, as the usual one is.
     const standing = ahead > until ? ahead - until + this.gateEach(this.gateKindOf({ label: 'land', owner: meta.id })) : 0
