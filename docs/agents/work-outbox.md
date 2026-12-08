@@ -1331,12 +1331,21 @@ nothing is taken as back from what lies at a path. An Undo under way is
 its own mark (`undoing_at`), apart from one finished (`undone_at`, set only
 when the way back has ended): a second press finds it under way, a batch
 does not grow onto it, and the row is told what is still to go as each act
-ends (`ToolCtx.undoProgress`). A stop in the middle is put right at the next
+ends (`ToolCtx.undoProgress`). Each act's way back has one operation id
+(`undo:<uuid>`, the inverse's own op and its writer's journal id), written to
+the row with the keys it covers before the writer is called (`rest.ops`) and
+cleared once the writer answers; a press after a stop reads that journal
+(`work_files_ops`) first, so a way back that went is recorded and never asked
+again, and one whose writer has no answer is found by identity. After the
+last act the row's completion is the one statement. A stop in the middle is put right at the next
 start (`Results.recover`): what went back stays back, the row says "A
 restart cut this Undo short. Press Undo for the rest." (`UNDO_CUT`) and keeps
 its Undo, which runs again nothing that ended. The return from Away shows the
 Result the host answers for its Undo, by the same rule as a thread's Results
-(`partlyUndone`), its Undo kept while the host keeps it. `work.outbox.undo` takes `shown`, how many acts the batch held as
+(`partlyUndone`), its Undo kept while the host keeps it: the title is the
+Result's own words, the row's line says "Partly undone: <reason>" whole on
+hover, and the row follows the live Result (`useLiveResult`), read again from
+the host when a press is refused for a count that grew (`refreshResult`). `work.outbox.undo` takes `shown`, how many acts the batch held as
 his window drew it: a batch is undone only as it was seen, so one that grew
 since is refused (`BATCH_GREW`), and so is a press that names no count
 (`BATCH_UNSEEN`; the phone sends its count too, `WorkHost.undo`). The batch's words count

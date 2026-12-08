@@ -1711,9 +1711,11 @@ anything else. Then:
   key, name and version, and its identity on its disk with the folder it
   left's, `id` and `from`, which the writer reads as it renames or moves:
   `FileDone.ids`; `dev:ino` on this host's disks, verbs.ts `idOf`; in the
-  Windows VM the creation time the guest's helper reads in the same listing
-  call, `created`, which a rename or a move keeps and a folder made in its
-  place does not, vmVerbs.ts `guestIdOf`) and moves or renames
+  Windows VM the volume's serial and file id the guest's helper reads on a
+  handle (`fileId`, FILE_ID_INFO; vmVerbs.ts `guestIdOf`), which a rename or
+  a move keeps and nothing else carries over; a creation time is no identity,
+  since NTFS gives a thing made again at a name the old one's (proven in the
+  rig), so a receipt holding one (`vm:`) is left as it is) and moves or renames
   it back through this same door, the way back bound to that thing and that
   folder by identity (the origin's `things[].id` and `intoId`, checked at
   each thing's own write, under its lock, by `boundThing` and `boundInto`,
@@ -1840,10 +1842,20 @@ contract-work-files.ts; pillar `files`). Verbs `make`, `rename`, `move`,
   `provedOrBack`): a thing moved or renamed that was not that version, put at
   its name in the moment between the stat and the change, is moved back where
   it was and refused, so the press never moves another file. His Undo's way
-  back is proved by identity instead: the guest does not compare identities
-  itself, so the host reads the thing's and the destination folder's
-  (`created`) just before each guest move and again after it, and one that
-  differs, or that the helper cannot say, is refused; one already moved
+  back is checked by identity where it is written: the helper (`files.proven`
+  among its verbs) takes `expectId` and `intoId`, opens the thing, checks it
+  on that handle and the folder on the handle it holds with no delete sharing,
+  and renames through the checked handle (TcOffice.cs `MoveProven`; a folder
+  it can hold only shared refuses for now); a mismatch refuses that thing
+  with nothing written, and it answers `fromId`, the folder the thing left as
+  its held handle says, for the receipt. A way back goes to no helper without
+  `files.proven` (`UNCHECKABLE`, his Undo kept), and to another host as origin
+  `from: 'proven'`, which a writer from before the per-file checks refuses
+  (his Undo kept, never a card). A read the writer needs that does not answer
+  is `GUEST_UNREAD`, a refusal for now; only the helper's own not-found proves
+  a thing gone. The host also reads the identities just before each guest
+  move and again after it, and one that differs, or that the helper cannot
+  say, is refused; one already moved
   stays where it landed, said, never moved back by path (`boundGuest`,
   `boundGuestInto`, `provedOrBack`). The folder a thing left is read just
   before its own move, under its lock, so a folder sync puts at that path
