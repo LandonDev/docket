@@ -67,6 +67,11 @@ describe('probeCover', () => {
     expect(coverWord(cover)).toMatch(/^not judged: covered, \d+% by pid 777$/)
     // the Dock's full-screen window on a higher layer is no cover
     expect(coverWord(probeCover([{ ...w(7, 742, 20, 0, 0, 3200, 1800), owner: 'Dock' }, probe, person], 92853))).toBeNull()
+    // nor is NotificationCenter's desktop widget layer, the whole display (the after-release proofs of 1.0.437 to 446)
+    expect(coverWord(probeCover([{ ...w(10, 945, 0, 0, 0, 3200, 1800), owner: 'NotificationCenter' }, probe, person], 92853))).toBeNull()
+    // but its banner over the probe, and its open panel, are
+    expect(coverWord(probeCover([{ ...w(11, 945, 23, 100, 1450, 350, 100), owner: 'NotificationCenter' }, probe, person], 92853))).toMatch(/^not judged: covered, \d+% by pid 945$/)
+    expect(coverWord(probeCover([{ ...w(12, 945, 23, 0, 0, 400, 1800), owner: 'NotificationCenter' }, probe, person], 92853))).toMatch(/^not judged: covered, \d+% by pid 945$/)
     // another app's window on a higher layer is: a modal panel, a utility or status window, an overlay
     for (const layer of [8, 19, 20, 25]) {
       expect(coverWord(probeCover([{ ...w(8, 555, layer, 100, 1450, 200, 200), owner: 'Zoom' }, probe, person], 92853))).toMatch(/^not judged: covered, \d+% by pid 555$/)

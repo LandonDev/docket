@@ -72,9 +72,14 @@ for an older release shows “No release notes for this version”.
     them out, each "not run, ask with --computer". When the computer code
     itself changed since the release the feed served before this publish (native/tc-computer,
     src/main/server/computer, src/shared/computer: `COMPUTER_CODE`), the
-    proofs say so in one line, `proof – computer-proofs due and not run: …;
-    ask with --computer` (`computerDueLine`), and still run nothing; a
-    master or he asks for them. Asked for, they need the screen: the gate checks once on macOS and
+    proofs mark them due (`computer-due.json` beside rows-green.json) and
+    say so in one line, `proof – computer-proofs due: …`. The installed app
+    on the Mac runs them the next time Away is on for Code, he has been idle
+    five minutes and the screen is unlocked, and his first touch stops the
+    run (src/main/server/nightProofs.ts). A red night run tells him in one
+    notification; red on its release, or due over three days, is a red
+    `proof ✗ computer-proofs …` row at the next publish (docs/release-gate.md
+    "The computer proofs at night"). Asked for, they need the screen: the gate checks once on macOS and
     skips them if locked, asleep or unreadable; computer-swift still runs.
     Direct `--gate` runs also skip with exit 0 before work; run the skipped
     proofs by hand when unlocked (scripts/lib/macScreen.ts).

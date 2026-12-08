@@ -66,7 +66,7 @@ export function windowCoverage(
   if (at < 0) return null
   const fraction = coveredFraction(
     windows[at],
-    windows.slice(0, at).filter((w) => w.layer === 0 && w.alpha >= 0.99)
+    windows.slice(0, at).filter((w) => w.layer === 0 && w.alpha >= 0.99 && !noCover(w))
   )
   return { window: windows[at].id, covered: fraction >= 0.999, fraction }
 }
@@ -83,10 +83,23 @@ export interface ProbeCover {
 /** The Dock's process name, as CG gives it as a window's owner. */
 const DOCK = 'Dock'
 
+/** NotificationCenter's desktop widget layer: one see-through window the size of a whole display (3200×1800 at 0,0
+ *  on his Mac, 2026-12-03) that CG lists ahead of the probe as opaque. Its banners and its open panel are far
+ *  smaller (about 350×100 and 400 wide), so a window of NotificationCenter at least this big is the widget layer. */
+const WIDGET_LAYER = { owner: 'NotificationCenter', minW: 1000, minH: 600 }
+
+/** A window CG lists ahead that hides nothing of the probe: the Dock's, or NotificationCenter's widget layer. */
+export function noCover(w: CoverWindow): boolean {
+  if (w.owner === DOCK) return true
+  return w.owner === WIDGET_LAYER.owner && w.w >= WIDGET_LAYER.minW && w.h >= WIDGET_LAYER.minH
+}
+
 /**
  * TC Probe's window at its own layer (it floats, layer 3) and what covers it: opaque windows of other apps ahead
  * of it in the list, on any layer, but the Dock's own (it keeps full-screen windows on a higher layer, and they are
- * no cover: a publish-shaped run read TC Probe 100% covered by the Dock, 2026-11-11). Another app's panel, utility,
+ * no cover: a publish-shaped run read TC Probe 100% covered by the Dock, 2026-11-11) and NotificationCenter's
+ * desktop widget layer (the after-release proofs of 1.0.437 to 446 read it as 100% cover; `noCover`). Its banner
+ * over the probe still covers it, as does another app's panel, utility,
  * status or overlay window over the probe still covers it, and a window whose owner CG does not name counts. Null
  * when it is not on screen at all, as on another Space or behind a full-screen app. A proof whose check reads
  * pixels the probe draws fails it as not judged while this is not clear (`coverWord`), rather than judging the screen.
@@ -94,8 +107,8 @@ const DOCK = 'Dock'
 export function probeCover(windows: readonly CoverWindow[], pid: number, window?: number): ProbeCover | null {
   const at = windows.findIndex((w) => w.pid === pid && (window === undefined ? w.layer === 0 || w.layer === 3 : w.id === window))
   if (at < 0) return null
-  // every opaque window ahead, on any layer, but the Dock's full-screen ones
-  const ahead = windows.slice(0, at).filter((w) => w.pid !== pid && w.owner !== DOCK && w.alpha >= 0.99 && coveredFraction(windows[at], [w]) > 0)
+  // every opaque window ahead, on any layer, but the Dock's full-screen ones and the widget layer
+  const ahead = windows.slice(0, at).filter((w) => w.pid !== pid && !noCover(w) && w.alpha >= 0.99 && coveredFraction(windows[at], [w]) > 0)
   return { window: windows[at].id, layer: windows[at].layer, fraction: coveredFraction(windows[at], ahead), by: [...new Set(ahead.map((w) => w.pid))] }
 }
 

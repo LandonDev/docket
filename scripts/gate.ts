@@ -21,8 +21,10 @@
  * bench's model threads). A step marked `screen` (the computer proofs: TC
  * Probe, a scratch Chrome, the bench's desktop apps) drives windows on the
  * person's screen, so it runs only when asked for: `--computer`, or an `--only`
- * that names it (askedSkips); a publish's proofs say in one line when the
- * computer code changed and they were due (computerDueLine). A step marked `whenAsked` (vitest) runs only under
+ * that names it (askedSkips). When the computer code changed since the last
+ * release, a publish's proofs mark them due (computer-due.json, beside
+ * rows-green.json) and say so in one line (publishDue); the Mac runs them at
+ * night (src/main/server/nightProofs.ts), and that run settles the record. A step marked `whenAsked` (vitest) runs only under
  * `--full` or an `--only` that names it: the whole suite is the building
  * thread's job before it lands, not every landing's; the `guards` row runs
  * the tests that hold a repo rule (GUARD_TESTS) in its own lane instead.
@@ -51,6 +53,7 @@ import { join, resolve } from 'node:path'
 
 import { readMacScreen, readyMacScreen, SCREEN_SKIP_NOTE, type MacScreen } from './lib/macScreen'
 import { flakesInLog } from './lib/legRerun'
+import { COMPUTER_DUE_FILE, dueLine, markDue, parseDue, SCREEN_ROWS, settleDue, type ComputerDue, type RowVerdict } from '../src/shared/computerProofsDue'
 
 export type Tier = 'commit' | 'publish'
 
@@ -941,15 +944,50 @@ export function askedSkips(steps: readonly Step[], opts: { computer?: boolean; o
 /** The computer-use code itself: a change here since the last publish makes the computer proofs due. */
 export const COMPUTER_CODE = ['native/tc-computer/**', 'src/main/server/computer/**', 'src/shared/computer/**'] as const
 
-/** The publish's one line when the computer code changed since `release` and its proofs were left for asking; null
- *  when nothing of it changed, or a ref git cannot read. With no `release` (the feed could not be read before the
- *  release was promoted), the line says the baseline is unknown. The proofs are a master's or his to ask for: never run here. */
-export function computerDueLine(release: string, changed: readonly string[] | null): string | null {
-  if (!release) return 'proof – computer-proofs not run, and the published baseline is unknown (the feed could not be read before the release), so a change to the computer code is not known; ask with --computer'
+/** The changed computer code as the due line names it: one path, or "<path> and 3 more"; null when none of it changed,
+ *  or for a ref git cannot read. */
+export function computerChange(changed: readonly string[] | null): string | null {
   const hits = (changed ?? []).filter((path) => COMPUTER_CODE.some((p) => matchPath(p, path)))
   if (!hits.length) return null
-  const what = hits.length === 1 ? hits[0] : `${hits[0]} and ${hits.length - 1} more`
-  return `proof – computer-proofs due and not run: ${what} changed since ${release || 'the last release'}; ask with --computer`
+  return hits.length === 1 ? hits[0] : `${hits[0]} and ${hits.length - 1} more`
+}
+
+/** The publish's line when the feed could not be read before the release was promoted: a change to the computer code is not known. */
+export const DUE_UNKNOWN_LINE = 'proof – computer-proofs not run, and the published baseline is unknown (the feed could not be read before the release), so a change to the computer code is not known; ask with --computer'
+
+/** The computer proofs left for the night (src/shared/computerProofsDue.ts), beside rows-green.json. */
+export function readDue(dir: string): ComputerDue | null {
+  try {
+    return parseDue(readFileSync(join(dir, COMPUTER_DUE_FILE), 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+export function writeDue(dir: string, due: ComputerDue | null): ComputerDue | null {
+  const file = join(dir, COMPUTER_DUE_FILE)
+  if (!due) rmSync(file, { force: true })
+  else {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(file, JSON.stringify(due, null, 2) + '\n')
+  }
+  return due
+}
+
+/**
+ * How each screen row came out of a run that asked for them, for settleDue: a row untouched since its last pass
+ * counts as passed; a red or stopped one as red, with its log; a skip for the screen, or a lane stopped, as left.
+ */
+export function screenVerdicts(results: readonly StepResult[], pathSkipped: ReadonlySet<string>, logDir: string): RowVerdict[] {
+  return results
+    .filter((r) => (SCREEN_ROWS as readonly string[]).includes(r.name))
+    .map((r) =>
+      r.outcome === 'passed' || pathSkipped.has(r.name)
+        ? { name: r.name, verdict: 'passed' }
+        : r.outcome === 'failed' || r.outcome === 'stopped'
+          ? { name: r.name, verdict: 'red', log: join(logDir, `${r.name}.log`) }
+          : { name: r.name, verdict: 'left' }
+    )
 }
 
 /** The `whenAsked` steps a run leaves out: all of them, unless `--full` or an `--only` names one. */
@@ -1409,6 +1447,23 @@ export function proofsPhaseLine(report: Report): string {
   return ran ? `phase ${report.ok ? '✓' : '✗'} proofs ${fmtPhase(report.ms)}` : 'phase – proofs skipped'
 }
 
+/**
+ * The publish's due line: a change to the computer code since `release` marks the screen rows due on this release
+ * (computer-due.json, for the Mac's night run); one already due, from an older release, still says so. Null when
+ * nothing is due.
+ */
+function publishDue(dir: string, repo: string, head: string | undefined, release: string): string | null {
+  if (!release) return DUE_UNKNOWN_LINE
+  const what = computerChange(changedSinceOrNull(repo)(release))
+  let version = ''
+  try {
+    version = (JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) as { version?: string }).version ?? ''
+  } catch { /* no version: the record stays as it was */ }
+  const now = Date.now()
+  const due = what && head && version ? writeDue(dir, markDue(readDue(dir), { version, head, release, what, at: now })) : readDue(dir)
+  return due ? dueLine(due, now) : null
+}
+
 export async function gate(opts: GateOptions): Promise<Report> {
   const tiers = new Set(opts.tiers)
   const pulled = new Set<Tier>()
@@ -1499,10 +1554,14 @@ export async function gate(opts: GateOptions): Promise<Report> {
     JSON.stringify({ at: new Date().toISOString(), tiers: [...tiers], ok: report.ok, ms: report.ms, steps: report.results.map(({ tail: _t, ...r }) => r) }, null, 2) + '\n'
   )
   if (head) storeRowsGreen(dir, head, report.results, steps)
+  // A run that asked for the screen rows (the Mac's night run, or a master's --computer) settles what was due.
+  const asked = steps.some((s) => s.screen) && askedSkips(steps, opts).size === 0
+  const before = readDue(dir)
+  if (asked && before) writeDue(dir, settleDue(before, screenVerdicts(report.results, new Set(pathSkipped.keys()), join(dir, 'logs')), Date.now()))
   if (after) {
     // Due only where a screen row was left for asking: `--computer`, or an `--only` naming them all, ran them.
     const left = [...askedSkips(steps, opts).keys()].some((name) => report.results.find((r) => r.name === name)?.note === ASK_COMPUTER)
-    const due = left ? computerDueLine(opts.afterRelease!, opts.afterRelease ? changedSinceOrNull(opts.repo)(opts.afterRelease) : null) : null
+    const due = left ? publishDue(dir, opts.repo, head, opts.afterRelease!) : null
     for (const line of proofLines(report, join(dir, 'logs'), opts.afterRelease!, new Set(pathSkipped.keys()), due)) console.log(line)
     console.log(proofsPhaseLine(report))
   }

@@ -379,8 +379,10 @@ The service uses physical pixels for window geometry and input at every Windows 
   runs on the Mac at a time (scripts/lib/proofOrder.ts: a proof waits for
   an older one, judged by its `bun run` wrapper). The publish gate's rows,
   run only when asked for (`bun run gate --tier publish --computer`, or
-  `--only <row>`; a publish's proofs leave them out and say in one line
-  when the computer code changed and they were due: releases.md),
+  `--only <row>`). A publish leaves them out; when the computer code
+  changed, the Mac runs them at night, while Away is on for Code and the
+  screen is unlocked, and his touch stops them (release-gate.md "The
+  computer proofs at night"),
   unattended on TC Probe (scripts/mac/computer-probe-app.swift: its window
   is never key and takes no keystrokes): `computer-swift`, `bun run
   script:e2e-tc-computer -- --gate`, `bun run script:e2e-computer-bridge
@@ -395,10 +397,12 @@ The service uses physical pixels for window geometry and input at every Windows 
   (docs/computer-protocol.md "The unattended proof modes"). The tc-computer
   and bridge rows start through scripts/proof-bun.ts, which picks a Bun with
   `node:sqlite` whatever `bun` an ancestor node_modules/.bin offers;
-  `TC_PROOF_LEGS=<leg>` runs some of e2e-tc-computer's legs by hand. Where
-  they stand on 2026-11-11, with the person at the Mac: the base steps and
-  the window, fallbacks, fewer and web legs passed whole, and the bridge row
-  60/60 (§18). The web leg's browser draws and builds its page while covered
+  `TC_PROOF_LEGS=<leg>` runs some of e2e-tc-computer's legs by hand. Last
+  green of all four: 2026-11-23; the bridge and preview again on 1.0.457
+  (2026-12-07). The cover check (scripts/lib/windowCover.ts `noCover`)
+  ignores the Dock and NotificationCenter's desktop widget layer, a window
+  the size of the display that failed the bridge and preview as "covered,
+  100%" for 1.0.437 to 446; its banners still cover. The web leg's browser draws and builds its page while covered
   (§25.11); a person's own covered Chrome may read as no page (§25.10 M2). Each proof's
   startup sweep (scripts/lib/computerProofProcesses.ts) ends leftover TC Probe
   copies and proof-owned services after taking its turn. Services carry

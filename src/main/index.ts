@@ -259,6 +259,9 @@ void bootDesktop<RunningServer>({
       presence,
       revealWindow,
       personIdle: personIdle ?? undefined,
+      tell: (words) => {
+        if (Notification.isSupported()) new Notification({ title: APP_NAME, body: words }).show()
+      },
       // The display stays awake while threads work (server/keepAwake.ts): a Mac or a Windows PC with a desktop.
       keepAwake:
         (process.platform === 'darwin' || process.platform === 'win32') && !headless

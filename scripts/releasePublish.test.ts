@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseProofLine, redProofsNotice } from '../src/shared/releasePhases'
-import { askedSkips, ASK_COMPUTER, computerDueLine, type Step } from './gate'
+import { askedSkips, ASK_COMPUTER, computerChange, DUE_UNKNOWN_LINE, type Step } from './gate'
 
 // release-publish.sh's order, read from the script: what stands between a
 // commit and the feed, and what runs only after it.
@@ -125,7 +125,8 @@ describe("the publish's proofs: the release they are measured from (R17-S3)", ()
       const base = (feed: string): string => execFileSync('sh', ['-c', `. "${resolve(__dirname, 'lib/release-baseline.sh')}"; proofs_base 1.0.477 "${feed}"`], { cwd: repo, encoding: 'utf8' }).trim()
       expect(base('1.0.475')).toBe('v1.0.475')
       const changed = git('diff', '--name-only', 'v1.0.475', 'HEAD').split('\n')
-      expect(computerDueLine(base('1.0.475'), changed)).toBe('proof – computer-proofs due and not run: native/tc-computer/Sources/A.swift changed since v1.0.475; ask with --computer')
+      expect(base('1.0.475')).toBe('v1.0.475')
+      expect(computerChange(changed)).toBe('native/tc-computer/Sources/A.swift')
       // The screen rows stay off by default: only asked for.
       const screen: Step = { name: 'e2e-tc-computer', tier: 'publish', lane: 'computer', mac: true, screen: true, cmd: 'true', args: [], why: '' }
       expect(askedSkips([screen], {})).toEqual(new Map([['e2e-tc-computer', ASK_COMPUTER]]))
@@ -163,7 +164,7 @@ describe("the publish's proofs when the feed cannot be read before the promotion
       rmSync(repo, { recursive: true, force: true })
     }
     // gate.ts with no baseline: every row runs (no path skips), and the left screen rows' line says it is unknown.
-    expect(computerDueLine('', null)).toBe('proof – computer-proofs not run, and the published baseline is unknown (the feed could not be read before the release), so a change to the computer code is not known; ask with --computer')
+    expect(DUE_UNKNOWN_LINE).toBe('proof – computer-proofs not run, and the published baseline is unknown (the feed could not be read before the release), so a change to the computer code is not known; ask with --computer')
     const screen: Step = { name: 'e2e-tc-computer', tier: 'publish', lane: 'computer', mac: true, screen: true, cmd: 'true', args: [], why: '' }
     expect(askedSkips([screen], {})).toEqual(new Map([['e2e-tc-computer', ASK_COMPUTER]]))
   })

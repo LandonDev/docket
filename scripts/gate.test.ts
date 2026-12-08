@@ -3,7 +3,8 @@ import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { endGroups, STEPS, TIER_PATHS, LANE_AFTER, formatReport, gateDir, matchPath, parseArgs, readStoredHash, runSteps, selectSteps, shouldSkipTypecheck, storeHash, tiersForPaths, typecheckHash, type Step, macOnlySkips, judgeReport, spawnStep, stepArgs, atPublishSkips, fmtCap, SOAK_CAP_MS, BUILD_WAIT_MS, proofCap, STORE_MEASURED_MS, STORE_CAP_MS, COMPUTER_MEASURED_MS, COMPUTER_CAP_MS, buildBarrier, gate, screenOnlySkips, EVERY_ROW_PATHS, rowTouched, rowBase, rowSkips, readRowsGreen, storeRowsGreen, proofLines, proofsPhaseLine, fmtPhase, SECOND_TRY_PASSED, SECOND_TRY_FAILED, whenAskedSkips, askedSkips, ASK_COMPUTER, computerDueLine, GUARD_TESTS, rerunVerdict, type Report } from './gate'
+import { endGroups, STEPS, TIER_PATHS, LANE_AFTER, formatReport, gateDir, matchPath, parseArgs, readStoredHash, runSteps, selectSteps, shouldSkipTypecheck, storeHash, tiersForPaths, typecheckHash, type Step, macOnlySkips, judgeReport, spawnStep, stepArgs, atPublishSkips, fmtCap, SOAK_CAP_MS, BUILD_WAIT_MS, proofCap, STORE_MEASURED_MS, STORE_CAP_MS, COMPUTER_MEASURED_MS, COMPUTER_CAP_MS, buildBarrier, gate, screenOnlySkips, EVERY_ROW_PATHS, rowTouched, rowBase, rowSkips, readRowsGreen, storeRowsGreen, proofLines, proofsPhaseLine, fmtPhase, SECOND_TRY_PASSED, SECOND_TRY_FAILED, whenAskedSkips, askedSkips, ASK_COMPUTER, computerChange, readDue, GUARD_TESTS, rerunVerdict, type Report } from './gate'
+import { SCREEN_ROWS } from '../src/shared/computerProofsDue'
 import { BENCH_TIMING } from './lib/computerBench'
 import { parseProofLine } from '../src/shared/releasePhases'
 
@@ -195,28 +196,62 @@ describe('the rows that drive his screen run only when asked', () => {
     }
   })
 
-  it("a publish's proofs say in one line when the computer code changed and they were due; quiet otherwise", () => {
-    expect(computerDueLine('v1.0.469', ['src/main/server/computer/run.ts', 'native/tc-computer/Sources/A.swift', 'README.md'])).toBe(
-      'proof – computer-proofs due and not run: src/main/server/computer/run.ts and 1 more changed since v1.0.469; ask with --computer'
-    )
-    expect(computerDueLine('v1.0.469', ['src/shared/computer/wire.ts'])).toBe('proof – computer-proofs due and not run: src/shared/computer/wire.ts changed since v1.0.469; ask with --computer')
+  it('names the changed computer code for the due line; nothing outside it makes them due', () => {
+    expect(computerChange(['src/main/server/computer/run.ts', 'native/tc-computer/Sources/A.swift', 'README.md'])).toBe('src/main/server/computer/run.ts and 1 more')
+    expect(computerChange(['src/shared/computer/wire.ts'])).toBe('src/shared/computer/wire.ts')
     // scripts/gate.ts and the bridge's remote code pulled the rows in for 477: not the computer code, so nothing is due.
-    expect(computerDueLine('v1.0.469', ['scripts/gate.ts', 'src/main/server/remote/macBridge.ts'])).toBeNull()
-    expect(computerDueLine('v1.0.469', null)).toBeNull()
-    const report: Report = {
-      ok: true,
-      ms: 1,
-      results: [
-        { name: 'e2e-tc-computer', outcome: 'skipped', ms: 0, note: ASK_COMPUTER },
-        { name: 'hub', outcome: 'skipped', ms: 0, note: 'no change to its paths since v1.0.469' }
-      ]
+    expect(computerChange(['scripts/gate.ts', 'src/main/server/remote/macBridge.ts'])).toBeNull()
+    expect(computerChange(null)).toBeNull()
+    expect(STEPS.filter((s) => s.screen).map((s) => s.name)).toEqual([...SCREEN_ROWS])
+  })
+
+  it("a publish marks them due for the night in one line, and the night's run settles it: red stays red, green clears it", async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'tc-gate-due-'))
+    const output = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
+    const git = (...args: string[]): void => void execFileSync('git', args, { cwd: repo, env })
+    const said = (): string[] => output.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('proof '))
+    const rows = (exit: (name: string) => number): Step[] =>
+      SCREEN_ROWS.map((name) => ({ name, tier: 'publish', lane: 'computer', screen: true, cmd: process.execPath, args: ['-e', `process.exit(${exit(name)})`], why: '', paths: ['native/tc-computer/**'] }))
+    const run = (opts: { computer?: boolean; exit?: (name: string) => number }) =>
+      gate({ repo, tiers: new Set(['publish']), full: false, verbose: false, steps: rows(opts.exit ?? (() => 0)), platform: 'linux', afterRelease: 'v1.0.475', computer: opts.computer })
+    try {
+      git('init', '-q', '-b', 'master')
+      writeFileSync(join(repo, 'package.json'), '{"version":"1.0.476"}')
+      git('add', '-A')
+      git('commit', '-q', '-m', 'a')
+      git('tag', 'v1.0.475')
+      mkdirSync(join(repo, 'native/tc-computer'), { recursive: true })
+      writeFileSync(join(repo, 'native/tc-computer/A.swift'), '')
+      git('add', '-A')
+      git('commit', '-q', '-m', 'b')
+      const dir = gateDir(repo)
+
+      // The publish leaves them for asking, marks them due and says when they run: a skip, not red.
+      await run({})
+      expect(said()).toEqual(['proof – computer-proofs due: native/tc-computer/A.swift changed since v1.0.475; they run when Away is on for Code and the Mac is idle and unlocked'])
+      expect(parseProofLine(said()[0])).toMatchObject({ row: 'computer-proofs', outcome: 'skipped' })
+      expect(readDue(dir)).toMatchObject({ version: '1.0.476', release: 'v1.0.475', what: 'native/tc-computer/A.swift' })
+
+      // The night's run asks for them; one red marks the record red for 1.0.476.
+      output.mockClear()
+      await run({ computer: true, exit: (name) => (name === 'e2e-computer-bridge' ? 3 : 0) })
+      expect(readDue(dir)?.red).toMatchObject({ for: '1.0.476', rows: ['e2e-computer-bridge'] })
+      // The next publish says it red, with the row's log: the publish's reader takes it as a red row.
+      output.mockClear()
+      await run({})
+      const red = said()[0]
+      expect(red).toBe(`proof ✗ computer-proofs red on v1.0.476: e2e-computer-bridge, log ${join(dir, 'logs', 'e2e-computer-bridge.log')}`)
+      expect(parseProofLine(red)).toMatchObject({ row: 'computer-proofs', outcome: 'failed', log: join(dir, 'logs', 'e2e-computer-bridge.log') })
+
+      // Every row green clears it, and the rows passed at HEAD.
+      await run({ computer: true })
+      expect(readDue(dir)).toBeNull()
+      expect(Object.keys(readRowsGreen(dir)).sort()).toEqual([...SCREEN_ROWS].sort())
+    } finally {
+      output.mockRestore()
+      rmSync(repo, { recursive: true, force: true })
     }
-    const due = computerDueLine('v1.0.469', ['native/tc-computer/Package.swift'])
-    // A row left for asking needs no line of its own: with nothing else run, the due line is the one line.
-    expect(proofLines(report, '/g/logs', 'v1.0.469', new Set(['hub']), due)).toEqual([due])
-    expect(proofLines(report, '/g/logs', 'v1.0.469', new Set(['hub']))).toEqual(["proof – no row's paths changed since v1.0.469"])
-    // The due line is not a row's: the publish's reader takes it as no red row.
-    expect(parseProofLine(due!)).toMatchObject({ outcome: 'skipped' })
   })
 })
 

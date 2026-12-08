@@ -17,9 +17,9 @@ file. A sibling change that needs a new check (the bundle-size check after
 The four screen rows (e2e-tc-computer, e2e-computer-bridge,
 e2e-computer-preview, computer-bench) run only when asked for, with
 `--computer` or an `--only` that names one: they open TC Probe, a scratch
-Chrome and the bench's apps on his screen, and a publish's proofs say in one
-line when the computer code changed and they were due (gate.ts `askedSkips`,
-`computerDueLine`).
+Chrome and the bench's apps on his screen. When the computer code changed,
+a publish marks them due and the Mac runs them that night ("The computer
+proofs at night" below; gate.ts `askedSkips`, `publishDue`).
 
 The `computer` lane starts only once the `build` lane has finished
 (`LANE_AFTER` in scripts/gate.ts), so the four renderer soaks and the
@@ -784,6 +784,50 @@ script prints `phase ✓ total …` there, and only then runs
 - **`--gated`** (or `TEMP_CODE_GATED=1`) brings back the old way: the whole
   tier beside the build, a red row stopping the upload and deleting the
   draft. `GATE_SKIP=1` still runs no gate and no proofs.
+
+## The computer proofs at night
+
+A publish never runs the four screen rows: they would open TC Probe and the
+bench's apps on his screen while he works. Instead:
+
+- **Due.** When the computer code (`COMPUTER_CODE`: native/tc-computer,
+  src/main/server/computer, src/shared/computer) changed since the release
+  the feed served before this one, the publish's proofs write
+  `<git-dir>/temp-code-gate/computer-due.json` beside rows-green.json: the
+  release, its commit, the release it counted from and when they first fell
+  due (src/shared/computerProofsDue.ts). A newer due release updates the
+  release and commit and keeps the rest. The proofs print
+  `proof – computer-proofs due: <file> changed since v1.0.M; they run when
+  Away is on for Code and the Mac is idle and unlocked`, a skip.
+- **Run.** The installed app on the Mac (src/main/server/nightProofs.ts,
+  prod data only) looks once a minute. It runs them when something is due
+  and not already red on that release, Away is on for Code, the screen is
+  unlocked and awake, he has been idle five minutes, no publish is running,
+  and the Publish checkout is clean at the due commit. It runs
+  `bun run gate --tier publish --computer --only <the four rows>
+  --after-release=<that release>` in that checkout as its own child, so the
+  proofs hold Docket's Accessibility and Screen Recording grants. Running
+  from the Away switch needs no new timer or setting: Away is already his
+  word that he has left, and the idle and lock reads are the ones the gate
+  takes.
+- **His touch.** Before the gate starts, a listen-only watch of his keys,
+  clicks, pointer and wheel starts (`TOUCH_SOURCE`, compiled once into the
+  gate's logs dir). It skips every event the computer service posts, which
+  carry `TC_EVENT_MARK`. His first touch, or the watch ending, stops the
+  gate at once; the gate ends each proof with SIGTERM and each closes its
+  windows. A stopped run settles nothing, and the rows stay due.
+- **Settled.** A run that asked for the four rows settles the record: all
+  four green, or untouched since their last pass, clears it and
+  rows-green.json takes their pass; a red row marks it red for that
+  release, and the Mac tells him in one system notification, `The computer
+  proofs for v1.0.N went red: <rows>. Log: <path>`. A red release does not
+  run again; the next due release does.
+- **Red at the next publish.** A record red on its release prints
+  `proof ✗ computer-proofs red on v1.0.N: <rows>, log <path>`, and one due
+  more than three days (`DUE_STALE_MS`) prints `proof ✗ computer-proofs due
+  N days and not run: …`. Both are red rows to `redProofsNotice`, so the
+  publish's notice and a batch master hear them. Until 2026-12-08 the due
+  line was always `–` and never turned a notice red.
 
 The app that ran the script fetches the update at the total line and offers
 "Restart to update"; restarting ends a proof run the app's own job started

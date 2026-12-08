@@ -68,7 +68,9 @@ import type { DevicesPush } from '@shared/contract-devices'
 import type { Letter } from '@shared/devices/envelope'
 import { GivenComputer, givenComputerHooks, givenSetupHooks } from './devices/given'
 import { HarnessSync, handleHarness, harnessSyncDefault } from './remote/harnessSync'
-import { DeployTrigger, Publisher, handleHost, type HostJobs } from './hostJobs'
+import { DeployTrigger, Publisher, handleHost, scriptsEnv, type HostJobs } from './hostJobs'
+import { NightProofs, startNightGate, startTouchWatch } from './nightProofs'
+import { loginShell } from './loginShell'
 import { MemorySync, handleMemory } from './remote/memorySync'
 import { ProjectLinker } from './remote/projectLinks'
 import { ProjectSettingsSync } from './remote/projectSettingsSync'
@@ -609,6 +611,8 @@ export async function startServer(
     computerResolveApp?: (query: string) => AppRef | null
     /** The person's idle time without computer use's own session input (src/main/personIdle.ts); absent (headless) leaves the session tier refused. */
     personIdle?: PersonIdleSource
+    /** One plain line for him as a system notification (the night's red computer proofs, nightProofs.ts). */
+    tell?: (words: string) => void
     /** The display-sleep assertion and the power source (keepAwake.ts), from main on a Mac with a desktop; absent, this host only tells its peers. */
     keepAwake?: { blocker: AwakeBlocker; power: PowerSourceLike }
     /** Work's code loads only once this settles (index.ts: the first window up, unless Work is on here); at once when absent. */
@@ -1079,6 +1083,24 @@ export async function startServer(
   // Deploy and publish from the app (hostJobs.ts): the box's trigger
   // directory and the Mac's release scripts, each a log sockets may tail.
   const hostJobs: HostJobs = { deploy: new DeployTrigger({ version: build.version }), publish: new Publisher({ store, selfUpdate: options.selfUpdate }) }
+  // The computer proofs a publish left due, run on the installed app's Mac while he is away (nightProofs.ts).
+  const personIdle = options.personIdle
+  const nightProofs =
+    isMacHost() && !isHeadless() && options.prodData && personIdle
+      ? new NightProofs({
+          checkout: () => hostJobs.publish.checkout(),
+          git: (args, cwd) => hostJobs.publish.git(args, cwd),
+          away: () => away.on('code'),
+          presence: () => presence.snapshot(),
+          idleS: () => personIdle.getSystemIdleTime(),
+          busy: () => (hostJobs.publish.log.status.phase === 'running' ? 'a publish is running' : null),
+          watchTouch: startTouchWatch,
+          startGate: (cwd, args) => startNightGate(loginShell(), scriptsEnv(), cwd, args),
+          tell: (words) => options.tell?.(words),
+          log: (line) => console.log(line)
+        })
+      : null
+  nightProofs?.start()
   // The harnesses' own notes (Claude Code's per-project memory and plans,
   // Codex's memories; remote/memorySync.ts) cross both ways: this host
   // drives over the links it holds, and nudges the hosts linked to it.
@@ -5727,6 +5749,7 @@ export async function startServer(
       harnessSync.close()
       hostJobs.deploy.dispose()
       hostJobs.publish.dispose()
+      nightProofs?.dispose()
       memorySync.close()
       projectLinker.close()
       projectSettings.close()
