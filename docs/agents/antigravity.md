@@ -96,6 +96,88 @@ keeps only rows that name and place each account.
   (`{model: '<group>'}` from "limit reached for Gemini Pro"), and capacity
   or 503 as transient.
 
+## Sign-in and sign-out
+
+agy signs in to Google; Docket only carries its link out and the pasted code back
+in. src/main/server/antigravitySignIn.ts (`AntigravitySignIn`, made at boot as
+`agySignIn`) holds the logins; src/shared/antigravitySignIn.ts holds the pure parts.
+
+- **Start** (`antigravity.signIn.start {slot?}`): runs `agy acp --gemini-dir
+  <profile> --login` in the account's folder, with `agyEnv` and no `DISPLAY` or
+  `WAYLAND_DISPLAY`, so agy prints its link instead of opening a browser (a Mac
+  has the fake `SSH_CONNECTION` for the same end). A new account gets a slot
+  `g-<12 hex>`; `slot` signs one of this host's accounts in again. agy prints
+  "Open this link in a browser to log in with Google:", the link, then "Then
+  paste the authorization code, or the full URL of the page you land on, and
+  press Enter:". `parseAgyLoginLink` takes the link only when its origin is
+  accounts.google.com, its path `/o/oauth2/auth` or `/o/oauth2/v2/auth`, with
+  `response_type=code` and one `state`. The answer is `{loginId, url}`, or `{loginId,
+  url: null, account}` when agy ends signed in before it asks. No link in 30 s,
+  or agy gone, throws agy's own words (`agyLoginRefusal`).
+- **Code** (`antigravity.signIn.code {loginId, code, label?}`): `agyCodeLine`
+  takes one trimmed line under 2,048 characters; it is written to that login's
+  stdin and nowhere else, never logged or kept. A new account's `label` must be
+  non-empty, under 60 characters, and unlike every other name on the host
+  regardless of case: it must read alone, since an email is not promised. When
+  agy exits 0 the Aliax row is written (`saveAntigravityAccount`, the label and
+  `agyLoginEmail`'s email). A refusal is `{ok: false, error, field, ended}`:
+  `field` names the field it belongs under, and `ended` means agy's login is
+  over (a refused code ends it), so only a new link signs in.
+- **Cancel** (`antigravity.signIn.cancel`): kills agy; a new account's folder
+  goes with it, so a cancel leaves no half-made account. A login also ends
+  after ten minutes, when a new one starts for the same slot, and at shutdown.
+- **Signed in or not**, per account and host, without opening agy's files: a
+  short `agy acp` run in the folder sends `initialize` then `session/new`;
+  -32000 "Authentication required" (or a "no browser" refusal) is false, an
+  answer is true, anything else is null. Kept 10 minutes per slot, read again at
+  boot (`refresh`). G1's `setAntigravityHost({signedIn})` is true when any row
+  is not known to be signed out: a null counts as signed in, so an agy slow to
+  answer never hides an account that works. `markSignedOut(slot)` is the seam
+  for a thread that met "Authentication required" (G4's driver or G11).
+- **Sign out** (`antigravity.signOut {slot}`): ACP `logout` to agy in the
+  folder, then the folder (`removeProfile`), then the Aliax row. A folder whose
+  agy cannot answer is removed all the same.
+- **Who may:** `antigravity.accounts` (`{installed, accounts}`) is `read`; the
+  other four are `admin` and refused to a device key (lib/linkMayCore's
+  `admin` need). Each is a host request, so a window signs in on the computer
+  it names and the code goes back to that computer's agy alone.
+
+**On screen.** Accounts shows an Antigravity section (aliax/views/GoogleSection.tsx)
+on every linked computer where agy is installed (`useGoogleAccounts`,
+aliax/lib/googleAccounts.ts), drawn with the page's own rows. Add account (one
+choice per computer when there are several) and a signed-out row's Sign in open
+GoogleSignInDialog.tsx: Open sign-in page and Copy link, the Code field, and a
+Name field for a new account, prefilled "Google", "Google 2", …
+(`nextGoogleLabel`). A refused code turns the confirm into Get a new link.
+Closing or unmounting the dialog cancels its login. Sign out… sits in the row's
+menu behind a confirm. A thread that failed signed out (`oauth_expired` on
+`antigravity`) offers Sign in on its failure card when this window's key may sign
+in on that host (failureActions.ts `signInHere`); the dialog comes in the lazy
+chunk `antigravity-sign-in` and signs in again the slot the failure's account
+names. Antigravity never offers a route to another account.
+
+**Starting a sign-in from code (G8).** From a window:
+`hostRequest(envId, 'antigravity.signIn.start', {slot?})`, open `url`, then
+`hostRequest(envId, 'antigravity.signIn.code', {loginId, code, label})`; cancel
+with `'antigravity.signIn.cancel'`. In the host, call `agySignIn.start` and
+`agySignIn.code` directly. `agyLoginEmail(output)` in
+src/shared/antigravitySignIn.ts returns nothing yet: G8 fills it in from what a
+signed-in agy prints.
+
+**Proven on the box, signed out** (agy 1.5.26, scratch userData): the link
+parsed, a cancel exited clean with the folder gone, a wrong code was refused by
+agy in about 250 ms and came back as "Google refused that code. Get a new link and
+try again." (`field: 'code', ended: true`), the signed-out check read false, and sign-out removed the row
+and the folder. Tests: src/shared/antigravitySignIn.test.ts (parser, code line,
+refusals), src/main/server/antigravitySignIn.test.ts (a fake agy: link, code to
+stdin, cancel, timeouts, labels, the check and its cache, sign-out order, the
+G1 fact), GoogleSignInDialog.dom.test.tsx, GoogleSection.dom.test.tsx,
+failureActions.test.ts; `ui:preview` fixtures for both views.
+
+**Not yet proven** (needs a Google account, G8): a code agy accepts and its exit
+0, the email, `session/new` answering when signed in, `logout` forgetting a real
+sign-in, and whether a Mac still needs the fake `SSH_CONNECTION` to print the link.
+
 ## The phone (G6)
 
 The phone shows Antigravity only where its host does: its model pickers list
@@ -182,7 +264,7 @@ src/main/server/antigravityProfiles.ts, set up at boot by
 - `profileSlots()`: the accounts that have a folder here; with no routed account, a
   thread runs in the first.
 - `removeProfile(account)` deletes the folder and everything agy kept there.
-  Signing out first (ACP `logout`) is G5's.
+  `AntigravitySignIn.signOut` sends ACP `logout` first ("Sign-in and sign-out").
 
 What a signed-out `agy acp` writes (1.5.26, `initialize` then `session/new`, which
 answered "Authentication required"): `<profile>/config/` (config.json,

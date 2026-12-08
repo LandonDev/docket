@@ -4,10 +4,11 @@ import type { Failure } from "@server/shared/events";
 import { SERVICE_OF, isPickedProvider } from "@server/shared/accounts";
 import { supportsContext1m } from "@server/shared/catalog";
 import { AccountsPopover } from "../chrome/AccountsPopover";
-import { LOCAL_ENVIRONMENT_ID } from "../lib/connection/registry";
+import { LOCAL_ENVIRONMENT_ID, registry } from "../lib/connection/registry";
 import { useHostHeld } from "../lib/connection/degraded";
 import { HeldTip } from "../components/heldTip";
 import { useLinkMay } from "../lib/linkMayCore";
+import { defineChunk } from "../lib/lazyChunk";
 import { scopeOf } from "../lib/accountScope";
 import {
   failureActions,
@@ -133,6 +134,10 @@ export function FailureCardView({
   );
 }
 
+/** Antigravity's Google sign-in, opened on the thread's computer by Sign in (docs/agents/antigravity.md "Sign-in and sign-out"). */
+const googleSignIn = defineChunk("antigravity-sign-in", () => import("../aliax/views/GoogleSignInDialog"));
+const GoogleSignInDialog = googleSignIn.surface("GoogleSignInDialog");
+
 /** Whether this window can open the Aliax sign-in for a thread's host: the
  *  thread lives on this machine and the desktop app's bridge is here. */
 export function canSignInHere(environmentId: string | null | undefined): boolean {
@@ -157,13 +162,17 @@ export function FailureCard({
   // A key that may not continue the thread is offered none of the actions that go to its host (D5).
   const mayContinue = useLinkMay(environmentId, "session.continue");
   const provider = meta?.provider ?? "claude";
+  const antigravity = provider === "antigravity";
+  const maySignInGoogle = useLinkMay(environmentId, "antigravity.signIn.start");
+  // The thread's account row is `<slot>@<host>`; agy's folder goes by the slot.
+  const googleSlot = failure.account?.replace(/@env_[^@]*$/, "");
   const latest = canRetry && meta?.failure?.kind === failure.kind && meta.failure.account === failure.account
     ? meta.failure
     : failure;
   const ctx: FailureActionContext = {
     provider,
     model: meta?.model ?? null,
-    signInHere: canSignInHere(environmentId),
+    signInHere: antigravity ? maySignInGoogle && !!googleSlot : canSignInHere(environmentId),
     offers1m: !!meta?.model && !meta.context1m && supportsContext1m(provider, nativeModelId(meta.model)),
     ...(latest.roomElsewhere === undefined ? {} : { roomElsewhere: latest.roomElsewhere }),
   };
@@ -174,6 +183,8 @@ export function FailureCard({
   const note = failureNote(failure.kind, ctx);
   const [state, setState] = useState<FailureCardState>({ pending: null, outcome: null });
   const [picking, setPicking] = useState(false);
+  // Antigravity's sign-in dialog: null until first opened, then kept so its close plays.
+  const [google, setGoogle] = useState<boolean | null>(null);
   const { snapshot } = useAccounts(environmentId);
   const projects = useProjects();
   const workspaces = useWorkspaces();
@@ -217,6 +228,10 @@ export function FailureCard({
         if (!scope || !accounts || accounts.profiles.length === 0) settle("No saved accounts on this host.");
         return;
       case "sign-in": {
+        if (antigravity) {
+          setGoogle(true);
+          return;
+        }
         if (!window.aliax || !isPickedProvider(provider)) return;
         setState({ pending: "sign-in", outcome: null });
         void window.aliax
@@ -254,28 +269,43 @@ export function FailureCard({
   };
 
   return (
-    <FailureCardView
-      failure={failure}
-      actions={actions}
-      note={note}
-      state={state}
-      onAction={onAction}
-      busy={busy}
-      held={held}
-      renderAction={(id, button) =>
-        id === "pick-account" && scope && accounts && accounts.profiles.length > 0 ? (
-          <AccountsPopover
-            trigger={button}
-            open={picking}
-            onOpenChange={setPicking}
-            provider={scope.provider}
-            accounts={accounts}
-            scope={scope}
-            now={now}
-          />
-        ) : null
-      }
-    />
+    <>
+      {google !== null && googleSlot ? (
+        <GoogleSignInDialog
+          open={google}
+          onOpenChange={setGoogle}
+          request={(method, params) => {
+            // The thread's computer, as hostRpc's hostLink finds it (whose import would pull the full contract into first paint).
+            const link = environmentId === LOCAL_ENVIRONMENT_ID || environmentId === registry.primaryEnvironmentId ? registry.primary() : registry.link(environmentId);
+            return link ? link.request(method, params) : Promise.reject(new Error("This window is not linked to that computer."));
+          }}
+          account={{ slot: googleSlot, label: "Antigravity" }}
+          onSignedIn={(account) => settle(`Signed in to ${account.label}. Retry to pick the work back up.`)}
+        />
+      ) : null}
+      <FailureCardView
+        failure={failure}
+        actions={actions}
+        note={note}
+        state={state}
+        onAction={onAction}
+        busy={busy}
+        held={held}
+        renderAction={(id, button) =>
+          id === "pick-account" && scope && accounts && accounts.profiles.length > 0 ? (
+            <AccountsPopover
+              trigger={button}
+              open={picking}
+              onOpenChange={setPicking}
+              provider={scope.provider}
+              accounts={accounts}
+              scope={scope}
+              now={now}
+            />
+          ) : null
+        }
+      />
+    </>
   );
 }
 

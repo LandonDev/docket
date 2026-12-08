@@ -216,6 +216,7 @@ import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
 import { configureAgyPath, harnessEnv, resolveAppBridgeLaunch, runDoctor, updateProvider } from './drivers/binaries'
 import { configureAntigravityProfiles } from './antigravityProfiles'
+import { antigravitySignIn } from './antigravitySignIn'
 import { probeCatalogs } from './drivers/catalogProbe'
 import { codexTiersReady, probeCodexTiers, startCodexTiers } from './drivers/codexTiers'
 import { forgetClaudeTiers, startClaudeTiers } from './drivers/claudeTiers'
@@ -857,6 +858,8 @@ export async function startServer(
   // the person's setting names it (binaries.ts resolveAgyBinary).
   configureAntigravityProfiles({ root: join(options.dataDir ?? dirname(dbPath), 'antigravity-accounts') })
   configureAgyPath(() => store.getSetting('antigravity.binaryPath'))
+  // Its Google sign-in and sign-out (antigravitySignIn.ts): agy's own login, its link to the asking window, the code back to it.
+  const agySignIn = antigravitySignIn()
   // An account gone from the vault explains a thread's 401 outright; with
   // no snapshot yet the host cannot say either way.
   registry.accountKnown = (provider, name) => {
@@ -2926,6 +2929,7 @@ export async function startServer(
     return session && work.tools.firstNotice ? work.tools.firstNotice(session) : null
   })
   void runDoctor() // warm the cache so the new-session modal opens ready
+  void agySignIn.refresh() // whether each Google account is still signed in, for the provider's offered rule
   // the probed harnesses ask their CLIs for models; the linked hosts hear the rows
   void probeCatalogs().then(() => rulesSync.catalogChanged())
   void startCodexTiers(store) // which service tiers the codex account has, per model
@@ -4731,6 +4735,23 @@ export async function startServer(
           case 'away.set':
             sendFrame({ id: req.id, ok: true, result: { state: away.set(req.params) } })
             break
+          case 'antigravity.accounts':
+            sendFrame({ id: req.id, ok: true, result: await agySignIn.accounts() })
+            break
+          case 'antigravity.signIn.start':
+            sendFrame({ id: req.id, ok: true, result: await agySignIn.start(req.params) })
+            break
+          case 'antigravity.signIn.code':
+            sendFrame({ id: req.id, ok: true, result: await agySignIn.code(req.params) })
+            break
+          case 'antigravity.signIn.cancel':
+            await agySignIn.cancel(req.params.loginId)
+            sendFrame({ id: req.id, ok: true, result: null })
+            break
+          case 'antigravity.signOut':
+            await agySignIn.signOut(req.params.slot)
+            sendFrame({ id: req.id, ok: true, result: null })
+            break
           case 'away.apply': {
             const applied = away.apply(req.params.state)
             sendFrame({ id: req.id, ok: true, result: { state: away.get().state, applied } })
@@ -5660,6 +5681,7 @@ export async function startServer(
       void computer?.service.close()
       void computerHistory?.close()
       awaySync.close()
+      agySignIn.close()
       uploads.close()
       sessionMover.close()
       relayServer.close()

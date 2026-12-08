@@ -31,6 +31,7 @@ import { PortsRequestSchemas } from './contract-ports'
 import { DevServerRequestSchemas } from './contract-devservers'
 import { AdmissionRequestSchemas } from './contract-admission'
 import { AwayRequestSchemas } from './contract-away'
+import { AntigravityRequestSchemas } from './contract-antigravity'
 import { DevicesRequestSchemas } from './contract-devices'
 import {
   AddonAddArgsSchema,
@@ -277,6 +278,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...AdmissionRequestSchemas,
   // Away from computer (contract-away.ts): the switch, its tally and the peer leg.
   ...AwayRequestSchemas,
+  // Antigravity's Google sign-in on a host (contract-antigravity.ts): the link out, the code back to that host's agy.
+  ...AntigravityRequestSchemas,
   // Computers set up from the giver (contract-devices.ts): the giver's claim and its record.
   ...DevicesRequestSchemas,
   // The add-on registry and the skills store (contract-addons.ts, contract-skills.ts): one copy, on the box.

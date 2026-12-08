@@ -1,0 +1,62 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { nextGoogleLabel, type GoogleHost } from "@aliax/lib/googleAccounts";
+import { GoogleSection } from "./GoogleSection";
+
+afterEach(cleanup);
+
+const box: GoogleHost = {
+  environmentId: "env_box",
+  name: "The box",
+  may: true,
+  accounts: [
+    { name: "g1@env_box", slot: "g1", label: "Google", email: "me@example.com", signedIn: true },
+    { name: "g2@env_box", slot: "g2", label: "Work", signedIn: false },
+  ],
+};
+
+describe("GoogleSection", () => {
+  it("draws nothing where agy is installed on no computer", () => {
+    const { container } = render(<GoogleSection hosts={[]} onSignIn={vi.fn()} onSignOut={vi.fn()} />);
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("lists each account, offers Sign in only on a signed-out one, and adds on the one computer", () => {
+    const onSignIn = vi.fn();
+    render(<GoogleSection hosts={[box]} onSignIn={onSignIn} onSignOut={vi.fn()} />);
+    expect(screen.getByText("Antigravity")).toBeTruthy();
+    expect(screen.getByText("me@example.com")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(onSignIn).toHaveBeenCalledWith("env_box", box.accounts[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+    expect(onSignIn).toHaveBeenLastCalledWith("env_box");
+  });
+
+  it("says the computer on each row when there are several", () => {
+    render(<GoogleSection hosts={[box, { environmentId: "local", name: "MacBook", may: true, accounts: [{ name: "g1@env_mac", slot: "g1", label: "Personal", signedIn: true }] }]} onSignIn={vi.fn()} onSignOut={vi.fn()} />);
+    expect(screen.getByText("me@example.com on The box")).toBeTruthy();
+    expect(screen.getByText("On MacBook")).toBeTruthy();
+  });
+
+  it("shows a key that may not sign in no controls at all", () => {
+    render(<GoogleSection hosts={[{ ...box, may: false }]} onSignIn={vi.fn()} onSignOut={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Add account" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /More actions/ })).toBeNull();
+  });
+
+  it("names an empty computer's list plainly", () => {
+    render(<GoogleSection hosts={[{ ...box, accounts: [] }]} onSignIn={vi.fn()} onSignOut={vi.fn()} />);
+    expect(within(document.body).getByText("No accounts saved")).toBeTruthy();
+  });
+});
+
+describe("nextGoogleLabel", () => {
+  it("takes Google, then the first free number, whatever the case", () => {
+    expect(nextGoogleLabel([])).toBe("Google");
+    expect(nextGoogleLabel(["google "])).toBe("Google 2");
+    expect(nextGoogleLabel(["Google", "Google 2", "GOOGLE 3"])).toBe("Google 4");
+  });
+});

@@ -94,6 +94,12 @@ describe("failureActions", () => {
     }
     expect(failureNote("oauth_expired", { provider: "cursor", signInHere: false })).toBeNull();
   });
+
+  it("a signed-out Antigravity thread signs in again on its own computer, never routes", () => {
+    expect(labels("oauth_expired", { provider: "antigravity", signInHere: true })).toEqual(["Sign in", "Retry"]);
+    expect(labels("oauth_expired", { provider: "antigravity", signInHere: false })).toEqual(["Retry"]);
+    expect(failureNote("oauth_expired", { provider: "antigravity", signInHere: false })).toBeNull();
+  });
 });
 
 describe("failureActions for a thrashing window", () => {

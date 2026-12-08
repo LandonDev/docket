@@ -10,6 +10,7 @@ import { nameInLine } from "./hostWords";
  * caps); a method not in it is a type error, so ask the full `linkMay` (lib/linkMay.ts) from a lazy surface instead.
  */
 const NEEDS = {
+  "antigravity.signIn.start": "admin",
   "batch.adopt": "operate",
   "batch.clearNeed": "operate",
   "batch.seen": "operate",
@@ -69,8 +70,9 @@ export function capsAllow(caps: readonly Capability[], method: CoreMethod, param
 /** `accessCeiling`'s question: may this key start a thread at full access (a new thread's `auto` needs approve)? */
 export const capsAllowFullAccess = (caps: readonly Capability[]): boolean => allowsNeed(caps, "approve");
 
-function allowsNeed(caps: readonly Capability[], need: "operate" | "approve"): boolean {
+function allowsNeed(caps: readonly Capability[], need: "operate" | "approve" | "admin"): boolean {
   if (caps.includes("pending")) return false;
+  if (need === "admin") return !caps.includes("device") && caps.includes("admin");
   const own = caps.includes("device") ? caps.filter((c) => c !== "admin") : caps;
   return own.includes(need) || own.includes("admin");
 }

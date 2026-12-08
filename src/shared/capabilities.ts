@@ -278,6 +278,12 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'away.get': 'read',
   'away.set': 'approve',
   'away.apply': 'admin',
+  // Antigravity's Google sign-in (contract-antigravity.ts): anyone may look; a sign-in or sign-out changes the host's accounts, so admin.
+  'antigravity.accounts': 'read',
+  'antigravity.signIn.start': 'admin',
+  'antigravity.signIn.code': 'admin',
+  'antigravity.signIn.cancel': 'admin',
+  'antigravity.signOut': 'admin',
   // The add-on registry and the skills store (contract-addons.ts, contract-skills.ts): anyone may
   // look; a write is admin, since a stdio add-on runs as the person on every host. The peer
   // leg is these same methods over the Mac's admin link.

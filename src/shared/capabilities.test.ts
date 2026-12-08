@@ -193,6 +193,11 @@ describe('METHOD_CAPABILITY', () => {
         'userServers.set',
         // A host's running cap (contract-admission.ts): a settings write.
         'admission.set',
+        // Antigravity's Google sign-in and sign-out (contract-antigravity.ts): they change the host's accounts.
+        'antigravity.signIn.start',
+        'antigravity.signIn.code',
+        'antigravity.signIn.cancel',
+        'antigravity.signOut',
         // The add-on registry and the skills store (contract-addons.ts, contract-skills.ts): a stdio add-on runs as the person.
         'addons.set',
         'addons.remove',

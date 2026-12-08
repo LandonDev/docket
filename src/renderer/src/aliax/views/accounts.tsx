@@ -67,6 +67,8 @@ export interface AccountsViewProps extends AccountsActions {
   mint?: MintProgress;
   /** A fixed clock for previews and tests; live otherwise. */
   now?: number;
+  /** Sections drawn after the providers' (Antigravity's, GoogleSection). */
+  children?: React.ReactNode;
 }
 
 /** Which host refreshes new sign-ins, as radio rows; `''` is this machine. */
@@ -235,6 +237,7 @@ export function AccountsView(props: AccountsViewProps) {
       {props.views.map((s) => (
         <ProviderSection key={s.id} service={s} props={props} now={now} columns={columns} />
       ))}
+      {props.children}
     </div>
   );
 }

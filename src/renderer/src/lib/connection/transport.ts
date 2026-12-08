@@ -78,6 +78,11 @@ const LONG_WRITES: Readonly<Record<string, number>> = {
   "accounts.refresh": LONG_TIMEOUT_MS,
   "accounts.sync": LONG_TIMEOUT_MS,
   "accounts.setHome": LONG_TIMEOUT_MS,
+  // agy is found, started, and checked or signed in on the host before these answer.
+  "antigravity.accounts": LONG_TIMEOUT_MS,
+  "antigravity.signIn.start": LONG_TIMEOUT_MS,
+  "antigravity.signIn.code": LONG_TIMEOUT_MS,
+  "antigravity.signOut": LONG_TIMEOUT_MS,
   "resources.remove": LONG_TIMEOUT_MS,
   "batch.archive": LONG_TIMEOUT_MS,
   "remote.environments.add": LONG_TIMEOUT_MS,

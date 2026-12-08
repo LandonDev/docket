@@ -20,7 +20,7 @@ export interface FailureActionContext {
   provider: string;
   /** The thread's model: a Meta row routes through Meta keys, whatever the harness. */
   model?: string | null;
-  /** This window can open the Aliax sign-in for the thread's host. */
+  /** This window can open the Aliax sign-in for the thread's host (an Antigravity thread: its key there may sign in). */
   signInHere: boolean;
   /** A cap's verdict: whether another account had room for the model (absent: the host did not say). */
   roomElsewhere?: boolean;
@@ -51,6 +51,8 @@ function ids(kind: FailureKind, ctx: FailureActionContext): FailureActionId[] {
     case "key_invalid":
       return ["open-accounts", "retry"];
     case "oauth_expired":
+      // agy holds its own Google sign-in on the thread's computer: signing in again there is the fix, and no route moves it.
+      if (ctx.provider === "antigravity") return ctx.signInHere ? ["sign-in", "retry"] : ["retry"];
       if (!routed) return ["retry"];
       return ctx.signInHere ? ["sign-in", "route", "retry"] : ["route", "pick-account", "retry"];
     case "account_unknown":

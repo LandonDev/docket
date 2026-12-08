@@ -19,6 +19,11 @@ import { Tip } from "@renderer/components/tip";
 import { Region } from "@renderer/components/bones";
 import { AccountsAtRest, AccountsView } from "@aliax/views/accounts";
 import { AddKeyDialog } from "@aliax/views/AddKeyDialog";
+import { GoogleSection } from "@aliax/views/GoogleSection";
+import { GoogleSignInDialog } from "@aliax/views/GoogleSignInDialog";
+import { nextGoogleLabel, useGoogleAccounts } from "@aliax/lib/googleAccounts";
+import type { AntigravityAccountView } from "@shared/contract-antigravity";
+import { hostRequest } from "@renderer/surfaces/settings/parts/hostRpc";
 import { StatsView } from "@aliax/views/stats";
 import { useAliax } from "./useAliax";
 
@@ -26,6 +31,9 @@ type Result = { ok: boolean; error?: string; notes?: string[]; name?: string };
 
 /** The account a Remove… asked about, held until the confirm's exit has played. */
 type Removing = { serviceId: ServiceId; name: string; label: string; keyed: boolean };
+
+/** An Antigravity account on a computer: a Google sign-in's (no account: a new one) or a sign-out's. */
+type GoogleTarget = { environmentId: string; account?: AntigravityAccountView };
 
 /** A sign-in under way: the service, the address it was started for, and the error that stopped it. */
 type Login = { serviceId: ServiceId; hint?: string; error: string | null };
@@ -44,6 +52,13 @@ export function AccountsPage(): React.JSX.Element {
   const [removing, setRemoving] = useState<Removing | null>(null);
   /** Start fresh's confirm, for a vault that will not open. */
   const [freshing, setFreshing] = useState(false);
+  const google = useGoogleAccounts();
+  // The dialog's computer is kept past its close, so its exit plays with its words.
+  const [googleFor, setGoogleFor] = useState<GoogleTarget | null>(null);
+  const [googleOpen, setGoogleOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState<Required<GoogleTarget> | null>(null);
+  const googleHosts = google.hosts ?? [];
+  const googleHost = googleHosts.find((h) => h.environmentId === googleFor?.environmentId);
   // Each sign-in attempt's number: an answer for an attempt the person cancelled says nothing.
   const attempt = useRef(0);
   // The hosts this machine shares accounts with: the snapshot's peers, named by the registry.
@@ -63,6 +78,7 @@ export function AccountsPage(): React.JSX.Element {
 
   const reload = async () => {
     setRefreshing(true);
+    google.refresh();
     try {
       await refresh(true);
     } finally {
@@ -250,7 +266,16 @@ export function AccountsPage(): React.JSX.Element {
             onConvertAll={() => void convert()}
             onSetHome={(provider, id) => void onSetHome(provider, id)}
             onSync={(id) => void onSync(id)}
-          />
+          >
+            <GoogleSection
+              hosts={googleHosts}
+              onSignIn={(environmentId, account) => {
+                setGoogleFor({ environmentId, account });
+                setGoogleOpen(true);
+              }}
+              onSignOut={(environmentId, account) => setSigningOut({ environmentId, account })}
+            />
+          </AccountsView>
         )}
       </Region>
 
@@ -265,6 +290,35 @@ export function AccountsPage(): React.JSX.Element {
           onDone={() => setRemoving(null)}
         />
       ) : null}
+
+      {signingOut ? (
+        <ConfirmDialog
+          title={`Sign out of ${signingOut.account.label}?`}
+          body="Its Google sign-in is deleted. Adding it again brings it back."
+          confirmLabel="Sign out"
+          danger
+          onCancel={() => setSigningOut(null)}
+          onConfirm={async () => {
+            await hostRequest(signingOut.environmentId, "antigravity.signOut", { slot: signingOut.account.slot });
+            toast.success(`Signed out of ${signingOut.account.label}`);
+            google.refresh();
+          }}
+          onDone={() => setSigningOut(null)}
+        />
+      ) : null}
+
+      <GoogleSignInDialog
+        open={googleOpen}
+        onOpenChange={setGoogleOpen}
+        request={(method, params) => hostRequest(googleFor?.environmentId ?? "", method, params)}
+        account={googleFor?.account ? { slot: googleFor.account.slot, label: googleFor.account.label } : undefined}
+        suggestedLabel={nextGoogleLabel(googleHosts.flatMap((h) => h.accounts.map((a) => a.label)))}
+        computerName={googleHosts.length > 1 ? googleHost?.name : undefined}
+        onSignedIn={(account) => {
+          toast.success(googleFor?.account ? `Signed in to ${account.label}` : `Added ${account.label}`);
+          google.refresh();
+        }}
+      />
 
       <AddKeyDialog
         open={keyFor !== null}
