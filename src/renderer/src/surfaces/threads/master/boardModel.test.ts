@@ -493,7 +493,7 @@ describe("the list", () => {
 
 describe("the Updates section", () => {
   const account: AccountItem[] = [
-    { kind: "head", key: "a:head", lines: false },
+    { kind: "head", key: "a:head", lines: false, messages: true },
     { kind: "update", key: "a:u2", at: min(1), text: "The inbox landed.", unseen: true },
     { kind: "rule", key: "a:rule", lookedAt: min(20), never: false, newest: min(1), day: "" },
     { kind: "earlier", key: "a:earlier", open: false, seen: true },

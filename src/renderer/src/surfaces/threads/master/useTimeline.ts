@@ -47,6 +47,8 @@ export class TimelineStore {
   private resting = false;
   /** The mark the board draws its split from (a visit's, feedSeen.ts): the reads reach back to it too. */
   private drawn: number | null = null;
+  /** The account lists his own messages: hidden, they fill no page (a first read and Older go on past them). */
+  private messages = true;
   /** The newest update the timeline has confirmed: the head's time as it stood when the last read that answered was asked. */
   private through = 0;
 
@@ -70,7 +72,7 @@ export class TimelineStore {
   }
 
   private lines(pages: TimelinePages): number {
-    return accountLines(pages.entries);
+    return accountLines(pages.entries, this.messages);
   }
 
   /** Every update up to this time is in the pages held, or was when they were read: a read of the newest page asked
@@ -80,6 +82,11 @@ export class TimelineStore {
   /** The board draws its split from `mark` now: the pages reach back to it, starting with the next read. */
   drawFrom(mark: number | null): void {
     this.drawn = mark;
+  }
+
+  /** Whether the account lists his own messages now: what a read counts as lines drawn, starting with the next page. */
+  listMessages(shown: boolean): void {
+    this.messages = shown;
   }
 
   /** How far back the pages must go: to what the host says he has seen, and to the mark the board draws from. */

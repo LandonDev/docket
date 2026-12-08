@@ -109,6 +109,29 @@ describe("the first read", () => {
     expect(shown(filled)).toBe(TIMELINE_FILL);
   });
 
+  it("with his messages hidden counts them as no lines: the first read goes on past a page of them, and Older reads until updates show", async () => {
+    // Pages of ten: five of his messages, then updates. Listed, two pages hold twenty lines.
+    entries = [...Array.from({ length: 5 }, (_, i) => message(sec(i))), ...statuses(40, 5)];
+    const listed = new TimelineStore(host(entries, 10).ask);
+    await listed.head();
+    expect(shown(listed)).toBe(TIMELINE_FILL);
+    const { ask } = host(entries, 10);
+    const store = new TimelineStore(ask);
+    store.listMessages(false);
+    await store.head();
+    // Hidden, those two pages draw fifteen: a third is read.
+    expect(shown(store)).toBe(TIMELINE_FILL + 10);
+    // Older: a press that would read only his messages reads on to the updates behind them.
+    const older = host([...statuses(TIMELINE_FILL), ...Array.from({ length: EARLIER_LINES }, (_, i) => message(sec(100 + i))), ...statuses(30, 200)], EARLIER_LINES);
+    const paged = new TimelineStore(older.ask);
+    paged.listMessages(false);
+    await paged.head();
+    const before = older.ask.mock.calls.length;
+    await paged.older();
+    expect(older.ask.mock.calls.length - before).toBe(2);
+    expect(paged.get().pages.entries.filter((e) => e.kind === "status")).toHaveLength(TIMELINE_FILL + EARLIER_LINES);
+  });
+
   it("asks once when the first page already fills the view", async () => {
     const { ask } = host(statuses(40), 25);
     const store = new TimelineStore(ask);

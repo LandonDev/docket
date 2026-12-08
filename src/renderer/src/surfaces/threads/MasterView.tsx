@@ -992,6 +992,8 @@ function MasterBoardView(props: ThreadViewProps) {
   const looked = feed.seen ? Math.max(feed.seen.at, feed.seen.lookedAt) : null;
   // The reads go back to the mark the split is drawn from, so what is new to him is whole.
   useEffect(() => timelineStore.drawFrom(seenAt), [timelineStore, seenAt]);
+  // His messages hidden draw no line: a read fills the view, and Older reads on, by what is left.
+  useEffect(() => timelineStore.listMessages(boardView.messages), [timelineStore, boardView.messages]);
   const today = useToday();
   const accountInput = useMemo<AccountInput>(
     () => ({
@@ -1003,13 +1005,14 @@ function MasterBoardView(props: ThreadViewProps) {
       lines: boardView.lines,
       earlier: boardView.earlier,
       more: boardView.more,
+      messages: boardView.messages,
       hasOlder: timeline.state.pages.before != null,
       reached: seenAt === null || reaches(timeline.state.pages, seenAt),
       busy: timeline.state.busy,
       loading: timeline.state.loading,
       failed: timeline.state.failed,
     }),
-    [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, timeline.state.pages, timeline.state.busy, timeline.state.loading, timeline.state.failed],
+    [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.messages, timeline.state.pages, timeline.state.busy, timeline.state.loading, timeline.state.failed],
   );
   const account = useMemo(() => accountItems(accountInput), [accountInput]);
   const accountRef = useRef(account);
@@ -1546,6 +1549,7 @@ function MasterBoardView(props: ThreadViewProps) {
         // Turned on with every line the threads wrote behind a fold: that fold opens too, or the press shows nothing.
         setBoardView(on ? { lines: true, ...linesWant(accountInputRef.current) } : { lines: false });
       },
+      onMessages: () => setBoardView({ messages: !viewRef.current.messages }),
       onMore: () => setBoardView({ more: !viewRef.current.more }),
       onEarlier: () => setBoardView({ earlier: !viewRef.current.earlier }),
       onOlder: () => void timelineStore.older(),

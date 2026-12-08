@@ -295,6 +295,60 @@ describe("the account", () => {
   });
 });
 
+describe("his own messages hidden", () => {
+  const you = (time: number, text: string): TimelineEntry => ({ kind: "message", at: time, text, seq: 1 });
+  const hidden = (over: Partial<AccountInput> = {}): AccountItem[] => items({ messages: false, ...over });
+
+  it("lists them unless he hides them, and the heading says which", () => {
+    expect(items().find((i) => i.kind === "head")).toMatchObject({ messages: true });
+    expect(hidden().find((i) => i.kind === "head")).toMatchObject({ messages: false });
+    expect(read(items({ earlier: true }))).toContain("you Go. Use Opus for the reviews.");
+    expect(read(hidden({ earlier: true })).some((row) => row.startsWith("you "))).toBe(false);
+  });
+
+  it("leaves every other row, the rule and the folds as they were, in Seen updates and with the threads' lines on", () => {
+    const without = (rows: string[]): string[] => rows.filter((row) => !row.startsWith("you "));
+    for (const over of [{}, { earlier: true }, { lines: true }, { lines: true, earlier: true }, { seen: null, earlier: true }, { seen: CAUGHT, earlier: true }] satisfies Partial<AccountInput>[]) {
+      expect(read(hidden(over))).toEqual(without(read(items(over))));
+    }
+    // The rule still says when he last looked and names the newest update.
+    expect(hidden().find((i) => i.kind === "rule")).toEqual(items().find((i) => i.kind === "rule"));
+  });
+
+  it("draws no day heading for a day whose only rows were his messages, and keeps one whose first row was his", () => {
+    const entries = [update(HEAD, "head"), update(at(5, 0), "Today's update."), you(at(23, 50, true), "Night note."), update(at(23, 0, true), "Late update."), you(new Date(2026, 11, 5, 9, 0).getTime(), "Two days back.")];
+    const all = read(items({ entries, seen: null, earlier: true }));
+    expect(all).toEqual(["head", "seen Today's update.", "day Yesterday", "you Night note.", "seen Late update.", "day Sat, Dec 5", "you Two days back."]);
+    // Yesterday keeps its heading over the update that is left; Saturday, his message's alone, has none.
+    expect(read(hidden({ entries, seen: null, earlier: true }))).toEqual(["head", "seen Today's update.", "day Yesterday", "seen Late update."]);
+  });
+
+  it("counts the folds without them: a fold that held only his messages is gone, and N more counts updates alone", () => {
+    // Seen: three shown, then a fold whose one row is his message.
+    const entries = [update(HEAD, "head"), update(at(5, 0), "One."), update(at(4, 0), "Two."), update(at(3, 0), "Three."), ...Array.from({ length: SEEN_ROWS }, (_, i) => you(at(2, 30 - i), `Note ${String(i)}.`))];
+    expect(read(items({ entries, seen: null })).at(-1)).toBe("earlier");
+    expect(read(hidden({ entries, seen: null }))).toEqual(["head", "seen One.", "seen Two.", "seen Three."]);
+    // Unseen: his messages among them take no place in the newest five nor in the count behind them.
+    const many = [update(HEAD, "head"), ...Array.from({ length: UNSEEN_SHOWN + 2 }, (_, i) => [update(at(6, 40 - i * 2), `U${String(i)}`), you(at(6, 39 - i * 2), `Y${String(i)}`)]).flat()];
+    const more = hidden({ entries: many }).find((i) => i.kind === "more");
+    expect(more).toMatchObject({ count: 2 });
+    expect(read(hidden({ entries: many, more: true })).filter((row) => row.startsWith("NEW "))).toHaveLength(UNSEEN_SHOWN + 2);
+  });
+
+  it("a message newer than his last look draws no rule by itself, and says nothing of what is hidden", () => {
+    const entries = [update(HEAD, "head"), you(at(7, 5), "Ship it.")];
+    expect(read(items({ entries, seen: CAUGHT }))).toContain("you Ship it.");
+    // Nothing else to list: the heading stands alone, since its menu is the way to show them again.
+    const rows = hidden({ entries, seen: CAUGHT });
+    expect(read(rows)).toEqual(["head"]);
+    expect(JSON.stringify(rows)).not.toMatch(/hidden|Ship it/);
+    // With no message at all the section is no section, as before.
+    expect(hidden({ entries: [update(HEAD, "head")], seen: CAUGHT })).toEqual([]);
+    // A message of no words holds no heading.
+    expect(hidden({ entries: [update(HEAD, "head"), you(at(7, 5), "  ")], seen: CAUGHT })).toEqual([]);
+  });
+});
+
 describe("a line under the updates", () => {
   const line = (e: Partial<TimelineEntry> & Pick<TimelineEntry, "kind">) => {
     const s = saidOf({ at: 1, ...e } as TimelineEntry);

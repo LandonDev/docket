@@ -82,6 +82,8 @@ describe("whether the pages reach a mark", () => {
 describe("how far a read goes", () => {
   it("counts the account's own lines: the master's updates and his messages", () => {
     expect(accountLines([status(min(1), "now"), landed(min(2), "A"), { kind: "message", at: min(3), text: "Go" }, { kind: "thread-status", at: min(4), title: "A", text: "x" }, status(min(5), " ")])).toBe(2);
+    // His messages hidden draw no line.
+    expect(accountLines([status(min(1), "now"), { kind: "message", at: min(3), text: "Go" }], false)).toBe(1);
   });
 
   it("reads on to the mark of what he has seen, while pages remain and are left to spend", () => {

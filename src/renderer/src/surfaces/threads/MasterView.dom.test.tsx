@@ -3248,6 +3248,43 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(document.querySelector("[data-account='said']")).toBeNull();
   });
 
+  it("the Updates menu hides his own messages and shows them again; hidden, the choice outlives the app's memory", async () => {
+    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+    nightAccount();
+    onTestFinished(() => localStorage.removeItem("docket.boardNoMessages"));
+    const view = renderView();
+    await flush();
+    await flush();
+    const pick = async () => {
+      fireEvent.click(document.querySelector<HTMLElement>("[data-updates-menu]")!);
+      const row = await screen.findByRole("menuitemcheckbox", { name: "Show my messages" });
+      const was = row.getAttribute("aria-checked");
+      fireEvent.click(row);
+      await flush();
+      return was;
+    };
+    expect(accountKinds()).toEqual(["update", "you", "rule", "earlier"]);
+    expect(await pick()).toBe("true");
+    // The update, the rule and the fold stand as they did; his message is no row, and nothing says one is hidden.
+    expect(accountKinds()).toEqual(["update", "rule", "earlier"]);
+    expect(document.querySelector("[data-account='rule']")?.textContent).toContain("You last looked at");
+    expect(updates()!.textContent).not.toMatch(/hidden|\d/);
+    // With the threads' lines on, the same.
+    fireEvent.click(document.querySelector<HTMLElement>("[data-thread-lines]")!);
+    expect(accountKinds()).toEqual(["said", "update", "rule", "earlier"]);
+    fireEvent.click(document.querySelector<HTMLElement>("[data-thread-lines]")!);
+    // A relaunch: the board opens with them hidden still.
+    view.unmount();
+    resetBoardViews();
+    renderView();
+    await flush();
+    await flush();
+    expect(accountKinds()).toEqual(["update", "rule", "earlier"]);
+    expect(await pick()).toBe("false");
+    expect(accountKinds()).toEqual(["update", "you", "rule", "earlier"]);
+    expect(localStorage.getItem("docket.boardNoMessages")).toBeNull();
+  });
+
   /** `batch.seen` answered by hand. */
   function holdSeen() {
     let answer: (seen: { at: number; lookedAt: number }) => void = () => {};

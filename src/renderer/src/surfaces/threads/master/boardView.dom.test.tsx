@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BOARD_SORT_KEY, resetBoardViews, useBoardView } from "./boardView";
+import { BOARD_MESSAGES_KEY, BOARD_SORT_KEY, resetBoardViews, useBoardView } from "./boardView";
 
 beforeEach(() => {
   resetBoardViews();
@@ -12,7 +12,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const START = { board: true, queue: false, landed: false, lines: false, more: false, earlier: false, sort: "board" };
+const START = { board: true, queue: false, landed: false, lines: false, more: false, earlier: false, sort: "board", messages: true };
 
 describe("useBoardView", () => {
   it("a board never touched starts shown, with every fold closed and the threads' lines hidden", () => {
@@ -58,6 +58,37 @@ describe("useBoardView", () => {
     first.unmount();
     resetBoardViews();
     expect(renderHook(() => useBoardView("m1")).result.current[0]).toEqual(START);
+  });
+
+  describe("his messages in Updates", () => {
+    it("keeps them hidden per master across a relaunch, and shown again leaves nothing kept", () => {
+      const one = renderHook(() => useBoardView("m1"));
+      act(() => one.result.current[1]({ messages: false }));
+      expect(one.result.current[0].messages).toBe(false);
+      expect(JSON.parse(localStorage.getItem(BOARD_MESSAGES_KEY)!)).toEqual(["m1"]);
+      // A relaunch: the app's memory is gone, the store is not.
+      one.unmount();
+      resetBoardViews();
+      expect(renderHook(() => useBoardView("m1")).result.current[0]).toEqual({ ...START, messages: false });
+      expect(renderHook(() => useBoardView("m2")).result.current[0].messages).toBe(true);
+      const again = renderHook(() => useBoardView("m1"));
+      act(() => again.result.current[1]({ messages: true }));
+      expect(localStorage.getItem(BOARD_MESSAGES_KEY)).toBeNull();
+      // The sort's own store is untouched by it.
+      expect(localStorage.getItem(BOARD_SORT_KEY)).toBeNull();
+    });
+
+    it("reads a store that is not a list of ids as nothing hidden, and writes no entry for a patch that leaves it alone", () => {
+      localStorage.setItem(BOARD_MESSAGES_KEY, '{"m1":true}');
+      expect(renderHook(() => useBoardView("m1")).result.current[0].messages).toBe(true);
+      localStorage.setItem(BOARD_MESSAGES_KEY, "not json");
+      resetBoardViews();
+      const view = renderHook(() => useBoardView("m1"));
+      expect(view.result.current[0].messages).toBe(true);
+      localStorage.clear();
+      act(() => view.result.current[1]({ lines: true }));
+      expect(localStorage.getItem(BOARD_MESSAGES_KEY)).toBeNull();
+    });
   });
 
   describe("sort", () => {

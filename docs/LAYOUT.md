@@ -2734,6 +2734,24 @@ switch in the head; the diagram below still shows that head.)
   the entry plain. Its heading is "Updates" with one press at its end, at rest:
   Show thread lines (a `Toggle`: one name, pressed while they show). The heading
   stands while the timeline holds anything the switch can show.
+  **His own messages.** Landon: "Add an option to hide messages from the
+  update timeline." After the toggle the heading holds one quiet menu
+  (the app's More button, "Updates options"), so it grows no row of
+  switches: its one row is "Show my messages", ticked while they are
+  listed, which is how a board starts. Unticked, his "You …" entries are
+  no rows at all (`AccountInput.messages`, dropped in `timedOf` before
+  anything is laid out), so the folds count without them, a day whose
+  only rows were his has no heading, and the rule and the unseen marks
+  stand as they did; it holds in Seen updates and with the threads'
+  lines on, and nothing says that anything is hidden. Hidden, they
+  count as no lines where the timeline fills its pages either
+  (`TimelineStore.listMessages`, `accountLines`): a first read and
+  Older read on past a page that holds his messages alone. With his messages
+  hidden and nothing else to list, the heading stands alone, by the same
+  rule as the toggle: its menu is the way to show them again. The choice
+  is his for that board on this device, kept across a relaunch as the
+  sort is (`BoardView.messages`, localStorage `docket.boardNoMessages`:
+  the ids of the boards that hide them).
   **Seen and unseen.** An update he has not seen is medium weight in the
   foreground; one he has seen is regular and muted, as a Landed row he has
   seen is (weight is the app's unread language for a row of its own;

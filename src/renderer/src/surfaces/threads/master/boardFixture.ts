@@ -167,7 +167,7 @@ export type FixtureBoard = {
 };
 
 /** How he left the Updates section. */
-export type FixtureView = { lines?: boolean; earlier?: boolean; more?: boolean };
+export type FixtureView = { lines?: boolean; earlier?: boolean; more?: boolean; messages?: boolean };
 
 const threadOf = (row: FixtureRow): FixtureThread => {
   const wait = waitOf(row.meta, row.digest.wait);
@@ -196,6 +196,7 @@ export function fixtureItems(
     lines: !!view.lines,
     earlier: !!view.earlier,
     more: !!view.more,
+    messages: view.messages !== false,
     hasOlder: false,
     busy: false,
   });

@@ -42,7 +42,7 @@ import { liveSteps } from "./steps";
 const noop = () => {};
 const never = async () => {};
 /** The Updates section's presses, inert; `read`: a key that may only read has no Mark seen. */
-const accountPresses = (read: boolean): AccountPresses => ({ onLines: noop, onMore: noop, onEarlier: noop, onOlder: noop, onRetry: noop, onMarkSeen: read ? undefined : never, onOpen: noop, opens: () => true, onJump: noop });
+const accountPresses = (read: boolean): AccountPresses => ({ onLines: noop, onMessages: noop, onMore: noop, onEarlier: noop, onOlder: noop, onRetry: noop, onMarkSeen: read ? undefined : never, onOpen: noop, opens: () => true, onJump: noop });
 setHarnessModels("codex", [
   { id: "codex:gpt-6.1-sol", nativeId: "gpt-6.1-sol", harness: "codex", name: "GPT-6.1 Sol" },
   { id: "codex:gpt-6.2-sol", nativeId: "gpt-6.2-sol", harness: "codex", name: "GPT-6.2 Sol" },
@@ -335,9 +335,10 @@ export function BoardNightNarrow() {
   );
 }
 
-/** He asked for the threads' lines and opened what he has seen: every line in its place in time. */
-export function BoardNightLines() {
-  return <Frame crop={HALF} height={1180} column={<BoardColumn board={NIGHT_BOARD} view={{ lines: true, earlier: true }} />} />;
+/** He asked for the threads' lines and opened what he has seen: every line in its place in time. `messages: false`:
+ *  he hid his own messages from the heading's menu, and the list closes up with nothing said of them. */
+export function BoardNightLines({ messages = true }: { messages?: boolean }) {
+  return <Frame crop={HALF} height={1180} column={<BoardColumn board={NIGHT_BOARD} view={{ lines: true, earlier: true, messages }} />} />;
 }
 
 /** The same in a 400px pane. */

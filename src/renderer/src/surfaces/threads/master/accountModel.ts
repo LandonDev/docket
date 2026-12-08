@@ -31,8 +31,8 @@ export const SEEN_ROWS = 8;
 export type SaidMark = "done" | "failed" | "limit" | null;
 
 export type AccountItem =
-  /** The section's heading, with the press that shows the thread lines. */
-  | { kind: "head"; key: string; lines: boolean }
+  /** The section's heading, with the press that shows the thread lines and, in its menu, whether his own messages are listed. */
+  | { kind: "head"; key: string; lines: boolean; messages: boolean }
   /** One update of the master's; `unseen` reads in medium weight. `seq`: its row, which the chat scrolls to. */
   | { kind: "update"; key: string; at: number; text: string; unseen: boolean; seq?: number }
   /** A thread's own words (`who` then `text`), or one thing that happened, as a sentence in `text` with no `who`.
@@ -120,7 +120,7 @@ export function saidOf(e: TimelineEntry, now: number = Date.now()): Omit<Extract
 }
 
 /** The entries as timed lines, newest first; `lines` adds what the threads said and what happened to them. */
-function timedOf(entries: readonly TimelineEntry[], head: { at: number; line?: string } | null, seen: FeedSeen | null, lines: boolean, now: number): Timed[] {
+function timedOf(entries: readonly TimelineEntry[], head: { at: number; line?: string } | null, seen: FeedSeen | null, lines: boolean, now: number, messages = true): Timed[] {
   const out: Timed[] = [];
   // The store holds its pages newest first: a list already in order is read as it stands.
   const ordered = entries.every((e, i) => i === 0 || entries[i - 1].at >= e.at) ? entries : [...entries].sort((a, b) => b.at - a.at);
@@ -133,7 +133,8 @@ function timedOf(entries: readonly TimelineEntry[], head: { at: number; line?: s
       const inHead = !!head && e.at === head.at && (head.line === undefined || head.line === text);
       if (text && !inHead) out.push({ kind: "update", key, at: e.at, text, unseen: !!seen && updateUnseen(seen, e.at), ...(e.seq !== undefined ? { seq: e.seq } : {}) });
     } else if (e.kind === "message") {
-      const text = e.text?.trim();
+      // Hidden, his messages are no rows at all: the folds, the day headings and the rule are laid out without them.
+      const text = messages ? e.text?.trim() : "";
       if (text) out.push({ kind: "you", key, at: e.at, text, ...(e.seq !== undefined ? { seq: e.seq } : {}) });
     } else if (lines) {
       const said = saidOf(e, now);
@@ -184,6 +185,8 @@ export type AccountInput = {
   earlier: boolean;
   /** "N more" is open. */
   more: boolean;
+  /** His own messages are listed ("You …"); false while he has hidden them. Absent: listed. */
+  messages?: boolean;
   /** Older pages remain on the host. */
   hasOlder: boolean;
   /** The pages held go back to what he has seen: everything new to him is here. False with older pages still to read. */
@@ -214,18 +217,22 @@ export type AccountInput = {
 export function accountItems(input: AccountInput): AccountItem[] {
   // His messages and the thread lines are above the rule when they came after his last look.
   const looked = input.seen ? Math.max(input.seen.at, input.seen.lookedAt) : Infinity;
-  const head: AccountItem = { kind: "head", key: "a:head", lines: input.lines };
+  const messages = input.messages !== false;
+  const head: AccountItem = { kind: "head", key: "a:head", lines: input.lines, messages };
   if (input.failed) return [head, { kind: "failed", key: "a:failed" }];
   if (input.loading) return input.headAt === null ? [] : [head, { kind: "loading", key: "a:loading" }];
 
-  const timed = timedOf(input.entries, input.headAt === null ? null : { at: input.headAt, line: input.headLine }, input.seen, input.lines, input.now);
+  const timed = timedOf(input.entries, input.headAt === null ? null : { at: input.headAt, line: input.headLine }, input.seen, input.lines, input.now, messages);
   const headUnseen = input.headAt !== null && !!input.seen && updateUnseen(input.seen, input.headAt);
   const unseen = timed.filter((t) => t.kind === "update" && t.unseen).length;
   const anyUnseen = headUnseen || unseen > 0;
   const above = (t: Timed): boolean => (t.kind === "update" ? t.unseen : t.at > looked);
   const fresh = timed.filter(above);
   const old = timed.filter((t) => !above(t));
-  if (timed.length === 0 && !anyUnseen && !input.hasOlder && !hasLines(input.entries)) return [];
+  // With his messages hidden and nothing else to list, the heading stands alone: it holds the way to show them again,
+  // and says nothing of what is hidden.
+  const hidden = !messages && input.entries.some((e) => e.kind === "message" && !!e.text?.trim());
+  if (timed.length === 0 && !anyUnseen && !input.hasOlder && !hasLines(input.entries)) return hidden ? [head] : [];
 
   const items: AccountItem[] = [head];
   let day = "Today";

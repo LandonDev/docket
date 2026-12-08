@@ -66,9 +66,11 @@ export const TIMELINE_FILL_PAGES = 4;
 /** How many pages a read may ask for to reach the mark of what he has seen: a long absence's unseen updates are all read. */
 export const TIMELINE_REACH_PAGES = 12;
 
-/** The lines a page count is judged by: the master's updates and his messages, which the account always draws. */
-export function accountLines(entries: readonly TimelineEntry[]): number {
-  return entries.filter((e) => (e.kind === "status" || e.kind === "message") && !!e.text?.trim()).length;
+/** The lines a page count is judged by: the master's updates and his messages, which the account draws whatever the
+ *  threads' lines do; his messages count only while he lists them (`messages`), so a page of them alone, hidden, is
+ *  read past. */
+export function accountLines(entries: readonly TimelineEntry[], messages = true): number {
+  return entries.filter((e) => (e.kind === "status" || (messages && e.kind === "message")) && !!e.text?.trim()).length;
 }
 
 /** Whether a read should go on to the next older page: too few lines drawn yet, more to ask for, and pages left to spend. */

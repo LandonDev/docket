@@ -264,7 +264,7 @@ describe("the rule", () => {
 describe("the section's heading", () => {
   it("is a toggle for the threads' lines: one name, pressed while they show, and its press calls onLines", () => {
     const onLines = vi.fn();
-    const { rerender } = draw({ kind: "head", key: "head", lines: false }, { onLines });
+    const { rerender } = draw({ kind: "head", key: "head", lines: false, messages: true }, { onLines });
     const heading = screen.getByRole("heading", { name: "Updates" });
     expect(heading.getAttribute("data-group-header")).toBe("updates");
     const toggle = heading.querySelector("[data-thread-lines]") as HTMLButtonElement;
@@ -273,7 +273,7 @@ describe("the section's heading", () => {
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(toggle);
     expect(onLines).toHaveBeenCalledTimes(1);
-    rerender(ui({ kind: "head", key: "head", lines: true }, { onLines }));
+    rerender(ui({ kind: "head", key: "head", lines: true, messages: true }, { onLines }));
     const on = document.querySelector("[data-thread-lines]")!;
     expect(on.getAttribute("aria-pressed")).toBe("true");
     // The state is the press's own, not its words.
@@ -281,12 +281,37 @@ describe("the section's heading", () => {
   });
 
   it("pressed, the toggle has no fill: the word alone says it is on", () => {
-    draw({ kind: "head", key: "head", lines: true });
+    draw({ kind: "head", key: "head", lines: true, messages: true });
     expect(classes(document.querySelector("[data-thread-lines]"))).toContain("data-pressed:bg-transparent");
   });
 
+  it("holds one quiet menu after the toggle, whose one row lists or hides his own messages and says which is on", async () => {
+    const onMessages = vi.fn();
+    const { rerender } = draw({ kind: "head", key: "head", lines: false, messages: true }, { onMessages });
+    const more = document.querySelector<HTMLButtonElement>("[data-updates-menu]")!;
+    expect(more.getAttribute("aria-label")).toBe("Updates options");
+    // After the toggle, in the heading's one action place: no second switch beside the first.
+    expect(more.compareDocumentPosition(document.querySelector("[data-thread-lines]")!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(document.querySelectorAll("[data-group-action] [aria-pressed]")).toHaveLength(1);
+    fireEvent.click(more);
+    const row = await screen.findByRole("menuitemcheckbox", { name: "Show my messages" });
+    expect(row.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(row);
+    expect(onMessages).toHaveBeenCalledTimes(1);
+    rerender(ui({ kind: "head", key: "head", lines: false, messages: false }, { onMessages }));
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-updates-menu]")!);
+    expect((await screen.findByRole("menuitemcheckbox", { name: "Show my messages" })).getAttribute("aria-checked")).toBe("false");
+    // Nothing on the heading says that anything is hidden.
+    expect(document.querySelector("[data-group-header]")!.textContent).not.toMatch(/hidden|\d/);
+  });
+
+  it("has no menu where nothing takes its press", () => {
+    draw({ kind: "head", key: "head", lines: false, messages: true });
+    expect(document.querySelector("[data-updates-menu]")).toBeNull();
+  });
+
   it("shows its press at rest, without the heading's hover", () => {
-    draw({ kind: "head", key: "head", lines: false });
+    draw({ kind: "head", key: "head", lines: false, messages: true });
     const action = document.querySelector("[data-group-action]")!;
     expect(classes(action)).not.toContain("opacity-0");
   });
