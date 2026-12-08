@@ -173,18 +173,16 @@ export function applyTodoCall(
     return true;
   }
   if (e.name === "TaskUpdate") {
-    const i = e.input as { taskId?: unknown; status?: string } | null;
+    const i = e.input as { taskId?: unknown; status?: string; subject?: unknown } | null;
     const idx = s.taskIds[String(i?.taskId)];
-    const status = i?.status;
-    if (
-      idx === undefined ||
-      idx >= s.todos.length ||
-      (status !== "pending" && status !== "in_progress" && status !== "completed")
-    ) {
+    const status = i?.status === "pending" || i?.status === "in_progress" || i?.status === "completed" ? i.status : undefined;
+    // A status, a new name, or both: a thread renames a task to say the minutes left ("Fix the parser (4m left)").
+    const subject = typeof i?.subject === "string" && i.subject ? i.subject : undefined;
+    if (idx === undefined || idx >= s.todos.length || (status === undefined && subject === undefined)) {
       return false;
     }
     s.taskSeen = { ...s.taskSeen, [e.callId]: true };
-    s.todos = s.todos.map((t, n) => (n === idx ? { ...t, status } : t));
+    s.todos = s.todos.map((t, n) => (n === idx ? { content: subject ?? t.content, status: status ?? t.status } : t));
     if (status === "in_progress") s.activeTodo = idx;
     return true;
   }

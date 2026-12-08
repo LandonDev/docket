@@ -24,6 +24,7 @@ import { etaReport } from './report'
 import { leftOf, Model, phiInv, type Stats } from './model'
 import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, type OutlookChild, type OutlookInput } from './outlook'
 import { factsOf, learn, REPLAY_MIN_MS } from './replay'
+import { askLine, askNow, askedNow, type Asked } from './restate'
 import { EtaHistory } from './history'
 import { ESTIMATE_WORDS_VERSION, WORK_ROWS, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
 import { calibKey, calibrate, landingKey, ownLevel, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
@@ -78,6 +79,10 @@ export const TRACK_PAYLOAD_SQL = `CASE json_extract(payload, '$.type')
 export const TRACK_ROWS_MAX = 50_000
 /** The newest gate runs kept for "how long a check has been taking tonight". */
 const GATE_RUNS_KEPT = 5
+/** The calls that write a thread's task list: a restatement comes by one of them. */
+const TASK_TOOLS: ReadonlySet<string> = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite', 'update_plan'])
+/** A restatement answers an ask that went out this lately. */
+const ASK_ANSWER_MS = 15 * MIN
 /** The middle of a few lengths. */
 const middle = (runs: readonly number[]): number => [...runs].sort((a, b) => a - b)[Math.floor((runs.length - 1) / 2)]
 /** The landings kept for the line's reading (`lineWait`): how many, how fresh one must be to count, and how few make a reading. */
@@ -156,6 +161,10 @@ export interface EtasDeps {
   fact?(masterId: string, entry: { at: number; sessionId?: string; title?: string; eta: number; was?: number; why?: EtaMoveWhy; text?: string }): void
   /** A line the master reads at its next wake, never a turn (registry.whisper). */
   whisper?(masterId: string, line: string): void
+  /** A host line for a thread's open turn and no other (registry.whisperBound): whether its harness took it.
+   *  Nothing is held for one that did not, and a line the turn ended without reading is thrown away, never kept
+   *  for the next message: `dropped` is then called. */
+  ask?(sessionId: string, line: string, dropped: () => void): Promise<boolean>
   /** The batch's threads on other hosts as this host last recorded them: `id` is `<environmentId>:<sessionId>`.
    *  `down`: its host is out of reach now, so what it last said is no word on where it stands. */
   farKnown?(masterId: string): { id: string; title: string; status: string; down?: boolean; /** it works toward a branch the batch lands (`landable`) */ lander?: boolean; /** as `lands` answers for a thread here: when it last landed, 0 for not yet, null or absent when its result is no landing that owes checks */ landed?: number | null }[]
@@ -264,6 +273,10 @@ export class Etas {
   private readonly stepSeen = new Map<string, string>()
   /** the newest runs on the merge queue, by what each was (`gateKind`), at the length it would have had on a quiet box */
   private readonly gateRuns = new Map<string, number[]>()
+  /** What each thread was last asked about its minutes (restate.ts), the asks on their way to a harness, and the kept row of each thread's newest ask until it is answered. */
+  private readonly askedOf = new Map<string, Asked>()
+  private readonly asking = new Set<string>()
+  private readonly askRow = new Map<string, { row: number; at: number; run: number }>()
   /** The newest landings that went through on this host: when each merged and how long it took from its call. */
   private landings: { at: number; took: number }[] = []
   /** The threads whose time shown counts a line at the merge queue for a landing still to come. */
@@ -354,6 +367,12 @@ export class Etas {
       DELETE FROM eta_runs WHERE id NOT IN (SELECT MAX(id) FROM eta_runs GROUP BY session_id, started_at);
       CREATE UNIQUE INDEX IF NOT EXISTS eta_runs_run ON eta_runs(session_id, started_at);
       CREATE TABLE IF NOT EXISTS eta_boots (at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS eta_asks (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, run_started INTEGER NOT NULL, at INTEGER NOT NULL, why TEXT NOT NULL,
+        family TEXT NOT NULL, harness TEXT, words INTEGER NOT NULL, answered_at INTEGER);
+      CREATE INDEX IF NOT EXISTS eta_asks_at ON eta_asks(at);
+      CREATE TABLE IF NOT EXISTS eta_restates (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, run_started INTEGER NOT NULL, at INTEGER NOT NULL, asked INTEGER NOT NULL,
+        family TEXT NOT NULL, harness TEXT, words INTEGER NOT NULL, before_eta INTEGER, after_eta INTEGER);
+      CREATE INDEX IF NOT EXISTS eta_restates_at ON eta_restates(at);
     `)
     // The newest landings, as far as the kept samples know them (a landing's call to answer, where the call's
     // answer said it landed): the line's reading starts from them after a restart.
@@ -623,6 +642,9 @@ export class Etas {
       this.loading.delete(id)
       this.startShown.delete(id)
       this.lineShown.delete(id)
+      this.askedOf.delete(id)
+      this.asking.delete(id)
+      this.askRow.delete(id)
       this.progress.delete(id)
       this.percents.delete(id)
       this.percents.delete(`batch:${id}`)
@@ -754,8 +776,111 @@ export class Etas {
       if (this.deps.meta(e.childSessionId)?.agentType === 'reviewer') foldReviewer(track, row.ts)
       return
     }
+    const run = track.run?.startedAt
+    const restates = track.run?.restates ?? 0
+    // What was left by the host's reckoning just before a task-list call, for the record of a restatement.
+    const before = live && run !== undefined && e.type === 'tool-call' && !e.partial && TASK_TOOLS.has(e.name) ? this.leftNow(sessionId, track, row.ts) : null
     const facts = foldTrack(track, e, row.ts)
+    // It changed minutes it had given: said again what is left (the same run, one more restatement than before).
+    if (live && track.run && track.run.startedAt === run && (track.run.restates ?? 0) > restates) this.restated(sessionId, track, row.ts, before)
     if (live && facts.length) this.learned(sessionId, facts)
+  }
+
+  // ── minutes kept true (restate.ts) ──────────────────────────────────
+
+  /**
+   * The threads asked about their minutes where they have gone quiet on them (restate.ts `askNow`): a root build
+   * at work that this host asked for its minutes, never a master (its run is its batch's wakes), one thread once
+   * at a time. The line goes into its open turn alone and starts none (`EtasDeps.ask`); one its harness did not
+   * take is not counted as asked, and the next half-minute look tries again; one its turn ended without reading
+   * is thrown away and uncounted (`dropped`), never read in a later run about a task of an earlier one.
+   */
+  private checkMinutes(now: number): void {
+    const send = this.deps.ask
+    if (!send) return
+    for (const [id, track] of this.tracks) {
+      if (this.asking.has(id) || !this.wordsOf.has(id)) continue
+      const meta = this.deps.meta(id)
+      if (!meta || meta.parentId || meta.isMaster || meta.archived || meta.status !== 'running') continue
+      const before = this.askedOf.get(id)
+      const ask = askNow(track, now, before)
+      const run = track.run?.startedAt
+      if (!ask || run === undefined) continue
+      // What the ask is of, as it stands when it leaves: its answer may come after the thread has moved on.
+      const who = whoOf(meta)
+      const words = track.words
+      const next = askedNow(track, now, before, ask)
+      this.asking.add(id)
+      // Still the thread and the run it was sent to: not removed, not read again from its rows, not in a later run.
+      const current = (): boolean => !this.closed && this.tracks.get(id) === track && track.run?.startedAt === run
+      let row: number | undefined
+      const done = (taken: boolean): void => {
+        this.asking.delete(id)
+        if (!taken || !current()) return
+        this.askedOf.set(id, next)
+        try {
+          row = Number(this.deps.db.prepare(`INSERT INTO eta_asks (session_id, run_started, at, why, family, harness, words) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(id, run, now, ask.why, who.family, who.harness ?? null, words).lastInsertRowid)
+          this.askRow.set(id, { row, at: now, run })
+        } catch (err) {
+          this.failed(err)
+        }
+      }
+      // Its turn ended before it read the line: it was not asked. The record and the cooldown go back as they were.
+      const dropped = (): void => {
+        if (row === undefined) return
+        try {
+          this.deps.db.prepare(`DELETE FROM eta_asks WHERE id = ? AND answered_at IS NULL`).run(row)
+        } catch (err) {
+          this.failed(err)
+        }
+        if (this.askRow.get(id)?.row === row) this.askRow.delete(id)
+        if (this.askedOf.get(id) === next) {
+          if (before) this.askedOf.set(id, before)
+          else this.askedOf.delete(id)
+        }
+        row = undefined
+      }
+      void send(id, askLine(ask), dropped).then(done, () => done(false))
+    }
+  }
+
+  /** When the thread's work would end by the host's reckoning at this instant (the work left alone: no wait, nothing held or settled); null with no basis. */
+  private leftNow(sessionId: string, track: Track, at: number): number | null {
+    const meta = this.deps.meta(sessionId)
+    if (!meta || meta.parentId || !track.run) return null
+    try {
+      const work = workLeft(this.facts(meta, track, at), this.model, this.blend)
+      return work ? Math.round(at + work.left) : null
+    } catch (err) {
+      this.failed(err)
+      return null
+    }
+  }
+
+  /**
+   * A thread said again what is left (it changed minutes it had given): one row of the record the report reads
+   * (`eta_restates`), with when the host reckoned the work would end just before and just after, so a later look
+   * can say whether times are truer after a restatement; and the ask it answers, where one went out inside the
+   * last quarter of an hour. It reads the reckoning and settles nothing: what is shown is the next look's to move.
+   */
+  private restated(sessionId: string, track: Track, at: number, before: number | null): void {
+    const meta = this.deps.meta(sessionId)
+    if (!meta || meta.parentId || !track.run) return
+    const after = this.leftNow(sessionId, track, at)
+    const ask = this.askRow.get(sessionId)
+    const answers = !!ask && ask.run === track.run.startedAt && at - ask.at <= ASK_ANSWER_MS
+    const who = whoOf(meta)
+    try {
+      this.deps.db
+        .prepare(`INSERT INTO eta_restates (session_id, run_started, at, asked, family, harness, words, before_eta, after_eta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(sessionId, track.run.startedAt, at, answers ? 1 : 0, who.family, who.harness ?? null, track.words, before, after)
+      if (answers) {
+        this.deps.db.prepare(`UPDATE eta_asks SET answered_at = ? WHERE id = ? AND answered_at IS NULL`).run(at, ask!.row)
+        this.askRow.delete(sessionId)
+      }
+    } catch (err) {
+      this.failed(err)
+    }
   }
 
   /** What ended on this host teaches the model, and is kept. */
@@ -865,6 +990,8 @@ export class Etas {
       DELETE FROM eta_samples WHERE key LIKE 'command/%';
       DELETE FROM eta_runs WHERE id NOT IN (SELECT id FROM eta_runs ORDER BY ended_at DESC, id DESC LIMIT ${RUNS_KEPT});
       DELETE FROM eta_boots WHERE rowid NOT IN (SELECT rowid FROM eta_boots ORDER BY at DESC LIMIT ${BOOTS_KEPT});
+      DELETE FROM eta_asks WHERE id NOT IN (SELECT id FROM eta_asks ORDER BY at DESC, id DESC LIMIT ${RUNS_KEPT});
+      DELETE FROM eta_restates WHERE id NOT IN (SELECT id FROM eta_restates ORDER BY at DESC, id DESC LIMIT ${RUNS_KEPT});
       DELETE FROM eta_samples WHERE key NOT LIKE 'cmd/%' AND rowid NOT IN (SELECT rowid FROM eta_samples WHERE key NOT LIKE 'cmd/%' ORDER BY at DESC LIMIT ${SAMPLES_KEPT});
       DELETE FROM eta_samples WHERE key LIKE 'cmd/%' AND rowid NOT IN (
         SELECT rowid FROM (SELECT rowid, row_number() OVER (PARTITION BY key ORDER BY at DESC) AS place FROM eta_samples WHERE key LIKE 'cmd/%') WHERE place <= ${COMMAND_SAMPLES_KEPT});
@@ -989,7 +1116,7 @@ export class Etas {
     const like = startLength({ ...whoOf(meta), first: true }, this.model)
     if (!like || like.n < 20) return ''
     const minutes = (ms: number): number => Math.max(1, Math.round(ms / MIN))
-    return `Threads like this one have taken ${minutes(like.median)} min in the middle (${minutes(like.median * Math.exp(-Z90 * like.sd))} to ${minutes(like.median * Math.exp(Z90 * like.sd))} for 8 in 10) of working time here.`
+    return `Threads like this one worked ${minutes(like.median)} min in the middle (${minutes(like.median * Math.exp(-Z90 * like.sd))} to ${minutes(like.median * Math.exp(Z90 * like.sd))} for 8 in 10).`
   }
 
   private limitOf(meta: SessionMeta, now: number): KnownWaits['limit'] {
@@ -2073,6 +2200,11 @@ export class Etas {
   /** What the half-minute look does once every open batch has had its turn. */
   private tickEnd(now: number, open: ReadonlySet<string>): void {
     this.history.retry()
+    try {
+      this.checkMinutes(now)
+    } catch (err) {
+      this.failed(err)
+    }
     // A thread here whose batch is run from another host (or has closed here) has its times kept all the same:
     // the history of a thread is its own host's to keep, and nothing here is told of its moves.
     const elsewhere = new Set<string>()
@@ -2549,7 +2681,7 @@ export class Etas {
       if (parts.length) lines.push(`For your minutes: ${parts.join('; ')}.`)
     }
     const round = this.model.read('review-round')
-    lines.push(`A review round (the read and its fixes) is about ${round && round.n >= 10 ? durationWords(round.median) : '10 min under /sol-loop, 25 under /council'}; a review runs 2 to 3 rounds in the middle, 6 at the long end. Give each thread its own working minutes, not a person's, and call plan_threads again as soon as work is added.`)
+    lines.push(`A review round (the read and its fixes) is about ${round && round.n >= 10 ? durationWords(round.median) : '10 min under /sol-loop, 25 under /council'}; a review runs 2 to 3 rounds in the middle, 6 at the long end. Give each thread its own working minutes, not a person's, and call plan_threads again the moment work is added or a thread's brief changes, with its minutes as they now stand.`)
     return lines
   }
 

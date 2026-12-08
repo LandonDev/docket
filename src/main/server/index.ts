@@ -2444,6 +2444,7 @@ export async function startServer(
     landable: (thread) => canLand({ threadType: (thread.threadType ?? null) as SessionMeta['threadType'], scope: (thread.scope ?? undefined) as SessionMeta['scope'] }),
     fact: (masterId, entry) => batchTimeline.eta(masterId, entry),
     whisper: (masterId, line) => registry.whisper(masterId, line),
+    ask: (sessionId, line, dropped) => registry.whisperBound(sessionId, line, dropped),
     zone: () => hisZone(store, () => workDeskZone(db)),
     stall: (line) => recordEtaLine(line),
     // A batch's threads on other hosts: known from this host's own record, each timed by its own host over the

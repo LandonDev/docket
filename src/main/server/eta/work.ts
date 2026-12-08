@@ -143,7 +143,10 @@ const LEVEL_SEED_WEIGHT = 3
  */
 const LEVEL_SEED: Record<number, Record<string, number>> = {
   1: { opus: 0.29, gpt: 0.41, fable: 0.24 },
-  2: { opus: 0.61, gpt: 1.42, fable: 0.5 }
+  2: { opus: 0.61, gpt: 1.42, fable: 0.5 },
+  // The words of 2026-12-08 ask for the minutes as the second did and add the habit of restating them: untried on
+  // the thirty briefs, so the second's values, learned apart from the first run on.
+  3: { opus: 0.61, gpt: 1.42, fable: 0.5 }
 }
 
 /** The key a run's own minutes are judged under: the words that asked for them, the model's family, the harness. */
@@ -165,6 +168,34 @@ export function ownLevel(f: Pick<WorkFacts, 'family' | 'harness' | 'words'>, mod
   const stat = own && own.n > 0 ? own : model.get(levelKey({ ...f, harness: undefined }))
   const n = stat?.n ?? 0
   return { ratio: Math.exp(((stat?.mean ?? 0) * n + Math.log(seed) * LEVEL_SEED_WEIGHT) / (n + LEVEL_SEED_WEIGHT)), judged: n }
+}
+/** The key a restatement is judged under: as `levelKey`, in a tree of its own (a sample counts at every parent of its key, and a restatement is no sample of the first minutes' level). */
+export const restateKey = (f: Pick<WorkFacts, 'family' | 'harness' | 'words'>): string => `restate/w${f.words ?? 1}/${f.family}${f.harness ? `/${f.harness}` : ''}`
+/**
+ * The spread taken for minutes a thread said again (ln units), until five of its model's restatements have been
+ * judged: well under a first guess's 1.2. A thread that says again what is left is inside the step and knows what
+ * history cannot (a test failed, a queue, another round), and history knows only the step's kind: where the two
+ * disagree by far, weighing them alike read a thread's "3h left" as 50 minutes. At 0.5 its word counts for about
+ * four fifths of the answer. How sure a restatement truly is is not known (the history holds six), so from five
+ * judged on the spread is the one those restatements have had, a third at the least.
+ */
+export const RESTATE_SD = 0.5
+const RESTATE_SD_LEAST = 0.33
+
+/**
+ * What minutes a thread said again are multiplied by, and how sure they are: how its model's restatements have
+ * run against what they said was left (judged at each step's end, `restateKey`), pulled toward the level of its
+ * first minutes by how few have been judged (`ownLevel`: three samples' worth). The host corrects a
+ * restatement as it corrects a first estimate; it is asked for fresh minutes, never told its bias.
+ */
+export function restateLevel(f: Pick<WorkFacts, 'family' | 'harness' | 'words'>, model: Model): { ratio: number; sd: number; judged: number } {
+  const level = ownLevel(f, model)
+  const own = model.get(restateKey(f))
+  const stat = own && own.n > 0 ? own : model.get(restateKey({ ...f, harness: undefined }))
+  const n = stat?.n ?? 0
+  const ratio = Math.exp(((stat?.mean ?? 0) * n + Math.log(level.ratio) * LEVEL_SEED_WEIGHT) / (n + LEVEL_SEED_WEIGHT))
+  const sd = stat && n >= LEVEL_JUDGED ? Math.max(Math.sqrt(stat.m2 / (n - 1)), RESTATE_SD_LEAST) : RESTATE_SD
+  return { ratio, sd, judged: n }
 }
 /** The spread of the fitted reading when the seed gives none. */
 const BLEND_SD = 1.1
@@ -578,11 +609,13 @@ function ownMinutes(
   const level = ownLevel(f, model)
   const levelSd = level.judged >= LEVEL_JUDGED ? ESTIMATE_SD_JUDGED : ESTIMATE_SD
   // How this thread's own estimates have run, against what that level already expects of them.
+  let restated: ReturnType<typeof restateLevel> | undefined
   let logs = 0
   let judged = 0
   for (const s of f.steps) {
     if (s.status !== 'completed' || !s.est || s.took === undefined || !(s.est.minutes > 0)) continue
-    const expected = s.est.minutes * 60_000 * level.ratio
+    // Against the level of the kind of estimate it was: a restatement that ran as restatements run is no sign the thread runs long.
+    const expected = s.est.minutes * 60_000 * (s.est.re ? (restated ??= restateLevel(f, model)).ratio : level.ratio)
     const took = s.began !== undefined ? Math.max(s.took - Math.max(s.est.worked - s.began, 0), 5_000) : s.took
     logs += Math.log(Math.max(took, 5_000) / expected)
     judged++
@@ -604,8 +637,10 @@ function ownMinutes(
       sum += shares[i]
       return
     }
-    const ratio = level.ratio * mine
-    const sd = levelSd
+    // Minutes said again are read at the level restatements have run at, and are surer than a first guess.
+    const again = s.est.re ? (restated ??= restateLevel(f, model)) : null
+    const ratio = again ? again.ratio * mine : level.ratio * mine
+    const sd = again ? again.sd : levelSd
     const median = s.est.minutes * 60_000 * ratio
     // An estimate says what is left from when it was said: what has passed of the step since then comes off.
     const since = s.status === 'in_progress' ? Math.max(f.worked - Math.max(s.est.worked, s.began ?? s.est.worked), 0) : 0

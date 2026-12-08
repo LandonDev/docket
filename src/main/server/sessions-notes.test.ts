@@ -343,6 +343,30 @@ describe('a host line never starts a turn', () => {
     expect(sends.length).toBe(1)
   })
 
+  it('a line bound to its turn is thrown away when the turn ends without reading it, never held for the next message', async () => {
+    const id = await startThread()
+    running()
+    let dropped = 0
+    // The harness takes the line (Claude Code hands it over at the next tool result), and the turn ends first.
+    expect(await registry.whisperBound(id, '<estimate-check>\nfirst\n</estimate-check>', () => void dropped++)).toBe(true)
+    expect(whispers).toEqual(['<estimate-check>\nfirst\n</estimate-check>'])
+    returnWhispers!(['<estimate-check>\nfirst\n</estimate-check>', 'another line'])
+    expect(dropped).toBe(1)
+    // Any other line handed back is held as before.
+    expect(registry.heldNotices(id)).toEqual(['another line'])
+    // One the harness refuses is not taken, and nothing is held for it.
+    whisperTaken = false
+    expect(await registry.whisperBound(id, 'refused', () => void dropped++)).toBe(false)
+    expect(registry.heldNotices(id)).toEqual(['another line'])
+    // With no turn open nothing is sent at all.
+    settle()
+    await flush()
+    whisperTaken = true
+    expect(await registry.whisperBound(id, 'late', () => void dropped++)).toBe(false)
+    expect(whispers).toEqual(['<estimate-check>\nfirst\n</estimate-check>'])
+    expect(dropped).toBe(1)
+  })
+
   it('a thread with no live turn holds the line without asking the driver', async () => {
     const id = await startThread()
     running()

@@ -12,7 +12,8 @@ const HARNESS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex',
 const times = (x: number): string => (x >= 10 ? x.toFixed(0) : x >= 1 ? x.toFixed(1) : x.toFixed(2))
 const inTen = (x: number): string => `${Math.round(x * 10)} times in 10`
 /** Which sentence asked for the minutes (track.ts ESTIMATE_WORDS_VERSION): a level is one wording's. */
-const wording = (words: number): string => (words <= 1 ? 'asked with the first wording' : words === 2 ? 'asked with the wording of 2026-12-07' : `asked with wording ${words}`)
+const wording = (words: number): string => (words <= 1 ? 'asked with the first wording' : words === 2 ? 'asked with the wording of 2026-12-07' : words === 3 ? 'asked with the wording of 2026-12-08' : `asked with wording ${words}`)
+const minutes = (ms: number): string => `${Math.max(1, Math.round(ms / 60_000))} min`
 
 /** The report as the lines he reads: one a model, the board's, the restarts. Says so where nothing was kept. */
 export function reportWords(r: EtaReport): string[] {
@@ -35,6 +36,16 @@ export function reportWords(r: EtaReport): string[] {
   for (const o of r.own.filter((x) => x.gave === 0)) lines.push(`${FAMILY[o.family] ?? o.family}${o.harness ? ` on ${HARNESS[o.harness] ?? o.harness}` : ''}: none of ${o.builds} builds gave minutes for every step (${wording(o.words)}).`)
   if (r.board) lines.push(`The board's times, ${span}: ${r.board.runs} finished run${r.board.runs === 1 ? '' : 's'}. Done by the time first said ${inTen(r.board.heldFirst)}, by the time last said ${inTen(r.board.heldLast)}${r.board.ratio !== null ? `; in the middle a run took ${times(r.board.ratio)} times what the first time allowed` : ''}.`)
   else lines.push(`The board's times, ${span}: no run with a kept time has finished.`)
+  // Minutes kept true: one line a model that was asked or that restated; a model asked three times or more that
+  // never said its minutes again is named, as one that gives none is.
+  for (const o of r.restate ?? []) {
+    const who = `${FAMILY[o.family] ?? o.family}${o.harness ? ` on ${HARNESS[o.harness] ?? o.harness}` : ''}`
+    const asked = o.asked ? (o.answered ? `asked ${o.asked} time${o.asked === 1 ? '' : 's'}, it said its minutes again after ${o.answered}` : `asked ${o.asked} time${o.asked === 1 ? '' : 's'}, it never said its minutes again`) : 'never asked'
+    const builds = o.builds ? ` ${o.restated} of ${o.builds} builds restated.` : ''
+    const truer = o.judged && o.before !== null && o.after !== null ? ` The host's reckoning was ${minutes(o.after)} from the end after a restatement, ${minutes(o.before)} before (${o.judged} restatement${o.judged === 1 ? '' : 's'}).` : ''
+    lines.push(`Minutes kept true, ${span}: ${who}, ${asked}.${builds}${truer}`)
+  }
+  if (r.restate && !r.restate.length) lines.push(`Minutes kept true, ${span}: no build was asked about its minutes, and none restated them.`)
   if (r.bootsPerDay !== null) lines.push(`The host started ${times(r.bootsPerDay)} times a day.`)
   return lines
 }

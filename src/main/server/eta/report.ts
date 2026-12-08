@@ -10,7 +10,7 @@
  * test read the same thing.
  */
 
-import type { EtaReport, EtaReportOwn } from '@shared/contract-eta'
+import type { EtaReport, EtaReportOwn, EtaReportRestate } from '@shared/contract-eta'
 
 /** The part of a SQLite handle this reads through: node:sqlite's and bun:sqlite's both have it. */
 export interface ReportDb {
@@ -97,8 +97,55 @@ export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
       }
     : null
 
+  // Minutes kept true: the asks that went out, the builds that restated, and each restatement of a run that
+  // ended in the window set beside that end (when the host reckoned its work would end, just before the
+  // restatement and just after: the work left alone, no wait and nothing held, so not the time on the board).
+  const asks = rows<{ family: string; harness: string | null; answered: number }>(db, `SELECT family, harness, answered_at IS NOT NULL AS answered FROM eta_asks WHERE at >= ? AND at <= ?`, since, now)
+  // The restatements of the runs that ended in the window, whenever in the run they were said (a build that
+  // restated eight days ago and ended six days ago restated), each made before that end.
+  const said = rows<{ session_id: string; run_started: number; family: string; harness: string | null; before_eta: number | null; after_eta: number | null; ended_at: number; clean: number }>(
+    db,
+    `SELECT s.session_id, s.run_started, s.family, s.harness, s.before_eta, s.after_eta, r.ended_at, r.clean
+       FROM eta_restates s JOIN eta_runs r ON r.session_id = s.session_id AND r.started_at = s.run_started
+      WHERE r.ended_at >= ? AND r.ended_at <= ? AND s.at <= r.ended_at`,
+    since,
+    now
+  )
+  const built = rows<{ session_id: string; started_at: number; family: string; harness: string | null }>(
+    db,
+    `SELECT session_id, started_at, family, harness FROM eta_runs WHERE ended_at >= ? AND ended_at <= ? AND type = 'implementation' AND first = 1 AND clean = 1 AND worked >= ?`,
+    since,
+    now,
+    5 * MIN
+  )
+  const whoKey = (r: { family: string; harness: string | null }): string => `${r.family}\u0000${r.harness ?? ''}`
+  const restatedRuns = new Set(said.map((s) => `${s.session_id}\u0000${s.run_started}`))
+  const restate: EtaReportRestate[] = [...new Set([...asks, ...said, ...built].map(whoKey))]
+    .map((key) => {
+      const [family, harness] = key.split('\u0000')
+      const mine = <T extends { family: string; harness: string | null }>(xs: T[]): T[] => xs.filter((x) => whoKey(x) === key)
+      const judged = mine(said).filter((s) => s.clean === 1 && s.before_eta !== null && s.after_eta !== null)
+      const miss = (pick: (s: (typeof judged)[number]) => number): number | null => point(judged.map((s) => Math.abs(pick(s) - s.ended_at)).sort((a, b) => a - b), 0.5)
+      const builds = mine(built)
+      return {
+        family,
+        harness,
+        asked: mine(asks).length,
+        answered: mine(asks).filter((a) => a.answered).length,
+        builds: builds.length,
+        restated: builds.filter((b) => restatedRuns.has(`${b.session_id}\u0000${b.started_at}`)).length,
+        judged: judged.length,
+        before: miss((s) => s.before_eta!),
+        after: miss((s) => s.after_eta!)
+      }
+    })
+    .filter((r) => r.asked > 0 || r.restated > 0 || r.judged > 0)
+    .sort((a, b) => b.asked - a.asked || b.builds - a.builds)
+
   const boots = rows<{ at: number }>(db, `SELECT at FROM eta_boots WHERE at >= ? AND at <= ? ORDER BY at`, since, now)
   const kept = rows<{ at: number }>(db, `SELECT MIN(at) AS at FROM eta_boots`)[0]?.at
   const span = kept ? (now - Math.max(kept, since)) / DAY : 0
-  return { days, own, board, bootsPerDay: span >= 1 ? boots.length / span : null }
+  // A host from before it kept asks and restatements says nothing of them, which is not "none".
+  const keeps = rows<{ n: number }>(db, `SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('eta_asks', 'eta_restates')`)[0]?.n === 2
+  return { days, own, board, bootsPerDay: span >= 1 ? boots.length / span : null, ...(keeps ? { restate } : {}) }
 }

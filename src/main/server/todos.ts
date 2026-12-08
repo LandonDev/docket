@@ -130,15 +130,13 @@ export function foldTodo(s: TodoFold, e: AgentEvent, ts: number): void {
           subject?: string
         } | null
         const idx = s.taskIdx.get(String(i?.taskId))
-        const status = i?.status
-        if (
-          idx !== undefined &&
-          idx < s.list.length &&
-          (status === 'pending' || status === 'in_progress' || status === 'completed')
-        ) {
+        const status = i?.status === 'pending' || i?.status === 'in_progress' || i?.status === 'completed' ? i.status : undefined
+        // A status, a new name, or both: a thread renames a task to say the minutes left ("Fix the parser (4m left)").
+        const named = i?.activeForm ?? i?.subject
+        if (idx !== undefined && idx < s.list.length && (status !== undefined || (typeof named === 'string' && named))) {
           s.seen.add(e.callId)
           s.list = s.list.map((t, n) =>
-            n === idx ? { status, name: i?.activeForm ?? i?.subject ?? t.name } : t
+            n === idx ? { status: status ?? t.status, name: named ?? t.name } : t
           )
         }
       }

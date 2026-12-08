@@ -600,6 +600,29 @@ describe("thread state", () => {
     expect(s.thread.taskIds).toEqual({ "7": 0, "8": 1 });
   });
 
+  it("TaskUpdate renames a task by its subject, with a status or with none", () => {
+    const s = foldAll(
+      rows([
+        { type: "user-text", text: "go" },
+        { type: "tool-call", callId: "k1", name: "TaskCreate", input: { subject: "Fix the parser (10m)" } },
+        { type: "tool-result", callId: "k1", output: "Task #1 created", isError: false },
+        { type: "tool-call", callId: "k2", name: "TaskCreate", input: { subject: "Ship (5m)" } },
+        { type: "tool-result", callId: "k2", output: "Task #2 created", isError: false },
+        { type: "tool-call", callId: "k3", name: "TaskUpdate", input: { taskId: "1", status: "in_progress" } },
+        // The minutes left, said with no status: the task keeps its state and takes the name.
+        { type: "tool-call", callId: "k4", name: "TaskUpdate", input: { taskId: "1", subject: "Fix the parser (4m left)" } },
+        { type: "tool-call", callId: "k5", name: "TaskUpdate", input: { taskId: "2", status: "in_progress", subject: "Ship (8m)" } },
+        // Neither a status nor a name changes nothing.
+        { type: "tool-call", callId: "k6", name: "TaskUpdate", input: { taskId: "1", owner: "x" } },
+      ]),
+      CWD,
+    );
+    expect(s.thread.todos).toEqual([
+      { content: "Fix the parser (4m left)", status: "in_progress" },
+      { content: "Ship (8m)", status: "in_progress" },
+    ]);
+  });
+
   it("a follow-up after a finished pass archives the list as a round", () => {
     const s = foldAll(
       rows([

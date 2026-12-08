@@ -460,6 +460,127 @@ a clock time he can read off the board. Read this before changing
   call to land, since the fixes are the time); the hour as a level of
   the landing's part of a run (the call-to-answer key carries the hour).
 
+- **Minutes kept true** (2026-12-08; his order: "The threads should be
+  constantly knowing to update the eta and percentage (as fine as
+  possible) just as things go"). A thread could always rename a task's
+  minutes; nothing made it, and nothing noticed when it did not.
+  **The words** (threads.ts `buildListRules`, version 3 of
+  `ESTIMATE_WORDS_VERSION`): after the tried sentence and its example,
+  "The moment what is left changes (a step grows, a test fails, a new
+  review round, a queue), rename the task in hand and those after it
+  with the minutes left and carry on; split a step over 30m. The person
+  sees times and a percent from them." The asking sentence is the tried
+  one word for word; the habit was not tried on the thirty briefs, so
+  the level of version 3 starts from version 2's (`LEVEL_SEED`) and is
+  learned apart, and the report keeps the two apart. **Bytes**: a build's
+  first message went from 4,643 to 4,747 (5,045 of 5,120 with a design
+  system at every cap); to make room the block's opening lost "The UI is
+  structured around your tasks:" and the host's line its "have taken …
+  of working time here" (34 and 25 bytes). Nothing else was raised.
+  **The carrier** is the list it already keeps: a task's name may say
+  that its minutes are what is left ("Fix the parser (4m left)", "(10
+  min more)", "(1h to go)": src/shared/estimate.ts, and the phone's twin
+  in BoardTimes.swift; digits are the ASCII ones in both). No tool, and
+  no percent of a step: a share of a step would have to be turned into
+  minutes with the host's clock, and a board checks a task's minutes
+  against its name. **A rename with no status is a rename** in all
+  three folds (the server's todos.ts, the desktop's lib/tcserver/
+  todos.ts, the phone's ThreadFold.swift): `TaskUpdate { taskId,
+  subject }` once changed the estimate and left the name, so a board
+  that checks a task's minutes against its name gave that list no
+  times. Where a call names a task two ways, the estimate is read from
+  the name the list takes (its active form, else its subject or
+  content), then from the other.
+  **A restatement** (`TrackStep.est.re`, `TrackRun.restates`) is minutes
+  that take the place of minutes a step already had: other minutes, or
+  the same number newly said to be what is left ("(10m left)" over
+  "(10m)", once: `est.left`; the same words again are an echo, as a list
+  written whole says them at every call). A finished restatement is
+  judged against how restatements run, not against a first guess
+  (`mine`). It is read at the
+  level restatements have run at (`restateLevel`, kept under
+  `restate/w<words>/<family>/<harness>` at each such step's end: what
+  was left then took, over what the thread said was left), which starts
+  from the level of its first minutes and is pulled to its own by what
+  is judged; and it counts for more than a first guess (`RESTATE_SD`
+  0.5 against 1.2: about four fifths of the answer for the step in
+  hand), since a thread that says again is inside the step and knows
+  what history cannot, and history knows only the step's kind. Weighed
+  alike, a thread's "3h left" read as 50 minutes; now it reads as about
+  70 more than before, at Opus's level of 0.61. From five judged
+  restatements of a model the spread is the one they had, a third at the
+  least. The host still corrects the level: a thread is asked for fresh
+  minutes and never told its bias.
+  **The percent and the time follow at once**: the row that renames a
+  task is looked at in the same half second (`touch`), the time moves
+  when it is off by enough to show (`hold`), and the percent is the work
+  behind over the whole that time implies, counted on a point at a time
+  between the thread's words; a fall comes only with a told move ("The
+  percent").
+  **The host asks** where a thread has gone quiet on it (eta/restate.ts
+  `askNow`, pure; `Etas.checkMinutes` at the half-minute look): its
+  first step is done and it has not said since (it has read the ground
+  and is about to build); its review has begun and it has not said
+  since; the step in hand has run half again past its minutes and five
+  minutes over at least, once for each estimate of each step (by the
+  step's name and when the estimate was said, so a list written whole
+  that moves the task asks nothing twice); a call of its to land was
+  refused since it last said, once for each refusal; its minutes are
+  45 minutes of work old and the work has moved (a step ended, a review
+  began), no more often than every 45 minutes; its list carries no
+  minutes at all, after five minutes of work, once. Never inside twenty
+  minutes of the last ask, never inside ten of the thread giving or
+  changing minutes, never a master, a subagent, a thread at rest, one
+  whose call to land is out, or one this host did not ask for minutes;
+  past its first call to land only a refusal and a step run over are
+  asked about. The line (`askLine`,
+  `<estimate-check>`) goes into the thread's live turn at its next tool
+  result and starts none (`EtasDeps.ask`, the registry's
+  `whisperBound`: a line its harness does not take is not counted, and
+  the next look tries again; a line the turn ends without reading is
+  thrown away and uncounted, where any other host line is held for the
+  next message, since it speaks of a task of that turn; and an answer
+  from the harness that comes after the thread has begun another run,
+  or is gone, records nothing). It says why, asks for the task in hand and those after
+  it to be renamed with the minutes left now, and says to change nothing
+  where the minutes still hold: nothing is rewritten to look fresh.
+  **The record**: `eta_asks` (each ask: why, the model, the harness, the
+  words, and when a restatement answered it, inside a quarter of an
+  hour) and `eta_restates` (each restatement: whether it answered an
+  ask, and when the host reckoned the work would end just before and
+  just after, read with `leftNow`, which settles nothing: the work left
+  alone, no wait and nothing held, so not the time a board showed).
+  **The report** (`EtaReport.restate`, `reportWords`, on a computer's
+  page in Settings): "Minutes kept true, the last 7 days: Opus on Claude
+  Code, asked 14 times, it said its minutes again after 9. 6 of 9 builds
+  restated. The host's reckoning was 12 min from the end after a
+  restatement, 31 min before (17 restatements)." Builds and
+  restatements are those of runs that ended in the window, whenever in
+  the run the restatement was made. A model asked that never says its
+  minutes again reads "it never said its minutes again", as one that
+  gives none is named. A host from before the record says nothing.
+  **The review** (GPT-6.2 Sol, one read: 5, four blockers and five
+  more, the cap): the same number newly said to be left was ignored; a
+  rename with no status changed the estimate and not the name, and the
+  folds disagreed; an ask its turn never read was held for the next
+  run's first message; a harness answering late charged the next run; a
+  finished restatement judged against a first guess; a second ask for
+  one estimate after a list moved its task; no ask after a refused
+  landing; the report's windows and its words "the time shown"; the
+  phone's digits. Each is fixed with a test (track.test.ts,
+  restate.test.ts, report.test.ts, work.test.ts, host.test.ts "minutes
+  kept true on the host", sessions-notes.test.ts, fold.test.ts); the
+  fixes are unread.
+  **Measured**: the history holds 7 runs with minutes and 6
+  restatements, so the replay cannot judge this (its row is the same,
+  cell for cell); the record above is the measure, and what it says
+  after a week of threads is the thing to read.
+  **A master** is told in `plan_threads`' answer to call again "the
+  moment work is added or a thread's brief changes, with its minutes as
+  they now stand"; its own prompt (25 bytes left) is unchanged.
+  **Not built**: asking a plan, a chat or a research thread (they are
+  not asked for minutes at all); a percent of a step in the name.
+
 - **Every answer judged counts alike** (`calibrate`). The replay judges
   each finished run at a quarter, half and three quarters of its length;
   the host remembers the answers it gave along a run (`Etas.shoot`: each a
@@ -1116,12 +1237,12 @@ a clock time he can read off the board. Read this before changing
   the build rules (threads.ts `buildListRules`), the wording tried on
   thirty past briefs, word for word (threads.test.ts holds it): "End each
   task's name with your estimate of your own working minutes for it, as
-  an agent, not a person's, as in "Fix the parser (6m)", and rename it
-  when what is left changes: the person sees the clock times the app
-  works out from them." Then one line the host fills for that thread
+  an agent, not a person's, as in "Fix the parser (6m)"." What follows
+  it since 2026-12-08 is the habit of keeping them true ("Minutes kept
+  true"). Then one line the host fills for that thread
   (`Etas.likeLine` through eta/like.ts, so the words pull in nothing of
-  the estimator): "Threads like this one have taken 41 min in the middle
-  (15 to 118 for 8 in 10) of working time here.", from the start table,
+  the estimator): "Threads like this one worked 41 min in the middle
+  (15 to 118 for 8 in 10).", from the start table,
   left out where under twenty like it have finished. In the trial this
   put the raw level at 0.61 (Opus) and 1.42 (Sol) of the truth where the
   sentence before left it at 0.29 and 0.41, and raised the rank

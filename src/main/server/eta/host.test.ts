@@ -3083,25 +3083,25 @@ describe('the start, and a thread own minutes on the host', () => {
   it('learns a model level from a run that gave its minutes, under the words that asked for them, and a start class from a run of five minutes or more', async () => {
     const r = rig()
     ran(r, 'a', 60)
-    // Thirty minutes said, sixty worked: twice, kept for GPT on Codex under the second words, and across a restart.
-    const level = r.etas.model.get('ownLevel/w2/gpt/codex')!
+    // Thirty minutes said, sixty worked: twice, kept for GPT on Codex under the words that asked (the third), and across a restart.
+    const level = r.etas.model.get('ownLevel/w3/gpt/codex')!
     expect(level.n).toBe(1)
     expect(Math.exp(level.mean)).toBeCloseTo(2, 5)
     expect(r.etas.model.get('ownLevel/w1/gpt/codex')).toBeUndefined()
     const again = rig({}, r.db)
-    expect(again.etas.model.get('ownLevel/w2/gpt/codex')!.n).toBeCloseTo(1, 1)
+    expect(again.etas.model.get('ownLevel/w3/gpt/codex')!.n).toBeCloseTo(1, 1)
     // Which words asked a thread is kept too: read back, its track knows before any row is folded.
-    expect((r.db.prepare(`SELECT words FROM eta_words WHERE session_id = 'a'`).get() as { words: number }).words).toBe(2)
+    expect((r.db.prepare(`SELECT words FROM eta_words WHERE session_id = 'a'`).get() as { words: number }).words).toBe(3)
     again.stored.set('a', r.stored.get('a')!)
     again.meta('a', { model: 'gpt-6.2-sol', provider: 'codex', masterId: 'm', status: 'idle' } as Partial<SessionMeta>)
     await again.etas.ensure('a')
-    expect((again.etas as unknown as { tracks: Map<string, { words: number }> }).tracks.get('a')!.words).toBe(2)
+    expect((again.etas as unknown as { tracks: Map<string, { words: number }> }).tracks.get('a')!.words).toBe(3)
     // A thread nothing was noted for was asked with the first words.
     ran(r, 'old', 60, false)
     expect(r.etas.model.get('ownLevel/w1/gpt/codex')!.n).toBe(1)
     // Each run that ended is one row of the record the report reads: what it was, its minutes, the level they were read at.
     const kept = r.db.prepare(`SELECT session_id, worked, type, family, tier, harness, batch, first, clean, tasks, said, words, level FROM eta_runs ORDER BY id`).all() as Record<string, unknown>[]
-    expect(kept[0]).toEqual({ session_id: 'a', worked: 60 * MIN, type: 'implementation', family: 'gpt', tier: 'high/gpt-6.2-sol', harness: 'codex', batch: 1, first: 1, clean: 1, tasks: 3, said: 30 * MIN, words: 2, level: 1.42 })
+    expect(kept[0]).toEqual({ session_id: 'a', worked: 60 * MIN, type: 'implementation', family: 'gpt', tier: 'high/gpt-6.2-sol', harness: 'codex', batch: 1, first: 1, clean: 1, tasks: 3, said: 30 * MIN, words: 3, level: 1.42 })
     expect(kept[1]).toMatchObject({ session_id: 'old', words: 1 })
     // A run that came to rest with a step open and was taken up again is one row, written over at its later end.
     const meta = r.meta('re', { model: 'gpt-6.2-sol', provider: 'codex', masterId: 'm' } as Partial<SessionMeta>)
@@ -3122,7 +3122,7 @@ describe('the start, and a thread own minutes on the host', () => {
     // The host's read gives the report over 7 and 30 days, from what it kept.
     const [week, month] = r.etas.report()
     expect([week.days, month.days]).toEqual([7, 30])
-    expect(week.own.find((o) => o.harness === 'codex' && o.words === 2)).toMatchObject({ family: 'gpt', builds: 1, gave: 1, ratio: 2, within: 1, corrected: 1 })
+    expect(week.own.find((o) => o.harness === 'codex' && o.words === 3)).toMatchObject({ family: 'gpt', builds: 1, gave: 1, ratio: 2, within: 1, corrected: 1 })
     // And each start of the host is one row of the restart ledger.
     expect((r.db.prepare(`SELECT count(*) AS n FROM eta_boots`).get() as { n: number }).n).toBe(3)
     // The run is a first run of a batch thread of an hour: the start table has it. One of three minutes is in neither.
@@ -3157,7 +3157,7 @@ describe('the start, and a thread own minutes on the host', () => {
     const build = r.meta('a', { masterId: 'm' } as Partial<SessionMeta>)
     // The seed holds builds started in a batch by the hundred.
     const line = r.etas.likeLine(build)
-    expect(line).toMatch(/^Threads like this one have taken \d+ min in the middle \(\d+ to \d+ for 8 in 10\) of working time here\.$/)
+    expect(line).toMatch(/^Threads like this one worked \d+ min in the middle \(\d+ to \d+ for 8 in 10\)\.$/)
     expect(Buffer.byteLength(line)).toBeLessThanOrEqual(110)
     const [, middle, low, high] = /(\d+) min in the middle \((\d+) to (\d+)/.exec(line)!.map(Number)
     expect(low).toBeLessThan(middle)
@@ -3175,7 +3175,7 @@ describe('the start, and a thread own minutes on the host', () => {
     const m = r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
     const answer = r.etas.planThreads(m, { threads: [{ title: 'Sync engine', minutes: 300 }, { title: 'A look', type: 'research' }] })
     expect(answer).toMatch(/\nFor your minutes: implementation threads in a batch here have worked .+ in the middle \(.+ to .+ for 8 in 10\)\./)
-    expect(answer).toMatch(/\nA review round \(the read and its fixes\) is about .+; a review runs 2 to 3 rounds in the middle, 6 at the long end\. Give each thread its own working minutes, not a person's, and call plan_threads again as soon as work is added\.$/)
+    expect(answer).toMatch(/\nA review round \(the read and its fixes\) is about .+; a review runs 2 to 3 rounds in the middle, 6 at the long end\. Give each thread its own working minutes, not a person's, and call plan_threads again the moment work is added or a thread's brief changes, with its minutes as they now stand\.$/)
     // An empty plan is given nothing to set minutes beside.
     expect(r.etas.planThreads(m, { threads: [] })).not.toContain('For your minutes')
     // How its own minutes have run is said once three are judged, whether or not the type has a class to name.
@@ -4099,5 +4099,163 @@ describe('the line at the merge queue, for a landing still to come', () => {
     const solo = started(r, 's')
     estimate(r, 's', [10])
     expect(queueWait(r.etas.eta(solo))).toMatchObject({ ahead: 6 })
+  })
+})
+
+describe('minutes kept true on the host', () => {
+  const asks = (r: Rig) => r.db.prepare(`SELECT session_id, why, family, harness, words, answered_at IS NOT NULL AS answered FROM eta_asks ORDER BY id`).all() as Record<string, unknown>[]
+  const restates = (r: Rig) => r.db.prepare(`SELECT session_id, asked, before_eta, after_eta FROM eta_restates ORDER BY id`).all() as { session_id: string; asked: number; before_eta: number | null; after_eta: number | null }[]
+  const flush = async (): Promise<void> => {
+    for (let i = 0; i < 4; i++) await Promise.resolve()
+  }
+  /** A build this host asked for its minutes, its first task done at minute 12 and its second in hand. */
+  function build(r: Rig, id: string, over: Partial<SessionMeta> = {}): SessionMeta {
+    const meta = started(r, id, over)
+    r.etas.likeLine(meta)
+    estimate(r, id, [10, 30, 10], 1)
+    r.row(id, 12, { type: 'tool-call', callId: `${id}d`, name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } })
+    r.row(id, 12, { type: 'tool-call', callId: `${id}n`, name: 'TaskUpdate', input: { taskId: '2', status: 'in_progress' } })
+    return meta
+  }
+
+  it('asks a build that has gone quiet on its minutes, by a line into its turn, once, and notes the restatement that answers it', async () => {
+    const said: { id: string; line: string }[] = []
+    const r = rig({ ask: async (id, line) => (said.push({ id, line }), true) })
+    build(r, 'a')
+    r.clock.now = T0 + 13 * MIN
+    r.etas.tick()
+    await flush()
+    expect(said).toHaveLength(1)
+    expect(said[0]).toMatchObject({ id: 'a' })
+    expect(said[0].line).toContain('<estimate-check>\nYour first step is done')
+    expect(asks(r)).toEqual([{ session_id: 'a', why: 'first', family: 'opus', harness: 'claude', words: 3, answered: 0 }])
+    // The next looks ask nothing more: it was asked a minute ago.
+    r.clock.now += MIN
+    r.etas.tick()
+    await flush()
+    expect(said).toHaveLength(1)
+    // It says what is left of the step in hand: a restatement, kept with the time shown before and after, and the ask is answered.
+    r.row('a', 16, { type: 'tool-call', callId: 'r1', name: 'TaskUpdate', input: { taskId: '2', subject: 'Prove it against history (90m left)' } })
+    const kept = restates(r)
+    expect(kept).toHaveLength(1)
+    expect(kept[0]).toMatchObject({ session_id: 'a', asked: 1 })
+    // When the host reckoned the work would end, just before and just after: ninety minutes said moves it out.
+    expect(kept[0].before_eta!).toBeGreaterThan(T0 + 16 * MIN)
+    expect(kept[0].after_eta!).toBeGreaterThan(kept[0].before_eta! + 15 * MIN)
+    expect(asks(r)[0].answered).toBe(1)
+    // A second restatement an hour on answers no ask: it is the thread's own.
+    r.row('a', 80, { type: 'tool-call', callId: 'r2', name: 'TaskUpdate', input: { taskId: '2', subject: 'Prove it against history (20m left)' } })
+    expect(restates(r).map((x) => x.asked)).toEqual([1, 0])
+    // The report reads the record.
+    expect(r.etas.report()[0].restate).toEqual([{ family: 'opus', harness: 'claude', asked: 1, answered: 1, builds: 0, restated: 0, judged: 0, before: null, after: null }])
+  })
+
+  it('counts no ask its harness did not take, and tries again at the next look', async () => {
+    let takes = false
+    const tried: string[] = []
+    const r = rig({ ask: async (id) => (tried.push(id), takes) })
+    build(r, 'a')
+    r.clock.now = T0 + 13 * MIN
+    r.etas.tick()
+    await flush()
+    expect(tried).toEqual(['a'])
+    expect(asks(r)).toEqual([])
+    takes = true
+    r.clock.now += 30_000
+    r.etas.tick()
+    await flush()
+    expect(tried).toEqual(['a', 'a'])
+    expect(asks(r)).toHaveLength(1)
+  })
+
+  it('uncounts an ask its turn ended without reading: the record and the cooldown go back as they were', async () => {
+    const drops: (() => void)[] = []
+    const tried: string[] = []
+    const r = rig({ ask: async (id, _line, dropped) => (tried.push(id), drops.push(dropped), true) })
+    build(r, 'a')
+    r.clock.now = T0 + 13 * MIN
+    r.etas.tick()
+    await flush()
+    expect(asks(r)).toHaveLength(1)
+    // The turn ended first: the line was thrown away, so the thread was not asked.
+    drops[0]()
+    expect(asks(r)).toEqual([])
+    // It may be asked again at the next look, with no twenty-minute wait for an ask it never read.
+    r.clock.now += 30_000
+    r.etas.tick()
+    await flush()
+    expect(tried).toEqual(['a', 'a'])
+    expect(asks(r)).toHaveLength(1)
+    // An ask that was answered is not taken back by a late word that it was dropped.
+    r.row('a', 15, { type: 'tool-call', callId: 'r1', name: 'TaskUpdate', input: { taskId: '2', subject: 'Prove it against history (90m left)' } })
+    drops[1]()
+    expect(asks(r)).toEqual([expect.objectContaining({ answered: 1 })])
+  })
+
+  it('charges no ask to a run that began after it was sent, or to a thread that is gone', async () => {
+    let settle: ((taken: boolean) => void) | null = null
+    const r = rig({ ask: () => new Promise<boolean>((resolve) => void (settle = resolve)) })
+    build(r, 'a')
+    r.clock.now = T0 + 13 * MIN
+    r.etas.tick()
+    // Before its harness answers, the run ends and another begins.
+    for (const id of ['2', '3']) r.row('a', 14, { type: 'tool-call', callId: `d${id}`, name: 'TaskUpdate', input: { taskId: id, status: 'completed' } })
+    r.row('a', 14, { type: 'turn-complete' })
+    r.row('a', 14, { type: 'status', status: 'idle' })
+    r.row('a', 15, { type: 'user-text', text: 'And one more thing.' })
+    r.row('a', 15, { type: 'status', status: 'running' })
+    settle!(true)
+    await flush()
+    expect(asks(r)).toEqual([])
+    // And one whose thread was removed meanwhile leaves nothing behind.
+    build(r, 'b')
+    r.clock.now = T0 + 40 * MIN
+    r.etas.tick()
+    r.etas.forget(['b'])
+    settle!(true)
+    await flush()
+    expect(asks(r)).toEqual([])
+    expect((r.etas as unknown as { askedOf: Map<string, unknown> }).askedOf.has('b')).toBe(false)
+  })
+
+  it('asks only a root build at work that was asked for its minutes: never a master, a subagent, a thread at rest or one given no such words', async () => {
+    const tried: string[] = []
+    const r = rig({ ask: async (id) => (tried.push(id), true) })
+    build(r, 'master', { isMaster: true } as Partial<SessionMeta>)
+    build(r, 'child', { parentId: 'a' } as Partial<SessionMeta>)
+    build(r, 'rest')
+    r.set('rest', { status: 'idle' })
+    // One whose first message carried no ask for minutes (a chat): nothing was noted for it.
+    const chat = started(r, 'chat', { threadType: 'chat' } as Partial<SessionMeta>)
+    estimate(r, 'chat', [10, 30, 10], 1)
+    r.row('chat', 12, { type: 'tool-call', callId: 'cd', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } })
+    expect(chat.id).toBe('chat')
+    build(r, 'ok')
+    r.clock.now = T0 + 13 * MIN
+    r.etas.tick()
+    await flush()
+    expect(tried).toEqual(['ok'])
+  })
+
+  it('moves the time and the percent by what the thread says of the step in hand, at once, and holds the percent where the move is small', () => {
+    const r = rig()
+    const meta = build(r, 'a')
+    r.clock.now = T0 + 20 * MIN
+    const was = r.etas.eta(meta)!
+    const pct = percentOf(was.progress!, was.asOf, r.clock.now)
+    // It learns the step is far bigger: the time moves out, and the percent, which is the work behind over the whole, falls with it (a move worth telling).
+    r.row('a', 20, { type: 'tool-call', callId: 'r1', name: 'TaskUpdate', input: { taskId: '2', subject: 'Prove it against history (3h left)' } })
+    r.clock.now += 2_000
+    const far = r.etas.eta(meta)!
+    // Three hours said, read at its model's level (0.61: 110 min) and weighed four fifths against what steps of the kind take: most of an hour more.
+    expect(far.at).toBeGreaterThan(was.at + 45 * MIN)
+    expect(far.progress!.total).toBe(Math.round(20 * MIN + 2_000 + (far.at - r.clock.now)))
+    expect(percentOf(far.progress!, far.asOf, r.clock.now)).toBeLessThan(pct)
+    // A small correction a little later: the time may creep, and the percent never reads lower than it did.
+    const held = percentOf(far.progress!, far.asOf, r.clock.now)
+    r.row('a', 22, { type: 'tool-call', callId: 'r2', name: 'TaskUpdate', input: { taskId: '2', subject: 'Prove it against history (3h 10m left)' } })
+    r.clock.now += 2_000
+    const next = r.etas.eta(meta)!
+    expect(percentOf(next.progress!, next.asOf, r.clock.now)).toBeGreaterThanOrEqual(held)
   })
 })

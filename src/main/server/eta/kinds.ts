@@ -63,4 +63,4 @@ export const whoOf = (meta: { threadType?: string | null; model?: string | null;
   ...(meta.isMaster ? { master: true } : {})
 })
 
-export { ESTIMATE_MAX_MINUTES, minutesIn, stripEstimate } from '@shared/estimate'
+export { ESTIMATE_MAX_MINUTES, estimateIn, minutesIn, stripEstimate } from '@shared/estimate'

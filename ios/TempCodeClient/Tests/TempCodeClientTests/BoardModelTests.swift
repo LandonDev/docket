@@ -829,6 +829,11 @@ private let evening = 1_796_614_260_000
         #expect(MasterBoard.stripEstimate("Fix the parser (40m)") == "Fix the parser")
         #expect(MasterBoard.stripEstimate("Port the words (1h 30m).") == "Port the words")
         #expect(MasterBoard.stripEstimate("Land (~20 min)") == "Land")
+        #expect(MasterBoard.stripEstimate("Fix the parser (4m left)") == "Fix the parser")
+        #expect(MasterBoard.stripEstimate("Port the words (1h 10m to go)") == "Port the words")
+        #expect(MasterBoard.stripEstimate("Decide what is (left)") == "Decide what is (left)")
+        // Digits are the ASCII ones, as on the desktop: another script's are no estimate.
+        #expect(MasterBoard.stripEstimate("Fix the parser (٤m left)") == "Fix the parser (٤m left)")
         #expect(MasterBoard.stripEstimate("Read the notes (see the plan)") == "Read the notes (see the plan)")
         #expect(MasterBoard.stripEstimate("No estimate ()") == "No estimate ()")
     }

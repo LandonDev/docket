@@ -154,10 +154,19 @@ ${app}`
  * line the host fills with how long threads like this one have taken (eta/like.ts; left out where too few have
  * finished). Given it, a thread's minutes sat 1.6 times from the truth where the sentence before left them 3.4
  * times long, and ranked its work better. Change a word of it and try it again, as §3 says how.
+ *
+ * What follows the example is the habit (2026-12-08, his order: "the threads should be constantly knowing to
+ * update the eta and percentage ... just as things go"): the moment what is left changes, rename the task in hand
+ * and those after it with the minutes left, and split a step over half an hour, so the list is fine enough to
+ * measure by. It was not tried on the thirty briefs: the asking sentence is the tried one word for word, the
+ * words are version 3 (eta/track.ts ESTIMATE_WORDS_VERSION) so their level is learned apart, and the host asks
+ * where a thread goes quiet on it (eta/restate.ts). To make room in the first message's budget, the opening
+ * sentence lost "The UI is structured around your tasks:" and the host's line its "have taken … of working time
+ * here" (34 and 25 bytes); the sentence grew 104 bytes net.
  */
 const buildListRules = (session: SessionMeta): string => {
   const like = likeLine(session)
-  return `The UI is structured around your tasks: work outside the list renders as noise. Keep exactly one item in_progress, switch it BEFORE starting the work that belongs to it (never batch several tasks' work under one), and mark items completed the moment they are done. End each task's name with your estimate of your own working minutes for it, as an agent, not a person's, as in "Fix the parser (6m)", and rename it when what is left changes: the person sees the clock times the app works out from them.${like ? ` ${like}` : ''}
+  return `Work outside your task list renders as noise. Keep exactly one item in_progress, switch it BEFORE starting the work that belongs to it (never batch several tasks' work under one), and mark items completed the moment they are done. End each task's name with your estimate of your own working minutes for it, as an agent, not a person's, as in "Fix the parser (6m)". The moment what is left changes (a step grows, a test fails, a new review round, a queue), rename the task in hand and those after it with the minutes left and carry on; split a step over 30m. The person sees times and a percent from them.${like ? ` ${like}` : ''}
 A FOLLOW-UP message after your list finished is a NEW round of work, rendered as its own section: write a FRESH task list containing ONLY the new round's tasks — never append to the finished list, carry completed items forward, or work outside a list because the request seems small. A mid-run steering message is different: fold it into the current list (add or adjust tasks). A message that resumes UNFINISHED work — after a stop, an error, or a correction — continues the SAME list: update statuses and keep going. Either way, when the message asks a question, ANSWER IT in text before your next tool call — resuming never replaces the answer, and a question-only message may want no resumption.`
 }
 

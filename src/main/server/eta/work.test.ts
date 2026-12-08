@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Model } from './model'
 import type { TrackStep } from './track'
-import { calibKey, calibrate, fitBlend, landingKey, levelKey, NO_LIMIT_ROUNDS, ownLevel, phaseKey, phasesLeft, RANGE_DOWN_Z, RANGE_UP_Z, ratioKey, runKey, shareOf, shareSample, START_MS, startKey, startLength, stepKey, tailOf, workLeft, type BlendRow, type WorkFacts } from './work'
+import { calibKey, calibrate, fitBlend, landingKey, levelKey, NO_LIMIT_ROUNDS, ownLevel, phaseKey, phasesLeft, RANGE_DOWN_Z, RANGE_UP_Z, ratioKey, RESTATE_SD, restateKey, restateLevel, runKey, shareOf, shareSample, START_MS, startKey, startLength, stepKey, tailOf, workLeft, type BlendRow, type WorkFacts } from './work'
 
 const MIN = 60_000
 
@@ -510,5 +510,56 @@ describe('review and landing as parts of a run', () => {
     const open = workLeft(facts(list, 5 * MIN, { noLimit: true }), m)!
     expect(open.left).toBeGreaterThan(capped.left)
     expect(open.steps).toEqual(capped.steps)
+  })
+})
+
+describe('minutes a thread said again', () => {
+  const who = { harness: 'claude', words: 3 }
+  const list = (re: boolean): TrackStep[] => [step('Build the store', 'in_progress', { began: 0, est: { minutes: 180, worked: 10 * MIN, at: 0, ...(re ? { re: true as const } : {}) } }), step('Build the view', 'pending', { est: { minutes: 10, worked: 0, at: 0 } })]
+
+  it('count for more than a first guess: the thread is inside the step, and history knows only its kind', () => {
+    const m = taught()
+    const first = workLeft(facts(list(false), 10 * MIN, who), m)!
+    const again = workLeft(facts(list(true), 10 * MIN, who), m)!
+    // The same minutes, said again part way in, move the answer further toward the thread's word.
+    expect(again.left).toBeGreaterThan(first.left * 1.2)
+    // Read at the level of its first minutes until restatements have been judged (0.61 for Opus under these words).
+    expect(restateLevel({ family: 'opus', ...who }, m)).toEqual({ ratio: expect.closeTo(0.61, 5), sd: RESTATE_SD, judged: 0 })
+    expect(restateKey({ family: 'opus', ...who })).toBe('restate/w3/opus/claude')
+    // A restatement judged is no sample of the first minutes' level.
+    m.add(restateKey({ family: 'opus', ...who }), 3)
+    expect(m.get(levelKey({ family: 'opus', ...who }))).toBeUndefined()
+  })
+
+  it('are read at the level restatements have run at once the host has judged some, and as sure as those were', () => {
+    const m = taught()
+    // Ten restatements, each of which took just what it said was left.
+    for (let i = 0; i < 10; i++) m.add(restateKey({ family: 'opus', ...who }), 1 + (i % 2 ? 0.05 : -0.05))
+    const level = restateLevel({ family: 'opus', ...who }, m)
+    expect(level.judged).toBe(10)
+    // Pulled toward the first minutes' level by three samples' worth: nearer 1 than 0.61.
+    expect(level.ratio).toBeGreaterThan(0.85)
+    expect(level.ratio).toBeLessThan(1)
+    // As sure as they were, a third at the least.
+    expect(level.sd).toBeCloseTo(0.33, 2)
+    const judged = workLeft(facts(list(true), 10 * MIN, who), m)!
+    const unjudged = workLeft(facts(list(true), 10 * MIN, who), taught())!
+    expect(judged.left).toBeGreaterThan(unjudged.left * 1.2)
+    // Another harness's runs of the model are read where this one has none.
+    expect(restateLevel({ family: 'opus', harness: 'cursor', words: 3 }, m).judged).toBe(10)
+  })
+
+  it('judges a finished restatement against how restatements run, not against a first guess', () => {
+    const m = taught()
+    // Restatements here take about twice what they say.
+    for (let i = 0; i < 12; i++) m.add(restateKey({ family: 'opus', ...who }), 2 + (i % 2 ? 0.1 : -0.1))
+    const open = step('Build the view', 'in_progress', { began: 40 * MIN, est: { minutes: 10, worked: 40 * MIN, at: 0, re: true } })
+    // One finished restatement that took twice what it said: just what restatements do. The thread is not running long.
+    const asExpected = [step('Build the store', 'completed', { began: 0, took: 40 * MIN, est: { minutes: 20, worked: 0, at: 0, re: true } }), open]
+    const none = [open]
+    const a = workLeft(facts(asExpected, 40 * MIN, who), m)!
+    const b = workLeft(facts(none, 40 * MIN, who), m)!
+    expect(a.ratio! / b.ratio!).toBeGreaterThan(0.9)
+    expect(a.ratio! / b.ratio!).toBeLessThan(1.1)
   })
 })

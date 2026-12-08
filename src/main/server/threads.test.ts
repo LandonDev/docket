@@ -354,7 +354,7 @@ it('a long docs list names the first two alone', () => {
 
 it("every build thread's first message asks for its minutes at the end of each task's name, on every harness, with a plan or without, in code and in Work", () => {
   // The sentence tried on thirty past briefs (thread-estimates.md §3, form F8), word for word: the host's level for each model's minutes was learned under it (eta/work.ts LEVEL_SEED, eta/track.ts ESTIMATE_WORDS).
-  const line = 'End each task\'s name with your estimate of your own working minutes for it, as an agent, not a person\'s, as in "Fix the parser (6m)", and rename it when what is left changes: the person sees the clock times the app works out from them.'
+  const line = 'End each task\'s name with your estimate of your own working minutes for it, as an agent, not a person\'s, as in "Fix the parser (6m)". The moment what is left changes (a step grows, a test fails, a new review round, a queue), rename the task in hand and those after it with the minutes left and carry on; split a step over 30m. The person sees times and a percent from them.'
   setAppBridge({ port: 1, scriptPath: '/x', command: 'node', env: {} })
   try {
     for (const provider of Object.keys(CATALOG) as ProviderId[]) {
@@ -371,15 +371,15 @@ it("every build thread's first message asks for its minutes at the end of each t
   for (const type of ['chat', 'planning', 'research'] as const) expect(threadPreamble(session(type)) ?? '').not.toContain('working minutes')
   // The host's own line follows the sentence where it has one, and nothing does where it has none.
   const build = session('implementation')
-  expect(threadPreamble(build)).toContain('works out from them.\nA FOLLOW-UP')
-  setLikeLine(() => 'Threads like this one have taken 41 min in the middle (15 to 118 for 8 in 10) of working time here.')
+  expect(threadPreamble(build)).toContain('a percent from them.\nA FOLLOW-UP')
+  setLikeLine(() => 'Threads like this one worked 41 min in the middle (15 to 118 for 8 in 10).')
   try {
-    expect(threadPreamble(build)).toContain('works out from them. Threads like this one have taken 41 min in the middle (15 to 118 for 8 in 10) of working time here.\nA FOLLOW-UP')
+    expect(threadPreamble(build)).toContain('a percent from them. Threads like this one worked 41 min in the middle (15 to 118 for 8 in 10).\nA FOLLOW-UP')
     // A fault in the estimator never costs a thread its first message.
     setLikeLine(() => {
       throw new Error('no table')
     })
-    expect(threadPreamble(build)).toContain('works out from them.\nA FOLLOW-UP')
+    expect(threadPreamble(build)).toContain('a percent from them.\nA FOLLOW-UP')
   } finally {
     setLikeLine(null)
   }

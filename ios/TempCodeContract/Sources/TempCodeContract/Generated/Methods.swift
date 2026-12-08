@@ -1796,21 +1796,63 @@ public enum Methods {
                         try container.encode(ratio, forKey: .ratio)
                     }
                 }
+                public struct Restate: Codable, Hashable, Sendable {
+                    public let family: String
+                    public let harness: String
+                    public let asked: Int
+                    public let answered: Int
+                    public let builds: Int
+                    public let restated: Int
+                    public let judged: Int
+                    public let before: Int?
+                    public let after: Int?
+
+                    public init(family: String, harness: String, asked: Int, answered: Int, builds: Int, restated: Int, judged: Int, before: Int?, after: Int?) {
+                        self.family = family
+                        self.harness = harness
+                        self.asked = asked
+                        self.answered = answered
+                        self.builds = builds
+                        self.restated = restated
+                        self.judged = judged
+                        self.before = before
+                        self.after = after
+                    }
+
+                    private enum CodingKeys: String, CodingKey {
+                        case family, harness, asked, answered, builds, restated, judged, before, after
+                    }
+
+                    public func encode(to encoder: any Encoder) throws {
+                        var container = encoder.container(keyedBy: CodingKeys.self)
+                        try container.encode(family, forKey: .family)
+                        try container.encode(harness, forKey: .harness)
+                        try container.encode(asked, forKey: .asked)
+                        try container.encode(answered, forKey: .answered)
+                        try container.encode(builds, forKey: .builds)
+                        try container.encode(restated, forKey: .restated)
+                        try container.encode(judged, forKey: .judged)
+                        try container.encode(before, forKey: .before)
+                        try container.encode(after, forKey: .after)
+                    }
+                }
 
                 public let days: Int
                 public let own: [Own]
                 public let board: Board?
                 public let bootsPerDay: Double?
+                public let restate: [Restate]?
 
-                public init(days: Int, own: [Own], board: Board?, bootsPerDay: Double?) {
+                public init(days: Int, own: [Own], board: Board?, bootsPerDay: Double?, restate: [Restate]? = nil) {
                     self.days = days
                     self.own = own
                     self.board = board
                     self.bootsPerDay = bootsPerDay
+                    self.restate = restate
                 }
 
                 private enum CodingKeys: String, CodingKey {
-                    case days, own, board, bootsPerDay
+                    case days, own, board, bootsPerDay, restate
                 }
 
                 public func encode(to encoder: any Encoder) throws {
@@ -1819,6 +1861,7 @@ public enum Methods {
                     try container.encode(own, forKey: .own)
                     try container.encode(board, forKey: .board)
                     try container.encode(bootsPerDay, forKey: .bootsPerDay)
+                    try container.encodeIfPresent(restate, forKey: .restate)
                 }
             }
 

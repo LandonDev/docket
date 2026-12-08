@@ -1,6 +1,6 @@
 import type { AgentEvent } from '@shared/events'
 import { foldTodo, newTodoFold, type TodoFold } from '../todos'
-import { kindOf, minutesIn, stripEstimate, type StepKind } from './kinds'
+import { estimateIn, kindOf, stripEstimate, type StepKind } from './kinds'
 
 /**
  * What the estimator knows of one thread, folded from its rows as they are
@@ -30,8 +30,10 @@ export interface TrackStep {
   /** worked ms from its start to its end */
   took?: number
   endedAt?: number
-  /** the thread's own estimate: minutes of work left in it, said at this worked time */
-  est?: { minutes: number; worked: number; at: number }
+  /** the thread's own estimate: minutes of work left in it, said at this worked time. `re`: it took the place of
+   *  minutes the step already had, a restatement, said knowing more than the first was. `left`: its name said the
+   *  minutes are what is left ("(4m left)") */
+  est?: { minutes: number; worked: number; at: number; re?: true; left?: true }
   /** the minutes it first said for the step: a run's own minutes are the sum of these (`said` on its fact) */
   said?: number
 }
@@ -57,6 +59,10 @@ export interface TrackRun {
   /** the worked clock at its first sign of a review (a reviewer spawned, a status that names one) and at its first call to land: where its work gave way to each (work.ts "phases") */
   reviewAt?: number
   landAt?: number
+  /** how many times it has changed minutes it had given (a rename of what is left): its restatements */
+  restates?: number
+  /** the worked clock when a call of its to land was last refused */
+  heldAt?: number
 }
 
 export interface Track {
@@ -101,7 +107,7 @@ export interface Track {
 
 /** What a fold may report: a step that ended, a run that ended. */
 export type TrackFact =
-  | { fact: 'step'; kind: StepKind; took: number; at: number; position: number; total: number; est?: number; estTook?: number }
+  | { fact: 'step'; kind: StepKind; took: number; at: number; position: number; total: number; est?: number; estTook?: number; /** the estimate judged was a restatement, and which words asked the thread for its minutes */ re?: true; words?: number }
   | { fact: 'run'; first: boolean; /** the minutes the thread first gave its steps, summed (ms), when every one had some; and the words that asked for them */ said?: number; words: number; startedAt: number; took: number; wall: number; at: number; /** the turn that ended it completed (a stop mid-turn did not) */ turned: boolean; tasks: number; brief: number; steers: number; rounds: number; heldLandings: number; clean: boolean; /** the worked clock when its review began and when it first called to land, and whether its messages named a round limit */ reviewAt?: number; landAt?: number; capped?: boolean }
   | { fact: 'landing'; took: number; at: number; ok: boolean }
   | { fact: 'round'; took: number; at: number }
@@ -253,7 +259,7 @@ function syncSteps(t: Track, ts: number, facts: TrackFact[], whole: boolean): vo
           position: i,
           total: list.length,
           // An estimate is judged from when it was said: what was left then against what it then took.
-          ...(step.est ? { est: step.est.minutes * 60_000, estTook: t.worked - Math.max(step.began, step.est.worked) } : {})
+          ...(step.est ? { est: step.est.minutes * 60_000, estTook: t.worked - Math.max(step.began, step.est.worked), ...(step.est.re ? { re: true as const, words: t.words } : {}) } : {})
         })
       }
     }
@@ -369,7 +375,10 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
       if (t.landing && event.callId === t.landing.callId) {
         const ok = landedOk(String(event.output ?? ''))
         facts.push({ fact: 'landing', took: ts - t.landing.since, at: ts, ok })
-        if (!ok && t.run) t.run.heldLandings++
+        if (!ok && t.run) {
+          t.run.heldLandings++
+          t.run.heldAt = t.worked
+        }
         t.landing = null
       }
       break
@@ -384,11 +393,16 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
       const before = t.todo.list
       foldTodo(t.todo, event, ts)
       if (t.todo.list !== before) syncSteps(t, ts, facts, event.name === 'TodoWrite' || event.name === 'update_plan')
-      for (const [i, minutes] of estimatesIn(t, event, t.todo.list !== before)) {
+      for (const [i, { minutes, left }] of estimatesIn(t, event, t.todo.list !== before)) {
         const step = t.steps[i]
-        // The same minutes said again are the estimate that stands, from when it was first said.
-        if (!step || step.status === 'completed' || step.est?.minutes === minutes) continue
-        t.steps = t.steps.map((s, j) => (j === i ? { ...s, est: { minutes, worked: t.worked, at: ts }, said: s.said ?? minutes } : s))
+        // The same minutes said again are the estimate that stands, from when it was first said (a list written whole
+        // says every task's again at each call). But minutes newly said to be what is left ("(10m left)" over
+        // "(10m)") are said again, whatever the number: once, since the next echo of them is the same words.
+        if (!step || step.status === 'completed' || (step.est?.minutes === minutes && !(left && !step.est.left))) continue
+        // Minutes given before and now changed: the thread says again what is left.
+        const re = !!step.est
+        if (re && t.run) t.run.restates = (t.run.restates ?? 0) + 1
+        t.steps = t.steps.map((s, j) => (j === i ? { ...s, est: { minutes, worked: t.worked, at: ts, ...(re ? { re: true as const } : {}), ...(left ? { left: true as const } : {}) }, said: s.said ?? minutes } : s))
         t.estimatedAt = ts
       }
       break
@@ -471,10 +485,14 @@ export function reviewAsk(e: { [k: string]: unknown }): { asks: boolean; limit: 
  * learned apart for each (work.ts `ownLevel`). A thread's rows do not hold
  * the instructions it was sent, so the host notes the version as it sends
  * them (host.ts `Etas.asked`, `eta_words`) and sets it on the track; a
- * thread nothing was noted for was asked with the first. A third wording
- * takes a third number.
+ * thread nothing was noted for was asked with the first. The words of
+ * 2026-12-08 (version 3) ask for the same minutes in the same sentence and
+ * add the habit of keeping them true as the work goes (rename what is left
+ * the moment it changes, split a step over half an hour): the level starts
+ * from the second's and is learned apart, so the two can be set side by
+ * side. A fourth wording takes a fourth number.
  */
-export const ESTIMATE_WORDS_VERSION = 2
+export const ESTIMATE_WORDS_VERSION = 3
 
 /** `reviewAsk` as SQL over a `user-text` row's payload: the same facts, each 0 or 1 (scripts/eta-history.ts, host.ts TRACK_PAYLOAD_SQL). */
 const BRIEF_SQL = `lower(coalesce(json_extract(payload, '$.text'), '') || ' ' || coalesce(json_extract(payload, '$.preamble.text'), ''))`
@@ -506,23 +524,26 @@ export function workedAt(t: Track, now: number): number {
  * `minutesIn`). A task made or renamed by the task tools is found by its
  * number; a list written whole gives each item's.
  */
-function estimatesIn(t: Track, event: Extract<AgentEvent, { type: 'tool-call' }>, grew: boolean): [number, number][] {
+type Said = NonNullable<ReturnType<typeof estimateIn>>
+function estimatesIn(t: Track, event: Extract<AgentEvent, { type: 'tool-call' }>, grew: boolean): [number, Said][] {
   const input = (event.input ?? {}) as { subject?: unknown; activeForm?: unknown; taskId?: unknown; todos?: unknown; plan?: unknown }
-  const said = (...names: unknown[]): number | null => {
+  // The name the list itself takes for the task (todos.ts: its active form, else its subject) is read first, so
+  // the list and the estimate never say two numbers for one task; then the other fields.
+  const said = (...names: unknown[]): Said | null => {
     for (const name of names) {
-      const minutes = minutesIn(name)
-      if (minutes !== null) return minutes
+      const est = estimateIn(name)
+      if (est) return est
     }
     return null
   }
   if (event.name === 'TaskCreate') {
-    const minutes = grew ? said(input.subject, input.activeForm) : null
-    return minutes === null ? [] : [[t.todo.list.length - 1, minutes]]
+    const est = grew ? said(input.activeForm, input.subject) : null
+    return est === null ? [] : [[t.todo.list.length - 1, est]]
   }
   if (event.name === 'TaskUpdate') {
     const i = t.todo.taskIdx.get(String(input.taskId))
-    const minutes = said(input.subject, input.activeForm)
-    return i === undefined || minutes === null ? [] : [[i, minutes]]
+    const est = said(input.activeForm, input.subject)
+    return i === undefined || est === null ? [] : [[i, est]]
   }
   if (event.name !== 'TodoWrite' && event.name !== 'update_plan') return []
   let items = event.name === 'TodoWrite' ? input.todos : input.plan
@@ -534,9 +555,9 @@ function estimatesIn(t: Track, event: Extract<AgentEvent, { type: 'tool-call' }>
     }
   }
   if (!Array.isArray(items)) return []
-  return items.flatMap((item, i): [number, number][] => {
+  return items.flatMap((item, i): [number, Said][] => {
     const it = (item ?? {}) as { content?: unknown; activeForm?: unknown; step?: unknown }
-    const minutes = said(it.content, it.step, it.activeForm)
-    return minutes === null ? [] : [[i, minutes]]
+    const est = said(it.activeForm, it.content, it.step)
+    return est === null ? [] : [[i, est]]
   })
 }

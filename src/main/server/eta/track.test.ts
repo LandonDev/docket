@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { kindOf, familyOf, minutesIn, stripEstimate, tierOf, whoOf } from './kinds'
+import { estimateIn, kindOf, familyOf, minutesIn, stripEstimate, tierOf, whoOf } from './kinds'
 import { foldReviewer, foldTrack, landedOk, newTrack, reviewAsk, reviewRound, sawWork, STALE_MS, workedAt, type Track, type TrackFact } from './track'
 
 const MIN = 60_000
@@ -330,6 +330,71 @@ describe('the track', () => {
     expect(got[0]).toMatchObject({ fact: 'step', took: 14 * MIN, est: 20 * MIN, estTook: 8 * MIN })
   })
 
+  it('marks minutes that took the place of earlier ones as a restatement, counts them, and says so when the step is judged', () => {
+    const p = threeSteps()
+    p.at(2, { type: 'tool-call', callId: 'e1', name: 'TaskUpdate', input: { taskId: '1', subject: 'Read the board code (10m)' } })
+    p.at(2, { type: 'tool-call', callId: 's1', name: 'TaskUpdate', input: { taskId: '1', status: 'in_progress' } })
+    // A first estimate is no restatement.
+    expect(p.t.steps[0].est).toEqual({ minutes: 10, worked: 2 * MIN, at: T0 + 2 * MIN })
+    expect(p.t.run?.restates).toBeUndefined()
+    p.at(8, { type: 'tool-call', callId: 'e2', name: 'TaskUpdate', input: { taskId: '1', subject: 'Read the board code (20m left)' } })
+    expect(p.t.steps[0].est).toEqual({ minutes: 20, worked: 8 * MIN, at: T0 + 8 * MIN, re: true, left: true })
+    expect(p.t.steps[0].name).toBe('Read the board code')
+    expect(p.t.run?.restates).toBe(1)
+    // The same minutes again change nothing; the step's end judges the restatement from when it was said.
+    p.at(9, { type: 'tool-call', callId: 'e3', name: 'TaskUpdate', input: { taskId: '1', subject: 'Read the board code (20m left)' } })
+    expect(p.t.run?.restates).toBe(1)
+    const [fact] = p.at(30, { type: 'tool-call', callId: 'd1', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } })
+    expect(fact).toMatchObject({ fact: 'step', est: 20 * MIN, estTook: 22 * MIN, re: true, words: 1 })
+  })
+
+  it('takes minutes newly said to be what is left as said again, whatever the number, and an echo of them as nothing', () => {
+    const p = threeSteps()
+    p.at(2, { type: 'tool-call', callId: 'e1', name: 'TaskUpdate', input: { taskId: '1', status: 'in_progress', subject: 'Read the board code (10m)' } })
+    // Seven minutes in it says ten are left: the same number, and a new estimate from now.
+    p.at(9, { type: 'tool-call', callId: 'e2', name: 'TaskUpdate', input: { taskId: '1', subject: 'Read the board code (10m left)' } })
+    expect(p.t.steps[0].est).toEqual({ minutes: 10, worked: 9 * MIN, at: T0 + 9 * MIN, re: true, left: true })
+    expect(p.t.run?.restates).toBe(1)
+    // The same words again reset nothing: a list written whole says them at every call.
+    p.at(12, { type: 'tool-call', callId: 'e3', name: 'TaskUpdate', input: { taskId: '1', subject: 'Read the board code (10m left)' } })
+    expect(p.t.steps[0].est).toMatchObject({ worked: 9 * MIN })
+    expect(p.t.run?.restates).toBe(1)
+    const q = play()
+    q.at(0, { type: 'user-text', text: 'go' })
+    q.at(0, status('running'))
+    const plan = (name: string) => ({ type: 'tool-call', callId: `p${name.length}${Math.random()}`, name: 'update_plan', input: { plan: [{ step: name, status: 'in_progress' }] } })
+    q.at(1, plan('Build a (10m)'))
+    q.at(8, plan('Build a (10m left)'))
+    q.at(9, plan('Build a (10m left)'))
+    q.at(10, plan('Build a (10m left)'))
+    expect(q.t.steps[0].est).toMatchObject({ minutes: 10, worked: 8 * MIN, re: true, left: true })
+    expect(q.t.run?.restates).toBe(1)
+  })
+
+  it('renames a task by a call that carries its new name and no status: the list and the estimate say one thing', () => {
+    const p = threeSteps()
+    p.at(2, { type: 'tool-call', callId: 'e1', name: 'TaskUpdate', input: { taskId: '1', status: 'in_progress', subject: 'Parse (10m)' } })
+    p.at(6, { type: 'tool-call', callId: 'e2', name: 'TaskUpdate', input: { taskId: '1', subject: 'Parse large inputs (4m left)' } })
+    expect(p.t.steps[0]).toMatchObject({ name: 'Parse large inputs', status: 'in_progress', est: { minutes: 4, re: true, left: true } })
+    expect(p.t.todo.list[0]).toEqual({ status: 'in_progress', name: 'Parse large inputs (4m left)' })
+    // Where a call names the task two ways, the estimate is read from the name the list takes (its active form).
+    const q = play()
+    q.at(0, { type: 'user-text', text: 'go' })
+    q.at(0, status('running'))
+    q.at(1, { type: 'tool-call', callId: 'w1', name: 'TodoWrite', input: { todos: [{ content: 'Parse (10m)', activeForm: 'Parsing (4m left)', status: 'in_progress' }] } })
+    expect(q.t.steps[0]).toMatchObject({ name: 'Parsing', est: { minutes: 4 } })
+    // And from the other where that one names no minutes.
+    q.at(2, { type: 'tool-call', callId: 'w2', name: 'TodoWrite', input: { todos: [{ content: 'Parse (10m)', activeForm: 'Parsing', status: 'in_progress' }] } })
+    expect(q.t.steps[0]).toMatchObject({ name: 'Parsing', est: { minutes: 10 } })
+  })
+
+  it('notes the worked clock at a refused call to land', () => {
+    const p = threeSteps()
+    p.at(5, { type: 'tool-call', callId: 'm1', name: 'mcp__app__merge_branch', input: {} })
+    p.at(9, { type: 'tool-result', callId: 'm1', output: 'HELD: typecheck failed on x' })
+    expect(p.t.run).toMatchObject({ heldLandings: 1, heldAt: 9 * MIN })
+  })
+
   it('keeps an estimate said again as the one that stands, from when it was first said', () => {
     const p = play()
     p.at(0, { type: 'user-text', text: 'go' })
@@ -351,6 +416,18 @@ describe('the track', () => {
     expect(minutesIn('Fix the parser (1h)')).toBe(60)
     expect(minutesIn('Fix the parser (1h 30m).')).toBe(90)
     expect(minutesIn('Fix the parser (2.5 hr)')).toBe(150)
+    // Renamed as the work goes, a name may say that the minutes are what is left.
+    expect(minutesIn('Fix the parser (4m left)')).toBe(4)
+    expect(minutesIn('Fix the parser (1h 10m to go)')).toBe(70)
+    expect(minutesIn('Fix the parser (~10 min more)')).toBe(10)
+    expect(stripEstimate('Fix the parser (4m left)')).toBe('Fix the parser')
+    expect(minutesIn('Decide what is (left)')).toBeNull()
+    // Digits are the ASCII ones, as in the phone's twin.
+    expect(minutesIn('Fix the parser (٤m left)')).toBeNull()
+    expect(stripEstimate('Fix the parser (٤m left)')).toBe('Fix the parser (٤m left)')
+    expect(estimateIn('Fix the parser (4m left)')).toEqual({ minutes: 4, left: true })
+    expect(estimateIn('Fix the parser (4m)')).toEqual({ minutes: 4, left: false })
+    expect(estimateIn('Fix the parser')).toBeNull()
     // Not an estimate: a note in brackets, a number with no unit, minutes mid-name, none, too many.
     expect(minutesIn('Fix the parser (again)')).toBeNull()
     expect(minutesIn('Fix the parser (3)')).toBeNull()

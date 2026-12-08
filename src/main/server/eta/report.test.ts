@@ -120,3 +120,72 @@ describe('the report of how good the times are', () => {
     expect(() => etaReport({ prepare: () => ({ all: () => { throw new Error('database is locked') } }) }, NOW, 7)).toThrow('database is locked')
   })
 })
+
+describe('minutes kept true, in the report', () => {
+  const kept = (): DatabaseSync => {
+    const d = db()
+    d.exec(`
+      CREATE TABLE eta_asks (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, run_started INTEGER NOT NULL, at INTEGER NOT NULL, why TEXT NOT NULL, family TEXT NOT NULL, harness TEXT, words INTEGER NOT NULL, answered_at INTEGER);
+      CREATE TABLE eta_restates (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, run_started INTEGER NOT NULL, at INTEGER NOT NULL, asked INTEGER NOT NULL, family TEXT NOT NULL, harness TEXT, words INTEGER NOT NULL, before_eta INTEGER, after_eta INTEGER);
+    `)
+    return d
+  }
+  const ask = (d: DatabaseSync, id: string, daysAgo: number, answered: boolean, family = 'opus', harness = 'claude'): void =>
+    void d.prepare(`INSERT INTO eta_asks (session_id, run_started, at, why, family, harness, words, answered_at) VALUES (?, 0, ?, 'first', ?, ?, 3, ?)`).run(id, NOW - daysAgo * DAY, family, harness, answered ? NOW - daysAgo * DAY + MIN : null)
+  /** A restatement in the run of `id` that ended `daysAgo` days ago after `worked` minutes: the time shown was `before` minutes from that end, then `after`. */
+  const restate = (d: DatabaseSync, id: string, daysAgo: number, worked: number, before: number, after: number, family = 'opus', harness = 'claude'): void => {
+    const ended = NOW - daysAgo * DAY
+    d.prepare(`INSERT INTO eta_restates (session_id, run_started, at, asked, family, harness, words, before_eta, after_eta) VALUES (?, ?, ?, 1, ?, ?, 3, ?, ?)`).run(id, ended - worked * MIN, ended - 10 * MIN, family, harness, ended - before * MIN, ended + after * MIN)
+  }
+
+  it('says how often a model was asked and said again, how many builds restated, and what a restatement did to the time', () => {
+    const d = kept()
+    for (const [i, worked] of [60, 70, 80].entries()) run(d, { id: `o${i}`, daysAgo: 1, worked, said: 60, words: 3 })
+    ask(d, 'o0', 1, true)
+    ask(d, 'o1', 1, true)
+    ask(d, 'o2', 1, false)
+    // Two builds restated, one of them twice: before, the time shown was 30, 40 and 50 minutes from the end; after, 5, 15 and 20.
+    restate(d, 'o0', 1, 60, 30, 5)
+    restate(d, 'o1', 1, 70, 40, 15)
+    restate(d, 'o1', 1, 70, 50, 20)
+    // GPT was asked three times and never said its minutes again.
+    for (let i = 0; i < 3; i++) ask(d, `g${i}`, 2, false, 'gpt', 'codex')
+    // Out of the window: counted in the month alone.
+    ask(d, 'old', 20, true)
+    const week = etaReport(d, NOW, 7)
+    expect(EtaReportSchema.safeParse(week).success).toBe(true)
+    expect(week.restate).toEqual([
+      { family: 'opus', harness: 'claude', asked: 3, answered: 2, builds: 3, restated: 2, judged: 3, before: 40 * MIN, after: 15 * MIN },
+      { family: 'gpt', harness: 'codex', asked: 3, answered: 0, builds: 0, restated: 0, judged: 0, before: null, after: null }
+    ])
+    expect(etaReport(d, NOW, 30).restate![0]).toMatchObject({ asked: 4, answered: 3 })
+    const lines = reportWords(week)
+    expect(lines).toContain("Minutes kept true, the last 7 days: Opus on Claude Code, asked 3 times, it said its minutes again after 2. 2 of 3 builds restated. The host's reckoning was 15 min from the end after a restatement, 40 min before (3 restatements).")
+    expect(lines).toContain('Minutes kept true, the last 7 days: GPT on Codex, asked 3 times, it never said its minutes again.')
+  })
+
+  it('counts a build that restated before the window and ended in it, and never a restatement set beside an end that came before it or after now', () => {
+    const d = kept()
+    // Restated eight days ago, ended six days ago: in the week's report it is a build that restated.
+    run(d, { id: 'long', daysAgo: 6, worked: 3 * 24 * 60, said: 60, words: 3 })
+    d.prepare(`INSERT INTO eta_restates (session_id, run_started, at, asked, family, harness, words, before_eta, after_eta) VALUES ('long', ?, ?, 0, 'opus', 'claude', 3, ?, ?)`).run(NOW - 9 * DAY, NOW - 8 * DAY, NOW - 7 * DAY, NOW - 6 * DAY - 30 * MIN)
+    expect(etaReport(d, NOW, 7).restate).toEqual([{ family: 'opus', harness: 'claude', asked: 0, answered: 0, builds: 1, restated: 1, judged: 1, before: DAY, after: 30 * MIN }])
+    // A run written over at a later end, past the report's own moment: nothing of it is scored yet.
+    const future = kept()
+    run(future, { id: 'f', daysAgo: -1, worked: 60, said: 60, words: 3 })
+    restate(future, 'f', -1, 60, 30, 5)
+    expect(etaReport(future, NOW, 7).restate).toEqual([])
+  })
+
+  it('judges no restatement of a run that has not ended, or that was given up, and says so where nothing was kept', () => {
+    const d = kept()
+    run(d, { id: 'c1', daysAgo: 1, worked: 60, said: 60, clean: false })
+    restate(d, 'c1', 1, 60, 30, 5)
+    restate(d, 'open', 1, 60, 30, 5)
+    expect(etaReport(d, NOW, 7).restate).toEqual([])
+    expect(reportWords(etaReport(kept(), NOW, 7))).toContain('Minutes kept true, the last 7 days: no build was asked about its minutes, and none restated them.')
+    // A host from before the record says nothing of it.
+    expect(reportWords({ days: 7, own: [], board: null, bootsPerDay: null }).some((l) => l.startsWith('Minutes kept true'))).toBe(false)
+  })
+})
+

@@ -184,12 +184,17 @@ public struct BoardState: Sendable, Hashable {
             case .number(let value)?: value.rounded() == value ? String(Int(value)) : String(value)
             default: nil
             }
-            guard let taskId, let index = taskIds[taskId], index < todos.count,
-                  let raw = event.input?["status"]?.stringValue, let status = TodoStatus(rawValue: raw)
-            else { return false }
+            guard let taskId, let index = taskIds[taskId], index < todos.count else { return false }
+            // A status, a new name, or both: a thread renames a task to say the minutes left ("Fix the parser (4m left)").
+            let status = event.input?["status"]?.stringValue.flatMap { TodoStatus(rawValue: $0) }
+            let subject = event.input?["subject"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+            guard status != nil || subject != nil else { return false }
             taskSeen.insert(event.callId)
-            todos[index].status = status
-            if status == .inProgress { activeTodo = index }
+            if let subject { todos[index].content = subject }
+            if let status {
+                todos[index].status = status
+                if status == .inProgress { activeTodo = index }
+            }
             return true
         default:
             return false

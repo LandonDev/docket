@@ -139,10 +139,11 @@ extension MasterBoard {
         return busy ? fact.map { RowFact(text: $0.text, warn: false, run: true) } : nil
     }
 
-    /// A task's name without the estimate it ends with ("Fix the parser (40m)" reads "Fix the parser"; the
-    /// desktop's src/shared/estimate.ts `stripEstimate`): the step's clock time says the same and more.
+    /// A task's name without the estimate it ends with ("Fix the parser (40m)" reads "Fix the parser", and so
+    /// does one renamed to what is left, "Fix the parser (4m left)"; the desktop's src/shared/estimate.ts
+    /// `stripEstimate`): the step's clock time says the same and more.
     public static func stripEstimate(_ name: String) -> String {
-        let pattern = #"\s*\(\s*~?\s*(?:(\d+(?:\.\d+)?)\s*h(?:rs?|ours?)?\.?)?\s*(?:(\d+(?:\.\d+)?)\s*m(?:ins?|inutes?)?\.?)?\s*\)\s*\.?\s*$"#
+        let pattern = #"\s*\(\s*~?\s*(?:([0-9]+(?:\.[0-9]+)?)\s*h(?:rs?|ours?)?\.?)?\s*(?:([0-9]+(?:\.[0-9]+)?)\s*m(?:ins?|inutes?)?\.?)?\s*(?:left|more|to go|remaining)?\s*\)\s*\.?\s*$"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return name }
         let whole = NSRange(name.startIndex..., in: name)
         guard let match = regex.firstMatch(in: name, range: whole), match.range(at: 1).location != NSNotFound || match.range(at: 2).location != NSNotFound,

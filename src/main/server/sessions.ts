@@ -5727,6 +5727,7 @@ export class SessionRegistry {
       this.toolHolds.delete(id)
       this.forgetRuns(id)
       this.notices.delete(id)
+      this.boundLines.delete(id)
       this.notesReminded.delete(id)
       this.turnCommitted.delete(id)
       this.turnNoted.delete(id)
@@ -6476,7 +6477,16 @@ export class SessionRegistry {
           toolResultTail: (callId, output) => this.toolResultTail?.(sessionId, callId, output) ?? Promise.resolve(null),
           returnWhispers: (texts) => {
             if (this.closed) return
-            for (const text of texts) this.holdNotice(sessionId, text)
+            for (const text of texts) {
+              // A line bound to the turn it was sent into is thrown away with that turn, never held for the next message.
+              const bound = this.boundLines.get(sessionId)
+              if (bound?.text === text) {
+                this.boundLines.delete(sessionId)
+                bound.dropped()
+                continue
+              }
+              this.holdNotice(sessionId, text)
+            }
           },
           setNativeId: (nativeId) => {
             if (this.closed) return
@@ -7250,6 +7260,26 @@ export class SessionRegistry {
     this.lastActivity.set(sessionId, Date.now())
     return handle.whisper(text).catch(() => false)
   }
+
+  /**
+   * A host line for the thread's open turn and no other (the estimator's ask about a task's minutes, eta/restate.ts):
+   * whether its harness took it. A harness may take a line and its turn end before the model reads it (Claude Code
+   * hands a line over at the next tool result); such a line is thrown away as the turn ends, and `dropped` says
+   * so, where any other line is held ahead of the next message. One a thread at a time: the newest.
+   */
+  whisperBound(sessionId: string, text: string, dropped: () => void): Promise<boolean> {
+    const handle = this.handles.get(sessionId)
+    if (!handle?.whisper || this.store.getSession(sessionId)?.status !== 'running') return Promise.resolve(false)
+    this.boundLines.set(sessionId, { text, dropped })
+    const refused = (): boolean => {
+      if (this.boundLines.get(sessionId)?.text === text) this.boundLines.delete(sessionId)
+      return false
+    }
+    return handle.whisper(text).then((taken) => taken || refused(), refused)
+  }
+
+  /** The line each thread's open turn was last given for that turn alone (`whisperBound`). */
+  private readonly boundLines = new Map<string, { text: string; dropped: () => void }>()
 
   whisper(sessionId: string, text: string, stillTrue: () => boolean = () => true): void {
     const status = this.store.getSession(sessionId)?.status

@@ -275,6 +275,28 @@ export const EtaReportOwnSchema = z.object({
 })
 export type EtaReportOwn = z.infer<typeof EtaReportOwnSchema>
 
+/**
+ * How a model kept its minutes true over the window (docs/agents/etas.md "Minutes kept true"): how often the host
+ * asked it (a line into its turn at a moment it knew more: restate.ts) and how often it then said its minutes
+ * again inside a quarter of an hour; how many of its builds restated at all; and, for the restatements of runs
+ * that ended in the window, how far the host's reckoning of the work's end was from the end just before and just
+ * after, in the middle (the work left alone: no wait, nothing held, so not the time a board showed).
+ */
+export const EtaReportRestateSchema = z.object({
+  family: z.string(),
+  harness: z.string(),
+  asked: z.number().int(),
+  answered: z.number().int(),
+  /** first runs of builds of five minutes or more that came to a clean end, and how many of them restated at least once */
+  builds: z.number().int(),
+  restated: z.number().int(),
+  /** restatements set beside their run's end, and the middle miss of the host's reckoning before and after, in ms; null with none */
+  judged: z.number().int(),
+  before: z.number().int().nullable(),
+  after: z.number().int().nullable()
+})
+export type EtaReportRestate = z.infer<typeof EtaReportRestateSchema>
+
 /** How good the times were over the last `days` days, from what the host kept: numbers only (the reader says them: etaReportWords.ts). */
 export const EtaReportSchema = z.object({
   days: z.number().int(),
@@ -291,7 +313,9 @@ export const EtaReportSchema = z.object({
     })
     .nullable(),
   /** how often the host started, a day; null where nothing was kept over a day or more */
-  bootsPerDay: z.number().nullable()
+  bootsPerDay: z.number().nullable(),
+  /** how each model kept its minutes true, the most asked first; absent from a host that keeps no such record */
+  restate: z.array(EtaReportRestateSchema).optional()
 })
 export type EtaReport = z.infer<typeof EtaReportSchema>
 

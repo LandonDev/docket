@@ -2,7 +2,7 @@ import { whoOf, type Who } from './kinds'
 import type { Model } from './model'
 import { outlook, type Length, type OutlookChild } from './outlook'
 import { foldReviewer, foldTrack, isWorking, newTrack, strideOf, workedAt, type Track, type TrackFact } from './track'
-import { calibKey, calibrate, fitBlend, landingKey, levelKey, phaseKey, ratioKey, runKey, shareSample, START_MIN_MS, startKey, startLength, stepKey, workLeft, type Blend, type BlendRow, type WorkFacts } from './work'
+import { calibKey, calibrate, fitBlend, landingKey, levelKey, phaseKey, restateKey, ratioKey, runKey, shareSample, START_MIN_MS, startKey, startLength, stepKey, workLeft, type Blend, type BlendRow, type WorkFacts } from './work'
 
 /**
  * The measure (docs/agents/etas.md "How far off it is"): finished threads
@@ -72,6 +72,8 @@ export function learn(model: Model, fact: TrackFact, ctx: Who): void {
   if (fact.fact === 'step') {
     model.add(stepKey(fact.kind, ctx, true), Math.max(fact.took, 5_000))
     if (fact.est && fact.estTook !== undefined) model.add(ratioKey(fact.kind, ctx, true), Math.max(fact.estTook, 5_000) / fact.est)
+    // A restatement judged at its step's end: what was left then took, over what the thread said was left.
+    if (fact.re && fact.est && fact.estTook !== undefined) model.add(restateKey({ ...ctx, words: fact.words }), Math.max(fact.estTook, 5_000) / fact.est)
   } else if (fact.fact === 'run') {
     if (!fact.clean || fact.took < 20_000) return
     const who = { ...ctx, brief: fact.brief, first: fact.first, capped: !!fact.capped }
