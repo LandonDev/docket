@@ -2411,7 +2411,9 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   done first, least done first and the board's own order, and "Done by",
   over the finish column, which cycles soonest first, latest first and
   the board's own (`MasterBoard.WorkingSort`, five values, `workingOrder`,
-  the twins of boardModel.ts). One sort at a time: a press on the other
+  the twins of boardModel.ts); where the two cannot stand whole beside
+  the heading (an accessibility size) "Done" stands over "Done by" on the
+  trailing edge. One sort at a time: a press on the other
   word starts that word's sort at its first way. While a word's sort is
   on an arrow stands before it (up for the small end first: soonest,
   least done) and it reads in `foreground`; its name says the order on
@@ -2471,7 +2473,8 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   press that opens the thread's task list in place where the host sent
   one (`MasterBoard.taskLines`, `BoardFeed.openTasks`): each task's mark
   in the lead column, its words on the title's edge, and when it is
-  expected done on the row's trailing edge (`MasterBoard.taskDues`, the
+  expected done on the row's trailing edge, under its words at an
+  accessibility size as the row's finish is (`MasterBoard.taskDues`, the
   twin of rowBody.ts `taskDues`: the host's steps are the tasks not done
   in the list's order; where the list moved since the host looked no
   task is given a time; a timed task's name drops the minutes it ends

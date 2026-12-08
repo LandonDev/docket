@@ -424,6 +424,13 @@ struct MasterView: View {
         }
     }
 
+    /// Working's two sort presses, "Done" and "Done by".
+    @ViewBuilder
+    private var sortPresses: some View {
+        SortPress(by: .percent, sort: feed.sort) { feed.cycleSort(.percent) }
+        SortPress(by: .finish, sort: feed.sort) { feed.cycleSort(.finish) }
+    }
+
     /// The one list: the groups and the master's account between them, or the empty board's way in.
     @ViewBuilder
     private func threads(rows: [MasterBoard.Row], placed: [MasterBoard.Placed], state: BatchState, board: BoardHeld?, account: [BoardAccount.Item], input: BoardAccount.Input, hostNames: [String: String], now: Int, head: AnyView? = nil) -> some View {
@@ -643,9 +650,10 @@ struct MasterView: View {
                 if section.times {
                     if group == .working {
                         // Working sorts on a press of either word: "Done" by how far along, "Done by" by finish.
-                        HStack(spacing: Layout.sectionGap) {
-                            SortPress(by: .percent, sort: feed.sort) { feed.cycleSort(.percent) }
-                            SortPress(by: .finish, sort: feed.sort) { feed.cycleSort(.finish) }
+                        // Side by side, or one over the other on the trailing edge where both cannot stand whole.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: Layout.sectionGap) { sortPresses }
+                            VStack(alignment: .trailing, spacing: MasterLayout.lineGap) { sortPresses }
                         }
                     } else {
                         Text(MasterBoard.doneBy)

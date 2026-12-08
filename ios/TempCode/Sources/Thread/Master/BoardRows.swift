@@ -345,18 +345,18 @@ private struct LiveRowLabel: View {
                             HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
                                 // The task in hand is a ring in the foreground: the row's own mark is the one spinner.
                                 TodoStatusGlyph(status: task.status, live: false)
-                                Text(task.text)
-                                    .textStep(.stamp, tint: task.status == .completed ? Ink.muted : Ink.foreground)
-                                    .multilineTextAlignment(.leading)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                // When the task is expected done, on the row's trailing edge, where every finish ends.
-                                if let due = task.due {
-                                    Text(due)
-                                        .textStep(.stamp)
-                                        .monospacedDigit()
-                                        .lineLimit(1)
-                                        .fixedSize()
+                                VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+                                    Text(task.text)
+                                        .textStep(.stamp, tint: task.status == .completed ? Ink.muted : Ink.foreground)
+                                        .multilineTextAlignment(.leading)
+                                        // Its whole height: a squeezed name would end in an ellipsis.
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    // At an accessibility size the time stands under the words, as the row's finish does.
+                                    if large, let due = task.due { taskDue(due) }
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                // When the task is expected done, on the row's trailing edge, where every finish ends.
+                                if !large, let due = task.due { taskDue(due) }
                             }
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel("\(task.text), \(task.status == .completed ? "done" : task.status == .inProgress ? "in progress" : "not started")\(task.due.map { ", \(MasterBoard.doneBy.lowercased()) \($0)" } ?? "")")
@@ -408,6 +408,15 @@ private struct LiveRowLabel: View {
     @ViewBuilder
     private var hostGlyph: some View {
         if let env = row.environmentId { HostGlyph(environmentId: env) }
+    }
+
+    /// When a task of the open list is expected done.
+    private func taskDue(_ due: String) -> some View {
+        Text(due)
+            .textStep(.stamp)
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize()
     }
 
     /// The row's trailing column, every text of it on one edge: the model's mark and the clock on line one (a
