@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { configure } from 'aliax-core'
 import type { AgentEvent } from '@shared/events'
 
 // The registry with the REAL antigravity driver over the stand-in agy
@@ -30,6 +31,8 @@ vi.mock('./binaries', async () => ({
 // The app's tools need the server's bridge process; here agy runs without them, while the host still counts the thread as reaching them.
 vi.mock('./harness/antigravityTools', () => ({ startAppTools: async () => null }))
 vi.mock('./index', async () => ({ BUILT_IN_DRIVERS: { antigravity: (await import('./antigravity')).antigravityDriver } }))
+// The title after a first turn is a Claude one-shot that also reads harnessEnv: it would spend a start of `play`.
+vi.mock('./title', () => ({ generateTitle: async () => null }))
 
 const { openDb, Store } = await import('../db')
 const { SessionRegistry } = await import('../sessions')
@@ -63,6 +66,8 @@ beforeEach(() => {
   mkdirSync(ws)
   store.insertWorkspace({ id: 'ws1', name: 'repo', path: ws, git: false, createdAt: 1 })
   store.insertProject({ id: 'p1', workspaceId: 'ws1', name: 'app', mode: 'local', branch: null, cwd: ws, archived: false, createdAt: 1 })
+  // The app configures aliax-core at boot; a limit agy reports is charged to this host's Antigravity row (agyRowOf).
+  configure({ dataDir: join(root, 'aliax'), secrets: { mode: 'fileKey' }, environmentId: 'env_test', fetch: async () => { throw new Error('unexpected network') } })
   configureAntigravityProfiles({ root: join(root, 'antigravity-accounts') })
   profileDir('spare')
 })
@@ -151,10 +156,20 @@ describe('the registry over the real antigravity driver', () => {
   })
 
   it('a quota stop lands as a limit with the window and the reset agy gave', async () => {
+    // The host's books (AccountsService): the limit is charged to this host's first Antigravity row, and the card reads its reset from there.
+    let opens: number | null = null
+    const observeQuota = vi.fn((_p: string, _account: string, _w: string, resetsAt: number) => void (opens = resetsAt))
+    registry.limits = {
+      routeFor: () => ({ route: null, current: null }),
+      failover: async () => null,
+      observeQuota,
+      opensRead: () => (opens === null ? null : { at: opens, asOf: null })
+    }
     const id = await thread('edits', ['1.5.26/turn-quota.jsonl'])
     const before = Date.now()
     await registry.send(id, 'keep going')
     await waitFor(() => of(id, 'error').length === 1, 'the error row')
+    expect(observeQuota).toHaveBeenCalledWith('antigravity', 'spare@env_test', '5h', opens)
     const failure = of(id, 'error')[0].failure
     expect(failure).toMatchObject({ kind: 'rate_limited', summary: 'The Google account hit its Antigravity 5-hour limit', limit: { window: '5h' } })
     expect(failure?.limit?.resetsAt).toBeGreaterThanOrEqual(before + 15_123_000 - 1_000)
