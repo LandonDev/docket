@@ -540,7 +540,7 @@ The two were two turns, so a landing queued behind the gate went in
 between them; the release then found a head the gate had not judged and,
 rightly, tagged nothing, and with landings every few minutes batch_gate
 passed four times in an evening and released nothing. A gate that a
-release follows now keeps its turn when it ends (`Kept`, `keep` and
+release directly follows now keeps its turn when it ends (`Kept`, `keep` and
 `follow` on `GateQueue.run`): the release goes next whoever waits, and a
 landing waits behind both ("Waiting to merge behind a release",
 `BoardWait.behind`, `GateQueue.behind`). So the commit judged is the
@@ -550,10 +550,20 @@ gate failed, `release: false`, the end deferred), and by itself after
 branch from outside the queue (a push from another host taken in, a commit
 made by hand): then the gate goes again on the new head by itself, twice at
 most (`MOVED_ROUNDS`), in batch_gate and at the batch's end, before the
-master is told. A landing between the land step and the gate, or right
-after an all-at-once landing, is no hole: the gate reads the head at its
-own turn and judges whatever is there. An each-landing step waits its turn
-behind a release like anything else. The call does not
+master is told; a commit made on the branch while the gate ran sends it
+round the same way, and a gate whose head cannot be read judges nothing. A
+list that writes a step between the gate and its release gives the turn up
+(that step is never run a second time, so a moved head is reported as
+before). A landing between the land step and the gate, or right after an
+all-at-once landing, is no hole: the gate reads the head at its own turn
+and judges whatever is there. A branch another host held, and the plain
+merge the end falls back to, take a turn of their own at the queue, so no
+batch's end moves the checkout under another batch's gate or release. The
+end waits for a thread's landing that is still out before it calls the
+batch done (one that lands arms the next cycle). An each-landing step waits
+its turn behind a release like anything else. Left as it was: a push that
+reaches origin alone from another host between the gate and the release's
+own push (the release script's part). The call does not
 hold the child's turn through all that: a message from the master (or
 from him) makes it answer "NOT LANDED YET" at once, the landing runs on,
 and its outcome reaches the child as a `<merge-report>`

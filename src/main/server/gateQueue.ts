@@ -73,13 +73,14 @@ export class GateQueue {
   }
 
   get busy(): boolean {
-    return this.running !== null || this.waiting.length > 0
+    return this.running !== null || this.waiting.length > 0 || this.kept !== null
   }
 
   /** How many runs are ahead of the owner's waiting run (1 = next); null when it waits for none. */
   aheadOf(owner: string): number | null {
     const i = this.waiting.findIndex((e) => e.owner === owner)
-    return i < 0 ? null : i + (this.running ? 1 : 0)
+    // A turn kept for a release that is not queued yet is a run ahead all the same.
+    return i < 0 ? null : i + (this.running || this.kept ? 1 : 0)
   }
 
   /**
@@ -99,6 +100,7 @@ export class GateQueue {
   behind(owner: string): RunKind | null {
     const i = this.waiting.findIndex((e) => e.owner === owner)
     if (i < 0) return null
+    if (!this.running && this.kept) return 'release'
     return (this.running ?? this.waiting[0])?.what ?? null
   }
 
@@ -261,7 +263,14 @@ export class GateQueue {
     // Told of every move, a batch's own step among them (it has no owner): the expected times rest on the line.
     const owners = [moved, ...(this.running ? [this.running] : []), ...this.waiting].flatMap((e) => (e.owner ? [e.owner] : []))
     const unique = [...new Set(owners)]
-    for (const l of this.listeners) l(unique)
+    for (const l of this.listeners) {
+      // A listener that throws must not stop the line: a run that never starts stops every landing on the host.
+      try {
+        l(unique)
+      } catch (err) {
+        console.warn('[gate-queue] a change listener threw:', err)
+      }
+    }
   }
 
   private report(entry: Entry): void {
@@ -269,7 +278,11 @@ export class GateQueue {
     const entries = [...(this.running ? [this.running] : []), ...this.waiting]
     const position = entries.indexOf(entry)
     if (position <= 0) return
-    entry.onWait({ position, ahead: entries.slice(0, position).map((e) => e.label) })
+    try {
+      entry.onWait({ position, ahead: entries.slice(0, position).map((e) => e.label) })
+    } catch (err) {
+      console.warn('[gate-queue] a wait listener threw:', err)
+    }
   }
 }
 

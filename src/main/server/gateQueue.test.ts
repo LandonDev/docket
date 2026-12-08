@@ -218,7 +218,7 @@ describe('GateQueue', () => {
     await tick()
     // The gate ended and its follower is not queued yet: the line stands still for it.
     expect(order).toEqual(['gate'])
-    expect(q.aheadOf('A')).toBe(0)
+    expect(q.aheadOf('A')).toBe(1)
     const release = q.run('release', async () => void order.push('release'), undefined, undefined, undefined, 'm/release', { what: 'release', follow: kept })
     await Promise.all([release, land])
     expect(order).toEqual(['gate', 'release', 'land a'])
@@ -274,5 +274,38 @@ describe('GateQueue', () => {
       warn.mockRestore()
       vi.useRealTimers()
     }
+  })
+  it('a listener that throws stops nothing: the run answers its caller and the next run goes', async () => {
+    const q = new GateQueue()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      q.onChange(() => {
+        throw new Error('a listener broke')
+      })
+      const ran: string[] = []
+      const a = q.run('a', async () => void ran.push('a'))
+      const b = q.run('b', async () => void ran.push('b'), () => {
+        throw new Error('a wait listener broke')
+      })
+      await Promise.all([a, b])
+      expect(ran).toEqual(['a', 'b'])
+      expect(q.busy).toBe(false)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('a kept turn whose follower is not queued yet still counts as a run ahead, and says a release is coming', async () => {
+    const q = new GateQueue()
+    const kept = new Kept()
+    await q.run('gate', async () => undefined, undefined, undefined, undefined, undefined, { what: 'gate', keep: kept })
+    const land = q.run('land a', async () => undefined, undefined, 'A', undefined, undefined, { what: 'land' })
+    await tick()
+    expect(q.aheadOf('A')).toBe(1)
+    expect(q.behind('A')).toBe('release')
+    expect(q.busy).toBe(true)
+    kept.release()
+    await land
+    expect(q.busy).toBe(false)
   })
 })

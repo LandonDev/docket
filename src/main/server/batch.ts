@@ -144,6 +144,8 @@ export const stepRunKey = (masterId: string, stepId: string): string => `${maste
  *  are one turn at the queue, so only something outside it moves the branch then (a push from another host, a commit
  *  made by hand): after these rounds the master is told. */
 export const MOVED_ROUNDS = 2
+/** How often the end looks again while a thread's landing is still out. */
+const FLIGHT_POLL_MS = 250
 
 /** Whether a thread of this type lands a branch of its own: the land step
  *  counts these; a planning thread has no branch, a chat or research
@@ -1750,8 +1752,11 @@ export class Batches {
 
   /** A branch held and not yet landed (the end's pass over the holds takes
    *  them all, so one found after it was made while the end ran), or one
-   *  that landed while the end ran (`landedLate`: a landing waiting its turn
-   *  behind the gate merges before the release's turn). The end gives way
+   *  that landed while the end ran (`landedLate`: a landing that waited its
+   *  turn behind the gate and its release, which are one turn at the queue,
+   *  merges before the steps after them, or before the end's last word; one
+   *  behind a gate no release directly follows merges before the next step).
+   *  The end gives way
    *  to it: no step still to start runs, nothing is archived, the batch is
    *  not called done, and the cycle it armed lands it and runs the steps on
    *  the head that has it. True when the end defers. */
@@ -1837,11 +1842,15 @@ export class Batches {
           }
           this.merging.add(`${master.id}\0${id}`)
           try {
+            // A merge that moves the project branch takes its turn at the queue like any landing, so it cannot move the
+            // checkout under another batch's gate or release (`landHeld` takes its own turn).
+            const held = h
+            const turn = <T>(fn: () => Promise<T>): Promise<T> => this.queue.run(`land ${held.branch}`, fn, undefined, undefined, undefined, undefined, { what: 'land' })
             result = h.host
-              ? await this.mergeFromOrigin(project.cwd, h.branch, h.target, h.push, h.head, this.closing.signal)
+              ? await turn(() => this.mergeFromOrigin(project.cwd, held.branch, held.target, held.push, held.head, this.closing.signal))
               : this.deps.landHeld && thread
                 ? await this.deps.landHeld(thread, { ...h, head: h.head }, { checked, rebased, signal: this.closing.signal })
-                : await this.merge(h.cwd, h.branch, h.target, h.push, h.head)
+                : await turn(() => this.merge(held.cwd, held.branch, held.target, held.push, held.head))
           } finally {
             this.merging.delete(`${master.id}\0${id}`)
           }
@@ -2033,6 +2042,12 @@ export class Batches {
           gateAt = i
           const gate = await this.runStep(master, row, spec, { cwd: project.cwd, branch: target, defer: true, head: true, ...(turn.kept ? { keep: turn.kept } : {}) })
           if (gate.deferred) return 'deferred'
+          // The branch gained a commit while the gate ran, from outside the queue: the gate goes again on it.
+          if (gate.advanced && rounds < MOVED_ROUNDS) {
+            rounds++
+            i--
+            continue
+          }
           if (gate.off) {
             this.fail(master, row, spec.id, `The batch's gate ${gate.ms ? 'is no pass' : 'did not run'}: ${gate.off}. Put it back on ${target}, then call batch_rules to run the batch's end again.`)
             return 'failed'
@@ -2058,7 +2073,8 @@ export class Batches {
           if (release.deferred) return 'deferred'
           // Moved though no landing could go in between: something outside the queue did it. The gate goes again on
           // the new head by itself, then the master hears.
-          if (release.moved !== undefined && !release.off && gateAt >= 0 && rounds < MOVED_ROUNDS) {
+          // Only when the release directly follows its gate: a step written between them is not run a second time.
+          if (release.moved !== undefined && !release.off && gateAt === i - 1 && rounds < MOVED_ROUNDS) {
             rounds++
             i = gateAt - 1
             continue
@@ -2317,6 +2333,12 @@ export class Batches {
   /** `then`: the done row and the wake, the children archived when asked. */
   private async thenPhase(master: SessionMeta, row: StoredBatch): Promise<void> {
     if (this.disposed) return
+    // A thread of the batch whose landing is still out (it waited its turn behind the gate and the release): the
+    // batch is not done until that landing has ended; one that landed arms the next cycle (below).
+    while (batchChildren(this.deps.registry, row.masterId).some((s) => this.deps.landing?.(s.id))) {
+      await new Promise((r) => setTimeout(r, FLIGHT_POLL_MS))
+      if (this.disposed) return
+    }
     // A branch held while the last step ran: the batch is not done, and its thread is not archived with its hold out.
     if (this.deferForLanding(row)) return
     const outcome = (s: BatchStep): string | null => {
@@ -2682,6 +2704,8 @@ export class Batches {
     round: number
   ): Promise<{ ok: boolean; text: string } | 'moved'> {
     const gate = await this.runStep(master, row, gateSpec, { ...at, head: true, ...(kept ? { keep: kept } : {}) })
+    // The branch gained a commit while the gate ran, from outside the queue: the gate goes again on it.
+    if (gate.advanced && round < MOVED_ROUNDS && !this.disposed) return 'moved'
     if (gate.off) return { ok: false, text: `${gate.ms ? 'no pass' : 'nothing ran'}: ${gate.off}. Put it back on ${at.branch}, then call ${BATCH_GATE_TOOL_NAME} again.` }
     const on = gate.head ? ` on ${gate.head.slice(0, 10)}` : ''
     if (!gate.ok) {
@@ -2736,7 +2760,7 @@ export class Batches {
       keep?: Kept
       follow?: Kept
     }
-  ): Promise<{ ok: boolean; log: string; ms: number; waited: string; deferred?: true; head?: string; moved?: string; off?: string }> {
+  ): Promise<{ ok: boolean; log: string; ms: number; waited: string; deferred?: true; head?: string; moved?: string; off?: string; advanced?: true }> {
     const id = spec.id
     const kind = spec.kind as 'gate' | 'release'
     const started = this.now()
@@ -2754,6 +2778,8 @@ export class Batches {
     let moved: string | undefined
     /** why the checkout was not the branch at the commit the step names, at its turn or (a gate) once it ran */
     let off: string | undefined
+    /** a gate whose branch gained a commit while it ran */
+    let advanced = false
     const result = await this.queue.run(
       `${spec.name} ${master.title}`,
       async () => {
@@ -2777,6 +2803,11 @@ export class Batches {
           if (this.disposed) return closed
           if (opts.expect !== undefined && (!opts.expect || now !== opts.expect)) {
             moved = now
+            return closed
+          }
+          // A gate names the commit it judged, or it judged nothing: the release after it tags that commit alone.
+          if (kind === 'gate' && opts.head && !now) {
+            off = `the head of ${opts.branch} at ${opts.cwd} could not be read`
             return closed
           }
           if (now) head = now
@@ -2809,6 +2840,8 @@ export class Batches {
         if (kind === 'gate' && ran.ok && head) {
           const [now, at] = await Promise.all([this.branchOf(opts.cwd).catch(() => null), this.revParse(opts.cwd, 'HEAD').catch(() => '')])
           if (now !== opts.branch || at !== head) off = `the checkout at ${opts.cwd} left ${opts.branch} at ${head.slice(0, 10)} while the gate ran (it is on ${now ?? 'a detached HEAD'}${at ? ` at ${at.slice(0, 10)}` : ''})`
+          // Still on the branch, at another commit: the branch moved under the gate, it was not switched away.
+          if (now === opts.branch && at && at !== head) advanced = true
         }
         return ran
       },
@@ -2832,7 +2865,7 @@ export class Batches {
     if (off !== undefined) {
       this.end(row, id, 'failed', result.ms ? 'no pass: the checkout moved while it ran' : 'not run: the checkout is elsewhere')
       this.save(row)
-      return { ...closed, ms: result.ms, log: result.log, off }
+      return { ...closed, ms: result.ms, log: result.log, off, ...(advanced ? { advanced: true as const } : {}) }
     }
     const waited = wait ? ` after ${fmtMs(this.now() - started - result.ms)} in the gate queue behind ${(wait as GateWait).ahead.length}` : ''
     // A release with nothing new since the last tag cut nothing: the step

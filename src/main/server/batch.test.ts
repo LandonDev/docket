@@ -3869,6 +3869,52 @@ describe('Batches: batch_gate and the head it judged (R1-O1, R1-O2, R1-O11)', ()
     }
   })
 
+  it('a commit made on master while the gate ran: the gate goes again on it by itself; a checkout switched away is still told as before', async () => {
+    const w = world()
+    // The branch reads h1 at the gate's turn; when the gate ends HEAD is h2 on the same branch (a commit made by hand).
+    let gates = 0
+    w.setOutcome((o) => (o.step === 'gate' ? (gates++, {}) : {}))
+    const b = w.make({ revParse: async (_cwd, ref) => (ref === 'HEAD' ? (gates === 1 ? 'h2bbbbbbbbbb' : 'h2bbbbbbbbbb') : gates === 0 ? 'h1aaaaaaaaaa' : 'h2bbbbbbbbbb') })
+    b.landed(w.landed('a'))
+    const out = await gateAndReport(w, b)
+    expect(out.status).toBe('done')
+    expect(out.text).toBe('passed on h2bbbbbbbb in 1m 12s (the gate went again once: master moved after it), release-277 tagged')
+    expect(w.runs.map((r) => [r.step, r.expect])).toEqual([['gate', undefined], ['gate', undefined], ['release', 'h2bbbbbbbbbb']])
+  })
+
+  it('a gate whose head cannot be read judges nothing: no release runs on a head nobody named', async () => {
+    const w = world()
+    const b = w.make({ revParse: async () => '' })
+    b.landed(w.landed('a'))
+    const out = await gateAndReport(w, b)
+    expect(out.status).toBe('failed')
+    expect(out.text).toContain('nothing ran: the head of master at /repo could not be read')
+    expect(w.runs).toEqual([])
+  })
+
+  it("the batch's end waits for a thread's landing that is still out before it calls the batch done", async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm', status: 'idle' }), meta('b', { masterId: 'm', status: 'idle' })] })
+    w.registry.hasCompletedTurn = () => true
+    const flying = new Set<string>()
+    const b = w.make({ landing: (id) => (flying.has(id) ? `br-${id}` : null) })
+    b.attach()
+    b.setRules('m', { steps: [S.land, S.gate, S.release] })
+    // b's landing takes its turn after the release and is still out when the release ends.
+    w.setOutcome((o) => (o.step === 'release' && !flying.size && w.runs.filter((r) => r.step === 'release').length === 1 ? (flying.add('b'), {}) : {}))
+    b.landed(w.landed('a'))
+    await until(() => w.runs.filter((r) => r.step === 'release').length === 1)
+    await new Promise((r) => setTimeout(r, 400))
+    // Not done yet: the landing is out.
+    expect(w.reports.filter((r) => r.text.includes('The batch is done'))).toEqual([])
+    // It lands: the next cycle gates and releases the head that has it, and the batch is called done once.
+    b.landed(w.landed('b'))
+    flying.clear()
+    await until(() => w.reports.some((r) => r.text.includes('The batch is done')))
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release', 'gate', 'release'])
+    expect(w.reports.filter((r) => r.text.includes('The batch is done'))).toHaveLength(1)
+    expect(w.reports.find((r) => r.text.includes('The batch is done'))!.text).toContain('2 of 2 landed')
+  })
+
   it('master moved between the gate and the release, from outside the queue: the gate goes again on the new head by itself and that head is tagged', async () => {
     const w = world()
     // The gate's checkout is at the head it read; a commit made by hand moves master to h2 before the release's turn.
@@ -4372,6 +4418,23 @@ describe('Batches: a held branch whose thread left the batch (R2-S1)', () => {
     expect(w.merges.map((m) => m.branch)).toEqual(['near'])
     expect(b.get('m').landed).toEqual(['a'])
     expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
+  })
+
+  it("a branch another host held merges in a turn of its own at the queue, like any landing: never under another batch's gate or release", async () => {
+    const w = world({ children: [meta('m')] })
+    const remote = fakeRemote([far('x1', { status: 'idle' })])
+    const queue = new GateQueue()
+    const during: string[][] = []
+    const b = w.make({
+      remote,
+      queue,
+      mergeFromOrigin: async () => (during.push(queue.labels), { sha: SHA, merged: true, pushed: true }),
+      fetchFastForward: async () => ({ sha: 'x', merged: false, pushed: false })
+    })
+    b.setRules('m', { land: 'all-at-once' })
+    expect(b.remoteLanding({ masterId: 'm', environmentId: MACID, sessionId: 'x1', phase: 'ask', branch: 'far-branch', target: 'master', subjects: ['x1: far'], sha: SHA })).toEqual({ hold: true })
+    await until(() => during.length === 1)
+    expect(during[0][0]).toBe('land far-branch')
   })
 
   it('gone from the batch some other way before the end: the end reads the batch again and leaves its hold out', async () => {
