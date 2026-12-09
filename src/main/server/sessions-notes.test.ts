@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '@shared/events'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
+import { SendStoodDown } from './drivers/types'
 import {
   NOTES_MECHANICS,
   NOTES_REARM_MS,
@@ -37,6 +38,8 @@ let emit: ((e: AgentEvent) => void) | null = null
 let returnWhispers: ((texts: string[]) => void) | null = null
 /** The lines sent until read, each answered by the test as the driver would: read at the hand-over, or not. */
 const reads: ((read: boolean) => void)[] = []
+/** Set: the next send waits for it inside the driver, before its last check (`SendOpts.still`). */
+let dispatchGate: Promise<void> | null = null
 vi.mock('./drivers', () => ({
   BUILT_IN_DRIVERS: {
     claude: {
@@ -45,7 +48,14 @@ vi.mock('./drivers', () => ({
         emit = ctx.emit
         returnWhispers = ctx.returnWhispers ?? null
         return {
-          send: async (text: string) => {
+          send: async (text: string, _attachments?: unknown, opts?: { still?: () => boolean }) => {
+            // The driver's own preparation (Codex's first-turn gate, Claude's skills reload), then its last check.
+            if (dispatchGate) {
+              const gate = dispatchGate
+              dispatchGate = null
+              await gate
+            }
+            if (opts?.still && !opts.still()) throw new SendStoodDown()
             sends.push(text)
           },
           whisper: async (text: string, opts?: { untilRead?: boolean }) => {
@@ -70,6 +80,7 @@ let registry: SessionRegistry
 
 beforeEach(async () => {
   sends.length = 0
+  dispatchGate = null
   whispers.length = 0
   reads.length = 0
   whisperTaken = true
@@ -172,6 +183,47 @@ describe('the reminder after a commit', () => {
     settle()
     await flush()
     expect(sends.at(-1)).toContain('<turn-pass>')
+  })
+
+  it("his Pause while the driver prepares the reminder's text: nothing goes, no marker; his Resume sends it, with no new turn (R2-S6)", async () => {
+    const id = await startThread()
+    let go!: () => void
+    dispatchGate = new Promise<void>((r) => (go = r))
+    running()
+    emit!({ type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'git commit -am "notes"' } })
+    settle()
+    await flush()
+    await registry.pauseRun(id)
+    go()
+    await flush()
+    expect(sends.length).toBe(1)
+    expect(registry.eventsAfter(id, 0).some((r) => r.event.type === 'turn-pass')).toBe(false)
+    await registry.resumePausedRun(id)
+    await flush()
+    expect(sends.length).toBe(2)
+    expect(sends[1]).toContain('<notes-reminder reason="commit">')
+    expect(registry.eventsAfter(id, 0).filter((r) => r.event.type === 'turn-pass')).toHaveLength(1)
+  })
+
+  it("his Pause while the driver prepares the pass's text: nothing goes, no marker; his Resume runs the same pass with no new edit (R2-S6)", async () => {
+    registry.setTurnPass('ws1', { verify: true, build: false, commit: 'off' })
+    const id = await startThread()
+    let go!: () => void
+    dispatchGate = new Promise<void>((r) => (go = r))
+    running()
+    emit!({ type: 'tool-call', callId: 'e1', name: 'Edit', input: { file_path: 'a.ts' } } as AgentEvent)
+    emit!({ type: 'tool-result', callId: 'e1', output: 'ok' } as AgentEvent)
+    settle()
+    await flush()
+    await registry.pauseRun(id)
+    go()
+    await flush()
+    expect(sends.length).toBe(1)
+    expect(registry.eventsAfter(id, 0).some((r) => r.event.type === 'turn-pass')).toBe(false)
+    await registry.resumePausedRun(id)
+    await flush()
+    expect(sends.length).toBe(2)
+    expect(sends[1]).toContain('<turn-pass>')
   })
 
   it('a turn that committed AND called update_notes owes nothing', async () => {

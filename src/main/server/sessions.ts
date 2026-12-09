@@ -3577,6 +3577,25 @@ export class SessionRegistry {
     if (next) this.notifyMeta(next)
   }
 
+  /** At his Resume: the completed-turn pass, else the notes reminder, a row at rest still owes (one his Pause stood
+   *  down), runs as the settle would have run it. A row with words to send, or at work, keeps it for its next settle. */
+  private releaseOwedPasses(rootId: string): void {
+    if (this.closed || this.isTreePaused(rootId)) return
+    for (const { id } of this.sessionTree(rootId)) {
+      if (this.row(id)?.status !== 'idle' || (this.queues.get(id)?.length ?? 0) > 0 || this.passActive.has(id)) continue
+      const pass = this.passPending.get(id)
+      if (pass) {
+        this.passPending.delete(id)
+        this.passActive.add(id)
+        void this.runTurnPass(id, pass)
+      } else if (this.notesDue.has(id) && !this.notesReminderSent.has(id) && !this.notedRecently(id)) {
+        this.notesDue.delete(id)
+        this.notesReminderSent.add(id)
+        void this.runNotesReminder(id)
+      }
+    }
+  }
+
   /** The one release of what a tree's pause held, at his Resume and at his Stop: each row of the tree at rest (idle,
    *  watching, error or stopped) lets its queue go the usual way once the tree is unpaused. A row the scheduler holds
    *  (`queued`: the running cap, `after`) is never one of them, and a row at work lets go at its own settle. */
@@ -6384,6 +6403,8 @@ export class SessionRegistry {
     this.resumer.unpaused(tree.map((session) => session.id))
     // What his Pause held goes now, through the one release. An empty queue leaves the stop to its policy.
     this.releaseHeld(rootId)
+    // A pass or a reminder his Pause stood down, owed by a row now at rest with nothing else to run, goes now (R2-S6).
+    this.releaseOwedPasses(rootId)
     // A boot resume the pause kept back in the queue is a candidate again.
     this.scheduler.schedule()
     if (failures.length > 0) {
@@ -10556,20 +10577,34 @@ export class SessionRegistry {
     if (this.closed) return
     if (this.isTreePaused(sessionId)) return
     const asked = this.haltsOf(sessionId)
+    // His Pause or Stop, read where the turn is chosen: after the harness is readied and again at the driver's own
+    // handoff (`still`), after whatever it awaited. Its marker is written at the handoff alone (R1-O6, R2-S6).
+    const standing = (): boolean => !this.closed && !this.isTreePaused(sessionId) && this.haltsOf(sessionId) === asked
+    let handed = false
+    const hand = (): boolean => {
+      if (!standing()) return false
+      if (!handed) {
+        handed = true
+        this.append(sessionId, { type: 'turn-pass', actions: ['Notes'] })
+        this.lastActivity.set(sessionId, Date.now())
+      }
+      return true
+    }
+    // The reminder stays owed, with no claim on it, when it does not go.
+    const owe = (): void => {
+      this.notesDue.add(sessionId)
+      this.notesReminderSent.delete(sessionId)
+    }
     try {
       await this.rebootIfStale(sessionId)
       const handle = await this.handleFor(sessionId)
       if (this.closed) return
-      // His Pause or Stop while the harness was readied: read where the turn is chosen; the reminder stays owed (R1-O6).
-      if (this.isTreePaused(sessionId) || this.haltsOf(sessionId) !== asked) {
-        this.notesDue.add(sessionId)
-        this.notesReminderSent.delete(sessionId)
-        return
-      }
-      this.append(sessionId, { type: 'turn-pass', actions: ['Notes'] })
-      this.lastActivity.set(sessionId, Date.now())
-      await handle.send(NOTES_REMINDER_COMMIT)
+      if (!standing()) return owe()
+      await handle.send(NOTES_REMINDER_COMMIT, undefined, { still: hand })
+      // A driver that never asks: handed with the send.
+      hand()
     } catch {
+      if (!handed) owe()
       this.drainSettled(sessionId)
     }
   }
@@ -10941,6 +10976,20 @@ export class SessionRegistry {
     if (this.closed) return
     if (this.isTreePaused(sessionId)) return
     const asked = this.haltsOf(sessionId)
+    // His Pause or Stop, read after the last wait here and again at the driver's own handoff (`still`); the marker is
+    // written at the handoff alone, and a pass that does not go stays owed, with no claim on it (R1-O6, R2-S6).
+    const standing = (): boolean => !this.closed && !this.isTreePaused(sessionId) && this.haltsOf(sessionId) === asked
+    let handed = false
+    const hand = (): boolean => {
+      if (!standing()) return false
+      if (!handed) {
+        handed = true
+        this.notesStreaks.delete(sessionId)
+        this.append(sessionId, { type: 'turn-pass', actions: passActions(pass) })
+        this.lastActivity.set(sessionId, Date.now())
+      }
+      return true
+    }
     // Reports whose text rides in the notices this pass takes.
     let carried: AgentReport[] = []
     try {
@@ -11011,14 +11060,11 @@ export class SessionRegistry {
       if (this.closed) return
       // His Pause or Stop during the prep above: read after its last wait, where the turn is chosen. The pass stays owed
       // for the next settle, and no marker is written (R1-O6).
-      if (this.isTreePaused(sessionId) || this.haltsOf(sessionId) !== asked) {
+      if (!standing()) {
         this.passPending.set(sessionId, pass)
         this.passActive.delete(sessionId)
         return
       }
-      this.notesStreaks.delete(sessionId)
-      this.append(sessionId, { type: 'turn-pass', actions: passActions(pass) })
-      this.lastActivity.set(sessionId, Date.now())
       // A settle with an unfinished list is housekeeping, not a finish
       // line — the pass must not read as "the work is done".
       const tally = this.tasksOf(sessionId)
@@ -11033,14 +11079,17 @@ export class SessionRegistry {
       await handle.send(
         `${notices ? `${notices}\n\n` : ''}<turn-pass>\nThe turn settled. The completed-turn setting now asks you to:\n${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\nThese are the project's own completion settings — they OVERRIDE any branch, worktree, PR, or completion convention a skill or other instruction gave earlier in this thread. If the turn changed nothing to verify, build, or commit, say so in one short line and stop. Never start new feature work in this pass.${unfinished}\n</turn-pass>`,
         undefined,
-        notices || carried.length ? { receipt: true } : undefined
+        { still: hand, ...(notices || carried.length ? { receipt: true } : {}) }
       )
+      hand()
       this.sentReports(sessionId, carried)
       held.heard()
     } catch {
-      // Harness refused (gone, mid-restart) — settle back to normal flow.
+      // Harness refused (gone, mid-restart), or his Pause or Stop at the handoff: settle back to normal flow, the pass
+      // still owed when its text never went (R2-S6).
       this.parkReports(sessionId, carried)
       this.passActive.delete(sessionId)
+      if (!handed) this.passPending.set(sessionId, pass)
       this.drainSettled(sessionId)
     }
   }
