@@ -1153,7 +1153,8 @@ function InboxDetail({
               parts={[
                 inboxItemRef(item),
                 ...stateWords,
-                checksFailed(item) ? <StatusMark key="checks" state="failed" detail="checks" /> : null,
+                // Words alone, in the run's own weight: the list's seat keeps the glyph, the provider mark leads here.
+                checksFailed(item) ? <StatusMark key="checks" state="failed" glyph={false} wordClassName="font-normal" detail="checks" /> : null,
                 source,
               ]}
               className="[&>span]:min-w-0 [&>span]:truncate"

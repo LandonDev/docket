@@ -162,6 +162,11 @@ describe("the inbox detail", () => {
     // On the facts line's left edge, among the other status facts: never pushed to the line's far end.
     expect(marks[0].closest('[data-slot="facts"]')).not.toBeNull();
     expect(marks[0].className).not.toContain("ms-auto");
+    // Words alone in the run's own weight: no second glyph after the provider's mark, no medium word.
+    expect(marks[0].querySelector('[data-slot="status-glyph"]')).toBeNull();
+    const word = marks[0].querySelector<HTMLElement>('[data-slot="status-word"]')!;
+    expect(word.className.split(/\s+/)).toContain("font-normal");
+    expect(word.className.split(/\s+/)).not.toContain("font-medium");
     expect([...header.querySelectorAll(".text-destructive")].filter((el) => !el.closest('[data-slot="status-mark"]'))).toHaveLength(0);
   });
 

@@ -82,7 +82,11 @@ describe("the rail's Working section", () => {
     const { container } = mount(["a", "b", "c", "d", "e", "f"].map((id) => row(id, "working")));
     fireEvent.click(screen.getByRole("button", { name: "2 more" }));
     expect(rowsShown(container)).toHaveLength(6);
-    expect(container.querySelector(".max-h-\\[45vh\\]")).not.toBeNull();
+    const list = container.querySelector<HTMLElement>(".max-h-\\[45vh\\]")!;
+    expect(list).not.toBeNull();
+    // At its end a wheel passes on to the scrolling foot that holds it: no overscroll lock of its own.
+    expect(list.className).not.toContain("overscroll-none");
+    expect(list.className).toContain("overflow-y-auto");
     fireEvent.click(screen.getByRole("button", { name: "Show less" }));
     expect(rowsShown(container)).toHaveLength(4);
   });

@@ -90,6 +90,14 @@ describe("the workspace column", () => {
     expect(screen.getByRole("button", { name: "Workspace options" }).getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("keeps its thread list three rows tall at least, so a foot under a folded rail scrolls before it takes the list", () => {
+    const { container } = mount();
+    const list = container.querySelector<HTMLElement>("[data-column-list]")!;
+    const classes = list.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["min-h-24", "flex-1", "overflow-y-auto"]));
+    expect(classes).not.toContain("min-h-0");
+  });
+
   it("names Work Chats' ⋯ by its column, not as a workspace's", () => {
     Object.assign(where, { cwd: "~work", workspaceId: null });
     try {

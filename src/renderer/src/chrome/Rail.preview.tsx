@@ -1,6 +1,7 @@
 // bun run ui:preview src/renderer/src/chrome/Rail.preview.tsx#RailShipped
 // bun run ui:preview src/renderer/src/chrome/Rail.preview.tsx#RailHostAway
 // bun run ui:preview src/renderer/src/chrome/Rail.preview.tsx#RailShort
+// bun run ui:preview src/renderer/src/chrome/Rail.preview.tsx#RailShortFoot
 // These pages mount ProjectRail. Resize, drag and popup positioning need interaction.
 import { useEffect, useState, type ReactNode } from "react";
 import { addPreviewHost, previewCwd, previewNoop, previewNow, previewProject, previewSession, previewWorkspace } from "../lib/previewHost.preview";
@@ -149,6 +150,26 @@ export function RailShort() {
   return (
     <div ref={mark}>
       <RailShipped height="h-[400px]" />
+    </div>
+  );
+}
+
+/** A window too short for the list's three rows and the whole foot: the list keeps its 96px and the foot scrolls
+ *  inside itself, its cut bottom edge fading over 24px so Settings and the usage rows read as lying below. The
+ *  capture has no layout to measure, so the scene marks both cut edges as the hook would once it measured. */
+export function RailShortFoot() {
+  const mark = (root: HTMLDivElement | null) => {
+    if (!root) return;
+    const set = () => {
+      root.querySelector("[data-rail-list]")?.setAttribute("data-overflow-end", "");
+      root.querySelector("[data-rail-foot]")?.setAttribute("data-overflow-end", "");
+    };
+    set();
+    new MutationObserver(set).observe(root, { childList: true, subtree: true });
+  };
+  return (
+    <div ref={mark}>
+      <RailShipped height="h-[300px]" />
     </div>
   );
 }

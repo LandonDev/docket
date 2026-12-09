@@ -1344,6 +1344,10 @@ export function RailFoot({
   const environments = useEnvironments();
   const update = useUpdateRowState();
   const signIn = useSignInTarget();
+  // Its cut edges fade over 24px once it scrolls (DESIGN "Shadow"): on a Mac the scrollbar hides, and the fade is
+  // the one sign that Resume or Settings lies past the edge. Its content box is watched, so a strip that lands or
+  // Working that opens sets the edge with no scroll.
+  const footEdges = useOverflowEdges<HTMLDivElement>("y", { content: true });
   const ids = railFootRows({
     signIn: signIn !== null,
     update: update !== null,
@@ -1375,10 +1379,16 @@ export function RailFoot({
   // At its own height while the window has room; in a short window it gives way to the list's three rows and
   // scrolls inside itself, so Working, the rows, the usage and the limits strip's Resume all stay in reach.
   return (
-    <div data-rail-foot className="flex min-h-0 shrink flex-col overflow-x-hidden overflow-y-auto overscroll-none border-t border-border">
-      {working ? <RailWorking activeSessionId={activeSessionId} openPath={openPath} onSelect={onSelectThread} /> : null}
-      <div className="flex flex-col p-2">{ids.map(row)}</div>
-      <UsageMeter sessionId={activeSessionId} />
+    <div
+      ref={footEdges}
+      data-rail-foot
+      className={`flex min-h-0 shrink flex-col overflow-x-hidden overflow-y-auto overscroll-none border-t border-border ${OVERFLOW_FADE_Y_EDGE}`}
+    >
+      <div className="flex shrink-0 flex-col">
+        {working ? <RailWorking activeSessionId={activeSessionId} openPath={openPath} onSelect={onSelectThread} /> : null}
+        <div className="flex flex-col p-2">{ids.map(row)}</div>
+        <UsageMeter sessionId={activeSessionId} />
+      </div>
     </div>
   );
 }

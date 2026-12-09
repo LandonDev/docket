@@ -4,7 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FilePaneTab } from "../lib/layout";
 import { animate } from "motion/react";
 import { SPRING_GLIDE } from "../lib/ease";
-import { SurfaceTabs } from "./SurfaceTabs";
+import { SurfaceTabs, wheelSideways } from "./SurfaceTabs";
 
 vi.mock("motion/react", async (original) => ({
   ...(await original<typeof import("motion/react")>()),
@@ -111,6 +111,30 @@ describe("SurfaceTabs", () => {
     }
     const list = screen.getByRole("tablist");
     expect(list.className).toContain("overflow-x-auto");
+  });
+
+  it("turns a mouse's vertical wheel into a sideways scroll while the strip overflows, and leaves other wheels alone", () => {
+    const el = document.createElement("div");
+    Object.defineProperty(el, "clientWidth", { value: 200, configurable: true });
+    Object.defineProperty(el, "scrollWidth", { value: 600, configurable: true });
+    const off = wheelSideways(el);
+    const wheel = (deltaX: number, deltaY: number) => {
+      const event = new WheelEvent("wheel", { deltaX, deltaY, cancelable: true });
+      el.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(wheel(0, 40)).toBe(true);
+    expect(el.scrollLeft).toBe(40);
+    // A sideways swipe is the browser's own.
+    expect(wheel(30, 5)).toBe(false);
+    expect(el.scrollLeft).toBe(40);
+    // A strip that fits takes no wheel: it passes on to whatever scrolls behind it.
+    Object.defineProperty(el, "scrollWidth", { value: 200, configurable: true });
+    expect(wheel(0, 40)).toBe(false);
+    expect(el.scrollLeft).toBe(40);
+    off();
+    Object.defineProperty(el, "scrollWidth", { value: 600, configurable: true });
+    expect(wheel(0, 40)).toBe(false);
   });
 
   it("prints no change counts in any tab", () => {

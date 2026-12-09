@@ -337,7 +337,8 @@ export function LoadLineView({ name, load, now, retrying = false, onRetry }: { n
       >
         <Facts parts={parts} className="min-w-0 flex-1 items-center py-1 [&>span]:min-w-0 [&>span]:break-words" />
         <Button variant="ghost" size="xs" className="shrink-0" onClick={onRetry} disabled={retrying}>
-          <BusyLabel busy={retrying} label={load.phase === "failed" ? "Retry now" : "Retry"} align="end" />
+          {/* "Now" only while a retry is scheduled: a refusal schedules none. */}
+          <BusyLabel busy={retrying} label={load.phase === "failed" && load.retryAt !== undefined ? "Retry now" : "Retry"} align="end" />
         </Button>
       </div>
     </div>

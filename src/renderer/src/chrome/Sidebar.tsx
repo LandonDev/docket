@@ -359,7 +359,10 @@ function SidebarComponent({
       </div>
       <div
         ref={sessionsScrollRef}
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-none"
+        // Three rows' pitch at least: under a folded rail the foot sits below, and in a short window it scrolls
+        // inside itself before it takes the threads' last room (RailFoot).
+        data-column-list
+        className="min-h-24 flex-1 overflow-x-hidden overflow-y-auto overscroll-none"
       >
         {isWork && workOn && workspace?.sector ? <WorkColumnHead key={`work-head:${workspace.id}`} workspace={workspace} /> : null}
         {/* Until the catalog names the workspace, the column waits; only then is a folder outside every workspace said. */}

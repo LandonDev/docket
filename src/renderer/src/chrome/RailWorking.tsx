@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button } from "../components/ui/button";
 import { STATUS_ON_TIP, STATUS_WORD, StatusMark, statusText } from "../components/ui/status";
-import { useLockOverscroll } from "../hooks/useLockOverscroll";
 import { cn } from "../lib/cn";
 import { duration } from "../lib/duration";
 import { liveAgentTracker } from "../lib/liveAgentTracker";
@@ -111,14 +110,15 @@ export function RailWorkingView({
   onSelect?: (sessionId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const lockList = useLockOverscroll<HTMLDivElement>();
   if (rows.length < WORKING_MIN) return null;
   const extra = rows.length - WORKING_CAP;
   const shown = open || extra <= 0 ? rows : rows.slice(0, WORKING_CAP);
   return (
     <section aria-label="Working" className="flex shrink-0 flex-col px-2 pt-2 pb-2" data-rail-working>
       <RailHeading>Working</RailHeading>
-      <div ref={open ? lockList : undefined} className={cn("flex flex-col", open && "max-h-[45vh] overflow-x-hidden overflow-y-auto overscroll-none", !spansHosts(rows.map((row) => row.meta.environmentId)) && ONE_HOST)}>
+      {/* Open, its own scroller; at its end a wheel passes on to the foot that holds it (whose overscroll stops the
+          window's bounce), so the rows below are reached from over the list too. */}
+      <div className={cn("flex flex-col", open && "max-h-[45vh] overflow-x-hidden overflow-y-auto", !spansHosts(rows.map((row) => row.meta.environmentId)) && ONE_HOST)}>
         {shown.map((row) => (
           <RailRow
             key={row.id}

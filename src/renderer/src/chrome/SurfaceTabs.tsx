@@ -78,6 +78,22 @@ export function appendProblems(title: string, errors: number): string {
   return `${title} — ${errors} ${errors === 1 ? "problem" : "problems"}`;
 }
 
+/**
+ * A mouse's vertical wheel over a strip that overflows moves it sideways, so a tab past the edge is in reach without
+ * a trackpad. A sideways swipe, and any wheel over a strip that fits, are left alone. The move is the wheel's own
+ * step, with no animation, so reduced motion changes nothing. Returns the listener's removal.
+ */
+export function wheelSideways(el: HTMLElement): () => void {
+  const onWheel = (event: WheelEvent) => {
+    if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+    if (el.scrollWidth <= el.clientWidth) return;
+    event.preventDefault();
+    el.scrollLeft += event.deltaY;
+  };
+  el.addEventListener("wheel", onWheel, { passive: false });
+  return () => el.removeEventListener("wheel", onWheel);
+}
+
 export function SurfaceTabs({
   files,
   activeFileId,
@@ -92,10 +108,13 @@ export function SurfaceTabs({
 }: Props) {
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const edges = useOverflowEdges<HTMLDivElement>();
+  const unwheel = useRef<(() => void) | null>(null);
   const setList = useCallback(
     (el: HTMLDivElement | null) => {
       lockOverscroll(el);
       edges(el);
+      unwheel.current?.();
+      unwheel.current = el ? wheelSideways(el) : null;
     },
     [lockOverscroll, edges],
   );

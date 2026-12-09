@@ -268,7 +268,9 @@ describe("the pane while a transcript loads", () => {
     const { rerender } = pane(refused);
     expect(parts()).toEqual(["Box could not open this thread"]);
     expect(skeleton()).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
+    // No retry is scheduled, so the press is plain Retry, never "Retry now".
+    expect(screen.queryByRole("button", { name: "Retry now" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(retryLoad).toHaveBeenCalledWith("s1");
     // The retry's read is out: the bones come back under the line.
     rerender(
@@ -288,7 +290,7 @@ describe("the pane while a transcript loads", () => {
     const facts = row.querySelector<HTMLElement>('[data-slot="facts"]')!;
     expect(facts.className).not.toMatch(/truncate|flex-nowrap/);
     expect(facts.className.split(/\s+/)).toEqual(expect.arrayContaining(["flex-1", "py-1"]));
-    expect(row.lastElementChild!.textContent).toBe("Retry now");
+    expect(row.lastElementChild!.textContent).toBe("Retry");
   });
 
   it("a host that is down says so once, above the composer, not here too", () => {

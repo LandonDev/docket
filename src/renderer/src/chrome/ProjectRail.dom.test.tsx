@@ -126,6 +126,33 @@ describe("the rail's list over its foot", () => {
   });
 });
 
+describe("the foot's cut edges", () => {
+  it("fade over 24px once it scrolls, its content box watched so a strip that lands sets the edge", () => {
+    const observed: Element[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe(el: Element) {
+          observed.push(el);
+        }
+        disconnect() {}
+        unobserve() {}
+      },
+    );
+    render(<ProjectRail cwd="~" recents={[]} busyPaths={new Set()} onSelectProject={() => {}} onOpenProject={() => {}} />);
+    const foot = document.querySelector<HTMLElement>("[data-rail-foot]")!;
+    expect(foot.className).toContain("data-overflow-end:[--fade-end:24px]");
+    expect(foot.className).toContain("data-overflow-start:[--fade-start:24px]");
+    expect(observed).toContain(foot);
+    expect(observed).toContain(foot.firstElementChild);
+    Object.defineProperty(foot, "clientHeight", { value: 120, configurable: true });
+    Object.defineProperty(foot, "scrollHeight", { value: 300, configurable: true });
+    fireEvent.scroll(foot);
+    expect(foot.hasAttribute("data-overflow-end")).toBe(true);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("the rail in a short window", () => {
   it("keeps the list three rows tall at least, and its foot gives way and scrolls inside itself", () => {
     render(<ProjectRail cwd="~" recents={[]} busyPaths={new Set()} onSelectProject={() => {}} onOpenProject={() => {}} />);
