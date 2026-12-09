@@ -55,7 +55,9 @@ export function AddonRowView({
       description={
         <>
           {saysOff ? null : (
-            <span className="flex min-w-0">
+            // The list's longest word is "Not connected": the column is set to hold it, so a failed row's reason and a
+            // ready row's tool count start on one edge.
+            <span className="flex min-w-0 [--status-word:5.5rem]">
               <StatusMark
                 state={mark.state}
                 word={mark.word}

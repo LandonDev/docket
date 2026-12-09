@@ -4,7 +4,7 @@ import type { OpenFileFn } from "../../lib/search";
 import { FileText, Search } from "../../chrome/icons";
 import { Button } from "../../components/ui/button";
 import { Item, ItemButton, ItemContent, ItemTitle } from "../../components/ui/item";
-import { STATUS_AT_END, StatusMark, threadStateOf } from "../../components/ui/status";
+import { STATUS_AT_END, STATUS_OWN_WIDTH, StatusMark, threadStateOf } from "../../components/ui/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { usePlanFile } from "../../hooks/usePlanFile";
 import type { Block, Session } from "../../lib/session";
@@ -27,6 +27,7 @@ import { heldRowOf } from "./chatSlots";
 import { SplitShell } from "./SplitShell";
 import type { ThreadViewProps } from "./ThreadView";
 import { useChatFold } from "../../lib/chatFold";
+import { cn } from "../../lib/cn";
 
 /**
  * Research thread: the SOURCES are the view. It opens as a normal chat;
@@ -161,8 +162,8 @@ export function ResearchView(props: ThreadViewProps) {
     agents.length ? `${done} of ${agents.length} angle${agents.length === 1 ? "" : "s"}` : null,
     found ? `${board.sources} source${board.sources === 1 ? "" : "s"}` : null,
   ].filter((f): f is string => f !== null);
-  // One comma run: "2 of 3 angles, 12 sources, 4 searches". A fact gives way whole, never cut: under a 30rem
-  // header the searches leave first (the whole line leaves under 22rem, SplitShell).
+  // One comma run: "2 of 3 angles, 12 sources, 4 searches", under the title. A fact gives way whole, never cut:
+  // under a 30rem header the searches leave.
   const detail = facts.length ? (
     <>
       {facts.join(", ")}
@@ -282,7 +283,7 @@ function ReportPane({
       {!complete ? (
         <>
           {state !== "idle" && state !== "done" ? (
-            <StatusMark className="mt-2" state={state} detail={state === "working" ? "Writing" : undefined} />
+            <StatusMark className={cn("mt-2", STATUS_OWN_WIDTH)} state={state} detail={state === "working" ? "Writing" : undefined} />
           ) : null}
           {report.summary ? <p className="mt-2 text-[13px] text-muted-foreground">{report.summary}</p> : null}
         </>
@@ -290,7 +291,7 @@ function ReportPane({
         <>
           {liveAngles > 0 ? (
             <StatusMark
-              className="mt-2"
+              className={cn("mt-2", STATUS_OWN_WIDTH)}
               state="working"
               detail={`${liveAngles} angle${liveAngles === 1 ? "" : "s"} still running`}
             />

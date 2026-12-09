@@ -7,7 +7,7 @@
   (Kobra on Base UI, adapted flat to the tokens at the top of
   `src/renderer/src/index.css`, to `chrome/icons` and to the motion tokens;
   `StatusMark` is the one status vocabulary, drawn as two spans in two
-  columns (the word medium in its tone in a 76px column, the detail regular and muted 8px after it; `still` (working as a
+  columns (the word medium in its tone in a 76px column, the detail regular and muted 8px after it; a mark with no list edge to keep, `STATUS_OWN_WIDTH`, at the word's own width with the detail 4px after; `still` (working as a
   dot) for a line under a row that already spins, so a row has one moving
   mark), a plain
   string only as "Word: Detail" (`plainStatus`), never a run of spaces

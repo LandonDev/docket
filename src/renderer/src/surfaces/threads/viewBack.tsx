@@ -26,7 +26,8 @@ export function BackButton({ onBack }: { onBack: () => void }) {
     <Tooltip>
       <TooltipTrigger render={<Button variant="ghost" size="xs" onClick={onBack} />}>
         <ChevronLeft />
-        Back
+        {/* In a view header under 22rem the chevron alone, named still, so the title is not crowded out. */}
+        <span className="@max-[22rem]/header:sr-only">Back</span>
       </TooltipTrigger>
       <TooltipContent>
         Back to the board <Kbd size="sm">Esc</Kbd>

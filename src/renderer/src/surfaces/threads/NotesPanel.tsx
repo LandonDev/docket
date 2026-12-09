@@ -7,7 +7,7 @@ import { emptyNotes, notesAsBrief, notesEmpty } from "@shared/notes";
 import { BusyLabel, Button } from "@renderer/components/ui/button";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@renderer/components/ui/empty";
 import { Arrive, Region } from "@renderer/components/bones";
-import { StatusMark } from "@renderer/components/ui/status";
+import { STATUS_OWN_WIDTH, StatusMark } from "@renderer/components/ui/status";
 import { Textarea } from "@renderer/components/ui/textarea";
 import { TooltipProvider } from "@renderer/components/ui/tooltip";
 import { Check, Copy, Pencil } from "../../chrome/icons";
@@ -17,6 +17,9 @@ import { AgentMarkdown, MarkdownSourceHighlight } from "../AgentMarkdown";
 import { timeAgo } from "../../lib/duration";
 import { SwapIcon } from "../../motion/IconSwap";
 import { IconAction } from "../transcript/IconAction";
+import { TruncateTip } from "@renderer/components/tip";
+import { plainStatus } from "@shared/statusWords";
+import { cn } from "@renderer/lib/cn";
 
 const SAVE_DEBOUNCE_MS = 700;
 /** How long the copy button shows its check. */
@@ -247,7 +250,10 @@ export function NotesView({
           {saving === "failed" ? (
             // A failed save in the one status vocabulary, as a file pane's header says it, with its reason and Retry.
             <span className="flex min-w-0 items-center gap-2">
-              <StatusMark state="failed" word="Save failed" detail={why ?? undefined} className="min-w-0 text-xs" />
+              {/* One line of its own in a narrow panel: the word at its own width, the reason whole on hover when cut. */}
+              <TruncateTip text={plainStatus("Save failed", why ?? undefined)}>
+                <StatusMark state="failed" word="Save failed" detail={why ?? undefined} className={cn("min-w-0 text-xs", STATUS_OWN_WIDTH)} />
+              </TruncateTip>
               {onRetry ? (
                 <Button variant="ghost" size="xs" className="shrink-0" disabled={retrying} onClick={onRetry}>
                   <BusyLabel busy={retrying} label="Retry" />

@@ -13,7 +13,7 @@ export const STATE_LINE = "flex [&>[data-slot=status-detail]]:whitespace-normal 
  *  lengths count, so no word here is a state line's (lib/stateLinesGuard.test.ts). */
 const SAMPLE_ROWS = [
   { title: "LifeOS", line: "maya.chen@example.com" },
-  { title: "Microsoft 365", line: "Purdue University, its own sign-in" },
+  { title: "Microsoft 365", line: "Purdue University" },
   { title: "Office add-in", line: "Two add-ins paired" },
   { title: "Google", line: "maya.chen@example.com" },
   { title: "Teams files", line: "3 libraries" },

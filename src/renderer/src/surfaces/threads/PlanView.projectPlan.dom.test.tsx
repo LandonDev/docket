@@ -145,6 +145,8 @@ describe("PlanView for a project plan", () => {
       render(<PlanView {...props(session({ threadType: "planning", planPath: "/repo/.temp-code/plan-x.md" }))} />);
       const start = screen.getByRole("button", { name: "Start build" }) as HTMLButtonElement;
       expect(start.disabled).toBe(true);
+      // In a header under 22rem its words leave the screen and stay its name: the glyph alone, so the title and "Plan ready" keep the room.
+      expect(start.querySelector("span")!.className).toContain("@max-[22rem]/header:sr-only");
       expect(start.closest("[data-held]")).not.toBeNull();
     } finally {
       key.held = null;

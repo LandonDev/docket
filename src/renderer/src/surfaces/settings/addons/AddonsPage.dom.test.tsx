@@ -123,6 +123,8 @@ describe("Settings → Add-ons", () => {
     expect(rowOf("github").textContent).not.toContain("written by");
     // Not connected with its reason, and the stored sign-in as a fact, never a second live state.
     expect(rowOf("mobbin").textContent).toContain("Not connectedSocket hang up");
+    // The list's word column holds its longest word, so this reason and a ready row's tool count start on one edge.
+    for (const name of ["mobbin", "github"]) expect(rowOf(name).querySelector('[data-slot="status-mark"]')!.parentElement!.className).toContain("[--status-word:5.5rem]");
     expect(rowOf("mobbin").textContent).not.toContain("Disconnected");
     expect(rowOf("mobbin").textContent).toContain("Sign-in saved");
     expect(rowOf("mobbin").textContent).not.toContain("Signed in");

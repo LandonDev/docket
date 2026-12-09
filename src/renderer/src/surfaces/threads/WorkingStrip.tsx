@@ -16,6 +16,7 @@ import { useLinkMay } from "../../lib/linkMayCore";
 import { useHostHeld } from "../../lib/connection/degraded";
 import { HeldTip } from "@renderer/components/heldTip";
 import { threadFinishChunk } from "../chunks";
+import { TruncateTip } from "@renderer/components/tip";
 
 /** The thread's finish after the turn's time, loaded with the first thread that works (surfaces/chunks.ts). It is
  *  an extra: while it loads, and if its chunk cannot load, the strip is its time and Stop alone. */
@@ -206,7 +207,8 @@ export const WorkingStrip = memo(function WorkingStrip({
       // A frozen time with no words before it is never cut ("Paused 4m 12s"): the actions are the row's to give.
       <StatusMark
         state={status.state}
-        className={cn(ON_PLUS_AXIS, !status.detail && !status.tally && "[&>[data-slot=status-detail]]:shrink-0")}
+        // Under 26rem the word keeps its own width: the column's room goes to why it stopped ("The harness is gone").
+        className={cn(ON_PLUS_AXIS, NARROW_OWN_WIDTH, !status.detail && !status.tally && "[&>[data-slot=status-detail]]:shrink-0")}
         detail={heldDetail(status, elapsed)}
       />
     );
@@ -271,7 +273,7 @@ export const WorkingStrip = memo(function WorkingStrip({
   })();
 
   return (
-    <div className={cn("relative mx-auto h-7 w-full shrink-0", COLUMN_MAX_CLASS)}>
+    <div className={cn("@container/working relative mx-auto h-7 w-full shrink-0", COLUMN_MAX_CLASS)}>
       {/* A screen reader hears the state change, never the second hand. */}
       <span className="sr-only" aria-live="polite">
         {visible ? STATUS_WORD[state] : ""}
@@ -314,7 +316,10 @@ export function heldDetail(status: Pick<RowView["status"], "detail" | "tally">, 
   if (facts.length === 0) return time;
   return (
     <span data-held-detail className="inline-flex max-w-full min-w-0 align-bottom">
-      <span className="min-w-0 truncate">{facts.join(", ")},</span>
+      {/* Cut in a narrow strip, the reason is whole on hover. */}
+      <TruncateTip text={facts.join(", ")}>
+        <span className="min-w-0 truncate">{facts.join(", ")},</span>
+      </TruncateTip>
       <span className="ms-1 shrink-0">{time}</span>
     </span>
   );
@@ -325,6 +330,8 @@ export function heldDetail(status: Pick<RowView["status"], "detail" | "tally">, 
 const ON_PLUS_AXIS = "*:data-[slot=status-glyph]:w-7";
 /** Where a held row's word starts: past the 28px glyph box and the mark's 8px. */
 const HELD_WORD = "pl-9";
+/** A held row in a strip under 26rem: the word at its own width and its detail 4px after it (`STATUS_OWN_WIDTH`'s two rules, under the strip's container). */
+const NARROW_OWN_WIDTH = "@max-[26rem]/working:[--status-word:0px] @max-[26rem]/working:[&>[data-slot=status-word]+[data-slot=status-detail]]:-ms-1";
 /** The turn's time as a column: the word column's 36px and 72px, room for the longest time it reads short of a day ("59m 59s", "23h 59m"), so the finish after it stands on one edge in every strip, and on the edge a held row's detail keeps after its word's column (28px glyph box, 8px, the 76px word column, 8px). A longer one grows it. */
 const TIME_COLUMN = "min-w-[6.75rem]";
 /** The turn's time in the strip: muted tabular figures on the word column, in its own column. */

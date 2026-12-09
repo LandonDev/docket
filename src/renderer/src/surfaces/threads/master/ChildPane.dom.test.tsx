@@ -48,6 +48,8 @@ describe("ChildPane", () => {
   it("shows Back and the board row's title with the skeleton before the thread is known", () => {
     pane();
     expect(screen.getByRole("button", { name: /Back/ })).toBeTruthy();
+    // Its word is its name at every width; in a view header under 22rem only the chevron shows.
+    expect(screen.getByRole("button", { name: /Back/ }).querySelector("span")!.className).toContain("@max-[22rem]/header:sr-only");
     expect(screen.getByText("Home screen")).toBeTruthy();
     // The board header's title size, so nothing jumps when the view's own header takes over.
     expect(document.querySelector("[data-child-title]")!.className).toContain("text-sm font-semibold");

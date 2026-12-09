@@ -190,7 +190,9 @@ export function PlanView(props: ThreadViewProps) {
     <HeldTip held={startHeld}>
       <Button size="sm" disabled={!!startHeld} onClick={() => setStarting(true)}>
         <Play />
-        Start build
+        {/* In a header under 22rem (a board dragged to its least beside the chat) the glyph alone, named still: the
+            title and "Plan ready" under it keep the room. */}
+        <span className="@max-[22rem]/header:sr-only">Start build</span>
       </Button>
     </HeldTip>
   ) : null;

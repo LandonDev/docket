@@ -232,6 +232,11 @@ describe('WorkingStrip: the held rows', () => {
     expect(time.textContent).toBe('1m 35s')
     expect(time.className.split(' ')).toEqual(expect.arrayContaining(['shrink-0', 'ms-1']))
     expect(row(probe).querySelector('[data-slot="status-mark"]')!.className).not.toContain('[&>[data-slot=status-detail]]:shrink-0')
+    // In a strip under 26rem the word gives its column's room to the reason: its own width, the reason 4px after it.
+    expect(row(probe).querySelector('[data-slot="status-mark"]')!.className.split(' ')).toEqual(
+      expect.arrayContaining(['@max-[26rem]/working:[--status-word:0px]', '@max-[26rem]/working:[&>[data-slot=status-word]+[data-slot=status-detail]]:-ms-1'])
+    )
+    expect(row(probe).closest('[class*="@container/working"]')).not.toBeNull()
     expect(probe.container.querySelector('[aria-live="polite"]')!.textContent).toBe('Stopped')
     await probe.act(async () => buttons(probe)[0]!.click())
     expect(onResume).toHaveBeenCalledTimes(1)
