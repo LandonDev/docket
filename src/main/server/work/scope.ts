@@ -278,37 +278,75 @@ export function withinFence(facts: ScopeFacts, caller: SessionMeta, other: Sessi
 /** What a reader's model may have of a thread (`reach`): its words, its words under the line naming its job
  *  (`materialLineOf(job)`, shared/forward.ts), or its state alone. */
 export type Reach = 'words' | { job: string } | 'state'
-/** Who reads: a thread of this host, or one of another host, described by its host and its fence (`CrossHostCaller`:
- *  the peer the call came from, and `fenced` as its host stamped the caller; absent from an older host: not fenced). */
-export type Reader = { session: SessionMeta } | { host: string; fenced?: boolean }
+/** Who reads: a thread of this host, or one of another host, described by its host (the peer the call came from), its
+ *  fence and its workspace there (`CrossHostCaller`: `fenced` and `workspace` as its host stamped the caller; absent
+ *  from an older host: not fenced, and no workspace, so no grant). */
+export type Reader = { session: SessionMeta } | { host: string; fenced?: boolean; workspace?: { id: string; linkId?: string | null } }
+
+/** The job a thread inside the Work fence belongs to, as a link names it: a Work thread's own workspace here; a marked
+ *  code thread's, the job its mark names (`linkFrom`, on the host the mark names). Null for a source outside the fence,
+ *  or a Work thread with no job. */
+function sourceJob(facts: ScopeFacts, thread: SessionMeta): { side: LinkSide; name: string } | null {
+  if (sessionScopeOf(thread) === 'work') {
+    const h = workHomeOfSession(facts, thread)
+    return typeof h === 'string' ? null : { side: sideOf(facts, h), name: h.name }
+  }
+  const mark = thread.linkFrom
+  if (!marked(thread) || !mark) return null
+  // Named from this host's row, or from its copy of the link row when the job is on another host (A R8-O3).
+  return { side: { host: mark.host, workspaceId: mark.workspaceId }, name: linkedWorkspaceName(facts, mark, 'work') }
+}
 
 /**
  * ONE REACH RULE, ON THE THREAD'S OWN HOST (docs/agents/workspace-links.md "Reach between threads"): every model read
  * of another thread asks it, here and over the link (app_read_thread, check_agent, wait_for_agent; thread.events,
- * thread.check, thread.wait). Automatic input (settles, news) asks `wordsReach`.
- * - A reader here: none outside its fence (`withinFence`); a Work thread's words read by a thread outside the fence
- *   come under the line naming its job; any other, its words.
- * - A reader on another host: a code thread's words as they are, and a Work thread's to a reader inside the fence. A
- *   reader outside it gets a Work thread's words only through a link that stands now: the thread carries the mark of
- *   the code workspace it was started for (`linkFrom`, carried by its Work starter's far start too), that mark names
- *   the reader's host, and this host's own link rows join that workspace to the thread's job; then under the line.
- *   Anything else, its state alone.
+ * thread.check, thread.wait; a model-picked seed). Automatic input (settles, news) asks `wordsReach`.
+ * - The source's fence is its scope or its mark: a Work thread, or a code thread a job's thread started (marked), is
+ *   inside it; a plain code thread gives its words to any reader that may address it.
+ * - A reader inside the fence: here, what `withinFence` lets it reach; from another host, the words.
+ * - A reader outside it gets a fenced source's words only under the line naming the source's job, and only while that
+ *   job's link grants the reader's OWN workspace (here: the reader's workspace; from another host: the workspace its
+ *   host names on the call, with the peer the call came from), by this host's link rows. No workspace named (an older
+ *   host), no job, or no link now: its state alone.
  */
 export function reach(facts: ScopeFacts, reader: Reader, thread: SessionMeta): Reach {
-  const home = (): WorkspaceMeta | null => {
-    const h = workHomeOfSession(facts, thread)
-    return typeof h === 'string' ? null : h
-  }
-  if ('session' in reader) {
-    if (!withinFence(facts, reader.session, thread, 'read')) return 'state'
-    if (fencedSession(reader.session) || sessionScopeOf(thread) !== 'work') return 'words'
-    return { job: home()?.name ?? 'Work' }
-  }
-  if (sessionScopeOf(thread) !== 'work' || reader.fenced === true) return 'words'
-  const from = thread.linkFrom
-  const job = home()
-  if (from?.by !== 'thread' || !job || from.host !== reader.host || !workspacesLinked(facts, from, sideOf(facts, job))) return 'state'
+  if ('session' in reader && fencedSession(reader.session)) return withinFence(facts, reader.session, thread, 'read') ? 'words' : 'state'
+  if (!('session' in reader) && reader.fenced === true) return 'words'
+  if (!fencedSession(thread)) return 'words'
+  const job = sourceJob(facts, thread)
+  const own = readerSide(facts, reader)
+  if (!job || !own || !workspacesLinked(facts, own, job.side)) return 'state'
   return { job: job.name }
+}
+
+/** The reader's own workspace as a link names it: here its workspace, from another host the one its host named. */
+function readerSide(facts: ScopeFacts, reader: Reader): LinkSide | null {
+  if ('session' in reader) {
+    const w = workspaceOfSession(facts, reader.session)
+    return w ? sideOf(facts, w) : null
+  }
+  return reader.workspace ? { host: reader.host, workspaceId: reader.workspace.id, linkId: reader.workspace.linkId ?? null } : null
+}
+
+/**
+ * `reach`, with a grant this host reads from a copy confirmed by the job's own host (A R9-S2): a marked thread's job
+ * on another host may have been unlinked there while this host was out of reach, so its words go to a reader outside
+ * the fence only once that host says the link stands (`checkLinked` with `confirm`, one bounded pull). Not asked, or
+ * not linked: its state. Every other answer is `reach`'s own.
+ */
+export async function reachConfirmed(
+  facts: ScopeFacts,
+  reader: Reader,
+  thread: SessionMeta,
+  pull: ((host: string) => Promise<readonly { host: string }[] | null>) | null
+): Promise<Reach> {
+  const reached = reach(facts, reader, thread)
+  const mark = thread.linkFrom
+  if (typeof reached !== 'object' || !marked(thread) || !mark || mark.host === hostOf(facts)) return reached
+  const own = readerSide(facts, reader)
+  if (!own) return 'state'
+  const found = await checkLinked(facts, own, { host: mark.host, workspaceId: mark.workspaceId }, mark.host, pull, { tries: 1 }, { confirm: true })
+  return found === 'linked' ? reached : 'state'
 }
 
 /**

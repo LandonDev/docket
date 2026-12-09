@@ -30,6 +30,13 @@ export const CROSS_HOST_OFFER = 'threads'
  *  `underChildId`): named in its registration's offers and its hello's features. Only such a host is sent a start
  *  again (crossHostAgents.ts `resendStarts`); an older one starts a new thread under its own id each time. */
 export const START_ONCE = 'threads.startOnce'
+/**
+ * A host that asks the one reach rule (work/scope.ts `reach`) at every model read of a thread it holds, and applies a
+ * source's fence to what it is told automatically (A R7-S5): named in its registration's offers and its hello's
+ * features. A reader takes a fenced source's words only from a host that names it; a sender keeps a fenced source's
+ * words (its settle's reply, its posts) from a receiver that does not.
+ */
+export const CROSS_HOST_REACH = 'threads.reach'
 
 export const CROSS_HOST_PEER_METHODS = [
   'thread.start',
@@ -119,7 +126,11 @@ export const CrossHostCallerSchema = z.object({
   master: z.boolean().optional(),
   /** Whether the calling thread runs inside the Work fence (Work scope, or marked), as its host stamped it: the thread's
    *  host reads it by the one reach rule (work/scope.ts `reach`). Absent from an older host: not fenced. */
-  fenced: z.boolean().optional()
+  fenced: z.boolean().optional(),
+  /** The calling thread's own workspace on its host, which a read's grant is checked against (the job's link rows on
+   *  the thread's host, with the authenticated peer): never the workspace of the start that made the thread. Absent
+   *  from an older host, or a thread outside every workspace: no grant, its state alone. */
+  workspace: z.object({ id: z.string().min(1).max(200), linkId: z.string().max(200).nullable().optional() }).optional()
 })
 export type CrossHostCaller = z.infer<typeof CrossHostCallerSchema>
 
@@ -616,6 +627,9 @@ export interface ThreadWaitResult {
    *  wait's answer, a check and the push of one settle carry the same one, so the reader drops a push of a settle a
    *  read already gave it. Absent while it runs, and from an older host. */
   settleSeq?: number
+  /** The reach rule gave this reader the thread's state alone (work/scope.ts `reach`): no reply is withheld by its own
+   *  silence, and a group wait asked again returns its held state uncollected (A R9-O3). Absent otherwise. */
+  stateOnly?: true
 }
 
 export interface ThreadCheckResult extends CrossHostThreadState {

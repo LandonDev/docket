@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, Attachment, SessionMeta, UserTextBy } from '@shared/events'
 import { parseForward } from '@shared/forward'
 import { WORK_SETTING_KEY } from '@shared/work'
-import { appReadThread, setAppCrossHost, setAppToolsRegistry } from './apptools'
+import { appListThreads, appReadThread, setAppCrossHost, setAppToolsRegistry } from './apptools'
 import { orchCheckAgent, orchWaitForAgent, setOrchestrationRegistry } from './orchestration'
 import { openDb, Store } from './db'
 import type { DriverCtx, DriverHandle, SendOpts } from './drivers/types'
@@ -16,7 +16,7 @@ import { SessionRegistry } from './sessions'
 import { userTextByOf } from './userTextBy'
 import { startWork, type Work } from './work/ctx'
 import { links } from './work/links/index'
-import { addLink, allLinks } from './work/links/store'
+import { addLink, allLinks, dropLink } from './work/links/store'
 import { setLinkSource } from './work/scope'
 
 /**
@@ -826,5 +826,35 @@ describe('the one reach rule: every model read of a Work thread asks it (A R6)',
     expect(read.startsWith(MATERIAL)).toBe(true)
     expect(read).toContain('41 players')
   })
-})
 
+  it("a marked code build is inside the fence: its code master reads it under the job's line while the job's link grants its workspace, its state after unlink; a plain code build reads as it is (A R7-S1)", async () => {
+    const code = await registry.createWorkspace(folder('docket-r7'), 'Docket')
+    const job = await registry.createWorkspace(folder('Work/Purdue-r7'), 'Purdue', { kind: 'work', sector: 'purdue' })
+    const pair = { workHost: HERE, workWorkspaceId: job.id, codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null }
+    addLink(db, { ...pair, workName: job.name, workSector: job.sector ?? null, codeName: code.name })
+    const master = await codeThread('Core r7', code.id)
+    // The build a job's thread started back in the linked repo, with the client's detail in its brief: marked.
+    const build = await registry.create({ threadType: 'implementation', workspaceId: code.id, title: 'Export' })
+    db.prepare(`UPDATE sessions SET link_from = ? WHERE id = ?`).run(JSON.stringify({ host: HERE, workspaceId: job.id, by: 'thread' }), build.id)
+    store.updateSession(build.id, { title: 'Export' })
+    registry.append(build.id, { type: 'user-text', text: 'Build the export for Acme, invoice total 40k.', by: OWNER } as AgentEvent)
+    const linked = (await appReadThread(registry, build.id, registry.get(master.id)!))!
+    expect(linked.startsWith(MATERIAL)).toBe(true)
+    expect(linked).toContain('40k')
+    dropLink(db, pair)
+    const after = (await appReadThread(registry, build.id, registry.get(master.id)!))!
+    expect(after).not.toContain('40k')
+    expect(after.startsWith('refused:')).toBe(true)
+    // Listed to its code master with no transcript path: its words are not a file away (A R8-S1).
+    const listed = appListThreads(registry, registry.get(master.id)!, true).find((r) => r.threadId === build.id)
+    expect(listed).toBeDefined()
+    expect(listed).not.toHaveProperty('transcript')
+    // The control: a plain code build, as it is.
+    const plain = await registry.create({ threadType: 'implementation', workspaceId: code.id, title: 'Parser' })
+    registry.append(plain.id, { type: 'user-text', text: 'Parse the logs.', by: OWNER } as AgentEvent)
+    const read = (await appReadThread(registry, plain.id, registry.get(master.id)!))!
+    expect(read).toContain('Parse the logs.')
+    expect(read).not.toContain('Material from')
+    expect(appListThreads(registry, registry.get(master.id)!, true).find((r) => r.threadId === plain.id)).toHaveProperty('transcript')
+  })
+})

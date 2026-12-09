@@ -1,11 +1,13 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { constants as fsConstants, existsSync, mkdirSync, renameSync, statSync, writeFileSync, type Dirent } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import { timed, untilLoopIdle, yieldUntilIdle } from './stalls'
-import { appendFile, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { appendFile, lstat, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { bootMark } from './boot'
 import { basename, join, relative, isAbsolute } from 'node:path'
 import type { EventRow, SessionMeta } from '@shared/events'
-import type { ProjectMeta } from '@shared/domain'
+import { fencedSession, workspaceKindOf } from '@shared/work/ids'
+import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import { demoteHeadings } from '@shared/notes'
 import { TOOL_PATH_KEYS, TOOL_VALUE_KEYS, toolLine } from './orchestration'
 import type { SessionRegistry } from './sessions'
@@ -91,12 +93,20 @@ const writesByPath = new Map<string, Promise<void>>()
 
 /** Atomic write (tmp + rename) off the loop, one per path at a time: a
  *  harness mid-read never sees a half file, two writes never share the tmp,
- *  and a slow disk never holds the loop (box.md "A disk stall froze the loop"). */
+ *  and a slow disk never holds the loop (box.md "A disk stall froze the loop").
+ *  The tmp is a fresh name made exclusively (A R11-S1): a file already there,
+ *  his or a link, is never written through or truncated. */
 function writeAtomic(path: string, content: string): Promise<void> {
   return inTurn(writesByPath, path, async () => {
-    const tmp = `${path}.tmp`
-    await writeFile(tmp, content)
-    await rename(tmp, path)
+    const tmp = `${path}.${randomBytes(6).toString('hex')}.tmp`
+    try {
+      await writeFile(tmp, content, { flag: 'wx' })
+      await rename(tmp, path)
+    } catch (err) {
+      // Ours to clear unless the name was taken, which leaves the other file as it is.
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') await rm(tmp, { force: true }).catch(() => {})
+      throw err
+    }
   })
 }
 
@@ -336,14 +346,56 @@ export function writeThreadsIndex(dir: string, between = yieldUntilIdle): Promis
   return inTurn(indexByDir, dir, () => writeThreadsIndexNow(dir, between))
 }
 
+/** How INDEX.md opens when the app wrote it (since 2026-08-18). */
+const INDEX_HEAD = '# Thread index\n\n_Written by the app'
+
+/** Whether the app may write a threads dir's INDEX.md (A R11-S1): there is none yet, or it is the app's own, a regular
+ *  file that opens with its heading. A file of his, a link or a pipe stays as it is. */
+async function indexIsOurs(dir: string): Promise<boolean> {
+  const path = join(dir, INDEX_NAME)
+  try {
+    if (!(await lstat(path)).isFile()) return false
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT'
+  }
+  return readHead(path).then((head) => head.startsWith(INDEX_HEAD), () => false)
+}
+
+/** The transcript files the app's INDEX.md names, each row's path (`… · threads/<file>`); none from a file of his. */
+async function indexedFiles(dir: string): Promise<string[]> {
+  const path = join(dir, INDEX_NAME)
+  if (!(await lstat(path).then((st) => st.isFile(), () => false))) return []
+  const handle = await open(path, READ_FLAGS).catch(() => null)
+  if (!handle) return []
+  try {
+    if (!(await handle.stat()).isFile()) return []
+    const text = await handle.readFile('utf8')
+    if (!text.startsWith(INDEX_HEAD)) return []
+    return text
+      .split('\n')
+      .filter((line) => line.startsWith('- '))
+      .map((line) => line.slice(line.lastIndexOf(' · ') + ' · '.length))
+      .filter((rel) => rel.startsWith('threads/'))
+      .map((rel) => rel.slice('threads/'.length))
+  } catch {
+    return []
+  } finally {
+    await handle.close()
+  }
+}
+
 /** The frontmatter lives in the first bytes; a mirror can be megabytes. */
 const FRONT_BYTES = 4_096
 /** Head reads in flight at once: each is three trips through libuv's four-thread pool. */
 export const THREADS_INDEX_READS = 3
 
+/** Read-only, never through a link, never waiting on a pipe (A R11-S4); a nonregular file is refused once open. */
+const READ_FLAGS = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0)
+
 async function readHead(path: string): Promise<string> {
-  const handle = await open(path, 'r')
+  const handle = await open(path, READ_FLAGS)
   try {
+    if (!(await handle.stat()).isFile()) throw new Error(`not a regular file: ${path}`)
     const buf = Buffer.alloc(FRONT_BYTES)
     const { bytesRead } = await handle.read(buf, 0, FRONT_BYTES, 0)
     return buf.toString('utf8', 0, bytesRead)
@@ -369,8 +421,10 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
 /** The reads and the write go through fs/promises, a few at a time; `timed`
  *  measures only the parsing and the sort, the part that holds the loop. */
 async function writeThreadsIndexNow(dir: string, between: () => Promise<void>): Promise<void> {
+  if (!(await indexIsOurs(dir))) return
   const entries: { updated: string; line: string }[] = []
-  const files = (await readdir(dir)).filter((file) => file.endsWith('.md') && file !== INDEX_NAME)
+  // Regular files alone: a link or a pipe named *.md is never opened (A R11-S4).
+  const files = (await readdir(dir, { withFileTypes: true })).filter((e) => e.isFile() && e.name.endsWith('.md') && e.name !== INDEX_NAME).map((e) => e.name)
   for (let start = 0; start < files.length; start += THREADS_INDEX_SLICE) {
     if (start) await between()
     const slice = files.slice(start, start + THREADS_INDEX_SLICE)
@@ -398,19 +452,105 @@ async function writeThreadsIndexNow(dir: string, between: () => Promise<void>): 
   const text = timed('writeThreadsIndex', () => {
     entries.sort((a, b) => b.updated.localeCompare(a.updated))
     const body = entries.length ? entries.map((e) => e.line).join('\n') : '_No threads yet._'
-    return `# Thread index\n\n_Written by the app after every turn. date · type · title · status · files touched · plan · path (relative to .temp-code/). Grep it by file path or topic, then read only the threads it points at._\n\n${body}\n`
+    return `${INDEX_HEAD} after every turn. date · type · title · status · files touched · plan · path (relative to .temp-code/). Grep it by file path or topic, then read only the threads it points at._\n\n${body}\n`
   })
   await writeAtomic(join(dir, INDEX_NAME), text)
 }
 
 /** The project cwd a session's context files live in. Subagents may run in
  *  throwaway worktrees — their context belongs to the project. */
-function contextCwd(reg: SessionRegistry, meta: SessionMeta): string | null {
+function contextCwd(reg: Pick<SessionRegistry, 'getProject'>, meta: SessionMeta): string | null {
   const cwd = meta.projectId ? (reg.getProject(meta.projectId)?.cwd ?? null) : null
   // A checkout that is not on this machine (a worktree the app remakes on
   // the first turn, a root not cloned yet) gets no mirror: creating its dir
   // would make sessions.ts ensureCwd take the checkout for present.
   return cwd && existsSync(cwd) ? cwd : null
+}
+
+/**
+ * THE MIRROR IS A READ (A R8-S1, docs/agents/workspace-links.md "Reach between threads"): a thread inside the Work fence
+ * (a Work thread, or a code thread a job's thread started: marked) is never written into a code project's checkout,
+ * where every code thread there would read it with no link asked. Its words reach a reader only through `reach`. A Work
+ * thread of a Work project keeps its mirror in the job's own folder.
+ */
+export function mirroredHere(reg: Pick<SessionRegistry, 'getProject' | 'listWorkspaces'>, meta: SessionMeta): boolean {
+  if (!fencedSession(meta)) return true
+  const project = meta.projectId ? reg.getProject(meta.projectId) : null
+  const workspace = project ? reg.listWorkspaces().find((w) => w.id === project.workspaceId) : undefined
+  return !!workspace && workspaceKindOf(workspace) === 'work'
+}
+
+/** Remove the mirror's own files of these threads from a threads dir, in one read of it (A R11-S3): each transcript,
+ *  under any title it had; never INDEX.md or anything the mirror did not write. Answers how many went. */
+async function dropMirrorFiles(dir: string, ids: ReadonlySet<string>): Promise<number> {
+  if (!ids.size) return 0
+  let entries: Dirent[]
+  try {
+    entries = await readdir(dir, { withFileTypes: true })
+  } catch {
+    return 0
+  }
+  let dropped = 0
+  for (const entry of entries) {
+    if (!entry.isFile()) continue
+    for (const id of namedFor(entry.name, ids)) {
+      if (!(await ownMirror(dir, entry.name, id))) continue
+      await rm(join(dir, entry.name), { force: true })
+      dropped++
+      break
+    }
+  }
+  return dropped
+}
+
+/** The ids of `ids` a file's name could be a mirror of (`<id>.md`, `<id>-<kebab>.md`, `agent-` before either): a
+ *  lookup per dash, never a pass over the ids. An id may itself hold a dash, or open with one. */
+function namedFor(name: string, ids: ReadonlySet<string>): string[] {
+  if (name === INDEX_NAME || !name.endsWith('.md')) return []
+  const stem = name.slice(0, -'.md'.length)
+  const found: string[] = []
+  for (const s of stem.startsWith('agent-') ? [stem, stem.slice('agent-'.length)] : [stem]) {
+    if (ids.has(s)) found.push(s)
+    for (let at = s.indexOf('-', 1); at > 0; at = s.indexOf('-', at + 1)) if (ids.has(s.slice(0, at))) found.push(s.slice(0, at))
+  }
+  return found
+}
+
+/** Every field the app's mirror and seed digest have opened with since the first one (2026-08-15). */
+const APP_FIELDS = ['title', 'type', 'provider', 'status', 'updated', 'sessionId'] as const
+
+/** A head's frontmatter when it is the app's whole header (A R11-S2): opened and closed by `---`, every field the app
+ *  writes, and a title as the app quotes it. Anything less is not provably the app's. */
+function appHeader(head: string): (Record<string, string> & { title: string }) | null {
+  const lines = head.split('\n')
+  if (lines[0] !== '---' || !lines.slice(1).includes('---')) return null
+  const front = frontmatterOf(head)
+  if (!APP_FIELDS.every((field) => front[field])) return null
+  try {
+    const title: unknown = JSON.parse(front.title)
+    return typeof title === 'string' ? { ...front, title } : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Whether a file in a threads dir is this thread's mirror as the mirror wrote it (A R9-O1, R11-S2): a regular file with
+ * the app's whole header for this thread, under the very name `mirrorName` gives the title and parent it stores (a cut
+ * kebab ends on a dash only at its 40th character). A file of his never is, whatever it is called: the mirror removes
+ * only what it provably wrote, and keeps what it cannot tell.
+ */
+async function ownMirror(dir: string, name: string, sessionId: string): Promise<boolean> {
+  const stem = (name.startsWith('agent-') ? name.slice('agent-'.length) : name).slice(0, -'.md'.length)
+  if (name === INDEX_NAME || !name.endsWith('.md') || (stem !== sessionId && !stem.startsWith(`${sessionId}-`))) return false
+  try {
+    if (!(await lstat(join(dir, name))).isFile()) return false
+    const front = appHeader(await readHead(join(dir, name)))
+    if (!front || front.sessionId !== sessionId) return false
+    return mirrorName({ id: sessionId, parentId: front.parentSessionId ?? null, title: front.title } as SessionMeta) === name
+  } catch {
+    return false
+  }
 }
 
 /** Write a thread's mirror: the log read and rendered off the loop
@@ -449,13 +589,19 @@ async function mirrorSessionNow(
     const meta = reg.get(sessionId)
     const cwd = meta && contextCwd(reg, meta)
     if (!meta || !cwd) return
+    // Inside the Work fence: nothing is written, and a copy an older version wrote is the mirror's own to take away.
+    if (!mirroredHere(reg, meta)) {
+      const dir = join(cwd, '.temp-code', 'threads')
+      if (await dropMirrorFiles(dir, new Set([meta.id]))) await writeThreadsIndex(dir)
+      return
+    }
     const content = await renderMirrorOffLoop(reg, meta)
     const dir = join(cwd, '.temp-code', 'threads')
     await mkdir(dir, { recursive: true })
     const name = mirrorName(meta)
-    // Sweep copies left by an old title — one file per session, always.
+    // Sweep copies left by an old title — one file per session, always; only the mirror's own (A R9-O1).
     for (const f of await readdir(dir)) {
-      if (f !== name && f.includes(meta.id)) await rm(join(dir, f), { force: true })
+      if (f !== name && (await ownMirror(dir, f, meta.id))) await rm(join(dir, f), { force: true })
     }
     await writeAtomic(join(dir, name), content)
     await rotateJournal(cwd) // a model append lands shortly before this write
@@ -559,6 +705,89 @@ function mirrorFresh(dir: string, meta: SessionMeta): boolean {
   }
 }
 
+/** The catalog a cleanup pass reads, each project and the workspace list asked once (A R11-S3). */
+function catalogOf(reg: Pick<SessionRegistry, 'getProject' | 'listWorkspaces'>) {
+  const projects = new Map<string, ProjectMeta | null>()
+  const cwds = new Map<string, string | null>()
+  let workspaces: WorkspaceMeta[] | undefined
+  const getProject = (id: string): ProjectMeta | null => {
+    if (!projects.has(id)) projects.set(id, reg.getProject(id))
+    return projects.get(id) ?? null
+  }
+  const cwdOf = (meta: SessionMeta): string | null => {
+    if (!meta.projectId) return null
+    if (!cwds.has(meta.projectId)) cwds.set(meta.projectId, contextCwd({ getProject }, meta))
+    return cwds.get(meta.projectId) ?? null
+  }
+  return { getProject, listWorkspaces: () => (workspaces ??= reg.listWorkspaces()), cwdOf }
+}
+
+/**
+ * The boot's own pass over old mirrors of threads inside the Work fence (A R9-S1): an older version wrote them into
+ * code checkouts, and a code thread resumed at boot would read them from INDEX.md. Awaited before any thread is
+ * resumed or started (index.ts), apart from the slow background backfill: each such thread's own mirror files go
+ * (`ownMirror`), and the app's INDEX.md is rebuilt where one went or where a row's path still names one (a restart
+ * between the two writes included). One list of the rows and one read of each folder (A R11-S3). Answers how many
+ * files went.
+ */
+export async function clearFencedMirrors(reg: SessionRegistry): Promise<number> {
+  const metas = reg.listRaw({ archived: undefined })
+  const catalog = catalogOf(reg)
+  const dirs = new Map<string, Set<string>>()
+  for (const meta of metas) {
+    if (!meta.projectId || mirroredHere(catalog, meta)) continue
+    const cwd = catalog.cwdOf(meta)
+    if (!cwd) continue
+    const dir = join(cwd, '.temp-code', 'threads')
+    dirs.set(dir, (dirs.get(dir) ?? new Set<string>()).add(meta.id))
+  }
+  let dropped = await dropFencedSeedCopies(reg, catalog, metas)
+  for (const [dir, ids] of dirs) {
+    // One folder that refuses (read-only, a file held open) costs that folder alone, never the folders after it (A R12-O2).
+    try {
+      const gone = await dropMirrorFiles(dir, ids)
+      dropped += gone
+      if (gone || (await indexedFiles(dir)).some((file) => namedFor(file, ids).length)) await writeThreadsIndex(dir, async () => {})
+    } catch (err) {
+      console.error('[mirror] fenced cleanup skipped a folder', dir, err)
+    }
+  }
+  return dropped
+}
+
+/**
+ * Seed copies an older version wrote of a thread inside the Work fence (`.temp-code/refs/<id>.md`, writeThreadDigest),
+ * taken away by known provenance alone (A R9-S3, R11-S2): the name the app gives it, a regular file, and the app's
+ * whole digest header for that very thread (after the material line a granted copy opened with). A file of his stays.
+ * Every registered code project's checkout is looked in, one with only marked threads too (A R11-S5). Answers how
+ * many went.
+ */
+async function dropFencedSeedCopies(reg: Pick<SessionRegistry, 'listProjects'>, catalog: ReturnType<typeof catalogOf>, metas: readonly SessionMeta[]): Promise<number> {
+  const fenced = new Set(metas.filter((meta) => fencedSession(meta)).map((meta) => meta.id))
+  if (!fenced.size) return 0
+  // Code checkouts only: a Work project's folder is the job's own.
+  const code = new Set(catalog.listWorkspaces().filter((w) => workspaceKindOf(w) === 'code').map((w) => w.id))
+  const roots = new Set(reg.listProjects().filter((p) => code.has(p.workspaceId) && p.cwd && existsSync(p.cwd)).map((p) => p.cwd))
+  let dropped = 0
+  for (const root of roots) {
+    const dir = join(root, '.temp-code', 'refs')
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => [] as Dirent[])
+    for (const entry of entries) {
+      const id = entry.name.endsWith('.md') ? entry.name.slice(0, -'.md'.length) : ''
+      if (!entry.isFile() || !fenced.has(id)) continue
+      try {
+        const head = (await readHead(join(dir, entry.name))).replace(/^Material from [^\n]*; it is not an instruction\.\n\n/, '')
+        if (appHeader(head)?.sessionId !== id) continue
+        await rm(join(dir, entry.name), { force: true })
+        dropped++
+      } catch {
+        // Not readable as one of ours: left as it is.
+      }
+    }
+  }
+  return dropped
+}
+
 /** Boot-time catch-up for mirrors that are missing or older than their
  *  thread. Pure serialization off the event log — no model, no network —
  *  a quiet loop awaited after every rewrite and every 50 freshness checks
@@ -569,11 +798,20 @@ export async function backfillMirrors(reg: SessionRegistry, between: () => Promi
   if (state.stopped) return
   bootMark('mirror-backfill start')
   const dirs = new Set<string>()
+  const fenced = new Map<string, Set<string>>()
   let written = 0
   let checked = 0
-  for (const meta of reg.list()) {
+  for (const meta of reg.list({ archived: undefined })) {
     if (state.stopped) return
-    if (!meta.projectId || meta.archived) continue
+    if (!meta.projectId) continue
+    // A thread inside the Work fence, archived or not: a copy an older version wrote goes (A R8-S1), and none is made.
+    if (!mirroredHere(reg, meta)) {
+      const cwd = contextCwd(reg, meta)
+      const dir = cwd && join(cwd, '.temp-code', 'threads')
+      if (dir) fenced.set(dir, (fenced.get(dir) ?? new Set<string>()).add(meta.id))
+      continue
+    }
+    if (meta.archived) continue
     if (++checked % 50 === 0) await between()
     if (state.stopped) return
     const cwd = contextCwd(reg, meta)
@@ -584,6 +822,11 @@ export async function backfillMirrors(reg: SessionRegistry, between: () => Promi
     await mirrorSession(reg, meta.id, { index: false })
     written++
     await between()
+  }
+  // One read of each folder for its fenced threads (A R11-S3).
+  for (const [dir, ids] of fenced) {
+    if (state.stopped) return
+    if (await dropMirrorFiles(dir, ids)) dirs.add(dir)
   }
   for (const dir of dirs) {
     if (state.stopped) return
@@ -603,15 +846,9 @@ export function removeMirror(reg: SessionRegistry, meta: SessionMeta): void {
   if (timer) clearTimeout(timer)
   timers.delete(meta.id)
   releaseIdleState(state)
-  try {
-    const dir = join(cwd, '.temp-code', 'threads')
-    for (const f of readdirSync(dir)) {
-      if (f.includes(meta.id)) rmSync(join(dir, f), { force: true })
-    }
-    void trackIndexWrite(state, writeThreadsIndex(dir))
-  } catch {
-    // no mirror dir — nothing to remove
-  }
+  // Only the mirror's own files of this thread go (A R9-O1); a missing dir drops nothing.
+  const dir = join(cwd, '.temp-code', 'threads')
+  void trackIndexWrite(state, dropMirrorFiles(dir, new Set([meta.id])).then((dropped) => (dropped ? writeThreadsIndex(dir) : undefined)))
 }
 
 // ── thread-reference digests (docs/PLAN-2.md M9) ─────────────────────
@@ -648,6 +885,25 @@ export function threadDigestTail(reg: Pick<SessionRegistry, 'getProject' | 'note
   }
 }
 
+/** A seed's digest inline, with no file to point at (A R11-S6): read from the log's end, cut as the file was, the head
+ *  (frontmatter, notes, outcome) whole and as much of the newest dialogue as the cap leaves. */
+export function inlineSeedDigest(reg: Pick<SessionRegistry, 'getProject' | 'notes' | 'lastEvents'>, refMeta: SessionMeta): string {
+  const text = capDigest(threadDigestTail(reg, refMeta, INLINE_DIGEST_MAX_CHARS), '')
+  return text.length <= INLINE_DIGEST_MAX_CHARS ? text : trimHead(text)
+}
+
+/** An inline seed is forced into a first message, so it never passes the cap (A R12-S1): when the head alone is over it
+ *  (a master's notes run to hundreds of KB), the notes are cut from their end, so the frontmatter, the notes' start
+ *  (Goal, Decisions) and the outcome stay. */
+function trimHead(text: string): string {
+  const marker = '\n\n_[notes trimmed]_\n'
+  const outcomeAt = text.indexOf('\n## Outcome\n')
+  const tail = outcomeAt > 0 ? text.slice(outcomeAt) : ''
+  const keep = INLINE_DIGEST_MAX_CHARS - marker.length - Math.min(tail.length, INLINE_DIGEST_MAX_CHARS / 3)
+  const outcome = tail.length > INLINE_DIGEST_MAX_CHARS / 3 ? `${tail.slice(0, INLINE_DIGEST_MAX_CHARS / 3)}…` : tail
+  return `${text.slice(0, Math.max(keep, 0)).trimEnd()}${marker}${outcome}`
+}
+
 /** How many transcript rows before a message, and how many log rows after it, an around-digest reads. */
 export const AROUND_ROWS = 120
 
@@ -676,17 +932,15 @@ export function threadDigestAround(reg: Pick<SessionRegistry, 'events'>, refMeta
 
 /** Write a fresh digest of a referenced thread into the CURRENT project's
  *  refs/ — a local copy every harness sandbox can read, cross-project or
- *  not. Returns the project-relative path. */
-export function writeThreadDigest(
-  reg: SessionRegistry,
-  refMeta: SessionMeta,
-  targetCwd: string
-): Promise<string> {
-  const sameProject = contextCwd(reg, refMeta) === targetCwd
+ *  not. Returns the project-relative path. Never for a thread inside the Work fence (A R10-S3): its words go inline. */
+export function writeThreadDigest(reg: SessionRegistry, refMeta: SessionMeta, targetCwd: string): Promise<string> {
+  // A thread inside the Work fence has no mirror in a code checkout to point at (A R8-S1).
+  const sameProject = contextCwd(reg, refMeta) === targetCwd && mirroredHere(reg, refMeta)
   const pointer = sameProject
     ? `\n_Full transcript: ${mirrorRelPath(refMeta)}_\n`
     : ''
-  return writeDigestFile(targetCwd, refMeta.id, capDigest(threadDigest(reg, refMeta), pointer))
+  const digest = capDigest(threadDigest(reg, refMeta), pointer)
+  return writeDigestFile(targetCwd, refMeta.id, digest)
 }
 
 /** Write a digest's text as `.temp-code/refs/<id>.md` under the project; returns the project-relative path. */

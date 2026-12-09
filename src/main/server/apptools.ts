@@ -23,7 +23,7 @@ import {
 import type { SessionMeta } from '@shared/events'
 import { ROLE_LABEL, RULE_ROLES, fillFromRecipe, pickWords, roleOfStart, type RuleRole } from '@shared/standingRules'
 import { WORK_TOOL_SERVER, workToolId } from '@shared/work/tools'
-import { codeToolsHidden, fencedSession, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
+import { codeToolsHidden, FENCED_TITLE, fencedSession, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import { ThreadTypeSchema, type ThreadType, type WorkspaceMeta } from '@shared/domain'
 import type { WorkToolMount } from './work/ctx'
 import { claudeInputOf } from './work/toolInput'
@@ -471,14 +471,18 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
  *  this host offers it (`offeredProviders`, docs/agents/antigravity.md). */
 const providerIds = (): [ProviderId, ...ProviderId[]] => offeredProviders() as [ProviderId, ...ProviderId[]]
 
-const threadRow = (s: SessionMeta): Record<string, unknown> => ({
+/** One thread as app_list_threads lists it. A thread inside the Work fence has no transcript path for a reader
+ *  outside it: its words reach that reader only through `reach` (app_read_thread), never a file (A R8-S1). Its title
+ *  is a word too: a reader the reach rule gives its state alone has it by its id (A R9-S4). */
+const threadRow = (s: SessionMeta, reader: SessionMeta, facts: ReturnType<typeof scopeFactsOf>): Record<string, unknown> => ({
   threadId: s.id,
-  title: s.title,
+  title: reach(facts, { session: reader }, s) === 'state' ? FENCED_TITLE : s.title,
   threadType: s.threadType,
   status: s.status,
   model: `${s.provider} · ${s.model}`,
-  ...(s.planPath ? { planPath: s.planPath } : {}),
-  transcript: mirrorRelPath(s),
+  // Nor a path to its plan or report (A R9-S5).
+  ...(s.planPath && (!fencedSession(s) || fencedSession(reader)) ? { planPath: s.planPath } : {}),
+  ...(!fencedSession(s) || fencedSession(reader) ? { transcript: mirrorRelPath(s) } : {}),
   updated: new Date(s.updatedAt).toISOString()
 })
 
@@ -498,7 +502,7 @@ export function appListThreads(
     .filter((s) => withinFence(facts, caller, s))
     .filter((s) => allProjects || (caller.projectId && s.projectId === caller.projectId))
     .sort((a, b) => b.updatedAt - a.updatedAt)
-    .map(threadRow)
+    .map((s) => threadRow(s, caller, facts))
 }
 
 /** A thread's digest as a thread reads it: a guest link's address in it (one he pasted) reads as its chip. */
@@ -527,9 +531,10 @@ async function readThreadDigest(
   if (!meta) return null
   // The one reach rule (work/scope.ts `reach`): none outside the reader's fence; a Work thread's words read by a thread
   // outside the fence come under the line naming its job (docs/agents/workspace-links.md).
-  const reached = caller ? reach(scopeFactsOf(reg), { session: caller }, meta) : 'words'
+  // A grant for a job on another host is confirmed with that host first (A R9-S2).
+  const reached = caller ? await reg.reachOf(caller, meta) : 'words'
   if (reached === 'state')
-    return `refused: thread "${threadId}" ${sessionScopeOf(caller!) === 'work' || sessionScopeOf(meta) !== 'work' ? OUTSIDE_FENCE : OUTSIDE_LINKS}. app_list_threads lists the threads it may read.`
+    return `refused: thread "${threadId}" ${fencedSession(caller!) ? OUTSIDE_FENCE : OUTSIDE_LINKS}. app_list_threads lists the threads it may read.`
   let digest = seq === null ? threadDigest(reg, meta) : threadDigestAround(reg, meta, seq, INLINE_DIGEST_MAX_CHARS)
   if (digest.length > INLINE_DIGEST_MAX_CHARS) {
     digest = `_[earlier turns trimmed]_\n\n…${digest.slice(-INLINE_DIGEST_MAX_CHARS)}`

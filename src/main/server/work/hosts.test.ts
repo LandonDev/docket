@@ -23,7 +23,7 @@ import { startWork, type Work } from './ctx'
 import { loadWorkModules, WORK_MODULES, type ToolCtx, type WorkModule } from './modules'
 import { moveRefusal, peerCaps, servePeerWork, hostReadOf } from './peer'
 import { WORK_PREAMBLE_HEADING } from './preamble'
-import { checkLinked, LINK_WAIT, setLinkSource, WORK_OFF } from './scope'
+import { checkLinked, LINK_WAIT, reachConfirmed, setLinkSource, WORK_OFF } from './scope'
 import { addLink, allLinks, dropLink, ensureLinksRows } from './links/store'
 import { codeHostsOf, links, pullLinks, setLink, tellCodeHost } from './links'
 import { unaskedWords } from './links/rule'
@@ -1135,6 +1135,24 @@ describe('the link copy keeps up with the job host', () => {
     expect(codeHostsOf(box.work.ctx)).toEqual([MAC])
     tellCodeHost(box.work.ctx, MAC)
     await vi.waitFor(() => expect(allLinks(mac.db).map((l) => l.codeWorkspaceId)).toEqual([code.id]), { timeout: 2_000, interval: 20 })
+  })
+})
+
+describe("a marked thread's grant read from a copy is confirmed with the job's host (A R9-S2)", () => {
+  const row = { id: 'r', workHost: 'box', workWorkspaceId: 'job', workName: 'Unify', workSector: null, codeHost: 'mac', codeWorkspaceId: 'code', codeLinkId: null, codeName: 'baseheroui', madeAt: 1 }
+  // This host (the Mac) holds a copy of the job's link; the job lives on the box.
+  const factsWith = (rows: typeof row[]) => ({ workspaces: () => [{ id: 'code', name: 'baseheroui', kind: 'code' as const }], project: () => null, session: () => null, host: 'mac', links: () => rows }) as never
+  const master = { id: 'master', scope: 'code', workspaceId: 'code', projectId: null } as unknown as SessionMeta
+  const build = { id: 'build', scope: 'code', workspaceId: 'code', projectId: null, linkFrom: { host: 'box', workspaceId: 'job', by: 'thread' } } as unknown as SessionMeta
+
+  it('the owner unlinked it while this host kept a copy: state; the owner still links it: words under the line; the owner cannot be asked: state', async () => {
+    const rows = [row]
+    const facts = factsWith(rows)
+    // He unlinked on the box: its answer carries no row, and the copy here goes with the pull.
+    expect(await reachConfirmed(facts, { session: master }, build, async () => (rows.splice(0), []))).toBe('state')
+    rows.push(row)
+    expect(await reachConfirmed(facts, { session: master }, build, async () => [])).toEqual({ job: 'Unify' })
+    expect(await reachConfirmed(facts, { session: master }, build, async () => { throw new Error('host offline') })).toBe('state')
   })
 })
 

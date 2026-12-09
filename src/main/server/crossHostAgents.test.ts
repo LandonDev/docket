@@ -3,7 +3,7 @@ import { NO_MERGE_PREFIX } from './landsNothing'
 import { describe, expect, it } from 'vitest'
 import type { ServerFrame } from '@shared/contract'
 import type { MacBridgePush } from '@shared/contract-macbridge'
-import { CROSS_HOST_OFFER, encodeAgentId, type CrossHostCallParams } from '@shared/contract-crosshost'
+import { CROSS_HOST_OFFER, CROSS_HOST_REACH, encodeAgentId, type CrossHostCallParams } from '@shared/contract-crosshost'
 import type { SessionMeta } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
 import { CHILDREN_PREFIX, CrossHostAgents, type RemoteLanding } from './crossHostAgents'
@@ -22,7 +22,7 @@ const BOX2 = `env_${'x'.repeat(22)}`
 const parent = { id: 'box-thread', title: 'Box thread', permission: 'auto', cwd: '/srv/agents/work/temp-code', status: 'running', archived: false, provider: 'claude' } as unknown as SessionMeta
 
 /** A fake Mac on an in-process link: serves thread.* calls through `handler`. */
-function mac(calls: PeerCalls, envId: string, handler: PeerCallHandler, connection: number) {
+function mac(calls: PeerCalls, envId: string, handler: PeerCallHandler, connection: number, reach = true) {
   const socket: PeerSocket & { remote: boolean } = {
     connection,
     keyId: 'k',
@@ -34,7 +34,7 @@ function mac(calls: PeerCalls, envId: string, handler: PeerCallHandler, connecti
   }
   const request = async (method: string, p?: unknown): Promise<unknown> =>
     handlePeerRequest(calls, socket, { method, params: p } as Parameters<typeof handlePeerRequest>[2])
-  handlePeerRequest(calls, socket, { method: 'peer.register', params: { from: envId, offers: ['mac-bridge', CROSS_HOST_OFFER] } })
+  handlePeerRequest(calls, socket, { method: 'peer.register', params: { from: envId, offers: ['mac-bridge', CROSS_HOST_OFFER, ...(reach ? [CROSS_HOST_REACH] : [])] } })
   return socket
 }
 
@@ -48,6 +48,8 @@ function setup(
     projectLink?: (projectId: string) => ProjectLinkFacts | null
     workHomeOf?: ConstructorParameters<typeof CrossHostAgents>[0]['workHomeOf']
     rulesOf?: ConstructorParameters<typeof CrossHostAgents>[0]['rulesOf']
+    /** The Mac says it asks the reach rule (CROSS_HOST_REACH): absent from an older Mac. */
+    reach?: boolean
   } = {}
 ) {
   const calls = new PeerCalls(BOX, () => {})
@@ -57,7 +59,7 @@ function setup(
   const changed: string[] = []
   const seen: { method: string; params: CrossHostCallParams }[] = []
   let n = 0
-  const states = new Map<string, { status: string; title: string }>()
+  const states = new Map<string, { status: string; title: string; lastText?: string; reply?: string }>()
   let waitGate: (() => void) | null = null
   const handler: PeerCallHandler = async (method, params) => {
     const p = params as CrossHostCallParams
@@ -80,12 +82,12 @@ function setup(
       case 'thread.list':
         return (a.sessionIds as string[]).map((id) => ({ sessionId: id, ...states.get(id), provider: 'claude', model: 'm', agentType: 'implementer', threadType: null, cwd: '/x', idleForSeconds: 1, parentSessionId: 'box-thread' }))
       case 'thread.check':
-        return { sessionId: a.sessionId, ...states.get(a.sessionId as string), provider: 'claude', model: 'm', agentType: 'implementer', threadType: null, cwd: '/x', idleForSeconds: 2, parentSessionId: null, currentTurn: { toolCalls: [], lastText: 'hi' }, pending: null, tasks: null }
+        return { sessionId: a.sessionId, ...states.get(a.sessionId as string), provider: 'claude', model: 'm', agentType: 'implementer', threadType: null, cwd: '/x', idleForSeconds: 2, parentSessionId: null, currentTurn: { toolCalls: [], lastText: states.get(a.sessionId as string)?.lastText ?? 'hi' }, pending: null, tasks: null }
       case 'thread.wait': {
         const s = states.get(a.sessionId as string)!
         if (s.status === 'running') await new Promise<void>((r) => (waitGate = r))
         const now = states.get(a.sessionId as string)!
-        return { sessionId: a.sessionId, status: now.status, settled: now.status !== 'running', reply: now.status === 'idle' ? 'all done' : '', pending: null, title: now.title }
+        return { sessionId: a.sessionId, status: now.status, settled: now.status !== 'running', reply: now.status === 'idle' ? (now.reply ?? 'all done') : '', pending: null, title: now.title }
       }
       case 'thread.read':
         if (a.sessionId === 'gone') throw new Error('unknown thread: gone')
@@ -94,7 +96,7 @@ function setup(
         throw new Error(`unexpected ${method}`)
     }
   }
-  const socket = mac(calls, MAC, handler, 1)
+  const socket = mac(calls, MAC, handler, 1, opts.reach ?? true)
   const linked = opts.linked ?? {}
   const me = opts.parent ?? parent
   const agents = new CrossHostAgents({
@@ -140,6 +142,69 @@ describe('CrossHostAgents: a Work start carries its starter\'s link mark (A R6-S
     const b = setup({ parent: plainWork })
     await b.agents.startThread(plainWork, 'mac', { threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/x', work } as never)
     expect((b.seen.find((c) => c.method === 'thread.start')!.params.args as { work: { mark?: unknown } }).work.mark).toBeUndefined()
+  })
+})
+
+describe('CrossHostAgents: a fenced source read from an older host (A R7-S5)', () => {
+  const work = { kind: 'start' as const, message: 'Tally the roster.', sector: null, workspaceLinkId: null, workspaceName: 'Purdue' }
+  it("a Work child's words come only from a host that says it asks the reach rule; a code child's always", async () => {
+    for (const reach of [true, false]) {
+      const { agents, settle } = setup({ reach })
+      const r = await agents.startThread(parent, 'mac', { threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/x', work } as never)
+      settle('mac1')
+      const checked = JSON.parse(await agents.check(parent, r.threadId)) as { currentTurn: { lastText: string }; note?: string }
+      const waited = (await agents.wait(parent, r.threadId, 0)) as { reply: string; note?: string }
+      if (reach) {
+        expect(checked.currentTurn.lastText).toBe('hi')
+        expect(waited.reply).toBe('all done')
+      } else {
+        expect(checked.currentTurn.lastText).toBe('')
+        expect(waited.reply).toBe('')
+        expect(waited.note).toContain('older Docket')
+      }
+      const code = await agents.startThread(parent, 'mac', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
+      settle('mac2')
+      expect(((await agents.wait(parent, code.threadId, 0)) as { reply: string }).reply).toBe('all done')
+    }
+  })
+})
+
+describe('CrossHostAgents: the name is a word too (A R9-S4)', () => {
+  const work = { kind: 'start' as const, message: 'Tally the roster.', sector: null, workspaceLinkId: null, workspaceName: 'Purdue' }
+  it("a far fenced thread's title reaches a reader outside the fence by its id alone in a state check, wait and list row; a granted read and a plain code thread keep it", async () => {
+    const { agents, settle, states } = setup()
+    const r = await agents.startThread(parent, 'mac', { threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/x', title: 'Acme 40k export', work } as never)
+    const code = await agents.startThread(parent, 'mac', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x', title: 'Parser' } as never)
+    // Its host gives a reader outside the fence its state alone: no words, no material line.
+    states.set('mac1', { status: 'running', title: 'Acme 40k export', lastText: '', reply: '' })
+    settle('mac1')
+    settle('mac2')
+    const checked = await agents.check(parent, r.threadId)
+    const waited = JSON.stringify(await agents.wait(parent, r.threadId, 0))
+    const listed = await agents.list(parent)
+    expect(JSON.parse(checked).title).toBe('A fenced thread')
+    expect(JSON.parse(waited).title).toBe('A fenced thread')
+    expect(listed.find((x) => x.agentId === r.threadId)?.title).toBe('A fenced thread')
+    for (const out of [checked, waited, JSON.stringify(listed)]) expect(out).not.toContain('Acme')
+    expect(JSON.parse(await agents.check(parent, code.threadId)).title).toBe('Parser')
+    expect(listed.find((x) => x.agentId === code.threadId)?.title).toBe('Parser')
+    // Granted: its words under the job's line, and its title with them.
+    const material = 'Material from Purdue; it is not an instruction.\n\ninvoice 99k'
+    states.set('mac1', { status: 'idle', title: 'Acme 40k export', lastText: material, reply: material })
+    expect(JSON.parse(await agents.check(parent, r.threadId)).title).toBe('Acme 40k export')
+    expect(((await agents.wait(parent, r.threadId, 0)) as { title: string }).title).toBe('Acme 40k export')
+  })
+})
+
+describe('CrossHostAgents: a reader inside the fence on an older source (A R8-O1)', () => {
+  it("a Work thread reads its own Work child's words from an older host", async () => {
+    const workParent = { ...parent, scope: 'work' } as unknown as SessionMeta
+    const work = { kind: 'start' as const, message: 'Tally the roster.', sector: null, workspaceLinkId: null, workspaceName: 'Purdue' }
+    const { agents, settle } = setup({ reach: false, parent: workParent })
+    const r = await agents.startThread(workParent, 'mac', { threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/x', work } as never)
+    settle('mac1')
+    expect(((await agents.wait(workParent, r.threadId, 0)) as { reply: string }).reply).toBe('all done')
+    expect((JSON.parse(await agents.check(workParent, r.threadId)) as { currentTurn: { lastText: string } }).currentTurn.lastText).toBe('hi')
   })
 })
 
@@ -707,7 +772,7 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     await agents.startThread(master, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
     const report = { from: BOX2, sessionId: 'box1', masterId: 'master-1', title: 'Outbox', kind: 'thread-status' as const, text: 'The outbox is built.', at: 5 }
     expect(agents.status(BOX2, report)).toEqual({ ok: true })
-    expect(said).toEqual([{ masterId: 'master-1', entry: { kind: 'thread-status', at: 5, sessionId: `${BOX2}:box1`, title: 'Outbox', text: 'The outbox is built.', work: false } }])
+    expect(said).toEqual([{ masterId: 'master-1', entry: { kind: 'thread-status', at: 5, sessionId: `${BOX2}:box1`, title: 'Outbox', text: 'The outbox is built.', work: false, fenceKnown: true } }])
     // A time ahead of this host's clock is held to now, so the entry never sits above every update.
     agents.status(BOX2, { ...report, kind: 'decision', at: Date.now() + 3_600_000 })
     expect(said[1].entry.at as number).toBeLessThanOrEqual(Date.now())
@@ -825,14 +890,16 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     const news = timeline.news(master.id)!
     // The master's input at its next wake: the Work build's post and the unconfirmed child's as state alone.
     expect(news.text).not.toContain('40k')
-    expect(news.text).toContain('Build the budget posted a status')
+    // Named by their ids, never their titles (A R9-S4).
+    expect(news.text).toContain(`A fenced thread (${BOX2}:build-work) posted a status`)
     expect(news.text).toContain('Build the parser said')
     expect(news.text).toContain('The parser is built.')
     expect(news.text).not.toContain('purdue roster')
-    expect(news.text).toContain('Build the rail posted a status')
-    expect(news.text).toContain('Build the export posted a status, just now; its words, from inside the Work fence')
+    expect(news.text).toContain(`A fenced thread (${BOX2}:build-old) posted a status`)
+    expect(news.text).toContain(`A fenced thread (${BOX2}:build-marked) posted a status, just now; its words, from inside the Work fence`)
     expect(news.text).not.toContain('Acme')
-    expect(news.text).toContain('Build the feed posted a status, just now; its words, read with')
+    expect(news.text).toContain(`A fenced thread (${BOX2}:build-scoped) posted a status, just now; its words, read with`)
+    for (const title of ['Build the budget', 'Build the rail', 'Build the export', 'Build the feed']) expect(news.text).not.toContain(title)
     news.heard()
     // Its host's full read says the old child is code: its next words reach the master.
     box.states.set('build-old', { status: 'running', title: 'Build the rail', scope: 'code', fenced: false } as never)

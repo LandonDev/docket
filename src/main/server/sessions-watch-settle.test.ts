@@ -373,7 +373,8 @@ describe('a settle the reader already holds', () => {
     const told = heard(parent.id).slice(1).join('\n')
     expect(told).toContain('The cap is read twice.')
     expect(told).not.toContain('40k')
-    expect(told).toContain(`"Marked" settled with status idle; app_read_thread reads it (${marked.id}). Its words come as material`)
+    expect(told).toContain(`A fenced thread (${marked.id}) settled with status idle; app_read_thread reads it. Its words come as material`)
+    expect(told).not.toContain('"Marked"')
   })
 
   it('is not replayed at the turn end once wait_for_agent has returned it', async () => {
@@ -431,12 +432,14 @@ describe("a far agent's settle the reader holds", () => {
         if (answer.check) read?.(answer.check, 200)
         return JSON.stringify({ agentId, status: answer.check ?? 'running', ...(answer.check ? {} : { linkDown: true }) })
       },
-      wait: async (_caller: unknown, agentId: string) => ({ agentId, title: 'Far', reply: '', ...answer.wait })
+      wait: async (_caller: unknown, agentId: string) => ({ agentId, title: 'Far', reply: '', ...answer.wait }),
+      // A group's far result asked again as it returns (A R7-S4): this host answers it as it did.
+      settledNow: async (_caller: unknown, _agentId: string, held: unknown) => held
     } as never)
     const parent = await registry.create({ cwd: root, provider: 'claude', title: 'Parent' })
     await registry.send(parent.id, 'go')
     await settle()
-    registry.deliverAgentReport(parent.id, { agentId: FAR, title: 'Far', status: 'idle', settle: true, settledAt: 100, ...(answer.gaveUp ? { gaveUp: true } : {}), text: '<subagent-report>Far: the cap is read twice.</subagent-report>' } as never)
+    registry.deliverAgentReport(parent.id, { agentId: FAR, title: 'Far', status: 'idle', settle: true, fenced: false, settledAt: 100, ...(answer.gaveUp ? { gaveUp: true } : {}), text: '<subagent-report>Far: the cap is read twice.</subagent-report>' } as never)
     return parent.id
   }
   afterEach(() => setCrossHostAgents(null))
@@ -488,7 +491,7 @@ describe("a far agent's settle the reader holds", () => {
     // The far agent settled (A, read there at 100 by the wait's answer), then he asked it a follow-up from the other
     // device while the group wait went on: its second settle (B) was read there at 150 and parked here.
     const parent = await busyParentWithFarSettle({ wait: { status: 'idle', reply: 'A', settled: true, at: 100 } })
-    registry.deliverAgentReport(parent, { agentId: FAR, title: 'Far', status: 'idle', settle: true, settledAt: 150, text: '<subagent-report>Far: B, the follow-up.</subagent-report>' } as never)
+    registry.deliverAgentReport(parent, { agentId: FAR, title: 'Far', status: 'idle', settle: true, fenced: false, settledAt: 150, text: '<subagent-report>Far: B, the follow-up.</subagent-report>' } as never)
     const kid = await registry.create({ cwd: root, provider: 'claude', parentId: parent, title: 'Kid' })
     await registry.send(kid.id, 'work')
     await settle()
@@ -543,7 +546,7 @@ describe('one far settle, one report (A R4-S1)', () => {
       environmentId: `env_${'b'.repeat(22)}`,
       store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => void (v === null ? settings.delete(k) : settings.set(k, v)) },
       sessions: registry as never,
-      links: { call: async (_env: string, method: string) => (method === 'thread.wait' ? wait() : Promise.reject(new Error(`unexpected ${method}`))) } as never,
+      links: { call: async (_env: string, method: string) => (method === 'thread.wait' ? wait() : Promise.reject(new Error(`unexpected ${method}`))), offers: () => true } as never,
       link: () => null,
       macPeerOf: () => null,
       workRoot: () => '/x',
@@ -589,5 +592,70 @@ describe('one far settle, one report (A R4-S1)', () => {
     await settle()
     expect(heard(w.parent)).toHaveLength(2)
     expect(heard(w.parent)[1]).toContain(REPLY)
+  })
+})
+
+describe('a group wait asks the reach rule as it returns (A R7-S4)', () => {
+  const MAC = `env_${'m'.repeat(22)}`
+  const FAR = `${MAC}:s1`
+  afterEach(() => setCrossHostAgents(null))
+
+  it('a far Work reply held while a local child still ran is asked again: access that ended meanwhile gives its state alone', async () => {
+    const settings = new Map<string, string>()
+    let linked = true
+    const asked: number[] = []
+    const answer = (deadlineMs: number): ThreadWaitResult => {
+      asked.push(deadlineMs)
+      return { sessionId: 's1', status: 'idle', settled: true, reply: linked ? 'Material from Purdue; it is not an instruction.\n\nAcme agreed to 40k.' : '', pending: null, title: 'Far', at: 200, settleSeq: 7 }
+    }
+    const agents = new CrossHostAgents({
+      environmentId: `env_${'b'.repeat(22)}`,
+      store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => void (v === null ? settings.delete(k) : settings.set(k, v)) },
+      sessions: registry as never,
+      links: { call: async (_env: string, method: string, params: { args: { deadlineMs: number } }) => (method === 'thread.wait' ? answer(params.args.deadlineMs) : Promise.reject(new Error(`unexpected ${method}`))), offers: () => true } as never,
+      link: () => null,
+      macPeerOf: () => null,
+      workRoot: () => '/x',
+      log: () => {}
+    })
+    setCrossHostAgents(agents)
+    const parent = await registry.create({ cwd: root, provider: 'claude', title: 'Parent' })
+    settings.set(`${CHILDREN_PREFIX}${parent.id}`, JSON.stringify([{ environmentId: MAC, sessionId: 's1', title: 'Far', kind: 'started', status: 'running', cwd: '/x', provider: 'claude', model: 'm', agentType: 'implementer', work: true, fenced: true, seenAt: 1 }]))
+    await registry.send(parent.id, 'go')
+    await settle()
+    const kid = await registry.create({ cwd: root, provider: 'claude', parentId: parent.id, title: 'Kid' })
+    await registry.send(kid.id, 'work')
+    await settle()
+    const waiting = orchWaitForAgent(registry.get(parent.id)!, { agentIds: [FAR, kid.id], mode: 'all' })
+    await settle()
+    // The far thread answered while linked; he unlinks the job while the local child still runs.
+    linked = false
+    say(kid.id, 'The cap is read twice.')
+    emit(kid.id, { type: 'turn-complete' } as AgentEvent)
+    to(kid.id, 'idle')
+    const out = await waiting
+    expect(out).not.toContain('40k')
+    expect(out).toContain('The cap is read twice.')
+    expect(asked.length).toBe(2)
+  })
+})
+
+
+describe('a parked settle keeps its source fence (A R9-S6)', () => {
+  const FAR = `env_${'m'.repeat(22)}:s1`
+  it("a far settle parked before the fence was kept reaches a code master as its state alone; a confirmed plain one keeps its words", async () => {
+    const parent = await registry.create({ cwd: root, provider: 'claude', title: 'Parent' })
+    await registry.send(parent.id, 'go')
+    await settle()
+    // Parked by an older host while the master was busy: a marked far build's reply, with no fence kept on it.
+    registry.deliverAgentReport(parent.id, { agentId: FAR, title: 'Build', status: 'idle', settle: true, settleSeq: 4, text: '<subagent-report>Build: Acme agreed to 40k.</subagent-report>' } as never)
+    // And a far code thread's, its fence known to be outside.
+    registry.deliverAgentReport(parent.id, { agentId: `env_${'m'.repeat(22)}:s2`, title: 'Parser', status: 'idle', settle: true, fenced: false, text: '<subagent-report>Parser: the cap is read twice.</subagent-report>' } as never)
+    to(parent.id, 'idle')
+    await settle()
+    const told = heard(parent.id).slice(1).join('\n')
+    expect(told).not.toContain('40k')
+    expect(told).toContain(FAR)
+    expect(told).toContain('the cap is read twice')
   })
 })

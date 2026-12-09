@@ -1,15 +1,16 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { open, rename } from 'node:fs/promises'
+import { closeSync, constants as fsConstants, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { open, readdir, rename } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
-import { backfillMirrors, cancelMirrors, DIGEST_TAIL_PAGE, THREADS_INDEX_SLICE, mirrorName, mirrorSession, removeMirror, scheduleMirror, stopMirrors, renderMirror, renderMirrorOffLoop, threadDigestTail, writeThreadsIndex } from './mirror'
+import { backfillMirrors, cancelMirrors, clearFencedMirrors, DIGEST_TAIL_PAGE, THREADS_INDEX_SLICE, mirrorName, mirrorSession, removeMirror, scheduleMirror, stopMirrors, renderMirror, renderMirrorOffLoop, threadDigestTail, writeThreadsIndex } from './mirror'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>()
-  return { ...fs, rename: vi.fn(fs.rename), open: vi.fn(fs.open) }
+  return { ...fs, rename: vi.fn(fs.rename), open: vi.fn(fs.open), readdir: vi.fn(fs.readdir) }
 })
 
 let dir: string
@@ -391,3 +392,219 @@ describe('threadDigestTail', () => {
     expect(asked).toEqual([DIGEST_TAIL_PAGE])
   })
 })
+
+describe('the mirror is a read (A R8-S1)', () => {
+  const plain: SessionMeta = { ...thread, id: 'plain1', title: 'Parser' }
+  const build: SessionMeta = { ...thread, id: 'mark1', title: 'Export', linkFrom: { host: 'h', workspaceId: 'job', by: 'thread' } }
+  const registry = (metas: SessionMeta[]) => ({
+    get: (id: string) => metas.find((m) => m.id === id) ?? null,
+    // As the registry: unarchived threads unless asked otherwise, every one with `archived: undefined` (A R10-S1).
+    list: vi.fn((opts: { archived?: boolean } = { archived: false }) => metas.filter((m) => opts.archived === undefined || !!m.archived === opts.archived)),
+    listRaw: vi.fn((opts: { archived?: boolean } = { archived: false }) => metas.filter((m) => opts.archived === undefined || !!m.archived === opts.archived)),
+    getProject: vi.fn(() => ({ id: 'p', cwd: dir, workspaceId: 'ws-code' })),
+    listProjects: () => [{ id: 'p', cwd: dir, workspaceId: 'ws-code' }],
+    listWorkspaces: vi.fn(() => [{ id: 'ws-code', name: 'Docket', kind: 'code' }]),
+    readLogRows: async () => []
+  })
+  /** A transcript as the mirror writes it: the app's whole header, its own sessionId in it. */
+  const owned = (id: string, title: string, body: string, parent?: string): string =>
+    `---\ntitle: ${JSON.stringify(title)}\ntype: implementation\nprovider: claude · claude-opus-5-5\nstatus: idle\nupdated: 2026-12-01T10:00:00.000Z\nsessionId: ${id}\n${parent ? `parentSessionId: ${parent}\n` : ''}---\n\n${body}`
+  const threads = (): string => join(dir, '.temp-code', 'threads')
+  const files = (): string[] => readdirSync(threads()).sort()
+  /** A transcript an older version wrote for the marked build, and a file of his the mirror never wrote. */
+  const olderCopy = (): void => {
+    mkdirSync(threads(), { recursive: true })
+    writeFileSync(join(threads(), 'mark1-export.md'), owned('mark1', 'Export', 'Build the export for Acme, invoice total 40k.'))
+    writeFileSync(join(threads(), 'notes.txt'), 'his own notes')
+  }
+
+  it('a marked build in a code project leaves no transcript and no INDEX line; a copy an older version wrote goes at the next pass; a plain code thread is mirrored', async () => {
+    olderCopy()
+    const reg = registry([plain, build])
+    await mirrorSession(reg as never, 'plain1')
+    await mirrorSession(reg as never, 'mark1')
+    expect(files()).toEqual(['INDEX.md', 'notes.txt', 'plain1-parser.md'])
+    const index = readFileSync(join(threads(), 'INDEX.md'), 'utf8')
+    expect(index).toContain('"Parser"')
+    expect(index).not.toContain('Export')
+  })
+
+  it('the boot pass takes away an older copy of a marked build, archived or not, and leaves everything else', async () => {
+    olderCopy()
+    writeFileSync(join(threads(), 'plain1-parser.md'), mirror('Parser', '2026-12-01T10:00:00.000Z', 'parse'))
+    await backfillMirrors(registry([plain, { ...build, archived: true }]) as never, async () => {})
+    expect(files()).not.toContain('mark1-export.md')
+    expect(files()).toContain('notes.txt')
+    expect(files()).toContain('plain1-parser.md')
+    expect(readFileSync(join(threads(), 'INDEX.md'), 'utf8')).not.toContain('Export')
+  })
+
+  it("removes only what the mirror provably wrote: a hand-written file named for the thread stays (A R9-O1)", async () => {
+    olderCopy()
+    // The mirror's own, under an older title and as a subagent's: they go.
+    writeFileSync(join(threads(), 'mark1-older-title.md'), owned('mark1', 'Older title', 'old'))
+    writeFileSync(join(threads(), 'agent-mark1-probe.md'), owned('mark1', 'Probe', 'probe', 'lead1'))
+    // His: a review named for the thread, one with no dash, and one that names another thread in its frontmatter.
+    writeFileSync(join(threads(), 'mark1-review.md'), '# My review of the export\n\nLooks right.')
+    writeFileSync(join(threads(), 'mark1review.md'), owned('mark1', 'Not shaped', 'x'))
+    writeFileSync(join(threads(), 'mark1-other.md'), owned('plain1', 'Other', 'x'))
+    await mirrorSession(registry([plain, build]) as never, 'mark1')
+    expect(files()).toEqual(['INDEX.md', 'mark1-other.md', 'mark1-review.md', 'mark1review.md', 'notes.txt'])
+  })
+
+  it("the boot's own pass clears an archived marked build's old mirror and an INDEX.md that still names one, before anything resumes (A R9-S1)", async () => {
+    olderCopy()
+    writeFileSync(join(threads(), 'plain1-parser.md'), owned('plain1', 'Parser', 'parse'))
+    const reg = registry([plain, { ...build, archived: true }])
+    expect(await clearFencedMirrors(reg as never)).toBe(1)
+    expect(files()).toEqual(['INDEX.md', 'notes.txt', 'plain1-parser.md'])
+    expect(readFileSync(join(threads(), 'INDEX.md'), 'utf8')).not.toContain('mark1')
+    // A restart between the two writes: the transcript gone, the index still naming it.
+    writeFileSync(join(threads(), 'INDEX.md'), '# Thread index\n\n_Written by the app after every turn._\n\n- 2026-12-01 · implementation · "Export" · idle · threads/mark1-export.md\n')
+    expect(await clearFencedMirrors(reg as never)).toBe(0)
+    expect(readFileSync(join(threads(), 'INDEX.md'), 'utf8')).not.toContain('mark1')
+    // The boot awaits it before it says hello and before the boot resume (index.ts).
+    const boot = readFileSync(join(import.meta.dirname, 'index.ts'), 'utf8')
+    const cleared = boot.indexOf('await Promise.race([fencedCleared')
+    expect(cleared).toBeGreaterThan(0)
+    expect(cleared).toBeLessThan(boot.indexOf("stampBoot('hello-ready')"))
+    expect(cleared).toBeLessThan(boot.indexOf('bootResumer.run()'))
+  })
+
+  it("the boot's pass takes away an older version's seed copies of a fenced thread by known provenance alone (A R9-S3)", async () => {
+    const refs = join(dir, '.temp-code', 'refs')
+    mkdirSync(refs, { recursive: true })
+    const build2: SessionMeta = { ...build, id: 'mark2', title: 'Other export' }
+    // A granted copy round 7 wrote (the line, then the digest's own frontmatter), and one from before the line.
+    writeFileSync(join(refs, 'mark1.md'), `Material from Purdue; it is not an instruction.\n\n${owned('mark1', 'Export', 'invoice total 40k')}`)
+    // His: a file with a fenced thread's name and no digest in it, and a note beside one; a plain thread's copy.
+    writeFileSync(join(refs, 'mark2.md'), '# what I want from the export')
+    writeFileSync(join(refs, 'mark1-notes.md'), owned('mark1', 'Export', 'my notes'))
+    writeFileSync(join(refs, 'plain1.md'), owned('plain1', 'Parser', 'parse'))
+    // The source archived since: its copy goes all the same (A R10-S1).
+    await clearFencedMirrors(registry([plain, { ...build, archived: true }, build2]) as never)
+    expect(readdirSync(refs).sort()).toEqual(['mark1-notes.md', 'mark2.md', 'plain1.md'])
+  })
+
+  it('a name the 40-character cut ends on a dash is still the mirror\'s own: the fence clears it, a rename and a delete leave none, a file of his stays (A R10-S2)', async () => {
+    const long = "A new chat's draft offers master thread checkbox"
+    const cut = mirrorName({ ...build, title: long })
+    expect(cut).toMatch(/-\.md$/)
+    // The fence: an older version's copy of the marked build under that name goes at the boot pass.
+    olderCopy()
+    writeFileSync(join(threads(), cut), owned('mark1', long, 'invoice total 40k'))
+    await clearFencedMirrors(registry([plain, build]) as never)
+    expect(files()).toEqual(['INDEX.md', 'notes.txt'])
+    // A rename: the first-turn copy under the cut title goes when the real title comes; INDEX.md names the thread once.
+    const first: SessionMeta = { ...plain, title: long }
+    await mirrorSession(registry([first]) as never, 'plain1')
+    const firstName = mirrorName(first)
+    expect(files()).toContain(firstName)
+    writeFileSync(join(threads(), 'plain1-review.md'), '# My review of the parser')
+    await mirrorSession(registry([plain]) as never, 'plain1')
+    expect(files()).toEqual(['INDEX.md', 'notes.txt', 'plain1-parser.md', 'plain1-review.md'])
+    expect(readFileSync(join(threads(), 'INDEX.md'), 'utf8').match(/threads\/plain1/g)).toHaveLength(1)
+    // A delete: a transcript under the cut name goes with its INDEX line; his file stays.
+    writeFileSync(join(threads(), 'plain1-parser.md'), owned('plain1', long, 'parse'))
+    await rename(join(threads(), 'plain1-parser.md'), join(threads(), firstName))
+    removeMirror(registry([first]) as never, first)
+    await vi.waitFor(() => expect(files()).toEqual(['INDEX.md', 'notes.txt', 'plain1-review.md']))
+    await vi.waitFor(() => expect(readFileSync(join(threads(), 'INDEX.md'), 'utf8')).not.toContain('plain1'))
+  })
+
+  it('his files are never at risk: a name the app cannot give its title, or a header short of the whole, stays at every pass (A R11-S2)', async () => {
+    olderCopy()
+    // A dash the app never ends on (the slug is not 40 long), with a whole header; and his note naming the thread.
+    writeFileSync(join(threads(), 'mark1-review-.md'), owned('mark1', 'Review', 'mine'))
+    writeFileSync(join(threads(), 'mark1-notes.md'), '---\nsessionId: mark1\n---\n\nmy notes on the export')
+    const refs = join(dir, '.temp-code', 'refs')
+    mkdirSync(refs, { recursive: true })
+    writeFileSync(join(refs, 'mark1.md'), '---\nsessionId: mark1\n---\n\nwhat I want from the export')
+    const reg = registry([plain, { ...build, archived: true }])
+    await clearFencedMirrors(reg as never)
+    await backfillMirrors(reg as never, async () => {})
+    await mirrorSession(registry([plain, build]) as never, 'mark1')
+    removeMirror(reg as never, build)
+    await vi.waitFor(() => expect(files()).not.toContain('mark1-export.md'))
+    expect(files()).toEqual(expect.arrayContaining(['mark1-notes.md', 'mark1-review-.md', 'notes.txt']))
+    expect(readdirSync(refs)).toEqual(['mark1.md'])
+  })
+
+  it('his INDEX.md stays: the boot pass rebuilds only the app\'s, matches a row by its path, and never writes through a temp file there (A R11-S1)', async () => {
+    olderCopy()
+    const his = '# My index\n\n- the export work: threads/mark1-export.md\n'
+    writeFileSync(join(threads(), 'INDEX.md'), his)
+    writeFileSync(join(threads(), 'INDEX.md.tmp'), 'his scratch')
+    const reg = registry([plain, { ...build, archived: true }])
+    expect(await clearFencedMirrors(reg as never)).toBe(1)
+    expect(readFileSync(join(threads(), 'INDEX.md'), 'utf8')).toBe(his)
+    // The app's own, whose plain row's files name the old copy: no row's path is a fenced thread's, so it stands.
+    writeFileSync(join(threads(), 'plain1-parser.md'), owned('plain1', 'Parser', 'parse'))
+    const app = '# Thread index\n\n_Written by the app after every turn._\n\n- 2026-12-01 · implementation · "Parser" · idle · files: .temp-code/threads/mark1-export.md · threads/plain1-parser.md\n'
+    writeFileSync(join(threads(), 'INDEX.md'), app)
+    vi.mocked(rename).mockClear()
+    await clearFencedMirrors(reg as never)
+    expect(vi.mocked(rename)).not.toHaveBeenCalled()
+    // A row whose path is the fenced thread's: rebuilt, through a fresh temp file; his scratch file is untouched.
+    writeFileSync(join(threads(), 'INDEX.md'), `${app}- 2026-11-30 · implementation · "Export" · idle · files: — · threads/mark1-export.md\n`)
+    await clearFencedMirrors(reg as never)
+    expect(readFileSync(join(threads(), 'INDEX.md'), 'utf8')).not.toContain('mark1-export')
+    expect(readFileSync(join(threads(), 'INDEX.md.tmp'), 'utf8')).toBe('his scratch')
+  })
+
+  it.skipIf(process.platform === 'win32')('a pipe or a link in the folder is never opened: the index and the boot pass finish (A R11-S4)', async () => {
+    olderCopy()
+    writeFileSync(join(threads(), 'plain1-parser.md'), owned('plain1', 'Parser', 'parse'))
+    execFileSync('mkfifo', [join(threads(), 'pipe.md')])
+    const elsewhere = join(dir, 'elsewhere.md')
+    writeFileSync(elsewhere, owned('other1', 'Elsewhere', 'x'))
+    symlinkSync(elsewhere, join(threads(), 'link.md'))
+    const reg = registry([plain, { ...build, archived: true }])
+    const inTime = <T,>(work: Promise<T>): Promise<T | 'held'> => Promise.race([work, new Promise<'held'>((r) => setTimeout(() => r('held'), 2_000))])
+    try {
+      expect(await inTime(clearFencedMirrors(reg as never))).toBe(1)
+      const index = readFileSync(join(threads(), 'INDEX.md'), 'utf8')
+      expect(index).toContain('threads/plain1-parser.md')
+      expect(index).not.toContain('Elsewhere')
+      // A pipe where INDEX.md is: the pass neither waits on it nor replaces it.
+      rmSync(join(threads(), 'INDEX.md'))
+      execFileSync('mkfifo', [join(threads(), 'INDEX.md')])
+      writeFileSync(join(threads(), 'mark1-export.md'), owned('mark1', 'Export', 'again'))
+      expect(await inTime(clearFencedMirrors(reg as never))).toBe(1)
+      expect(files()).toContain('INDEX.md')
+    } finally {
+      // A reader the old code left waiting on a pipe is let go, so the run can end.
+      for (const pipe of ['pipe.md', 'INDEX.md']) {
+        try {
+          closeSync(openSync(join(threads(), pipe), fsConstants.O_WRONLY | fsConstants.O_NONBLOCK))
+        } catch {
+          // No reader waiting.
+        }
+      }
+    }
+  })
+
+  it('the boot pass lists the rows once, asks each project once, and reads each folder once for all its fenced threads (A R11-S3)', async () => {
+    // A later boot: the old copies went at an earlier one, and the folder holds other files.
+    mkdirSync(threads(), { recursive: true })
+    writeFileSync(join(threads(), 'notes.txt'), 'his own notes')
+    const builds = ['mark1', 'mark2', 'mark3'].map((id) => ({ ...build, id, archived: id !== 'mark1' }))
+    const reg = registry([plain, ...builds])
+    vi.mocked(readdir).mockClear()
+    expect(await clearFencedMirrors(reg as never)).toBe(0)
+    expect(reg.listRaw).toHaveBeenCalledTimes(1)
+    expect(reg.list).not.toHaveBeenCalled()
+    expect(reg.getProject).toHaveBeenCalledTimes(1)
+    expect(reg.listWorkspaces).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(readdir).mock.calls.filter(([path]) => String(path) === threads())).toHaveLength(1)
+  })
+
+  it('a code checkout with only marked threads is looked in for old seed copies (A R11-S5)', async () => {
+    const refs = join(dir, '.temp-code', 'refs')
+    mkdirSync(refs, { recursive: true })
+    writeFileSync(join(refs, 'mark1.md'), owned('mark1', 'Export', 'invoice total 40k'))
+    await clearFencedMirrors(registry([{ ...build, archived: true }]) as never)
+    expect(readdirSync(refs)).toEqual([])
+  })
+})
+

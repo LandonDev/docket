@@ -100,8 +100,8 @@ describe("a master's timeline", () => {
       { kind: 'step', at: 43, stepId: 'gate', title: 'Gate', stepStatus: 'failed', text: 'vitest' },
       { kind: 'step', at: 42, stepId: 'gate', title: 'Gate', stepStatus: 'running' },
       { kind: 'landed', at: 40, sessionId: 'b', title: 'T b' },
-      { kind: 'limited', at: 30, sessionId: 'b', title: 'T b', text: 'Limit until 3 PM', work: false },
-      { kind: 'errored', at: 20, sessionId: 'a', title: 'T a', text: 'Crashed', work: false },
+      { kind: 'limited', at: 30, sessionId: 'b', title: 'T b', text: 'Limit until 3 PM', work: false, fenceKnown: true },
+      { kind: 'errored', at: 20, sessionId: 'a', title: 'T a', text: 'Crashed', work: false, fenceKnown: true },
       { kind: 'started', at: 6, sessionId: 'b', title: 'T b' },
       { kind: 'started', at: 5, sessionId: 'a', title: 'T a' }
     ])
@@ -317,7 +317,8 @@ describe("a batch thread's failure in its master's news (A R3-S4)", () => {
     t.child({ ...work, status: 'idle', failure: { kind: 'quota', summary: 'purdue-landon@purdue.edu is out of usage' } } as unknown as SessionMeta)
     t.child({ ...code, status: 'error', failure: { kind: 'other', summary: 'the harness exited' } } as unknown as SessionMeta)
     const text = t.news('m')!.text
-    expect(text).toContain('Budget stopped on a usage limit')
+    expect(text).toContain('A fenced thread (w) stopped on a usage limit')
+    expect(text).not.toContain('Budget')
     expect(text).not.toContain('purdue')
     expect(text).toContain('Parser failed, just now: the harness exited')
   })
@@ -332,7 +333,58 @@ describe("an old fact of a marked thread still here (A R6-S4)", () => {
     t.said('m', { kind: 'thread-status', at: now, sessionId: 'b', title: 'Build export', text: 'Export built for Acme, invoice total 40k.', work: false })
     const text = t.news('m')!.text
     expect(text).not.toContain('40k')
-    expect(text).toContain('Build export posted a status')
+    expect(text).toContain('A fenced thread (b) posted a status')
   })
 })
 
+
+describe('an old fact whose source is gone (A R7-S6)', () => {
+  it('a false kept from its scope alone, before the fence was kept, reads as state once its source is deleted; one kept as its fence stands', () => {
+    const master = meta('m', { isMaster: true })
+    const { t } = timeline([master])
+    expect(t.news('m')).toBeNull()
+    // Written before the fence was kept: `work: false` from its code scope (a marked build's), no `fenceKnown`.
+    t.said('m', { kind: 'thread-status', at: now, sessionId: 'gone-marked', title: 'Build export', text: 'Export built for Acme, invoice total 40k.', work: false })
+    // Written under the fence: a plain code thread, since deleted.
+    t.said('m', { kind: 'thread-status', at: now, sessionId: 'gone-plain', title: 'Parser', text: 'The parser is built.', work: false, fenceKnown: true })
+    const text = t.news('m')!.text
+    expect(text).not.toContain('40k')
+    expect(text).toContain('A fenced thread (gone-marked) posted a status')
+    expect(text).toContain('Parser said, just now: The parser is built.')
+  })
+})
+
+describe('the name is a word too (A R9-S4)', () => {
+  it("a marked build's title, made from its brief, reaches a code master's news as its id alone: its post, failure and landing; a plain code thread and a master inside the fence keep the title, and so does his timeline", async () => {
+    const master = meta('m', { isMaster: true })
+    const mark = { host: 'h', workspaceId: 'w', by: 'thread' as const }
+    // Untitled, so the host titled it from its brief: the title carries the job's words, the body others.
+    const build = meta('b', { masterId: 'm', status: 'running', title: 'Export Acme 40k invoice total', linkFrom: mark })
+    const code = meta('c', { masterId: 'm', status: 'running', title: 'Parser' })
+    const workMaster = meta('wm', { isMaster: true, scope: 'work' })
+    const inside = meta('b2', { masterId: 'wm', status: 'running', title: 'Export Acme 40k invoice total', linkFrom: mark })
+    const { t } = timeline([master, build, code, workMaster, inside])
+    expect(t.news('m')).toBeNull()
+    expect(t.news('wm')).toBeNull()
+    for (const s of [build, code, inside]) t.child(s)
+    t.said('m', { kind: 'thread-status', at: now, sessionId: 'b', title: build.title, text: 'invoice 99k is ready', work: true, fenceKnown: true })
+    t.child({ ...build, status: 'error', failure: { kind: 'other', summary: 'invoice 99k refused' } } as unknown as SessionMeta)
+    t.landed('m', 'b', build.title)
+    t.said('m', { kind: 'thread-status', at: now, sessionId: 'c', title: 'Parser', text: 'The parser is built.', work: false, fenceKnown: true })
+    t.landed('m', 'c', 'Parser')
+    t.said('wm', { kind: 'thread-status', at: now, sessionId: 'b2', title: inside.title, text: 'invoice 99k is ready', work: true, fenceKnown: true })
+    t.landed('wm', 'b2', inside.title)
+    const text = t.news('m')!.text
+    for (const word of ['Acme', '40k', '99k', 'invoice']) expect(text).not.toContain(word)
+    expect(text).toContain('- A fenced thread (b) posted a status, just now')
+    expect(text).toContain('- A fenced thread (b) failed, just now')
+    expect(text).toContain('- A fenced thread (b) is done and merged, just now')
+    expect(text).toContain('- Parser said, just now: The parser is built.')
+    expect(text).toContain('- Parser is done and merged, just now')
+    const within = t.news('wm')!.text
+    expect(within).toContain('Export Acme 40k invoice total said, just now: invoice 99k is ready')
+    expect(within).toContain('Export Acme 40k invoice total is done and merged')
+    const page = await t.page('m')
+    expect(page.entries.find((e) => e.kind === 'landed' && e.sessionId === 'b')?.title).toBe('Export Acme 40k invoice total')
+  })
+})

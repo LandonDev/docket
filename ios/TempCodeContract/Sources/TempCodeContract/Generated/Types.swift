@@ -2831,10 +2831,11 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
     public let why: Why?
     public let seq: Int?
     public let work: Bool?
+    public let fenceKnown: Bool?
     public let summary: Summary?
     public let orderId: String?
 
-    public init(kind: Kind, at: Int, text: String? = nil, sessionId: String? = nil, title: String? = nil, stepId: String? = nil, stepStatus: BatchStepStatus? = nil, on: Bool? = nil, eta: Int? = nil, was: Int? = nil, why: Why? = nil, seq: Int? = nil, work: Bool? = nil, summary: Summary? = nil, orderId: String? = nil) {
+    public init(kind: Kind, at: Int, text: String? = nil, sessionId: String? = nil, title: String? = nil, stepId: String? = nil, stepStatus: BatchStepStatus? = nil, on: Bool? = nil, eta: Int? = nil, was: Int? = nil, why: Why? = nil, seq: Int? = nil, work: Bool? = nil, fenceKnown: Bool? = nil, summary: Summary? = nil, orderId: String? = nil) {
         self.kind = kind
         self.at = at
         self.text = text
@@ -2848,6 +2849,7 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
         self.why = why
         self.seq = seq
         self.work = work
+        self.fenceKnown = fenceKnown
         self.summary = summary
         self.orderId = orderId
     }

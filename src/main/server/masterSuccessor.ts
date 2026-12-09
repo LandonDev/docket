@@ -21,6 +21,7 @@ import { DEFAULT_BATCH_RULES, type BatchRules } from '@shared/contract-batch'
 import { SUCCESSOR_FOLDER_MAX, type CreateSessionInput, type SuccessorPick, type SuccessorPlan } from '@shared/contract'
 import { SUCCESSOR_HEADING } from '@shared/preamble'
 import { mirrorRelPath } from './mirror'
+import { fencedSession } from '@shared/work/ids'
 import { effectiveStanding, standingLine, type EffectiveRules } from '@shared/standingRules'
 
 /** Where a successor's block waits for its first message (sessions.ts firstStamp). */
@@ -218,7 +219,8 @@ export function successorBlock(
   facts: { fate: Fate; seeded: boolean; rules?: EffectiveRules | null }
 ): string {
   // The file is named for the title when the mirror last ran; app_read_thread reads it by id, whatever it is called.
-  const where = project
+  // A master inside the Work fence has no mirror file to name (mirror.ts mirroredHere): its successor reads it by id.
+  const where = project && !fencedSession(from)
     ? `Its transcript is ${join(project.cwd, mirrorRelPath(from))}, its last report the ## Outcome at the top; app_read_thread ${from.id} reads it too.`
     : `app_read_thread ${from.id} reads its transcript and last report.`
   const notes = facts.seeded ? ' Its notes are attached.' : ''

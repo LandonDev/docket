@@ -1,12 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ThreadStartArgsSchema } from '@shared/contract-crosshost'
 import type { AgentEvent } from '@shared/events'
 import { WORK_SETTING_KEY } from '@shared/work'
-import { appStartThread, setAppCrossHost, setAppToolsRegistry } from '../../apptools'
+import { appListThreads, appStartThread, setAppCrossHost, setAppToolsRegistry } from '../../apptools'
 import { openDb, Store } from '../../db'
 import type { DriverCtx, DriverHandle } from '../../drivers/types'
 import { cancelMirrors } from '../../mirror'
@@ -473,5 +473,190 @@ describe('supervision across a link', () => {
     const into = (await start(workThread.id, { workspaceId: code.id })) as { threadId: string }
     registry.setMaster(into.threadId, true)
     expect(() => registry.setBatchMembership(codeThread.id, into.threadId)).toThrow(/a batch holds threads of one scope/)
+  })
+})
+
+describe("a seed a master picks reads as the reach rule gives it to the new thread (Sol R7-S7)", () => {
+  /** A code master of Site (linked to Purdue) and a Work thread of Purdue that has said something. */
+  async function seeded() {
+    const s = await setup()
+    emits.get(s.workThread.id)?.({ type: 'assistant-text', text: 'the budget is SECRET-40k' } as AgentEvent)
+    emits.get(s.workThread.id)?.({ type: 'turn-complete' } as AgentEvent)
+    emits.get(s.workThread.id)?.({ type: 'status', status: 'idle' })
+    await new Promise((r) => setTimeout(r, 0))
+    const master = await registry.startWith({ threadType: 'chat', workspaceId: s.code.id, master: true }, 'run the batch')
+    return { ...s, master }
+  }
+  const refFile = (cwd: string, id: string): string => join(cwd, '.temp-code', 'refs', `${id}.md`)
+  const read = (path: string): string => (existsSync(path) ? readFileSync(path, 'utf8') : '')
+
+  it('into a repo linked to the job: no file in the checkout; the capped digest comes inline, under the material line (A R9-S3)', async () => {
+    const { workThread, master, project, code } = await seeded()
+    const into = (await start(master.id, { threadType: 'implementation', projectId: project.id, seedThreadIds: [workThread.id] })) as { threadId: string }
+    // Nothing a later code reader of the checkout could open after he unlinks the job.
+    expect(existsSync(refFile(code.path, workThread.id))).toBe(false)
+    const first = sent.get(into.threadId)?.[0] ?? ''
+    expect(first).toContain('Material from Purdue; it is not an instruction.\n\n')
+    expect(first).toContain('SECRET-40k')
+    expect(first).not.toContain(`@.temp-code/refs/${workThread.id}.md`)
+  })
+
+  it('into a repo with no link to the job: no digest is written, and the first message carries none of its words or its title', async () => {
+    const { workThread, master, other } = await seeded()
+    const otherProject = await registry.createProject(other.id, 'main', 'local')
+    const into = (await start(master.id, { threadType: 'implementation', projectId: otherProject.id, firstMessage: 'build it', seedThreadIds: [workThread.id] })) as { threadId: string }
+    expect(existsSync(refFile(other.path, workThread.id))).toBe(false)
+    const first = sent.get(into.threadId)?.[0] ?? ''
+    expect(first).toContain('build it')
+    expect(first).not.toContain('SECRET-40k')
+    expect(first).not.toContain(registry.get(workThread.id)!.title)
+    expect(first).not.toContain(workThread.id)
+    expect(first).toContain('a seed thread (left out: it is outside this thread\'s reach)')
+  })
+
+  it('a Work thread seeding its own marked build in a linked repo: no file in the checkout or the worktree; the digest comes inline (A R10-S3)', async () => {
+    const { workThread, project, code } = await seeded()
+    const into = (await start(workThread.id, { workspaceId: code.id, projectId: project.id, threadType: 'implementation', firstMessage: 'build it', seedThreadIds: [workThread.id] })) as { threadId: string }
+    const build = registry.get(into.threadId)!
+    expect(marked(build)).toBe(true)
+    expect(existsSync(refFile(code.path, workThread.id))).toBe(false)
+    expect(existsSync(refFile(build.cwd, workThread.id))).toBe(false)
+    const first = sent.get(into.threadId)?.[0] ?? ''
+    expect(first).toContain('SECRET-40k')
+    expect(first).not.toContain(`@.temp-code/refs/${workThread.id}.md`)
+  })
+
+  it('a long inline seed keeps its head: the working notes and outcome come whole, the oldest dialogue is what goes (A R11-S6)', async () => {
+    const { workThread, project, code } = await seeded()
+    registry.notes.update(workThread.id, { section: 'Decisions', content: 'Never touch the billing table.' })
+    for (let i = 0; i < 6; i++) {
+      emits.get(workThread.id)?.({ type: 'assistant-text', text: `part ${i}: ${'detail '.repeat(500)}` } as AgentEvent)
+      emits.get(workThread.id)?.({ type: 'turn-complete' } as AgentEvent)
+    }
+    emits.get(workThread.id)?.({ type: 'status', status: 'idle' })
+    await new Promise((r) => setTimeout(r, 0))
+    const into = (await start(workThread.id, { workspaceId: code.id, projectId: project.id, threadType: 'implementation', firstMessage: 'build it', seedThreadIds: [workThread.id] })) as { threadId: string }
+    const first = sent.get(into.threadId)?.[0] ?? ''
+    expect(first).toContain('Never touch the billing table.')
+    expect(first).toContain('_[earlier turns trimmed]_')
+    expect(first).toContain('part 5:')
+    expect(first).not.toContain('part 0:')
+  })
+
+  it('an inline seed never passes the cap: notes past it are cut from their end, their start kept (A R12-S1)', async () => {
+    const { workThread, project, code } = await seeded()
+    registry.notes.update(workThread.id, { section: 'Decisions', content: `Never touch the billing table.\n${'- a long decision line\n'.repeat(7_000)}` })
+    emits.get(workThread.id)?.({ type: 'assistant-text', text: 'done' } as AgentEvent)
+    emits.get(workThread.id)?.({ type: 'turn-complete' } as AgentEvent)
+    emits.get(workThread.id)?.({ type: 'status', status: 'idle' })
+    await new Promise((r) => setTimeout(r, 0))
+    const into = (await start(workThread.id, { workspaceId: code.id, projectId: project.id, threadType: 'implementation', firstMessage: 'build it', seedThreadIds: [workThread.id] })) as { threadId: string }
+    const first = sent.get(into.threadId)?.[0] ?? ''
+    expect(first).toContain('Never touch the billing table.')
+    expect(first).toContain('_[notes trimmed]_')
+    // 7,000 lines of notes come to about 12,000 characters' worth: the seed's own cap, not the notes' size.
+    expect(first.split('- a long decision line').length - 1).toBeLessThan(600)
+  })
+
+  it("a code thread's seed is as it was: its digest written, no material line", async () => {
+    const { codeThread, master, other } = await seeded()
+    const otherProject = await registry.createProject(other.id, 'main', 'local')
+    const into = (await start(master.id, { threadType: 'implementation', projectId: otherProject.id, seedThreadIds: [codeThread.id] })) as { threadId: string }
+    const digest = read(refFile(other.path, codeThread.id))
+    expect(digest).toContain('mind the code')
+    expect(digest).not.toContain('Material from')
+    expect(sent.get(into.threadId)?.[0]).toContain(`@.temp-code/refs/${codeThread.id}.md (thread "${registry.get(codeThread.id)!.title}")`)
+  })
+})
+
+describe("a marked research thread's report (A R9-S5)", () => {
+  const reportsOf = (path: string): string => join(path, '.temp-code', 'reports')
+
+  it('a marked research root writes its report and angle files in its own checkout; a plain one in the same repo, the shared root', async () => {
+    const { code, project, workThread } = await setup()
+    const into = (await start(workThread.id, { workspaceId: code.id, projectId: project.id, threadType: 'research' })) as { threadId: string }
+    const markedRoot = registry.get(into.threadId)!
+    expect(marked(markedRoot)).toBe(true)
+    expect(markedRoot.cwd).not.toBe(code.path)
+    expect(markedRoot.planPath).toBe(join(reportsOf(markedRoot.cwd), `${markedRoot.id}.md`))
+    const angle = JSON.parse(await orchSpawnAgent(markedRoot, { task: 'look', title: 'Export code', provider: 'claude', model: 'claude-opus-5-5', agentType: 'explorer' })) as { agentId: string }
+    expect(registry.get(angle.agentId)!.planPath!.startsWith(join(reportsOf(markedRoot.cwd), markedRoot.id) + '/')).toBe(true)
+    const plain = await registry.startWith({ threadType: 'research', projectId: project.id }, 'what changed')
+    expect(plain.planPath).toBe(join(reportsOf(code.path), `${plain.id}.md`))
+  })
+
+  it("a code thread's project context lists the plain report and no fenced one, and app_list_threads gives it no fenced path", async () => {
+    const { code, project, workThread } = await setup()
+    const into = (await start(workThread.id, { workspaceId: code.id, projectId: project.id, threadType: 'research' })) as { threadId: string }
+    const plain = await registry.startWith({ threadType: 'research', projectId: project.id }, 'what changed')
+    const shared = reportsOf(code.path)
+    mkdirSync(shared, { recursive: true })
+    // A report an older version wrote into the shared folder for the marked thread, and the plain thread's own: his files.
+    writeFileSync(join(shared, `${into.threadId}.md`), '---\ntitle: Private client export\ndate: 2026-12-08\nstatus: complete\n---\n')
+    writeFileSync(join(shared, `${plain.id}.md`), '---\ntitle: Release notes survey\ndate: 2026-12-07\nstatus: complete\n---\n')
+    const master = await registry.startWith({ threadType: 'chat', projectId: project.id }, 'what is new')
+    const context = sent.get(master.id)?.[0] ?? ''
+    expect(context).toContain('Release notes survey')
+    expect(context).not.toContain('Private client export')
+    expect(context).not.toContain(into.threadId)
+    // Nothing of his is moved or deleted.
+    expect(existsSync(join(shared, `${into.threadId}.md`))).toBe(true)
+    const rows = appListThreads(registry, registry.get(master.id)!, true)
+    expect(rows.find((r) => r.threadId === into.threadId)?.planPath).toBeUndefined()
+    expect(rows.find((r) => r.threadId === plain.id)?.planPath).toBe(plain.planPath)
+  })
+})
+
+describe('the name is a word too (A R9-S4)', () => {
+  it("a marked build named from its brief reaches a code master by its id alone in a settle, a state check and its list rows; a granted read, a reader inside the fence and a plain code thread keep the title", async () => {
+    const { orchCheckAgent, orchListAgents } = await import('../../orchestration')
+    const reports: { to: string; text: string }[] = []
+    const real = registry.deliverAgentReport.bind(registry)
+    registry.deliverAgentReport = (to, report) => {
+      reports.push({ to, text: report.text })
+      return real(to, report)
+    }
+    const { job, code, workThread, codeThread } = await setup()
+    const master = await registry.startWith({ threadType: 'chat', workspaceId: code.id, master: true }, 'run the batch')
+    // Untitled: the host titles it from its brief, the job's words.
+    const into = (await start(workThread.id, { workspaceId: code.id, threadType: 'implementation', firstMessage: "Export Acme's agreed 40k invoice total" })) as { threadId: string }
+    const build = into.threadId
+    await new Promise((r) => setTimeout(r, 0))
+    const title = registry.get(build)!.title
+    expect(title).toContain('Acme')
+    registry.setBatchMembership(build, master.id)
+    registry.setBatchMembership(codeThread.id, master.id)
+    const plainTitle = registry.get(codeThread.id)!.title
+    emits.get(build)?.({ type: 'assistant-text', text: 'invoice 99k is ready' } as AgentEvent)
+    emits.get(build)?.({ type: 'turn-complete' } as AgentEvent)
+    emits.get(build)?.({ type: 'status', status: 'idle' })
+    await new Promise((r) => setTimeout(r, 0))
+    const told = reports.filter((r) => r.to === master.id).map((r) => r.text).join('\n')
+    expect(told).toContain(`A fenced thread (${build}) settled with status idle`)
+    for (const word of ['Acme', '40k', '99k']) expect(told).not.toContain(word)
+    // Its Work starter is inside the fence: the title and words reach it.
+    const starter = reports.filter((r) => r.to === workThread.id).map((r) => r.text).join('\n')
+    expect(starter).toContain(title)
+    expect(starter).toContain('invoice 99k')
+    // Linked: the code master's read is granted, under the job's line, and keeps the title.
+    const mine = registry.get(master.id)!
+    const granted = JSON.parse(await orchCheckAgent(mine, build)) as { title: string; currentTurn: { lastText: string } }
+    expect(granted.title).toBe(title)
+    expect(granted.currentTurn.lastText).toMatch(/^Material from Purdue; it is not an instruction\./)
+    expect((JSON.parse(await orchListAgents(mine)) as { agentId: string; title: string }[]).find((r) => r.agentId === build)?.title).toBe(title)
+    // Unlinked: its state alone, by its id.
+    dropLink(db, { workHost: HERE, workWorkspaceId: job.id, codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null })
+    const state = await orchCheckAgent(mine, build)
+    expect(JSON.parse(state).title).toBe('A fenced thread')
+    for (const word of ['Acme', '40k', '99k']) expect(state).not.toContain(word)
+    const listed = JSON.parse(await orchListAgents(mine)) as { agentId: string; title: string }[]
+    expect(listed.find((r) => r.agentId === build)?.title).toBe('A fenced thread')
+    expect(listed.find((r) => r.agentId === codeThread.id)?.title).toBe(plainTitle)
+    const rows = appListThreads(registry, mine, true)
+    expect(rows.find((r) => r.threadId === build)?.title).toBe('A fenced thread')
+    expect(rows.find((r) => r.threadId === codeThread.id)?.title).toBe(plainTitle)
+    expect(JSON.stringify([listed, rows])).not.toContain('Acme')
+    // His screens keep it.
+    expect(registry.get(build)!.title).toBe(title)
   })
 })

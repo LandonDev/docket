@@ -12,6 +12,7 @@ import {
   type Usual, type EtaReport, type EtaProgress } from '@shared/contract-eta'
 import { clockWords, durationWords, etaLine, etaMoveWords, etaWords, moveCause, rangeWords, statusTimeClash } from '@shared/etaWords'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
+import { FENCED_TITLE, fencedSession, wordsReach } from '@shared/work/ids'
 import { earliest, moved, settle, threadEta, whyMoved, type Glance, type KnownWaits, type Shown, type Told } from './estimate'
 import { budgeted, FORECAST_BUDGET_MS, ForecastStopped, pass } from './bound'
 import { PLAN_HOLD_MAX_MS, planShape, stands } from './schedule'
@@ -2374,11 +2375,14 @@ export class Etas {
     this.touch(look.children.map((c) => c.id))
     const lines: string[] = []
     const zone = this.deps.zone?.()
+    const master = this.deps.meta(masterId)
     for (const child of look.children) {
       const eta = look.times.get(child.id)
       if (!eta) continue
       const line = this.tell(masterId, child.id, child.title, eta, this.glance(child, eta), now, zone)
-      if (line) lines.push(line)
+      // A fenced thread's title is a word too: a master outside the fence reads it by its id, his timeline by its title (A R9-S4).
+      const hidden = !!master && !wordsReach(master, fencedSession(child))
+      if (line) lines.push(hidden ? `${FENCED_TITLE} (${child.id})${line.slice(child.title.length)}` : line)
     }
     if (batch.finish) {
       const line = this.tell(masterId, '', '', batch.finish, { limited: false, redGates: 0, redOpen: false, reviewRound: 0, steps: look.children.length + batch.coming.length, estimatedAt: 0, gateAhead: 0, late: !!batch.finish.slip }, now, zone)

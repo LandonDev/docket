@@ -14,6 +14,7 @@ import {
   CROSS_HOST_MAX_THREADS_PREFIX,
   CROSS_HOST_OFFER,
   START_ONCE,
+  CROSS_HOST_REACH,
   CROSS_HOST_REPLY_MAX,
   CROSS_HOST_ROW_TEXT_MAX,
   CrossHostCallerSchema,
@@ -91,7 +92,7 @@ import type { SessionRegistry } from '../sessions'
 import type { HostTransport } from './hostLinks'
 import { servePeerCall, type LinkRequest } from './peerCalls'
 import { materialLineOf } from '@shared/forward'
-import { LINK_PULL_WAIT_MS, OUTSIDE_LINKS, checkLinked, linkedWorkspaceName, reach, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach } from '../work/scope'
+import { LINK_PULL_WAIT_MS, OUTSIDE_LINKS, checkLinked, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach } from '../work/scope'
 import { notItsProjectWords, notLinkedWords, unaskedWords } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
@@ -704,7 +705,7 @@ export class CrossHostThreads {
         const a = ThreadEventsArgsSchema.parse(args)
         const meta = this.own(caller, a.sessionId)
         // app_read_thread's far route asks the one rule too (A R6-S1): no link now, no words; linked, under the line.
-        const reach = this.reachOf(caller, meta)
+        const reach = await this.reachOf(caller, meta)
         if (reach === 'state') throw new Error(`refused: thread "${a.sessionId}" ${OUTSIDE_LINKS}; its status is ${meta.status}. Nothing of its words reaches your workspace now.`)
         const rows = this.deps.registry.eventsRange(a.sessionId, a.afterSeq ?? 0, a.limit ?? 200)
         const dirs = (this.deps.attachmentDirs ?? ((m: SessionMeta) => attachmentDirsOf(m)))(meta)
@@ -776,7 +777,8 @@ export class CrossHostThreads {
           if (kept.refused) throw new Error(kept.refused)
           return { ...this.startingState(a.sessionId, kept), currentTurn: { toolCalls: [], lastText: '' }, pending: null, tasks: null }
         }
-        return this.check(this.own(caller, a.sessionId), caller)
+        const meta = this.own(caller, a.sessionId)
+        return this.check(meta, await this.reachOf(caller, meta))
       }
       case 'thread.wait': {
         const a = ThreadWaitArgsSchema.parse(args)
@@ -1743,17 +1745,18 @@ export class CrossHostThreads {
 
   /** What a far reader's model may have of a thread here, asked at every read and as an open wait's answer leaves:
    *  the one rule (work/scope.ts `reach`), the reader being the peer the call came from and its fence as stamped there. */
-  private reachOf(caller: CrossHostCaller, meta: SessionMeta): Reach {
+  private reachOf(caller: CrossHostCaller, meta: SessionMeta): Promise<Reach> {
     const facts = { ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }
-    return reach(facts, { host: caller.environmentId, ...(caller.fenced !== undefined ? { fenced: caller.fenced } : {}) }, meta)
+    // A grant for a job on another host is confirmed with that host first (A R9-S2).
+    return reachConfirmed(facts, { host: caller.environmentId, ...(caller.fenced !== undefined ? { fenced: caller.fenced } : {}), ...(caller.workspace ? { workspace: caller.workspace } : {}) }, meta, this.linkPull())
   }
 
+
   /** A check's answer to `reader`: its words by `reach`; settled, a prototype's looks after them, as its push carries. */
-  private check(meta: SessionMeta, reader: CrossHostCaller): ThreadCheckResult {
+  private check(meta: SessionMeta, reach: Reach): ThreadCheckResult {
     const rows = this.deps.registry.eventsAfter(meta.id, 0)
     const settleSeq = unsettled(meta.status) ? undefined : settleSeqOf(rows)
     const turn = latestTurnRows(rows)
-    const reach = this.reachOf(reader, meta)
     const pending = pendingShape(turn)
     const known = { ...this.stateOf(meta), tasks: todoProgress(rows), ...(settleSeq !== undefined ? { settleSeq } : {}) }
     if (reach === 'state') return { ...known, currentTurn: { toolCalls: [], lastText: '' }, pending: pending && { kind: pending.kind, requestId: pending.requestId } }
@@ -1772,20 +1775,22 @@ export class CrossHostThreads {
    * itself). To a reader: its words by `reach`, asked as the answer leaves, so an unlink during an open wait holds;
    * settled, a prototype's looks after them, as its push carries (A R5-S4).
    */
-  private report(meta: SessionMeta, settled: boolean, reader?: CrossHostCaller): ThreadWaitResult {
+  private report(meta: SessionMeta, settled: boolean, reached?: Reach): ThreadWaitResult {
     const rows = this.deps.registry.eventsAfter(meta.id, 0)
     const turn = latestTurnRows(rows)
     // The settle's fixed id: the push of this same settle, 300 ms on (SETTLE_DEBOUNCE_MS), says the same one.
     const settleSeq = settled ? settleSeqOf(rows) : undefined
-    const reach = reader === undefined ? 'words' : this.reachOf(reader, meta)
+    const reach = reached ?? 'words'
     const pending = meta.status === 'waiting' ? pendingShape(turn) : null
-    const looks = reader !== undefined && settled ? (this.deps.settleLines?.(meta) ?? '') : ''
+    const looks = reached !== undefined && settled ? (this.deps.settleLines?.(meta) ?? '') : ''
     const reply = `${turnText(turn).slice(-CROSS_HOST_REPLY_MAX)}${looks}`.slice(-CROSS_HOST_REPLY_MAX)
     return {
       sessionId: meta.id,
       status: meta.status,
       settled,
       reply: reach === 'state' ? '' : reach === 'words' ? reply : withMaterial(materialLineOf(reach.job), reply),
+      // Its state alone, said so: the reader holds no read of its settle (A R9-O3).
+      ...(reach === 'state' ? { stateOnly: true as const } : {}),
       pending: reach === 'state' ? pending && { kind: pending.kind, requestId: pending.requestId } : pending,
       title: meta.title,
       at: Date.now(),
@@ -1810,11 +1815,11 @@ export class CrossHostThreads {
   private async wait(sessionId: string, budgetMs: number, reader: CrossHostCaller): Promise<ThreadWaitResult> {
     const now = this.deps.registry.get(sessionId)
     if (!now) throw new Error(`unknown session: ${sessionId}`)
-    if (!unsettled(now.status)) return this.report(now, true, reader)
-    if (budgetMs <= 0) return this.report(now, false, reader)
+    if (!unsettled(now.status)) return this.report(now, true, await this.reachOf(reader, now))
+    if (budgetMs <= 0) return this.report(now, false, await this.reachOf(reader, now))
     const settledMeta = await waitForSettled(this.deps.registry as SessionRegistry, sessionId, budgetMs)
     const after = this.deps.registry.get(sessionId) ?? now
-    return this.report(after, settledMeta !== null && !unsettled(after.status), reader)
+    return this.report(after, settledMeta !== null && !unsettled(after.status), await this.reachOf(reader, after))
   }
 
   // ── a settle reported back to the box ──────────────────────────────
@@ -1855,6 +1860,19 @@ export class CrossHostThreads {
 
   // ── what a batch thread here said, told to its master's host ───────
 
+  /** Whether a host, reached now, says it does not apply a source's fence to what it is told (an older Docket: no
+   *  CROSS_HOST_REACH). A host out of reach says nothing either way: what is for it waits, and is judged when it goes
+   *  (A R8-S2). With no transport to ask (a test's service), it is taken to apply it. */
+  private refusesReach(host: string): boolean {
+    return !!this.deps.links && this.deps.links.via(host) !== null && !this.deps.links.offers(host, CROSS_HOST_REACH)
+  }
+
+  /** Whether a held line's source runs inside the Work fence now; one no longer here is taken to. */
+  private fencedLine(line: CrossHostStatus): boolean {
+    const meta = this.deps.registry.get(line.sessionId)
+    return !meta || fencedSession(meta)
+  }
+
   /** A row of a batch thread another host owns: its status or a decision goes to its master's timeline there. */
   private onRow(row: EventRow): void {
     const fact = threadFact(row)
@@ -1863,6 +1881,8 @@ export class CrossHostThreads {
     if (!meta || meta.parentId) return
     const owner = this.batchOwnerOf(meta)
     if (!owner || !meta.masterId) return
+    // Held on disk whatever its fence, as every line is (R1-S4): whether a fenced line may go is judged as it is sent,
+    // by the owner reached then (A R8-S2, `flushSaid`).
     const held = this.unsaid.get(owner) ?? []
     held.push({ from: this.deps.environmentId, sessionId: meta.id, masterId: meta.masterId, title: meta.title.slice(0, 300), kind: fact.kind as CrossHostStatus['kind'], text: fact.text.slice(0, 600), at: row.ts, seq: row.seq })
     // A link down all night keeps the newest lines: the oldest give way. The one list is kept, since a send in flight reads its head.
@@ -1906,6 +1926,14 @@ export class CrossHostThreads {
           const held = this.unsaid.get(owner) ?? []
           const line = held.find((l) => !joining.has(l.sessionId))
           if (!line) break
+          // An owner reached now that does not apply a source's fence (an older Docket) would put a fenced source's
+          // words into its master's news: the line is not sent (A R7-S5). Its state still reaches it by reads and settles.
+          if (this.fencedLine(line) && this.refusesReach(owner)) {
+            const at = held.indexOf(line)
+            if (at >= 0) held.splice(at, 1)
+            this.saveSaid()
+            continue
+          }
           const answer = await this.reportTo<{ later?: boolean } | null>(owner, 'crossHost.status', line)
           if (answer?.later && Date.now() - line.at < UNSAID_JOIN_WAIT_MS) {
             joining.add(line.sessionId)
@@ -1974,8 +2002,10 @@ export class CrossHostThreads {
     const report = this.report(meta, true)
     // What its threads said goes first, so the settle never wakes a master ahead of the lines it should read with it.
     if (this.unsaid.get(owner)?.length) await this.flushSaid(owner)
-    // A Work thread a code thread started across a link reports its status alone: its words never wake a thread of his (docs/agents/workspace-links.md).
-    const statusOnly = sessionScopeOf(meta) === 'work' && meta.linkFrom?.by === 'thread'
+    // What the push carries is chosen by its recipient's fence, on the owner (its record's `fenced`, `wordsReach`): a
+    // Work starter takes its child's reply, a code master its state (A R7-S8). Only an owner that does not say it applies
+    // a source's fence (an older Docket, no CROSS_HOST_REACH) is sent a fenced source's settle as its state alone (A R7-S5).
+    const statusOnly = fencedSession(meta) && this.refusesReach(owner)
     try {
       await this.reportTo(owner, 'crossHost.settled', {
         from: this.deps.environmentId,
@@ -2266,7 +2296,7 @@ export class CrossHostThreads {
 }
 
 /** The offer this Mac adds to its peer.register: it runs threads for the hosts it links to. */
-export const crossHostOffers = (): string[] => [CROSS_HOST_OFFER, START_ONCE]
+export const crossHostOffers = (): string[] => [CROSS_HOST_OFFER, START_ONCE, CROSS_HOST_REACH]
 
 /** A settle's fixed id on this host: the seq of the thread's newest own status row (a subagent's is its own business).
  *  Undefined with none. */

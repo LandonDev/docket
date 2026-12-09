@@ -816,6 +816,22 @@ describe('a batch on the host', () => {
     expect(r.whispers).toHaveLength(1)
   })
 
+  it("names a marked thread by its id alone in a code master's line; its timeline fact keeps the title (A R9-S4)", () => {
+    const r = rig()
+    batch(r)
+    // A job's thread started it: inside the Work fence, and its title is a word too.
+    r.metas.set('a', { ...r.metas.get('a')!, linkFrom: { host: 'h', workspaceId: 'w', by: 'thread' } })
+    estimate(r, 'a', [20, 10, 10])
+    r.etas.tick()
+    r.clock.now += MIN
+    estimate(r, 'a', [240, 10, 10])
+    r.etas.tick()
+    expect(r.facts.find((f) => f.entry.sessionId === 'a')?.entry.title).toBe('The status feed')
+    expect(r.whispers).toHaveLength(1)
+    expect(r.whispers[0].line).toMatch(/^<eta-moved>\nA fenced thread \(a\): now about .+: it gave a new estimate \(was .+\)\n/)
+    expect(r.whispers[0].line).not.toContain('The status feed')
+  })
+
   it('blames failed tests only for a red gate the merge service marked: a review hold with a new estimate is the estimate (R3-S4)', () => {
     for (const gate of [false, true]) {
       const r = rig()

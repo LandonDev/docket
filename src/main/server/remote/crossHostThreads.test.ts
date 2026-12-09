@@ -1,3 +1,4 @@
+import { CROSS_HOST_REACH } from '@shared/contract-crosshost'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { NO_MERGE_PREFIX, landsNothing } from '../landsNothing'
@@ -253,6 +254,20 @@ function service(
     log: () => {}
   })
   return { svc, registry, settings, requests, pushed }
+}
+/** The owner's transport, saying (or not, an older Docket) that it applies a source's fence (CROSS_HOST_REACH). */
+function saysReach(svc: CrossHostThreads, requests: { method: string; params: unknown }[], says: boolean | (() => boolean), up: () => boolean = () => true): void {
+  const said = (): boolean => (typeof says === 'function' ? says() : says)
+  ;(svc as unknown as { deps: { links: unknown } }).deps.links = {
+    // As HostLinks answers: a host out of reach is reached by no way and says nothing.
+    via: () => (up() ? 'link' : null),
+    offers: (_id: string, what: string) => up() && (said() || what !== CROSS_HOST_REACH),
+    call: async (_id: string, method: string, params: unknown) => {
+      if (!up()) throw new Error('the link is down')
+      requests.push({ method, params })
+      return { ok: true }
+    }
+  }
 }
 const caller: CrossHostCaller = { environmentId: BOX, sessionId: 'box-thread', title: 'Box thread', permission: 'auto' }
 const ctx = { from: BOX, callId: 'c1', deadlineAt: Date.now() + 120_000 }
@@ -673,6 +688,53 @@ describe('CrossHostThreads', () => {
     svc.close()
   })
 
+  it("a fenced thread's settle carries its reply to an owner that applies its fence, and its state alone to an older owner; its posts reach only the first (A R7-S5, R7-S8)", async () => {
+    vi.useFakeTimers()
+    for (const owner of ['new', 'old'] as const) {
+      const { svc, registry, requests } = service()
+      saysReach(svc, requests, owner === 'new')
+      const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'master-1' } }, ctx)) as { sessionId: string }
+      // A Work thread a Work thread started here, with the code link mark it carried (A R6-S2): inside the fence.
+      registry.sessions.set(sessionId, { ...registry.get(sessionId)!, scope: 'work', linkFrom: { host: BOX, workspaceId: 'w-site', by: 'thread' } } as SessionMeta)
+      registry.setStatus(sessionId, 'running')
+      registry.append(sessionId, { type: 'status-update', line: 'Acme agreed to 40k.' } as AgentEvent)
+      registry.append(sessionId, { type: 'assistant-text', text: 'The deck for Acme is saved.' } as AgentEvent)
+      registry.append(sessionId, { type: 'turn-complete' } as AgentEvent)
+      registry.setStatus(sessionId, 'idle')
+      await vi.advanceTimersByTimeAsync(31_000)
+      const settled = requests.filter((r) => r.method === 'crossHost.settled').map((r) => r.params as { reply: string })
+      const posts = requests.filter((r) => r.method === 'crossHost.status')
+      if (owner === 'new') {
+        expect(settled.at(-1)!.reply).toContain('The deck for Acme is saved.')
+        expect(posts).toHaveLength(1)
+      } else {
+        expect(settled.at(-1)!.reply).toBe('')
+        expect(posts).toHaveLength(0)
+      }
+      svc.close()
+    }
+  })
+
+  it("a fenced thread's post made while its owner's link is down waits on disk, and goes when the link comes back with an owner that applies the fence; one that does not gets none (A R8-S2)", async () => {
+    vi.useFakeTimers()
+    for (const back of ['reach', 'older'] as const) {
+      let up = false
+      const { svc, registry, requests } = service()
+      saysReach(svc, requests, () => back === 'reach', () => up)
+      const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'master-1' } }, ctx)) as { sessionId: string }
+      registry.sessions.set(sessionId, { ...registry.get(sessionId)!, scope: 'work', linkFrom: { host: BOX, workspaceId: 'w-site', by: 'thread' } } as SessionMeta)
+      // The box deploys: its link is down while the thread posts.
+      registry.append(sessionId, { type: 'status-update', line: 'Deck saved; waiting on slide 4.' } as AgentEvent)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(requests.filter((r) => r.method === 'crossHost.status')).toHaveLength(0)
+      up = true
+      await vi.advanceTimersByTimeAsync(31_000)
+      const posts = requests.filter((r) => r.method === 'crossHost.status').map((r) => (r.params as { text: string }).text)
+      expect(posts).toEqual(back === 'reach' ? ['Deck saved; waiting on slide 4.'] : [])
+      svc.close()
+    }
+  })
+
   it("a watching thread's give-up reaches its owner, after a link that was down comes back (R1-S8)", async () => {
     vi.useFakeTimers()
     let down = true
@@ -722,9 +784,10 @@ describe('CrossHostThreads', () => {
     expect(requests.filter((r) => r.method === 'crossHost.settled' && (r.params as { gaveUp?: unknown }).gaveUp)).toHaveLength(1)
     svc.close()
   })
-  it('a linked Work thread\'s give-up keeps to the status rule: no failure words cross the link (R4-S5)', async () => {
+  it('a linked Work thread\'s give-up keeps to the status rule toward an owner that does not apply its fence: no failure words cross the link (R4-S5, A R7-S5)', async () => {
     vi.useFakeTimers()
     const { svc, registry, requests } = service()
+    saysReach(svc, requests, false)
     const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
     const linked = { ...registry.sessions.get(sessionId)!, scope: 'work', linkFrom: { host: BOX, workspaceId: 'job', by: 'thread' as const }, failure: { kind: 'rate_limited', account: 'work@purdue.edu', summary: 'work@purdue.edu hit its 5-hour limit', cause: 'c.', resume: { made: 3, state: 'spent', why: 'cap', sent: 3 } } }
     registry.sessions.set(sessionId, linked as never)
@@ -1373,10 +1436,12 @@ describe('CrossHostThreads: a far read of a Work thread a code thread started ac
     registry.sessions.set(sessionId, { ...registry.sessions.get(sessionId)!, scope: 'work', projectId: null, workspaceId: 'job', linkFrom: { host: BOX, workspaceId: 'w-site', by: 'thread' } } as SessionMeta)
     return { svc, registry, rows, sessionId }
   }
+  /** The reader: the box's code thread in the linked workspace, which its host names on every call (A R7-S2). */
+  const reader = { ...caller, workspace: { id: 'w-site' } }
   const check = (svc: CrossHostThreads, sessionId: string) =>
-    svc.handle('thread.check', { caller, args: { sessionId } }, ctx) as Promise<{ status: string; title: string; currentTurn: { toolCalls: string[]; lastText: string }; pending: { questions?: unknown } | null }>
+    svc.handle('thread.check', { caller: reader, args: { sessionId } }, ctx) as Promise<{ status: string; title: string; currentTurn: { toolCalls: string[]; lastText: string }; pending: { questions?: unknown } | null }>
   const wait = (svc: CrossHostThreads, sessionId: string, deadlineMs = 0) =>
-    svc.handle('thread.wait', { caller, args: { sessionId, deadlineMs } }, ctx) as Promise<{ status: string; settled: boolean; reply: string; pending: { questions?: unknown } | null }>
+    svc.handle('thread.wait', { caller: reader, args: { sessionId, deadlineMs } }, ctx) as Promise<{ status: string; settled: boolean; reply: string; pending: { questions?: unknown } | null }>
 
   it('linked: a check and a wait carry its words under the material line; unlinked, the same reads carry its state alone', async () => {
     const { svc, registry, rows, sessionId } = await linkedWork()
@@ -1425,7 +1490,7 @@ describe('CrossHostThreads: a far read of a Work thread a code thread started ac
     expect(JSON.stringify(r)).not.toContain('roster')
   })
 
-  const events = (svc: CrossHostThreads, sessionId: string, who = caller) =>
+  const events = (svc: CrossHostThreads, sessionId: string, who: typeof caller = reader) =>
     svc.handle('thread.events', { caller: who, args: { sessionId } }, ctx) as Promise<{ material?: string; rows: { event: Record<string, unknown> }[] }>
 
   it("app_read_thread's far route asks the same rule: linked, its rows under the material line; unlinked, refused (A R6-S1)", async () => {
@@ -1450,15 +1515,19 @@ describe('CrossHostThreads: a far read of a Work thread a code thread started ac
     expect((await events(linked.svc, linked.sessionId, { ...caller, fenced: true })).material).toBeUndefined()
   })
 
-  it("a Work thread a Work thread started here, with no link mark, reads as its state alone to a reader outside the fence (A R6-S2)", async () => {
+  it("the grant is the reader's own workspace, never the start's: one peer, two workspaces, one link (A R7-S2)", async () => {
     const { svc, registry, sessionId } = await linkedWork()
-    // W2: a Work thread of the job, started by the box's Work thread W1 with no mark carried (an older box).
-    registry.sessions.set(sessionId, { ...registry.sessions.get(sessionId)!, linkFrom: undefined } as SessionMeta)
     registry.append(sessionId, { type: 'assistant-text', text: 'The roster has 41 players.' } as AgentEvent)
     registry.setStatus(sessionId, 'idle')
-    expect((await check(svc, sessionId)).currentTurn.lastText).toBe('')
-    expect((await wait(svc, sessionId)).reply).toBe('')
-    await expect(events(svc, sessionId)).rejects.toThrow(/^refused: /)
+    // The same box, a thread in its other repo (no link to the job), and one from an older box that names none.
+    const other = { ...caller, sessionId: 'box-other', workspace: { id: 'w-other' } }
+    for (const who of [other, caller]) {
+      expect(((await svc.handle('thread.check', { caller: who, args: { sessionId } }, ctx)) as { currentTurn: { lastText: string } }).currentTurn.lastText).toBe('')
+      expect(((await svc.handle('thread.wait', { caller: who, args: { sessionId, deadlineMs: 0 } }, ctx)) as { reply: string }).reply).toBe('')
+      await expect(events(svc, sessionId, who)).rejects.toThrow(/^refused: /)
+    }
+    // The linked repo's thread reads it under the line.
+    expect((await events(svc, sessionId)).material).toBe(MATERIAL)
   })
 
   it("a Work start that carries its starter's mark is marked here, and read by the link it names (A R6-S2)", async () => {

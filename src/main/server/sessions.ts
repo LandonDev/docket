@@ -13,7 +13,7 @@ import { addonTitle } from '@shared/addonNames'
 import { contextThrashRow, isThrashing, recentCompactions } from '@shared/contextThrash'
 import { isStopEcho, steersToAnswer, type HeldSteer } from './stopSteer'
 import { COMPACT_COMMAND, isCompactCommand, isQueuedCommand } from '@shared/compactCommand'
-import { forwardForHarness } from '@shared/forward'
+import { forwardForHarness, materialLineOf } from '@shared/forward'
 import {
   isCommitCall,
   isNoteDecisionCall,
@@ -215,7 +215,7 @@ import { agyRowOf } from './antigravityUsage'
 import {
   appendJournal,
   INLINE_DIGEST_MAX_CHARS,
-  threadDigestTail,
+  inlineSeedDigest,
   removeMirror,
   scheduleMirror,
   seedJournal,
@@ -226,9 +226,9 @@ import type { ForeignThreadRead } from './crossHostAgents'
 import { removePages } from './htmlRender'
 import { composePreambled, decidePreamble, normalizePreamble } from './projectPreamble'
 import { MasterRules } from './masterRules'
-import { fencedSession, sessionScopeOf, workspaceKindOf, type ContextChip } from '@shared/work'
+import { fencedSession, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
-import { batchMayHold, checkLinked, hostOf, linkedWorkspaceName, marked, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type ScopeFacts } from './work/scope'
+import { batchMayHold, checkLinked, hostOf, linkedWorkspaceName, marked, reachConfirmed, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -431,6 +431,10 @@ interface AgentReport {
   /** A thread's or subagent's settle (orchestration.ts notifyParentOfSettle, another host's `settled`): the newest one
    *  an agent has parked is the one read, and a settle the reader already holds is dropped (`dropSettleReports`). */
   settle?: boolean
+  /** A settle's source runs inside the Work fence (true) or outside it (false), as its sender knew it. Absent from a
+   *  report parked before the fence was kept: a reader outside the fence takes it as its state alone unless its source,
+   *  still here, is plain code (`takeReports`, A R9-S6). */
+  fenced?: boolean
   /** Which settle this is, where one sender settles several things (a batch's deploy watches): one parked per key;
    *  absent, the sender's id. The sender's id stays what the transcript shows. */
   settleKey?: string
@@ -495,6 +499,9 @@ export type StartWithOpts = RunSettings & {
 }
 
 // ── thread references (send)─────────────────────────────────────────
+
+/** What a thread-picked seed the reach rule gives its recipient as state reads as: no title, no words. */
+export const SEED_LEFT_OUT = 'a seed thread (left out: it is outside this thread\'s reach)'
 
 /** Every form of a reference's token becomes the mention; with none in the text, the mention is appended. */
 export function replaceTokens(text: string, tokens: string[], mention: string): string {
@@ -2673,8 +2680,17 @@ export class SessionRegistry {
   /** Where a session's report and angle files live: the workspace root (the
    *  repo's main checkout), so they outlive a worktree project's teardown and
    *  every project of the repo can cite them. A loose session uses its
-   *  workspace's path, else its cwd. */
-  reportsRootFor(meta: Pick<SessionMeta, 'projectId' | 'workspaceId' | 'cwd'>): string {
+   *  workspace's path, else its cwd. A marked code thread (inside the Work
+   *  fence) writes its own in its own checkout, never the repo's shared
+   *  reports folder, which every code thread's project context lists (A R9-S5);
+   *  a Work thread's root is its job's folder, already inside the fence. */
+  reportsRootFor(meta: Pick<SessionMeta, 'projectId' | 'workspaceId' | 'cwd' | 'scope' | 'linkFrom'>): string {
+    if (fencedSession(meta) && meta.scope !== 'work') return meta.cwd
+    return this.sharedReportsRootFor(meta)
+  }
+
+  /** The repo's shared reports root, the one a project context lists. */
+  sharedReportsRootFor(meta: Pick<SessionMeta, 'projectId' | 'workspaceId' | 'cwd'>): string {
     const project = meta.projectId ? this.store.getProject(meta.projectId) : null
     const workspaceId = project?.workspaceId ?? meta.workspaceId
     const ws = workspaceId ? this.store.listWorkspaces().find((w) => w.id === workspaceId) : null
@@ -4365,6 +4381,12 @@ export class SessionRegistry {
     )
   }
 
+  /** What a reader's model may have of a thread here, a grant read from a copy confirmed with the job's own host
+   *  (work/scope.ts `reachConfirmed`, A R9-S2): the one reach rule every local read asks. */
+  reachOf(reader: SessionMeta, thread: SessionMeta): Promise<Reach> {
+    return reachConfirmed(this.scopeFacts(), { session: reader }, thread, this.linkPull)
+  }
+
   /** The rows Work's scope rule reads (work/scope.ts). */
   private scopeFacts(): ScopeFacts {
     return {
@@ -4589,7 +4611,9 @@ export class SessionRegistry {
     const reportsRoot = this.reportsRootFor({
       projectId: params.projectId,
       workspaceId: workspace?.id ?? null,
-      cwd
+      cwd,
+      ...(stamp ? { scope: 'work' as const } : {}),
+      ...(linkFrom ? { linkFrom } : {})
     })
     // Fields the caller left open come from the thread defaults
     // (workspace override → global → built-in). A window's draft leaves them
@@ -5304,7 +5328,11 @@ export class SessionRegistry {
             project,
             ws?.name ?? null,
             this.store.sessionsOfProject(meta.projectId),
-            this.reportsRootFor(meta)
+            this.sharedReportsRootFor(meta),
+            (id) => {
+              const s = this.store.getSession(id)
+              return !!s && fencedSession(s)
+            }
           )
           out = `${ctx}\n\n${out}`
         }
@@ -5384,17 +5412,27 @@ export class SessionRegistry {
         }
         const refMeta = this.store.getSession(ref.sessionId!)
         if (!refMeta) continue
+        // A seed a thread picked (app_start_thread's seedThreadIds) is what the reach rule gives THIS thread, its
+        // recipient (work/scope.ts `reach`): its state alone writes nothing and names nothing; a Work thread's words
+        // come under the material line. His own attachments keep the owner's rule.
+        // A grant for a job on another host is confirmed with that host first (A R9-S2).
+        const seen = opts?.by?.kind === 'thread' ? await reachConfirmed(this.scopeFacts(), { session: meta }, refMeta, this.linkPull) : 'words'
+        if (this.closed) return 'failed'
+        if (seen === 'state') {
+          out = replaceTokens(out, tokens, SEED_LEFT_OUT)
+          continue
+        }
+        const line = typeof seen === 'object' ? materialLineOf(seen.job) : undefined
         const refProject = refMeta.projectId ? this.store.getProject(refMeta.projectId) : null
-        if (here) {
+        // Words from inside the Work fence are never a file in the checkout (A R9-S3, R10-S3), whoever reads them: the
+        // capped digest goes inline, under the line where reach gives one, where no later reader can open it.
+        if (here && !fencedSession(refMeta)) {
           const rel = await writeThreadDigest(this, refMeta, here.cwd)
           out = replaceTokens(out, tokens, `@${rel} (thread "${refMeta.title}"${refProject ? ` from project "${refProject.name}"` : ''})`)
         } else {
-          // The rows the cap keeps, read from the log's end; never the whole log.
-          let digest = threadDigestTail(this, refMeta, INLINE_DIGEST_MAX_CHARS)
-          if (digest.length > INLINE_DIGEST_MAX_CHARS) {
-            digest = `_[earlier turns trimmed]_\n\n…${digest.slice(-INLINE_DIGEST_MAX_CHARS)}`
-          }
-          out = inlineReference(out, tokens, refMeta.title, digest)
+          // Read from the log's end, never the whole log; the head (notes, outcome) kept whole (A R11-S6).
+          const digest = inlineSeedDigest(this, refMeta)
+          out = inlineReference(out, tokens, refMeta.title, line ? `${line}\n\n${digest}` : digest)
         }
       }
       this.spans.mark(sessionId, 'prepared')
@@ -11070,7 +11108,7 @@ export class SessionRegistry {
   private takeReports(sessionId: string): { items: AgentReport[]; text: string } {
     const list = this.pendingReports.get(sessionId)
     if (!list?.length) return { items: [], text: '' }
-    const items = list.splice(0)
+    const items = this.withinReach(sessionId, list.splice(0))
     this.pendingReports.delete(sessionId)
     // Claimed for a send that has not gone out yet: they stay on disk until it has (sentReports), so a restart in
     // between, however long the message waits for its harness, loses none.
@@ -11085,6 +11123,23 @@ export class SessionRegistry {
       })
     }
     return { items, text: items.map((item) => item.text).join('\n\n') }
+  }
+
+  /**
+   * What a reader may take of its parked settles as it takes them (A R9-S6): a reader outside the Work fence takes a
+   * settle from inside it, or one parked before the fence was kept whose source is not plain code here (a far thread, a
+   * thread gone, a fenced one), as its state alone. The settle's id, its hold and whether it owes a wake stay as they
+   * were; only its words go. Reports that are no thread's settle (a landing, a notice) are as they were.
+   */
+  private withinReach(sessionId: string, items: AgentReport[]): AgentReport[] {
+    const reader = this.store.getSession(sessionId)
+    if (!reader || fencedSession(reader)) return items
+    return items.map((item) => {
+      if (!item.settle || item.fenced === false) return item
+      const source = item.fenced === undefined ? this.store.getSession(item.agentId) : null
+      if (item.fenced === undefined && !(source ? fencedSession(source) : /^env_[^:]+:/.test(item.agentId))) return item
+      return { ...item, text: statusOnlyReport({ id: item.agentId, status: item.status }) }
+    })
   }
 
   /** Reports the harness refused (gone, mid-restart) go back to the front of the list for the next settle. */

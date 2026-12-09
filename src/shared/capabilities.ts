@@ -52,8 +52,10 @@ export const CONTRACT_VERSION = 1
  *  published with its presence (MacPresence.features, relay.ts `attachRelayed`). `threads.startOnce`: it takes a
  *  batch's start idempotently under its caller's id, so a start whose answer was lost may be sent again
  *  (contract-crosshost.ts `START_ONCE`). Round 14's `cleanup.guarded` is withdrawn with the archive checkbox it
- *  gated (I R15): a batch archive never deletes anything on any host, so there is nothing to advertise. */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce'] as const
+ *  gated (I R15): a batch archive never deletes anything on any host, so there is nothing to advertise.
+ *  `threads.reach`: it asks the one reach rule at every far read and applies a source's fence to what it is told
+ *  automatically (contract-crosshost.ts `CROSS_HOST_REACH`). */
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach'] as const
 export type HostFeature = (typeof HOST_FEATURES)[number]
 
 /** Every contract method and the capability it needs. A new method without

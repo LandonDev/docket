@@ -57,7 +57,7 @@ import type { HostCatalog, PeerCatalogs } from './peerCatalogs'
 import { encodeAgentId } from '@shared/contract-crosshost'
 import { foldTodo, newTodoFold, tallyOf } from './todos'
 import { computerActivity } from '@shared/computer/words'
-import { fencedSession, sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
+import { FENCED_TITLE, fencedSession, sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
 import { materialLineOf } from '@shared/forward'
 import { acrossLink, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, withinFence, type Reach } from './work/scope'
 import { defaultBranchOf } from './mergeBranch'
@@ -636,6 +636,7 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
         title: child.title,
         status: child.status,
         settle: true,
+        fenced: fencedSession(child),
         text: statusOnlyReport(child)
       }, opts)
       continue
@@ -647,6 +648,7 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
       title: child.title,
       status: child.status,
       settle: true,
+      fenced: fencedSession(child),
       text: `<subagent-report>\nAutomatic notification: ${what} settled with status ${child.status}.\n${material}${body}${batchTimes(child, targetId)}\nUse check_agent for detail, send_to_agent to follow up. Continue your work accordingly — do not reply to this notification itself.\n</subagent-report>`
     }, opts)
   }
@@ -760,7 +762,7 @@ export function refusedAgent(parent: SessionMeta, agentId: string, verb: Supervi
   if (meta.parentId) {
     const root = registry?.get(registry.rootSessionOf(meta.id))
     if (master && root && root.masterId === parent.id && !root.parentId)
-      return `refused: ${agentId} is a subagent of your batch thread "${root.title}" (${root.id}); act on that thread instead (interrupt_agent stops it with its subagents, send_to_agent redirects it).`
+      return `refused: ${agentId} is a subagent of your batch thread "${fencedSession(root) && !fencedSession(parent) ? FENCED_TITLE : root.title}" (${root.id}); act on that thread instead (interrupt_agent stops it with its subagents, send_to_agent redirects it).`
     return `refused: ${agentId} is a subagent of another thread, not yours. ${tail}`
   }
   if (meta.masterId && meta.masterId !== parent.id) return `refused: ${agentId} belongs to another master's batch. ${tail}`
@@ -770,7 +772,13 @@ export function refusedAgent(parent: SessionMeta, agentId: string, verb: Supervi
 const idleSeconds = (id: string): number =>
   Math.max(0, Math.round((Date.now() - (registry?.lastActivityAt(id) ?? Date.now())) / 1000))
 /** What `parent`'s model may have of `child` here (work/scope.ts `reach`, the one rule every read asks). */
-const readerReach = (parent: SessionMeta, child: SessionMeta): Reach => reach(scopeFactsOf(registry!), { session: registry!.get(parent.id) ?? parent }, child)
+const readerReach = (parent: SessionMeta, child: SessionMeta): Promise<Reach> => {
+  const reader = registry!.get(parent.id) ?? parent
+  // A grant for a job on another host is confirmed with that host (A R9-S2, SessionRegistry.reachOf).
+  return typeof registry!.reachOf === 'function' ? registry!.reachOf(reader, child) : Promise.resolve(reach(scopeFactsOf(registry!), { session: reader }, child))
+}
+/** A thread's title as a read gives it: its state alone names it by its id alone, never its title (A R9-S4). */
+const titleByReach = (reached: Reach, title: string): string => (reached === 'state' ? FENCED_TITLE : title)
 /** A read's text by its reach: as it is, under the job's line, or nothing (its state alone). */
 const underReach = (reached: Reach, text: string): string => {
   if (reached === 'state') return ''
@@ -781,18 +789,21 @@ const underReach = (reached: Reach, text: string): string => {
 
 /** The settled-agent report wait_for_agent returns. A watching child says
  *  what keeps it alive; a stopped one that its harness died. */
-const settledReport = (parent: SessionMeta, id: string, meta: SessionMeta): Record<string, unknown> => {
+const settledReport = async (parent: SessionMeta, id: string, meta: SessionMeta): Promise<Record<string, unknown>> => {
   const turn = latestTurnRows(registry!.eventsAfter(id, 0))
   const pending = meta.status === 'waiting' ? pendingOf(turn) : null
   // The one reach rule, as the answer leaves (A R6-S3): a Work child's reply opens with its job's line.
-  const reached = readerReach(parent, meta)
+  const reached = await readerReach(parent, meta)
   return {
     agentId: id,
     status: meta.status,
     reply: underReach(reached, turnText(turn).slice(-8000)) || '(no reply yet)',
     ...(pending ? { pending: reached === 'state' ? { kind: pending.kind, requestId: pending.requestId } : pending } : {}),
+    // Its state alone names nothing of its work: no task's label (A R7-S3).
     ...(meta.status === 'watching'
-      ? { waitingOn: watchPhrase(registry!.get(id)?.background ?? meta.background), note: 'its turn ended; background work keeps it alive, its reply is complete' }
+      ? reached === 'state'
+        ? { note: 'its turn ended; background work keeps it alive' }
+        : { waitingOn: watchPhrase(registry!.get(id)?.background ?? meta.background), note: 'its turn ended; background work keeps it alive, its reply is complete' }
       : {}),
     ...(meta.status === 'stopped' ? { note: 'its harness died; Resume it or start another' } : {}),
     ...(registry!.resumesItself?.(id) ? { note: 'it stopped on a usage limit or a cut turn; the app resumes it by itself, so leave it and wait again' } : {})
@@ -1289,11 +1300,11 @@ async function checkAgent(parent: SessionMeta, agentId: string): Promise<string>
   // A settled agent's check shows its whole last turn: the parked report of that settle is spent.
   if (CHECK_SETTLED.has(meta.status)) collected(parent, agentId)
   // The one reach rule: a Work child's words read by a thread outside the fence open with its job's line (A R6-S3).
-  const reached = readerReach(parent, meta)
+  const reached = await readerReach(parent, meta)
   const pending = pendingOf(turn)
   return JSON.stringify({
     agentId,
-    title: meta.title,
+    title: titleByReach(reached, meta.title),
     status: statusOf(meta),
     idleForSeconds: idleSeconds(agentId),
     currentTurn: {
@@ -1375,17 +1386,21 @@ async function waitForAgent(
       )
       if (steered(both)) return steerReport(both[STEERED])
       if (wasAborted(both)) return abortedReport()
-      const [metas, remotes] = both
+      const [metas, held] = both
+      // A far reply the group held while it waited on another thread is asked again now, by the reach rule as it stands
+      // on its host (A R7-S4): access that ended meanwhile, or no answer, gives the held state alone.
+      const remotes = await Promise.all(held.map((r, i) => (typeof r !== 'string' && r.settled ? crossHost!.settledNow(parent, remoteIds[i], r) : r)))
       ids.forEach((id, i) => metas[i] && collected(parent, id))
       // Only a far answer that is its settle: a timeout or a lost link carries no reply, and its parked report stays.
       remotes.forEach((r, i) => typeof r !== 'string' && r.settled && collectedFar(parent, remoteIds[i], r.at, r.settleSeq))
-      return JSON.stringify([
-        ...ids.map((id, i) => {
+      const locals = await Promise.all(
+        ids.map((id, i) => {
           const meta = metas[i]
-          return meta
-            ? settledReport(parent, id, meta)
-            : { agentId: id, status: 'timeout', note: 'still running' }
-        }),
+          return meta ? settledReport(parent, id, meta) : Promise.resolve({ agentId: id, status: 'timeout', note: 'still running' })
+        })
+      )
+      return JSON.stringify([
+        ...locals,
         ...remotes.map((r, i) => (typeof r === 'string' ? { agentId: remoteIds[i], status: 'refused', note: r } : r))
       ])
     }
@@ -1421,7 +1436,7 @@ async function waitForAgent(
       })
     }
     collected(parent, settled.id)
-    return JSON.stringify(settledReport(parent, settled.id, settled.meta))
+    return JSON.stringify(await settledReport(parent, settled.id, settled.meta))
   } finally {
     steer.cancel()
     if (onAbort) signal?.removeEventListener('abort', onAbort)
@@ -1506,12 +1521,16 @@ function etaOf(s: SessionMeta): { expectedDone?: string } {
 
 export async function orchListAgents(parent: SessionMeta): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
-  const local = registry
-    .childrenOf(parent.id)
+  // A row's title by the reach rule: a thread the caller has the state of alone is named by its id (A R9-S4).
+  const titles = new Map<string, string>()
+  const children = registry.childrenOf(parent.id)
+  const held = batchOf(parent)
+  await Promise.all([...children, ...held].map(async (s) => titles.set(s.id, titleByReach(await readerReach(parent, s), s.title))))
+  const local = children
     .map((s) => ({
       agentId: s.id,
       kind: 'subagent' as const,
-      title: s.title,
+      title: titles.get(s.id) ?? s.title,
       provider: s.provider,
       model: s.model,
       agentType: s.agentType,
@@ -1523,10 +1542,10 @@ export async function orchListAgents(parent: SessionMeta): Promise<string> {
     }))
   // A master's batch: root threads on this host carrying its id.
   const host = registry.hostName()
-  const batch = batchOf(parent).map((s) => ({
+  const batch = held.map((s) => ({
     agentId: s.id,
     kind: 'thread' as const,
-    title: s.title,
+    title: titles.get(s.id) ?? s.title,
     threadType: s.threadType,
     provider: s.provider,
     model: s.model,
@@ -2044,8 +2063,10 @@ export function extraWriteRoots(cwd: string, reportsRoot: string | null): string
 /** The write roots a driver grants this session (claude's
  *  additionalDirectories, codex's writable_roots): none outside a research tree. */
 export function researchWriteRoots(session: SessionMeta): string[] {
-  if (!registry?.researchRootOf(session.id)) return []
-  return extraWriteRoots(session.cwd, registry.reportsRootFor(session))
+  const root = registry?.researchRootOf(session.id)
+  if (!root) return []
+  // The root's reports folder, where its report and every angle file live (a marked root's is its own checkout).
+  return extraWriteRoots(session.cwd, registry!.reportsRootFor(root))
 }
 
 /** The rules governing a session: workspace override → global → defaults,

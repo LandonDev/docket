@@ -231,7 +231,9 @@ supervising tool (orchestration.ts `supervisedBy`); what a read gives is the one
   host whatever reply its host sent (crossHostAgents.ts `settled`, by the record's `fenced`), and a master's news
   (batchTimeline.ts `news`, by the fence kept with each fact, `TimelineEntry.work`, so a source deleted later never reads
   as unfenced; a far thread's by its record now, crossHostAgents.ts `fenceOf`). A source whose fence is not known (a fact
-  from before it was kept, a thread gone, a far child an older host registered with its scope alone) is state alone.
+  from before it was kept, a far child an older host registered with its scope alone) is state alone. A fact kept as
+  its source's fence says so (`TimelineEntry.fenceKnown`); a `false` kept from scope alone, before the fence was, is
+  trusted only while its source is here to confirm it, and is not known once the source is deleted (A R7-S6).
   The fence is carried, never guessed: a far child's registration (`crossHost.child` `fenced`, as a Work planner's build
   or a marked build joins beside it) and every full read (`CrossHostThreadState.fenced`) say it, a start or a spawn
   records it, and a scope alone confirms only Work. A fact a record that knew no fence once wrote never outweighs the
@@ -247,18 +249,71 @@ supervising tool (orchestration.ts `supervisedBy`); what a read gives is the one
   (app_read_thread's far route; the line comes back as `ThreadEventsResult.material` and opens the digest),
   `thread.check` and `thread.wait` (remote/crossHostThreads.ts `reachOf`, asked again as an open wait's answer leaves).
   Automatic input asks `wordsReach` (above).
-  - A reader here: none outside its fence (`withinFence`; app_read_thread refuses, a check or wait gives state); a Work
-    thread's words read by a thread outside the fence come under the line; anything else, its words.
-  - A reader on another host is described by its host (the peer the call came from) and its fence
-    (`CrossHostCaller.fenced`, as its host stamped it; absent from an older host: not fenced). A code thread's words
-    go as they are, and a Work thread's to a reader inside the fence. A reader outside it gets a Work thread's words only
-    through a link that stands now: the thread's mark (`linkFrom`) names the reader's host, and this host's own link
-    rows join that code workspace to the thread's job; then under the line. A Work thread with no mark, or no link now,
-    gives its state alone (status, title, a question's kind and id; no reply, turn text, tool lines or question words),
-    and app_read_thread's far route is refused with its status.
+  - The source's fence is its scope or its mark: a Work thread, or a code thread a job's thread started (marked), is
+    inside it. A plain code thread gives its words to any reader that may address it.
+  - A reader inside the fence: here, what `withinFence` lets it reach; from another host, the words.
+  - A reader outside it gets a fenced source's words only under the line naming the source's job (a Work thread's own
+    workspace; a marked thread's, the job its mark names), and only while that job's link grants the reader's OWN
+    workspace, by this host's link rows: here, the reader's workspace; from another host, the workspace its host names on
+    the call (`CrossHostCaller.workspace`), with the peer the call came from. Never the workspace of the start that made
+    the thread: two repos on one host are two grants. A marked thread whose job lives on another host has its grant
+    confirmed with that host first (`reachConfirmed`, one bounded `checkLinked` pull with `confirm`), so his unlink
+    there that this host's copy missed holds. No workspace named (an older host), no job, no link now, or a job host
+    that cannot confirm: its state alone. app_read_thread refuses it (here and over `thread.events`, with its status); a check or wait gives its
+    status and a question's kind and id, and nothing of its work (no reply, turn text, tool lines, question
+    words, or a watching task's label).
+  - THE NAME IS A WORD TOO (A R9-S4): the host titles an untitled thread from its brief, so state names a thread by
+    `FENCED_TITLE` ("A fenced thread", src/shared/work/ids.ts) and its id, never its title: `statusOnlyReport`, a
+    state-only news line (a landing, failure and limit too, batchTimeline.ts `newsLine`), an `<eta-moved>` line
+    (eta/host.ts), app_list_threads and list_agents rows and a check or wait the rule gives as state (a far one by
+    `titleFor`, crossHostAgents.ts). A read the rule grants keeps the title; his screens always do.
+  - A group wait (`wait_for_agent` mode all) holds a far result's settle, not its words: as the group returns, each far
+    settled result is asked again from its host (`settledNow`), and the same settle gives its words as the rule stands
+    then; access that ended, a newer settle, or no answer gives the held state, and its push stays the reader's.
+  - Mixed versions (CROSS_HOST_REACH, `threads.reach` in a host's offers and hello features): a reader takes a fenced
+    source's words only from a host that says it, or when the reader is itself inside the fence (else state, "is on a
+    host running an older Docket…"); a sender sends a fenced source's settle reply and its posts only to an owner that
+    says it (an older owner gets the settle as its state and no posts). A post waits on disk as every post does while
+    its owner is out of reach, and is judged as it is sent, by the owner reached then (`refusesReach`, `flushSaid`): a
+    link that is down is no "older Docket". A plain code source's words cross either way.
+  - THE MIRROR IS A READ: a thread inside the Work fence is never mirrored into a code project's
+    `.temp-code/threads/` (mirror.ts `mirroredHere`), so it is in no INDEX.md, no `<project-context>` sibling list of a
+    thread outside the fence, and no `transcript` path app_list_threads gives such a reader; a seed digest of it points
+    at no transcript. A copy an older version wrote is the mirror's own to take away: before any thread is resumed or
+    started at boot (`clearFencedMirrors`, awaited in index.ts before its hello; archived threads too, as in every cleanup
+    pass; one raw list, each project asked once, each folder read once against its set of fenced ids), and at the
+    thread's next pass. HIS FILES ARE NEVER AT RISK (A R11):
+    - A mirror goes only as `ownMirror` proves it the app's: a regular file with the app's whole header (title, type,
+      provider, status, updated, sessionId) for that thread, under the exact name `mirrorName` gives the title it
+      stores (a kebab ends on a dash only when cut at 40). A seed copy in `refs/` needs the same whole header. Anything
+      less stays.
+    - INDEX.md is written only where there is none or the app's own stands (a regular file opening with its heading);
+      the boot pass rebuilds it where a row's path names a fenced thread, never for a mention elsewhere in a row.
+    - A write goes through a fresh temp name made exclusively; no file there is written through.
+    - Every read skips links and anything not a regular file (no follow, no wait on a pipe).
+    - Old seed copies are looked for in every registered code project's checkout, one with only marked threads too.
+
+    A Work thread of a Work project keeps its mirror in the job's own folder.
+  - A REPORT IS A READ TOO: a marked research thread writes its report and angle files under its own checkout's
+    `.temp-code/reports/` (sessions.ts `reportsRootFor`), never the repo's shared one; a reader outside the fence finds
+    no fenced thread's report in its `<project-context>` list (by the file's name, the thread's id; one an older
+    version left in the shared folder stays there, unlisted) and no `planPath` in app_list_threads (A R9-S5).
   - The mark travels: a Work thread that carries one hands it to the Work thread it starts on another host
-    (`ThreadWork.start.mark`), as a Work child here keeps its parent's (stampScope).
+    (`ThreadWork.start.mark`), as a Work child here keeps its parent's (stampScope). What a push carries is chosen by
+    its recipient's fence on the owner (`wordsReach` with the record's `fenced`): the Work starter takes its child's
+    reply, a code master its state.
   - A settled check or wait carries a prototype's looks after its reply, as its push does.
+  - A seed a thread picks (app_start_thread's `seedThreadIds`, a row `by: 'thread'`) asks `reach` for its recipient,
+    the new thread as it is, at the first send's expansion (sessions.ts): state writes no digest and leaves one line
+    with no title ("a seed thread (left out: …)"). A source inside the fence is never a file in the checkout, whoever
+    reads it: its digest goes inline, cut as the file was (its head whole) and never past the 12,000-character cap (notes past it are cut from their end, A R12-S1), under the line where reach gives one (A R9-S3, R10-S3, R11-S6). A plain code seed
+    is the `.temp-code/refs` file as before. Copies an older version
+    wrote of a fenced thread there go at the boot pass by known provenance alone (the app's name `<id>.md`, a regular
+    file, that thread's own digest frontmatter). His own attachments keep the owner's rule.
+  - A parked settle keeps its source's fence (`AgentReport.fenced`); a reader outside the fence takes one from inside
+    it, or one parked before the fence was kept whose source is not plain code here, as its state alone, its settle id
+    and wake as they were (sessions.ts `withinReach`, A R9-S6). A far group wait's state-only answer says so
+    (`ThreadWaitResult.stateOnly`), and is returned held and uncollected.
 - A message across the link is a thread's row (`by: 'thread'`), so `ownerSaid` never counts it.
 
 ## Read reach

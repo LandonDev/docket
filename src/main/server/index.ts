@@ -226,7 +226,7 @@ import { probeCatalogOf, probeCatalogs } from './drivers/catalogProbe'
 import { codexTiersReady, probeCodexTiers, startCodexTiers } from './drivers/codexTiers'
 import { forgetClaudeTiers, startClaudeTiers } from './drivers/claudeTiers'
 import { forgetCodexVersion, installedCodexVersion } from './drivers/codexVersion'
-import { backfillMirrors, cappedThreadDigest, stopMirrors } from './mirror'
+import { backfillMirrors, cappedThreadDigest, clearFencedMirrors, stopMirrors } from './mirror'
 import { bootMark, bootNote } from './boot'
 import { setLimitMissLog } from './limitText'
 import { setCodexBootFailureLog } from './drivers/codex'
@@ -276,6 +276,7 @@ import {
   setPeerCatalogs,
   farWorkHomeOf,
   scopeFactsOf,
+  workspaceOfSession,
   batchMembershipOf,
   prototypeLooksLines
 } from './orchestration'
@@ -2278,6 +2279,10 @@ export async function startServer(
     said: (masterId, entry) => batchTimeline.said(masterId, entry),
     // A Work thread's subagent there carries its workspace (work/scope.ts, by way of orchestration.ts).
     workHomeOf: (session) => farWorkHomeOf(scopeFactsOf(registry), session),
+    workspaceOf: (session) => {
+      const w = workspaceOfSession(scopeFactsOf(registry), session)
+      return w ? { id: w.id, linkId: w.linkId ?? null } : null
+    },
     rulesOf: (masterId) => registry.masterRules.effectiveOf(masterId),
     rulesUnder: (parent) => registry.masterRules.rulesFor({ id: '', parentId: parent.id, masterId: null, isMaster: false })
   })
@@ -5472,6 +5477,10 @@ export async function startServer(
   const address = httpServer.address()
   const port = typeof address === 'object' && address ? address.port : 0
   ownPort = port
+  // Old mirrors of threads inside the Work fence leave the code checkouts before any thread is resumed or started (A R9-S1).
+  // Bounded: a stalled mount never holds his start; past 3 s the pass finishes in the background (A R12-O6).
+  const fencedCleared = clearFencedMirrors(registry).then((n) => n && bootMark('fenced-mirrors cleared', `${n} files`)).catch((err) => console.error('[mirror] fenced cleanup failed', err))
+  await Promise.race([fencedCleared, new Promise((resolve) => setTimeout(resolve, 3_000).unref())])
   stampBoot('hello-ready')
   bootMark('listening')
   // The boot waits for the fixed port's listener, not for the endpoints' publish behind it: that waits for linked

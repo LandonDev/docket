@@ -506,6 +506,9 @@ export const TimelineEntrySchema = z.object({
    *  where its fence is not known (an older fact, a far thread its host registered without it: `wordsReach`). A far
    *  thread's record, once its host says its fence, outweighs what a fact says (batchTimeline.ts `sourceWork`). */
   work: z.boolean().optional(),
+  /** `work` was kept as the source's fence (Work scope or marked), not its scope alone as facts from before the fence
+   *  were (A R7-S6): only such a fact's `false` is trusted once its source is gone. */
+  fenceKnown: z.literal(true).optional(),
   /** a `status` the master wrote as a summary at his press: it stands for its `count` updates up to `through` */
   summary: z.object({ through: z.number().int(), count: z.number().int() }).optional(),
   /** a `message` that was a board order: the id its client made at the press (`queue.add` `orderId`), by which a

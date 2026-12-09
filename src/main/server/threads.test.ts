@@ -384,3 +384,15 @@ it("every build thread's first message asks for its minutes at the end of each t
     setLikeLine(null)
   }
 })
+
+it("a code thread's project context names no sibling inside the Work fence, nor its transcript (A R8-S1)", async () => {
+  const { projectContext } = await import('./threads')
+  const project = { id: 'p1', workspaceId: 'ws1', name: 'app', mode: 'local' as const, branch: 'master', cwd: '/tmp/not-a-repo', archived: false, createdAt: 1 }
+  const plain = { ...session('implementation'), id: 'plain1', title: 'Parser', updatedAt: 2 }
+  const marked = { ...session('implementation'), id: 'mark1', title: 'Export for Acme', updatedAt: 3, linkFrom: { host: 'h', workspaceId: 'job', by: 'thread' as const } }
+  const text = projectContext({ ...session('chat'), id: 'reader' }, project, 'repo', [plain, marked])
+  expect(text).toContain('"Parser"')
+  expect(text).toContain('plain1-parser.md')
+  expect(text).not.toContain('Export for Acme')
+  expect(text).not.toContain('mark1')
+})

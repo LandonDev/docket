@@ -7,6 +7,7 @@ import {
   CROSS_HOST_CALL_MS,
   CROSS_HOST_PLACING_PROTOCOL,
   START_ONCE,
+  CROSS_HOST_REACH,
   CROSS_HOST_CALL_SLACK_MS,
   CROSS_HOST_READ_MS,
   CROSS_HOST_WAIT_WINDOW_MS,
@@ -45,7 +46,7 @@ import {
 import type { SessionMeta, SessionStatus } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
 import type { EffectiveRules } from '@shared/standingRules'
-import { fencedSession, sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
+import { FENCED_TITLE, fencedSession, sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
 import { batchGone, batchMembershipFrom, CODE_REPLY_IS_MATERIAL, farMasterWords, OWN_HOST_ONLY, INTERRUPT_WORDS, taskTitle, type ResolvedSpawn } from './orchestration'
 import { landsNothing } from './landsNothing'
 import type { HostTransport } from './remote/hostLinks'
@@ -259,7 +260,7 @@ export interface CrossHostAgentsDeps {
   sessions: {
     get(id: string): SessionMeta | null | undefined
     append(id: string, event: { type: 'agent-spawned'; childSessionId: string; environmentId?: string }): void
-    deliverAgentReport(id: string, report: { agentId: string; title: string; status: string; text: string; settle?: boolean; settledAt?: number; settleSeq?: number; gaveUp?: boolean }): void
+    deliverAgentReport(id: string, report: { agentId: string; title: string; status: string; text: string; settle?: boolean; settledAt?: number; settleSeq?: number; gaveUp?: boolean; fenced?: boolean }): void
   }
   /** How the other hosts are reached (remote/hostLinks.ts). */
   links: HostTransport
@@ -282,13 +283,16 @@ export interface CrossHostAgentsDeps {
   /** A batch child on another host changed state: the engine reviews the batch (batch.ts schedule). */
   batchChanged?: (masterId: string) => void
   /** A batch child on another host said where it stands, or noted a decision: one entry of its master's timeline (batchTimeline.ts `said`). */
-  said?: (masterId: string, entry: { kind: 'thread-status' | 'decision'; at: number; sessionId: string; title: string; text: string; seq?: number; work?: boolean }) => void
+  said?: (masterId: string, entry: { kind: 'thread-status' | 'decision'; at: number; sessionId: string; title: string; text: string; seq?: number; work?: boolean; fenceKnown?: true }) => void
   /**
    * A Work thread's workspace as another host can match it (work/scope.ts
    * workHomeOf), or 'orphan' when it has none here. Unset, a Work thread
    * spawns nothing on another host.
    */
   workHomeOf?: (session: SessionMeta) => WorkHome | 'orphan'
+  /** A thread's own workspace here (work/scope.ts workspaceOfSession), named on every call it makes: the thread's host
+   *  grants a read against it. Unset or null: none named, so a fenced source gives its state alone. */
+  workspaceOf?: (session: SessionMeta) => { id: string; linkId: string | null } | null
   /** A master's standing rules as its threads obey them (masterRules.ts effectiveOf): sent with a start and an adopt, and again when they change. */
   rulesOf?: (masterId: string) => EffectiveRules
   /** The standing rules a subagent of this thread obeys (masterRules.ts rulesFor), sent with a spawn: the far host cannot name the master of a parent it does not hold. */
@@ -333,6 +337,9 @@ export type ForeignThreadRead =
  *  (`startOnce` false), or one saved before round 37, whose first send is unknown (no `startOnce`, not `unsent`). It is
  *  never sent again, and taking it out is done here alone, its outcome there unknown. */
 const legacyStart = (r: Pick<RemoteChildRecord, 'pending' | 'startOnce' | 'unsent'>): boolean => !!r.pending && (r.startOnce === false || (r.startOnce === undefined && !r.unsent))
+
+/** Why a far read gives its state alone: the source's host does not say it asks the reach rule (A R7-S5). */
+const REACH_UNSAID = "is on a host running an older Docket, which does not say whether its words may reach you; its state alone"
 
 export class CrossHostAgents {
   private readonly log: (line: string) => void
@@ -1125,8 +1132,10 @@ export class CrossHostAgents {
   // ── the calls ──────────────────────────────────────────────────────
 
   private callerOf(session: SessionMeta): CrossHostCaller {
-    // Its fence as this host stamped it: the thread's host reads it by the one reach rule (work/scope.ts `reach`).
-    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, master: !!session.isMaster, fenced: fencedSession(session) }
+    // Its fence and its own workspace as this host stamps them: the thread's host reads both by the one reach rule
+    // (work/scope.ts `reach`), the workspace against the job's link rows (A R7-S2).
+    const workspace = this.deps.workspaceOf?.(session) ?? null
+    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, master: !!session.isMaster, fenced: fencedSession(session), ...(workspace ? { workspace } : {}) }
   }
 
   private call<T>(envId: string, session: SessionMeta, method: CrossHostPeerMethod, args: unknown, deadlineMs = CROSS_HOST_CALL_MS): Promise<T> {
@@ -1362,14 +1371,17 @@ export class CrossHostAgents {
       const r = await this.call<ThreadCheckResult>(rec.environmentId, session, 'thread.check', { sessionId: rec.sessionId })
       this.touch(rec.owner, rec.environmentId, r)
       read?.(r.status, r.at, r.settleSeq)
+      // A fenced source's words only from a host that asks the reach rule (A R7-S5).
+      const words = this.readsWords(rec, session)
       return JSON.stringify({
         agentId,
         host: rec.environmentId,
-        title: r.title,
+        title: this.titleFor(rec, session, r.title, words ? r.currentTurn?.lastText : ''),
         status: r.status,
         idleForSeconds: r.idleForSeconds,
-        currentTurn: r.currentTurn,
-        pending: r.pending,
+        currentTurn: words ? r.currentTurn : { toolCalls: [], lastText: '' },
+        pending: words ? r.pending : r.pending && { kind: r.pending.kind, requestId: r.pending.requestId },
+        ...(words ? {} : { note: REACH_UNSAID }),
         tasks: r.tasks,
         cwd: r.cwd,
         ...(r.placing ? { note: this.keptWords(rec.environmentId) } : {})
@@ -1380,7 +1392,7 @@ export class CrossHostAgents {
         return JSON.stringify({
           agentId,
           host: rec.environmentId,
-          title: rec.title,
+          title: this.titleFor(rec, session, rec.title),
           status: rec.status,
           // Said by what its host offers now: one that no longer takes a start once is never sent it again.
           note: legacyStart(rec) || (rec.pending && !this.deps.links.offers(rec.environmentId, START_ONCE))
@@ -1389,7 +1401,7 @@ export class CrossHostAgents {
             ? `its host has not taken this start yet (${err.message}): it is sent again, under the same id, at each read of that host until it answers. ${ARCHIVE_THREADS_TOOL_NAME} takes it out, and its host then refuses it if it arrives late.`
             : err.message
         })
-      return JSON.stringify({ agentId, host: rec.environmentId, title: rec.title, status: rec.status, linkDown: true, note: this.offlineText(err, rec) })
+      return JSON.stringify({ agentId, host: rec.environmentId, title: this.titleFor(rec, session, rec.title), status: rec.status, linkDown: true, note: this.offlineText(err, rec) })
     }
   }
 
@@ -1398,7 +1410,9 @@ export class CrossHostAgents {
     const rec = this.childOf(session, agentId)
     if (!rec) return this.notChild(agentId)
     try {
-      return await this.call<ThreadEventsResult>(rec.environmentId, session, 'thread.events', { sessionId: rec.sessionId, afterSeq, ...(limit ? { limit } : {}) })
+      const r = await this.call<ThreadEventsResult>(rec.environmentId, session, 'thread.events', { sessionId: rec.sessionId, afterSeq, ...(limit ? { limit } : {}) })
+      // A fenced source's transcript only from a host that asks the reach rule (A R7-S5).
+      return this.readsWords(rec, session) ? r : `refused: ${agentId} ${REACH_UNSAID}; its status is ${r.status}.`
     } catch (err) {
       // Its host's refusal (the one reach rule there: no link joins the reader's workspace to its job now) is its word.
       if (err instanceof PeerRefusal && err.message.startsWith('refused: ')) return err.message
@@ -1442,13 +1456,38 @@ export class CrossHostAgents {
    * known state with linkDown. `stop` ends the loop early (a wait over
    * several agents that another one settled first).
    */
+  /**
+   * A group wait's far result, asked again as the group returns (A R7-S4): the words a source gave while the group
+   * still waited on another thread are not held for later. Its host answers its settle now, by the reach rule as it
+   * stands; the same settle (by its id) gives its words as that host gives them now, and anything else (it moved on, a
+   * newer settle, no answer) gives the held state alone. The settle reported stays the one the group held.
+   */
+  async settledNow(caller: SessionMeta, agentId: string, held: RemoteWaitReport): Promise<RemoteWaitReport> {
+    // Its state alone is no read of its settle: the push of it, parked or to come, stays the reader's (`collected`).
+    const { settled: _held, ...kept } = held
+    const session = this.fresh(caller)
+    const rec = this.childOf(session, agentId)
+    // Its state alone names it by its id, never the title a granted read gave (A R9-S4).
+    const state: RemoteWaitReport = { ...kept, title: this.titleFor(rec ?? {}, session, held.title), reply: '', ...(held.pending ? { pending: { kind: held.pending.kind, requestId: held.pending.requestId } } : {}), note: 'its words could not be confirmed now; check_agent reads it again' }
+    if (!rec) return state
+    try {
+      const r = await this.call<ThreadWaitResult>(rec.environmentId, session, 'thread.wait', { sessionId: rec.sessionId, deadlineMs: 0 }, CROSS_HOST_CALL_SLACK_MS)
+      if (!r.settled || r.stateOnly || (held.settleSeq !== undefined && r.settleSeq !== held.settleSeq)) return state
+      if (!this.readsWords(rec, session)) return { ...state, note: REACH_UNSAID }
+      const { note: _n, ...rest } = held
+      return { ...rest, title: this.titleFor(rec, session, r.title, r.reply), reply: r.reply || '(no reply yet)', ...(r.pending ? { pending: r.pending } : {}) }
+    } catch {
+      return state
+    }
+  }
+
   async wait(caller: SessionMeta, agentId: string, timeoutMs: number, stop?: { stopped: boolean }): Promise<RemoteWaitReport | string> {
     const session = this.fresh(caller)
     const rec = this.childOf(session, agentId)
     if (!rec) return this.notChild(agentId)
     const end = timeoutMs > 0 ? this.now() + timeoutMs : Infinity
     for (;;) {
-      if (stop?.stopped) return { agentId, status: rec.status, reply: '', title: rec.title, note: 'another agent settled first' }
+      if (stop?.stopped) return { agentId, status: rec.status, reply: '', title: this.titleFor(rec, session, rec.title), note: 'another agent settled first' }
       const window = Math.max(0, Math.min(CROSS_HOST_WAIT_WINDOW_MS, end - this.now()))
       let r: ThreadWaitResult
       try {
@@ -1456,12 +1495,17 @@ export class CrossHostAgents {
       } catch (err) {
         const latest = this.childOf(session, agentId) ?? rec
         // Its host answered (a refusal): the link is up, and the answer is what is said.
-        if (err instanceof PeerRefusal) return { agentId, status: latest.status, reply: '', title: latest.title, note: err.message }
-        return { agentId, status: latest.status, reply: '', title: latest.title, linkDown: true, note: this.offlineText(err, rec) }
+        if (err instanceof PeerRefusal) return { agentId, status: latest.status, reply: '', title: this.titleFor(latest, session, latest.title), note: err.message }
+        return { agentId, status: latest.status, reply: '', title: this.titleFor(latest, session, latest.title), linkDown: true, note: this.offlineText(err, rec) }
       }
       this.touch(rec.owner, rec.environmentId, r)
-      if (r.settled) return { agentId, status: r.status, reply: r.reply || '(no reply yet)', ...(r.pending ? { pending: r.pending } : {}), title: r.title, settled: true, ...(r.at !== undefined ? { at: r.at } : {}), ...(r.settleSeq !== undefined ? { settleSeq: r.settleSeq } : {}) }
-      if (this.now() >= end) return { agentId, status: r.status, reply: '', title: r.title, note: r.placing ? this.keptWords(rec.environmentId) : 'timeout — still running; check_agent shows progress' }
+      if (r.settled) {
+        // A fenced source's words only from a host that asks the reach rule (A R7-S5).
+        const words = this.readsWords(rec, session)
+        const pending = r.pending ? { pending: words ? r.pending : { kind: r.pending.kind, requestId: r.pending.requestId } } : {}
+        return { agentId, status: r.status, reply: words ? r.reply || '(no reply yet)' : '', ...pending, title: this.titleFor(rec, session, r.title, words ? r.reply : ''), settled: true, ...(r.at !== undefined ? { at: r.at } : {}), ...(r.settleSeq !== undefined ? { settleSeq: r.settleSeq } : {}), ...(words ? {} : { note: REACH_UNSAID }) }
+      }
+      if (this.now() >= end) return { agentId, status: r.status, reply: '', title: this.titleFor(rec, session, r.title), note: r.placing ? this.keptWords(rec.environmentId) : 'timeout — still running; check_agent shows progress' }
     }
   }
 
@@ -1514,7 +1558,7 @@ export class CrossHostAgents {
           agentId: encodeAgentId(host, r.sessionId),
           host,
           hostName: this.deps.hostName?.(host) ?? host,
-          title: s?.title ?? r.title,
+          title: this.titleFor(r, session, s?.title ?? r.title),
           provider: r.provider,
           model: r.model,
           agentType: r.agentType,
@@ -1608,9 +1652,10 @@ export class CrossHostAgents {
     // A Work thread's words never wake a thread that loads his own servers, whatever its host sent: its state alone, as
     // a settle here is (wordsReach; the record keeps whether its host started it as a Work thread).
     // When its host read this settle, and whether it carries a give-up: a read of the agent holds only what it read.
-    const which = { ...(params.at !== undefined ? { settledAt: params.at } : {}), ...(params.settleSeq !== undefined ? { settleSeq: params.settleSeq } : {}), ...(params.gaveUp ? { gaveUp: true } : {}) }
+    // Its source's fence rides it while it is parked, so a code master never takes old words from it (A R9-S6).
+    const which = { ...(params.at !== undefined ? { settledAt: params.at } : {}), ...(params.settleSeq !== undefined ? { settleSeq: params.settleSeq } : {}), ...(params.gaveUp ? { gaveUp: true } : {}), ...(rec?.fenced !== undefined ? { fenced: rec.fenced } : {}) }
     if (!wordsReach(parent, rec?.fenced)) {
-      this.deps.sessions.deliverAgentReport(parentId, { agentId, title: params.title, status: params.status, settle: true, ...which, text: statusOnlyReport({ id: agentId, title: params.title, status: params.status }) })
+      this.deps.sessions.deliverAgentReport(parentId, { agentId, title: params.title, status: params.status, settle: true, ...which, text: statusOnlyReport({ id: agentId, status: params.status }) })
       return { ok: true }
     }
     const body =
@@ -1654,8 +1699,22 @@ export class CrossHostAgents {
     }
     // `seq` is the receipt: the timeline keeps one fact per row of the thread (Store.addBatchFact), in the write itself.
     // Never later than now here: the two hosts' clocks may differ, and an entry in the future would sit above every update.
-    this.deps.said?.(params.masterId, { kind: params.kind, at: Math.min(params.at, Date.now()), sessionId: encodeAgentId(from, params.sessionId), title: params.title, text: params.text, ...(params.seq !== undefined ? { seq: params.seq } : {}), ...(rec.fenced !== undefined ? { work: rec.fenced } : {}) })
+    this.deps.said?.(params.masterId, { kind: params.kind, at: Math.min(params.at, Date.now()), sessionId: encodeAgentId(from, params.sessionId), title: params.title, text: params.text, ...(params.seq !== undefined ? { seq: params.seq } : {}), ...(rec.fenced !== undefined ? { work: rec.fenced, fenceKnown: true as const } : {}) })
     return { ok: true }
+  }
+
+  /** Whether a far source's words may be taken as its host gives them (A R7-S5): its host says it asks the reach rule
+   *  (CROSS_HOST_REACH), the source is known to run outside the fence (a plain code thread), or the reader is inside it. */
+  private readsWords(rec: RemoteChildRecord, reader: SessionMeta): boolean {
+    // A reader inside the fence reads its own far children's words on every version's rule (A R8-O1).
+    return rec.fenced === false || fencedSession(reader) || this.deps.links.offers(rec.environmentId, CROSS_HOST_REACH)
+  }
+
+  /** A far thread's title as `reader`'s model has it: a source inside the fence, or one whose fence is not known, read
+   *  from outside it is named by its id alone unless its host granted the words, which then open with the job's
+   *  material line (`materialLineOf`). The record keeps the real title, which his screens show (A R9-S4). */
+  private titleFor(rec: Pick<RemoteChildRecord, 'fenced'>, reader: SessionMeta, title: string, words = ''): string {
+    return rec.fenced === false || fencedSession(reader) || words.startsWith('Material from ') ? title : FENCED_TITLE
   }
 
   /** A read (a wait's answer, a check) gave this reader the far agent's settle `settleSeq`: a push of it, or of an older

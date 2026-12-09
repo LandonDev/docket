@@ -482,6 +482,16 @@ it('waitForSettled resolves on watching: the reply is complete, background work 
 const kid = (over: Partial<SessionMeta>): SessionMeta =>
   ({ id: 'child-1', parentId: parent.id, title: 'Kid', status: 'running', archived: false, ...over }) as SessionMeta
 
+it("a wait on a child whose words it may not have names nothing of its work: no task's label (A R7-S1, R7-S3)", async () => {
+  // A marked code child (a job's thread started it): no link joins the reader's workspace to that job now.
+  const child = kid({ status: 'watching', linkFrom: { host: 'h', workspaceId: 'job', by: 'thread' }, background: { tasks: [{ id: 't', label: 'review the Acme contract', kind: 'monitor', startedAt: 1 }], agents: [], batch: null, watchingSince: 1 } } as Partial<SessionMeta>)
+  sessions[child.id] = child
+  children = [child]
+  const out = await orchWaitForAgent(parent, { agentId: child.id })
+  expect(out).not.toContain('Acme')
+  expect(JSON.parse(out)).toMatchObject({ agentId: child.id, status: 'watching', note: 'its turn ended; background work keeps it alive' })
+})
+
 it('a wait on a watching child returns watching with what it waits on', async () => {
   const child = kid({ status: 'watching', background: { tasks: [{ id: 't', label: 'poll CI', kind: 'monitor', startedAt: 1 }], agents: [], batch: null, watchingSince: 1 } })
   sessions[child.id] = child

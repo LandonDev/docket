@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { notesMechanicsFor, QUESTION_RULE, STEER_MECHANICS } from './notesPrompts'
-import { sessionScopeOf } from '@shared/work/ids'
+import { fencedSession, sessionScopeOf } from '@shared/work/ids'
 import { join } from 'node:path'
 import type { SessionMeta } from '@shared/events'
 import type { ProjectMeta } from '@shared/domain'
@@ -343,12 +343,14 @@ const CONTEXT_INDEX_MAX = 8
 
 /** One line per research report in reports/, from each file's frontmatter
  *  (research threads write it: title, date, status) — newest first, same
- *  cap as threads. Missing dir or unreadable file = no lines. */
-function reportLines(reportsRoot: string): string[] {
+ *  cap as threads. Missing dir or unreadable file = no lines. A report is
+ *  named for its thread (`reportPathFor`): one `hidden` knows by that id
+ *  (a fenced thread's, for a reader outside the fence) is left out. */
+function reportLines(reportsRoot: string, hidden: (sessionId: string) => boolean = () => false): string[] {
   try {
     const dir = reportsDirFor(reportsRoot)
     return readdirSync(dir, { withFileTypes: true })
-      .filter((f) => f.isFile() && f.name.endsWith('.md'))
+      .filter((f) => f.isFile() && f.name.endsWith('.md') && !hidden(f.name.slice(0, -3)))
       .flatMap((f) => {
         try {
           const head = readFileSync(join(dir, f.name), 'utf8').slice(0, 600)
@@ -388,15 +390,20 @@ export function projectContext(
   workspaceName: string | null,
   siblings: SessionMeta[],
   /** where reports live for this session (the workspace root); defaults to the cwd */
-  reportsRoot: string = session.cwd
+  reportsRoot: string = session.cwd,
+  /** whether a report's thread is inside the Work fence, by its id */
+  fencedReport: (sessionId: string) => boolean = () => false
 ): string {
+  // A sibling inside the Work fence (a marked build) has no transcript here, and a thread outside the fence hears
+  // nothing of it from this block (A R8-S1): its words reach a reader only through `reach`.
   const roots = siblings
     .filter((s) => !s.parentId && s.id !== session.id)
+    .filter((s) => !fencedSession(s) || fencedSession(session))
     .sort((a, b) => b.updatedAt - a.updatedAt)
   const listed = roots.slice(0, CONTEXT_INDEX_MAX)
   const threadLines = listed.map(
     (s) =>
-      `    · ${s.threadType ?? 'thread'}: "${s.title}" (${s.status}, updated ${ago(s.updatedAt)}) — ${mirrorRelPath(s)}`
+      `    · ${s.threadType ?? 'thread'}: "${s.title}" (${s.status}, updated ${ago(s.updatedAt)})${fencedSession(s) ? '' : ` — ${mirrorRelPath(s)}`}`
   )
   const overflow =
     roots.length > listed.length
@@ -405,7 +412,8 @@ export function projectContext(
   const threads = threadLines.length
     ? `Most recent threads:\n${threadLines.join('\n')}${overflow}`
     : 'No other threads yet.'
-  const reports = reportLines(reportsRoot)
+  // A fenced thread's report, one an older version wrote into the shared folder, is no reader's outside the fence (A R9-S5).
+  const reports = reportLines(reportsRoot, fencedSession(session) ? undefined : fencedReport)
   // a Work thread hears of no branch, plan files or merges: a job's work is its mail, files and documents
   const work = sessionScopeOf(session) === 'work'
   const where = [
