@@ -16,6 +16,8 @@ type Listener = () => void;
 
 const docs = new Map<string, ThreadNotesDoc>();
 const pending = new Map<string, Promise<ThreadNotesDoc | null>>();
+/** Why a thread's last read failed (the host's own words), until a read or a push lands. */
+const failed = new Map<string, string>();
 const listeners = new Map<string, Set<Listener>>();
 const anyListeners = new Set<Listener>();
 
@@ -28,7 +30,11 @@ function emit(sessionId: string): void {
 
 function put(sessionId: string, doc: ThreadNotesDoc): void {
   const prev = docs.get(sessionId);
-  if (prev && prev.text === doc.text && prev.updatedAt === doc.updatedAt && prev.path === doc.path) return;
+  const wasFailed = failed.delete(sessionId);
+  if (prev && prev.text === doc.text && prev.updatedAt === doc.updatedAt && prev.path === doc.path) {
+    if (wasFailed) emit(sessionId);
+    return;
+  }
   docs.set(sessionId, doc);
   emit(sessionId);
 }
@@ -47,7 +53,10 @@ export async function loadNotes(environmentId: string, sessionId: string): Promi
       const doc = (await registry.linkOf(environmentId).request("session.notes.get", { sessionId })) as ThreadNotesDoc;
       put(sessionId, doc);
       return doc;
-    } catch {
+    } catch (error) {
+      // Kept, so the section says it failed and offers Retry instead of standing in bones for good.
+      failed.set(sessionId, error instanceof Error ? error.message : String(error));
+      emit(sessionId);
       return null;
     } finally {
       pending.delete(sessionId);
@@ -87,20 +96,42 @@ export function subscribeAnyNotes(listener: Listener): () => void {
   return () => anyListeners.delete(listener);
 }
 
-/** A thread's notes, live. Fetches on first use; `undefined` until then. */
+/** Why the thread's last read failed, or null. */
+export function notesFailureOf(sessionId: string): string | null {
+  return failed.get(sessionId) ?? null;
+}
+
+/** Ask again after a failed read: the failure is forgotten while the read is in flight. */
+export function retryNotes(environmentId: string, sessionId: string): Promise<ThreadNotesDoc | null> {
+  if (failed.delete(sessionId)) emit(sessionId);
+  return loadNotes(environmentId, sessionId);
+}
+
+/** A thread's notes, live. Fetches on first use; `undefined` until then. A failed read is not asked again
+ *  from here: `useNotesFailure` says it, and `retryNotes` asks. */
 export function useThreadNotes(environmentId: string | null | undefined, sessionId: string | null | undefined): ThreadNotesDoc | undefined {
   const doc = useSyncExternalStore(
     (cb) => (sessionId ? subscribeNotes(sessionId, cb) : () => {}),
     () => (sessionId ? docs.get(sessionId) : undefined),
   );
-  if (environmentId && sessionId && doc === undefined && !pending.has(sessionId)) void loadNotes(environmentId, sessionId);
+  const why = useNotesFailure(sessionId);
+  if (environmentId && sessionId && doc === undefined && why === null && !pending.has(sessionId)) void loadNotes(environmentId, sessionId);
   return doc;
+}
+
+/** Why a thread's last read of its notes failed, live; null when none did. */
+export function useNotesFailure(sessionId: string | null | undefined): string | null {
+  return useSyncExternalStore(
+    (cb) => (sessionId ? subscribeNotes(sessionId, cb) : () => {}),
+    () => (sessionId ? (failed.get(sessionId) ?? null) : null),
+  );
 }
 
 /** Test seam: forget everything (a module-level store). */
 export function resetNotesStore(): void {
   docs.clear();
   pending.clear();
+  failed.clear();
 }
 
 export const EMPTY_NOTES_DOC = EMPTY;

@@ -30,7 +30,7 @@ vi.mock("./connection", () => {
   };
 });
 
-import { applyNotesPush, loadNotes, notesOf, resetNotesStore, saveNotes, subscribeNotes } from "./threadNotes";
+import { applyNotesPush, loadNotes, notesFailureOf, notesOf, resetNotesStore, retryNotes, saveNotes, subscribeNotes } from "./threadNotes";
 
 const push = (p: unknown): void => {
   for (const l of pushListeners) l(p);
@@ -42,6 +42,25 @@ beforeEach(() => {
 });
 
 describe("the renderer's notes store", () => {
+  it("keeps a failed read until Retry or a push lands, and tells subscribers (R1-O1)", async () => {
+    request.mockImplementationOnce(() => Promise.reject(new Error("did not answer")));
+    let woke = 0;
+    const off = subscribeNotes("s1", () => woke++);
+    expect(await loadNotes("local", "s1")).toBeNull();
+    expect(notesFailureOf("s1")).toBe("did not answer");
+    expect(woke).toBe(1);
+    const again = retryNotes("local", "s1");
+    expect(notesFailureOf("s1")).toBeNull();
+    await again;
+    expect(notesOf("s1")?.updatedAt).toBe(10);
+    request.mockImplementationOnce(() => Promise.reject(new Error("closed")));
+    resetNotesStore();
+    await loadNotes("local", "s1");
+    applyNotesPush("s1", { text: "x", updatedAt: 1, path: null });
+    expect(notesFailureOf("s1")).toBeNull();
+    off();
+  });
+
   it("fetches once per thread and caches the answer", async () => {
     expect(notesOf("s1")).toBeUndefined();
     const a = loadNotes("local", "s1");

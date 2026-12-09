@@ -14,7 +14,8 @@ import { Textarea } from "@renderer/components/ui/textarea";
 import { TooltipProvider } from "@renderer/components/ui/tooltip";
 import { Check, Copy, Pencil } from "../../chrome/icons";
 import type { Session } from "../../lib/session";
-import { saveNotes, useThreadNotes } from "../../lib/threadNotes";
+import { retryNotes, saveNotes, useNotesFailure, useThreadNotes } from "../../lib/threadNotes";
+import { FailLine } from "../FailLine";
 import { AgentMarkdown, MarkdownSourceHighlight } from "../AgentMarkdown";
 import { timeAgo } from "../../lib/duration";
 import { SwapIcon } from "../../motion/IconSwap";
@@ -50,6 +51,9 @@ export function notesSaveWhy(error: unknown, host?: string): string | null {
  */
 export function NotesBody({ session }: { session: Session }) {
   const doc = useThreadNotes(session.environmentId, session.id);
+  // A read that failed with nothing to show says so, with Retry, in the bones' place (R1-O1).
+  const readWhy = useNotesFailure(session.id);
+  const readFailed = doc === undefined && readWhy !== null;
   const mayEdit = useLinkMay(session.environmentId, "session.notes.set");
   // Round 2: an edit begun while the host is away could only end in a failed save; Edit waits, the link's words its tooltip.
   const held = useHostHeld(session.environmentId);
@@ -150,7 +154,9 @@ export function NotesBody({ session }: { session: Session }) {
 
   return (
     <NotesView
-      loading={doc === undefined}
+      loading={doc === undefined && !readFailed}
+      readFailed={readFailed}
+      onRetryRead={() => void retryNotes(session.environmentId, session.id)}
       text={doc?.text ?? ""}
       updatedAt={doc?.updatedAt ?? null}
       saving={saving}
@@ -183,6 +189,8 @@ export function notesStateLine(saving: SaveState, updatedAt: number | null): str
 /** The Notes section given its data (NotesBody; tests; ui:preview fixtures). */
 export function NotesView({
   loading,
+  readFailed = false,
+  onRetryRead,
   text,
   updatedAt,
   saving,
@@ -201,6 +209,9 @@ export function NotesView({
   onLoadTheirs,
 }: {
   loading: boolean;
+  /** The first read failed and nothing came: one red line with Retry where the notes go. */
+  readFailed?: boolean;
+  onRetryRead?: () => void;
   text: string;
   updatedAt: number | null;
   saving: SaveState;
@@ -225,7 +236,7 @@ export function NotesView({
   const has = text.trim().length > 0 && !notesEmpty(text);
   const state = loading ? null : notesStateLine(saving, updatedAt);
 
-  if (!loading && !has && !editing && saving !== "failed") {
+  if (!loading && !readFailed && !has && !editing && saving !== "failed") {
     // Where the notes' bones stood a moment ago, the empty state comes in over them.
     return (
       <Arrive className="flex min-h-0 flex-1 flex-col">
@@ -271,7 +282,7 @@ export function NotesView({
             ) : (
               <span className="block min-w-0 truncate text-xs leading-4 tabular-nums text-muted-foreground">{state}</span>
             )}
-            {loading ? null : (
+            {loading || readFailed ? null : (
               <div className="flex shrink-0 items-center gap-0.5">
                 {has || editing ? <CopyBrief text={editing ? draft : text} title={title} /> : null}
                 {editing ? (
@@ -314,7 +325,10 @@ export function NotesView({
         </>
       ) : (
         <Region fill loading={loading} label="Loading notes" bones={<SampleNotes />}>
-          {loading ? null : (
+          {loading ? null : readFailed ? (
+            // The host away: Retry could only fail again, so it is held with the link's words, as Edit is.
+            <FailLine words="Couldn't read the notes" onRetry={onRetryRead} held={held} className="px-3 py-2" />
+          ) : (
             <div tabIndex={0} data-slot="notes-scroller" className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto focus-ring">
               <div className="px-3 py-2 select-text">
                 <AgentMarkdown text={text} cwd={cwd} size="compact" />

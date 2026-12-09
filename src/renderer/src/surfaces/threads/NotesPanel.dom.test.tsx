@@ -297,4 +297,28 @@ describe("NotesBody", () => {
     const field = screen.getByLabelText("Notes source") as HTMLTextAreaElement;
     expect(field.value).toBe("## Goal\n\n## Decisions\n\n## State\n\n## Pointers\n\n## Open questions\n");
   });
+
+  it("a failed read says so with Retry in the bones' place, and asks no more until Retry (R1-O1)", async () => {
+    request.mockImplementationOnce(() => Promise.reject(new Error("did not answer")));
+    const { container, rerender } = render(<NotesBody session={session} />);
+    await flush();
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't read the notes");
+    expect(container.querySelector("[data-bones]")).toBeNull();
+    expect(screen.queryByText("No notes yet")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit notes" })).toBeNull();
+    // A render does not ask the host again: only Retry does.
+    rerender(<NotesBody session={{ ...session, title: "Renamed" } as Session} />);
+    await flush();
+    expect(request.mock.calls.filter(([m]) => m === "session.notes.get")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await flush();
+    expect(request.mock.calls.filter(([m]) => m === "session.notes.get")).toHaveLength(2);
+    expect(screen.getByTestId("md").textContent).toContain("Ship the notes panel.");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("holds a failed read's Retry while the host is away", () => {
+    render(<NotesView loading={false} readFailed onRetryRead={() => {}} held="The box is offline" text="" updatedAt={null} saving="idle" editing={false} draft="" remoteChanged={false} title="t" onDone={() => {}} onChange={() => {}} onLoadTheirs={() => {}} />);
+    expect((screen.getByRole("button", { name: "Retry" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

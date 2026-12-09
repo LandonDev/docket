@@ -1,3 +1,4 @@
+import { HeldTip } from "../components/heldTip";
 import { Tip } from "../components/tip";
 import { BusyLabel, Button } from "../components/ui/button";
 import { cn } from "../lib/cn";
@@ -14,6 +15,7 @@ export function FailLine({
   className,
   onRetry,
   retrying = false,
+  held = null,
 }: {
   words: string;
   detail?: string | null;
@@ -21,6 +23,8 @@ export function FailLine({
   /** The read's Retry, at the line's end; it spins while `retrying`. */
   onRetry?: () => void;
   retrying?: boolean;
+  /** The host away (D5): Retry could only fail again, so it waits, these words its tooltip. */
+  held?: string | null;
 }) {
   const raw = !detail?.trim() || detail.trim() === words ? null : detail.trim();
   if (!onRetry) {
@@ -45,9 +49,11 @@ export function FailLine({
       </p>
       {/* The 28px button overhangs the 16px line evenly, as PageError's. */}
       <span className="-my-1.5 flex shrink-0">
-        <Button variant="ghost" size="sm" disabled={retrying} onClick={onRetry}>
-          <BusyLabel busy={retrying} label="Retry" />
-        </Button>
+        <HeldTip held={held}>
+          <Button variant="ghost" size="sm" disabled={retrying || !!held} onClick={onRetry}>
+            <BusyLabel busy={retrying} label="Retry" />
+          </Button>
+        </HeldTip>
       </span>
     </div>
   );
