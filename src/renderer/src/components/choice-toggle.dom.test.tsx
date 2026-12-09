@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChoiceToggle } from "./choice-toggle";
+import { tooltipChunk, warmTooltips } from "./ui/tooltip";
 
 const OPTIONS = [
   { value: "a", label: "Alpha" },
@@ -9,7 +10,10 @@ const OPTIONS = [
   { value: "c", label: "Gamma", disabled: true, note: "Not here" },
 ];
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const group = () => screen.getByRole("group", { name: "Pick" });
 const button = (name: string) => within(group()).getByRole("button", { name }) as HTMLButtonElement;
@@ -58,6 +62,25 @@ describe("ChoiceToggle", () => {
     expect(button("UnifyPlatforms").querySelector("span.truncate")?.textContent).toBe("UnifyPlatforms");
     expect(button("Life").className).toContain("max-w-18");
     expect(button("Life").className).toContain("shrink-0");
+  });
+
+  it("fit: a label the track cuts says its whole name on hover, and one that fits draws no tip", async () => {
+    await act(async () => {
+      await tooltipChunk.load();
+      warmTooltips();
+    });
+    // "Hypixel" is cut ("Hypixe…"); "Life" fits.
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.textContent === "Hypixel" ? 120 : 40;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(56);
+    const options = [{ value: "a", label: "Purdue Esports" }, { value: "b", label: "Hypixel" }, { value: "c", label: "Life" }];
+    render(<ChoiceToggle label="Pick" fit value="a" options={options} onChange={() => {}} />);
+    expect(button("Life").querySelector('[data-slot="tooltip-trigger"]')).toBeNull();
+    // The cut label is a tip's trigger (`TruncateTip`, whose tip says the whole text: tip.dom.test.tsx).
+    const cut = button("Hypixel").querySelector<HTMLElement>('[data-slot="tooltip-trigger"]')!;
+    expect(cut.textContent).toBe("Hypixel");
+    expect(cut.className).toContain("truncate");
   });
 
   it("wrap: a second line where the row is too narrow, every label whole at the one-line track's height", () => {

@@ -11,7 +11,7 @@ import { Input } from "../../components/ui/input";
 import { Spinner } from "../../components/ui/spinner";
 import { Switch } from "../../components/ui/switch";
 import { workErrorWords } from "../../lib/workErrorWords";
-import { sectorName } from "../shell/actions";
+import { useJobName } from "../jobName";
 import { sessionWaits, sessionWords, useLifeosQuery, useLifeosSession, type LifeosSession } from "../shell/lifeos";
 import { downOf } from "../shell/lifeosDown";
 import { useHostLive } from "../shell/lifeosLive";
@@ -31,22 +31,20 @@ import { OpenCue, SettingRow } from "../../surfaces/settings/parts/SettingRow";
 
 const update = makeFunctionReference<"mutation">("settings:update");
 
-type Sector = { key: string; label: string; order: number };
-
 export function StartPlacesSection({ environmentId }: { environmentId: string }) {
   const session = useLifeosSession(environmentId, null);
   const places = useLifeosQuery<StartPlaces>(session, "settings:startPlaces", {});
-  // The names the LifeOS section above uses, so a job reads the same on the whole page.
-  const sectors = useLifeosQuery<Sector[]>(session, "sectors:list", {});
+  // A job by its workspace's name, as Today, the rail and the Clash dialog name it.
+  const jobName = useJobName(environmentId);
   const [open, setOpen] = useState<StartTarget | null>(null);
   const connected = session.state === "connected";
-  const failed = places.status === "failed" ? places.error : null;
-  const ready = connected && places.status === "ready" && sectors.status !== "loading";
-  const names = sectors.status === "ready" ? new Map(sectors.value.map((s) => [s.key, s.label])) : undefined;
-  const nameOf = (target: StartTarget): string => (target === "home" ? "Home" : sectorName(target, names));
+  // LifeOS's own text names a function and a request id: never on screen (`workErrorWords`).
+  const failed = places.status === "failed" ? workErrorWords(places.error) || "LifeOS could not read the start addresses" : null;
+  const ready = connected && places.status === "ready";
+  const nameOf = (target: StartTarget): string => (target === "home" ? "Home" : jobName(target));
   // What the reads last gave whole: an open dialog stands on it while a read is out or has failed, so what he typed is never taken away under him.
-  const good = useRef<{ places: StartPlaces; names: typeof names } | null>(null);
-  if (ready && places.status === "ready") good.current = { places: places.value, names };
+  const good = useRef<{ places: StartPlaces } | null>(null);
+  if (ready && places.status === "ready") good.current = { places: places.value };
   const held = open ? good.current : null;
   const job = held && open !== "home" ? held.places.jobs.find((j) => j.sector === open) : undefined;
   const dialog =
@@ -54,7 +52,7 @@ export function StartPlacesSection({ environmentId }: { environmentId: string })
       <StartPlaceDialog
         session={session}
         target={open}
-        title={open === "home" ? "Home" : sectorName(open, held.names)}
+        title={nameOf(open)}
         place={open === "home" ? held.places.home : (job ?? { state: "none" })}
         lookups={job?.lookups ?? false}
         // Save sends this one place alone, and waits for a read that is current, so he saves beside what LifeOS holds now.
@@ -66,7 +64,7 @@ export function StartPlacesSection({ environmentId }: { environmentId: string })
   // One shape whatever the reads say, so the dialog is the same mounted form through a failed read, a dropped session and a read that is out.
   const body = failed ? (
     <PageError>{failed}</PageError>
-  ) : places.status !== "ready" || sectors.status === "loading" ? (
+  ) : places.status !== "ready" ? (
     <PageRowsSkeleton rows={7} description control="none" />
   ) : (
     <>
@@ -75,10 +73,11 @@ export function StartPlacesSection({ environmentId }: { environmentId: string })
         <PlaceRow
           key={j.sector}
           title={
-            <span className="inline-flex items-center gap-1">
-              <SectorDot sector={j.sector} className="-ms-1" />
+            <>
+              {/* The dot hangs in the gutter (placed on the row's words, which are relative), so Home, each job's name and each address share one edge. */}
+              <SectorDot sector={j.sector} className="absolute -start-5 top-0.5" />
               {nameOf(j.sector)}
-            </span>
+            </>
           }
           label={nameOf(j.sector)}
           place={j}

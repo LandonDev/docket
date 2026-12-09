@@ -62,12 +62,13 @@ describe("clashes on Today", () => {
     expect(lifeos.asked).toContainEqual({ name: "clashes:range", args: { from: env.day.from, to: env.day.to } });
   });
 
-  it("marks both events' rows with the clash in each one's own words, as a fault, and makes no row", () => {
+  it("marks both events' rows with the clash in each one's own words, in amber as the Agenda's, and makes no row", () => {
     const answer = answerOf({ status: "ready", value: range() });
     expect(answer.rows).toBeUndefined();
-    expect(answer.marks?.map((m) => [m.key, m.note, m.late, m.act?.label])).toEqual([
-      ["event:ev_meeting", `Overlaps Varsity Basketball (Ref), ${clockOf(game.startsAt)}`, true, "Resolve"],
-      ["event:ev_game", `Overlaps Staff meeting (Purdue), ${clockOf(meeting.startsAt)}`, true, "Resolve"],
+    // Said before a plain note (`late`), and amber: a clash needs him, and nothing has failed.
+    expect(answer.marks?.map((m) => [m.key, m.note, m.late, m.tone, m.act?.label])).toEqual([
+      ["event:ev_meeting", `Overlaps Varsity Basketball (Ref), ${clockOf(game.startsAt)}`, true, "warning", "Resolve"],
+      ["event:ev_game", `Overlaps Staff meeting (Purdue), ${clockOf(meeting.startsAt)}`, true, "warning", "Resolve"],
     ]);
   });
 

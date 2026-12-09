@@ -46,8 +46,10 @@ export type TodayRow = {
   title: string;
   /** The 12px muted line under it. */
   detail?: string;
-  /** The detail is a fault (a send that failed): drawn in the failed tone. */
+  /** The detail must be seen (a send that failed, a clash): drawn in `detailTone`, else the failed tone. */
   detailLate?: boolean;
+  /** The detail needs him but nothing failed (a clash): amber, as the Agenda draws a clash (docs/DESIGN.md "Today"). */
+  detailTone?: "warning";
   /** The row's own detail where a mark's note took its place (a clash over "CoRec 2212, with Dana Reyes"): kept after the note, muted. */
   detailAfter?: string;
   /** What the section orders by, ascending; a row with none keeps its place after those with one. */
@@ -85,8 +87,10 @@ export type TodayMark = {
   key: string;
   note?: string;
   whenLine?: string;
-  /** The note is a fault (a clash): drawn in the failed tone. */
+  /** The note must be seen (a clash): said before a plain one, drawn in `tone`, else the failed tone. */
   late?: boolean;
+  /** The note's tone where it needs him and nothing failed (a clash: amber, as on the Agenda). */
+  tone?: "warning";
   open?: () => void;
   act?: TodayAct;
 };

@@ -1096,7 +1096,7 @@ press, and the card carries the offer (`OutboxRequest.offer`,
 waiting row the grant would cover. On the card it is one muted line under
 the rows, "You pressed the last 3 like this." with Stop holding alone
 (`OfferLine` `card`); folded once every row went, the line sits under the
-card's one line on its glyph column. Taken, it says "Grant made: …" with
+card's one line on its glyph column. Taken, it says "Stopped holding mail to Dana Lee" (`madeLine`, one sentence, no label and colon) with
 Undo. A card he leaves is his no; the Outbox's line under the sent item
 keeps Dismiss.
 

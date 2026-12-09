@@ -1107,7 +1107,7 @@ describe("a grant he has earned", () => {
     expect(world.calls.filter((c) => c.method === "work.outbox.takeOffer").map((c) => c.params)).toEqual([{ id: "go_1" }]);
     // never a grant made from a matcher the screen chose
     expect(world.calls.some((c) => c.method === "work.outbox.grant")).toBe(false);
-    await waitFor(() => expect(document.querySelector("[data-offer-line]")?.textContent).toContain("Grant made: Mail to Dana Lee"));
+    await waitFor(() => expect(document.querySelector("[data-offer-line]")?.textContent).toContain("Stopped holding mail to Dana Lee"));
     await act(async () => fireEvent.click(within(document.querySelector("[data-offer-line]") as HTMLElement).getByRole("button", { name: "Undo" })));
     expect(world.calls.filter((c) => c.method === "work.outbox.ungrant")).toHaveLength(1);
     await waitFor(() => expect(document.querySelector("[data-offer-line]")).toBeNull());

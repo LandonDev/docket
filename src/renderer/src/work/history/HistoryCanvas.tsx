@@ -213,12 +213,8 @@ function SampleVersions() {
   );
 }
 
-const Heading = ({ children, count }: { children: ReactNode; count: number }) => (
-  <div className="flex items-baseline gap-2 px-2 pt-4 pb-1 text-[13px] font-semibold first:pt-2">
-    {children}
-    <span className="text-xs font-normal text-muted-foreground tabular-nums">{count}</span>
-  </div>
-);
+/** A group's name, as every group heading in the app: 12px medium muted, no count (the rows under it are the count). */
+const Heading = ({ children }: { children: ReactNode }) => <div data-history-heading className="px-2 pt-4 pb-1 text-xs leading-4 font-medium text-muted-foreground first:pt-2">{children}</div>;
 
 function List({ env, source, state, setState, shell }: CanvasBodyProps<HistoryState>) {
   const versions = useVersions(env, source);
@@ -261,11 +257,11 @@ function Versions({ v, pending, names, picked, set, restore }: { v: HistoryVersi
     <div className="mx-auto flex w-full max-w-[640px] flex-col gap-0.5 px-2 pt-2 pb-8">
       {pending.length > 0 ? (
         <>
-          <Heading count={pending.length}>Waiting for you</Heading>
+          <Heading>Waiting for you</Heading>
           {pending.map((b) => (
             <BranchRow key={b.id} b={b} names={names} onOpen={() => set({ view: "review", branchId: b.id, current: 0 })} />
           ))}
-          <Heading count={v.versions.length}>Versions</Heading>
+          <Heading>Versions</Heading>
         </>
       ) : null}
       {v.versions.map((ver, i) => (

@@ -5,6 +5,8 @@ import { Button } from "../../components/ui/button";
 import { setLifeosSession, setLifeosStatus } from "../shell/lifeos";
 import { DownLine } from "../shell/DownLine";
 import { registry } from "../../lib/connection";
+import { workspaceStore } from "../../lib/tcserver/workspaces";
+import { answerAs } from "../kit.preview";
 import { StartPlaceForm, StartPlacesSection } from "./StartPlaces";
 import type { StartPlaces } from "./places";
 
@@ -27,8 +29,13 @@ const PLACES: StartPlaces = {
     { sector: "life", lookups: true, state: "none" },
   ],
 };
-const SECTORS = ["cosmic", "hypixel", "purdue", "ref", "unify", "life"].map((key, order) => ({ key, label: key.charAt(0).toUpperCase() + key.slice(1), order }));
-const ANSWERS: Record<string, unknown> = { "settings:startPlaces": PLACES, "sectors:list": SECTORS };
+const ANSWERS: Record<string, unknown> = { "settings:startPlaces": PLACES };
+
+// The jobs as the rail names them: a row names its job by the workspace's name, never the sector's word.
+const named = (sector: string, name: string) => ({ id: `ws_${sector}`, name, path: `/home/work/${name}`, kind: "work", sector, createdAt: 1, environmentId: "local" });
+const JOBS = [named("cosmic", "CosmicGames"), named("hypixel", "Hypixel"), named("purdue", "Purdue Esports"), named("ref", "Refereeing"), named("unify", "UnifyPlatforms"), named("life", "Life")];
+workspaceStore.reset();
+workspaceStore.attach(answerAs((method) => (method === "workspace.list" ? JOBS : method === "project.list" ? [] : undefined)));
 
 // A session with a client that answers each query at once from the table above.
 const ENV = "preview-start-places";
@@ -53,7 +60,7 @@ export function StartPlacesPreview({ state = "section" }: { state?: "section" | 
       <div className="p-6">
         <div className="flex w-full max-w-md flex-col overflow-hidden rounded-2xl bg-popover text-sm leading-[22px] text-popover-foreground shadow-overlay ring-1 ring-border">
           <header className="flex items-start gap-2 px-5 pt-5">
-            <h2 className="min-w-0 flex-1 text-base leading-6 font-semibold tracking-[-0.01em] text-foreground">Purdue</h2>
+            <h2 className="min-w-0 flex-1 text-base leading-6 font-semibold tracking-[-0.01em] text-foreground">Purdue Esports</h2>
             <Button variant="ghost" size="icon-sm" aria-label="Close" className="-me-1 -mt-0.5 text-muted-foreground">
               <X />
             </Button>

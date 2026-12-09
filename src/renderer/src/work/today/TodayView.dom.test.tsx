@@ -232,27 +232,27 @@ describe("Today", () => {
     expect(told[1]).toMatch(/\S/);
   });
 
-  it("under 480px keeps the job's dot alone in its column and leads the second line with its name, so the title keeps the room", async () => {
+  it("under 480px leads the second line with the job's dot and name, one sentence with the detail, so the title keeps the room", async () => {
     world.items.set("box", [mail("o1", "Marcus Bell", "Sponsor deck")]);
     await loadOutbox();
     render(<View onClose={() => {}} />);
     const row = live("[data-today-row]");
-    // The job's track is the dot's 16px there, its name gone from the column.
-    expect(ROW_GRID).toContain("@max-[30rem]/today:grid-cols-[16px_minmax(0,1fr)_16px_72px]");
-    const column = row.querySelector('[data-sector="purdue"]')!.nextElementSibling!;
+    // The job has no track there: its column, dot and name together, is gone.
+    expect(ROW_GRID).toContain("@max-[30rem]/today:grid-cols-[16px_minmax(0,1fr)_72px]");
+    const column = row.querySelector<HTMLElement>('[id$="-job"]')!;
     expect(column.textContent).toBe("Purdue Esports");
-    expect(column.className).toContain("@max-[30rem]/today:hidden");
-    // The second line names it first, in medium, 8px before the detail, drawn only there and read once.
+    expect(column.parentElement!.className).toContain("@max-[30rem]/today:hidden");
+    // The second line names it first, dot and name in the line's own weight, a comma before the detail, drawn only there and read once.
     const line = row.querySelector<HTMLElement>("[data-row-detail]")!;
     const lead = line.querySelector<HTMLElement>("[data-row-job]")!;
     expect(line.firstElementChild).toBe(lead);
-    expect(lead.textContent).toBe("Purdue Esports");
+    expect(lead.querySelector('[data-sector="purdue"]')).not.toBeNull();
+    expect(lead.textContent).toBe("Purdue Esports, ");
     expect(lead.className).toContain("hidden");
     expect(lead.className).toContain("@max-[30rem]/today:inline");
-    expect(lead.className).toContain("font-medium");
+    expect(lead.className).not.toContain("font-medium");
     expect(lead.getAttribute("aria-hidden")).toBe("true");
     expect(lead.nextElementSibling!.textContent).toBe("Sponsor deck");
-    expect(lead.nextElementSibling!.className).toContain("@max-[30rem]/today:ms-2");
   });
 
   it("draws bones only for a section that has never answered, beside the rows of one that has; then its empty line", async () => {
@@ -649,9 +649,12 @@ describe("Today", () => {
     const words = (key: string) => document.querySelector(`[data-today-row="${key}"] [data-row-title]`)!.parentElement!;
     expect(words("also:1").className).toContain("col-span-3");
     expect(words("also:2").className).toContain("col-span-2");
-    // A row with a job keeps its tracks wide; under 480px its words run under the dot and the fact (TodayRow's NARROW_WORDS).
+    // Under 480px the job has no track: the words take one fewer, so none makes a column the grid does not have.
+    expect(words("also:1").className).toContain("@max-[30rem]/today:col-span-2");
+    expect(words("also:2").className).toContain("@max-[30rem]/today:col-span-1");
+    // A row with a job keeps its tracks wide; under 480px its words run under the fact (TodayRow's NARROW_WORDS).
     expect(words("also:3").className.split(" ").filter((c) => c.startsWith("col-span"))).toEqual([]);
-    expect(words("also:3").className).toContain("@max-[30rem]/today:col-span-3");
+    expect(words("also:3").className).toContain("@max-[30rem]/today:col-span-2");
     // No empty column is drawn for the facts it does not have.
     expect(document.querySelector('[data-today-row="also:1"]')!.children.length).toBeLessThan(document.querySelector('[data-today-row="also:3"]')!.children.length);
   });
@@ -661,7 +664,7 @@ describe("Today", () => {
     world.items.set("mac", [mail("o3", "Northfield Parks", "Invoice 1042", { workspaceId: "ws9" })]);
     await loadOutbox();
     render(<View onClose={() => {}} />);
-    const job = live('[data-today-row] [data-sector="purdue"]').parentElement!;
+    const job = live('[data-today-row] [id$="-job"]');
     expect(job.textContent).toBe("Purdue");
   });
 
@@ -1104,9 +1107,9 @@ describe("a source", () => {
     resetToday([held, money]);
     render(<View onClose={() => {}} />);
     expect([...document.querySelectorAll("[data-today-section]")].map((s) => s.getAttribute("data-today-section"))).toEqual(["held", "money"]);
-    // The mark's note leads the held row's second line, in the fault's tone; the row's own line stays after it.
+    // The mark's note leads the held row's second line, in the fault's tone; the row's own line stays after it, after a comma.
     const heldRow = document.querySelector<HTMLElement>('[data-today-row="held:box:lifeos:o1"]')!;
-    expect(heldRow.textContent).toContain("Overlaps Staff syncSponsor deck");
+    expect(heldRow.textContent).toContain("Overlaps Staff sync, Sponsor deck");
     const row = document.querySelector<HTMLElement>('[data-today-row="owed:1"]')!;
     expect(row.textContent).toContain("Unify");
     fireEvent.click(within(row).getByRole("button", { name: "Remind" }));

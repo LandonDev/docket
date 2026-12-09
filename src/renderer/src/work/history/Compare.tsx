@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { changeWords, inlineSegments, type InlineSegment } from "work-kit/formats/diff";
+import { Facts } from "../../surfaces/settings/hosts/Facts";
 import { paraOf } from "work-kit/editor/para";
 import type { BlockDiff, DiffBlock, DiffLine, DiffRow, DiffRun } from "@shared/contract-work-history";
 import { cn } from "../../lib/cn";
@@ -207,12 +208,23 @@ function OneLine({ line, rows, current, number }: { line: DiffLine; rows: readon
   );
 }
 
-/** What a change did beside the words, under its block: "Heading 1 becomes Normal text · 11 pt becomes 14 pt". */
+/**
+ * What a change did beside the words, under its block, as one comma sentence (`Facts`; never a middle dot): "Heading 1
+ * becomes Normal text, 11 pt becomes 14 pt". Each note after the first starts lower case, as words inside a sentence
+ * do, but where its first word is an acronym ("PDF").
+ */
 function FormatWords({ row }: { row: DiffRow | null }) {
   const words = row ? changeWords(row) : [];
   if (words.length === 0) return null;
-  return <div data-format-words className="-mt-0.5 mb-1 text-xs leading-4 text-muted-foreground">{words.join(" · ")}</div>;
+  return (
+    <div data-format-words className="-mt-0.5 mb-1 text-xs leading-4 text-muted-foreground">
+      <Facts parts={words.map((note, i) => (i === 0 ? note : inSentence(note)))} />
+    </div>
+  );
 }
+
+/** A note as it reads after a comma: its first letter lower case, unless the word is an acronym. */
+const inSentence = (note: string): string => (/^[A-Z][a-z]/.test(note) ? note.charAt(0).toLowerCase() + note.slice(1) : note);
 
 const Gap = () => <div aria-hidden className="mt-1 h-[calc(100%-4px)] min-h-[22px] rounded-[4px] bg-(--diff-gap)" />;
 

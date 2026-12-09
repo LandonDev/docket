@@ -63,6 +63,7 @@ function lay(row: TodayRow, marks: readonly TodayMark[]): TodayRow {
   if (noted) {
     out.detail = noted.note;
     out.detailLate = !!noted.late;
+    if (noted.tone) out.detailTone = noted.tone;
     if (row.detail && row.detail !== noted.note) out.detailAfter = row.detail;
   }
   // One Leave shows: a mark's line takes the place of the row's own.

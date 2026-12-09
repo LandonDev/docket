@@ -1985,8 +1985,8 @@ The kinds, each a hand-made body built from components/ui:
 - **Compare and History.** A compare is read only: its bar has no mode,
   its tab is named for the item and the versions once, in the pickers.
   Side by side is the default from 420px a side. The list's rows are
-  13/20, the time 12 muted, a section heading 13 semibold with its count
-  12 muted. A compared table keeps its full cell grid and filled header:
+  13/20, the time 12 muted, a section heading the app's group heading
+  (12px medium muted) with no count: the rows under it are the count. A compared table keeps its full cell grid and filled header:
   a change is a cell, so each cell needs its edge; it is the one table
   that does not use row hairlines. A restore on a shared item becomes suggestions, and the mode
   button says so.
@@ -3781,14 +3781,17 @@ own selected fill is a card's fill at rest in light.
   row is 32px, a two-line row 48px, rows 2px apart, 6px radius; hover is
   `foreground/5`, a press `foreground/12`, at once. In a column under 480px
   (the window at its least, beside the rail and the Chats column) the page's
-  inset is 12px, the gaps 8px, the job's column the dot's 16px and the fact's
-  72px: the job's name leads the second line in medium, 8px before its detail
-  (a row with none has the name alone there), so the title gets the room and
-  no job is cut to four letters (`@container/today`). There the second line
-  runs on under the dot and the fact, the row's whole width, and wraps to two
-  lines at most, so the job's name never leaves the reason to act a word; the
-  dot and the fact stand over the title's line, which ends before them, and a
-  fact's own second line ("Leave 5:10 PM") keeps its place beside it.
+  inset is 12px, the gaps 8px, the job has no column and the fact's is
+  72px: the job's dot and name lead the second line as one sentence with its
+  detail, in the line's own weight and ink ("● UnifyPlatforms, November
+  hosting": the dot's ink on the title's edge, 8px before the name, a comma
+  before the detail; a row with none has the dot and name alone there), so
+  the title gets the room, no job is cut to four letters and the dot never
+  stands apart from its name (`@container/today`). There the second line
+  runs on under the fact, the row's whole width, and wraps to two lines at
+  most, so the job's name never leaves the reason to act a word; the fact
+  stands over the title's line, which ends before it, and a fact's own
+  second line ("Leave 5:10 PM") keeps its place beside it.
 - **The lead** is the row's own control or its kind: a round `Checkbox` on a
   task (its ring at rest in `muted-foreground`: on the page's own ground
   the field border is too faint to find), the Outbox's kind glyph on a held item, the file's kind on a file,
@@ -3799,7 +3802,7 @@ own selected fill is a card's fill at rest in light.
   own word; a held row names the very workspace its item is in. A title,
   a second line or a job's name the columns cut is said whole in a tooltip,
   only while one is cut: the title, then the job's whole name and the
-  detail, as the narrow row's second line reads.
+  detail as one comma sentence, as the narrow row's second line reads.
 - **Verbs show on hover and on focus**, in place of the job and the fact
   (`reveal`, `yields`): at most two ghost `xs` buttons, the last one's
   label ending on the facts' edge. None is drawn at rest, and Send is never
@@ -3839,12 +3842,15 @@ own selected fill is a card's fill at rest in light.
 - **One live line**: under a meeting's time, 12px medium `foreground`,
   "Leave 5:10 PM" while that is ahead, then "in 25 min" within the hour,
   then "Now". Nothing else on the page moves by itself.
-- **A clash's note** leads the row's second line in its fault's tone, and
-  the row's own place and people follow it muted, 4px after (two facts in
-  two colours); a row with no note is one comma sentence.
-- **Late is the only colour**: an overdue task's fact and a clash's note are
-  `destructive`. No amber: held is not Needs you, and a page of asks must
-  not read as a page of alarms.
+- **A clash's note** leads the row's second line in amber, and the row's own
+  place and people follow it after a comma in the line's muted ink
+  ("Overlaps Staff sync, Studio B, with Priya Nair"): one comma sentence,
+  as a row with no note is.
+- **Two colours, each with one meaning**: an overdue task's fact and a
+  failed send are `destructive`; a clash's note is `warning`, as the
+  Agenda draws a clash, since it needs him and nothing has failed. Nothing
+  else: held is not Needs you, and a page of asks must not read as a page
+  of alarms.
 - **States.** A section that has never answered draws its heading over
   three bones in its rows' shape (two lines where its rows have two, a
   round bone before a task's), so nothing under it moves when it answers;
@@ -4774,7 +4780,8 @@ it and Preview covers it.
   milliseconds. If the host refuses, nothing is written and those controls
   leave the row.
 - **In a compare**, what a change did beside the words is one 12px muted
-  line under its block ("Heading 1 becomes Title · 11 pt becomes 14 pt"), and
+  line under its block, one comma sentence (`Facts`: "Heading 1 becomes
+  Title, 11 pt becomes 14 pt"), and
   the page's own changes are one last step, "Page formatting".
 
 #### Work editors: Document pages
@@ -6520,7 +6527,8 @@ Outbox row, on Today and after Away: "Send 3 mails to 3 people and discard 1
 mail"; the press counts what is ticked), "You asked: "…"" muted under
 it on the head's text column, the summary list (36px rows parted by
 hairlines: tick, kind glyph, act, what it is about, a side word, a chevron
-that opens the item in place), then Not now and the press (Send N, Discard
+that opens the item in place; under 448px what it is about goes and the side
+word stands under the act on the act's left edge, on every row), then Not now and the press (Send N, Discard
 N, Approve N when the actions mix; "Send 2 of 3" when fewer are ticked than
 were asked) at its foot, right-aligned; "You asked" shows only on a request from
 before, when a thread still quoted him. A row opened in place

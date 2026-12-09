@@ -251,8 +251,9 @@ export const source: TodaySource = { id: "money", section: { id: "money", title:
   and at most two `acts`.
 - A **mark** says something about a row another source made, found by its
   key: its `note` leads the row's second line (a `late` note wins and is
-  drawn in the failed tone), the row's own line (a meeting's place and
-  people) kept after it, "Overlaps Staff sync" in the fault's tone, then "CoRec 2212, with Dana Reyes" muted 4px after it (no dot between: two facts that differ in colour; one comma sentence where the note is muted too, and in the row's name and tip)
+  drawn in its `tone`, else the failed tone: a clash's is `warning`, amber as
+  on the Agenda), the row's own line (a meeting's place and
+  people) kept after it as one comma sentence, the comma and the place in the line's muted ink ("Overlaps Staff sync, CoRec 2212, with Dana Reyes"), as in the row's name and tip
   (`detailAfter`); a clash is said on both of its rows, each in its side's
   words, its `whenLine` takes the place of the row's own
   live line, `open` replaces the press and `act` leads the verbs. A mark
@@ -371,13 +372,14 @@ page.
 
 Width: `TodayRow.tsx` holds the grid. In a column under 480px (the window
 at its least beside the rail and the Chats column) the inset and the gaps
-narrow, the job's column keeps its dot alone, its name leading the second
-line in medium ("Purdue Esports" 8px before "November hosting"), and the
-fact's column is 72px, so the title gets the room (`@container/today`). The
-second line there spans the dot's and the fact's columns and wraps to two
-lines (`NARROW_WORDS`, `NARROW_TITLE`, `NARROW_LINE`), so a long job name
-never hides why the row is there; the dot and the fact are placed over the
-title's line, and the line keeps clear of a fact's own second line. A row whose
+narrow, the job's column goes, its dot and name leading the second line as
+one sentence with the detail, in one weight ("● Purdue Esports, November
+hosting", `NARROW_JOB`, `NARROW_DOT`), and the fact's column is 72px, so the
+title gets the room (`@container/today`). The second line there spans the
+fact's column and wraps to two lines (`NARROW_WORDS`, `NARROW_TITLE`,
+`NARROW_LINE`), so a long job name never hides why the row is there; the
+fact is placed over the title's line, and the line keeps clear of a fact's
+own second line. A row whose
 verbs act on its time (`actsOn`: a request's Decline and Approve, a write's
 Retry) keeps that time readable while the verbs show, in full, day and clock
 ("Dec 22, 2:00 PM" past a week, so two requests on one far date read apart): a

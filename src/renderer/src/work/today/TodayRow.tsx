@@ -16,29 +16,30 @@ import type { TodayAct, TodayRow } from "./types";
  * over an optional second line, the job (its dot and its name), then the
  * trailing fact. Every title on the page starts at one left edge. In a
  * column under 480px (the window at its least beside the rail and the Chats
- * column) the gaps narrow and the job's track keeps its dot alone (16px):
- * its name leads the second line (`NARROW_JOB`), so a title is never cut to
- * make room for a job cut to four letters; the fact's track is 72px, which
- * still holds "Sun 9:14 PM". There the second line runs under the job's dot
- * and the fact too (`NARROW_WORDS`), up to two lines, so the job's name never
- * leaves the reason to act a word or two: the dot and the fact stand over the
- * title's line, which keeps clear of them (`NARROW_TITLE`). `TODAY_COLUMN`
- * names the container they measure.
+ * column) the gaps narrow and the job's track goes: its dot and name lead the
+ * second line as one sentence with the detail ("● UnifyPlatforms, November
+ * hosting", `NARROW_JOB`), so a title is never cut to make room for a job cut
+ * to four letters; the fact's track is 72px, which still holds "Sun 9:14 PM".
+ * There the second line runs under the fact too (`NARROW_WORDS`), up to two
+ * lines, so the job's name never leaves the reason to act a word or two: the
+ * fact stands over the title's line, which keeps clear of it (`NARROW_TITLE`).
+ * `TODAY_COLUMN` names the container they measure.
  */
-export const ROW_GRID = "grid grid-cols-[16px_minmax(0,1fr)_112px_80px] gap-x-3 @max-[30rem]/today:grid-cols-[16px_minmax(0,1fr)_16px_72px] @max-[30rem]/today:gap-x-2";
-/** The job's name in its column: gone under 480px, where it leads the second line instead. */
+export const ROW_GRID = "grid grid-cols-[16px_minmax(0,1fr)_112px_80px] gap-x-3 @max-[30rem]/today:grid-cols-[16px_minmax(0,1fr)_72px] @max-[30rem]/today:gap-x-2";
+/** The job's column, its dot and its name: gone under 480px, where both lead the second line instead. */
 const WIDE_JOB = "@max-[30rem]/today:hidden";
-/** The job's name at the head of the second line, under 480px alone: medium where the line's detail is regular, 8px before it, so the two read as two facts. */
-const NARROW_JOB = "hidden font-medium @max-[30rem]/today:inline";
-/** Under 480px a row with a job: its words span the dot's and the fact's tracks, on the first row of the grid. */
-const NARROW_WORDS = "@max-[30rem]/today:col-start-2 @max-[30rem]/today:col-span-3 @max-[30rem]/today:row-start-1";
-/** The title keeps clear of the dot and the fact that stand over its line: their tracks and gaps (16 + 8 + 72 + 8). */
-const NARROW_TITLE = "@max-[30rem]/today:pe-[104px]";
+/** The job's dot and name at the head of the second line, under 480px alone: one weight with the detail, a comma before it, one sentence (grounded text: two weights share a line only in columns). */
+const NARROW_JOB = "hidden @max-[30rem]/today:inline";
+/** The dot on that line: its ink on the title's edge, 8px before the name, as a glyph sits before its first word. */
+const NARROW_DOT = "-ms-1 me-1 inline-grid align-top";
+/** Under 480px a row with a job: its words span the fact's track too, on the first row of the grid. */
+const NARROW_WORDS = "@max-[30rem]/today:col-start-2 @max-[30rem]/today:col-span-2 @max-[30rem]/today:row-start-1";
+/** The title keeps clear of the fact that stands over its line: its track and gap (72 + 8). */
+const NARROW_TITLE = "@max-[30rem]/today:pe-[80px]";
 /** The second line wraps there, to two lines at most; beside a fact's own second line ("Leave 5:10 PM", wider than its track) it keeps the title's clearance. */
 const NARROW_LINE = "@max-[30rem]/today:line-clamp-2 @max-[30rem]/today:whitespace-normal";
-/** The dot and the fact, placed over the words' first line under 480px. */
-const NARROW_DOT = "@max-[30rem]/today:col-start-3 @max-[30rem]/today:row-start-1";
-const NARROW_FACT = "@max-[30rem]/today:col-start-4 @max-[30rem]/today:row-start-1";
+/** The fact, placed over the words' first line under 480px. */
+const NARROW_FACT = "@max-[30rem]/today:col-start-3 @max-[30rem]/today:row-start-1";
 /** Where a title starts, for a line that is not a row (a fold, an empty line): the row's inset, the lead and the gap. */
 export const TITLE_EDGE = "ps-10 @max-[30rem]/today:ps-9";
 /** The page's column: the container the grid measures, and the inset that narrows with it. */
@@ -184,12 +185,10 @@ export const TodayRowView = memo(function TodayRowView({ row, job, leaving = fal
         />
         <TooltipContent side="top" align="start">
           {row.title}
-          {/* The second line as the narrow row reads it: the job's whole name, then the detail. */}
+          {/* The second line as the narrow row reads it: the job's whole name, then the detail, one sentence. */}
           {job || row.detail ? (
             <span data-tip-detail className="block">
-              {job ? <span className="font-medium">{job}</span> : null}
-              {job && row.detail ? " " : null}
-              {detail}
+              {[job, detail].filter(Boolean).join(", ")}
             </span>
           ) : null}
         </TooltipContent>
@@ -197,29 +196,31 @@ export const TodayRowView = memo(function TodayRowView({ row, job, leaving = fal
       <span className={cn("flex h-5 items-center justify-center", tick ? ROW_CONTROLS : ROW_SHOWS)}>
         {tick ? <Checkbox shape="round" tabIndex={stop} checked={ticked} disabled={tickHeld} onCheckedChange={setTicked} aria-label={tick.label} className={TICK_REST} /> : Glyph ? <Glyph className="size-3.5 text-muted-foreground" /> : null}
       </span>
-      {/* A row with no job and no time (Also's) gives the title their tracks, so it is never cut beside blank room. */}
-      <span ref={words.ref} className={cn("flex min-w-0 flex-col", ROW_SHOWS, !job ? (timed ? "col-span-2" : "col-span-3") : NARROW_WORDS)}>
+      {/* A row with no job and no time (Also's) gives the title their tracks, so it is never cut beside blank room (under 480px the job has no track). */}
+      <span ref={words.ref} className={cn("flex min-w-0 flex-col", ROW_SHOWS, !job ? (timed ? "col-span-2 @max-[30rem]/today:col-span-1" : "col-span-3 @max-[30rem]/today:col-span-2") : NARROW_WORDS)}>
         <span data-row-title className={cn("truncate text-[13px] leading-5 transition-colors duration-(--dur-fast) motion-reduce:transition-none", job && NARROW_TITLE, ticked ? "text-muted-foreground line-through" : row.past ? "text-muted-foreground" : "text-foreground")}>
           {row.title}
         </span>
         {row.detail || job ? (
-          // Under 480px the job's name leads this line; a row with no detail has the line only there.
+          // Under 480px the job's dot and name lead this line; a row with no detail has the line only there.
           <span data-row-detail className={cn("truncate text-xs leading-4 text-muted-foreground", !row.detail && "hidden @max-[30rem]/today:block", job && NARROW_LINE, job && row.whenLine && NARROW_TITLE, heldWhen && NARROW_TITLE)}>
             {job ? (
               <span aria-hidden data-row-job className={NARROW_JOB}>
+                <SectorDot sector={row.sector} className={NARROW_DOT} />
                 {job}
+                {row.detail ? ", " : null}
               </span>
             ) : null}
-            {row.detail ? <span className={cn(job && "@max-[30rem]/today:ms-2", row.detailLate && "text-destructive")}>{row.detail}</span> : null}
-            {/* The row's own line after a mark's note: 4px on where the note is in the fault's tone (two facts that differ in colour), else one comma sentence. */}
-            {row.detailAfter ? row.detailLate ? <span className="ms-1">{row.detailAfter}</span> : `, ${row.detailAfter}` : null}
+            {row.detail ? <span className={row.detailTone === "warning" ? "text-warning" : row.detailLate ? "text-destructive" : undefined}>{row.detail}</span> : null}
+            {/* The row's own line after a mark's note, one comma sentence: the comma and the place in the line's muted ink ("Overlaps Staff sync, Studio B, with Priya Nair"). */}
+            {row.detailAfter ? `, ${row.detailAfter}` : null}
           </span>
         ) : null}
       </span>
       {job ? (
-        <span className={cn("flex h-5 min-w-0 items-center gap-1 text-xs text-muted-foreground", NARROW_DOT, ROW_SHOWS, gives)}>
-          <SectorDot sector={row.sector} className="-ms-1 @max-[30rem]/today:ms-0" />
-          <span ref={wideJob.ref} id={`${id}-job`} className={cn("min-w-0 truncate", WIDE_JOB)}>{job}</span>
+        <span className={cn("flex h-5 min-w-0 items-center gap-1 text-xs text-muted-foreground", WIDE_JOB, ROW_SHOWS, gives)}>
+          <SectorDot sector={row.sector} className="-ms-1" />
+          <span ref={wideJob.ref} id={`${id}-job`} className="min-w-0 truncate">{job}</span>
         </span>
       ) : null}
       {timed || job ? (

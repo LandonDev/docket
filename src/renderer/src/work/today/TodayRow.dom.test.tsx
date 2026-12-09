@@ -7,7 +7,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
-import { TodayRowView } from "./TodayRow";
+import { TodayRowView, ROW_GRID } from "./TodayRow";
 import type { TodayRow } from "./types";
 
 beforeAll(async () => {
@@ -65,28 +65,38 @@ describe("a Today row's whole words", () => {
     const { container } = draw((el) => el.textContent === JOB && el.classList.contains("truncate"));
     const tip = await tipOf(container);
     expect(tip?.textContent).toContain(row.title);
-    expect(tip?.querySelector("[data-tip-detail]")?.textContent).toBe(`${JOB} Due today`);
+    expect(tip?.querySelector("[data-tip-detail]")?.textContent).toBe(`${JOB}, Due today`);
   });
 
   it("names the job in the tip when the narrow second line, which the job leads, is cut", async () => {
     const { container } = draw((el) => el.hasAttribute("data-row-detail"));
-    expect((await tipOf(container))?.querySelector("[data-tip-detail]")?.textContent).toBe(`${JOB} Due today`);
+    expect((await tipOf(container))?.querySelector("[data-tip-detail]")?.textContent).toBe(`${JOB}, Due today`);
   });
 });
 
-it("gives the second line the row's width under 480px, the job's name still first: up to two lines under the dot and the fact", () => {
+it("gives the second line the row's width under 480px, led by the job's dot and name as one sentence with the detail", () => {
   const request: TodayRow = { key: "meet:booking.asked:b1", section: "meet", sector: "purdue", title: "Intro call", detail: "A request waits for you", when: "Tue 2:00 PM", open: () => undefined };
   const { container } = render(<TodayRowView row={request} job="Purdue Esports" />);
   const title = container.querySelector<HTMLElement>("[data-row-title]")!;
   const line = container.querySelector<HTMLElement>("[data-row-detail]")!;
-  // The words span the dot's and the fact's tracks; the title keeps clear of them, the line wraps to two lines.
-  expect(title.parentElement!.className).toContain("@max-[30rem]/today:col-span-3");
-  expect(title.className).toContain("@max-[30rem]/today:pe-[104px]");
+  // The job's track goes: the words span the fact's; the title keeps clear of the fact alone, the line wraps to two lines.
+  expect(title.parentElement!.className).toContain("@max-[30rem]/today:col-span-2");
+  expect(title.className).toContain("@max-[30rem]/today:pe-[80px]");
   expect(line.className).toContain("@max-[30rem]/today:line-clamp-2");
-  expect(line.firstElementChild!.textContent).toBe("Purdue Esports");
-  // The dot and the fact stand over the title's line.
-  expect(container.querySelector('[data-sector="purdue"]')!.parentElement!.className).toContain("@max-[30rem]/today:col-start-3");
-  expect(container.querySelector<HTMLElement>('[id$="-when"]')!.className).toContain("@max-[30rem]/today:col-start-4");
+  // One weight and one sentence: the dot, the name, a comma, the detail (grounded text: two weights share a line only in columns).
+  const lead = line.querySelector<HTMLElement>("[data-row-job]")!;
+  expect(line.firstElementChild).toBe(lead);
+  expect(lead.className).not.toContain("font-medium");
+  expect(lead.firstElementChild!.getAttribute("data-sector")).toBe("purdue");
+  expect(line.textContent).toBe("Purdue Esports, A request waits for you");
+  expect(lead.nextElementSibling!.className).not.toContain("ms-2");
+  // The job's column, its dot with its name, is gone there: the dot never stands apart from its name.
+  const column = container.querySelector<HTMLElement>('[id$="-job"]')!.parentElement!;
+  expect(column.className).toContain("@max-[30rem]/today:hidden");
+  expect(column.querySelector('[data-sector="purdue"]')).not.toBeNull();
+  // The fact stands over the title's line, in the last of three tracks.
+  expect(ROW_GRID).toContain("@max-[30rem]/today:grid-cols-[16px_minmax(0,1fr)_72px]");
+  expect(container.querySelector<HTMLElement>('[id$="-when"]')!.className).toContain("@max-[30rem]/today:col-start-3");
 });
 
 it("keeps a time its verbs act on readable while they show, at the second line's end, said once at rest", () => {
@@ -104,7 +114,7 @@ it("keeps a time its verbs act on readable while they show, at the second line's
   // The column's own time still yields to the verbs, as every row's does.
   expect(container.querySelector<HTMLElement>('[id$="-when"]')!.className).toContain("hover-yield");
   // The narrow second line keeps clear of it, with room for a date and its clock.
-  expect(container.querySelector<HTMLElement>("[data-row-detail]")!.className).toContain("@max-[30rem]/today:pe-[104px]");
+  expect(container.querySelector<HTMLElement>("[data-row-detail]")!.className).toContain("@max-[30rem]/today:pe-[80px]");
 });
 
 it("gives a far request's row and each of its verbs the full time, so two Approve presses on one date say their own", () => {
@@ -133,15 +143,25 @@ it("draws no held time for a row whose verbs do not act on its time", () => {
 it("keeps the narrow second line clear of a fact's own second line", () => {
   const meeting: TodayRow = { key: "event:3", section: "meetings", sector: "ref", title: "JV basketball", detail: "Harrison High School", when: "6:00 PM", whenLine: "Leave 5:10 PM", open: () => undefined };
   const { container } = render(<TodayRowView row={meeting} job="Refereeing" />);
-  expect(container.querySelector<HTMLElement>("[data-row-detail]")!.className).toContain("@max-[30rem]/today:pe-[104px]");
+  expect(container.querySelector<HTMLElement>("[data-row-detail]")!.className).toContain("@max-[30rem]/today:pe-[80px]");
 });
 
-it("keeps a meeting's place and people after a clash's note, the note in the failed tone, the row named by both", () => {
-  const meeting: TodayRow = { key: "event:1", section: "meetings", sector: "hypixel", title: "Thumbnail review", detail: "Overlaps Staff sync", detailLate: true, detailAfter: "Studio B, with Priya Nair", open: () => undefined };
+it("keeps a meeting's place and people after a clash's note, one comma sentence, the note amber as the Agenda's, the row named by both", () => {
+  const meeting: TodayRow = { key: "event:1", section: "meetings", sector: "hypixel", title: "Thumbnail review", detail: "Overlaps Staff sync", detailLate: true, detailTone: "warning", detailAfter: "Studio B, with Priya Nair", open: () => undefined };
   const { container } = render(<TodayRowView row={meeting} job="Hypixel" />);
   const line = container.querySelector("[data-row-detail]")!;
-  // No dot or bar between the two facts: the note is in the fault's tone, the row's own line muted, 4px after it.
-  expect(line.textContent).toBe("HypixelOverlaps Staff syncStudio B, with Priya Nair");
-  expect(screen.getByText("Overlaps Staff sync").className).toContain("text-destructive");
+  // A comma parts the meeting from the place, in the line's muted ink: never "Overlaps Staff sync Studio B".
+  expect(line.textContent).toBe("Hypixel, Overlaps Staff sync, Studio B, with Priya Nair");
+  const note = screen.getByText("Overlaps Staff sync");
+  // A clash needs him and has not failed: amber, never the failed red.
+  expect(note.className).toContain("text-warning");
+  expect(note.className).not.toContain("text-destructive");
+  expect(note.nextSibling?.textContent).toBe(", Studio B, with Priya Nair");
   expect(screen.getByRole("button", { name: "Thumbnail review, Overlaps Staff sync, Studio B, with Priya Nair" })).toBeTruthy();
+});
+
+it("keeps a failed send's detail in the failed tone", () => {
+  const held: TodayRow = { key: "held:box:h1", section: "held", sector: "hypixel", title: "Send to Riley Chen", detail: "Could not send", detailLate: true, open: () => undefined };
+  render(<TodayRowView row={held} job="Hypixel" />);
+  expect(screen.getByText("Could not send").className).toContain("text-destructive");
 });

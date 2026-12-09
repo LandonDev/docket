@@ -65,7 +65,7 @@ Compare checks a styled document's formatting on the words both versions
 keep, even when words are added or removed. A row that
 changed beside its words says how, under its block, in a 12px muted line
 (work-kit `changeWords`: "Heading 1 becomes Title", "11 pt becomes 14 pt",
-"Line spacing set to 2"), several joined with " · ". The page beside the text (the named styles, the
+"Line spacing set to 2"), several as one comma sentence (`Facts`, each note after the first lower case: "Line spacing set to 2, font set to Cambria"). The page beside the text (the named styles, the
 theme, the page set-up, the header and footer) is compared where both sides
 can still be read whole, and said as one last step, "Page formatting"
 (`BlockDiff.page`, work-kit `pageWords`: "Style Title: 22 pt becomes 30 pt",

@@ -498,7 +498,7 @@ function PageLine({ word, detail, note, failed = false, waits = false, action }:
       <span className="flex h-5 items-center justify-center">{failed ? <StatusMark state="failed" word={false} aria-hidden /> : waits ? <Spinner aria-hidden className="size-3.5 text-muted-foreground" /> : null}</span>
       {/* The words and their one press share the three columns after the mark: the words take all the room up to the
           press, whose label ends on the facts' edge, so a narrow page wraps them only where they truly run out. */}
-      <span className="col-span-3 flex min-w-0 items-center gap-3">
+      <span className="col-span-3 flex min-w-0 items-center gap-3 @max-[30rem]/today:col-span-2">
         {/* Cut on a narrow page, the detail is a Tab stop with its whole words in a tip (the canvas's `CutDetail`). A muted
             line is the state itself: it wraps, never cut. */}
         {failed ? (

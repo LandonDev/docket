@@ -484,6 +484,11 @@ export function offerLine(offer: Pick<GrantOffer, "label" | "count" | "routineId
   return `${offer.label}${offer.routineId ? " from this routine" : ""}: you ${done}.`;
 }
 
+/** A grant he just made, as one sentence (never "Grant made: …", a label with a colon on a line): "Stopped holding mail to Dana Lee". */
+export function madeLine(label: string): string {
+  return `Stopped holding ${/^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label}`;
+}
+
 /** The same offer on the card he pressed, where the act itself is in view: "You pressed the last 3 like this." */
 export function cardOfferLine(offer: Pick<GrantOffer, "count" | "routineId" | "kind">): string {
   return `You ${offer.kind === "computer.act" ? "pressed" : "sent"} the last ${offer.count} like this${offer.routineId ? " from this routine" : ""}.`;

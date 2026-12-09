@@ -31,7 +31,7 @@ import { Chat } from "../icons";
 import { ownZone, scheduleLine } from "work-kit/mail/lib/zones";
 import { itemFailWords, pressFailWords } from "./failWords";
 import { useAutoOffer } from "./AutoOffer";
-import { applyEdits, grantFor, isAddress, isAddressList, lifeosWords, offerLine, pastOf, payloadView, timeOf, type Field as PayloadField } from "./model";
+import { applyEdits, grantFor, isAddress, isAddressList, lifeosWords, madeLine, offerLine, pastOf, payloadView, timeOf, type Field as PayloadField } from "./model";
 import { canEdit, changeKind, checkWords, DetailColumn, itemTitle, KeptPicture, pictureShown, pressable, splitSummary, usePicture, VerbBar, DeletesLine } from "./parts";
 import { undoResult } from "./results";
 import {
@@ -845,7 +845,7 @@ export function HeldDetail({
         if (earned) return void toastEarned(done, earned, () => onReview(item));
         if (which === "grant") {
           toast(done);
-          return void toast(`Grant made: ${grant!.label}`);
+          return void toast(madeLine(grant!.label));
         }
         // Where the act allows it, the toast takes it back: a LifeOS mail while LifeOS still holds it, a kind whose Result keeps a way back.
         if (mayUndoSend(item, after))

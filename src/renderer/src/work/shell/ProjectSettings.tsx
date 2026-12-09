@@ -302,6 +302,9 @@ export const dayWords = (day: string): string => {
   return ms == null ? day : DAY_WORDS.format(ms);
 };
 
+/** A failed read of LifeOS's projects in his words (`workErrorWords`): LifeOS's own text names a function and a request id. */
+export const listFailure = (error: unknown, host: string | null): string => workErrorWords(error, host ? { host: nameInLine(host) } : {}) || "LifeOS could not read this project";
+
 export function WorkProjectSettings({ project: opened, workspace, onClose }: { project: ProjectMeta; workspace: WorkspaceMeta; onClose: () => void }) {
   // The copy the catalog holds now: the rules dialog saves on its own, and LifeOS's rename comes back through the host.
   const projects = useProjects();
@@ -336,7 +339,7 @@ export function WorkProjectSettings({ project: opened, workspace, onClose }: { p
         .catch(() => {})
         .finally(() => setRetrying(null));
     };
-    if (session.client) return (shown = { status: "failed", line: listed.status === "failed" ? listed.error : sessionWords(session), press: { label: "Retry", run: retry } });
+    if (session.client) return (shown = { status: "failed", line: listed.status === "failed" ? listFailure(listed.error, lifeosHostName(workspace.environmentId)) : sessionWords(session), press: { label: "Retry", run: retry } });
     // A session that is down says its state once, with the press `useDownPress` gives: Retry only where LifeOS or the
     // host did not answer, never for a computer the host keeps LifeOS from; Sign in or Show the code, the sign-in dialog,
     // where this window may sign the host in; Open Settings where Work is off and it may turn it on; else who can.

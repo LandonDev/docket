@@ -174,6 +174,11 @@ describe("the request card", () => {
     expect(rows).toHaveLength(3);
     expect(within(rows[0] as HTMLElement).getByRole("checkbox").getAttribute("aria-checked")).toBe("true");
     expect(rows[2]!.textContent).toContain("Changed since asked");
+    // The side word ends the act's line; under 28rem it stands under the act on the act's left edge, never floating right
+    // on a line of its own (grounded text), and a long act truncates beside it above that, never pushing it down.
+    const end = rows[2]!.querySelector<HTMLElement>("[data-summary-end]")!;
+    expect(end.className.split(" ")).toEqual(expect.arrayContaining(["ms-auto", "@max-[28rem]/summary:ms-0", "@max-[28rem]/summary:basis-full"]));
+    expect(end.parentElement!.className.split(" ")).toEqual(expect.arrayContaining(["flex-nowrap", "@max-[28rem]/summary:flex-wrap"]));
     // An empty tick he cannot take until he opens the row, never a blank slot.
     const waiting = within(rows[2] as HTMLElement).getByRole("checkbox");
     expect(waiting.getAttribute("aria-checked")).toBe("false");
@@ -245,7 +250,7 @@ describe("the request card", () => {
     expect(again.map((c) => c.params)).toEqual([{ items: [{ ref: { at: "lifeos", table: "outbox", id: "m2" }, do: "send", rev: 500 }], many: true, via: "outbox" }]);
   });
 
-  it("a grant he earned meets him on the card he pressed: one line, Stop holding alone, then Grant made with Undo", async () => {
+  it("a grant he earned meets him on the card he pressed: one line, Stop holding alone, then the grant said in one sentence with Undo", async () => {
     const offer = { id: "go_1", workspaceId: "ws1", kind: "mail.send" as const, label: "Mail to m1@purdue.edu", routineId: null, from: { at: "lifeos" as const, table: "outbox", id: "m1" }, count: 5, createdAt: Date.now() };
     world.request = request({ rows: [request().rows[0]!] });
     world.answer = (r) => ({ ...r, state: "answered", answeredBy: "owner", answeredAt: Date.now(), offer, rows: [{ ...r.rows[0]!, open: false, item: { ...r.rows[0]!.item!, state: "sent" }, result: { ok: true, state: "sent" } }] });
@@ -260,7 +265,9 @@ describe("the request card", () => {
     expect(within(line).getAllByRole("button").map((b) => b.textContent)).toEqual(["Stop holding"]);
     await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Stop holding" })));
     expect(world.calls.filter((c) => c.method === "work.outbox.takeOffer").map((c) => c.params)).toEqual([{ id: "go_1" }]);
-    await waitFor(() => expect(line.textContent).toContain("Grant made: Mail to m1@purdue.edu"));
+    // One sentence, never a label with a colon on a line.
+    await waitFor(() => expect(line.textContent).toContain("Stopped holding mail to m1@purdue.edu"));
+    expect(line.textContent).not.toContain(":");
     expect(within(line).getByRole("button", { name: "Undo" })).toBeTruthy();
   });
 

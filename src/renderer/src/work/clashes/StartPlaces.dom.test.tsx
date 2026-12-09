@@ -13,7 +13,9 @@ const lifeos = vi.hoisted(() => ({
   refuse: null as string | null,
   failed: null as string | null,
   silent: false,
+  workspaces: [] as unknown[],
 }));
+vi.mock("../../lib/tcserver/workspaces", async (original) => ({ ...(await original<object>()), useWorkspaces: () => lifeos.workspaces }));
 vi.mock("../shell/lifeos", async (original) => ({
   ...(await original<object>()),
   useLifeosSession: (environmentId: string) => ({
@@ -72,6 +74,7 @@ beforeEach(() => {
   lifeos.refuse = null;
   lifeos.failed = null;
   lifeos.silent = false;
+  lifeos.workspaces = [];
 });
 afterEach(async () => {
   cleanup();
@@ -553,5 +556,26 @@ describe("Start addresses", () => {
     await act(async () => {});
     expect(alert()).toBe("That address is too long");
     expect(within(screen.getByRole("dialog")).getByRole("status").textContent).toBe("");
+  });
+
+  it("names a job by its workspace, as Today and the rail do, and hangs its dot in the gutter so the address starts under the name", async () => {
+    lifeos.workspaces = [{ id: "w1", name: "Purdue Esports", path: "/w", kind: "work", sector: "purdue", environmentId: "box" }];
+    const { container } = render(<StartPlacesSection environmentId="box" />);
+    const purdue = row(container, "purdue");
+    expect(within(purdue).getByText("Purdue Esports")).toBeTruthy();
+    // Out of the title's flow: the name and the address under it start on one edge, Home's edge.
+    const dot = purdue.querySelector<HTMLElement>("[data-sector=purdue]")!;
+    expect(dot.className).toContain("absolute");
+    expect(dot.className).toContain("-start-5");
+    // A job no workspace holds keeps the sector's word.
+    expect(row(container, "ref").textContent).toContain("Ref");
+    const dialog = await open("Change Purdue Esports");
+    expect(within(dialog).getByText("Purdue Esports")).toBeTruthy();
+  });
+
+  it("words a read LifeOS failed, never its own text", () => {
+    lifeos.failed = "[CONVEX Q(settings:startPlaces)] [Request ID: 7f3a9c] Server Error";
+    const { container } = render(<StartPlacesSection environmentId="box" />);
+    expect(container.textContent).toBe("LifeOS could not read the start addresses");
   });
 });

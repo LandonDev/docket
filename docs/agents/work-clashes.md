@@ -287,7 +287,7 @@ The pillar has no view of its own and no row in the column.
   how late he is, the words.
 - `today.ts` is the pillar's `TodaySource`, one line in `TODAY_SOURCES`: no
   row of its own, a mark on each event's `event:<id>` row (the clash in that
-  event's words under Today's own day, drawn as a fault, with Resolve), and the leave-by as the
+  event's words under Today's own day, in amber (`tone: "warning"`) as the Agenda draws it, with Resolve), and the leave-by as the
   row's live line until the drive would have him there. A clash drops from
   Today once its later event is over, by the Agenda's rule
   (`liveClashes` in `model.ts`, which both read). A side's workspace is one
@@ -319,11 +319,14 @@ row, Start addresses (`StartAddressesRow`), whose dialog lists the places
 (`StartPlacesSection`, `src/renderer/src/work/clashes/StartPlaces.tsx`) on the
 Work home host. It reads LifeOS live on the
 owner session and draws nothing while that session is not connected; bones
-while it reads, the read's error in a red line if it fails.
+while it reads, and if the read fails a red line in his words (`workErrorWords`, else "LifeOS could not read the
+start addresses"), never LifeOS's own text.
 
 - **Rows.** Seven: Home, then the six jobs in the order LifeOS gives them,
-  each job with its sector dot and the name the LifeOS section uses
-  (`sectors:list`). Under the title: the place as the map named it; "Home"
+  each job by its workspace's name (`useJobName`, the sector's word only
+  where no workspace holds it), as Today, the rail and the Clash dialog name
+  it, its sector dot hung in the gutter so Home, every name and every
+  address start on one edge. Under the title: the place as the map named it; "Home"
   where a job has no start of its own (it starts from home); "Not set" for
   Home with no address; a small spinner and "Looking up…" until LifeOS's
   worker has placed a new address (about twenty seconds; the query is live,
@@ -335,7 +338,7 @@ while it reads, the read's error in a red line if it fails.
   centre, a typed start that has only that is asked of the map, and the
   row turns by itself if the map finds the place). The words are `placeWords` in `clashes/places.ts`.
 - **The dialog.** The whole row opens it; its button is named for what the
-  row says ("Change Purdue: Cedar Hall, 4 Elm Street", `rowLabel`). One
+  row says ("Change Purdue Esports: Cedar Hall, 4 Elm Street", `rowLabel`). One
   Address field filled with the current address; for a job, the switch "Look
   up event places on Apple Maps" with the one line "When off, this job's
   event places never leave your machines." (the switch is described by it),

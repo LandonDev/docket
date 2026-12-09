@@ -23,13 +23,15 @@ describe("merge", () => {
     const prepare = { label: "Prepare", run: vi.fn() };
     const [meetings] = merge([
       fed("meetings", MEETINGS, { rows: [row("event:1", "meetings", { detail: "CoRec 2212", whenLine: "Leave 5:10 PM", acts: [prepare] })] }),
-      fed("clashes", undefined, { marks: [{ key: "event:1", note: "Overlaps Staff sync", late: true, whenLine: "Leave 4:40 PM", act: resolve }] }),
+      fed("clashes", undefined, { marks: [{ key: "event:1", note: "Overlaps Staff sync", late: true, tone: "warning", whenLine: "Leave 4:40 PM", act: resolve }] }),
       fed("prep", undefined, { marks: [{ key: "event:1", note: "Prep is ready", open }] }),
     ]);
     const shown = meetings!.rows[0]!;
     // The fault's note is said, not the plain one, whichever source came first.
     expect(shown.detail).toBe("Overlaps Staff sync");
     expect(shown.detailLate).toBe(true);
+    // In the mark's own tone: a clash is amber, as the Agenda draws it.
+    expect(shown.detailTone).toBe("warning");
     // The row's own place and people stay beside it.
     expect(shown.detailAfter).toBe("CoRec 2212");
     // One Leave shows: the mark's.

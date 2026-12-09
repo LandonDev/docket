@@ -4,7 +4,7 @@ import { BusyLabel, Button } from "../../components/ui/button";
 import { loadToast } from "../../components/ui/toaster";
 import { useLinkMay } from "../../lib/linkMay";
 import { cn } from "../../lib/cn";
-import { cardOfferLine, offerLine } from "./model";
+import { cardOfferLine, madeLine, offerLine } from "./model";
 import { dismissOffer, removeGrant, takeOffer, type HostGrant, type HostOffer } from "./store";
 import { pressFailWords } from "./failWords";
 
@@ -42,7 +42,7 @@ export function OfferLine({ offer, card = false, flush = false, onTaken }: { off
             <span className="flex h-5 w-3.5 shrink-0 items-center justify-center text-success">
               <Check className="size-3.5" />
             </span>
-            <span className="min-w-0 flex-1">Grant made: {made.label}</span>
+            <span className="min-w-0 flex-1">{madeLine(made.label)}</span>
             <Button variant="ghost" size="xs" className="-mt-0.5" disabled={busy !== null} onClick={() => run("undo", () => removeGrant(made).then(() => setGone(true)))}>
               <BusyLabel busy={busy === "undo"} label="Undo" />
             </Button>

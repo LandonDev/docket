@@ -197,6 +197,11 @@ describe("the history canvas", () => {
     host.branches = [{ id: "b1", baseVersionId: "v2", authors: [AGENT], label: "Suggestions", at: 1, editedAt: NOW, diff }];
     const { container } = await seat();
     await waitFor(() => expect(screen.getByText("Waiting for you")).toBeTruthy());
+    // The app's group heading, 12px medium muted, with no count beside it: the rows under it are the count.
+    const headings = [...container.querySelectorAll<HTMLElement>("[data-history-heading]")];
+    expect(headings.map((h) => h.textContent)).toEqual(["Waiting for you", "Versions"]);
+    for (const h of headings) expect(h.className.split(" ")).toEqual(expect.arrayContaining(["text-xs", "font-medium", "text-muted-foreground"]));
+    expect(headings[0]!.className).not.toContain("font-semibold");
     fireEvent.click(screen.getByText("3 changes"));
     const bar = () => container.querySelector("[data-canvas-bar]") as HTMLElement;
     await waitFor(() => expect(within(bar()).getByRole("button", { name: "Accept" })).toBeTruthy());

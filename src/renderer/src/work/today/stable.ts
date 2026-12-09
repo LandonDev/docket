@@ -10,6 +10,8 @@ function sameFacts(a: TodayRow, b: TodayRow): boolean {
     a.title === b.title &&
     a.detail === b.detail &&
     a.detailLate === b.detailLate &&
+    a.detailTone === b.detailTone &&
+    a.detailAfter === b.detailAfter &&
     a.at === b.at &&
     a.when === b.when &&
     a.whenLine === b.whenLine &&

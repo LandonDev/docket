@@ -45,7 +45,7 @@ const MEETING_ROWS = [
   row("event:0", "meetings", "cosmic", "Standup", { when: "8:30 AM", past: true, at: 1 }),
   row("event:00", "meetings", "hypixel", "Render review", { when: "9:00 AM", past: true, at: 2 }),
   row("event:1", "meetings", "purdue", "Staff sync", { detail: "CoRec 2212, with Dana Reyes", when: "10:30 AM", whenLine: "in 25 min", at: 3, acts: [{ label: "Prepare", run: noop }] }),
-  row("event:2", "meetings", "hypixel", "Thumbnail review", { detail: "Overlaps Staff sync", detailLate: true, detailAfter: "Studio B, with Priya Nair", when: "10:45 AM", at: 4, acts: [{ label: "Resolve", run: noop }, { label: "Prepare", run: noop }] }),
+  row("event:2", "meetings", "hypixel", "Thumbnail review", { detail: "Overlaps Staff sync", detailLate: true, detailTone: "warning", detailAfter: "Studio B, with Priya Nair", when: "10:45 AM", at: 4, acts: [{ label: "Resolve", run: noop }, { label: "Prepare", run: noop }] }),
   row("event:3", "meetings", "ref", "JV basketball, Harrison at West Lafayette", { detail: "Harrison High School", when: "6:00 PM", whenLine: "Leave 5:10 PM", at: 5, acts: [{ label: "Prepare", run: noop }] }),
 ];
 const DUE_ROWS = [
@@ -169,8 +169,8 @@ const PILLARS = [
     source: { id: "clashes" },
     answer: {
       marks: [
-        { key: "event:1", note: "Overlaps Thumbnail review", late: true, act: { label: "Resolve", run: noop } },
-        { key: "event:2", note: "Overlaps Staff sync", late: true, act: { label: "Resolve", run: noop } },
+        { key: "event:1", note: "Overlaps Thumbnail review", late: true, tone: "warning", act: { label: "Resolve", run: noop } },
+        { key: "event:2", note: "Overlaps Staff sync", late: true, tone: "warning", act: { label: "Resolve", run: noop } },
         { key: "event:3", whenLine: "Leave 5:10 PM" },
       ],
     },

@@ -22,11 +22,13 @@ describe("a formatting change in a compare", () => {
 
   it("is said in words under its block, in one column and once, on the newer side, side by side", () => {
     const one = render(<CompareDoc diff={diff} layout="one" current={0} title="Budget" />);
-    const said = [...one.container.querySelectorAll("[data-format-words]")].map((el) => el.textContent);
-    expect(said).toEqual(["Heading 1 becomes Title", "Line spacing set to 2 · Font set to Cambria · 11 pt becomes 14 pt"]);
+    // One comma sentence (`Facts`, the comma drawn after each fact but the last), never a middle dot.
+    const said = [...one.container.querySelectorAll("[data-format-words]")].map((el) => [...el.querySelectorAll("[data-slot=facts] > span")].map((f) => f.textContent).join(", "));
+    expect(said).toEqual(["Heading 1 becomes Title", "Line spacing set to 2, font set to Cambria, 11 pt becomes 14 pt"]);
+    for (const el of one.container.querySelectorAll("[data-format-words]")) expect(el.textContent).not.toContain("·");
     cleanup();
     const two = render(<CompareDoc diff={diff} layout="two" current={0} title="Budget" />);
-    expect([...two.container.querySelectorAll("[data-format-words]")].map((el) => el.textContent)).toEqual(said);
+    expect([...two.container.querySelectorAll("[data-format-words]")].map((el) => [...el.querySelectorAll("[data-slot=facts] > span")].map((f) => f.textContent).join(", "))).toEqual(said);
   });
 
   it("names the item once: one column under its title, side by side with no title over either column", () => {

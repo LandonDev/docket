@@ -695,3 +695,36 @@ describe("the fields alone", () => {
     expect(container.querySelector("[data-project-sharing]")).toBeTruthy();
   });
 });
+
+describe("a LifeOS read that fails", () => {
+  it("is said in his words, never LifeOS's own text with its function and request id", async () => {
+    const raw = "[CONVEX Q(projects:list)] [Request ID: 7f3a9c] Server Error";
+    const client = {
+      ...lifeosClient(),
+      watchQuery: () => ({
+        localQueryResult: () => {
+          throw new Error(raw);
+        },
+        onUpdate: () => () => {},
+      }),
+    } as unknown as ConvexReactClient;
+    connected(client);
+    render(<ProjectSettingsDialog project={MIRROR} workspace={WORK} onClose={() => {}} />);
+    const root = await sheet();
+    await waitFor(() => expect(root.textContent).toContain("LifeOS could not read this project"));
+    expect(root.textContent).not.toContain("CONVEX");
+    expect(root.textContent).not.toContain("Request ID");
+  });
+});
+
+describe("the sheet's preview", () => {
+  it("says LifeOS's down lines as the screen does, the computer named", async () => {
+    const { WorkProjectSheetPreview } = await import("./ProjectSettings.preview");
+    const { lifeosDownWords } = await import("./lifeosWords");
+    const signedOut = render(<WorkProjectSheetPreview reach="signedOut" />);
+    expect(signedOut.container.textContent).toContain(lifeosDownWords("signed-out", false, "The box"));
+    signedOut.unmount();
+    const unreachable = render(<WorkProjectSheetPreview reach="unreachable" />);
+    expect(unreachable.container.textContent).toContain(lifeosDownWords("unreachable", false, "The box"));
+  });
+});

@@ -99,7 +99,8 @@ export function SummaryList({
           const dim = !row.on && !row.result;
           return (
             <li key={key} data-summary-row={key} className="flex flex-col border-t border-border first:border-t-0">
-              {/* The act keeps its line first: what it is about gives way, then the side word wraps under it, never cutting the name. */}
+              {/* The act keeps its line first: what it is about gives way, and the side word ends the line. Under 28rem the
+                  side word stands under the act on the act's own left edge, on every row alike, never floating right under nothing. */}
               <div className="flex min-h-9 min-w-0 items-start gap-2 py-2 ps-0.5 text-[13px] leading-5">
                 <span className="grid h-5 w-4 shrink-0 place-items-center">
                   <RowLead row={row} act={act} onToggle={onToggle} />
@@ -107,7 +108,7 @@ export function SummaryList({
                 <span className="grid h-5 w-4 shrink-0 place-items-center">
                   <KindGlyph kind={row.item.kind} />
                 </span>
-                <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                <span className="flex min-w-0 flex-1 flex-nowrap items-baseline gap-x-2 @max-[28rem]/summary:flex-wrap">
                   {/* A row that deletes wraps whole: the name of what it takes is never cut. */}
                   <span data-summary-act className={cn("min-w-0 max-w-full", row.deletes ? "break-words" : "truncate", dim && "text-muted-foreground")}>
                     {row.doing ? (
@@ -206,7 +207,7 @@ function Side({ row }: { row: SummaryRow }) {
   const deletes = !settled && row.deletes ? row.deletes : null;
   if (!words && !deletes) return null;
   return (
-    <span className="ms-auto flex max-w-full shrink-0 items-baseline gap-2 text-xs leading-5">
+    <span data-summary-end className="ms-auto flex max-w-full shrink-0 items-baseline gap-2 text-xs leading-5 @max-[28rem]/summary:ms-0 @max-[28rem]/summary:basis-full">
       {deletes ? (
         <span data-summary-deletes className="flex shrink-0 items-center gap-1 self-center text-destructive">
           <CircleAlert aria-hidden className="size-3" />

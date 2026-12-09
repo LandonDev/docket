@@ -12,7 +12,7 @@ import { openClash } from "./open";
  * Clashes on Today (docs/agents/work-today.md "Adding to Today"): never a row
  * of their own, since a clash is a fact about a meeting the page already
  * lists. Each event of a clash gets a mark on its `event:<id>` row: the
- * clash in that event's own words, drawn as a fault, with Resolve, which
+ * clash in that event's own words, in amber as the Agenda draws it (it needs him; nothing failed), with Resolve, which
  * opens the Clash dialog. An event he has to drive to gets its leave-by as
  * the row's live line, from where he will be, until he should be there.
  */
@@ -36,6 +36,7 @@ export function clashMarks(range: LifeosRange | undefined, env: Pick<TodayEnv, "
       key: `event:${eventId}`,
       note: `${clashLine(first, eventId, { on: env.day.from, label: (sector) => env.workspaces.find((w) => w.sector === sector)?.name ?? sectorName(sector) })}${more > 0 ? `, and ${more} more` : ""}`,
       late: true,
+      tone: "warning",
       act: { label: "Resolve", run: () => openClash({ id: first.id, environmentId: env.lifeos.environmentId, clash: first }) },
     });
   }

@@ -1,4 +1,5 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
+import { TruncateTip } from "./tip";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 import { cn } from "@renderer/lib/cn";
 
@@ -33,7 +34,8 @@ function ChoiceToggle<T extends string>({
   onChange: (value: T) => void;
   disabled?: boolean;
   /** Shrink to the row's room: the chosen label reads whole, the others are cut at 72px with an ellipsis (a long one
-   *  further if the row needs it), so a short one stays whole; each keeps its whole name for a reader. */
+   *  further if the row needs it), so a short one stays whole; each keeps its whole name for a reader, and a cut one
+   *  says it whole on hover. */
   fit?: boolean;
   /** Wrap onto a second line where the row is too narrow for every choice, each label whole (a dialog's Type at
    *  400px); on one line it draws as it would without. */
@@ -60,7 +62,13 @@ function ChoiceToggle<T extends string>({
       {options.map((option) => {
         const item = (
           <ToggleGroupItem key={option.value} value={option.value} disabled={option.disabled} className={cn(wrap ? "h-6.5 px-2" : "h-full px-2", fit && cn("min-w-0 max-w-18 data-pressed:max-w-none", option.label.length > 8 && "shrink data-pressed:shrink-0"))}>
-            {fit ? <span className="min-w-0 truncate">{option.label}</span> : option.label}
+            {fit ? (
+              <TruncateTip text={option.label}>
+                <span className="min-w-0 truncate">{option.label}</span>
+              </TruncateTip>
+            ) : (
+              option.label
+            )}
           </ToggleGroupItem>
         );
         // A disabled button takes no pointer, so its note hangs on a wrapper.
