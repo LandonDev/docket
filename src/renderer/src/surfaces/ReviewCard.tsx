@@ -13,7 +13,7 @@ import type { OpenFileFn } from "../lib/search";
 import { workErrorWords } from "../lib/workErrorWords";
 import { SelectSessionContext } from "./AgentMarkdown";
 import { useOpenAgentDetail } from "./agentDetailContext";
-import { NoticeLine } from "./transcript/NoticeLine";
+import { inRun, NoticeLine } from "./transcript/NoticeLine";
 import { CARD_SHAPE } from "./QuestionCard";
 import { Facts } from "./settings/hosts/Facts";
 import { useTranscriptHost, useTranscriptSession } from "./transcriptSession";
@@ -57,7 +57,9 @@ export function ReviewCard({
     return <HeldReview review={review} label={label} openThread={openThread} cwd={cwd} onOpenFile={onOpenFile} />;
   }
 
-  const minor = review.minor.length;
+  // A hold he merged over keeps the blocking findings he overrode behind its caret, with the minor ones: no other row says them.
+  const folded = review.outcome === "held" ? [...review.blocking, ...review.minor] : review.minor;
+  const which = review.outcome === "held" && review.blocking.length ? "findings" : "minor findings";
   // A review that never reported is over: the muted stopped glyph, never Queued's dashed ring.
   const glyph = <StatusMark state={review.outcome === "timeout" || review.outcome === "failed" ? "stopped" : "done"} word={false} />;
   return (
@@ -66,9 +68,9 @@ export function ReviewCard({
         glyph={glyph}
         lead={leadOf(review.outcome, label)}
         details={detailOf(review)}
-        // A review that never reported has no fold to read its verdict in: the line wraps, so "merged without it" is never cut away.
-        wrap={review.outcome === "timeout" || review.outcome === "failed"}
-        fold={minor ? { open: minorOpen, label: minorOpen ? "Hide minor findings" : "Show minor findings" } : undefined}
+        // Every settled line wraps: its words are the verdict ("2 minor", "merged without it"), never cut away in a narrow column.
+        wrap
+        fold={folded.length ? { open: minorOpen, label: `${minorOpen ? "Hide" : "Show"} ${which}` } : undefined}
         actions={
           openThread ? (
             <Button variant="ghost" size="xs" className="-my-0.5 text-muted-foreground hover:text-foreground" onClick={openThread}>
@@ -77,7 +79,7 @@ export function ReviewCard({
           ) : undefined
         }
       >
-        {minor ? <FindingList findings={review.minor} cwd={cwd} onOpenFile={onOpenFile} /> : null}
+        {folded.length ? <FindingList findings={folded} cwd={cwd} onOpenFile={onOpenFile} /> : null}
       </NoticeLine>
     </Collapsible>
   );
@@ -236,6 +238,8 @@ function FindingList({
         // The file's name and line on screen; its path only in the tooltip.
         const shown = `${f.file.split("/").pop() || f.file}${f.line ? `:${f.line}` : ""}`;
         const path = cwd && !f.file.startsWith("/") ? `${cwd.replace(/\/$/, "")}/${f.file}` : f.file;
+        // One comma sentence: "Plausible, <how it fails>", the reviewer's sentence set into it.
+        const detailLine = f.verdict === "PLAUSIBLE" ? ["Plausible", f.failure_scenario ? inRun(f.failure_scenario) : ""].filter(Boolean).join(", ") : (f.failure_scenario ?? "");
         return (
           <li key={`${where}:${i}`} className="flex min-w-0 flex-col items-start">
             <Tooltip>
@@ -257,13 +261,9 @@ function FindingList({
               </TooltipTrigger>
               <TooltipContent>{path}</TooltipContent>
             </Tooltip>
-            <span className={`min-w-0 break-words text-[13px] ${strong ? "text-foreground" : "text-muted-foreground"}`}>
-              {f.summary}
-              {f.verdict === "PLAUSIBLE" ? <span className="ml-2 text-xs text-muted-foreground">plausible</span> : null}
-            </span>
-            {f.failure_scenario ? (
-              <span className="mt-0.5 min-w-0 break-words text-xs text-muted-foreground">{f.failure_scenario}</span>
-            ) : null}
+            <span className={`min-w-0 break-words text-[13px] ${strong ? "text-foreground" : "text-muted-foreground"}`}>{f.summary}</span>
+            {/* Grounded: the reviewer's doubt leads the line under the summary, on its edge, never trailing it in a smaller face. */}
+            {detailLine ? <span data-finding-detail className="mt-0.5 min-w-0 break-words text-xs text-muted-foreground">{detailLine}</span> : null}
           </li>
         );
       })}

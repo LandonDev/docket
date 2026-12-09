@@ -39,7 +39,10 @@
   GPT-6.1 Sol: no blocking findings (2 minor)"; blocking findings → the
   merge is held, the card lists file:line, summary and failure scenario with
   a chip to the reviewer thread and "Merge anyway" (`review.override`, which
-  merges the branch as it stands now and rows "Merged anyway"), and the tool
+  merges the branch as it stands now and rows "Merged anyway"; the
+  transcript folds that row into the hold it settles, one line ending
+  "merged anyway" whose caret opens the blocking and the minor findings,
+  and draws it alone only when the hold is not in the loaded rows), and the tool
   answers "HELD … Address these before merging, then call merge_branch
   again"; timeout → the reviewer is interrupted and the merge proceeds with a
   row saying so; a review that gives no report → a second reviewer is
@@ -511,6 +514,10 @@ a sandbox or a second user would stop that, and neither is built.
   refused", "Merged but not pushed", "Not known whether it merged"), the
   branch and where it was going, then the sentence of why; the two that
   leave his branch somewhere he must look lead with the failed mark. The
+  sentence is set into the row's comma run (`inRun`: lower case at its
+  start, no full stop), and a cancel says where the landing was with no
+  running clock (`where(flight, true)` in mergeReview.ts: "in review by
+  GPT-6.1 Sol", never "3m 12s so far of at most 15 min"). The
   fold keeps the payload and gives each landing its own row
   (lib/tcserver/fold.ts). The phone shows the message as a plain line.
 

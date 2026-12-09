@@ -1091,6 +1091,8 @@ describe('Stop under a landing', () => {
     const text = await p
     expect(text).toMatch(/^CANCELLED before the merge: the turn that waited on this landing ended \(Stop, Pause or a lost harness\) while it was in review by Haiku 5\.5/)
     expect(text).toContain('Nothing was merged into master.')
+    // The row stays: it says where the landing was, with no clock that would never move again (Round 2, host words).
+    expect(reg.notices(impl.id, 'landing')).toEqual([expect.objectContaining({ landing: expect.objectContaining({ detail: 'The turn that waited on it ended while it was in review by Haiku 5.5' }) })])
     expect(calls).toEqual([])
     expect(reg.sessions.get(reviewer.id)?.status).toBe('idle')
     // No wake: a held line, not a report.
@@ -1164,7 +1166,7 @@ describe('Stop under a landing', () => {
     expect(calls).toEqual([])
     // No gate row and no review row; the landing's own row says how it ended (no call was left to answer it).
     expect(reg.notices(impl.id, null)).toEqual([
-      { type: 'notice', kind: 'landing', message: 'Landing cancelled: feature into master', landing: { branch: 'feature', target: 'master', outcome: 'cancelled', detail: expect.stringMatching(/^The turn that waited on it ended while it was running typecheck/) } }
+      { type: 'notice', kind: 'landing', message: 'Landing cancelled: feature into master', landing: { branch: 'feature', target: 'master', outcome: 'cancelled', detail: 'The turn that waited on it ended while it was running typecheck' } }
     ])
   })
 

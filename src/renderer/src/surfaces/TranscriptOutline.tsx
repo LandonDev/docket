@@ -118,6 +118,8 @@ export const TranscriptOutline = memo(function TranscriptOutline({
                 className="w-full justify-start font-normal text-muted-foreground [&_[data-slot=busy-label]>span]:flex-row-reverse [&_[data-slot=busy-label]>span]:justify-end"
                 onLoad={onLoadEarlier}
                 label="Earlier messages"
+                // The list's heading already says what: a failed read is "Couldn't load" with Retry, on the same edge.
+                failedLabel="Couldn't load"
               />
             ) : undefined
           }

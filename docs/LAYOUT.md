@@ -1227,7 +1227,11 @@ tools each under the category it details (at most six, largest first, then
 its total; a memory file reads by its name and where it applies, "CLAUDE.md,
 user" or "CLAUDE.md, docs", its path the row's tooltip alone; a tool reads
 "linear/list_issues"; both lists in the sans, one face for names), rows drawn as bones from a sample until the first reading and "Breakdown after
-this turn" mid-turn without one, and Compact at the foot when the thread
+this turn" mid-turn without one; a read that did not answer is one red line,
+"Couldn't load the breakdown", with Retry (which spins until the read
+settles) under whatever rows it keeps, and a host that answered with no
+breakdown reads "No breakdown for this thread yet", muted, in the rows'
+place; and Compact at the foot when the thread
 can (`canCompact` in lib/threadMenu.ts, the thread menu's rule). The
 breakdown is `session.context` through lib/contextCache.ts, polled only
 while the popover is open and the turn has settled; mid-turn the host
@@ -1547,7 +1551,8 @@ mounts inside the scroller as a zero-height sticky child, so a wheel over
 it scrolls the thread, and caps at the viewport less 40px with its own
 scroll. One tab stop; arrows and Home/End move, Enter or Space lands at
 once, a click glides; "Earlier messages" heads it while older history
-remains. Nothing in it animates but its fold: a 24px ghost chevron sits
+remains (a read of it that fails is "Couldn't load" in red with Retry, on
+the rows' text edge: the heading already says what). Nothing in it animates but its fold: a 24px ghost chevron sits
 above the rows, its glyph on the rows' text edge, pointing left while the
 list is open and right while it is folded (a `SwapIcon` between the two
 glyphs, never a turn), and folds the list sideways to the chevron alone and

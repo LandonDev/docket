@@ -155,10 +155,10 @@ describe("CommandPopover", () => {
       expect(row.querySelector("[data-mark-slot]")!.className.split(" ")).toEqual(expect.arrayContaining(["size-3.5", "shrink-0"]));
     }
     expect(linear.querySelector("svg, img")).not.toBeNull();
-    // Grounded: every name stands in one column (38% of the list, 9rem to 14rem), so each description starts on one
-    // edge under the last; a name too long for its column cuts there.
+    // Grounded: every name stands in one column, so each description starts on one edge under the last; a name too
+    // long for its column cuts there.
     for (const row of [review, deploy, linear]) {
-      expect(row.querySelector("[data-command-name]")!.className.split(" ")).toEqual(expect.arrayContaining(["w-[38%]", "min-w-36", "max-w-56", "shrink-0", "truncate", "font-medium"]));
+      expect(row.querySelector("[data-command-name]")!.className.split(" ")).toEqual(expect.arrayContaining(["max-w-56", "truncate", "font-medium"]));
     }
     expect(review.querySelector("[data-command-name]")!.textContent).toBe("/review");
     const headings = [...container.querySelectorAll<HTMLElement>("[data-command-popover] p")];
@@ -202,14 +202,62 @@ describe("CommandPopover", () => {
     const projects = [{ id: "p2", name: "Another project" }] as never;
     const { container } = render(<CommandPopover matches={{ mode: "file", rows: [{ kind: "file", file: file("src/deep/folder/a-long-name.ts") }, note, thread] }} {...props} projects={projects} />);
     const [fileRow, noteRow, threadRow] = [...container.querySelectorAll<HTMLElement>("[role=option]")];
-    const [name, folder] = [...fileRow.querySelectorAll("span")];
+    const name = fileRow.querySelector<HTMLElement>("[data-mention-name]")!;
+    const folder = fileRow.querySelector<HTMLElement>("[data-mention-fact]")!;
     expect(name.textContent).toBe("a-long-name.ts");
-    expect(name.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
-    expect(folder.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "truncate", "shrink-[99]"]));
-    const noteName = [...noteRow.querySelectorAll("span")].find((s) => s.textContent === "A very long note name")!;
-    expect(noteName.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
+    expect(folder.textContent).toBe("src/deep/folder");
+    expect(name.className.split(" ")).toEqual(expect.arrayContaining(["max-w-full", "shrink-0", "truncate"]));
+    expect(folder.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "flex-1", "truncate"]));
+    const noteName = noteRow.querySelector<HTMLElement>("[data-mention-name]")!;
+    expect(noteName.textContent).toBe("A very long note name");
+    expect(noteName.className.split(" ")).toEqual(expect.arrayContaining(["max-w-full", "truncate"]));
     const project = [...threadRow.querySelectorAll("span")].find((s) => s.textContent === "Another project")!;
-    expect(project.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "truncate", "max-w-[40%]"]));
+    expect(project.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "flex-1", "truncate"]));
     expect(project.className.split(" ")).not.toContain("shrink-0");
+  });
+
+  // Round 2 (R2-O1): the name took `flex-1`, a 0 basis, so a long folder kept its whole width and the name was cut to "20…".
+  it("keeps a file's, a thread's and a Work thing's name whole while what follows it gives way", () => {
+    const work = {
+      kind: "work",
+      row: { group: "Mail", Glyph: () => null, when: "2d", hit: { chip: { kind: "mail", label: "Quarterly budget review", ref: { id: "m" } }, detail: "Finance office, a very long sender line that runs on" } },
+    } as never;
+    const thread = { kind: "thread", session: { id: "t", title: "Split the office helper", status: "idle", projectId: "p2", updatedAt: 1 } as SessionMeta } as const;
+    const projects = [{ id: "p2", name: "Another project with a long name" }] as never;
+    const { container } = render(
+      <CommandPopover matches={{ mode: "file", rows: [{ kind: "file", file: file("src/main/server/work/office/vm/migrations/2026-11-24-split.ts") }, thread, work] }} {...props} projects={projects} />,
+    );
+    for (const row of container.querySelectorAll<HTMLElement>("[role=option]")) {
+      const pair = row.querySelector<HTMLElement>(".flex-1")!;
+      const [name, fact] = [...pair.children] as HTMLElement[];
+      // The name never shrinks below its own width (it cuts only at the room's whole width); the fact takes what is left.
+      expect(name.className.split(" ")).toEqual(expect.arrayContaining(["shrink-0", "max-w-full", "truncate"]));
+      expect(name.className.split(" ")).not.toContain("flex-1");
+      expect(fact.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "flex-1", "truncate", "text-end"]));
+      expect(fact.className).not.toMatch(/max-w-/);
+    }
+  });
+
+  // Round 2 (R2-O2): the 38% name column (9rem at least) cut every description at 400px to two words, with no way to read them.
+  it("lays the `/` list on one grid whose name column is as wide as the longest name, each description whole on hover", () => {
+    const cmd = (name: string, description: string, scope = "user"): PopoverMatches["rows"][number] => ({ name, scope, source: "skill", description }) as never;
+    const { container } = render(<CommandPopover matches={{ mode: "command", rows: [cmd("review", "Investigate a question across the code"), cmd("ship", "", "project")] }} {...props} />);
+    const list = container.querySelector<HTMLElement>("[role=listbox]")!;
+    expect(list.className.split(" ")).toEqual(expect.arrayContaining(["grid", "grid-cols-[14px_minmax(0,max-content)_minmax(0,1fr)_auto]", "gap-x-2"]));
+    const [review, ship] = [...container.querySelectorAll<HTMLElement>("[role=option]")];
+    for (const row of [review, ship]) expect(row.className.split(" ")).toEqual(expect.arrayContaining(["col-span-full", "grid", "grid-cols-subgrid"]));
+    expect(review.querySelector("[data-command-name]")!.className.split(" ")).not.toContain("w-[38%]");
+    const description = review.querySelector<HTMLElement>("[data-command-description]")!;
+    expect(description.textContent).toBe("Investigate a question across the code");
+    expect(description.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
+    // A row with no description keeps its scope in the last column.
+    expect([...ship.children].at(-1)!.textContent).toBe("project");
+    expect([...ship.children].at(-1)!.className.split(" ")).toContain("col-start-4");
+    expect(container.querySelector("[data-command-popover] p")!.className.split(" ")).toContain("col-span-full");
+  });
+
+  it("keeps the mention list a plain column, not the `/` list's grid", () => {
+    const { container } = render(<CommandPopover matches={{ mode: "file", rows: [{ kind: "file", file: file("src/a.ts") }] }} {...props} />);
+    expect(container.querySelector<HTMLElement>("[role=listbox]")!.className.split(" ")).not.toContain("grid");
   });
 });

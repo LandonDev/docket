@@ -138,6 +138,43 @@ describe("ReviewCard", () => {
     expect(container.querySelector('[data-slot="status-mark"][data-state="stopped"]')).not.toBeNull();
   });
 
+  // Round 2 (R2-O4): after Merge anyway the settled hold's caret opened only the minor findings, so the overridden ones were gone.
+  it("a hold he merged over is one line, its caret opening the blocking findings with the minor ones", () => {
+    const { container } = mount(
+      review({ outcome: "held", resolved: true, blocking: [finding("x.ts", 1, "Drops the error")], minor: [finding("y.ts", 2, "Small thing")] }),
+    );
+    expect(container.querySelectorAll('[data-slot="notice-line"]').length).toBe(1);
+    expect(container.querySelector('[data-slot="review-hold"]')).toBeNull();
+    expect(container.querySelector('[data-slot="notice-details"]')!.textContent).toBe("1 blocking finding, 1 minor, merged anyway");
+    expect(container.textContent).not.toContain("Drops the error");
+    fireEvent.click(screen.getByRole("button", { name: "Show findings" }));
+    expect(container.textContent).toContain("Drops the error");
+    expect(container.textContent).toContain("Small thing");
+  });
+
+  // Round 2 (R2-O8): a passed review's line cut "no blocking findings, 2 minor" mid-word at 400px.
+  it("every settled line wraps rather than cutting its verdict", () => {
+    for (const over of [{}, { minor: [finding("a.ts", 3, "Nit")] }, { outcome: "held" as const, resolved: true, blocking: [finding("a.ts", 1, "A")] }, { outcome: "skipped" as const, reason: "review is off" }]) {
+      const { container } = mount(review(over));
+      expect(container.querySelector('[data-slot="notice-details"]')!.className.split(" ")).not.toContain("truncate");
+      cleanup();
+    }
+  });
+
+  // Round 2 (R2-O5): a 12px "plausible" trailed the 13px summary, 8px after it.
+  it("a plausible finding's summary stands alone, the line under it leading with Plausible", () => {
+    const { container } = mount(review({ outcome: "held", merged: false, blocking: [{ ...finding("x.ts", 1, "Drops the error", "A 500 reads as success"), verdict: "PLAUSIBLE" }] }));
+    const item = container.querySelector('[data-slot="review-hold"] li')!;
+    const summary = [...item.children].find((c) => c.textContent === "Drops the error")!;
+    expect(summary.children.length).toBe(0);
+    expect(item.querySelector("[data-finding-detail]")!.textContent).toBe("Plausible, a 500 reads as success");
+    expect(item.querySelector("[data-finding-detail]")!.className.split(" ")).toEqual(expect.arrayContaining(["text-xs", "text-muted-foreground"]));
+    cleanup();
+    // A confirmed finding's line is its scenario alone.
+    const confirmed = mount(review({ outcome: "held", merged: false, blocking: [{ ...finding("x.ts", 1, "Bad", "It fails"), verdict: "CONFIRMED" }] }));
+    expect(confirmed.container.querySelector("[data-finding-detail]")!.textContent).toBe("It fails");
+  });
+
   it("a hold's minor findings stay collapsed", () => {
     const { container } = mount(
       review({ outcome: "held", merged: false, blocking: [finding("x.ts", 1, "Bad")], minor: [finding("y.ts", 2, "Small thing")] }),

@@ -189,17 +189,17 @@ export class ContextCache {
 
 export const contextCache = new ContextCache();
 
-/**
- * The cached reading for `sessionId`, polling while `live`. The first
- * fetch fires as soon as a live row mounts, so the ring shows before the
- * first 20 s tick.
- */
 /** How the session's last read went, and the press that reads again. */
 export function useContextRead(sessionId: string): { read: ContextRead; retry: () => Promise<void> } {
   const read = useSyncExternalStore(contextCache.subscribe, () => contextCache.read(sessionId));
   return { read, retry: () => contextCache.refresh(sessionId) };
 }
 
+/**
+ * The cached reading for `sessionId`, polling while `live`. The first
+ * fetch fires as soon as a live row mounts, so the ring shows before the
+ * first 20 s tick.
+ */
 export function useContextReading(sessionId: string, live: boolean): ContextReading | null {
   const reading = useSyncExternalStore(contextCache.subscribe, () => contextCache.get(sessionId));
   useEffect(() => {

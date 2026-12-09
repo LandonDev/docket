@@ -308,7 +308,7 @@ describe('context_thrash', () => {
     expect(classifyFailure(ctx({ message: 'context thrash: 4 compactions in 6 min; first request 167k of 200k' }))).toMatchObject({
       kind: 'context_thrash',
       summary: 'The context window keeps filling up',
-      cause: '4 compactions in 6 minutes; the first request held 167k of a 200k window.'
+      cause: '4 compactions in 6 minutes; the first request held 167K of 200K.'
     })
     expect(classifyFailure(ctx({ provider: 'codex', model: 'gpt-6.1-sol', message: 'context thrash: 4 compactions in 1 min' })).cause).toBe('4 compactions in 1 minute.')
   })
@@ -351,6 +351,8 @@ describe("antigravity's rows", () => {
       'Authentication required'
     ]) {
       expect(classifyFailure(agy({ message })), message).toMatchObject({ kind: 'oauth_expired', summary: 'Not signed in to Antigravity', account: null })
+      // No program's name on screen: the summary and Sign in say the rest (Round 2, host words).
+      expect(classifyFailure(agy({ message })).cause, message).toBe('No Google account is signed in for it on this computer.')
     }
     // The same words from another provider keep that provider's reading.
     expect(failureKindOf(ctx({ message: 'Authentication required' }))).toBe('unknown')

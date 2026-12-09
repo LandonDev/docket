@@ -4,6 +4,8 @@ import {
   insertPlainText,
   positionsFor,
   readComposer,
+  segmentsSince,
+  segmentsText,
   serializeComposer,
   snapshotSegments
 } from './composerText'
@@ -155,5 +157,25 @@ describe('insertPlainText', () => {
     window.getSelection()?.removeAllRanges()
     insertPlainText(el, 'x')
     expect(el.innerHTML).toBe('x')
+  })
+})
+
+// Round 2 (R2-O9): the words kept after an upload came back as plain text, and a shortened copy of the sent words stayed.
+describe('segmentsSince', () => {
+  const linear = { chip: { token: '/linear', name: 'linear' } }
+  it('keeps what follows the pressed content, chips whole, its leading space dropped', () => {
+    expect(segmentsSince([{ text: 'read this' }], [{ text: 'read this and ' }, linear, { text: ' too' }])).toEqual([{ text: 'and ' }, linear, { text: ' too' }])
+    expect(segmentsSince([{ text: 'see ' }, linear], [{ text: 'see ' }, linear, { text: ' now' }])).toEqual([{ text: 'now' }])
+    expect(segmentsText([{ text: 'and ' }, linear])).toBe('and /linear')
+  })
+  it('clears a box that holds the pressed content, or a copy he cut the end of', () => {
+    expect(segmentsSince([{ text: 'read this' }], [{ text: 'read this' }])).toEqual([])
+    expect(segmentsSince([{ text: 'read this' }, linear], [{ text: 'read th' }])).toEqual([])
+    expect(segmentsSince([{ text: 'read this' }], [])).toEqual([])
+  })
+  it('keeps all of it where he rewrote the words', () => {
+    expect(segmentsSince([{ text: 'read this' }], [{ text: 'skip that ' }, linear])).toEqual([{ text: 'skip that ' }, linear])
+    // A different chip at the same place is a rewrite too.
+    expect(segmentsSince([linear], [{ chip: { token: '/github', name: 'github' } }])).toEqual([{ chip: { token: '/github', name: 'github' } }])
   })
 })

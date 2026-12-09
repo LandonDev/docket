@@ -61,6 +61,18 @@ export default [
     name: "Mid-turn with no reading yet",
     props: { sessionId: "s", usage: { used: 30_000, window: 400_000 }, reading: null, busy: true },
   },
+  {
+    name: "A read that did not answer: one red line with Retry",
+    props: { sessionId: "s", usage: { used: 30_000, window: 400_000 }, reading: null, read: "failed", onRetry: "fn" },
+  },
+  {
+    name: "A later read that did not answer, under the rows it keeps",
+    props: { sessionId: "s", usage: { used: 80_000, window: 200_000 }, reading, read: "failed", onRetry: "fn" },
+  },
+  {
+    name: "A host with no breakdown for this thread",
+    props: { sessionId: "s", usage: { used: 30_000, window: 400_000 }, reading: null, read: "none" },
+  },
 ];
 
 /** The row's Compact (`CompactNow`) by level and state: none at 30%, the state's words past it, amber with the meter. */

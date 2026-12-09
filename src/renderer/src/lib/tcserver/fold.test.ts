@@ -1245,14 +1245,21 @@ describe("merge review rows", () => {
     expect(last.review?.resolved).toBeUndefined();
   });
 
-  it("a merged-anyway row settles the hold it names and no other", () => {
+  // Round 2 (R2-O4): the settled hold and a second row said the same two facts, and the overridden findings were gone.
+  it("a merged-anyway row settles the hold it names and no other, and is no second row", () => {
     const state = foldAll(rows([notice("held", "r1"), notice("held", "r2"), notice("merged-anyway", "r1")]), CWD);
     const reviews = state.blocks.filter((b) => b.review).map((b) => b.review!);
     expect(reviews.map((r) => [r.runId, r.outcome, r.resolved ?? false])).toEqual([
       ["r1", "held", true],
       ["r2", "held", false],
-      ["r1", "merged-anyway", false],
     ]);
+    // The settled hold keeps the blocking findings he overrode.
+    expect(reviews[0].blocking).toEqual([finding]);
+  });
+
+  it("a merged-anyway row whose hold is not in the loaded rows is its own line", () => {
+    const state = foldAll(rows([notice("merged-anyway", "r1")]), CWD);
+    expect(state.blocks.filter((b) => b.review).map((b) => b.review!.outcome)).toEqual(["merged-anyway"]);
   });
 
   it("a gate notice is its own system row carrying the run for the card", () => {

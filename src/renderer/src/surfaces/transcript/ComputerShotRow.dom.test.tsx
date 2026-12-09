@@ -104,6 +104,49 @@ describe("ComputerShotRow", () => {
     expect(container.querySelector("img")?.getAttribute("src")).toBe(media(shot(1).path).url);
   });
 
+  // Round 2 (R2-O6): with the host away, each picture of a line drew its own red line and Retry, and Retry dropped to a bone.
+  it("says a line of failed pictures once, under the step, and its one Retry asks them all and spins until they answer", async () => {
+    vi.spyOn(registry, "environment").mockReturnValue({ name: "The box" } as never);
+    fileMedia.mockRejectedValue(new Error("the box is away"));
+    const { container } = render(<ComputerShotRow block={block([shot(1), shot(2), shot(3)])} host="env_box" />);
+    await flush();
+    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual(["Couldn't load these pictures"]);
+    expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(1);
+    expect(container.querySelectorAll('[data-slot="computer-shot"]')).toHaveLength(0);
+    // The press asks every failed picture again; the line stays and Retry spins until they answer.
+    let answer!: () => void;
+    const answered = new Promise<void>((r) => (answer = r));
+    fileMedia.mockReset();
+    fileMedia.mockImplementation(async (_host: string, path: string) => {
+      await answered;
+      return media(path);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await flush();
+    expect(fileMedia).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't load these pictures");
+    const retry = container.querySelector<HTMLElement>('[data-slot="computer-shot-failed"] button')!;
+    expect(retry.getAttribute("aria-busy")).toBe("true");
+    expect(retry.querySelector('[data-slot="busy-label"]')!.hasAttribute("data-busy")).toBe(true);
+    // A second press while it spins sends nothing more.
+    fireEvent.click(retry);
+    expect(fileMedia).toHaveBeenCalledTimes(3);
+    await act(async () => answer());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(container.querySelectorAll("img")).toHaveLength(3);
+  });
+
+  it("keeps the pictures that loaded, and says the one that failed in the singular", async () => {
+    fileMedia.mockImplementation(async (_host: string, path: string) => {
+      if (path === shot(2).path) throw new Error("dropped");
+      return media(path);
+    });
+    const { container } = render(<ComputerShotRow block={block([shot(1), shot(2)])} host="local" />);
+    await flush();
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual(["Couldn't load this picture"]);
+  });
+
   it("says a file the host no longer has in the picture's place, naming the host", async () => {
     vi.spyOn(registry, "environment").mockReturnValue({ name: "The box" } as never);
     fileMedia.mockResolvedValue(null);

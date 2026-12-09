@@ -37,7 +37,7 @@ const GOOGLE_CAP = "work hit its Antigravity 5-hour limit";
 const GOOGLE_CAP_CAUSE = "The usage window is spent until it resets. Another model can take the thread.";
 const FABLE_CAP = "throwaway@example.com hit its cap for Fable";
 const THRASH = "The context window keeps filling up";
-const THRASH_CAUSE = "4 compactions in 6 minutes; the first request held 167k of a 200k window.";
+const THRASH_CAUSE = "4 compactions in 6 minutes; the first request held 167K of 200K.";
 
 export const fixtures = [
   {
@@ -81,7 +81,7 @@ export const fixtures = [
     props: google(
       "oauth_expired",
       "Not signed in to Antigravity",
-      "No Google account is signed in for it on this computer. agy keeps its own sign-in, and each computer signs in for itself.",
+      "No Google account is signed in for it on this computer.",
       false,
     ),
   },

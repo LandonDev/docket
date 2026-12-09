@@ -233,6 +233,38 @@ export function snapshotSegments(root: HTMLElement): ComposerSegment[] {
 }
 
 /**
+ * What the box holds that was not in it at a press (`pressed`), chips kept whole: what follows the pressed content
+ * when the box still starts with it (its leading space dropped); nothing when the box is the pressed content or a
+ * shorter copy of it (he cut its end while it went); all of it where he rewrote the words.
+ */
+export function segmentsSince(pressed: readonly ComposerSegment[], now: readonly ComposerSegment[]): ComposerSegment[] {
+  const units = (segments: readonly ComposerSegment[]): Array<string | ComposerChip> =>
+    segments.flatMap((s): Array<string | ComposerChip> => ('chip' in s ? [s.chip] : [...s.text]))
+  const same = (a: string | ComposerChip, b: string | ComposerChip): boolean =>
+    typeof a === 'string' || typeof b === 'string' ? a === b : a.token === b.token && a.name === b.name
+  const before = units(pressed)
+  const after = units(now)
+  const shared = (n: number): boolean => before.slice(0, n).every((u, i) => same(u, after[i]))
+  if (after.length <= before.length && shared(after.length)) return []
+  if (!shared(before.length)) return now.map((s) => ('chip' in s ? { chip: s.chip } : { text: s.text }))
+  const out: ComposerSegment[] = []
+  for (const u of after.slice(before.length)) {
+    const last = out[out.length - 1]
+    if (typeof u !== 'string') out.push({ chip: u })
+    else if (last && 'text' in last) last.text += u
+    else out.push({ text: u })
+  }
+  const first = out[0]
+  if (first && 'text' in first) first.text = first.text.replace(/^\s+/, '')
+  return out.filter((s) => 'chip' in s || s.text)
+}
+
+/** Segments as the message reads them: a chip as its token. */
+export function segmentsText(segments: readonly ComposerSegment[]): string {
+  return segments.map((s) => ('chip' in s ? s.chip.token : s.text)).join('')
+}
+
+/**
  * Replace the selection inside `root` (or append, when the selection is
  * elsewhere) with plain text in one Range mutation, and leave the caret
  * after it. The root is `pre-wrap`, so newlines need no markup.

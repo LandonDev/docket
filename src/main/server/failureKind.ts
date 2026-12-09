@@ -231,7 +231,7 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
   switch (kind) {
     case 'oauth_expired':
       if (ctx.provider === 'antigravity') {
-        return { summary: 'Not signed in to Antigravity', cause: 'No Google account is signed in for it on this computer. agy keeps its own sign-in, and each computer signs in for itself.' }
+        return { summary: 'Not signed in to Antigravity', cause: 'No Google account is signed in for it on this computer.' }
       }
       if (!account && isRoutedProvider(ctx.provider) && NOT_SIGNED_IN.test(ctx.message)) {
         return { summary: `Not signed in to ${SIGN_IN_NAME[ctx.provider]}`, cause: 'No account on this host is signed in.' }
@@ -347,7 +347,8 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
       // A cause is a sentence and ends in a period, as every kind's does (council round 4, O F3.1).
       if (!row) return { summary: CONTEXT_THRASH_SUMMARY, cause: `${harness} stopped after the context refilled to its limit 3 times in a row.` }
       const span = `${row.count} compactions in ${row.minutes} ${row.minutes === 1 ? 'minute' : 'minutes'}`
-      return { summary: CONTEXT_THRASH_SUMMARY, cause: row.first && row.window ? `${span}; the first request held ${row.first} of a ${row.window} window.` : `${span}.` }
+      // The tokens in the meter's own words ("176K of 200K", formatTokens), so the card and the meter beside it read alike.
+      return { summary: CONTEXT_THRASH_SUMMARY, cause: row.first && row.window ? `${span}; the first request held ${row.first.toUpperCase()} of ${row.window.toUpperCase()}.` : `${span}.` }
     }
     case 'context_overflow':
       return {

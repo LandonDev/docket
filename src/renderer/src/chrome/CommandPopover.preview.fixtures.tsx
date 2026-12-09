@@ -51,6 +51,7 @@ export default [
       active: 0, typed: "@migrat", projectId: previewProject.id,
       matches: { mode: "file", rows: [
         { kind: "file", file: { name: "a.ts", path: "/p/a.ts", relative: "src/main/server/work/office/vm/migrations/2026-11-24-split-the-office-helper-door-from-the-guest-agent.ts" } },
+        { kind: "file", file: { name: "split-helper-door.ts", path: "/p/split-helper-door.ts", relative: "src/main/server/work/office/vm/migrations/split-helper-door.ts" } },
         { kind: "note", file: { name: "Migration checklist for the office helper door and the guest agent, with every step", path: "migration-notes", relative: "Migration checklist" } },
         { kind: "thread", session: previewSession({ id: "preview-at-foreign", title: "Migrate the office helper door to its own process", projectId: "other" }) },
       ] },

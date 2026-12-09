@@ -36,5 +36,17 @@ export default [
   { name: "two pictures", props: { block: block(2), host: "local", media: ready(2) } },
   { name: "four pictures", props: { block: block(4), host: "local", media: ready(4) } },
   { name: "loading", props: { block: block(1), host: "local", media: { [shots[0].path]: { status: "pending" } } } },
+  {
+    name: "three pictures whose reads failed: one line, one Retry",
+    props: { block: block(3), host: "local", media: Object.fromEntries(shots.slice(0, 3).map((s) => [s.path, { status: "failed", retry: () => {} }])) },
+  },
+  {
+    name: "one of two failed: the other stays",
+    props: { block: block(2), host: "local", media: { ...ready(1), [shots[1].path]: { status: "failed", retry: () => {} } } },
+  },
+  {
+    name: "a Retry that waits on its answers",
+    props: { block: block(2), host: "local", media: Object.fromEntries(shots.slice(0, 2).map((s) => [s.path, { status: "failed", retry: () => {}, retrying: true }])) },
+  },
   { name: "a file the host no longer has", props: { block: block(1), host: "local", media: { [shots[0].path]: { status: "missing" } } } },
 ];

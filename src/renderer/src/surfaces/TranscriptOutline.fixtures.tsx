@@ -38,6 +38,14 @@ const threeDays: Block[][] = [
   turn(user("d5", "Good, land it", at(1, 8, 45))),
 ];
 
+/** Presses Earlier messages, so a read that rejects leaves its failed line. */
+const pressEarlier = async (container: HTMLElement): Promise<void> => {
+  const button = [...container.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Earlier messages");
+  if (!button) throw new Error("Missing preview control: Earlier messages");
+  button.click();
+  await new Promise((r) => setTimeout(r, 50));
+};
+
 const props = { onJump: "fn", now: NOW, locale: "en-US", className: "w-52", folded: false };
 
 export default [
@@ -47,6 +55,11 @@ export default [
   {
     name: "Older history left: Earlier messages",
     props: { ...props, turns: oneDay, readerTurn: 0, hasOlder: true, onLoadEarlier: "fn" },
+  },
+  {
+    name: "Earlier messages that could not load: Couldn't load, with Retry, on the rows' edge",
+    props: { ...props, turns: oneDay, readerTurn: 0, hasOlder: true, onLoadEarlier: () => Promise.reject(new Error("the box is away")) },
+    prepare: pressEarlier,
   },
   { name: "Folded: the chevron alone", props: { ...props, turns: oneDay, readerTurn: 2, folded: true } },
 ];

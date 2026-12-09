@@ -1144,20 +1144,24 @@ function foldRow(d: Draft, s: Scalars, row: EventRow, cwd: string): void {
       // A plain system row (the account left this host, …): no failure, no stop.
       if (e.kind === "review" && e.review) {
         // The outcome card, its own row even when the text repeats (two
-        // holds in a row read the same); a merged-anyway row settles the
-        // hold it names.
+        // holds in a row read the same). A merged-anyway row settles the
+        // hold it names and is no row of its own: the hold's line says
+        // "merged anyway" and still opens the findings he overrode. One
+        // whose hold is not in the loaded rows is its own line.
         const review = e.review;
-        append(d, { id: `notice:${row.seq}`, role: "system", text: e.message, review });
+        let settled = false;
         if (review.outcome === "merged-anyway") {
-          for (let i = d.length - 2; i >= 0; i--) {
+          for (let i = d.length - 1; i >= 0; i--) {
             const b = d.at(i);
             const r = b.review;
             if (r && r.runId === review.runId && r.outcome === "held" && !r.resolved) {
               d.set(i, { ...b, review: { ...r, resolved: true } });
+              settled = true;
               break;
             }
           }
         }
+        if (!settled) append(d, { id: `notice:${row.seq}`, role: "system", text: e.message, review });
       } else if (e.kind === "gate" && e.gate) {
         // A gate run's row: its own card, never folded into the status line.
         append(d, { id: `notice:${row.seq}`, role: "system", text: e.message, gate: e.gate });

@@ -4,11 +4,13 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Block } from "../../lib/session";
 import { isNoticeBlock, NoticeRow } from "./NoticeRow";
+import { inRun } from "./NoticeLine";
 
 afterEach(cleanup);
 
 type Landing = NonNullable<NonNullable<Block["notice"]>["landing"]>;
-const landing = (outcome: Landing["outcome"], detail = "master moved under the landing."): Block =>
+// The host's own words: a capitalised sentence, and a refusal's first sentence keeps its full stop (mergeReview.ts).
+const landing = (outcome: Landing["outcome"], detail = "Master moved under the landing."): Block =>
   ({ id: `notice:${outcome}`, role: "system", text: `Landing ${outcome}: fix-rail into master`, notice: { kind: "landing", landing: { branch: "fix-rail", target: "master", outcome, detail } } }) as Block;
 const line = (container: HTMLElement) => container.querySelector<HTMLElement>("[data-landing]")!;
 const lead = (container: HTMLElement) => container.querySelector('[data-slot="notice-line"] .font-medium')!.textContent;
@@ -21,7 +23,7 @@ describe("a landing's notice", () => {
     const { container } = render(<NoticeRow block={block} />);
     expect(line(container).getAttribute("data-landing")).toBe("refused");
     expect(lead(container)).toBe("Landing refused");
-    expect(details(container)).toBe("fix-rail into master, master moved under the landing.");
+    expect(details(container)).toBe("fix-rail into master, master moved under the landing");
   });
 
   it("says each outcome in its own words: a cancel and a refusal quietly, a merge left short under the failed mark", () => {
@@ -34,6 +36,15 @@ describe("a landing's notice", () => {
       expect(!!failed, outcome).toBe(outcome === "unpushed" || outcome === "unknown");
       cleanup();
     }
+  });
+
+  // Round 2 (R2-O3): the host's capital and full stop sat mid-run ("fix-rail into master, The turn … ended.").
+  it("sets the host's sentence into the comma run: lower case at its start, no full stop", () => {
+    const block = landing("cancelled", "The turn that waited on it ended while it was in review by GPT-6.1 Sol");
+    const { container } = render(<NoticeRow block={block} />);
+    expect(details(container)).toBe("fix-rail into master, the turn that waited on it ended while it was in review by GPT-6.1 Sol");
+    expect(inRun("GPT-6.1 Sol found 2 blocking findings.")).toBe("GPT-6.1 Sol found 2 blocking findings");
+    expect(inRun("A refusal.")).toBe("a refusal");
   });
 
   it("an older row with no payload says the host's own line", () => {

@@ -118,6 +118,7 @@ import { ThreadTypeChip } from './ThreadTypeChip'
 import { DraftTitleField } from './DraftTitleField'
 import { useSlashCommands } from '../lib/tcserver/slashCommands'
 import { readCopiedMessage } from '../lib/copyMessage'
+import { segmentsSince, segmentsText, type ComposerSegment } from '../lib/composerText'
 import { sessionStore, useSessionMetaValue } from '../lib/tcserver/store'
 import { useMentionThreads } from '../lib/mentionThreads'
 import { threadToken } from '../lib/threadMentions'
@@ -884,7 +885,7 @@ export function Composer({
   // What he sent is the words and files in the box at his press. The field stays live while they go up: what he
   // types or adds after it is the next message's, never this one's, and stays in the box when this one clears.
   const uploadThenSubmit = async (threadId: string, invert: boolean, compactFirst: boolean, pressedValue: string, pressedFiles: Attachment[]) => {
-    const pressed = { value: pressedValue, ids: new Set(pressedFiles.map((file) => file.id)) }
+    const pressed = { segments: inputRef.current?.snapshot() ?? [], ids: new Set(pressedFiles.map((file) => file.id)) }
     uploadingRef.current = true
     setUploading(true)
     setAttachNote(null)
@@ -920,7 +921,7 @@ export function Composer({
     }
   }
 
-  const finishSubmit = (text: string, files: Attachment[], invert: boolean, compactFirst = false, pressed?: { value: string; ids: Set<string> }) => {
+  const finishSubmit = (text: string, files: Attachment[], invert: boolean, compactFirst = false, pressed?: { segments: ComposerSegment[]; ids: Set<string> }) => {
     const intent = decideComposerAction({
       busy,
       paused,
@@ -947,19 +948,19 @@ export function Composer({
       setAttachNote(refusalWords(taken))
       return
     }
-    // After an upload the box may hold more than what went: the words typed since the press (what follows the sent
-    // text, or all of it where he rewrote it) and the files added since stay, as the next message's draft.
-    const now = pressed ? (inputRef.current?.value() ?? '') : ''
-    const later = !pressed || now === pressed.value ? '' : now.startsWith(pressed.value) ? now.slice(pressed.value.length).replace(/^\s+/, '') : now
+    // After an upload the box may hold more than what went: what he typed since the press, chips whole (what follows
+    // the sent content, or all of it where he rewrote it; nothing where he only cut its end), and the files added
+    // since stay, as the next message's draft.
+    const later = pressed ? segmentsSince(pressed.segments, inputRef.current?.snapshot() ?? []) : []
     const kept = pressed ? attachmentsRef.current.filter((file) => !pressed.ids.has(file.id)) : []
     inputRef.current?.clear()
-    if (later) inputRef.current?.insertText(later)
+    if (later.length) inputRef.current?.restore(later)
     setAttachments(kept)
     setUploads({})
     setAttachNote(null)
     setTrigger(null)
     setAlsoTo([])
-    syncHasValue(later, kept)
+    syncHasValue(segmentsText(later), kept)
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {

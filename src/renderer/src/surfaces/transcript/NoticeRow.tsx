@@ -13,7 +13,7 @@ import { useTurnState } from "../turnState";
 import { useTranscriptSession } from "../transcriptSession";
 import { CircleHelp, GitMerge, Hourglass, Lock, LockOpen, Users } from "../../chrome/icons";
 import { StatusMark } from "../../components/ui/status";
-import { NoticeLine } from "./NoticeLine";
+import { inRun, NoticeLine } from "./NoticeLine";
 import { PlanHandoffRow } from "./PlanHandoffRow";
 
 /** A review's and a gate's notice load with their chunk, warmed with the
@@ -145,7 +145,7 @@ function LandingNoticeLine({ block }: { block: Block }) {
       data-landing={landing.outcome}
       glyph={wrong ? <StatusMark state="failed" word={false} /> : <GitMerge />}
       lead={LANDING_LEAD[landing.outcome]}
-      details={[`${landing.branch} into ${landing.target}`, ...(landing.detail ? [landing.detail] : [])]}
+      details={[`${landing.branch} into ${landing.target}`, ...(landing.detail ? [inRun(landing.detail)] : [])]}
       wrap
     />
   );

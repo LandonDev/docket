@@ -28,7 +28,7 @@ const review = (over: Partial<NonNullable<Block["review"]>>): { block: Block; cw
 
 const blocking = [
   finding("src/renderer/src/surfaces/GateCard.tsx", 31, "The log keeps its card inside a table", "An open group's red gate draws a bordered card inside the table"),
-  finding("src/main/server/mergeReview.ts", 212, "A failed push retries with a new reviewer", "A head that passed is reviewed twice after a flaky push"),
+  { ...finding("src/main/server/mergeReview.ts", 212, "A failed push retries with a new reviewer", "A head that passed is reviewed twice after a flaky push"), verdict: "PLAUSIBLE" as const },
 ];
 const minor = [finding("docs/TRANSCRIPT.md", 129, "Names the old fixture file"), finding("src/renderer/src/lib/cn.ts", 4, "A comment says the wrong merge order")];
 
@@ -38,5 +38,6 @@ export const fixtures: { name: string; props: { block: Block; cwd: string } }[] 
   { name: "Timed out, merged without it", props: review({ outcome: "timeout", minutes: 15 }) },
   { name: "Failed to run, merged without it", props: review({ outcome: "failed", reason: "the reviewer ended without reporting" }) },
   { name: "Merged anyway", props: review({ outcome: "merged-anyway", blocking }) },
+  { name: "Held, then merged anyway: one line, the findings behind its caret", props: review({ outcome: "held", resolved: true, merged: true, blocking, minor }) },
   { name: "Held: the one card, Merge anyway", props: review({ outcome: "held", merged: false, pushed: false, blocking, minor }) },
 ];

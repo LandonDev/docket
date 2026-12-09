@@ -49,6 +49,19 @@ describe("LoadEarlierButton", () => {
     expect(screen.getByRole("button").textContent).toBe("Earlier messages");
   });
 
+  // Round 2 (R2-O11): in the outline the failed line sat px-2 off the rows' 10px edge and cut at "Couldn't load earli…".
+  it("keeps the button's className and text edge when it fails, in a place's own short words", async () => {
+    const onLoad = vi.fn(() => Promise.reject(new Error("x")));
+    const { container } = render(<LoadEarlierButton variant="ghost" size="sm" className="w-full justify-start" onLoad={onLoad} label="Earlier messages" failedLabel="Couldn't load" />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button"));
+    });
+    const line = container.querySelector<HTMLElement>('[data-slot="load-earlier-failed"]')!;
+    expect(line.className.split(" ")).toEqual(expect.arrayContaining(["w-full", "justify-start", "px-2.5"]));
+    expect(line.className.split(" ")).not.toContain("px-2");
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't load");
+  });
+
   it("a load with nothing to wait on never spins", () => {
     render(<LoadEarlierButton onLoad={() => undefined} label="Earlier messages" />);
     fireEvent.click(screen.getByRole("button"));

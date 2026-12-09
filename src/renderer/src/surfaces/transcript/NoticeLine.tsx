@@ -166,3 +166,12 @@ export function DetailRun({ items, wrap = false, className }: { items: ReactNode
 function joiner(before: ReactNode): string {
   return typeof before === "string" && /[?:]$/.test(before) ? " " : ", ";
 }
+
+/**
+ * Another's sentence as a part of a comma run: its first letter lower case (but an acronym's, as "GPT" or "CI"),
+ * its closing full stop gone. "The turn that waited on it ended." → "the turn that waited on it ended".
+ */
+export function inRun(sentence: string): string {
+  const text = sentence.trim().replace(/\.$/, "");
+  return /^[A-Z](?![A-Z])/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text;
+}

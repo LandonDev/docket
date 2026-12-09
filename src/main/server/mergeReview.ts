@@ -978,22 +978,23 @@ export class MergeReviews {
     }
   }
 
-  /** Where the landing stands, in words. */
-  private where(flight: Flight): string {
+  /** Where the landing stands, in words. `settled`: where it was when it ended, for a row that stays, so no
+   *  running clock ("3m 12s so far" would never move again). */
+  private where(flight: Flight, settled = false): string {
     const s = flight.stage
-    const so = (since: number): string => `${fmtMs(this.now() - since)} so far`
+    const so = (since: number): string => (settled ? '' : `, ${fmtMs(this.now() - since)} so far`)
     switch (s.at) {
       case 'start':
         return 'starting'
       case 'review':
-        return `in review by ${s.by}, ${so(s.since)} of at most ${s.maxMinutes} min`
+        return `in review by ${s.by}${settled ? '' : `${so(s.since)} of at most ${s.maxMinutes} min`}`
       case 'queue': {
         if (!s.ahead.length) return 'taking its turn in the gate queue'
         const named = s.ahead.slice(0, 3).join(', ')
-        return `in the gate queue behind ${s.ahead.length} (${named}${s.ahead.length > 3 ? ', …' : ''}), ${so(s.since)}`
+        return `in the gate queue behind ${s.ahead.length} (${named}${s.ahead.length > 3 ? ', …' : ''})${so(s.since)}`
       }
       case 'gate':
-        return `running ${s.step === 'typecheck' ? 'typecheck' : 'the commit gate'}, ${so(s.since)}`
+        return `running ${s.step === 'typecheck' ? 'typecheck' : 'the commit gate'}${so(s.since)}`
       case 'batch':
         return "waiting for the batch's word on when it merges"
       case 'merge':
@@ -1094,7 +1095,7 @@ export class MergeReviews {
       ...notLanded(
         `CANCELLED before the merge: ${why.said} while it was ${where}. Nothing was merged${flight.target ? ` into ${flight.target}` : ''}. Call ${MERGE_BRANCH_TOOL_NAME} again to land ${run.branch} when you are asked to go on.`
       ),
-      ended: { outcome: 'cancelled', detail: `${why.row} while it was ${where}` }
+      ended: { outcome: 'cancelled', detail: `${why.row} while it was ${this.where(flight, true)}` }
     }
   }
 
