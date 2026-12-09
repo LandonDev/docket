@@ -6625,9 +6625,11 @@ account-gone stay lines of their own, and so does a landing that ended
 short with no call left to answer it: "Landing cancelled" or "Landing
 refused" under the merge glyph, "Merged but not pushed" or "Not known
 whether it merged" under the failed mark, each with the branch and where
-it was going, then why: the host's sentence set into the comma run, lower
-case at its start and with no full stop, and with no running clock (where
-the landing was, never "3m 12s so far"). A review he merged over is one
+it was going, then, for a cancel or a refusal, why: the host's sentence
+set into the comma run, lower case at its start and with no full stop, and
+with no running clock (where the landing was, never "3m 12s so far"). The
+two under the failed mark say no more than that: their lead is the whole
+fact, and the host's sentence for them is git's own. A review he merged over is one
 line, "… merged anyway", its caret opening the blocking findings he
 overrode with the minor ones; no second row repeats it, and the override's
 own row, where its hold is not loaded, opens the same findings. Merged

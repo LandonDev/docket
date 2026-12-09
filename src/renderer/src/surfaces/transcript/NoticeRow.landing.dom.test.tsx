@@ -38,6 +38,16 @@ describe("a landing's notice", () => {
     }
   });
 
+  // Round 4 (R4-O1): the host's sentence for a merge left short is git's own: the branch again, a command, a commit id.
+  it("says no more than the lead and the branch for a merge that was not pushed or is not known", () => {
+    const unpushed = render(<NoticeRow block={landing("unpushed", "Merged fix-rail into master, but git push origin master failed")} />);
+    expect(details(unpushed.container)).toBe("fix-rail into master");
+    cleanup();
+    const unknown = render(<NoticeRow block={landing("unknown", "Git failed after the merge started, so it is not known whether master holds 3f2a1b9c0d")} />);
+    expect(details(unknown.container)).toBe("fix-rail into master");
+    expect(unknown.container.textContent).not.toContain("3f2a1b9c0d");
+  });
+
   // Round 2 (R2-O3): the host's capital and full stop sat mid-run ("fix-rail into master, The turn … ended.").
   it("sets the host's sentence into the comma run: lower case at its start, no full stop", () => {
     const block = landing("cancelled", "The turn that waited on it ended while it was in review by GPT-6.1 Sol");

@@ -40,9 +40,31 @@ export type ShotMedia =
 /** What a picture's host answers: the picture, none (it no longer has it), or no answer at all (`failed`). */
 type ShotRead = { status: "ready"; url: string } | { status: "missing" } | { status: "failed" };
 
+/**
+ * Whether a picture's image is in and can be drawn. A read is ready only then, so the Region's one bone covers the
+ * address and the bytes both, with its 150 ms hold, its reveal and reduced motion (DESIGN "Loading and empty
+ * states"): no second bone, no blank frame between the two. An engine with no `decode` (a test's DOM) cannot say,
+ * and the image itself reports a failure there (`ShotImage`'s `onError`).
+ */
+function imageDecodes(url: string): Promise<boolean> {
+  if (typeof Image === "undefined") return Promise.resolve(true);
+  const image = new Image();
+  image.src = url;
+  if (typeof image.decode !== "function") return Promise.resolve(true);
+  return image.decode().then(
+    () => true,
+    () => false,
+  );
+}
+
 function readShot(host: string, path: string): Promise<ShotRead> {
   return fileMedia(host, path).then(
-    (m): ShotRead => (m && m.kind === "image" ? { status: "ready", url: assetHref(m.url) } : { status: "missing" }),
+    async (m): Promise<ShotRead> => {
+      if (!m || m.kind !== "image") return { status: "missing" };
+      const url = assetHref(m.url);
+      // The host answered with the address and the image never came: a failed read, never a blank frame.
+      return (await imageDecodes(url)) ? { status: "ready", url } : { status: "failed" };
+    },
     // A read that did not answer is not a picture that is gone: say so, with the way to ask again.
     (): ShotRead => ({ status: "failed" }),
   );
@@ -128,35 +150,21 @@ export function useShotMedia(host: string, path: string, known?: ShotMedia): Sho
 }
 
 /**
- * A picture's image once its host answered with it: its bone stays over it until the image has loaded, so an answer
- * whose bytes never come is never a blank frame; an image that does not load is the picture's failed read (`fail`),
+ * A picture's image. What the hook read is drawn only once its image has decoded (`readShot`), so it lands whole
+ * over the Region's bone; an image that dies later (the address dropped) is the picture's failed read (`fail`),
  * which the one Retry asks again.
  */
 export function ShotImage({ media, lazy = false }: { media: Extract<ShotMedia, { status: "ready" }>; lazy?: boolean }) {
-  const [loaded, setLoaded] = useState<string | null>(null);
-  const shown = loaded === media.url;
   return (
-    <>
-      <img
-        // A cached image may have loaded before its handler: read it as it mounts.
-        ref={(el) => {
-          if (el?.complete && el.naturalWidth > 0 && loaded !== media.url) setLoaded(media.url);
-        }}
-        src={media.url}
-        alt=""
-        loading={lazy ? "lazy" : undefined}
-        decoding="async"
-        draggable={false}
-        data-loaded={shown || undefined}
-        onLoad={() => setLoaded(media.url)}
-        onError={() => media.fail?.()}
-        className={cn(
-          "block size-full rounded-lg object-contain outline outline-1 -outline-offset-1 outline-image-outline transition-opacity duration-(--dur-fast) ease-(--ease-out)",
-          shown ? "opacity-100" : "opacity-0",
-        )}
-      />
-      {shown ? null : <Bone data-shot-wait="" className="absolute inset-0 size-full rounded-lg" />}
-    </>
+    <img
+      src={media.url}
+      alt=""
+      loading={lazy ? "lazy" : undefined}
+      decoding="async"
+      draggable={false}
+      onError={() => media.fail?.()}
+      className="block size-full rounded-lg object-contain outline outline-1 -outline-offset-1 outline-image-outline"
+    />
   );
 }
 

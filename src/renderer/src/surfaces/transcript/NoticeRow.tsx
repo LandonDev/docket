@@ -132,9 +132,11 @@ const LANDING_LEAD = {
 /**
  * A landing that ended with no call left to answer it (he steered the thread while it ran): cancelled or refused
  * with nothing merged, merged and not pushed, or not known. The transcript's one record of it: what happened, the
- * branch and where it was going, then the host's one sentence of why. The two that left his branch somewhere he
- * must look (not pushed, not known) lead with the failed mark; a cancel or a refusal is the quiet merge glyph. An
- * older row with no payload says the host's own line.
+ * branch and where it was going, then, for a cancel or a refusal, the host's one sentence of why. The two that left
+ * his branch somewhere he must look (not pushed, not known) lead with the failed mark and say no more: their lead
+ * is the whole fact, and the host's sentence for them is git's own (the branch again, a command, a commit id), as
+ * the review card's "Merged but not pushed" line says none. A cancel or a refusal is the quiet merge glyph. An older
+ * row with no payload says the host's own line.
  */
 function LandingNoticeLine({ block }: { block: Block }) {
   const landing = block.notice?.landing;
@@ -145,7 +147,7 @@ function LandingNoticeLine({ block }: { block: Block }) {
       data-landing={landing.outcome}
       glyph={wrong ? <StatusMark state="failed" word={false} /> : <GitMerge />}
       lead={LANDING_LEAD[landing.outcome]}
-      details={[`${landing.branch} into ${landing.target}`, ...(landing.detail ? [inRun(landing.detail)] : [])]}
+      details={[`${landing.branch} into ${landing.target}`, ...(landing.detail && !wrong ? [inRun(landing.detail)] : [])]}
       wrap
     />
   );
