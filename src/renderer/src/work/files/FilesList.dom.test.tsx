@@ -255,6 +255,31 @@ describe("a row's name and its state", () => {
     expect(row("Roster.xlsx").querySelector("[data-files-state]")).toBeNull();
   });
 
+  /** Round 3 R3-O1: in 36px a state sat as close to the next row's name as to its own, and the glyph between the lines. */
+  it("makes a row with a state line two lines, 44px, its glyph and columns on the name's line; other rows keep 36px", () => {
+    const entries = [{ ...file("Budget.xlsx"), state: { is: "suggestions" as const, count: 3 } }, file("Roster.xlsx")];
+    draw({ listing: listing({ entries }) });
+    const stated = row("Budget.xlsx");
+    expect(stated.hasAttribute("data-files-two-line")).toBe(true);
+    expect(stated.style.height).toBe("");
+    // One line under 360px of list, where the words go from sight; 44px past it, top-aligned with 4px over and under.
+    expect(stated.className.split(" ")).toEqual(expect.arrayContaining(["h-9", "items-center", "@[360px]/files-list:h-11", "@[360px]/files-list:items-start", "@[360px]/files-list:py-1"]));
+    expect(stated.querySelector("[data-kind-glyph]")!.getAttribute("class")).toContain("@[360px]/files-list:mt-0.5");
+    // The date stands on the name's 20px line.
+    expect([...stated.children].at(-1)!.className.split(" ")).toContain("leading-5");
+    const plain = row("Roster.xlsx");
+    expect(plain.hasAttribute("data-files-two-line")).toBe(false);
+    expect(plain.style.height).toBe("36px");
+    expect(plain.className.split(" ")).toContain("items-center");
+  });
+
+  it("keeps a compact row one 28px line though it has a state", () => {
+    keepPageLook(PAGE.at, { compact: true });
+    draw({ listing: listing({ entries: [{ ...file("Budget.xlsx"), state: { is: "suggestions" as const, count: 3 } }] }) });
+    expect(row("Budget.xlsx").hasAttribute("data-files-two-line")).toBe(false);
+    expect(row("Budget.xlsx").style.height).toBe("28px");
+  });
+
   it("in a compact row keeps the words out of sight, read out and in the name's tooltip", async () => {
     await act(async () => {
       warmTooltips();
@@ -429,6 +454,23 @@ describe("Home", () => {
       const under = row.querySelector<HTMLElement>("[data-files-state]")!;
       expect(under.className.split(" ")).toEqual(expect.arrayContaining(["sr-only", "@[360px]/files-home:not-sr-only", "@[360px]/files-home:flex"]));
     }
+  });
+});
+
+describe("Home, a row with a state line", () => {
+  /** Round 3 R3-O1: "Waiting on you" was one undivided block of 36px rows, each state as close to the next name as to its own. */
+  it("is two lines, 44px, its glyph and date on the name's line; a row with no state keeps 36px", async () => {
+    const { HomePage } = await import("./Home");
+    const held = { ...file("Sponsor list.xlsx"), held: { id: "h1", verb: "rename" as const } };
+    render(<HomePage panelId="p1" home={{ waiting: [held], starred: [], recent: [file("Budget.xlsx")] }} error={null} busy={null} bar={null} onRetry={() => undefined} onOpen={() => undefined} />);
+    const stated = document.querySelector<HTMLElement>(`[data-files-home-row="${held.key}"]`)!;
+    const plain = document.querySelector<HTMLElement>(`[data-files-home-row="${file("Budget.xlsx").key}"]`)!;
+    expect(stated.hasAttribute("data-files-two-line")).toBe(true);
+    expect(stated.className.split(" ")).toEqual(expect.arrayContaining(["h-9", "@[360px]/files-home:h-11", "@[360px]/files-home:items-start", "@[360px]/files-home:py-1"]));
+    expect(stated.querySelector("[data-kind-glyph]")!.getAttribute("class")).toContain("@[360px]/files-home:mt-0.5");
+    expect([...stated.querySelectorAll("span")].at(-1)!.className.split(" ")).toContain("leading-5");
+    expect(plain.hasAttribute("data-files-two-line")).toBe(false);
+    expect(plain.className).not.toContain("h-11");
   });
 });
 

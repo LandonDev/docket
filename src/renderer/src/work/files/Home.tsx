@@ -30,6 +30,10 @@ import { SAMPLE_HOME } from "./samples";
 const HELD_WORDS: Record<string, string> = { make: "New", rename: "Rename", move: "Move", copy: "Copy", trash: "Delete" };
 /** Under 360px of Home a state's words go from sight whole (still read out), as the folder's list does its own. */
 const UNDER = "sr-only @[360px]/files-home:not-sr-only @[360px]/files-home:flex";
+/** A row with a state line: 44px from 360px of Home, its parts on the name's line (Beside's recipe). */
+const TWO_LINE = "@[360px]/files-home:h-11 @[360px]/files-home:items-start @[360px]/files-home:py-1";
+/** Its 16px glyph on the name's 20px line. */
+const TWO_LINE_GLYPH = "size-4 shrink-0 @[360px]/files-home:mt-0.5";
 
 function HomeList({ title, entries, busy, held, onOpen }: { title: string; entries: readonly FileEntry[]; busy: Busy; held: boolean; onOpen(entry: FileEntry): void }) {
   if (!entries.length) return null;
@@ -49,8 +53,10 @@ function HomeList({ title, entries, busy, held, onOpen }: { title: string; entri
               ? { words: "Not saved", tone: "warning" as const }
               : stateWords(entry);
         return (
-          <Button key={entry.key} variant="ghost" data-files-home-row={entry.key} disabled={!!opening || (held && readsSession(entry))} className="h-9 w-full min-w-0 justify-start gap-2 rounded-md px-2 text-[13px] font-normal" onClick={() => onOpen(entry)}>
-            <KindGlyph kind={entry.kind} />
+          // A row with a state line is two lines, 44px, its glyph and date on the name's line (as the folder's list does),
+          // so a state stands closer to its own name than to the next row's; one line under 360px, where the words go.
+          <Button key={entry.key} variant="ghost" data-files-home-row={entry.key} data-files-two-line={said ? "" : undefined} disabled={!!opening || (held && readsSession(entry))} className={`h-9 w-full min-w-0 justify-start gap-2 rounded-md px-2 text-[13px] font-normal ${said ? TWO_LINE : ""}`} onClick={() => onOpen(entry)}>
+            <KindGlyph kind={entry.kind} className={said ? TWO_LINE_GLYPH : undefined} />
             {/* The name over its state in words, both on one left edge, as in the folder's list (docs/DESIGN.md
                 "Grounded text"); a state's glyph stays beside the name. */}
             <span className="flex min-w-0 flex-auto flex-col justify-center text-start">
@@ -66,11 +72,11 @@ function HomeList({ title, entries, busy, held, onOpen }: { title: string; entri
             {entry.where ? (
               // One column on every row, as the folder list's By: 160px, so each row's place starts at one x. It folds
               // under 640px of Home, as By does.
-              <span data-files-home-where className="hidden w-40 shrink-0 truncate text-start text-xs text-muted-foreground @[640px]/files-home:block">
+              <span data-files-home-where className="hidden w-40 shrink-0 truncate text-start text-xs leading-5 text-muted-foreground @[640px]/files-home:block">
                 <WhereWords where={entry.where} />
               </span>
             ) : null}
-            {entry.changed ? <span className="hidden w-28 shrink-0 text-end text-xs text-muted-foreground tabular-nums @[360px]/files-home:block">{dayTime(entry.changed)}</span> : null}
+            {entry.changed ? <span className="hidden w-28 shrink-0 text-end text-xs leading-5 text-muted-foreground tabular-nums @[360px]/files-home:block">{dayTime(entry.changed)}</span> : null}
           </Button>
         );
       })}

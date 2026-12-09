@@ -225,7 +225,8 @@ the first paint.
   its name, and its close lies over the name's end on hover, on the tab's own fill (`CLOSE_OVER`, TabRow.tsx), so
   nothing moves under the pointer. A row's name has its 20px line (`NAME_LINE`, rowParts.tsx) with a state's glyph
   beside it (`RowMark`); a state in words stands under it on its edge, 16px (`StateLine`, `stateWords`), in the list
-  and in Home (DESIGN.md "Grounded text"). A compact row's words are the name's tooltip (`RowName`'s `tip`) and are
+  and in Home (DESIGN.md "Grounded text"), in a 44px row (`TWO_LINE_ROW`, `ROW_TWO_LINE_PX` for the virtual list's
+  estimate) with its glyph and columns on the name's line; under 360px it is one 36px line again. A compact row's words are the name's tooltip (`RowName`'s `tip`) and are
   read out; under 360px of list or Home they go from sight whole. Last change by folds under 640px of list, so a 1,024px window keeps names whole; Where, in a search, a
   lens or Trash, is the list's second fact there and stays to 480px of list, 128px wide under 640px, since two results of one name differ only by it (`data-files-where`). Home's "where" is one
   160px column, folded under 640px of Home as By is. A file's header keeps the name and its line 16rem where the line has presses: past
@@ -243,7 +244,9 @@ the first paint.
   trail beside it. Only the last step (the folder, or the file's name) is ever cut. A step's press is FilesView's `onShowFolder`: a tab showing the folder comes
   forward (the opener first), else the opener goes there by `goTo`, else a new tab. With a trail the save line
   names no folder. Where no trail is known the folder the line names ("Saved 1:52 PM in Events", or "In Events"
-  with no save line) is one press, `FolderLink` in SaveLine.tsx, 24px to hit over its 16px line. A copy's line sets the window's own computer
+  with no save line) is one press, `FolderLink` in SaveLine.tsx, 24px to hit over its 16px line; gone to the line's
+  hidden second line in a narrow header it leaves the tab order (`hidden`), and the line is the stop, its tooltip
+  saying it all. A copy's line sets the window's own computer
   mid-line ("Saving to this Mac…", `copyHostOf` through `nameInLine`). ⋯ is tidied (`tidy()`), so no divider
   leads it. Quick Look's cut name says the whole of itself on hover.
 - An empty place gets its first tab from `tabOpen {first: true}`: the host

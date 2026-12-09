@@ -89,6 +89,8 @@ import { keepPageLook, pageLookOf, usePageLook, type ListFrom, type Listing } fr
 
 export const ROW_PX = 36;
 export const ROW_COMPACT_PX = 28;
+/** A row with a state line under its name (`TWO_LINE_ROW`). */
+export const ROW_TWO_LINE_PX = 44;
 /** Up to this many rows a list is drawn whole: the virtual list earns its keep only past it. */
 export const PLAIN_MOST = 80;
 
@@ -360,11 +362,11 @@ export function Trail({ trail, name, file, onGo, onEmpty }: { trail: readonly Fi
  * list is about 540px); when it changed stays beside the name longest.
  */
 const COL_BY =
-  "hidden w-40 shrink-0 @[640px]/files-list:block @[480px]/files-list:in-data-[files-where]:block @max-[640px]/files-list:in-data-[files-where]:w-32";
-const COL_CHANGED = "hidden w-32 shrink-0 text-end @[360px]/files-list:block";
+  "hidden w-40 shrink-0 leading-5 @[640px]/files-list:block @[480px]/files-list:in-data-[files-where]:block @max-[640px]/files-list:in-data-[files-where]:w-32";
+const COL_CHANGED = "hidden w-32 shrink-0 text-end leading-5 @[360px]/files-list:block";
 /** A busy row's words, in By's and Changed's room: from 480px By's empty room too, so the figures he waits on stand
  *  whole and the name gives way first; Changed's alone under 480px, none under 360px. */
-const COL_BUSY = "hidden w-32 shrink-0 @[360px]/files-list:flex @[480px]/files-list:w-66 @[640px]/files-list:w-74";
+const COL_BUSY = "hidden h-5 w-32 shrink-0 @[360px]/files-list:flex @[480px]/files-list:w-66 @[640px]/files-list:w-74";
 
 /** A column's head that sorts: a press sorts by it, a second press turns the order round. */
 function SortHead({ by, label, sort, onSort, className }: { by: FileSortBy; label: string; sort: FileSort; onSort(next: FileSort): void; className: string }) {
@@ -411,6 +413,11 @@ interface RowLive {
   drag?: RowDrag;
 }
 
+/** A list row with a state line (`FileRow`): 36px and one line under 360px of list, else 44px, its parts on the name's line. */
+const TWO_LINE_ROW = "h-9 items-center @[360px]/files-list:h-11 @[360px]/files-list:items-start @[360px]/files-list:py-1";
+/** Its 16px glyph on the name's 20px line. */
+const TWO_LINE_GLYPH = "size-4 shrink-0 @[360px]/files-list:mt-0.5";
+
 /**
  * One row of the list: its kind's glyph, the name with its one state, who changed it, when. Drawn again only when its
  * entry (kept as the same object while it says the same), its selection, the drag over it, its progress or its
@@ -450,6 +457,10 @@ const FileRow = memo(function FileRow({
   compact: boolean;
 }) {
   const said = stateWords(entry);
+  // A row with a state line is two lines, 44px (Beside's recipe): the glyph on the name's line, 4px over the name and
+  // under the words, so a state stands closer to its own name than to the next row's. Under 360px of list, where the
+  // words go from sight, and in a compact row, it keeps the one line.
+  const twoLine = !!said && !compact;
   const line = (
     <div
       key={entry.key}
@@ -461,15 +472,16 @@ const FileRow = memo(function FileRow({
       data-kind={entry.kind}
       data-drop-over={over || undefined}
       {...heldRow(shut)}
-      style={{ height }}
-      className={`flex cursor-default items-center gap-2 rounded-md px-2 text-[13px] select-none ${on || over ? "bg-muted" : ROW_PRESS} ${shut ? "opacity-50" : ""}`}
+      data-files-two-line={twoLine || undefined}
+      style={twoLine ? undefined : { height }}
+      className={`flex cursor-default gap-2 rounded-md px-2 text-[13px] select-none ${twoLine ? TWO_LINE_ROW : "items-center"} ${on || over ? "bg-muted" : ROW_PRESS} ${shut ? "opacity-50" : ""}`}
       onClick={(event) => live.current.onPick(entry.key, howOf(event), onNameOf(event))}
       onDoubleClick={() => live.current.onOpen(entry)}
       {...dragProps(drag, entry)}
       // Whether it may be dragged is this render's, not the handlers' (which are the list's after it commits).
       {...(drag ? { draggable: dragFrom && draggableRow(entry) } : {})}
     >
-      <KindGlyph kind={entry.kind} />
+      <KindGlyph kind={entry.kind} className={twoLine ? TWO_LINE_GLYPH : undefined} />
       {/* The name on its 20px line with a state's glyph beside it; a state in words stacks under the name on its edge
           (docs/DESIGN.md "Grounded text"). A compact row has no room under: its words are the name's tip. */}
       <span className="flex min-w-0 flex-1 flex-col justify-center">
@@ -490,7 +502,7 @@ const FileRow = memo(function FileRow({
             <RowMark entry={entry} />
           )}
         </span>
-        {said && busy === null && !renaming ? (
+        {said && !renaming ? (
           // Under 360px of list, and in a compact row, the words go from sight whole: still read out, and a compact
           // row's name says them on hover.
           <StateLine words={said.words} tone={said.tone} className={compact ? "sr-only" : "sr-only @[360px]/files-list:not-sr-only @[360px]/files-list:flex"} />
@@ -641,7 +653,7 @@ export function FileList({
       {entries.length <= PLAIN_MOST ? (
         entries.map((_, index) => row(index))
       ) : (
-        <VirtualRows count={entries.length} scroller={scroller} scrollMargin={4} estimateSize={() => height} getItemKey={(index) => entries[index]!.key} gap={0} reveal={reveal} sizeKey="work-files-list" render={row} />
+        <VirtualRows count={entries.length} scroller={scroller} scrollMargin={4} estimateSize={(index) => (!compact && stateWords(entries[index]!) ? ROW_TWO_LINE_PX : height)} getItemKey={(index) => entries[index]!.key} gap={0} reveal={reveal} sizeKey="work-files-list" render={row} />
       )}
       {loadingMore ? (
         <div aria-busy className="flex items-center gap-2 px-2 text-xs text-muted-foreground" style={{ height }}>

@@ -2472,8 +2472,10 @@ Around the canvas:
   state at most: a glyph 4px after the name on its line (a 12px cloud
   mark, a spinner while a thread writes), or words on a 16px line of their
   own under the name, on its left edge, the name 13/20 over the words 12/16
-  ("Grounded text": an amber count of suggestions, "Dana is in it"); a
-  compact row has no room under, so its words are the name's tooltip (and
+  ("Grounded text": an amber count of suggestions, "Dana is in it"), in a
+  row of 44px with 4px over and under, its glyph, Who and When on the name's
+  line, so a state stands nearer its own name than the next row's (Beside's
+  recipe; rows with no state keep 36px); a compact row has no room under, so its words are the name's tooltip (and
   read out), and under 360px of list they go from sight whole; while his own act changes a row,
   the list's spinner and its verb until the host answers, each row its
   own: "Opening… 1.2 of 3.4 MB", "Renaming…" with the name he typed in
@@ -2647,7 +2649,8 @@ Around the canvas:
   column, so every row's place starts at one x; it folds under 640px of
   Home, as a folder's Who does. A row's state in words (a row being opened,
   with the list's spinner; a change that waits for him; Not saved) stands
-  under its name on the name's edge, as in a folder's list; under 360px
+  under its name on the name's edge in a 44px row, its glyph and date on
+  the name's line, as in a folder's list; under 360px
   every row's date goes and a state's words go with it, whole.
   While the host's LifeOS is down or on its way, Home, Recent, Starred
   and Made by threads say so in one line over the list, and a row only

@@ -361,3 +361,31 @@ describe("a save line's folder in a narrow header", () => {
     vi.restoreAllMocks();
   });
 });
+
+/** Round 3 R3-O2: "in Events" wrapped out of sight was still a Tab stop, and a stop there scrolled the line to it. */
+describe("a save line's folder press gone out of sight", () => {
+  it("leaves the tab order, and the line is the stop with its whole words in a tooltip", () => {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-files-save-line") ? 50 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-files-save-line") ? 24 : 0;
+    });
+    render(<SaveLine line={{ state: "saved", at: Date.now() }} where="Events" onShowFolder={() => undefined} />);
+    const line = document.querySelector<HTMLElement>("[data-files-save-line]")!;
+    const link = line.querySelector<HTMLElement>("[data-files-folder-link]")!;
+    expect(link.getAttribute("tabindex")).toBe("-1");
+    expect(line.getAttribute("tabindex")).toBe("0");
+    expect(line.getAttribute("data-slot")).toBe("tooltip-trigger");
+    // The press's room under the line stays as it was, so nothing moves.
+    expect(line.className.split(" ")).toContain("pb-1.5");
+    vi.restoreAllMocks();
+  });
+
+  it("is the line's one stop while it is in sight", () => {
+    render(<SaveLine line={{ state: "saved", at: Date.now() }} where="Events" onShowFolder={() => undefined} />);
+    const line = document.querySelector<HTMLElement>("[data-files-save-line]")!;
+    expect(line.querySelector("[data-files-folder-link]")!.hasAttribute("tabindex")).toBe(false);
+    expect(line.hasAttribute("tabindex")).toBe(false);
+  });
+});

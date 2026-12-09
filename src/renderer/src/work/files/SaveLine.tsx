@@ -20,7 +20,11 @@ export function SaveLine({ line, where, onShowFolder }: { line: HeaderLine; wher
   // "in Events" is the least fact: in a narrow header it goes whole, to a second line out of sight, before the time is
   // cut (docs/DESIGN.md "Spacing"). The time is never cut to a stub while the folder stands.
   const tail = place && words.endsWith(` in ${place}`) ? words.length - place.length - 4 : -1;
-  const placeWords = place && onShowFolder ? <FolderLink place={place} onShow={onShowFolder} /> : place;
+  const { ref, cut: truncated } = useTruncated(words);
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const wrapped = useWrapped(tail >= 0 ? el : null, words);
+  // A folder press gone to the hidden line is out of the tab order: an unseen stop would scroll the line to it.
+  const placeWords = place && onShowFolder ? <FolderLink place={place} onShow={onShowFolder} hidden={wrapped} /> : place;
   let text: ReactNode = words;
   if (tail >= 0) {
     text = (
@@ -40,8 +44,6 @@ export function SaveLine({ line, where, onShowFolder }: { line: HeaderLine; wher
       </>
     );
   }
-  const { ref, cut: truncated } = useTruncated(words);
-  const [el, setEl] = useState<HTMLElement | null>(null);
   const lineRef = useCallback(
     (node: HTMLElement | null) => {
       ref(node);
@@ -49,18 +51,19 @@ export function SaveLine({ line, where, onShowFolder }: { line: HeaderLine; wher
     },
     [ref],
   );
-  const wrapped = useWrapped(tail >= 0 ? el : null, words);
   const cut = truncated || wrapped;
   // Cut in a narrow header, the whole line is in its tooltip: the line that needs him is never lost to an ellipsis.
-  // Cut, it is a Tab stop too (the canvas's `CutDetail`), unless its folder is a press: that stays the line's one stop.
-  const own = !(place && onShowFolder && words.endsWith(place));
+  // Cut, it is a Tab stop too (the canvas's `CutDetail`), unless its folder is a press in sight: that stays the line's
+  // one stop. A folder press gone to the hidden line leaves the stop to the line.
+  const linked = !!(place && onShowFolder && words.endsWith(place));
+  const own = !linked || wrapped;
   const p = (
     <p
       ref={lineRef}
       data-files-save-line={line.state}
       {...(needs ? { role: "status" } : {})}
       tabIndex={cut && own ? 0 : undefined}
-      className={`focus-ring min-w-0 rounded-sm text-xs leading-4 ${tail >= 0 ? "overflow-hidden" : "truncate"} ${own ? "" : LINK_ROOM} ${needs ? "text-foreground" : "text-muted-foreground"}`}
+      className={`focus-ring min-w-0 rounded-sm text-xs leading-4 ${tail >= 0 ? "overflow-hidden" : "truncate"} ${linked ? LINK_ROOM : ""} ${needs ? "text-foreground" : "text-muted-foreground"}`}
     >
       {text}
     </p>
@@ -101,9 +104,9 @@ export const LINK_ROOM = "-mt-0.5 pt-0.5 -mb-1.5 pb-1.5";
  * The folder a file's line names, as a press that shows it ("Saved 1:52 PM in Events", "In Events"): 24px to hit over
  * its 16px line, reaching 2px up and 6px down, short of the name's own press above it. Its line takes `LINK_ROOM`.
  */
-export function FolderLink({ place, onShow }: { place: string; onShow(): void }) {
+export function FolderLink({ place, onShow, hidden = false }: { place: string; onShow(): void; /** out of sight on its line's hidden second line: no Tab stop */ hidden?: boolean }) {
   return (
-    <Button variant="link" data-files-folder-link className="relative h-auto min-w-0 rounded-sm p-0 text-xs leading-4 font-normal text-muted-foreground after:absolute after:inset-x-0 after:-top-0.5 after:-bottom-1.5 after:content-[''] hover:text-foreground" onClick={onShow}>
+    <Button variant="link" data-files-folder-link tabIndex={hidden ? -1 : undefined} className="relative h-auto min-w-0 rounded-sm p-0 text-xs leading-4 font-normal text-muted-foreground after:absolute after:inset-x-0 after:-top-0.5 after:-bottom-1.5 after:content-[''] hover:text-foreground" onClick={onShow}>
       {place}
     </Button>
   );
