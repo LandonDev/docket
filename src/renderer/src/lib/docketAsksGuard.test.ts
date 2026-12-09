@@ -363,6 +363,46 @@ export const DOCKET_ASKS: readonly DocketAsk[] = [
     // Not held: Start pass only arms this window's composer for the next pass; the message goes on Send, which the line holds.
     linkDown: { notHeld: "acts in this window alone: it arms the composer, whose Send the line over the box holds" },
   },
+  {
+    method: "computer.drive",
+    need: "operate",
+    control: "a computer's Take over and Hand back, on its bar",
+    file: "surfaces/threads/computer/ComputerBar.tsx",
+    readKey: ["surfaces/threads/computer/ComputerBar.dom.test.tsx", "offers Take over, Hand back, Stop and Wake to no key that may only read"],
+    linkDown: ["surfaces/threads/computer/ComputerBar.dom.test.tsx", "holds Take over, Stop, Keys, the VM menu and Wake in place while the link is down, the link's words their tip, and keeps every press through the grace"],
+  },
+  {
+    method: "computer.stop",
+    need: "operate",
+    control: "a computer's Stop, on its bar",
+    file: "surfaces/threads/computer/ComputerBar.tsx",
+    readKey: ["surfaces/threads/computer/ComputerBar.dom.test.tsx", "offers Take over, Hand back, Stop and Wake to no key that may only read"],
+    linkDown: ["surfaces/threads/computer/ComputerBar.dom.test.tsx", "holds Take over, Stop, Keys, the VM menu and Wake in place while the link is down, the link's words their tip, and keeps every press through the grace"],
+  },
+  {
+    method: "computer.stop",
+    need: "operate",
+    control: "a live session's Stop in the Computer section",
+    file: "surfaces/threads/computer/ComputerView.tsx",
+    readKey: ["surfaces/threads/computer/ComputerView.held.dom.test.tsx", "gives the section's Stop to no key that may only read"],
+    linkDown: ["surfaces/threads/computer/ComputerView.held.dom.test.tsx", "keeps the section's Stop through the link's grace, then holds it in place with the link's words"],
+  },
+  {
+    method: "work.winvm.wake",
+    need: "operate",
+    control: "the Windows VM's Wake and its menu's Sleep, Restart and sign-in, on the bar",
+    file: "surfaces/threads/computer/ComputerBar.tsx",
+    readKey: ["surfaces/threads/computer/ComputerBar.dom.test.tsx", "offers Take over, Hand back, Stop and Wake to no key that may only read"],
+    linkDown: ["surfaces/threads/computer/ComputerBar.dom.test.tsx", "holds Take over, Stop, Keys, the VM menu and Wake in place while the link is down, the link's words their tip, and keeps every press through the grace"],
+  },
+  {
+    method: "work.winvm.settings",
+    need: "admin",
+    control: "the Windows VM menu's Size and Detail, on the bar",
+    file: "surfaces/threads/computer/ComputerBar.tsx",
+    readKey: ["surfaces/threads/computer/ComputerBar.dom.test.tsx", "Size and Detail are off with their reason as the row's line: while a thread drives it, or where Windows cannot take a new size"],
+    linkDown: ["surfaces/threads/computer/ComputerBar.dom.test.tsx", "holds Take over, Stop, Keys, the VM menu and Wake in place while the link is down, the link's words their tip, and keeps every press through the grace"],
+  },
 ];
 
 const RENDERER = resolve(import.meta.dirname, "..");

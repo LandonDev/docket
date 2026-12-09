@@ -282,6 +282,17 @@ describe("Settings › Windows VM", () => {
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
+  it("says the last point's day and time with no comma of their own, so the line reads as two facts", async () => {
+    vi.spyOn(registry, "environment").mockImplementation((id: string) => ({ id, name: "The box" }) as never);
+    // a day that is not today: dayTime says "Nov 25, 4:00 AM", whose comma would read as a third fact
+    h.points = [{ id: "p1", name: "Before setup", at: new Date(2025, 10, 25, 4).getTime(), by: "keeper" } satisfies WinvmPoint, { id: "p2", name: "Later", at: new Date(2025, 10, 20, 4).getTime(), by: "owner" } satisfies WinvmPoint];
+    render(<WinvmHost env="box" />);
+    await flush();
+    const line = screen.getByText(/^2 kept, the last /).textContent!;
+    expect(line.match(/,/g)).toHaveLength(1);
+    expect(line).toMatch(/^2 kept, the last \S.* 4:00\sAM$/);
+  });
+
   it("keeps the points' failure with its Retry spinning until the points answer, never a bone", async () => {
     vi.spyOn(registry, "environment").mockImplementation((id: string) => ({ id, name: "The box" }) as never);
     h.pointsFail = "work.winvm.points: socket hung";

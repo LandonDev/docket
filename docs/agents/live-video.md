@@ -541,9 +541,11 @@ first wanted; nothing of it is in the first paint.
 - **The host's link comes back** (a box restart, his link to the box cut and
   mended): a stream that gave way to the picture or ended while it was down
   is asked for again at the link's open (`useComputerVideo`), as a place shown
-  again is. On the Computers page a picture whose host's link is not open asks
-  for no stream at all and shows the waiting box, "Reconnecting to …", at the
-  picture's own size (`pictureFrame`), never "The preview stopped" with Retry.
+  again is. On the Computers page a picture whose host's link has been down
+  past its 1.5 s grace (`useHostHeld`, the rule the bar's held presses keep)
+  asks for no stream at all and shows the waiting box, "Reconnecting to …", at
+  the picture's own size (`pictureFrame`), never "The preview stopped" with
+  Retry; a shorter drop keeps the picture and its stream as they were.
 - **Nothing driven, said only when known** (`computersState` in
   ComputersView.tsx, the phone's `ComputersState`): while a connected computer
   has not answered its first `computer.sessions` read the page draws one bone

@@ -423,7 +423,7 @@ export function ComputerSectionBody({ threadId, data }: { threadId: string; data
       [...data.entries]
         .sort((a, b) => Number(sessionId(a) === leadId) - Number(sessionId(b) === leadId) || a.row.since - b.row.since)
         // (the followed session's row names the window its live picture is of)
-        .map((e) => ({ id: sessionId(e), label: sessionId(e) === leadId && !pinnedRow ? liveName(e, stream.state) : computerLabel(e), stopping: stopping.has(sessionId(e)) })),
+        .map((e) => ({ id: sessionId(e), label: sessionId(e) === leadId && !pinnedRow ? liveName(e, stream.state) : computerLabel(e), stopping: stopping.has(sessionId(e)), host: e.host })),
     [data.entries, leadId, pinnedRow, stopping, stream.state],
   );
   // The running lines keep their order as the sessions take turns: the followed session's first, next to the box,

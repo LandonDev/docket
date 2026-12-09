@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { registry } from "../../../lib/connection/registry";
 import type { VmState } from "../../../lib/winvmWake";
 import { OPEN_SETTINGS_EVENT, peekSettingsRow } from "../../../lib/monaco/debugTab";
-import { ComputerBar, DelayButton, FOLD, FOLD_LAST, NO_LIVE_PICTURE, OpenSettingsButton, barSentence, NO_RESIZE, THREAD_HOLDS, ViewButton, delayWords, vmMenuRows, type VmScreenSeam } from "./ComputerBar";
+import { ComputerBar, DelayButton, FOLD, FOLD_LAST, NO_LIVE_PICTURE, OpenSettingsButton, WakeButton, barSentence, glyphOf, NO_RESIZE, THREAD_HOLDS, ViewButton, delayWords, vmMenuRows, type VmScreenSeam } from "./ComputerBar";
+import type { Capability } from "@shared/capabilities";
 import { tile } from "./FullWindow.fixtures";
 
 const press = vi.hoisted(() => ({ take: null as null | (() => Promise<void>), toasts: [] as { title: string; description?: string }[] }));
@@ -65,8 +66,17 @@ describe("the computer's bar", () => {
     // under 640px Pop out gives way, whole; Full screen stays
     expect(screen.getByRole("button", { name: "Pop out" }).className).toContain(FOLD);
     expect(screen.getByRole("button", { name: "Full screen" }).className).not.toContain(FOLD);
-    // once the sentence gives way the title has the row
-    expect(screen.getByRole("button", { name: "File the March expense report" }).className).toContain("@max-[480px]/bar:max-w-full");
+    // the sentence stands under the title, on its edge, 2px down: one column of two lines, never one line of two faces
+    const title = screen.getByRole("button", { name: "File the March expense report" });
+    const column = document.querySelector('[data-slot="computer-bar-words"]')!;
+    expect(column.className).toContain("flex-col");
+    expect(column.className).toContain("gap-0.5");
+    expect([...column.children]).toEqual([title, facts]);
+    // 18 + 2 + 16 = 36px in the 40px bar; the title has the column's whole width, docked and afloat alike
+    expect(title.className).toContain("leading-4.5");
+    expect(title.className).not.toMatch(/max-w-\[50%\]/);
+    expect(facts.className).toContain("leading-4");
+    expect(facts.className).not.toContain("@max-[480px]/bar:hidden");
     // under 400px Full screen too: a click on the picture still opens it
     expect(screen.getByRole("button", { name: "Full screen" }).className).toContain(FOLD_LAST);
   });
@@ -93,16 +103,8 @@ describe("the computer's bar", () => {
     expect(screen.getByText("Allow Frame.io to be used?").className).toContain("text-foreground");
     // a question then a place would read "…be used?, Landon's MacBook": the strip and the thread say where
     expect([...document.querySelector('[data-slot="facts"]')!.children].map((c) => c.textContent)).toEqual(["Allow Frame.io to be used?"]);
-    // Council round 6, sitting E (Sol): under 480px the sentence gives way, so the question keeps a waiting mark there,
-    // a keyboard stop named by the question; wider, the sentence says it and the mark stays hidden.
-    const mark = document.querySelector<HTMLElement>("[data-bar-asking]")!;
-    expect(mark.getAttribute("aria-label")).toBe("Allow Frame.io to be used?");
-    expect(mark.tabIndex).toBe(0);
-    expect(mark.className).toContain("hidden");
-    expect(mark.className).toContain("@max-[480px]/bar:inline-flex");
-    expect(document.querySelector('[data-slot="facts"]')!.className).toContain("@max-[480px]/bar:hidden");
-    cleanup();
-    render(<ComputerBar tile={tile()} />);
+    // the sentence has a line of its own at every width, so the question never gives way to the title
+    expect(document.querySelector('[data-slot="facts"]')!.className.split(" ").some((c) => c.endsWith(":hidden") || c === "hidden")).toBe(false);
     expect(document.querySelector("[data-bar-asking]")).toBeNull();
     cleanup();
     render(<ComputerBar tile={vmTile({ pictureOnly: true })} vm={awake} />);
@@ -270,10 +272,78 @@ describe("the computer's bar", () => {
     expect(screen.getByRole("button", { name: "Take over" })).not.toBeNull();
     cleanup();
     render(<ComputerBar tile={tile({ browser: false, computer: "window:t2", title: "Tidy the Downloads folder", where: "Landon's MacBook" })} />);
-    expect(document.querySelector("[data-glyph]")!.getAttribute("data-glyph")).toBe("window");
+    expect(document.querySelector("[data-glyph]")!.getAttribute("data-glyph")).toBe("mac");
     expect(names()).toEqual(["Stop Tidy the Downloads folder"]);
     cleanup();
     render(<ComputerBar tile={vmTile()} vm={awake} />);
     expect(document.querySelector("[data-glyph]")!.getAttribute("data-glyph")).toBe("screen");
+  });
+
+  it("a window wears its machine's glyph, as HostGlyph draws that machine: the laptop for a Mac, the desktop for a PC", () => {
+    const window = tile({ browser: false, computer: "window:t2" });
+    expect(glyphOf(window, "mac")).toBe("mac");
+    expect(glyphOf(window, "pc")).toBe("pc");
+    expect(glyphOf(window, "server")).toBe("mac");
+    vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "open", lastHello: { environmentId: "box", contract: 3, caps: ["admin"], build: { platform: "win32" } } } as never);
+    render(<ComputerBar tile={window} />);
+    expect(document.querySelector("[data-glyph]")!.getAttribute("data-glyph")).toBe("pc");
+  });
+});
+
+const keyed = (caps: Capability[], transport = "open") => ({ transport, lastHello: { environmentId: "box", contract: 3, caps, key: { id: "k", name: "A paired laptop" } } }) as never;
+
+describe("the bar's presses and the host's link and key (D5)", () => {
+  it("offers Take over, Hand back, Stop and Wake to no key that may only read", () => {
+    vi.spyOn(registry, "statusOf").mockReturnValue(keyed(["read"]));
+    render(<ComputerBar tile={tile()} />);
+    expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
+    cleanup();
+    render(<ComputerBar tile={vmTile({ driving: true, idle: false })} vm={awake} />);
+    expect(screen.queryByRole("button", { name: /^Hand back/ })).toBeNull();
+    cleanup();
+    render(<WakeButton host="box" />);
+    expect(screen.queryByRole("button", { name: "Wake" })).toBeNull();
+    cleanup();
+    // a key that may operate has them all
+    vi.spyOn(registry, "statusOf").mockReturnValue(keyed(["read", "operate"]));
+    render(<ComputerBar tile={tile()} />);
+    expect(names()).toEqual(["Take over", "Stop File the March expense report"]);
+  });
+
+  it("holds Take over, Stop, Keys, the VM menu and Wake in place while the link is down, the link's words their tip, and keeps every press through the grace", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([{ id: "box", name: "box", routes: [], credentialRef: null }] as never);
+      vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "reconnecting", lastHello: null } as never);
+      render(<ComputerBar tile={tile()} />);
+      // a blip inside the 1.5 s grace takes nothing away and holds nothing: Stop is in reach
+      expect(screen.getByRole("button", { name: "Stop File the March expense report" }).hasAttribute("disabled")).toBe(false);
+      expect(screen.getByRole("button", { name: "Take over" }).hasAttribute("disabled")).toBe(false);
+      await act(async () => {
+        vi.advanceTimersByTime(1600);
+      });
+      // past it, each stays where it was, disabled, its tip the link's words
+      const stop = screen.getByRole("button", { name: "Stop File the March expense report" });
+      expect(stop.hasAttribute("disabled")).toBe(true);
+      expect(stop.closest("[data-held]")).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Take over" }).hasAttribute("disabled")).toBe(true);
+      expect(names()).toEqual(["Take over", "Stop File the March expense report"]);
+    } finally {
+      vi.useRealTimers();
+    }
+    cleanup();
+    const down = "Reconnecting to the box…";
+    render(<ComputerBar tile={vmTile({ driving: true, idle: false })} vm={awake} held={down} />);
+    for (const name of ["Keys", "Windows VM"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.hasAttribute("disabled")).toBe(true);
+      expect(button.closest("[data-held]")).not.toBeNull();
+    }
+    expect(screen.getByRole("button", { name: /^Hand back/ }).hasAttribute("disabled")).toBe(true);
+    cleanup();
+    render(<WakeButton host="box" held={down} />);
+    expect(screen.getByRole("button", { name: "Wake" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Wake" }).closest("[data-held]")).not.toBeNull();
   });
 });

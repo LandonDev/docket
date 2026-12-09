@@ -18,6 +18,8 @@ const NEEDS = {
   "batch.setRules": "operate",
   "batch.stopStep": "operate",
   "build.run": "operate",
+  "computer.drive": "operate",
+  "computer.stop": "operate",
   "devServer.start": "operate",
   "devServer.stop": "operate",
   "fs.createPath": "operate",
@@ -54,6 +56,8 @@ const NEEDS = {
   "session.start": "operate",
   "session.stopTask": "operate",
   "session.tune": "operate",
+  "work.winvm.settings": "admin",
+  "work.winvm.wake": "operate",
 } as const satisfies Record<string, Capability>;
 
 export type CoreMethod = keyof typeof NEEDS;

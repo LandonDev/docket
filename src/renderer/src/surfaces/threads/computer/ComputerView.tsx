@@ -1,7 +1,10 @@
-import { forwardRef, type Ref } from "react";
+import { cloneElement, forwardRef, type Ref } from "react";
 import { Button } from "@renderer/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@renderer/components/ui/tooltip";
 import { TruncateTip } from "@renderer/components/tip";
+import { HeldTip } from "@renderer/components/heldTip";
+import { useHostHeld } from "../../../lib/connection/degraded";
+import { useLinkMay } from "../../../lib/linkMayCore";
 import { cn } from "@renderer/lib/cn";
 import { Square, SquareMousePointer } from "../../../chrome/icons";
 import type { StepGroup } from "../../../lib/computerHistory";
@@ -26,6 +29,8 @@ export interface LiveSession {
   /** "Untitled in TextEdit" */
   label: string;
   stopping?: boolean;
+  /** the host it runs on: its Stop is held while that host's link is down, and absent for a key that may not stop */
+  host?: string;
 }
 
 export interface ComputerViewProps {
@@ -57,6 +62,12 @@ export interface ComputerViewProps {
 }
 
 function SessionRow({ session, first, several, pinned, onFollow, onStop }: { session: LiveSession; first: boolean; several: boolean; pinned: boolean; onFollow: () => void; onStop: () => void }) {
+  // Stop stays in reach through the link's grace; past it, it is held in place with the link's words (never hidden from
+  // a key that may stop), and a key that may not stop is not offered it
+  const held = useHostHeld(session.host);
+  const mayStop = useLinkMay(session.host ?? "", "computer.stop");
+  const stop = <Button variant="ghost" size="icon-xs" className="-me-2 shrink-0 text-muted-foreground hover:text-foreground" aria-label={several ? `Stop ${session.label}` : "Stop"} disabled={session.stopping || !!held} onClick={onStop} />;
+  const square = <Square className="size-2.5 fill-current" />;
   return (
     <div data-slot="computer-session" className="flex h-9 min-w-0 items-center gap-2">
       <SquareMousePointer className="size-3.5 shrink-0 text-muted-foreground" />
@@ -72,16 +83,17 @@ function SessionRow({ session, first, several, pinned, onFollow, onStop }: { ses
             <TooltipContent>Follow the live window</TooltipContent>
           </Tooltip>
         ) : null}
-        <Tooltip>
-          <TooltipTrigger
-            // hung 8px out, so its 10px square ends on the viewport's edge under it
-            // with several sessions each Stop says whose it is
-            render={<Button variant="ghost" size="icon-xs" className="-me-2 shrink-0 text-muted-foreground hover:text-foreground" aria-label={several ? `Stop ${session.label}` : "Stop"} disabled={session.stopping} onClick={onStop} />}
-          >
-            <Square className="size-2.5 fill-current" />
-          </TooltipTrigger>
-          <TooltipContent>Stop</TooltipContent>
-        </Tooltip>
+        {/* hung 8px out, so its 10px square ends on the viewport's edge under it; with several sessions each Stop says whose it is */}
+        {!mayStop ? null : held ? (
+          <HeldTip held={held} className="shrink-0">
+            {cloneElement(stop, {}, square)}
+          </HeldTip>
+        ) : (
+          <Tooltip>
+            <TooltipTrigger render={stop}>{square}</TooltipTrigger>
+            <TooltipContent>Stop</TooltipContent>
+          </Tooltip>
+        )}
       </TooltipProvider>
     </div>
   );

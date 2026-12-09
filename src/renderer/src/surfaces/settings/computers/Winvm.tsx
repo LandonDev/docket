@@ -585,7 +585,7 @@ export function WinvmView({
                 // The count's own line, drawn from a sample while the read is out: nothing moves when it lands.
                 <Loaded
                   inline
-                  data={points === null ? null : points.length === 0 ? "None yet" : `${points.length} kept, the last ${dayTime(Math.max(...points.map((p) => p.at)))}`}
+                  data={points === null ? null : points.length === 0 ? "None yet" : `${points.length} kept, the last ${dayTime(Math.max(...points.map((p) => p.at))).replace(", ", " ")}`}
                   sample="2 kept, the last Wed 4:00 PM"
                   label="Reading restore points"
                   bones={(drawn) => <span data-points-bone="">{drawn}</span>}

@@ -525,33 +525,58 @@ describe("driving from the page", () => {
     expect(screen.getByRole("button", { name: "Full screen" })).not.toBeNull();
   });
 
-  it("waits for a host whose link is down in the picture's own box, with no stream asked for and no Retry", () => {
-    vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", {}]]) as never);
-    const status = vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "reconnecting" } as never);
-    const tree = () => <ComputersPage tiles={[vmTile({ driving: false })]} vms={{ box: { state: "awake", cannot: null, error: null } }} onOpenSession={() => undefined} size={{ width: 1200, height: 800 }} />;
-    const shown = render(tree());
-    expect(screen.getByRole("status").textContent).toMatch(/^Reconnecting to /);
-    expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Windows VM" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-    expect(h.streams.every((s) => !s.run)).toBe(true);
-    // the box keeps the picture's size
-    expect((document.querySelector('[data-face="plate"]') as HTMLElement).style.aspectRatio).toBe("1280 / 800");
-    status.mockReturnValue({ transport: "open" } as never);
-    shown.rerender(tree());
-    expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Windows VM" })).toBeTruthy();
+  it("waits out the link's grace, then waits for the host in the picture's own box, with no stream asked for, no Retry and the bar's presses held in place", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", {}]]) as never);
+      vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([{ id: "box", name: "The box", routes: [], credentialRef: null }] as never);
+      const status = vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "reconnecting" } as never);
+      const tree = () => <ComputersPage tiles={[vmTile({ driving: false })]} vms={{ box: { state: "awake", cannot: null, error: null } }} onOpenSession={() => undefined} size={{ width: 1200, height: 800 }} />;
+      const shown = render(tree());
+      // a blip inside the 1.5 s grace: the picture and its stream stay, every press live
+      expect(document.querySelector('[data-face="plate"]')).toBeNull();
+      expect(h.streams.at(-1)!.run).toBe(true);
+      expect(screen.getByRole("button", { name: "Take over" }).hasAttribute("disabled")).toBe(false);
+      await act(async () => {
+        vi.advanceTimersByTime(1600);
+      });
+      expect(screen.getByRole("status").textContent).toMatch(/^Reconnecting to /);
+      // past it, the bar's presses stay in place, held, the link's words their tip
+      for (const name of ["Take over", "Windows VM"]) {
+        expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
+        expect(screen.getByRole("button", { name }).closest("[data-held]")).not.toBeNull();
+      }
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(h.streams.at(-1)!.run).toBe(false);
+      // the box keeps the picture's size
+      expect((document.querySelector('[data-face="plate"]') as HTMLElement).style.aspectRatio).toBe("1280 / 800");
+      status.mockReturnValue({ transport: "open" } as never);
+      shown.rerender(tree());
+      expect(screen.getByRole("button", { name: "Take over" }).hasAttribute("disabled")).toBe(false);
+      expect(screen.getByRole("button", { name: "Windows VM" }).hasAttribute("disabled")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("says a lost link's tries, then that the picture stopped, with Retry", () => {
+  it("says a lost link's tries, then that the picture stopped, with Retry", async () => {
     // Council round 5, sitting E (Opus): the host mid-line as every link line says it, never "to The box".
     expect(lostPlate("The box", 1)).toMatchObject({ title: "Reconnecting to the box…", detail: "Try 2 of 5", spin: true, retry: false });
     expect(lostPlate("Studio", 0).title).toBe("Reconnecting to Studio…");
     expect(lostPlate("The box", LOST_TRIES)).toMatchObject({ title: "The picture stopped", retry: true });
     vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", {}]]) as never);
+    vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([{ id: "box", name: "The box", routes: [], credentialRef: null }] as never);
     vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "reconnecting", attempts: 5 } as never);
     const retried = vi.spyOn(registry, "retry").mockImplementation(() => undefined);
-    render(<ComputersPage tiles={[vmTile({ driving: false })]} onOpenSession={() => undefined} size={{ width: 1200, height: 800 }} />);
+    vi.useFakeTimers();
+    try {
+      render(<ComputersPage tiles={[vmTile({ driving: false })]} onOpenSession={() => undefined} size={{ width: 1200, height: 800 }} />);
+      await act(async () => {
+        vi.advanceTimersByTime(1600);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(retried).toHaveBeenCalledWith("box");
   });

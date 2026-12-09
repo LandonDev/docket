@@ -1436,13 +1436,18 @@ Every computer being driven now, on every connected host, in one place
   is one 40px row that says whose computer it is and holds every press it
   has. One grammar in three places: docked as the page's header, afloat in
   full screen, the handle of the pop-out. In order: the glyph (the Windows
-  VM's screen, the box's page, a Mac's or a PC's window), the title (13px
-  medium; a press closes the page and goes to the thread that drives it;
-  the VM's own name is no link), then on the same line one 12px muted
-  comma sentence: what it is doing in the step's own words, then where it
-  runs ("Clicking Save in TextEdit, Landon's MacBook"). Only its first fact
-  cuts, at its end; a later fact that does not fit drops whole, its comma
-  with it. The place is in lower case after another fact ("…, the box")
+  VM's screen, the box's page, a window its machine's own glyph as
+  `HostGlyph` draws it: the laptop for a Mac, the desktop for a PC), on the
+  title's line; the title (13px medium on an 18px line; a press closes the
+  page and goes to the thread that drives it; the VM's own name is no
+  link), and 2px under it, on its left edge, one 12px muted comma sentence
+  on a 16px line (Grounded text: never on the title's line): what it is
+  doing in the step's own words, then where it runs ("Clicking Save in
+  TextEdit, Landon's MacBook"). The two lines are 36px in the 40px row,
+  docked and afloat; the pop-out keeps its one 12px title line. The title
+  has the column's whole width, so it cuts only where the row cannot hold
+  it. Only the sentence's first fact cuts, at its end; a later fact that
+  does not fit drops whole, its comma with it. The place is in lower case after another fact ("…, the box")
   and left out after a card's question. While he drives the
   first words are "You are driving", in foreground; while a card waits on
   him they are the card's question, in foreground. A VM that shows only
@@ -1479,8 +1484,13 @@ Every computer being driven now, on every connected host, in one place
   - **The views**, 8px on: Pop out and Full screen, quiet icon buttons
     with tips.
   Under 640px of its own width the delay and Pop out give way, whole;
-  under 480px the status sentence too, so the title reads whole; under
-  400px Full screen too (a click on the picture opens it). A picture that
+  under 400px Full screen too (a click on the picture opens it). While the
+  host's link is down past its 1.5 s grace (`useHostHeld`), every press
+  that goes to the host (Keys, the VM's menu, Take over, Hand back, Stop,
+  Wake) stays where it is, disabled, the link's words its tip; inside the
+  grace nothing changes, so Stop is in reach through a blip. A press this
+  window's key may not use (`computer.drive`, `computer.stop`, the VM's
+  wake and settings) is not drawn (`useLinkMay`). A picture that
   stopped is a plate with Retry, in the pop-out too. Afloat
   in full screen it gives nothing way. No toast says the
   leave chord: Hand back wears it. While he drives, Escape is the
@@ -1538,7 +1548,8 @@ Every computer being driven now, on every connected host, in one place
   picture fits the page's measured room; before it is measured the picture
   takes the page's width, never a fit to nothing. Connecting: the last picture under a
   lighter wash, which fades out over `--dur-base` once the first frame is
-  on the canvas; nothing moves. Lost (the host's link down): "Reconnecting
+  on the canvas; nothing moves. Lost (the host's link down past its 1.5 s grace, as the
+  bar's presses are held; a shorter drop keeps the picture): "Reconnecting
   to the box…" (the host as a line says it, `nameInLine`), "Try 2 of 5", then "The picture stopped" with Retry; no
   stream is asked for meanwhile. Not set up: "The Windows VM is not set
   up" on the bare box, and the bar's one press goes to Settings. The

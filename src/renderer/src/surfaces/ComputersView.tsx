@@ -10,6 +10,7 @@ import { useDocumentVisible } from "../hooks/paneVisibility";
 import { cn } from "../lib/cn";
 import { driveName, handBack, tileKey, useComputers, viewKey, type ComputerTile } from "../lib/computers";
 import { registry } from "../lib/connection/registry";
+import { useHostHeld } from "../lib/connection/degraded";
 import { useDriveHold } from "../lib/driveHold";
 import { computerSessionsStore, previewContext, startComputerSessions } from "../lib/computerSessions";
 import { useEnvironments } from "../lib/connection/status";
@@ -104,11 +105,13 @@ function useNow(on: boolean): number {
 function LivePicture({ tile, place, focusOnDrive, readStage, onReading }: { tile: ComputerTile; place: Place; focusOnDrive: RefObject<boolean>; readStage: string; onReading: (key: string, reading: BarReading | null) => void }) {
   const seen = useDocumentVisible();
   const link = useHostLink(tile.entry.host);
-  const linked = link.linked;
+  // past the link's grace: a short drop keeps the picture, and its stream, where they are
+  const linked = !link.held;
   const measure = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLElement>(null);
   const vm = tile.computer.startsWith("vm:");
-  // no stream is asked for while the host's link is down: it is asked for again, as a place shown again, when the link is back
+  // no stream is asked for while the host's link is down past its grace: it is asked for again, as a place shown again,
+  // when the link is back
   const full = useFullWindow();
   const stream = useLiveStream(tile.entry, seen && linked, box, measure, { take: place.stage, drive: place.stage, room: place.stage && !full ? place.room : undefined, read: place.stage });
   // the stage's Hand back wears the leave chord: no toast says it again
@@ -167,17 +170,19 @@ export function pictureFrame(key: string, frame: Size | null, vm: boolean): Size
   return lastFrames.get(key) ?? (vm ? VM_SIZE : null);
 }
 
-/** The host's link: up (a host the registry does not list, none to wait for, counts as up), and its failed tries since. */
-function useHostLink(host: string): { linked: boolean; attempts: number } {
-  const linked = useSyncExternalStore(
-    (fn) => registry.subscribe(fn),
-    () => !registry.statuses().has(host) || registry.statusOf(host).transport === "open",
-  );
+/**
+ * The host's link as the stage and its bar read it: `held`, the link's words once it has been down past its 1.5 s grace
+ * (`useHostHeld`; null while it is up, inside the grace, or for a host the registry does not list), and its failed
+ * tries since. One rule for the plate and the bar, so a blip on the Mac's Wi-Fi neither flashes "Reconnecting" nor
+ * takes Stop away.
+ */
+function useHostLink(host: string): { held: string | null; attempts: number } {
+  const held = useHostHeld(host);
   const attempts = useSyncExternalStore(
     (fn) => registry.subscribe(fn),
     () => (registry.statuses().has(host) ? (registry.statusOf(host).attempts ?? 0) : 0),
   );
-  return { linked, attempts };
+  return { held, attempts };
 }
 
 /** Retry on a plate: secondary, small. */
@@ -277,11 +282,11 @@ export function Tile({ tile, picture, stage = true, onStage }: TileProps) {
   // a caption the strip cuts reads whole in the tile's press's tip
   const { ref: captionRef, cut } = useTruncated(caption);
   return (
-    <article data-slot="computer-tile" data-stage={stage || undefined} aria-label={tile.title} className={cn("relative flex min-w-0 flex-col", !stage && "gap-1.5 transition-transform duration-(--dur-fast) ease-(--ease-out) active:scale-[0.98] motion-reduce:active:scale-100", FADE_IN)}>
+    <article data-slot="computer-tile" data-stage={stage || undefined} aria-label={tile.title} className={cn("relative flex min-w-0 flex-col", !stage && "gap-2 transition-transform duration-(--dur-fast) ease-(--ease-out) active:scale-[0.98] motion-reduce:active:scale-100", FADE_IN)}>
       {picture}
       {stage ? null : (
         <div ref={captionRef} className="flex min-w-0 flex-col">
-          <span className="flex min-w-0 items-center gap-1.5 text-[13px] leading-5 font-medium">
+          <span className="flex min-w-0 items-center gap-2 text-[13px] leading-5 font-medium">
             {tile.entry.row.asking ? <StatusMark state="waiting" word={false} /> : null}
             <span className="min-w-0 truncate">{tile.title}</span>
           </span>
@@ -317,14 +322,15 @@ export interface ComputersPageProps {
   reading?: BarReading | null;
   /** what to say with nothing driven (`computersState`); a fixture's page is idle */
   state?: ComputersState;
+  /** a fixture's host link, down past its grace: the bar's presses held with these words (the page reads the registry) */
+  held?: string | null;
 }
 
 const IDLE: ComputersState = { kind: "idle", away: [] };
 
 /** The bar of the computer on the stage, as the page's header has it. */
-function StageBar({ tile, vm, picture, onOpenSession, onTookOver, pictureRect, reading }: { tile: ComputerTile; vm: VmState | null; picture: boolean; onOpenSession: (threadId: string, host: string) => void; onTookOver: () => void; pictureRect: () => ScreenRect | undefined; reading?: BarReading | null }) {
+function StageBar({ tile, vm, picture, onOpenSession, onTookOver, pictureRect, reading, held }: { tile: ComputerTile; vm: VmState | null; picture: boolean; onOpenSession: (threadId: string, host: string) => void; onTookOver: () => void; pictureRect: () => ScreenRect | undefined; reading?: BarReading | null; held?: string | null }) {
   const isVm = tile.computer.startsWith("vm:");
-  const { linked } = useHostLink(tile.entry.host);
   const views =
     picture && !tile.shownOn && !tile.vm ? (
       <>
@@ -339,11 +345,11 @@ function StageBar({ tile, vm, picture, onOpenSession, onTookOver, pictureRect, r
   const screen = isVm ? vmScreenSeam(tile.entry.host, vm ?? undefined) : null;
   // a poor link's way out: the lighter picture, where Windows takes it now
   const faster = screen?.canResize && screen.detail !== "faster" ? () => screen.onPick({ detail: "faster" }) : undefined;
-  const action = !isVm || !vm ? undefined : vm.state === "none" ? <OpenSettingsButton /> : linked && vm.state === "asleep" && vm.heldAsleep && !vm.blocked ? <WakeButton host={tile.entry.host} /> : undefined;
+  const action = !isVm || !vm ? undefined : vm.state === "none" ? <OpenSettingsButton /> : vm.state === "asleep" && vm.heldAsleep && !vm.blocked ? <WakeButton host={tile.entry.host} held={held} /> : undefined;
   return (
     <ComputerBar
       tile={tile}
-      linkLost={!linked}
+      held={held}
       onOpenSession={onOpenSession}
       onTookOver={onTookOver}
       // where it runs is said once: a picture this desktop may not draw already names the machine
@@ -407,7 +413,7 @@ function NothingDriven({ state }: { state: ComputersState }) {
 }
 
 /** The page: its header (the stage's bar, or its name when nothing is driven), the stage and the strip, or the one empty state. */
-export function ComputersPage({ tiles, onOpenSession, pictureOf, size: given, frame, vms, reading, state = IDLE }: ComputersPageProps) {
+export function ComputersPage({ tiles, onOpenSession, pictureOf, size: given, frame, vms, reading, state = IDLE, held }: ComputersPageProps) {
   const [measured, pageRef, page] = useSize();
   const size = measured.width > 0 || !given ? measured : given;
   const [pick, setPick] = useState<string | null>(null);
@@ -468,6 +474,7 @@ export function ComputersPage({ tiles, onOpenSession, pictureOf, size: given, fr
       onTookOver={() => void (focusOnDrive.current = true)}
       pictureRect={pictureRect}
       reading={reading ?? (!pictureOf && !staged.vm && !staged.shownOn && measuredReading?.key === front ? measuredReading?.reading : null)}
+      held={held}
     />
   ) : null;
   const header = <ComputersHeader {...frame} bar={bar} />;

@@ -140,7 +140,7 @@ export function Plate({ title, detail, spin = false, action, still, light = fals
       <div className="absolute inset-0 grid place-items-center p-4">
         <div className="flex max-w-80 flex-col items-center gap-3 text-center">
           {spin ? <Spinner aria-hidden className="size-4 text-muted-foreground" /> : null}
-          <div className="flex flex-col items-center gap-1">
+          <div className="flex flex-col items-center gap-0.5">
             <span role="status" className="text-[13px] leading-5 font-medium">
               {title}
             </span>

@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { cloneElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { WinvmPoint, WinvmState } from "@server/shared/contract-work-winvm";
 import { BusyLabel, Button } from "@renderer/components/ui/button";
 import { Kbd } from "@renderer/components/ui/kbd";
-import { StatusMark } from "@renderer/components/ui/status";
 import { loadToast } from "@renderer/components/ui/toaster";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@renderer/components/ui/tooltip";
 import { Tip, TruncateTip } from "@renderer/components/tip";
+import { HeldTip } from "@renderer/components/heldTip";
 import { cn } from "@renderer/lib/cn";
 import { confirmAction } from "../../../chrome/ConfirmDialog";
 import { Desktop, Globe, Keyboard, Laptop, LogIn, Moon, MoreHorizontal, RefreshCw, RotateCcw, Settings, Square } from "../../../chrome/icons";
@@ -14,10 +14,12 @@ import { pressKeys } from "../../../lib/computerVideo";
 import { canTakeOver, handBack, takeOver, type ComputerTile } from "../../../lib/computers";
 import { stopComputer } from "../../../lib/computerSessions";
 import { registry } from "../../../lib/connection/registry";
+import { useHostHeld } from "../../../lib/connection/degraded";
 import { hostFailure } from "../../../lib/hostFailure";
 import { nameInLine } from "../../../lib/hostWords";
 import { keyHint } from "../../../lib/keys";
-import { useLinkMay } from "../../../lib/linkMay";
+import { hostKind, useHostPlatform, type HostKind } from "../../../lib/hostPlatform";
+import { useLinkMay } from "../../../lib/linkMayCore";
 import { workErrorWords } from "../../../lib/workErrorWords";
 import { LEAVE_CHORD } from "../../../lib/video/videoInput";
 import { VM_SCREEN_PICKS, wakeVm, type VmDetail, type VmScreenPick, type VmState } from "../../../lib/winvmWake";
@@ -31,12 +33,14 @@ import { restartVm, setVmScreen, sleepVm } from "../../../work/winvm/vmPresses";
  * that says whose computer it is and holds every press it has. On the
  * Computers page it is the page's header; in full screen it floats over the
  * top edge; in the pop-out it is the window's handle. In order: the glyph,
- * the title (a press goes to the thread that drives it), one muted status
- * sentence, then the delay (a quiet number that opens), Keys while he drives
- * the Windows VM, the VM's menu, Take over or Hand back, Stop, and the views
- * (Pop out, Full screen). Under 640px the delay and Pop out give way, whole;
- * under 480px the status sentence too, and under 400px Full screen (a click on
- * the picture opens it), so the title reads whole.
+ * the title (a press goes to the thread that drives it) with one muted status
+ * sentence under it on its edge, then the delay (a quiet number that opens),
+ * Keys while he drives the Windows VM, the VM's menu, Take over or Hand back,
+ * Stop, and the views (Pop out, Full screen). Under 640px the delay and Pop
+ * out give way, whole; under 400px Full screen (a click on the picture opens
+ * it). While the host's link is down past its grace every press that goes to
+ * the host stays in place, disabled, the link's words its tip; a press this
+ * window's key may not use is not drawn.
  */
 
 /** What a computer says first: that he drives, a card's question, else the step's words. */
@@ -71,14 +75,21 @@ const SIZE_WORDS: Record<VmScreenPick, string> = { fit: "Fit to window", "1280x8
 export const NO_RESIZE = "Set Screen size to Fits my window in Settings, Windows VM";
 export const THREAD_HOLDS = "A thread is using it";
 
-/** The glyph a computer wears: the Windows VM's screen, the box's page, a Mac's or a PC's window. */
-export const glyphOf = (tile: Pick<ComputerTile, "computer" | "browser"> | null): "screen" | "page" | "window" => (!tile || tile.computer.startsWith("vm:") ? "screen" : tile.browser ? "page" : "window");
-const GLYPHS = { screen: Desktop, page: Globe, window: Laptop } as const;
-function Glyph({ tile }: { tile: ComputerTile | null }) {
-  const kind = glyphOf(tile);
+/**
+ * The glyph a computer wears: the Windows VM's screen, the box's page, and a window its machine's own glyph, as
+ * `HostGlyph` draws that machine (a laptop for a Mac, the desktop for a PC, the same as the Windows VM's).
+ */
+export const glyphOf = (tile: Pick<ComputerTile, "computer" | "browser"> | null, machine?: HostKind): "screen" | "page" | "mac" | "pc" =>
+  !tile || tile.computer.startsWith("vm:") ? "screen" : tile.browser ? "page" : machine === "pc" ? "pc" : "mac";
+const GLYPHS = { screen: Desktop, page: Globe, mac: Laptop, pc: Desktop } as const;
+/** The glyph on the title's line: its box the line's height, so it sits on the title whether a sentence stands under it or not. */
+function Glyph({ tile, small }: { tile: ComputerTile | null; small: boolean }) {
+  // a window is on the machine that runs it: the Mac a box thread drives over the bridge, else the thread's host
+  const platform = useHostPlatform(tile ? (tile.entry.row.macPeer ?? tile.entry.host) : undefined);
+  const kind = glyphOf(tile, hostKind(platform));
   const Icon = GLYPHS[kind];
   return (
-    <span data-glyph={kind} className="flex shrink-0 text-muted-foreground">
+    <span data-glyph={kind} className={cn("flex shrink-0 items-center text-muted-foreground", small ? "h-4" : "h-4.5")}>
       <Icon aria-hidden className="size-3.5" />
     </span>
   );
@@ -99,8 +110,6 @@ export function ViewButton({ label, onClick, children, fold = false }: { label: 
 
 /** What gives way first on a narrow bar: the delay and Pop out, whole. */
 export const FOLD = "@max-[640px]/bar:hidden";
-/** The title keeps half the row beside the sentence; once the sentence gives way (under 480px) it has the row. */
-const TITLE_ROOM = "@max-[480px]/bar:max-w-full @max-[480px]/bar:shrink";
 /** What gives way last, under 400px of bar: Full screen, so the title reads whole beside Take over and Stop. */
 export const FOLD_LAST = "@max-[400px]/bar:hidden";
 
@@ -130,51 +139,62 @@ function usePress(title: string) {
 /**
  * Take over (where the computer takes input from its picture) and Stop; while he drives, Hand back alone, the one
  * primary, with the chord that leaves the picture as a key cap (gone under 400px of bar). `onTookOver` runs as the press begins, so the picture
- * can take the keyboard as soon as it is his.
+ * can take the keyboard as soon as it is his. `held`: the host's link is down past its grace, so each press stays
+ * where it is, disabled, the link's words its tip (Stop with them: it is never taken away from someone who may stop).
+ * A press this window's key may not use (`computer.drive`, `computer.stop`, a VM's wake) is not drawn.
  */
-export function StageControls({ tile, onTookOver, small = false }: { tile: ComputerTile; onTookOver?: () => void; small?: boolean }) {
+export function StageControls({ tile, onTookOver, small = false, held = null }: { tile: ComputerTile; onTookOver?: () => void; small?: boolean; held?: string | null }) {
   const { busy, press } = usePress(tile.title);
+  const host = tile.entry.host;
+  const mayDrive = useLinkMay(host, "computer.drive");
+  const mayStop = useLinkMay(host, "computer.stop");
+  // Take over on the Windows VM wakes it first
+  const mayWake = useLinkMay(host, "work.winvm.wake");
   if (tile.driving)
-    return (
-      <Button size={small ? "xs" : "sm"} data-hand-back disabled={!!busy} onClick={() => press("back", () => handBack(tile), "Couldn't hand it back")}>
-        <BusyLabel busy={busy === "back"} label="Hand back" />
-        {small ? null : (
-          // Under 400px of bar the key cap goes first, so the computer's name reads beside Hand back.
-          <Kbd size="sm" aria-hidden="true" className={cn("border-transparent bg-transparent text-primary-foreground", FOLD_LAST)}>
-            {keyHint(LEAVE_CHORD)}
-          </Kbd>
-        )}
-      </Button>
+    return !mayDrive ? null : (
+      <HeldTip held={held}>
+        <Button size={small ? "xs" : "sm"} data-hand-back disabled={!!busy || !!held} onClick={() => press("back", () => handBack(tile), "Couldn't hand it back")}>
+          <BusyLabel busy={busy === "back"} label="Hand back" />
+          {small ? null : (
+            // Under 400px of bar the key cap goes first, so the computer's name reads beside Hand back.
+            <Kbd size="sm" aria-hidden="true" className={cn("border-transparent bg-transparent text-primary-foreground", FOLD_LAST)}>
+              {keyHint(LEAVE_CHORD)}
+            </Kbd>
+          )}
+        </Button>
+      </HeldTip>
     );
+  const stop = <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground" aria-label={`Stop ${tile.title}`} disabled={!!busy || !!held} onClick={() => press("stop", () => stopComputer(tile.entry), "Couldn't stop it")} />;
+  const square = <Square className="size-2.5 fill-current" />;
   return (
     <>
-      {canTakeOver(tile) ? (
-        <Button
-          variant="secondary"
-          size={small ? "xs" : "sm"}
-          disabled={!!busy}
-          onClick={() =>
-            press(
-              "take",
-              async () => {
-                onTookOver?.();
-                await takeOver(tile);
-              },
-              "Couldn't take over",
-            )
-          }
-        >
-          <BusyLabel busy={busy === "take"} label="Take over" />
-        </Button>
-      ) : null}
-      {/* an idle page has nothing running to stop */}
-      {tile.idle ? null : (
-        <Tooltip>
-          <TooltipTrigger
-            render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground" aria-label={`Stop ${tile.title}`} disabled={!!busy} onClick={() => press("stop", () => stopComputer(tile.entry), "Couldn't stop it")} />}
+      {canTakeOver(tile) && mayDrive && (!tile.vm || mayWake) ? (
+        <HeldTip held={held}>
+          <Button
+            variant="secondary"
+            size={small ? "xs" : "sm"}
+            disabled={!!busy || !!held}
+            onClick={() =>
+              press(
+                "take",
+                async () => {
+                  onTookOver?.();
+                  await takeOver(tile);
+                },
+                "Couldn't take over",
+              )
+            }
           >
-            <Square className="size-2.5 fill-current" />
-          </TooltipTrigger>
+            <BusyLabel busy={busy === "take"} label="Take over" />
+          </Button>
+        </HeldTip>
+      ) : null}
+      {/* an idle page has nothing running to stop; held, its tip is the link's words in place of "Stop" */}
+      {tile.idle || !mayStop ? null : held ? (
+        <HeldTip held={held}>{cloneElement(stop, {}, square)}</HeldTip>
+      ) : (
+        <Tooltip>
+          <TooltipTrigger render={stop}>{square}</TooltipTrigger>
           <TooltipContent>Stop</TooltipContent>
         </Tooltip>
       )}
@@ -202,9 +222,10 @@ export function pictureNear(el: Element | null): HTMLElement | null {
  * While he drives the Windows VM: one quiet button with the keys his own keyboard would keep for itself. A pick gives
  * the keyboard back to the picture, so the next keys he types go to the VM (Start opened by the Windows key takes them).
  */
-function KeysMenu({ tile, onOpenChange }: { tile: ComputerTile; onOpenChange?: (open: boolean) => void }) {
+function KeysMenu({ tile, held, onOpenChange }: { tile: ComputerTile; held: string | null; onOpenChange?: (open: boolean) => void }) {
   const button = useRef<HTMLButtonElement>(null);
   const back = { get current() { return pictureNear(button.current) ?? button.current; } };
+  if (held) return <HeldButton held={held} label="Keys" icon={Keyboard} />;
   return (
     <RowsMenu
       finalFocus={back}
@@ -312,7 +333,20 @@ export interface VmMenuProps {
   held: boolean;
   /** Size and Detail; null where the host does not say them */
   screen: VmScreenSeam | null;
+  /** the host's link is down past its grace: the menu's button stays, disabled, these words its tip */
+  linkHeld?: string | null;
   onOpenChange?: (open: boolean) => void;
+}
+
+/** A menu's icon button while its host's link is down: in its place, disabled, the link's words its tip (`HeldTip`). */
+function HeldButton({ held, label, icon: Icon }: { held: string; label: string; icon: typeof Keyboard }) {
+  return (
+    <HeldTip held={held}>
+      <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={label} disabled>
+        <Icon className="size-4" />
+      </Button>
+    </HeldTip>
+  );
 }
 
 /** The menu's rows, pure: what the machine itself can do, with what this window's key may not left out. */
@@ -337,7 +371,7 @@ export function vmMenuRows({ state, held, screen, may }: Pick<VmMenuProps, "stat
 }
 
 /** One menu for what the Windows VM itself can do: Size, Detail, Sleep or Wake, Restart, the sign-in and the restore points. */
-export function VmMenu({ host, state, held, screen, onOpenChange }: VmMenuProps) {
+export function VmMenu({ host, state, held, screen, linkHeld = null, onOpenChange }: VmMenuProps) {
   const admin = useLinkMay(host, "work.winvm.settings");
   const operate = useLinkMay(host, "work.winvm.wake");
   const [points, setPoints] = useState(false);
@@ -345,6 +379,9 @@ export function VmMenu({ host, state, held, screen, onOpenChange }: VmMenuProps)
   const fail = (act: string) => (err: unknown) => void loadToast().then((toast) => toast.error(hostFailure(host, err, act, true)));
   return (
     <>
+      {linkHeld ? (
+        <HeldButton held={linkHeld} label="Windows VM" icon={MoreHorizontal} />
+      ) : (
       <RowsMenu
         label="Windows VM"
         align="end"
@@ -369,6 +406,7 @@ export function VmMenu({ host, state, held, screen, onOpenChange }: VmMenuProps)
           </Button>
         }
       />
+      )}
       {points ? <VmPoints host={host} onClose={() => setPoints(false)} /> : null}
     </>
   );
@@ -409,7 +447,7 @@ export function barSentence(tile: ComputerTile | null, where?: string | null): s
 /**
  * The sentence on one 16px line: only the first fact cuts, at its end; a fact that does not fit after it drops whole to
  * a second line the box hides, its comma with it (the comma leads each later fact, so none is left hanging). Whatever
- * gave way reads in the line's tip. It gives way whole under 480px of bar, so the title reads whole.
+ * gave way reads in the line's tip. It stands 2px under the title, on the title's edge.
  */
 function BarSentence({ parts, words }: { parts: ReactNode[]; words: string[] }) {
   const [el, ref] = useState<HTMLElement | null>(null);
@@ -427,7 +465,7 @@ function BarSentence({ parts, words }: { parts: ReactNode[]; words: string[] }) 
   }, [el, whole]);
   if (!parts.length) return null;
   const line = (
-    <span ref={ref} data-slot="facts" data-bar-sentence className="flex h-4 min-w-0 flex-1 flex-wrap overflow-hidden text-xs leading-4 whitespace-nowrap text-muted-foreground tabular-nums @max-[480px]/bar:hidden">
+    <span ref={ref} data-slot="facts" data-bar-sentence className="flex h-4 min-w-0 flex-wrap overflow-hidden text-xs leading-4 whitespace-nowrap text-muted-foreground tabular-nums">
       {parts.map((part, i) => (
         <span key={`${i}:${words[i]}`} className={i === 0 ? "min-w-0 truncate" : "shrink-0 before:me-1 before:content-[',']"}>
           {part}
@@ -441,8 +479,11 @@ function BarSentence({ parts, words }: { parts: ReactNode[]; words: string[] }) 
 export interface ComputerBarProps {
   /** null: the computer left (full screen and the pop-out keep their bar for the way out) */
   tile: ComputerTile | null;
-  /** The stage is showing Lost or Reconnecting. */
-  linkLost?: boolean;
+  /**
+   * The host's link words while it is down past its grace (`useHostHeld`), which the bar reads for itself; given, a
+   * fixture's, it stands in for the registry's. Every press that goes to the host is held while it is set.
+   */
+  held?: string | null;
   /** the name to show with no tile */
   name?: string;
   /** a press on the title: the thread */
@@ -471,10 +512,13 @@ export interface ComputerBarProps {
 }
 
 /**
- * The bar, pure. Its title leads (13px medium), the status sentence follows it on the same line (12px muted, the
- * driving words and a card's question in foreground), and every press sits at its end, always shown.
+ * The bar. Its title leads (13px medium on an 18px line) with the status sentence 2px under it on its edge (12px muted on
+ * 16px, the driving words and a card's question in foreground), 36px in the 40px row; every press sits at its end,
+ * always shown. The pop-out keeps its one 12px title line.
  */
-export function ComputerBar({ tile, linkLost = false, name, onOpenSession, onTookOver, where, reading, onFaster, vm, screen = null, action, views, onMenuOpen, small = false, fold = true, className }: ComputerBarProps) {
+export function ComputerBar({ tile, held: given, name, onOpenSession, onTookOver, where, reading, onFaster, vm, screen = null, action, views, onMenuOpen, small = false, fold = true, className }: ComputerBarProps) {
+  const linkHeld = useHostHeld(tile?.entry.host);
+  const held = given === undefined ? linkHeld : given;
   const line = tile ? tileLine(tile) : null;
   const asking = !!tile?.entry.row.asking && !tile.driving;
   const thread = tile && !tile.entry.row.threadId.startsWith("vm:") ? tile.entry.row.threadId : null;
@@ -483,39 +527,34 @@ export function ComputerBar({ tile, linkLost = false, name, onOpenSession, onToo
   const state = vm?.state ?? (vmHere ? "awake" : null);
   const words = barSentence(tile, where);
   const parts: ReactNode[] = words.map((w, i) => (i === 0 && line && w === line && (tile?.driving || asking) ? <span className="text-foreground">{w}</span> : w));
+  const titleLine = small ? "h-4 text-xs leading-4" : "h-4.5 text-[13px] leading-4.5";
   return (
     <div data-slot="computer-bar" className={cn(fold && "@container/bar", "flex h-10 min-w-0 flex-1 items-center gap-1 ps-3 pe-2", className)}>
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <Glyph tile={tile} />
-        <TruncateTip text={title}>
-          {thread && onOpenSession ? (
-            <Button variant="link" size="xs" className={cn("h-6 max-w-[50%] shrink-0 justify-start p-0 leading-5 font-medium text-foreground", TITLE_ROOM, small ? "text-xs" : "text-[13px]")} onClick={() => onOpenSession(thread, tile!.entry.host)}>
-              <span className="truncate">{title}</span>
-            </Button>
-          ) : (
-            <span className={cn("max-w-[50%] shrink-0 truncate leading-5 font-medium", TITLE_ROOM, small ? "text-xs" : "text-[13px]")}>{title}</span>
-          )}
-        </TruncateTip>
-        {asking && line && !small ? (
-          // Under 480px the sentence gives way to the title; the card's question keeps its mark there, whole in its tip.
-          <Tip label={line}>
-            <span tabIndex={0} role="img" aria-label={line} data-bar-asking className="focus-ring hidden shrink-0 rounded-sm @max-[480px]/bar:inline-flex">
-              <StatusMark state="waiting" word={false} />
-            </span>
-          </Tip>
-        ) : null}
-        {small ? null : <BarSentence parts={parts} words={words} />}
+      <div className="flex min-w-0 flex-1 items-start gap-2">
+        <Glyph tile={tile} small={small} />
+        <div data-slot="computer-bar-words" className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <TruncateTip text={title}>
+            {thread && onOpenSession ? (
+              <Button variant="link" size="xs" className={cn("max-w-full justify-start self-start p-0 font-medium text-foreground", titleLine)} onClick={() => onOpenSession(thread, tile!.entry.host)}>
+                <span className="truncate">{title}</span>
+              </Button>
+            ) : (
+              <span className={cn("truncate font-medium", titleLine)}>{title}</span>
+            )}
+          </TruncateTip>
+          {small ? null : <BarSentence parts={parts} words={words} />}
+        </div>
       </div>
       <span data-slot="computer-reads" className="flex shrink-0 items-center gap-0.5">
-        {reading ? <DelayButton reading={reading} onFaster={linkLost ? undefined : onFaster} onOpenChange={onMenuOpen} /> : null}
-        {!linkLost && tile?.driving && vmHere ? <KeysMenu tile={tile} onOpenChange={onMenuOpen} /> : null}
-        {!linkLost && vm && tile && state && state !== "none" && state !== "setting-up" && !small ? (
-          <VmMenu host={tile.entry.host} state={state} held={!!thread && !tile.driving} screen={screen} onOpenChange={onMenuOpen} />
+        {reading ? <DelayButton reading={reading} onFaster={held ? undefined : onFaster} onOpenChange={onMenuOpen} /> : null}
+        {tile?.driving && vmHere ? <KeysMenu tile={tile} held={held} onOpenChange={onMenuOpen} /> : null}
+        {vm && tile && state && state !== "none" && state !== "setting-up" && !small ? (
+          <VmMenu host={tile.entry.host} state={state} held={!!thread && !tile.driving} screen={screen} linkHeld={held} onOpenChange={onMenuOpen} />
         ) : null}
       </span>
-      {tile && (action || (!linkLost && vm?.state !== "none")) ? (
+      {tile && (action || vm?.state !== "none") ? (
         <span data-slot="computer-controls" className="ms-2 flex shrink-0 items-center gap-1">
-          {action ?? <StageControls tile={tile} onTookOver={onTookOver} small={small} />}
+          {action ?? <StageControls tile={tile} onTookOver={onTookOver} small={small} held={held} />}
         </span>
       ) : null}
       {views ? <span className="ms-2 flex shrink-0 items-center gap-0.5">{views}</span> : null}
@@ -523,13 +562,22 @@ export function ComputerBar({ tile, linkLost = false, name, onOpenSession, onToo
   );
 }
 
-/** Wake, for a VM he put to sleep himself: the page waits for this press rather than waking it. */
-export function WakeButton({ host }: { host: string }) {
+/**
+ * Wake, for a VM he put to sleep himself: the page waits for this press rather than waking it. Held in place while the
+ * host's link is down past its grace; not drawn for a key that may not wake it.
+ */
+export function WakeButton({ host, held: given }: { host: string; held?: string | null }) {
   const { busy, press } = usePress("Windows VM");
+  const linkHeld = useHostHeld(host);
+  const held = given === undefined ? linkHeld : given;
+  const may = useLinkMay(host, "work.winvm.wake");
+  if (!may) return null;
   return (
-    <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => press("wake", () => wakeVm(host), "Couldn't wake the Windows VM")}>
-      <BusyLabel busy={!!busy} label="Wake" />
-    </Button>
+    <HeldTip held={held}>
+      <Button variant="secondary" size="sm" disabled={!!busy || !!held} onClick={() => press("wake", () => wakeVm(host), "Couldn't wake the Windows VM")}>
+        <BusyLabel busy={!!busy} label="Wake" />
+      </Button>
+    </HeldTip>
   );
 }
 
