@@ -144,7 +144,8 @@ export function LookStage({
     strip.current?.querySelector<HTMLElement>("[aria-pressed='true']")?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
   }, [key]);
 
-  // Escape lets go of a point first; the view's own Escape (back to every look) is the press after.
+  // Escape lets go of a point first; the view's own Escape (back to every look) is the press after. Heard on the way
+  // down (capture): a tooltip open on the focused press would take the Escape for itself and stop it there.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== "Escape" || event.defaultPrevented || !(pointing || pending)) return;
     event.preventDefault();
@@ -183,7 +184,7 @@ export function LookStage({
   );
 
   return (
-    <div ref={root} data-stage={mode.kind} className="@container/board flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+    <div ref={root} data-stage={mode.kind} className="@container/board flex min-h-0 flex-1 flex-col" onKeyDownCapture={onKeyDown}>
       {/* In a narrow board the bar keeps its switches: the back press is its arrow alone, the scale goes, and
           switches too long for one line take a second, at the bar's end. */}
       <div className="flex min-h-10 min-w-0 shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 py-1 pr-6 pl-4">

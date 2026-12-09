@@ -499,8 +499,9 @@ describe("PrototypeView", () => {
     vi.stubGlobal(
       "ResizeObserver",
       class {
-        constructor(private readonly tell: () => void) {
-          watched.push(() => this.tell());
+        // An observer's callback takes its entries (floating-ui's reads the first): none here, never no argument.
+        constructor(private readonly tell: (entries: unknown[]) => void) {
+          watched.push(() => this.tell([]));
         }
         observe(): void {}
         unobserve(): void {}

@@ -256,7 +256,8 @@ function useHeaderWidth(ref: React.RefObject<HTMLDivElement | null>): number {
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([entry]) => setWidth(entry ? entry.contentRect.width : 0));
+    // An observer may call back with no entries (a test's stand-in does): the element's own width then.
+    const ro = new ResizeObserver((entries) => setWidth(entries?.[0]?.contentRect.width ?? el.clientWidth));
     ro.observe(el);
     return () => ro.disconnect();
   }, [ref]);
