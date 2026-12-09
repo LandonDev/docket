@@ -108,7 +108,7 @@ function SaveWord({ save }: { save: SaveState }) {
   // it on hover only while the detail is cut, as one plain string.
   return (
     <TruncateTip text={plainStatus("Save failed", save.message || undefined)}>
-      <StatusMark state="failed" word="Save failed" detail={save.message || undefined} className={"max-w-64"} />
+      <StatusMark state="failed" word="Save failed" detail={save.message || undefined} className="max-w-64" />
     </TruncateTip>
   );
 }

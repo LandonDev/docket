@@ -177,7 +177,7 @@ export function ConnectionsView({ hosts, onRecheck, now = Date.now() }: { hosts:
         <PageSection title="Computers" data-setting="connections.list">
           {away.map((one) => {
             const title = <ComputerName computer={{ name: one.name, own: !!one.own }} />;
-            if (one.status === "offline") return <PageRow key={one.id} title={title} description={<StatusMark state="stopped" word="Offline" detail="Checked when it is back" />} />;
+            if (one.status === "offline") return <PageRow key={one.id} title={title} description={<StatusMark className={STATE_LINE} state="stopped" word="Offline" detail="Checked when it is back" />} />;
             const why = one.status === "failed" ? one.error : one.status === "checking" ? one.failed?.error : undefined;
             // Work off there is no failure and no Retry can mend it: the words, and the way to the switch.
             if (why && workOff(why))

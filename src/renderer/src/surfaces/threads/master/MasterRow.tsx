@@ -812,7 +812,7 @@ function AgentLineRow({ line, hostGlyph, onOpen }: { line: AgentLine; hostGlyph:
         <span className="max-w-[45%] min-w-0 shrink-0 truncate text-foreground">{line.title || "Subagent"}</span>
         {/* Working says no word here: beside the title in the same ink it read as one run-on title. The still dot and the
             detail say it, and the mark's name keeps "Working" for a screen reader. */}
-        <StatusMark state={line.state} word={line.state !== "working"} glyph={false} detail={line.detail || undefined} className={"min-w-0 flex-1 -ms-1"} data-agent-what />
+        <StatusMark state={line.state} word={line.state !== "working"} glyph={false} detail={line.detail || undefined} className="min-w-0 flex-1 -ms-1" data-agent-what />
         {hostGlyph(line.environmentId)}
       </Button>
     </li>

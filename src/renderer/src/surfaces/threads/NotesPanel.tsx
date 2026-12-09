@@ -251,7 +251,7 @@ export function NotesView({
             <span className="flex min-w-0 items-center gap-2">
               {/* One line of its own in a narrow panel: the word at its own width, the reason whole on hover when cut. */}
               <TruncateTip text={plainStatus("Save failed", why ?? undefined)}>
-                <StatusMark state="failed" word="Save failed" detail={why ?? undefined} className={"min-w-0 text-xs"} />
+                <StatusMark state="failed" word="Save failed" detail={why ?? undefined} className="min-w-0 text-xs" />
               </TruncateTip>
               {onRetry ? (
                 <Button variant="ghost" size="xs" className="shrink-0" disabled={retrying} onClick={onRetry}>

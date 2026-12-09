@@ -1607,12 +1607,13 @@ build, a master) keeps the one 36px line. The state line is never beside the
 title (grounded text: the status under the title). The header is a size
 container for the view's own controls (a build's noun, Compare's word); the
 title and the state line each cut to an ellipsis at the header's width (in
-a state, its word holds and its detail cuts), and nothing leaves a narrow header; the
+a state, its word holds and its detail cuts); the title and the state line never leave a narrow header; the
 actions never cut; in a header under 22rem (a board dragged to its least
 beside the chat) Start build and the header's Back are their glyphs alone,
-named still and on hover, and a prototype's Compare and Prototypes leave
-(they come back with the width), so the title, a state's word, Send notes
-and the conversation toggle keep the room. Under the narrow fold the open chat lies under the header
+named still and on hover, and while a prototype's Send notes is in the
+header its Compare and Prototypes leave (they come back once the notes are
+sent or the board is wider; with no notes waiting both stay), so the
+title, a state's word, Send notes and the conversation toggle keep the room. Under the narrow fold the open chat lies under the header
 it has, 52px or 36px down. While the chat is folded and the thread is paused, the
 board draws the paused row of the slot above the composer under its header
 (`held`, `heldRowOf` in chatSlots.tsx: Stop, Continue, a master's "and 3

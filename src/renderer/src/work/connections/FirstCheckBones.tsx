@@ -1,13 +1,15 @@
 import { Bones } from "../../components/bones";
 import { PageRow, PageSection } from "../../components/page";
-import { StatusMark } from "../../components/ui/status";
+import { STATUS_COLUMN, StatusMark } from "../../components/ui/status";
+import { cn } from "../../lib/cn";
 
 /**
  * A row's state line as a block in the description, its detail wrapping: a narrow window cuts none of the fix's words.
  * The glyph keeps the word's first 16px line (1px over its 14px), never the middle of a wrapped block. Here, so the
  * bones draw the line the page's rows do without loading the page.
  */
-export const STATE_LINE = "flex [&>[data-slot=status-word]]:min-w-[var(--status-word,4.75rem)] [&>[data-slot=status-detail]]:ms-0 [&>[data-slot=status-detail]]:whitespace-normal [&>[data-slot=status-glyph]]:mt-px [&>[data-slot=status-glyph]]:self-start";
+/** A connection's state line: one of a list of marks, so its word stands in the list's column (`STATUS_COLUMN`); a long detail wraps under its own start. */
+export const STATE_LINE = cn("flex [&>[data-slot=status-detail]]:whitespace-normal [&>[data-slot=status-glyph]]:mt-px [&>[data-slot=status-glyph]]:self-start", STATUS_COLUMN);
 
 /** Six connections of one section, in the shape the page's rows take: a title, then its state and its line. Only their
  *  lengths count, so no word here is a state line's (lib/stateLinesGuard.test.ts). */

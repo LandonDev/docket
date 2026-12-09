@@ -838,11 +838,9 @@ longer sets `--status-word` on itself. The lists that take it:
 Connections' rows, Add-ons' rows (5.5rem, for "Not connected"), and the
 strip above the composer from 26rem (so a held row's detail and a working
 row's finish keep one edge as the strip changes state; narrower, the room
-goes to why it stopped, and a cut reason is whole on hover). The column
-was tried as the default for every mark (2026-12-09) and taken back after
-four review rounds: where nothing shares the edge it only parts a word
-from its own detail, cuts the detail sooner, and gives one worded line in
-a list of unworded ones an edge of its own.
+goes to why it stopped, and a cut reason is whole on hover). Where nothing shares the edge a column only parts a word from its own
+detail, cuts the detail sooner, and gives one worded line in a list of
+unworded ones an edge of its own: a lone mark never takes it.
 The host sends the detail on its own
 (`SessionMeta.statusDetail`); `activity` keeps a legacy two-space string
 for old readers and is read only when the detail is absent.

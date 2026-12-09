@@ -282,7 +282,7 @@ function ReportPane({
       {!complete ? (
         <>
           {state !== "idle" && state !== "done" ? (
-            <StatusMark className={"mt-2"} state={state} detail={state === "working" ? "Writing" : undefined} />
+            <StatusMark className="mt-2" state={state} detail={state === "working" ? "Writing" : undefined} />
           ) : null}
           {report.summary ? <p className="mt-2 text-[13px] text-muted-foreground">{report.summary}</p> : null}
         </>
@@ -290,7 +290,7 @@ function ReportPane({
         <>
           {liveAngles > 0 ? (
             <StatusMark
-              className={"mt-2"}
+              className="mt-2"
               state="working"
               detail={`${liveAngles} angle${liveAngles === 1 ? "" : "s"} still running`}
             />
