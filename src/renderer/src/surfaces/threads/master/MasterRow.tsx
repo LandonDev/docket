@@ -783,7 +783,8 @@ function RowAction({
 function AgentLines({ agents, hostGlyph, onOpen }: { agents: RowAgents; hostGlyph: HostGlyphOf; onOpen: (id: string) => void }) {
   const tail = agentTail(agents);
   return (
-    <ul className="flex flex-col pt-0.5 pb-0.5" data-agents>
+    // Under 28rem each agent is two lines (its title, its status under it): 4px parts one agent from the next, more than the nothing inside one.
+    <ul className="flex flex-col pt-0.5 pb-0.5 @max-[28rem]:gap-1" data-agents>
       {agents.lines.map((line) => (
         <AgentLineRow key={line.id} line={line} hostGlyph={hostGlyph} onOpen={onOpen} />
       ))}

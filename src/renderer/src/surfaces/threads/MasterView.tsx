@@ -572,8 +572,11 @@ const LiveHead = memo(function LiveHead({
   onAsk,
   held,
   needs,
+  onRetry,
 }: {
   holder: BatchHolder;
+  /** Read the batch again, and the Updates with it. */
+  onRetry: () => Promise<void>;
   /** Something on the board waits on him: the finish says so under its time. */
   needs: boolean;
   seen: FeedSeen | null;
@@ -612,7 +615,7 @@ const LiveHead = memo(function LiveHead({
       failed={failed}
       // A host out of reach says so in the link's own words: the red line is for a read that failed on a live link.
       refreshFailed={stale && !held}
-      onRetry={holder.retry}
+      onRetry={onRetry}
     />
   );
 });
@@ -943,6 +946,8 @@ function MasterBoardView(props: ThreadViewProps) {
   const scroller = useRef<HTMLDivElement>(null);
   // A new look with updates he has not seen opens on them: Needs you and Updates are the top of their list.
   const timelineStore = timeline.store;
+  const boardStale = useSyncExternalStore(batch.subscribe, () => batch.answered().stale);
+  const retryBoard = useCallback(() => Promise.all([batch.retry(), timelineStore.head()]).then(() => undefined), [batch, timelineStore]);
   // Its folds start closed again (the thread lines are a way of reading and stay): a fold left open would make the
   // next long absence a wall.
   const onVisit = useCallback(() => {
@@ -979,9 +984,10 @@ function MasterBoardView(props: ThreadViewProps) {
       loading: timeline.state.loading,
       failed: timeline.state.failed,
       // A host out of reach says so in the link's words: the red line is for a read that failed on a live link.
-      stale: timeline.state.stale && !hostHeld,
+      // One cause, one red line: while the batch's own read says it could not refresh, the head's line stands for both, and its Retry asks both.
+      stale: timeline.state.stale && !hostHeld && !boardStale,
     }),
-    [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.messages, timeline.state.summary, timeline.state.pages, timeline.state.busy, timeline.state.olderFailed, timeline.state.loading, timeline.state.failed, timeline.state.stale, hostHeld],
+    [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.messages, timeline.state.summary, timeline.state.pages, timeline.state.busy, timeline.state.olderFailed, timeline.state.loading, timeline.state.failed, timeline.state.stale, boardStale, hostHeld],
   );
   const account = useMemo(() => accountItems(accountInput), [accountInput]);
   const accountRef = useRef(account);
@@ -1663,7 +1669,7 @@ function MasterBoardView(props: ThreadViewProps) {
   };
   const board = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <LiveHead holder={batch} needs={waitsOnHim} seen={feed.seen} watch={watch} sight={sight} folded={foldedUnseen} onShowUnseen={backlog ? showUnseen : undefined} onAsk={maySend ? askStatus : undefined} held={hostHeld} />
+      <LiveHead holder={batch} onRetry={retryBoard} needs={waitsOnHim} seen={feed.seen} watch={watch} sight={sight} folded={foldedUnseen} onShowUnseen={backlog ? showUnseen : undefined} onAsk={maySend ? askStatus : undefined} held={hostHeld} />
       <div className="relative flex min-h-0 min-w-0 flex-1" onKeyDown={onListKey}>
         <BoardDigestContext.Provider value={digests}>
           <AgentSummaryContext.Provider value={summaries}>

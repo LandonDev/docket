@@ -186,8 +186,11 @@ export function StatusHead({
         </HeldTip>
       ) : null}
       {onShowUnseen ? (
-        // At the line's end, its word on the clock column's edge: the one way from the head to the rest of what is new.
-        <Button variant="ghost" size="xs" className="ms-auto -me-2 h-5 shrink-0 font-normal text-muted-foreground" onClick={onShowUnseen} data-show-unseen>
+        // The one way from the head to the rest of what is new. With no figures beside the line, and under 28rem where
+        // they stand under it, it ends the line, its word on the clock column's edge. Beside the figures (from 28rem)
+        // it follows the age and Ask on their edge, so when the line wraps its word starts under "Updated", never
+        // alone at the end of a track nothing else ends on.
+        <Button variant="ghost" size="xs" className={cn("h-5 shrink-0 font-normal text-muted-foreground", cells ? "-ms-2 @max-[28rem]/head:ms-auto @max-[28rem]/head:-me-2" : "ms-auto -me-2")} onClick={onShowUnseen} data-show-unseen>
           Show unseen
         </Button>
       ) : null}

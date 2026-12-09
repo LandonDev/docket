@@ -355,10 +355,19 @@ describe("the board's head", () => {
     );
     const press = screen.getByRole("button", { name: "Show unseen" });
     expect(press.hasAttribute("data-show-unseen")).toBe(true);
+    // With no figures beside the line it ends the line, on the clock column's edge.
+    expect(classes(press)).toEqual(expect.arrayContaining(["ms-auto", "-me-2"]));
     expect(press.parentElement).toBe(age()!.parentElement);
     expect(press.parentElement!.lastElementChild).toBe(press);
     fireEvent.click(press);
     expect(onShowUnseen).toHaveBeenCalledTimes(1);
+    cleanup();
+    // Beside the batch's figures it follows the age on its edge (so a wrap starts its word under "Updated"), and
+    // ends the line only under 28rem, where the figures stand under it.
+    draw(<StatusHead status={fresh()} now={NOW} onShowUnseen={noop} cells={<span>58%</span>} />);
+    const beside = document.querySelector("[data-show-unseen]")!;
+    expect(classes(beside)).toEqual(expect.arrayContaining(["-ms-2", "@max-[28rem]/head:ms-auto", "@max-[28rem]/head:-me-2"]));
+    expect(classes(beside)).not.toContain("ms-auto");
   });
 
   it("draws no Show unseen before the first answer", () => {

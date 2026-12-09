@@ -306,7 +306,8 @@ function Failed({ onRetry, words = "Couldn't load the updates", kind = "failed" 
       <span role="alert" className="min-w-0 flex-1 text-xs text-destructive">
         {words}
       </span>
-      <Button variant="ghost" size="xs" className="shrink-0" onClick={retry} disabled={busy} aria-busy={busy || undefined}>
+      {/* Its word ends on the board's right edge, as the head's Retry and the heading's presses do. */}
+      <Button variant="ghost" size="xs" className="-me-2 shrink-0" onClick={retry} disabled={busy} aria-busy={busy || undefined}>
         <BusyLabel busy={busy} label="Retry" />
       </Button>
     </div>

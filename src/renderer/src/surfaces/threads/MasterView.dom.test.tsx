@@ -1226,6 +1226,8 @@ describe("the master view", () => {
     const board = document.querySelector("[data-board-scroller]")!.textContent ?? "";
     // Four live agents past a cap of three, the settled fifth uncounted.
     expect(document.querySelector("[data-agents-tail]")?.textContent).toBe("1 more");
+    // In a narrow board each agent is two lines: 4px parts one agent from the next, more than the gap inside one.
+    expect(document.querySelector("[data-agents]")!.className.split(/\s+/)).toContain("@max-[28rem]:gap-1");
     expect(board).not.toMatch(/[·•—]/);
   });
 
