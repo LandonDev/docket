@@ -384,6 +384,15 @@ describe('the fence a marked code thread runs inside', () => {
     await expect(registry.send(old.id, 'carry on')).rejects.toThrow(LEGACY_SHARED_MARKED)
     await new Promise((r) => setTimeout(r, 20))
     expect(sent.get(old.id)?.length ?? 0).toBe(before)
+    // The host's own resumes go through no send: at boot, after a limit (R3-O2).
+    await expect(registry.resumeStopped(old.id, { restartedAt: Date.now() })).rejects.toThrow(LEGACY_SHARED_MARKED)
+    await expect(registry.resumeStopped(old.id)).rejects.toThrow(LEGACY_SHARED_MARKED)
+    expect(sent.get(old.id)?.length ?? 0).toBe(before)
+    // A subagent of it works where it does: judged on the tree's root.
+    const sub = await registry.create({ parentId: old.id, provider: 'claude', title: 'Probe' })
+    await expect(registry.resumeStopped(sub.id)).rejects.toThrow(LEGACY_SHARED_MARKED)
+    await expect(registry.send(sub.id, 'look')).rejects.toThrow(LEGACY_SHARED_MARKED)
+    expect(sent.get(sub.id) ?? []).toEqual([])
   })
 
   it("a marked master of one job holds no other job's marked build, and one it already holds settles to it as state alone, by a read and a parked line too (R2-S8)", async () => {

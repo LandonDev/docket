@@ -1969,9 +1969,6 @@ export class SessionRegistry {
     // start, never reviving a removed one.
     const refused = this.turnRefusalOf?.(sessionId)
     if (refused) throw new Error(refused)
-    // A marked root made before every marked root had its own worktree (d3b4da747) still works in a folder his code
-    // threads share: it takes no further turn there, and is never moved while it lives (R2-S4).
-    if (this.legacySharedMarked(sessionId)) throw new WorkRefused(LEGACY_SHARED_MARKED)
     const meta = this.store.getSession(sessionId)
     const fence = meta ? this.runSettingsRefusal(meta, opts ?? {}) : null
     if (fence) throw new WorkRefused(fence)
@@ -8240,10 +8237,12 @@ export class SessionRegistry {
     throw new Error(`this thread's folder no longer exists: ${meta.cwd}`)
   }
 
-  /** A marked root thread whose folder is a checkout his code threads share (a workspace's or a project's own). */
+  /** A thread whose tree's root is marked and works in a checkout his code threads share (a workspace's or a project's
+   *  own): one an older version made before every marked root had its own worktree (d3b4da747). */
   private legacySharedMarked(sessionId: string): boolean {
-    const meta = this.store.getSession(sessionId)
-    if (!meta || meta.parentId || !marked(meta)) return false
+    // Judged on the tree's root: its subagents work where it does (R3-O2).
+    const meta = this.store.getSession(this.rootSessionOf(sessionId))
+    if (!meta || !marked(meta)) return false
     return this.store.listWorkspaces().some((w) => w.path === meta.cwd) || this.store.listProjects().some((p) => p.cwd === meta.cwd)
   }
 
@@ -8270,6 +8269,9 @@ export class SessionRegistry {
     if (this.closed) throw new BootStopped()
     const refused = this.turnRefusalOf?.(sessionId)
     if (refused) throw new Error(refused)
+    // An old marked thread in a folder his code threads share takes no further turn there, whatever opens it: his send,
+    // the host's resume at boot or after a limit, a Resume, a report drain, a subagent of it. Never moved (R2-S4, R3-O2).
+    if (this.legacySharedMarked(sessionId)) throw new WorkRefused(LEGACY_SHARED_MARKED)
     // A harness the watchdog put down is still closing: the next one starts once it has.
     const retiring = this.retiring.get(sessionId)
     if (retiring) await retiring.catch(() => {})
