@@ -94,12 +94,15 @@ describe('ThreadResourcesDialog', () => {
   const answering = (request: () => Promise<unknown>) =>
     vi.spyOn(sessionStore, 'linkFor').mockReturnValue({ connected: true, request } as never)
 
-  it('shows a loading line until the ledger answers, never an empty state', async () => {
+  it('waits as its rows from a sample until the ledger answers, never a spinner or an empty state (R1-O3)', async () => {
     const link = answering(() => Promise.resolve({ resources: [] }))
     open()
-    expect(screen.getByRole('status').textContent).toBe('Loading…')
+    const drawing = document.querySelector('[data-region][data-bones] [skullet-loading]')!
+    expect(drawing.querySelectorAll('[data-resource]')).toHaveLength(3)
+    expect(document.querySelector('[data-slot=spinner]')).toBeNull()
+    expect(document.body.textContent).not.toContain('Nothing left to remove.')
     await flush()
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(document.querySelector('[data-region]')!.hasAttribute('data-bones')).toBe(false)
     expect(document.body.textContent).toContain('Nothing left to remove.')
     // Nothing listed, nothing to remove: no Remove beside it.
     expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull()

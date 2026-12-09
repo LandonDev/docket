@@ -7,6 +7,7 @@ import { RowsMenu } from "../../chrome/menuRows";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { Spinner } from "../../components/ui/spinner";
+import { Bone, Region } from "../../components/bones";
 import { loadToast } from "../../components/ui/toaster";
 import { cn } from "../../lib/cn";
 import { heardTrip, heardTrips, request, withToast } from "./api";
@@ -261,28 +262,23 @@ function Thumb({ env, item }: { env: string; item: Waiting }) {
  */
 export function ReceiptPicture({ env, of, name }: { env: string; of: { id: string } | { workspaceId: string; receipt: string }; name: string }) {
   const picture = usePicture(env, of);
-  if (picture.state === "ready") {
-    return (
-      <div data-receipt-picture className="h-[420px] overflow-x-hidden overflow-y-auto rounded-lg bg-muted outline-1 -outline-offset-1 outline-(--image-outline) [--scrollbar-inset:var(--radius-lg)]">
-        <img src={picture.url} alt={name} draggable={false} className="block h-auto w-full" onError={picture.broken} />
-      </div>
-    );
-  }
-  if (picture.state === "failed") {
-    return (
-      <div data-receipt-picture="failed" className="flex h-[420px] w-full flex-col items-center justify-center gap-2 rounded-lg bg-muted text-muted-foreground outline-1 -outline-offset-1 outline-(--image-outline)">
-        <Receipt className="size-4" />
-        <p className="text-xs">The picture did not load</p>
-        <Button variant="ghost" size="xs" onClick={picture.retry}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
+  // The picture's shape is known, its slot: it waits as one bone of the slot's size, with the hold, never a spinner.
   return (
-    <div aria-busy="true" aria-label="Loading the picture" className="grid h-[420px] w-full place-items-center rounded-lg bg-muted outline-1 -outline-offset-1 outline-(--image-outline)">
-      <Spinner aria-hidden className="text-muted-foreground" />
-    </div>
+    <Region loading={picture.state === "loading" || picture.state === "none"} label="Loading the picture" bones={<Bone className="h-[420px] w-full rounded-lg" />}>
+      {picture.state === "ready" ? (
+        <div data-receipt-picture className="h-[420px] overflow-x-hidden overflow-y-auto rounded-lg bg-muted outline-1 -outline-offset-1 outline-(--image-outline) [--scrollbar-inset:var(--radius-lg)]">
+          <img src={picture.url} alt={name} draggable={false} className="block h-auto w-full" onError={picture.broken} />
+        </div>
+      ) : picture.state === "failed" ? (
+        <div data-receipt-picture="failed" className="flex h-[420px] w-full flex-col items-center justify-center gap-2 rounded-lg bg-muted text-muted-foreground outline-1 -outline-offset-1 outline-(--image-outline)">
+          <Receipt className="size-4" />
+          <p className="text-xs">The picture did not load</p>
+          <Button variant="ghost" size="xs" onClick={picture.retry}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
+    </Region>
   );
 }
 

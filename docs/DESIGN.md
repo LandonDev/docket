@@ -6080,8 +6080,9 @@ or a field's own box, on the `skeleton` fill. No bone is drawn by hand, so a
 skeleton cannot drift from the screen it stands for. One sweep crosses every
 bone in the window (`skeleton-sheen`). Each part of a screen with a read of
 its own is a region (`Region`, `Loaded`; `Bones` for a wait with no content
-of its own; components/bones.tsx): its bones wait 150ms before they show, so
-a read that answers sooner shows none; when the read answers, the content
+of its own; components/bones.tsx): its bones wait 150ms before they show, at
+its first wait and at every wait after, so a read that answers sooner shows
+none; when the read answers, the content
 comes in over the bones, rows in window order, each bone leaving as its row
 arrives, while the regions still waiting go on sweeping. Nothing waits for
 the slowest read. Content that lands while he types or scrolls, in a hidden
@@ -6118,9 +6119,11 @@ messages yet"), never the new-thread screen; a Work thread's sits beside its
 open items. Inside a picker
 or menu, no match is one muted row, never `Empty`. A lazy surface falls back
 to a `SurfaceSkeleton` kind (the surface's frame drawn from sample words,
-since its own pieces are in the chunk still on its way), and a small
-section's wait is `LoadingLine` (both in surfaces/SurfaceSkeleton.tsx,
-beside `EmptyState`). Text that is being produced shimmers (`WorkingText`)
+since its own pieces are in the chunk still on its way), and a wait with
+no shape is `LoadingLine` (both in surfaces/SurfaceSkeleton.tsx, beside
+`EmptyState`): a list, a card or a picture, however small, waits as its
+shape in bones (lib/bonesGuard.test.ts refuses a spinner as a lazy
+surface's fallback). Text that is being produced shimmers (`WorkingText`)
 and bones sweep; nothing else does.
 
 No control is offered that its host can only refuse. While a host's link is
@@ -6270,7 +6273,7 @@ never cut (`StatusMark`'s `wrap`).
 | Working mark (`WorkingMark`, the working line's glyph) | three 3px dots gather into one and part every 1.6s, transform only (`MARK`); enters and leaves as an icon swap does | — | the same; it enters and leaves by a fade |
 | The working line settling (only once every row of the turn has finished revealing: the mark stays till then) | the mark leaves as an icon does, the words morph into "Worked for 2m 4s" (or Stopped; "Worked" while the time is still to land, which then fills in) and slide from the glyph slot to the prose edge, 22px, `--dur-base` `--ease-swap`; the hover actions mount | — | the morph's fades; no slide |
 | Spinner | the one arc turning, on the document timeline from 0 (every spinner in phase; a remount picks the turn up) | — | the same: it turns |
-| Bones showing (`Region`, `Bones`; components/bones.tsx) | they wait 150ms (`BONES.holdMs`) from when the wait began, then fade in, `--dur-fast` `--ease-out` (`bones-in`); bones that follow bones (a lazy surface's fallback giving way to the surface's own) take their place at once, with no wait and no fade; the first bones of a launch count their wait from the window's start | a read that answers inside the wait shows no bones | no fade |
+| Bones showing (`Region`, `Bones`; components/bones.tsx) | they wait 150ms (`BONES.holdMs`) from when the wait began, then fade in, `--dur-fast` `--ease-out` (`bones-in`); a region that waits again (its content on screen, then `loading` once more) holds the same way from that wait's start, the content it replaces gone as the wait begins; bones that follow bones (a lazy surface's fallback giving way to the surface's own) take their place at once, with no wait and no fade; the first bones of a launch count their wait from the window's start | a read that answers inside the wait shows no bones | no fade |
 | The bones' sweep | Skullet's: one stream of soft highlights across the whole window, 20° off upright, a band about every 1.5s, on the document's clock so bones that mount late join it in step; `background-position`, linear | — | still bones |
 | Bones → content, every region | Skullet's reveal. A list or any region of more than three pieces: rows in window order over 320ms (`BONES.spreadMs`), each row's pieces fading in over 200ms (smaller text 60ms after the text it sits under) as the bone it replaces fades out 1.25 times as fast, so no bone outlives its text; only rows on screen are timed. A small region (under 72px, or three pieces or fewer): one 200ms cross-fade. The content's own fills settle under its pieces from 40% over `--dur-base`. No size change: the bones are the content's shape; where they differ the region's height eases over 280ms, which is a fault in the sample (`snap` lands at once where the height cannot be known). Content that lands inside the hold, within 400ms of a key or a scroll, or in a hidden window lands at once | a read that fails shows its error the same way | instant swap |
 | Bones unmounted whole (a lazy surface's fallback as its chunk lands; components/bonesBridge.ts) | where an `Arrive` took their place, the reveal above; else a copy of the bones fades out over what replaced them, `--dur-fast` `--ease-out`, its bars still in the sweep | — | gone at once |
@@ -6363,7 +6366,8 @@ second row at its end (a container query on the foot) and the Job track wraps on
 each choice still 26px, so nothing overlaps and the window grows with its page. A capture on
 its way shows nothing, since the window is already gone and the next draft
 starts empty. The first capture, with no state kept from an earlier
-answer, says "Loading jobs…" in muted ink with a spinner in the line's place
+answer, waits with no line of its own: each job's name waits in bones in its
+own place on the Job track (`ToggleChoice.wait`), so the foot never moves,
 until the host answers; both presses and their keys are held meanwhile (the
 job he last used may yet lead), and the field takes his words. While the host says LifeOS cannot take a capture, the line
 says why in the rule's words, this computer named ("Not signed in to LifeOS

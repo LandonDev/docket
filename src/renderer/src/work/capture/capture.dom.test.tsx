@@ -292,7 +292,7 @@ describe("the capture window", () => {
    * Council round 7 (Sol, the rest 2): a state ask that failed read "Not signed in to LifeOS". Council round 10 (Sol
    * rest 1): File and Start thread stayed live, and Return cleared the draft to file on the old state.
    */
-  it("on a first capture with nothing kept, says Loading jobs… and holds File, Start thread and their keys until the host answers, the draft his to type", async () => {
+  it("on a first capture with nothing kept, waits each job's name in its own place (no line, R1-O3) and holds File, Start thread and their keys until the host answers, the draft his to type", async () => {
     let answerState: (s: CaptureState) => void = () => {};
     const slow: CaptureHost = { ...host(), state: () => new Promise<CaptureState>((r) => (answerState = r)) };
     render(<CapturePage host={slow} bridge={bridge} />);
@@ -300,7 +300,10 @@ describe("the capture window", () => {
     await flush();
     fireEvent.change(field(), { target: { value: "Book the arena" } });
     expect(field().value).toBe("Book the arena");
-    expect(screen.getByRole("status").textContent).toBe("Loading jobs…");
+    expect(screen.queryByText("Loading jobs…")).toBeNull();
+    expect(document.querySelector("[data-slot=spinner]")).toBeNull();
+    // Unsorted is known at once; the six job names wait inline in the track.
+    expect(screen.getByRole("group", { name: "Job" }).querySelectorAll("[data-region][data-inline][data-bones]")).toHaveLength(6);
     expect((screen.getByText("Start thread").closest("button") as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByText("File").closest("button") as HTMLButtonElement).disabled).toBe(true);
     fireEvent.keyDown(field(), { key: "Enter", code: "Enter" });
@@ -311,7 +314,7 @@ describe("the capture window", () => {
     // The answer lands: the last job used leads, the line goes, and Return files there.
     await act(async () => answerState(state));
     await flush();
-    expect(screen.queryByText("Loading jobs…")).toBeNull();
+    expect(screen.getByRole("group", { name: "Job" }).querySelectorAll("[data-region][aria-busy]")).toHaveLength(0);
     expect(pressed()).toBe("Purdue");
     fireEvent.keyDown(field(), { key: "Enter", code: "Enter" });
     await flush();

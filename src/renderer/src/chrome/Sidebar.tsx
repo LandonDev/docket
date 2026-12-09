@@ -59,7 +59,6 @@ import { WORK_CHATS } from "../lib/tcserver/workspaces";
 import { useWorkOn } from "../lib/workSwitch";
 import { useRailFold } from "../lib/railFold";
 import { Bone, Bones } from "../components/bones";
-import { LoadingLine } from "../surfaces/SurfaceSkeleton";
 
 // Opened from the workspace menu; mounted only while open (chrome/dialogs.ts).
 const NewProjectDialog = dialogsChunk.surface("NewProjectDialog");
@@ -82,6 +81,25 @@ const WorkColumnHead = workShellChunk.surface(
     </Bones>
   </div>,
 );
+
+/** The column while the catalog names its workspace: its thread rows in bones, each in a rail row's box (28px, its 16px
+ *  glyph, 13px words), from sample titles, never a spinner (R1-O3). */
+function ColumnBones() {
+  return (
+    <div data-column-bones className="flex flex-col gap-1 px-2 pt-2 pb-2">
+      <Bones label="Loading the threads">
+        <div className="flex flex-col gap-1">
+          {["Fix the release gate", "Notes panel follow-ups", "Box deploy drift", "Rail spacing pass"].map((title) => (
+            <div key={title} className="flex h-7 items-center gap-2 px-3 text-[13px]">
+              <Bone className="size-4 rounded-sm" />
+              <span className="min-w-0 truncate">{title}</span>
+            </div>
+          ))}
+        </div>
+      </Bones>
+    </div>
+  );
+}
 
 const MIN_WIDTH = 260;
 const MAX_WIDTH = 560;
@@ -372,7 +390,7 @@ function SidebarComponent({
               No project folder
             </p>
           ) : (
-            <LoadingLine label="Loading…" />
+            <ColumnBones />
           ))}
       </div>
       {showSidebarFooter && onOpenProject ? (

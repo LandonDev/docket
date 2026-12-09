@@ -2,7 +2,7 @@ const fn = () => {}
 
 /** Every kind, for `bun run ui:preview …SurfaceSkeleton.tsx#SurfaceSkeleton`. */
 export default [
-  { name: 'Page (the Inbox)', props: { kind: 'page' } },
+  { name: 'Page (the Inbox)', props: { kind: 'page', tabs: ['GitHub', 'Linear'] } },
   { name: 'Page (Notes)', props: { kind: 'page', lines: 3 } },
   { name: 'Search', props: { kind: 'search', count: 8 } },
   { name: 'Column', props: { kind: 'column' } },

@@ -77,6 +77,12 @@
   display: block;
   flex: 0 1 auto;
 }
+/* Skullet's snapshot stands empty until it is used, and Skullet gives an empty element six characters' width: in a
+   row that width sits beside the words', so an inline wait stood wider than the words that land (the capture
+   window's Job track). Empty, it takes no room. */
+[data-region][data-inline] > [skullet-pane] > [skullet-loading] > [skullet-snapshot]:empty {
+  display: none;
+}
 /* A sample is as long as it likes; while bones stand or leave, the region shows only its own room. A clip, never a
    scroll container: `hidden` would make the region a sticky head's scroller for as long as the bones last. */
 [data-region][data-bones] {

@@ -34,6 +34,14 @@ describe("an editor's bones", () => {
     expect(render(<>{CANVAS.slides.bones!(item("slides", "mail"))}</>).container.querySelector("[data-slides-skeleton-row]")).toBeNull();
   });
 
+  it("wait the deck's slide on paper from the first frame, as the PDF's page and the stage's own wait do (R1-O4)", () => {
+    const { container } = render(<>{CANVAS.slides.bones!(item("slides"))}</>);
+    const slide = container.querySelector("[data-slides-skeleton-stage] [data-slides-skeleton-slide]")!;
+    expect(slide.className.split(/\s+/)).toContain("bg-(--paper)");
+    expect(slide.querySelector('[data-region][data-bones-on="paper"] [data-paper-bones="slide"]')).not.toBeNull();
+    expect(container.querySelector('[data-slides-skeleton-stage] [data-bones-on="stage"]')).toBeNull();
+  });
+
   it("are a document's where a kind has none of its own", () => {
     expect(CANVAS.document.bones).toBeUndefined();
   });

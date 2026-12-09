@@ -440,7 +440,8 @@ export function MarkdownSourceHighlight({ text }: { text: string }) {
   );
 }
 
-function MermaidBlock({
+/** A fenced `mermaid` block, drawn by the lazy plugin; exported for its test. */
+export function MermaidBlock({
   code,
   incomplete,
 }: {
@@ -458,7 +459,8 @@ function MermaidBlock({
       return;
     }
     let cancelled = false;
-    setSvg(null);
+    // A redraw (a change of theme, of the place's scheme) keeps the drawn diagram until the new one replaces it: the
+    // transcript never drops it to a bone and back (R1-O8).
     setFailed(false);
     const id = `mermaid-${Math.abs(hashCode(code)).toString(36)}-${Date.now().toString(36)}`;
     void mermaid

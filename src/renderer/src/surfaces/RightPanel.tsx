@@ -40,14 +40,15 @@ import { useWorkSession } from "../lib/workRow";
 import { FleetList } from "./threads/fleet/FleetPanel";
 import { NotesBody } from "./threads/NotesPanel";
 import { SessionActionsContext } from "./threadChat";
-import { LoadingLine } from "./SurfaceSkeleton";
+import { LoadingLine, SurfaceSkeleton } from "./SurfaceSkeleton";
 import { shortcutFor } from "../lib/settings";
 
 // The Computer section (the window live or as it was, and the thread's steps) loads with its first use; the
 // title bar's cue and this header's segment warm it on hover.
-const ComputerSection = computerChunk.surface("ComputerSection", <LoadingLine label="Loading the steps" />);
+// Both wait as rows, their shape (a list), never a spinner.
+const ComputerSection = computerChunk.surface("ComputerSection", <SurfaceSkeleton kind="rows" count={3} label="Loading the steps" />);
 // A Work thread's Results (work/outbox) ride the Outbox's chunk.
-const ResultsSection = workOutboxChunk.surface("ResultsSection", <LoadingLine label="Loading the results" />);
+const ResultsSection = workOutboxChunk.surface("ResultsSection", <SurfaceSkeleton kind="rows" count={3} label="Loading the results" />);
 // The Debug section drives the editor chunk's DAP session; it loads with it.
 const DebugPanel = lazy(() => import("../chrome/rail/DebugPanel"));
 // Listed for a dev build, and for any thread that asked for it ("Debug this file").

@@ -29,7 +29,7 @@ when a read answers its content comes in over its bones.
 import { Arrive, Bone, Bones, Loaded, Region, useInBones } from "@renderer/components/bones";
 
 // One read, drawn by one function: bones from the sample, content from the answer.
-<Loaded data={notes} sample={SAMPLE_NOTES} failed={error ? <PageError>{error}</PageError> : null} label="Loading notes">
+<Loaded data={notes} sample={SAMPLE_NOTES} failed={error && !notes ? <PageError>{error}</PageError> : null} label="Loading notes">
   {(rows) => <NoteRows notes={rows} />}
 </Loaded>
 
@@ -96,13 +96,16 @@ stands in the content's place. `Bones` is a `Region` that is always loading.
    with `loading` false. A failed read keeps the last good rows and says so
    in its red line with Retry (docs/DESIGN.md "Loading and empty states").
 8. **A spinner is for a busy control or a wait with no shape** (`BusyLabel`,
-   `LoadingLine`). Bones are for a load whose shape is known.
+   `LoadingLine`). Bones are for a load whose shape is known: a list, a card
+   or a picture, however small. A lazy surface's fallback is never a spinner
+   (`lib/bonesGuard.test.ts`).
 9. **Whoever owns a component owns its sample drawing.** Change a component's
    required props and the bones that draw it must still compile.
 
 What the engine does for you, so no screen does it itself: the 150 ms hold
 (a read that answers sooner shows no bones and costs the sample's layout and
-nothing more: the drawing is measured only once it shows); bones that follow
+nothing more: the drawing is measured only once it shows), at a region's
+first wait and at each wait after it, counted from that wait's start; bones that follow
 bones (drawn ones: a tab parked behind the window keeps its bones in the
 page, and they are no one's to follow) never hold again; content that lands
 inside 400 ms of a key or a scroll, in a hidden window, or with motion
@@ -325,7 +328,8 @@ the commit that mounts it.
 - A wait reads `[data-region][data-bones]`: `held` inside the hold, `shown`
   after it, `leaving` while the bones go out, absent once loaded.
 - The hold is a timer: `vi.advanceTimersByTime(BONES.holdMs)` shows the
-  bones. Fake `performance` too (`toFake: [..., "performance"]`): the hold and
+  bones. A region that waits again holds again, so a test that drives a
+  second wait advances the hold too before it looks for bones. Fake `performance` too (`toFake: [..., "performance"]`): the hold and
   what counts as bones just left are read from it.
 - When a read lands, its content is in the document in that commit and the
   leaving bones go a tick later: `await waitFor(...)` before asserting that

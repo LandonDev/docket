@@ -98,6 +98,15 @@ describe("SurfaceSkeleton", () => {
     for (const view of ["InboxView.tsx", "NotesView.tsx"]) expect(readFileSync(resolve(__dirname, view), "utf8")).toContain("const DEFAULT_WIDTH = PAGE_LIST_WIDTH;");
   });
 
+  it("page with the Inbox's tabs: their names drawn as they are over the filter's field, never a block (R1-O10)", () => {
+    const { container } = render(<SurfaceSkeleton kind="page" tabs={["GitHub", "Linear"]} />);
+    const head = container.querySelector("[data-skeleton-head]")!;
+    const tabs = head.querySelector("[data-skeleton-tabs]")!;
+    expect(tabs.hasAttribute("skullet-own")).toBe(true);
+    expect(tabs.textContent).toBe("GitHubLinear");
+    expect(head.querySelectorAll("[data-bone].h-8")).toHaveLength(1);
+  });
+
   it.each([
     [2, 2],
     [3, 1],

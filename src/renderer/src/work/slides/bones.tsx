@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Bone, Bones } from "../../components/bones";
+import { PaperBones } from "../pdf/PaperBones";
 
 /*
  * A deck's bones, apart from its body (SlidesCanvas.tsx) so the pane draws them while the deck's code is still on its
@@ -17,7 +18,7 @@ const SAMPLE_DECK = {
  * Loading, in the body's shape: the strip beside the stage, or under it in a canvas under 400px (`NARROW`), as the
  * body lays it out; for a file, which he can most often edit, the format row's 36px over them, so nothing drops when
  * the deck lands. The frames (the row's hairline, the strip's band, the stage band) are known at once and stand as
- * they are; Skullet draws what is in them from `SAMPLE_DECK`, the stage's slide on the stage's own ground.
+ * they are; Skullet draws what is in them from `SAMPLE_DECK`, the stage's slide on paper, as it waits once the deck is in.
  */
 export function DeckSkeleton({ row, progress = null }: { row: boolean; progress?: ReactNode }) {
   return (
@@ -53,9 +54,10 @@ export function DeckSkeleton({ row, progress = null }: { row: boolean; progress?
         <div className="flex min-w-0 flex-1 flex-col [container-type:size]">
           {/* On the stage band at the size Fit gives the loaded slide (`stageWidth`: the room, short enough for the notes), so nothing moves when the deck lands. */}
           <div data-slides-skeleton-stage className="relative flex justify-center bg-(--slide-stage) px-4 pt-4 pb-(--slide-stage-inset)">
-            <Bones label="" on="stage">
-              <Bone className="aspect-video w-[min(calc(100cqw-32px),max(200px,calc((100cqh-150px)*16/9)))] rounded-md" />
-            </Bones>
+            {/* On paper from the first frame, as the stage's own wait (Picture.tsx) and the PDF's page are: the ground never turns grey → white → slide. */}
+            <div data-slides-skeleton-slide className="relative aspect-video w-[min(calc(100cqw-32px),max(200px,calc((100cqh-150px)*16/9)))] rounded-[3px] bg-(--paper) outline-1 -outline-offset-1 outline-(--image-outline)">
+              <PaperBones shape="slide" />
+            </div>
             {/* A deck fetched from another computer: how much has come, over the slide it will draw. */}
             {progress ? <div className="absolute inset-x-0 top-1/2 flex -translate-y-1/2 justify-center px-8">{progress}</div> : null}
           </div>

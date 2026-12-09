@@ -2,6 +2,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { TruncateTip } from "./tip";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 import { cn } from "@renderer/lib/cn";
+import { Region } from "./bones";
 
 type ToggleChoice<T extends string> = {
   value: T;
@@ -9,6 +10,8 @@ type ToggleChoice<T extends string> = {
   disabled?: boolean;
   /** Why it is off, on a Tooltip over the choice. */
   note?: string;
+  /** Its name is on its way: `label` (the best guess) waits in bones in the choice's own place. */
+  wait?: boolean;
 };
 
 /**
@@ -60,14 +63,20 @@ function ChoiceToggle<T extends string>({
       className={cn("h-8 rounded-lg border border-input p-0.5", fit && "min-w-0 max-w-full", wrap && "h-auto min-h-8 max-w-full flex-wrap", className)}
     >
       {options.map((option) => {
+        // A name on its way waits inline in its own place, in bones from the guess, and comes in over them.
+        const words = option.wait === undefined ? option.label : (
+          <Region inline loading={option.wait} label="" bones={option.label}>
+            {option.wait ? null : option.label}
+          </Region>
+        );
         const item = (
           <ToggleGroupItem key={option.value} value={option.value} disabled={option.disabled} className={cn(wrap ? "h-6.5 px-2" : "h-full px-2", fit && cn("min-w-0 max-w-18 data-pressed:max-w-none", option.label.length > 8 && "shrink data-pressed:shrink-0"))}>
             {fit ? (
               <TruncateTip text={option.label}>
-                <span className="min-w-0 truncate">{option.label}</span>
+                <span className="min-w-0 truncate">{words}</span>
               </TruncateTip>
             ) : (
-              option.label
+              words
             )}
           </ToggleGroupItem>
         );

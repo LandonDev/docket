@@ -167,13 +167,15 @@ describe("the workspace column", () => {
     }
   });
 
-  it("waits for the catalog before it says a folder is outside every workspace", () => {
+  it("waits for the catalog before it says a folder is outside every workspace, the column's rows in bones (R1-O3)", () => {
     where.cwd = "/w/elsewhere";
     where.workspaceId = null;
     where.loaded = false;
     try {
       const view = mount();
-      expect(screen.getByRole("status").textContent).toBe("Loading…");
+      const bones = document.querySelector("[data-column-bones] [data-region][data-bones] [skullet-loading]")!;
+      expect(bones.querySelectorAll(".h-7")).toHaveLength(4);
+      expect(document.querySelector("[data-column-list] [data-slot=spinner]")).toBeNull();
       expect(screen.queryByText("No project folder")).toBeNull();
       where.loaded = true;
       view.rerender(
@@ -182,7 +184,7 @@ describe("the workspace column", () => {
         </div>,
       );
       expect(screen.getByText("No project folder")).toBeTruthy();
-      expect(screen.queryByRole("status")).toBeNull();
+      expect(document.querySelector("[data-column-bones]")).toBeNull();
     } finally {
       where.cwd = "/w/alpha";
       where.workspaceId = "w1";

@@ -2,11 +2,11 @@ import { cloneElement, type ReactElement, type SyntheticEvent } from "react";
 import type { AccountProvider, ProviderAccounts } from "@server/shared/accounts";
 import type { AccountScope } from "../lib/accountScope";
 import { accountsChunk } from "../surfaces/chunks";
-import { LoadingLine } from "../surfaces/SurfaceSkeleton";
+import { SurfaceSkeleton } from "../surfaces/SurfaceSkeleton";
 import { LazyPopover, type TipProps } from "./menuRows";
 
-// The list itself (chrome/AccountsList.tsx) rides its own chunk.
-const AccountsList = accountsChunk.surface("AccountsList", <LoadingLine label="Loading accounts" />);
+// The list itself (chrome/AccountsList.tsx) rides its own chunk; it waits as rows, its shape, never a spinner.
+const AccountsList = accountsChunk.surface("AccountsList", <SurfaceSkeleton kind="rows" count={3} label="Loading accounts" />);
 
 type Handler = ((event: SyntheticEvent) => void) | undefined;
 

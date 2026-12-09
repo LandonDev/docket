@@ -34,6 +34,7 @@ export default [
   { name: "notes", props: base },
   { name: "loading", props: { ...base, loading: true, text: "", updatedAt: null } },
   { name: "empty", props: { ...base, text: "", updatedAt: null } },
+  { name: "read failed", props: { ...base, readFailed: true, onRetryRead: () => {}, text: "", updatedAt: null } },
   { name: "editing, the thread wrote meanwhile", props: { ...base, editing: true, draft: notes, remoteChanged: true, saving: "saved" as const } },
   { name: "save failed", props: { ...base, editing: true, draft: notes, saving: "failed" as const, why: "The box did not answer", onRetry: () => {} } },
   { name: "save failed, the key refused: the reason wraps", props: { ...base, editing: true, draft: notes, saving: "failed" as const, why: "This computer's key may not do that on the box", onRetry: () => {} } },

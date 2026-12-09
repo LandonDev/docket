@@ -4,6 +4,7 @@ import { PAGE_SCROLLER, PAGE_WIDTH } from "../components/pageLayout";
 import { BusyLabel, Button } from "../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { Spinner } from "../components/ui/spinner";
+import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { STATS_SECTIONS } from "./statsSkeletonShape";
 import { COLUMN_MAX_CLASS } from "./transcriptOutlineModel";
 
@@ -124,7 +125,7 @@ function listOf(count: number, lines: 2 | 3): ReactNode {
   return <div className="flex flex-col gap-0.5 p-1">{rowsOf(count, lines)}</div>;
 }
 
-function body(kind: SkeletonKind, count: number, lines: 2 | 3): ReactNode {
+function body(kind: SkeletonKind, count: number, lines: 2 | 3, tabs?: readonly string[]): ReactNode {
   switch (kind) {
     case "page":
       // The Inbox's and Notes' frame: the strip; the list column at its
@@ -137,7 +138,22 @@ function body(kind: SkeletonKind, count: number, lines: 2 | 3): ReactNode {
           <div className="flex min-h-0 flex-1">
             <div data-skeleton-list className="flex shrink-0 flex-col border-r border-border" style={{ width: PAGE_LIST_WIDTH }}>
               <div data-skeleton-head className="flex shrink-0 flex-col gap-2 border-b border-border p-2">
-                {lines === 2 ? <Bone data-skeleton-field className="h-8 w-full rounded-lg" /> : null}
+                {tabs ? (
+                  // The source tabs' names are known: drawn as they are, never a field-shaped block (R1-O10).
+                  <div data-skeleton-tabs skullet-own="">
+                    <Tabs value={tabs[0]}>
+                      <TabsList aria-hidden className="w-full">
+                        {tabs.map((tab) => (
+                          <TabsTrigger key={tab} value={tab} tabIndex={-1}>
+                            {tab}
+                          </TabsTrigger>
+                        ))}
+                      </TabsList>
+                    </Tabs>
+                  </div>
+                ) : lines === 2 ? (
+                  <Bone data-skeleton-field className="h-8 w-full rounded-lg" />
+                ) : null}
                 <Bone data-skeleton-field className="h-8 w-full rounded-lg" />
               </div>
               {listOf(8, lines)}
@@ -340,10 +356,13 @@ export function SurfaceSkeleton({
   label,
   count = 4,
   lines = 2,
+  tabs,
 }: {
   kind: SkeletonKind;
   label?: string;
   count?: number;
+  /** `page`: the list's head tabs by name (the Inbox's sources), drawn as they are in the field's place over the filter. */
+  tabs?: readonly string[];
   /** `rows` and `page`: 2 draws the Inbox's two-line rows (and, on a page,
    *  its source tabs over the field), 3 Notes' three-line cards. */
   lines?: 2 | 3;
@@ -352,7 +371,7 @@ export function SurfaceSkeleton({
     // The frame names the wait; the bones inside it say nothing more (an empty label).
     <div role="status" aria-label={label ?? "Loading"} aria-busy data-surface-skeleton={kind} className={FRAME[kind]}>
       <Bones label="" fill={FILLS.has(kind)}>
-        {body(kind, count, lines)}
+        {body(kind, count, lines, tabs)}
       </Bones>
     </div>
   );

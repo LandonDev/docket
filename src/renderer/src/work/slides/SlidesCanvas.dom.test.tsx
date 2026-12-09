@@ -956,13 +956,13 @@ describe("the slides kind", () => {
   it("holds the bar's bone and the deck's shape while it loads, the strip under the stage in a narrow canvas", async () => {
     open(deckView(), () => new Promise<DeckView>(() => undefined));
     const bar = await found("[data-canvas-bar]");
-    // Skullet's bones, drawn from samples: the bar's Zoom and Present, the strip's numbers, the stage's slide on its own ground.
+    // Skullet's bones, drawn from samples: the bar's Zoom and Present, the strip's numbers, the stage's slide on paper.
     expect(bar.querySelector("[data-region][data-bones]")).not.toBeNull();
     expect(bar.querySelector("[skullet-loading]")?.textContent).toContain("Present");
     const bones = await found("[data-slides-skeleton]");
     expect(bones.querySelector('[data-slot="skeleton"]')).toBeNull();
     expect(bones.querySelectorAll("[data-region][data-bones]")).toHaveLength(4);
-    expect(bones.querySelector('[data-slides-skeleton-stage] [data-region][data-bones-on="stage"] [data-bone]')).not.toBeNull();
+    expect(bones.querySelector('[data-slides-skeleton-stage] [data-region][data-bones-on="paper"] [data-paper-bones="slide"]')).not.toBeNull();
     expect(bones.className).toContain("@container");
     expect(bones.lastElementChild!.className).toContain("@max-[400px]:flex-col-reverse");
     // A file he can most often edit by hand holds the format row's place too, so nothing drops when it lands.

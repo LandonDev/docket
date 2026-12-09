@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { loadToast } from "../../components/ui/toaster";
-import { LoadingLine } from "../../surfaces/SurfaceSkeleton";
+import { Region } from "../../components/bones";
+import { SAMPLE_NOW } from "./samples";
 import { timeOf } from "./model";
 import { loadResults, resultLines, undoneWord, undoResult, undoToastWords, useResults, type HostResult } from "./results";
 import { pressFailWords } from "./failWords";
@@ -16,21 +17,42 @@ import { pressFailWords } from "./failWords";
  */
 export function ResultsSection({ environmentId, sessionId }: { environmentId: string; sessionId: string }) {
   const { rows, loaded, error, reading } = useResults(environmentId, sessionId, true);
-  if (!loaded && rows.length === 0) return <LoadingLine label="Loading the results" />;
+  const waits = !loaded && rows.length === 0;
   const can = rows.filter((r) => r.undo && !r.undoneAt);
   const cannot = rows.filter((r) => !r.undo || r.undoneAt);
+  // The list's shape is known: it waits as its own group from the sample, at rest, never a spinner (R1-O3).
   return (
-    <div data-slot="results" className="flex min-h-0 flex-col gap-4 overflow-x-hidden overflow-y-auto px-3 pb-3">
-      {error ? (
-        <div role="alert" className="flex min-h-7 items-center gap-2 text-xs">
-          <span className="min-w-0 flex-1 text-destructive">{error}</span>
-          <Button variant="ghost" size="xs" disabled={reading} onClick={() => loadResults(environmentId, sessionId)}>
-            <BusyLabel busy={reading} label="Retry" />
-          </Button>
+    <Region fill loading={waits} label="Loading the results" bones={ResultsBones}>
+      {waits ? null : (
+        <div data-slot="results" className={LIST}>
+          {error ? (
+            <div role="alert" className="flex min-h-7 items-center gap-2 text-xs">
+              <span className="min-w-0 flex-1 text-destructive">{error}</span>
+              <Button variant="ghost" size="xs" disabled={reading} onClick={() => loadResults(environmentId, sessionId)}>
+                <BusyLabel busy={reading} label="Retry" />
+              </Button>
+            </div>
+          ) : null}
+          {can.length ? <Group title="Can undo" rows={can} /> : null}
+          {cannot.length ? <Group title="Can't undo" rows={cannot} /> : null}
         </div>
-      ) : null}
-      {can.length ? <Group title="Can undo" rows={can} /> : null}
-      {cannot.length ? <Group title="Can't undo" rows={cannot} /> : null}
+      )}
+    </Region>
+  );
+}
+
+const LIST = "flex min-h-0 flex-col gap-4 overflow-x-hidden overflow-y-auto px-3 pb-3";
+
+/** Two writes a thread made, at rest: what each did, where, at a fixed time, its way back. */
+const SAMPLE_RESULTS: HostResult[] = [
+  { id: "sample:1", environmentId: "sample", sessionId: "sample", rootId: "sample", workspaceId: null, kind: "task", summary: "Book the bus for Saturday", account: "Spring LAN", ref: null, undo: { pillar: "tasks", verb: "remove", args: null }, undoneAt: null, createdAt: SAMPLE_NOW },
+  { id: "sample:2", environmentId: "sample", sessionId: "sample", rootId: "sample", workspaceId: null, kind: "cells", summary: "Budget.xlsx: 3 cells", account: "Team files", ref: null, undo: { pillar: "office", verb: "revert", args: null }, undoneAt: null, createdAt: SAMPLE_NOW },
+];
+
+function ResultsBones() {
+  return (
+    <div className={LIST}>
+      <Group title="Can undo" rows={SAMPLE_RESULTS} />
     </div>
   );
 }

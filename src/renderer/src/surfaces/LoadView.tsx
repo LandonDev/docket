@@ -221,8 +221,9 @@ function HostBlock({ host, show, onOpenThread }: { host: LoadHost; show: LoadSho
   const blind = !!load && !load.breakdown && load.docket.cpu === null && load.docket.memory === null;
   return (
     <section data-load-host={host.id} aria-label={host.name.name} className="flex flex-col">
-      {/* The computer's own name alone: this page is about machines, not this window. */}
-      <h2 className="m-0 truncate text-[13px] leading-5 font-semibold">{host.name.name}</h2>
+      {/* The computer's own name alone: this page is about machines, not this window. Known before its load, so its
+          wait draws it as it is (`skullet-own`). */}
+      <h2 skullet-own="" className="m-0 truncate text-[13px] leading-5 font-semibold">{host.name.name}</h2>
       {host.state !== "ok" || !load || !memory ? (
         <p data-load-away className="m-0 text-xs leading-4 text-muted-foreground">
           {awayWords(host)}
@@ -299,25 +300,18 @@ const noOpen = (): void => {};
 
 /** The page's body: the view's choice, then every computer, each over 40px of air. */
 export function LoadPage({ hosts, show, onShow, onOpenThread }: LoadPageProps) {
-  const waiting = hosts.length > 0 && hosts.every((host) => host.state === "waiting");
   return (
     <div data-load-scroll className={cn("flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]", COLUMN)}>
       <div className={cn("flex flex-col py-6", INSET)}>
         <ChoiceToggle label="Show" value={show} options={SHOWS} onChange={onShow} className="self-start" />
-        <div className="mt-6">
-          <Region loading={waiting} label="Loading each computer's load" bones={() => <HostBlock host={SAMPLE_HOST} show={show} onOpenThread={noOpen} />}>
-            {/* Each computer over 40px of air: more room between two than inside one. */}
-            <div className="flex flex-col gap-10">
-              {hosts.map((host) =>
-                // One still waiting while others have answered keeps its place under its own bones.
-                host.state === "waiting" && !waiting ? (
-                  <Region key={host.id} loading label={`Loading ${computerInLine(host.name)}'s load`} bones={() => <HostBlock host={{ ...SAMPLE_HOST, id: host.id, name: host.name }} show={show} onOpenThread={noOpen} />} />
-                ) : (
-                  <HostBlock key={host.id} host={host} show={show} onOpenThread={onOpenThread} />
-                ),
-              )}
-            </div>
-          </Region>
+        {/* Each computer over 40px of air: more room between two than inside one. Each waits in its own place, under
+            its own name, from the first frame: the page never grows from one sample computer to all of them. */}
+        <div className="mt-6 flex flex-col gap-10">
+          {hosts.map((host) => (
+            <Region key={host.id} loading={host.state === "waiting"} label={`Loading ${computerInLine(host.name)}'s load`} bones={() => <HostBlock host={{ ...SAMPLE_HOST, id: host.id, name: host.name }} show={show} onOpenThread={noOpen} />}>
+              {host.state === "waiting" ? null : <HostBlock host={host} show={show} onOpenThread={onOpenThread} />}
+            </Region>
+          ))}
         </div>
       </div>
     </div>

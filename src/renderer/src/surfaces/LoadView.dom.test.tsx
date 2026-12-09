@@ -140,6 +140,20 @@ describe("a computer with no reading", () => {
     }
   });
 
+  it("waits in its own place under its own name from the first frame, so the page never grows from one sample computer (R1-O6)", () => {
+    const waiting = (id: string, name: string): LoadHost => ({ id, name: { name, own: false }, state: "waiting" });
+    const { container, rerender } = draw([waiting("env_box", "The box"), waiting("pc", "PURDUE-LT")]);
+    const regions = () => [...container.querySelectorAll("[data-region]")];
+    expect(regions()).toHaveLength(2);
+    expect(regions().map((r) => r.hasAttribute("data-bones"))).toEqual([true, true]);
+    // Each wait is drawn under the computer's own name, as it is.
+    expect(regions().map((r) => r.querySelector("[skullet-loading] h2[skullet-own]")?.textContent)).toEqual(["The box", "PURDUE-LT"]);
+    rerender(<LoadPage hosts={[box(BOX_CALM), waiting("pc", "PURDUE-LT")]} show="costs" onShow={() => {}} onOpenThread={() => {}} />);
+    expect(regions()).toHaveLength(2);
+    expect(regions()[0]!.getAttribute("aria-busy")).toBeNull();
+    expect(regions()[1]!.getAttribute("aria-busy")).toBe("true");
+  });
+
   it("stands beside the computers that answered", () => {
     const { container } = draw([box(BOX_CALM), { id: "pc", name: { name: "PURDUE-LT", own: false }, state: "out" }]);
     expect([...container.querySelectorAll("[data-load-host]")].map((s) => s.getAttribute("data-load-host"))).toEqual(["env_box", "pc"]);

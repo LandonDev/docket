@@ -183,13 +183,16 @@ function NoteLine({ note, fixes }: { note: FilesNote; fixes: NoteFixes }) {
 const STILL = (): void => undefined;
 
 /**
- * The list's own bones: its column heads and its rows from the sample, at rest, so each name's bar is where the name
- * lands and nothing moves when it does. `second` is the list's second fact, as the loaded list names it.
+ * The list's own bones: its column heads, known at once and drawn as they are (`skullet-own`) in his sort, over its
+ * rows from the sample, at rest, so each name's bar is where the name lands and nothing moves when it does. `second`
+ * is the list's second fact and `when` its date column, as the loaded list names them.
  */
-export function ListBones({ compact = false, second = "Last change by" }: { compact?: boolean; second?: string }) {
+export function ListBones({ compact = false, second = "Last change by", sort = DEFAULT_SORT, when }: { compact?: boolean; second?: string; sort?: FileSort; when?: string }) {
   return (
     <div className="@container/files-list flex min-h-0 min-w-0 flex-1 flex-col">
-      <Head sort={DEFAULT_SORT} second={second} onSort={STILL} />
+      <div data-files-head-own skullet-own="" className="flex shrink-0 flex-col">
+        <Head sort={sort} second={second} {...(when ? { when } : {})} onSort={STILL} />
+      </div>
       <FileList entries={SAMPLE_ENTRIES} picked={NOTHING_PICKED} compact={compact} busy={null} more={false} loadingMore={false} renaming={null} onPick={STILL} onOpen={STILL} onMore={STILL} onRenamed={STILL} />
     </div>
   );
@@ -1352,7 +1355,9 @@ export function PageView({
   // The folder's one wait: the shape it will land in, drawn from the sample.
   const waits = !note && !lifeosDown && (!listing || !listing.loaded || (!entries.length && (lifeosAgain || listing.searching || !!listing.pending?.length || reading)));
   const second = inTrash ? "Was in" : manyPlaces && acts?.place.kind !== "made" ? "Where" : "Last change by";
-  const shapeBones = (): ReactNode => (shape === "grid" ? <GridBones size={tile} /> : <ListBones compact={compact} second={second} />);
+  // Trash dates a delete: its date column's name, the same in the list and its bones.
+  const when = inTrash ? { when: "Deleted" } : {};
+  const shapeBones = (): ReactNode => (shape === "grid" ? <GridBones size={tile} /> : <ListBones compact={compact} second={second} sort={sort} {...when} />);
   let body: ReactNode;
   if (note) body = <NoteEmpty note={note} fixes={fixes} />;
   else if (lifeosDown)
@@ -1424,7 +1429,7 @@ export function PageView({
         // Where a file lives (a search, a lens, Trash's Was in) is the list's second fact and stays to 560px; who last
         // changed it goes under 640px (`COL_BY`).
         <div data-files-where={second !== "Last change by" || undefined} className="@container/files-list flex min-h-0 min-w-0 flex-1 flex-col">
-          <Head sort={sort} second={second} {...(inTrash ? { when: "Deleted" } : {})} onSort={(next) => setLook({ ...look, sort: next })} />
+          <Head sort={sort} second={second} {...when} onSort={(next) => setLook({ ...look, sort: next })} />
           <FileList {...shapeProps} compact={compact} heads={heads} onParent={toParent} bulk={!!acts && chosen.length >= 2} />
         </div>
       );

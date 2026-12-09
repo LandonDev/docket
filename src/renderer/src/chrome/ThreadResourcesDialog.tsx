@@ -12,7 +12,7 @@ import {
   rowState,
   useThreadResources
 } from '../lib/threadResources'
-import { LoadingLine } from '../surfaces/SurfaceSkeleton'
+import { Region } from '../components/bones'
 import { DialogFooter, ErrorLine } from './ConfirmDialog'
 import { CheckRow } from './DialogField'
 import { Tip } from '../components/tip'
@@ -54,6 +54,32 @@ function ResourceCheck({ row, checked, disabled, onChange }: { row: ThreadResour
         </span>
       }
     />
+  )
+}
+
+const STILL = (): void => undefined
+/** Three rows of what a thread makes, at rest, on the thread's own host: nobody reads them. */
+const sampleRow = (environmentId: string, kind: ThreadResource['kind'], label: string): ThreadResource => ({
+  id: `sample:${kind}`,
+  sessionId: 'sample',
+  environmentId,
+  kind,
+  identifier: label,
+  label,
+  branch: null,
+  createdAt: 0,
+  removeRequestedAt: null,
+  removedAt: null,
+  note: null
+})
+
+function SampleRows({ environmentId }: { environmentId: string }) {
+  return (
+    <div className="flex flex-col">
+      {[sampleRow(environmentId, 'worktree', 'fix-the-loading-bones'), sampleRow(environmentId, 'simulator', 'iPhone 17 Pro'), sampleRow(environmentId, 'devInstance', 'temp-code-dev2')].map((row) => (
+        <ResourceCheck key={row.id} row={row} checked={false} disabled onChange={STILL} />
+      ))}
+    </div>
   )
 }
 
@@ -155,9 +181,9 @@ function ResourcesForm({
       }}
     >
       <ModalBody className="gap-2" data-thread-resources={sessionId}>
-        {empty && !loaded ? (
-          <LoadingLine label="Loading…" />
-        ) : empty && readFailed ? (
+        {/* The rows' shape is known: they wait as rows from a sample, at rest, never a spinner (R1-O3). */}
+        <Region loading={empty && !loaded} label="Loading the resources" bones={() => <SampleRows environmentId={environmentId ?? ''} />}>
+        {empty && !loaded ? null : empty && readFailed ? (
           <div className="flex items-center gap-2 py-1 text-[13px] text-destructive">
             <span className="min-w-0 flex-1">{didNotAnswer(environmentId)}</span>
             <Button variant="ghost" size="xs" onClick={() => setAttempt((n) => n + 1)}>
@@ -179,6 +205,7 @@ function ResourcesForm({
             ))}
           </div>
         )}
+        </Region>
         <ErrorLine error={error} />
       </ModalBody>
       {/* No Remove while nothing is listed; held, its reason the host's state, while the host is away. */}

@@ -347,7 +347,9 @@ const BesidePicker = besideChunk.surface("BesidePicker");
 const WhatsNewDialog = dialogsChunk.surface("WhatsNewDialog");
 const NewWorkspaceDialog = dialogsChunk.surface("NewWorkspaceDialog");
 const RemoteFolderDialog = dialogsChunk.surface("RemoteFolderDialog");
-const InboxView = inboxChunk.surface("InboxView", <SurfaceSkeleton kind="page" label="Loading inbox" />);
+/** The Inbox's source tabs, known before its chunk: its fallback draws them by name. */
+const INBOX_TABS = ["GitHub", "Linear"] as const;
+const InboxView = inboxChunk.surface("InboxView", <SurfaceSkeleton kind="page" tabs={INBOX_TABS} label="Loading inbox" />);
 const NotesView = notesChunk.surface("NotesView", <SurfaceSkeleton kind="page" lines={3} label="Loading notes" />);
 const OutboxView = workOutboxChunk.surface("OutboxView", <SurfaceSkeleton kind="page" label="Loading the Outbox" />);
 const WorkPlacePage = workPlacesChunk.surface("WorkPlacePage", <SurfaceSkeleton kind="column" label="Loading the page" />);

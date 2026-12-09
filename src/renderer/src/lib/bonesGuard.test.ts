@@ -114,9 +114,34 @@ describe("the editors' waits", () => {
   });
 });
 
+/*
+ * A lazy surface's fallback (`chunk.surface(name, fallback)`) stands where a known shape lands: a list, a panel, a
+ * card. It is that shape drawn in bones (`SurfaceSkeleton`, or the surface's own sample), never a spinner line, which
+ * is for a wait with no shape (R1-O3).
+ */
+const SURFACE_SPINNER = /\.surface\(\s*"[^"]+",\s*<(LoadingLine|Spinner)\b/;
+
+describe("a lazy surface's fallback", () => {
+  const shipped = files.filter(({ file }) => !/\.(test|dom\.test|preview|fixtures|preview\.fixtures)\.tsx?$/.test(file));
+
+  it("is the surface's shape in bones, never a spinner", () => {
+    const offenders = shipped.filter(({ text }) => SURFACE_SPINNER.test(text)).map(({ file }) => file);
+    expect(offenders, "draw the surface's shape (SurfaceSkeleton, or its own sample), docs/agents/loading-bones.md rule 8").toEqual([]);
+  });
+
+  it("finds the pattern it refuses", () => {
+    expect(SURFACE_SPINNER.test(`const X = chunk.surface("X", <LoadingLine label="Loading" />);`)).toBe(true);
+    expect(SURFACE_SPINNER.test(`const X = chunk.surface("X", <SurfaceSkeleton kind="rows" />);`)).toBe(false);
+  });
+});
+
 describe("the bones' theme", () => {
   const sheet = readFileSync(join(RENDERER, "components/bones.css"), "utf8");
   const index = readFileSync(join(RENDERER, "index.css"), "utf8");
+
+  it("gives an inline wait no room past its words: an empty snapshot is out of the row", () => {
+    expect(sheet).toMatch(/\[data-region\]\[data-inline\] > \[skullet-pane\] > \[skullet-loading\] > \[skullet-snapshot\]:empty \{\s*display: none;/);
+  });
 
   it("is set once, from Docket's own tokens, with the sweep", () => {
     const root = /:root \{([^}]*)\}/.exec(sheet)![1];

@@ -30,6 +30,18 @@ describe("the Files place's bones", () => {
     expect(document.body.textContent).toContain("Where");
   });
 
+  it("the list's heads are known words drawn as they are, in his sort and Trash's date, never bones (R1-O5)", () => {
+    render(<ListBones sort={{ by: "changed", dir: "desc" }} when="Deleted" />);
+    const head = document.querySelector("[data-files-head-own]")!;
+    expect(head.hasAttribute("skullet-own")).toBe(true);
+    const sorted = [...head.querySelectorAll("[role=columnheader]")].map((h) => [h.textContent, h.getAttribute("aria-sort")]);
+    expect(sorted).toEqual([
+      ["Name", "none"],
+      ["Last change by", null],
+      ["Deleted", "descending"],
+    ]);
+  });
+
   it("Home draws its own lists from the sample while it is read, then the answer lands", async () => {
     const view = render(<HomePage panelId="p" home={null} error={null} busy={null} bar={null} onRetry={() => undefined} onOpen={() => undefined} />);
     expect([...drawing().querySelectorAll("section")].map((s) => s.getAttribute("aria-label"))).toEqual(["Starred", "Recent"]);

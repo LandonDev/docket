@@ -2,7 +2,6 @@ import { forwardRef, type ClipboardEvent, type DragEvent, type KeyboardEvent } f
 import { ChoiceToggle } from "../../components/choice-toggle";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { Kbd } from "../../components/ui/kbd";
-import { Spinner } from "../../components/ui/spinner";
 import { X } from "../../chrome/icons";
 import { FileTypeIcon } from "../../chrome/FileTypeIcon";
 import { ErrorLine } from "../../chrome/ConfirmDialog";
@@ -122,12 +121,6 @@ export const CaptureView = forwardRef<HTMLTextAreaElement, CaptureViewProps>(fun
             </Button>
           ) : null}
         </div>
-      ) : p.status === "loading" ? (
-        // The first ask, with no state kept from an earlier one: the jobs and the last one used are on their way; the draft is his to type.
-        <p role="status" className="flex items-center gap-2 px-4 pb-2 text-xs text-muted-foreground">
-          <Spinner aria-hidden className="size-3.5" />
-          Loading jobs…
-        </p>
       ) : down ? (
         // A state, not a fault: muted, and no press here (ruling 29); the fix is on Connections.
         <p className="px-4 pb-2 text-xs text-muted-foreground">{down.words}</p>
@@ -137,7 +130,7 @@ export const CaptureView = forwardRef<HTMLTextAreaElement, CaptureViewProps>(fun
           Job track wraps onto a second line inside its border rather than run past it, each choice still 26px. */}
       <div data-capture-foot className="@container/foot border-t border-border px-4 py-2">
         <div className="flex min-h-8 items-center gap-2 @max-[40rem]/foot:flex-wrap">
-          <ChoiceToggle label="Job" fit className="@max-[40rem]/foot:h-auto @max-[40rem]/foot:flex-wrap @max-[40rem]/foot:[&>[data-slot=toggle-group-item]]:h-6.5" value={p.sector} options={SECTOR_CHOICES.map((value) => ({ value, label: choiceLabel(value, p.jobs) }))} onChange={p.onSector} />
+          <ChoiceToggle label="Job" fit className="@max-[40rem]/foot:h-auto @max-[40rem]/foot:flex-wrap @max-[40rem]/foot:[&>[data-slot=toggle-group-item]]:h-6.5" value={p.sector} options={SECTOR_CHOICES.map((value) => ({ value, label: choiceLabel(value, p.jobs), ...(value === "unsorted" ? {} : { wait: p.status === "loading" }) }))} onChange={p.onSector} />
           <div className="ms-auto flex shrink-0 items-center justify-end gap-2 @max-[40rem]/foot:w-full">
             <Button variant="secondary" size="sm" disabled={off} onClick={() => p.onFile(true)}>
               Start thread

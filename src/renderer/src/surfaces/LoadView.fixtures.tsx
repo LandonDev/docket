@@ -159,6 +159,7 @@ const fixtures: LoadFixture[] = [
     ]),
   },
   { name: "Before any computer has answered", width: 864, height: 420, props: page([{ id: "local", name: MAC, state: "waiting" }, { id: "box", name: BOX, state: "waiting" }]) },
+  { name: "One computer answered, the other still on its way, each in its own place", width: 864, height: 760, props: page([{ id: "local", name: MAC, state: "ok", load: MAC_CALM }, { id: "box", name: BOX, state: "waiting" }]) },
 ];
 
 export default fixtures;

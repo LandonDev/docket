@@ -33,6 +33,7 @@ import { ownZone } from "work-kit/mail/lib/zones";
 import { SummaryList, type SummaryRow } from "./SummaryList";
 import { aheadTime, doneWords, itemKey, resultsHead, type RowResult } from "./waiting";
 import { SAMPLE_NOW, SAMPLE_SECTIONS } from "./samples";
+import { RequestCardBones } from "../../surfaces/transcript/cardWaits";
 
 /**
  * A thread's request for his press (docs/DESIGN.md "The Outbox", "A
@@ -448,7 +449,7 @@ export function RequestCard({
   const environments = useEnvironments();
   const hostOf = host ?? ((item: HostItem) => environments.find((e) => e.id === item.environmentId)?.name ?? "A host");
   return (
-    <Region loading={!request && !error} label="Loading the request" fill={frame === "page"} bones={frame === "card" ? CardBones : DetailBones}>
+    <Region loading={!request && !error} label="Loading the request" fill={frame === "page"} bones={frame === "card" ? RequestCardBones : DetailBones}>
       {request ? (
         <RequestShown request={request} frame={frame} ask={ask} host={hostOf} onOpenSession={onOpenSession} commands={commands} />
       ) : error ? (
@@ -486,31 +487,6 @@ const SAMPLE_QUOTE = "send the travel mails to Priya and Coach";
 const SAMPLE_HEAD = "Send 2 mails to 2 people";
 
 /** The card while its request is read: the card itself from the sample, its presses held, so nothing moves when it lands. */
-function CardBones() {
-  return (
-    <section className={cn("w-full border border-border bg-card font-sans text-card-foreground", QUESTION_SHAPE)}>
-      <div className="flex min-h-5 items-center gap-2">
-        <Outbox aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        <h3 className="min-w-0 text-sm leading-5 font-medium text-pretty">{SAMPLE_HEAD}</h3>
-      </div>
-      <div className="mt-1 ps-[22px]">
-        <Asked quote={SAMPLE_QUOTE} />
-      </div>
-      <div className="mt-3">
-        <SummaryList head={null} rows={SAMPLE_ROWS} />
-      </div>
-      <div className="mt-3 flex items-center justify-end gap-2">
-        <Button variant="ghost" size="sm" disabled>
-          Not now
-        </Button>
-        <Button size="sm" disabled skullet-block="">
-          Send 2
-        </Button>
-      </div>
-    </section>
-  );
-}
-
 /** The Outbox's detail while its request is read: the facts, the head, what he asked and its rows, in the column. */
 function DetailBones() {
   return (

@@ -3,7 +3,8 @@ import { registry } from "../../lib/connection";
 import { hostOfCwd } from "../../lib/tcserver/projects";
 import { createContext, memo, useContext, useLayoutEffect, useRef, useState } from "react";
 import { HTML_RENDER_COLUMN_WIDTH, htmlRenderFrameHeight, type HtmlRenderReference } from "@shared/htmlRenderReference";
-import { Bone } from "../../components/bones";
+import { Bone, Bones } from "../../components/bones";
+import { MailCardBones, RequestCardBones } from "./cardWaits";
 import type { ApprovalDecision } from "../../lib/harness";
 import { TodoListBlock } from "../TodoListBlock";
 import { htmlRenderChunk, mailOfferChunk, workOutboxChunk } from "../chunks";
@@ -52,10 +53,21 @@ export function HtmlPagePlaceholder({ reference: given }: { reference?: HtmlRend
 
 // An agent's HTML page renders from the html-render chunk (surfaces/chunks.ts).
 export const HtmlRenderRow = htmlRenderChunk.surface("HtmlRenderRow", <HtmlPagePlaceholder />);
+/** A chat card's wait while its chunk comes: the card's own drawing, with the hold, so the bones that follow (its read's)
+ *  are the same shape and height and never a block standing for it. */
+export function CardWait({ card }: { card: "mail" | "outbox" }) {
+  return card === "mail" ? (
+    <MailCardBones />
+  ) : (
+    <Bones label="">
+      <RequestCardBones />
+    </Bones>
+  );
+}
 /** A mail chat's card (`mail_offer`), drawn by the mail pillar's chunk. */
-const MailOfferRow = mailOfferChunk.surface("MailOfferRow", <Bone className="h-24 w-full rounded-xl" />);
+const MailOfferRow = mailOfferChunk.surface("MailOfferRow", <CardWait card="mail" />);
 /** A thread's request for his press (`outbox_request`), drawn by the Outbox's chunk. */
-const OutboxRequestRow = workOutboxChunk.surface("OutboxRequestRow", <Bone className="h-28 w-full rounded-xl" />);
+const OutboxRequestRow = workOutboxChunk.surface("OutboxRequestRow", <CardWait card="outbox" />);
 
 export const TranscriptBlock = memo(function TranscriptBlock({
   block,
