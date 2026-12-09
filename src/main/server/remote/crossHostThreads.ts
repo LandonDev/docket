@@ -727,7 +727,7 @@ export class CrossHostThreads {
         if (!this.deps.digest) throw new Error('this host cannot read threads over the link')
         const { digest, projectName } = this.deps.digest(meta)
         line(`read ${a.sessionId}`)
-        const result: ThreadReadResult = { sessionId: meta.id, title: meta.title, projectName, digest }
+        const result: ThreadReadResult = { sessionId: meta.id, title: meta.title, projectName, digest, fenced: fencedSession(meta) }
         return result
       }
       case 'thread.rules': {

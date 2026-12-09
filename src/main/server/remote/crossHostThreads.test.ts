@@ -443,8 +443,12 @@ describe('CrossHostThreads', () => {
       sessionId: own.id,
       title: 'Mac own',
       projectName: 'temp-code',
-      digest: '# Mac own'
+      digest: '# Mac own',
+      fenced: false
     })
+    // The source's fence rides along: the reader keeps a marked thread's digest inline (R1-S3).
+    registry.sessions.set(own.id, { ...registry.get(own.id)!, linkFrom: { host: BOX, workspaceId: 'job', by: 'thread' } } as SessionMeta)
+    expect(await svc.handle('thread.read', { caller, args: { sessionId: own.id } }, ctx)).toMatchObject({ fenced: true })
     await expect(svc.handle('thread.read', { caller, args: { sessionId: 'nope' } }, ctx)).rejects.toThrow('unknown thread')
     // thread.events still refuses a thread the caller did not start.
     await expect(svc.handle('thread.events', { caller, args: { sessionId: own.id } }, ctx)).rejects.toThrow()

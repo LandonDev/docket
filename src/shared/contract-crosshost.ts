@@ -666,6 +666,9 @@ export interface ThreadReadResult {
   title: string
   projectName: string | null
   digest: string
+  /** The source's fence: false for a plain code thread, true inside the Work fence (a Work thread, a marked one). An
+   *  older host leaves it out, which reads as fenced: the digest goes inline, never into a file (R1-S3). */
+  fenced?: boolean
 }
 /** thread.read rides a send: a host that has not answered by then is unreachable. */
 export const CROSS_HOST_READ_MS = 15_000

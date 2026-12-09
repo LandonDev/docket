@@ -1,4 +1,5 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -79,7 +80,7 @@ async function projectThread(): Promise<SessionMeta> {
 }
 
 it('a thread on another host lands in the same refs file a local reference gets', async () => {
-  farHost((sessionId) => ({ ok: true, hostName: 'box', sessionId, title: 'Auth rewrite', projectName: 'temp-code', digest: '# Auth rewrite\n\nthe far digest' }))
+  farHost((sessionId) => ({ ok: true, hostName: 'box', sessionId, title: 'Auth rewrite', projectName: 'temp-code', digest: '# Auth rewrite\n\nthe far digest', fenced: false }))
   const here = await projectThread()
   await registry.send(here.id, `look at @thread:${BOX}:${FAR} please`, { attachments: [ref(FAR, BOX)] })
   expect(reads).toEqual([{ caller: here.id, environmentId: BOX, sessionId: FAR }])
@@ -87,6 +88,18 @@ it('a thread on another host lands in the same refs file a local reference gets'
   expect(sent).toContain(`look at @.temp-code/refs/${FAR}.md (thread "Auth rewrite" from project "temp-code" on box) please`)
   expect(sent).not.toContain('@thread:')
   expect(await readFile(join(root, '.temp-code', 'refs', `${FAR}.md`), 'utf8')).toBe('# Auth rewrite\n\nthe far digest')
+})
+
+it('a far source inside the Work fence, or from a host that does not say, is inline: never a file in the checkout (R1-S3)', async () => {
+  for (const fenced of [true, undefined]) {
+    farHost((sessionId) => ({ ok: true, hostName: 'box', sessionId, title: 'Acme export', projectName: null, digest: 'the private brief', ...(fenced === undefined ? {} : { fenced }) }))
+    const here = await projectThread()
+    await registry.send(here.id, `see @thread:${BOX}:${FAR}`, { attachments: [ref(FAR, BOX)] })
+    const sent = sends.get(here.id)!.at(-1)!
+    expect(sent).toContain('<thread-reference title="Acme export" host="box">\nthe private brief\n</thread-reference>')
+    expect(sent).not.toContain('.temp-code/refs/')
+    expect(existsSync(join(root, '.temp-code', 'refs', `${FAR}.md`))).toBe(false)
+  }
 })
 
 it('a projectless thread reads the far digest inline, with its host', async () => {

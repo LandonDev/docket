@@ -599,6 +599,17 @@ describe('the mirror is a read (A R8-S1)', () => {
     expect(vi.mocked(readdir).mock.calls.filter(([path]) => String(path) === threads())).toHaveLength(1)
   })
 
+  it("a far thread's copy an older version wrote goes at the boot pass on the same proof; a local plain copy and his files stay (R1-S3)", async () => {
+    const refs = join(dir, '.temp-code', 'refs')
+    mkdirSync(refs, { recursive: true })
+    // The Mac's marked thread, read over thread.read into this checkout: no row of it here.
+    writeFileSync(join(refs, 'macmark.md'), owned('macmark', 'Acme export', 'the private brief'))
+    writeFileSync(join(refs, 'macnote.md'), '# his note')
+    writeFileSync(join(refs, 'plain1.md'), owned('plain1', 'Parser', 'parse'))
+    await clearFencedMirrors(registry([plain]) as never)
+    expect(readdirSync(refs).sort()).toEqual(['macnote.md', 'plain1.md'])
+  })
+
   it('a code checkout with only marked threads is looked in for old seed copies (A R11-S5)', async () => {
     const refs = join(dir, '.temp-code', 'refs')
     mkdirSync(refs, { recursive: true })

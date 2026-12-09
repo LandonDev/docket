@@ -522,13 +522,16 @@ function inlineReference(text: string, tokens: string[], title: string, digest: 
 /**
  * A reference to a thread on another host: its digest (read there) lands in
  * the same `.temp-code/refs/<id>.md` a local reference gets, or inline for a
- * projectless session; a host out of reach leaves one line saying so.
+ * projectless session; a host out of reach leaves one line saying so. A
+ * source inside the Work fence, or one whose host does not say (an older
+ * host), is never a file in the checkout: inline, where no later reader of
+ * the folder can open it (R1-S3).
  */
 export async function foreignReference(text: string, tokens: string[], name: string, read: ForeignThreadRead, cwd: string | null): Promise<string> {
   if (!read.ok) return replaceTokens(text, tokens, `thread "${name}" on ${read.hostName} is unreachable (${read.why})`)
   let digest = read.digest
   if (digest.length > INLINE_DIGEST_MAX_CHARS) digest = `_[earlier turns trimmed]_\n\n…${digest.slice(-INLINE_DIGEST_MAX_CHARS)}`
-  if (!cwd) return inlineReference(text, tokens, read.title, digest, read.hostName)
+  if (!cwd || read.fenced !== false) return inlineReference(text, tokens, read.title, digest, read.hostName)
   const rel = await writeDigestFile(cwd, read.sessionId, digest)
   const from = read.projectName ? ` from project "${read.projectName}"` : ''
   return replaceTokens(text, tokens, `@${rel} (thread "${read.title}"${from} on ${read.hostName})`)

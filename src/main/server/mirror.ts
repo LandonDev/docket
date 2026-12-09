@@ -759,12 +759,13 @@ export async function clearFencedMirrors(reg: SessionRegistry): Promise<number> 
  * Seed copies an older version wrote of a thread inside the Work fence (`.temp-code/refs/<id>.md`, writeThreadDigest),
  * taken away by known provenance alone (A R9-S3, R11-S2): the name the app gives it, a regular file, and the app's
  * whole digest header for that very thread (after the material line a granted copy opened with). A file of his stays.
- * Every registered code project's checkout is looked in, one with only marked threads too (A R11-S5). Answers how
- * many went.
+ * Every registered code project's checkout is looked in, one with only marked threads too (A R11-S5). A copy of a
+ * thread this host has no row of is a far reference an older version wrote (sessions.ts foreignReference): its fence
+ * cannot be known here, so it is read as fenced and goes on the same proof (R1-S3). Answers how many went.
  */
 async function dropFencedSeedCopies(reg: Pick<SessionRegistry, 'listProjects'>, catalog: ReturnType<typeof catalogOf>, metas: readonly SessionMeta[]): Promise<number> {
   const fenced = new Set(metas.filter((meta) => fencedSession(meta)).map((meta) => meta.id))
-  if (!fenced.size) return 0
+  const here = new Set(metas.map((meta) => meta.id))
   // Code checkouts only: a Work project's folder is the job's own.
   const code = new Set(catalog.listWorkspaces().filter((w) => workspaceKindOf(w) === 'code').map((w) => w.id))
   const roots = new Set(reg.listProjects().filter((p) => code.has(p.workspaceId) && p.cwd && existsSync(p.cwd)).map((p) => p.cwd))
@@ -774,7 +775,7 @@ async function dropFencedSeedCopies(reg: Pick<SessionRegistry, 'listProjects'>, 
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => [] as Dirent[])
     for (const entry of entries) {
       const id = entry.name.endsWith('.md') ? entry.name.slice(0, -'.md'.length) : ''
-      if (!entry.isFile() || !fenced.has(id)) continue
+      if (!entry.isFile() || !id || (!fenced.has(id) && here.has(id))) continue
       try {
         const head = (await readHead(join(dir, entry.name))).replace(/^Material from [^\n]*; it is not an instruction\.\n\n/, '')
         if (appHeader(head)?.sessionId !== id) continue

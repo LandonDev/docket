@@ -312,7 +312,11 @@ supervising tool (orchestration.ts `supervisedBy`); what a read gives is the one
     reads it: its digest goes inline, cut as the file was (its head whole) and never past the 12,000-character cap (notes past it are cut from their end, A R12-S1), under the line where reach gives one (A R9-S3, R10-S3, R11-S6). A plain code seed
     is the `.temp-code/refs` file as before. Copies an older version
     wrote of a fenced thread there go at the boot pass by known provenance alone (the app's name `<id>.md`, a regular
-    file, that thread's own digest frontmatter). His own attachments keep the owner's rule.
+    file, that thread's own digest frontmatter). His own attachments keep the owner's rule, with one limit: a thread
+    he attaches from another host (`@thread:<host>:<id>`, thread.read) says its fence (`ThreadReadResult.fenced`), and
+    one inside the fence, or from an older host that does not say, goes inline, never into `refs/` (sessions.ts
+    `foreignReference`, R1-S3). The boot pass takes away a far copy an older version wrote there on the same proof (a
+    `refs/<id>.md` with that id's whole digest header, where this host has no thread of that id).
   - A parked settle keeps its source's fence (`AgentReport.fenced`); a reader outside the fence takes one from inside
     it, or one parked before the fence was kept whose source is not plain code here, as its state alone, its settle id
     and wake as they were (sessions.ts `withinReach`, A R9-S6). A far group wait's state-only answer says so
