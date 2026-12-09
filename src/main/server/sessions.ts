@@ -6272,7 +6272,9 @@ export class SessionRegistry {
    *  provider interrupt, so late callbacks can only observe `paused`. */
   async pauseRun(sessionId: string): Promise<void> {
     const rootId = this.rootSessionOf(sessionId)
-    const queued = this.isMaster(rootId) ? batchChildIds(this.store.listSessions(), rootId).filter((id) => this.row(id)?.status === 'queued') : []
+    // By pauseTree's own rule: a row still queued, or one whose start the scheduler picked and has not handed over yet
+    // (it reads starting while its brief is prepared, R4-S4).
+    const queued = this.isMaster(rootId) ? batchChildIds(this.store.listSessions(), rootId).filter((id) => this.row(id)?.status === 'queued' || this.store.owedStart(id)?.state === 'picked') : []
     // Its queued batch threads are held first, before any interrupt is awaited: a slot that frees while the cascade
     // still waits on a preparing harness starts none of them (R2-S7). Each hold's state lands at the call.
     const holds = queued.map((id) => this.pauseTree(id))

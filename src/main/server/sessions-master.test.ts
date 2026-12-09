@@ -1935,6 +1935,46 @@ describe('pause and resume cascade', () => {
     expect([a.id, b.id].map(status)).toEqual(['paused', 'paused'])
   })
 
+  it("his Pause holds a batch thread the scheduler already picked, its driver still preparing, while the cascade waits on the master's own boot (R4-S4)", async () => {
+    registry.admission = { cap: () => 1, memoryLow: () => false }
+    const m = await registry.create({ cwd: root, provider: 'claude', title: 'Master', master: true })
+    await registry.send(m.id, 'open the batch')
+    await settle()
+    const a = await registry.create({ cwd: root, provider: 'claude', masterId: m.id, title: 'A' })
+    await registry.send(a.id, 'work A')
+    await settle()
+    expect(status(a.id)).toBe('queued')
+    // The master's harness is put down at rest; its next boot will wait.
+    idle(m.id)
+    await settle()
+    registry.reclaimGraceMs = 0
+    registry.reclaimIdle(10, Date.now() + 60_000)
+    await settle()
+    // A slot frees: the scheduler picks A, whose driver prepares its brief and waits.
+    let prepared!: () => void
+    dispatchGate = new Promise((r) => (prepared = r))
+    registry.admission = { cap: () => 10, memoryLow: () => false }
+    await registry.scheduler.tick()
+    await settle()
+    expect(sends.get(a.id)).toBeUndefined()
+    // The master boots again, and waits.
+    let booted!: () => void
+    knobs.bootGate = new Promise((r) => (booted = r))
+    void registry.send(m.id, 'and now')
+    await settle()
+    const pausing = registry.pauseRun(m.id)
+    // A's driver finishes preparing while the cascade still waits on the master.
+    prepared()
+    await settle(50)
+    expect(sends.get(a.id)).toBeUndefined()
+    knobs.bootGate = null
+    booted()
+    await pausing
+    await settle(50)
+    expect(sends.get(a.id)).toBeUndefined()
+    expect(status(a.id)).toBe('paused')
+  })
+
   it('a watching master whose only queued thread is on another host is paused with it (R2-S7)', async () => {
     const { master } = await pinnedMaster()
     const far = {
