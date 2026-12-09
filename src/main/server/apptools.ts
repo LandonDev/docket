@@ -801,7 +801,10 @@ async function startThread(
   if (args.master && args.environmentId?.trim()) return MASTER_HERE_ONLY
   if (args.from) {
     if (args.workspaceId) return 'refused: a successor starts where the master it follows ran; leave workspaceId out.'
-    const from = reg.get(args.from)
+    const found = reg.get(args.from)
+    // Its title is a word too: a caller the reach rule gives its state alone reads the fenced label in every refusal,
+    // asked before any refusal names it (R1-S8).
+    const from = found && (await reg.reachOf(reg.get(caller.id) ?? caller, found)) === 'state' ? { ...found, title: FENCED_TITLE } : found
     const refused = successorRefusal(from)
     if (refused) return refused
     if (!withinFence(scopeFactsOf(reg), reg.get(caller.id) ?? caller, from!)) return `refused: master "${args.from}" ${OUTSIDE_FENCE}. Nothing was started.`

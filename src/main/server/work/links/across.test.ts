@@ -351,6 +351,16 @@ describe('the fence a marked code thread runs inside', () => {
     expect(sent.get(purdueToo.threadId)?.[0]).toContain('Purdue roster export')
   })
 
+  it("a successor refusal names a marked master by the fenced label once his link is gone, never by its title (R1-S8)", async () => {
+    const { job, code, workThread, codeThread } = await setup()
+    const into = (await start(workThread.id, { workspaceId: code.id, title: 'Acme payroll master' })) as { threadId: string }
+    registry.setMaster(into.threadId, true)
+    dropLink(db, { workHost: HERE, workWorkspaceId: job.id, codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null })
+    const refused = await start(codeThread.id, { master: true, from: into.threadId })
+    expect(refused).toMatch(/^refused: "A fenced thread"/)
+    expect(refused).not.toContain('Acme payroll')
+  })
+
   it("its worktree is cut from the project branch, never from the work branch his checkout has out", async () => {
     const { project, workThread } = await setup()
     const git = (...args: string[]) => execFileSync('git', ['-C', project.cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' }).trim()
