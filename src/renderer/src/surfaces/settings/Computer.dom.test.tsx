@@ -133,6 +133,8 @@ describe("Settings › Computer use", () => {
     await settle();
     const apps = section("Apps it has learned");
     const forgetAll = within(apps).getByRole("button", { name: "Forget all…" });
+    // Round 4: its word hangs on the app names' edge, the spinner's room after it.
+    expect(forgetAll.querySelector('[data-slot="busy-label"] > span')!.className).toContain("justify-start");
     const rows = apps.querySelectorAll("[data-slot=page-row]");
     expect(rows[rows.length - 1]!.compareDocumentPosition(forgetAll) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(apps.querySelector("[data-slot=page-section-action], header button")).toBeNull();

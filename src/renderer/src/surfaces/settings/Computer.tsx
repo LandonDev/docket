@@ -310,7 +310,8 @@ function AppsSection({
                   disabled={forgetting !== null}
                   onClick={() => void forget(null)}
                 >
-                  <BusyLabel busy={forgetting === ""} label="Forget all…" />
+                  {/* The word hangs on the app names' edge; the spinner's room is after it, never before. */}
+                  <BusyLabel busy={forgetting === ""} label="Forget all…" align="start" />
                 </Button>
               </div>
             ) : null}

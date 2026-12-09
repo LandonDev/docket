@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { PageRowsSkeleton, type SkeletonRow } from "../../../components/page";
 import { Bones } from "../../../components/bones";
-import { Button } from "../../../components/ui/button";
+import { BusyLabel, Button } from "../../../components/ui/button";
 import { ReadFailure } from "../parts/ReadFailure";
 import { useHostRead, type HostRead } from "../../../lib/connection/hostRead";
 import type { Host } from "../parts/hostRpc";
@@ -34,7 +34,8 @@ export const lacksMethod = (error: string | null): boolean => !!error && /unknow
 export const ButtonBone = ({ label = "Update…" }: { label?: string }) => (
   <Bones label="" className="shrink-0">
     <Button data-skeleton-control variant="secondary" size="sm" disabled skullet-block="">
-      {label}
+      {/* The button that lands keeps room for its spinner (BusyLabel): the bone is that wide too. */}
+      <BusyLabel busy={false} label={label} />
     </Button>
   </Bones>
 );

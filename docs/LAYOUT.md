@@ -323,7 +323,7 @@ red line with Retry. Apps it has learned: one row per app, those that may
 take the screen first, then by name, with "May take the screen to click and
 type" only where a class is at the session tier; a find field past eight; a
 ghost Forget per row (one press: the next call learns again) and Forget all…
-on the heading with two or more, which asks first. Absent at /ui and in a
+last under the rows, on the app names' edge, with two or more, which asks first. Absent at /ui and in a
 window off macOS ("Available on a Mac").
 
 ### Settings → a workspace
