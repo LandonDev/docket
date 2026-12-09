@@ -80,10 +80,10 @@ final class FleetSwitches {
     /// `shown`: what the press named (the confirm's count). Over a selection
     /// the action reaches no thread outside it, and stops no turn of a
     /// thread the confirm counted in the queue.
-    func run(_ action: BatchAction, client: EnvironmentClient, scope: BatchScope, cleanup: Bool = false, shown: BatchShown? = nil) async {
+    func run(_ action: BatchAction, client: EnvironmentClient, scope: BatchScope, shown: BatchShown? = nil) async {
         let toast: BatchToast
         do {
-            toast = try await client.batch(action, scope: scope, cleanup: cleanup, shown: shown)
+            toast = try await client.batch(action, scope: scope, shown: shown)
         } catch {
             let message = ActionError.wrap(error).message
             toast = BatchToast(headline: message, succeeded: 0, failed: [])
@@ -186,11 +186,11 @@ extension View {
 // MARK: - the confirm sheet
 
 /// "Pause 15 running threads on the box?": the count is read from the client
-/// while the sheet shows and its digits roll; Archive done offers the
-/// resources clause with a switch; the confirm fills the width at the foot.
+/// while the sheet shows and its digits roll; the confirm fills the width at
+/// the foot. No clean-up switch (I R15): a batch archive never deletes
+/// anything — resources leave only from a thread's Resources, by name.
 struct FleetConfirmSheet: View {
     let pending: PendingBatch
-    @State private var cleanup = true
     @State private var confirmedAt = 0
     /// The content's height, so the sheet is as tall as what it says.
     @State private var contentHeight: CGFloat = 280
@@ -219,8 +219,7 @@ struct FleetConfirmSheet: View {
         let client = pending.client
         let targets = ThreadBatch.targets(pending.action, client.listedSessions, client.batchSelection(pending.scope, now: now))
         let queued = targets.count(where: ThreadBatch.isQueued)
-        let resources: Int? = pending.action == .archiveDone ? client.resources.countHeld(by: targets.map(\.id)) : nil
-        let copy = ThreadBatch.confirm(pending.action, count: targets.count, scope: pending.scope, resources: resources, queued: queued)
+        let copy = ThreadBatch.confirm(pending.action, count: targets.count, scope: pending.scope, queued: queued)
         return VStack(alignment: .leading, spacing: 8) {
             // The sheet's title in the one title recipe.
             Text(copy.title)
@@ -233,24 +232,14 @@ struct FleetConfirmSheet: View {
                     .textStep(.meta)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let clause = copy.cleanup {
-                Toggle(isOn: $cleanup) {
-                    Text(clause)
-                        .textStep(.meta)
-                }
-                .padding(CardMetrics.padding.leading)
-                .tcGroup()
-                .padding(.top, 8)
-            }
             // Nothing to act on: the title says so, and Cancel is the one way out.
             if !targets.isEmpty {
                 WideButton(copy.confirmLabel, prominent: true, danger: copy.danger) {
                     confirmedAt += 1
-                    let cleanup = copy.cleanup != nil && cleanup
                     dismiss()
                     // What the sheet counted at this press is what the action may reach.
                     let shown = BatchShown(targets)
-                    Task { await FleetSwitches.shared.run(pending.action, client: client, scope: pending.scope, cleanup: cleanup, shown: shown) }
+                    Task { await FleetSwitches.shared.run(pending.action, client: client, scope: pending.scope, shown: shown) }
                 }
                 .padding(.top, 16)
             }

@@ -26,7 +26,10 @@ as one press.
 - **The send closes the picker at once.** A toast says where it went ("Sent to TempCode Core", "Reported to …",
   "…: Queued until it continues" for a paused thread, "…: Queued for its next turn" where the host kept it in the
   queue) or why it did not. A send that did not go opens the picker again on the same thread with his line in the
-  field (`again`, lib/sendToThreadPort.ts). A thread whose harness must boot answers in its own time.
+  field (`again`, lib/sendToThreadPort.ts). One that went out and lost its answer (the socket closed after the send,
+  or the deadline) may have reached the thread, and the host takes no key that makes a repeat safe: the toast says
+  "<thread> may have it: its computer stopped answering. Look there before you send it again." and opens nothing, as
+  the phone's `Unconfirmed` does. A thread whose harness must boot answers in its own time.
 - **Copy and a second send** of a forwarded bubble take its plain words (his line, "From "<thread>":", the
   message; `forwardedPlain`), never the block's tags, its reference or the notes: the first thread's id does not
   travel on. The host reads the stored row back itself (`sentOn`, forward.ts): the quote stays a thread's words
@@ -94,8 +97,10 @@ card), into a paused thread's queue, else as a turn of its own. The answer is wh
 kept it in the queue (a paused thread, a compaction ahead of it, a Stop awaiting its receipt, a harness that takes
 no words mid-turn, which the answer waits to hear: `steerOutcome`; a turn the running cap held, a harness that would not
 start; `send`'s own `SendOutcome`, and Send now's, `queueSteer`, never read off the queue). Each of these sends asks the
-harness's receipt (`receipt`): a Codex `turn/start` the app-server refuses is an error here, not Sent. A send stopped while its harness booted is no send: the answer is an error, his line
-stays in the picker (the phone's sheet too), and `send_to_agent` says failed. An archived thread is refused: a send would bring it back. His files on the row ride with it
+harness's receipt (`receipt`): a Codex `turn/start` the app-server refuses is an error here, not Sent. A send his Stop ended while its harness booted is kept when it is a plain message: Send now and the drain are one
+release, and its answer says what the host kept, so the answer is `queued` (the picker's Queued toast), one copy waits at
+the front of the queue, and it goes once later. The answer is an error, his line back in the picker (the phone's sheet
+too) and `send_to_agent` saying failed, only when nothing is left to deliver (a board order his Stop ended). An archived thread is refused: a send would bring it back. His files on the row ride with it
 where the receiver may read their thread (`withinFence`, same host); else they stay, and the picker said so.
 
 **A forward is data.** Its text never runs as a command, whichever line leads: the host skips the Codex `/goal`

@@ -19,7 +19,8 @@ import { vmStat } from '../office/vm/files'
 import { accountOfPlace } from './places/drive'
 import { DRIVE_APART } from './driveVerbs'
 import { OfficeError } from '../office/carrier'
-import { checkName, FileRefused, GUEST_UNREAD, HELD_MOVED, IN_PLACE_ONLY, isHeldMoved, notAsNamed, NOT_ITS_FOLDER, NOT_ITS_THING, UNCHECKABLE, isNameTaken, NAME_TAKEN, copyNoReplace, fileLocked, makeFile, makeFileReceipt, makeFolder, moveNoReplace, runOp, withFileLocks, type WriteFence } from './write'
+import type { RenameBinding } from './exclusiveRename'
+import { checkName, FileRefused, GUEST_UNREAD, HELD_MOVED, IN_PLACE_ONLY, isHeldMoved, notAsNamed, UNCHECKABLE, WRITTEN_WHILE, isNameTaken, NAME_TAKEN, copyNoReplace, fileLocked, makeFile, makeFileReceipt, makeFolder, moveNoReplace, runOp, withFileLocks, type WriteFence } from './write'
 import { versionWord } from './save'
 import { moveRefusalOf } from './readOnly'
 
@@ -220,19 +221,58 @@ export function boundInto(p: { origin?: FileOrigin }, to: Where): void {
 }
 
 /**
- * His Undo's way back, proved where the disk made it: what now lies at the new path is in the folder it left (`intoId`)
- * and, moved as the one rename that keeps it (`inPlace`), is the thing the change moved. Answers the sentence for one
- * that is not (a folder put at that path in the moment between the check and the rename), else null. Such a thing is
- * left where it lies and said so: an Undo never moves anything back by path (`moveInside`).
+ * His Undo's way back, looked at where the disk made it: whether what now lies at the new path is in the folder it
+ * left (`intoId`) and is the thing the change moved. The writer's answer is the outcome, so this read never refuses
+ * anything (Sol R9-S1): one it cannot read, or finds otherwise (sync moved the folder aside in the instant after the
+ * rename), is a location note on the success (`unlisted`: the thing went, and could not be found where it went).
+ * Undefined where nothing was bound to look for.
  */
-function provedAt(p: { origin?: FileOrigin }, i: number, w: Where, inPlace: boolean): ((moved: string) => string | null) | undefined {
+function provedAt(p: { origin?: FileOrigin }, i: number, inPlace: boolean): ((moved: string) => boolean) | undefined {
   const intoId = p.origin && 'intoId' in p.origin ? p.origin.intoId : undefined
   const id = inPlace ? p.origin?.things?.[i]?.id : undefined
   if (intoId === undefined && id === undefined) return undefined
-  return (moved) => {
-    if (intoId !== undefined && idOf(dirname(moved)) !== intoId) return NOT_ITS_FOLDER(basename(w.path), basename(dirname(moved)))
-    if (id !== undefined && idOf(moved) !== id) return NOT_ITS_THING(basename(moved), basename(dirname(moved)))
-    return null
+  return (moved) => (intoId === undefined || idOf(dirname(moved)) === intoId) && (id === undefined || idOf(moved) === id)
+}
+
+/** What the renaming process itself holds his Undo's way back to (write.ts `moveNoReplace` `bound`). */
+type Bind = RenameBinding & { says: (which: 'thing' | 'into') => string; forward?: true }
+/**
+ * His Undo's way back, bound in the writer (Sol R6-S2): the thing's identity, and for a move the folder it goes back
+ * into's, which the process that renames checks on the folders' handles just before the rename (exclusiveRename.ts
+ * `renameBound`); one that is not is refused in the bound's words, nothing renamed. Undefined for anything else.
+ */
+function bindOf(p: { origin?: FileOrigin }, i: number, w: Where, into?: Where): Bind | undefined {
+  if (!inPlaceOnly(p.origin)) return undefined
+  const t = p.origin?.things?.[i]
+  const thing = t?.id
+  const intoId = into && p.origin && 'intoId' in p.origin ? p.origin.intoId : undefined
+  if (thing === undefined && intoId === undefined) return undefined
+  // A file's version from the change, compared by the renaming process on the thing it checked (Sol R7-S1): a save by
+  // another since keeps its id and is still not the original. A folder's size and time move with what is inside it.
+  const version = thing !== undefined && t && !unversioned(t) && !isFolderAt(w.path) ? t.version : undefined
+  return { ...(thing ? { thing } : {}), ...(intoId ? { into: intoId } : {}), ...(version ? { version } : {}), says: (which) => notAsNamed(p.origin, which === 'into' && into ? basename(into.path) : basename(w.path)) }
+}
+
+/** A file's version as the listing says it (`size:changed:`) from a look of its own; none for a folder, whose size and time move with what is inside it. */
+const versionAt = (st: { isDirectory(): boolean; size: number; mtimeMs: number }): string | undefined => (st.isDirectory() ? undefined : `${st.size}:${Math.round(st.mtimeMs)}:`)
+
+/**
+ * A change with no card holds the thing it sampled through the rename (Sol R8-S4): the renaming process checks the
+ * sampled identity, and a file's sampled version, on the thing it renames, so a receipt's version is always the moved
+ * file's own. One written in the moment between the sample and the rename is refused with nothing moved
+ * (`WRITTEN_WHILE`), and the change waits for his press, as a save an instant earlier already left it (`boundThing`).
+ * Undefined where the identity cannot be read: the unbound rename then goes, and the receipt carries no identity, so
+ * his Undo never holds to it.
+ */
+const forwardBind = (p: { origin?: FileOrigin }, id: string | null, version: string | undefined, w: Where): Bind | undefined =>
+  inPlaceOnly(p.origin) && id ? { thing: id, ...(version ? { version } : {}), forward: true, says: () => WRITTEN_WHILE(basename(w.path)) } : undefined
+
+/** Whether a folder lies at `path`; true where nothing can be read there (the bound's own look then says it is gone). */
+const isFolderAt = (path: string): boolean => {
+  try {
+    return lstatSync(path).isDirectory()
+  } catch {
+    return true
   }
 }
 
@@ -283,7 +323,8 @@ export function replayed(ctx: WorkCtx, by: Caller, verb: Verb, p: Change & Parti
   if (by.kind === 'model') return null
   admitCaller(ctx, by, p.workspaceId)
   const refs = journalled(verb, p)
-  const done = ctx.db.prepare(`SELECT 1 FROM work_files_ops WHERE id = ? AND workspace_id = ? AND verb = ? AND refs = ? AND state != 'running'`).get(p.op, p.workspaceId, verb, JSON.stringify(refs))
+  // A row a lost answer left (`lost`) is no receipt: the same change reclaims and runs it (write.ts `runOp`).
+  const done = ctx.db.prepare(`SELECT 1 FROM work_files_ops WHERE id = ? AND workspace_id = ? AND verb = ? AND refs = ? AND state NOT IN ('running', 'lost')`).get(p.op, p.workspaceId, verb, JSON.stringify(refs))
   return done ? runOp<FileDone>(ctx.db, { id: p.op, workspaceId: p.workspaceId, verb, refs }, () => Promise.reject(new Error('This change is still under way.'))) : null
 }
 
@@ -313,7 +354,7 @@ export async function makeVerb(ctx: WorkCtx, by: Caller, p: MakeAsk, method: str
     if (p.from && p.kind !== 'folder') throw new Error(VM_NO_TEMPLATE)
     const named = p.name?.trim()
     if (named) checkName(named)
-    return runOp(ctx.db, { id: p.op, workspaceId: p.workspaceId, verb: 'make', refs: journalled('make', p) }, () => vmMake(ctx, p.workspaceId, vmOf(folder), { kind: p.kind, name: named, op: p.op, exact: pressedAct(p) }))
+    return runOp(ctx.db, { id: p.op, workspaceId: p.workspaceId, verb: 'make', refs: journalled('make', p), writer: 'guest' }, () => vmMake(ctx, p.workspaceId, vmOf(folder), { kind: p.kind, name: named, op: p.op, exact: pressedAct(p) }))
   }
   asFolder(folder)
   if (!offersIn(folder.place, (kind, form) => fileMakerFor(kind, form) !== null, excelHere()).includes(p.kind)) throw new Error(notOffered(folder.place, p.kind))
@@ -396,26 +437,16 @@ function madeEntry(host: string, path: string): FileEntry {
 /** The change went with no card (`origin.inPlace`, set by the held act's own run): it may only keep the thing itself. */
 const inPlaceOnly = (origin: FileOrigin | undefined): boolean => origin?.from === 'act' && origin.inPlace === true
 
-/** Moves one thing to `dir`/`name` in its own place and carries what hangs on it; a fault in the carrying moves it back. */
-async function moveInside(ctx: WorkCtx, w: Where, fence: WriteFence, dir: string, name: string, key: string, inPlace = false, prove?: (moved: string) => string | null): Promise<string> {
-  const moved = await moveNoReplace(fence, w.path, dir, name, { inPlace })
+/** Moves one thing to `dir`/`name` in its own place and carries what hangs on it; a fault in the carrying moves it back (`undo`: his Undo's way back keeps the writer's outcome instead, the fault logged). */
+async function moveInside(ctx: WorkCtx, w: Where, fence: WriteFence, dir: string, name: string, key: string, inPlace = false, undo = false, bound?: Bind): Promise<string> {
+  const moved = await moveNoReplace(fence, w.path, dir, name, { inPlace, ...(bound ? { bound } : {}) })
   if (moved === w.path) return moved
-  // His Undo's way back that its proof does not hold: what hangs on the thing follows it to where it lies, and it stays
-  // there, said, never moved again by a path that may name another's by now.
-  const unproved = prove?.(moved) ?? null
-  if (unproved !== null) {
-    try {
-      fileMoved(ctx, { path: w.path, key: w.key }, { path: moved, key })
-    } catch (err) {
-      ctx.log(`files: what hangs on ${basename(w.path)} could not follow it: ${message(err)}`)
-    }
-    throw new Error(unproved)
-  }
   try {
     fileMoved(ctx, { path: w.path, key: w.key }, { path: moved, key })
   } catch (err) {
-    // His Undo's way back, proved where it lies: what hangs on it not following is logged, never repaired by a path.
-    if (prove) {
+    // His Undo's way back: the writer's answer is the outcome; what hangs on it not following is logged, never
+    // repaired by a path.
+    if (undo) {
       ctx.log(`files: what hangs on ${basename(w.path)} could not follow it: ${message(err)}`)
       return moved
     }
@@ -432,25 +463,32 @@ export async function renameVerb(ctx: WorkCtx, by: Caller, p: RenameAsk, method:
   if (w.vm ? isTop(vmOf(w)) : w.path === w.top || w.path === w.root) throw new Error(PLACE_ITSELF)
   checkName(p.name)
   if (fileLocked(w.key)) throw new Error(WRITING)
-  if (w.vm) return runOp(ctx.db, { id: p.op, workspaceId: p.workspaceId, verb: 'rename', refs: journalled('rename', p) }, async () => (await boundGuest(p, 0, w), vmRename(ctx, p.workspaceId, vmOf(w), p.name, p.op, guestBound(p))))
+  if (w.vm) return runOp(ctx.db, { id: p.op, workspaceId: p.workspaceId, verb: 'rename', refs: journalled('rename', p), writer: 'guest' }, async () => (await boundGuest(p, 0, w), vmRename(ctx, p.workspaceId, vmOf(w), p.name, p.op, guestBound(p))))
   return runOp(ctx.db, { id: p.op, workspaceId: p.workspaceId, verb: 'rename', refs: journalled('rename', p) }, async () => {
     const dir = dirname(w.path)
     const to = join(dir, p.name)
     const key = keyIn(ctx, w, to)
+    const proving = provedAt(p, 0, inPlaceOnly(p.origin))
     // What it is on its disk, read before it moves (a rename keeps it): his Undo finds this thing again, not its name.
-    const { moved, id, from, row } = await withFileLocks([w.key, key], async () => {
+    const { moved, id, from, row, version } = await withFileLocks([w.key, key], async () => {
       boundThing(p, 0, w, { version: true })
       const id = idOf(w.path)
       const from = idOf(dir)
-      // As a look just before it says it (a rename keeps its size and time): its receipt if its new name cannot be listed.
-      const row = rowOfStats(p.name, lstatSync(w.path))
-      return { moved: await moveInside(ctx, w, fenceOf(w.root), dir, p.name, key, inPlaceOnly(p.origin), provedAt(p, 0, w, inPlaceOnly(p.origin))), id, from, row }
+      // As a look just before it says it (a rename keeps its size and time): its receipt, and its version for his Undo
+      // from the write, never from a listing after it (Sol R7-S4).
+      const st = lstatSync(w.path)
+      const row = rowOfStats(p.name, st)
+      const version = versionAt(st)
+      return { moved: await moveInside(ctx, w, fenceOf(w.root), dir, p.name, key, inPlaceOnly(p.origin), !!proving, bindOf(p, 0, w) ?? forwardBind(p, id, version, w)), id, from, row, version }
     })
     said(ctx, by, p.workspaceId, [dir], method)
-    // Taken elsewhere by another before it could be listed: it was renamed, and keeps its receipt from the write, said.
-    const listed = await entryOf(ctx, by, p.workspaceId, moved, method).catch(() => null)
+    // The writer's answer is the outcome; the looks after only place it (Sol R9-S1). One that cannot be read, finds
+    // another, or cannot be listed (taken elsewhere by sync in the instant after): the thing went, keeps its receipt
+    // from the write, and is said not found where it went (`unlisted`).
+    const placed = proving ? proving(moved) : true
+    const listed = placed ? await entryOf(ctx, by, p.workspaceId, moved, method).catch(() => null) : null
     const entry = listed ?? (w.library ? libraryEntry(w.library, dir, { ...row, name: basename(moved) }) : folderEntry(ctx.host, dir, { ...row, name: basename(moved) }))
-    return { entries: [entry], refused: [], op: p.op, ...(id ? { ids: { [entry.key]: { id, ...(from ? { from } : {}) } } } : {}), ...(listed ? {} : { unlisted: [entry.name] }) } satisfies FileDone
+    return { entries: [entry], refused: [], op: p.op, order: [0], ...(id ? { ids: { [entry.key]: { id, ...(from ? { from } : {}), ...(version ? { version } : {}) } } } : {}), ...(listed ? {} : { unlisted: [entry.name] }) } satisfies FileDone
   })
 }
 
@@ -470,7 +508,7 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
     if (blocked.size) throw new Error([...blocked.values()][0]!)
     boundInto(p, to)
     await boundGuestInto(p, to)
-    return runOp(ctx.db, { id: p.op, workspaceId: p.workspaceId, verb: 'move', refs: journalled('move', p) }, async () => {
+    return runOp(ctx.db, { id: p.op, workspaceId: p.workspaceId, verb: 'move', refs: journalled('move', p), writer: 'guest' }, async () => {
       // Every thing as held before any moves, and each again just before its own move, with the folder his Undo goes
       // back into: one replaced while the ones before it moved is refused, never moved in its place. The helper's
       // answer is then proved by the same identities (vmVerbs.ts `provedOrBack`).
@@ -483,13 +521,17 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
   const workspace = workspaceHere(ctx.db, p.workspaceId)
   return runOp<MoveDone>(ctx.db, { id: p.op, workspaceId: p.workspaceId, verb: 'move', refs: journalled('move', p) }, async () => {
     const done: string[] = []
+    /** each path in `done` by its index in this ordered call — the record's one name (Sol R12-S2) */
+    const order: number[] = []
     const moved: NonNullable<MoveDone['moved']> = []
     const refused: FileDone['refused'] = []
     // Each thing moved inside its place by its identity on its disk, and the folder it left's, by its new path; and
     // as a look just before its rename said it (a rename keeps its size and time): its receipt where its new name can
     // no longer be listed.
-    const idsAt = new Map<string, { id: string; from?: string }>()
+    const idsAt = new Map<string, { id: string; from?: string; version?: string }>()
     const rowsAt = new Map<string, DiskRow>()
+    /** moved, and the look after could not read it or found another there: a location note, never a refusal (Sol R9-S1) */
+    const misplaced = new Set<string>()
     const changed = new Set<string>([to.path])
     for (const w of all) {
       const name = basename(w.path)
@@ -501,6 +543,7 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
         const i = all.indexOf(w)
         let now: string
         if (w.place.id === to.place.id) {
+          const proving = provedAt(p, i, inPlaceOnly(p.origin))
           now = await withFileLocks([w.key, key], async () => {
             // His Undo's folder and thing, each again at this thing's own write: the one before it took its time to
             // move, and a folder put at that path meanwhile is another (Sol R2-S3).
@@ -508,10 +551,15 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
             boundThing(p, i, w, { version: true })
             const id = idOf(w.path)
             const from = idOf(dirname(w.path))
-            const row = rowOfStats(name, lstatSync(w.path))
-            const there = await moveInside(ctx, w, fenceOf(w.root, to.root), to.path, name, key, inPlaceOnly(p.origin), provedAt(p, i, w, inPlaceOnly(p.origin)))
-            if (id) idsAt.set(there, { id, ...(from ? { from } : {}) })
+            const st = lstatSync(w.path)
+            const row = rowOfStats(name, st)
+            const version = versionAt(st)
+            const there = await moveInside(ctx, w, fenceOf(w.root, to.root), to.path, name, key, inPlaceOnly(p.origin), !!proving, bindOf(p, i, w, to) ?? forwardBind(p, id, version, w))
+            if (id) idsAt.set(there, { id, ...(from ? { from } : {}), ...(version ? { version } : {}) })
             rowsAt.set(there, { ...row, name: basename(there) })
+            // The writer's answer is the outcome; this look after only places it (Sol R9-S1): one it cannot read or
+            // finds another is said not found where it went, never a refusal.
+            if (proving && !proving(there)) misplaced.add(there)
             return there
           })
         } else {
@@ -523,10 +571,11 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
           now = await withFileLocks([w.key, key], () => (boundThing(p, i, w, { version: true }), moveAcross(ctx, p.workspaceId, workspace, w, to, name, key, p.op, i)))
         }
         done.push(now)
+        order.push(i)
         moved.push({ from: w.path, to: now })
         changed.add(dirname(w.path))
       } catch (err) {
-        refused.push({ name, text: message(err) })
+        refused.push({ name, text: message(err), i: all.indexOf(w) })
       }
     }
     said(ctx, by, p.workspaceId, changed, method)
@@ -535,7 +584,7 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
     const unlisted: string[] = []
     const entries = await Promise.all(
       done.map(async (path) => {
-        const listed = await entryOf(ctx, by, p.workspaceId, path, method).catch((err: unknown) => (rowsAt.has(path) ? null : Promise.reject(err)))
+        const listed = misplaced.has(path) ? null : await entryOf(ctx, by, p.workspaceId, path, method).catch((err: unknown) => (rowsAt.has(path) ? null : Promise.reject(err)))
         if (listed) return listed
         const row = rowsAt.get(path)
         if (!row) throw new Error(`${basename(path)} moved, and is not there now.`)
@@ -544,7 +593,7 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
       })
     )
     const ids = Object.fromEntries(entries.flatMap((e, i) => (idsAt.has(done[i]!) ? [[e.key, idsAt.get(done[i]!)!]] : [])))
-    return { entries, refused, op: p.op, moved, ...(Object.keys(ids).length ? { ids } : {}), ...(unlisted.length ? { unlisted } : {}) }
+    return { entries, refused, op: p.op, moved, order, ...(Object.keys(ids).length ? { ids } : {}), ...(unlisted.length ? { unlisted } : {}) }
   })
 }
 

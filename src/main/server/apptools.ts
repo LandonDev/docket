@@ -972,6 +972,8 @@ async function startAcrossLink(
     if (!crossHost) return 'refused: threads on other hosts are not available here'
     if (args.seedThreadIds?.length) return 'refused: seedThreadIds cannot ride to another host; put what the thread needs into firstMessage.'
     if (args.after) return AFTER_HERE_ONLY
+    // A plan file is this host's; a linked start on another host cannot carry it, and the build would run with no plan (Sol R9-S4).
+    if (args.planPath) return 'refused: the plan file is on this host, and a thread started across a link on another host cannot read it; start it here (leave environmentId out), or without planPath. Nothing was started.'
     const common = { threadType: args.threadType, provider: run.provider, model: run.model, reasoning: run.reasoning, ...(args.context1m ? { context1m: true } : {}), ...(args.title ? { title: args.title } : {}), firstMessage: '', projectId: null, cwd: callerNow.cwd }
     try {
       return await crossHost.startThread(
@@ -1020,6 +1022,9 @@ async function startAcrossLink(
         ...(args.master ? { master: true } : {}),
         startedBy: caller.id,
         ...(args.after ? { after: args.after } : {}),
+        // An explicit plan rides into the local linked start; the target's own check holds it (a Work build's plan is
+        // its own Work home's planner's, sessions.ts `workPlanRefusal`: Sol R9-S4).
+        ...(args.planPath ? { planPath: args.planPath } : {}),
         ...(project ? { projectId: project.id } : { workspaceId: target.id })
       },
       args.firstMessage,

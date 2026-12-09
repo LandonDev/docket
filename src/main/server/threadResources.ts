@@ -6,7 +6,7 @@ import type { MacRunResult } from '@shared/contract-macbridge'
 import type { MacJobReadResult } from '@shared/contract-macjobs'
 import type { EventRow, SessionMeta } from '@shared/events'
 import { detectCommand, detectHarnessWorktree, shellOf, type Created, type Detected, type Removed } from './threadResourcesParse'
-import { removeResource, type ResourceRunner, type RunResult } from './threadResourcesRemove'
+import { removeResource, type RemovalOutcome, type ResourceRunner, type RunResult } from './threadResourcesRemove'
 
 /**
  * The ledger of what a thread created (docs/box.md "Thread resources"):
@@ -384,6 +384,13 @@ export class ThreadResources {
     try {
       const runner: ResourceRunner = (argv, cwd) => this.deps.runOn(row.environmentId, thread, argv, cwd)
       const outcome = row.kind === 'computer' ? await this.removeComputer(row, thread) : await removeResource(row, runner)
+      if (outcome.kept) {
+        // A kept resource is a refusal with its note (I R14-S3): the row stays live with the why, its pending
+        // request clears, and Resources shows "kept: it has changes" so he can retry once the work is saved.
+        this.stamp(row.id, { removeRequestedAt: null, note: outcome.note })
+        this.log(`thread=${row.sessionId} kept ${row.kind} ${row.identifier} on ${row.environmentId} (${outcome.note})`)
+        return { id: row.id, outcome: 'failed', note: outcome.note }
+      }
       this.stamp(row.id, { removedAt: this.now(), note: outcome.note })
       this.log(`thread=${row.sessionId} removed ${row.kind} ${row.identifier} on ${row.environmentId}${outcome.note ? ` (${outcome.note})` : ''}`)
       return { id: row.id, outcome: 'removed', note: outcome.note }
@@ -400,7 +407,7 @@ export class ThreadResources {
   }
 
   /** A computer row is ended on its Mac by the bridge, never by a command. */
-  private async removeComputer(row: ThreadResource, thread: SessionMeta): Promise<{ note: string | null }> {
+  private async removeComputer(row: ThreadResource, thread: SessionMeta): Promise<RemovalOutcome> {
     const end = this.endComputer ?? this.deps.endComputer
     if (!end) throw new Error('computer use through the Mac bridge is not running here')
     const { ended } = await end(row.environmentId, thread, row.identifier)

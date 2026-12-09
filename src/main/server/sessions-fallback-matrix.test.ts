@@ -23,7 +23,7 @@ vi.mock('./drivers', () => ({
   BUILT_IN_DRIVERS: {
     claude: {
       id: 'claude',
-      start: async (ctx: { session: { id: string; model: string | null }; emit: (event: AgentEvent) => void; nativeSessionLost?: () => void }) => {
+      start: async (ctx: { session: { id: string; model: string | null }; emit: (event: AgentEvent) => void; nativeSessionLost?: () => void; harnessGone?: () => void }) => {
         const model = ctx.session.model
         if (ctx.nativeSessionLost) lostCalls.set(ctx.session.id, ctx.nativeSessionLost)
         started.push(ctx.session.id)
@@ -37,6 +37,8 @@ vi.mock('./drivers', () => ({
         }
         // A boot on another model that fails (the harness's login is down).
         if (model !== OPUS && failOther.delete(ctx.session.id)) {
+          // Its process exits as it fails, and the driver says so before its boot rejects (Antigravity's engine).
+          if (goneBeforeFail.delete(ctx.session.id)) ctx.harnessGone?.()
           const words = bootError.get(ctx.session.id) ?? 'harness did not start'
           bootError.delete(ctx.session.id)
           throw new Error(words)
@@ -47,7 +49,7 @@ vi.mock('./drivers', () => ({
         }
         emits.set(ctx.session.id, ctx.emit)
         return {
-          send: async (text: string, _attachments?: unknown, opts?: { still?: () => boolean }) => {
+          send: async (text: string, _attachments?: unknown, opts?: { still?: () => boolean; steerId?: string }) => {
             // The driver prepares a send (the skills reload, the expansion) before its last check: the host's nudge held
             // there. Only the nudge is held: a word of his on the same handle goes on (the late M row).
             const held = text.includes('<continue-run>') || text.includes('<host-restarted>') ? holdSend.get(ctx.session.id) : undefined
@@ -83,6 +85,8 @@ vi.mock('./drivers', () => ({
             }
             if (held) ctx.emit({ type: 'status', status: 'running' })
             sends.push({ id: ctx.session.id, text, model })
+            // A steer Send now released takes the turn as its text goes in, and says running then (Claude's host send).
+            if (opts?.steerId && opts.still) ctx.emit({ type: 'status', status: 'running' })
             // Any send whose answer is held after the harness took it (Codex's turn/start reply).
             const reply = holdAcceptAny.get(ctx.session.id)
             if (reply) {
@@ -150,6 +154,8 @@ const failPrep = new Map<string, string>()
 const exitPrep = new Set<string>()
 /** Threads whose next boot on another model than Opus fails; and any send's held answer, once. */
 const failOther = new Set<string>()
+/** Threads whose failing boot says its harness is gone before it rejects. */
+const goneBeforeFail = new Set<string>()
 /** The words a failing boot dies with, when not the default (a cut the host resumes: "exited with code 1"). */
 const bootError = new Map<string, string>()
 const holdAcceptAny = new Map<string, Promise<void>>()
@@ -226,6 +232,7 @@ beforeEach(async () => {
   failPrep.clear()
   exitPrep.clear()
   failOther.clear()
+  goneBeforeFail.clear()
   bootError.clear()
   holdAcceptAny.clear()
   started.length = 0
@@ -1645,7 +1652,7 @@ const CELLS: Cell[] = [
     const order = sends.filter((x) => x.id === r).map((x) => (x.text.includes('the held task') ? 'brief' : x.text.includes('the correction') ? 'correction' : 'other'))
     expect(order).toEqual(['brief', 'correction'])
   } },
-  { cell: "O33b O33a with a host restart between his Remove and his Restore: the brief goes first, once, and the correction never takes its place (the message queue itself holds across no restart)", run: async () => {
+  { cell: "O33b O33a with a host restart between his Remove and his Restore: the brief goes first, once, and the correction, saved across the restart, after the brief's turn settles, once", run: async () => {
     registry.admission = { cap: () => 1, memoryLow: () => false }
     const master = await working()
     const r = (await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', masterId: master })).id
@@ -1656,7 +1663,11 @@ const CELLS: Cell[] = [
     await registry.setArchived(r, false)
     await vi.waitFor(() => expect(sentText(r, 'the held task')).toBe(1))
     await sleep(400)
-    expect(sends.filter((x) => x.id === r).map((x) => (x.text.includes('the held task') ? 'brief' : 'other'))).toEqual(['brief'])
+    expect(sentText(r, 'the correction')).toBe(0)
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(sentText(r, 'the correction')).toBe(1))
+    await sleep(300)
+    expect(orderOf(r, { brief: 'the held task', correction: 'the correction' })).toEqual(['brief', 'correction'])
   } },
   { cell: "O33c a master's batch thread's boot nudge queued at the cap, his Remove from queue, then his Restore: the boot nudge comes back as itself and goes once; no user text is sent again", run: async () => {
     let slots = 2
@@ -2294,6 +2305,461 @@ const CELLS: Cell[] = [
     await vi.waitFor(() => expect(sentText(r, 'the correction')).toBe(1))
     await sleep(300)
     expect([stopsOf(r), sentText(r, 'the held task'), sentText(r, '/compact'), sentText(r, 'the correction')]).toEqual([1, 0, 1, 1])
+  } },
+  { cell: "O39a a thread's correction, released after its turn, waits on a far thread's read; his Archive of the thread before the read returns, and its harness gone at the send: no harness boots for the archived thread and the correction is never sent", run: async () => {
+    const r = await working()
+    const far = gate()
+    let reading = false
+    registry.readForeignThread = async () => {
+      reading = true
+      await far.promise
+      return null
+    }
+    registry.queueAdd(r, 'the correction', { attachments: [{ kind: 'thread', sessionId: 'far-thread', environmentId: 'env_far', name: 'far', path: '' }] as never })
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(reading).toBe(true))
+    exitPrep.add(r)
+    const boots = started.filter((id) => id === r).length
+    void registry.setArchived(r, true)
+    await sleep(200)
+    far.open()
+    await sleep(500)
+    expect([sentText(r, 'the correction'), started.filter((id) => id === r).length - boots]).toEqual([0, 0])
+  } },
+  { cell: "O39b a master's batch thread at the cap with a correction behind its brief: the brief goes and settles, the correction is released and its row written, then a restart before its driver hands it over: after the boot the correction goes once, its row once, and no restart nudge", run: async () => {
+    let slots = 1
+    registry.admission = { cap: () => slots, memoryLow: () => false }
+    const master = await working()
+    const r = (await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', masterId: master })).id
+    await registry.send(r, 'the held task')
+    await registry.send(r, 'the correction')
+    slots = 2
+    scheduleAgain()
+    await vi.waitFor(() => expect(sentText(r, 'the held task')).toBe(1))
+    holdPrep.set(r, gate().promise)
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(preparing.has(r)).toBe(true))
+    await comeBack({ fable: true })
+    await new BootResumer({ store, registry, gapMs: 0, log: () => {} }).run()
+    scheduleAgain()
+    await vi.waitFor(() => expect(sentText(r, 'the correction')).toBe(1))
+    await sleep(300)
+    const rows = registry.eventsAfter(r, 0).filter((x) => x.event.type === 'user-text' && x.event.text === 'the correction').length
+    expect([sentText(r, 'the held task'), sentText(r, 'the correction'), rows, sentText(r, '<host-restarted>')]).toEqual([1, 1, 1, 0])
+  } },
+  { cell: "O39c a master's batch thread in a project with house rules, its first brief picked and stopped with nothing queued, a restart in the held teardown, then his replacement: it carries the first message's rules", run: async () => {
+    const ws = await registry.createWorkspace(root, 'ws')
+    registry.setWorkspacePreamble(ws.id, 'House rules here.', true)
+    const project = await registry.createProject(ws.id, 'P', 'local')
+    let slots = 1
+    registry.admission = { cap: () => slots, memoryLow: () => false }
+    const master = await working()
+    const r = (await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', masterId: master, projectId: project.id })).id
+    await registry.send(r, 'the held task')
+    const p = gate()
+    holdPrep.set(r, p.promise)
+    slots = 2
+    scheduleAgain()
+    await vi.waitFor(() => expect(preparing.has(r)).toBe(true))
+    down.fable = gate().promise
+    void registry.stopRun(r, { person: true })
+    await sleep(100)
+    p.open()
+    await sleep(200)
+    await comeBack({ fable: true })
+    await new BootResumer({ store, registry, gapMs: 0, log: () => {} }).run()
+    scheduleAgain()
+    await sleep(200)
+    await registry.send(r, 'the replacement')
+    await vi.waitFor(() => expect(sentText(r, 'the replacement')).toBe(1))
+    const sent = sends.find((x) => x.id === r && x.text.includes('the replacement'))!
+    expect([sentText(r, 'the held task'), sent.text.includes('House rules here.')]).toEqual([0, true])
+  } },
+  { cell: "O39d O36b with nothing queued: after his Stop his replacement's driver setup is refused, then his next message carries the first message's rules", run: async () => {
+    const ws = await registry.createWorkspace(root, 'ws')
+    registry.setWorkspacePreamble(ws.id, 'House rules here.', true)
+    const project = await registry.createProject(ws.id, 'P', 'local')
+    let slots = 1
+    registry.admission = { cap: () => slots, memoryLow: () => false }
+    const master = await working()
+    const r = (await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', masterId: master, projectId: project.id })).id
+    await registry.send(r, 'the held task')
+    const p = gate()
+    holdPrep.set(r, p.promise)
+    slots = 2
+    scheduleAgain()
+    await vi.waitFor(() => expect(preparing.has(r)).toBe(true))
+    const stopping = registry.stopRun(r, { person: true })
+    await sleep(100)
+    p.open()
+    await Promise.race([stopping, sleep(1000)])
+    await sleep(200)
+    failPrep.set(r, 'the model could not be selected')
+    await registry.send(r, 'the replacement').catch(() => undefined)
+    await sleep(200)
+    await registry.send(r, 'the next message')
+    await vi.waitFor(() => expect(sentText(r, 'the next message')).toBe(1))
+    const sent = sends.find((x) => x.id === r && x.text.includes('the next message'))!
+    expect([sentText(r, 'the held task'), sent.text.includes('House rules here.')]).toEqual([0, true])
+  } },
+  { cell: "O39e O38b with the cap full after the restart: a second Compact before the scheduler picks the promoted /compact is that one; then the correction, each once", run: async () => {
+    let slots = 1
+    registry.admission = { cap: () => slots, memoryLow: () => false }
+    const master = await working()
+    const r = (await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', masterId: master })).id
+    await registry.send(r, 'the held task')
+    const p = gate()
+    holdPrep.set(r, p.promise)
+    slots = 2
+    scheduleAgain()
+    await vi.waitFor(() => expect(preparing.has(r)).toBe(true))
+    await registry.send(r, '/compact')
+    await registry.send(r, 'the correction')
+    down.fable = gate().promise
+    void registry.stopRun(r, { person: true })
+    await sleep(100)
+    p.open()
+    await sleep(200)
+    await comeBack({ fable: true })
+    let bootSlots = 0
+    registry.admission = { cap: () => bootSlots, memoryLow: () => false }
+    await new BootResumer({ store, registry, gapMs: 0, log: () => {} }).run()
+    scheduleAgain()
+    await sleep(100)
+    await registry.send(r, '/compact')
+    registry.queueAdd(r, '/compact')
+    expect(registry.queueList(r).map((q) => q.text)).toEqual(['the correction'])
+    bootSlots = 5
+    scheduleAgain()
+    await vi.waitFor(() => expect(sentText(r, '/compact')).toBe(1))
+    emits.get(r)!({ type: 'status', status: 'running' })
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(sentText(r, 'the correction')).toBe(1))
+    await sleep(300)
+    expect([stopsOf(r), sentText(r, 'the held task'), sentText(r, '/compact'), sentText(r, 'the correction')]).toEqual([1, 0, 1, 1])
+  } },
+  { cell: "O40a a correction released after its turn whose awaited start the provider refuses (Codex's turn/start lost): one row, the reason on the row, the correction queued once; Send now then sends it once, still one row", run: async () => {
+    const r = await working()
+    registry.queueAdd(r, 'the correction')
+    refuseStart.set(r, 'turn/start got no answer: the app-server exited')
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await sleep(400)
+    const rows = () => registry.eventsAfter(r, 0).filter((x) => x.event.type === 'user-text' && x.event.text === 'the correction').length
+    const said = registry.eventsAfter(r, 0).some((x) => x.event.type === 'error' && x.event.message.includes('turn/start got no answer'))
+    expect([rows(), said, registry.queueList(r).map((q) => q.text), sentText(r, 'the correction')]).toEqual([1, true, ['the correction'], 0])
+    await registry.queueSteer(r, registry.queueList(r)[0]!.id)
+    await vi.waitFor(() => expect(sentText(r, 'the correction')).toBe(1))
+    await sleep(300)
+    expect([rows(), sentText(r, 'the correction'), registry.queueList(r)]).toEqual([1, 1, []])
+  } },
+  { cell: "O40b a batch thread's brief running with a correction saved behind it, his Send now steering it in, then a restart during its preparation: the turn's restart nudge goes, then the correction once after the resumed turn settles, its row once", run: async () => {
+    let slots = 1
+    registry.admission = { cap: () => slots, memoryLow: () => false }
+    const master = await working()
+    const r = (await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', masterId: master })).id
+    await registry.send(r, 'the held task')
+    await registry.send(r, 'the correction')
+    slots = 2
+    scheduleAgain()
+    await vi.waitFor(() => expect(sentText(r, 'the held task')).toBe(1))
+    emits.get(r)!({ type: 'status', status: 'running' })
+    await vi.waitFor(() => expect(registry.get(r)?.status).toBe('running'))
+    holdPrep.set(r, gate().promise)
+    void registry.queueSteer(r, registry.queueList(r)[0]!.id)
+    await vi.waitFor(() => expect(preparing.has(r)).toBe(true))
+    await comeBack({ fable: true })
+    await new BootResumer({ store, registry, gapMs: 0, log: () => {} }).run()
+    scheduleAgain()
+    await vi.waitFor(() => expect(sentText(r, '<host-restarted>')).toBe(1))
+    expect(sentText(r, 'the correction')).toBe(0)
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(sentText(r, 'the correction')).toBe(1))
+    await sleep(300)
+    const rows = registry.eventsAfter(r, 0).filter((x) => x.event.type === 'user-text' && x.event.text === 'the correction').length
+    expect([sentText(r, 'the held task'), sentText(r, '<host-restarted>'), sentText(r, 'the correction'), rows]).toEqual([1, 1, 1, 1])
+  } },
+  { cell: "O40c a correction released after its turn, his Pause while its driver prepares it: nothing is sent, it waits at the front of the queue with its row; his Resume releases it once", run: async () => {
+    const r = await working()
+    registry.queueAdd(r, 'the correction')
+    const p = gate()
+    holdPrep.set(r, p.promise)
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(preparing.has(r)).toBe(true))
+    await Promise.race([registry.pauseRun(r), sleep(300)])
+    p.open()
+    await sleep(400)
+    const rows = () => registry.eventsAfter(r, 0).filter((x) => x.event.type === 'user-text' && x.event.text === 'the correction').length
+    expect([sentText(r, 'the correction'), registry.queueList(r).map((q) => q.text), rows()]).toEqual([0, ['the correction'], 1])
+    await Promise.race([registry.resumePausedRun(r), sleep(300)])
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(sentText(r, 'the correction')).toBe(1))
+    await sleep(300)
+    expect([sentText(r, 'the correction'), rows(), registry.queueList(r)]).toEqual([1, 1, []])
+  } },
+  { cell: "O41a O40a with the correction saved behind a batch brief: the brief goes and settles, the correction's awaited start is refused; its echo stays saved, a restart finds it, and Send now sends it once with one row", run: async () => {
+    let slots = 1
+    registry.admission = { cap: () => slots, memoryLow: () => false }
+    const master = await working()
+    const r = (await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', masterId: master })).id
+    await registry.send(r, 'the held task')
+    await registry.send(r, 'the correction')
+    slots = 2
+    scheduleAgain()
+    await vi.waitFor(() => expect(sentText(r, 'the held task')).toBe(1))
+    refuseStart.set(r, 'turn/start got no answer: the app-server exited')
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await sleep(400)
+    const saved = (store.savedQueue(r) ?? []) as { text: string; echoed?: unknown }[]
+    expect([saved.map((q) => q.text), !!saved[0]?.echoed, sentText(r, 'the correction')]).toEqual([['the correction'], true, 0])
+    await comeBack({ fable: true })
+    expect(registry.queueList(r).map((q) => q.text)).toEqual(['the correction'])
+    await registry.queueSteer(r, registry.queueList(r)[0]!.id)
+    await vi.waitFor(() => expect(sentText(r, 'the correction')).toBe(1))
+    await sleep(300)
+    const rows = registry.eventsAfter(r, 0).filter((x) => x.event.type === 'user-text' && x.event.text === 'the correction').length
+    expect([rows, sentText(r, 'the correction')]).toEqual([1, 1])
+  } },
+  { cell: "O41b two corrections saved behind a running batch brief, his Send now on the first while its far read is held, then the brief settles: the second waits and stays saved, the first goes first, then the second, each once", run: async () => {
+    let slots = 1
+    registry.admission = { cap: () => slots, memoryLow: () => false }
+    const master = await working()
+    const r = (await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', masterId: master })).id
+    await registry.send(r, 'the held task')
+    await registry.send(r, 'the first word', { attachments: [{ kind: 'thread', sessionId: 'far-thread', environmentId: 'env_far', name: 'far', path: '' }] as never })
+    await registry.send(r, 'the second word')
+    slots = 2
+    scheduleAgain()
+    await vi.waitFor(() => expect(sentText(r, 'the held task')).toBe(1))
+    emits.get(r)!({ type: 'status', status: 'running' })
+    await vi.waitFor(() => expect(registry.get(r)?.status).toBe('running'))
+    const far = gate()
+    let reading = false
+    registry.readForeignThread = async () => {
+      reading = true
+      await far.promise
+      return null
+    }
+    void registry.queueSteer(r, registry.queueList(r)[0]!.id)
+    await vi.waitFor(() => expect(reading).toBe(true))
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await sleep(300)
+    const saved = ((store.savedQueue(r) ?? []) as { text: string }[]).map((q) => q.text)
+    expect([sentText(r, 'the second word'), saved]).toEqual([0, ['the first word', 'the second word']])
+    far.open()
+    await vi.waitFor(() => expect(sentText(r, 'the first word')).toBe(1))
+    expect(sentText(r, 'the second word')).toBe(0)
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(sentText(r, 'the second word')).toBe(1))
+    await sleep(300)
+    expect(orderOf(r, { first: 'the first word', second: 'the second word' }).filter((x) => x !== 'other')).toEqual(['first', 'second'])
+  } },
+  { cell: "O41c O40c without an Idle after his Resume: his Pause during the release's preparation is an uncut pause; his Resume releases the correction once, with no continue nudge", run: async () => {
+    const r = await working()
+    registry.queueAdd(r, 'the correction')
+    const p = gate()
+    holdPrep.set(r, p.promise)
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(preparing.has(r)).toBe(true))
+    await Promise.race([registry.pauseRun(r), sleep(300)])
+    p.open()
+    await sleep(400)
+    expect([sentText(r, 'the correction'), store.pauseRecord(r)?.cut]).toEqual([0, false])
+    await Promise.race([registry.resumePausedRun(r), sleep(300)])
+    await vi.waitFor(() => expect(sentText(r, 'the correction')).toBe(1))
+    await sleep(300)
+    expect([sentText(r, 'the correction'), pausedRuns(r)]).toEqual([1, 0])
+  } },
+  { cell: "O42a a correction's release held in preparation, then his steer with a photo and Send now on it: the answer is queued, nothing thrown; after the release's turn settles the photo goes once, with one row", run: async () => {
+    const r = await working()
+    registry.queueAdd(r, 'the correction')
+    const p = gate()
+    holdPrep.set(r, p.promise)
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(preparing.has(r)).toBe(true))
+    const added = registry.queueAdd(r, 'the photo', { steer: true, attachments: [{ path: '/x.png', name: 'x.png', kind: 'image' }] })
+    expect(added.kind).toBe('queued')
+    const answer = await registry.queueSteer(r, (added as { item: { id: string } }).item.id).catch((e: unknown) => (e instanceof Error ? e.message : 'thrown'))
+    expect(answer).toBe('queued')
+    p.open()
+    await vi.waitFor(() => expect(sentText(r, 'the correction')).toBe(1))
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(sentText(r, 'the photo')).toBe(1))
+    await sleep(300)
+    const rows = registry.eventsAfter(r, 0).filter((x) => x.event.type === 'user-text' && x.event.text === 'the photo').length
+    expect([sentText(r, 'the photo'), rows]).toEqual([1, 1])
+  } },
+  { cell: "O42b O41c with his Resume before the preparation ends: the release stands down to the head, then the correction goes once, with no continue nudge", run: async () => {
+    const r = await working()
+    registry.queueAdd(r, 'the correction')
+    const p = gate()
+    holdPrep.set(r, p.promise)
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(preparing.has(r)).toBe(true))
+    await Promise.race([registry.pauseRun(r), sleep(300)])
+    await Promise.race([registry.resumePausedRun(r), sleep(300)])
+    p.open()
+    await vi.waitFor(() => expect(sentText(r, 'the correction')).toBe(1))
+    await sleep(300)
+    expect([sentText(r, 'the correction'), pausedRuns(r)]).toEqual([1, 0])
+  } },
+  { cell: "O42c a thread that failed on an error with a correction queued, archived, then restored: nothing goes; the correction waits for his press", run: async () => {
+    const r = await working()
+    registry.queueAdd(r, 'the correction')
+    emits.get(r)!({ type: 'error', message: 'Invalid request: the tool schema is malformed' })
+    emits.get(r)!({ type: 'status', status: 'error' })
+    await sleep(200)
+    await registry.setArchived(r, true)
+    await registry.setArchived(r, false)
+    await sleep(300)
+    expect([sentText(r, 'the correction'), registry.queueList(r).map((q) => q.text)]).toEqual([0, ['the correction']])
+  } },
+  { cell: "O42d a watching master's correction released at its settle, then his Pause in its preparation: the uncut pause keeps the row's status at the take, watching", run: async () => {
+    const master = await working()
+    registry.setMaster(master, true)
+    openBatches([master])
+    // A master takes a plain message into its live turn; one with a file waits in the queue.
+    registry.queueAdd(master, 'the correction', { attachments: [{ path: '/x.png', name: 'x.png', kind: 'image' }] })
+    const p = gate()
+    holdPrep.set(master, p.promise)
+    emits.get(master)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(preparing.has(master)).toBe(true))
+    await Promise.race([registry.pauseRun(master), sleep(300)])
+    expect(store.pauseRecord(master)).toEqual({ cut: false, was: 'watching' })
+    p.open()
+  } },
+  { cell: "O43a O41b with the steer's reply held: two corrections saved behind a running batch brief, his Send now on the first, its reply still out when the brief settles: the second waits until the first's own turn settles, each once, in order", run: async () => {
+    let slots = 1
+    registry.admission = { cap: () => slots, memoryLow: () => false }
+    const master = await working()
+    const r = (await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', masterId: master })).id
+    await registry.send(r, 'the held task')
+    await registry.send(r, 'the first word')
+    await registry.send(r, 'the second word')
+    slots = 2
+    scheduleAgain()
+    await vi.waitFor(() => expect(sentText(r, 'the held task')).toBe(1))
+    emits.get(r)!({ type: 'status', status: 'running' })
+    await vi.waitFor(() => expect(registry.get(r)?.status).toBe('running'))
+    const reply = gate()
+    holdAcceptAny.set(r, reply.promise)
+    void registry.queueSteer(r, registry.queueList(r)[0]!.id)
+    await vi.waitFor(() => expect(sentText(r, 'the first word')).toBe(1))
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await sleep(300)
+    expect(sentText(r, 'the second word')).toBe(0)
+    // Its reply comes with its own turn open (Codex's turn of its own after the refused steer).
+    emits.get(r)!({ type: 'status', status: 'running' })
+    reply.open()
+    await sleep(200)
+    expect(sentText(r, 'the second word')).toBe(0)
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(sentText(r, 'the second word')).toBe(1))
+    await sleep(300)
+    expect(orderOf(r, { first: 'the first word', second: 'the second word' }).filter((x) => x !== 'other')).toEqual(['first', 'second'])
+  } },
+  { cell: "O43b O39b with his Pause before the restart: the correction released and its row written, his Pause in its preparation, a restart, then his Resume: the correction goes once, one row, no continue nudge, no start owed", run: async () => {
+    let slots = 1
+    registry.admission = { cap: () => slots, memoryLow: () => false }
+    const master = await working()
+    const r = (await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', masterId: master })).id
+    await registry.send(r, 'the held task')
+    await registry.send(r, 'the correction')
+    slots = 2
+    scheduleAgain()
+    await vi.waitFor(() => expect(sentText(r, 'the held task')).toBe(1))
+    holdPrep.set(r, gate().promise)
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(preparing.has(r)).toBe(true))
+    await Promise.race([registry.pauseRun(r), sleep(300)])
+    await comeBack({ fable: true })
+    await new BootResumer({ store, registry, gapMs: 0, log: () => {} }).run()
+    scheduleAgain()
+    await Promise.race([registry.resumePausedRun(r), sleep(300)])
+    await vi.waitFor(() => expect(sentText(r, 'the correction')).toBe(1))
+    await sleep(300)
+    const rows = registry.eventsAfter(r, 0).filter((x) => x.event.type === 'user-text' && x.event.text === 'the correction').length
+    expect([sentText(r, 'the correction'), rows, pausedRuns(r), store.owedStart(r)]).toEqual([1, 1, 0, null])
+  } },
+  { cell: "O45a two corrections saved behind a running batch brief, his Send now on the first: the steer is taken into the old turn, whose settle comes before the reply; with the reply, and no other event, the second goes once", run: async () => {
+    let slots = 1
+    registry.admission = { cap: () => slots, memoryLow: () => false }
+    const master = await working()
+    const r = (await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', masterId: master })).id
+    await registry.send(r, 'the held task')
+    await registry.send(r, 'the first word')
+    await registry.send(r, 'the second word')
+    slots = 2
+    scheduleAgain()
+    await vi.waitFor(() => expect(sentText(r, 'the held task')).toBe(1))
+    emits.get(r)!({ type: 'status', status: 'running' })
+    await vi.waitFor(() => expect(registry.get(r)?.status).toBe('running'))
+    const reply = gate()
+    holdAcceptAny.set(r, reply.promise)
+    void registry.queueSteer(r, registry.queueList(r)[0]!.id)
+    await vi.waitFor(() => expect(sentText(r, 'the first word')).toBe(1))
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await sleep(300)
+    expect(sentText(r, 'the second word')).toBe(0)
+    reply.open()
+    await vi.waitFor(() => expect(sentText(r, 'the second word')).toBe(1))
+    await sleep(300)
+    expect(orderOf(r, { first: 'the first word', second: 'the second word' }).filter((x) => x !== 'other')).toEqual(['first', 'second'])
+  } },
+  { cell: "O45b a correction released whose harness is found gone at its send, then his Stop while the replacement boots: the correction waits at the front of the queue once, one row, never sent", run: async () => {
+    const r = await working()
+    registry.queueAdd(r, 'the correction')
+    exitPrep.add(r)
+    const boot = gate()
+    otherGates.set(r, boot.promise)
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(enteredOther.has(r)).toBe(true))
+    await Promise.race([registry.stopRun(r, { person: true }), sleep(300)])
+    boot.open()
+    await sleep(400)
+    const rows = registry.eventsAfter(r, 0).filter((x) => x.event.type === 'user-text' && x.event.text === 'the correction').length
+    expect([sentText(r, 'the correction'), registry.queueList(r).map((q) => q.text), rows]).toEqual([0, ['the correction'], 1])
+  } },
+  { cell: "O47a O46a with the harness gone before the boot rejects (Antigravity's engine): the boot ends stopped, one stop row, no cut owed, the correction queued once, and nothing goes past the recovery clock", run: async () => {
+    const r = await working()
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(registry.get(r)?.status).toBe('idle'))
+    registry.reclaimGraceMs = 0
+    registry.reclaimIdle(10, Date.now() + 60_000)
+    const boot = gate()
+    otherGates.set(r, boot.promise)
+    failOther.add(r)
+    goneBeforeFail.add(r)
+    bootError.set(r, 'exited with code 1')
+    registry.queueAdd(r, 'the correction')
+    await vi.waitFor(() => expect(enteredOther.has(r)).toBe(true))
+    await Promise.race([registry.stopRun(r, { person: true }), sleep(300)])
+    boot.open()
+    await sleep(400)
+    expect(registry.resumesItself(r)).toBe(false)
+    now += 3_600_000
+    await registry.resumer.tick()
+    await sleep(300)
+    expect([sentText(r, 'the correction'), continues(r), registry.queueList(r).map((q) => q.text), stopsOf(r)]).toEqual([0, 0, ['the correction'], 1])
+  } },
+  { cell: "O46a a thread at rest whose harness was put down, his correction released to a fresh boot, his Stop while it boots, then the boot fails as a cut the host resumes: the boot ends stopped, one stop row, the correction queued once, and the host's resumer sends nothing past the cut's wait", run: async () => {
+    const r = await working()
+    emits.get(r)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(registry.get(r)?.status).toBe('idle'))
+    registry.reclaimGraceMs = 0
+    registry.reclaimIdle(10, Date.now() + 60_000)
+    const boot = gate()
+    otherGates.set(r, boot.promise)
+    failOther.add(r)
+    bootError.set(r, 'exited with code 1')
+    registry.queueAdd(r, 'the correction')
+    await vi.waitFor(() => expect(enteredOther.has(r)).toBe(true))
+    await Promise.race([registry.stopRun(r, { person: true }), sleep(300)])
+    boot.open()
+    await sleep(400)
+    now += 3_600_000
+    await registry.resumer.tick()
+    await sleep(300)
+    expect([sentText(r, 'the correction'), continues(r), registry.queueList(r).map((q) => q.text), stopsOf(r)]).toEqual([0, 0, ['the correction'], 1])
   } },
   { cell: "O28 a child's queued kickoff taken by the scheduler, the driver preparing it (Codex's first-turn gate), then his Stop of the child, the harness saying idle at once as Codex does: the stop is recorded once, the start answers false, nothing is sent or queued, his text stays on the transcript once", run: async () => {
     let slots = 1

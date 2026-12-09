@@ -286,20 +286,59 @@ export async function stopBatchStep(environmentId: string, masterId: string, ste
   if (answer?.stopped === false) throw new Error("The step could not be stopped");
 }
 
+/**
+ * Archive done's eligibility as the master's host answers NOW (`batch.done`), asked while the board's menu or a
+ * dialog reads: a member he archived by hand on its host is read at the press, never trusted from the cache, so a
+ * prototype he just restored counts without waiting for the next board read
+ * (docs/agents/prototype-threads.md "In a batch"). Null until the host answers — the cached list stands meanwhile —
+ * and cleared when the menus close.
+ */
+export function useFreshDone(master: Pick<SessionMeta, "id" | "environmentId"> | null | undefined, reading: boolean, live?: readonly string[]): string[] | null {
+  const [done, setDone] = useState<string[] | null>(null);
+  const masterId = master?.id;
+  const environmentId = master?.environmentId;
+  const liveAtAsk = useRef(live);
+  liveAtAsk.current = live;
+  useEffect(() => {
+    if (!reading || !masterId) {
+      setDone(null);
+      return;
+    }
+    let alive = true;
+    const link = environmentId ? registry.link(environmentId) : undefined;
+    if (!link) return;
+    const before = liveAtAsk.current ?? [];
+    void link
+      .request<{ done: string[] }>("batch.done", { masterId })
+      .then((r) => {
+        // Only the shelved extras the board has not caught up with (I R13-S4): a current host answers only those,
+        // and an id the live list already knew — or later drops — is never put back by this answer, whatever an
+        // older host sends.
+        if (alive) setDone(r.done.filter((id) => !before.includes(id)));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [reading, masterId, environmentId]);
+  return done;
+}
+
 /** Archive the batch's done children, or every one (the title bar's menu): one `batch.archive` on the master's host,
  *  which archives its own children and, each on its host, the far ones (Archive done's only while still at rest
  *  there). What it only took out of the batch, or left at work, is said in a toast; a thread it could not archive is
- *  named with why, thrown. No second pass from this window: an archive here would skip the host's at-rest check. */
+ *  named with why, thrown. No second pass from this window: an archive here would skip the host's at-rest check.
+ *  A BATCH ARCHIVE NEVER DELETES ANYTHING (I R15): no cleanup flag rides this request — resources are removed only
+ *  from a thread's Resources, by name. (Round 12's confirmed-ids field stays withdrawn, I R13.) */
 export async function archiveBatch(
   master: Pick<SessionMeta, "id" | "environmentId">,
   rows: readonly MasterRowModel[],
   which: ArchiveWhich,
-  removeResources: boolean,
   hostIdOf?: HostIdOf,
 ): Promise<void> {
   const link = registry.link(master.environmentId);
   if (!link) throw new Error("The master's host is not connected");
-  const result = await link.request<SessionBatchResult | null>("batch.archive", { masterId: master.id, which, removeResources });
+  const result = await link.request<SessionBatchResult | null>("batch.archive", { masterId: master.id, which });
   const titleOf = (id: string) => rows.find((r) => batchThreadId(r.meta, master, hostIdOf) === id || `${r.meta.environmentId}:${r.meta.id}` === id)?.title || id;
   const said = archiveToasts(result, titleOf);
   if (said.length) void loadToast().then((toast) => said.forEach((w) => toast.message(w.title, { description: w.description })));

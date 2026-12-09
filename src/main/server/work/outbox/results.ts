@@ -92,6 +92,19 @@ export function fitSaid(base: string, tail: string): string {
   return `${base.length > room ? `${base.slice(0, room - 1)}…` : base}${end}`
 }
 
+/**
+ * Whether anything of a row has gone back, as far as the row can tell (Sol R6-S7, R7-S7): its own mark (`went`); for a
+ * row an older build left partly undone, which kept no mark, what its saved way back recorded as back (`back`) says
+ * something went, and with none of that it cannot tell (undefined: the word stays as that build read it). A row no
+ * Undo has touched yet has put nothing back.
+ */
+function wentOf(ref: { went?: boolean; partly?: true; notUndone?: boolean }, args: unknown): boolean | undefined {
+  if (typeof ref.went === 'boolean') return ref.went
+  const back = (args as { back?: Record<string, unknown> } | null | undefined)?.back
+  if (back && Object.keys(back).length) return true
+  return ref.partly === true || ref.notUndone === true ? undefined : false
+}
+
 export class Results {
   constructor(
     private readonly db: DatabaseSync,
@@ -144,7 +157,7 @@ export class Results {
   }
 
   /** A root thread's results with its subagents' (a subagent asking gets its own), or every one since a time; newest first. */
-  list(q: { sessionId?: string; since?: number; limit?: number }): WorkResult[] {
+  list(q: { sessionId?: string; since?: number; limit?: number; ids?: string[] }): WorkResult[] {
     const limit = q.limit ?? 200
     const where: string[] = []
     const args: (string | number)[] = []
@@ -155,6 +168,12 @@ export class Results {
     if (q.since !== undefined) {
       where.push('created_at >= ?')
       args.push(q.since)
+    }
+    // A view's listed rows, by id: each answers whatever is newer (Sol R7-S6).
+    if (q.ids) {
+      if (!q.ids.length) return []
+      where.push(`id IN (${q.ids.map(() => '?').join(', ')})`)
+      args.push(...q.ids)
     }
     const sql = `SELECT * FROM ${RESULTS_TABLE}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC, rowid DESC LIMIT ?`
     return (this.db.prepare(sql).all(...args, limit) as Row[]).map(wire)
@@ -180,20 +199,33 @@ export class Results {
     if (Number(claimed.changes) !== 1) throw new Error(ALREADY_UNDONE)
     const spec = result.undo
     // What is still to go back, as the way back says after each part: the row's way back from then on.
-    const progress = (rest: Record<string, unknown>): void => void this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undo = ? WHERE id = ? AND undoing_at IS NOT NULL`).run(JSON.stringify({ ...spec, args: rest }), id)
+    // Whether anything of this row has gone back, as its writers confirmed: kept on the row (`went`) from the first part
+    // that did, so a restart's row and a later press say "Partly undone" only then (Sol R6-S7).
+    const ref = (result.ref as { base?: string; unchecked?: string; went?: boolean; partly?: true; notUndone?: boolean } | null) ?? {}
+    let went = wentOf(ref, spec.args)
+    const progress = (rest: Record<string, unknown>, moved?: boolean): void => {
+      if (moved && went !== true) {
+        went = true
+        this.db.prepare(`UPDATE ${RESULTS_TABLE} SET ref = ? WHERE id = ? AND undoing_at IS NOT NULL`).run(JSON.stringify({ ...ref, went: true }), id)
+      }
+      this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undo = ? WHERE id = ? AND undoing_at IS NOT NULL`).run(JSON.stringify({ ...spec, args: rest }), id)
+    }
     try {
-      const { kept, again, unchecked, rest } = await this.runBack(result.sessionId, spec, signal, progress)
+      const { kept, again, unchecked, rest, moved } = await this.runBack(result.sessionId, spec, signal, progress)
+      if (moved) went = true
       // An Undo of many that left some as they are says which, on the row he pressed. One the disk refused for now (a
       // name taken since) keeps the row's Undo for it: pressed again it puts back the rest, and the row never joins a
       // later batch (`partly`).
       // The row's own words (kept on its ref from the first press), then what went back unchecked (a folder no
       // identity was read for, said by any press), then what did not go back (this press's alone).
-      const ref = (result.ref as { base?: string; unchecked?: string } | null) ?? {}
       const base = ref.base ?? result.summary.split(NOT_UNDONE)[0]!
       const checked = unchecked ?? ref.unchecked ?? null
+      // Files whose way back is still open (`rest.ops`): no writer has answered for them, so the row claims nothing
+      // either way ("Undo unconfirmed", Sol R9-S5) until one does.
+      const unresolved = !!kept && !!rest && Object.keys((rest as { ops?: Record<string, unknown> }).ops ?? {}).length > 0
       // What was not undone is data on the row (`notUndone`), and its words keep their room when the row's own are long.
       const said = fitSaid(base, `${checked ? `. ${checked}` : ''}${kept ? `${NOT_UNDONE}${kept}` : ''}`)
-      const nextRef = JSON.stringify({ ...ref, base, ...(checked ? { unchecked: checked } : {}), notUndone: !!kept, ...(kept && again ? { partly: true } : {}) })
+      const nextRef = JSON.stringify({ ...ref, base, ...(checked ? { unchecked: checked } : {}), notUndone: !!kept, unresolved: unresolved ? true : undefined, ...(kept && went !== undefined ? { went } : {}), ...(kept && again ? { partly: true } : {}) })
       // What did go back is not run again: the way back the tool says is still to go (`rest`) is the row's from now.
       const undo = kept && again && rest ? JSON.stringify({ ...spec, args: rest }) : JSON.stringify(spec)
       if (kept && again) this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ?, undo = ?, undoing_at = NULL WHERE id = ?`).run(said, nextRef, undo, id)
@@ -224,10 +256,17 @@ export class Results {
         this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undone_at = ?, undoing_at = NULL WHERE id = ?`).run(this.now(), row.id)
         continue
       }
-      const ref = (json(row.ref) as { base?: string } | null) ?? {}
+      const ref = (json(row.ref) as { base?: string; went?: boolean; partly?: true; notUndone?: boolean } | null) ?? {}
       const base = ref.base ?? row.summary.split(NOT_UNDONE)[0]!
       const said = fitSaid(base, `${NOT_UNDONE}${UNDO_CUT}`)
-      this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ?, undoing_at = NULL WHERE id = ?`).run(said, JSON.stringify({ ...ref, base, notUndone: true, partly: true }), row.id)
+      // "Partly undone" only where a part that ended put something back (`went`, from `undoProgress`); a row from an
+      // older build that cannot tell keeps the word it had.
+      const went = wentOf(ref, (json(row.undo) as UndoSpec | null)?.args)
+      // Per-file records the cut press saved (`ops`): no writer has answered for them, so the row claims nothing
+      // either way ("Undo unconfirmed", Sol R10-S2) until one does.
+      const unresolved = Object.keys(((json(row.undo) as UndoSpec | null)?.args as { ops?: Record<string, unknown> } | undefined)?.ops ?? {}).length > 0
+      const { went: _, ...rest } = ref
+      this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ?, undoing_at = NULL WHERE id = ?`).run(said, JSON.stringify({ ...rest, base, notUndone: true, partly: true, unresolved: unresolved ? true : undefined, ...(went !== undefined ? { went } : {}) }), row.id)
     }
     return cut.length
   }
@@ -238,7 +277,7 @@ export class Results {
    * the tool said so (`structuredContent.notUndone`), else null, and whether its Undo stays for that (`again`: the
    * disk refused it for now), with the arguments of the way back still to go where the tool names them (`rest`).
    */
-  private async runBack(sessionId: string, undo: UndoSpec, signal: AbortSignal, undoProgress?: (rest: Record<string, unknown>) => void): Promise<{ kept: string | null; again: boolean; unchecked: string | null; rest: Record<string, unknown> | null }> {
+  private async runBack(sessionId: string, undo: UndoSpec, signal: AbortSignal, undoProgress?: (rest: Record<string, unknown>, went?: boolean) => void): Promise<{ kept: string | null; again: boolean; unchecked: string | null; rest: Record<string, unknown> | null; moved: boolean }> {
     const scope = this.ctx.scopeOf(sessionId)
     if (!scope) throw new Error('the thread that wrote it is gone')
     const mod = WORK_MODULES.find((m) => m.id === undo.pillar)
@@ -248,10 +287,12 @@ export class Results {
     if (!parsed.success) throw new Error(`the way back no longer fits ${tool.name}`)
     const answer = await tool.run(parsed.data, { ...this.ctx, scope, sessionId, signal, pressed: true, ...(undoProgress ? { undoProgress } : {}) })
     if (answer.isError) throw new Error(answer.content.map((c) => ('text' in c ? c.text : '')).join(' ').trim() || 'it failed')
-    const { notUndone: kept, again, unchecked, rest } = (answer.structuredContent as { notUndone?: unknown; again?: unknown; unchecked?: unknown; rest?: unknown } | undefined) ?? {}
+    const { notUndone: kept, again, unchecked, rest, went } = (answer.structuredContent as { notUndone?: unknown; again?: unknown; unchecked?: unknown; rest?: unknown; went?: unknown } | undefined) ?? {}
     const said = typeof unchecked === 'string' && unchecked ? unchecked : null
     const still = rest && typeof rest === 'object' && !Array.isArray(rest) ? (rest as Record<string, unknown>) : null
-    return typeof kept === 'string' && kept ? { kept, again: again === true, unchecked: said, rest: still } : { kept: null, again: false, unchecked: said, rest: null }
+    // A tool that does not say what went (an older pillar) is taken as having put something back, as before.
+    const moved = went !== false
+    return typeof kept === 'string' && kept ? { kept, again: again === true, unchecked: said, rest: still, moved } : { kept: null, again: false, unchecked: said, rest: null, moved }
   }
 
   /**

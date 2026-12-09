@@ -6,7 +6,7 @@ import { sweepThreadAttachments } from './attachmentUploads'
 import { attachmentDir } from './attachmentDir'
 import { ThreadNotes } from './threadNotes'
 import { emptyNotes, NOTES_STREAK_LIMIT, statusChange, withStateLine } from '@shared/notes'
-import { ORDER_HELD_PAUSED, ORDER_HELD_UNSTARTED, ORDER_WAITS_ON_QUESTION } from '@shared/batchWords'
+import { ORDER_HELD_PAUSED, ORDER_HELD_RECOVERY, ORDER_HELD_UNSTARTED, ORDER_WAITS_ON_QUESTION } from '@shared/batchWords'
 import type { SummarySpan } from './statusSummary'
 import { fitLine, STATUS_MAX_CHARS } from '@shared/contract-batch'
 import { addonTitle } from '@shared/addonNames'
@@ -396,6 +396,9 @@ export type SendArgs = RunSettings & {
   /** With `still`: which of his words overtook the kickoff, from his counters (never a reading of the tree); null while
    *  neither has moved. */
   cause?: () => 'pause' | 'stop' | null
+  /** A queue item a release took (drainQueue, Send now), saved until the driver's last check hands it over (`still`):
+   *  whether the release still holds it (read before any boot), and its echo once its row is written. */
+  handing?: { holds: () => boolean; stored: (retry: QueuedSendOpts) => void; back: (error?: unknown) => void; stopped: () => boolean }
 }
 
 /** Where a send went, on the host's own record: handed to a harness (or a card it answered), kept in the queue (a
@@ -1202,6 +1205,9 @@ export class SessionRegistry {
   private readonly hisSteers = new Set<string>()
   private queueListeners = new Set<QueueListener>()
   private draining = new Set<string>()
+  /** The queue item each release took, until the driver's last check hands it over: saved at the head of the saved
+   *  queue meanwhile, so a restart before the handoff finds it (`restoreOwedStarts` makes it the start owed). */
+  private readonly handing = new Map<string, { item: QueuedMessage; back: boolean; handed: boolean; missed: boolean; saved: boolean; was: SessionStatus | null }>()
   /** Subagent settle reports awaiting a busy parent — delivered straight
    *  to the harness on idle, ahead of the user queue, never through it. */
   private pendingReports = new Map<string, AgentReport[]>()
@@ -1736,6 +1742,12 @@ export class SessionRegistry {
     }
   }
 
+  /** The start the scheduler owes is a /compact (the queue's head made the start owed at boot): a compaction already. */
+  private owesCompaction(sessionId: string): boolean {
+    const owed = this.owesStart(sessionId) ? this.store.owedStart(sessionId) : null
+    return !!owed && owed.kind === 'brief' && !(owed.input.opts as { forward?: boolean } | undefined)?.forward && isCompactCommand(owed.input.text ?? '')
+  }
+
   /** The boot resume's question: does the scheduler owe this thread its start? Then the scheduler sends it, with the
    *  restart time its record keeps, and the boot ledger leaves it alone. */
   deferToOwedStart(sessionId: string): boolean {
@@ -1811,9 +1823,51 @@ export class SessionRegistry {
   private restoreOwedStarts(): void {
     // The words saved behind a start come back first, from their own key, whatever became of the start: behind a
     // dispatched one they wait for its turn (the boot resume's) to settle.
+    const resumeOwed = new Set(this.store.listResumeAfterBoot().map((r) => r.sessionId))
     for (const { sessionId, items } of this.store.listSavedQueues()) {
-      if (this.store.getSession(sessionId)) this.queues.set(sessionId, items as QueuedMessage[])
-      else this.store.putSavedQueue(sessionId, null)
+      const meta = this.store.getSession(sessionId)
+      if (!meta) {
+        this.store.putSavedQueue(sessionId, null)
+        continue
+      }
+      const [first, ...after] = items as (QueuedMessage & { handing?: boolean })[]
+      // An item a release took and the host went down before its driver handed it over: owed still. It becomes the
+      // start owed, so it goes through admission with its options and its row (an echo when its row was written), and
+      // the boot resume leaves the thread to it. A start already owed holds it (written as the release queued at the
+      // cap); an archived thread keeps it in its queue.
+      if (first?.handing) {
+        const { id: _id, text: words, ts: _ts, handing: _handing, ...headOpts } = first
+        // A steer into a live turn whose resume the boot ledger owes: the turn's recovery goes first, and the words go
+        // as the plain head of the queue (its echo) once the resumed turn settles.
+        if (headOpts.steer && resumeOwed.has(sessionId)) {
+          const { steer: _steer, ...plain } = headOpts
+          this.queues.set(sessionId, [{ ...plain, id: first.id, text: words, ts: first.ts }, ...after])
+          this.store.putSavedQueue(sessionId, this.queues.get(sessionId)!)
+          continue
+        }
+        if (this.store.owedStart(sessionId)) {
+          this.queues.set(sessionId, after)
+          this.store.putSavedQueue(sessionId, after)
+          continue
+        }
+        // An archived thread keeps it in its queue; so does a paused one, so his Resume releases it (an uncut pause) or
+        // the continued turn's settle does (a cut one).
+        if (meta.archived || meta.status === 'paused') {
+          this.queues.set(sessionId, [{ ...headOpts, id: first.id, text: words, ts: first.ts }, ...after])
+          this.store.putSavedQueue(sessionId, this.queues.get(sessionId)!)
+          continue
+        }
+        this.store.putOwedStart(sessionId, { kind: 'brief', input: { text: words, opts: { ...headOpts, released: true } }, state: 'waiting' })
+        this.queues.set(sessionId, after)
+        this.store.putSavedQueue(sessionId, after)
+        this.store.clearResumeAfterBoot([sessionId])
+        if (meta.status !== 'queued') {
+          this.store.updateSession(sessionId, { status: 'queued', busySince: null })
+          this.appendStatus(sessionId, 'queued')
+        }
+        continue
+      }
+      this.queues.set(sessionId, items as QueuedMessage[])
     }
     for (const { sessionId, state } of this.store.listOwedStarts()) {
       // An older build's dispatched record: its turn is the boot resume's.
@@ -1839,11 +1893,12 @@ export class SessionRegistry {
         }
         // What he queued behind it goes on through admission after the boot, never the brief: its head becomes the
         // start owed (its row written when it goes), the rest waits behind it, so a second restart keeps them all.
+        // The brief it replaces never went: the first real turn after it carries the first message's rules, whether
+        // words wait behind it or he types them after the boot.
+        if (was?.kind === 'brief' && (was.input.opts as { echoed?: { first?: boolean } } | undefined)?.echoed?.first) this.store.setOwesFirst(sessionId, true)
         const [head, ...rest] = this.queues.get(sessionId) ?? []
         if (head) {
           const { id: _id, text: words, ts: _ts, ...headOpts } = head
-          // The brief it replaces never went: these words are the thread's first message, with its preamble.
-          if (was?.kind === 'brief' && (was.input.opts as { echoed?: { first?: boolean } } | undefined)?.echoed?.first) this.store.setOwesFirst(sessionId, true)
           // It keeps its place ahead of what was queued behind it, a /compact included (`released`).
           this.store.putOwedStart(sessionId, { kind: 'brief', input: { text: words, opts: { ...headOpts, released: true } }, state: 'waiting' })
           this.queues.set(sessionId, rest)
@@ -2318,6 +2373,9 @@ export class SessionRegistry {
    *  row stays as it is). A live handle behind the row, a replacement
    *  already booted, is left alone. True when it acted. */
   settleGoneHarness(sessionId: string, now = Date.now()): boolean {
+    // A harness that dies while its boot is out with his Stop pending is that boot's to settle (it ends stopped,
+    // `handleFor`): no crash row and no cut, so no recovery is owed.
+    if (this.starting.has(sessionId) && this.stopBooting.has(sessionId)) return true
     const handle = this.handles.get(sessionId)
     if (handle && handle.alive?.() !== false) return false
     this.harnessGoneSince.delete(sessionId)
@@ -3351,7 +3409,9 @@ export class SessionRegistry {
             !this.resumePending.has(id) &&
             // Frozen for a move to another host: its stop goes with it.
             !this.store.movingTo(id) &&
-            !(this.queues.get(id)?.length ?? 0),
+            // A release in flight goes first; words merely waiting in the queue go after the recovery settles.
+            !this.draining.has(id) &&
+            !this.handing.has(id),
           archived: meta.archived === true,
           paused: this.isTreePaused(id),
           room: this.resumeRoom(meta),
@@ -4772,6 +4832,8 @@ export class SessionRegistry {
    *  the Compact press and the queue do: one sent while another boots, runs or waits is that one, never a second. A
    *  claim the send did not use (it queued, or nothing went) is let go; one the queue released is its own. */
   async send(sessionId: string, text: string, opts?: SendArgs): Promise<SendOutcome> {
+    // A /compact while the start owed is a compaction is that one.
+    if (!opts?.still && !opts?.forward && isCompactCommand(text) && this.owesCompaction(sessionId)) return 'queued'
     // Input behind a start the scheduler owes waits behind it, a /compact too, before any compaction is claimed.
     if (!opts?.still && this.heldBehindOwed(sessionId, text, opts)) return 'queued'
     const command = !opts?.forward && isCompactCommand(text)
@@ -4820,7 +4882,7 @@ export class SessionRegistry {
   ): Promise<SendOutcome> {
     // The hook is startWith's alone: never on a queued item or a retry.
     if (this.closed) return 'failed'
-    const { onStored, gate, owed, ts: queuedAt, ask: marked, still: kickoff, cause: standDownCause, ...rest } = opts ?? {}
+    const { onStored, gate, owed, ts: queuedAt, ask: marked, still: kickoff, cause: standDownCause, handing, ...rest } = opts ?? {}
     // A question starts nothing: it opens no pass, whatever button sent it.
     opts = asksQuestion(text, marked) ? { ...rest, ask: true, newPass: false } : rest
     // A message off the queue keeps when he submitted it, on its row: what was sent after what (looks.ts heard).
@@ -4956,7 +5018,8 @@ export class SessionRegistry {
     // preambles ride along on the first message, provider-agnostic.
     const firstOwed = !isCompactCommand(text) && this.store.owesFirst(sessionId)
     const first = opts?.echoed ? opts.echoed.first : (opts?.first ?? (firstOwed || !this.store.hasUserText(sessionId)))
-    if (first && firstOwed) this.store.setOwesFirst(sessionId, false)
+    // The rules owed are discharged only once a turn carrying them reaches its harness (a refused setup keeps them).
+    const discharges = first && firstOwed
     // A successor master's first message: the old master's digest rides as a file and its block closes the stamp
     // (masterSuccessor.ts); a retry of a queued one carries both already.
     const successor = first && !opts?.echoed ? this.takeSuccessor(sessionId) : null
@@ -4989,10 +5052,16 @@ export class SessionRegistry {
     // A board order's row carries a receipt id of its own, never handed to the driver: a silence says it not delivered.
     // Every echo of the send keeps it (a start the scheduler holds, a send put back), so the row is the one stamped.
     const receiptId = opts?.receiptId ?? (opts?.order && !opts.steerId && !opts.echoed ? randomUUID() : undefined)
-    const echo = (): QueuedSendOpts => ({ ...opts, ...(receiptId ? { receiptId } : {}), echoed: { first } })
+    // A release's halt count is that release's alone, and his counts live only in memory: an echo (saved, owed or put
+    // back) carries none, and the release that sends it again binds its own.
+    const echo = (): QueuedSendOpts => {
+      const { haltsAt: _bound, ...kept } = opts ?? {}
+      return { ...kept, ...(receiptId ? { receiptId } : {}), echoed: { first } }
+    }
     const owedRecord = owed && first && !opts?.echoed ? { kind: 'brief' as const, input: { text, opts: { ...echo(), ts: Date.now() } }, state: 'picked' as const } : null
     const within = owedRecord ? (): void => this.store.putOwedStart(sessionId, owedRecord) : undefined
     if (!opts?.echoed) this.storeUserRow(sessionId, meta, text, first ? stamp : undefined, receiptId ? { ...opts, steerId: receiptId } : opts, onStored, within)
+    if (!opts?.echoed) handing?.stored(echo())
     if (taken) this.store.flushEvents()
     // The old master is archived once its successor's first message is on record, when its batch has closed.
     this.archiveFollowed(sessionId, successor)
@@ -5039,21 +5108,53 @@ export class SessionRegistry {
     // A queued kickoff his Pause or Stop overtook (the driver stood it down at its dispatch, or its boot failed after):
     // nothing reached the harness, and `startQueued` settles it (`cancelledStart`), whichever word it was.
     const stoodDown = (): SendOutcome => {
+      // A released item his Archive or Delete overtook is held; a watchdog retry his Stop or Pause ended is the retry's.
+      // An Archive or Delete holds it, even though its teardown counts as a halt; only his own Stop or Pause ends it.
+      if (handing && (this.tornDown(sessionId) || !(retryStill && !retryStill()))) return heldBack()
       this.spans.drop(sessionId)
-      if (steerId) this.stampSteer(sessionId, steerId, 'failed', { reason: 'the thread was stopped before its harness took the message' })
+      // A plain message the queue released goes back to the front, its row kept: his Stop ended the turn it would have
+      // opened, never his words. The watchdog's retry and a board order are never put back.
+      const putBack = !!retryStill && !opts?.silenceRetry && !opts?.order
+      if (putBack) {
+        // A release's item is saved at the head already: it goes back as that one copy.
+        if (handing) handing.back()
+        else this.queueAdd(sessionId, text, retry, true)
+        if (steerId) this.stampSteer(sessionId, steerId, 'queued')
+      } else {
+        // An order's own row says not delivered, by its steer id or, released from the queue, its receipt id.
+        const own = steerId ?? (retryStill && opts?.order ? receiptId : undefined)
+        if (own) this.stampSteer(sessionId, own, 'failed', { reason: 'the thread was stopped before its harness took the message' })
+      }
       if (retryStill) {
-        // The watchdog's retry his Stop ended: the turn it would have opened is settled here, its row kept, the reports
-        // it carried owed again, and what waits behind it goes through the one release once this send lets go.
+        // The turn it would have opened is settled here, the reports a retry carried owed again, and, unless the message
+        // went back, what waits behind it goes through the one release once this send lets go.
         this.parkReports(sessionId, this.takeRetryReports(sessionId))
         if (isWorking(this.row(sessionId)?.status)) this.append(sessionId, { type: 'status', status: 'idle' })
-        setTimeout(() => {
-          if (!this.closed) this.releaseHeld(this.rootSessionOf(sessionId))
-        }, 0)
+        // A release his Pause alone stood down (no Stop of his since it took the item) lets the queue go as a settle would,
+        // once the tree is unpaused: his Resume may have come first.
+        if (!putBack || (handing && !handing.stopped()))
+          setTimeout(() => {
+            if (!this.closed) this.releaseHeld(this.rootSessionOf(sessionId))
+          }, 0)
       }
-      return 'failed'
+      // The answer says what the host kept: a message put back is queued (it goes once later); failed only when nothing
+      // is left to deliver.
+      return putBack ? 'queued' : 'failed'
     }
-    // The watchdog's retry goes only while no Stop or Pause of his has come since it was queued: read after the old
-    // harness's teardown and the boot, and by the driver at its dispatch (SendOpts.still).
+    // A released queue item the release no longer holds (his Archive or Delete since; a host going down) goes nowhere:
+    // its row stays, and it waits at the front of the queue as the echo (the thread's next release after his Restore),
+    // or, on a host going down, stays saved for the boot. A thread deleted meanwhile keeps nothing.
+    const heldBack = (): SendOutcome => {
+      this.spans.drop(sessionId)
+      if (this.closed) return 'failed'
+      if (!this.store.getSession(sessionId)) return 'failed'
+      handing?.back()
+      if (isWorking(this.row(sessionId)?.status)) this.append(sessionId, { type: 'status', status: 'idle' })
+      return 'queued'
+    }
+    // A queue release (the watchdog's retry among them) goes only while no Stop or Pause of his has come since it was
+    // released (a retry: since it was queued): read after the boot (a retry: and the old harness's teardown), and by the
+    // driver at its dispatch with the release's own check, as one `still` (SendOpts.still).
     const haltsAt = opts?.haltsAt
     const retryStill =
       haltsAt === undefined ? undefined : (): boolean => !this.closed && this.haltsOf(sessionId) === haltsAt && !this.isTreePaused(sessionId)
@@ -5068,6 +5169,8 @@ export class SessionRegistry {
     const hadHandle = this.handles.has(sessionId)
     const steerId = opts?.steerId
     const handleAt = performance.now()
+    // No harness boots for an item the release no longer holds.
+    if (handing && !handing.holds()) return heldBack()
     try {
       handle = await this.handleFor(sessionId)
       this.spans.handleWait(sessionId, performance.now() - handleAt)
@@ -5090,12 +5193,16 @@ export class SessionRegistry {
       }
       // A kickoff his Pause or Stop overtook while it booted stands down as at its dispatch: its owed start decides.
       if (standDownCause?.()) return stoodDown()
+      // A release whose halt check has failed (his Pause or Stop since it took the item) leaves through the stand-down
+      // before any put-back: an order ends on its own receipt, a plain message goes back once, an Archive holds it.
+      if (retryStill && !retryStill()) return stoodDown()
       // The harness never started — a missing binary, a logged-out CLI.
       // handleFor has already put the reason on the transcript; hold the
       // message at the front of the queue instead of dropping it, so once
       // the cause is fixed the thread runs what the user actually asked for
-      // rather than an empty continue.
-      this.queueAdd(sessionId, text, retry, true)
+      // rather than an empty continue. A released item goes back as its release's one copy.
+      if (handing) handing.back()
+      else this.queueAdd(sessionId, text, retry, true)
       return 'queued'
     }
     if (this.closed) return 'failed'
@@ -5312,7 +5419,7 @@ export class SessionRegistry {
       const receipt = !!notices || carried.length > 0 || !!opts?.receipt
       const steer =
         steerId || opts?.forward || receipt || kickoff || retryStill || opts?.order
-          ? { ...(steerId ? { steerId, notInTurn: () => (inTurn = false) } : {}), ...(opts?.forward ? { literal: true } : {}), ...(receipt ? { receipt: true } : {}), ...((kickoff ?? retryStill) ? { still: kickoff ?? retryStill } : {}), ...(opts?.order ? { order: true } : {}) }
+          ? { ...(steerId ? { steerId, notInTurn: () => (inTurn = false) } : {}), ...(opts?.forward ? { literal: true } : {}), ...(receipt ? { receipt: true } : {}), ...((kickoff ?? retryStill) ? { still: kickoff && retryStill ? () => retryStill() && kickoff() : (kickoff ?? retryStill) } : {}), ...(opts?.order ? { order: true } : {}) }
           : undefined
       this.spans.handoff(sessionId, !!this.limits && (meta.provider === 'claude' || meta.provider === 'codex'))
       // /compact runs as the command: Claude's CLI reads it leading the
@@ -5339,7 +5446,11 @@ export class SessionRegistry {
       const deliver = (h: DriverHandle): Promise<void> => {
         // The driver has the owed brief from here: nothing is owed at a boot.
         if (owedRecord) this.dropKeptOwed(sessionId, text)
-        if (command && meta.provider === 'codex' && h.compact) return h.compact(kickoff ? { still: kickoff } : undefined)
+        // A native compaction carries the same last check as a send: the release's hold and his halt count since it.
+        if (command && meta.provider === 'codex' && h.compact) {
+          const guard = kickoff && retryStill ? (): boolean => retryStill() && kickoff() : (kickoff ?? retryStill)
+          return h.compact(guard ? { still: guard } : undefined)
+        }
         flight.record = silenceRecord()
         this.inFlightOf(sessionId).add(flight)
         return h.send(out, sendAttachments, { ...steer, retry: flight.record })
@@ -5350,12 +5461,20 @@ export class SessionRegistry {
       try {
         await deliver(handle)
         delivered = true
+        if (discharges) this.store.setOwesFirst(sessionId, false)
         if (this.closed) return 'sent'
         this.spans.mark(sessionId, 'delivered')
         inTurn = inTurn && this.steerEra.get(sessionId) === enteredTurn && !this.isTreePaused(sessionId)
         // A steer that did not enter the live turn it was meant for (it opened a turn, missed one, he paused the
         // thread, or its harness was replaced) is read at a turn's first output, and no question is its to settle.
         if (steerId) this.stampSteer(sessionId, steerId, 'sent', { fallback: !handle.confirmsSteers || !inTurn, carried: !!handle.carriesSteers && inTurn })
+        // A steer the live turn took, by either path (here Send now, a file steer): the call it waits behind moves aside,
+        // bound to the handle that took it, as `steerLive` does.
+        if (steerId && inTurn && opts?.steer) {
+          const taken = this.steersTaken.get(handle) ?? new Set<string>()
+          this.steersTaken.set(handle, taken.add(steerId))
+          this.armSteerMove(sessionId)
+        }
         // His message is in the open turn: a question card open over it would hold it unread.
         if (steerId && inTurn && this.hisSteers.has(steerId)) this.pointOpenCards(sessionId, steerId)
         // A message into a live turn is a steer: a wait_for_agent in flight
@@ -5381,7 +5500,8 @@ export class SessionRegistry {
         // process-per-turn) front-queues instead of erroring the composer.
         if (err instanceof Error && err.message.includes('still running')) {
           this.spans.drop(sessionId)
-          this.queueAdd(sessionId, text, retry, true)
+          if (handing) handing.back()
+          else this.queueAdd(sessionId, text, retry, true)
           if (steerId) this.stampSteer(sessionId, steerId, 'queued')
           return 'queued'
         }
@@ -5389,11 +5509,17 @@ export class SessionRegistry {
         // boot a fresh one and deliver there; resume keeps the conversation.
         if (err instanceof Error && err.message.includes('harness gone')) {
           await this.dropHandle(sessionId)
+          // Nor a replacement: an Archive or Delete since the release took it leaves it unsent.
+          if (handing && !handing.holds()) return heldBack()
           const fresh = await this.handleFor(sessionId).catch((e: unknown) => {
             if (e instanceof BootStopped) return null
+            // A replacement that fails after his Pause or Stop leaves as one his Stop reached (the stand-down below).
+            if (retryStill && !retryStill()) return null
             throw e
           })
           if (!fresh) {
+            // His Stop or an Archive during the replacement's boot: a guarded send leaves as the first boot's does.
+            if (retryStill) return stoodDown()
             this.spans.drop(sessionId)
             if (steerId) this.stampSteer(sessionId, steerId, 'failed', { reason: 'the thread was stopped before its harness started' })
             return 'failed'
@@ -5407,12 +5533,15 @@ export class SessionRegistry {
             throw error
           }
           delivered = true
+          if (discharges) this.store.setOwesFirst(sessionId, false)
           if (this.closed) return 'sent'
           this.spans.mark(sessionId, 'delivered')
           // A fresh harness's own opening message: read at its first output, and no question is its to settle.
           if (steerId) this.stampSteer(sessionId, steerId, 'sent', { fallback: true })
           return 'sent'
         }
+        // A send whose halt check has failed leaves through the stand-down, whatever error it met (a refusal after his Stop).
+        if (retryStill && !retryStill()) return stoodDown()
         this.spans.drop(sessionId)
         throw err
       }
@@ -6045,9 +6174,13 @@ export class SessionRegistry {
     // A member whose owed start a pick holds before its dispatch is paused as a queued row, whatever its status says
     // (queued still, or starting): its start never reached the harness, so no turn is cut.
     const picked = tree.filter((session) => this.store.owedStart(session.id)?.state === 'picked')
+    // A member whose only work is a queue release still in preparation (starting, its item not handed over): no turn
+    // is open, so the pause is uncut; the release stands down to the head, and his Resume releases it.
+    const releasing = tree.filter((session) => session.status === 'starting' && this.handing.get(session.id)?.handed === false && !picked.includes(session))
     const live = tree.filter(
       (session) =>
         !picked.includes(session) &&
+        !releasing.includes(session) &&
         (session.status === 'starting' ||
         session.status === 'running' ||
         session.status === 'waiting')
@@ -6056,12 +6189,12 @@ export class SessionRegistry {
     // running before its text is in) is paused too: its root reads paused for the tree, so his Resume shows and gives
     // the stops back (`resumeTree`).
     const nudged = tree.some((session) => this.nudging.has(session.id))
-    if (live.length === 0 && picked.length === 0 && !nudged) return
+    if (live.length === 0 && picked.length === 0 && releasing.length === 0 && !nudged) return
 
     const root = tree.find((session) => session.id === rootId)
     // A row already paused keeps its pause as it was written: a second Pause (Pause all reaching a batch root twice,
     // another control) changes nothing.
-    const held = [...live, ...picked]
+    const held = [...live, ...picked, ...releasing]
     const targets = (root && !held.some((session) => session.id === rootId) ? [root, ...held] : held).filter((session) => session.status !== 'paused')
     const now = Date.now()
     for (const session of targets) {
@@ -6071,7 +6204,10 @@ export class SessionRegistry {
       )
       // Its pause record, written once: the row was live, so a turn was cut; or it stood only for its tree, and keeps the
       // status the Pause found.
-      this.store.putPauseRecord(session.id, picked.includes(session) ? { cut: false, was: 'queued' } : { cut: live.includes(session), was: session.status })
+      this.store.putPauseRecord(
+        session.id,
+        picked.includes(session) ? { cut: false, was: 'queued' } : releasing.includes(session) ? { cut: false, was: this.handing.get(session.id)?.was ?? 'idle' } : { cut: live.includes(session), was: session.status }
+      )
       this.appendStatus(session.id, 'paused')
       // A message of his the paused turn had not read, or one still on its way, settles no question after this: it is
       // read when the turn goes on (pointAtSteer, pointOpenCards).
@@ -6095,7 +6231,7 @@ export class SessionRegistry {
 
     // A picked start stands down at its own dispatch check (`startQueued`): there is no turn to interrupt.
     await Promise.allSettled(
-      targets.filter((session) => !picked.includes(session)).map(async (session) => {
+      targets.filter((session) => !picked.includes(session) && !releasing.includes(session)).map(async (session) => {
         const handle =
           this.handles.get(session.id) ??
           (await this.starting.get(session.id)?.catch(() => undefined))
@@ -6324,7 +6460,7 @@ export class SessionRegistry {
   async compact(sessionId: string): Promise<void> {
     // One compaction at a time, whichever way it came: a press while one runs or waits in the queue is that one, and
     // one waiting on a thread at rest goes now.
-    if (this.compactions.has(sessionId)) return
+    if (this.compactions.has(sessionId) || this.owesCompaction(sessionId)) return
     if (this.queues.get(sessionId)?.some(isQueuedCommand)) return this.drainIfSettled(sessionId, false)
     // Claude's and Codex's compaction is a turn that settles, which clears the claim; Muse's opens none to clear it.
     const provider = this.store.getSession(sessionId)?.provider
@@ -6333,6 +6469,8 @@ export class SessionRegistry {
     try {
       await this.goalCall(sessionId, (h) => {
         if (!h.compact) throw new Error('this provider cannot compact')
+        // Archived or deleted while the harness booted: nothing reaches the handle the teardown is putting down.
+        if (this.tornDown(sessionId)) throw new Error('the thread was archived')
         return h.compact()
       })
     } catch (err) {
@@ -7025,6 +7163,8 @@ export class SessionRegistry {
     // His Restore of a row Remove from queue or Archive took out: its cancelled record comes back as it was (a brief
     // with its send options, or a boot nudge with its time), never rebuilt from the transcript.
     if (!archived && this.reviveOwed(sessionId)) this.scheduler.schedule()
+    // What an Archive held in its queue (a release it overtook) goes now, once, if the thread is at rest.
+    else if (!archived && (this.queues.get(sessionId)?.length ?? 0) > 0) this.drainIfSettled(sessionId, false)
     // Its rows leave the hot file in the background; an unarchive moved
     // them back inside updateSession, before anything reads the thread,
     // and a long thread left its cold rows for the mover to clear.
@@ -7152,6 +7292,7 @@ export class SessionRegistry {
       await this.dropHandle(id)
       this.queues.delete(id)
       this.store.putSavedQueue(id, null)
+      this.handing.delete(id)
       this.passPending.delete(id)
       this.passActive.delete(id)
       this.stopping.delete(id)
@@ -7435,12 +7576,13 @@ export class SessionRegistry {
    *  most four calls in flight, every id answered: the menus' Pause all,
    *  Resume all, Stop all and Archive done. Resume covers a paused tree;
    *  Stop interrupts a running or waiting one; Archive stops first, as a
-   *  single archive does. `cleanup` also runs `resourceCleanup` after each
-   *  archive when a host has one. */
+   *  single archive does. No resource cleanup runs here: a batch archive
+   *  never deletes anything (I R15); a thread's resources are removed only
+   *  from its Resources, by name. */
   async batch(
     action: SessionBatchAction,
     ids: readonly string[],
-    options: { cleanup?: boolean; owner?: boolean } = {}
+    options: { owner?: boolean } = {}
   ): Promise<SessionBatchResult> {
     if (action === 'continueLimit' || action === 'continueAsFallback') return this.batchStops(ids, action === 'continueAsFallback', { owner: options.owner ?? true })
     // A Resume of many reads his stops and pauses of every thread once, as he presses (`resumePausedRun`).
@@ -7465,9 +7607,8 @@ export class SessionRegistry {
           default:
             return Promise.resolve()
         }
-      },
-      cleanup: this.resourceCleanup ?? undefined
-    }, options)
+      }
+    })
   }
 
   /** The limits strip's two presses over many threads: each tree once, four at a time, and an answer for every
@@ -7602,11 +7743,6 @@ export class SessionRegistry {
     })
     return out
   }
-
-  /** Releases what an archived thread held (worktree, simulator, …); set
-   *  by the server when the host has such a thing, else null and the
-   *  batch's `cleanup` is a no-op. */
-  resourceCleanup: ((sessionId: string) => Promise<void>) | null = null
 
   private async runRootBatch(
     roots: SessionMeta[],
@@ -8195,7 +8331,18 @@ export class SessionRegistry {
       })
       .catch((err) => {
         this.starting.delete(sessionId)
-        this.stopBooting.delete(sessionId)
+        // A boot his Stop reached ends stopped, whatever it returns: one that rejects with his Stop pending settles as
+        // that Stop before any error is written, so no cut is registered and no recovery is owed (first boot and
+        // replacement alike); every caller hears BootStopped and leaves through its own stand-down.
+        if (this.stopBooting.delete(sessionId) && !this.closed && !(err instanceof BootStopped)) {
+          this.scheduler.schedule()
+          const status = this.store.getSession(sessionId)?.status
+          if (status && LIVE_STATUSES.has(status)) {
+            this.append(sessionId, { type: 'error', message: 'turn ended: interrupted', stopped: true })
+            this.append(sessionId, { type: 'status', status: 'idle' })
+          }
+          throw new BootStopped()
+        }
         // A failed boot for a nudge alone leaves the row as it was; one his word waits on (`lent`, the row starting for
         // it) says why, as any boot does.
         if (this.closed || err instanceof BootStopped || (override && this.row(sessionId)?.model !== override.model)) throw err
@@ -9129,6 +9276,10 @@ export class SessionRegistry {
     const handle = this.handles.get(sessionId)
     if (!handle || this.isTreePaused(sessionId)) return null
     const steerId = randomUUID()
+    // A board order carries its admission halt check to the driver's dispatch, and to a replacement's: his Stop or
+    // Pause since ends it on its own row (`SendOpts.still`).
+    const haltsAt = this.haltsOf(sessionId)
+    const still = order ? (): boolean => !this.closed && this.haltsOf(sessionId) === haltsAt && !this.isTreePaused(sessionId) : undefined
     if (turnByOf(by) === 'person') {
       this.turnBy.set(sessionId, 'person')
       this.readThrough.delete(sessionId)
@@ -9157,7 +9308,7 @@ export class SessionRegistry {
       flight.record = { kind: 'message', text: payload, retried: false, steerId, ...(forward ? { forward: true } : {}), by, ...(order ? { order: true } : {}) }
       this.inFlightOf(sessionId).add(flight)
       try {
-        await handle.send(payload, undefined, { steerId, notInTurn: () => (inTurn = false), receipt: true, ...(forward ? { literal: true } : {}), ...(order ? { order: true } : {}), retry: flight.record })
+        await handle.send(payload, undefined, { steerId, notInTurn: () => (inTurn = false), receipt: true, ...(forward ? { literal: true } : {}), ...(order ? { order: true } : {}), ...(still ? { still } : {}), retry: flight.record })
       } finally {
         this.inFlightDone(sessionId, flight)
       }
@@ -9188,6 +9339,11 @@ export class SessionRegistry {
           this.stampUncertain(sessionId, steerId)
           return 'steered'
         }
+        // His Stop or Pause came first: the order ends on its own row, never put back.
+        if (err instanceof SendStoodDown) {
+          this.stampSteer(sessionId, steerId, 'failed', { reason: 'the thread was stopped before its harness took the message' })
+          return 'failed'
+        }
         const message = err instanceof Error ? err.message : String(err)
         if (message.includes('harness gone')) {
           // The process behind the turn is gone: a fresh harness takes the
@@ -9195,7 +9351,12 @@ export class SessionRegistry {
           await this.dropHandle(sessionId)
           // It asks the harness's receipt as the first try did: a replacement that takes turn/start and refuses it is
           // no delivery (the outcome is reported, steerOutcome).
-          return await this.send(sessionId, text, { ...again, receipt: true })
+          return await this.send(sessionId, text, { ...again, receipt: true, ...(order ? { haltsAt } : {}) })
+        }
+        // An order whose halt check has failed ends on its row, whatever error it met: never put back.
+        if (still && !still()) {
+          this.stampSteer(sessionId, steerId, 'failed', { reason: 'the thread was stopped before its harness took the message' })
+          return 'failed'
         }
         this.queueAdd(sessionId, text, again, true)
         this.stampSteer(sessionId, steerId, 'queued')
@@ -9356,9 +9517,13 @@ export class SessionRegistry {
     let settled = 0
     for (const s of this.indexOf().byId.values()) {
       if (s.archived || now - s.updatedAt > 2 * 86_400_000) continue
+      // An order the restored queue or the owed start still holds keeps its Queued: it goes, and its row moves on then.
+      const owedOpts = this.store.owedStart(s.id)?.input.opts as { steerId?: string; receiptId?: string } | undefined
+      const owned = new Set([...(this.queues.get(s.id) ?? []).flatMap((q) => [q.steerId, q.receiptId]), owedOpts?.steerId, owedOpts?.receiptId].filter(Boolean))
       // The whole log's steer rows: a steer still unread may sit any number of rows back.
       for (const [steerId, state] of this.store.steerStates(s.id)) {
         if (state !== 'sent' && state !== 'queued') continue
+        if (owned.has(steerId)) continue
         this.stampSteer(s.id, steerId, 'failed', { reason: 'Docket restarted before the thread read this' })
         settled++
       }
@@ -10344,8 +10509,14 @@ export class SessionRegistry {
     const items = this.queueList(sessionId)
     // The words queued behind an owed start (or one cancelled with its row) are saved under their own key across a
     // restart, apart from the record, and stay saved past its dispatch until the last of them goes.
-    const queue = this.queues.get(sessionId) ?? []
-    if (queue.length === 0) this.store.putSavedQueue(sessionId, null)
+    // The item a release took stays saved at the head, marked, until its handoff.
+    // Until its last check hands it over; after that the claim stands, but the item is no longer saved.
+    const claim = this.handing.get(sessionId)
+    const held = claim && !claim.handed ? claim.item : undefined
+    const queue = [...(held && !(this.queues.get(sessionId) ?? []).some((m) => m.id === held.id) ? [{ ...held, handing: true }] : []), ...(this.queues.get(sessionId) ?? [])]
+    if (this.closed) {
+      // A host going down keeps what it saved: an item in its handoff is found at boot.
+    } else if (queue.length === 0) this.store.putSavedQueue(sessionId, null)
     else if (this.store.owedStart(sessionId) || this.store.savedQueue(sessionId)) this.store.putSavedQueue(sessionId, queue)
     for (const l of this.queueListeners) l(sessionId, items)
   }
@@ -10382,7 +10553,7 @@ export class SessionRegistry {
     if (command && !front && !rest.echoed) {
       const waiting = this.queues.get(sessionId)?.find(isQueuedCommand)
       if (waiting) return { kind: 'queued', item: waiting }
-      if (this.compactions.has(sessionId)) return { kind: 'steered', id: item.id }
+      if (this.compactions.has(sessionId) || this.owesCompaction(sessionId)) return { kind: 'steered', id: item.id }
     }
     // A /compact, or a message waiting behind one (Compact, then send), never answers a card.
     const card = front || rest.echoed || command || behindCommand ? null : this.answerByMessage(sessionId, text, { by: rest.by, files: !!rest.attachments?.length, ask: rest.ask, order: rest.order, provider: rest.provider, model: rest.model, forward: rest.forward })
@@ -10434,9 +10605,28 @@ export class SessionRegistry {
   /** What keeps a board order from starting its master now, in words for his press; null when it starts, or waits only
    *  for the turn running now. A paused tree, or a start the scheduler still owes (the running cap, `after`). */
   private orderHold(sessionId: string): string | null {
-    if (isWorking(this.row(sessionId)?.status)) return null
-    if (this.isTreePaused(sessionId)) return ORDER_HELD_PAUSED
-    if (this.owesStart(sessionId)) return ORDER_HELD_UNSTARTED
+    // Judged on the records, never the row: a picked start reads starting while it still boots. The holds that last
+    // are refused in words; the short ones (a compaction, a release, a receipt) let the order wait its turn.
+    const hold = this.queueHold(sessionId)
+    if (hold === 'paused') return ORDER_HELD_PAUSED
+    if (hold === 'owed') return ORDER_HELD_UNSTARTED
+    if (hold === 'recovery') return ORDER_HELD_RECOVERY
+    return null
+  }
+
+  /** The one list of what holds a thread's queue, first first: his pause of the tree, a start the scheduler owes, a
+   *  compaction, a Stop's late receipt, a release in flight (draining) or in preparation, a recovery the host owes. The
+   *  drain returns on any; Send now answers queued on any but the drain's own two; an order is refused in words on the
+   *  three that last. */
+  private queueHold(sessionId: string): 'paused' | 'owed' | 'compaction' | 'receipt' | 'draining' | 'release' | 'recovery' | null {
+    if (this.isTreePaused(sessionId)) return 'paused'
+    if (this.owesStart(sessionId)) return 'owed'
+    if (this.compactions.has(sessionId)) return 'compaction'
+    if (this.awaitingReceipt.has(sessionId)) return 'receipt'
+    // A release still in preparation before the drain's own flag: until its handoff it is the hold Send now waits on.
+    if (this.handing.has(sessionId)) return 'release'
+    if (this.draining.has(sessionId)) return 'draining'
+    if (this.resumer.owes(sessionId)) return 'recovery'
     return null
   }
 
@@ -10516,9 +10706,10 @@ export class SessionRegistry {
   /** Where it went, on the send's own record: 'queued' when it stays held (here or put back), the send's outcome
    *  otherwise; null when no such item waits here (another press or the drain took it), which says nothing of it. */
   async queueSteer(sessionId: string, messageId: string): Promise<SendOutcome | null> {
-    if (this.isTreePaused(sessionId)) return 'queued'
-    // The start the scheduler owes goes first: the queue keeps its order behind it.
-    if (this.owesStart(sessionId)) return 'queued'
+    // Held: it stays queued and goes after (`queueHold`). A recovery owed is the drain's hold alone: his Send now goes
+    // on, as before, and into a released turn it is a steer.
+    const hold = this.queueHold(sessionId)
+    if (hold && hold !== 'recovery' && hold !== 'draining') return 'queued'
     const q = this.queues.get(sessionId) ?? []
     const item = q.find((m) => m.id === messageId)
     if (!item) return null
@@ -10535,21 +10726,109 @@ export class SessionRegistry {
       sessionId,
       q.filter((m) => m.id !== messageId)
     )
-    this.notifyQueue(sessionId)
+    // Send now owns it through preparation too: it leaves the saved queue only at its handoff.
+    const release = this.handOff(sessionId, item)
+    // A /compact goes as the drain sends it: it takes the one compaction record first, which its turn's settle ends, and
+    // a compaction that did not go lets it go.
+    const command = isQueuedCommand(item)
+    if (command) this.compactions.add(sessionId)
     // Into a live turn it is a steer: the user row carries an id and the
     // harness reads the text wrapped like the composer's steer. A turn
     // waiting on a card of the person's is live too: the harness holds the
     // text until they answer, and the bubble says so (steerWait.ts).
     const live = (status === 'running' || status === 'starting' || status === 'waiting') && this.handles.has(sessionId)
-    const steerId = item.steerId ?? (live ? randomUUID() : undefined)
+    // An order whose row is written (an echo) steers under the receipt id that row carries, so its one row hears it.
+    const steerId = item.steerId ?? (live ? ((item.echoed ? item.receiptId : undefined) ?? randomUUID()) : undefined)
     // Its outcome is the answer, so the harness's receipt is asked (a Codex turn/start taken or refused).
-    const opts = { ...item, ...(steerId ? { steerId } : {}), ...(live ? { steer: true } : {}), receipt: true, released: true }
+    // His Stop or Pause since this press ends it too: one `still` with the release's (sendTurn's stand-down).
+    const opts = { ...item, ...(steerId ? { steerId } : {}), ...(live ? { steer: true } : {}), receipt: true, released: true, ...release.opts, haltsAt: (item as QueuedSendOpts).haltsAt ?? this.haltsOf(sessionId) }
     try {
-      return await this.send(sessionId, item.text, opts)
-    } catch {
-      this.queueAdd(sessionId, item.text, { ...item, ...(steerId ? { steerId } : {}) }, true)
+      const outcome = await this.send(sessionId, item.text, opts)
+      if (command && outcome !== 'sent') this.compactions.delete(sessionId)
+      release.done(outcome)
+      return outcome
+    } catch (error) {
+      if (command) this.compactions.delete(sessionId)
+      release.back(error)
       if (steerId) this.stampSteer(sessionId, steerId, 'queued')
       return 'queued'
+    } finally {
+      release.done()
+    }
+  }
+
+  /** A release takes a queue item (drainQueue, Send now): it stays saved until the driver's last check hands it over.
+   *  That check passes only while the release still holds it and the thread is not torn down (an Archive or Delete
+   *  since); passing it is the handoff, which takes it off the saved queue. `done` lets go of it whatever the send did
+   *  (it went, went back to the queue, or became the start owed), except on a host going down, which keeps it saved. */
+  private handOff(sessionId: string, item: QueuedMessage): { opts: Pick<SendArgs, 'still' | 'handing'>; done: (outcome?: SendOutcome) => void; back: (error?: unknown) => void } {
+    // Its saved status rides the release: an item taken from a saved queue is saved again when it goes back, even as the
+    // only row under the key (a refused start after the handoff emptied it).
+    // And the row's status at the take, for an uncut pause of the release (`pauseTree`).
+    const token = { item, back: false, handed: false, missed: false, saved: !!this.store.savedQueue(sessionId) || !!this.store.owedStart(sessionId), was: this.row(sessionId)?.status ?? null }
+    const haltsAt = this.haltsOf(sessionId)
+    const pausesAt = this.pausesOf(sessionId)
+    this.handing.set(sessionId, token)
+    this.notifyQueue(sessionId)
+    const holds = (): boolean => !this.closed && this.handing.get(sessionId) === token && !this.tornDown(sessionId)
+    const done = (_outcome?: SendOutcome): void => {
+      if (this.closed || this.handing.get(sessionId) !== token) return
+      this.handing.delete(sessionId)
+      this.notifyQueue(sessionId)
+      // A settle the claim held back gives the queue another look now, from idle or watching only: a steer taken into an
+      // old turn that settled opened none, while a turn the release opened says running (the drivers say so at their
+      // dispatch, Codex's turn of its own included). A refused head went back through `back`, which never asks for a
+      // look, so it is not retried by itself.
+      if (token.missed)
+        setTimeout(() => {
+          if (!this.closed) this.drainIfSettled(sessionId, false)
+        }, 0)
+    }
+    // The one way a released item goes back into the queue, whatever sent it back (his Stop or Pause, an Archive, a
+    // harness that would not start or takes no words mid-turn, a refused start, even one the driver had taken): once,
+    // as the release's current copy (the echo once its row is written, so it is never written twice) to the front, and
+    // the reason on the row when there is one. A host going down keeps the saved copy for the boot; a deleted thread
+    // keeps nothing.
+    const back = (error?: unknown): void => {
+      if (this.closed || token.back) return
+      token.back = true
+      if (this.handing.get(sessionId) === token) this.handing.delete(sessionId)
+      if (this.store.getSession(sessionId)) {
+        this.queues.set(sessionId, [token.item, ...(this.queues.get(sessionId) ?? []).filter((m) => m.id !== token.item.id)])
+        if (error !== undefined) this.refusedOnRow(sessionId, error, 'idle')
+      }
+      this.notifyQueue(sessionId)
+      if (token.saved && this.store.getSession(sessionId)) this.store.putSavedQueue(sessionId, this.queues.get(sessionId) ?? [])
+    }
+    return {
+      opts: {
+        // Passing is the handoff. Asked again after it (Codex's turn of its own after a refused steer), it answers for
+        // the teardown alone; his Stop or Pause since the release is the halt count's, read with it (sendTurn).
+        still: () => {
+          if (token.handed) return !this.closed && !this.tornDown(sessionId)
+          const ok = holds()
+          if (ok) {
+            // The saved copy retires here; the claim stands until the result (accepted, refused or uncertain).
+            token.handed = true
+            this.notifyQueue(sessionId)
+          }
+          return ok
+        },
+        handing: {
+          holds,
+          // Its row is written: saved from now as the echo a retry sends, so a boot never writes the row again.
+          stored: (retry) => {
+            if (this.handing.get(sessionId) !== token) return
+            token.item = { ...retry, id: item.id, text: item.text, ts: item.ts }
+            this.notifyQueue(sessionId)
+          },
+          back,
+          // His Stop since the take, told from his Pauses by the two counters (`startQueued`'s `cause`).
+          stopped: () => this.haltsOf(sessionId) - haltsAt > this.pausesOf(sessionId) - pausesAt
+        }
+      },
+      done,
+      back
     }
   }
 
@@ -10959,18 +11238,15 @@ export class SessionRegistry {
     // of the queue (a Stop's late receipt, a settle).
     const row = this.row(sessionId)
     if (!row || row.archived || this.archiving.has(sessionId) || this.tornDown(sessionId)) return
-    // Nothing leaves the queue ahead of a start the scheduler owes: its owner releases what waits behind it.
-    if (this.owesStart(sessionId)) return
-    // A compaction holds the thread (Compact pressed, a /compact sent or released, booting or running): what waits is
-    // the turn after it, released when it settles or fails.
-    if (this.compactions.has(sessionId)) return
-    if (this.awaitingReceipt.has(sessionId)) return
-    if (this.isTreePaused(sessionId)) return
-    if (this.draining.has(sessionId)) return
+    // Nothing goes on its own while anything holds the queue (`queueHold`). A release's claim notes the look it held back.
+    const hold = this.queueHold(sessionId)
+    if (hold === 'release') this.handing.get(sessionId)!.missed = true
+    if (hold) return
     const q = this.queues.get(sessionId)
     if (!q?.length) return
     const item = q.shift()!
-    this.notifyQueue(sessionId)
+    // The release owns it through preparation; it leaves the saved queue only at its handoff.
+    const release = this.handOff(sessionId, item)
     this.draining.add(sessionId)
     const command = isQueuedCommand(item)
     if (command) this.compactions.add(sessionId)
@@ -10994,12 +11270,17 @@ export class SessionRegistry {
       tally.done === tally.total &&
       // A question opens no pass: it is answered, and nothing is started.
       !asksQuestion(item.text, item.ask)
-    void this.send(sessionId, item.text, { ...item, ...(newPass ? { newPass: true } : {}), released: true })
-      .catch((err: unknown) => {
+    // Every release carries his halt count to the driver's dispatch with the release's own check, as one `still`: a
+    // Stop or Pause before it, the boot's included, ends this release (sendTurn's stand-down). A retry keeps the count
+    // it was queued with.
+    const haltsAt = (item as QueuedSendOpts).haltsAt ?? this.haltsOf(sessionId)
+    void this.send(sessionId, item.text, { ...item, ...(newPass ? { newPass: true } : {}), released: true, ...release.opts, haltsAt })
+      .then(release.done, (err: unknown) => {
         if (this.closed) return
         this.parkReports(sessionId, reports.items)
         // A compaction the harness refused is said, never retried: the message behind it goes next.
         if (command) {
+          release.done()
           this.compactions.delete(sessionId)
           this.append(sessionId, { type: 'error', message: `compaction did not start: ${err instanceof Error ? err.message : String(err)}` })
           // The row is settled, so the message behind it, queued now or later, goes.
@@ -11007,8 +11288,8 @@ export class SessionRegistry {
           setTimeout(() => this.drainQueue(sessionId), 0)
           return
         }
-        q.unshift(item)
-        this.notifyQueue(sessionId)
+        // Anything else goes back as the release's one copy, the reason on the row (a refused start, a refused setup).
+        release.back(err)
       })
       .finally(() => this.draining.delete(sessionId))
   }

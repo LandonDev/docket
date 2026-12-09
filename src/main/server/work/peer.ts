@@ -12,6 +12,8 @@ import type { CtxPart } from './ctx'
 import { WORK_MODULES, type Caller, type WorkCtx, type WorkModule } from './modules'
 import { scopeFactsOf, WORK_OFF, workHomeOf, workHomeOfSession } from './scope'
 import { withRequestMemo } from '../requestMemo'
+import { OpLost } from './files/write'
+import { VmUnreachable } from './office/vm/link'
 
 /**
  * `ctx.peer(host)`: a Work tool's route to the same module on another host
@@ -83,7 +85,15 @@ export async function servePeerWork(deps: ServePeerDeps, from: string, call: Ext
   if (typeof req === 'string') throw new Error(req)
   const by: Caller = { kind: 'remote', caps, peer: from }
   // Another host's call is one request here too: a path its checks resolve is resolved once for it.
-  const answer = module?.handle ? await withRequestMemo(() => module.handle!(req, deps.ctx, by)) : { handled: false as const }
+  let answer: { handled: boolean; result?: unknown }
+  try {
+    answer = module?.handle ? await withRequestMemo(() => module.handle!(req, deps.ctx, by)) : { handled: false as const }
+  } catch (err) {
+    // A writer's unknown outcome keeps its kind across the Work reply (Sol R14-S1): marked here, carried by the
+    // call reply as `lost`, so the caller keeps its forward record under the op id it sent — never a sentence match.
+    if (err instanceof OpLost || err instanceof VmUnreachable) throw Object.assign(err, { unknownOutcome: true })
+    throw err
+  }
   if (!answer.handled) throw new NotBuilt(method, PILLAR_MILESTONE[call.module as PillarId])
   return answer.result
 }
@@ -165,6 +175,7 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
     async read<T>(host: string, module: PillarId, verb: string, args: unknown): Promise<T> {
       const answer = await ask<WorkCallResult>(host, { environmentId: deps.environmentId, sessionId: 'work', title: 'Work', permission: 'safe' }, { kind: 'call', module, verb, args })
       if (!answer || typeof answer !== 'object' || !('work' in answer)) throw new Error('that host runs a build from before Work')
+      if (answer.work.lost !== undefined) throw new OpLost(answer.work.lost)
       return answer.work.result as T
     }
   })
@@ -211,6 +222,8 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
           const caller: CrossHostCaller = session ? callerOf(session) : { environmentId: deps.environmentId, sessionId: scope.sessionId, title: 'Files', permission: 'safe' }
           const answer = await Promise.race([ask<WorkCallResult>(host, caller, { kind: 'call', module, verb, args }), cancelled])
           if (!answer || typeof answer !== 'object' || !('work' in answer)) throw new Error('that host runs a build from before Work')
+          // The far writer's unknown outcome arrives as its own kind (Sol R14-S1): the caller's catch keeps the record.
+          if (answer.work.lost !== undefined) throw new OpLost(answer.work.lost)
           return answer.work.result
         }
       }

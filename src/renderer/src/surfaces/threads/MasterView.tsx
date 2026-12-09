@@ -18,7 +18,7 @@ import { boardPaintLine } from "../../lib/firstPaint";
 import { useEnvironments, useEnvironmentStatuses } from "../../lib/connection/status";
 import * as commands from "../../lib/tcserver/commands";
 import type { SessionMeta } from "../../lib/tcserver/types";
-import { PAUSE_ALL_BODY, requestThreadBatch, resourcesHeldBy, type BatchAction } from "../../lib/threadBatch";
+import { PAUSE_ALL_BODY, requestThreadBatch, type BatchAction } from "../../lib/threadBatch";
 import { selectionFor } from "../../lib/threadBatchSelection";
 import { modKey } from "../../lib/keys";
 import { cn } from "../../lib/cn";
@@ -56,7 +56,7 @@ import { taskFoldKey, taskFoldOpen } from "./master/taskFold";
 import { reaches } from "./master/timelineModel";
 import { useTimeline } from "./master/useTimeline";
 import { modelMarkName, modelMarkTip } from "./ModelMark";
-import { addMenuItems, adoptCandidates, batchThreadId, boardMenuItems, doneRows, names, openableIds, pairedProjectIds, pausableRows, pausedRows, selectionMenuItems, selectionPick, type ArchiveWhich } from "./master/boardActions";
+import { addMenuItems, adoptCandidates, batchThreadId, boardMenuItems, doneRows, mergeDone, names, openableIds, pairedProjectIds, pausableRows, pausedRows, selectionMenuItems, selectionPick, type ArchiveWhich } from "./master/boardActions";
 import { ChildPane } from "./master/ChildPane";
 import { MasterRow, type RowMenu, type SelectedAs } from "./master/MasterRow";
 import { pastMenuRows } from "./master/pastTimes";
@@ -76,6 +76,7 @@ import {
   setBatchRules,
   stopBatchStep,
   useBatchStep,
+  useFreshDone,
   useMasterModel,
   hasPlanned,
   useBatchEta,
@@ -906,8 +907,13 @@ function MasterBoardView(props: ThreadViewProps) {
   const rows = useMemo(() => (reading ? rowModels(layout) : []), [reading, layout, metas]);
   const toPause = pausableRows(rows);
   const paused = pausedRows(rows);
-  // The host's own rule, so the count and what leaves agree.
-  const done = doneRows(rows, view, hostId);
+  // The host's own rule, so the count and what leaves agree; the open menu asks the host anew (`batch.done`): a row
+  // he archived by hand is read at the press, never trusted from the cache (docs/agents/prototype-threads.md "In a
+  // batch"). The count he sees is the live pushed list MERGED with that answer — never a frozen one that would hide
+  // a child finishing while the menu is open (I R12-S1).
+  const freshDone = useFreshDone(meta, reading, view.done);
+  const doneView = mergeDone(view, freshDone);
+  const done = doneRows(rows, doneView, hostId);
   const workspaces = useWorkspaces();
   const projects = useProjects();
   const paired = useMemo(() => (meta ? pairedProjectIds(meta, workspaces, projects) : new Set<string>()), [meta, workspaces, projects]);
@@ -1404,8 +1410,10 @@ function MasterBoardView(props: ThreadViewProps) {
   const chosenRows = () => (kept.keys.size ? rowModels(layout).filter((r) => kept.keys.has(r.meta.id) && linkMay(slotOf(r.meta.environmentId), "session.batch")) : []);
   const heldFor = (chosen: readonly { meta: SessionMeta }[]) => hostsHeld([...new Set(chosen.map((r) => slotOf(r.meta.environmentId)))]);
   const runSelection = (action: BatchAction) => {
-    // The threads are fixed at his press; what the batch counts done is read again when the confirm is pressed.
-    const scope = selectionScope(chosenRows(), () => batch.get(), hostId);
+    // Archive done is not a selection switch (I R14-S1): the batch archive takes the host's whole eligibility
+    // list, wider than any selection, so it lives in Batch actions alone. The selection's switches keep their
+    // selected targets.
+    const scope = selectionScope(chosenRows(), () => mergeDone(batch.get(), freshDone), hostId);
     void requestThreadBatch(action, scope, () => selectionFor(scope));
   };
   // Clear, from the bar or by Escape. The bar leaves with the selection, so a focus inside it goes back to the list: to
@@ -1441,7 +1449,7 @@ function MasterBoardView(props: ThreadViewProps) {
       if (!ref) return null;
       if (kept.keys.size > 1 && kept.keys.has(ref.id)) {
         const chosen = chosenRows();
-        return selectionMenuItems(selectionCounts(chosen, view, hostId), heldFor(chosen));
+        return selectionMenuItems(selectionCounts(chosen, doneView, hostId), heldFor(chosen));
       }
       const threadRows = menuApi.current.rowsFor(id, { open: true, newPass: true });
       const held = sessionStore.metaOf(id) ?? ref.fallback;
@@ -1659,7 +1667,7 @@ function MasterBoardView(props: ThreadViewProps) {
         <span className="sr-only" aria-live="polite" data-selection-said>
           {kept.keys.size > 0 ? selectedWords(kept.keys.size) : ""}
         </span>
-        {kept.keys.size > 0 ? <LiveSelectionBar count={kept.keys.size} chosen={chosenRows()} view={view} onAction={runSelection} onClear={clearSelection} /> : null}
+        {kept.keys.size > 0 ? <LiveSelectionBar count={kept.keys.size} chosen={chosenRows()} view={doneView ?? view} onAction={runSelection} onClear={clearSelection} /> : null}
       </div>
     </div>
   );
@@ -1683,9 +1691,8 @@ function MasterBoardView(props: ThreadViewProps) {
         <ArchiveBatchDialog
           which={archiving}
           count={archiving === "done" ? done.length : layout.rows.length}
-          resources={resourcesHeldBy((archiving === "done" ? done : rows).map((r) => r.meta.id))}
           onCancel={() => setArchiving(null)}
-          onConfirm={(removeResources) => archiveBatch(session, rows, archiving, removeResources, hostId)}
+          onConfirm={() => archiveBatch(session, rows, archiving, hostId)}
         />
       ) : null}
       {/* The batch's steps: the board shows one only while it runs or once it failed, so the list is edited here. */}

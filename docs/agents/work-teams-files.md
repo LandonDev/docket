@@ -343,9 +343,20 @@ none.
   its words, after it. The same id with the same change answers what was
   kept and does nothing; with another change it is refused ("That operation
   id was used for another change."); a `running` one a stopped helper left is
-  said so, never run again blind. `files.outcome {op}` reads it without doing
-  anything (`done` with the answer, `failed`, `running` or `unknown`).
-  Files go after a week.
+  refused with the journal's own `unresolved` code, never run again blind,
+  and a record that cannot be read refuses the same way, never written over
+  (Sol R8-S5). The host carries an `unresolved` replay (and an older
+  helper's `failed` with the same sentences) as an unknown outcome
+  (vmVerbs.ts `unresolvedReplay` → `OpLost`): the op id, a pending row and
+  the Undo stay, never an ordinary refusal (Sol R9-S2). `files.outcome {op}` reads it
+  without doing anything: `done` with the answer, `failed`, `stopped` (a
+  running record: every change runs and ends under the journal's one lock,
+  so a record still marked running was left by a helper that stopped
+  mid-change — `running` is never answered from disk), `unreadable`, or
+  `unknown` (no record). The host reads `stopped` and `unreadable` as
+  unresolved (vmVerbs.ts `guestOutcomes` `unread`, `recycleOutcome`): the
+  operation id, the pending row and the Undo stay, and nothing is run again
+  blind. Files go after a week.
 
 Proven in the rig on a dummy mount, 2026-11-23 (`bun scripts/proof-files-vm.ts`
 after `native/tc-office-win/build-in-rig.sh f8`, the helper spoken to as tcuser

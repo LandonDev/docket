@@ -11,9 +11,10 @@ import { SELECTION_ACTIONS, selectedWords } from "./boardSelection";
  * "Selection"): the Files place's bar (work/files/Page.tsx `BulkBar`,
  * DESIGN.md), floating 12px over the list's foot, 40px, radius 12, the
  * popover's depth. How many are selected, the fleet switches over them
- * (Pause, Resume, Stop, Archive done; lib/threadBatch.ts with the `threads`
- * scope: the same confirm and the same toast as on a project or a host),
- * and Clear. A switch with nothing to act on rests. Under 30rem of list the
+ * (Pause, Resume, Stop; lib/threadBatch.ts with the `threads` scope: the
+ * same confirm and the same toast as on a project or a host), and Clear.
+ * Archive done is not here (I R14-S1): it is the batch's whole-list act,
+ * in Batch actions alone. A switch with nothing to act on rests. Under 30rem of list the
  * switches are one Actions menu between the count and Clear, so none is cut
  * off the bar's end. It arrives at once, as the Files bar does: a selection
  * made from the keyboard starts no motion. Nothing is drawn while nothing

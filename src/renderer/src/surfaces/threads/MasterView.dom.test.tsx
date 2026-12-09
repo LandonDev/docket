@@ -1545,7 +1545,7 @@ describe("the master view", () => {
     expect(within(dialog).queryByRole("checkbox")).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Archive 2" }));
     await flush();
-    expect(link.calls.find((c) => c.method === "batch.archive")?.params).toEqual({ masterId: "m", which: "done", removeResources: false });
+    expect(link.calls.find((c) => c.method === "batch.archive")?.params).toEqual({ masterId: "m", which: "done" });
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Batch actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Archive all…" }));
@@ -1553,7 +1553,37 @@ describe("the master view", () => {
     expect(within(dialog).getByText("Archive all 4 threads?")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Archive 4" }));
     await flush();
-    expect(link.calls.filter((c) => c.method === "batch.archive").at(-1)?.params).toEqual({ masterId: "m", which: "all", removeResources: false });
+    expect(link.calls.filter((c) => c.method === "batch.archive").at(-1)?.params).toEqual({ masterId: "m", which: "all" });
+  });
+
+  it("Archive done's count is the live list plus the host's shelf extras: a push while the dialog is open adds, a removal leaves, and nothing stale comes back (I R12-S1, R13-S4, R11-O5)", async () => {
+    seed([
+      meta({ id: "c-run", title: "Working", status: "running" }),
+      meta({ id: "c-done", title: "Done one", status: "idle" }),
+    ]);
+    // The cached state says nothing is eligible; the menu's own ask answers with a shelved extra the board has not
+    // caught up with (R11-O5). An old-style answer naming a live id must never re-add one the live list drops.
+    (batch as { done?: string[] }).done = ["c-run"];
+    onTestFinished(() => {
+      delete (batch as { done?: string[] }).done;
+    });
+    link.answers.set("batch.done", { done: ["c-done", "c-run"] });
+    renderView();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Batch actions" }));
+    await flush();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive done…" }));
+    const dialog = screen.getByRole("dialog");
+    // The live id rode the live list; the fresh answer added only the extra the live list lacked.
+    expect(within(dialog).getByText("Archive 2 done threads?")).toBeTruthy();
+    // The live list drops the ordinary row while the dialog is open (a follow-up took it): the count follows — the
+    // press-time answer never puts it back (I R13-S4).
+    act(() => link.push({ push: "batch", state: { ...batch, done: [] } } as unknown as ServerPush));
+    await flush();
+    expect(within(dialog).getByText("Archive 1 done thread?")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Archive 1" }));
+    await flush();
+    expect(link.calls.find((c) => c.method === "batch.archive")?.params).toEqual({ masterId: "m", which: "done" });
   });
 
   it("draws no Batch actions and no Add thread for a key that may only read", async () => {
@@ -2960,7 +2990,7 @@ describe("the batch across hosts", () => {
     expect(within(dialog).getByText("Archive 2 done threads?")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Archive 2" }));
     await flush();
-    expect(link.calls.find((c) => c.method === "batch.archive")?.params).toEqual({ masterId: "m", which: "done", removeResources: false });
+    expect(link.calls.find((c) => c.method === "batch.archive")?.params).toEqual({ masterId: "m", which: "done" });
     // No second archive from this window: the box's thread is the master's host's to archive, only while at rest.
     expect(boxLink.calls.filter((c) => c.method === "session.batch").map((c) => (c.params as { action: string }).action)).toEqual(["pause"]);
     expect(boxLink.calls.some((c) => c.method === "batch.archive")).toBe(false);
@@ -2971,7 +3001,7 @@ describe("the batch across hosts", () => {
     expect(within(dialog).getByText("Archive all 4 threads?")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Archive 4" }));
     await flush();
-    expect(link.calls.filter((c) => c.method === "batch.archive").at(-1)?.params).toEqual({ masterId: "m", which: "all", removeResources: false });
+    expect(link.calls.filter((c) => c.method === "batch.archive").at(-1)?.params).toEqual({ masterId: "m", which: "all" });
     expect(boxLink.calls.filter((c) => c.method === "session.batch").map((c) => (c.params as { action: string }).action)).toEqual(["pause"]);
   });
 });
@@ -5094,8 +5124,8 @@ describe("the orders and the selection (lane E3)", () => {
     await flush();
     for (const name of [/Alpha/, /Bravo/, /Box tabs/]) fireEvent.click(rowOf(name), { metaKey: true });
     const switches = () => Object.fromEntries([...bar()!.querySelectorAll<HTMLButtonElement>("[data-switch]")].map((b) => [b.getAttribute("data-switch"), b.disabled]));
-    // One runs, two are paused, none is done.
-    expect(switches()).toEqual({ pause: false, resume: false, stop: false, archiveDone: true });
+    // One runs, two are paused. Archive done is no selection switch (I R14-S1).
+    expect(switches()).toEqual({ pause: false, resume: false, stop: false });
     fireEvent.click(within(bar()!).getByRole("button", { name: "Resume" }));
     await flush();
     const batches = (l: typeof link) => l.calls.filter((c) => c.method === "session.batch").map((c) => c.params);
@@ -5113,50 +5143,56 @@ describe("the orders and the selection (lane E3)", () => {
     await waitFor(() => expect(batches(link)).toEqual([{ action: "pause", ids: ["c-run"] }]));
   });
 
-  it("Archive done over a selection takes the threads the host counts done, and a right-click on a selected row is the selection's menu", async () => {
-    const { ThreadBatchDialog } = await import("../../chrome/ThreadBatchDialog");
+  it("Archive done is no selection switch: two selected and a third eligible row offer none anywhere, and Batch actions keeps it (I R14-S1)", async () => {
     const { resetThreadBatchForTests } = await import("../../lib/threadBatch");
     resetThreadBatchForTests();
     onTestFinished(() => {
       resetThreadBatchForTests();
       delete (batch as { done?: unknown }).done;
     });
-    // Landed this second: the rail's read-and-idle rule would leave it; the host says it is done.
-    seed([meta({ id: "c-done", title: "Alpha", status: "idle", updatedAt: Date.now(), createdAt: 1 }), meta({ id: "c-idle", title: "Bravo", status: "idle", updatedAt: Date.now(), createdAt: 2 }), meta({ id: "c-run", title: "Charlie", status: "running", createdAt: 3 })]);
-    (batch as { done?: string[] }).done = ["c-done"];
-    link.answers.set("session.batch", { attempted: ["c-done"], succeeded: ["c-done"], failed: [] });
-    render(
-      <SessionActionsContext.Provider value={actions}>
-        <MasterView {...props} />
-        <ThreadBatchDialog />
-      </SessionActionsContext.Provider>,
-    );
+    // Three finished rows; he selects two and leaves Charlie on the board to revisit its live look. An Archive done
+    // here would reach Charlie too (the batch archive takes the host's whole list), so the selection never offers it.
+    seed([meta({ id: "c-a", title: "Alpha", status: "idle", updatedAt: Date.now(), createdAt: 1 }), meta({ id: "c-b", title: "Bravo", status: "idle", updatedAt: Date.now(), createdAt: 2 }), meta({ id: "c-c", title: "Charlie", status: "idle", updatedAt: Date.now(), createdAt: 3 })]);
+    (batch as { done?: string[] }).done = ["c-a", "c-b", "c-c"];
+    renderView();
     await flush();
     await flush();
     for (const name of [/Alpha/, /Bravo/]) fireEvent.click(rowOf(name), { metaKey: true });
-    // A right-click on one of the selected rows: the switches over both, not that thread's own menu.
+    // The bar: Pause, Resume, Stop alone.
+    expect([...bar()!.querySelectorAll("[data-switch]")].map((b) => b.getAttribute("data-switch"))).toEqual(["pause", "resume", "stop"]);
+    // The right-click menu on a selected row the same.
     fireEvent.contextMenu(rowOf(/Bravo/));
     const menu = await screen.findByRole("menu", { name: "Thread actions" });
-    expect(within(menu).getAllByRole("menuitem").map((item) => [item.textContent, item.getAttribute("aria-disabled") === "true" || item.hasAttribute("data-disabled")])).toEqual([
-      ["Pause…", true],
-      ["Resume", true],
-      ["Stop…", true],
-      ["Archive done…", false],
-    ]);
-    fireEvent.click(within(menu).getByText("Archive done…"));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Archive 1 done thread?")).toBeTruthy();
-    // While the confirm stands the host comes to count the other selected thread done too. He read "Archive 1": the
-    // press archives that one, whatever the dialog has drawn since.
-    await act(async () => {
-      link.push({ push: "batch", state: { ...batch, done: ["c-done", "c-idle"] } } as unknown as ServerPush);
-    });
-    fireEvent.click(within(dialog).getByRole("button", { name: /^Archive [12]$/ }));
-    await waitFor(() => expect(link.calls.filter((c) => c.method === "session.batch").map((c) => c.params)).toEqual([{ action: "archive", ids: ["c-done"] }]));
-    // A row that is not selected keeps its own menu.
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Pause…", "Resume", "Stop…"]);
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     await flush();
-    expect(within(await menuOf(/Charlie/)).getByText("New pass…")).toBeTruthy();
+    // The whole-batch act keeps its one home: Batch actions, whose count is the host's list, Charlie included.
+    fireEvent.click(screen.getByRole("button", { name: "Batch actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive done…" }));
+    expect(within(screen.getByRole("dialog")).getByText("Archive 3 done threads?")).toBeTruthy();
+  });
+
+  it("a batch archive never deletes anything: no cleanup checkbox and no cleanup on the wire, whatever the threads hold (I R15-S2)", async () => {
+    const { resetThreadBatchForTests } = await import("../../lib/threadBatch");
+    resetThreadBatchForTests();
+    onTestFinished(() => {
+      resetThreadBatchForTests();
+      delete (batch as { done?: unknown }).done;
+    });
+    // The threads hold worktrees and a simulator with hand-seeded data. A second thread can settle between the
+    // count he read and the host's handling, so no batch confirm may promise a removal: resources leave only from
+    // a thread's Resources, by name.
+    seed([meta({ id: "c-a", title: "Alpha", status: "idle", updatedAt: Date.now(), createdAt: 1 }), meta({ id: "c-b", title: "Bravo", status: "idle", updatedAt: Date.now(), createdAt: 2 })]);
+    (batch as { done?: string[] }).done = ["c-a", "c-b"];
+    renderView();
+    await flush();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Batch actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive done…" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Archive 2" }));
+    await waitFor(() => expect(link.calls.filter((c) => c.method === "batch.archive").map((c) => c.params)).toEqual([{ masterId: "m", which: "done" }]));
   });
 
   it("a selection holds threads, not rows: a plan's row taken over by its build is no longer selected", async () => {

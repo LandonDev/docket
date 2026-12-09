@@ -1,6 +1,7 @@
 // Send to thread… and Report to Docket: who a message may go to, the send, and the master that takes reports (rides talkChunk).
 import type { ForwardResult } from "@shared/contract";
 import { registry } from "./connection";
+import { ConnectionLostError, TimeoutError } from "./connection/transport";
 import { openSendToThread, type ForwardSource } from "./sendToThreadPort";
 import { nameInLine } from "./hostWords";
 import { queuedWords, steerFailureWords } from "./steerWords";
@@ -87,7 +88,9 @@ export async function filesLeftFor(source: ForwardSource, target: SessionMeta): 
 /** Why a message did not go to a thread whose computer does not yet take one. */
 export const FORWARD_NEEDS_UPDATE = "Couldn't send. Its computer needs an update first.";
 
-export type Forwarded = { ok: true; target: SessionMeta; kind: ForwardResult["kind"] } | { ok: false; words: string };
+/** `unconfirmed`: the request went out and no answer came (a lost link, the deadline); the host may have it, and its
+ *  send takes no key that makes a repeat safe, so the press stays spent (the phone's `Unconfirmed`). */
+export type Forwarded = { ok: true; target: SessionMeta; kind: ForwardResult["kind"] } | { ok: false; words: string; unconfirmed?: true };
 
 /**
  * One message into `targetId` as his own, asked of that thread's computer
@@ -116,9 +119,15 @@ export async function forwardMessage(targetId: string, source: ForwardSource, wo
     });
     return { ok: true, target, kind: answer.kind };
   } catch (error) {
+    if (mayHaveReached(error)) return { ok: false, unconfirmed: true, words: `${target.title} may have it: its computer stopped answering. Look there before you send it again.` };
     return { ok: false, words: steerFailureWords(error, false) };
   }
 }
+
+/** The request left this window and its answer never came: a closed socket after the send, or the deadline. A socket
+ *  that was down before the send ("not connected") sent nothing. */
+const mayHaveReached = (error: unknown): boolean =>
+  error instanceof TimeoutError || (error instanceof ConnectionLostError && error.message === "connection closed");
 
 /** "Sent to TempCode Core", "Reported to TempCode Core"; where the host queued it (a paused thread, a compaction
  *  ahead of it), where it waits. */
@@ -128,12 +137,14 @@ export function forwardedWords(sent: Extract<Forwarded, { ok: true }>, report: b
 }
 
 /** `forwardMessage`, then one toast that says where it went or why it did not; a send that did not go opens the
- *  picker again on the same thread with his line, so nothing he wrote is lost. */
+ *  picker again on the same thread with his line, so nothing he wrote is lost; one that may have reached the host
+ *  says so and opens nothing, so a second press cannot put it in twice. */
 export async function forwardTold(targetId: string, source: ForwardSource, words: string, report = false): Promise<Forwarded> {
   const result = await forwardMessage(targetId, source, words, report);
   const { loadToast } = await import("../components/ui/toaster");
   const toast = await loadToast();
   if (result.ok) toast(forwardedWords(result, report));
+  else if (result.unconfirmed) toast(result.words);
   else {
     toast.error(result.words);
     if (sessionStore.metaOf(targetId)) openSendToThread({ kind: report ? "report" : "send", source, again: { targetId, words } });

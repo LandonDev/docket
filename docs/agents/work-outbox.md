@@ -1390,7 +1390,13 @@ the mark waits as ever, and a way back that no longer stays (who can open
 the place changed since) is held for his press and said. A thing that
 changed since is left as it is. What was left ends the row's summary
 ("Not undone: …", `NOT_UNDONE`), and the row marks it as data
-(`ref.notUndone`), which the window reads first to say "Partly undone"; the
+(`ref.notUndone`), which the window reads first to say "Partly undone", or
+"Not undone" when its writers confirmed nothing went back (`ref.went`: the
+tool's `went`, and `undoProgress`'s as each part ends, kept on the row from
+the first part that put something back, so a restart's row says it too; a
+row an older build left partly undone, with no `went`, reads its saved way
+back's `back` as something gone, and with nothing to tell by keeps the word
+it had: `wentOf`, Sol R7-S7); the
 row's own words are cut to leave the Undo's their room (`fitSaid`, 2,000
 characters in all), so an older reader of the words still sees them. A way back the disk refused for now (a co-author took the old name
 between the Undo's checks and its rename) comes back as data (the act's
@@ -1402,26 +1408,94 @@ joins the batch). The tool names the acts still to go back (`rest`), and the
 row's way back becomes those alone: pressed again, it runs only them, so a
 folder renamed twice in the batch, back at its first name, is not looked for
 again at its second. Within an act, a thing an earlier press put back is
-skipped only because that press recorded it (`rest.back`, by act and key);
-nothing is taken as back from what lies at a path. An Undo under way is
+skipped only because that press recorded it (`rest.back`, by act and the
+file's index in its `things`); nothing is taken as back from what lies at a
+path. ONE NAME PER FILE (Opus R11-S1): every per-file record of an act —
+`left`, `ref.open`, `rest.back`, `rest.ops` — is keyed by the file's index,
+the one name that holds from the hold through every press; a key never
+changes mid-press, and a file recovered from its writer's journal carries
+no listed key at all (its identity and version bind the checked writer).
+THE INDEX COMES FROM THE WRITER'S ORDERED CALL, NEVER FROM A NAME (Sol
+R12-S2): each writer answers every success (`FileDone.order`), refusal and
+missing answer (`refused[].i`) with its index in the ordered call, and
+names are display alone — a request's spelling that differs from the disk's
+can never drop or collide a record. The batch's words follow the same rule
+(Sol R14-S3): what landed or stays open is told by the records' indexes, so
+one file is never said twice under two spellings; names stand in only for
+rows an older build left without indexes. A row an older build stored keyed these
+by listed key or `open:<name>`, or left no index on `left`; it is read into
+the index at the act, where its records resolve it (the old-row reader: a
+move keeps names, a rename is one thing; one the name cannot place takes a
+key no record matches, never another file's index). An Undo under way is
 its own mark (`undoing_at`), apart from one finished (`undone_at`, set only
 when the way back has ended): a second press finds it under way, a batch
 does not grow onto it, and the row is told what is still to go as each act
-ends (`ToolCtx.undoProgress`). Each act's way back has one operation id
-(`undo:<uuid>`, the inverse's own op and its writer's journal id), written to
-the row with the keys it covers before the writer is called (`rest.ops`) and
-cleared once the writer answers; a press after a stop reads that journal
-(`work_files_ops`) first, so a way back that went is recorded and never asked
-again, and one whose writer has no answer is found by identity. After the
+ends (`ToolCtx.undoProgress`). THE PER-FILE RECORD COVERS THE FORWARD ACT TOO
+(Sol R10-S1): a forward move's or rename's file whose answer was lost keeps
+its operation id, place and writer on the act's result (`ref.open`), and the
+row says it "may or may not have moved", never "not done". His Undo settles
+it by that writer's journal before the way back is built: written there, its
+receipt comes from the journal's kept answer — the guest's per-file value
+(`WriterOutcome.guestValues`), or a host disk's and a paired desktop's own
+`FileDone` in its journal row (`told.result`, the entry at the record's
+index: Opus R13-O1) — and it goes back through the same checked inverse as
+a confirmed file; a confirmed refusal, or no record while the journal still
+keeps rows, means the file never left and needs no inverse — an act whose
+every record settles so completes its row in plain words ("Nothing had
+moved, so nothing needed undoing", Opus R13-S1); one no writer can answer
+for keeps its record and the Undo, said so. Each file keeps its own record of its way back
+(`rest.ops`, by act and file, Sol R7-S3; a row an older build stored one slot
+per act — `{op, keys, host?, open?}` — is read too, expanded per file on the
+press with the Result's host standing in, and with no start time a journal
+that holds no row for it stays unknown rather than "never began": Sol R8-S3,
+tools.ts `perFile`): the operation id of the inverse
+that carries it (`undo:<uuid>`, its writer's journal id), its place in that
+call, the writer's host and when it began, written to the row before the
+writer is called and cleared for that file once the writer answers for it.
+A journal is asked only of the writer that took the op (Sol R9-S3, R10-S3):
+each op records its writer as it starts (`work_files_ops.writer`), and the
+tag survives a lost answer (the row stays as `lost`, reclaimed by the same
+id), so a stopped host-disk write is never settled by the guest's empty
+journal, and an op with no row here (a dispatch that never began) or an
+unknown writer never asks an unrelated VM — the first may go now, the second
+stays unknown;
+an answer that was lost, for the whole call or one file of it, keeps that
+file's record, whatever later presses do with the act's other files. A move
+whose files left two folders goes back as one inverse per folder, each with
+its own folder's identity (Sol R7-S5). A later press asks the writer's own
+host first (`writerOutcome`, `work.files.outcome` on another host): its
+journal (`running` while it is still under way there), and where that says
+nothing or names a file unknown, the guest's journal per file
+(`files.outcome`). A file is then written (recorded back, never asked
+again), not written (its writer refused or failed it, or holds no row for it
+while its journal still keeps a week of rows, since both write theirs before
+they write anything: it goes now), still running ("A2.txt is still going
+back, so nothing more was done to it for now."), or unknown (no row past
+that week, a stop mid-write — the guest's own `stopped`, a record it cannot
+read (`unreadable`), a writer that cannot be asked: "It is not known
+whether A2.txt went back, so nothing more was done to it."; Sol R8-S5). Only a file not
+written goes again; the others are never tried blind, and the Undo stays to
+ask again. After the
 last act the row's completion is the one statement. A stop in the middle is put right at the next
 start (`Results.recover`): what went back stays back, the row says "A
 restart cut this Undo short. Press Undo for the rest." (`UNDO_CUT`) and keeps
 its Undo, which runs again nothing that ended. The return from Away shows the
 Result the host answers for its Undo, by the same rule as a thread's Results
-(`partlyUndone`), its Undo kept while the host keeps it: the title is the
-Result's own words, the row's line says "Partly undone: <reason>" whole on
-hover, and the row follows the live Result (`useLiveResult`), read again from
-the host when a press is refused for a count that grew (`refreshResult`). `work.outbox.undo` takes `shown`, how many acts the batch held as
+(`undoneWord`), its Undo kept while the host keeps it: the title is the
+Result's own words, the row's line says "Partly undone: <reason>" (or "Not
+undone: <reason>"; "Undo unconfirmed: <reason>" while no writer has confirmed
+anything and the outcome is unknown — `ref.unresolved`, set while files'
+records stay open, derived again by boot recovery from the saved records, and
+cleared once a writer answers: Sol R9-S5, R10-S2) whole on
+hover; the thread panel's row and its toast (renderer results.ts
+`resultLines`, `undoToastWords`) and the phone's Results and Away
+(ResultRules.swift `word`, `lines`, `rowWords`) read the same mark, the Undo
+kept; and the row follows the live Result (`useLiveResult`), read again from
+the host as Review opens, when the host's link comes back, and when a press is
+refused for a count that grew (`rereadResults`, by id with
+`work.outbox.results {ids}` however many newer Results the host holds, into
+the cache pushes write; an answer is dropped for a row a push told of while it
+was asked, or one a later-begun read has told already: Sol R7-S6). `work.outbox.undo` takes `shown`, how many acts the batch held as
 his window drew it: a batch is undone only as it was seen, so one that grew
 since is refused (`BATCH_GREW`), and so is a press that names no count
 (`BATCH_UNSEEN`; the phone sends its count too, `WorkHost.undo`). The batch's words count
@@ -1432,7 +1506,7 @@ answer for a change with no card names no Undo of the thread's own.
 
 | Method | Needs | |
 |---|---|---|
-| `work.outbox.results({sessionId?, since?, limit?})` | read | a thread's, or every one since a time (the return from Away), newest first |
+| `work.outbox.results({sessionId?, since?, limit?, ids?})` | read | a thread's, or every one since a time (the return from Away), newest first; `ids` reads the named rows alone, so a listed row refreshes however many newer ones the host holds |
 | `work.outbox.undo({id})` | approve | runs the way back once: claimed by one `UPDATE` before the call; a call that fails gives the claim back; a thread is refused |
 
 Both push `work.outbox.result` (to keys with read) when a row is made or

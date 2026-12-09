@@ -14,6 +14,7 @@ export const ORDER_WAITS_ON_QUESTION = 'The master is waiting on a question. Ans
  *  press reads Sent while nothing will run it (sessions.ts `queueAdd`'s `orderHold`). */
 export const ORDER_HELD_PAUSED = 'The master is paused. Resume it, then press again.'
 export const ORDER_HELD_UNSTARTED = 'The master has not started yet. Press again once it is running.'
+export const ORDER_HELD_RECOVERY = 'The master will try to resume on its own. Try again after it resumes.'
 
 /** Why a board order (Run again, End review and land, Ask for a status) went nowhere: the master's host does not name
  *  `queue.order` in its hello (capabilities.ts), so it would drop the `order` mark and could take the words as a card's

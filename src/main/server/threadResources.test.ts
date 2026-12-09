@@ -198,6 +198,23 @@ describe('ThreadResources ledger', () => {
       const [row] = ledger.list('root', true).filter((r) => r.note === 'closed after 10 idle minutes')
       expect(row).toMatchObject({ kind: 'computer', removedAt: expect.any(Number) })
     })
+    it('a kept worktree is a refusal with its note: the row stays live, its pending request clears, and a retry removes it once saved (I R14-S3)', async () => {
+      ledger.record('root', ME, { created: [{ kind: 'worktree', identifier: '/repo/.claude/worktrees/feat', label: 'feat', branch: null }], removed: [] })
+      runOn.mockImplementation(async (_e, _t, argv) =>
+        argv.includes('--git-common-dir') ? ok('/repo/.git\n') : argv.includes('--porcelain') ? ok(' M src/app.ts\n') : ok()
+      )
+      const [row] = ledger.list('root')
+      const [result] = await ledger.remove('root')
+      expect(result).toEqual({ id: row.id, outcome: 'failed', note: 'kept: it has changes' })
+      // Live, with the why, and nothing pending: Resources shows the note and offers the retry.
+      expect(ledger.list('root')[0]).toMatchObject({ id: row.id, removedAt: null, removeRequestedAt: null, note: 'kept: it has changes' })
+      expect(ledger.waitingOn(ME)).toEqual([])
+      expect(runOn.mock.calls.map((c) => c[2].join(' ')).some((l) => l.includes('worktree remove'))).toBe(false)
+      // He commits the work and retries: the clean worktree goes.
+      runOn.mockImplementation(async (_e, _t, argv) => (argv.includes('--git-common-dir') ? ok('/repo/.git\n') : ok()))
+      expect((await ledger.remove('root', [row.id]))[0]).toEqual({ id: row.id, outcome: 'removed', note: null })
+      expect(ledger.list('root')).toEqual([])
+    })
     it('a row whose thread is gone cannot run as it', async () => {
       ledger.record('root', ME, { created: [{ kind: 'worktree', identifier: '/a', label: 'a', branch: null }], removed: [] })
       sessions.delete('root')
@@ -212,18 +229,54 @@ describe('removeResource rules', () => {
   const wt = (branch: string | null): ThreadResource => ({ id: 'r', sessionId: 's', environmentId: ME, kind: 'worktree', identifier: '/repo/.claude/worktrees/feat', label: 'feat', branch, createdAt: 1, removeRequestedAt: null, removedAt: null, note: null })
   const COMMON: [RegExp, RunResult] = [/--git-common-dir/, ok('/repo/.git\n')]
 
-  it('removes the worktree from the main tree and deletes a branch with nothing ahead of its upstream', async () => {
+  it('removes the worktree from the main tree, by ordinary removal, and deletes a branch with nothing ahead of its upstream', async () => {
     const h = host([COMMON, [/rev-list --count feat@\{upstream\}\.\.feat/, ok('0\n')]])
     expect(await removeResource(wt('feat'), h.run)).toEqual({ note: 'branch feat deleted' })
+    // Never --force (I R15-S3): git's own refusal is the dirty-tree guard one step later.
     expect(h.lines()).toEqual([
       'git -C /repo/.claude/worktrees/feat rev-parse --path-format=absolute --git-common-dir',
-      'git worktree remove --force /repo/.claude/worktrees/feat',
+      'git -C /repo/.claude/worktrees/feat status --porcelain --ignored --untracked-files=normal',
+      'git worktree remove /repo/.claude/worktrees/feat',
       'git rev-parse --verify --quiet refs/heads/feat',
       'git rev-list --count feat@{upstream}..feat',
       'git branch -D feat'
     ])
-    expect(h.runs[1].cwd).toBe('/repo')
+    expect(h.runs[2].cwd).toBe('/repo')
   })
+  it('keeps a worktree with an ignored file that is not build output, and removes one whose ignored paths are all disposable (I R15-S3)', async () => {
+    // The only copy of a preview setting lives in the ignored .env.local: plain porcelain prints nothing for it.
+    const h = host([COMMON, [/status --porcelain --ignored/, ok('!! .env.local\n!! node_modules/\n')]])
+    expect(await removeResource(wt('feat'), h.run)).toEqual({ kept: true, note: 'kept: it has ignored files (.env.local)' })
+    expect(h.lines().some((l) => l.includes('worktree remove'))).toBe(false)
+    // Build output alone is rebuilt by a tool: the tree goes.
+    const h2 = host([COMMON, [/status --porcelain --ignored/, ok('!! node_modules/\n!! .vite/\n!! dist/\n!! packages/kit/node_modules/\n')]])
+    expect(await removeResource(wt(null), h2.run)).toEqual({ note: null })
+    expect(h2.lines()).toContain('git worktree remove /repo/.claude/worktrees/feat')
+  })
+  it('a regular file named like a build directory is somebody\'s file, and the host\'s untracked-files setting cannot hide one (I R16-S2, R16-S3)', async () => {
+    // `!! out` is a file (no trailing slash): kept. `!! out/` is the build directory: disposable.
+    const h = host([COMMON, [/status --porcelain --ignored --untracked-files=normal/, ok('!! out\n')]])
+    expect(await removeResource(wt('feat'), h.run)).toEqual({ kept: true, note: 'kept: it has ignored files (out)' })
+    expect(h.lines().some((l) => l.includes('worktree remove'))).toBe(false)
+    const h2 = host([COMMON, [/status --porcelain --ignored --untracked-files=normal/, ok('!! out/\n')]])
+    expect(await removeResource(wt(null), h2.run)).toEqual({ note: null })
+  })
+  it('a removal git itself refuses for a fresh edit is kept with the note, never forced (I R15-S3)', async () => {
+    const h = host([COMMON, [/worktree remove/, fail("fatal: '/repo/.claude/worktrees/feat' contains modified or untracked files, use --force to delete it")]])
+    expect(await removeResource(wt('feat'), h.run)).toEqual({ kept: true, note: 'kept: it has changes' })
+    expect(h.lines().some((l) => l.includes('branch -D'))).toBe(false)
+  })
+  it('keeps a worktree with uncommitted changes, work and branch alike: cleanup never destroys work (I R13)', async () => {
+    const h = host([COMMON, [/status --porcelain/, ok(' M src/app.ts\n?? notes.md\n')]])
+    expect(await removeResource(wt('feat'), h.run)).toEqual({ kept: true, note: 'kept: it has changes' })
+    expect(h.lines().some((l) => l.includes('worktree remove'))).toBe(false)
+    expect(h.lines().some((l) => l.includes('branch -D'))).toBe(false)
+    // A state nobody can read keeps it too.
+    const h2 = host([COMMON, [/status --porcelain/, fail('fatal: unsafe repository')]])
+    expect(await removeResource(wt('feat'), h2.run)).toEqual({ kept: true, note: 'kept: could not read its state (fatal: unsafe repository)' })
+    expect(h2.lines().some((l) => l.includes('worktree remove'))).toBe(false)
+  })
+
   it('keeps a branch with commits ahead of its upstream and says so', async () => {
     const h = host([COMMON, [/rev-list --count feat@\{upstream\}\.\.feat/, ok('2\n')]])
     expect(await removeResource(wt('feat'), h.run)).toEqual({ note: 'branch feat kept: 2 commits ahead of its upstream' })

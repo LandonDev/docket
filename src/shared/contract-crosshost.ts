@@ -255,7 +255,8 @@ export interface WorkProbeResult {
 }
 /** What a `call` answers. */
 export interface WorkCallResult {
-  work: { result: unknown }
+  /** `lost`: the far writer's outcome is unknown under the op id it was sent (Sol R14-S1) — the one answer that is neither a result nor a refusal, carried as the reply's own member, never a sentence to match */
+  work: { result: unknown; lost?: string }
 }
 
 /**
@@ -491,6 +492,10 @@ export interface CrossHostThreadState {
    *  thread he archived there by hand, which stays in its batch to come back when he restores it, and from an older
    *  host, whose word could be either. */
   archivedByBatch?: true
+  /** Archived on its host by his own hand (not the batch's call), and not restored since: its owner keeps the member
+   *  pointer, for his restore there, while taking it off the active board, out of Archive done's pick and off the
+   *  end's wait. Absent from an older host, which says nothing of a hand archive. */
+  archivedByHand?: true
   /** Its last turn ended on his Stop and it has finished none (the registry's `lastTurnStopped`, with no completed
    *  turn): not done, and "was stopped" to its owner, as a thread of its own stopped there is. Absent from an older
    *  host, which says nothing either way. */

@@ -173,13 +173,21 @@ struct AwayReviewSheet: View {
                                 .tcRow()
                         }
                         ForEach(written, id: \.result.id) { row in
+                            let words = ResultRules.lines(row.result)
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(row.result.summary)
+                                    Text(words.title)
                                         .textStep(.title)
                                         .lineLimit(2)
                                     if let account = row.result.account {
                                         Text(account).textStep(.meta).lineLimit(1)
+                                    }
+                                    // What an Undo left, under the row's own words with the right word leading it:
+                                    // "Undo unconfirmed: …" claims nothing either way (Sol R10-S2).
+                                    if let line = words.line {
+                                        Text(line)
+                                            .textStep(.meta)
+                                            .fixedSize(horizontal: false, vertical: true)
                                     }
                                     if let line = refused[row.result.id] {
                                         Text(line)
@@ -233,9 +241,27 @@ struct AwayReviewSheet: View {
                 }
             }
             .task { await loadWritten(ends) }
+            // An Undo he runs on his desktop reaches the open sheet (Sol R12-S3): when a host's Results change, or
+            // its link comes back with a push the phone missed, its listed rows are read again by id. The first
+            // load's end joins the stamp (Sol R14-O2): a push that lands while the list is still loading rereads
+            // once the rows exist, so no row keeps an Undo the desktop already ran.
+            .task(id: "\(reading)|" + clients.map { "\($0.environment.id):\($0.work.resultsRev):\($0.work.linkUps)" }.joined(separator: "|")) { await refresh() }
         }
         .tcSheet(.document)
         .accessibilityIdentifier("away-review")
+    }
+
+    /// The listed rows, read again by id per host (`work.outbox.results` with `ids`): each row the host answers for
+    /// takes its fresh Result, so a stamp or a gone Undo drawn elsewhere lands here too. A host that does not answer
+    /// leaves its rows as listed; the batch-count guard still reads what is drawn now.
+    private func refresh() async {
+        guard !reading, !written.isEmpty else { return }
+        for id in Set(written.map(\.environmentId)) {
+            guard let client = model.registry.client(id) else { continue }
+            let listed = written.filter { $0.environmentId == id }.map(\.result.id)
+            guard let fresh = try? await client.work.results(ids: listed) else { continue }
+            written = written.map { $0.environmentId == id ? ($0.environmentId, OutboxModel.refreshed($0.result, from: fresh)) : $0 }
+        }
     }
 
     /// A held row: what it does and its verb, which opens the item.

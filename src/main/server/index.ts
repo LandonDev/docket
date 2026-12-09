@@ -107,6 +107,7 @@ import { AwaySync } from './remote/awaySync'
 import { SessionMover, handleSessionMove } from './remote/sessionMover'
 import { claudeConfigDir, codexHomeDir, registerMoveModule } from './sessionMove'
 import { limitMoveModule } from './limitMove'
+import { firstRulesMoveModule } from './firstRulesMove'
 import type { BrowserEndpoints } from '@shared/browserEndpoints'
 import { BROWSER_ENDPOINT_ACK_MS, OwnerBrowserEndpoints } from './remote/ownerBrowserEndpoints'
 import { PeerBrowserEndpoints } from './remote/peerBrowserEndpoints'
@@ -1301,6 +1302,8 @@ export async function startServer(
   awaySync.start()
   // Moving one thread between this host and a peer (remote/sessionMover.ts); its stop on a usage limit goes with it (limitMove.ts).
   registerMoveModule(db, limitMoveModule())
+  // The first message's rules his Stop left owed go with it too; an older host refuses by name (firstRulesMove.ts).
+  registerMoveModule(db, firstRulesMoveModule())
   const sessionMover = new SessionMover({
     host: {
       db,
@@ -1744,10 +1747,6 @@ export async function startServer(
     })
   )
   // The Mac bridge's peer.register carries the offer; the host's list follows on its own.
-  // The fleet's Archive done (session.batch with cleanup, sessionBatch.ts) removes each archived thread's resources.
-  registry.resourceCleanup = async (sessionId) => {
-    await resources.remove(sessionId)
-  }
   peerCalls.onRegister((id, offers) => {
     if (offers.has(MAC_BRIDGE_OFFER)) void resources.linkUp(id)
   })
@@ -2423,6 +2422,7 @@ export async function startServer(
     remote: {
       children: (masterId) => crossHostAgents.batchChildren(masterId),
       refresh: (masterId) => crossHostAgents.refreshBatch(masterId),
+      peek: (masterId, ids) => crossHostAgents.peekBatch(masterId, ids),
       act: (masterId, action, ids, opts) => crossHostAgents.batchAction(masterId, action, ids, opts),
       adopt: (master, ids) => crossHostAgents.adopt(master, ids),
       hostName: hostNameOf,
@@ -4668,8 +4668,9 @@ export async function startServer(
             sendFrame({
               id: req.id,
               ok: true,
+              // An older client's `cleanup` is ignored: a batch archive never deletes anything (I R15); resources
+              // are removed only from a thread's Resources, by name.
               result: await registry.batch(req.params.action, req.params.ids, {
-                cleanup: req.params.cleanup,
                 // His own press of the limits strip starts the night's count of host resumes over, as his Continue does.
                 owner: writtenByOwner(userTextByOf(principal))
               })

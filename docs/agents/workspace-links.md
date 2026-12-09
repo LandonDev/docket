@@ -68,7 +68,10 @@ a linked code workspace, a code thread a Work thread (chat, research, plan or bu
 New threads access for its workspace, never the caller's grant. A master's `after` holds here as on any start of
 its batch: the sibling it names must be a thread of that batch on this host, and the start queues behind it. No
 start to another host carries `after` (`thread.start` has no field for it), so one that names it is refused
-(`AFTER_HERE_ONLY`) rather than started at once. `spawn_agent` is unchanged: a Work thread's child is a
+(`AFTER_HERE_ONLY`) rather than started at once. An explicit `planPath` rides into the local linked start and the
+target's own check holds it (a Work build's plan is its own Work home's planner's, sessions.ts `workPlanRefusal`);
+a far linked start cannot carry the file, so one that names a plan is refused in plain words rather than started
+with no plan (Sol R9-S4). `spawn_agent` is unchanged: a Work thread's child is a
 Work thread. With `master: true` the new thread is a master: a marked code master, whose batch holds only marked
 threads, or a Work master (master-threads.md). `app_linked_workspaces` names the linked workspaces and the ids to pass, every copy of a code workspace kept on
 several hosts with its host, this host's own first (preferred: its folder is local, and a start there involves no

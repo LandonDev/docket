@@ -198,7 +198,6 @@ private func ids(_ action: BatchAction, _ metas: [SessionMeta], _ sel: BatchSele
         #expect(copy.body == nil)
         #expect(copy.confirmLabel == "Pause 15")
         #expect(copy.danger == false)
-        #expect(copy.cleanup == nil)
     }
 
     @Test func `stop and archive are dangerous, singular reads right, a project scope says in`() {
@@ -231,21 +230,12 @@ private func ids(_ action: BatchAction, _ metas: [SessionMeta], _ sel: BatchSele
         #expect(archive.body?.hasSuffix("A queued thread leaves the queue with them.") == true)
     }
 
-    @Test func `the cleanup clause appears only for archive done with resources to release`() {
-        #expect(ThreadBatch.confirm(.archiveDone, count: 6, scope: host, resources: 6).cleanup == "and remove their 6 worktrees and simulators")
-        #expect(ThreadBatch.confirm(.archiveDone, count: 1, scope: host, resources: 1).cleanup == "and remove their 1 worktree or simulator")
-        #expect(ThreadBatch.confirm(.archiveDone, count: 6, scope: host, resources: 0).cleanup == nil)
-        #expect(ThreadBatch.confirm(.archiveDone, count: 6, scope: host, resources: nil).cleanup == nil)
-        #expect(ThreadBatch.confirm(.stop, count: 6, scope: host, resources: 6).cleanup == nil)
-    }
-
     @Test func `nothing to do says so and is never dangerous`() {
         let copy = ThreadBatch.confirm(.pause, count: 0, scope: host)
         #expect(copy.title == "Nothing to pause on the box")
         #expect(copy.body == nil)
         #expect(copy.confirmLabel == "Pause")
         #expect(copy.danger == false)
-        #expect(copy.cleanup == nil)
         #expect(ThreadBatch.confirm(.archiveDone, count: 0, scope: project).title == "Nothing to archive in temp-code")
     }
 

@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { LINUX_SCRIPT, MAC_SCRIPT, renameExclusive } from './exclusiveRename'
+import { LINUX_BOUND_SCRIPT, LINUX_SCRIPT, MAC_BOUND_SCRIPT, MAC_SCRIPT, renameBound, renameExclusive } from './exclusiveRename'
 
 /** The disk's own one-step rename that never replaces: real on Linux here, the call's shape on macOS and Windows. */
 
@@ -48,9 +48,80 @@ describe.runIf(process.platform === 'linux' && (process.arch === 'x64' || proces
   it('answers false for a source that is gone', async () => {
     expect(await renameExclusive(join(dir, 'none'), join(dir, 'b'))).toBe(false)
   })
+  it("his Undo's rename, bound: the renaming process checks the thing and the return folder on their handles and refuses another, nothing renamed (Sol R6-S2)", async () => {
+    const id = (p: string) => ((st) => `${st.dev}:${st.ino}`)(lstatSync(p, { bigint: true }))
+    mkdirSync(join(dir, 'Archive'))
+    mkdirSync(join(dir, 'Old'))
+    const archive = id(join(dir, 'Archive'))
+    const old = id(join(dir, 'Old'))
+    // Another folder swapped in at Archive's name: refused, both stay as they are.
+    renameSync(join(dir, 'Archive'), join(dir, 'Elsewhere'))
+    mkdirSync(join(dir, 'Archive'))
+    writeFileSync(join(dir, 'Archive', 'theirs.txt'), 'theirs')
+    expect(await renameBound(join(dir, 'Archive'), join(dir, 'Drafts'), { thing: archive })).toBe('thing')
+    expect(readdirSync(join(dir, 'Archive'))).toEqual(['theirs.txt'])
+    expect(existsSync(join(dir, 'Drafts'))).toBe(false)
+    // The very folder, into the very folder: it goes, and keeps itself.
+    expect(await renameBound(join(dir, 'Elsewhere'), join(dir, 'Old', 'Drafts'), { thing: archive, into: old })).toBe('ok')
+    expect(id(join(dir, 'Old', 'Drafts'))).toBe(archive)
+    // A return folder put at its name since: refused.
+    writeFileSync(join(dir, 'a.txt'), 'A')
+    const a = id(join(dir, 'a.txt'))
+    renameSync(join(dir, 'Old'), join(dir, 'Old aside'))
+    mkdirSync(join(dir, 'Old'))
+    expect(await renameBound(join(dir, 'a.txt'), join(dir, 'Old', 'a.txt'), { thing: a, into: old })).toBe('into')
+    expect(existsSync(join(dir, 'a.txt'))).toBe(true)
+    // A taken name, and a thing gone.
+    writeFileSync(join(dir, 'b.txt'), 'B')
+    expect(await renameBound(join(dir, 'a.txt'), join(dir, 'b.txt'), { thing: a })).toBe('taken')
+    expect(await renameBound(join(dir, 'none'), join(dir, 'c'), { thing: a })).toBe('gone')
+  })
+
+  it("his Undo's bound rename holds a file to its version from the change, read in the renaming process: a save since keeps its id and is refused, nothing renamed (Sol R7-S1)", async () => {
+    const id = (p: string) => ((st) => `${st.dev}:${st.ino}`)(lstatSync(p, { bigint: true }))
+    const version = (p: string) => ((st) => `${st.size}:${Math.round(st.mtimeMs)}:`)(lstatSync(p))
+    writeFileSync(join(dir, 'Plan.txt'), 'first')
+    const plan = id(join(dir, 'Plan.txt'))
+    const was = version(join(dir, 'Plan.txt'))
+    // A co-worker's save in place: the same file, a new version.
+    writeFileSync(join(dir, 'Plan.txt'), 'saved by a co-worker')
+    utimesSync(join(dir, 'Plan.txt'), new Date(), new Date(Date.now() + 5000))
+    expect(id(join(dir, 'Plan.txt'))).toBe(plan)
+    expect(await renameBound(join(dir, 'Plan.txt'), join(dir, 'Plan 2.txt'), { thing: plan, version: was })).toBe('thing')
+    expect(existsSync(join(dir, 'Plan 2.txt'))).toBe(false)
+    // Held to the version it has now, it goes.
+    expect(await renameBound(join(dir, 'Plan.txt'), join(dir, 'Plan 2.txt'), { thing: plan, version: version(join(dir, 'Plan.txt')) })).toBe('ok')
+    expect(id(join(dir, 'Plan 2.txt'))).toBe(plan)
+  })
+
+  it("his Undo's change of capitals alone is refused on Linux before anything is done: the renaming process cannot make it bound (Sol R7-S2)", async () => {
+    writeFileSync(join(dir, 'PLAN.txt'), 'p')
+    const plan = ((st) => `${st.dev}:${st.ino}`)(lstatSync(join(dir, 'PLAN.txt'), { bigint: true }))
+    expect(await renameBound(join(dir, 'PLAN.txt'), join(dir, 'Plan.txt'), { thing: plan, case: true })).toBe('case')
+    expect(readdirSync(dir)).toContain('PLAN.txt')
+    expect(readdirSync(dir)).not.toContain('Plan.txt')
+  })
 })
 
 describe('the call on each platform', () => {
+  it("his Undo's bound rename: Linux by the folders' handles, macOS by path in one process, Windows by handles; another platform cannot (Sol R6-S2)", async () => {
+    const said: { file: string; args: string[] }[] = []
+    const run = (stdout: string) => async (file: string, args: string[]) => (said.push({ file, args }), { code: 0, stdout })
+    expect(await renameBound('/a/Archive', '/a/Drafts', { thing: '1:2' }, { platform: 'linux', arch: 'x64', run: run('ok') })).toBe('ok')
+    expect(said[0]).toEqual({ file: 'perl', args: ['-e', LINUX_BOUND_SCRIPT, '316', '/a', 'Archive', '/a', 'Drafts', '1:2', '', '', ''] })
+    expect(await renameBound('/a/x', '/b/x', { into: '3:4' }, { platform: 'darwin', run: run('into') })).toBe('into')
+    expect(said[1]).toEqual({ file: '/usr/bin/osascript', args: ['-l', 'JavaScript', '-e', MAC_BOUND_SCRIPT, '/a/x', '/b/x', '', '3:4', '', ''] })
+    const winExe = async () => 'C:\\T\\tempcode-rename.exe'
+    expect(await renameBound('C:\\a\\x', 'C:\\b\\x', { thing: '1:2', into: '3:4' }, { platform: 'win32', winExe, run: run('thing') })).toBe('thing')
+    expect(said[2]).toEqual({ file: 'C:\\T\\tempcode-rename.exe', args: ['bound', '\\\\?\\C:\\a\\x', '\\\\?\\C:\\b\\x', '1:2', '3:4', '-'] })
+    // A file's version from the change, and a change of capitals, go with the call (Sol R7-S1, R7-S2).
+    expect(await renameBound('/a/Plan.txt', '/a/PLAN.txt', { thing: '1:2', version: '5:9:', case: true }, { platform: 'darwin', run: run('ok') })).toBe('ok')
+    expect(said[3]!.args.slice(4)).toEqual(['/a/Plan.txt', '/a/PLAN.txt', '1:2', '', '5:9:', 'case'])
+    expect(await renameBound('C:\\a\\x', 'C:\\a\\X', { thing: '1:2', version: '5:9:' }, { platform: 'win32', winExe, run: run('ok') })).toBe('ok')
+    expect(said[4]!.args.at(-1)).toBe('5:9:')
+    expect(await renameBound('/a', '/b', {}, { platform: 'freebsd', run: run('ok') })).toBe('cannot')
+  })
+
   const calls: { file: string; args: string[] }[] = []
   const answer =
     (stdout: string, code = 0) =>

@@ -1530,6 +1530,26 @@ public enum Methods {
         public typealias Output = MasterBriefs
     }
 
+    public enum BatchDone: ContractMethod {
+        public static let name = "batch.done"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let masterId: String
+
+            public init(masterId: String) {
+                self.masterId = masterId
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let done: [String]
+
+            public init(done: [String]) {
+                self.done = done
+            }
+        }
+    }
+
     public enum EtaGet: ContractMethod {
         public static let name = "eta.get"
 
@@ -4788,11 +4808,13 @@ public enum Methods {
             public let sessionId: String?
             public let since: Int?
             public let limit: Int?
+            public let ids: [String]?
 
-            public init(sessionId: String? = nil, since: Int? = nil, limit: Int? = nil) {
+            public init(sessionId: String? = nil, since: Int? = nil, limit: Int? = nil, ids: [String]? = nil) {
                 self.sessionId = sessionId
                 self.since = since
                 self.limit = limit
+                self.ids = ids
             }
         }
 
@@ -9898,11 +9920,45 @@ public enum Methods {
                         self.intoShared = intoShared
                     }
                 }
+                public struct Case4: Codable, Hashable, Sendable {
+                    public struct Thing: Codable, Hashable, Sendable {
+                        public let key: String
+                        public let version: String
+                        public let shared: Bool?
+                        public let unversioned: Bool?
+                        public let id: String?
+
+                        public init(key: String, version: String, shared: Bool? = nil, unversioned: Bool? = nil, id: String? = nil) {
+                            self.key = key
+                            self.version = version
+                            self.shared = shared
+                            self.unversioned = unversioned
+                            self.id = id
+                        }
+                    }
+
+                    public let id: String
+                    public let digest: String
+                    public let things: [Thing]?
+                    public let into: String?
+                    public let intoId: String?
+                    public let intoShared: Bool?
+
+                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoId: String? = nil, intoShared: Bool? = nil) {
+                        self.id = id
+                        self.digest = digest
+                        self.things = things
+                        self.into = into
+                        self.intoId = intoId
+                        self.intoShared = intoShared
+                    }
+                }
 
                 case window(Case0)
                 case act(Case1)
                 case proven(Case2)
-                case inPlace(Case3)
+                case record(Case3)
+                case inPlace(Case4)
                 /// A `from` this build does not know: the whole object, untouched.
                 case unknown(JSONValue)
 
@@ -9916,7 +9972,8 @@ public enum Methods {
                     case "window": self = .window(try Case0(from: decoder))
                     case "act": self = .act(try Case1(from: decoder))
                     case "proven": self = .proven(try Case2(from: decoder))
-                    case "inPlace": self = .inPlace(try Case3(from: decoder))
+                    case "record": self = .record(try Case3(from: decoder))
+                    case "inPlace": self = .inPlace(try Case4(from: decoder))
                     default: self = .unknown(try JSONValue(from: decoder))
                     }
                 }
@@ -9926,6 +9983,7 @@ public enum Methods {
                     case .window(let value): try Self.encode(tag: "window", value, to: encoder)
                     case .act(let value): try Self.encode(tag: "act", value, to: encoder)
                     case .proven(let value): try Self.encode(tag: "proven", value, to: encoder)
+                    case .record(let value): try Self.encode(tag: "record", value, to: encoder)
                     case .inPlace(let value): try Self.encode(tag: "inPlace", value, to: encoder)
                     case .unknown(let value): try value.encode(to: encoder)
                     }
@@ -10111,11 +10169,45 @@ public enum Methods {
                         self.intoShared = intoShared
                     }
                 }
+                public struct Case4: Codable, Hashable, Sendable {
+                    public struct Thing: Codable, Hashable, Sendable {
+                        public let key: String
+                        public let version: String
+                        public let shared: Bool?
+                        public let unversioned: Bool?
+                        public let id: String?
+
+                        public init(key: String, version: String, shared: Bool? = nil, unversioned: Bool? = nil, id: String? = nil) {
+                            self.key = key
+                            self.version = version
+                            self.shared = shared
+                            self.unversioned = unversioned
+                            self.id = id
+                        }
+                    }
+
+                    public let id: String
+                    public let digest: String
+                    public let things: [Thing]?
+                    public let into: String?
+                    public let intoId: String?
+                    public let intoShared: Bool?
+
+                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoId: String? = nil, intoShared: Bool? = nil) {
+                        self.id = id
+                        self.digest = digest
+                        self.things = things
+                        self.into = into
+                        self.intoId = intoId
+                        self.intoShared = intoShared
+                    }
+                }
 
                 case window(Case0)
                 case act(Case1)
                 case proven(Case2)
-                case inPlace(Case3)
+                case record(Case3)
+                case inPlace(Case4)
                 /// A `from` this build does not know: the whole object, untouched.
                 case unknown(JSONValue)
 
@@ -10129,7 +10221,8 @@ public enum Methods {
                     case "window": self = .window(try Case0(from: decoder))
                     case "act": self = .act(try Case1(from: decoder))
                     case "proven": self = .proven(try Case2(from: decoder))
-                    case "inPlace": self = .inPlace(try Case3(from: decoder))
+                    case "record": self = .record(try Case3(from: decoder))
+                    case "inPlace": self = .inPlace(try Case4(from: decoder))
                     default: self = .unknown(try JSONValue(from: decoder))
                     }
                 }
@@ -10139,6 +10232,7 @@ public enum Methods {
                     case .window(let value): try Self.encode(tag: "window", value, to: encoder)
                     case .act(let value): try Self.encode(tag: "act", value, to: encoder)
                     case .proven(let value): try Self.encode(tag: "proven", value, to: encoder)
+                    case .record(let value): try Self.encode(tag: "record", value, to: encoder)
                     case .inPlace(let value): try Self.encode(tag: "inPlace", value, to: encoder)
                     case .unknown(let value): try value.encode(to: encoder)
                     }
@@ -10318,11 +10412,45 @@ public enum Methods {
                         self.intoShared = intoShared
                     }
                 }
+                public struct Case4: Codable, Hashable, Sendable {
+                    public struct Thing: Codable, Hashable, Sendable {
+                        public let key: String
+                        public let version: String
+                        public let shared: Bool?
+                        public let unversioned: Bool?
+                        public let id: String?
+
+                        public init(key: String, version: String, shared: Bool? = nil, unversioned: Bool? = nil, id: String? = nil) {
+                            self.key = key
+                            self.version = version
+                            self.shared = shared
+                            self.unversioned = unversioned
+                            self.id = id
+                        }
+                    }
+
+                    public let id: String
+                    public let digest: String
+                    public let things: [Thing]?
+                    public let into: String?
+                    public let intoId: String?
+                    public let intoShared: Bool?
+
+                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoId: String? = nil, intoShared: Bool? = nil) {
+                        self.id = id
+                        self.digest = digest
+                        self.things = things
+                        self.into = into
+                        self.intoId = intoId
+                        self.intoShared = intoShared
+                    }
+                }
 
                 case window(Case0)
                 case act(Case1)
                 case proven(Case2)
-                case inPlace(Case3)
+                case record(Case3)
+                case inPlace(Case4)
                 /// A `from` this build does not know: the whole object, untouched.
                 case unknown(JSONValue)
 
@@ -10336,7 +10464,8 @@ public enum Methods {
                     case "window": self = .window(try Case0(from: decoder))
                     case "act": self = .act(try Case1(from: decoder))
                     case "proven": self = .proven(try Case2(from: decoder))
-                    case "inPlace": self = .inPlace(try Case3(from: decoder))
+                    case "record": self = .record(try Case3(from: decoder))
+                    case "inPlace": self = .inPlace(try Case4(from: decoder))
                     default: self = .unknown(try JSONValue(from: decoder))
                     }
                 }
@@ -10346,6 +10475,7 @@ public enum Methods {
                     case .window(let value): try Self.encode(tag: "window", value, to: encoder)
                     case .act(let value): try Self.encode(tag: "act", value, to: encoder)
                     case .proven(let value): try Self.encode(tag: "proven", value, to: encoder)
+                    case .record(let value): try Self.encode(tag: "record", value, to: encoder)
                     case .inPlace(let value): try Self.encode(tag: "inPlace", value, to: encoder)
                     case .unknown(let value): try value.encode(to: encoder)
                     }
@@ -10527,11 +10657,45 @@ public enum Methods {
                         self.intoShared = intoShared
                     }
                 }
+                public struct Case4: Codable, Hashable, Sendable {
+                    public struct Thing: Codable, Hashable, Sendable {
+                        public let key: String
+                        public let version: String
+                        public let shared: Bool?
+                        public let unversioned: Bool?
+                        public let id: String?
+
+                        public init(key: String, version: String, shared: Bool? = nil, unversioned: Bool? = nil, id: String? = nil) {
+                            self.key = key
+                            self.version = version
+                            self.shared = shared
+                            self.unversioned = unversioned
+                            self.id = id
+                        }
+                    }
+
+                    public let id: String
+                    public let digest: String
+                    public let things: [Thing]?
+                    public let into: String?
+                    public let intoId: String?
+                    public let intoShared: Bool?
+
+                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoId: String? = nil, intoShared: Bool? = nil) {
+                        self.id = id
+                        self.digest = digest
+                        self.things = things
+                        self.into = into
+                        self.intoId = intoId
+                        self.intoShared = intoShared
+                    }
+                }
 
                 case window(Case0)
                 case act(Case1)
                 case proven(Case2)
-                case inPlace(Case3)
+                case record(Case3)
+                case inPlace(Case4)
                 /// A `from` this build does not know: the whole object, untouched.
                 case unknown(JSONValue)
 
@@ -10545,7 +10709,8 @@ public enum Methods {
                     case "window": self = .window(try Case0(from: decoder))
                     case "act": self = .act(try Case1(from: decoder))
                     case "proven": self = .proven(try Case2(from: decoder))
-                    case "inPlace": self = .inPlace(try Case3(from: decoder))
+                    case "record": self = .record(try Case3(from: decoder))
+                    case "inPlace": self = .inPlace(try Case4(from: decoder))
                     default: self = .unknown(try JSONValue(from: decoder))
                     }
                 }
@@ -10555,6 +10720,7 @@ public enum Methods {
                     case .window(let value): try Self.encode(tag: "window", value, to: encoder)
                     case .act(let value): try Self.encode(tag: "act", value, to: encoder)
                     case .proven(let value): try Self.encode(tag: "proven", value, to: encoder)
+                    case .record(let value): try Self.encode(tag: "record", value, to: encoder)
                     case .inPlace(let value): try Self.encode(tag: "inPlace", value, to: encoder)
                     case .unknown(let value): try value.encode(to: encoder)
                     }
@@ -10836,11 +11002,45 @@ public enum Methods {
                         self.intoShared = intoShared
                     }
                 }
+                public struct Case4: Codable, Hashable, Sendable {
+                    public struct Thing: Codable, Hashable, Sendable {
+                        public let key: String
+                        public let version: String
+                        public let shared: Bool?
+                        public let unversioned: Bool?
+                        public let id: String?
+
+                        public init(key: String, version: String, shared: Bool? = nil, unversioned: Bool? = nil, id: String? = nil) {
+                            self.key = key
+                            self.version = version
+                            self.shared = shared
+                            self.unversioned = unversioned
+                            self.id = id
+                        }
+                    }
+
+                    public let id: String
+                    public let digest: String
+                    public let things: [Thing]?
+                    public let into: String?
+                    public let intoId: String?
+                    public let intoShared: Bool?
+
+                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoId: String? = nil, intoShared: Bool? = nil) {
+                        self.id = id
+                        self.digest = digest
+                        self.things = things
+                        self.into = into
+                        self.intoId = intoId
+                        self.intoShared = intoShared
+                    }
+                }
 
                 case window(Case0)
                 case act(Case1)
                 case proven(Case2)
-                case inPlace(Case3)
+                case record(Case3)
+                case inPlace(Case4)
                 /// A `from` this build does not know: the whole object, untouched.
                 case unknown(JSONValue)
 
@@ -10854,7 +11054,8 @@ public enum Methods {
                     case "window": self = .window(try Case0(from: decoder))
                     case "act": self = .act(try Case1(from: decoder))
                     case "proven": self = .proven(try Case2(from: decoder))
-                    case "inPlace": self = .inPlace(try Case3(from: decoder))
+                    case "record": self = .record(try Case3(from: decoder))
+                    case "inPlace": self = .inPlace(try Case4(from: decoder))
                     default: self = .unknown(try JSONValue(from: decoder))
                     }
                 }
@@ -10864,6 +11065,7 @@ public enum Methods {
                     case .window(let value): try Self.encode(tag: "window", value, to: encoder)
                     case .act(let value): try Self.encode(tag: "act", value, to: encoder)
                     case .proven(let value): try Self.encode(tag: "proven", value, to: encoder)
+                    case .record(let value): try Self.encode(tag: "record", value, to: encoder)
                     case .inPlace(let value): try Self.encode(tag: "inPlace", value, to: encoder)
                     case .unknown(let value): try value.encode(to: encoder)
                     }
@@ -11025,11 +11227,45 @@ public enum Methods {
                         self.intoShared = intoShared
                     }
                 }
+                public struct Case4: Codable, Hashable, Sendable {
+                    public struct Thing: Codable, Hashable, Sendable {
+                        public let key: String
+                        public let version: String
+                        public let shared: Bool?
+                        public let unversioned: Bool?
+                        public let id: String?
+
+                        public init(key: String, version: String, shared: Bool? = nil, unversioned: Bool? = nil, id: String? = nil) {
+                            self.key = key
+                            self.version = version
+                            self.shared = shared
+                            self.unversioned = unversioned
+                            self.id = id
+                        }
+                    }
+
+                    public let id: String
+                    public let digest: String
+                    public let things: [Thing]?
+                    public let into: String?
+                    public let intoId: String?
+                    public let intoShared: Bool?
+
+                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoId: String? = nil, intoShared: Bool? = nil) {
+                        self.id = id
+                        self.digest = digest
+                        self.things = things
+                        self.into = into
+                        self.intoId = intoId
+                        self.intoShared = intoShared
+                    }
+                }
 
                 case window(Case0)
                 case act(Case1)
                 case proven(Case2)
-                case inPlace(Case3)
+                case record(Case3)
+                case inPlace(Case4)
                 /// A `from` this build does not know: the whole object, untouched.
                 case unknown(JSONValue)
 
@@ -11043,7 +11279,8 @@ public enum Methods {
                     case "window": self = .window(try Case0(from: decoder))
                     case "act": self = .act(try Case1(from: decoder))
                     case "proven": self = .proven(try Case2(from: decoder))
-                    case "inPlace": self = .inPlace(try Case3(from: decoder))
+                    case "record": self = .record(try Case3(from: decoder))
+                    case "inPlace": self = .inPlace(try Case4(from: decoder))
                     default: self = .unknown(try JSONValue(from: decoder))
                     }
                 }
@@ -11053,6 +11290,7 @@ public enum Methods {
                     case .window(let value): try Self.encode(tag: "window", value, to: encoder)
                     case .act(let value): try Self.encode(tag: "act", value, to: encoder)
                     case .proven(let value): try Self.encode(tag: "proven", value, to: encoder)
+                    case .record(let value): try Self.encode(tag: "record", value, to: encoder)
                     case .inPlace(let value): try Self.encode(tag: "inPlace", value, to: encoder)
                     case .unknown(let value): try value.encode(to: encoder)
                     }

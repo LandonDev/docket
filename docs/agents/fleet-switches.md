@@ -7,19 +7,22 @@ submenu in the rail's Hosts row (`HostsRow` in chrome/HostRows.tsx, with two
 or more hosts), and the Threads menu for everything; a project card in the
 workspace column offers Pause all, Resume all and Stop all over the project
 and its linked copies (the `projects` scope, `ids` of every copy), its
-archiving staying Archive dormant. A master's board runs them over the
-rows he selected there (the `threads` scope: the threads by id, with no
-words of its own in the confirm, "Pause 2 running threads?"; its `done`
-list, the batch's `BatchState.done` asked again when the confirm is
-pressed, is what Archive done takes there in place of the read-and-idle
-rule, as "Archive 3 done threads?", less a thread no longer at rest; a
-thread whose host this window's key may not operate is left; the bar is
-master/SelectionBar.tsx, docs/LAYOUT.md "Master", "Selection"). Roots only, subagents follow their parent; a row with nothing to
+archiving staying Archive dormant. A master's board selection, on the
+desktop and the phone alike, runs three of them — Pause, Resume, Stop —
+over the rows he selected (the `threads` scope: the threads by id, with no
+words of its own in the confirm, "Pause 2 running threads?"; a thread
+whose host this window's key may not operate is left; the bar is
+master/SelectionBar.tsx, docs/LAYOUT.md "Master", "Selection"; the phone's
+`SelectFoot.actions`, MasterView.swift). Archive done is not a selection
+switch (I R14-S1, R15-S1): it is the batch's whole-list act and lives in
+the board's Batch actions menu alone (`batch.archive`), where its count is
+the host's eligibility list. Roots only, subagents follow their parent; a row with nothing to
 act on is disabled. The rules per row and the toast line are
 `src/renderer/src/lib/threadBatch.ts`, the confirm copy with its live count
 `lib/threadBatchCopy.ts` (out of the first paint; both unit-tested); the
-confirm is red for Stop, and for Archive done only while its removal box is
-ticked;
+confirm is red for Stop alone: archiving loses nothing, since A BATCH
+ARCHIVE NEVER DELETES ANYTHING (I R15) — a thread's worktrees, simulators
+and dev instances are removed only from its Resources, by name;
 the menus' rows are `threadBatchMenu.ts` (Stop all in the menu's ink, not red: only its confirm's verb is); the dialog and toast are
 `chrome/ThreadBatchDialog.tsx` and `chrome/ThreadBatchToasts.tsx` (a sonner
 toast per batch, through `chrome/toastSync.ts`). Pause,
@@ -27,8 +30,9 @@ Stop and Archive confirm; Resume and Mark all read do not. Pause all's
 confirm says one line everywhere it is asked, the rail's switches and a
 master board's ⋯ alike (`PAUSE_ALL_BODY` in threadBatch.ts, "Each turn holds
 where it is, until Resume all."); Archive done's menu row reads "Archive
-done…", as the board's does, since its dialog asks about resources. The server side
-is `session.batch {action, ids, cleanup?}` (operate), answered by
+done…", as the board's does. The server side
+is `session.batch {action, ids}` (operate; an older client's `cleanup`
+rides in and is ignored), answered by
 `SessionRegistry.batch` through `src/main/server/sessionBatch.ts`: ids
 mapped to roots once, the existing per-session calls four at a time, every
 id answered. `unqueue` is the half of a Stop whose confirm counted threads
@@ -66,9 +70,9 @@ stopped on a limit too: the pause makes its stop his, and his Resume of
 the tree gives back what the pause found (`unpaused`): owed again, or
 given up as before, with nothing told twice. A night's tries are each
 thread's own, three per thread.
-`registry.resourceCleanup` (null today) is where the
-thread-resources build hangs its clean-up; `setResourceCleanup` in the
-renderer turns the Archive done checkbox on. Proof:
+No archive here removes a
+resource (round 15 took the clean-up checkbox out everywhere): removal is
+the Resources dialog's alone, row by row. Proof:
 `bun run script:e2e-thread-batch`. docs/box.md "The fleet switches". The
 phone has the same rows in its host and project menus
 (ios/TempCode/Sources/Shell/FleetSwitches.swift over the client package's

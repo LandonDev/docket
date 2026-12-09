@@ -279,3 +279,14 @@ it("Send now on a master's queued message keeps its <master-message> wrap, never
   await pass(10)
   expect(log).toEqual(['master steer=true'])
 })
+
+it('a steer with a file, sent by Send now into a command past the floor: the harness gets the steer, the guard is told, then the call moves (R6-S3)', async () => {
+  const id = await running()
+  emit(id, bash('c1'))
+  await pass(STEER_MOVE_FLOOR_MS + 1_000)
+  const added = registry.queueAdd(id, 'this is the error I mean', { steer: true, attachments: [{ path: '/x.png', name: 'x.png', kind: 'image' }] })
+  expect(added.kind).toBe('queued')
+  await registry.queueSteer(id, (added as { item: { id: string } }).item.id)
+  await pass(10)
+  expect(log).toEqual(['steer', 'spare c1', 'move c1'])
+})

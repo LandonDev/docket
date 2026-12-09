@@ -92,13 +92,39 @@ export function useResults(environmentId: string, sessionId: string, enabled: bo
 export const resultsListed = (r: Pick<Entry, "rows" | "error">): number => r.rows.length || (r.error ? 1 : 0);
 
 /**
- * An Undo that left some things as they were: undone, or (`ref.partly`) kept for what the disk refused for now, whose
- * Undo still stands. The host marks it on the row (`ref.notUndone`); a host from before says it only in the row's words
- * (`NOT_UNDONE`, shared/work/acts.ts).
+ * What an Undo of the row did, in one word: "Undone"; "Partly undone" when it left some things as they were and its
+ * writers confirmed something went back; "Not undone" when they confirmed nothing did (`ref.went` false, Sol R6-S7);
+ * "Undo unconfirmed" when no writer has confirmed anything and the outcome is still unknown (`ref.unresolved`, a way
+ * back a stopped writer left open: Sol R9-S5) — the row claims nothing either way, and its Undo stands.
+ * A row that left things is undone, or (`ref.partly`) kept for what was refused for now, whose Undo still stands. The
+ * host marks what was left on the row (`ref.notUndone`); a host from before says it only in the row's words
+ * (`NOT_UNDONE`, shared/work/acts.ts), and says nothing of `went`. Null while no Undo has said anything.
  */
-export const partlyUndone = (row: Pick<WorkResult, "undoneAt" | "summary"> & { ref?: unknown }): boolean => {
-  const ref = row.ref as { partly?: unknown; notUndone?: unknown } | null | undefined;
-  return (ref?.notUndone === true || row.summary.includes(NOT_UNDONE)) && (!!row.undoneAt || ref?.partly === true);
+export type UndoneWord = "Undone" | "Partly undone" | "Not undone" | "Undo unconfirmed";
+export const undoneWord = (row: Pick<WorkResult, "undoneAt" | "summary"> & { ref?: unknown }): UndoneWord | null => {
+  const ref = row.ref as { partly?: unknown; notUndone?: unknown; went?: unknown; unresolved?: unknown } | null | undefined;
+  const left = ref?.notUndone === true || row.summary.includes(NOT_UNDONE);
+  if (!left) return row.undoneAt ? "Undone" : null;
+  if (!row.undoneAt && ref?.partly !== true) return null;
+  if (ref?.went !== true && ref?.unresolved === true) return "Undo unconfirmed";
+  return ref?.went === false ? "Not undone" : "Partly undone";
+};
+
+/** A row's words split at what its Undo left: the row's own words, and the detail line with the right word ("Undo unconfirmed: …" while no writer confirms anything, Sol R10-S2). */
+export const resultLines = (row: Pick<WorkResult, "undoneAt" | "summary"> & { ref?: unknown }): { title: string; line: string | null } => {
+  const cut = row.summary.indexOf(NOT_UNDONE);
+  const title = cut >= 0 ? row.summary.slice(0, cut) : row.summary;
+  const reason = cut >= 0 ? row.summary.slice(cut + NOT_UNDONE.length) : "";
+  const word = undoneWord(row);
+  return { title, line: word && word !== "Undone" && reason ? (row.undoneAt ? reason : `${word}: ${reason}`) : null };
+};
+
+/** The thread toast after an Undo: the word with the row's own reason, never a claim while the outcome is unknown (Sol R10-S2). */
+export const undoToastWords = (done: Pick<WorkResult, "undoneAt" | "summary"> & { ref?: unknown }): string => {
+  const cut = done.summary.indexOf(NOT_UNDONE);
+  const reason = cut >= 0 ? done.summary.slice(cut + NOT_UNDONE.length) : "";
+  const title = cut >= 0 ? done.summary.slice(0, cut) : done.summary;
+  return `${undoneWord(done) ?? "Undone"}: ${reason || title}`;
 };
 
 export async function undoResult(row: HostResult): Promise<WorkResult> {
@@ -136,17 +162,20 @@ export function subscribeResults(listener: () => void): () => void {
 }
 
 /**
- * Results a view holds apart from a thread's list (the return from Away), by host and id: the newest the host told of
- * each, while something follows it (`useLiveResult`).
+ * Results a view holds apart from a thread's list (the return from Away), by host and id: the row the view was given
+ * (`seed`), the newest the host told of it since (`row`), when a push last told it (`heard`, a `moves` stamp), and the
+ * read that last told it (`read`), while something follows it (`useLiveResult`).
  */
-const followed = new Map<string, { count: number; row: HostResult | null }>();
+const followed = new Map<string, { count: number; seed: HostResult; row: HostResult | null; heard: number; read: number }>();
+/** Reads of followed Results, numbered as they begin (`read` above: Sol R7-S6). */
+let reads = 0;
 const followKey = (environmentId: string, id: string): string => `${environmentId}|${id}`;
 
 /** One Result as the host tells it now: the row given, until a push or a read says more (a batch grown, an Undo elsewhere). */
 export function useLiveResult(row: HostResult): HostResult {
   const key = followKey(row.environmentId, row.id);
   useEffect(() => {
-    const f = followed.get(key) ?? { count: 0, row: null };
+    const f = followed.get(key) ?? { count: 0, seed: row, row: null, heard: 0, read: 0 };
     f.count++;
     followed.set(key, f);
     return () => {
@@ -158,19 +187,46 @@ export function useLiveResult(row: HostResult): HostResult {
   return useSyncExternalStore(subscribeResults, read, read);
 }
 
-/** A Result read again from its host (a press refused for what changed since the view drew it): into every view of it. */
-export async function refreshResult(row: HostResult): Promise<void> {
-  const answer = await registry.linkOf(row.environmentId).request<{ results: WorkResult[] }>("work.outbox.results", { sessionId: row.sessionId });
-  const fresh = answer.results.find((r) => r.id === row.id);
-  if (fresh) applyResult(row.environmentId, fresh);
+/**
+ * Results read again from their host, by id, into the one cache pushes write (`applyResult`), so every view of them
+ * follows: the return from Away's list as Review opens and when their host's link comes back, and a row whose press
+ * was refused for what changed since it was drawn (Sol R6-S6). Each row is asked for by its id, however many newer
+ * Results the host holds (Sol R7-S6). An answer is dropped for a row a push told of while it was asked (that push is
+ * newer), and for one a read begun after it has told already: reads keep the order they began in, apart from pushes.
+ */
+export async function rereadResults(environmentId: string, rows: readonly Pick<HostResult, "id">[]): Promise<void> {
+  const ids = [...new Set(rows.map((r) => r.id))];
+  if (!ids.length) return;
+  const asked = moves;
+  const read = ++reads;
+  for (let at = 0; at < ids.length; at += 500) {
+    const part = ids.slice(at, at + 500);
+    const answer = await registry.linkOf(environmentId).request<{ results: WorkResult[] }>("work.outbox.results", { ids: part, limit: 500 });
+    const wanted = new Set(part);
+    for (const fresh of answer.results) {
+      const f = followed.get(followKey(environmentId, fresh.id));
+      if (!wanted.has(fresh.id) || (f && (f.heard > asked || f.read > read))) continue;
+      applyResult(environmentId, fresh, read);
+    }
+  }
 }
 
-/** A result the host made or undid: into the list of its root thread and of the thread that wrote it, where loaded. */
-export function applyResult(environmentId: string, result: WorkResult): void {
+/** A Result read again from its host (a press refused for what changed since the view drew it): into every view of it. */
+export const refreshResult = (row: HostResult): Promise<void> => rereadResults(row.environmentId, [row]);
+
+/**
+ * A result the host made or undid: into the list of its root thread and of the thread that wrote it, where loaded. A
+ * push is told apart from a read (`read`, the read's number: `rereadResults`), so neither order stands for the other.
+ */
+export function applyResult(environmentId: string, result: WorkResult, read?: number): void {
   const row = { ...result, environmentId };
-  const follow = followed.get(followKey(environmentId, result.id));
-  if (follow) follow.row = row;
   moves++;
+  const follow = followed.get(followKey(environmentId, result.id));
+  if (follow) {
+    follow.row = row;
+    if (read === undefined) follow.heard = moves;
+    else follow.read = read;
+  }
   rootMoves.set(`${environmentId}|${result.rootId}`, moves);
   hostMoves.set(environmentId, moves);
   for (const sessionId of new Set([result.rootId, result.sessionId])) {
@@ -183,13 +239,15 @@ export function applyResult(environmentId: string, result: WorkResult): void {
   changed();
 }
 
-/** A host's link came back: what it made while the socket was down is read again. */
+/** A host's link came back: what it made while the socket was down is read again, and what a view follows of it. */
 export function reloadResults(environmentId: string): void {
   moves++;
   hostBacks.set(environmentId, moves);
   hostMoves.set(environmentId, moves);
   changed();
   for (const [sessionId, entry] of results) if (entry.environmentId === environmentId) loadResults(environmentId, sessionId);
+  const mine = [...followed.values()].map((f) => f.row ?? f.seed).filter((r) => r.environmentId === environmentId);
+  void rereadResults(environmentId, mine).catch(() => undefined);
 }
 
 /** Test seam. */

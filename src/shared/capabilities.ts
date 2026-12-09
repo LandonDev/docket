@@ -51,7 +51,8 @@ export const CONTRACT_VERSION = 1
  *  (batchWords.ts `takesOrders`). Through the box's relay the carrier composes the hello with what the far host
  *  published with its presence (MacPresence.features, relay.ts `attachRelayed`). `threads.startOnce`: it takes a
  *  batch's start idempotently under its caller's id, so a start whose answer was lost may be sent again
- *  (contract-crosshost.ts `START_ONCE`). */
+ *  (contract-crosshost.ts `START_ONCE`). Round 14's `cleanup.guarded` is withdrawn with the archive checkbox it
+ *  gated (I R15): a batch archive never deletes anything on any host, so there is nothing to advertise. */
 export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce'] as const
 export type HostFeature = (typeof HOST_FEATURES)[number]
 
@@ -378,6 +379,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // A master thread's batch (contract-batch.ts): reads, the rules a person may set, the batch's membership and its end.
   'batch.get': 'read',
   'batch.board': 'read',
+  'batch.done': 'read',
   'batch.timeline': 'read',
   // Expected times (contract-eta.ts): reads.
   'eta.get': 'read',

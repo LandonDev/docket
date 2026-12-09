@@ -308,8 +308,10 @@ export class OfficeError extends Error {
      * `busy`: the app turned the step away for now (a dialog open, a cell in edit); that step was not done, and trying again may work.
      * `refused`: the app would not make what was asked (a mail, an invitation) before anything was sent.
      * `failed`: anything else, a send among them that may or may not have gone.
+     * `unresolved`: the journal's own word that an operation id's outcome cannot be told (a stopped helper's record,
+     * one it cannot read): the change may have been made, and the host carries it as unknown (Sol R9-S2).
      */
-    readonly code: 'not-installed' | 'not-running' | 'not-allowed' | 'needs-consent' | 'not-found' | 'busy' | 'refused' | 'failed' = 'failed'
+    readonly code: 'not-installed' | 'not-running' | 'not-allowed' | 'needs-consent' | 'not-found' | 'busy' | 'refused' | 'failed' | 'unresolved' = 'failed'
   ) {
     super(message)
   }

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionMeta } from "./tcserver/types";
 
 const calls: { id: string; params: Record<string, unknown> }[] = [];
-const h = vi.hoisted(() => ({ fail: false, kind: "sent" as "sent" | "steered" | "queued" }));
+const h = vi.hoisted(() => ({ fail: false, lost: false, kind: "sent" as "sent" | "steered" | "queued" }));
 vi.mock("./tcserver/commands", () => ({
   forwardFilesLeft: async (id: string, from: unknown) => {
     calls.push({ id, params: { files: from } });
@@ -11,6 +11,8 @@ vi.mock("./tcserver/commands", () => ({
   forwardTo: async (id: string, params: Record<string, unknown>) => {
     if (h.fail) throw new Error("not connected");
     calls.push({ id, params });
+    // The request went out; the socket closed before its answer came.
+    if (h.lost) throw new (await import("./connection/transport")).ConnectionLostError("connection closed");
     return { kind: h.kind };
   },
 }));
@@ -38,6 +40,7 @@ const byId = (id: string): SessionMeta | null => METAS.find((m) => m.id === id) 
 beforeEach(() => {
   calls.length = 0;
   h.fail = false;
+  h.lost = false;
   h.kind = "sent";
   vi.spyOn(sessionStore, "metaOf").mockImplementation(byId);
   vi.spyOn(registry, "statusOf").mockReturnValue({ lastHello: { features: ["forward"] } } as never);
@@ -136,6 +139,22 @@ describe("forwardMessage", () => {
     await forwardTold("old master", source, "Why did this fail?");
     off();
     expect(opened).toEqual([{ kind: "send", source, again: { targetId: "old master", words: "Why did this fail?" } }]);
+  });
+
+  it("a send whose answer was lost after it went out says it may have arrived and opens nothing, so his second press cannot put it in twice (F R8-S1)", async () => {
+    const said: string[] = [];
+    const errors: string[] = [];
+    vi.doMock("../components/ui/toaster", () => ({ loadToast: async () => Object.assign((w: string) => void said.push(w), { error: (w: string) => void errors.push(w) }) }));
+    const opened: unknown[] = [];
+    const off = onSendToThread((ask) => void opened.push(ask));
+    h.lost = true;
+    const result = await forwardTold("old master", { sessionId: "source", seq: 3, text: "x", wrote: "thread" as const }, "Why did this fail?");
+    off();
+    expect(calls).toHaveLength(1);
+    expect(result).toMatchObject({ ok: false, unconfirmed: true });
+    expect(said).toEqual(["old master may have it: its computer stopped answering. Look there before you send it again."]);
+    expect(errors).toEqual([]);
+    expect(opened).toEqual([]);
   });
 
   it("asks the receiving host's own verdict where it can: a host that says forwardFiles answers which stay (R2-S9)", async () => {

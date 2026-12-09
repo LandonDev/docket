@@ -759,6 +759,20 @@ public enum BoardActions {
         rows.filter { $0.status == .idle || $0.status == .done }
     }
 
+    /// The id a row answers to in the host's batch lists: a far row as `<env>:<sessionId>`, a local one by its id.
+    public static func batchId(_ row: MasterBoard.Row) -> String {
+        row.environmentId.map { "\($0):\(row.sessionId)" } ?? row.sessionId
+    }
+
+    /// Finished by the host's own eligibility list when it says one (`BatchState.done`, the batch engine's
+    /// `archivable`): an explicit empty list disables Archive done — an idle prototype waiting on his pick is not
+    /// done, and a picked one watching its preview is, whatever their statuses say. Nil (an older host that sends no
+    /// list): the status rule above stands in.
+    public static func doneRows(_ rows: [MasterBoard.Row], listed: [String]?) -> [MasterBoard.Row] {
+        guard let listed else { return doneRows(rows) }
+        return rows.filter { listed.contains(batchId($0)) || listed.contains($0.sessionId) }
+    }
+
     public static func pausedRows(_ rows: [MasterBoard.Row]) -> [MasterBoard.Row] {
         rows.filter { $0.status == .paused }
     }
@@ -779,13 +793,11 @@ public enum BoardActions {
     public struct ConfirmCopy: Hashable, Sendable {
         public let title: String
         public let body: String
-        public let cleanup: String?
         public let confirmLabel: String
 
-        public init(title: String, body: String, cleanup: String?, confirmLabel: String) {
+        public init(title: String, body: String, confirmLabel: String) {
             self.title = title
             self.body = body
-            self.cleanup = cleanup
             self.confirmLabel = confirmLabel
         }
     }
@@ -793,18 +805,15 @@ public enum BoardActions {
     /// "thread" / "threads".
     static func threadWord(_ n: Int) -> String { n == 1 ? "thread" : "threads" }
 
-    /// The archive confirm's words (boardActions.ts archiveCopy).
-    public static func archiveCopy(_ which: Which, count: Int, resources: Int?) -> ConfirmCopy {
+    /// The archive confirm's words (boardActions.ts archiveCopy). No clean-up clause (I R15):
+    /// a batch archive never deletes anything.
+    public static func archiveCopy(_ which: Which, count: Int) -> ConfirmCopy {
         let threads = threadWord(count)
         let title = which == .done ? "Archive \(count) done \(threads)?" : "Archive all \(count) \(threads)?"
         let body = which == .done
             ? "They leave the board and stay in the archive list. The master stays."
             : "A running thread is stopped first. Every one leaves the board and stays in the archive list. The master stays."
-        var cleanup: String?
-        if let resources, resources > 0 {
-            cleanup = "and remove their \(resources) \(resources == 1 ? "worktree or simulator" : "worktrees and simulators")"
-        }
-        return ConfirmCopy(title: title, body: body, cleanup: cleanup, confirmLabel: "Archive \(count)")
+        return ConfirmCopy(title: title, body: body, confirmLabel: "Archive \(count)")
     }
 
     /// "Pause 3 running threads?" (lib/threadBatch.ts batchConfirm, scope-less).
@@ -812,7 +821,6 @@ public enum BoardActions {
         ConfirmCopy(
             title: "Pause \(count) running \(threadWord(count))?",
             body: "Each thread keeps its place and picks up where it was when you resume it.",
-            cleanup: nil,
             confirmLabel: "Pause \(count)"
         )
     }

@@ -2496,7 +2496,9 @@ and the iPad.
   that report alone. Send asks the receiving thread's host; its yes closes the sheet and says where it went in
   `FleetToastCenter`'s line; a refusal leaves the sheet as it was, his line in it, with the reason in that line; a
   key that may not act there gets the block's own words. A send whose answer never came (`TransportError
-  .mayHaveReached`: the socket closed or the call was cancelled while it waited, or a yes the phone could not read)
+  .mayHaveReached`: the socket closed or the call was cancelled while it waited, a yes the phone could not read, or
+  the box's relay failing it as `linkDown` after it passed it on to the Mac; never the relay's preflight
+  `unavailable` or the host's own words; the board's orders and Summarize take the same check)
   throws `Unconfirmed`: `session.forward` takes no key that makes a repeat safe, so the sheet stays, says
   "Couldn't confirm the send to <thread>. Open it to check." (`ForwardSend.unconfirmedWords`), and its one press is
   Open, never Send again. The press is kept with its target, title and words (`ForwardPress`), so while it is out
@@ -2506,7 +2508,8 @@ and the iPad.
   `queue.add` marked `order` while the master waits on a question. The refusal (`ORDER_WAITS_ON_QUESTION` in
   src/shared/batchWords.ts and `OrderReceipts.waitsOnQuestion` in Swift) opens the master after OK. From the board, OK
   brings chat forward. A queued order cannot answer a question that opens later. An order its master cannot start now
-  (a paused master, a start still owed) is refused in what holds it (`ORDER_HELD_PAUSED`, `ORDER_HELD_UNSTARTED`),
+  (a paused master, a start still owed, a recovery the host will make by itself) is refused in what holds it (`ORDER_HELD_PAUSED`,
+  `ORDER_HELD_UNSTARTED`, `ORDER_HELD_RECOVERY`),
   shown as any refusal is; a failed or stopped master takes it as a new turn.
   An order goes only to a host whose hello names `queue.order` (capabilities.ts HOST_FEATURES; `OrderGate` in
   Swift, `takesOrders` in batchWords.ts for the desktop's `commands.queueOrder`). A host older than the mark drops it
@@ -2544,9 +2547,12 @@ and the iPad.
   its New thread sheet does.
 - **Work: screen use and the batch Undo.** Work/Shell/ScreenUse.swift says what one open sends and to which host
   (docs/agents/work.md "Screen use"); WorkListView.swift and RootView.swift send it. Work/Outbox/ResultRules.swift
-  reads a Result's word ("Undone", "Partly undone" where the summary holds ". Not undone: ") and `WorkHost.undo`
+  reads a Result's word ("Undone", "Partly undone" where the summary holds ". Not undone: ", "Not undone" where `ref.went` is false) and `WorkHost.undo`
   sends `shown`; a `BATCH_GREW` refusal stands in red under its row in ResultsSheet.swift, Desk/PanelResults.swift
-  and AwayReview.swift until he presses that row again.
+  and AwayReview.swift until he presses that row again. Away's listed Results follow the host (Sol R12-S3): when a
+  host's `resultsRev` changes or its link returns, AwayReview reads its listed rows again by id
+  (`WorkHost.results(ids:)`, `OutboxModel.refreshed`), so an Undo run on the desktop takes the phone's button with
+  it; the batch-count guard still sends what is drawn now.
 - **The proof.** `TC_PROOF_SET=send` (scripts/ios-sim-proof.sh `send_set`, paired with the admin key): the
   reply's menu (`TC_TEST_OPEN=message-menu`, `TestHooks.presentMessageMenu`, which opens the tallest message's
   context menu through UIKit's own presenter, DEBUG only), the picker (`send-picker`), step 2 with a line

@@ -37,6 +37,17 @@ import TempCodeContract
         #expect(words.note == "Not done: A.txt\nNot undone: B.txt")
     }
 
+    @Test func `the unsure and unfound clauses join the note, never the destination line (Opus R11-O2)`() {
+        let row = result(summary: "Moved 5 things in Esports Staff, General; each moved thing takes its new folder's permissions; may or may not have moved: B.txt; not done: A.txt; not found where it went: C.txt", ref: batch(2))
+        let words = ResultRules.rowWords(row)
+        #expect(words.title == "Moved 5 things")
+        #expect(words.destination == "Esports Staff, General")
+        #expect(words.note == "May or may not have moved: B.txt\nNot done: A.txt\nNot found where it went: C.txt")
+        let they = result(summary: "Moved 5 things in General; not found where they went: C.txt, D.txt", ref: batch(2))
+        #expect(ResultRules.rowWords(they).destination == "General")
+        #expect(ResultRules.rowWords(they).note == "Not found where they went: C.txt, D.txt")
+    }
+
     @Test func `a batch without one destination keeps its counts as the title`() {
         let row = result(summary: "Moved 1 thing, copied 2 things, renamed 3 things and made 4 folders; each moved thing takes its new folder's permissions", ref: batch(4))
         let words = ResultRules.rowWords(row)
@@ -66,6 +77,12 @@ import TempCodeContract
         #expect(ResultRules.undoneWord(result()) == nil)
     }
 
+    @Test func `an undone row whose writers put nothing back says Not undone (Sol R6-S7)`() {
+        let left = "Moved 2 things\(ResultRules.notUndone)B.txt"
+        #expect(ResultRules.undoneWord(result(summary: left, ref: .object(["notUndone": .bool(true), "went": .bool(false)]), undoneAt: 5)) == "Not undone")
+        #expect(ResultRules.undoneWord(result(summary: left, ref: .object(["notUndone": .bool(true), "went": .bool(true)]), undoneAt: 5)) == "Partly undone")
+    }
+
     @Test func `a batch's Undo says how many acts the phone drew, any other row's says nothing`() throws {
         #expect(ResultRules.shown(result(ref: batch(5))) == 5)
         #expect(try sent(result(ref: batch(5)))["shown"] as? Int == 5)
@@ -77,5 +94,24 @@ import TempCodeContract
     @Test func `a batch that grew is said on its row in the host's words, any other refusal is not`() {
         #expect(ResultRules.onRow("More was done since you opened this. Look at it again, then undo.") == ResultRules.batchGrew)
         #expect(ResultRules.onRow("couldn't undo: the thread that wrote it is gone") == nil)
+    }
+
+    @Test func `an unconfirmed Undo reads so with its reason, no stamp, the Undo kept (Sol R10-S2)`() {
+        let reason = "It is not known whether A.txt went back, so nothing more was done to it."
+        let ref: JSONValue = .object(["batch": .array([.string("a1")]), "notUndone": .bool(true), "partly": .bool(true), "went": .bool(false), "unresolved": .bool(true)])
+        let row = result(summary: "Moved A.txt\(ResultRules.notUndone)\(reason)", ref: ref)
+        // The row claims nothing either way: the title, then the unconfirmed line with the reason.
+        let words = ResultRules.rowWords(row)
+        #expect(words.title == "Moved A.txt")
+        #expect(words.note == "Undo unconfirmed: \(reason)")
+        // Live and unresolved: no stamp, so the Undo button stays.
+        #expect(ResultRules.undoneWord(row) == nil)
+        // Away splits the same way: the row's words, then the unconfirmed line.
+        let away = ResultRules.lines(row)
+        #expect(away.title == "Moved A.txt")
+        #expect(away.line == "Undo unconfirmed: \(reason)")
+        // Confirmed progress beside the unknown keeps its own word: never "unconfirmed" once something went back.
+        let partly: JSONValue = .object(["batch": .array([.string("a1")]), "notUndone": .bool(true), "partly": .bool(true), "went": .bool(true), "unresolved": .bool(true)])
+        #expect(ResultRules.word(result(summary: "Moved 2 things\(ResultRules.notUndone)\(reason)", ref: partly)) == "Partly undone")
     }
 }

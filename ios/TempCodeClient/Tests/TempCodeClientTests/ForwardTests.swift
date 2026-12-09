@@ -286,6 +286,10 @@ private func lookup(_ ref: ThreadRef) -> SessionMeta? {
         #expect(TransportError.decoding(method: "session.forward", detail: "x").mayHaveReached)
         #expect(!TransportError.notConnected.mayHaveReached)
         #expect(!TransportError.server(method: "session.forward", message: "unknown session: s1").mayHaveReached)
+        // The box's relay lost the Mac with the request already passed on: it may have run there (R31-S1). The relay's
+        // own preflight refusal never passed it on.
+        #expect(TransportError.server(method: "session.forward", message: "linkDown: the Mac is unreachable since 09:14").mayHaveReached)
+        #expect(!TransportError.server(method: "session.forward", message: "unavailable: the Mac is asleep").mayHaveReached)
     }
 
     @Test func `a send to A whose answer is lost speaks of A, whatever was picked while it was out`() {

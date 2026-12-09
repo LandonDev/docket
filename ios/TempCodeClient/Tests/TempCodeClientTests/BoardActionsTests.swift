@@ -23,6 +23,24 @@ private func rows(_ metas: [SessionMeta], remote: [MasterBoard.RemoteChild] = []
         #expect(BoardActions.archiveWords(left) == "2 are at work again, so they stay in the batch.")
     }
 
+    @Test("Archive done follows the host's eligibility list, never status alone: an idle prototype waiting on his pick is out, a picked one watching its preview is in, and an explicit empty list disables it (I R12-S2)") func doneListed() {
+        let metas = [
+            // Idle with a fresh round of unpicked looks: the host leaves it for him, whatever its status.
+            meta("waiting-pick", status: .idle, createdAt: 1, masterId: "m"),
+            // Picked, watching its own preview: the host counts it done.
+            meta("watching", status: .watching, createdAt: 2, masterId: "m")
+        ]
+        let far = MasterBoard.RemoteChild(child: BatchChild(sessionId: "f", environmentId: "env_mac", title: "Far", status: "idle", threadType: "prototype", provider: "claude", model: "m"), meta: nil)
+        let all = rows(metas, remote: [far])
+        // The host's list is the answer: ids by the batch's own naming, a far row as <env>:<sessionId>.
+        #expect(BoardActions.doneRows(all, listed: ["watching", "env_mac:f"]).map(\.sessionId).sorted() == ["f", "watching"])
+        // An explicit empty list keeps Archive done disabled.
+        #expect(BoardActions.doneRows(all, listed: []).isEmpty)
+        // An older host that sends no list: the status rule stands in.
+        #expect(BoardActions.doneRows(all, listed: nil).map(\.sessionId).sorted() == ["f", "waiting-pick"])
+        #expect(all.first(where: { $0.sessionId == "f" }).map(BoardActions.batchId) == "env_mac:f")
+    }
+
     @Test("which rows each switch reaches; a far row is never paused from here") func switches() {
         let metas = [
             meta("run", status: .running, createdAt: 1, masterId: "m"),
@@ -39,19 +57,15 @@ private func rows(_ metas: [SessionMeta], remote: [MasterBoard.RemoteChild] = []
         #expect(BoardActions.localIds(all).count == 5)
     }
 
-    @Test("the archive and pause confirms say what happens") func copy() {
-        let done1 = BoardActions.archiveCopy(.done, count: 1, resources: nil)
+    @Test("the archive and pause confirms say what happens, with no clean-up clause (I R15)") func copy() {
+        let done1 = BoardActions.archiveCopy(.done, count: 1)
         #expect(done1.title == "Archive 1 done thread?")
         #expect(done1.body == "They leave the board and stay in the archive list. The master stays.")
-        #expect(done1.cleanup == nil)
         #expect(done1.confirmLabel == "Archive 1")
-        #expect(BoardActions.archiveCopy(.done, count: 3, resources: 0).title == "Archive 3 done threads?")
-        #expect(BoardActions.archiveCopy(.done, count: 3, resources: 0).cleanup == nil)
-        let all = BoardActions.archiveCopy(.all, count: 7, resources: 2)
+        #expect(BoardActions.archiveCopy(.done, count: 3).title == "Archive 3 done threads?")
+        let all = BoardActions.archiveCopy(.all, count: 7)
         #expect(all.title == "Archive all 7 threads?")
         #expect(all.body == "A running thread is stopped first. Every one leaves the board and stays in the archive list. The master stays.")
-        #expect(all.cleanup == "and remove their 2 worktrees and simulators")
-        #expect(BoardActions.archiveCopy(.all, count: 7, resources: 1).cleanup == "and remove their 1 worktree or simulator")
         let pause = BoardActions.pauseCopy(count: 3)
         #expect(pause.title == "Pause 3 running threads?")
         #expect(pause.body == "Each thread keeps its place and picks up where it was when you resume it.")

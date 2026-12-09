@@ -512,3 +512,30 @@ describe('the one compaction record, cell by cell (F-compact-matrix.md)', () => 
     expect(intoCompaction).toEqual([])
   })
 })
+
+describe('round 6: Send now and the button take the drain\'s own record (r1/F-r6-sol.md)', () => {
+  it('C-Q13 Send now on a /compact a failed turn left holds the one record: words and a second Compact before it settles wait; one compaction, then the words once (R6-S2)', async () => {
+    const ctx = await enter('Q')
+    settleTurn(ctx.id, 'error')
+    await wait()
+    expect(queue(ctx.id)).toEqual(['/compact'])
+    const [command] = registry.queueList(ctx.id)
+    await registry.queueSteer(ctx.id, command!.id)
+    await wait()
+    expect(held(ctx.id)).toBe(true)
+    await registry.send(ctx.id, WORDS, { by: HIM })
+    await registry.compact(ctx.id).catch(() => {})
+    await end(ctx)
+    expect([compacted(ctx.id), wordsSent(ctx.id)]).toEqual([1, 1])
+    expect(intoCompaction).toEqual([])
+  })
+
+  it("C-B11b Archive during the button's cold boot: zero compactions reach the harness (R6-O1)", async () => {
+    const ctx = await enter('B')
+    registry.queueAdd(ctx.id, WORDS, { by: HIM })
+    const archived = registry.setArchived(ctx.id, true)
+    await end(ctx)
+    await archived
+    expect([compacted(ctx.id), wordsSent(ctx.id), held(ctx.id)]).toEqual([0, 0, false])
+  })
+})

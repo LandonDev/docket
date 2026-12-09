@@ -676,6 +676,13 @@ public enum OutboxModel {
         }
     }
 
+    /// A listed Away row after its host's fresh read by id (Sol R12-S3): the fresh Result where the host answered
+    /// for it, the listed one where it did not. An Undo he ran on his desktop then reaches the open sheet — the
+    /// fresh row carries its stamp, so the Undo button never outlives the undo.
+    public nonisolated static func refreshed(_ listed: WorkResult, from fresh: [WorkResult]) -> WorkResult {
+        fresh.first { $0.id == listed.id } ?? listed
+    }
+
     /// The line under Written when some hosts' writes did not come back: one host by name, else a count.
     public nonisolated static func unreadLine(_ names: [String]) -> String? {
         guard let first = names.first else { return nil }

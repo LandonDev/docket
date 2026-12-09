@@ -1230,7 +1230,10 @@ this is the short one.
   the master's chat, where the card is. An order starts a failed or stopped
   master through the queue drain; one its master cannot start now is
   refused in what holds it (`ORDER_HELD_PAUSED`, `ORDER_HELD_UNSTARTED`,
-  `orderHold`), so no press reads Sent while nothing will run it; queued before a card opened, it is
+  `ORDER_HELD_RECOVERY` for a master the host will resume by itself, after a
+  limit or a dropped turn; `orderHold`, the lasting holds of `queueHold`, judged on the records: a picked start that still boots
+  reads starting and still holds it), so no press reads Sent while
+  nothing will run it; queued before a card opened, it is
   not taken as that card's answer when it comes off the queue
   (`answerByMessage`). An order never settles a card on any path: it is
   never among his steers (`hisSteers`), which point at a card asked while

@@ -208,6 +208,8 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'batch.get': 'link',
   // a Mac's master on the phone's board: the answer, and the relayed lane then hears that master's board pushes
   'batch.board': 'link',
+  // the sheet's press-time shelf read reaches a Mac master through the box, as the board does (I R13-O1)
+  'batch.done': 'link',
   'batch.children': 'link',
   // the phone's Masters page: a Mac reached through the box tells its own masters
   'batch.masters': 'link',

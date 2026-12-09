@@ -58,6 +58,9 @@ export const LOOK_REVOKE_MS = 2_000
 export const LOOK_READ_MS = 10_000
 /** How long one try at cutting a session off may take before it counts as not confirmed: the forward's number is kept and the try made again. */
 export const LOOK_WITHDRAW_MS = 3_000
+/** A cut in flight longer than this has stalled (an Electron call that never answers): counted as failed, so the next
+ *  sweep or release begins a fresh cut and the old one, settling at last, is ignored. */
+export const LOOK_CUT_STALL_MS = LOOK_WITHDRAW_MS * 3
 /** Where a look session's traffic goes unless it is the look's own origin: a proxy no resolver finds (RFC 2606). */
 export const LOOK_DEAD_PROXY = 'socks5://look-live.invalid:1'
 /**
@@ -140,6 +143,9 @@ export interface LookFacts {
   ports: () => readonly LookPort[]
   /** The dev renderer's address, while this is a dev build: the one origin the local server trusts. */
   devRenderer?: string
+  /** The session a new ticket for this grant gets. Default `lookPartition`; the app passes `freshPartition`, which
+   *  never names a partition a cut has begun on (I R7-S5). */
+  partition?: (grant: LookGrant) => string
 }
 
 export class LookTicketStore {
@@ -175,7 +181,7 @@ export class LookTicketStore {
     const grant = this.grantFor(url, sessionId)
     if (typeof grant === 'string') return grant
     this.sweep()
-    const ticket: LookTicket = { owner, src: grant.src, host: grant.host, port: grant.port, key: grant.key, partition: lookPartition(grant), scheme: isLookScheme(scheme) ? scheme : null, at: this.now() }
+    const ticket: LookTicket = { owner, src: grant.src, host: grant.host, port: grant.port, key: grant.key, partition: (this.facts.partition ?? lookPartition)(grant), scheme: isLookScheme(scheme) ? scheme : null, at: this.now() }
     this.tickets.push(ticket)
     return ticket
   }
@@ -244,10 +250,33 @@ export function hardenLookAttach(prefs: Record<string, unknown>, params: Record<
 
 // ── Electron ──────────────────────────────────────────────────────────
 
-const store = new LookTicketStore({ ports: lookPorts, devRenderer: process.env['ELECTRON_RENDERER_URL'] })
+/**
+ * A LIVE LOOK'S SESSION IS NEVER REUSED ONCE A CUT BEGINS (I R7-S4, R7-S5): a new ticket for an endpoint whose
+ * partition a cut has touched (`cutEver`) takes a fresh one (`-g<n>`), granted at once — no reopen waits on an old
+ * cut, so the sweep has nothing of his to evict, and a cut's late work (a stalled Electron call answering after the
+ * stall bound) only ever reaches its own old session. The old partition stays tracked in `cutting` until its cut
+ * finishes, for the forward's withdrawal.
+ */
+const generations = new Map<string, number>()
+const cutEver = new Set<string>()
+export function freshPartition(grant: LookGrant): string {
+  const base = lookPartition(grant)
+  let g = generations.get(base) ?? 0
+  let p = g ? `${base}-g${g}` : base
+  while (cutEver.has(p)) {
+    g += 1
+    generations.set(base, g)
+    p = `${base}-g${g}`
+  }
+  return p
+}
+
+const store = new LookTicketStore({ ports: lookPorts, devRenderer: process.env['ELECTRON_RENDERER_URL'], partition: freshPartition })
 /** Each look session made ready, by its partition, with the grant it is held to. */
 const sessions = new Map<string, { ses: Session; grant: LookGrant; ready: Promise<void> }>()
 const grantOf = new WeakMap<Session, LookGrant>()
+/** The partition each look session was made under: a `-g<n>` reopen is not its grant's base name (`lookAttached`). */
+const partitionOfSession = new WeakMap<Session, string>()
 /** Each look guest by its webContents id: the window that holds it and the grant it runs on. */
 const guests = new Map<number, { contents: WebContents; owner: number; grant: LookGrant; partition: string }>()
 /**
@@ -263,8 +292,6 @@ let sweeping = false
 const prepared = new WeakSet<Session>()
 /** The sessions whose endpoint was withdrawn: every request of theirs is refused until a grant makes one ready again. */
 const withdrawn = new Set<string>()
-/** By endpoint, the withdrawn sessions not yet confirmed cut off: asked again each time the endpoint's withdrawal is. */
-const uncut = new Map<string, Map<string, Session>>()
 
 /** The session preload that reports a look's scroll and what stands at a point (src/preload/lookLive.ts). */
 export const lookLivePreload = (): string => join(appRoot(), 'out', 'preload', 'lookLive.js')
@@ -279,8 +306,10 @@ function lookSession(partition: string, grant: LookGrant): Promise<void> {
   if (had) return had.ready
   const ses = session.fromPartition(partition, { cache: false })
   grantOf.set(ses, grant)
-  // A grant that comes again (the same forward bound anew, a read that failed and came back) finds its session
-  // as it was left: the hooks are put on once, and the proxy is set for the grant each time.
+  partitionOfSession.set(ses, partition)
+  // A grant that comes again (a read that failed and came back) finds its session as it was left: the hooks are put
+  // on once, and the proxy is set for the grant each time. A partition a cut has begun on is never granted again
+  // (`freshPartition`): a reopen takes a fresh session at once, and the old cut runs out on the old one alone.
   if (!prepared.has(ses)) {
     prepared.add(ses)
     ses.registerPreloadScript({ type: 'frame', id: 'look-live', filePath: lookLivePreload() })
@@ -290,8 +319,6 @@ function lookSession(partition: string, grant: LookGrant): Promise<void> {
     ses.webRequest.onBeforeRequest((details, done) => done({ cancel: withdrawn.has(partition) || !lookRequestAllowed(details.url, grant) }))
     ses.on('will-download', (event) => event.preventDefault())
   }
-  withdrawn.delete(partition)
-  cutting.delete(partition)
   idle.delete(partition)
   const ready = ses.setProxy(lookProxy(grant)).then(() => ses.forceReloadProxyConfig())
   sessions.set(partition, { ses, grant, ready })
@@ -323,27 +350,52 @@ function cutOff(partition: string): void {
   const ses = held?.ses ?? cutting.get(partition)?.ses
   const key = held?.grant.key ?? cutting.get(partition)?.key
   withdrawn.add(partition)
+  cutEver.add(partition)
   revoke(partition)
   if (!ses || !key) return
-  // One cut, its storage clear a step of it: kept until every step is confirmed, and a step that fails is tried again
-  // at the next sweep. A grant that comes back for the partition meanwhile (`lookSession`) is its own, and the cut
-  // stops there. A forward's release finds it here and waits on this very cut (`withdrawLook`).
-  const cut = ses
-    .setProxy({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>' })
-    .then(() => ses.forceReloadProxyConfig())
-    .then(() => (withdrawn.has(partition) ? ses.closeAllConnections().then(() => ses.clearStorageData()) : undefined))
-    .then(
-      () => {
-        if (cutting.get(partition) === mine) cutting.delete(partition)
-        return true
-      },
-      () => false
-    )
-  const mine = { ses, key, cut }
-  cutting.set(partition, mine)
+  void cutOf(partition, ses, key)
 }
-/** Sessions cut off by the sweep whose proxy, connections or storage did not confirm: tried again until they do. */
-const cutting = new Map<string, { ses: Session; key: string; cut: Promise<boolean> }>()
+
+/** A cut no attempt waits on any more: it settled with a failure, or it has been in flight past the stall bound. */
+const cutDead = (entry: { failed: boolean; since: number }): boolean => entry.failed || Date.now() - entry.since > LOOK_CUT_STALL_MS
+
+/** The partition's one cut (I R6-S4): one still in flight is joined, one that settled with a failure (or stalled past
+ *  `LOOK_CUT_STALL_MS`) is begun again, and none starts over a pending one. A sweep and a withdrawal share it this way. */
+function cutOf(partition: string, ses: Session, key: string): Promise<boolean> {
+  const had = cutting.get(partition)
+  if (had && !cutDead(had)) return had.cut
+  return startCut(partition, ses, key)
+}
+
+/** One try at the whole cut, its storage clear a step of it: kept in `cutting` until every step is confirmed. A try
+ *  that fails marks itself, and the next sweep or withdrawal starts the retry (`cutOf`). A grant that comes back for
+ *  the partition meanwhile (`lookSession`) waits for this very cut before it is made ready again. */
+function startCut(partition: string, ses: Session, key: string): Promise<boolean> {
+  const mine = {
+    ses,
+    key,
+    failed: false,
+    since: Date.now(),
+    cut: ses
+      .setProxy({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>' })
+      .then(() => ses.forceReloadProxyConfig())
+      .then(() => (withdrawn.has(partition) ? ses.closeAllConnections().then(() => ses.clearStorageData()) : undefined))
+      .then(
+        () => {
+          if (cutting.get(partition) === mine) cutting.delete(partition)
+          return true
+        },
+        () => {
+          mine.failed = true
+          return false
+        }
+      )
+  }
+  cutting.set(partition, mine)
+  return mine.cut
+}
+/** Sessions cut off whose cut has not confirmed: one cut in flight per session, a failed one kept to be begun again. */
+const cutting = new Map<string, { ses: Session; key: string; cut: Promise<boolean>; failed: boolean; since: number }>()
 /** Sessions the last sweep found with no guest: cut off at the next one if they still have none. */
 const idle = new Set<string>()
 
@@ -356,47 +408,41 @@ const idle = new Set<string>()
  * keeps the number and asks again: the sessions not yet confirmed are remembered and tried again then.
  */
 export async function withdrawLook(key: string): Promise<boolean> {
-  const pending = uncut.get(key) ?? new Map<string, Session>()
+  // Every live session at the endpoint is cut off; one already being cut keeps its one in-flight cut (`cutOf`).
   for (const [partition, each] of [...sessions]) {
     if (each.grant.key !== key) continue
-    pending.set(partition, each.ses)
     withdrawn.add(partition)
+    cutEver.add(partition)
     revoke(partition)
+    void cutOf(partition, each.ses, each.grant.key)
   }
-  // A cut-off the sweep began and has not confirmed is this endpoint's too: its storage clear included, it is awaited
-  // here before the number goes, and done again only where it failed.
-  const begun = new Map<string, Promise<boolean>>()
-  for (const [partition, each] of [...cutting]) {
-    if (each.key !== key) continue
-    pending.set(partition, each.ses)
-    begun.set(partition, each.cut)
-    cutting.delete(partition)
-  }
-  if (pending.size) uncut.set(key, pending)
+  // The endpoint's cuts, the sweep's unconfirmed ones included: each joined, never doubled, its storage clear a step
+  // of it. A cut that settles with a failure is begun again here; one that does not come back in LOOK_WITHDRAW_MS
+  // answers false, stays tracked in `cutting`, and the next release attempt joins it instead of starting another.
+  const owed = [...cutting].filter(([, each]) => each.key === key).map(([partition]) => partition)
+  let confirmed = true
   await Promise.all(
-    [...pending].map(async ([partition, ses]) => {
+    owed.map(async (partition) => {
       let waited: NodeJS.Timeout | undefined
       const late = new Promise<boolean>((done) => (waited = setTimeout(() => done(false), LOOK_WITHDRAW_MS)))
-      const shut = (begun.get(partition) ?? Promise.resolve(false)).then((done) =>
-        done
-          ? true
-          : ses
-              .setProxy({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>' })
-              .then(() => ses.forceReloadProxyConfig())
-              .then(() => ses.closeAllConnections())
-              .then(() => ses.clearStorageData())
-              .then(
-                () => true,
-                () => false
-              )
-      )
-      const confirmed = await Promise.race([shut, late])
+      const attempt = async (): Promise<boolean> => {
+        let began = false
+        for (;;) {
+          const entry = cutting.get(partition)
+          if (!entry) return true
+          if (cutDead(entry)) {
+            if (began) return false
+            began = true
+            if (await startCut(partition, entry.ses, entry.key)) return true
+          } else if (await entry.cut) return true
+        }
+      }
+      const ok = await Promise.race([attempt(), late])
       clearTimeout(waited)
-      if (confirmed) pending.delete(partition)
+      if (!ok) confirmed = false
     })
   )
-  if (pending.size === 0) uncut.delete(key)
-  return pending.size === 0
+  return confirmed
 }
 
 /**
@@ -417,7 +463,8 @@ async function sweepGrants(): Promise<void> {
     // until it is cut off. One whose endpoint went is cut off; one with no guest for a whole sweep is cut off too, as
     // nothing of his needs its way to the port (a ticket asked again makes it anew).
     const occupied = new Set([...guests.values()].map((guest) => guest.partition))
-    // The cuts an earlier sweep left unconfirmed are tried again; this sweep's own are not.
+    // The cuts left unconfirmed are looked at again: one still in flight is joined, one that settled with a failure
+    // is begun again (`cutOf`); this sweep's own are not.
     const unconfirmed = [...cutting.keys()].filter((partition) => !sessions.has(partition))
     for (const [partition, held] of [...sessions]) {
       const gone = (!fresh && held.grant.key.startsWith('row-')) || !store.alive(held.grant)
@@ -504,7 +551,7 @@ export function attachLook(owner: number, prefs: Record<string, unknown>, params
 export function lookAttached(win: BrowserWindow, guest: WebContents): boolean {
   const grant = grantOf.get(guest.session)
   if (!grant) return false
-  const partition = lookPartition(grant)
+  const partition = partitionOfSession.get(guest.session) ?? lookPartition(grant)
   // A session whose grant was revoked between the attach and here holds no guest.
   if (!sessions.has(partition) || !store.alive(grant)) {
     guest.close()
@@ -530,12 +577,13 @@ export function resetLookLive(): void {
   revoker = null
   sweeping = false
   withdrawn.clear()
-  uncut.clear()
   cutting.clear()
   idle.clear()
   sessions.clear()
   guests.clear()
   attaching.clear()
+  generations.clear()
+  cutEver.clear()
 }
 
 /** Main's side: the ticket and the theme switch (`attachLiveFence` puts the fence on each window). */

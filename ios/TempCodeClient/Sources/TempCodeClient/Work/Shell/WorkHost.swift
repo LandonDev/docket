@@ -802,6 +802,11 @@ public final class WorkHost: CaptureHost {
         try await socket.request(Methods.WorkOutboxResults.self, .init(sessionId: sessionId)).results
     }
 
+    /// These Results alone, by id, however they stand now: a view's listed rows read again (Sol R12-S3).
+    public func results(ids: [String]) async throws -> [WorkResult] {
+        try await socket.request(Methods.WorkOutboxResults.self, .init(ids: ids)).results
+    }
+
     /// A Work workspace: the host makes its own folder; `sector` links it to LifeOS.
     public func createWorkspace(name: String, sector: String?) async throws -> WorkspaceMeta {
         try await socket.request(Methods.WorkspaceCreate.self, .init(name: name, kind: .work, sector: sector.map { .set($0) }))

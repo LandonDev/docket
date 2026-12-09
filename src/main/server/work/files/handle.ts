@@ -39,7 +39,7 @@ import { placeExtras } from './extras'
 import { admitCaller, admitWrite, primeReals, changeDigest, isLifeosRef, locate, locatedShared, NEEDS_PRESS, NO_WORKSPACE, OWN_ONLY, pressesFor, SHARED_BYTES, sharedOf, PEER_LIBRARIES, within, workspaceHere, type DoorPlace, type Located, type WorkspaceRow } from './policy'
 import { keepMail, lifeosPlace, lifeosPlaces, lifeosTrash, lifeosTrashShared, listLifeos, makeLifeos, moveLifeos, openLifeos, renameLifeos, restoreLifeos, setProject, statLifeos, trashLifeos, waitingRows, withLifeosHomes, withProjects } from './places/lifeos'
 import { READ_MAX, readFile, saveCopy, saveFile } from './save'
-import { guestChange, guestOp, vmReadVersioned, vmSave, type VmWhere } from './vmVerbs'
+import { guestChange, guestOp, vmReadVersioned, vmSave, writerOutcome, type VmWhere } from './vmVerbs'
 import { TabStore } from './tabs'
 import { copyVerb, makeFolderRef, makeVerb, moveVerb, offeredIn, renameVerb, replayed, type MoveDone } from './verbs'
 import { purgeRows, restoreRows, trashEntries, trashFiles } from './trash'
@@ -995,8 +995,8 @@ const MAY_NOT = (what: string): string => `This key may not ${what}.`
 /** A thread changes files only through the `files_*` tools (files/tools.ts), which give a run its Result and Undo and hold a shared change: never by the wire. */
 export const THREADS_BY_TOOLS = 'A thread changes files with the files_* tools.'
 const CHANGES: ReadonlySet<string> = new Set(['make', 'rename', 'move', 'copy', 'trash', 'upload', 'write', 'restore', 'purge', 'project', 'copyBack', 'copiesMoved', 'copyReload', 'copyKeep', 'wordSave', 'wordAuto', 'writeBack', 'writeBackPiece', 'saveAsWord', 'saveAs', 'linkAct'].map((v) => `work.files.${v}`))
-/** Whether an operation id is in the journal already (`runOp` then answers it, and checks it is the same change). */
-const journalled = (db: DatabaseSync, op: string, workspaceId: string, verb: FileVerb): boolean => !!db.prepare(`SELECT 1 FROM work_files_ops WHERE id = ? AND workspace_id = ? AND verb = ?`).get(op, workspaceId, verb)
+/** Whether an operation id has an answer in the journal already (`runOp` then answers it, and checks it is the same change). A `lost` row is no answer: `runOp` claims it and runs the write, so its door's verdict holds (Opus R11-O1). */
+const journalled = (db: DatabaseSync, op: string, workspaceId: string, verb: FileVerb): boolean => !!db.prepare(`SELECT 1 FROM work_files_ops WHERE id = ? AND workspace_id = ? AND verb = ? AND state != 'lost'`).get(op, workspaceId, verb)
 /** How many rows each of Home's lists shows. */
 const HOME_MOST = 12
 
@@ -1191,8 +1191,11 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
   const m = req.method
   if (!m.startsWith('work.files.')) return NOT_HANDLED
   const p = ((req as { params?: unknown }).params ?? {}) as Record<string, unknown> & { workspaceId: string }
-  // A change with no card as another host sends it (`inPlace`): every verb reads it as the `act` it is, bound to one rename.
-  if ((p.origin as FileOrigin | undefined)?.from === 'inPlace') p.origin = readOrigin(p.origin as FileOrigin)
+  // A change with no card, or his Undo's way back, as another host sends it (`inPlace`, `proven`, `record`): every
+  // wire shape is read as the `act` it stands for before anything is admitted or run, so a `record` Undo always binds
+  // the checked writer here and never falls through to the by-name path (Sol R8-S1). A window's or an act's own
+  // origin passes through unchanged.
+  if (p.origin !== undefined) p.origin = readOrigin(p.origin as FileOrigin)
   if (by.kind === 'model' && CHANGES.has(m)) {
     // The fence's own sentence first: a thread of another workspace is told that.
     admitCaller(ctx, by, p.workspaceId)
@@ -1385,6 +1388,10 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
       return handled(stagePiece(by, p as never))
     case 'work.files.writeBack':
       return handled(await writeBack(ctx, by, p as never, m))
+    case 'work.files.outcome':
+      // Another host of his asks it for his Undo after a stop: what its writer kept, and nothing else of the place.
+      admitCaller(ctx, by, p.workspaceId)
+      return handled(await writerOutcome(ctx.db, String(p.op), Number(p.count)))
     case 'work.files.uploaded':
       return handled(await uploadedHere(ctx, by, p as never, m))
     case 'work.files.saveAsWord':

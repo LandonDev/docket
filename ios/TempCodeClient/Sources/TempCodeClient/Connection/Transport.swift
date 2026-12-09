@@ -15,11 +15,14 @@ public enum TransportError: Error, Hashable, Sendable {
     case cancelled
 
     /// The request may have reached the host and no answer the phone could read came back: the socket closed or the
-    /// call was cancelled while it waited, or the host's yes did not decode. Asking again could do the work twice.
+    /// call was cancelled while it waited, or the host's yes did not decode. Asking again could do the work twice. So
+    /// may a relayed one the box's relay failed as `linkDown` (`RelayRefusal`): it had passed it on to the Mac, which
+    /// may have run it. The relay's preflight `unavailable` never passed it on, and the host's own words are its answer.
     public var mayHaveReached: Bool {
         switch self {
         case .closed, .cancelled, .decoding: true
-        case .notConnected, .server: false
+        case .notConnected: false
+        case .server(_, let message): RelayRefusal(message: message)?.kind == .linkDown
         }
     }
 

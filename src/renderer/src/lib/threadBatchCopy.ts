@@ -33,23 +33,19 @@ export type BatchConfirmCopy = {
   body: string;
   confirmLabel: string;
   danger: boolean;
-  /** The Archive done clause with its checkbox; absent when there is
-   *  nothing to release or the host has no clean-up. */
-  cleanup: string | null;
 };
 
 /**
  * The confirm dialog's words for a count computed live: "Pause 15 running
- * threads on the box?". `resources` is how many worktrees and simulators
- * Archive done could release, or null when the host cannot. `queued` is
- * how many of the count are queued threads, which Stop and Archive done
- * remove from the queue rather than stop or archive.
+ * threads on the box?". `queued` is how many of the count are queued
+ * threads, which Stop and Archive done remove from the queue rather than
+ * stop or archive. No clean-up clause (I R15): a batch archive never
+ * deletes anything.
  */
 export function batchConfirm(
   action: BatchAction,
   count: number,
   scope: BatchScope,
-  resources: number | null = null,
   queued = 0,
 ): BatchConfirmCopy {
   const v = VERB[action];
@@ -64,7 +60,6 @@ export function batchConfirm(
       body: `No ${noun} ${threads(2)}${where} right now.`,
       confirmLabel: v.imperative,
       danger: false,
-      cleanup: null,
     };
   }
   const acting = count - queued;
@@ -85,17 +80,11 @@ export function batchConfirm(
           : scope.kind === "threads"
             ? "The master stays."
             : "Idle, read and waiting on nothing.";
-  const cleanup =
-    action === "archiveDone" && resources !== null && resources > 0
-      ? `and remove their ${resources} ${resources === 1 ? "worktree or simulator" : "worktrees and simulators"}`
-      : null;
   return {
     title,
     body,
     confirmLabel: `${removal && acting === 0 ? "Remove" : v.imperative} ${count}`,
-    // Red only for Stop, and for an archive while its removal box is ticked
-    // (the dialog adds that): archiving alone loses nothing.
+    // Red only for Stop: archiving loses nothing.
     danger: action === "stop",
-    cleanup,
   };
 }

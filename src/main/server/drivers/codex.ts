@@ -1626,6 +1626,11 @@ export const codexDriver: HarnessDriver = {
             // An app-server that died under the steer took nothing: the registry hears it and sends again (harness gone).
             refuse()
             opts?.notInTurn?.()
+            // A host send's turn of its own is a second dispatch: its release asks again first (his Stop or Pause while
+            // the steer was out ends it here, with no turn started).
+            if (opts?.still && !opts.still()) throw new SendStoodDown()
+            // Its turn of its own is a turn in flight from this dispatch: the row says running, so Stop is offered.
+            setStatus('running')
             if (opts?.receipt) await start(true)
             else void start()
           }
@@ -1633,7 +1638,8 @@ export const codexDriver: HarnessDriver = {
         }
         // A steer with no turn to enter is a turn of its own.
         if (steerId) opts?.notInTurn?.()
-        await start(opts?.still !== undefined || !!opts?.receipt)
+        // A board order waits for its start too: a lost reply is then uncertain, never a send taken as done.
+        await start(opts?.still !== undefined || !!opts?.receipt || !!opts?.order)
       },
       interrupt(): void {
         if (currentTurnId) {

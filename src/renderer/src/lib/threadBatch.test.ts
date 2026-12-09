@@ -21,9 +21,7 @@ import {
   BATCH_LABEL,
   requestThreadBatch,
   resetThreadBatchForTests,
-  resourcesHeldBy,
   runThreadBatch,
-  setResourceCleanup,
   stopOrders,
   useBatchNotices,
   useBatchPending,
@@ -147,7 +145,7 @@ describe("batchConfirm", () => {
     expect(batchConfirm("pause", 2, box).body).toBe(PAUSE_ALL_BODY);
     expect(PAUSE_ALL_BODY).toBe("Each turn holds where it is, until Resume all.");
     expect(batchConfirm("stop", 2, box).body).toBe("Their turns end now; each keeps its history.");
-    expect(batchConfirm("stop", 3, box, null, 1).body).toBe("Their turns end now; each keeps its history.");
+    expect(batchConfirm("stop", 3, box, 1).body).toBe("Their turns end now; each keeps its history.");
     expect(batchConfirm("archiveDone", 2, box).body).toBe("Idle, read and waiting on nothing.");
   });
   it("names the count and the host", () => {
@@ -155,35 +153,29 @@ describe("batchConfirm", () => {
     expect(c.title).toBe("Pause 15 running threads on the box?");
     expect(c.confirmLabel).toBe("Pause 15");
     expect(c.danger).toBe(false);
-    expect(c.cleanup).toBeNull();
   });
   it("names the queued threads Stop removes from the queue", () => {
-    expect(batchConfirm("stop", 5, box, null, 2).title).toBe("Stop 3 running threads and remove 2 from the queue on the box?");
-    expect(batchConfirm("stop", 5, box, null, 2).confirmLabel).toBe("Stop 5");
-    const only = batchConfirm("stop", 2, box, null, 2);
+    expect(batchConfirm("stop", 5, box, 2).title).toBe("Stop 3 running threads and remove 2 from the queue on the box?");
+    expect(batchConfirm("stop", 5, box, 2).confirmLabel).toBe("Stop 5");
+    const only = batchConfirm("stop", 2, box, 2);
     expect(only.title).toBe("Remove 2 threads from the queue on the box?");
     expect(only.confirmLabel).toBe("Remove 2");
     expect(only.body).toBe("They have not started, so nothing is lost.");
-    expect(batchConfirm("archiveDone", 3, box, 1, 1).title).toBe("Archive 2 finished threads and remove 1 from the queue on the box?");
+    expect(batchConfirm("archiveDone", 3, box, 1).title).toBe("Archive 2 finished threads and remove 1 from the queue on the box?");
   });
   it("speaks in the singular, and of a project or everywhere", () => {
     expect(batchConfirm("stop", 1, { kind: "project", path: "/x", name: "temp-code" }).title).toBe("Stop 1 running thread in temp-code?");
     expect(batchConfirm("archiveDone", 3, { kind: "all" }).title).toBe("Archive 3 finished threads everywhere?");
     expect(batchConfirm("stop", 1, box).danger).toBe(true);
-    // Archiving loses nothing: red only while the dialog's removal box is ticked.
-    expect(batchConfirm("archiveDone", 3, box, 2).danger).toBe(false);
+    // Archiving loses nothing: a batch archive never deletes anything (I R15).
+    expect(batchConfirm("archiveDone", 3, box).danger).toBe(false);
   });
-  it("offers the resources clause only when the host can release them", () => {
-    expect(batchConfirm("archiveDone", 6, box, 6).cleanup).toBe("and remove their 6 worktrees and simulators");
-    expect(batchConfirm("archiveDone", 6, box, 1).cleanup).toBe("and remove their 1 worktree or simulator");
-    expect(batchConfirm("archiveDone", 6, box, 0).cleanup).toBeNull();
-    expect(batchConfirm("archiveDone", 6, box, null).cleanup).toBeNull();
-    expect(batchConfirm("pause", 6, box, 6).cleanup).toBeNull();
+  it("offers no clean-up clause: a batch archive never deletes anything (I R15-S2)", () => {
+    expect(batchConfirm("archiveDone", 6, box)).not.toHaveProperty("cleanup");
   });
   it("says when the count fell to nothing", () => {
     const c = batchConfirm("pause", 0, box);
     expect(c.title).toBe("Nothing to pause on the box");
-    expect(c.cleanup).toBeNull();
   });
   it("needs no confirm for resume", () => {
     expect(needsConfirm("resume")).toBe(false);
@@ -226,9 +218,9 @@ describe("the request, the confirm and the run", () => {
     );
     await requestThreadBatch("pause", { kind: "all" }, () => all);
     await confirmThreadBatch(all);
-    expect(sessionBatch.mock.calls.map(([env, action, ids, opts]) => [env, action, ids, opts])).toEqual([
-      ["local", "pause", ["a"], {}],
-      ["env_box", "pause", ["b"], {}],
+    expect(sessionBatch.mock.calls).toEqual([
+      ["local", "pause", ["a"]],
+      ["env_box", "pause", ["b"]],
     ]);
     const notices = __notices();
     expect(notices).toHaveLength(1);
@@ -240,7 +232,7 @@ describe("the request, the confirm and the run", () => {
   it("names every thread of a host whose call itself failed", async () => {
     sessionBatch.mockRejectedValue(new Error("link down"));
     await runThreadBatch("stop", { ...all, scope: hostScope("env_box") });
-    expect(sessionBatch).toHaveBeenCalledWith("env_box", "stop", ["b"], {});
+    expect(sessionBatch).toHaveBeenCalledWith("env_box", "stop", ["b"]);
     expect(__notices()[0]).toMatchObject({ action: "stop", succeeded: 0, failed: [{ sessionId: "b", environmentId: "env_box", title: "Build", error: "link down" }] });
   });
 
@@ -249,7 +241,7 @@ describe("the request, the confirm and the run", () => {
     vi.mocked(sessionStore.metas).mockReturnValue([running, onBox, waiting, idle]);
     sessionBatch.mockImplementation(async (_env, _action, ids) => ({ attempted: [...ids], succeeded: [...ids], failed: [] }));
     await requestThreadBatch("stop", { kind: "all" }, () => all);
-    await confirmThreadBatch(all, {}, ["a", "b", "q"], ["q"]);
+    await confirmThreadBatch(all, ["a", "b", "q"], ["q"]);
     expect(sessionBatch.mock.calls.map(([env, action, ids]) => [env, action, ids])).toEqual([
       ["env_box", "unqueue", ["q"]],
       ["local", "stop", ["a"]],
@@ -271,7 +263,7 @@ describe("the request, the confirm and the run", () => {
         : { attempted: [...ids], succeeded: [...ids], failed: [] },
     );
     await requestThreadBatch("stop", { kind: "all" }, () => all);
-    await confirmThreadBatch(all, {}, ["a", "q"], ["q"]);
+    await confirmThreadBatch(all, ["a", "q"], ["q"]);
     expect(sessionBatch.mock.calls.map(([env, action, ids]) => [env, action, ids])).toEqual([
       ["env_box", "unqueue", ["q"]],
       ["local", "stop", ["a"]],
@@ -302,15 +294,12 @@ describe("the request, the confirm and the run", () => {
     expect(__notices()[0].failed[0].title).toBe("Untitled");
   });
 
-  it("passes cleanup through for an archive and counts resources only through the seam", async () => {
-    expect(resourcesHeldBy(["a"])).toBeNull();
-    setResourceCleanup({ count: (list) => list.length });
-    expect(resourcesHeldBy(["a", "b"])).toBe(2);
+  it("an archive sends no cleanup: a batch archive never deletes anything (I R15-S2)", async () => {
     sessionBatch.mockResolvedValue({ attempted: ["c"], succeeded: ["c"], failed: [] });
     const sel: BatchSelection = { ...all, lastSeen: { c: NOW } };
     await requestThreadBatch("archiveDone", { kind: "all" }, () => sel);
-    await confirmThreadBatch(sel, { cleanup: true });
-    expect(sessionBatch).toHaveBeenCalledWith("local", "archive", ["c"], { cleanup: true });
+    await confirmThreadBatch(sel);
+    expect(sessionBatch).toHaveBeenCalledWith("local", "archive", ["c"]);
     expect(__notices()[0]).toMatchObject({ action: "archiveDone", succeeded: 1, failed: [] });
   });
 
@@ -318,12 +307,12 @@ describe("the request, the confirm and the run", () => {
     sessionBatch.mockImplementation(async (_env, _action, ids) => ({ attempted: [...ids], succeeded: [...ids], failed: [] }));
     await requestThreadBatch("pause", { kind: "all" }, () => all);
     // The dialog said "Pause 1" over `a`; by the press `b` runs too, on the box.
-    await confirmThreadBatch(all, {}, ["a"]);
+    await confirmThreadBatch(all, ["a"]);
     expect(sessionBatch.mock.calls.map(([env, action, ids]) => [env, action, ids])).toEqual([["local", "pause", ["a"]]]);
     sessionBatch.mockClear();
     // A thread it showed that has since stopped qualifying is not acted on either.
     await requestThreadBatch("pause", { kind: "all" }, () => all);
-    await confirmThreadBatch(all, {}, ["a", "gone"]);
+    await confirmThreadBatch(all, ["a", "gone"]);
     expect(sessionBatch.mock.calls.map(([env, action, ids]) => [env, action, ids])).toEqual([["local", "pause", ["a"]]]);
   });
 

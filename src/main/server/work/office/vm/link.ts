@@ -44,7 +44,10 @@ export class VmUnreachable extends Error {
   }
 }
 
-const CODES = new Set<OfficeError['code']>(['not-installed', 'not-running', 'not-allowed', 'needs-consent', 'not-found', 'busy', 'refused', 'failed'])
+const CODES = new Set<OfficeError['code']>(['not-installed', 'not-running', 'not-allowed', 'needs-consent', 'not-found', 'busy', 'refused', 'failed', 'unresolved'])
+
+/** A helper refusal's code off the wire: one the carrier knows (`unresolved` among them, Sol R10-O1), else `failed`. */
+export const errorCodeOf = (code: unknown): OfficeError['code'] => (CODES.has(code as OfficeError['code']) ? (code as OfficeError['code']) : 'failed')
 
 /** The helper's own stdin and stdout, as one socket: what the Windows carrier drives (com/carrier.ts `HelperProcess`). */
 export async function helperSocket(door: { socket: string; token: string }): Promise<Socket> {
@@ -96,7 +99,7 @@ function once(door: { socket: string; token: string }, verb: string, args: Recor
           s.write(JSON.stringify({ id: 1, verb, args }) + '\n')
         } else if (f.id === 1) {
           if (f.ok) finish(null, f.value)
-          else finish(new OfficeError(f.error?.message || 'The helper in the Windows VM failed.', CODES.has(f.error?.code as OfficeError['code']) ? (f.error!.code as OfficeError['code']) : 'failed'))
+          else finish(new OfficeError(f.error?.message || 'The helper in the Windows VM failed.', errorCodeOf(f.error?.code)))
         }
       }
     })

@@ -201,20 +201,6 @@ export function cancelThreadBatch(): void {
   set({ pending: null });
 }
 
-/**
- * What releases an archived thread's worktree and devices: set by the
- * build that has one (thread resources), null until then. `count` says
- * how many of the given threads hold something, for the confirm's clause.
- */
-export type ResourceCleanup = { count(sessionIds: readonly string[]): number };
-let resourceCleanup: ResourceCleanup | null = null;
-export function setResourceCleanup(next: ResourceCleanup | null): void {
-  resourceCleanup = next;
-}
-export function resourcesHeldBy(sessionIds: readonly string[]): number | null {
-  return resourceCleanup ? resourceCleanup.count(sessionIds) : null;
-}
-
 /** A menu picked an action: resume runs at once, the rest wait for the confirm. */
 export function requestThreadBatch(action: BatchAction, scope: BatchScope, sel: () => BatchSelection): Promise<void> {
   if (!needsConfirm(action)) return runThreadBatch(action, sel());
@@ -227,14 +213,13 @@ export function requestThreadBatch(action: BatchAction, scope: BatchScope, sel: 
  *  the ones of them a Stop's confirm counted as "remove from the queue" (`runThreadBatch`). */
 export async function confirmThreadBatch(
   sel: BatchSelection,
-  options: { cleanup?: boolean } = {},
   shown?: readonly string[],
   queued?: readonly string[],
 ): Promise<void> {
   const pending = state.pending;
   if (!pending) return;
   set({ pending: null });
-  await runThreadBatch(pending.action, sel, options, shown, queued);
+  await runThreadBatch(pending.action, sel, shown, queued);
 }
 
 const SERVER_ACTION: Record<BatchAction, serverCommands.SessionBatchAction> = {
@@ -252,14 +237,13 @@ const SERVER_ACTION: Record<BatchAction, serverCommands.SessionBatchAction> = {
 export async function runThreadBatch(
   action: BatchAction,
   sel: BatchSelection,
-  options: { cleanup?: boolean } = {},
   shown?: readonly string[],
   queued?: readonly string[],
 ): Promise<void> {
   const targets = batchTargets(action, sessionStore.metas(), sel).filter((t) => !sessionStore.isDraft(t.id) && (!shown || shown.includes(t.id)));
-  if (action !== "stop") return batchOver(SERVER_ACTION[action], action, targets, options);
+  if (action !== "stop") return batchOver(SERVER_ACTION[action], action, targets);
   // A Stop goes as two orders (`stopOrders`): a thread the confirm counted in the queue is only ever taken out of it.
-  await ordersOver(stopOrders(targets, queued), action, options);
+  await ordersOver(stopOrders(targets, queued), action);
 }
 
 /** One order of a batch: the host's action and the threads it is for. */
@@ -290,14 +274,13 @@ export function batchOver(
   serverAction: serverCommands.SessionBatchAction,
   notice: NoticeAction,
   targets: readonly Pick<SessionMeta, "id" | "environmentId">[],
-  options: { cleanup?: boolean } = {},
 ): Promise<void> {
-  return ordersOver([{ action: serverAction, targets }], notice, options);
+  return ordersOver([{ action: serverAction, targets }], notice);
 }
 
 /** The orders that make one press (`stopOrders`): one `session.batch` per host and order, all in parallel, and one
  *  notice of the whole result. */
-async function ordersOver(orders: readonly BatchOrder[], notice: NoticeAction, options: { cleanup?: boolean } = {}): Promise<void> {
+async function ordersOver(orders: readonly BatchOrder[], notice: NoticeAction): Promise<void> {
   const calls: { environmentId: string; action: serverCommands.SessionBatchAction; ids: string[] }[] = [];
   for (const order of orders) {
     const byHost = new Map<string, string[]>();
@@ -316,7 +299,7 @@ async function ordersOver(orders: readonly BatchOrder[], notice: NoticeAction, o
     calls.map(async ({ environmentId, action, ids }) => {
       let result: SessionBatchResult;
       try {
-        result = await serverCommands.sessionBatch(environmentId, action, ids, options);
+        result = await serverCommands.sessionBatch(environmentId, action, ids);
       } catch (err) {
         const error = err instanceof Error ? err.message : String(err);
         for (const id of ids) failed.push({ sessionId: id, environmentId, title: titleOf(id), error });
@@ -337,6 +320,5 @@ export function hostScope(environmentId: string): BatchScope {
 /** Test seam. */
 export function resetThreadBatchForTests(): void {
   state = { pending: null, notices: [] };
-  resourceCleanup = null;
   nextKey = 1;
 }

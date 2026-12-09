@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { registry } from './connection/registry'
 import type { EnvLink } from './connection/link'
 import type { ThreadResource } from '@server/shared/contract-resources'
-import { startThreadResources, KIND_LABEL, countHeldBy, hostName, removalClause, rowState, threadResourcesStore } from './threadResources'
+import { startThreadResources, KIND_LABEL, hostName, removalClause, rowState, threadResourcesStore } from './threadResources'
 import { nameInLine } from './hostWords'
 
 const row = (over: Partial<ThreadResource>): ThreadResource => ({
@@ -56,20 +56,6 @@ describe('rowState', () => {
   })
 })
 
-describe('countHeldBy', () => {
-  it('sums the live rows of the given threads, for the fleet\'s Archive done clause', () => {
-    threadResourcesStore.setState({
-      bySession: {
-        s1: [row({}), row({ id: 'r2', kind: 'simulator' }), row({ id: 'r3', removedAt: 9 })],
-        s2: [row({ id: 'r4', sessionId: 's2' })],
-        s3: []
-      }
-    })
-    expect(countHeldBy(['s1'])).toBe(2)
-    expect(countHeldBy(['s1', 's2', 's3', 'unknown'])).toBe(3)
-    expect(countHeldBy([])).toBe(0)
-  })
-})
 
 describe('existing links', () => {
   it('attaches each of two open links once when installed', async () => {

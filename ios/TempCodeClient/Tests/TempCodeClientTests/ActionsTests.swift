@@ -349,6 +349,20 @@ final class ActingRig {
         await rig.client.stop()
     }
 
+    // R31-S1: through the box's relay, the Mac's link drops with the request already passed on, and the carrier fails
+    // it with a `linkDown:` frame before the lane closes. It may have run on the Mac: unconfirmed, never a refusal.
+    @Test func `a forward the relay fails with linkDown after passing it on is unconfirmed`() async throws {
+        let rig = try ActingRig()
+        let fake = try await rig.open()
+        let params = Methods.SessionForward.Params(sessionId: "s1", words: "", from: .init(sessionId: "s2", seq: 3))
+        let lost = Task { try await rig.client.forward(params) }
+        let first = try #require(await rig.request(fake, "session.forward"))
+        fake.refuse(id: first.id, error: "linkDown: the Mac is unreachable since 09:14")
+        fake.drop()
+        await #expect(throws: Unconfirmed()) { try await lost.value }
+        await rig.client.stop()
+    }
+
     @Test func `Remove from queue asks the host to unqueue the one thread, never to archive it, and says why one that started stays`() async throws {
         let rig = try ActingRig()
         let fake = try await rig.open()
@@ -400,6 +414,24 @@ final class ActingRig {
         // No retry: the link coming back, a host restart or minutes on, the receipt holds and nothing is sent.
         #expect(await rig.client.order(key, text: words) == nil)
         #expect(fake.sentRequests.filter { $0.method == "queue.add" }.count == 3)
+        await rig.client.stop()
+    }
+
+    // R31-S1: the relayed Mac took queue.add and its link dropped before the answer came back: the carrier's `linkDown:`
+    // frame is no refusal. The order is not confirmed, its receipt holds, and another press sends nothing.
+    @Test func `a board order the relay fails with linkDown after passing it on is not confirmed, and its receipt holds`() async throws {
+        let rig = try ActingRig()
+        let fake = try await rig.open()
+        let words = MasterBoard.runAgainWords("Gate")
+        let key = OrderReceipts.Key(masterId: "m1", ask: .step("Gate"))
+        let lost = Task { await rig.client.order(key, text: words) }
+        let first = try #require(await rig.request(fake, "queue.add"))
+        fake.refuse(id: first.id, error: "linkDown: the Mac is unreachable since 09:14")
+        fake.drop()
+        #expect(await lost.value == .unconfirmed)
+        #expect(rig.client.orders.state(key) != nil)
+        #expect(await rig.client.order(key, text: words) == nil)
+        #expect(fake.sentRequests.filter { $0.method == "queue.add" }.count == 1)
         await rig.client.stop()
     }
 
@@ -592,11 +624,12 @@ final class ActingRig {
         #expect(await rig.wait { rig.client.session("s3") != nil })
         let selection = BatchSelection(scope: .host(name: "box"), seen: [:], floor: now, now: now)
         #expect(ThreadBatch.targets(.archiveDone, rig.client.currentSessions, selection).map(\.id).sorted() == ["s1", "s2"])
-        let batching = Task { try await rig.client.batch(.archiveDone, selection: selection, cleanup: true) }
+        let batching = Task { try await rig.client.batch(.archiveDone, selection: selection) }
         let request = try #require(await rig.request(fake, "session.batch"))
         guard case .object(let params) = request.params else { throw TransportError.notConnected }
         #expect(params["action"] == .string("archive"))
-        #expect(params["cleanup"] == .bool(true))
+        // A batch archive never deletes anything (I R15): no cleanup key, whatever the press.
+        #expect(params["cleanup"] == nil)
         if case .array(let ids)? = params["ids"] { #expect(Set(ids) == [.string("s1"), .string("s2")]) } else { Issue.record("no ids") }
         fake.answer(id: request.id, result: json(SessionBatchResult(attempted: ["s1", "s2"], succeeded: ["s2"], failed: [.init(sessionId: "s1", error: "harness not responding")])))
         let toast = try await batching.value
@@ -607,7 +640,7 @@ final class ActingRig {
         let refused = Task { try await rig.client.batch(.archiveDone, selection: selection) }
         let second = try #require(await rig.request(fake, "session.batch", count: 2))
         guard case .object(let plain) = second.params else { throw TransportError.notConnected }
-        #expect(plain["cleanup"] == nil, "no cleanup key unless asked")
+        #expect(plain["cleanup"] == nil, "a batch archive never sends cleanup (I R15)")
         fake.refuse(id: second.id, error: "unknown session")
         let whole = try await refused.value
         #expect(whole.succeeded == 0)

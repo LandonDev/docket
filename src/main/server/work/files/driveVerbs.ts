@@ -166,9 +166,13 @@ export async function driveMake(ctx: WorkCtx, by: Caller, p: { workspaceId: stri
     // A held act's press makes the name its card showed, or nothing (as verbs.ts `exactIn` does on a disk).
     if (named && p.origin?.from === 'act' && taken(named)) throw new Error(NAME_TAKEN(named))
     const name = freeName(named ?? UNTITLED[p.kind], taken)
+    // The folder's sharing is read before the write, as the rename's is (Sol R14-S2): the receipt stands on
+    // Google's own reply.
+    const inShared = await folderShared(ctx, at.account, at.id)
     const made = await drive.make(p.kind as DriveMakeKind, name, at.id)
+    const answer = { entries: [driveEntry(at.account, made, made.shared || inShared)], refused: [], op: p.op } satisfies FileDone
     driveChanged(ctx, p.workspaceId, at.account, [at.id])
-    return { entries: [driveEntry(at.account, made, made.shared || (await folderShared(ctx, at.account, at.id)))], refused: [], op: p.op } satisfies FileDone
+    return answer
   })
 }
 
@@ -182,9 +186,14 @@ export async function driveRename(ctx: WorkCtx, by: Caller, p: { workspaceId: st
     const key = keyOfItem(at.account, was!)
     if (fileLocked(key)) throw new Error(WRITING)
     await boundDrive(ctx, p.origin, 0, at, was!)
+    // The sharing is read before the write (a rename keeps its folders), and the receipt is Google's own PATCH
+    // reply (Sol R14-S2): once Google answers, no read after it has a part in the journal's verdict — a read that
+    // fails then is a display gap, never `failed`.
+    const shared = await itemShared(ctx, at.account, was!)
     const now = await withFileLocks([key], () => driveOf(ctx, at.account).rename(at.id, p.name))
+    const answer = { entries: [driveEntry(at.account, now, now.shared || shared)], refused: [], order: [0], before: [{ key, name: was!.name, parents: was!.parents }], op: p.op } satisfies DriveDone
     driveChanged(ctx, p.workspaceId, at.account, now.parents.length ? now.parents : [DRIVE_ROOT])
-    return { entries: [driveEntry(at.account, now, await itemShared(ctx, at.account, now))], refused: [], before: [{ key, name: was!.name, parents: was!.parents }], op: p.op } satisfies DriveDone
+    return answer
   })
 }
 
@@ -198,6 +207,8 @@ export async function driveMove(ctx: WorkCtx, by: Caller, p: { workspaceId: stri
     const intoName = into?.name ?? to.account
     const intoShared = await folderShared(ctx, to.account, to.id)
     const entries: FileEntry[] = []
+    /** each entry by its index in this ordered call — the record's one name (Sol R12-S2) */
+    const order: number[] = []
     const refused: FileDone['refused'] = []
     const before: NonNullable<DriveDone['before']> = []
     const changed = new Set<string>([to.id])
@@ -216,6 +227,7 @@ export async function driveMove(ctx: WorkCtx, by: Caller, p: { workspaceId: stri
         const target = to.id === DRIVE_ROOT ? 'root' : to.id
         if (item.parents.includes(target)) {
           entries.push(driveEntry(at.account, item, item.shared || intoShared))
+          order.push(i)
           continue
         }
         const moved = await withFileLocks([key], async () => {
@@ -236,12 +248,13 @@ export async function driveMove(ctx: WorkCtx, by: Caller, p: { workspaceId: stri
         before.push({ key, name: item.name, parents: item.parents })
         for (const parent of item.parents) changed.add(parent)
         entries.push(driveEntry(at.account, moved, moved.shared || intoShared))
+        order.push(i)
       } catch (err) {
-        refused.push({ name, text: message(err) })
+        refused.push({ name, text: message(err), i })
       }
     }
     driveChanged(ctx, p.workspaceId, to.account, [...changed])
-    return { entries, refused, ...(before.length ? { before } : {}), op: p.op } satisfies DriveDone
+    return { entries, refused, order, ...(before.length ? { before } : {}), op: p.op } satisfies DriveDone
   })
 }
 

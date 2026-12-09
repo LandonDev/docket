@@ -793,6 +793,22 @@ import TempCodeContract
         #expect(OutboxModel.pressWord(held(.failed), fallback: "Post") == "Send Again")
     }
 
+    /// A listed Away row follows its host's fresh read by id (Sol R12-S3): an Undo run on the desktop lands here —
+    /// the fresh row carries its stamp, so the Undo button goes; a row the host did not answer for stays as listed.
+    @Test func awayRowsFollowTheHostsFreshReadById() {
+        func row(_ id: String, undoneAt: Int? = nil) -> WorkResult {
+            WorkResult(id: id, sessionId: "s1", rootId: "s1", workspaceId: "w1", kind: "file.act", summary: "Moved A.txt", account: nil, ref: nil,
+                       undo: .init(pillar: .files, verb: "files_undo", args: nil, label: "Undo"), undoneAt: undoneAt, createdAt: 1)
+        }
+        let undone = OutboxModel.refreshed(row("r1"), from: [row("r1", undoneAt: 5), row("r2")])
+        #expect(undone.undoneAt == 5)
+        #expect(ResultRules.undoneWord(undone) == "Undone")
+        // One the read did not name stays as listed, its Undo kept.
+        let kept = OutboxModel.refreshed(row("r3"), from: [row("r1", undoneAt: 5)])
+        #expect(kept.undoneAt == nil)
+        #expect(ResultRules.undoneWord(kept) == nil)
+    }
+
     /// Discard's line says what will not happen in the act's own past, never the act's title again (round 1, R1-F8).
     @Test func discardSaysWhatWillNotHappenOnce() {
         func held(_ kind: OutboxItem.Kind, verb: String) -> OutboxItem {

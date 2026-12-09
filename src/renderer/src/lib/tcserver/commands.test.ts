@@ -822,12 +822,12 @@ describe("session wrappers", () => {
     expect(link.of("session.setThreadRules")).toEqual([{ sessionId: "s1", threadRules: null }]);
   });
 
-  it("session.batch carries the action, the ids and cleanup only when asked, and answers per id", async () => {
+  it("session.batch carries the action and the ids, never a cleanup flag (a batch archive deletes nothing), and answers per id", async () => {
     const result = await sessionBatch("local", "pause", ["s1", "s2"]);
     expect(link.of("session.batch")).toEqual([{ action: "pause", ids: ["s1", "s2"] }]);
     expect(result).toEqual({ attempted: ["s1", "s2"], succeeded: ["s2"], failed: [{ sessionId: "s1", error: "harness not responding" }] });
-    await sessionBatch("local", "archive", ["s3"], { cleanup: true });
-    expect(link.of("session.batch")[1]).toEqual({ action: "archive", ids: ["s3"], cleanup: true });
+    await sessionBatch("local", "archive", ["s3"]);
+    expect(link.of("session.batch")[1]).toEqual({ action: "archive", ids: ["s3"] });
   });
 });
 

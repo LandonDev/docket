@@ -756,7 +756,7 @@ describe('a live steer whose harness is gone asks its replacement for the receip
 })
 
 describe('Send now says where it went, never the queue (R4-S3)', () => {
-  it('a forward to a thread still booting, stopped before it has a harness, is not delivered and says so', async () => {
+  it('a forward to a thread still booting, stopped before it has a harness: the host keeps it, so it answers queued; one copy waits, and goes once later (R6-S1)', async () => {
     const source = await codeThread('Source')
     const target = await codeThread('Master')
     await (registry as unknown as { dropHandle: (id: string) => Promise<void> }).dropHandle(target.id)
@@ -771,6 +771,12 @@ describe('Send now says where it went, never the queue (R4-S3)', () => {
     await settle()
     await registry.interrupt(target.id, { person: true })
     boot()
-    await expect(sent).rejects.toThrow('not delivered')
+    expect(await sent).toEqual({ kind: 'queued' })
+    expect(registry.queueList(target.id)).toHaveLength(1)
+    // Its one later delivery: his Send now on the copy the host kept.
+    await registry.queueSteer(target.id, registry.queueList(target.id)[0]!.id)
+    await settle()
+    expect((sends.get(target.id) ?? []).filter((t) => t.includes('A finding.'))).toHaveLength(1)
+    expect(registry.queueList(target.id)).toEqual([])
   })
 })

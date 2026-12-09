@@ -201,7 +201,7 @@ describe('move', () => {
     writeFileSync(inFolder('Events', 'notes.txt'), 'the other notes')
     const done = await call('work.files.move', { refs: [at(inFolder('notes.txt')), at(inFolder('Budget.xlsx')), at(inFolder('Run of show.tcdoc'))], to: at(inFolder('Events')) })
     expect(names(done)).toEqual(['Budget.xlsx', 'Run of show.tcdoc'])
-    expect(done.refused).toEqual([{ name: 'notes.txt', text: 'A file named "notes.txt" is already there.' }])
+    expect(done.refused).toEqual([{ name: 'notes.txt', text: 'A file named "notes.txt" is already there.', i: 0 }])
     expect(readFileSync(inFolder('Events', 'notes.txt'), 'utf8')).toBe('the other notes')
     expect(readFileSync(inFolder('notes.txt'), 'utf8')).toBe('kickoff at 5')
     expect(existsSync(inFolder('Budget.xlsx'))).toBe(false)
@@ -211,8 +211,8 @@ describe('move', () => {
 
   it('refuses a folder into itself, and a place itself', async () => {
     const done = await call('work.files.move', { refs: [at(inFolder('Events'))], to: at(inFolder('Events', 'Spring LAN')) })
-    expect(done.refused).toEqual([{ name: 'Events', text: 'A folder cannot go inside itself.' }])
-    expect((await call('work.files.move', { refs: [FOLDER], to: at(inFolder('Events')) })).refused).toEqual([{ name: 'Dummy Esports', text: 'A place itself cannot be renamed or moved.' }])
+    expect(done.refused).toEqual([{ name: 'Events', text: 'A folder cannot go inside itself.', i: 0 }])
+    expect((await call('work.files.move', { refs: [FOLDER], to: at(inFolder('Events')) })).refused).toEqual([{ name: 'Dummy Esports', text: 'A place itself cannot be renamed or moved.', i: 0 }])
   })
 
   it('never moves out of a shared place, and into one only after its question', async () => {
@@ -276,7 +276,7 @@ describe("his Undo of a move", () => {
     writeFileSync(inFolder('Events', 'A.txt'), 'B, made since')
     const back = await undo(went)
     expect(back.entries).toEqual([])
-    expect(back.refused).toEqual([{ name: 'A.txt', text: 'A.txt changed since, so it was left as it is.' }])
+    expect(back.refused).toEqual([{ name: 'A.txt', text: 'A.txt changed since, so it was left as it is.', i: 0 }])
     expect(readFileSync(inFolder('Events', 'A.txt'), 'utf8')).toBe('B, made since')
     expect(existsSync(inFolder('A.txt'))).toBe(false)
   })

@@ -82,27 +82,6 @@ describe('runSessionBatch', () => {
     expect(result.succeeded).toEqual(['parent', 'other'])
   })
 
-  it('cleans up after an archive only when asked, and a failed clean-up is the row’s failure', async () => {
-    const cleaned: string[] = []
-    const deps = {
-      rootOf: identity,
-      run: async () => {},
-      cleanup: async (id: string) => {
-        if (id === 'b') throw new Error('worktree busy')
-        cleaned.push(id)
-      }
-    }
-    const quiet = await runSessionBatch('archive', ['a', 'b'], deps)
-    expect(cleaned).toEqual([])
-    expect(quiet.failed).toEqual([])
-    const loud = await runSessionBatch('archive', ['a', 'b'], deps, { cleanup: true })
-    expect(cleaned).toEqual(['a'])
-    expect(loud.failed).toEqual([{ sessionId: 'b', error: 'worktree busy' }])
-    const paused = await runSessionBatch('pause', ['a'], deps, { cleanup: true })
-    expect(cleaned).toEqual(['a'])
-    expect(paused.succeeded).toEqual(['a'])
-  })
-
   it('reports a non-Error rejection as text', async () => {
     const result = await runSessionBatch('resume', ['a'], {
       rootOf: identity,

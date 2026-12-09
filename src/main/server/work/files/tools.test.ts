@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
@@ -665,18 +665,19 @@ describe('a change with no card, written on another computer of his (docs/agents
     }
   })
 
-  it("his Undo's way back goes to another computer as `proven`; a writer from before the per-file checks refuses it, nothing changes, and the Undo keeps it (Sol R5-S1)", async () => {
+  it("his Undo's way back goes to another computer as `record`; a writer from before the whole record (one that knows `proven`) refuses it, nothing changes, and the Undo keeps it (Sol R5-S1, R7-S2)", async () => {
     const act = { from: 'act' as const, id: 'h1', digest: 'd'.repeat(64), things: [{ key: 'k', version: '1:2:', id: '1:2' }], inPlace: true }
-    expect(wireOrigin(act)).toMatchObject({ from: 'proven' })
+    expect(wireOrigin(act)).toMatchObject({ from: 'record' })
     expect(readOrigin(wireOrigin(act))).toEqual(act)
-    expect(wireOrigin({ ...act, things: [{ key: 'k', version: '1:2:' }], intoId: '3:4' })).toMatchObject({ from: 'proven' })
-    // A writer of rounds before: it knows `inPlace`, and not `proven`.
-    const ROUND4 = z.discriminatedUnion('from', [z.object({ from: z.literal('window') }), z.object({ from: z.literal('act'), id: z.string(), digest: z.string() }), z.object({ from: z.literal('inPlace'), id: z.string(), digest: z.string() })])
+    expect(wireOrigin({ ...act, things: [{ key: 'k', version: '1:2:' }], intoId: '3:4' })).toMatchObject({ from: 'record' })
+    // A writer of round 6: it knows `proven` (identities alone), and not `record` (each file's version and a change of
+    // capitals checked where it renames).
+    const ROUND6 = z.discriminatedUnion('from', [z.object({ from: z.literal('window') }), z.object({ from: z.literal('act'), id: z.string(), digest: z.string() }), z.object({ from: z.literal('proven'), id: z.string(), digest: z.string() }), z.object({ from: z.literal('inPlace'), id: z.string(), digest: z.string() })])
     const sent: unknown[] = []
     const older = async (verb: string, params: Record<string, unknown>) => {
       if (['stat', 'places', 'list'].includes(verb)) return farBox(verb, params)
       sent.push(params.origin)
-      if (!ROUND4.safeParse(params.origin).success) throw new Error(`the arguments do not fit work.files.${verb}: invalid`)
+      if (!ROUND6.safeParse(params.origin).success) throw new Error(`the arguments do not fit work.files.${verb}: invalid`)
       return farBox(verb, params)
     }
     rig.settings.set(WS, { mayUseDesktop: [rig.ctx.host] })
@@ -686,8 +687,45 @@ describe('a change with no card, written on another computer of his (docs/agents
     const payload = fileActKind.payload.parse(row.payload) as FileAct
     payload.things[0]!.id = '1:2'
     await expect(fileActKind.execute(payload, { ...mac, item: { sessionId: 't1', workspaceId: WS, ref: { at: 'host', id: row.id }, via: 'undo' } } as never)).rejects.toThrow(`Plan.docx could not be checked as the one that moved, so nothing was done. ${OLDER_PROOF}`)
-    expect(sent).toEqual([expect.objectContaining({ from: 'proven' })])
+    expect(sent).toEqual([expect.objectContaining({ from: 'record' })])
     expect(team('Plan.docx', 'Plan v2.docx')).toEqual(['Plan.docx'])
+  })
+
+  it("his Undo's `record` through the real peer parser and handler binds the checked writer: a save at the rename is refused there, nothing moved (Sol R8-S1)", async () => {
+    rig.settings.set(WS, { mayUseDesktop: [rig.ctx.host] })
+    const sent: unknown[] = []
+    const mac = workCtx({
+      host: 'env_mac',
+      far: (verb, params) => {
+        if (!['stat', 'places', 'list'].includes(verb)) sent.push((params as Record<string, unknown>).origin)
+        return parsedBox(verb, params as Record<string, unknown>)
+      }
+    })
+    await call('files_move', { place: TEAM_GENERAL, host: rig.ctx.host, paths: ['Plan.docx'], name: 'Plan v2.docx' }, toolCtx(mac))
+    const row = outbox.store.list({})[0]!
+    const payload = fileActKind.payload.parse(row.payload) as FileAct
+    // His Undo's way back names the thing by its identity on its disk, as a receipt does.
+    const file = join(rig.team, 'General', 'Plan.docx')
+    const st = lstatSync(file, { bigint: true })
+    payload.things[0]!.id = `${st.dev}:${st.ino}`
+    // Past the receiver's own checks, as the renaming process starts: a co-worker saves the file in place
+    // (the same id, a new version). Only the checked writer catches it; the by-name path would rename the save.
+    writeSeams.beforeRename = (to) => {
+      if (!to.endsWith('Plan v2.docx')) return
+      writeSeams.beforeRename = undefined
+      writeFileSync(file, 'saved by a co-worker')
+      utimesSync(file, new Date(), new Date(Date.now() + 5000))
+    }
+    try {
+      await expect(fileActKind.execute(payload, { ...mac, item: { sessionId: 't1', workspaceId: WS, ref: { at: 'host', id: row.id }, via: 'undo' } } as never)).rejects.toThrow(
+        'Plan.docx is not as it was when this was held, so nothing was done.'
+      )
+    } finally {
+      writeSeams.beforeRename = undefined
+    }
+    expect(sent).toEqual([expect.objectContaining({ from: 'record' })])
+    expect(team('Plan.docx', 'Plan v2.docx')).toEqual(['Plan.docx'])
+    expect(readFileSync(file, 'utf8')).toBe('saved by a co-worker')
   })
 
   it('the shape reads back as the act it stands for, and only a rename or a move of an act with no card takes it', () => {

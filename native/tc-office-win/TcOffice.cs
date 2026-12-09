@@ -1565,10 +1565,17 @@ public static class Guest {
     return list;
   }
 
+  // A look that found nothing: `not-found` only where Windows says the file or the path is not there (2, 3); any other
+  // failure (access denied, a sharing violation, a device away) proves nothing either way, and the box takes it as a
+  // read that did not answer (Sol R6-S5).
+  static Refusal Unread(string path, int err) {
+    return err == 2 || err == 3 ? new Refusal("not-found", "No file " + path + ".") : new Refusal("failed", "Windows could not read " + path + " (error " + err + ").");
+  }
+
   static Dictionary<string, object> Stat(string path) {
     FindData d;
     var h = FindFirstFileW(Long(path.TrimEnd('\\')), out d);
-    if (h == new IntPtr(-1)) throw new Refusal("not-found", "No file " + path + ".");
+    if (h == new IntPtr(-1)) throw Unread(path, Marshal.GetLastWin32Error());
     FindClose(h);
     var at = path.TrimEnd('\\');
     var cut = at.LastIndexOf('\\');
@@ -1642,7 +1649,7 @@ public static class Guest {
       at = at + "\\" + part;
       FindData d;
       var h = FindFirstFileW(Long(at), out d);
-      if (h == new IntPtr(-1)) throw new Refusal("not-found", "No file " + path + ".");
+      if (h == new IntPtr(-1)) throw Unread(path, Marshal.GetLastWin32Error());
       FindClose(h);
       if ((d.attrs & REPARSE) != 0 && (d.reserved0 == TAG_SYMLINK || d.reserved0 == TAG_MOUNT_POINT)) throw new Refusal("not-allowed", "That path leaves OneDrive's folder through a link.");
     }
@@ -1740,7 +1747,9 @@ public static class Guest {
 
   // What this helper changes; the host offers a verb only where the helper lists it (`guest.status`'s `verbs`).
   // `files.proven`: a rename or a move takes `expectId` and `intoId` and checks them on the handles it writes through (MoveProven).
-  public static readonly string[] Changes = { "files.mkdir", "files.rename", "files.move", "files.write", "files.recycle", "files.restore", "files.outcome", "files.carry", "files.land", "files.proven" };
+  // `files.record`: and `expect` (a file's version from the change) on that handle too, for every rename, a change of
+  // capitals alone included, and its receipt is the handle's alone (Sol R7-S2, R7-S4). His Undo goes only to this.
+  public static readonly string[] Changes = { "files.mkdir", "files.rename", "files.move", "files.write", "files.recycle", "files.restore", "files.outcome", "files.carry", "files.land", "files.proven", "files.record" };
   public const int WriteMax = 16 * 1024 * 1024;
   const long HashMax = 64L * 1024 * 1024;
 
@@ -1784,6 +1793,23 @@ public static class Guest {
     foreach (var b in info.FileId) id.Append(b.ToString("x2", CultureInfo.InvariantCulture));
     return id.ToString();
   }
+  // BY_HANDLE_FILE_INFORMATION: its FILETIMEs are two DWORDs, so nothing is padded to 8 (Pack = 4).
+  [StructLayout(LayoutKind.Sequential, Pack = 4)]
+  struct HandleInfo {
+    public uint attrs;
+    public long created, accessed, written;
+    public uint serial, sizeHigh, sizeLow, links, indexHigh, indexLow;
+  }
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle h, out HandleInfo info);
+  // A thing's version on its handle, as the listing says it (`size:modified:`, a folder's size 0): the one a held act's or
+  // his Undo's `expect` names. Null where Windows cannot say.
+  static string VersionOn(Microsoft.Win32.SafeHandles.SafeFileHandle h) {
+    HandleInfo info;
+    if (!GetFileInformationByHandle(h, out info)) return null;
+    var size = (info.attrs & DIRECTORY) != 0 ? 0L : ((long)info.sizeHigh << 32) | info.sizeLow;
+    return size.ToString(CultureInfo.InvariantCulture) + ":" + Ms(info.written).ToString(CultureInfo.InvariantCulture) + ":";
+  }
+
   // The identity of what lies at a path, opened for its attributes alone (a link is not followed); null where it cannot be read.
   static string FileIdAt(string path) {
     using (var h = CreateFileW(Long(path), READ_ATTRIBUTES, 7, IntPtr.Zero, 3, BACKUP_SEMANTICS | OPEN_REPARSE_POINT, IntPtr.Zero)) {
@@ -1815,9 +1841,51 @@ public static class Guest {
   // goes into checked on the handle `into` holds, and the rename made through both handles. A thing or folder that is
   // not the one named refuses, nothing written; one whose identity cannot be read refuses the same, for now. A moment's
   // sharing violation is tried again on a fresh open, checked again.
-  static void MoveProven(string path, Held into, string name, string expectId, string intoId, string what) {
+  // A test seam: runs between a rename or move through its handle and the read-back of its new name (proof/FilesProof.cs).
+  public static Action<string> AfterMove;
+  // A test seam: runs before each retry of a rename or move Windows refused for a moment (proof/FilesProof.cs).
+  public static Action<string> BeforeRetry;
+
+  // The thing a rename or move moved, as its own handle says it at once (Sol R6-S4): the receipt, whatever lies at its
+  // new name by the time a listing looks.
+  static Dictionary<string, object> ReceiptOf(Microsoft.Win32.SafeHandles.SafeFileHandle h, string to) {
+    HandleInfo info;
+    if (!GetFileInformationByHandle(h, out info)) return null;
+    var isDir = (info.attrs & DIRECTORY) != 0;
+    var cloud = (info.attrs & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS)) != 0;
+    var entry = Office.Obj("name", BaseOf(to), "path", to, "dir", isDir, "size", isDir ? 0L : ((long)info.sizeHigh << 32) | info.sizeLow,
+      "modified", Ms(info.written), "local", isDir || !cloud, "link", false, "pinned", (info.attrs & PINNED) != 0,
+      "created", info.created.ToString(CultureInfo.InvariantCulture));
+    var id = IdOf(h);
+    if (id != null) entry["fileId"] = id;
+    return entry;
+  }
+
+  // What a rename or move answers: the receipt from the moved thing's own handle, its identity, size and time as the
+  // write left them, never a listing's (a co-worker's save just after is no part of this change: Sol R7-S4). The new
+  // name is listed only to say whether it still shows the very thing (`unlisted` when it does not). A write whose handle
+  // gave no receipt is `unproved`: shown by the listing, with no identity, so nothing is ever held to it.
+  static object Answered(Dictionary<string, object> receipt, string to, string fromId) {
+    Dictionary<string, object> listed = null;
+    try { listed = Stat(to); } catch (Refusal) { }
+    Dictionary<string, object> answer;
+    if (receipt == null) {
+      var shown = listed ?? Office.Obj("name", BaseOf(to), "path", to, "dir", false, "size", 0L, "modified", 0L, "local", true, "link", false, "pinned", false);
+      shown.Remove("fileId");
+      answer = Office.Obj("entry", shown, "unproved", true);
+      if (listed == null) answer["unlisted"] = true;
+    } else {
+      var same = listed != null && receipt.ContainsKey("fileId") && listed.ContainsKey("fileId") && (string)listed["fileId"] == (string)receipt["fileId"];
+      answer = Office.Obj("entry", receipt);
+      if (!same) answer["unlisted"] = true;
+    }
+    if (fromId != null) answer["fromId"] = fromId;
+    return answer;
+  }
+
+  static Dictionary<string, object> MoveProven(string path, Held into, string name, string expectId, string intoId, string expect, string what) {
     // A folder another program holds for its own delete is held shared here, so its path is not pinned: not for an Undo.
-    if (into.Shared) throw new Refusal("busy", BaseOf(into.Dir) + " is held by another program just now, so nothing was done.");
+    if (into.Shared && (expectId != null || intoId != null)) throw new Refusal("busy", BaseOf(into.Dir) + " is held by another program just now, so nothing was done.");
     if (intoId != null) {
       var at = into.Id;
       if (at == null) throw new Refusal("failed", BaseOf(into.Dir) + " could not be checked as the one that moved, so nothing was done.");
@@ -1831,11 +1899,18 @@ public static class Guest {
           var id = IdOf(h);
           if (id == null) throw new Refusal("failed", BaseOf(path) + " could not be checked as the one that moved, so nothing was done.");
           if (expectId != null && id != expectId) throw new Refusal("refused", BaseOf(path) + " is not the one the change moved, so nothing was done.");
-          if (RenameByHandle(h, into.Dir + "\\" + name)) return;
+          // Its version as the act was held, read on the handle it moves through: a save since by another is not it (Sol R6-S1).
+          if (expect != null && VersionOn(h) != expect) throw new Refusal("refused", BaseOf(path) + " is not the one the change moved, so nothing was done.");
+          if (RenameByHandle(h, into.Dir + "\\" + name)) {
+            var receipt = ReceiptOf(h, into.Dir + "\\" + name);
+            if (AfterMove != null) AfterMove(into.Dir + "\\" + name);
+            return receipt;
+          }
           err = Marshal.GetLastWin32Error();
         }
       }
       if (!(err == 5 || err == 32 || err == 33) || i >= MoveWaits.Length) throw StillRefused(what, path, into.Dir + "\\" + name, err);
+      if (BeforeRetry != null) BeforeRetry(path);
       Thread.Sleep(MoveWaits[i]);
     }
   }
@@ -1851,9 +1926,12 @@ public static class Guest {
   // A folder opened as itself (a link is not followed), held against being renamed or deleted while a change runs in it.
   // Something that holds it for its own delete (a sync engine) leaves it shared; then its real path is checked after too.
   static Microsoft.Win32.SafeHandles.SafeFileHandle OpenFolder(string dir, bool shareDelete) {
-    // FILE_LIST_DIRECTORY, FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY, FILE_TRAVERSE and FILE_READ_ATTRIBUTES (its identity, and a
-    // rename into it through the handle, `RenameByHandle`); OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
-    return CreateFileW(Long(dir), 0xA7, shareDelete ? 7u : 3u, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero);
+    // FILE_LIST_DIRECTORY and FILE_READ_ATTRIBUTES (its identity and its real path) alone, for a mount, a source and a
+    // destination alike: nothing is made or renamed through this handle (`RenameByHandle` goes through the thing's own,
+    // with a full path), so Windows judges what a change may do in each folder at the change itself. A hold that asked
+    // to add files or folders refused a move out of a folder that lets him move but not make (Sol R6-S8).
+    // OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+    return CreateFileW(Long(dir), 0x81, shareDelete ? 7u : 3u, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero);
   }
 
   public sealed class Held : IDisposable {
@@ -1865,7 +1943,11 @@ public static class Guest {
       var mount = MountOf(dir);
       if (mount == null) throw new Refusal("not-allowed", "That is not in a folder OneDrive syncs on this PC.");
       using (var m = OpenFolder(mount, true)) {
-        if (m.IsInvalid) throw new Refusal("not-found", "No folder " + mount + ".");
+        if (m.IsInvalid) {
+          // Not found only when Windows says so; access denied or another fault is a look that did not answer.
+          var err = Marshal.GetLastWin32Error();
+          throw err == 2 || err == 3 ? new Refusal("not-found", "No folder " + mount + ".") : new Refusal("failed", "Windows could not open " + mount + " (error " + err + ").");
+        }
         root = FinalOf(m);
       }
       h = OpenFolder(dir, false);
@@ -1906,22 +1988,15 @@ public static class Guest {
 
   // A rename or move Windows refuses for a moment: access denied or a sharing violation, which OneDrive's sync engine
   // gives while it holds something in a folder (a delete inside it a second ago). Tried again over about three seconds.
+  // Each try opens the thing again and checks it again (MoveProven).
   public static int[] MoveWaits = { 250, 500, 750, 750, 750 };
-  static bool MovedRetried(string from, string to, out int err) {
-    for (var i = 0; ; i++) {
-      if (MoveFileExW(Long(from), Long(to), MOVEFILE_WRITE_THROUGH)) { err = 0; return true; }
-      err = Marshal.GetLastWin32Error();
-      if (!(err == 5 || err == 32 || err == 33) || i >= MoveWaits.Length) return false;
-      Thread.Sleep(MoveWaits[i]);
-    }
-  }
   // Still refused after the tries: when the thing is where it was and nothing took the new name, nothing changed, and
   // the refusal says so by the thing's own name, with why as far as Windows tells (`busy`: it may be asked again).
   static Exception StillRefused(string what, string path, string to, int err) {
     var stands = GetFileAttributesW(Long(path)) != INVALID;
     var free = to.Equals(path, StringComparison.OrdinalIgnoreCase) || GetFileAttributesW(Long(to)) == INVALID;
     if ((err == 5 || err == 32 || err == 33) && stands && free)
-      return new Refusal("busy", "Windows would not " + what + " " + BaseOf(path) + ": " + WhyRefused(path, what == "move" ? null : ParentOf(path)) + " Nothing changed.");
+      return new Refusal("busy", "Windows would not " + what + " " + BaseOf(path) + ": " + WhyRefused(path, what == "move" ? null : ParentOf(path), what == "move" ? ParentOf(to) : null) + " Nothing changed.");
     return Failed(what, err == 80 || err == 183 ? to : path, err);
   }
 
@@ -1944,10 +2019,12 @@ public static class Guest {
   // Why Windows refuses to rename or move a thing, in words, with what to do: this account may not change it (or the
   // folder it is in, `parent`), a program has it or something in it open (by the Restart Manager, which names the
   // program), or, under a cloud's sync root with neither, the cloud refused it.
-  static string WhyRefused(string path, string parent) {
+  static string WhyRefused(string path, string parent, string into = null) {
     var item = OpenFor(path, 0x00010000);  // DELETE: what a rename needs of the thing itself
     if (item == 5) return "this account may not change it. Ask whoever owns the library for edit rights.";
     if (parent != null && OpenFor(parent, IsDir(path) ? 0x4u : 0x2u) == 5) return "this account may not change the folder it is in.";
+    // A move needs to add a file (or a folder) to the folder it goes into; its own holds never ask that (Sol R6-S8).
+    if (into != null && OpenFor(into, IsDir(path) ? 0x4u : 0x2u) == 5) return "this account may not add to " + BaseOf(into) + ".";
     var who = Holders(path);
     if (who.Count > 0) {
       if (who.Count == 1 && who[0] == "OneDrive") return "OneDrive is still working on something in it. Try again once OneDrive has finished; if it does not, look at OneDrive on that computer.";
@@ -2104,17 +2181,17 @@ public static class Guest {
     if (to == path) return Office.Obj("entry", Stat(to));
     var expectId = Named(a, "expectId");
     var intoId = Named(a, "intoId");
+    var expect = Named(a, "expect");
     string fromId;
+    Dictionary<string, object> receipt = null;
     using (var held = new Held(dir)) {
       fromId = held.Id;
-      if (expectId != null || intoId != null) MoveProven(path, held, name, expectId, intoId, "rename");
-      else {
-        int err;
-        if (!MovedRetried(path, to, out err)) throw StillRefused("rename", path, to, err);
-      }
+      // Every rename goes through the thing's own handle, checked there, a change of capitals alone included (the same
+      // thing under its new spelling): never Windows' rename by path, which names whatever lies there by then (Sol R7-S2).
+      receipt = MoveProven(path, held, name, expectId, intoId, expect, "rename");
       held.Check();
     }
-    return fromId != null ? Office.Obj("entry", Stat(to), "fromId", fromId) : Office.Obj("entry", Stat(to));
+    return Answered(receipt, to, fromId);
   }
 
   static string Named(Dictionary<string, object> a, string key) { return a.ContainsKey(key) && a[key] is string && ((string)a[key]).Length > 0 ? (string)a[key] : null; }
@@ -2129,20 +2206,18 @@ public static class Guest {
     if (to.Equals(path, StringComparison.OrdinalIgnoreCase)) return Office.Obj("entry", Stat(path));
     var expectId = Named(a, "expectId");
     var intoId = Named(a, "intoId");
+    var expect = Named(a, "expect");
     string fromId;
+    Dictionary<string, object> receipt;
     using (var from = new Held(ParentOf(path)))
     using (var into = new Held(dir)) {
       // The folder it leaves, by its identity on the handle held on it through the move: the receipt's `from`.
       fromId = from.Id;
-      if (expectId != null || intoId != null) MoveProven(path, into, BaseOf(path), expectId, intoId, "move");
-      else {
-        int err;
-        if (!MovedRetried(path, to, out err)) throw StillRefused("move", path, to, err);
-      }
+      receipt = MoveProven(path, into, BaseOf(path), expectId, intoId, expect, "move");
       from.Check();
       into.Check();
     }
-    return fromId != null ? Office.Obj("entry", Stat(to), "fromId", fromId) : Office.Obj("entry", Stat(to));
+    return Answered(receipt, to, fromId);
   }
 
   // `{path, data, expect}` replaces a file's bytes while it is still the version `expect` names, beside and then over it
@@ -2389,9 +2464,16 @@ public static class Guest {
     if (string.IsNullOrEmpty(op) || op.Length > 200) throw new Refusal("refused", "A change needs an operation id.");
     return op;
   }
+  // A record that is there but cannot be read (locked, torn, not JSON): its own answer, never "no record", which
+  // would let the same change run again blind during the journal's week (Sol R8-S5).
+  static readonly Dictionary<string, object> Unreadable = new Dictionary<string, object>();
   static Dictionary<string, object> Record(string file) {
-    try { return File.Exists(file) ? new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(File.ReadAllText(file)) : null; }
-    catch (Exception) { return null; }
+    if (!File.Exists(file)) return null;
+    try {
+      var rec = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
+      return rec == null ? Unreadable : rec;
+    }
+    catch (Exception) { return Unreadable; }
   }
   static void Keep(string file, Dictionary<string, object> rec) {
     var temp = file + ".new";
@@ -2417,12 +2499,17 @@ public static class Guest {
       Prune(dir);
       var file = Path.Combine(dir, Hex(op) + ".json");
       var was = Record(file);
+      // A record that cannot be read says nothing of what its change did: the id is never run again blind, and the
+      // record is never written over. `unresolved` is the journal's own word for it, which the host carries as an
+      // unknown outcome, never an ordinary refusal (Sol R8-S5, R9-S2).
+      if (ReferenceEquals(was, Unreadable)) throw new Refusal("unresolved", "The record of that operation id cannot be read, so it is not known what it did. Nothing was done.");
       if (was != null) {
         if (was["digest"] as string != digest) throw new Refusal("refused", "That operation id was used for another change.");
         var state = was["state"] as string;
         if (state == "done") return was["value"];
         if (state == "failed") throw new Refusal(was["code"] as string ?? "failed", was["message"] as string ?? "That change failed.");
-        throw new Refusal("failed", "tc-office stopped before this change was known to be done. Look at the folder before trying again.");
+        // A record a stopped helper left: the change may have been made (Sol R9-S2).
+        throw new Refusal("unresolved", "tc-office stopped before this change was known to be done. Look at the folder before trying again.");
       }
       Keep(file, Office.Obj("op", op, "verb", verb, "digest", digest, "state", "running", "at", DateTime.UtcNow.ToString("o")));
       try {
@@ -2437,16 +2524,20 @@ public static class Guest {
     }
   }
 
-  // What became of an operation id, without doing anything: done (with its answer), failed (with its words), running, or unknown.
+  // What became of an operation id, without doing anything: done (with its answer), failed (with its words), stopped
+  // (a running record: every change runs and ends under `changing`, so one still marked running when this lock is held
+  // was left by a helper that stopped mid-change), unreadable (its record cannot be read), or unknown (no record).
+  // `running` is never answered from disk: it is a live writer's word alone (Sol R8-S5).
   static object Outcome(Dictionary<string, object> a) {
     var op = OpOf(a);
     lock (changing) {
       var was = Record(Path.Combine(OpsDir(), Hex(op) + ".json"));
       if (was == null) return Office.Obj("state", "unknown");
+      if (ReferenceEquals(was, Unreadable)) return Office.Obj("state", "unreadable");
       var state = was["state"] as string;
       if (state == "done") return Office.Obj("state", "done", "verb", was["verb"], "value", was["value"]);
       if (state == "failed") return Office.Obj("state", "failed", "verb", was["verb"], "code", was["code"], "message", was["message"]);
-      return Office.Obj("state", "running", "verb", was["verb"]);
+      return Office.Obj("state", "stopped", "verb", was["verb"]);
     }
   }
 

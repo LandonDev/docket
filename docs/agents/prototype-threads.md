@@ -366,11 +366,107 @@ its own. Beyond that (`done`, `blockOf`, `archivable`):
   (`crossHost.archivedStarter`; an archive whose reply was lost is read
   as taken at the next read, which says `archivedByBatch`), so a build he starts from it later (the
   Prototypes page) joins the batch the same way while its master is there.
+  A recorded removal binds: a thread the master took out of the batch
+  (`crossHost.left`) is put back by no implicit path — `recordBuild` (and
+  so a read's `joinBuilds`) refuses a left id before it writes a member or
+  a holder, and a replayed `crossHost.child` answers `known: false`, so
+  its host keeps the build its own and the old batch holds no new landing
+  for it. Only an explicit start or adoption naming the batch takes the
+  removal back (`record`, `readopt`).
   Only the batch's own archive is read so: the far host marks a thread its
-  owner's `thread.archive` archived (`crossHost.batchArchived`) and drops
-  the mark when the thread is restored, so a far prototype he archives by
-  hand stays a member and comes back to the board when he restores it, as
-  a local one does. With the batch gone (its master archived, deleted, or
+  owner's `thread.archive` archived (`crossHost.batchArchived`). The mark
+  lives through the archive's own teardown — the registry stops the
+  preview and publishes the idle settle while the archived bit is still
+  false (`archiving` holds it) — and is marked committed once the archive
+  lands; only his restore of a committed archive clears it (`onMeta`), so
+  a lost reply is still read as the batch's archive at the next read. A
+  far prototype he archives by hand says so in the read
+  (`archivedByHand`): it stays a member and its pointer is kept (`byHand`
+  on the record). THE SAVED MEMBERSHIP IS THE BATCH'S ONE ANSWER for
+  landing, holds and which hosts to read: batch.ts `members` lists a
+  `byHand` row too, so a held branch of a build he archived from the rail
+  still lands at the end, and a batch whose only far member is shelved
+  still reads its host at the end's checks and sees his restore. The flag
+  decides only what the board shows (`get`), what Archive done picks
+  (`archivable`, `archiveAll`) and whether the member's work holds or
+  blocks the end (`memberDone`, `atWork`, `blockNow`), and whether a
+  build with no hold and no recorded landing still counts as work to land
+  (`landers`): one he tried and shelved unlanded is no lander by its type
+  alone, so the gate and the release never run for it on the project's
+  bare head; one with a hold or a recorded landing still counts and
+  lands. A HAND ARCHIVE IS READ AT THE PRESS, NEVER TRUSTED FROM THE
+  CACHE FOR AN ACT. A restore sends nothing to the owner (a settle is a
+  model report, and one here woke the master): the owner's `byHand` cache
+  changes only on a full read that carries archive state, never on a
+  partial update (a wait's or settle's answer says nothing of the
+  archive), and the board's display may lag a restore until the next full
+  read — no act depends on that lag, and opening a board never starts a
+  review (round 13 withdrew the board-read trigger: a finished board with
+  its shelf offline sends no report and starts no work). CLEANUP NEVER
+  DESTROYS WORK: removing a thread's worktree, on every route — Archive
+  done, the fleet's cleanup, a Resources press — first asks
+  `git status --porcelain` (threadResourcesRemove.ts), and a worktree
+  with uncommitted changes is kept, as a branch with unique commits is;
+  an archive that reached one thread too many then costs nothing he
+  cannot restore. A BATCH ARCHIVE NEVER DELETES ANYTHING (round 15): the
+  clean-up checkbox is gone from Archive done and Archive all on the
+  desktop and the phone, round 14's `cleanup.guarded` hello feature with
+  it, and the host ignores an older client's cleanup flag on
+  `batch.archive` and `session.batch` both — a second thread settling
+  between his count and the request, or a far thread's resources the
+  request could never reach, cost nothing. A thread's worktrees,
+  simulators and dev instances are removed only from its Resources, by
+  name (`resources.remove` with ids; the thread's own archive-with-
+  resources confirm, which lists each row, is that same door). Worktree
+  removal itself is git's ordinary removal, never `--force`
+  (threadResourcesRemove.ts): a tree with any ignored file that is not
+  disposable build output (an ignored DIRECTORY named in
+  `DISPOSABLE_IGNORED`: node_modules, .vite, out, dist, .turbo, .next,
+  .cache; a regular file named `out` is somebody's file) is kept with its
+  note — an ignored `.env.local` is the only copy of its setting. The read
+  passes `--untracked-files=normal` so a host's `status.showUntrackedFiles`
+  cannot hide them, and the box's relay drops an older client's cleanup
+  flags before a batch archive reaches a Mac (`withoutCleanup`). Git's own refusal
+  of a fresh edit is the same kept note. A kept worktree is a refusal
+  with its note (round 14): the row stays live with "kept: it has
+  changes", its pending request clears, and Resources shows the note and
+  retries on his press once the work is saved
+  (`ThreadResources.removeOne`). Archive
+  done sends no id list (round 13 withdrew round 12's `sessionIds`: an
+  older hop would silently drop it); the host's own at-press eligibility
+  decides. It is the batch's whole-list act, so it lives in Batch actions
+  alone — round 14 took it off the desktop selection bar and right-click
+  menu (`SELECTION_ACTIONS`), round 15 off the phone's board selection
+  (`SelectFoot.actions`): a press over a selection must never archive an
+  eligible row outside it — and a thread
+  no longer at rest stays, said as left. THE COUNT IS THE LIVE ELIGIBILITY LIST: the pushed `done`
+  list governs ordinary rows, and the press-time read (`batch.done`,
+  `doneNow`) answers only the shelved rows the board has not caught up
+  with — `useFreshDone` keeps nothing the live list knew at the ask, and
+  the phone's sheet merges the same way — so a stale answer never puts
+  back an id the live list dropped (the phone's `doneRows(listed:)` on
+  `BatchState.done`: an explicit empty list keeps Archive done
+  disabled). The acts ask instead: Archive done's
+  eligibility, when the board's menu opens (`batch.done`, `doneNow`,
+  `useFreshDone`), and Archive all, at the press (`archiveAll`), each
+  read the shelved rows with a side-effect-free peek (`peekBatch`): one
+  plain `thread.list` of those rows, answered to the caller alone — no
+  record update, no review, no recovery, and nothing pending resent,
+  since cleanup must not start the thread he is clearing; a pending start
+  is the archive call's to take out, with its tombstone. A row the peek
+  says he restored is counted and archived by its fresh state
+  (`archivableNow`); one still archived, or on a host out of reach, keeps
+  its pointer and is left alone. A batch archive
+  that still reaches a hand-archived row answers that he archived it by
+  hand and leaves the pointer, so his restore brings it back to the
+  board, as a local one does. An adoption that takes a removed thread
+  back cancels the archive owed from its removal in two windows: one not
+  yet sent is dropped with the removal (`record`), and one whose host
+  read is still out is rechecked after that read (`retryArchives`). Once
+  the archive call has reached its host, that host refuses adoption while
+  the archive's own teardown runs (`archiving`, thread.adopt), so nothing
+  is adopted out from under an archive that then lands; after it lands,
+  adoption answers "it is archived", and his restore brings it back. With the batch gone (its master archived, deleted, or
   no longer a master) the answer is `known: false` and the far host takes
   the build out of the batch (`leaveBatch`), then takes back its owner
   mark, then drops the word owed: a host that stops between any two keeps
@@ -576,12 +672,25 @@ officeLive.ts):
   reaches nothing, and the view falls back to the picture with Try again.
   Every session a grant made is followed this way from the grant on,
   guest or not: one no guest has used for a whole sweep is cut off too (a
-  ticket asked again makes it anew), and a cut-off that did not confirm is
-  tried again at each sweep. A cut-off stays pending until every step,
-  the storage clear included, has confirmed. A forward's release takes such
-  a pending cut-off of its endpoint as its own (`cutting` keeps the endpoint
-  and the cut): it awaits that very cut, and runs the whole cut again
-  where it failed, before the number goes. A
+  ticket asked again makes it anew). A session has one cut in flight at a
+  time (`cutting`, `cutOf`): a cut stays pending until every step, the
+  storage clear included, has confirmed; a sweep that passes while one is
+  pending joins it, and only a cut that settled with a failure is begun
+  again. One in flight past `LOOK_CUT_STALL_MS` has stalled (an Electron
+  call that never answers) and counts as failed: the next sweep or
+  release begins a fresh cut, and the old one, settling at last, is
+  ignored. A forward's release joins that same cut and begins the retry
+  where it failed, before the number goes; a release that times out
+  answers no and leaves the cut tracked, so the next release joins it
+  instead of starting another. A LIVE LOOK'S SESSION IS NEVER REUSED ONCE
+  A CUT BEGINS: a ticket for an endpoint whose partition a cut has
+  touched (`cutEver`) is issued on a fresh one (`freshPartition`,
+  `-g<n>`), granted at once — no reopen waits on an old cut, so the idle
+  sweep has nothing of his to evict, and a stalled cut's late work (an
+  Electron call answering after the stall bound) only ever reaches its
+  own old session, never the reopened look. The old partition stays
+  tracked in `cutting` until its cut finishes, for the forward's
+  withdrawal. A
   ticket whose endpoint went before the attach is no ticket. A scan that
   fails leaves no row standing.
 - **A forward's number is never let go under a look.** The Mac's end of

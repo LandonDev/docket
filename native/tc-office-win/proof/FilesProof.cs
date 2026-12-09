@@ -40,6 +40,9 @@ public static class Proof {
     refused = null;
     try { return Guest.Run(verb, a); } catch (Refusal r) { refused = r.Code + ": " + r.Message; return null; }
   }
+  static void Icacls(string args) {
+    using (var p = Process.Start(new ProcessStartInfo("icacls.exe", args) { UseShellExecute = false, CreateNoWindow = true })) p.WaitForExit(15000);
+  }
   static string Op() { return "proof-" + Guid.NewGuid().ToString("N"); }
   static object Field(object o, string key) { var d = o as Dictionary<string, object>; return d != null && d.ContainsKey(key) ? d[key] : null; }
 
@@ -88,6 +91,9 @@ public static class Proof {
   [DllImport("cldapi.dll", CharSet = CharSet.Unicode)] static extern int CfRegisterSyncRoot(string path, ref SyncRegistration registration, ref SyncPolicies policies, int flags);
   [DllImport("cldapi.dll", CharSet = CharSet.Unicode)] static extern int CfUnregisterSyncRoot(string path);
 
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
   [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
   static extern void SHCreateItemFromParsingName(string path, IntPtr pbc, [In] ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out RecycleBin.IShellItem item);
 
@@ -106,8 +112,11 @@ public static class Proof {
     try {
       Deletes(root);
       Proven(root);
+      NoMaking(root);
+      CaseOnly(root);
       Renames(root);
       Carries(root);
+      Journal(root);
     } finally {
       Registry.CurrentUser.DeleteSubKeyTree(Provider, false);
       Wipe(root);
@@ -256,6 +265,64 @@ public static class Proof {
     got = Ask("files.rename", Args("path", t, "name", "TempCode proof tunnel 2.txt", "op", Op(), "expectId", tid), out no);
     Say("a file made again at its name, with the old one's creation time, is refused by its file id", tunnelled && got == null && no != null && no.EndsWith("is not the one the change moved, so nothing was done.") && File.Exists(t), new object[] { tunnelled, no });
 
+    // A file saved in place keeps its id and moves on its version: held to the version it had, it is refused (Sol R6-S1).
+    var v = Path.Combine(root, "TempCode proof saved.txt");
+    File.WriteAllText(v, "first");
+    var vstat = Ask("files.stat", Args("path", v), out no) as Dictionary<string, object>;
+    var vid = Field(vstat, "fileId") as string;
+    var held = Convert.ToInt64(Field(vstat, "size")) + ":" + Convert.ToInt64(Field(vstat, "modified")) + ":";
+    Thread.Sleep(50);
+    File.AppendAllText(v, " and saved by a co-worker");
+    var stillId = Field(Ask("files.stat", Args("path", v), out no), "fileId") as string == vid;
+    got = Ask("files.rename", Args("path", v, "name", "TempCode proof saved 2.txt", "op", Op(), "expectId", vid, "expect", held), out no);
+    Say("a file saved since keeps its id and is refused by the version on its handle, nothing renamed", stillId && got == null && no != null && no.EndsWith("is not the one the change moved, so nothing was done.") && File.Exists(v), new object[] { stillId, no });
+    got = Ask("files.rename", Args("path", v, "name", "TempCode proof saved 2.txt", "op", Op(), "expectId", vid, "expect", Convert.ToInt64(Field(Ask("files.stat", Args("path", v), out no), "size")) + ":" + Convert.ToInt64(Field(Ask("files.stat", Args("path", v), out no), "modified")) + ":"), out no);
+    Say("held to the version it has now, it renames", no == null && File.Exists(Path.Combine(root, "TempCode proof saved 2.txt")), got ?? no);
+
+    // The receipt is the moved thing's own handle's (Sol R6-S4): sync empties the new name, or puts another folder there,
+    // before the read-back.
+    var r = Path.Combine(root, "TempCode proof receipt");
+    Directory.CreateDirectory(r);
+    var rid = Field(Ask("files.stat", Args("path", r), out no), "fileId") as string;
+    var named = Path.Combine(root, "TempCode proof receipt 2");
+    Guest.AfterMove = (to) => { Guest.AfterMove = null; Directory.Move(to, Path.Combine(root, "TempCode proof receipt aside")); };
+    got = Ask("files.rename", Args("path", r, "name", "TempCode proof receipt 2", "op", Op()), out no);
+    Say("a name emptied before the read-back answers the moved folder's own receipt, unlisted", no == null && Field(got, "unlisted") is bool && Field(Field(got, "entry"), "fileId") as string == rid, got ?? no);
+    var r2 = Path.Combine(root, "TempCode proof receipt aside");
+    Guest.AfterMove = (to) => { Guest.AfterMove = null; Directory.Move(to, Path.Combine(root, "TempCode proof receipt aside 2")); Directory.CreateDirectory(to); };
+    got = Ask("files.rename", Args("path", r2, "name", "TempCode proof receipt 3", "op", Op()), out no);
+    var r3 = Path.Combine(root, "TempCode proof receipt 3");
+    Say("another folder at the name before the read-back: the receipt is still the moved one's, unlisted", no == null && Field(got, "unlisted") is bool && Field(Field(got, "entry"), "fileId") as string == rid && Field(Ask("files.stat", Args("path", r3), out no), "fileId") as string != rid, got ?? no);
+    Guest.AfterMove = null;
+    // A co-worker's save of the same file right after the rename keeps its id: the receipt is still the write's own size
+    // and time, never the listing's (Sol R7-S4).
+    var sv = Path.Combine(root, "TempCode proof receipt save.txt");
+    File.WriteAllText(sv, "first");
+    var svs = Ask("files.stat", Args("path", sv), out no) as Dictionary<string, object>;
+    Guest.AfterMove = (to) => {
+      Guest.AfterMove = null;
+      Thread.Sleep(50);
+      // As an editor saves while the helper still holds the thing's handle (it shares delete).
+      using (var fs = new FileStream(to, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { var b = System.Text.Encoding.UTF8.GetBytes(" and saved by a co-worker"); fs.Write(b, 0, b.Length); }
+    };
+    got = Ask("files.rename", Args("path", sv, "name", "TempCode proof receipt save 2.txt", "op", Op()), out no);
+    Guest.AfterMove = null;
+    var svNow = Ask("files.stat", Args("path", Path.Combine(root, "TempCode proof receipt save 2.txt")), out no) as Dictionary<string, object>;
+    var re = Field(got, "entry");
+    Say("a same-id save right after the rename is no part of the receipt: its size and time are the write's, the listing's moved on", Field(got, "unlisted") == null && Convert.ToInt64(Field(re, "size")) == Convert.ToInt64(Field(svs, "size")) && Convert.ToInt64(Field(re, "modified")) == Convert.ToInt64(Field(svs, "modified")) && Field(re, "fileId") as string == Field(svs, "fileId") as string && Convert.ToInt64(Field(svNow, "size")) != Convert.ToInt64(Field(svs, "size")), new object[] { got, svNow });
+
+    // A look Windows refuses (access denied) is a read that did not answer, never "not found" (Sol R6-S5).
+    var d = Path.Combine(root, "TempCode proof denied");
+    Directory.CreateDirectory(d);
+    File.WriteAllText(Path.Combine(d, "inside.txt"), "x");
+    Icacls("\"" + d + "\" /deny \"" + Environment.UserName + "\":(RX)");
+    try {
+      Ask("files.stat", Args("path", Path.Combine(d, "inside.txt")), out no);
+      Say("a file Windows will not let the helper look at answers failed, not not-found", no != null && no.StartsWith("failed: Windows could not read") && no.Contains("(error 5)"), no);
+    } finally { Icacls("\"" + d + "\" /remove:d \"" + Environment.UserName + "\""); }
+    Ask("files.stat", Args("path", Path.Combine(root, "TempCode proof none.txt")), out no);
+    Say("a file that is not there answers not-found", no != null && no.StartsWith("not-found:"), no);
+
     // A move into a folder by its id: the right folder takes it; another at that name refuses it.
     var f = Path.Combine(root, "TempCode proof proven.txt");
     File.WriteAllText(f, "proven");
@@ -268,6 +335,157 @@ public static class Proof {
     File.WriteAllText(f, "theirs");
     got = Ask("files.move", Args("path", f, "dir", into, "op", Op(), "intoId", intoId), out no);
     Say("a folder put at that name since is refused by its id, nothing moved", got == null && no != null && no.EndsWith("is not the one the change moved, so nothing was done.") && File.Exists(f) && !File.Exists(Path.Combine(into, "TempCode proof proven.txt")), no);
+  }
+
+  // A folder that lets him list and move out but not make (Sol R6-S8): the helper's holds on the mount and the source ask
+  // only to read, so the move goes, and Windows' own check at the change still refuses what the folder denies.
+  static void NoMaking(string root) {
+    string no;
+    var src = Path.Combine(root, "TempCode proof no making");
+    var dst = Path.Combine(root, "TempCode proof no making into");
+    Directory.CreateDirectory(src);
+    Directory.CreateDirectory(dst);
+    var f = Path.Combine(src, "out.txt");
+    File.WriteAllText(f, "out");
+    var sub = Path.Combine(src, "Out folder");
+    Directory.CreateDirectory(sub);
+    var fid = Field(Ask("files.stat", Args("path", f), out no), "fileId") as string;
+    var sid = Field(Ask("files.stat", Args("path", sub), out no), "fileId") as string;
+    var did = Field(Ask("files.stat", Args("path", dst), out no), "fileId") as string;
+    var me = "\"" + Environment.UserName + "\"";
+    // Add file (WD) and add subfolder (AD) denied on the source and on the mount itself, for this folder alone.
+    Icacls("\"" + src + "\" /deny " + me + ":(WD,AD)");
+    Icacls("\"" + root + "\" /deny " + me + ":(WD,AD)");
+    try {
+      var made = true;
+      try { File.WriteAllText(Path.Combine(src, "made.txt"), "x"); } catch (UnauthorizedAccessException) { made = false; }
+      var got = Ask("files.move", Args("path", f, "dir", dst, "op", Op(), "expectId", fid, "intoId", did), out no);
+      Say("a file moves out of a folder that denies making, its mount denying it too, checked on its handles", !made && no == null && File.Exists(Path.Combine(dst, "out.txt")) && !File.Exists(f) && Field(got, "fromId") is string, got ?? no);
+      got = Ask("files.move", Args("path", sub, "dir", dst, "op", Op(), "expectId", sid, "intoId", did), out no);
+      Say("a folder moves out of it the same", no == null && Directory.Exists(Path.Combine(dst, "Out folder")) && !Directory.Exists(sub), got ?? no);
+      got = Ask("files.rename", Args("path", Path.Combine(dst, "out.txt"), "name", "out 2.txt", "op", Op()), out no);
+      Say("a rename in a folder that allows it still goes, under a mount that denies making", no == null && File.Exists(Path.Combine(dst, "out 2.txt")), got ?? no);
+      got = Ask("files.move", Args("path", Path.Combine(dst, "out 2.txt"), "dir", src, "op", Op()), out no);
+      Say("a move into the folder that denies making is refused by Windows at the move, nothing moved", got == null && no != null && no.Contains("may not add to TempCode proof no making.") && File.Exists(Path.Combine(dst, "out 2.txt")), no);
+    } finally {
+      Icacls("\"" + root + "\" /remove:d " + me);
+      Icacls("\"" + src + "\" /remove:d " + me);
+    }
+  }
+
+  // The exact names a folder lists (Windows keeps each name's capitals as given).
+  static bool Lists(string dir, string name) {
+    foreach (var e in Directory.GetFileSystemEntries(dir)) if (Path.GetFileName(e) == name) return true;
+    return false;
+  }
+  // A thing opened with no sharing at all: the helper's own open of it fails with a sharing violation until it is closed.
+  static Microsoft.Win32.SafeHandles.SafeFileHandle Blocked(string path) {
+    return CreateFileW(path, 0x80000000, 0, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero);
+  }
+
+  // A change of capitals alone goes through the thing's own checked handle, as any rename (Sol R7-S2): it keeps the
+  // thing, the version and identity hold it, and a replacement put at the name while Windows refuses for a moment is
+  // refused on the next try, nothing renamed.
+  static void CaseOnly(string root) {
+    string no;
+    var a = Path.Combine(root, "TempCode proof case");
+    Directory.CreateDirectory(a);
+    var id = Field(Ask("files.stat", Args("path", a), out no), "fileId") as string;
+    var got = Ask("files.rename", Args("path", a, "name", "TEMPCODE PROOF CASE", "op", Op()), out no);
+    var upper = Path.Combine(root, "TEMPCODE PROOF CASE");
+    Say("a change of capitals alone renames the very folder through its handle and keeps its id", no == null && Lists(root, "TEMPCODE PROOF CASE") && !Lists(root, "TempCode proof case") && Field(Field(got, "entry"), "fileId") as string == id, got ?? no);
+
+    // His Undo back to the old capitals: Windows refuses the first try (the folder open elsewhere with no sharing); before
+    // the next, sync moves it aside and puts a teammate's folder at the name.
+    var block = Blocked(upper);
+    var swapped = false;
+    Guest.BeforeRetry = (path) => {
+      Guest.BeforeRetry = null;
+      block.Dispose();
+      Directory.Move(upper, Path.Combine(root, "TempCode proof case aside"));
+      Directory.CreateDirectory(upper);
+      File.WriteAllText(Path.Combine(upper, "theirs.txt"), "theirs");
+      swapped = true;
+    };
+    try {
+      got = Ask("files.rename", Args("path", upper, "name", "TempCode proof case", "op", Op(), "expectId", id), out no);
+    } finally { Guest.BeforeRetry = null; block.Dispose(); }
+    Say("a replacement put at the name during the retry is refused on the next try by its id: the teammate's folder keeps its capitals", swapped && got == null && no != null && no.EndsWith("is not the one the change moved, so nothing was done.") && Lists(root, "TEMPCODE PROOF CASE") && !Lists(root, "TempCode proof case") && File.Exists(Path.Combine(upper, "theirs.txt")), new object[] { swapped, no });
+    var aside = Path.Combine(root, "TempCode proof case aside");
+    got = Ask("files.rename", Args("path", aside, "name", "TEMPCODE PROOF CASE ASIDE", "op", Op(), "expectId", id), out no);
+    Say("the very folder's change of capitals, held to its id, goes", no == null && Lists(root, "TEMPCODE PROOF CASE ASIDE"), got ?? no);
+
+    // A file's change of capitals is held to its version too: a co-worker's save in between keeps the id and is refused.
+    var f = Path.Combine(root, "TempCode proof case.txt");
+    File.WriteAllText(f, "first");
+    var fstat = Ask("files.stat", Args("path", f), out no) as Dictionary<string, object>;
+    var fid = Field(fstat, "fileId") as string;
+    var held = Convert.ToInt64(Field(fstat, "size")) + ":" + Convert.ToInt64(Field(fstat, "modified")) + ":";
+    Ask("files.rename", Args("path", f, "name", "TEMPCODE PROOF CASE.txt", "op", Op()), out no);
+    var fu = Path.Combine(root, "TEMPCODE PROOF CASE.txt");
+    Thread.Sleep(50);
+    File.AppendAllText(fu, " and saved by a co-worker");
+    got = Ask("files.rename", Args("path", fu, "name", "TempCode proof case.txt", "op", Op(), "expectId", fid, "expect", held), out no);
+    Say("a file's change of capitals back, saved since, is refused by the version on its handle, nothing renamed", got == null && no != null && no.EndsWith("is not the one the change moved, so nothing was done.") && Lists(root, "TEMPCODE PROOF CASE.txt") && !Lists(root, "TempCode proof case.txt"), no);
+  }
+
+  // sha256 hex, as TcOffice's `Hex` makes it.
+  static string Sha(string s) {
+    using (var sha = System.Security.Cryptography.SHA256.Create()) {
+      var sb = new System.Text.StringBuilder(64);
+      foreach (var b in sha.ComputeHash(new System.Text.UTF8Encoding(false).GetBytes(s))) sb.Append(b.ToString("x2"));
+      return sb.ToString();
+    }
+  }
+  // The journal's record file for an operation id, as TcOffice keeps one (`OpsDir`, `Hex`).
+  static string OpsFile(string op) {
+    var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"tc-office\ops");
+    Directory.CreateDirectory(dir);
+    return Path.Combine(dir, Sha(op) + ".json");
+  }
+
+  // The journal under a stopped helper and an unreadable record (Sol R8-S5): `running` is a live writer's word alone,
+  // and a record that cannot be read is its own unresolved answer, never "no record".
+  static void Journal(string root) {
+    string no;
+    // A record a stopped helper left, still marked running on disk: every change runs and ends under the journal's one
+    // lock, so an outcome read never sees a live running record of this process; one it reads was left by a stop.
+    var stopped = "proof-stopped-" + Guid.NewGuid().ToString("N");
+    File.WriteAllText(OpsFile(stopped), Json.Serialize(new Dictionary<string, object> { { "op", stopped }, { "verb", "files.move" }, { "digest", "d" }, { "state", "running" }, { "at", DateTime.UtcNow.ToString("o") } }));
+    var got = Ask("files.outcome", Args("op", stopped), out no);
+    Say("a running record left by a stopped helper reads stopped, never running", no == null && Field(got, "state") as string == "stopped", got ?? (object)no);
+
+    // A record that is there but cannot be read: unreadable, never unknown (which would let the change run again blind).
+    var torn = "proof-torn-" + Guid.NewGuid().ToString("N");
+    File.WriteAllText(OpsFile(torn), "{ not json");
+    got = Ask("files.outcome", Args("op", torn), out no);
+    Say("a record the journal cannot read reads unreadable, not unknown", no == null && Field(got, "state") as string == "unreadable", got ?? (object)no);
+
+    // A change under that id is refused with the journal's own unresolved word, the record never written over, and
+    // nothing made (Sol R9-S2).
+    var dir = Path.Combine(root, "TempCode proof journal");
+    got = Ask("files.mkdir", Args("dir", root, "name", "TempCode proof journal", "op", torn), out no);
+    Say("a change under an unreadable record's id is refused unresolved, the record kept, nothing made", got == null && no != null && no.StartsWith("unresolved:") && no.Contains("cannot be read") && File.ReadAllText(OpsFile(torn)) == "{ not json" && !Directory.Exists(dir), (object)no);
+
+    // The same change replayed against a record a stopped helper left (the digest its own): refused unresolved, the
+    // change may have been made, and nothing is run again blind (Sol R9-S2).
+    var replay = "proof-replay-" + Guid.NewGuid().ToString("N");
+    var args = Args("dir", root, "name", "TempCode proof journal replay");
+    var digest = Sha("files.mkdir" + "\n" + Json.Serialize(args));
+    File.WriteAllText(OpsFile(replay), Json.Serialize(new Dictionary<string, object> { { "op", replay }, { "verb", "files.mkdir" }, { "digest", digest }, { "state", "running" }, { "at", DateTime.UtcNow.ToString("o") } }));
+    var withOp = Args("dir", root, "name", "TempCode proof journal replay", "op", replay);
+    got = Ask("files.mkdir", withOp, out no);
+    Say("a replay against a stopped helper's record is refused unresolved, nothing made", got == null && no != null && no.StartsWith("unresolved:") && no.Contains("tc-office stopped before this change was known to be done") && !Directory.Exists(Path.Combine(root, "TempCode proof journal replay")), (object)no);
+    File.Delete(OpsFile(replay));
+
+    // A done record still answers done with its answer.
+    var ok = Op();
+    Ask("files.mkdir", Args("dir", root, "name", "TempCode proof journal done", "op", ok), out no);
+    got = Ask("files.outcome", Args("op", ok), out no);
+    Say("a done record answers done with its answer", no == null && Field(got, "state") as string == "done", got ?? (object)no);
+
+    File.Delete(OpsFile(stopped));
+    File.Delete(OpsFile(torn));
   }
 
   static void Renames(string root) {

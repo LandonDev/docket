@@ -1,5 +1,4 @@
-import { useState, type JSX } from "react";
-import { CheckRow } from "./DialogField";
+import { type JSX } from "react";
 import { DialogFooter } from "./ConfirmDialog";
 import { Modal } from "./Modal";
 import { useSessionMetas } from "../lib/tcserver/store";
@@ -8,7 +7,6 @@ import {
   cancelThreadBatch,
   confirmThreadBatch,
   isQueued,
-  resourcesHeldBy,
   useBatchPending,
   type BatchRequest,
 } from "../lib/threadBatch";
@@ -19,7 +17,9 @@ import { batchConfirm } from "../lib/threadBatchCopy";
  * The confirm behind Pause all, Stop all and Archive done: "Pause 15
  * running threads on the box?", the count read from the store as it
  * shows. The verb plays the dialog's exit, then starts the batch; the
- * toast reports when it lands.
+ * toast reports when it lands. No clean-up checkbox (I R15): a batch
+ * archive never deletes anything — resources leave only from a thread's
+ * Resources, by name.
  */
 export function ThreadBatchDialog(): JSX.Element | null {
   const pending = useBatchPending();
@@ -32,29 +32,24 @@ function Confirm({ request }: { request: BatchRequest }): JSX.Element {
   const metas = useSessionMetas();
   const targets = batchTargets(request.action, metas, sel);
   const ids = targets.map((t) => t.id);
-  const resources = request.action === "archiveDone" ? resourcesHeldBy(ids) : null;
   const queued = targets.filter(isQueued).map((t) => t.id);
-  const copy = batchConfirm(request.action, targets.length, request.scope, resources, queued.length);
-  const [cleanup, setCleanup] = useState(true);
+  const copy = batchConfirm(request.action, targets.length, request.scope, queued.length);
   const confirm = () => {
     // The threads the count stands for, as he read it: one that qualifies only since is not swept in, and one
     // counted as "remove from the queue" is never stopped if it has started since.
-    void confirmThreadBatch(sel, copy.cleanup && cleanup ? { cleanup: true } : {}, ids, queued);
+    void confirmThreadBatch(sel, ids, queued);
   };
   return (
     <Modal onClose={cancelThreadBatch} title={copy.title} size="sm">
       <div className="flex flex-col gap-4 px-5 py-4" data-batch-confirm={request.action}>
         <p className="text-sm text-muted-foreground">{copy.body}</p>
-        {copy.cleanup ? (
-          <CheckRow label={copy.cleanup} checked={cleanup} onCheckedChange={setCleanup} />
-        ) : null}
       </div>
       <DialogFooter
         onCancel={cancelThreadBatch}
         onConfirm={confirm}
         closeOnConfirm
         confirmLabel={copy.confirmLabel}
-        danger={copy.danger || (!!copy.cleanup && cleanup)}
+        danger={copy.danger}
         disabled={targets.length === 0}
       />
     </Modal>

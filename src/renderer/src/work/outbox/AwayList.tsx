@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AwayDecided } from "@shared/away";
 import { needsHim, NOT_UNDONE } from "@shared/work";
 import { BusyLabel, Button } from "../../components/ui/button";
@@ -14,7 +14,7 @@ import { workSwitch } from "../../lib/workSwitch";
 import { storeTitleOf } from "../../lib/threadMentions";
 import { useWorkspaces } from "../../lib/tcserver/workspaces";
 import { AWAY_HEADING, awayLine, awaySections, byWorkspace, spanWords, WORK_CHATS_KEY, type AwayCounts } from "./model";
-import { partlyUndone, refreshResult, resultsSince, undoResult, useLiveResult, type HostResult } from "./results";
+import { refreshResult, rereadResults, undoneWord, resultsSince, undoResult, useLiveResult, type HostResult } from "./results";
 import { loadHost, outboxNow, useOutbox, wantOutboxItem, type HostItem } from "./store";
 import { askedItemKeys, loadRequests, openRequestsNow, requestKey, requestName, useOpenRequests } from "./requests";
 import { rowWords } from "./OutboxView";
@@ -141,6 +141,11 @@ export function AwayReturnWork({
     }));
     setRereading(false);
   };
+  // The toast's list may be old by the time he opens it (a tidy that grew, an Undo from his phone): each host's rows are
+  // read again as Review opens, into the cache each row follows (Sol R6-S6). A reconnect does the same (results.ts).
+  useEffect(() => {
+    for (const env of new Set(report.written.map((r) => r.environmentId))) void rereadResults(env, report.written.filter((r) => r.environmentId === env)).catch(() => undefined);
+  }, [report]);
   // Written shows while a host's writes are missing too: its red line and Retry live there.
   const [rereadingOutbox, setRereadingOutbox] = useState(false);
   const rereadOutbox = async (): Promise<void> => {
@@ -295,12 +300,12 @@ function WrittenRow({ row }: { row: HostResult }) {
   const cut = shown.summary.indexOf(NOT_UNDONE);
   const title = cut >= 0 ? shown.summary.slice(0, cut) : shown.summary;
   const left = cut >= 0 ? shown.summary.slice(cut + NOT_UNDONE.length) : "";
-  const partly = partlyUndone(shown);
-  const line = partly && left ? (shown.undoneAt ? left : `Partly undone: ${left}`) : shown.account;
+  const word = undoneWord(shown);
+  const line = word && word !== "Undone" && left ? (shown.undoneAt ? left : `${word}: ${left}`) : shown.account;
   return (
     <Row title={title} line={line}>
       {shown.undoneAt ? (
-        <span className="text-xs text-muted-foreground">{partly ? "Partly undone" : "Undone"}</span>
+        <span className="text-xs text-muted-foreground">{word}</span>
       ) : shown.undo ? (
         <Button variant="ghost" size="xs" disabled={busy} onClick={() => void undo()}>
           <BusyLabel busy={busy} label={shown.undo.label ?? "Undo"} />

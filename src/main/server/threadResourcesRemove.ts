@@ -7,8 +7,8 @@ import { parseLsof, parseSs } from './threadPortsParse'
  * resources"). Every step is an argv run by the host (`ResourceRunner`:
  * this host's own spawn, or the Mac bridge's runner as the thread), and
  * nothing is run that does not name the row's own identifier:
- *   worktree    git worktree remove --force <path> from the repo's main
- *               working tree, then git branch -D <branch> only when the
+ *   worktree    git worktree remove <path> (never --force) from the repo's
+ *               main working tree, then git branch -D <branch> only when the
  *               branch the command created has no commits ahead of its
  *               upstream (or, with no upstream, none that no remote has);
  *               otherwise the branch stays and the note says so.
@@ -32,6 +32,9 @@ export type ResourceRunner = (argv: string[], cwd: string) => Promise<RunResult>
 
 export interface RemovalOutcome {
   note: string | null
+  /** The resource was deliberately kept (a worktree with uncommitted changes, or a state git cannot read): the
+   *  ledger treats it as a refusal with its note — the row stays live for a retry, never stamped removed (I R14-S3). */
+  kept?: true
 }
 
 const trimmed = (r: RunResult): string => (r.stderr || r.stdout).trim().split('\n')[0] ?? ''
@@ -88,6 +91,13 @@ async function exists(path: string, run: ResourceRunner): Promise<boolean> {
   return (await run(['test', '-e', path], dirname(path))).exitCode === 0
 }
 
+/** The ignored directories a worktree may lose: build output git ignores, every file of it rebuilt by a tool.
+ *  Any other ignored file (an .env.local, a note) is somebody's only copy, and keeps the tree (I R15-S3). */
+export const DISPOSABLE_IGNORED = new Set(['node_modules', '.vite', 'out', 'dist', '.turbo', '.next', '.cache'])
+/** An ignored DIRECTORY (git lists it with a trailing slash) whose own name is on the list; a regular file named
+ *  `out` is somebody's file (I R16-S2). */
+const disposable = (path: string): boolean => path.endsWith('/') && DISPOSABLE_IGNORED.has(path.slice(0, -1).split('/').pop() ?? '')
+
 async function removeWorktree(row: ThreadResource, run: ResourceRunner): Promise<RemovalOutcome> {
   const path = row.identifier
   const common = await run(['git', '-C', path, 'rev-parse', '--path-format=absolute', '--git-common-dir'], dirname(path))
@@ -96,10 +106,26 @@ async function removeWorktree(row: ThreadResource, run: ResourceRunner): Promise
     throw new Error(`not a git worktree: ${trimmed(common) || path}`)
   }
   const commonDir = common.stdout.trim()
+  // CLEANUP NEVER DESTROYS WORK (I R13, R15-S3): a worktree with uncommitted changes is kept, with its branch, as a
+  // branch with unique commits is kept below. So is one holding any ignored file that is not disposable build
+  // output — an ignored .env.local is the only copy of its setting. A state nobody can read keeps it too.
+  // `--untracked-files=normal` over the host's own setting: `status.showUntrackedFiles=no` would hide the very files
+  // this guard keeps (I R16-S3).
+  const status = await run(['git', '-C', path, 'status', '--porcelain', '--ignored', '--untracked-files=normal'], dirname(path))
+  if (status.exitCode !== 0) return { kept: true, note: `kept: could not read its state (${trimmed(status) || 'git status failed'})` }
+  const lines = status.stdout.split('\n').filter((l) => l.trim().length > 0)
+  if (lines.some((l) => !l.startsWith('!!'))) return { kept: true, note: 'kept: it has changes' }
+  const ignored = lines.map((l) => l.slice(2).trim()).filter((p) => p.length > 0 && !disposable(p))
+  if (ignored.length > 0) return { kept: true, note: `kept: it has ignored files (${ignored[0].replace(/\/$/, '')})` }
   // The main working tree is the parent of its .git; a bare common dir is run from itself.
   const main = basename(commonDir) === '.git' ? dirname(commonDir) : commonDir
-  const removed = await run(['git', 'worktree', 'remove', '--force', path], main)
-  if (removed.exitCode !== 0) throw new Error(`git worktree remove: ${trimmed(removed) || 'failed'}`)
+  // Git's ordinary removal, never --force: its own refusal is the same guard one step later, for an edit made
+  // between the read above and the removal.
+  const removed = await run(['git', 'worktree', 'remove', path], main)
+  if (removed.exitCode !== 0) {
+    if (/modified or untracked|use --force/i.test(removed.stderr + removed.stdout)) return { kept: true, note: 'kept: it has changes' }
+    throw new Error(`git worktree remove: ${trimmed(removed) || 'failed'}`)
+  }
   if (!row.branch) return { note: null }
   const branch = row.branch
   const has = await run(['git', 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], main)

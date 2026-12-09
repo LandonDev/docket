@@ -129,12 +129,13 @@ describe("the fleet switches over a selection", () => {
   it("confirms with the count alone: he picked the threads himself", () => {
     const scope = selectionScope(rows, () => batch);
     expect(batchConfirm("pause", 2, scope).title).toBe("Pause 2 running threads?");
-    expect(batchConfirm("stop", 3, scope, null, 1).title).toBe("Stop 2 running threads and remove 1 from the queue?");
-    expect(batchConfirm("stop", 1, scope, null, 1).title).toBe("Remove 1 thread from the queue?");
-    const archive = batchConfirm("archiveDone", 1, scope, 2);
+    expect(batchConfirm("stop", 3, scope, 1).title).toBe("Stop 2 running threads and remove 1 from the queue?");
+    expect(batchConfirm("stop", 1, scope, 1).title).toBe("Remove 1 thread from the queue?");
+    const archive = batchConfirm("archiveDone", 1, scope);
     expect(archive.title).toBe("Archive 1 done thread?");
     expect(archive.body).toBe("The master stays.");
-    expect(archive.cleanup).toBe("and remove their 2 worktrees and simulators");
+    // No clean-up clause: a batch archive never deletes anything (I R15).
+    expect(archive).not.toHaveProperty("cleanup");
     // The other scopes keep their words.
     expect(batchConfirm("pause", 15, { kind: "host", environmentId: "box", name: "the box" }).title).toBe("Pause 15 running threads on the box?");
     expect(batchConfirm("archiveDone", 0, { kind: "all" }).title).toBe("Nothing to archive everywhere");

@@ -451,7 +451,8 @@ export class HostRelay {
     this.forward(lane, req)
   }
 
-  private forward(lane: Lane, req: ClientRequest): void {
+  private forward(lane: Lane, raw: ClientRequest): void {
+    const req = withoutCleanup(raw)
     lane.pending.add(req.id)
     this.transport.frame(lane.envId, lane.socketId, req).catch((err: unknown) => {
       if (!lane.pending.delete(req.id)) return
@@ -471,7 +472,10 @@ export class HostRelay {
       cause && !(cause instanceof PeerOfflineError) && cause instanceof Error
         ? `linkDown: ${cause.message}`
         : linkDownText({ since }, this.now(), this.deps.timeZone)
-    for (const id of [...lane.pending, ...lane.queued.map((r) => r.id)]) this.send(lane, { id, ok: false, error: text })
+    // A request the box tried to forward may have reached the Mac: linkDown, so the phone checks. One still queued for
+    // an open that never came never left the box: unavailable, a plain refusal that frees his press (J R32-S1).
+    for (const id of lane.pending) this.send(lane, { id, ok: false, error: text })
+    for (const r of lane.queued) this.send(lane, { id: r.id, ok: false, error: 'unavailable: the Mac is unreachable' })
     lane.pending.clear()
     lane.queued.length = 0
     this.end(lane, RELAY_CLOSE_UNREACHABLE, 'host unreachable')
@@ -533,4 +537,15 @@ export class HostRelay {
 /** One machine's names across builds: "Mac.attlocal.net" from an older host is "Mac" from a newer one. */
 function sameMachineName(a: string, b: string): boolean {
   return shortHostName(a).toLowerCase() === shortHostName(b).toLowerCase()
+}
+
+/** A batch archive never deletes anything (I R15): an older client's cleanup flags (`session.batch` `cleanup`,
+ *  `batch.archive` `removeResources`) are dropped here, so an older Mac behind this relay archives and removes
+ *  nothing (I R16-S1). */
+export function withoutCleanup(req: ClientRequest): ClientRequest {
+  if (req.method !== 'session.batch' && req.method !== 'batch.archive') return req
+  const params = req.params as Record<string, unknown> | undefined
+  if (!params || !('cleanup' in params || 'removeResources' in params)) return req
+  const { cleanup: _cleanup, removeResources: _remove, ...rest } = params
+  return { ...req, params: rest } as ClientRequest
 }

@@ -2263,8 +2263,10 @@ switch in the head; the diagram below still shows that head.)
   where it is, until Resume all.") and Resume all go to each row's own
   host through its `session.batch`; Archive done… and Archive all…
   (`master/ArchiveBatchDialog.tsx`: "Archive 3 done threads?" / "Archive
-  all 7 threads?" with the live count, the resources checkbox the fleet's
-  Archive done offers; done is the host's rule, `BatchState.done` from
+  all 7 threads?" with the live count and no clean-up checkbox — A BATCH
+  ARCHIVE NEVER DELETES ANYTHING (I R15): a thread's worktrees, simulators
+  and dev instances are removed only from its Resources, by name; done is
+  the host's rule, `BatchState.done` from
   batch.ts, so a child idle on a turn it never completed is not counted)
   run `batch.archive` on the master's host (a running thread is stopped
   first, the master stays; the far threads are archived on their hosts by
@@ -3350,8 +3352,8 @@ switch in the head; the diagram below still shows that head.)
   one bar floats over the list's foot (`master/SelectionBar.tsx`), the
   Files place's bar (DESIGN.md: 12px over the foot, 40px, radius 12, the
   popover's depth): "3 selected" in 13px medium, the fleet switches over
-  the selection as ghost word buttons (Pause, Resume, Stop, Archive
-  done), and Clear, a muted word (Escape too). Under 30rem of list the
+  the selection as ghost word buttons (Pause, Resume, Stop), and Clear, a
+  muted word (Escape too). Under 30rem of list the
   switches are one Actions menu between the count and Clear. It arrives
   and leaves at once, so a selection made from the keyboard starts no
   motion; while it shows the list keeps 56px under its last row and a row
@@ -3360,18 +3362,19 @@ switch in the head; the diagram below still shows that head.)
   fleet's own path with
   the `threads` scope (lib/threadBatch.ts, docs/agents/fleet-switches.md):
   the same confirm ("Pause 2 running threads?", "Stop 2 running threads
-  and remove 1 from the queue?", "Archive 3 done threads?" with the
-  resources checkbox; Resume asks nothing), one `session.batch` a host
-  and the same toast. Pause, Resume and Stop reach what the fleet's rule
-  would; Archive done reaches the threads the batch's host counts done
-  (`BatchState.done`), so a row that landed this minute goes. The
-  threads are fixed at his press; what the host counts done, each
+  and remove 1 from the queue?"; Resume asks nothing), one `session.batch`
+  a host and the same toast. Each reaches what the fleet's rule would of
+  the selected threads. Archive done is not a selection switch: it is the
+  batch's whole-list act — the host archives every thread it counts done,
+  selected or not — so it lives in Batch actions alone, where its count
+  means what it says. The
+  threads are fixed at his press; each
   thread's rest and this window's key on each thread's own host
   (`session.batch` there, whatever the key may do on the master's host)
   are read again for the confirm's count and when it is pressed. A switch with nothing to act on rests; all
   are held, with the host's words, while every host of the selection is
   away. A right-click on one of
-  several selected rows, or its ⋯, opens the same four switches as a
+  several selected rows, or its ⋯, opens the same three switches as a
   menu in place of that thread's own. A step, a limit and what the master
   raised are never selected: each has its one press.
 - **When done…** (the board's ⋯ menu, for a key that may

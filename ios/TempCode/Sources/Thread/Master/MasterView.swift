@@ -149,6 +149,7 @@ struct MasterView: View {
                 BoardMenu(
                     block: client.operateBlock,
                     rows: rows,
+                    done: client.batchState(sessionId)?.done,
                     candidates: session.map { BoardActions.adoptCandidates(client.listedSessions, master: $0) } ?? [],
                     onAdd: { sheet = .add },
                     onAdopt: { sheet = .adopt },
@@ -777,7 +778,10 @@ struct MasterView: View {
             case .adopt:
                 AdoptThreadSheet(client: client, master: session)
             case .archive(let which):
-                ArchiveBatchSheet(client: client, master: session, which: which, count: which == .done ? BoardActions.doneRows(rows).count : rows.count)
+                // WHAT HE CONFIRMS IS WHAT IS DONE: the sheet counts the host's eligibility list and sends the ids
+                // he saw; the host archives only their intersection with what is still eligible.
+                let done = BoardActions.doneRows(rows, listed: state.done)
+                ArchiveBatchSheet(client: client, master: session, which: which, count: which == .done ? done.count : rows.count, ids: which == .done ? done.map(BoardActions.batchId) : nil)
             }
         }
     }
@@ -1040,7 +1044,10 @@ private struct SelectFoot: ViewModifier {
                         }
                         .disabled(reviews == 0 || (reviewLook.line == nil && (block != nil || reviewLook.rests)))
                         Divider()
-                        ForEach(BatchAction.allCases, id: \.self) { action in
+                        // Archive done is not here (I R15-S1), as on the desktop: the batch archive is the host's
+                        // whole eligibility list, wider than any selection, and this route's plain `session.batch`
+                        // bypassed the host's own board. It lives in the board's ... menu alone.
+                        ForEach(SelectFoot.actions, id: \.self) { action in
                             Button(role: action == .stop ? .destructive : nil) { onSwitch(action) } label: {
                                 Label(SelectFoot.label(action), icon: Icon(named: ThreadBatch.symbol(action)))
                             }
@@ -1063,6 +1070,10 @@ private struct SelectFoot: ViewModifier {
         }
     }
 
+    /// The switches a selection offers: Pause, Resume, Stop. Archive done is the batch's whole-list act and lives in
+    /// the board's ... menu alone (I R15-S1).
+    static let actions: [BatchAction] = [.pause, .resume, .stop]
+
     /// The switches over a selection name no "all": he picked them.
     static func label(_ action: BatchAction) -> String {
         switch action {
@@ -1083,6 +1094,9 @@ private struct SelectFoot: ViewModifier {
 private struct BoardMenu: View {
     let block: ActionBlock?
     let rows: [MasterBoard.Row]
+    /// The host's Archive done eligibility list (`BatchState.done`): an explicit empty list keeps Archive done
+    /// disabled; nil (an older host) falls back to the rows' statuses.
+    let done: [String]?
     let candidates: [SessionMeta]
     let onAdd: () -> Void
     let onAdopt: () -> Void
@@ -1103,7 +1117,7 @@ private struct BoardMenu: View {
     var body: some View {
         let pausable = BoardActions.pausableRows(rows)
         let paused = BoardActions.pausedRows(rows)
-        let done = BoardActions.doneRows(rows)
+        let done = BoardActions.doneRows(rows, listed: self.done)
         let groups: [[MenuPress.Row]] = [
             [
                 .init(title: "New thread…", icon: .plusBubble, disabled: block != nil, action: onAdd),

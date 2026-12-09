@@ -135,7 +135,8 @@ describe("a form's results workbook in Files", () => {
     writeFileSync(book, 'answers')
     const move = (refs: unknown[], to: unknown) => call<{ entries: { name: string }[]; refused: { name: string; text: string }[] }>(files, 'work.files.move', { refs, to, op: `op-${Math.random().toString(36).slice(2, 10)}`, asked: true })
     const done = await move([at(book), at(join(rig.team, 'General', 'Plan.docx'))], at(join(rig.team, 'General', 'Budgets')))
-    expect(done.refused).toEqual([{ name: 'Spring sign-up.xlsx', text: FORMS_WORKBOOK_MOVE }])
+    // A refusal carries the file's index in the ordered call (Work's one-name-per-file rule): the first ref.
+    expect(done.refused).toEqual([{ name: 'Spring sign-up.xlsx', text: FORMS_WORKBOOK_MOVE, i: 0 }])
     expect(done.entries.map((e) => e.name)).toEqual(['Plan.docx'])
     expect(existsSync(book)).toBe(true)
     // into another place (a copy, then the original to the bin) it is refused the same way

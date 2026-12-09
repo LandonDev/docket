@@ -702,10 +702,21 @@ extension EnvironmentClient {
         return result
     }
 
-    /// Archive the batch's done children, or every one (the live ones stopped first); the master stays.
+    /// Archive the batch's done children, or every one (the live ones stopped first); the master stays. The host's
+    /// own at-press eligibility decides what leaves (round 13 withdrew the confirmed-ids field: an older hop would
+    /// silently drop it). A BATCH ARCHIVE NEVER DELETES ANYTHING (I R15): a thread's resources are removed only from
+    /// its Resources, by name.
     @discardableResult
-    public func archiveBatch(_ masterId: String, which: BoardActions.Which, removeResources: Bool) async throws -> SessionBatchResult {
-        try await acting(.operate) { try await self.request(Methods.BatchArchive.self, .init(masterId: masterId, which: which.wire, removeResources: removeResources ? true : nil)) }
+    public func archiveBatch(_ masterId: String, which: BoardActions.Which) async throws -> SessionBatchResult {
+        // No cleanup rides this request (I R15): a batch archive never deletes anything, on any host.
+        try await acting(.operate) { try await self.request(Methods.BatchArchive.self, .init(masterId: masterId, which: which.wire, removeResources: nil)) }
+    }
+
+    /// Archive done's eligibility as the host answers now (`batch.done`): a member he archived by hand on its host is
+    /// read at the press, never trusted from the cache. Throws on a host that does not offer it; the caller keeps the
+    /// list he saw.
+    public func batchDone(_ masterId: String) async throws -> [String] {
+        try await request(Methods.BatchDone.self, .init(masterId: masterId)).done
     }
 
     /// The fleet switches over a set of root threads (`session.batch`): every id answered.

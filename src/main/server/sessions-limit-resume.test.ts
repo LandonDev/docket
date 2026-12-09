@@ -1067,6 +1067,94 @@ describe('a stop the pause found, and a harness death under one (R1-O3, R1-O4, R
     expect(continues(id)).toHaveLength(1)
   })
 
+  it('R39-S3: a death in an open turn with a correction queued behind it: the host resumes the cut, then the correction goes once', async () => {
+    const { id, emit } = await running()
+    emit({ type: 'status', status: 'running' })
+    registry.queueAdd(id, 'the correction')
+    dead.add(id)
+    registry.sweepLiveness(0, Date.now() + 1)
+    registry.sweepLiveness(0, Date.now() + 60_000)
+    expect(registry.get(id)?.status).toBe('stopped')
+    now += CUT_BACKOFF_MS[0]
+    await registry.resumer.tick()
+    await sleep(30)
+    const corrections = () => sends.filter((s) => s.id === id && s.text.includes('the correction'))
+    expect([continues(id).length, corrections().length]).toEqual([1, 0])
+    emits.get(id)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(corrections()).toHaveLength(1))
+    await sleep(100)
+    expect([continues(id).length, corrections().length]).toEqual([1, 1])
+  })
+
+  it('R39-S3: a usage limit that settles as error with a correction queued behind it: once room is back the host resumes, then the correction goes once', async () => {
+    const { id, emit } = await running()
+    emit({ type: 'status', status: 'running' })
+    registry.queueAdd(id, 'the correction')
+    emit(LIMIT)
+    emit({ type: 'status', status: 'error' })
+    await settle()
+    room.own = true
+    await registry.resumer.tick()
+    await sleep(30)
+    const corrections = () => sends.filter((s) => s.id === id && s.text.includes('the correction'))
+    expect([continues(id).length, corrections().length]).toEqual([1, 0])
+    emits.get(id)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(corrections()).toHaveLength(1))
+    await sleep(100)
+    expect([continues(id).length, corrections().length]).toEqual([1, 1])
+  })
+
+  it('R25-S2: a board order to a master whose dropped turn the host will retry is refused in words true for any recovery, and nothing waits', async () => {
+    const him = { kind: 'key' as const, keyId: 'phone', owner: true }
+    const { id, emit } = await running()
+    emit({ type: 'status', status: 'running' })
+    emit(CUT)
+    emit({ type: 'status', status: 'idle' })
+    await settle()
+    expect(owed()).toEqual([id])
+    expect(() => registry.queueAdd(id, 'Ask the master for a status.', { order: true, orderId: 'o-1', by: him })).toThrow('The master will try to resume on its own. Try again after it resumes.')
+    expect(registry.queueList(id)).toEqual([])
+  })
+
+  it('R42-O1: a board order to a master whose limit stop the host owes is refused in words; nothing waits, the stop and its count stand; after the recovered turn the same press goes', async () => {
+    const him = { kind: 'key' as const, keyId: 'phone', owner: true }
+    const ORDER = "Ask the master for a status."
+    const { id, emit } = await running()
+    emit({ type: 'status', status: 'running' })
+    emit(LIMIT)
+    emit({ type: 'status', status: 'idle' })
+    await settle()
+    expect(() => registry.queueAdd(id, ORDER, { order: true, orderId: 'o-1', by: him })).toThrow('The master will try to resume on its own. Try again after it resumes.')
+    expect([registry.queueList(id), owed(), registry.resumer.made(id), sends.filter((s) => s.id === id && s.text.includes(ORDER)).length]).toEqual([[], [id], 0, 0])
+    room.own = true
+    await registry.resumer.tick()
+    await sleep(30)
+    expect(continues(id)).toHaveLength(1)
+    emits.get(id)!({ type: 'status', status: 'idle' })
+    await sleep(100)
+    registry.queueAdd(id, ORDER, { order: true, orderId: 'o-2', by: him })
+    await vi.waitFor(() => expect(sends.filter((s) => s.id === id && s.text.includes(ORDER))).toHaveLength(1))
+  })
+
+  it('R41-S1: a usage limit that settles idle (Codex: the error, turn/completed, then Idle) with a correction queued: with no room nothing goes and the stop stays; with room, one resume, then the correction once', async () => {
+    const { id, emit } = await running()
+    emit({ type: 'status', status: 'running' })
+    registry.queueAdd(id, 'the correction')
+    emit(LIMIT)
+    emit({ type: 'status', status: 'idle' })
+    await settle()
+    const corrections = () => sends.filter((s) => s.id === id && s.text.includes('the correction'))
+    expect([corrections().length, continues(id).length, owed(), registry.resumer.made(id)]).toEqual([0, 0, [id], 0])
+    room.own = true
+    await registry.resumer.tick()
+    await sleep(30)
+    expect([continues(id).length, corrections().length]).toEqual([1, 0])
+    emits.get(id)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(corrections()).toHaveLength(1))
+    await sleep(100)
+    expect([continues(id).length, corrections().length]).toEqual([1, 1])
+  })
+
   it('a crash between the error and its settle: the row is settled at boot, and the host resumes it', async () => {
     const { id, emit } = await running()
     emit({ type: 'status', status: 'running' })

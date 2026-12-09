@@ -88,8 +88,6 @@ public struct BatchConfirmCopy: Sendable, Hashable {
     public var body: String?
     public var confirmLabel: String
     public var danger: Bool
-    /// The Archive done clause with its switch; nil when there is nothing to release.
-    public var cleanup: String?
 }
 
 public struct BatchFailure: Sendable, Hashable {
@@ -287,11 +285,11 @@ public enum ThreadBatch {
 
     private static func threads(_ n: Int) -> String { n == 1 ? "thread" : "threads" }
 
-    /// "Pause 15 running threads on the box?". `resources` is how many
-    /// worktrees and simulators Archive done could release, nil when the host
-    /// cannot say. `queued` is how many of the count are queued threads, which
-    /// Stop and Archive done remove from the queue rather than stop or archive.
-    public static func confirm(_ action: BatchAction, count: Int, scope: BatchScope, resources: Int? = nil, queued: Int = 0) -> BatchConfirmCopy {
+    /// "Pause 15 running threads on the box?". `queued` is how many of the
+    /// count are queued threads, which Stop and Archive done remove from the
+    /// queue rather than stop or archive. No clean-up clause (I R15): a batch
+    /// archive never deletes anything.
+    public static func confirm(_ action: BatchAction, count: Int, scope: BatchScope, queued: Int = 0) -> BatchConfirmCopy {
         let v = verb(action)
         let phrase = scopePhrase(scope)
         // A scope with no words of its own leaves no space before the question mark.
@@ -305,8 +303,7 @@ public enum ThreadBatch {
                 title: "Nothing to \(v.imperative.lowercased())\(whereClause)",
                 body: nil,
                 confirmLabel: v.imperative,
-                danger: false,
-                cleanup: nil
+                danger: false
             )
         }
         let acting = count - queued
@@ -332,16 +329,11 @@ public enum ThreadBatch {
                 body = (picked ? "The master stays." : "Idle 10 minutes, read, waiting on nothing.") + (removal != nil ? " A queued thread leaves the queue with them." : "")
             }
         }
-        var cleanup: String?
-        if action == .archiveDone, let resources, resources > 0 {
-            cleanup = "and remove their \(resources) \(resources == 1 ? "worktree or simulator" : "worktrees and simulators")"
-        }
         return BatchConfirmCopy(
             title: title,
             body: body,
             confirmLabel: "\(removal != nil && acting == 0 ? "Remove" : v.imperative) \(count)",
-            danger: action == .stop || action == .archiveDone,
-            cleanup: cleanup
+            danger: action == .stop || action == .archiveDone
         )
     }
 
@@ -363,7 +355,7 @@ extension EnvironmentClient {
     /// The fleet switch: one `session.batch` over what qualifies now; the
     /// answer folded into a toast. A call that fails as a whole names every
     /// target; a key that cannot act is refused before the wire.
-    public func batch(_ action: BatchAction, selection: BatchSelection, cleanup: Bool = false, metas: [SessionMeta]? = nil) async throws -> BatchToast {
+    public func batch(_ action: BatchAction, selection: BatchSelection, metas: [SessionMeta]? = nil) async throws -> BatchToast {
         if let block = operateBlock { throw ActionError.blocked(block) }
         let targets = ThreadBatch.targets(action, metas ?? currentSessions, selection)
         guard !targets.isEmpty else { return ThreadBatch.toast(action, succeeded: 0, failed: []) }
@@ -378,7 +370,8 @@ extension EnvironmentClient {
         var failed: [BatchFailure] = []
         for (wire, part) in [(Methods.SessionBatch.Params.Action.unqueue, waiting), (action.wire, rest)] where !part.isEmpty {
             do {
-                let result = try await request(Methods.SessionBatch.self, .init(action: wire, ids: part.map(\.id), cleanup: cleanup ? true : nil))
+                // No cleanup rides the wire (I R15): a batch archive never deletes anything, on any host.
+                let result = try await request(Methods.SessionBatch.self, .init(action: wire, ids: part.map(\.id), cleanup: nil))
                 succeeded += result.succeeded.count
                 failed += result.failed.map { BatchFailure(sessionId: $0.sessionId, title: titleOf[$0.sessionId] ?? $0.sessionId, error: $0.error) }
             } catch {
@@ -404,8 +397,8 @@ extension EnvironmentClient {
     /// only while each still waits with no start in flight (one that
     /// started is answered as failed, left running). A read that does not
     /// come back acts on nothing.
-    public func batch(_ action: BatchAction, scope: BatchScope, cleanup: Bool = false, shown: BatchShown? = nil) async throws -> BatchToast {
-        guard case .threads(let ids, let masterId) = scope else { return try await batch(action, selection: batchSelection(scope), cleanup: cleanup) }
+    public func batch(_ action: BatchAction, scope: BatchScope, shown: BatchShown? = nil) async throws -> BatchToast {
+        guard case .threads(let ids, let masterId) = scope else { return try await batch(action, selection: batchSelection(scope)) }
         if let block = operateBlock { throw ActionError.blocked(block) }
         do {
             let answer = try await request(Methods.BatchBoard.self, .init(masterId: masterId))
@@ -413,7 +406,7 @@ extension EnvironmentClient {
             var selection = batchSelection(scope)
             selection.done = ThreadBatch.done(ids: ids, metas: metas, state: answer.state)
             selection.shown = shown
-            return try await batch(action, selection: selection, cleanup: cleanup, metas: metas)
+            return try await batch(action, selection: selection, metas: metas)
         } catch {
             throw ActionError.wrap(error)
         }

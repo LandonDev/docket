@@ -1700,8 +1700,11 @@ anything else. Then:
   folder's permissions", `MOVED_TAKES`), and Undo moves it back.
   **Older builds.** A rename or a move with no card goes to another
   computer of his with its origin as `from: 'inPlace'` (`wireOrigin`,
-  contract-work-files.ts), which a host that knows the bound reads as `act`
-  with `inPlace` (`readOrigin`, at the top of `filesHandle`). A build from
+  contract-work-files.ts), and his Undo's way back as `from: 'record'`. The
+  receiving host reads every wire shape (`inPlace`, `proven`, `record`) as
+  the `act` it stands for before anything is admitted or run (`readOrigin`,
+  at the top of `filesHandle`), so a `record` Undo always binds the checked
+  writer there and never falls through to the by-name path (Sol R8-S1). A build from
   before it refuses that shape ("the arguments do not fit work.files.move")
   and changes nothing, so the act waits for his press (`OLDER_IN_PLACE`,
   with `PRESS_AFTER_ALL`), never moved there by a copy and a removal; his
@@ -1719,19 +1722,50 @@ anything else. Then:
   it back through this same door, the way back bound to that thing and that
   folder by identity (the origin's `things[].id` and `intoId`, checked at
   each thing's own write, under its lock, by `boundThing` and `boundInto`,
-  and proved after the rename by `provedAt`). An Undo acts only on what it
-  can prove at the write and never repairs by path: one that landed in
-  another folder put at that path in the moment between, or that is not the
-  thing the change moved, stays where it landed (on a disk what hangs on it
-  follows it there), and the row says where ("A.txt is now in Old, which is not the
-  folder it left, so it was not undone.", `NOT_ITS_FOLDER`, `NOT_ITS_THING`)
-  and keeps its Undo. A held rest of an Undo keeps each thing's own
-  identity. A thing moved or renamed and then taken elsewhere by another
-  before it could be listed keeps its receipt from the write (its row from a
-  look just before its rename, `rowOfStats`, and its identity;
-  `FileDone.unlisted`): the Result says it "could not be found where it
-  went", a batch it joins says "not found where it went: …", and his Undo
-  names it as not undone. Each identity the writer reads is kept even where
+  and proved after the rename by `provedAt`). The decisive check is the
+  writer's own (exclusiveRename.ts `renameBound`, Sol R6-S2): the process
+  that renames checks the thing's and the return folder's identity, and a
+  file's version from the change (`size:changed:`, as the listing says it;
+  Sol R7-S1), and renames at once, never replacing. On Linux it holds both folders as
+  directory handles, reads the return folder's identity on its handle and
+  the thing's through the source folder's (/proc/self/fd), and calls
+  renameat2 relative to those handles; POSIX renames no thing by its own
+  handle, so what is left is the instant between the thing's check and the
+  rename inside that one process. On Windows the helper checks both on
+  handles (the return folder held with no delete sharing) and renames
+  through the thing's own handle. On macOS it reads both by path in the same
+  process just before renamex_np. A change of capitals alone (the old name
+  names the same file, on a disk that reads names case-blind) goes through
+  the same bound writer, never a rename by name (Sol R7-S2): on Windows
+  through the thing's handle; on macOS checked by path and renamed only onto
+  that very file, done only when the folder then lists the new spelling; on
+  Linux refused (`CASE_UNSAFE`, his Undo kept). A writer that cannot bind
+  (`cannot`) keeps the thing where it is (`UNCHECKABLE`) and his Undo. Each
+  receipt's identity, folder and file version come from the write itself
+  (`FileDone.ids`, a look under the thing's lock just before the rename; a
+  listing after it is for display alone: Sol R7-S4), and on a host disk the
+  renaming process itself holds the forward change to what was sampled
+  (verbs.ts `forwardBind` into `renameBound`): a file written in the moment
+  between the sample and the rename is refused with nothing moved
+  (`WRITTEN_WHILE`), as one written an instant earlier already was
+  (`boundThing`), so a receipt's version is always the moved file's own and
+  his Undo never reads an unchanged file as "changed since" (Sol R8-S4). A
+  computer that cannot make the bound rename — a change of capitals alone
+  on a case-blind mount this disk cannot make safely included (Sol R9-S6) —
+  keeps the forward change for his press (`IN_PLACE_ONLY`: the card waits,
+  and auto-approve holds it). An Undo acts only on what it
+  can prove at the write and never repairs by path. A held rest of an Undo keeps each thing's own
+  identity. NOTHING READS THE FILE TO JUDGE A WRITE (the round-9 rule, Sol
+  R9-S1): once the renaming process answers ok, no realpath, identity read
+  or listing after it can turn that into a refusal — those reads only place
+  the thing. One the looks after cannot read, find as the one bound, or
+  list (taken elsewhere by sync in the instant after) keeps its receipt
+  from the write (its row from a look just before its rename, `rowOfStats`,
+  and its identity; `FileDone.unlisted`): the Result says it "could not be
+  found where it went", a batch it joins says "not found where it went: …",
+  and his Undo's way back that meets it is still recorded back, with "went
+  back, but where it lies now could not be read." on the row
+  (`UNDO_UNREAD`, the `unchecked` note). Each identity the writer reads is kept even where
   the other fails (`FileDone.ids`' `from` is optional). It deletes nothing (a folder the
   batch made is left and said), a thing that is no longer the one the change
   left is left as it is ("B.txt changed since, so it was left as it is."), a
@@ -1842,22 +1876,51 @@ contract-work-files.ts; pillar `files`). Verbs `make`, `rename`, `move`,
   `provedOrBack`): a thing moved or renamed that was not that version, put at
   its name in the moment between the stat and the change, is moved back where
   it was and refused, so the press never moves another file. His Undo's way
-  back is checked by identity where it is written: the helper (`files.proven`
-  among its verbs) takes `expectId` and `intoId`, opens the thing, checks it
-  on that handle and the folder on the handle it holds with no delete sharing,
-  and renames through the checked handle (TcOffice.cs `MoveProven`; a folder
-  it can hold only shared refuses for now); a mismatch refuses that thing
+  back is checked by each file's whole record where it is written: the helper
+  (`files.record` among its verbs) takes `expectId`, `intoId` and `expect`,
+  opens the thing, checks its identity and version on that handle and the
+  folder on the handle it holds with no delete sharing, and renames through
+  the checked handle (TcOffice.cs `MoveProven`; a folder it can hold only
+  shared refuses for now). Every rename goes so, a change of capitals alone
+  included, and each try after Windows refuses for a moment opens and checks
+  the thing again: there is no rename by path (Sol R7-S2). Every folder hold, of the
+  mount, the source and the destination, asks only to list and read
+  attributes: nothing is made or renamed through it, so Windows judges a
+  change's rights at the change, and a move out of a folder that denies
+  making goes (a refused move into one says "may not add to"); a mismatch refuses that thing
   with nothing written, and it answers `fromId`, the folder the thing left as
   its held handle says, for the receipt. A way back goes to no helper without
-  `files.proven` (`UNCHECKABLE`, his Undo kept), and to another host as origin
-  `from: 'proven'`, which a writer from before the per-file checks refuses
-  (his Undo kept, never a card). A read the writer needs that does not answer
+  `files.record` (a helper that says only `files.proven` came before the
+  version and the capitals: `UNCHECKABLE`, his Undo kept), and to another
+  host as origin `from: 'record'`, which a writer that knows only `proven`
+  refuses before the write (his Undo kept with its reason, never a card). A read the writer needs that does not answer
   is `GUEST_UNREAD`, a refusal for now; only the helper's own not-found proves
-  a thing gone. The host also reads the identities just before each guest
-  move and again after it, and one that differs, or that the helper cannot
-  say, is refused; one already moved
-  stays where it landed, said, never moved back by path (`boundGuest`,
-  `boundGuestInto`, `provedOrBack`). The folder a thing left is read just
+  a thing gone, and the helper says `not-found` only for Windows' file- and
+  path-not-found errors (any other failed look, access denied among them, is
+  `failed`). The helper holds a way back to the receipt's version too
+  (`expect`, read on the thing's handle, `VersionOn`). A rename or a move
+  answers the moved thing's own receipt from its handle (`ReceiptOf`), its
+  size and time as the write left them, never a listing's (a co-worker's save
+  just after is no part of it: Sol R7-S4); a listing of its new name that
+  finds nothing, or another thing, makes it `unlisted` (`Answered`). A write
+  whose handle gave no receipt answers `unproved`: kept with no identity, so
+  his Undo never holds to it nor moves it by name. A later thing of a
+  move whose answer was lost after one that went is said unknown
+  (`FileDone.refused` `unknown`), and what went keeps its receipt; such a
+  file's own operation id, place and writer stay on the act's result
+  (`ref.open`, Sol R10-S1, keyed by the file's index in the act's `things`
+  with its name inside — ONE NAME PER FILE, Opus R11-S1), the row says it
+  "may or may not have moved", and his Undo settles it by that writer's
+  journal (work-outbox.md "Results") before any way back is built. The host also reads the identities just before each guest
+  move (`boundGuest`, `boundGuestInto`), and one that differs, or that the
+  helper cannot say, is refused with nothing asked of the guest. After the
+  write, the record helper's answer is the outcome: it checked the
+  identities and the version on the handles it wrote through, so no later
+  read (a stat of the folder, a listing) turns its done into a refusal; a
+  read after it only says where the file is (Sol R8-S2, the round-8 rule).
+  A held act's version-only bound, for a helper that does not check
+  `expect` itself, is still proved on the answer, and a thing that was not
+  that version is moved back and refused (`provedOrBack`). The folder a thing left is read just
   before its own move, under its lock, so a folder sync puts at that path
   after it is never recorded as the one it left (`vmMove`, `vmRename`). A Drive's verbs read each thing from Drive just before the
   call that changes it and hold it to the card's key, version and sharing
@@ -1913,8 +1976,28 @@ contract-work-files.ts; pillar `files`). Verbs `make`, `rename`, `move`,
   answer it again, so one id would make a press after a refusal answer the
   old refusal. On this host the receipts of the earlier presses are looked up
   first, and one that is done answers.
-- **What the row says.** A call that throws is followed by a look at the
-  bound things on the file's own host before the row is marked (`seenAfter`):
+- **What the row says.** THE RECORD EXISTS FROM THE WRITE'S OP ID (Sol
+  R12-S1), and A WRITER'S REFUSAL IS AN ANSWER, NOT A LOSS (Opus R13-S1): a
+  card-less move or rename whose call throws is never judged from the paths.
+  An answer that was LOST (`OpLost`, the VM unreachable, a far host out of
+  reach) leaves every thing an unresolved forward record under the op id the
+  writer was sent — the act reaches Results saying it may or may not have
+  gone, and his Undo settles each record by that writer's journal (a journal
+  that holds no row for a thing, while rows are kept, says it never began; an
+  act whose every record settles `not` completes its row in plain words). An
+  error the writer ANSWERED with (a sharing violation, EPERM, a Drive
+  refusal, "a thread is writing") is the act's refusal, said with its
+  reason, and no row is made. The split holds across a peer (Sol R14-S1): a
+  far writer's unknown outcome crosses the Work reply as its own member
+  (`WorkCallResult.work.lost`, re-thrown as the loss on the caller), never a
+  sentence; a peer from before it sends the VM carrier's fixed sentences,
+  which the catch reads as a loss (`LOST_WORDS`). And the writer's answer is
+  the outcome for Drive and LifeOS too (Sol R14-S2): the receipt stands on
+  Google's own PATCH reply with the sharing read before the write, and on
+  LifeOS's reply — a read that fails after the write is a display gap, never
+  the journal's verdict.
+  For every other verb a call that throws is followed by a look at the bound
+  things on the file's own host before the row is marked (`seenAfter`):
   every thing where it was and nothing at its new name or folder is not sent
   (`ActNotSent`, words ending "Nothing changed." or "Nothing changed; press
   again.", `notSent`); the change there to see (old gone, new there) is Sent

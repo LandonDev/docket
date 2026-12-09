@@ -5,12 +5,19 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ClientRequestSchema } from '@shared/contract'
 import type { FileDone, FilesOpened, FilesListing, FilesPlaces, FilesTabs } from '@shared/contract-work-files'
-import { canvasSourcePath } from '@shared/work'
+import { canvasSourcePath, NOT_UNDONE } from '@shared/work'
+import type { OutboxItem } from '@shared/contract-work-outbox'
 import { refKey } from '@shared/work/files'
 import { vmCanOf } from '@shared/work/filePlaces'
-import type { Caller } from '../modules'
+import type { ActKindDef, Caller, WorkCtx } from '../modules'
+import { ActKinds } from '../outbox/kinds'
+import { Outbox } from '../outbox/outbox'
+import { ensureResults, Results } from '../outbox/results'
+import { ensureOutboxTables, HeldStore } from '../outbox/store'
+import { fileActKind, filesTools } from './tools'
 import { fenceRequest, FenceError } from '../../remote/fence'
 import { setVmCall, VmUnreachable } from '../office/vm/link'
+import { OfficeError } from '../office/carrier'
 import { setVmState } from '../office/vm/office'
 import { setCopyAllowed } from '../office/files/library'
 import { copyRecord } from './copies'
@@ -18,6 +25,7 @@ import { closeFilesState } from './handle'
 import { files } from './index'
 import { forgetVmLists } from './places/teams'
 import { makeBytes } from './verbs'
+import { writerOutcome } from './vmVerbs'
 import { changeDigest, setThreadsMayWrite } from './policy'
 import { settleTrash } from './trash'
 import { carryPut } from './carry'
@@ -35,7 +43,7 @@ vi.mock('../formats/exporter', () => ({ exportDoc: async () => ({ name: 'Minutes
 
 const TOP = 'C:\\Users\\tcuser\\Dummy U\\Esports Staff - Documents'
 const GENERAL = `${TOP}\\General`
-const VERBS = ['files.mkdir', 'files.rename', 'files.move', 'files.write', 'files.recycle', 'files.restore', 'files.outcome', 'files.proven']
+const VERBS = ['files.mkdir', 'files.rename', 'files.move', 'files.write', 'files.recycle', 'files.restore', 'files.outcome', 'files.proven', 'files.record']
 const OLD_HELPER = "Files in the Windows VM cannot be changed from here yet. Open it there."
 
 interface Call {
@@ -69,6 +77,10 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
    * creation time (NTFS's tunnelling), never its file id.
    */
   let saysCreated = false
+  /** runs between the stand-in's move and its read-back of the new name (sync taking it, or putting another there) */
+  let afterMove: ((to: string) => void) | null = null
+  /** the stand-in's handle gives no receipt (GetFileInformationByHandle failed): the write answers `unproved` */
+  let noReceipt = false
   let born = 132_000_000_000_000_000n
   let fids = 0
   const entryOf = (path: string) => {
@@ -146,10 +158,24 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
           const folder = disk.get(intoDir.toLowerCase()) as { fid?: string } | undefined
           if (args.intoId && `f${folder?.fid}` !== args.intoId) throw new Error(`${intoDir.slice(intoDir.lastIndexOf('\\') + 1)} is not the one the change moved, so nothing was done.`)
           if (args.expectId && `f${f.fid}` !== args.expectId) throw new Error(`${from.slice(from.lastIndexOf('\\') + 1)} is not the one the change moved, so nothing was done.`)
+          // …and the version a held act or his Undo names, read on the thing it moves (TcOffice.cs `VersionOn`, Sol R6-S1).
+          const now = entryOf(from)
+          if (args.expect && `${now.dir ? 0 : now.size}:${now.modified}:` !== args.expect) throw new Error(`${from.slice(from.lastIndexOf('\\') + 1)} is not the one the change moved, so nothing was done.`)
           const parent = disk.get(dirOf(from).toLowerCase()) as { fid?: string } | undefined
           disk.delete(from.toLowerCase())
           disk.set(to.toLowerCase(), { ...(f as object), path: to } as never)
-          return { entry: entryOf(to), ...(saysCreated && parent?.fid ? { fromId: `f${parent.fid}` } : {}) }
+          // The receipt from the moved thing's own handle, always the answer; the listing of its new name, read after,
+          // says only whether it still shows that thing (TcOffice.cs `Answered`, Sol R7-S4).
+          const receipt = noReceipt ? null : entryOf(to)
+          afterMove?.(to)
+          const listed = disk.get(to.toLowerCase()) ? entryOf(to) : null
+          const fromId = saysCreated && parent?.fid ? { fromId: `f${parent.fid}` } : {}
+          if (!receipt) {
+            const { fileId: _, ...shown } = (listed ?? { name: to.slice(to.lastIndexOf('\\') + 1), path: to, dir: false, size: 0, modified: 0, local: true, link: false }) as { fileId?: string }
+            return { entry: shown, unproved: true, ...(listed ? {} : { unlisted: true }), ...fromId }
+          }
+          const same = !!listed && (listed as { fileId?: string }).fileId === (receipt as { fileId?: string }).fileId
+          return { entry: receipt, ...(same ? {} : { unlisted: true }), ...fromId }
         }
         case 'files.recycle': {
           if (refuseRecycle) throw new Error('The Recycle Bin refused the file.')
@@ -228,6 +254,8 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
     onRecycle = null
     synced = undefined
     saysCreated = false
+    afterMove = null
+    noReceipt = false
     disk = new Map()
     put(`${GENERAL}\\Plan.txt`, false, 'first')
     put(`${GENERAL}\\Budgets`, true)
@@ -337,7 +365,7 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
         return answer
       })
       const moved = await call<FileDone>('work.files.move', { refs: [at(`${GENERAL}\\Old\\A.txt`)], to: at(`${GENERAL}\\Budgets`), op: op() })
-      expect(Object.values(moved.ids ?? {})).toEqual([{ id: expect.stringMatching(/^vmf:f\d+$/) }])
+      expect(Object.values(moved.ids ?? {})).toEqual([{ id: expect.stringMatching(/^vmf:f\d+$/), version: expect.any(String) }])
     })
 
     it("his Undo's read of its folder that does not answer is a refusal for now, never 'is not as it was'; once the VM answers the same way back goes (Sol R5-S2)", async () => {
@@ -361,6 +389,90 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       expect(done.entries.map((x) => x.name)).toEqual(['Plan.txt'])
     })
 
+    it("a lost reply for the second file after the first went keeps the first's receipt, says the second unknown, and the guest's journal settles it (Sol R6-S3)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      const files = [`${GENERAL}\\Plan.txt`, `${GENERAL}\\Notes.txt`]
+      let moves = 0
+      setVmCall(async (verb, args) => {
+        // The second move arrives and is done in the guest; both its answers are lost on the way back.
+        if (verb === 'files.move' && ++moves === 2) lose = 2
+        return guest(verb, (args ?? {}) as Record<string, unknown>)
+      })
+      const id = op()
+      const done = await call<FileDone>('work.files.move', { refs: files.map((f) => at(f)), to: at(`${GENERAL}\\Old`), op: id })
+      expect(done.entries.map((e) => e.name)).toEqual(['Plan.txt'])
+      expect(done.refused).toEqual([{ name: 'Notes.txt', text: expect.any(String), unknown: true, i: 1 }])
+      expect(Object.keys(done.ids ?? {})).toHaveLength(1)
+      setVmCall((verb, args) => guest(verb, (args ?? {}) as Record<string, unknown>))
+      expect(await writerOutcome(rig.db, id, 2)).toMatchObject({ journal: 'done', guest: ['done', 'done'] })
+    })
+
+    it("a rename whose new name sync empties, or fills with another folder, before the read-back answers the moved folder's own receipt, unlisted (Sol R6-S4)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Drafts`, true)
+      const drafts = idOf(`${GENERAL}\\Drafts`)
+      afterMove = (to) => void disk.delete(to.toLowerCase())
+      const gone = await call<FileDone>('work.files.rename', { ref: at(`${GENERAL}\\Drafts`), name: 'Archive', op: op() })
+      expect(gone.unlisted).toEqual(['Archive'])
+      expect(Object.values(gone.ids ?? {}).map((x) => x.id)).toEqual([drafts])
+      put(`${GENERAL}\\Notes`, true)
+      const notes = idOf(`${GENERAL}\\Notes`)
+      afterMove = (to) => {
+        const moved = disk.get(to.toLowerCase())!
+        disk.set(`${GENERAL}\\Elsewhere`.toLowerCase(), { ...(moved as object), path: `${GENERAL}\\Elsewhere` } as never)
+        disk.delete(to.toLowerCase())
+        put(to, true)
+      }
+      const other = await call<FileDone>('work.files.rename', { ref: at(`${GENERAL}\\Notes`), name: 'Kept', op: op() })
+      expect(other.unlisted).toEqual(['Kept'])
+      expect(Object.values(other.ids ?? {}).map((x) => x.id)).toEqual([notes])
+      expect(idOf(`${GENERAL}\\Kept`)).not.toBe(notes)
+    })
+
+    it("a co-worker's save of the same file between the write and the read-back is no part of the receipt: its version is the write's (Sol R7-S4)", async () => {
+      saysCreated = true
+      const file = `${GENERAL}\\Plan.txt`
+      const id = idOf(file)
+      const was = `${entryOf(file).size}:${entryOf(file).modified}:`
+      // Right after the rename, a co-worker saves it: the same file id, a new size and time.
+      afterMove = (to) => {
+        const f = disk.get(to.toLowerCase())!
+        f.data = Buffer.from('saved by a co-worker').toString('base64')
+        f.modified = 9000
+      }
+      const done = await call<FileDone>('work.files.rename', { ref: at(file), name: 'Plan 2.txt', op: op() })
+      expect(done.unlisted).toBeUndefined()
+      expect(Object.values(done.ids ?? {})).toEqual([{ id, version: was }])
+      expect(entryOf(`${GENERAL}\\Plan 2.txt`).modified).toBe(9000)
+    })
+
+    it("a write whose handle gave no receipt is said written with no identity: his Undo can never hold to it or move it by name (Sol R7-S4)", async () => {
+      saysCreated = true
+      noReceipt = true
+      const done = await call<FileDone>('work.files.rename', { ref: at(`${GENERAL}\\Plan.txt`), name: 'Plan 2.txt', op: op() })
+      expect(done.entries.map((e) => e.name)).toEqual(['Plan 2.txt'])
+      expect(done.ids).toBeUndefined()
+      expect(disk.has(`${GENERAL}\\Plan 2.txt`.toLowerCase())).toBe(true)
+    })
+
+    it("a look the helper answers failed (access denied) is a refusal for now, never 'not there'; once it can look, the same way back goes (Sol R6-S5)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      const file = `${GENERAL}\\Plan.txt`
+      const [e] = (await call<{ entries: { key: string; size?: number; changed?: number }[] }>('work.files.stat', { refs: [at(file)] })).entries
+      const origin = { from: 'act', id: 'h1', digest: 'd'.repeat(64), things: [{ key: e!.key, version: `${e!.size ?? 0}:${e!.changed ?? 0}:`, id: idOf(file) }], intoId: idOf(`${GENERAL}\\Old`) }
+      let denied = true
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        if (denied && verb === 'files.stat' && a.path === file) throw new OfficeError(`Windows could not read ${file} (error 5).`, 'failed')
+        return guest(verb, a)
+      })
+      await expect(call('work.files.move', { refs: [at(file)], to: at(`${GENERAL}\\Old`), op: op(), asked: true, origin })).rejects.toThrow('Plan.txt could not be read in the Windows VM just now, so nothing was done.')
+      denied = false
+      expect((await call<FileDone>('work.files.move', { refs: [at(file)], to: at(`${GENERAL}\\Old`), op: op(), asked: true, origin })).entries.map((x) => x.name)).toEqual(['Plan.txt'])
+    })
+
     it('records the folder a thing left as it was before its move: one put at that path after it is never recorded (Sol R3-S3)', async () => {
       saysCreated = true
       put(`${GENERAL}\\Old`, true)
@@ -378,7 +490,7 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
         return answer
       })
       const moved = await call<FileDone>('work.files.move', { refs: [at(`${GENERAL}\\Old\\A.txt`)], to: at(`${GENERAL}\\Budgets`), op: op() })
-      expect(Object.values(moved.ids ?? {})).toEqual([{ id: expect.stringMatching(/^vmf:f\d+$/), from: oldId }])
+      expect(Object.values(moved.ids ?? {})).toEqual([{ id: expect.stringMatching(/^vmf:f\d+$/), from: oldId, version: expect.any(String) }])
     })
 
     it('a rename and a move answer each thing by the guest\'s creation time, and the folder it left; an older helper says none', async () => {
@@ -390,7 +502,7 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       const general = idOf(GENERAL)
       expect(renamed.ids).toEqual({ [renamed.entries[0]!.key]: { id: folderId, from: general } })
       const moved = await call<FileDone>('work.files.move', { refs: [at(`${GENERAL}\\Plan.txt`)], to: at(`${GENERAL}\\Budgets`), op: op() })
-      expect(Object.values(moved.ids ?? {})).toEqual([{ id: expect.stringMatching(/^vmf:f\d+$/), from: general }])
+      expect(Object.values(moved.ids ?? {})).toEqual([{ id: expect.stringMatching(/^vmf:f\d+$/), from: general, version: expect.any(String) }])
       saysCreated = false
       const old = await call<FileDone>('work.files.rename', { ref: at(`${GENERAL}\\Archive`), name: 'Drafts', op: op() })
       expect(old.ids).toBeUndefined()
@@ -443,7 +555,7 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       })
       const done = await call<FileDone>('work.files.move', { refs: files.map((f) => at(f)), to: at(`${GENERAL}\\Budgets`), op: op(), asked: true, origin: { from: 'act', id: 'h1', digest: 'd'.repeat(64), things } })
       expect(done.entries.map((e) => e.name)).toEqual(['Plan.txt'])
-      expect(done.refused).toEqual([{ name: 'Notes.txt', text: 'Notes.txt is not as it was when this was held, so nothing was done.' }])
+      expect(done.refused).toEqual([{ name: 'Notes.txt', text: 'Notes.txt is not as it was when this was held, so nothing was done.', i: 1 }])
       expect(disk.has(`${GENERAL}\\Notes.txt`.toLowerCase())).toBe(true)
       expect(changes().filter((c) => c.verb === 'files.move')).toHaveLength(1)
     })
@@ -455,12 +567,13 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       const files = [`${GENERAL}\\Plan.txt`, `${GENERAL}\\Notes.txt`]
       const stat = await Promise.all(files.map(async (f) => (await call<{ entries: { key: string; size?: number; changed?: number }[] }>('work.files.stat', { refs: [at(f)] })).entries[0]!))
       const things = stat.map((e) => ({ key: e.key, version: `${e.size ?? 0}:${e.changed ?? 0}:` }))
-      // Once the first has moved and been proved in Old, sync moves Old aside and makes another folder at its name.
+      // Once the first has moved (the record helper proved it on its handles), sync moves Old aside and makes another
+      // folder at its name: the second thing's own look just before its move finds the folder another (Sol R2-S3).
       let moved = false
       let looks = 0
       setVmCall(async (verb, args) => {
         const a = (args ?? {}) as Record<string, unknown>
-        if (moved && verb === 'files.stat' && a.path === `${GENERAL}\\Old` && ++looks === 2) {
+        if (moved && verb === 'files.stat' && a.path === `${GENERAL}\\Old` && ++looks === 1) {
           for (const [k, f] of [...disk.entries()].filter(([k]) => k === `${GENERAL}\\Old`.toLowerCase() || k.startsWith(`${GENERAL}\\Old\\`.toLowerCase()))) {
             disk.delete(k)
             const path = f.path.replace(`${GENERAL}\\Old`, `${GENERAL}\\Old gone`)
@@ -473,7 +586,7 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       })
       const done = await call<FileDone>('work.files.move', { refs: files.map((f) => at(f)), to: at(`${GENERAL}\\Old`), op: op(), asked: true, origin: { from: 'act', id: 'h1', digest: 'd'.repeat(64), things, intoId: oldId } })
       expect(done.entries.map((e) => e.name)).toEqual(['Plan.txt'])
-      expect(done.refused).toEqual([{ name: 'Notes.txt', text: 'Old is not as it was when this was held, so nothing was done.' }])
+      expect(done.refused).toEqual([{ name: 'Notes.txt', text: 'Old is not as it was when this was held, so nothing was done.', i: 1 }])
       expect(disk.has(`${GENERAL}\\Old gone\\Plan.txt`.toLowerCase()) && disk.has(`${GENERAL}\\Notes.txt`.toLowerCase())).toBe(true)
       expect(disk.has(`${GENERAL}\\Old\\Notes.txt`.toLowerCase())).toBe(false)
       expect(changes().filter((c) => c.verb === 'files.move')).toHaveLength(1)
@@ -521,6 +634,24 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       expect(disk.has(file.toLowerCase()) && !disk.has(`${GENERAL}\\Old\\Plan.txt`.toLowerCase())).toBe(true)
     })
 
+    it("a co-worker's save of the thing itself as the guest writes is refused by the version on the helper's handle, nothing moved (Sol R6-S1)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      const file = `${GENERAL}\\Plan.txt`
+      const id = idOf(file)
+      const [e] = (await call<{ entries: { key: string; size?: number; changed?: number }[] }>('work.files.stat', { refs: [at(file)] })).entries
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        // The same file, saved: its file id stays, its version moves on.
+        if (verb === 'files.move' && a.path === file) disk.get(file.toLowerCase())!.modified = 9000
+        return guest(verb, a)
+      })
+      const done = await call<FileDone>('work.files.move', { refs: [at(file)], to: at(`${GENERAL}\\Old`), op: op(), asked: true, origin: { from: 'act', id: 'h1', digest: 'd'.repeat(64), things: [{ key: e!.key, version: `${e!.size ?? 0}:${e!.changed ?? 0}:`, id }] } })
+      expect(done).toMatchObject({ entries: [], refused: [{ name: 'Plan.txt', text: 'Plan.txt is not as it was when this was held, so nothing was done.' }] })
+      expect(disk.has(file.toLowerCase()) && !disk.has(`${GENERAL}\\Old\\Plan.txt`.toLowerCase())).toBe(true)
+      expect(changes().filter((c) => c.verb === 'files.move')).toHaveLength(1)
+    })
+
     it("a replacement of the same creation time before the host's look is refused there, and a helper without the checks proves nothing (Sol R5-S1)", async () => {
       saysCreated = true
       put(`${GENERAL}\\Old`, true)
@@ -532,8 +663,9 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       disk.set(file.toLowerCase(), { ...was, fid: String(++fids) } as never)
       const before = changes().length
       await expect(call('work.files.move', { refs: [at(file)], to: at(`${GENERAL}\\Old`), op: op(), asked: true, origin: origin(id) })).rejects.toThrow('Plan.txt is not as it was when this was held')
-      // The thing as it is now, but a helper without the per-file checks: refused for now, nothing written.
-      status(VERBS.filter((v) => v !== 'files.proven'))
+      // The thing as it is now, but a helper without the whole record (one of round 6 says `files.proven` alone, and
+      // takes no file's version nor a change of capitals on its handle): refused for now, nothing written (Sol R7-S2).
+      status(VERBS.filter((v) => v !== 'files.record'))
       expect(await call('work.files.move', { refs: [at(file)], to: at(`${GENERAL}\\Old`), op: op(), asked: true, origin: origin(idOf(file)) })).toMatchObject({ entries: [], refused: [{ name: 'Plan.txt', text: 'Plan.txt could not be checked as the one that moved, so nothing was done.' }] })
       expect(changes()).toHaveLength(before)
       expect(disk.has(file.toLowerCase())).toBe(true)
@@ -663,7 +795,7 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
         ['files.move', `${GENERAL}\\Notes.txt`, `${GENERAL}\\Budgets`, `tc-files:${id}:1`]
       ])
       expect(done.entries.map((e) => e.key)).toEqual(['lib:esportsstaffgeneral:Budgets/Plan.txt'])
-      expect(done.refused).toEqual([{ name: 'Notes.txt', text: 'A file named "Notes.txt" is already there.' }])
+      expect(done.refused).toEqual([{ name: 'Notes.txt', text: 'A file named "Notes.txt" is already there.', i: 1 }])
     })
 
     it('refuses a move to another place of the VM in the grammar\'s sentence, and asks the guest nothing', async () => {
@@ -971,11 +1103,12 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       expect([...disk.keys()].filter((k) => k.endsWith('\\lost'))).toHaveLength(1)
     })
 
-    it('lost twice, keeps nothing in the journal, so the same id from the caller asks the guest once more and is answered', async () => {
+    it('lost twice, keeps its row as lost with its writer, so the same id from the caller reclaims it and is answered (Sol R10-S3)', async () => {
       lose = 2
       const id = op()
       await expect(call('work.files.rename', { ref: at(`${GENERAL}\\Plan.txt`), name: 'Renamed.txt', op: id })).rejects.toThrow('The Windows VM is unreachable')
-      expect(rig.db.prepare(`SELECT 1 FROM work_files_ops WHERE id = ?`).get(id)).toBeUndefined()
+      // The row survives the lost answer, its writer kept: a recovery meanwhile knows whose journal to ask.
+      expect(rig.db.prepare(`SELECT state, writer FROM work_files_ops WHERE id = ?`).get(id)).toMatchObject({ state: 'lost', writer: 'guest' })
       // The rename was done in the guest; the same id again is answered from its journal, not refused for a name that is gone.
       const again = await call<FileDone>('work.files.rename', { ref: at(`${GENERAL}\\Plan.txt`), name: 'Renamed.txt', op: id })
       expect(again.entries[0]!.name).toBe('Renamed.txt')
@@ -1041,6 +1174,564 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       expect(fenced('work.files.saveAsWord', { source: doc, at: at('/Users/him/OneDrive', 'env_mac0000000000000000000'), op: 'op-00001' })).not.toThrow()
       expect(fenced('work.files.saveAsWord', { source: at('/etc/secret.tcdoc'), at: at(GENERAL), op: 'op-00001' })).toThrow(FenceError)
       expect(fenced('work.files.saveAsWord', { source: doc, at: at('/etc'), op: 'op-00001' })).toThrow(FenceError)
+    })
+  })
+
+  describe("his Undo pressed from Results (Sol R8-S2, R8-S5)", () => {
+    let outbox: Outbox
+    let results: Results
+
+    /** The outbox and Results on the rig, as noCard.test.ts wires them: a thread's no-card change makes a Result, and his press runs its way back. */
+    async function wire(): Promise<WorkCtx> {
+      setThreadsMayWrite(true)
+      rig.settings.set(WS, { windowsVm: true })
+      ensureOutboxTables(rig.db)
+      ensureResults(rig.db)
+      rig.db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, title TEXT)')
+      rig.db.prepare('INSERT INTO sessions (id, title) VALUES (?, ?)').run('t1', 'Tidy thread')
+      const base = { ...rig.ctx } as WorkCtx & Record<string, unknown>
+      const ends = new Map<string, Promise<OutboxItem>>()
+      const ctx = Object.assign(base, {
+        held: {
+          create(act: { kind: 'file.act'; sessionId: string | null; payload: unknown; inline?: boolean; pressed?: boolean; waits?: boolean }) {
+            const held = outbox.hold({ kind: act.kind, sessionId: act.sessionId, payload: act.payload, ...(act.inline ? { answers: true } : {}), ...(act.pressed ? { pressed: true } : {}), ...(act.waits ? { waits: true } : {}) })
+            const item = outbox.wire(held.row)
+            if (held.released) ends.set(item.ref.id, held.released.then((row) => outbox.wire(row)))
+            return item
+          },
+          ended: (id: string) => ends.get(id) ?? null,
+          get: (id: string) => {
+            const row = outbox.store.get(id)
+            return row ? outbox.wire(row) : null
+          },
+          onDecided: (fn: (item: OutboxItem, asHeld: unknown) => void) => outbox.onDecided(fn as never)
+        },
+        results: { add: (r: Parameters<Results['add']>[0]) => void results.add(r) },
+        push: () => {},
+        links: { completeFor: async () => {} },
+        threads: { resume: async () => {}, start: async () => '', ownerSaid: () => false, asked: () => true }
+      })
+      outbox = new Outbox({
+        ctx,
+        store: new HeldStore(rig.db),
+        kinds: new ActKinds(() => [{ id: 'files', ensure() {}, acts: [fileActKind as ActKindDef] }]),
+        scopeKeyOf: (id) => ctx.scopeOf(id)?.workspaceId ?? null,
+        routineOf: () => null,
+        rootOf: (id) => id,
+        routineRunOf: () => null,
+        whisper: () => {},
+        asked: () => true
+      })
+      results = new Results(rig.db, ctx, Date.now)
+      outbox.onDecided((item) => results.sent(item as OutboxItem))
+      const { WORK_MODULES } = await import('../modules')
+      if (!WORK_MODULES.some((m) => m.id === 'files')) WORK_MODULES.push({ id: 'files', ensure() {}, tools: () => filesTools, acts: [fileActKind] } as never)
+      return ctx
+    }
+    const tool = async (name: string, args: Record<string, unknown>, ctx: WorkCtx) => {
+      const t = filesTools.find((x) => x.name === name)!
+      const tctx = Object.assign(Object.create(null), ctx, { scope: ctx.scopeOf('t1')!, sessionId: 't1', signal: new AbortController().signal })
+      const got = await t.run(t.input.parse(args), tctx as never)
+      return { ...got, text: got.content.map((c) => ('text' in c ? c.text : '')).join('\n') }
+    }
+    const vmPlace = async (): Promise<string> => (await call<FilesPlaces>('work.files.places', {})).places.find((p) => p.vm && p.name === 'General')!.id
+    const pressUndo = (id: string) => results.undo(id, new AbortController().signal, ((results.get(id)!.ref as { batch: string[] }).batch ?? []).length)
+    afterEach(() => setThreadsMayWrite(false))
+
+    it("a done move back in the VM whose follow-up read is lost stays done: the checked writer's answer is the outcome (Sol R8-S2)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      put(`${GENERAL}\\Old\\A.txt`, false, 'A')
+      const ctx = await wire()
+      const place = await vmPlace()
+      const moved = await tool('files_move', { place, paths: ['Old/A.txt'], to: { place, path: 'Budgets' } }, ctx)
+      expect(moved.isError, moved.text).toBeFalsy()
+      expect(disk.has(`${GENERAL}\\Budgets\\A.txt`.toLowerCase())).toBe(true)
+      const result = results.list({ sessionId: 't1' })[0]!
+      // The way back: the guest's helper checks A.txt and Old on its handles, moves it back and answers its receipt;
+      // the host's follow-up look at Old then drops. The writer's answer is the outcome; the read only places the file.
+      let movedBack = false
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        if (verb === 'files.move') {
+          const answer = await guest(verb, a)
+          movedBack = true
+          return answer
+        }
+        if (movedBack && verb === 'files.stat' && a.path === `${GENERAL}\\Old`) throw new OfficeError(`Windows could not read ${GENERAL}\\Old (error 59).`, 'failed')
+        return guest(verb, a)
+      })
+      const done = await pressUndo(result.id)
+      expect(done.undoneAt).toBeTruthy()
+      expect(done.summary).not.toContain(NOT_UNDONE)
+      expect(disk.has(`${GENERAL}\\Old\\A.txt`.toLowerCase())).toBe(true)
+      expect(disk.has(`${GENERAL}\\Budgets\\A.txt`.toLowerCase())).toBe(false)
+    })
+
+    it("a record a stopped helper left, or one its journal cannot read, is unresolved: the Undo says unknown and keeps the record (Sol R8-S5)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      put(`${GENERAL}\\Old\\A.txt`, false, 'A')
+      const ctx = await wire()
+      const place = await vmPlace()
+      await tool('files_move', { place, paths: ['Old/A.txt'], to: { place, path: 'Budgets' } }, ctx)
+      const result = results.list({ sessionId: 't1' })[0]!
+      const row = () => rig.db.prepare('SELECT * FROM work_results WHERE id = ?').get(result.id) as { undo: string }
+      const act = outbox.store.list({ show: 'all' }).find((r) => r.via === 'asked')!
+      const key = (act.result as { ref: { left: { key: string }[] } }).ref.left[0]!.key
+      // A way back an earlier press lost: its record on the row, its lost journal row with its writer (Sol R10-S3),
+      // and its op in the guest's journal left by a stopped helper.
+      const undo = JSON.parse(row().undo) as { args: { acts: string[]; ops?: unknown } }
+      undo.args.ops = { [undo.args.acts[0]!]: { [key]: { op: 'undo:lost', i: 0, n: 1, host: rig.ctx.host, at: Date.now() } } }
+      rig.db.prepare('UPDATE work_results SET undo = ? WHERE id = ?').run(JSON.stringify(undo), result.id)
+      rig.db.prepare(`INSERT INTO work_files_ops (id, workspace_id, verb, refs, state, at, writer) VALUES ('undo:lost', ?, 'move', 'null', 'lost', ?, 'guest')`).run(WS, Date.now())
+      let says = 'stopped'
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        if (verb === 'files.outcome' && a.op === 'tc-files:undo:lost:0') return { state: says, verb: 'files.move' }
+        return guest(verb, a)
+      })
+      for (says of ['stopped', 'unreadable']) {
+        const kept = await pressUndo(result.id)
+        expect(kept.undoneAt).toBeNull()
+        expect(kept.summary).toContain('It is not known whether A.txt went back, so nothing more was done to it.')
+        const open = Object.values((JSON.parse(row().undo) as { args: { ops: Record<string, Record<string, { op: string }>> } }).args.ops).flatMap((files) => Object.values(files))
+        expect(open.map((f) => f.op)).toEqual(['undo:lost'])
+        expect(disk.has(`${GENERAL}\\Budgets\\A.txt`.toLowerCase())).toBe(true)
+      }
+    })
+
+    it("a delete whose record a stopped helper left, or whose record cannot be read, keeps its pending row: unresolved, not 'never ran' (Sol R8-S5, R9-O1)", async () => {
+      rig.db.exec(`CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, title TEXT)`)
+      // Both unresolved replies, each exercised through the same pending-delete press (Sol R9-O1).
+      for (const [row, file, says] of [
+        ['r2', 'Plan.txt', 'stopped'],
+        ['r3', 'Notes.txt', 'unreadable']
+      ] as const) {
+        const path = `${GENERAL}\\${file}`
+        rig.db
+          .prepare(`INSERT INTO work_files_trash (id, workspace_id, ref, name, place, was_at, state, deleted_at, by, provider) VALUES (?, ?, ?, ?, 'p', ?, 'moving', 1, 'owner', 'onedrive')`)
+          .run(row, WS, JSON.stringify({ ...at(path), recycleOp: `tc-files:dead-${row}:0` }), file, JSON.stringify(at(GENERAL)))
+        setVmCall(async (verb, args) => {
+          const a = (args ?? {}) as Record<string, unknown>
+          if (verb === 'files.outcome' && a.op === `tc-files:dead-${row}:0`) return says === 'stopped' ? { state: 'stopped', verb: 'files.recycle' } : { state: 'unreadable' }
+          // The helper's own journal refuses to run such a change's id again blind (TcOffice.cs `Journalled`).
+          if (verb === 'files.recycle' && a.op === `tc-files:dead-${row}:0`)
+            throw new OfficeError(says === 'stopped' ? 'tc-office stopped before this change was known to be done. Look at the folder before trying again.' : 'The record of that operation id cannot be read, so it is not known what it did. Nothing was done.', 'unresolved')
+          return guest(verb, a)
+        })
+        const kept = await paired('work.files.trash', { refs: [at(path)], op: op(), asked: true }).catch((err: Error) => err)
+        // Unresolved: the pending row and its helper id stay for a later look, and the words say it is not known.
+        expect(rig.db.prepare(`SELECT state FROM work_files_trash WHERE id = ?`).get(row), says).toMatchObject({ state: 'moving' })
+        expect(String(kept instanceof Error ? kept.message : JSON.stringify(kept)), says).toMatch(/not known/)
+      }
+    })
+
+    /** Round 10's two-file cell, with B's forward reply lost: the act, its Result, and the stand-in's loss switches. */
+    async function twoFileCell() {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      put(`${GENERAL}\\Old\\A.txt`, false, 'a')
+      put(`${GENERAL}\\Old\\B.txt`, false, 'b')
+      const ctx = await wire()
+      const place = await vmPlace()
+      const sw = { loseForwardB: true, loseBackB: 0, journalAway: false, blockA: false }
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        const op = a.op as string | undefined
+        const onB = typeof a.path === 'string' && (a.path as string).toLowerCase().endsWith('\\b.txt')
+        if (verb === 'files.move' && onB && sw.loseForwardB && !op?.includes(':undo:')) {
+          await guest(verb, a)
+          throw new VmUnreachable('the link dropped')
+        }
+        if (verb === 'files.move' && onB && op?.includes(':undo:') && sw.loseBackB > 0) {
+          sw.loseBackB--
+          await guest(verb, a)
+          throw new VmUnreachable('the link dropped')
+        }
+        // A teammate's save lands in Old between the press's look and A's write: the guest refuses A alone.
+        const onA = typeof a.path === 'string' && (a.path as string).toLowerCase().endsWith('\\a.txt')
+        if (verb === 'files.move' && onA && op?.includes(':undo:') && sw.blockA) throw new OfficeError('A file named "A.txt" is already there.', 'refused')
+        if (verb === 'files.outcome' && sw.journalAway) throw new VmUnreachable('the VM is asleep')
+        return guest(verb, a)
+      })
+      const moved = await tool('files_move', { place, paths: ['Old/A.txt', 'Old/B.txt'], to: { place, path: 'Budgets' } }, ctx)
+      expect(moved.isError, moved.text).toBeFalsy()
+      sw.loseForwardB = false
+      const result = results.list({ sessionId: 't1' })[0]!
+      return { sw, result }
+    }
+
+    it("a recovered file's way back whose reply is lost keeps one record through later presses: never read back but on the journal's word (Sol R11-S1)", async () => {
+      const { sw, result } = await twoFileCell()
+      // Press 1: B is recovered from the forward journal; A goes back; B's way back is made but both replies are lost.
+      sw.loseBackB = 2
+      const kept = await pressUndo(result.id)
+      expect(kept.undoneAt).toBeNull()
+      expect(disk.has(`${GENERAL}\\Old\\A.txt`.toLowerCase())).toBe(true)
+      // Press 2 while the journal cannot be asked: nothing claims B either way, and nothing moves it.
+      sw.journalAway = true
+      const before = calls.filter((c) => c.verb === 'files.move').length
+      const still = await pressUndo(result.id)
+      expect(still.undoneAt).toBeNull()
+      expect(still.undo).toBeTruthy()
+      expect(calls.filter((c) => c.verb === 'files.move').length).toBe(before)
+      // Press 3 once the journal answers: B went back on its word alone, with no second move.
+      sw.journalAway = false
+      const done = await pressUndo(result.id)
+      expect(done.undoneAt).toBeTruthy()
+      expect(calls.filter((c) => c.verb === 'files.move').length).toBe(before)
+      expect(disk.has(`${GENERAL}\\Old\\B.txt`.toLowerCase())).toBe(true)
+      expect(disk.has(`${GENERAL}\\Budgets\\B.txt`.toLowerCase())).toBe(false)
+    })
+
+    it("a recovered file already back is left alone while another file holds the row open: the row completes once that one goes (Sol R11-S1)", async () => {
+      const { sw, result } = await twoFileCell()
+      // Press 1: B is recovered and goes back; A's way back is refused at the write (a teammate's save took its
+      // old name between the press's look and the write).
+      sw.blockA = true
+      const partly = await pressUndo(result.id)
+      expect(partly.undoneAt).toBeNull()
+      expect(disk.has(`${GENERAL}\\Old\\B.txt`.toLowerCase())).toBe(true)
+      // The name comes free; the next press puts A back and the row completes: B is never asked after or re-moved.
+      sw.blockA = false
+      const moves = calls.filter((c) => c.verb === 'files.move').length
+      const done = await pressUndo(result.id)
+      expect(done.undoneAt).toBeTruthy()
+      expect(calls.filter((c) => c.verb === 'files.move').length).toBe(moves + 1)
+      expect(disk.has(`${GENERAL}\\Old\\A.txt`.toLowerCase()) && disk.has(`${GENERAL}\\Old\\B.txt`.toLowerCase())).toBe(true)
+    })
+
+    it("a rename whose replies are both lost keeps its record from the op id: never judged from the paths, undone on the journal's word (Sol R12-S1)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Drafts`, true)
+      const ctx = await wire()
+      const place = await vmPlace()
+      // The guest renames the folder; the reply is lost, and its same-id retry's too. The new name is readable at once.
+      let lostRenames = 0
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        if (verb === 'files.rename' && !(a.op as string).includes(':undo:') && lostRenames < 2) {
+          lostRenames++
+          await guest(verb, a)
+          throw new VmUnreachable('the link dropped')
+        }
+        return guest(verb, a)
+      })
+      const done = await tool('files_move', { place, paths: ['Drafts'], name: 'Archive' }, ctx)
+      expect(done.isError, done.text).toBeFalsy()
+      // Nothing read the paths to call it done: the record stays open under the op id the writer was sent.
+      expect(done.text).toContain('May or may not have been renamed')
+      const result = results.list({ sessionId: 't1' })[0]!
+      const undone = await pressUndo(result.id)
+      // The journal's kept receipt confirms the rename, and the way back renames it back.
+      expect(undone.undoneAt).toBeTruthy()
+      expect(disk.has(`${GENERAL}\\Drafts`.toLowerCase())).toBe(true)
+      expect(disk.has(`${GENERAL}\\Archive`.toLowerCase())).toBe(false)
+    })
+
+    it("a move that loses its first file's reply keeps every record from the op id: the journal puts back what went, what never began needs nothing (Sol R12-S1)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      put(`${GENERAL}\\Old\\A.txt`, false, 'a')
+      put(`${GENERAL}\\Old\\B.txt`, false, 'b')
+      const ctx = await wire()
+      const place = await vmPlace()
+      // A's move is made in the guest but both replies are lost, before B's move is ever asked.
+      let lostA = 0
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        if (verb === 'files.move' && (a.path as string).toLowerCase().endsWith('\\a.txt') && !(a.op as string).includes(':undo:') && lostA < 2) {
+          lostA++
+          await guest(verb, a)
+          throw new VmUnreachable('the link dropped')
+        }
+        return guest(verb, a)
+      })
+      const done = await tool('files_move', { place, paths: ['Old/A.txt', 'Old/B.txt'], to: { place, path: 'Budgets' } }, ctx)
+      expect(done.isError, done.text).toBeFalsy()
+      expect(done.text).toContain('May or may not have been moved: A.txt, B.txt')
+      const result = results.list({ sessionId: 't1' })[0]!
+      const undone = await pressUndo(result.id)
+      // A's journal receipt puts it back; B's writer holds no row for it, so it never left and needs nothing.
+      expect(undone.undoneAt).toBeTruthy()
+      expect(disk.has(`${GENERAL}\\Old\\A.txt`.toLowerCase())).toBe(true)
+      expect(disk.has(`${GENERAL}\\Old\\B.txt`.toLowerCase())).toBe(true)
+      expect(disk.has(`${GENERAL}\\Budgets\\A.txt`.toLowerCase())).toBe(false)
+    })
+
+    it("a filename typed in lowercase keeps its record by the call's own index, never its name (Sol R12-S2)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      put(`${GENERAL}\\Old\\A.txt`, false, 'a')
+      put(`${GENERAL}\\Old\\B.txt`, false, 'b')
+      const ctx = await wire()
+      const place = await vmPlace()
+      // The thread types b.txt; the stat holds B.txt. The move runs under the request's spelling and loses B's reply twice.
+      let lostB = 0
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        if (verb === 'files.move' && (a.path as string).endsWith('\\b.txt') && !(a.op as string).includes(':undo:') && lostB < 2) {
+          lostB++
+          await guest(verb, a)
+          throw new VmUnreachable('the link dropped')
+        }
+        return guest(verb, a)
+      })
+      const moved = await tool('files_move', { place, paths: ['Old/A.txt', 'Old/b.txt'], to: { place, path: 'Budgets' } }, ctx)
+      expect(moved.isError, moved.text).toBeFalsy()
+      const result = results.list({ sessionId: 't1' })[0]!
+      const undone = await pressUndo(result.id)
+      // B's record rode the call's index, whatever its spelling: the journal's receipt puts it back with A's.
+      expect(disk.has(`${GENERAL}\\Old\\B.txt`.toLowerCase()), 'B back in Old').toBe(true)
+      expect(disk.has(`${GENERAL}\\Budgets\\B.txt`.toLowerCase())).toBe(false)
+      expect(undone.undoneAt).toBeTruthy()
+    })
+
+    it("a confirmed receipt keeps the index of the writer's call through a refusal before it (Sol R12-S2)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      put(`${GENERAL}\\Old\\X.txt`, false, 'x')
+      put(`${GENERAL}\\Old\\A.txt`, false, 'a')
+      put(`${GENERAL}\\Old\\B.txt`, false, 'b')
+      const ctx = await wire()
+      const place = await vmPlace()
+      // X's forward move is refused at the write; A and b.txt land with receipts. Then b.txt's way back is refused
+      // once (a name taken that comes free), so a later press retries it alone.
+      const sw = { refuseForwardX: true, blockBackB: false }
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        const path = (a.path as string | undefined)?.toLowerCase() ?? ''
+        const op = a.op as string | undefined
+        if (verb === 'files.move' && path.endsWith('\\x.txt') && sw.refuseForwardX && !op?.includes(':undo:')) throw new OfficeError('A file named "X.txt" is already there.', 'refused')
+        if (verb === 'files.move' && path.endsWith('\\b.txt') && sw.blockBackB && op?.includes(':undo:')) throw new OfficeError('A file named "b.txt" is already there.', 'refused')
+        return guest(verb, a)
+      })
+      const moved = await tool('files_move', { place, paths: ['Old/X.txt', 'Old/A.txt', 'Old/b.txt'], to: { place, path: 'Budgets' } }, ctx)
+      expect(moved.isError, moved.text).toBeFalsy()
+      const result = results.list({ sessionId: 't1' })[0]!
+      sw.blockBackB = true
+      const partly = await pressUndo(result.id)
+      expect(partly.undoneAt).toBeNull()
+      expect(disk.has(`${GENERAL}\\Old\\A.txt`.toLowerCase())).toBe(true)
+      // The name comes free: the next press retries b.txt alone, by its own index, never skipped as A's twin.
+      sw.blockBackB = false
+      const moves = calls.filter((c) => c.verb === 'files.move').length
+      const done = await pressUndo(result.id)
+      expect(done.undoneAt).toBeTruthy()
+      expect(calls.filter((c) => c.verb === 'files.move').length).toBe(moves + 1)
+      expect(disk.has(`${GENERAL}\\Old\\B.txt`.toLowerCase()), 'B back in Old').toBe(true)
+    })
+
+    it("an older peer's fixed unreachable sentence reads as unknown: the record is kept, and the journal settles it (Sol R14-S1)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Drafts`, true)
+      const ctx = await wire()
+      const place = await vmPlace()
+      // The words as a build from before the distinct code sends them: a plain error, never the local class. The
+      // call never reached the helper, so its journal holds no row.
+      let threw = 0
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        if (verb === 'files.rename' && !(a.op as string).includes(':undo:') && threw < 2) {
+          threw++
+          throw new OfficeError('The Windows VM is unreachable: the link dropped after the request went. Try again: the same change is asked of it once.', 'failed')
+        }
+        return guest(verb, a)
+      })
+      const done = await tool('files_move', { place, paths: ['Drafts'], name: 'Archive' }, ctx)
+      expect(done.isError, done.text).toBeFalsy()
+      expect(done.text).toContain('May or may not have been renamed')
+      const result = results.list({ sessionId: 't1' })[0]!
+      const undone = await pressUndo(result.id)
+      expect(undone.undoneAt).toBeTruthy()
+      expect(disk.has(`${GENERAL}\\Drafts`.toLowerCase())).toBe(true)
+    })
+
+    it("a batch names a file once, by its record, never by two spellings (Sol R14-S3)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      put(`${GENERAL}\\Old\\A.txt`, false, 'a')
+      put(`${GENERAL}\\Old\\B.txt`, false, 'b')
+      put(`${GENERAL}\\Old\\C.txt`, false, 'c')
+      const ctx = await wire()
+      const place = await vmPlace()
+      // The thread types b.txt; the stat holds B.txt; B's reply is lost twice. A second act joins the same Result.
+      let lostB = 0
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        if (verb === 'files.move' && (a.path as string).endsWith('\\b.txt') && !(a.op as string).includes(':undo:') && lostB < 2) {
+          lostB++
+          await guest(verb, a)
+          throw new VmUnreachable('the link dropped')
+        }
+        return guest(verb, a)
+      })
+      const one = await tool('files_move', { place, paths: ['Old/A.txt', 'Old/b.txt'], to: { place, path: 'Budgets' } }, ctx)
+      expect(one.isError, one.text).toBeFalsy()
+      const two = await tool('files_move', { place, paths: ['Old/C.txt'], to: { place, path: 'Budgets' } }, ctx)
+      expect(two.isError, two.text).toBeFalsy()
+      const row = results.list({ sessionId: 't1' })[0]!
+      // One file, one word: it may or may not have moved; its other spelling is never counted "not done".
+      expect(row.summary).toContain('may or may not have moved: b.txt')
+      expect(row.summary).not.toContain('not done')
+    })
+
+    it("a writer's refusal is an answer, not a loss: the thread hears the reason and no Results row is made (Opus R13-S1)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Drafts`, true)
+      const ctx = await wire()
+      const place = await vmPlace()
+      const rows = results.list({ sessionId: 't1' }).length
+      // Word in the VM still has the file open: the helper refuses with its own sentence.
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        if (verb === 'files.rename') throw new OfficeError('The process cannot access the file because it is being used by another process.', 'refused')
+        return guest(verb, a)
+      })
+      const done = await tool('files_move', { place, paths: ['Drafts'], name: 'Archive' }, ctx)
+      expect(done.isError).toBe(true)
+      expect(done.text).toContain('The process cannot access the file')
+      expect(done.text).not.toContain('May or may not')
+      expect(results.list({ sessionId: 't1' }).length).toBe(rows)
+      expect(disk.has(`${GENERAL}\\Drafts`.toLowerCase())).toBe(true)
+    })
+
+    it("an Undo whose records all settle 'not' completes the row in plain words, never an error that keeps the button (Opus R13-S1)", async () => {
+      saysCreated = true
+      const ctx = await wire()
+      const place = await vmPlace()
+      // Twice: a record whose writer holds no row for it (the call never reached the VM), and one whose journal says
+      // the write failed. Both mean nothing moved, and one press closes the row.
+      for (const says of ['none', 'failed'] as const) {
+        put(`${GENERAL}\\Drafts-${says}`, true)
+        let lostRenames = 0
+        setVmCall(async (verb, args) => {
+          const a = (args ?? {}) as Record<string, unknown>
+          const op = a.op as string | undefined
+          if (verb === 'files.rename' && !op?.includes(':undo:') && lostRenames < 2) {
+            lostRenames++
+            throw new VmUnreachable('the link dropped')
+          }
+          if (verb === 'files.outcome' && says === 'failed') return { state: 'failed', verb: 'files.rename' }
+          return guest(verb, a)
+        })
+        const done = await tool('files_move', { place, paths: [`Drafts-${says}`], name: `Archive-${says}` }, ctx)
+        expect(done.isError, done.text).toBeFalsy()
+        const result = results.list({ sessionId: 't1' })[0]!
+        const renames = calls.filter((c) => c.verb === 'files.rename' && (c.args.op as string).includes(':undo:')).length
+        const undone = await pressUndo(result.id)
+        expect(undone.undoneAt, says).toBeTruthy()
+        expect(undone.summary, says).toContain('Nothing had moved, so nothing needed undoing.')
+        expect(calls.filter((c) => c.verb === 'files.rename' && (c.args.op as string).includes(':undo:')).length, says).toBe(renames)
+        expect(disk.has(`${GENERAL}\\Drafts-${says}`.toLowerCase()), says).toBe(true)
+      }
+    })
+
+    /**
+     * A lost reply, then the same-id retry meets the record a stopped helper left and gets the unresolved refusal
+     * (Sol R9-S2): the outcome is unknown, the file's record and the Undo stay; once the guest's journal can answer
+     * for that id, the next press completes without moving anything again.
+     */
+    async function lostThenUnresolved(code: 'unresolved' | 'failed') {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      put(`${GENERAL}\\Old\\A.txt`, false, 'x')
+      const ctx = await wire()
+      const place = await vmPlace()
+      const moved = await tool('files_move', { place, paths: ['Old/A.txt'], to: { place, path: 'Budgets' } }, ctx)
+      expect(moved.isError, moved.text).toBeFalsy()
+      const result = results.list({ sessionId: 't1' })[0]!
+      const row = () => rig.db.prepare('SELECT * FROM work_results WHERE id = ?').get(result.id) as { undo: string }
+      // The guest moves the file back, then its helper stops before keeping the outcome; the reply is lost. The
+      // same-id retry finds the running record and answers the unresolved refusal (a new helper's own `unresolved`
+      // code; an older one said `failed` with the same sentence).
+      const stoppedOps = new Set<string>()
+      let settles = false
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        const o = a.op as string | undefined
+        if (verb === 'files.move' && o?.includes(':undo:')) {
+          if (!stoppedOps.has(o)) {
+            stoppedOps.add(o)
+            // The move is made; the helper stops before journaling it, and the reply never arrives.
+            const from = a.path as string
+            const f = disk.get(from.toLowerCase())!
+            disk.delete(from.toLowerCase())
+            const to = `${a.dir}\\${from.slice(from.lastIndexOf('\\') + 1)}`
+            disk.set(to.toLowerCase(), { ...f, path: to })
+            throw new VmUnreachable('the link dropped')
+          }
+          throw new OfficeError('tc-office stopped before this change was known to be done. Look at the folder before trying again.', code)
+        }
+        if (verb === 'files.outcome' && settles && o && stoppedOps.has(o)) return { state: 'done', verb: 'files.move', value: null }
+        return guest(verb, a)
+      })
+      const kept = await pressUndo(result.id)
+      // The outcome is unknown: the file's record and the Undo stay, the row reads unconfirmed (never an ordinary
+      // refusal), and the reason is the helper's own sentence.
+      expect(kept.undoneAt).toBeNull()
+      expect(kept.summary).toContain('tc-office stopped before this change was known to be done')
+      expect(kept.summary).toContain('may or may not have gone')
+      expect((kept.ref as { unresolved?: boolean }).unresolved).toBe(true)
+      const open = Object.values((JSON.parse(row().undo) as { args: { ops?: Record<string, Record<string, { op: string }>> } }).args.ops ?? {}).flatMap((files) => Object.values(files))
+      expect(open).toHaveLength(1)
+      // Once the guest's journal answers for that id, the next press completes without moving anything again.
+      settles = true
+      const before = calls.filter((c) => c.verb === 'files.move').length
+      const done = await pressUndo(result.id)
+      expect(done.undoneAt).toBeTruthy()
+      expect(calls.filter((c) => c.verb === 'files.move').length).toBe(before)
+      expect(disk.has(`${GENERAL}\\Old\\A.txt`.toLowerCase())).toBe(true)
+    }
+
+    it("a lost reply on one file of a forward move keeps that file's record: Undo puts back what answered and stays open, then the journal's receipt puts back the rest (Sol R10-S1)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      put(`${GENERAL}\\Old\\A.txt`, false, 'a')
+      put(`${GENERAL}\\Old\\B.txt`, false, 'b')
+      const ctx = await wire()
+      const place = await vmPlace()
+      // The guest moves both; B's reply is lost on the way back, on the retry too. The journal cannot be asked yet.
+      let bLost = 0
+      let journalAway = true
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        if (verb === 'files.move' && (a.path as string).toLowerCase().endsWith('\\b.txt') && !(a.op as string).includes(':undo:')) {
+          bLost++
+          await guest(verb, a)
+          throw new VmUnreachable('the link dropped')
+        }
+        if (verb === 'files.outcome' && journalAway) throw new VmUnreachable('the VM is asleep')
+        return guest(verb, a)
+      })
+      const moved = await tool('files_move', { place, paths: ['Old/A.txt', 'Old/B.txt'], to: { place, path: 'Budgets' } }, ctx)
+      expect(moved.isError, moved.text).toBeFalsy()
+      expect(bLost).toBe(2)
+      expect(disk.has(`${GENERAL}\\Budgets\\A.txt`.toLowerCase()) && disk.has(`${GENERAL}\\Budgets\\B.txt`.toLowerCase())).toBe(true)
+      const result = results.list({ sessionId: 't1' })[0]!
+      // The row never claims B was not done: it may or may not have moved.
+      expect(result.summary).not.toContain('not done: B.txt')
+      // His press while the guest cannot be asked: A goes back on its receipt; B's way is unknown, so the Undo stays.
+      const kept = await pressUndo(result.id)
+      expect(kept.undoneAt).toBeNull()
+      expect(kept.undo).toBeTruthy()
+      expect(disk.has(`${GENERAL}\\Old\\A.txt`.toLowerCase())).toBe(true)
+      expect(disk.has(`${GENERAL}\\Budgets\\B.txt`.toLowerCase())).toBe(true)
+      // Once the guest's journal answers for B, the next press takes its receipt and puts B back the checked way.
+      journalAway = false
+      const done = await pressUndo(result.id)
+      expect(done.undoneAt).toBeTruthy()
+      expect(disk.has(`${GENERAL}\\Old\\B.txt`.toLowerCase())).toBe(true)
+      expect(disk.has(`${GENERAL}\\Budgets\\B.txt`.toLowerCase())).toBe(false)
+    })
+
+    it("a lost reply whose same-id retry answers the helper's unresolved refusal keeps the record and the Undo; the guest journal then settles it (Sol R9-S2)", async () => {
+      await lostThenUnresolved('unresolved')
+    })
+
+    it("an older helper's replay of a stopped record (code failed, the same sentence) is read the same way (Sol R9-S2)", async () => {
+      await lostThenUnresolved('failed')
     })
   })
 })

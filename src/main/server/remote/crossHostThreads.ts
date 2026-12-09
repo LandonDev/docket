@@ -621,7 +621,15 @@ export class CrossHostThreads {
         }
         if (start.work?.kind === 'call') {
           if (!this.workCalls) throw new Error('this host does not answer Work calls')
-          const answer: WorkCallResult = { work: { result: await this.workCalls(ctx.from, start.work) } }
+          let answer: WorkCallResult
+          try {
+            answer = { work: { result: await this.workCalls(ctx.from, start.work) } }
+          } catch (err) {
+            // A writer's unknown outcome crosses as the reply's own member (Sol R14-S1), never a sentence to match:
+            // the caller keeps its forward record under the op id it sent.
+            if (!(err as { unknownOutcome?: boolean }).unknownOutcome) throw err
+            answer = { work: { result: null, lost: err instanceof Error ? err.message : String(err) } }
+          }
           line(`work call ${start.work.module}.${start.work.verb}`)
           return answer
         }
@@ -829,6 +837,16 @@ export class CrossHostThreads {
         }
         const meta = this.own(caller, a.sessionId)
         if (!this.deps.registry.setArchived) throw new Error('this host cannot archive threads over the link')
+        // Already archived here (I R6-S3): the batch's own archive again (a reply lost on the way) is the same
+        // answer; one he archived by hand is his alone — the refusal keeps the caller's pointer, so his restore
+        // there brings it back to the board.
+        if (meta.archived) {
+          if (this.archiveMark(meta.id)) {
+            line(`archived ${a.sessionId} (already the batch's archive)`)
+            return { ok: true }
+          }
+          throw new Error('he archived it by hand on its host; it stays his, and his restore there brings it back')
+        }
         // The end's archive: one that started again since its owner read it (his message here) is his, and stays live;
         // one this host owes a resume (a usage limit) has work left, and an archive would drop it from the resumer.
         // A root prototype at rest by its own done rule: settled cleanly, nothing left to pick (prototypeRest).
@@ -856,13 +874,19 @@ export class CrossHostThreads {
           )
         // setArchived stops a live thread's tree first, as the fleet's archive does. The batch's archive is marked
         // before it lands, so no archive of the batch's reads as one of his by hand; a failed one takes its mark back.
+        // The teardown publishes the thread's settle while its archived bit is still false: `archiving` holds the mark
+        // through it (I R6-S2), and once the archive commits only his restore clears the mark (`onMeta`).
         const mark = `${BATCH_ARCHIVED_PREFIX}${meta.id}`
-        this.deps.store.setSetting(mark, caller.environmentId)
+        this.archiving.add(meta.id)
+        this.deps.store.setSetting(mark, JSON.stringify({ by: caller.environmentId }))
         try {
           await this.deps.registry.setArchived(meta.id, true)
+          this.deps.store.setSetting(mark, JSON.stringify({ by: caller.environmentId, committed: true }))
         } catch (err) {
           if (!this.deps.registry.get(meta.id)?.archived) this.deps.store.setSetting(mark, null)
           throw err
+        } finally {
+          this.archiving.delete(meta.id)
         }
         line(`archived ${a.sessionId}`)
         return { ok: true }
@@ -877,6 +901,10 @@ export class CrossHostThreads {
             ? 'it is a subagent'
             : meta.isMaster
               ? 'it is a master thread'
+              : this.archiving.has(a.sessionId)
+                // An archive of it is mid-teardown here: taken now, it could be archived out from under its new batch
+                // a breath later (I R8-O1). The archive finishes first; his restore or a later adoption brings it back.
+                ? 'an archive of it is still finishing on its host; ask again once it has'
               : meta.archived
                 ? 'it is archived'
                 : sessionScopeOf(meta) === 'work'
@@ -895,6 +923,23 @@ export class CrossHostThreads {
         line(`adopted ${a.sessionId} into the batch of ${a.masterId}`)
         return { ok: true, ...this.stateOf(this.deps.registry.get(a.sessionId) ?? meta!) }
       }
+    }
+  }
+
+  /** Archives of `thread.archive` still in the call: the registry's teardown publishes settles while the archived
+   *  bit is still false, and the mark lives through them (I R6-S2). */
+  private readonly archiving = new Set<string>()
+
+  /** The batch's archive mark for a thread, parsed: whether the archive committed. A mark from before round 6 (a
+   *  bare host id) is one whose archive landed. Null: no mark, so an archived row is his own hand's. */
+  private archiveMark(id: string): { committed: boolean } | null {
+    const raw = this.deps.store.getSetting(`${BATCH_ARCHIVED_PREFIX}${id}`)
+    if (!raw) return null
+    try {
+      const v = JSON.parse(raw) as { committed?: boolean } | null
+      return { committed: typeof v === 'object' && !!v?.committed }
+    } catch {
+      return { committed: true }
     }
   }
 
@@ -1471,8 +1516,9 @@ export class CrossHostThreads {
       ...(this.deps.registry.resumesItself?.(m.id) ? { resumes: true as const } : {}),
       ...(m.failure ? { failed: true as const } : {}),
       // Archived here by its owner's call: an owner whose archive reply was lost takes the prototype off its board
-      // from this read. One he archived by hand is not said, so its batch keeps it for when he restores it.
-      ...(m.archived && this.deps.store.getSetting(`${BATCH_ARCHIVED_PREFIX}${m.id}`) ? { archivedByBatch: true as const } : {}),
+      // from this read. One he archived by hand says so instead (I R6-S3): its owner keeps the pointer while taking
+      // it off the active board, so his restore here brings it back.
+      ...(m.archived ? (this.deps.store.getSetting(`${BATCH_ARCHIVED_PREFIX}${m.id}`) ? { archivedByBatch: true as const } : { archivedByHand: true as const }) : {}),
       // Its last turn ended on his Stop and none has completed: its owner judges it as one of its own stopped so
       // (batch.ts blockOf, `interrupted`). Stopped after a completed turn, it is done there, and so here.
       ...(this.deps.registry.lastTurnStopped(m.id) && !this.deps.registry.hasCompletedTurn(m.id) ? { stopped: true as const } : {}),
@@ -1724,10 +1770,17 @@ export class CrossHostThreads {
   // ── a settle reported back to the box ──────────────────────────────
 
   private onMeta(meta: SessionMeta): void {
-    // Restored (by him, or by anything): the batch's archive is over, and a later one by hand is his alone.
-    if (!meta.archived && this.deps.store.getSetting(`${BATCH_ARCHIVED_PREFIX}${meta.id}`)) this.deps.store.setSetting(`${BATCH_ARCHIVED_PREFIX}${meta.id}`, null)
+    // The batch's archive mark lives through the archive's own teardown (idle published while the archived bit is
+    // still false, I R6-S2). A committed restore ends it: the batch's archive is over, and a later one by hand is
+    // his alone. An uncommitted mark outside the call is a failed or interrupted archive's leavings, cleared the
+    // same way so a later hand archive reads as his own.
+    const mark = this.archiveMark(meta.id)
+    if (mark && !meta.archived && (mark.committed || !this.archiving.has(meta.id))) this.deps.store.setSetting(`${BATCH_ARCHIVED_PREFIX}${meta.id}`, null)
     const owner = this.ownerOf(meta.id)
     if (!owner) return
+    // A restore sends NOTHING to the owner (round 9's restore-settle is withdrawn, I R10-S1: a settle is a model
+    // report, and it woke the master). The owner's cached hand archive is read at the press instead (`peekBatch`,
+    // batch.ts `doneNow` and `archiveAll`): its board may lag a restore until the next full read; no act depends on it.
     const before = this.lastStatus.get(meta.id)
     this.lastStatus.set(meta.id, meta.status)
     if (before === undefined || !unsettled(before) || unsettled(meta.status)) return

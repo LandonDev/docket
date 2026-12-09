@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { OutboxItem, WorkResult } from '@shared/contract-work-outbox'
@@ -8,10 +8,11 @@ import { ActKinds, PRESS_AFTER_ALL } from '../outbox/kinds'
 import { Outbox } from '../outbox/outbox'
 import { BATCH_GAP_MS, BATCH_GREW, BATCH_UNSEEN, ensureResults, Results, UNDO_CUT } from '../outbox/results'
 import { ensureOutboxTables, HeldStore } from '../outbox/store'
+import { setVmCall } from '../office/vm/link'
 import { setThreadsMayWrite } from './policy'
 import { makeRig, WS, type Rig } from './testkit'
 import { setSystemBin } from './trash'
-import { batchOf, fileActKind, filesTools, MOVED_TAKES, NO_CARD, UNDO_HIS } from './tools'
+import { batchOf, fileActKind, filesTools, MOVED_TAKES, NO_CARD, UNDO_HIS, undoSeams } from './tools'
 import { IN_PLACE_ONLY, withFileLocks, writeSeams } from './write'
 
 /**
@@ -70,6 +71,10 @@ async function call(name: string, args: Record<string, unknown>, ctx: ToolCtx): 
 const waiting = (): OutboxItem[] => outbox.list({ show: 'waiting' }).items
 const journal = (): WorkResult[] => results.list({ sessionId: 't1' })
 const general = (...parts: string[]): string => join(rig.team, 'General', ...parts)
+/** Each file's way back a saved Undo still holds open (`rest.ops`, by act and file). */
+const openFiles = (undo: string): { op: string; i: number; n: number; host: string; at: number }[] =>
+  Object.values((JSON.parse(undo) as { args: { ops?: Record<string, Record<string, { op: string; i: number; n: number; host: string; at: number }>> } }).args.ops ?? {}).flatMap((files) => Object.values(files))
+const idOf = (path: string): string => ((st) => `${st.dev}:${st.ino}`)(lstatSync(path, { bigint: true }))
 /** His Undo from a window that drew the row as it stands: it says how many acts it showed. */
 const undoAsSeen = (id: string): Promise<WorkResult> => results.undo(id, new AbortController().signal, (results.get(id)!.ref as { batch: string[] }).batch.length)
 
@@ -196,7 +201,7 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
     expect(readdirSync(general('Old'))).toEqual([])
   })
 
-  it('his Undo that lands where its proof does not hold leaves it there and says so: it moves nothing back by path, and keeps Undo (Sol R3-S1)', async () => {
+  it('his Undo into a folder swapped at its name just before the rename: the renaming process refuses it, nothing moves (Sol R3-S1, R6-S2)', async () => {
     mkdirSync(general('Old'))
     writeFileSync(general('Old', 'A.txt'), 'A')
     await call('files_move', { place: GENERAL, paths: ['Old/A.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
@@ -209,20 +214,17 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
       renameSync(general('Old'), general('Old gone'))
       mkdirSync(general('Old'))
     }
-    let kept: WorkResult
     try {
-      kept = await undoAsSeen(journal()[0]!.id)
+      await expect(undoAsSeen(journal()[0]!.id)).rejects.toThrow('A.txt: Old is not as it was when this was held, so nothing was done.')
     } finally {
       writeSeams.beforeRename = undefined
     }
     expect(renames).toBe(1)
-    expect(kept.summary.slice(kept.summary.indexOf(NOT_UNDONE))).toContain('A.txt is now in Old, which is not the folder it left, so it was not undone.')
-    expect(kept.summary).not.toContain('Nothing changed')
-    expect(kept.undoneAt).toBeNull()
-    expect(kept.undo).toBeTruthy()
-    expect(readFileSync(general('Old', 'A.txt'), 'utf8')).toBe('A')
+    expect(journal()[0]!.undoneAt).toBeNull()
+    expect(journal()[0]!.undo).toBeTruthy()
+    expect(readFileSync(general('Budgets', 'A.txt'), 'utf8')).toBe('A')
+    expect(readdirSync(general('Old'))).toEqual([])
     expect(readdirSync(general('Old gone'))).toEqual([])
-    expect(existsSync(general('Budgets', 'A.txt'))).toBe(false)
   })
 
   it('a thing moved and then renamed by a teammate before it could be listed keeps its receipt: the Result says so, and his Undo names it as not undone (Sol R3-S4)', async () => {
@@ -247,7 +249,7 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
     expect(readFileSync(general('Budgets', 'A by them.txt'), 'utf8')).toBe('A')
   })
 
-  it("his Undo of a folder rename whose writer finds it renamed another folder is a refusal that keeps Undo, never Undone (Sol R4-S5)", async () => {
+  it("his Undo of a folder rename with another folder swapped in at Archive just before the rename: the renaming process refuses it, and the teammate's folder stays at Archive (Sol R4-S5, R6-S2)", async () => {
     mkdirSync(general('Drafts'))
     await call('files_move', { place: GENERAL, paths: ['Drafts'], name: 'Archive' }, toolCtx(ctx))
     // After the identity check and before the rename, sync puts another folder at Archive.
@@ -258,18 +260,14 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
       mkdirSync(general('Archive'))
       writeFileSync(general('Archive', 'theirs.txt'), 'theirs')
     }
-    let kept: WorkResult
     try {
-      kept = await undoAsSeen(journal()[0]!.id)
-    } catch (err) {
+      await expect(undoAsSeen(journal()[0]!.id)).rejects.toThrow('Archive is not as it was when this was held, so nothing was done.')
+    } finally {
       writeSeams.beforeRename = undefined
-      throw err
     }
-    expect(kept.undoneAt).toBeNull()
-    expect(kept.undo).toBeTruthy()
-    expect(kept.summary.slice(kept.summary.indexOf(NOT_UNDONE))).toContain('Drafts now in General is not the one the change moved, so it was not undone.')
-    // Left where it landed, never renamed back by path.
-    expect(readdirSync(general('Drafts'))).toEqual(['theirs.txt'])
+    expect(journal()[0]!.undoneAt).toBeNull()
+    expect(readdirSync(general('Archive'))).toEqual(['theirs.txt'])
+    expect(existsSync(general('Drafts'))).toBe(false)
     expect(existsSync(general('Elsewhere'))).toBe(true)
   })
 
@@ -298,6 +296,214 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
     expect(journal()[0]!.summary).toContain('not found where it went: Notes 2.txt')
   })
 
+  it("a co-worker's save between the rename and its listing is no part of the receipt: the version his Undo holds to is the write's own (Sol R7-S4)", async () => {
+    writeFileSync(general('Notes.txt'), 'n')
+    const st = lstatSync(general('Notes.txt'))
+    const was = `${st.size}:${Math.round(st.mtimeMs)}:`
+    const { lister } = await import('./handle').then((m) => ({ lister: m.filesState(ctx).lister }))
+    const row = lister.row.bind(lister)
+    // As the read-back lists the new name, the same file has just been saved by a co-worker.
+    lister.row = async (path: string) => {
+      if (path.endsWith('Notes 2.txt') && readFileSync(path, 'utf8') === 'n') {
+        writeFileSync(path, 'saved by a co-worker')
+        utimesSync(path, new Date(), new Date(Date.now() + 5000))
+      }
+      return row(path)
+    }
+    try {
+      await call('files_move', { place: GENERAL, paths: ['Notes.txt'], name: 'Notes 2.txt' }, toolCtx(ctx))
+    } finally {
+      lister.row = row
+    }
+    const one = outbox.store.list({ show: 'all' }).find((r) => r.via === 'asked')!
+    expect(((one.result as { ref: { left: { name: string; version: string }[] } }).ref.left).map((l) => [l.name, l.version])).toEqual([['Notes 2.txt', was]])
+    // His Undo then finds it changed since, and leaves the co-worker's save where it is.
+    const kept = await undoAsSeen(journal()[0]!.id).catch((err: Error) => err)
+    expect(existsSync(general('Notes 2.txt')) && !existsSync(general('Notes.txt'))).toBe(true)
+    expect(String(kept instanceof Error ? kept.message : kept.summary)).toContain('Notes 2.txt changed since')
+  })
+
+  it("a co-worker's save as the renaming helper starts is caught in the renaming process: refused with nothing moved, so no receipt holds a version from before the save (Sol R8-S4)", async () => {
+    mkdirSync(general('Old'))
+    writeFileSync(general('Old', 'A.txt'), 'A')
+    // Past Node's own look (the sample), as the renaming process starts: a save in place (the same file id, a new
+    // version). Only the writer holding the sampled version through the rename catches it; before, the rename went and
+    // the receipt kept the version from before the save, so his Undo later read "changed since" on an unchanged file.
+    writeSeams.beforeRename = (to) => {
+      if (!to.endsWith(join('Budgets', 'A.txt'))) return
+      writeSeams.beforeRename = undefined
+      writeFileSync(general('Old', 'A.txt'), 'saved by a co-worker')
+      utimesSync(general('Old', 'A.txt'), new Date(), new Date(Date.now() + 5000))
+    }
+    let got: WorkToolResult & { text: string }
+    try {
+      got = await call('files_move', { place: GENERAL, paths: ['Old/A.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    } finally {
+      writeSeams.beforeRename = undefined
+    }
+    // Nothing moved and nothing is said done: the save stays where it is, as a save caught an instant earlier
+    // (`boundThing`) already left it, and the thread may simply ask again.
+    expect(got.text).toContain('A.txt was written while it moved, so it stays where it is.')
+    expect(got.text).toContain('Nothing changed')
+    expect(readFileSync(general('Old', 'A.txt'), 'utf8')).toBe('saved by a co-worker')
+    expect(existsSync(general('Budgets', 'A.txt'))).toBe(false)
+    expect(journal()).toEqual([])
+  })
+
+  it("his Undo whose checked writer answers ok, then a destination that cannot be read: undone, with where it lies now said as unread (Sol R9-S1)", async () => {
+    mkdirSync(general('Old'))
+    writeFileSync(general('Old', 'A.txt'), 'A')
+    await call('files_move', { place: GENERAL, paths: ['Old/A.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    // The checked writer puts A back and answers ok; sync takes Old aside before Node's next read of the destination.
+    writeSeams.afterRename = (to) => {
+      if (!to.endsWith(join('Old', 'A.txt'))) return
+      writeSeams.afterRename = undefined
+      renameSync(general('Old'), general('Old aside'))
+    }
+    let done: WorkResult
+    try {
+      done = await undoAsSeen(journal()[0]!.id)
+    } finally {
+      writeSeams.afterRename = undefined
+    }
+    // The writer's answer is the outcome: A went back, and the reads after only say where it could not be found.
+    expect(done.undoneAt).toBeTruthy()
+    expect(done.summary).not.toContain(NOT_UNDONE)
+    expect(done.summary).toContain('A.txt went back, but where it lies now could not be read.')
+    expect(readFileSync(general('Old aside', 'A.txt'), 'utf8')).toBe('A')
+  })
+
+  it("a stopped host-disk way back stays unknown though the guest could be asked: its journal says nothing of a write it never took (Sol R9-S3)", async () => {
+    mkdirSync(general('Old'))
+    writeFileSync(general('A.txt'), 'a')
+    writeFileSync(general('Old', 'C.txt'), 'C')
+    await call('files_move', { place: GENERAL, paths: ['A.txt'], name: 'A2.txt' }, toolCtx(ctx))
+    await call('files_move', { place: GENERAL, paths: ['Old/C.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    const id = journal()[0]!.id
+    const row = () => rig.db.prepare('SELECT * FROM work_results WHERE id = ?').get(id) as Record<string, unknown>
+    let atStop: Record<string, unknown> | null = null
+    writeSeams.beforeRename = (to) => void (to.endsWith('A.txt') && !atStop && (atStop = { ...row() }))
+    try {
+      await undoAsSeen(id)
+    } finally {
+      writeSeams.beforeRename = undefined
+    }
+    // The stop came while A2.txt's rename was being written; a start settles its journal row (write.ts `settleOps`).
+    rig.db.prepare('UPDATE work_results SET summary = ?, ref = ?, undo = ?, undone_at = ?, undoing_at = ? WHERE id = ?').run(atStop!.summary as string, atStop!.ref as string | null, atStop!.undo as string, atStop!.undone_at as number | null, atStop!.undoing_at as number, id)
+    for (const { op } of openFiles(atStop!.undo as string))
+      rig.db.prepare(`UPDATE work_files_ops SET state = 'failed', result = ? WHERE id = ?`).run(JSON.stringify({ message: 'The app stopped before this finished.' }), op)
+    // This box also serves a Windows VM, which had no part in the host-disk write: its empty journal settles nothing.
+    rig.db.prepare(`INSERT OR REPLACE INTO work_office_files (key, value) VALUES ('vm:status', ?)`).run(
+      JSON.stringify({ at: Date.now(), status: { onedrive: { installed: true, running: true, account: 'a@dummy.edu' }, mounts: [], office: { installed: true, version: null, apps: [], account: null, licensed: null }, verbs: ['files.outcome'] }, tops: {} })
+    )
+    setVmCall(async (verb) => {
+      if (verb === 'files.outcome') return { state: 'unknown' }
+      throw new Error(`unexpected ${verb}`)
+    })
+    new Results(rig.db, ctx, () => now).recover()
+    // A teammate has put A2.txt back where the change left it meanwhile: it is not taken again.
+    renameSync(general('A.txt'), general('A2.txt'))
+    try {
+      const kept = await undoAsSeen(id)
+      expect(kept.undoneAt).toBeNull()
+      expect(kept.summary).toContain('It is not known whether A2.txt went back, so nothing more was done to it.')
+      expect(existsSync(general('A2.txt')) && !existsSync(general('A.txt'))).toBe(true)
+    } finally {
+      setVmCall(null)
+    }
+  })
+
+  it("a way back that never reached its writer never asks an unrelated VM: no row means no guest call, and the dispatch runs fresh (Sol R10-S3)", async () => {
+    mkdirSync(general('Old'))
+    writeFileSync(general('Old', 'A.txt'), 'A')
+    await call('files_move', { place: GENERAL, paths: ['Old/A.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    const id = journal()[0]!.id
+    // A pending way back saved before its dispatch, which never began: no writer holds a row for it.
+    const undo = JSON.parse((rig.db.prepare('SELECT undo FROM work_results WHERE id = ?').get(id) as { undo: string }).undo) as { args: { acts: string[]; ops?: unknown } }
+    const left = (outbox.store.list({ show: 'all' }).find((r) => r.via === 'asked')!.result as { ref: { left: { key: string }[] } }).ref.left
+    undo.args.ops = { [undo.args.acts[0]!]: { [left[0]!.key]: { op: 'undo:never-began', i: 0, n: 1, host: ctx.host, at: Date.now() } } }
+    rig.db.prepare('UPDATE work_results SET undo = ? WHERE id = ?').run(JSON.stringify(undo), id)
+    // This box also serves a sleeping Windows VM, which had no part in it: its journal is never asked.
+    rig.db.prepare(`INSERT OR REPLACE INTO work_office_files (key, value) VALUES ('vm:status', ?)`).run(
+      JSON.stringify({ at: Date.now(), status: { onedrive: { installed: true, running: true, account: 'a@dummy.edu' }, mounts: [], office: { installed: true, version: null, apps: [], account: null, licensed: null }, verbs: ['files.outcome'] }, tops: {} })
+    )
+    let vmAsked = 0
+    setVmCall(async (verb) => {
+      if (verb === 'files.outcome') {
+        vmAsked++
+        throw new Error('the VM is asleep')
+      }
+      throw new Error(`unexpected ${verb}`)
+    })
+    try {
+      // A write that never began may go now: the press completes, and the sleeping VM heard nothing.
+      const done = await undoAsSeen(id)
+      expect(vmAsked).toBe(0)
+      expect(done.undoneAt).toBeTruthy()
+      expect(readFileSync(general('Old', 'A.txt'), 'utf8')).toBe('A')
+    } finally {
+      setVmCall(null)
+    }
+  })
+
+  it("a restart between the inverse and its answer reads unconfirmed at the next start, never Not undone (Sol R10-S2)", async () => {
+    mkdirSync(general('Old'))
+    writeFileSync(general('Old', 'A.txt'), 'A')
+    await call('files_move', { place: GENERAL, paths: ['Old/A.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    const id = journal()[0]!.id
+    const row = () => rig.db.prepare('SELECT * FROM work_results WHERE id = ?').get(id) as Record<string, unknown>
+    // The stop comes after the inverse's record went to the row and before its answer reached Results.
+    let atStop: Record<string, unknown> | null = null
+    writeSeams.beforeRename = (to) => void (to.endsWith(join('Old', 'A.txt')) && !atStop && (atStop = { ...row() }))
+    try {
+      await undoAsSeen(id)
+    } finally {
+      writeSeams.beforeRename = undefined
+    }
+    rig.db.prepare('UPDATE work_results SET summary = ?, ref = ?, undo = ?, undone_at = ?, undoing_at = ? WHERE id = ?').run(atStop!.summary as string, atStop!.ref as string | null, atStop!.undo as string, atStop!.undone_at as number | null, atStop!.undoing_at as number, id)
+    new Results(rig.db, ctx, () => now).recover()
+    // The saved per-file records say no writer has answered: the row claims nothing either way.
+    const ref = results.get(id)!.ref as { unresolved?: boolean; went?: boolean; notUndone?: boolean }
+    expect(ref).toMatchObject({ notUndone: true, unresolved: true })
+    expect(ref.went).not.toBe(true)
+  })
+
+  it("a forward change of capitals this computer cannot make safely waits for his press: the card stays, auto-approve included (Sol R9-S6)", async () => {
+    writeFileSync(general('Plan.txt'), 'p')
+    // As a disk that reads names case-blind finds it: the new spelling names the very same file.
+    linkSync(general('Plan.txt'), general('PLAN.txt'))
+    const got = await call('files_move', { place: GENERAL, paths: ['Plan.txt'], name: 'PLAN.txt' }, toolCtx(ctx))
+    expect(got.text).toMatch(/^Held as item/)
+    const [item] = waiting()
+    expect(item).toMatchObject({ state: 'failed' })
+    expect(item!.error!.startsWith(PRESS_AFTER_ALL)).toBe(true)
+    // Only his own press lets it go, whatever would release another (`pressOnly`): auto-approve holds it.
+    expect(rig.db.prepare('SELECT press_only FROM work_held_acts WHERE id = ?').get(item!.ref.id)).toMatchObject({ press_only: 1 })
+    expect(journal()).toEqual([])
+  })
+
+  it("an unresolved Undo reads unconfirmed on the row, never Not undone: the ref says so, and a resolving press clears it (Sol R9-S5)", async () => {
+    mkdirSync(general('Old'))
+    writeFileSync(general('Old', 'A.txt'), 'A')
+    await call('files_move', { place: GENERAL, paths: ['Old/A.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    const id = journal()[0]!.id
+    const row = () => rig.db.prepare('SELECT * FROM work_results WHERE id = ?').get(id) as Record<string, unknown>
+    // A way back whose writer cannot be asked: its record stays open and nothing is confirmed.
+    const undo = JSON.parse(row().undo as string) as { args: { acts: string[]; ops?: unknown } }
+    const left = (outbox.store.list({ show: 'all' }).find((r) => r.via === 'asked')!.result as { ref: { left: { key: string }[] } }).ref.left
+    undo.args.ops = { [undo.args.acts[0]!]: { [left[0]!.key]: { op: 'undo:lost', i: 0, n: 1, host: 'env_peer', at: Date.now() } } }
+    rig.db.prepare('UPDATE work_results SET undo = ? WHERE id = ?').run(JSON.stringify(undo), id)
+    Object.assign(ctx, { peer: () => ({ call: async () => Promise.reject(new Error('env_peer is out of reach')) }) })
+    const kept = await undoAsSeen(id)
+    expect(kept.undoneAt).toBeNull()
+    expect(kept.ref as { went?: boolean; unresolved?: boolean }).toMatchObject({ went: false, unresolved: true })
+    // Once that writer answers done, the next press completes and the mark goes.
+    Object.assign(ctx, { peer: () => ({ call: async (_p: string, verb: string, params: { op: string }) => (verb === 'outcome' ? { journal: 'done', result: { entries: [], refused: [], op: params.op } } : Promise.reject(new Error('no such call'))) }) })
+    const done = await undoAsSeen(id)
+    expect(done.undoneAt).toBeTruthy()
+    expect((done.ref as { unresolved?: boolean }).unresolved).not.toBe(true)
+  })
+
   it('his Undo leaves a folder its receipt holds no identity for where it is, a replacement at that name untouched, and keeps Undo (Sol R4-S1)', async () => {
     mkdirSync(general('Drafts'))
     await call('files_move', { place: GENERAL, paths: ['Drafts'], name: 'Archive' }, toolCtx(ctx))
@@ -319,6 +525,82 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
     expect(kept.summary.slice(kept.summary.indexOf(NOT_UNDONE))).toContain('Archive could not be checked as the one the change moved, so it was left as it is.')
     expect(readdirSync(general('Archive'))).toEqual(['theirs.txt'])
     expect(existsSync(general('Drafts'))).toBe(false)
+  })
+
+  it("his Undo sends each file's own folder: two files that left two folders at one path go back as two ways back, so the one whose folder is there goes (Sol R7-S5)", async () => {
+    mkdirSync(general('Old'))
+    writeFileSync(general('Old', 'A.txt'), 'A')
+    writeFileSync(general('Old', 'B.txt'), 'B')
+    await call('files_move', { place: GENERAL, paths: ['Old/A.txt', 'Old/B.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    // As a writer records it when sync put another folder at Old between the two moves: B.txt left that one.
+    renameSync(general('Old'), general('Old original'))
+    mkdirSync(general('Old'))
+    const row = outbox.store.list({ show: 'all' }).find((r) => r.via === 'asked')!
+    const result = row.result as { ref: { left: { name: string; from?: string }[] } }
+    result.ref.left.find((l) => l.name === 'B.txt')!.from = idOf(general('Old'))
+    rig.db.prepare('UPDATE work_held_acts SET result = ? WHERE id = ?').run(JSON.stringify(result), row.id)
+    const kept = await undoAsSeen(journal()[0]!.id).catch((err: Error) => err)
+    // B.txt goes back into the folder it left; A.txt's folder is not at Old, so A.txt stays.
+    expect(readFileSync(general('Old', 'B.txt'), 'utf8')).toBe('B')
+    expect(existsSync(general('Budgets', 'A.txt')) && !existsSync(general('Old', 'A.txt'))).toBe(true)
+    expect(kept).not.toBeInstanceOf(Error)
+    expect((kept as WorkResult).summary.slice((kept as WorkResult).summary.indexOf(NOT_UNDONE))).toContain('Old is not as it was when this was held')
+  })
+
+  it("a co-worker's save after his Undo's look is not taken for the original: the writer holds the way back to the receipt's version (Sol R6-S1)", async () => {
+    mkdirSync(general('Old'))
+    writeFileSync(general('Old', 'A.txt'), 'A')
+    await call('files_move', { place: GENERAL, paths: ['Old/A.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    // The look finds A.txt as the change left it; then a co-worker saves it in place (the same file, a new version).
+    undoSeams.afterLook = () => {
+      undoSeams.afterLook = undefined
+      writeFileSync(general('Budgets', 'A.txt'), 'saved by a co-worker')
+      utimesSync(general('Budgets', 'A.txt'), new Date(), new Date(Date.now() + 5000))
+    }
+    try {
+      const kept = await undoAsSeen(journal()[0]!.id)
+      expect(kept.undoneAt).toBeNull()
+      expect(kept.summary.slice(kept.summary.indexOf(NOT_UNDONE))).toContain('A.txt changed since this was held, so nothing was done.')
+    } finally {
+      undoSeams.afterLook = undefined
+    }
+    expect(readFileSync(general('Budgets', 'A.txt'), 'utf8')).toBe('saved by a co-worker')
+    expect(existsSync(general('Old', 'A.txt'))).toBe(false)
+  })
+
+  it("a co-worker's save after the writer's own checks, at the rename, keeps the file's id and is still refused by its version in the renaming process: the file stays where the change left it (Sol R7-S1)", async () => {
+    mkdirSync(general('Old'))
+    writeFileSync(general('Old', 'A.txt'), 'A')
+    await call('files_move', { place: GENERAL, paths: ['Old/A.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    const id = idOf(general('Budgets', 'A.txt'))
+    // Past Node's own checks, as the renaming process starts: a save in place (the same file, a new version).
+    writeSeams.beforeRename = (to) => {
+      if (!to.endsWith(join('Old', 'A.txt'))) return
+      writeSeams.beforeRename = undefined
+      writeFileSync(general('Budgets', 'A.txt'), 'saved by a co-worker')
+      utimesSync(general('Budgets', 'A.txt'), new Date(), new Date(Date.now() + 5000))
+    }
+    try {
+      await expect(undoAsSeen(journal()[0]!.id)).rejects.toThrow('A.txt is not as it was when this was held, so nothing was done.')
+    } finally {
+      writeSeams.beforeRename = undefined
+    }
+    expect(idOf(general('Budgets', 'A.txt'))).toBe(id)
+    expect(readFileSync(general('Budgets', 'A.txt'), 'utf8')).toBe('saved by a co-worker')
+    expect(existsSync(general('Old', 'A.txt'))).toBe(false)
+    expect(journal()[0]!.undoneAt).toBeNull()
+  })
+
+  it("his Undo where the old name names the very same file (a change of capitals on a disk that reads names case-blind) goes through the bound writer, never a rename by name: here it is refused and nothing moves (Sol R7-S2)", async () => {
+    writeFileSync(general('Plan.txt'), 'p')
+    await call('files_move', { place: GENERAL, paths: ['Plan.txt'], name: 'PLAN.txt' }, toolCtx(ctx))
+    // As a disk that reads names case-blind finds it: the old name is the same file as the new.
+    linkSync(general('PLAN.txt'), general('Plan.txt'))
+    const kept = await undoAsSeen(journal()[0]!.id).catch((err: Error) => err)
+    expect(String(kept instanceof Error ? kept.message : kept.summary)).toContain('PLAN.txt cannot have its capitals changed back safely on this computer, so nothing was done.')
+    expect(readdirSync(general()).filter((n) => n.toLowerCase() === 'plan.txt').sort()).toEqual(['PLAN.txt', 'Plan.txt'])
+    expect(journal()[0]!.undoneAt).toBeNull()
+    expect(journal()[0]!.undo).toBeTruthy()
   })
 
   it('a receipt whose identity is a VM creation time proves nothing: the thing is left where it is and Undo kept (Sol R5-S1)', async () => {
@@ -514,6 +796,8 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(partly.undo).toBeTruthy()
     expect(partly.summary.slice(partly.summary.indexOf(NOT_UNDONE))).toContain('B.txt: A file named "B.txt" is already there.')
     expect(partly.summary.slice(partly.summary.indexOf(NOT_UNDONE))).not.toContain('A.txt')
+    // A.txt went back, as its writer said: partly undone (Sol R6-S7).
+    expect((partly.ref as { went?: boolean }).went).toBe(true)
     // Its Undo stands, so no later change joins its batch.
     await call('files_move', { place: GENERAL, paths: ['Plan.docx'], name: 'Plan 2.docx' }, toolCtx(ctx))
     expect(journal()).toHaveLength(2)
@@ -523,6 +807,54 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(done.undoneAt).toBeTruthy()
     expect(done.summary).not.toContain(NOT_UNDONE)
     expect(existsSync(general('A.txt')) && readFileSync(general('B.txt'), 'utf8') === 'B.txt' && !existsSync(general('Budgets', 'B.txt'))).toBe(true)
+  })
+
+  it("a row an older build left partly undone, with no mark of what went, reads what its saved way back recorded as back; with nothing to tell by, its word stays as it was (Sol R7-S7)", async () => {
+    await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    const id = journal()[0]!.id
+    const row = () => rig.db.prepare('SELECT * FROM work_results WHERE id = ?').get(id) as { ref: string; undo: string }
+    // The first press puts A.txt back; a teammate holds B.txt's old name.
+    writeSeams.beforeRename = (to) => void (to.endsWith('B.txt') && writeFileSync(general('B.txt'), 'theirs'))
+    await undoAsSeen(id)
+    writeSeams.beforeRename = undefined
+    // As an older build left the row: partly undone, no `went`.
+    const asOld = (dropBack: boolean) => {
+      const { went: _, ...ref } = JSON.parse(row().ref) as Record<string, unknown>
+      const undo = JSON.parse(row().undo) as { args: Record<string, unknown> }
+      if (dropBack) delete undo.args.back
+      rig.db.prepare('UPDATE work_results SET ref = ?, undo = ? WHERE id = ?').run(JSON.stringify(ref), JSON.stringify(undo), id)
+    }
+    asOld(false)
+    // Pressed after the upgrade while B.txt's name is still taken: A.txt's going back, recorded on the way back, still counts.
+    const again = await undoAsSeen(id)
+    expect(again.undoneAt).toBeNull()
+    expect((again.ref as { went?: boolean }).went).toBe(true)
+    // A row with nothing recorded to tell by keeps the word the older build gave it, never "Not undone".
+    asOld(true)
+    const still = await undoAsSeen(id)
+    expect(still.undoneAt).toBeNull()
+    expect((still.ref as { went?: boolean }).went).toBeUndefined()
+  })
+
+  it('an Undo of one move whose only way back is refused for now says nothing went back, not partly, and keeps its Undo; a restart keeps that, and a later press that puts it back reads undone (Sol R6-S7)', async () => {
+    await call('files_move', { place: GENERAL, paths: ['A.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    const id = journal()[0]!.id
+    writeSeams.beforeRename = (to) => void (to.endsWith('A.txt') && writeFileSync(general('A.txt'), 'theirs'))
+    const none = await undoAsSeen(id)
+    writeSeams.beforeRename = undefined
+    expect(none.undoneAt).toBeNull()
+    expect(none.undo).toBeTruthy()
+    expect(none.summary.slice(none.summary.indexOf(NOT_UNDONE))).toContain('A.txt: A file named "A.txt" is already there.')
+    expect(none.ref as { went?: boolean; notUndone?: boolean }).toMatchObject({ notUndone: true, went: false })
+    // A restart with no part ended says the same.
+    rig.db.prepare('UPDATE work_results SET undoing_at = 1 WHERE id = ?').run(id)
+    results.recover()
+    expect(results.get(id)!.ref as { went?: boolean }).toMatchObject({ went: false })
+    rmSync(general('A.txt'))
+    const done = await undoAsSeen(id)
+    expect(done.undoneAt).toBeTruthy()
+    expect(done.summary).not.toContain(NOT_UNDONE)
+    expect(readFileSync(general('A.txt'), 'utf8')).toBe('A.txt')
   })
 
   it('pressed again after a partial Undo, it runs only what did not go back: two renames of one folder in the batch are not said undone twice (Sol R2-S5)', async () => {
@@ -640,17 +972,17 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     }
     expect(atStop!.undoing_at).toBeTruthy()
     expect(atStop!.undone_at).toBeNull()
-    // As the stop left it: A2.txt's rename never ran, its writer's journal row is the one a start settles as failed
-    // (write.ts `settleOps`), and the row is as it was then.
+    // As the stop left it: it came before A2.txt's writer took its id (no journal row), and the row is as it was then.
     renameSync(general('A.txt'), general('A2.txt'))
-    for (const { op } of Object.values((JSON.parse(atStop!.undo as string) as { args: { ops?: Record<string, { op: string }> } }).args.ops ?? {}))
-      rig.db.prepare(`UPDATE work_files_ops SET state = 'failed', result = ? WHERE id = ?`).run(JSON.stringify({ message: 'The app stopped before this finished.' }), op)
+    for (const { op } of openFiles(atStop!.undo as string)) rig.db.prepare(`DELETE FROM work_files_ops WHERE id = ?`).run(op)
     rig.db.prepare('UPDATE work_results SET summary = ?, ref = ?, undo = ?, undone_at = ?, undoing_at = ? WHERE id = ?').run(atStop!.summary as string, atStop!.ref as string | null, atStop!.undo as string, atStop!.undone_at as number | null, atStop!.undoing_at as number, id)
     expect(new Results(rig.db, ctx, () => now).recover()).toBe(1)
     const cut = results.get(id)!
     expect(cut.undoneAt).toBeNull()
     expect(cut.summary).toContain(`${NOT_UNDONE}${UNDO_CUT}`)
     expect((cut.undo!.args as { acts: string[] }).acts).toHaveLength(1)
+    // C.txt's part put it back before the stop: the row says partly undone, from the progress it kept (Sol R6-S7).
+    expect((cut.ref as { went?: boolean }).went).toBe(true)
     const done = await undoAsSeen(id)
     expect(done.undoneAt).toBeTruthy()
     expect(done.summary).not.toContain(NOT_UNDONE)
@@ -689,6 +1021,36 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
       return { id, row, restore }
     }
 
+    it("a host disk's forward receipt is read back from its own journal, like the VM's (Opus R13-O1)", async () => {
+      const t = toolCtx(ctx)
+      await call('files_move', { place: GENERAL, paths: ['A.txt'], name: 'A2.txt' }, t)
+      const id = journal()[0]!.id
+      const row = () => rig.db.prepare('SELECT * FROM work_results WHERE id = ?').get(id) as Record<string, unknown>
+      // The act as a lost answer would have left it: no left, one forward record under the act's own op — whose
+      // journal row here is done, with the write's own FileDone as its kept answer.
+      const actId = (JSON.parse(row().undo as string) as { args: { acts: string[] } }).args.acts[0]!
+      const held = rig.db.prepare('SELECT payload, result FROM work_held_acts WHERE id = ?').get(actId) as { payload: string; result: string }
+      const op = (JSON.parse(held.payload) as { op: string }).op
+      const result = JSON.parse(held.result) as { ref: Record<string, unknown> }
+      result.ref = { ...result.ref, left: [], open: { 0: { op, i: 0, n: 1, host: ctx.host, at: Date.now(), name: 'A2.txt' } } }
+      rig.db.prepare('UPDATE work_held_acts SET result = ? WHERE id = ?').run(JSON.stringify(result), actId)
+      // One press: the receipt comes from the journal's kept answer (entries, ids, order), never from a path, and
+      // the rename goes back through the same checked inverse.
+      const done = await undoAsSeen(id)
+      expect(done.undoneAt).toBeTruthy()
+      expect(existsSync(general('A.txt')) && !existsSync(general('A2.txt'))).toBe(true)
+    })
+
+    /** The act's per-file names as an older build kept them (Sol R12-O1): the listed keys for the old slot, and the stored left stripped of its index, so the legacy key lookup and the old-row name reader both run. */
+    const oldKeysOf = (actId: string): string[] => {
+      const held = rig.db.prepare('SELECT result FROM work_held_acts WHERE id = ?').get(actId) as { result: string }
+      const result = JSON.parse(held.result) as { ref: { left?: { key?: string; i?: number }[] } }
+      const keys = (result.ref.left ?? []).flatMap((l) => (l.key ? [l.key] : []))
+      for (const l of result.ref.left ?? []) delete l.i
+      rig.db.prepare('UPDATE work_held_acts SET result = ? WHERE id = ?').run(JSON.stringify(result), actId)
+      return keys
+    }
+
     it("after the first way back's writer answered and before the row heard it: the next press reads its journal, never 'not found'", async () => {
       const { id, row, restore } = await batch()
       // The row as it stood while C.txt's way back was being written (its id kept on the row); the writer then answered.
@@ -708,6 +1070,191 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
       expect(done.summary).not.toContain(NOT_UNDONE)
       expect(readFileSync(general('Old', 'C.txt'), 'utf8')).toBe('C')
       expect(existsSync(general('A.txt'))).toBe(true)
+    })
+
+    it("after a restart, a way back another host wrote is read from that host's journal, never looked for by path (Sol R6-S3)", async () => {
+      const { id, row, restore } = await batch()
+      let atStop: Record<string, unknown> | null = null
+      writeSeams.beforeRename = (to) => void (to.endsWith('C.txt') && !atStop && (atStop = { ...row() }))
+      try {
+        await undoAsSeen(id)
+      } finally {
+        writeSeams.beforeRename = undefined
+      }
+      // As if C.txt's way back was written by another computer of his, whose journal holds it: this host's has none.
+      renameSync(general('A.txt'), general('A2.txt'))
+      const undo = JSON.parse(atStop!.undo as string) as { args: { ops: Record<string, Record<string, { op: string; host: string }>> } }
+      for (const pending of Object.values(undo.args.ops).flatMap((files) => Object.values(files))) {
+        rig.db.prepare('DELETE FROM work_files_ops WHERE id = ?').run(pending.op)
+        pending.host = 'env_peer'
+      }
+      restore({ ...atStop!, undo: JSON.stringify(undo) })
+      const asked: string[] = []
+      Object.assign(ctx, {
+        peer: (host: string) => ({
+          call: async (_pillar: string, verb: string, params: { op: string }) => {
+            asked.push(`${host} ${verb}`)
+            if (verb !== 'outcome') throw new Error('no such call here')
+            return { journal: 'done', result: { entries: [], refused: [], op: params.op } }
+          }
+        })
+      })
+      expect(new Results(rig.db, ctx, () => now).recover()).toBe(1)
+      const done = await undoAsSeen(id)
+      expect(asked).toEqual(['env_peer outcome'])
+      expect(done.undoneAt).toBeTruthy()
+      expect(done.summary).not.toContain(NOT_UNDONE)
+      expect(existsSync(general('A.txt'))).toBe(true)
+    })
+
+    it("a way back another host is still writing is left alone and said so, its record kept; once that host says it went, it is recorded back (Sol R7-S3)", async () => {
+      const { id, row, restore } = await batch()
+      let atStop: Record<string, unknown> | null = null
+      writeSeams.beforeRename = (to) => void (to.endsWith('C.txt') && !atStop && (atStop = { ...row() }))
+      try {
+        await undoAsSeen(id)
+      } finally {
+        writeSeams.beforeRename = undefined
+      }
+      // As if C.txt's way back went to another computer of his, which has not finished it when the link comes back.
+      renameSync(general('A.txt'), general('A2.txt'))
+      const undo = JSON.parse(atStop!.undo as string) as { args: { ops: Record<string, Record<string, { op: string; host: string }>> } }
+      for (const pending of Object.values(undo.args.ops).flatMap((files) => Object.values(files))) {
+        rig.db.prepare('DELETE FROM work_files_ops WHERE id = ?').run(pending.op)
+        pending.host = 'env_peer'
+      }
+      restore({ ...atStop!, undo: JSON.stringify(undo) })
+      let peerSays: Record<string, unknown> = { journal: 'running' }
+      Object.assign(ctx, {
+        peer: () => ({
+          call: async (_pillar: string, verb: string, params: { op: string }) => {
+            if (verb !== 'outcome') throw new Error('no such call here')
+            return peerSays.journal === 'done' ? { ...peerSays, result: { entries: [], refused: [], op: params.op } } : peerSays
+          }
+        })
+      })
+      new Results(rig.db, ctx, () => now).recover()
+      const kept = await undoAsSeen(id)
+      expect(kept.undoneAt).toBeNull()
+      expect(kept.summary).toContain('C.txt is still going back, so nothing more was done to it for now.')
+      expect(openFiles(row().undo as string).map((f) => f.host)).toEqual(['env_peer'])
+      // A2.txt, its own act, went back meanwhile.
+      expect(existsSync(general('A.txt'))).toBe(true)
+      peerSays = { journal: 'done' }
+      const done = await undoAsSeen(id)
+      expect(done.undoneAt).toBeTruthy()
+      expect(done.summary).not.toContain(NOT_UNDONE)
+    })
+
+    it("a file whose way back cannot be told keeps its own record while another file of its act goes back on a later press: never lost, never tried again blind (Sol R7-S3)", async () => {
+      mkdirSync(general('Old'))
+      writeFileSync(general('Old', 'B.txt'), 'B')
+      writeFileSync(general('Old', 'C.txt'), 'C')
+      await call('files_move', { place: GENERAL, paths: ['Old/B.txt', 'Old/C.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+      const id = journal()[0]!.id
+      const row = () => rig.db.prepare('SELECT * FROM work_results WHERE id = ?').get(id) as Record<string, unknown>
+      const left = (outbox.store.list({ show: 'all' }).find((r) => r.via === 'asked')!.result as { ref: { left: { key: string; name: string }[] } }).ref.left
+      // First press: teammates' files hold both old names, so neither goes back, and the Undo stays.
+      writeFileSync(general('Old', 'B.txt'), 'theirs')
+      writeFileSync(general('Old', 'C.txt'), 'theirs')
+      expect((await undoAsSeen(id)).undoneAt).toBeNull()
+      // As a lost answer left it: B.txt's way back is open under an id no writer keeps any more (past the journals' week).
+      const undo = JSON.parse(row().undo as string) as { args: { acts: string[]; ops?: Record<string, Record<string, unknown>> } }
+      const bKey = left.find((l) => l.name === 'B.txt')!.key
+      undo.args.ops = { [undo.args.acts[0]!]: { [bKey]: { op: 'undo:lost', i: 0, n: 1, host: ctx.host, at: Date.now() - 8 * 24 * 60 * 60 * 1000 } } }
+      rig.db.prepare('UPDATE work_results SET undo = ? WHERE id = ?').run(JSON.stringify(undo), id)
+      rmSync(general('Old', 'B.txt'))
+      rmSync(general('Old', 'C.txt'))
+      // C.txt goes back under an id of its own; B.txt's record stays as it was, and B.txt is not moved.
+      const second = await undoAsSeen(id)
+      expect(readFileSync(general('Old', 'C.txt'), 'utf8')).toBe('C')
+      expect(existsSync(general('Budgets', 'B.txt')) && !existsSync(general('Old', 'B.txt'))).toBe(true)
+      expect(second.undoneAt).toBeNull()
+      expect(second.summary).toContain('It is not known whether B.txt went back, so nothing more was done to it.')
+      expect(openFiles(row().undo as string).map((f) => f.op)).toEqual(['undo:lost'])
+      // Pressed again: still never by path.
+      await undoAsSeen(id)
+      expect(existsSync(general('Budgets', 'B.txt')) && !existsSync(general('Old', 'B.txt'))).toBe(true)
+      expect(openFiles(row().undo as string).map((f) => f.op)).toEqual(['undo:lost'])
+    })
+
+    it("a pending way back an older build stored (one slot per act) still presses: restarted, its journal says done and the row completes (Sol R8-S3)", async () => {
+      const { id, row, restore } = await batch()
+      // The row as it stood while A2.txt's way back was being written; the writer then finished and journaled done.
+      let atStop: Record<string, unknown> | null = null
+      writeSeams.beforeRename = (to) => void (to.endsWith('A.txt') && !atStop && (atStop = { ...row() }))
+      try {
+        await undoAsSeen(id)
+      } finally {
+        writeSeams.beforeRename = undefined
+      }
+      restore(atStop!)
+      // As the older build kept it: one pending slot per act — `{ op, keys, host }` with the LISTED file key, no
+      // start time and no per-file map — and a stored left with no index (Sol R8-S3, the seed per Sol R12-O1), so
+      // the press takes the legacy key lookup and the old-row name reader.
+      const undo = JSON.parse(row().undo as string) as { args: { ops: Record<string, unknown> } }
+      for (const [act, files] of Object.entries(undo.args.ops as Record<string, Record<string, { op: string }>>)) {
+        const keys = oldKeysOf(act)
+        undo.args.ops[act] = { op: Object.values(files)[0]!.op, keys, host: ctx.host }
+      }
+      rig.db.prepare('UPDATE work_results SET undo = ? WHERE id = ?').run(JSON.stringify(undo), id)
+      new Results(rig.db, ctx, () => now).recover()
+      // His next press reads the old shape, asks the writer's journal by that id, and completes: never "no longer fits".
+      const done = await undoAsSeen(id)
+      expect(done.undoneAt).toBeTruthy()
+      expect(done.summary).not.toContain(NOT_UNDONE)
+      expect(existsSync(general('A.txt')) && !existsSync(general('A2.txt'))).toBe(true)
+    })
+
+    it("an older build's pending way back with no start time and no journal row stays unknown: the record and the Undo kept, nothing moved (Sol R8-S3)", async () => {
+      const { id, row, restore } = await batch()
+      let atStop: Record<string, unknown> | null = null
+      writeSeams.beforeRename = (to) => void (to.endsWith('A.txt') && !atStop && (atStop = { ...row() }))
+      try {
+        await undoAsSeen(id)
+      } finally {
+        writeSeams.beforeRename = undefined
+      }
+      restore(atStop!)
+      const undo = JSON.parse(row().undo as string) as { args: { ops: Record<string, unknown> } }
+      // The older shape by its LISTED keys, its `open` subset kept and its writer's host omitted (the Result's host
+      // stands in), the stored left stripped of its index (Sol R12-O1); its journal row is gone, and with no start
+      // time the absence proves nothing.
+      for (const [act, files] of Object.entries(undo.args.ops as Record<string, Record<string, { op: string }>>)) {
+        const keys = oldKeysOf(act)
+        for (const f of Object.values(files)) rig.db.prepare('DELETE FROM work_files_ops WHERE id = ?').run(f.op)
+        undo.args.ops[act] = { op: Object.values(files)[0]!.op, keys, open: keys }
+      }
+      rig.db.prepare('UPDATE work_results SET undo = ? WHERE id = ?').run(JSON.stringify(undo), id)
+      new Results(rig.db, ctx, () => now).recover()
+      const kept = await undoAsSeen(id)
+      expect(kept.undoneAt).toBeNull()
+      expect(kept.summary).toContain('It is not known whether A2.txt went back, so nothing more was done to it.')
+      // The record survives the press under its old id, and nothing is moved by path.
+      expect(openFiles(row().undo as string).map((f) => [f.op.startsWith('undo:'), f.host])).toEqual([[true, ctx.host]])
+      expect(existsSync(general('A.txt')) && !existsSync(general('A2.txt'))).toBe(true)
+    })
+
+    it("a stop in the middle of a way back's write leaves it unknown: said so, never tried again blind, and the Undo stays (Sol R6-S3)", async () => {
+      const { id, row, restore } = await batch()
+      let atStop: Record<string, unknown> | null = null
+      writeSeams.beforeRename = (to) => void (to.endsWith('A.txt') && !atStop && (atStop = { ...row() }))
+      try {
+        await undoAsSeen(id)
+      } finally {
+        writeSeams.beforeRename = undefined
+      }
+      // The stop came while A2.txt's rename was being written; a start settles its journal row (write.ts `settleOps`).
+      restore(atStop!)
+      for (const { op } of openFiles(atStop!.undo as string))
+        rig.db.prepare(`UPDATE work_files_ops SET state = 'failed', result = ? WHERE id = ?`).run(JSON.stringify({ message: 'The app stopped before this finished.' }), op)
+      new Results(rig.db, ctx, () => now).recover()
+      // A teammate has put A2.txt back where the change left it meanwhile: it is not taken again.
+      renameSync(general('A.txt'), general('A2.txt'))
+      const kept = await undoAsSeen(id)
+      expect(kept.undoneAt).toBeNull()
+      expect(kept.summary).toContain('It is not known whether A2.txt went back, so nothing more was done to it.')
+      expect(existsSync(general('A2.txt')) && !existsSync(general('A.txt'))).toBe(true)
     })
 
     it('after the last way back\'s writer answered: the next press completes it from the journal, and no row is left with an empty way back', async () => {

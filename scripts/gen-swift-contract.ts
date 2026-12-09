@@ -48,6 +48,7 @@ import { VideoCopyAnswerSchema } from '../src/shared/contract-video'
 import {
   BatchAdoptResultSchema,
   BatchRulesSchema,
+  BatchDoneResultSchema,
   BatchStateSchema,
   BatchStepKindSchema,
   BatchStepSchema,
@@ -415,6 +416,8 @@ export const SUBSET: SubsetEntry[] = [
   // Summarize: the phone's press is the desktop's, and what it archived rides every timeline answer
   method('batch.summarize', FeedSummarySchema),
   method('batch.masters', MasterBriefsSchema),
+  // Archive done's eligibility as it stands at the press: the sheet asks it where the host offers it
+  method('batch.done', BatchDoneResultSchema),
   method('eta.get', EtaGetResultSchema),
   method('eta.board', EtaBoardResultSchema),
   method('eta.usual', EtaUsualResultSchema),

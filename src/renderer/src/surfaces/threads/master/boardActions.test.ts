@@ -38,7 +38,7 @@ describe("the board's menus", () => {
     // The host's list names a far child as <env>:<id>.
     const listed = doneRows(rows, { done: ["a", "b", "box:f"], blocked: { sessionId: "p", why: "paused" } });
     expect(listed.map((r) => r.meta.id)).toEqual(["a", "b", "f"]);
-    expect(archiveCopy("done", listed.length, 0).title).toBe("Archive 3 done threads?");
+    expect(archiveCopy("done", listed.length).title).toBe("Archive 3 done threads?");
     // An older host sends no list: the old rule less the child its block names.
     expect(doneRows(rows, { blocked: { sessionId: "n", why: "no-turn" } }).map((r) => r.meta.id)).toEqual(["a", "b", "f"]);
   });
@@ -69,12 +69,11 @@ describe("the board's menus", () => {
     expect(ids({ create: false, adopt: false })).toEqual([]);
   });
 
-  it("writes the archive confirm with the live count and the resources clause", () => {
-    expect(archiveCopy("done", 1, null)).toMatchObject({ title: "Archive 1 done thread?", confirmLabel: "Archive 1", cleanup: null });
-    expect(archiveCopy("all", 7, 3)).toMatchObject({ title: "Archive all 7 threads?", cleanup: "and remove their 3 worktrees and simulators" });
-    expect(archiveCopy("all", 7, 0).cleanup).toBeNull();
-    expect(archiveCopy("all", 2, null).body).toBe("Running threads stop first; the master stays.");
-    expect(archiveCopy("done", 2, null).body).toBe("The master stays.");
+  it("writes the archive confirm with the live count and no clean-up clause: a batch archive never deletes anything (I R15-S2)", () => {
+    expect(archiveCopy("done", 1)).toMatchObject({ title: "Archive 1 done thread?", confirmLabel: "Archive 1" });
+    expect(archiveCopy("all", 7)).not.toHaveProperty("cleanup");
+    expect(archiveCopy("all", 2).body).toBe("Running threads stop first; the master stays.");
+    expect(archiveCopy("done", 2).body).toBe("The master stays.");
   });
 
   it("offers the project's unarchived roots in no batch and no master, on the master's host and on the project's paired copies", () => {
@@ -181,18 +180,18 @@ describe("the orders in the + menu and the selection's menu", () => {
     expect(labels).toEqual(["Plan each…", "Build each…"]);
   });
 
-  it("a right-click on a selection lists the four switches, one with nothing to act on disabled, all held while its hosts are away", () => {
+  it("a right-click on a selection lists the three switches, one with nothing to act on disabled, all held while its hosts are away; Archive done is not one (I R14-S1)", () => {
     const rows = selectionMenuItems({ pause: 1, resume: 0, stop: 2, archiveDone: 0 });
     expect(rows.map((r) => (r.kind === "item" ? [r.id, r.label, !!r.disabled] : null))).toEqual([
       ["selection:pause", "Pause…", false],
       ["selection:resume", "Resume", true],
       ["selection:stop", "Stop…", false],
-      ["selection:archiveDone", "Archive done…", true],
     ]);
     const held = selectionMenuItems({ pause: 1, resume: 1, stop: 1, archiveDone: 1 }, "The box is offline");
     expect(held.every((r) => r.kind === "item" && r.disabled && r.reason === "The box is offline")).toBe(true);
     expect(selectionPick("selection:stop")).toBe("stop");
-    expect(selectionPick("selection:archiveDone")).toBe("archiveDone");
+    // The batch's whole-list act lives in Batch actions alone: no pick in the selection's menu names it.
+    expect(selectionPick("selection:archiveDone")).toBeNull();
     expect(selectionPick("stop")).toBeNull();
   });
 });

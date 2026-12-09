@@ -199,6 +199,39 @@ describe('code → Work across a link', () => {
   })
 })
 
+describe('a linked build start with a plan (Sol R9-S4)', () => {
+  it("a code thread's Work build in a linked job carries its planPath, held to the job's own planner", async () => {
+    const { job, codeThread } = await setup()
+    // A planner of the job wrote the plan the build is to run.
+    const planner = await registry.startWith({ threadType: 'planning', workspaceId: job.id }, 'plan the outreach')
+    mkdirSync(join(planner.planPath!, '..'), { recursive: true })
+    writeFileSync(planner.planPath!, '# Outreach\n\n## Tasks\n\n- [ ] one\n')
+    const got = (await start(codeThread.id, { threadType: 'implementation', workspaceId: job.id, planPath: planner.planPath })) as { threadId: string }
+    expect(got).toMatchObject({ threadId: expect.any(String) })
+    expect(registry.get(got.threadId)?.planPath).toBe(planner.planPath)
+  })
+
+  it("a path outside the job is refused by the plan check, and nothing is started", async () => {
+    const { job, codeThread } = await setup()
+    const outside = join(root, 'outside-plan.md')
+    writeFileSync(outside, '# Not the job\'s\n')
+    const got = await start(codeThread.id, { threadType: 'implementation', workspaceId: job.id, planPath: outside })
+    // A refusal in words: nothing was started.
+    expect(typeof got, String(got)).toBe('string')
+    expect(String(got)).toMatch(/plan/)
+  })
+
+  it('a far linked start with a path is refused in plain words, and nothing is sent', async () => {
+    const { job, codeThread } = await setup()
+    const sent: unknown[] = []
+    setAppCrossHost({ startThread: async (...args: unknown[]) => (sent.push(args), { threadId: 'far-1', title: 'far', host: 'env_far' }) } as never)
+    const got = await start(codeThread.id, { threadType: 'implementation', workspaceId: job.id, environmentId: 'env_far', planPath: join(root, 'plan.md') })
+    expect(typeof got).toBe('string')
+    expect(String(got)).toContain('refused: the plan file is on this host')
+    expect(sent).toEqual([])
+  })
+})
+
 describe('his own create from the job', () => {
   it('into a linked code workspace is listed with the job and not marked; into an unlinked one it is refused', async () => {
     const { job, code, other } = await setup()

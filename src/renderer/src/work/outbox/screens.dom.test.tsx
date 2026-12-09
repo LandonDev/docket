@@ -7,15 +7,16 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutboxItem, WorkResult } from "@shared/contract-work-outbox";
+import { NOT_UNDONE } from "@shared/work";
 
-const world = vi.hoisted(() => ({ calls: [] as { method: string; params: Record<string, unknown> }[], items: [] as OutboxItem[], results: [] as WorkResult[], writesDown: false, listDown: false, resultsDown: false, resultsGate: null as Promise<void> | null, requests: [] as unknown[], undoAnswer: null as ((r: WorkResult) => WorkResult) | null }));
+const world = vi.hoisted(() => ({ calls: [] as { method: string; params: Record<string, unknown> }[], items: [] as OutboxItem[], results: [] as WorkResult[], writesDown: false, listDown: false, resultsDown: false, resultsGate: null as Promise<void> | null, requests: [] as unknown[], undoAnswer: null as ((r: WorkResult) => WorkResult) | null, opens: [] as (() => void)[], idsGates: [] as Promise<void>[] }));
 
 vi.mock("../../lib/connection", async (original) => {
   const link = {
     environmentId: "box",
     connected: true,
     onPush: () => () => undefined,
-    onOpen: () => () => undefined,
+    onOpen: (fn: () => void) => (world.opens.push(fn), () => undefined),
     onClose: () => () => undefined,
     request: async (method: string, params: Record<string, unknown> = {}) => {
       world.calls.push({ method, params });
@@ -24,11 +25,23 @@ vi.mock("../../lib/connection", async (original) => {
       if (method === "work.outbox.grants") return { grants: [] };
       if (method === "work.outbox.requests") return { requests: world.requests };
       if (method === "work.outbox.results" && params.since !== undefined && world.writesDown) throw new Error("socket closed");
+      // A read of listed Results by id: each as the host holds it when asked, the answer held back while a gate is set.
+      if (method === "work.outbox.results" && Array.isArray(params.ids)) {
+        const snapshot = world.results.filter((r) => (params.ids as string[]).includes(r.id)).map((r) => ({ ...r }));
+        const gate = world.idsGates.shift();
+        if (gate) await gate;
+        return { results: snapshot };
+      }
       if (method === "work.outbox.results" && params.since === undefined) {
         if (world.resultsGate) await world.resultsGate;
         if (world.resultsDown) throw new Error("The host did not answer");
       }
-      if (method === "work.outbox.results") return { results: params.since !== undefined ? world.results.filter((r) => r.createdAt >= (params.since as number)) : world.results };
+      if (method === "work.outbox.results") {
+        // The host answers the newest `limit` (200 unless asked) of those since.
+        const since = params.since !== undefined ? world.results.filter((r) => r.createdAt >= (params.since as number)) : world.results;
+        const limit = (params.limit as number | undefined) ?? 200;
+        return { results: since.length > limit ? [...since].sort((a, b) => b.createdAt - a.createdAt).slice(0, limit) : since };
+      }
       if (method === "work.outbox.undo") {
         const r = world.results.find((x) => x.id === params.id)!;
         if (world.undoAnswer) return world.undoAnswer(r);
@@ -72,6 +85,7 @@ beforeEach(() => {
   world.resultsGate = null;
   world.requests = [];
   world.undoAnswer = null;
+  world.idsGates = [];
   world.items = [held("h1", "held", "Post message with Slack: “Standup at 10”"), held("h2", "failed", "Post message with Slack: “Lunch”")];
   world.results = [result("r1", "Added Dietary needs", true), result("r2", "Sent to Dana Lee", false, { ref: { held: { at: "lifeos", id: "o1" } } })];
   workSwitch.reset();
@@ -103,6 +117,18 @@ describe("Results", () => {
     expect(screen.getByText("Added Dietary needs")).toBeTruthy();
   });
 
+
+  it("a thread row with an unconfirmed Undo says so under its words and keeps its Undo (Sol R10-S2)", async () => {
+    const reason = "It is not known whether A.txt went back, so nothing more was done to it.";
+    world.results = [result("r9", `Moved A.txt${NOT_UNDONE}${reason}`, true, { kind: "file.act", ref: { batch: ["a1"], notUndone: true, partly: true, went: false, unresolved: true } })];
+    render(<ResultsSection environmentId="box" sessionId="t1" />);
+    const can = await screen.findByRole("region", { name: "Can undo" });
+    // The words claim nothing either way: the title, then the unconfirmed line with the reason, and the Undo stays.
+    expect(within(can).getByText("Moved A.txt")).toBeTruthy();
+    expect(within(can).getByText(`Undo unconfirmed: ${reason}`)).toBeTruthy();
+    expect(within(can).queryByText(`Not undone: ${reason}`, { exact: false })).toBeNull();
+    expect(within(can).getByRole("button", { name: "Undo" })).toBeTruthy();
+  });
 
   it("splits what can be taken back from what cannot, and Undo runs the way back once", async () => {
     render(<ResultsSection environmentId="box" sessionId="t1" />);
@@ -200,6 +226,19 @@ describe("the return from Away", () => {
     expect(within(written).queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
+  it("says Undo unconfirmed, with its reason and the Undo kept, while a stopped writer leaves the outcome unknown (Sol R9-S5)", async () => {
+    const found = await gatherAway([{ environmentId: "box", decided: { since: 1_500, threads: [] } }], 3_000);
+    const reason = "It is not known whether A.txt went back, so nothing more was done to it.";
+    world.undoAnswer = (r) => ({ ...r, summary: `Moved A.txt. Not undone: ${reason}`, undoneAt: null, ref: { partly: true, notUndone: true, went: false, unresolved: true } });
+    render(<AwayReturnWork report={found!.report} onClose={() => undefined} onOpenSession={() => undefined} onOpenOutbox={() => undefined} />);
+    const written = within(await screen.findByRole("dialog")).getByRole("region", { name: "Written on your files" });
+    await act(async () => fireEvent.click(within(written).getByRole("button", { name: "Undo" })));
+    // No claim either way: the row says the Undo is unconfirmed, with the reason, and keeps its Undo.
+    expect(written.querySelector("[data-row-line]")!.textContent).toBe(`Undo unconfirmed: ${reason}`);
+    expect(within(written).getByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(within(written).queryByText("Not undone", { exact: false })).toBeNull();
+  });
+
   it("keeps the whole reason on the row's line, which says the rest on hover, when the Result's words fill the row (Sol R5-S4)", async () => {
     const found = await gatherAway([{ environmentId: "box", decided: { since: 1_500, threads: [] } }], 3_000);
     const long = `Moved 12 things in General; each moved thing takes its new folder's permissions${"; not done: a long file name.txt".repeat(8)}`;
@@ -238,6 +277,75 @@ describe("the return from Away", () => {
     await waitFor(() => expect(within(written).getByText("Added Dietary needs and 2 more")).toBeTruthy());
     expect(world.calls.filter((c) => c.method === "work.outbox.undo")).toHaveLength(1);
     expect(within(written).getByRole("button", { name: "Undo" })).toBeTruthy();
+  });
+
+  it("reads the listed Results again as Review opens: a change made while the toast waited shows (Sol R6-S6)", async () => {
+    const found = await gatherAway([{ environmentId: "box", decided: { since: 1_500, threads: [] } }], 3_000);
+    // The tidy grew after the toast was gathered, and no push reached a view of it.
+    world.results[0] = { ...world.results[0]!, summary: "Added Dietary needs and 1 more", ref: { batch: ["a", "b"] } };
+    render(<AwayReturnWork report={found!.report} onClose={() => undefined} onOpenSession={() => undefined} onOpenOutbox={() => undefined} />);
+    const written = within(await screen.findByRole("dialog")).getByRole("region", { name: "Written on your files" });
+    await waitFor(() => expect(within(written).getByText("Added Dietary needs and 1 more")).toBeTruthy());
+    // The press says the count it shows now, so the host's guard passes.
+    await act(async () => fireEvent.click(within(written).getByRole("button", { name: "Undo" })));
+    expect(world.calls.find((c) => c.method === "work.outbox.undo")!.params.shown).toBe(2);
+  });
+
+  it("reads the listed Results again when their host's link comes back: an Undo from another device while the socket was down shows (Sol R6-S6)", async () => {
+    const found = await gatherAway([{ environmentId: "box", decided: { since: 1_500, threads: [] } }], 3_000);
+    render(<AwayReturnWork report={found!.report} onClose={() => undefined} onOpenSession={() => undefined} onOpenOutbox={() => undefined} />);
+    const written = within(await screen.findByRole("dialog")).getByRole("region", { name: "Written on your files" });
+    await waitFor(() => expect(world.calls.filter((c) => c.method === "work.outbox.results" && Array.isArray(c.params.ids))).toHaveLength(1));
+    expect(within(written).getByRole("button", { name: "Undo" })).toBeTruthy();
+    // Undone from his phone while this window's socket was down: no push came.
+    world.results[0] = { ...world.results[0]!, undoneAt: 99 };
+    await act(async () => world.opens.forEach((fn) => fn()));
+    await waitFor(() => expect(within(written).getByText("Undone")).toBeTruthy());
+    expect(within(written).queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("reads a listed Result again by its id, however many newer ones its host holds: an Undo from another device shows once the link comes back (Sol R7-S6)", async () => {
+    const found = await gatherAway([{ environmentId: "box", decided: { since: 1_500, threads: [] } }], 3_000);
+    render(<AwayReturnWork report={found!.report} onClose={() => undefined} onOpenSession={() => undefined} onOpenOutbox={() => undefined} />);
+    const written = within(await screen.findByRole("dialog")).getByRole("region", { name: "Written on your files" });
+    await waitFor(() => expect(world.calls.some((c) => c.method === "work.outbox.results" && Array.isArray(c.params.ids))).toBe(true));
+    // A long run made 600 Results on that host since; then the listed one is undone from his phone while the socket is down.
+    world.results = [...world.results, ...Array.from({ length: 600 }, (_, i) => result(`n${i}`, `Newer ${i}`, true, { createdAt: 5_000 + i }))];
+    world.results[0] = { ...world.results[0]!, undoneAt: 99 };
+    await act(async () => world.opens.forEach((fn) => fn()));
+    await waitFor(() => expect(within(written).getByText("Undone")).toBeTruthy());
+    expect(within(written).queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("keeps two overlapping reads in the order they began: the older answer arriving first never hides the newer (Sol R7-S6)", async () => {
+    const found = await gatherAway([{ environmentId: "box", decided: { since: 1_500, threads: [] } }], 3_000);
+    render(<AwayReturnWork report={found!.report} onClose={() => undefined} onOpenSession={() => undefined} onOpenOutbox={() => undefined} />);
+    const written = within(await screen.findByRole("dialog")).getByRole("region", { name: "Written on your files" });
+    await waitFor(() => expect(world.calls.some((c) => c.method === "work.outbox.results" && Array.isArray(c.params.ids))).toBe(true));
+    let openFirst!: () => void;
+    let openSecond!: () => void;
+    world.idsGates = [new Promise<void>((r) => (openFirst = r)), new Promise<void>((r) => (openSecond = r))];
+    // The first read finds the row as it was; then it is undone from his phone, and a second read finds that.
+    await act(async () => world.opens.forEach((fn) => fn()));
+    world.results[0] = { ...world.results[0]!, undoneAt: 99 };
+    await act(async () => world.opens.forEach((fn) => fn()));
+    // The older answer arrives first, the newer after it: the row ends as the newer read found it.
+    await act(async () => openFirst());
+    await act(async () => openSecond());
+    await waitFor(() => expect(within(written).getByText("Undone")).toBeTruthy());
+    expect(within(written).queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("says Not undone, with the reason and its Undo, when nothing went back (Sol R6-S7)", async () => {
+    const found = await gatherAway([{ environmentId: "box", decided: { since: 1_500, threads: [] } }], 3_000);
+    const reason = "A2.txt: the Windows VM is not reachable now.";
+    world.undoAnswer = (r) => ({ ...r, summary: `Moved A2.txt in General. Not undone: ${reason}`, undoneAt: null, ref: { partly: true, notUndone: true, went: false } });
+    render(<AwayReturnWork report={found!.report} onClose={() => undefined} onOpenSession={() => undefined} onOpenOutbox={() => undefined} />);
+    const written = within(await screen.findByRole("dialog")).getByRole("region", { name: "Written on your files" });
+    await act(async () => fireEvent.click(within(written).getByRole("button", { name: "Undo" })));
+    expect(written.querySelector("[data-row-line]")!.textContent).toBe(`Not undone: ${reason}`);
+    expect(within(written).getByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(written.textContent).not.toContain("Partly undone");
   });
 
   it("says Partly undone for an Undo from there that left something as it was (Sol R4-S3)", async () => {

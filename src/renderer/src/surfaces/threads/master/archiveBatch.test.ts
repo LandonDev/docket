@@ -30,7 +30,7 @@ describe("archiveBatch: one call to the master's host, which archives every host
     // This window calls its own machine "local"; the box names the Mac's thread by the Mac's own id.
     answer = { attempted: ["a", "env_mac:x1", "env_mac:x2"], succeeded: ["a", "env_mac:x1"], failed: [], away: ["env_mac:x1"], left: ["env_mac:x2"] };
     const rows = [row("a", "box", "Home one"), row("x1", "local", "Mac one"), row("x2", "local", "Mac two", "running")];
-    await archiveBatch({ id: "m", environmentId: "box" }, rows, "done", false, (slot) => (slot === "local" ? "env_mac" : slot));
+    await archiveBatch({ id: "m", environmentId: "box" }, rows, "done", (slot) => (slot === "local" ? "env_mac" : slot));
     expect(requests.map((r) => r.method)).toEqual(["batch.archive"]);
     expect(sessionBatch).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(toasts).toHaveLength(2));
@@ -42,7 +42,7 @@ describe("archiveBatch: one call to the master's host, which archives every host
 
   it("a thread the host could not archive is named with why", async () => {
     answer = { attempted: ["env_mac:x1"], succeeded: [], failed: [{ sessionId: "env_mac:x1", error: "its host runs an older Docket" }] };
-    await expect(archiveBatch({ id: "m", environmentId: "box" }, [row("x1", "local", "Mac one")], "done", false, (slot) => (slot === "local" ? "env_mac" : slot))).rejects.toThrow(/^Mac one: /);
+    await expect(archiveBatch({ id: "m", environmentId: "box" }, [row("x1", "local", "Mac one")], "done", (slot) => (slot === "local" ? "env_mac" : slot))).rejects.toThrow(/^Mac one: /);
   });
 });
 

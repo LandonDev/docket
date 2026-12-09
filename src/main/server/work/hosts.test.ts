@@ -27,6 +27,7 @@ import { checkLinked, LINK_WAIT, setLinkSource, WORK_OFF } from './scope'
 import { addLink, allLinks, dropLink, ensureLinksRows } from './links/store'
 import { codeHostsOf, links, pullLinks, setLink, tellCodeHost } from './links'
 import { unaskedWords } from './links/rule'
+import { OpLost } from './files/write'
 
 /**
  * Work across two hosts, each a real registry on its own database, joined by
@@ -260,6 +261,8 @@ const office: WorkModule = {
     const method = req.method as string
     if (method === 'work.office.elsewhere') return NOT_HANDLED
     seen.push({ host: ctx.host, method, by, params: (req as { params?: unknown }).params })
+    // The far writer's unknown outcome, as a lost VM reply leaves it there (Sol R14-S1).
+    if ((req as { params?: { range?: string } }).params?.range === 'lost') throw new OpLost('The Windows VM is unreachable: the link dropped. Try again: the same change is asked of it once.')
     return handled({ wrote: (req as { params?: { range?: string } }).params?.range ?? null, on: ctx.host })
   },
   tools: (_scope: WorkScope) => [
@@ -1243,6 +1246,17 @@ describe('ctx.peer: a Work tool on one host calls the same module on another', (
     const result = await call(box, thread, { range: 'A1:B2' })
     expect(JSON.parse((result.content[0] as { text: string }).text)).toEqual({ wrote: 'A1:B2', on: MAC })
     expect(seen).toEqual([{ host: MAC, method: 'work.office.rangeWrite', by: { kind: 'remote', caps: ['read', 'operate'], peer: BOX }, params: { range: 'A1:B2' } }])
+    void mac
+  })
+
+  it("a far writer's unknown outcome crosses the Work reply as itself, never a sentence (Sol R14-S1)", async () => {
+    const { box, mac, thread, workspaceId } = await setUp()
+    box.work.ctx.settings.set(workspaceId, { mayUseDesktop: [MAC] })
+    // The far host's write lost its VM reply: the caller gets the loss as its own kind, so its catch keeps the
+    // forward record under the op id it sent, never "Nothing changed; press again".
+    const err = await call(box, thread, { range: 'lost' }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(OpLost)
+    expect(String((err as Error).message)).toContain('The Windows VM is unreachable')
     void mac
   })
 

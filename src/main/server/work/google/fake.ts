@@ -186,6 +186,9 @@ export class FakeGoogle {
     if (f.deck) f.deck.rev++
   }
 
+  /** A test's outage: a request it answers true for fails as a dropped connection (before Google answers). */
+  dropWhen: ((method: string, path: string) => boolean) | null = null
+
   readonly fetch: typeof fetch = async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url)
     const method = (init?.method ?? 'GET').toUpperCase()
@@ -193,6 +196,7 @@ export class FakeGoogle {
     const auth = new Headers(init?.headers).get('authorization') ?? ''
     if (url.toString() === FAKE_TOKEN_URL) return this.token(auth, body)
     this.calls.push(`${method} ${url.pathname}`)
+    if (this.dropWhen?.(method, url.pathname)) throw new TypeError('fetch failed')
     const account = this.tokens.get(auth.replace(/^Bearer /, ''))
     if (!account) return reply(401, { error: { message: 'Invalid Credentials' } })
     const reach = (id: string): FakeFile | null => {

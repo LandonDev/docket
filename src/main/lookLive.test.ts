@@ -71,6 +71,7 @@ vi.mock('./server/lookPorts', () => ({
 
 import {
   LOOK_BLINK_SETTINGS,
+  LOOK_CUT_STALL_MS,
   LOOK_DEAD_PROXY,
   LOOK_OFF_FEATURES,
   LOOK_READ_MS,
@@ -392,9 +393,10 @@ describe('the attach', () => {
 
   const attached = async (): Promise<FakeGuest> => {
     registerLookLive()
-    await handlers.get('look-live:ticket')!(fromTop, SRC, 'dark', 's1')
-    attachLook(7, {}, { src: SRC, partition: PART })
-    return new FakeGuest(lookSessions.get(PART)!)
+    // The ticket's own partition: one asked after a cut is a fresh session, never the base name (I R7-S5).
+    const t = (await handlers.get('look-live:ticket')!(fromTop, SRC, 'dark', 's1')) as { src: string; partition: string }
+    attachLook(7, {}, { src: t.src, partition: t.partition })
+    return new FakeGuest(lookSessions.get(t.partition)!)
   }
 
   it('closes a guest whose debugger cannot be held', async () => {
@@ -486,13 +488,17 @@ describe('the attach', () => {
     expect(ses.proxy).toEqual({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>' })
     expect(ses.shut).toBe(1)
     expect(ses.before!('http://127.0.0.1:5173/sw.js')).toBe(true)
-    // Its server goes later: nothing is left to reach it. A ticket asked again makes the session anew.
+    // Its server goes later: nothing is left to reach it. A ticket asked again makes a fresh session: a partition a
+    // cut has touched is never granted again (I R7-S5).
     nextPorts = []
     await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS * 3)
     expect(ses.shut).toBe(1)
     nextPorts = [ROW]
-    expect(await handlers.get('look-live:ticket')!(fromTop, SRC, 'dark', 's1')).toMatchObject({ ok: true, partition: PART })
-    expect(ses.before!('http://127.0.0.1:5173/')).toBe(false)
+    const again = (await handlers.get('look-live:ticket')!(fromTop, SRC, 'dark', 's1')) as { ok: boolean; partition: string }
+    expect(again).toMatchObject({ ok: true })
+    expect(again.partition).not.toBe(PART)
+    expect(lookSessions.get(again.partition)!.before!('http://127.0.0.1:5173/')).toBe(false)
+    expect(ses.before!('http://127.0.0.1:5173/')).toBe(true)
   })
 
   it('closes a guest at a row when the endpoints cannot be read: a read that fails, and one that never comes back', async () => {
@@ -589,6 +595,147 @@ describe('the attach', () => {
     expect(ses.cleared).toBe(2)
   })
 
+  it('a second sweep joins a cut whose storage clear is still pending: one cut in flight per session (I R6-S4)', async () => {
+    vi.useFakeTimers()
+    const guest = await attached()
+    const ses = lookSessions.get(PART)!
+    lookAttached(win, guest as never)
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS)
+    // He leaves the stage; Electron is slow to clear the storage.
+    guest.close()
+    let clear!: () => void
+    const clearing = new Promise<void>((done) => (clear = done))
+    ses.clearStorageData = async () => {
+      ses.cleared++
+      await clearing
+    }
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS * 2)
+    expect(ses.shut).toBe(1)
+    expect(ses.cleared).toBe(1)
+    // Two more sweeps pass while the clear is pending: they join the one cut, starting nothing new.
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS * 2)
+    expect(ses.shut).toBe(1)
+    expect(ses.cleared).toBe(1)
+    // The clear confirms: the cut is over, and the next sweep starts nothing either.
+    clear()
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS)
+    expect(ses.cleared).toBe(1)
+    expect(ses.shut).toBe(1)
+  })
+
+  it("a release that timed out keeps the one cut: the next release joins it instead of starting another (I R6-S4)", async () => {
+    vi.useFakeTimers()
+    const FWD: LookPort = { port: 5174, host: '127.0.0.1', key: 'fwd-box-1-5174', sessionId: 's1' }
+    ports = [FWD]
+    registerLookLive()
+    const answer = (await handlers.get('look-live:ticket')!(fromTop, 'http://localhost:5174/', 'dark', 's1')) as { partition: string }
+    attachLook(7, {}, { src: 'http://127.0.0.1:5174/', partition: answer.partition })
+    const ses = lookSessions.get(answer.partition)!
+    const guest = new FakeGuest(ses)
+    lookAttached(win, guest as never)
+    // He leaves the stage; the sweep's cut reaches the storage clear, which does not answer.
+    guest.close()
+    let clear!: () => void
+    const clearing = new Promise<void>((done) => (clear = done))
+    ses.clearStorageData = async () => {
+      ses.cleared++
+      await clearing
+    }
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS * 2)
+    expect(ses.cleared).toBe(1)
+    // The release waits on that cut and times out: not confirmed, the number stays bound.
+    let first: boolean | null = null
+    void withdrawer!('fwd-box-1-5174').then((ok) => (first = ok))
+    await vi.advanceTimersByTimeAsync(LOOK_WITHDRAW_MS + 1)
+    expect(first).toBe(false)
+    expect(ses.cleared).toBe(1)
+    // Asked again while the old clear is still in flight: it joins that very cut, starting no second clear.
+    let second: boolean | null = null
+    void withdrawer!('fwd-box-1-5174').then((ok) => (second = ok))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(second).toBeNull()
+    expect(ses.cleared).toBe(1)
+    // The clear confirms: the release answers yes, with the one cut's work and no other.
+    clear()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(second).toBe(true)
+    expect(ses.cleared).toBe(1)
+    expect(ses.shut).toBe(1)
+  })
+
+  it('a reopen while the old clear is still in flight takes a fresh session at once: the ticket attaches across sweeps, and the old cut touches only the old session (I R7-S4)', async () => {
+    vi.useFakeTimers()
+    const guest = await attached()
+    const ses = lookSessions.get(PART)!
+    lookAttached(win, guest as never)
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS)
+    guest.close()
+    let clear!: () => void
+    const clearing = new Promise<void>((done) => (clear = done))
+    ses.clearStorageData = async () => {
+      ses.cleared++
+      await clearing
+    }
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS * 2)
+    expect(ses.cleared).toBe(1)
+    // He returns to the stage: the ticket answers at once, on a fresh session, never the one being cut.
+    let answered: { ok: boolean; partition: string } | null = null
+    void (handlers.get('look-live:ticket')!(fromTop, SRC, 'dark', 's1') as Promise<{ ok: boolean; partition: string }>).then((a) => (answered = a))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(answered).toMatchObject({ ok: true })
+    expect(answered!.partition).not.toBe(PART)
+    const fresh = lookSessions.get(answered!.partition)!
+    expect(fresh.proxy).toEqual({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>;127.0.0.1:5173' })
+    // The ticket attaches; sweeps pass while the old clear is still pending; the new guest stands.
+    expect(attachLook(7, {}, { src: SRC, partition: answered!.partition })).toBe(true)
+    const guest2 = new FakeGuest(fresh)
+    expect(lookAttached(win, guest2 as never)).toBe(true)
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS * 2)
+    expect(guest2.closed).toBe(0)
+    expect(fresh.before!('http://127.0.0.1:5173/a.js')).toBe(false)
+    // The old cut finishes on the old session alone.
+    clear()
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS)
+    expect(fresh.cleared).toBe(0)
+    expect(ses.cleared).toBe(1)
+    expect(guest2.closed).toBe(0)
+  })
+
+  it('a stalled cut that answers late only ever touches its own old session: the reopened look keeps its state (I R7-S5)', async () => {
+    vi.useFakeTimers()
+    const guest = await attached()
+    const ses = lookSessions.get(PART)!
+    lookAttached(win, guest as never)
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS)
+    guest.close()
+    // Electron's first connection-close call stalls past the bound; the retry after the bound succeeds.
+    let finishShut!: () => void
+    const stalled = new Promise<void>((done) => (finishShut = done))
+    const shutAgain = ses.closeAllConnections
+    ses.closeAllConnections = async () => {
+      ses.shut++
+      await stalled
+    }
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS * 2)
+    expect(ses.shut).toBe(1)
+    ses.closeAllConnections = shutAgain
+    await vi.advanceTimersByTimeAsync(LOOK_CUT_STALL_MS + LOOK_REVOKE_MS * 2)
+    expect(ses.cleared).toBe(1)
+    // He returns: a fresh session, never the one a cut has touched.
+    const again = (await handlers.get('look-live:ticket')!(fromTop, SRC, 'dark', 's1')) as { partition: string }
+    expect(again.partition).not.toBe(PART)
+    const fresh = lookSessions.get(again.partition)!
+    expect(attachLook(7, {}, { src: SRC, partition: again.partition })).toBe(true)
+    const guest2 = new FakeGuest(fresh)
+    expect(lookAttached(win, guest2 as never)).toBe(true)
+    // The stalled first call answers at last: its continuation clears the old session alone; the new guest is whole.
+    finishShut()
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS)
+    expect(fresh.cleared).toBe(0)
+    expect(guest2.closed).toBe(0)
+    expect(fresh.before!('http://127.0.0.1:5173/x.js')).toBe(false)
+  })
+
   it("withdraws a forward's looks before its number is let go: requests refused, guests closed, no way through the proxy, connections closed", async () => {
     const FWD: LookPort = { port: 5174, host: '127.0.0.1', key: 'fwd-box-1-5174', sessionId: 's1' }
     ports = [FWD, ROW]
@@ -616,12 +763,14 @@ describe('the attach', () => {
     // Its old ticket's session takes no guest.
     expect(attachLook(7, {}, { src: 'http://127.0.0.1:5174/', partition: answer.partition })).toBe(false)
 
-    // The same forward bound anew is the same session, made ready again: its hooks are put on once.
+    // The same forward bound anew is a fresh session: a partition a cut has touched is never granted again (I R7-S5),
+    // and the old one stays shut.
     const again = (await handlers.get('look-live:ticket')!(fromTop, 'http://localhost:5174/', 'dark', 's1')) as { partition: string }
-    expect(again.partition).toBe(answer.partition)
-    expect(ses.registerPreloadScript).toHaveBeenCalledTimes(1)
-    expect(ses.proxy).toEqual({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>;127.0.0.1:5174' })
-    expect(ses.before!('http://127.0.0.1:5174/app.js')).toBe(false)
+    expect(again.partition).not.toBe(answer.partition)
+    const fresh = lookSessions.get(again.partition)!
+    expect(fresh.proxy).toEqual({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>;127.0.0.1:5174' })
+    expect(fresh.before!('http://127.0.0.1:5174/app.js')).toBe(false)
+    expect(ses.before!('http://127.0.0.1:5174/app.js')).toBe(true)
   })
 
   it('a withdrawal is not confirmed while a step of the cut fails, and is tried again on the session it left', async () => {

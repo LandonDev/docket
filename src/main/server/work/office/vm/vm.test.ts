@@ -593,3 +593,13 @@ describe('his sign-in', () => {
     expect(done.line).toBe('The Windows VM is signed in as him@purdue.edu.')
   })
 })
+
+describe('the socket carrier\'s refusal codes (Sol R10-O1)', () => {
+  it("carries the helper's own unresolved code off the wire, and reads an unknown one as failed", async () => {
+    const { errorCodeOf } = await import('./link')
+    expect(errorCodeOf('unresolved')).toBe('unresolved')
+    expect(errorCodeOf('not-found')).toBe('not-found')
+    expect(errorCodeOf('made-up')).toBe('failed')
+    expect(errorCodeOf(undefined)).toBe('failed')
+  })
+})

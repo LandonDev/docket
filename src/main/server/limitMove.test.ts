@@ -8,6 +8,7 @@ import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { MoveExport, MoveImports, registerMoveModule, setMovingTo, type MoveHost } from './sessionMove'
 import { limitMoveModule } from './limitMove'
+import { firstRulesMoveModule } from './firstRulesMove'
 import { SessionMover, handleSessionMove } from './remote/sessionMover'
 import type { PeerLink } from './remote/peers'
 
@@ -329,4 +330,24 @@ describe('a thread that moved is never resumed by itself where it lands (R4-S1)'
       expect(box.store.eventsAfter(ROOT, 0).some((r) => r.event.type === 'notice' && r.event.message.includes('Continue goes on'))).toBe(true)
     })
   }
+})
+
+describe("the first message's rules a thread is owed, moved", () => {
+  it('R39-S6: they ride their own move module, so a host that cannot keep them refuses the move by name, and the source keeps them', async () => {
+    registerMoveModule(mac.db, firstRulesMoveModule())
+    seed()
+    mac.store.setOwesFirst(ROOT, true)
+    const exp = await MoveExport.build(mac.move, ROOT, 'm1', BOX)
+    expect(Object.keys(exp.manifest.modules ?? {})).toEqual(['first-rules'])
+    await expect(new MoveImports({ ...box.move, db: box.db }).begin(exp.manifest)).rejects.toThrow("this host cannot take the thread's first-rules rows")
+    expect(mac.store.owesFirst(ROOT)).toBe(true)
+  })
+
+  it('a host that keeps them takes them', async () => {
+    for (const h of [mac, box]) registerMoveModule(h.db, firstRulesMoveModule())
+    seed()
+    mac.store.setOwesFirst(ROOT, true)
+    await mac.mover.move({ sessionId: ROOT, to: BOX })
+    expect(box.store.owesFirst(ROOT)).toBe(true)
+  })
 })

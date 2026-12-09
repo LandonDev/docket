@@ -7,7 +7,6 @@ import type { EnvLink } from './connection/link'
 import { macBridgeStore } from './macBridge'
 import { thisDesktopInLine } from './native'
 import { sessionStore } from './tcserver/store'
-import { setResourceCleanup } from './threadBatch'
 import { afterOpen } from './tcserver/openPhase'
 
 /**
@@ -97,18 +96,11 @@ async function loadAll(link: EnvLink): Promise<void> {
   }
 }
 
-/** How many live resources the given threads hold: the fleet's "and remove their N worktrees and simulators". */
-export function countHeldBy(sessionIds: readonly string[]): number {
-  const all = store.getState().bySession
-  return sessionIds.reduce((n, id) => n + (all[id] ?? EMPTY).filter((r) => !r.removedAt).length, 0)
-}
-
 let started = false
 /** Hear every host's `resources` push and read its ledger once per link-up; idempotent. */
 export function startThreadResources(): void {
   if (started) return
   started = true
-  setResourceCleanup({ count: countHeldBy })
   const attach = (link: EnvLink): void => {
     link.onPush((push) => {
       if (push.push !== 'resources') return

@@ -608,6 +608,60 @@ describe('a steer into a codex turn', () => {
     expect(requests.filter((r) => r.method === 'turn/start')).toHaveLength(1)
   })
 
+  it('a board order whose steer is refused after the old turn completed: its turn of its own says running while its reply is out, and a Stop interrupts it (R27-S1)', async () => {
+    const requests: Frame[] = []
+    let refuseSteer = (): void => {}
+    const script: Script = (proc, frame) => {
+      requests.push(frame)
+      if (frame.method === 'turn/steer' && frame.id !== undefined) refuseSteer = () => proc.fail(frame.id!, 'no active turn to steer')
+      else if (frame.method === 'turn/start' && frame.id !== undefined) return
+      else healthy(proc, frame)
+    }
+    const { handle, notify } = await boot(script)
+    void handle.send("End the review and land.", [], { steerId: 's4', order: true, receipt: true, still: () => true }).catch(() => undefined)
+    await vi.waitFor(() => expect(requests.some((r) => r.method === 'turn/steer')).toBe(true))
+    notify('turn/completed', { turn: { id: 'turn-1', status: 'completed' } })
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'status' && e.status === 'idle')).toBe(true))
+    refuseSteer()
+    await vi.waitFor(() => expect(requests.some((r) => r.method === 'turn/start')).toBe(true))
+    expect(events.filter((e) => e.type === 'status').at(-1)).toMatchObject({ status: 'running' })
+    handle.interrupt()
+    notify('turn/started', { turn: { id: 'turn-2' } })
+    await vi.waitFor(() => expect(requests.some((r) => r.method === 'turn/interrupt')).toBe(true))
+    await handle.dispose()
+  })
+
+  it('a board order whose steer is refused after his Stop: the release asks again before the turn of its own, and no turn starts (R23-S1)', async () => {
+    const requests: Frame[] = []
+    let refuseSteer = (): void => {}
+    const { handle } = await boot(steering((proc, frame) => (refuseSteer = () => proc.fail(frame.id!, 'no active turn to steer')), requests))
+    let stopped = false
+    const outcome = handle
+      .send("Run the batch's Gate step again.", [], { steerId: 's6', order: true, receipt: true, still: () => !stopped })
+      .then(() => 'resolved', (e: unknown) => e)
+    await vi.waitFor(() => expect(requests.some((r) => r.method === 'turn/steer')).toBe(true))
+    stopped = true
+    refuseSteer()
+    expect(await outcome).toBeInstanceOf(SendStoodDown)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(requests.filter((r) => r.method === 'turn/start')).toHaveLength(0)
+    await handle.dispose()
+  })
+
+  it('a board order released with no notices, its turn/start reply lost to an exit: the send waits for the start and says the harness may have it (R22-S2)', async () => {
+    const requests: Frame[] = []
+    const script: Script = (proc, frame) => {
+      requests.push(frame)
+      if (frame.method === 'turn/start' && frame.id !== undefined) setTimeout(() => proc.emit('exit', 1), 10)
+      else healthy(proc, frame)
+    }
+    const { handle, notify } = await boot(script)
+    notify('turn/completed', { turn: { id: 'turn-1', status: 'completed' } })
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'turn-complete')).toBe(true))
+    await expect(handle.send("Run the batch's Gate step again.", [], { order: true })).rejects.toBeInstanceOf(SteerUncertain)
+    expect(requests.filter((r) => r.method === 'turn/start')).toHaveLength(1)
+  })
+
   it('a host whisper goes into the running turn by turn/steer with no client id', async () => {
     const requests: Frame[] = []
     const { handle } = await boot(steering((proc, frame) => proc.reply(frame.id!, { turnId: 'turn-1' }), requests))

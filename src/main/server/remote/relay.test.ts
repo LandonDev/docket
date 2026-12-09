@@ -4,7 +4,7 @@ import { ClientRequestSchema, type ServerFrame, type ServerPush } from '@shared/
 import { RELAY_HOSTS_MAX, relayRefusal, type HostPresence, type RelayFacadeResult, type RelayOpenResult, type RelayPrincipal } from '@shared/contract-relay'
 import { PeerOfflineError, type PeerInfo } from './peerCalls'
 import { RelaySocket } from './relayServe'
-import { HostRelay, RELAY_STALE_MS, type LaneSocket, type RelayTransport } from './relay'
+import { HostRelay, RELAY_STALE_MS, withoutCleanup, type LaneSocket, type RelayTransport } from './relay'
 
 const UTC = 'UTC'
 const T0 = Date.UTC(2026, 2, 4, 9, 14)
@@ -347,7 +347,9 @@ describe('HostRelay lanes', () => {
     failing.relay.attachRelayed(ws2, principal(), 'env_mac')
     ws2.request('1', 'session.list', {})
     await tick()
-    expect(ws2.answers()).toEqual([{ id: '1', ok: false, error: 'linkDown: the Mac is unreachable since 09:14' }])
+    // Queued for an open that never came, it never left the box: a refusal, not linkDown, and nothing was forwarded (J R32-S1).
+    expect(ws2.answers()).toEqual([{ id: '1', ok: false, error: 'unavailable: the Mac is unreachable' }])
+    expect(failing.transport.frames).toEqual([])
     expect(ws2.closed).toEqual({ code: 4010, reason: 'host unreachable' })
     expect(failing.relay.laneCount()).toBe(0)
   })
@@ -669,5 +671,16 @@ describe('HostRelay.facadeHosts', () => {
       code: 'unavailable',
       message: 'unavailable: the Mac did not answer relay.facade within 60 s'
     })
+  })
+})
+
+describe('a batch archive through the relay never deletes anything (I R16-S1)', () => {
+  it("drops an older client's cleanup flags before the frame goes to the Mac, and leaves every other request alone", () => {
+    const batch = { id: '1', method: 'session.batch', params: { action: 'archive', ids: ['a'], cleanup: true } } as never
+    expect(withoutCleanup(batch)).toEqual({ id: '1', method: 'session.batch', params: { action: 'archive', ids: ['a'] } })
+    const archive = { id: '2', method: 'batch.archive', params: { masterId: 'm', which: 'done', removeResources: true } } as never
+    expect(withoutCleanup(archive)).toEqual({ id: '2', method: 'batch.archive', params: { masterId: 'm', which: 'done' } })
+    const other = { id: '3', method: 'session.get', params: { sessionId: 's', cleanup: true } } as never
+    expect(withoutCleanup(other)).toBe(other)
   })
 })

@@ -743,17 +743,16 @@ export function pauseAllWhereMay(): Promise<void> {
 export type SessionBatchAction = "pause" | "resume" | "stop" | "unqueue" | "archive" | "continueLimit" | "continueAsFallback";
 
 /** One action over the given threads on one host, four at a time, each id
- *  answered (lib/threadBatch.ts picks the ids). `cleanup` asks an archive
- *  to release each thread's worktree and devices too. */
+ *  answered (lib/threadBatch.ts picks the ids). No cleanup rides it (I R15):
+ *  a batch archive never deletes anything. */
 export function sessionBatch(
   environmentId: string,
   action: SessionBatchAction,
   ids: readonly string[],
-  options: { cleanup?: boolean } = {},
 ): Promise<SessionBatchResult> {
   return registry.linkOf(environmentId).request<SessionBatchResult>(
     "session.batch",
-    { action, ids: [...ids], ...(options.cleanup ? { cleanup: true } : {}) },
+    { action, ids: [...ids] },
     UI,
   );
 }

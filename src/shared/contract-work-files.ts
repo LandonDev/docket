@@ -108,6 +108,22 @@ export const FileOriginSchema = z.discriminatedUnion('from', [
     intoId: FileId.optional(),
     intoShared: z.boolean().optional()
   }),
+  /**
+   * His Undo's way back with no card, as it goes to another host of his to write (`wireOrigin`), under the contract
+   * that takes each file's whole record (Sol R7-S2): the writer checks each thing's identity and its version from the
+   * change, and the folder it goes back into, in the process that renames (the host disk's bound helper, the VM
+   * helper's checked handle, a change of capitals included). `proven` came before those checks: a writer that knows
+   * only it refuses this shape and changes nothing, so the Undo keeps the thing where it is, with its reason.
+   */
+  z.object({
+    from: z.literal('record'),
+    id: z.string().min(1).max(200),
+    digest: z.string().min(16).max(128),
+    things: z.array(z.object({ key: z.string().max(5000), version: z.string().max(200), shared: z.boolean().optional(), unversioned: z.boolean().optional(), id: FileId.optional() })).max(100).optional(),
+    into: z.string().max(5000).optional(),
+    intoId: FileId.optional(),
+    intoShared: z.boolean().optional()
+  }),
   z.object({
     from: z.literal('inPlace'),
     id: z.string().min(1).max(200),
@@ -120,11 +136,11 @@ export const FileOriginSchema = z.discriminatedUnion('from', [
 ])
 export type FileOrigin = z.infer<typeof FileOriginSchema>
 /** What every verb reads: an `inPlace` origin as the `act` it stands for. */
-export type ReadOrigin = Exclude<FileOrigin, { from: 'inPlace' } | { from: 'proven' }>
+export type ReadOrigin = Exclude<FileOrigin, { from: 'inPlace' } | { from: 'proven' } | { from: 'record' }>
 
 /** An origin as the verbs read it: `inPlace` is `act` with `inPlace: true`. */
 export function readOrigin(origin: FileOrigin | undefined): ReadOrigin | undefined {
-  if (origin?.from !== 'inPlace' && origin?.from !== 'proven') return origin
+  if (origin?.from !== 'inPlace' && origin?.from !== 'proven' && origin?.from !== 'record') return origin
   const { from: _, ...act } = origin
   return { ...act, from: 'act', inPlace: true }
 }
@@ -133,9 +149,9 @@ export function readOrigin(origin: FileOrigin | undefined): ReadOrigin | undefin
 export function wireOrigin(origin: FileOrigin): FileOrigin {
   if (origin.from !== 'act' || origin.inPlace !== true) return origin
   const { from: _, inPlace: __, ...act } = origin
-  // His Undo's identities go only to a writer that checks them at its write (`proven`).
+  // His Undo's identities go only to a writer that takes each file's whole record at its write (`record`, Sol R7-S2).
   const proven = act.intoId !== undefined || !!act.things?.some((t) => t.id !== undefined)
-  return { ...act, from: proven ? 'proven' : 'inPlace' }
+  return { ...act, from: proven ? 'record' : 'inPlace' }
 }
 
 /**
@@ -380,6 +396,8 @@ export const FilesRequestSchemas = [
    */
   /** → FileUploaded: whether OneDrive here has uploaded a file of a library here as it lies; the workspace's host asks after its write (files/uploads.ts). */
   /** `refs`: every file one sweep asks of this host at once, answered `{ results: FileUploaded[] }` in their order (`ref` then stands for the first). */
+  /** → WriterOutcome: what the writer here kept of a change under its operation id, and the guest's journal of its things (his Undo after a stop). */
+  request('work.files.outcome', z.object({ workspaceId: Workspace, op: z.string().min(1).max(200), count: z.number().int().min(0).max(100) })),
   request('work.files.uploaded', z.object({ workspaceId: Workspace, ref: CanvasSourceSchema, refs: z.array(CanvasSourceSchema).min(1).max(50).optional(), ours: z.array(z.string().max(200)).max(50).optional() })),
   /** `pieces`: the bytes came before it as `work.files.writeBackPiece` (`data` is then empty), named by `upload`, their count and the whole's SHA-256 */
   request('work.files.writeBack', z.object({ workspaceId: Workspace, ref: CanvasSourceSchema, data: z.string().max(COPY_DATA_MAX), pieces: z.object({ upload: z.string().uuid(), count: z.number().int().min(1).max(64), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).optional(), version: z.string().max(200), /** the version the copy was made of, when `version` is a later one read since (a Word file's save): a move there after it is followed (files/moved.ts `movedAway`) */ base: z.string().max(200).optional(), copy: z.boolean().optional(), /** Save as Word to… a folder there: `ref` names the new file, made under a free name, never over anything */ into: z.boolean().optional(), /** with `into` (Save As) or `copy` (Keep Both): the press's operation id, so the same press sent again answers the file it made */ op: Op.optional(), origin: FileOriginSchema })),
@@ -716,18 +734,20 @@ export type FileGoneTo = 'onedrive' | 'team' | 'pc'
 export interface FileDone {
   /** the things as they are now: what was made, renamed, moved or copied */
   entries: FileEntry[]
-  /** what could not be done, each with its one sentence; the rest was done. `unknown`: its disk did not say whether it was done (a mapped drive gone mid-delete) */
-  refused: { name: string; text: string; unknown?: boolean }[]
+  /** what could not be done, each with its one sentence; the rest was done. `unknown`: its disk did not say whether it was done (a mapped drive gone mid-delete). `i`: its index in the writer's ordered call — the record's one name; the name is display alone (Sol R12-S2) */
+  refused: { name: string; text: string; unknown?: boolean; i?: number }[]
   /** Trash rows a delete made: Put back restores them */
   trashed?: string[]
   /** what a delete removed that no bin of the computer holds, and where it went (`goneWords`): no Trash row, no Put back */
   gone?: { name: string; to: FileGoneTo }[]
   /** the same change again answers this, and does nothing twice */
   op: string
-  /** a rename or a move on a disk: by each thing's new key, its identity (`id`, `dev:ino`) and the folder it left's (`from`, where it could be read), so his Undo moves back only that thing into that folder */
-  ids?: Record<string, { id: string; from?: string }>
+  /** a rename or a move on a disk: by each thing's new key, its identity (`id`, `dev:ino`), the folder it left's (`from`, where it could be read) and a file's version (`version`), each from the write itself, never a listing after it (Sol R7-S4), so his Undo moves back only that thing, as it was, into that folder */
+  ids?: Record<string, { id: string; from?: string; version?: string }>
   /** what moved but could not be listed where it went (taken elsewhere since): its entry is the receipt from the write */
   unlisted?: string[]
+  /** each entry's index in the writer's ordered call, aligned with `entries`: the index comes from the call, never from a name (Sol R12-S2); a writer from before says none */
+  order?: number[]
 }
 
 /**
@@ -774,6 +794,7 @@ export const FILES_CAPS = {
   'work.files.writeBack': 'operate',
   'work.files.writeBackPiece': 'operate',
   // Another host of his only: whether OneDrive here uploaded what that write left.
+  'work.files.outcome': 'read',
   'work.files.uploaded': 'read',
   'work.files.saveAsWord': 'operate',
   'work.files.saveAs': 'operate',

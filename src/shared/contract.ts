@@ -1133,8 +1133,10 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   z.object({ id: z.string(), method: z.literal('session.resumeAllPaused') }),
   /** One action over many threads, four at a time, each id answered:
    *  the rail's Pause all, Resume all, Stop all and Archive done. A
-   *  subagent's id acts on its root. `cleanup` (archive only) also
-   *  releases each thread's worktree and devices when the host can.
+   *  subagent's id acts on its root. `cleanup` is dead: an older client
+   *  still sends it and the host ignores it — a batch archive never
+   *  deletes anything (I R15); a thread's resources are removed only from
+   *  its Resources, by name (`resources.remove` with ids).
    *  `continueLimit` and `continueAsFallback` are the limits strip's two
    *  presses (src/shared/limitStrip.ts): of the ids given, the threads
    *  stopped on a usage limit go on, as they are or as Opus 5.5. */
@@ -1148,6 +1150,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
        *  relay from before it refuses the request where it would have dropped a field and stopped the turn. */
       action: z.enum(['pause', 'resume', 'stop', 'unqueue', 'archive', 'continueLimit', 'continueAsFallback']),
       ids: z.array(z.string()),
+      /** Ignored since round 15: kept in the schema so an older client's request still archives (plain). */
       cleanup: z.boolean().optional()
     })
   }),

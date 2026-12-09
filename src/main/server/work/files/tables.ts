@@ -57,6 +57,9 @@ export function ensureFilesTables(db: DatabaseSync): void {
   if (!(db.prepare(`SELECT name FROM pragma_table_info('work_files_ops')`).all() as { name: string }[]).some((c) => c.name === 'session_id')) db.exec(`ALTER TABLE work_files_ops ADD COLUMN session_id TEXT`)
   // What a thread's change left, by each thing's key (tools.ts `sealOf`): its Undo finds each the same or leaves it.
   if (!(db.prepare(`SELECT name FROM pragma_table_info('work_files_ops')`).all() as { name: string }[]).some((c) => c.name === 'seal')) db.exec(`ALTER TABLE work_files_ops ADD COLUMN seal TEXT`)
+  // The writer that took the op (`guest`: the Windows VM's helper; else this host's disk): a journal is asked only of
+  // the writer that took the op, so a stopped host-disk write is never settled by the guest's empty journal (Sol R9-S3).
+  if (!(db.prepare(`SELECT name FROM pragma_table_info('work_files_ops')`).all() as { name: string }[]).some((c) => c.name === 'writer')) db.exec(`ALTER TABLE work_files_ops ADD COLUMN writer TEXT`)
   db.exec(`CREATE TABLE IF NOT EXISTS work_files_names (
     workspace_id TEXT NOT NULL, ref_key TEXT NOT NULL, ref TEXT NOT NULL, name TEXT NOT NULL,
     place TEXT NOT NULL, kind TEXT NOT NULL, changed INTEGER,

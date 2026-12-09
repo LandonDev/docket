@@ -389,7 +389,7 @@ export const OutboxRequestSchemas = [
   /** → ToolRulesCard: mark a global add-on for Work threads, or take the mark off */
   request('work.outbox.setForWork', z.object({ addonId: z.string(), forWork: z.boolean() })),
   /** → { results: WorkResult[] }: a thread's Results (its subagents' with it), or every one since a time (the return from Away), newest first */
-  request('work.outbox.results', z.object({ sessionId: z.string().optional(), since: z.number().int().optional(), limit: z.number().int().min(1).max(500).optional() })),
+  request('work.outbox.results', z.object({ sessionId: z.string().optional(), since: z.number().int().optional(), limit: z.number().int().min(1).max(500).optional(), /** these Results alone, by id, however many are newer (a view's listed rows read again) */ ids: z.array(z.string().max(200)).max(500).optional() })),
   /** → WorkResult: run its way back, once. A second press, or a press on one that cannot be taken back, is refused. */
   request('work.outbox.undo', z.object({ id: z.string(), /** how many acts a batch held as his window drew it: one that grew since is not undone on this press */ shown: z.number().int().min(1).optional() })),
   /** → { workspaces: { workspaceId, since }[] }: the jobs whose held acts go without asking him ("Approve everything automatically") */

@@ -127,6 +127,10 @@ export interface RemoteChildRecord {
   work?: boolean
   /** A prototype's looks as its host last told them: its pins, whether it still works, how many it shows him. */
   prototype?: Omit<FarPrototype, 'builds'>
+  /** Archived on its host by his own hand (`CrossHostThreadState.archivedByHand`): still the batch's member, its
+   *  pointer kept for his restore there, but off the active board, out of Archive done's pick and off the end's
+   *  wait (batch.ts `members`). Set and cleared by every full read. */
+  byHand?: true
   seenAt: number
   /** A batch's start whose host has not answered it yet (its answer lost, or still out). Sent again, the same start
    *  under the same id, at every read of that host until it answers (`resendStarts`); the batch keeps it meanwhile. */
@@ -422,7 +426,14 @@ export class CrossHostAgents {
   private record(parentId: string, rec: RemoteChildRecord): void {
     const list = this.children(parentId).filter((r) => !(r.environmentId === rec.environmentId && r.sessionId === rec.sessionId))
     this.saveChildren(parentId, [...list, rec])
-    if (rec.masterId) this.index(rec.masterId, { parentId, environmentId: rec.environmentId, sessionId: rec.sessionId })
+    if (rec.masterId) {
+      // An explicit start or adoption naming the batch is the one readoption: a recorded removal (`leftBatch`) ends
+      // here, never on an implicit path (`recordBuild`, which refuses a left id before it reaches this). An archive
+      // owed from that removal goes with it (I R7-S3): work he took back is not archived at the next minute watch.
+      this.readopt(rec.masterId, rec.environmentId, rec.sessionId)
+      this.saveOwed(this.owed().filter((x) => !(x.environmentId === rec.environmentId && x.sessionId === rec.sessionId)))
+      this.index(rec.masterId, { parentId, environmentId: rec.environmentId, sessionId: rec.sessionId })
+    }
   }
 
   /**
@@ -431,7 +442,7 @@ export class CrossHostAgents {
    * landing: one the engine has not counted is a `landed` report lost on the way, and is counted here, once.
    * False when the state was dropped as older than the one kept: whoever heard it tells nobody of it either.
    */
-  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing'>): boolean {
+  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing' | 'archivedByHand'>): boolean {
     const list = this.children(parentId)
     const i = list.findIndex((r) => r.environmentId === envId && r.sessionId === state.sessionId)
     if (i < 0) return true
@@ -460,13 +471,18 @@ export class CrossHostAgents {
       : full
         ? undefined
         : before.prototype
-    const { prototype: _was, placing: _placing, ...kept } = before
+    // A hand archive as its host says it now (I R6-S3): a full read, which carries archive state, sets or clears it.
+    // A partial update never clears it (I R10-S4): a wait's or settle's answer says nothing of the archive, and a
+    // shelved row must not come back to the board on one. Only a full read, or the press's own peek, says.
+    const byHand = full ? !!state.archivedByHand : !!before.byHand
+    const { prototype: _was, placing: _placing, byHand: _hand, ...kept } = before
     // Placement as its host says it: `placing` on a read; a read without it from a host that says it, or any status
     // but `starting`, ends it; an older host's `starting` keeps what was known.
     const placing = !!state.placing || (state.status === 'starting' && !!before.placing && !(read && (state.protocol ?? 0) >= CROSS_HOST_PLACING_PROTOCOL))
     list[i] = {
       ...kept,
       ...(placing ? { placing: true as const } : {}),
+      ...(byHand ? { byHand: true as const } : {}),
       status: state.status,
       title: state.title,
       ...(proto ? { prototype: proto } : {}),
@@ -487,7 +503,7 @@ export class CrossHostAgents {
     // batch looks again, and its review reads the host, which alone says whether the flag stands (a settle carries none).
     // A build his pick started on its host joins the batch here, as a thread a far start made does.
     const joined = before.masterId ? this.joinBuilds(parentId, envId, before.masterId, state.prototype?.builds ?? []) : false
-    if (before.masterId && (joined || !!before.placing !== placing || JSON.stringify(before.prototype) !== JSON.stringify(proto) || before.status !== state.status || (read && (!!before.landing !== !!state.landing || !!before.resumes !== !!state.resumes || !!before.kickoff !== !!state.kickoff || !!before.briefIn !== !!state.briefIn || !!before.handoff !== !!state.handoff || !!before.failed !== !!state.failed || !!before.stopped !== !!state.stopped)) || (!read && (before.resumes || before.kickoff || before.failed || before.stopped))))
+    if (before.masterId && (joined || !!before.placing !== placing || !!before.byHand !== byHand || JSON.stringify(before.prototype) !== JSON.stringify(proto) || before.status !== state.status || (read && (!!before.landing !== !!state.landing || !!before.resumes !== !!state.resumes || !!before.kickoff !== !!state.kickoff || !!before.briefIn !== !!state.briefIn || !!before.handoff !== !!state.handoff || !!before.failed !== !!state.failed || !!before.stopped !== !!state.stopped)) || (!read && (before.resumes || before.kickoff || before.failed || before.stopped))))
       this.deps.batchChanged?.(before.masterId)
     return true
   }
@@ -502,6 +518,10 @@ export class CrossHostAgents {
    * with the holder kept by its id for the reports that name its starter there; whether it is new.
    */
   private recordBuild(parentId: string, envId: string, masterId: string, b: Pick<CrossHostThreadState, 'sessionId' | 'title' | 'cwd' | 'provider' | 'model' | 'agentType' | 'threadType'> & { status: string }): boolean {
+    // A RECORDED REMOVAL BINDS (I R6-S1): a thread the master took out of the batch (`leftBatch`) is not written a
+    // member or a holder by any implicit path — a far read's recovery (`joinBuilds`) or a repeated registration.
+    // Only an explicit readoption, a new pick's build or a start or adoption naming the batch, adds one again.
+    if (this.leftBatch(masterId).includes(encodeAgentId(envId, b.sessionId))) return false
     this.deps.store.setSetting(`${HOLDER_PREFIX}${envId}.${b.sessionId}`, parentId)
     if (this.batchChildren(masterId).some((r) => r.environmentId === envId && r.sessionId === b.sessionId)) return false
     this.record(parentId, {
@@ -666,6 +686,31 @@ export class CrossHostAgents {
     return { children: this.batchChildren(masterId), unreachable }
   }
 
+  /**
+   * A SIDE-EFFECT-FREE look at named members of a master's batch, answered to the caller alone (I R9-S1, R10-S5):
+   * one plain `thread.list` per host for just those rows. No record is updated, nothing is touched, no review or
+   * recovery is scheduled, and no pending start is resent — cleanup must not start the thread he is clearing; the
+   * archive call itself takes a pending start out with its tombstone. A row its host did not answer (out of reach)
+   * is absent from the map: the caller keeps the cached state for it, as every read does.
+   */
+  async peekBatch(masterId: string, ids: readonly string[]): Promise<Map<string, CrossHostThreadState>> {
+    const out = new Map<string, CrossHostThreadState>()
+    const recs = this.batchChildren(masterId).filter((r) => ids.includes(encodeAgentId(r.environmentId, r.sessionId)))
+    const byHost = new Map<string, RemoteChildRecord[]>()
+    for (const r of recs) byHost.set(r.environmentId, [...(byHost.get(r.environmentId) ?? []), r])
+    for (const [host, list] of byHost) {
+      const first = this.batchCaller(masterId, list[0])
+      if (!first) continue
+      try {
+        const states = await this.deps.links.call<CrossHostThreadState[]>(host, 'thread.list', { caller: first.caller, args: { sessionIds: list.map((r) => r.sessionId) } }, CROSS_HOST_CALL_MS)
+        for (const s of states) if (!s.refused) out.set(encodeAgentId(host, s.sessionId), s)
+      } catch {
+        // Out of reach: the cached state stands with the caller.
+      }
+    }
+    return out
+  }
+
   /** What each host last took of a master's standing rules, as JSON (`<masterId>|<host>`); memory only, since a second send of the same rules changes nothing there. */
   private readonly rulesSent = new Map<string, string>()
 
@@ -786,6 +831,9 @@ export class CrossHostAgents {
         try {
           // What the host knows, read first: an older one drops `atRest` and would stop a turn he began there since.
           const [state] = await this.deps.links.call<CrossHostThreadState[]>(o.environmentId, 'thread.list', { caller, args: { sessionIds: [o.sessionId] } }, CROSS_HOST_CALL_MS)
+          // The debt as it stands after the read (I R7-S3): an adoption that landed while the read was out took the
+          // thread back, and the archive it owed with it. Nothing is archived for a debt that is gone.
+          if (!this.owed().some((x) => x.environmentId === o.environmentId && x.sessionId === o.sessionId)) continue
           if (state && (state.protocol ?? 0) < CROSS_HOST_PROTOCOL) throw new Error('its host runs an older Docket, which cannot archive only while the thread is at rest')
           // One its host does not list (a start that has not arrived, or one it no longer has) is archived all the same:
           // its host keeps a tombstone, so a late start under the id is refused.
@@ -859,6 +907,9 @@ export class CrossHostAgents {
           // A landing it made before it joined is not this batch's.
           landedSha: r.landed?.sha ?? null
         })
+        // The master holds the adopted root (as a build's starter holds a build): its host's settles — his restore's
+        // among them (I R9-S2) — find their way to the record here (`parentOf`), under no other thread's name.
+        this.deps.store.setSetting(`${HOLDER_PREFIX}${decoded.environmentId}.${r.sessionId}`, master.id)
         adopted.push(id)
       } catch (err) {
         refused.push({
@@ -1012,6 +1063,13 @@ export class CrossHostAgents {
       this.dropMaster(p.parentId, p.environmentId, p.sessionId)
     }
     this.deps.batchChanged?.(masterId)
+  }
+
+  /** A recorded removal taken back by an explicit start or adoption naming the batch (`record`): the one way back in. */
+  private readopt(masterId: string, envId: string, sessionId: string): void {
+    const left = this.leftBatch(masterId)
+    const id = encodeAgentId(envId, sessionId)
+    if (left.includes(id)) this.deps.store.setSetting(`${LEFT_PREFIX}${masterId}`, JSON.stringify(left.filter((x) => x !== id)))
   }
 
   /** The far threads that left the master's batch here, by encoded id. */
@@ -1479,6 +1537,9 @@ export class CrossHostAgents {
     const master = this.deps.sessions.get(params.masterId)
     // The master is this host's to hold: none here (deleted) is a batch as gone as one archived.
     if (!master || batchGone(master)) return { ok: true, known: false }
+    // A recorded removal binds (I R6-S1): a build the master took out is not known to its old batch, however often
+    // its registration is replayed, so its host keeps it its own and the batch holds no new landing for it.
+    if (this.leftBatch(params.masterId).includes(encodeAgentId(from, params.sessionId))) return { ok: true, known: false }
     const starter =
       this.pointers(params.masterId).find((p) => p.environmentId === from && p.sessionId === params.starterId) ??
       (master ? this.archivedStarter(from, params.starterId, params.masterId) : null)

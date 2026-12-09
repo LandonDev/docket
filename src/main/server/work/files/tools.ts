@@ -20,8 +20,9 @@ import { ActNotSent, ActStale, PRESS_AFTER_ALL } from '../outbox/kinds'
 import { admitChange, filesHandle, filesState, openAs, placeRoot, restoresShared } from './handle'
 import { formIn } from './make'
 import { admitWrite, ASK_FIRST, changeDigest, locate, NEEDS_PRESS, pressesFor, workspaceHere } from './policy'
-import { vmReadVersioned } from './vmVerbs'
-import { IN_PLACE_ONLY, UNCHECKABLE } from './write'
+import { guestIdOf, vmReadVersioned, writerOutcome, type WriterOutcome } from './vmVerbs'
+import { VmUnreachable } from '../office/vm/link'
+import { IN_PLACE_ONLY, OpLost, UNCHECKABLE } from './write'
 import { BYTES_MAX } from '../office/files/library'
 import { bytesSink, copyIn, farBytes, type FarPiece } from '../office/files/handle'
 import { teamsCanvasOf, teamsKindOf } from '@shared/contract-work-office'
@@ -378,7 +379,7 @@ export const fileActKind: ActKindDef<FileAct, never> = {
         // A run with no card that moved nothing and that its disk refused (the row then waited for his press, `needsPress`):
         // his press runs it afresh, without that bound.
         if (n < attempt && !did.entries.length && !(did as MoveDone).moved?.length && did.refused.some((r) => r.text.includes(IN_PLACE_ONLY))) continue
-        return pressed(act, p, item.sessionId, did)
+        return pressed(act, p, item.sessionId, did, via)
       }
     }
     // The fence and the facts, again, on the file's own host: the thread must still reach each thing as it was.
@@ -476,6 +477,24 @@ export const fileActKind: ActKindDef<FileAct, never> = {
       if (err instanceof Error && UNPROVED.test(err.message)) throw new ActNotSent(err.message)
       // An Undo's way back counts as done only on the writer's own answer: one whose answer was lost may have gone.
       if (via === 'undo') throw err
+      // The writer refused before writing (`IN_PLACE_ONLY`: this disk cannot make the one rename — a change of
+      // capitals it cannot make safely included): nothing changed on the writer's own word, and no look after may
+      // read it as may-have-gone (a case-only rename leaves both names one file, which a look cannot tell apart).
+      // It waits for his press (Sol R9-S6).
+      const pressOnly = needsPress(errorText(err))
+      if (pressOnly) throw new ActNotSent(pressOnly)
+      // THE RECORD EXISTS FROM THE WRITE'S OP ID (Sol R12-S1), and A WRITER'S REFUSAL IS AN ANSWER, NOT A LOSS (Opus
+      // R13-S1): a card-less move or rename is never judged from what lies at the paths. An answer that was LOST —
+      // `OpLost`, the VM unreachable, a far host out of reach — leaves every thing an unresolved forward record under
+      // the op id the writer was sent: the act reaches Results saying it may or may not have gone, and the receipt
+      // comes from that writer's journal at his Undo (a journal that holds no row for a thing, while rows are kept,
+      // says it never began). An error the writer ANSWERED with (a sharing violation, EPERM, a Drive refusal, "a
+      // thread is writing") is the act's refusal, said with its reason, and no row is made.
+      if ((p.verb === 'move' || p.verb === 'rename') && via === 'asked') {
+        const text = carryAway?.(err) ?? errorText(err)
+        if (err instanceof OpLost || err instanceof VmUnreachable || AWAY_WORDS.test(text) || LOST_WORDS.test(text)) return pressed(act, p, item.sessionId, { entries: [], refused: p.things.map((t, i) => ({ name: t.name, text, unknown: true, i })), op: pressOp(p.op, attempt) }, via)
+        throw new ActNotSent(notSent(text))
+      }
       // Before the row is marked, the things are looked at: all as they were is not sent, the change there to see is
       // done, and only what cannot be told may have gone.
       const seen = await seenAfter(toolCtx, p).catch(() => null)
@@ -483,7 +502,7 @@ export const fileActKind: ActKindDef<FileAct, never> = {
       if (seen?.as === 'done') return { summary: `${PAST_ACT[p.verb]}: ${seen.names.join(', ')}.`, ref: { keys: seen.keys, asked: fileActWords(p).summary } }
       throw err
     }
-    return pressed(act, p, item.sessionId, done)
+    return pressed(act, p, item.sessionId, done, via)
   }
 }
 
@@ -656,6 +675,8 @@ const intoHostOf = (p: Pick<FileAct, 'host' | 'request'>): string => {
 }
 /** What the host link says of a computer it cannot reach now (files/across.ts says the same). */
 const AWAY_WORDS = /offline|no live link|not connected|connection closed|timed out|not reachable/i
+/** The VM carrier's fixed sentences, as a peer from before the reply's own `lost` member sends them with no kind (Sol R14-S1): each means no writer answered, so the record is kept. */
+const LOST_WORDS = /The Windows VM is unreachable|tc-office stopped before this change was known to be done|The record of that operation id cannot be read/
 
 /** Each ref looked at alone: a stat of several on a network drive answers none of them without looking (handle.ts). */
 async function statEach(ctx: ToolCtx, host: string, workspaceId: string, refs: readonly FileRef[]): Promise<{ entries: (FileEntry | null)[] }> {
@@ -728,13 +749,16 @@ export const OLDER_IN_PLACE = "That computer runs an older build that cannot hol
 const needsPress = (text: string): string | null => (text.includes(IN_PLACE_ONLY) ? `${PRESS_AFTER_ALL}${IN_PLACE_ONLY} Nothing changed.` : null)
 
 /** What a press did, as the Outbox records it: what went, and what was refused. */
-function pressed(act: WorkCtx, p: FileAct, sessionId: string, done: FileDone): { summary: string; ref: unknown } {
+function pressed(act: WorkCtx, p: FileAct, sessionId: string, done: FileDone, via?: string): { summary: string; ref: unknown } {
   // A delete answers what it sent to the bin, not entries: what was not refused went.
   const went = p.verb === 'trash' ? p.things.filter((t) => !done.refused.some((r) => r.name === t.name)).map((t) => ({ key: t.key, name: t.name })) : done.entries
   const why = done.refused.map((r) => `${r.name}: ${r.text}`).join(' ')
+  // THE RECORD EXISTS FROM THE WRITE'S OP ID (Sol R12-S1): a card-less move or rename with an answer lost keeps its
+  // row and its per-file records even when nothing else went — never an error that leaves the act outside Results.
+  const records = (p.verb === 'move' || p.verb === 'rename') && via === 'asked' && done.refused.some((r) => r.unknown)
   // Nothing done because what it names is not as shown (a taken name, a changed file): stale, as a New's is. A disk
   // that did not say whether its delete went: may have gone. Else not sent.
-  if (!went.length && done.refused.length) {
+  if (!went.length && done.refused.length && !records) {
     if (done.refused.every((r) => isNameTaken(r.text) || isHeldMoved(r.text))) throw new ActStale(why)
     if (done.refused.some((r) => r.unknown)) throw new Error(why)
     throw new ActNotSent(needsPress(why) ?? notSent(why))
@@ -743,19 +767,37 @@ function pressed(act: WorkCtx, p: FileAct, sessionId: string, done: FileDone): {
   const words = fileActWords(p)
   // A delete Windows made with no bin entry here says where it went: no Undo or Put back can bring it from this computer.
   const where = p.verb === 'trash' && done.gone?.length ? ` ${goneWords(done.gone, went.length)}` : ''
-  const left = done.refused.length ? ` Not done: ${done.refused.map((r) => `${r.name} (${r.text})`).join('; ')}` : ''
+  // A file whose answer was lost may or may not have moved: never "not done", which is a claim (Sol R10-S1).
+  const lostOnes = done.refused.filter((r) => r.unknown)
+  const maybe = lostOnes.length ? ` May or may not have been ${BATCH_VERB[p.verb][1]}: ${lostOnes.map((r) => r.name).join(', ')}.` : ''
+  const left = done.refused.some((r) => !r.unknown) ? ` Not done: ${done.refused.filter((r) => !r.unknown).map((r) => `${r.name} (${r.text})`).join('; ')}` : ''
   // What moved and was taken elsewhere since, before it could be listed: it went, and its receipt is the write's.
   const lost = done.unlisted?.length ? ` ${done.unlisted.join(', ')} could not be found where ${done.unlisted.length === 1 ? 'it' : 'they'} went.` : ''
   // Some went and some this disk could move only as a copy and a removal: those are named, and wait as an item of their own (`hold`).
   const press = done.refused.filter((r) => r.text.includes(IN_PLACE_ONLY)).map((r) => r.name)
   // The rest it refused, each as data: an Undo reads them to say what it did not put back (`undoActs`).
-  const refused = done.refused.filter((r) => !r.text.includes(IN_PLACE_ONLY)).map((r) => ({ name: r.name, text: r.text }))
-  return { summary: `${PAST_ACT[p.verb]}: ${went.map((e) => e.name).join(', ')}.${where}${lost}${left}`, ref: { keys: went.map((e) => e.key), asked: words.summary, ...(p.verb === 'trash' ? {} : { left: done.entries.map((e) => leftOf(e, done.ids)) }), ...(press.length ? { needPress: press } : {}), ...(refused.length ? { refused } : {}), ...(done.unlisted?.length ? { unlisted: done.unlisted } : {}) } }
+  const refused = done.refused.filter((r) => !r.text.includes(IN_PLACE_ONLY)).map((r) => ({ name: r.name, text: r.text, ...(r.unknown ? { unknown: true } : {}), ...(r.i !== undefined ? { i: r.i } : {}) }))
+  // The per-file record covers the forward act too (Sol R10-S1), keyed by the file's index in the writer's ordered
+  // call — THE INDEX COMES FROM THE WRITER'S ORDERED CALL, NEVER FROM A NAME (Sol R12-S2; the name is display alone):
+  // a moved or renamed file whose answer was lost keeps its operation id, place and writer on the row (`open`), so
+  // his Undo asks that writer's journal for it, holds the Undo open while it cannot answer, and takes the receipt
+  // from the journal once it can. A rename is one thing; a writer from before carries no index and keeps no record.
+  const open =
+    (p.verb === 'move' || p.verb === 'rename') && lostOnes.length
+      ? Object.fromEntries(lostOnes.flatMap((r) => ((i) => (i === undefined ? [] : [[i, { op: done.op, i, n: p.things.length, host: p.host, at: Date.now(), name: r.name }]]))(p.verb === 'rename' ? 0 : r.i)))
+      : null
+  // Each thing the change left, by its index in the writer's ordered call (`done.order`, Sol R12-S2).
+  const indexAt = (idx: number): number | undefined => (p.verb === 'rename' ? 0 : done.order?.[idx])
+  const lead = went.length ? `${PAST_ACT[p.verb]}: ${went.map((e) => e.name).join(', ')}.` : ''
+  return { summary: `${lead}${where}${lost}${maybe}${left}`.trim(), ref: { keys: went.map((e) => e.key), asked: words.summary, ...(p.verb === 'trash' ? {} : { left: done.entries.map((e, idx) => ({ ...leftOf(e, done.ids), ...(indexAt(idx) !== undefined ? { i: indexAt(idx) } : {}) })) }), ...(press.length ? { needPress: press } : {}), ...(refused.length ? { refused } : {}), ...(done.unlisted?.length ? { unlisted: done.unlisted } : {}), ...(open && Object.keys(open).length ? { open } : {}) } }
 }
 
 /** One thing a change left, as its Undo must find it again: its key, its name, and a file's version. */
 interface Left {
-  key: string
+  /** ONE NAME PER FILE (Opus R11-S1): the file's index in `p.things`, the one name that holds from the hold to the last press; a row an older build left derives it from the file's name */
+  i?: number
+  /** its listed key; a file recovered from its writer's journal has none, and the press's own look stands in at the write */
+  key?: string
   name: string
   version: string
   folder: boolean
@@ -763,7 +805,9 @@ interface Left {
   id?: string
   from?: string
 }
-const leftOf = (e: FileEntry, ids?: FileDone['ids']): Left => ({ key: e.key, name: e.name, version: versionOfEntry(e), folder: e.kind === 'folder', ...(ids?.[e.key] ? { id: ids[e.key]!.id, ...(ids[e.key]!.from ? { from: ids[e.key]!.from } : {}) } : {}) })
+// The version, as the identity and the folder it left, is the write's own (`FileDone.ids`): a listing read after it may
+// already show a co-worker's save, which is no part of this change (Sol R7-S4). A writer from before says none.
+const leftOf = (e: FileEntry, ids?: FileDone['ids']): Omit<Left, 'i'> => ({ key: e.key, name: e.name, version: ids?.[e.key]?.version ?? versionOfEntry(e), folder: e.kind === 'folder', ...(ids?.[e.key] ? { id: ids[e.key]!.id, ...(ids[e.key]!.from ? { from: ids[e.key]!.from } : {}) } : {}) })
 
 // ── a change, run or held ─────────────────────────────────────────────
 
@@ -783,6 +827,8 @@ interface Asked {
   intoId?: string
   /** his Undo's way back: its one operation id, kept on the Result's row before the writer is called (`undoActs`) */
   op?: string
+  /** his Undo's way back: each thing's version as its receipt kept it at the change (by the order of the refs); the writer holds it to that, never to a read since */
+  versions?: (string | undefined)[]
 }
 
 const PAST: Record<Asked['verb'], string> = { make: 'Made', rename: 'Renamed', move: 'Moved', copy: 'Copied', trash: 'Put in Trash' }
@@ -910,7 +956,7 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
     op: a.op ?? `act:${randomUUID()}`,
     request: { ...a.request, refs: [...a.request.refs] },
     digest: changeDigest({ workspaceId, verb, refs: a.request.refs, to: a.request.to, name: a.request.name, kind: a.request.kind }),
-    things: things.map((e, i) => ({ key: e.key, name: e.name, version: versionOfEntry(e), shared: !!e.shared, folder: e.kind === 'folder', ...(a.trees?.[e.key] ? { tree: a.trees[e.key] } : {}), ...(a.ids?.[i] ? { id: a.ids[i] } : {}) })),
+    things: things.map((e, i) => ({ key: e.key, name: e.name, version: a.versions?.[i] ?? versionOfEntry(e), shared: !!e.shared, folder: e.kind === 'folder', ...(a.trees?.[e.key] ? { tree: a.trees[e.key] } : {}), ...(a.ids?.[i] ? { id: a.ids[i] } : {}) })),
     from: whereOf(place, verb === 'make' ? (a.paths[0] ?? '') : dirOfWords(a.paths[0] ?? '')),
     ...(a.into ? { into: { ...whereOf(a.into.named.place, a.into.words), key: a.into.entry.key, shared: !!a.into.entry.shared, ...(parents ? { parents } : {}), ...(a.intoId ? { id: a.intoId } : {}) } } : {}),
     audience: audienceOf(at, true),
@@ -945,7 +991,7 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
     // Some went; the rest this disk could move only as a copy and a removal. Those wait for his own press as an item
     // of their own: nothing lets it go but that press, the job's automatic approval included (`waits`).
     // Each kept thing keeps its own identity (`ids` go by the order of the refs): his press moves that very thing.
-    const rest = await hold(ctx, workspaceId, { ...a, op: undefined, paths: keep.map((i) => a.paths[i]!), request: { ...a.request, refs: keep.map((i) => a.request.refs[i]!) }, ...(a.ids ? { ids: keep.map((i) => a.ids![i]) } : {}) }, keep.map((i) => things[i]!), { mustPress: true })
+    const rest = await hold(ctx, workspaceId, { ...a, op: undefined, paths: keep.map((i) => a.paths[i]!), request: { ...a.request, refs: keep.map((i) => a.request.refs[i]!) }, ...(a.ids ? { ids: keep.map((i) => a.ids![i]) } : {}), ...(a.versions ? { versions: keep.map((i) => a.versions![i]) } : {}) }, keep.map((i) => things[i]!), { mustPress: true })
     const waits = (rest.structuredContent as { held?: unknown } | undefined)?.held
     const rested = keep.map((i) => things[i]!.name)
     // The rest could not be held either (a name taken since): said, never dropped.
@@ -966,14 +1012,14 @@ export const NO_CARD = 'It ran with no card: it deletes nothing and the owner as
 async function ranWithNoCard(ctx: ToolCtx, held: Ran): Promise<WorkToolResult> {
   const done = ((await ctx.held.ended(held.ref.id)) ?? ctx.held.get(held.ref.id) ?? held) as Ran
   // Nobody knows whether it went: that one waits in his Outbox, and is not tried again.
-  if (done.state === 'failed' && done.outcomeUnknown) return fail(`${done.error ?? 'It did not say how it ended.'} It may or may not have gone: item ${held.n ?? held.ref.id} waits in the owner's Outbox for him to check. Do not try it again.`)
+  if (done.state === 'failed' && done.outcomeUnknown) return { ...fail(`${done.error ?? 'It did not say how it ended.'} It may or may not have gone: item ${held.n ?? held.ref.id} waits in the owner's Outbox for him to check. Do not try it again.`), structuredContent: { unknown: true } }
   // It could not go without his press after all (this disk would copy and remove): held, as any change that waits.
   if (done.state === 'failed' && done.error?.startsWith(PRESS_AFTER_ALL)) return { ...workText(heldChange(held, 'Nothing in the place changed.')), structuredContent: { held: held.n ?? held.ref.id } }
   if (done.state !== 'sent') return fail(`${done.error ?? 'It did not go.'} Nothing waits on the owner for it.`)
   const item = held.n ?? held.ref.id
   // The first line is what it did; an Undo of many reads that line alone.
-  const { needPress, refused } = (done.result?.ref as { needPress?: string[]; refused?: { name: string; text: string }[] } | undefined) ?? {}
-  return { ...workText([done.result?.summary ?? held.summary, ...(held.via === 'undo' ? [] : [NO_CARD])].join('\n')), structuredContent: { ran: item, ...(needPress?.length ? { needPress } : {}), ...(refused?.length ? { refused } : {}) } }
+  const { needPress, refused, unlisted } = (done.result?.ref as { needPress?: string[]; refused?: { name: string; text: string }[]; unlisted?: string[] } | undefined) ?? {}
+  return { ...workText([done.result?.summary ?? held.summary, ...(held.via === 'undo' ? [] : [NO_CARD])].join('\n')), structuredContent: { ran: item, ...(needPress?.length ? { needPress } : {}), ...(refused?.length ? { refused } : {}), ...(unlisted?.length ? { unlisted } : {}) } }
 }
 const dirOfWords = (words: string): string => words.split('/').slice(0, -1).join('/')
 const textOf = (r: WorkToolResult): string => r.content.map((c) => ('text' in c ? c.text : '')).join('\n')
@@ -1040,7 +1086,17 @@ function sealsOf(host: string, entries: readonly FileEntry[]): Record<string, st
 const UNDO_GONE = 'That change is not one this thread can undo: it is unknown here, or older than a week.'
 const UNDO_STALE = (name: string): string => `${name} changed since, so it was left as it is.`
 /** His Undo's thing a read did not find where the change left it: not proven changed, so his Undo stays. */
+/** His Undo's way back whose writer could not say whether it went: left alone, said, and his Undo stays to ask again. */
+/** His Undo's way back whose writer is still at it (a peer or the guest has not finished): left alone this press, and his Undo stays to ask again. */
+const UNDO_RUNNING = (list: string): string => `${list} ${list.includes(' and ') ? 'are' : 'is'} still going back, so nothing more was done to ${list.includes(' and ') ? 'them' : 'it'} for now.`
+const UNDO_UNKNOWN = (list: string): string => `It is not known whether ${list} went back, so nothing more was done to ${list.includes(' and ') ? 'them' : 'it'}.`
 const UNDO_UNFOUND = (name: string): string => `${name} could not be found where the change left it, so it was left as it is.`
+/** The writer put it back; the look after could not place it (Sol R9-S1): a note on the success, never a refusal. */
+const UNDO_UNREAD = (name: string): string => `${name} went back, but where it lies now could not be read.`
+/** A forward file whose answer was lost and whose writer cannot answer yet (Sol R10-S1): its record and the Undo stay. */
+const FORWARD_UNKNOWN = (name: string): string => `It is not known whether ${name} moved, so nothing more was done to it.`
+/** Test seam: `afterLook` runs once his Undo has looked at what an act left, before it asks the writer (a save by another there). */
+export const undoSeams: { afterLook?: () => Promise<void> | void } = {}
 /** His Undo's thing whose receipt holds no identity to prove it by: never moved by name in its place. */
 const UNDO_UNPROVED = (name: string): string => `${name} could not be checked as the one the change moved, so it was left as it is.`
 /** The door answered `hold`: the place became one others can open since the change, so an Undo would change it for them. */
@@ -1569,8 +1625,21 @@ export const filesTools: WorkTool[] = [
     input: {
       op: z.string().min(8).max(100).optional().describe('The `op` a completed change in his own place answered.'),
       acts: z.array(z.string().min(1).max(100)).min(1).max(BATCH_MOST).optional().describe("The owner's Undo only."),
-      back: z.record(z.string().max(100), z.array(z.string().max(5000)).max(100)).optional().describe("The owner's Undo only."),
-      ops: z.record(z.string().max(100), z.object({ op: z.string().max(200), keys: z.array(z.string().max(5000)).max(100) })).optional().describe("The owner's Undo only.")
+      // A file in `back` or `ops` is named by its index in the act's `things` (ONE NAME PER FILE, Opus R11-S1); a row
+      // an older build stored named it by key, still read.
+      back: z.record(z.string().max(100), z.array(z.union([z.string().max(5000), z.number().int().min(0).max(999)])).max(100)).optional().describe("The owner's Undo only."),
+      // Both shapes of a saved way back are read (Sol R8-S3): by act and file, and the one an older build stored, one
+      // slot per act (`{ op, keys, host?, open? }`), expanded per file on the press (`perFile`).
+      ops: z
+        .record(
+          z.string().max(100),
+          z.union([
+            z.record(z.string().max(5000), z.object({ op: z.string().max(200), i: z.number().int().min(0).max(99), n: z.number().int().min(1).max(100), host: z.string().max(200), at: z.number() })),
+            z.object({ op: z.string().max(200), keys: z.array(z.string().max(5000)).max(100), host: z.string().max(200).optional(), open: z.array(z.string().max(5000)).max(100).optional() })
+          ])
+        )
+        .optional()
+        .describe("The owner's Undo only.")
     },
     readOnly: false,
     // `acts` is the way back of a batch Result, run on his press alone (outbox/results.ts `runBack` marks it).
@@ -1580,7 +1649,7 @@ export const filesTools: WorkTool[] = [
 
 type MoveArgs = { place: string; paths: string[]; to?: { place: string; path: string; host?: string | undefined } | undefined; name?: string | undefined; host?: string | undefined }
 /** His Undo's bound on a way back (`Asked.ids`, `intoId`): never a thread's own argument. */
-type Bound = Pick<Asked, 'ids' | 'intoId' | 'op'>
+type Bound = Pick<Asked, 'ids' | 'intoId' | 'op' | 'versions'>
 
 /** `files_move`: a move into a folder, or a rename of one thing. */
 async function moveAsked(ctx: ToolCtx, workspaceId: string, a: MoveArgs, bound: Bound = {}): Promise<WorkToolResult> {
@@ -1629,13 +1698,25 @@ export function batchOf(acts: readonly { id: string; payload: FileAct; result: {
   const missed: string[] = []
   // …and so does what went but could not be found where it went (`FileDone.unlisted`): where to look for it.
   const lost: string[] = []
+  // A file whose answer was lost may or may not have moved (`ref.open`, Sol R10-S1): said so, never "not done".
+  const maybes: string[] = []
   for (const a of acts) {
     lost.push(...((a.result?.ref as { unlisted?: string[] } | undefined)?.unlisted ?? []))
-    const landed = (a.result?.ref as { left?: { name?: string }[] } | undefined)?.left
+    // The record is keyed by the file's index, its name inside (Opus R11-S1); a row from before is keyed by name.
+    const openRec = (a.result?.ref as { open?: Record<string, { name?: string; i?: number }> } | undefined)?.open ?? {}
+    const open = new Set(Object.entries(openRec).map(([k, r]) => r?.name ?? k))
+    maybes.push(...open)
+    const landed = (a.result?.ref as { left?: { name?: string; i?: number }[] } | undefined)?.left
     count.set(a.payload.verb, (count.get(a.payload.verb) ?? 0) + (landed?.length ?? a.payload.things.length))
     if (landed && a.payload.verb === 'move') {
-      const names = new Set(landed.map((l) => l.name))
-      missed.push(...a.payload.things.map((t) => t.name).filter((name) => !names.has(name)))
+      // ONE NAME PER FILE in the batch's words too (Sol R14-S3): what landed or stays open is told by the records'
+      // indexes, so a receipt under the request's spelling never counts its file "not done" under the listing's. The
+      // names stand in only for rows an older build left without indexes.
+      const landedIdx = new Set(landed.flatMap((l) => (l.i !== undefined ? [l.i] : [])))
+      const landedNames = new Set(landed.flatMap((l) => (l.i === undefined && l.name ? [l.name] : [])))
+      const openIdx = new Set(Object.entries(openRec).flatMap(([k, r]) => (/^\d+$/.test(k) ? [Number(k)] : typeof r?.i === 'number' ? [r.i] : [])))
+      const openNames = new Set(Object.entries(openRec).flatMap(([k, r]) => (/^\d+$/.test(k) && typeof r?.i === 'number' ? [] : [r?.name ?? k])))
+      missed.push(...a.payload.things.flatMap((t, i) => (landedIdx.has(i) || landedNames.has(t.name) || openIdx.has(i) || openNames.has(t.name) ? [] : [t.name])))
     }
   }
   const parts = (['move', 'copy', 'rename', 'make'] as const).flatMap((verb) => {
@@ -1647,11 +1728,12 @@ export function batchOf(acts: readonly { id: string; payload: FileAct; result: {
   const places = new Set(acts.map((a) => (a.payload.into ?? a.payload.from).name))
   const notDone = missed.length ? `; not done: ${missed.slice(0, 8).join(', ')}${missed.length > 8 ? ` and ${missed.length - 8} more` : ''}` : ''
   const notFound = lost.length ? `; not found where ${lost.length === 1 ? 'it' : 'they'} went: ${lost.slice(0, 8).join(', ')}${lost.length > 8 ? ` and ${lost.length - 8} more` : ''}` : ''
-  return { summary: `${said.charAt(0).toUpperCase()}${said.slice(1)}${places.size === 1 ? ` in ${[...places][0]}` : ''}${moved ? `; each moved thing takes ${MOVED_TAKES}` : ''}${notDone}${notFound}`, undo }
+  const unsure = maybes.length ? `; may or may not have moved: ${maybes.slice(0, 8).join(', ')}${maybes.length > 8 ? ` and ${maybes.length - 8} more` : ''}` : ''
+  return { summary: `${said.charAt(0).toUpperCase()}${said.slice(1)}${places.size === 1 ? ` in ${[...places][0]}` : ''}${moved ? `; each moved thing takes ${MOVED_TAKES}` : ''}${unsure}${notDone}${notFound}`, undo }
 }
 
 /** A writer's refusal of his Undo's way back it could not prove (write.ts `NOT_ITS_FOLDER`, `NOT_ITS_THING`, `UNCHECKABLE`). */
-const UNPROVED = / so it was not undone\.| could not be checked as the one that moved, so nothing was done\.| could not be read in the Windows VM just now, so nothing was done\./
+const UNPROVED = / so it was not undone\.| could not be checked as the one that moved, so nothing was done\.| could not be read in the Windows VM just now, so nothing was done\.| cannot have its capitals changed back safely on this computer, so nothing was done\./
 
 /** A held thing found otherwise than held, in a refusal's words (write.ts `HELD_MOVED`): it never comes back. */
 const HELD_NOT_AS = (text: string): boolean => / is not as it was when this was held, so nothing was done\./.test(text)
@@ -1670,22 +1752,39 @@ const pathIn = (where: FileAct['from'], name?: string): string => [...where.trai
  * other, through the same door; one that would no longer stay with him (the place's sharing moved since) is held for
  * his press like any change. A thing that is no longer the one the change left is left as it is.
  */
-async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[], back0: Readonly<Record<string, readonly string[]>> = {}, ops0: Readonly<Record<string, Pending>> = {}): Promise<WorkToolResult> {
+async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[], back0: Readonly<Record<string, readonly (string | number)[]>> = {}, ops0: Readonly<Record<string, Readonly<Record<string, Pending>> | OldPending>> = {}): Promise<WorkToolResult> {
   const mine = ctx.canvas.paneOf(ctx.sessionId)
   const back: string[] = []
   const left: string[] = []
+  /** a note said with the success, on the row: what went back on the writer's word and could not be placed by the look after (Sol R9-S1), and an act whose records all settled `not` (Opus R13-S1) */
+  const unchecked: string[] = []
   // A way back the disk refused for now: the Result keeps its Undo for what was not put back (results.ts `undo`).
   let again = false
   // The acts that did not all go back: a press again runs these alone, since one that went back may be what a later
   // one's check would look for (a folder renamed twice is back at its first name, not its second).
   const outstanding = new Set<string>()
-  // What an earlier press of this row put back, by act and key, as that press recorded it (`rest.back`): skipped and
-  // said no more. Nothing is taken as back from what lies at a path.
-  const wentBack = new Map(Object.entries(back0).map(([id, keys]) => [id, new Set(keys)]))
+  // What an earlier press of this row put back, by act and the file's index in its `things` (ONE NAME PER FILE, Opus
+  // R11-S1), as that press recorded it (`rest.back`): skipped and said no more. Nothing is taken as back from what
+  // lies at a path. A row an older build left recorded keys; they resolve at the act, where its records are at hand.
+  const wentBack = new Map(Object.entries(back0).map(([id, keys]) => [id, new Set<string | number>(keys)]))
+  // Whether this press put anything back that its writer confirmed: the Result says "Partly undone" only then, "Not
+  // undone" when nothing went (Sol R6-S7).
+  let moved = false
   // Each act's way back has one operation id, kept on the row before its writer is called (`rest.ops`): a press after a
   // stop reads that writer's journal for it before anything else, so a way back that went is never asked again, nor
   // reported as not found (Sol R5-S3). A way back whose writer answered clears it.
-  const pending = new Map(Object.entries(ops0))
+  // Every per-file record is keyed by the file's index in the act's `things` — ONE NAME PER FILE (Opus R11-S1): the
+  // one name that holds from the hold through every press. Rows older builds stored are read into that shape: one
+  // keyed by listed key or `open:<name>` (rounds 7–10) resolves at the act, where its records are at hand; one slot
+  // per act (`{ op, keys, host?, open? }`) expands per file, its `open` subset kept, the Result's host standing in,
+  // and no start time (`at: 0`), so a journal that holds no row for it stays unknown rather than "never began" (Sol
+  // R8-S3).
+  const perFile = (v: Readonly<Record<string, Pending>> | OldPending): [string | number, Pending][] => {
+    const old = v as OldPending
+    if (!Array.isArray(old.keys)) return Object.entries(v as Record<string, Pending>).map(([k, rec]) => [/^\d+$/.test(k) ? Number(k) : k, rec])
+    return (old.open ?? old.keys).map((key) => [/^\d+$/.test(key) ? Number(key) : key, { op: old.op, i: old.keys.indexOf(key), n: old.keys.length, host: old.host ?? ctx.host, at: 0 }])
+  }
+  const pending = new Map(Object.entries(ops0).map(([id, files]) => [id, new Map(perFile(files))]))
   const ended = new Set<string>()
   const remaining = (): string[] => ids.filter((x) => !ended.has(x) || outstanding.has(x))
   const one = async (id: string): Promise<void> => {
@@ -1696,30 +1795,142 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
       return
     }
     const p = item.payload as FileAct
-    const things = ((item.result?.ref as { left?: Left[] } | undefined)?.left ?? []).filter((t) => !!t?.name)
+    // ONE NAME PER FILE (Opus R11-S1): each record of the act carries the file's index in the writer's ordered call,
+    // the one name that holds from the hold through every press — a new row always stores it (Sol R12-S2). Only a row
+    // an older build left derives it from the file's name (the old-row reader: a move keeps names, a rename is one
+    // thing); one the name cannot place takes a negative key no record matches, never another file's index.
+    const stored = ((item.result?.ref as { left?: Left[] } | undefined)?.left ?? []).filter((t) => !!t?.name)
+    const things: Thing[] = stored.map((t, j) => ({ ...t, i: t.i ?? (p.verb === 'rename' ? 0 : ((at) => (at >= 0 ? at : -(j + 1)))(p.things.findIndex((x) => x.name === t.name))) }))
     if (p.verb !== 'move' && p.verb !== 'rename') {
       // A folder it made (or, from before copies waited, a copy): his to delete, by hand, where he sees what it holds.
       for (const t of things) left.push(`${t.name} was left where it is: delete it there if it is not wanted.`)
       return
     }
-    if (!things.length) {
-      left.push(`A change in ${p.from.name} could not be checked, so it stays as it is.`)
-      return
+    // The per-file record covers the forward act too (Sol R10-S1): a file whose forward answer was lost (`ref.open`)
+    // is settled by its own writer's journal before the way back is built. Written there: its receipt comes from the
+    // journal's kept answer and it joins the way back as any confirmed file. Refused, or never begun while the
+    // journal still keeps rows: the file never left, so there is nothing to undo. Unanswerable: the Undo stays open
+    // for it, said so, and nothing is read from a path to decide.
+    // The record is keyed by the file's index; a row from before is keyed by name, its index on the record itself.
+    const forward = new Map<number, Pending & { name: string }>()
+    for (const [k, rec] of Object.entries((item.result?.ref as { open?: Record<string, Pending & { name?: string }> } | undefined)?.open ?? {})) forward.set(/^\d+$/.test(k) ? Number(k) : rec.i, { ...rec, name: rec.name ?? k })
+    // A record of what an earlier press put back that an older build keyed (`rest.back`): read into the file's index,
+    // where the act's own records resolve it. One no record resolves (a key the old mid-press change adopted) stays as
+    // it is: `was` still reads it by key.
+    const indexOfKey = (k: string): number | undefined => {
+      const name = k.startsWith('open:') ? k.slice(5) : undefined
+      return name !== undefined ? ([...forward.entries()].find(([, f]) => f.name === name)?.[0] ?? things.find((x) => x.name === name)?.i) : things.find((x) => x.key === k)?.i
     }
-    // The way back an earlier press started and a stop cut off: what its writer kept under its id says what went.
-    const cut = pending.get(id)
-    if (cut) {
-      pending.delete(id)
-      const kept = journalOf(ctx.db, cut.op)
-      if (kept) {
-        const refusedNames = new Set((kept.refused ?? []).map((r) => r.name))
-        const went = things.filter((t) => cut.keys.includes(t.key) && !refusedNames.has(t.name))
-        if (went.length) {
-          wentBack.set(id, new Set([...(wentBack.get(id) ?? []), ...went.map((t) => t.key)]))
-          back.push(`${names(went.map((t) => t.name))} went back.`)
+    for (const k of [...(wentBack.get(id) ?? [])]) {
+      if (typeof k === 'number') continue
+      const ti = indexOfKey(k)
+      if (ti !== undefined) wentBack.get(id)!.add(ti)
+    }
+    // Whether any forward record stays unsettled this press: an act whose every record its writer settles as `not`
+    // did nothing, and completes in plain words, never an error that keeps the button (Opus R13-S1).
+    let unsettled = false
+    if (forward.size) {
+      const byOpF = new Map<string, number[]>()
+      // One an earlier press already put back (`rest.back`) is back, and said no more: its writer is never asked for
+      // it again, nor its way back rebuilt, however the look answers now (Opus R11-S1).
+      for (const [ti, rec] of forward) if (!wentBack.get(id)?.has(ti)) byOpF.set(rec.op, [...(byOpF.get(rec.op) ?? []), ti])
+      for (const [op, tis] of byOpF) {
+        const first = forward.get(tis[0]!)!
+        const told = first.host === ctx.host ? await writerOutcome(ctx.db, op, first.n).catch(() => null) : await ask<WriterOutcome>(ctx, first.host, 'outcome', { workspaceId, op, count: first.n }).catch(() => null)
+        for (const ti of tis) {
+          const rec = forward.get(ti)!
+          const fate = fateOf(told, rec.name, rec.i, Date.now() - rec.at < JOURNAL_KEPT_MS)
+          if (fate === 'back') {
+            // The forward write was made: its receipt from the writer's own journal, never from a path. The file joins
+            // the way back by its index alone — it has no listed key, and never takes one (Opus R11-S1): its identity
+            // and version from the journal's receipt bind the checked writer.
+            const v = told?.guestValues?.[rec.i] as { entry?: { path?: string; dir?: boolean; size?: number; modified?: number }; fromId?: string } | undefined
+            const e = v?.entry
+            const vid = e ? guestIdOf(e as never) : null
+            const vFrom = v?.fromId ? guestIdOf({ fileId: v.fromId } as never) : null
+            // A host disk's or a paired desktop's journal keeps its answer as the write's own FileDone: the receipt
+            // is the entry at the record's index, through the same left shape (Opus R13-O1).
+            const at = told?.result?.order?.indexOf(rec.i) ?? -1
+            const kept = at >= 0 ? told!.result!.entries[at] : undefined
+            // Its name where the change left it comes from the receipt (a rename's new name); the record's own name
+            // is display alone (Sol R12-S1, R12-S2).
+            if (e && vid) things.push({ i: ti, name: e.path?.split(/[\\/]/).pop() || rec.name, version: `${e.dir ? 0 : (e.size ?? 0)}:${e.modified ?? 0}:`, folder: !!e.dir, id: vid, ...(vFrom ? { from: vFrom } : {}) })
+            else if (kept) things.push({ i: ti, ...leftOf(kept, told!.result!.ids) })
+            else {
+              // The journal does say it moved; only its receipt kept no identity to act on (an older helper): the
+              // confirmed path's words, not "not known whether it moved" (Opus R11-O3).
+              left.push(UNDO_UNPROVED(rec.name))
+              again = true
+              unsettled = true
+            }
+          } else if (fate !== 'not') {
+            // Still running, or no writer can answer: the record and the Undo stay for it.
+            left.push(FORWARD_UNKNOWN(rec.name))
+            again = true
+            unsettled = true
+          }
         }
       }
     }
+    if (!things.length) {
+      if (forward.size) {
+        // Every record settled `not` (refused by its writer, or never begun while its journal keeps rows): the act
+        // did nothing, so the row completes in plain words (Opus R13-S1) — a note on the row, never an error that
+        // keeps the button. A row of several acts names the files, so the note never reads over another act's moves
+        // (Sol R14-O1).
+        const fnames = [...forward].filter(([ti]) => !wentBack.get(id)?.has(ti)).map(([, f]) => f.name)
+        if (!unsettled) unchecked.push(ids.length > 1 && fnames.length ? `${names(fnames)} had not moved, so ${fnames.length === 1 ? 'it' : 'they'} needed no undoing.` : 'Nothing had moved, so nothing needed undoing.')
+        return
+      }
+      left.push(`A change in ${p.from.name} could not be checked, so it stays as it is.`)
+      return
+    }
+    // Each file's way back an earlier press started and a stop or a lost answer left open (`rest.ops`, by act and
+    // file, Sol R7-S3): its writer's own host says whether it was written, not written, is still running, or cannot
+    // tell. Only one its writer says was not written goes again; one still running or unknown is left alone and said,
+    // never tried again blind, and his Undo stays for it.
+    const open = pending.get(id) ?? new Map<string | number, Pending>()
+    // A row an older build stored keyed these by listed key or `open:<name>`: read into the file's index here, where
+    // the act's own records resolve them (ONE NAME PER FILE, Opus R11-S1). One no record resolves names nothing and
+    // stays unknown below.
+    for (const [k, rec] of [...open]) {
+      if (typeof k === 'number') continue
+      const ti = indexOfKey(k)
+      if (ti === undefined || open.has(ti)) continue
+      open.delete(k)
+      open.set(ti, rec)
+    }
+    const blocked = new Set<string | number>()
+    for (const [op, keys] of byOp(open)) {
+      const first = open.get(keys[0]!)!
+      const told = first.host === ctx.host ? await writerOutcome(ctx.db, op, first.n).catch(() => null) : await ask<WriterOutcome>(ctx, first.host, 'outcome', { workspaceId, op, count: first.n }).catch(() => null)
+      const went: Thing[] = []
+      const running: string[] = []
+      const unknown: string[] = []
+      for (const key of keys) {
+        const at = open.get(key)!
+        // The record's own name, at its index: the thing's, else the forward record's. A key no record of the act
+        // resolves names no file, so its fate is never read off another's refusals: it stays unknown.
+        const t = typeof key === 'number' ? things.find((x) => x.i === key) : undefined
+        const name = t?.name ?? (typeof key === 'number' ? forward.get(key)?.name : undefined)
+        const fate = name === undefined ? 'unknown' : fateOf(told, name, at.i, Date.now() - at.at < JOURNAL_KEPT_MS)
+        if (fate === 'back') went.push(t ?? ({ i: key as number, name: name! } as Thing))
+        else if (fate === 'running') running.push(name ?? String(key))
+        else if (fate === 'unknown') unknown.push(name ?? String(key))
+        if (fate === 'back' || fate === 'not') open.delete(key)
+        else blocked.add(key)
+      }
+      if (went.length) {
+        wentBack.set(id, new Set([...(wentBack.get(id) ?? []), ...went.map((t) => t.i)]))
+        moved = true
+        back.push(`${names(went.map((t) => t.name))} went back.`)
+      }
+      if (running.length) left.push(UNDO_RUNNING(names(running)))
+      if (unknown.length) left.push(UNDO_UNKNOWN(names(unknown)))
+      if (running.length || unknown.length) again = true
+    }
+    if (open.size) pending.set(id, open)
+    else pending.delete(id)
     try {
       // Where the change left its things: the folder a move went to, else the folder they were in.
       const at = p.verb === 'move' ? p.into! : p.from
@@ -1728,9 +1939,12 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
       const paths = things.map((t) => pathIn(at, t.name))
       // Each must still be the thing the change left: its key, and a file's size and time.
       const now = await statEach(ctx, named.host, workspaceId, await Promise.all(paths.map((path) => refOf(ctx, workspaceId, named, path))))
+      await undoSeams.afterLook?.()
       const same = things.map((t, i) => {
         const e = now.entries[i]
-        return !!e && e.key === t.key && (t.folder || versionOfEntry(e) === t.version)
+        // A file recovered from its writer's journal (Sol R10-S1) has no listed key of its own, and never takes one
+        // (Opus R11-S1): its identity and version, which the writer checks at the write, hold it instead.
+        return !!e && (t.key === undefined || e.key === t.key) && (t.folder || versionOfEntry(e) === t.version)
       })
       // A key and a version are a path's word, not proof: the way back names each thing, and for a move the folder it
       // left, by identity (`Bound`). A receipt without one (a VM helper from before it could say, a change from before
@@ -1738,11 +1952,12 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
       // Drive's key is its own id.
       // A VM receipt's creation time (`vm:`) is no identity: NTFS can give a thing made in another's place the old one's.
       const ided = (id: string | undefined): boolean => !!id && !id.startsWith('vm:')
-      const proved = things.map((t) => t.key.startsWith('google:') || (ided(t.id) && (p.verb !== 'move' || ided(t.from))))
-      // One an earlier press of this row put back, as it recorded: back, and said no more.
-      const was = things.map((t) => !!wentBack.get(id)?.has(t.key))
+      const proved = things.map((t) => !!t.key?.startsWith('google:') || (ided(t.id) && (p.verb !== 'move' || ided(t.from))))
+      // One an earlier press of this row put back, as it recorded by the file's index: back, and said no more (a key
+      // an older build recorded that no record resolved still counts).
+      const was = things.map((t) => !!wentBack.get(id)?.has(t.i) || (t.key !== undefined && !!wentBack.get(id)?.has(t.key)))
       things.forEach((t, i) => {
-        if (was[i]) return
+        if (was[i] || blocked.has(t.i)) return
         if (same[i] && !proved[i]) {
           left.push(UNDO_UNPROVED(t.name))
           again = true
@@ -1754,47 +1969,64 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
         }
       })
       // What the row recorded as back is never taken again, wherever it lies now (a teammate may have moved it since).
-      const goes = things.map((_, i) => same[i] && proved[i] && !was[i])
-      const still = paths.filter((_, i) => goes[i])
-      if (!still.length) return
-      const going = things.filter((_, i) => goes[i])
-      const intoId = going.find((t) => t.from)?.from
-      // Its one operation id, on the row before the writer is called.
-      const op = `undo:${randomUUID()}`
-      pending.set(id, { op, keys: going.map((t) => t.key) })
-      ctx.undoProgress?.(restOf(remaining(), wentBack, pending))
-      const bound: Bound = { op, ...(going.some((t) => t.id) ? { ids: going.map((t) => t.id) } : {}), ...(p.verb === 'move' && intoId ? { intoId } : {}) }
-      const answer =
-        p.verb === 'move'
-          ? await moveAsked(ctx, workspaceId, { place: at.place, host, paths: still, to: { place: p.from.place, path: pathIn(p.from), host: p.host } }, bound)
-          : await moveAsked(ctx, workspaceId, { place: at.place, host, paths: still, name: p.things[0]!.name }, bound)
-      const text = answer.content.map((c) => ('text' in c ? c.text : '')).join(' ').trim()
-      // The way back no longer stays with him (who can open the place changed since): it waits for his press as any change does.
-      const got = answer.structuredContent as { ran?: unknown; held?: unknown; heldNames?: string[]; notHeld?: { names: string[]; why: string }; refused?: { name: string; text: string }[] } | undefined
-      if (got?.notHeld) left.push(`${names(got.notHeld.names)}: ${got.notHeld.why}`)
-      // What the way back refused (a name taken since): not put back, and his Undo stays for it.
-      for (const r of got?.refused ?? []) left.push(`${r.name}: ${r.text}`)
-      // A name taken since may come free; a thing that is not the one the change moved never comes back.
-      if (got?.refused?.some((r) => !isHeldMoved(r.text))) again = true
-      if (got?.held !== undefined) {
-        // All of it, or the part this disk could not move back as one rename (`heldNames`).
-        const waits = got.heldNames ?? still.map((path) => path.split('/').at(-1)!)
-        left.push(`${names(waits)} now ${waits.length === 1 ? 'needs' : 'need'} your press to go back: it waits in the Outbox.`)
+      const goes = things.filter((t, i) => same[i] && proved[i] && !was[i] && !blocked.has(t.i))
+      // One way back per folder the things left, each with its own folder's identity and its own operation id: a move
+      // whose things left two folders (one put at the other's path between them) never sends one's folder for the
+      // other's (Sol R7-S5). A rename is one thing.
+      for (const going of byFrom(goes, p.verb)) {
+        const still = going.map((t) => pathIn(at, t.name))
+        const intoId = going[0]!.from
+        // Each file's record, on the row before the writer is called: its operation id and its place in that call.
+        const op = `undo:${randomUUID()}`
+        const startedAt = Date.now()
+        const files = pending.get(id) ?? new Map<string | number, Pending>()
+        going.forEach((t, i) => files.set(t.i, { op, i, n: going.length, host: named.host, at: startedAt }))
+        pending.set(id, files)
+        ctx.undoProgress?.(restOf(remaining(), wentBack, pending), moved)
+        // Each thing's version is the receipt's, from the change itself: a save by another between this press's look
+        // and the write is not taken for the original (Sol R6-S1). A folder's is not held.
+        const bound: Bound = { op, versions: going.map((t) => (t.folder ? undefined : t.version)), ...(going.some((t) => t.id) ? { ids: going.map((t) => t.id) } : {}), ...(p.verb === 'move' && intoId ? { intoId } : {}) }
+        const answer =
+          p.verb === 'move'
+            ? await moveAsked(ctx, workspaceId, { place: at.place, host, paths: still, to: { place: p.from.place, path: pathIn(p.from), host: p.host } }, bound)
+            : await moveAsked(ctx, workspaceId, { place: at.place, host, paths: still, name: p.things[0]!.name }, bound)
+        const text = answer.content.map((c) => ('text' in c ? c.text : '')).join(' ').trim()
+        // The way back no longer stays with him (who can open the place changed since): it waits for his press as any change does.
+        const got = answer.structuredContent as { ran?: unknown; held?: unknown; heldNames?: string[]; notHeld?: { names: string[]; why: string }; refused?: { name: string; text: string; unknown?: boolean }[]; unknown?: boolean; unlisted?: string[] } | undefined
+        if (got?.notHeld) left.push(`${names(got.notHeld.names)}: ${got.notHeld.why}`)
+        // Moved back on the writer's word, and the look after could not place it: said with the success (Sol R9-S1).
+        for (const name of got?.unlisted ?? []) unchecked.push(UNDO_UNREAD(name))
+        // What the way back refused (a name taken since): not put back, and his Undo stays for it.
+        for (const r of got?.refused ?? []) left.push(`${r.name}: ${r.text}`)
+        // A name taken since may come free; a thing that is not the one the change moved never comes back.
+        if (got?.refused?.some((r) => !isHeldMoved(r.text))) again = true
+        if (got?.held !== undefined) {
+          // All of it, or the part this disk could not move back as one rename (`heldNames`).
+          const waits = got.heldNames ?? still.map((path) => path.split('/').at(-1)!)
+          left.push(`${names(waits)} now ${waits.length === 1 ? 'needs' : 'need'} your press to go back: it waits in the Outbox.`)
+        }
+        if (got?.held === undefined || got.ran !== undefined) (answer.isError ? left : back).push(text.split('\n')[0]!.split(' Not done: ')[0]!)
+        // Its writer answered for a file: that file's outcome is known, and a later press takes a new id. One it could
+        // not tell (its answer lost, for all of it or a file of it) keeps its own record for the next press (Sol R7-S3).
+        const lost = new Set(got?.unknown ? going.map((t) => t.i) : going.filter((t) => got?.refused?.some((r) => r.unknown && r.name === t.name)).map((t) => t.i))
+        for (const t of going) if (!lost.has(t.i)) files.delete(t.i)
+        if (lost.size) again = true
+        if (!files.size) pending.delete(id)
+        // What this press put back of the act, for a press again to skip (`rest.back`).
+        if (!answer.isError) {
+          const refusedNames = new Set((got?.refused ?? []).map((r) => r.name))
+          const waiting = got?.held !== undefined ? new Set(got.heldNames ?? going.map((t) => t.name)) : new Set<string>()
+          const went = going.filter((t) => !refusedNames.has(t.name) && !waiting.has(t.name)).map((t) => t.i)
+          if (went.length) {
+            wentBack.set(id, new Set([...(wentBack.get(id) ?? []), ...went]))
+            moved = true
+          }
+        }
+        // A way back refused whole keeps his Undo as a refusal of part of it does (a name taken since, an identity the
+        // writer cannot read now, one that landed unproved): only a thing that is not the one the change moved never
+        // comes back.
+        if (answer.isError && got?.held === undefined && !HELD_NOT_AS(text)) again = true
       }
-      if (got?.held === undefined || got.ran !== undefined) (answer.isError ? left : back).push(text.split('\n')[0]!.split(' Not done: ')[0]!)
-      // Its writer answered: the outcome is known, and a later press takes a new id.
-      pending.delete(id)
-      // What this press put back of the act, for a press again to skip (`rest.back`).
-      if (!answer.isError) {
-        const refusedNames = new Set((got?.refused ?? []).map((r) => r.name))
-        const waiting = got?.held !== undefined ? new Set(got.heldNames ?? going.map((t) => t.name)) : new Set<string>()
-        const went = going.filter((t) => !refusedNames.has(t.name) && !waiting.has(t.name)).map((t) => t.key)
-        if (went.length) wentBack.set(id, new Set([...(wentBack.get(id) ?? []), ...went]))
-      }
-      // A way back refused whole keeps his Undo as a refusal of part of it does (a name taken since, an identity the
-      // writer cannot read now, one that landed unproved): only a thing that is not the one the change moved never
-      // comes back.
-      if (answer.isError && got?.held === undefined && !HELD_NOT_AS(text)) again = true
     } catch (err) {
       // A read or a call that failed before the writer proves nothing changed: his Undo stays for all of it.
       left.push(`${names(p.things.map((t) => t.name))}: ${errorText(err)}`)
@@ -1809,29 +2041,66 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
     // What is still to go, written to the row as each act ends: a stop before the next keeps what went back. After the
     // last, the row's own completion is the one statement, never a way back with no acts in it.
     const still = remaining()
-    if (still.length) ctx.undoProgress?.(restOf(still, wentBack, pending))
+    if (still.length) ctx.undoProgress?.(restOf(still, wentBack, pending), moved)
   }
-  if (!back.length && !again) return fail(left.join(' ') || 'Nothing was undone.')
-  const structured = left.length ? { notUndone: left.join(' '), ...(again ? { again: true, rest: restOf(ids.filter((id) => outstanding.has(id)), wentBack, pending) } : {}) } : null
-  return { ...workText([...back, ...(left.length ? [`Not undone: ${left.join(' ')}`] : [])].join('\n')), ...(structured ? { structuredContent: structured } : {}) }
+  if (!back.length && !unchecked.length && !again) return fail(left.join(' ') || 'Nothing was undone.')
+  const structured = left.length || unchecked.length ? { ...(left.length ? { notUndone: left.join(' ') } : {}), went: moved, ...(unchecked.length ? { unchecked: unchecked.join(' ') } : {}), ...(again ? { again: true, rest: restOf(ids.filter((id) => outstanding.has(id)), wentBack, pending) } : {}) } : null
+  return { ...workText([...back, ...(unchecked.length ? [unchecked.join(' ')] : []), ...(left.length ? [`Not undone: ${left.join(' ')}`] : [])].join('\n')), ...(structured ? { structuredContent: structured } : {}) }
 }
 
-/** His Undo's way back still to go: the acts, and what an earlier press put back of each (`undoActs` skips those). */
-function restOf(acts: string[], wentBack: ReadonlyMap<string, ReadonlySet<string>>, pending: ReadonlyMap<string, Pending> = new Map()): { acts: string[]; back?: Record<string, string[]>; ops?: Record<string, Pending> } {
+/** His Undo's way back still to go: the acts, what an earlier press put back of each (`undoActs` skips those), and each file's way back still open (`ops`), each file by its index in the act's `things` (ONE NAME PER FILE, Opus R11-S1). */
+function restOf(acts: string[], wentBack: ReadonlyMap<string, ReadonlySet<string | number>>, pending: ReadonlyMap<string, ReadonlyMap<string | number, Pending>> = new Map()): { acts: string[]; back?: Record<string, (string | number)[]>; ops?: Record<string, Record<string, Pending>> } {
   const back = Object.fromEntries(acts.flatMap((id) => (wentBack.get(id)?.size ? [[id, [...wentBack.get(id)!]]] : [])))
-  const ops = Object.fromEntries(acts.flatMap((id) => (pending.has(id) ? [[id, pending.get(id)!]] : [])))
+  const ops = Object.fromEntries(acts.flatMap((id) => (pending.get(id)?.size ? [[id, Object.fromEntries(pending.get(id)!)]] : [])))
   return { acts, ...(Object.keys(back).length ? { back } : {}), ...(Object.keys(ops).length ? { ops } : {}) }
 }
-/** A way back an Undo started: its operation id, and the keys of the things it was to put back. */
-type Pending = { op: string; keys: string[] }
 /**
- * What the writer on this host kept under a way back's operation id (write.ts `runOp`), when it answered: what it put
- * back and what it refused. Null where it has no answer (it never ran, it failed, or it wrote on another host): the next
- * press then finds each thing by identity, so nothing goes twice.
+ * One file's way back an Undo started (Sol R7-S3): its writer's operation id, its place in that call (`i` of `n`: the
+ * guest's journal keeps each by it), the writer's host, and when it began. Kept on the row before the writer is called.
  */
-function journalOf(db: ToolCtx['db'], op: string): FileDone | null {
-  const row = db.prepare(`SELECT state, result FROM work_files_ops WHERE id = ?`).get(op) as { state: string; result: string | null } | undefined
-  return row?.state === 'done' ? (JSON.parse(row.result ?? '{}') as FileDone) : null
+type Pending = { op: string; i: number; n: number; host: string; at: number }
+/** A thing of an act's way back, its index in the act's `things` always known (ONE NAME PER FILE, Opus R11-S1). */
+type Thing = Left & { i: number }
+/** A saved way back as a build before per-file records stored it: one slot per act, its keys in order, the lost subset in `open` (Sol R8-S3). */
+type OldPending = { op: string; keys: string[]; host?: string; open?: string[] }
+/** The open files of an act by the operation that holds them, in the order they were kept. */
+function byOp(open: ReadonlyMap<string | number, Pending>): [string, (string | number)[]][] {
+  const ops = new Map<string, (string | number)[]>()
+  for (const [key, at] of open) ops.set(at.op, [...(ops.get(at.op) ?? []), key])
+  return [...ops]
+}
+/** The things of a move's way back by the folder each left (its own `from`), in their order; a rename's as one. */
+function byFrom(things: readonly Thing[], verb: FileActVerb): Thing[][] {
+  if (verb !== 'move') return things.length ? [[...things]] : []
+  const groups = new Map<string, Thing[]>()
+  for (const t of things) groups.set(t.from ?? '', [...(groups.get(t.from ?? '') ?? []), t])
+  return [...groups.values()]
+}
+/**
+ * How long the writers keep what they did under an operation id: a host's journal and the guest's each drop a row after
+ * a week (write.ts `pruneOps`, TcOffice.cs `Prune`). Within it, a writer that holds no row for an id never began it
+ * (both write their row before they write anything); past it, no row proves nothing.
+ */
+const JOURNAL_KEPT_MS = 6 * 24 * 60 * 60 * 1000
+/**
+ * What one file's writer says of its way back (`i` of its call): written (`back`), not written (`not`: refused or
+ * failed by its own word, or never begun while its journal still keeps such rows: it may go now), still running, or
+ * unknown (no record past the journal's keeping, a stop mid-write no journal settles, a writer that cannot be asked).
+ */
+function fateOf(told: WriterOutcome | null, name: string, i: number, kept: boolean): 'back' | 'not' | 'running' | 'unknown' {
+  if (!told) return 'unknown'
+  if (told.journal === 'running') return 'running'
+  const guest = told.guest?.[i]
+  const byGuest = (): 'back' | 'not' | 'running' | 'unknown' => (guest === 'done' ? 'back' : guest === 'failed' ? 'not' : guest === 'running' ? 'running' : guest === 'none' && kept ? 'not' : 'unknown')
+  if (told.journal === 'done' && told.result) {
+    const refused = told.result.refused?.find((r) => r.name === name)
+    if (!refused) return 'back'
+    return refused.unknown ? byGuest() : 'not'
+  }
+  if (told.guest) return byGuest()
+  // A writer's own refusal is known; a row a stop cut off may have run; no row at all, while rows are kept, never began.
+  if (told.journal === 'failed') return 'not'
+  return told.journal === 'none' && kept ? 'not' : 'unknown'
 }
 
 /** A name as New would make it in that place: the form's extension added when it is missing, so a held act names the file it will make. */

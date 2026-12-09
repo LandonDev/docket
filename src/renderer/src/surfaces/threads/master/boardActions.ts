@@ -36,6 +36,14 @@ export const names = (id: string, meta: Pick<SessionMeta, "id" | "environmentId"
  *  with no failure). An older host sends no list: then done or idle, less
  *  the child the batch's `blocked` names (one idle on a turn it never
  *  completed). A stopped or errored row stays either way. */
+/** The count he sees is the host's eligibility list: the live pushed list merged with the press-time read
+ *  (`batch.done`), never a frozen answer that hides a newer push (I R12-S1; the selection the same, R11-O1). The
+ *  host re-checks eligibility at the act, so the union never archives more than it allows. */
+export function mergeDone(batch: BatchDone | null | undefined, fresh: readonly string[] | null): BatchDone | null | undefined {
+  if (!fresh) return batch;
+  return { blocked: batch?.blocked ?? null, done: [...new Set([...(batch?.done ?? []), ...fresh])] };
+}
+
 export function doneRows<T extends { meta: Pick<SessionMeta, "id" | "environmentId" | "status"> }>(rows: readonly T[], batch?: BatchDone | null, hostIdOf?: HostIdOf): T[] {
   const listed = batch?.done;
   if (listed) return rows.filter((r) => listed.some((id) => names(id, r.meta, hostIdOf)));
@@ -89,11 +97,12 @@ const SELECTION_ROWS: readonly { action: BatchAction; label: string; icon: typeo
   { action: "pause", label: "Pause…", icon: Pause },
   { action: "resume", label: "Resume", icon: Play },
   { action: "stop", label: "Stop…", icon: Square },
-  { action: "archiveDone", label: "Archive done…", icon: Archive },
 ];
 
 /** A right-click on one of several selected rows: the fleet switches over the selection, as the bar at the board's
- *  foot has them. A switch with nothing to act on is disabled; all are held while every host of theirs is away. */
+ *  foot has them. A switch with nothing to act on is disabled; all are held while every host of theirs is away.
+ *  Archive done is not here (I R14-S1): it is the batch's own act — the host's whole eligibility list, wider than
+ *  any selection — so it lives in Batch actions alone, where its count means what it says. */
 export function selectionMenuItems(counts: Record<BatchAction, number>, held: string | null = null): MenuRow[] {
   return SELECTION_ROWS.map(({ action, label, icon }) => ({
     kind: "item",
@@ -111,17 +120,15 @@ export function selectionPick(pick: string): BatchAction | null {
 
 const threads = (n: number) => (n === 1 ? "thread" : "threads");
 
-/** The archive confirm: the live count in the title, what happens in the
- *  body, the resources clause for its checkbox when the host counts any. */
-export function archiveCopy(which: ArchiveWhich, count: number, resources: number | null): { title: string; body: string; cleanup: string | null; confirmLabel: string } {
+/** The archive confirm: the live count in the title, what happens in the body. No clean-up clause (I R15):
+ *  a batch archive never deletes anything. */
+export function archiveCopy(which: ArchiveWhich, count: number): { title: string; body: string; confirmLabel: string } {
   const title = which === "done" ? `Archive ${count} done ${threads(count)}?` : `Archive all ${count} ${threads(count)}?`;
   const body =
     which === "done"
       ? "The master stays."
       : "Running threads stop first; the master stays.";
-  const cleanup =
-    resources !== null && resources > 0 ? `and remove their ${resources} ${resources === 1 ? "worktree or simulator" : "worktrees and simulators"}` : null;
-  return { title, body, cleanup, confirmLabel: `Archive ${count}` };
+  return { title, body, confirmLabel: `Archive ${count}` };
 }
 
 /**

@@ -63,7 +63,9 @@ export function stepFrom(order: readonly string[], key: string, by: 1 | -1): str
 
 // ── the fleet switches over a selection ─────────────────────────────────
 
-export const SELECTION_ACTIONS: readonly BatchAction[] = ["pause", "resume", "stop", "archiveDone"];
+/** The switches the selection's bar and menu offer. Archive done is not one (I R14-S1): it is the batch's whole-list
+ *  act and lives in Batch actions alone, so a press over a selection never reaches a row outside it. */
+export const SELECTION_ACTIONS: readonly BatchAction[] = ["pause", "resume", "stop"];
 
 type SelectedRow = { meta: SessionMeta };
 

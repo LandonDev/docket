@@ -10,9 +10,9 @@ import { cancelMirrors } from './mirror'
 import { orchCheckAgent, orchListAgents, orchSendToAgent, orchWaitForAgent, setOrchestrationRegistry, isMasterSession, mechanicsFor, MASTER_MECHANICS, MASTER_TOOLS_DEFERRED, SUB_MASTER_MECHANICS, chatPinsItself, setBatchOwnerLookup } from './orchestration'
 import { appStartThread, batchToolsFor, bridgeMcpConfig, setAppBridge, setAppToolsRegistry } from './apptools'
 import { writeFileSync } from 'node:fs'
-import { SteerUncertain, type DriverCtx, type DriverHandle, type SendOpts } from './drivers/types'
+import { SendStoodDown, SteerUncertain, type DriverCtx, type DriverHandle, type SendOpts } from './drivers/types'
 import { wrapAsk, wrapSteer } from './notesPrompts'
-import { ORDER_HELD_PAUSED } from '../../shared/batchWords'
+import { ORDER_HELD_PAUSED, ORDER_HELD_UNSTARTED } from '../../shared/batchWords'
 import type { SessionMeta, AgentEvent } from '../../shared/events'
 
 /**
@@ -54,6 +54,19 @@ const knobs: { confirms: boolean; sendError: string | null; dead: Set<string>; b
 
 /** The next steer waits on a reply that comes back uncertain (knobs.heldUncertain). */
 let heldNext = false
+/** Set: every boot waits for it (a cold start the scheduler picked). */
+let startGate: Promise<void> | null = null
+/** Set: the next boot fails with these words once its gate opens. */
+let bootFailNext: string | null = null
+/** Set: the next send waits for it before its dispatch (Codex's first-turn checks), then asks its `still` as the real
+ *  drivers do. */
+let dispatchGate: Promise<void> | null = null
+/** Set: the next steer passes its last check, is refused after it, and its turn of its own asks the check again
+ *  (Codex's refused-steer fallback), once this settles. */
+let steerRefused: Promise<void> | null = null
+/** Set: the next steer passes its last check, then the harness refuses it outright once this settles, never asking the
+ *  check again (Muse's refused turn/steer). */
+let steerRefusedPlain: Promise<void> | null = null
 
 vi.mock('./drivers', () => {
   const fake = (driverId: string) => ({
@@ -62,6 +75,12 @@ vi.mock('./drivers', () => {
         const id = ctx.session.id
         spawnedWith.set(id, ctx.session)
         spawns.set(id, (spawns.get(id) ?? 0) + 1)
+        if (startGate) await startGate
+        if (bootFailNext) {
+          const words = bootFailNext
+          bootFailNext = null
+          throw new Error(words)
+        }
         // The first-output timer as the real drivers keep it: armed by the send that opens a turn, with that send's
         // record alone; the turn's first output or its settle ends it.
         let working = false
@@ -89,6 +108,27 @@ vi.mock('./drivers', () => {
           watched: () => retry,
           send: async (text: string, _attachments?: unknown, opts?: SendOpts) => {
             if (knobs.sendError) throw new Error(knobs.sendError)
+            if (steerRefusedPlain && opts?.steerId && opts.still) {
+              const refused = steerRefusedPlain
+              steerRefusedPlain = null
+              if (!opts.still()) throw new SendStoodDown()
+              await refused
+              throw new Error('turn/steer refused: the turn was cancelled')
+            }
+            if (steerRefused && opts?.steerId && opts.still) {
+              const refused = steerRefused
+              steerRefused = null
+              if (!opts.still()) throw new SendStoodDown()
+              await refused
+              if (!opts.still()) throw new SendStoodDown()
+            }
+            if (dispatchGate) {
+              const gate = dispatchGate
+              dispatchGate = null
+              ctx.emit({ type: 'status', status: 'running' })
+              await gate
+              if (opts?.still && !opts.still()) throw new SendStoodDown()
+            }
             // As the real driver does: a harness put down takes nothing.
             if (knobs.dead.has(id)) throw new Error('harness gone')
             if (closed) throw new Error('muse serve is gone')
@@ -152,6 +192,11 @@ beforeEach(async () => {
   marks.clear()
   Object.assign(knobs, { confirms: true, sendError: null, dead: new Set(), bootGate: null, closeGate: null, pendingStart: 0, uncertain: false, uncertainSilent: 0, heldUncertain: null })
   heldNext = false
+  startGate = null
+  bootFailNext = null
+  dispatchGate = null
+  steerRefused = null
+  steerRefusedPlain = null
   interrupts.length = 0
 })
 afterEach(async () => {
@@ -401,7 +446,8 @@ describe('a steer says where it stands', () => {
     await registry.disposeAll()
     finish(id)
     await settle(60)
-    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId, notInTurn: expect.any(Function), retry: expect.anything() })
+    // Released by the queue: the driver's last check is the release's (it hands the item over).
+    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId, notInTurn: expect.any(Function), retry: expect.anything(), still: expect.any(Function) })
     expect(steerRows(id).map((r) => r.state)).toEqual(['queued', 'sent'])
     marks.get(id)!('first-content')
     expect(steerRows(id).map((r) => `${r.state}${r.how ? ` ${r.how}` : ''}`)).toEqual(['queued', 'sent', 'received next-turn'])
@@ -444,7 +490,7 @@ describe('a steer says where it stands', () => {
     expect(row).toMatchObject({ text: 'see this', attachments: [{ path: '/x.png' }] })
     expect(row.steerId).toBeTruthy()
     expect(sends.get(id)?.at(-1)).toBe(wrapSteer('see this'))
-    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId: row.steerId, notInTurn: expect.any(Function), receipt: true, retry: expect.anything() })
+    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId: row.steerId, notInTurn: expect.any(Function), receipt: true, retry: expect.anything(), still: expect.any(Function) })
     expect(steerRows(id).map((r) => r.state)).toEqual(['sent'])
   })
 
@@ -986,6 +1032,124 @@ describe('a steer says where it stands', () => {
     expect(registry.queueList(master.id)).toEqual([])
   })
 
+  // R23: the release owns both the dispatch decision and the order's receipt, on the order's one row.
+  it('an order queued after a refusal keeps Queued at boot while the queue still holds it, then goes once and its row moves on (R23-S2)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Busy' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    knobs.sendError = 'Muse Code is still running a turn'
+    expect(registry.queueAdd(s.id, ORDER, { steer: true, order: true, orderId: 'o-1', by: him }).kind).toBe('steered')
+    await settle()
+    knobs.sendError = null
+    const steerId = orderRows(s.id)[0]?.steerId
+    expect(receipt(s.id, steerId).at(-1)).toBe('queued')
+    // The boot's pass over receipts the old process left open (index.ts): the queue owns this one still.
+    registry.settleSteersAtBoot()
+    expect(receipt(s.id, steerId).at(-1)).toBe('queued')
+    finish(s.id)
+    await settle(80)
+    expect(sends.get(s.id)?.filter((t) => t.includes(ORDER))).toHaveLength(1)
+    expect(orderRows(s.id)).toHaveLength(1)
+    expect(receipt(s.id, steerId)).not.toContain('failed')
+  })
+
+  it('a board order into a failed master, his Archive while the harness still loads, then his Restore: held, then one handoff on its one row (R23-S3)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Master' })
+    await registry.send(s.id, 'run the gate', { by: him })
+    await settle()
+    emit(s.id, { type: 'error', message: 'the gate failed' })
+    emit(s.id, { type: 'status', status: 'error' })
+    await settle()
+    let loaded!: () => void
+    dispatchGate = new Promise((r) => (loaded = r))
+    registry.queueAdd(s.id, ORDER, { order: true, orderId: 'o-1', by: him })
+    await settle()
+    void registry.setArchived(s.id, true)
+    await settle()
+    loaded()
+    await settle(80)
+    expect(sends.get(s.id)?.filter((t) => t.includes(ORDER)) ?? []).toHaveLength(0)
+    expect(registry.queueList(s.id).map((q) => q.text)).toEqual([ORDER])
+    await registry.setArchived(s.id, false)
+    await settle(80)
+    expect(sends.get(s.id)?.filter((t) => t.includes(ORDER))).toHaveLength(1)
+    expect(orderRows(s.id)).toHaveLength(1)
+    expect(receipt(s.id, orderRows(s.id)[0]?.steerId)).not.toContain('failed')
+  })
+
+  it('a board order whose start is refused, then a turn of his, then Send now: it steers under the id on its one row (R23-S4)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Master' })
+    await registry.send(s.id, 'run the gate', { by: him })
+    await settle()
+    idle(s.id)
+    await settle()
+    knobs.sendError = 'turn/start was refused'
+    registry.queueAdd(s.id, ORDER, { order: true, orderId: 'o-1', by: him })
+    await settle(60)
+    knobs.sendError = null
+    expect(registry.queueList(s.id).map((q) => q.text)).toEqual([ORDER])
+    const rowId = orderRows(s.id)[0]?.steerId
+    expect(rowId).toBeTruthy()
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    expect(status(s.id)).toBe('running')
+    await registry.queueSteer(s.id, registry.queueList(s.id)[0]!.id)
+    await settle(60)
+    const i = (sends.get(s.id) ?? []).findIndex((t) => t.includes(ORDER))
+    expect([orderRows(s.id).length, sendOpts.get(s.id)?.[i]?.steerId, receipt(s.id, rowId).at(-1)]).toEqual([1, rowId, 'sent'])
+  })
+
+  // R22: every queue release carries his halt count to the driver's dispatch; a booting start still holds an order.
+  it('a board order into a failed master, his Stop while the harness still loads: it never starts, its row reads not delivered (R22-S1)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Master' })
+    await registry.send(s.id, 'run the gate', { by: him })
+    await settle()
+    emit(s.id, { type: 'error', message: 'the gate failed' })
+    emit(s.id, { type: 'status', status: 'error' })
+    await settle()
+    let loaded!: () => void
+    dispatchGate = new Promise((r) => (loaded = r))
+    registry.queueAdd(s.id, ORDER, { order: true, orderId: 'o-1', by: him })
+    await settle()
+    await registry.stopRun(s.id, { person: true })
+    await settle()
+    loaded()
+    await settle(80)
+    expect(sends.get(s.id)?.filter((t) => t.includes(ORDER)) ?? []).toHaveLength(0)
+    expect(orderRows(s.id)).toHaveLength(1)
+    expect(receipt(s.id, orderRows(s.id)[0]?.steerId).at(-1)).toBe('failed')
+    expect(registry.queueList(s.id)).toEqual([])
+  })
+
+  it("a board order while the master's picked start still boots is refused as unstarted, and nothing waits (R22-S3)", async () => {
+    registry.admission = { cap: () => 1, memoryLow: () => false }
+    registry.reclaimGraceMs = 0
+    const busy = await registry.create({ cwd: root, provider: 'claude', title: 'Busy' })
+    await registry.send(busy.id, 'go')
+    await settle()
+    const master = await registry.create({ cwd: root, provider: 'claude', title: 'Master' })
+    await registry.send(master.id, 'open the batch', { by: him })
+    await settle()
+    expect(store.getSession(master.id)?.status).toBe('queued')
+    // A slot opens: the scheduler picks the master's start, and its boot is slow.
+    let booted!: () => void
+    startGate = new Promise((r) => (booted = r))
+    finish(busy.id)
+    await registry.scheduler.tick()
+    for (let i = 0; i < 50 && store.getSession(master.id)?.status !== 'starting'; i++) await settle(10)
+    expect(store.getSession(master.id)?.status).toBe('starting')
+    try {
+      expect(() => registry.queueAdd(master.id, ORDER, { order: true, orderId: 'o-1', by: him })).toThrow(ORDER_HELD_UNSTARTED)
+      expect(registry.queueList(master.id)).toEqual([])
+    } finally {
+      startGate = null
+      booted()
+    }
+    await settle(80)
+    expect(sends.get(master.id)?.filter((t) => t.includes(ORDER)) ?? []).toHaveLength(0)
+    expect(orderRows(master.id)).toHaveLength(0)
+  })
+
   // R21: a fresh order reaches a failed master that can take it, or says what holds it; an uncertain handoff ends at
   // the order's own row.
   it('a board order to a failed master starts its turn through the queue: one press, one handoff (R21-S1)', async () => {
@@ -1120,6 +1284,111 @@ describe('a steer says where it stands', () => {
     emit(s.id, { type: 'assistant-text', text: 'ok', delta: false } as AgentEvent)
     await settle()
     expect(receipt(s.id, steerId)).toEqual(['sent'])
+  })
+
+  it('a board order to a master at rest whose harness was put down, his Pause while its fresh boot loads, then the boot fails, then his Continue: one row, Not delivered, never handed over, nothing queued (R29-S1)', async () => {
+    const { master } = await pinnedMaster()
+    finish(master)
+    await settle()
+    registry.reclaimGraceMs = 0
+    registry.reclaimIdle(10, Date.now() + 60_000)
+    let booted!: () => void
+    startGate = new Promise((r) => (booted = r))
+    bootFailNext = 'exited with code 1'
+    registry.queueAdd(master, ORDER, { order: true, orderId: 'o-1', by: him })
+    await settle()
+    await registry.pauseRun(master)
+    startGate = null
+    booted()
+    await settle(80)
+    await registry.resumePausedRun(master)
+    await settle(80)
+    finish(master)
+    await settle(80)
+    expect(sends.get(master)?.filter((t) => t.includes(ORDER)) ?? []).toHaveLength(0)
+    expect(orderRows(master)).toHaveLength(1)
+    expect(receipt(master, orderRows(master)[0]?.steerId).at(-1)).toBe('failed')
+    expect(registry.queueList(master)).toEqual([])
+  })
+
+  it('a board order to a master at rest whose harness was put down, his Stop while its fresh boot loads, then the boot fails: one row, Not delivered, never handed over, nothing queued, even after a later turn settles (R28-S1)', async () => {
+    const { master } = await pinnedMaster()
+    finish(master)
+    await settle()
+    registry.reclaimGraceMs = 0
+    registry.reclaimIdle(10, Date.now() + 60_000)
+    let booted!: () => void
+    startGate = new Promise((r) => (booted = r))
+    bootFailNext = 'exited with code 1'
+    registry.queueAdd(master, ORDER, { order: true, orderId: 'o-1', by: him })
+    await settle()
+    await registry.stopRun(master, { person: true })
+    startGate = null
+    booted()
+    await settle(80)
+    await registry.send(master, PLAIN, { by: him })
+    await settle()
+    finish(master)
+    await settle(80)
+    expect(sends.get(master)?.filter((t) => t.includes(ORDER)) ?? []).toHaveLength(0)
+    expect(orderRows(master)).toHaveLength(1)
+    expect(receipt(master, orderRows(master)[0]?.steerId).at(-1)).toBe('failed')
+    expect(registry.queueList(master)).toEqual([])
+  })
+
+  it('a board order steered straight into a running master, its steer refused outright after his Stop (Muse): nothing goes, its one row reads not delivered, nothing waits (R27-O1)', async () => {
+    const { master } = await pinnedMaster()
+    let refuse!: () => void
+    steerRefusedPlain = new Promise((r) => (refuse = r))
+    const added = registry.queueAdd(master, ORDER, { order: true, orderId: 'o-1', by: him })
+    expect(added.kind).toBe('steered')
+    await settle()
+    await registry.stopRun(master, { person: true })
+    refuse()
+    await settle(80)
+    finish(master)
+    await settle(80)
+    expect(sends.get(master)?.filter((t) => t.includes(ORDER)) ?? []).toHaveLength(0)
+    expect(orderRows(master)).toHaveLength(1)
+    expect(receipt(master, orderRows(master)[0]?.steerId).at(-1)).toBe('failed')
+    expect(registry.queueList(master)).toEqual([])
+  })
+
+  it('a board order steered straight into a running master, its steer refused after his Stop: no turn of its own starts, its one row reads not delivered, nothing waits (R25-S1)', async () => {
+    const { master } = await pinnedMaster()
+    expect(status(master)).toBe('running')
+    let refuse!: () => void
+    steerRefused = new Promise((r) => (refuse = r))
+    const added = registry.queueAdd(master, ORDER, { order: true, orderId: 'o-1', by: him })
+    expect(added.kind).toBe('steered')
+    await settle()
+    await registry.stopRun(master, { person: true })
+    refuse()
+    await settle(80)
+    expect(sends.get(master)?.filter((t) => t.includes(ORDER)) ?? []).toHaveLength(0)
+    expect(orderRows(master)).toHaveLength(1)
+    expect(receipt(master, orderRows(master)[0]?.steerId).at(-1)).toBe('failed')
+    expect(registry.queueList(master)).toEqual([])
+  })
+
+  it('a board order Send now steers into the live turn, its steer refused after his Stop: no turn of its own starts, and its one row reads not delivered (R24-O3)', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Master' })
+    await registry.send(s.id, PLAIN, { by: him })
+    await settle()
+    const added = registry.queueAdd(s.id, ORDER, { order: true, orderId: 'o-1', by: him })
+    expect(added.kind).toBe('queued')
+    let refuse!: () => void
+    steerRefused = new Promise((r) => (refuse = r))
+    const going = registry.queueSteer(s.id, (added as { item: { id: string } }).item.id).catch(() => undefined)
+    await settle()
+    await registry.stopRun(s.id, { person: true })
+    refuse()
+    await going
+    await settle(60)
+    expect(sends.get(s.id)?.filter((t) => t.includes(ORDER)) ?? []).toHaveLength(0)
+    expect(orderRows(s.id)).toHaveLength(1)
+    expect(receipt(s.id, orderRows(s.id)[0]?.steerId).at(-1)).toBe('failed')
+    expect(registry.queueList(s.id)).toEqual([])
   })
 
   it('his Stop settles an order whose steer reply is pending; the late uncertain reply leaves the Stop receipt (R20-S4)', async () => {

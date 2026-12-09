@@ -14710,11 +14710,13 @@ public struct FileDone: Codable, Hashable, Sendable {
         public let name: String
         public let text: String
         public let unknown: Bool?
+        public let i: Int?
 
-        public init(name: String, text: String, unknown: Bool? = nil) {
+        public init(name: String, text: String, unknown: Bool? = nil, i: Int? = nil) {
             self.name = name
             self.text = text
             self.unknown = unknown
+            self.i = i
         }
     }
     public struct Gone: Codable, Hashable, Sendable {
@@ -14755,10 +14757,12 @@ public struct FileDone: Codable, Hashable, Sendable {
     public struct Id: Codable, Hashable, Sendable {
         public let id: String
         public let from: String?
+        public let version: String?
 
-        public init(id: String, from: String? = nil) {
+        public init(id: String, from: String? = nil, version: String? = nil) {
             self.id = id
             self.from = from
+            self.version = version
         }
     }
 
@@ -14769,8 +14773,9 @@ public struct FileDone: Codable, Hashable, Sendable {
     public let op: String
     public let ids: [String: Id]?
     public let unlisted: [String]?
+    public let order: [Int]?
 
-    public init(entries: [FileEntry], refused: [Refused], trashed: [String]? = nil, gone: [Gone]? = nil, op: String, ids: [String: Id]? = nil, unlisted: [String]? = nil) {
+    public init(entries: [FileEntry], refused: [Refused], trashed: [String]? = nil, gone: [Gone]? = nil, op: String, ids: [String: Id]? = nil, unlisted: [String]? = nil, order: [Int]? = nil) {
         self.entries = entries
         self.refused = refused
         self.trashed = trashed
@@ -14778,6 +14783,7 @@ public struct FileDone: Codable, Hashable, Sendable {
         self.op = op
         self.ids = ids
         self.unlisted = unlisted
+        self.order = order
     }
 }
 

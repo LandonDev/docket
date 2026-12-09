@@ -72,7 +72,7 @@ export function ShellStep() {
 }
 export function AdoptThread() { return <AdoptThreadDialog candidates={children} onClose={noop} onAdopt={done} />; }
 export function AddThread() { return <AddThreadDialog master={master} siblings={children} onClose={noop} />; }
-export function ArchiveBatch() { return <ArchiveBatchDialog which="all" count={4} resources={3} onCancel={noop} onConfirm={done} />; }
+export function ArchiveBatch() { return <ArchiveBatchDialog which="all" count={4} onCancel={noop} onConfirm={done} />; }
 export function DeleteThread() { return <DeleteThreadDialog title="Check the bridge" status="running" onCancel={noop} onDone={noop} onConfirm={done} />; }
 const NEXT = { title: "Update 40 Master", folder: "Update 40", carry: { rules: true, steps: true, notes: true }, open: false };
 const STILL = { title: "Stability and Bug Fixes 2", folder: null, carry: { rules: false, steps: true, notes: false }, open: true };

@@ -7,7 +7,7 @@ import { CrossHostThreads, OWNER_PREFIX, UNSAID_KEY, macPathFor, trimEvent } fro
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import { setLinkSource } from '../work/scope'
 import type { LooksDoc } from '@shared/looks'
-import { Batches } from '../batch'
+import { Batches, handleBatch } from '../batch'
 import { CrossHostAgents } from '../crossHostAgents'
 import { PeerOfflineError, PeerRefusal } from './peerCalls'
 import { encodeAgentId } from '@shared/contract-crosshost'
@@ -1593,15 +1593,21 @@ describe('a prototype on another host than its master', () => {
     /** what the master is told, and each act the batch asks of the far host */
     const told: string[] = []
     const acts: string[] = []
+    /** the master's local children here on the box, as the engine reads them (a cell pushes a sibling in) */
+    const locals: SessionMeta[] = []
+    /** the host holds the land step merged from origin (the project checkout stands in) */
+    const merges: { branch: string; target: string; head?: string }[] = []
     const engineDeps = {
-      registry: { batchChildren: () => [], get: (id) => (id === 'm' ? master : null), getProject: (id) => (id === 'p1' ? { id: 'p1', cwd: '/repo', branch: 'master' } : null), append: () => {}, onMeta: () => () => {}, onRemoved: () => () => {}, deliverAgentReport: (_to: string, r: { text: string }) => void told.push(r.text) } as never,
+      registry: { batchChildren: () => locals, get: (id) => (id === 'm' ? master : (locals.find((s) => s.id === id) ?? null)), getProject: (id) => (id === 'p1' ? { id: 'p1', cwd: '/repo', branch: 'master' } : null), append: () => {}, onMeta: () => () => {}, onRemoved: () => () => {}, deliverAgentReport: (_to: string, r: { text: string }) => void told.push(r.text) } as never,
       store: { getSetting: (k) => boxSettings.get(k) ?? null, setSetting: (k, v) => void (v === null ? boxSettings.delete(k) : boxSettings.set(k, v)), settingsWithPrefix: (p) => new Map([...boxSettings].filter(([k]) => k.startsWith(p))) },
       queue: new GateQueue(),
       // The box's checkout, as the end reads it: nothing here lands, so nothing is merged or pushed.
       branchOf: async () => 'master',
       revParse: async () => 'c0ffee0000000000000000000000000000000000',
       fetchFastForward: async () => ({ sha: 'x', merged: false, pushed: false }),
-      remote: { children: (id) => agents.batchChildren(id), refresh: (id) => agents.refreshBatch(id), act: (id, action, ids, opts) => (acts.push(action), agents.batchAction(id, action, ids, opts)), adopt: (m, ids) => agents.adopt(m, ids) }
+      // A far host's held branch merged from origin: the stand-in records it and answers as a clean fast-forward does.
+      mergeFromOrigin: async (_cwd: string, branch: string, target: string, _push: boolean, expect?: string) => (merges.push({ branch, target, head: expect }), { sha: expect ?? 'c0ffee0000000000000000000000000000000000', merged: true, pushed: true }),
+      remote: { children: (id) => agents.batchChildren(id), refresh: (id) => agents.refreshBatch(id), peek: (id, ids) => agents.peekBatch(id, ids), act: (id, action, ids, opts) => (acts.push(action), agents.batchAction(id, action, ids, opts)), adopt: (m, ids) => agents.adopt(m, ids) }
     } as never
     const engine = new Batches(engineDeps)
     /** The master's host restarted: a new engine over the same saved rows and records. */
@@ -1618,7 +1624,7 @@ describe('a prototype on another host than its master', () => {
         ? async (method: string, params: never) =>
             method === 'crossHost.child' ? agents.child(MAC, params) : method === 'crossHost.settled' ? agents.settled(MAC, params) : method === 'crossHost.status' ? agents.status(MAC, params) : agents.landing(MAC, params)
         : null
-    return { svc, registry, settings, looks, agents, engine, boot, boxSettings, proto, farId, watching, dev, changed, set, delivered, link, told, acts, master }
+    return { svc, registry, settings, looks, agents, engine, boot, boxSettings, proto, farId, watching, dev, changed, set, delivered, link, told, acts, master, locals, merges }
   }
 
   it('its host tells the master its looks, its rest and the build his pick starts, which joins the batch there; its settle names the looks', async () => {
@@ -2456,6 +2462,412 @@ describe('a prototype on another host than its master', () => {
     expect(w.agents.batchChildren('m').map((r) => r.sessionId)).not.toContain(fourth.threadId)
     expect(w.settings.get(`${OWNER_PREFIX}${fourth.threadId}`)).toBeUndefined()
     expect(w.registry.get(fourth.threadId)!.masterId ?? null).toBeNull()
+  })
+
+  it('a far build the master took out by name while its host was away stays out: no retry, read or replay puts it back, and the old batch holds no new landing for it (I R6-S1)', async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    const a = w.looks.get(w.proto.id).looks[0]
+    const built = (await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })) as { threadId: string }
+    await w.svc.tellChildren()
+    const farBuild = `${MAC}:${built.threadId}`
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toEqual([w.proto.id, built.threadId])
+    // While the build works there, the link drops and the master takes just the build out by name.
+    w.link.up = false
+    const r = await w.agents.batchAction('m', 'archive', [farBuild])
+    expect(r.away).toEqual([farBuild])
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toEqual([w.proto.id])
+    // The link is back: the owed archive finds the build working and leaves it alone.
+    w.link.up = true
+    await w.agents.retryArchives()
+    expect(w.registry.get(built.threadId)!.archived).toBe(false)
+    // A refresh of the remaining prototype reads the live build in its looks: the removal binds, and it stays out.
+    await w.agents.refreshBatch('m')
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toEqual([w.proto.id])
+    // A replayed registration is told the batch does not know it, so its host keeps the build its own.
+    const replay = { from: MAC, starterId: w.proto.id, masterId: 'm', sessionId: built.threadId, title: 'Build Head', status: 'running', cwd: '/x', provider: 'claude', model: 'm', agentType: 'implementer', threadType: 'implementation' }
+    expect(w.agents.child(MAC, replay)).toEqual({ ok: true, known: false })
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toEqual([w.proto.id])
+    // The old batch refuses a new hold for the work he took out.
+    expect(() => w.agents.landing(MAC, { from: MAC, sessionId: built.threadId, masterId: 'm', phase: 'ask', branch: 'build-head', target: 'master', subjects: ['Head'] })).toThrow('not a thread of the batch')
+    // An explicit adoption naming the batch is his readoption: the one way back in.
+    expect((await w.agents.adopt(w.master, [farBuild])).adopted).toEqual([farBuild])
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toEqual([w.proto.id, built.threadId])
+    expect(w.agents.child(MAC, replay)).toEqual({ ok: true, known: true })
+  })
+
+  it("the batch's archive mark lives through the preview teardown: idle is published before the archive commits, the reply is lost, and the next read still takes it off the board, its link kept (I R6-S2)", async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    const a = w.looks.get(w.proto.id).looks[0]
+    await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })
+    // He picked and left the prototype watching its own preview: the ordinary state Archive done finds.
+    w.watching([w.dev])
+    await w.agents.refreshBatch('m')
+    // The real teardown order: the registry stops the preview and publishes the idle settle while the archived bit
+    // is still false, then archives the row.
+    const archive = (w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived
+    ;(w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived = async (id, on) => {
+      if (on) w.registry.patch(id, { status: 'idle' })
+      await archive(id, on)
+    }
+    w.link.loseReplyTo = 'thread.archive'
+    await w.engine.archive('m', 'done')
+    expect(w.registry.get(w.proto.id)!.archived).toBe(true)
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toContain(w.proto.id)
+    // The next read says the batch archived it: off the board, its link to the batch kept.
+    await w.agents.refreshBatch('m')
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).not.toContain(w.proto.id)
+    // His restore clears the mark, so a later archive by hand there is his alone.
+    await (w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived(w.proto.id, false)
+    expect(w.settings.get(`crossHost.batchArchived.${w.proto.id}`)).toBeUndefined()
+    // A later pick from it still joins the batch: the link survived the lost reply.
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Feed', note: 'n', url: 'http://localhost:5199/Feed' })
+    const b = w.looks.get(w.proto.id).looks[1]
+    const later = (await w.looks.build(w.registry.get(w.proto.id)!, { look: b.id, rev: b.rev }, { kind: 'owner' })) as { threadId: string }
+    await w.svc.tellChildren()
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toContain(later.threadId)
+  })
+
+  it('a far prototype he archived by hand is off the active board and out of Archive done\'s pick; a batch archive answers "by hand" and keeps the pointer, so his restore brings it back (I R6-S3)', async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    const a = w.looks.get(w.proto.id).looks[0]
+    await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })
+    await w.agents.refreshBatch('m')
+    expect(w.engine.get('m').done).toContain(w.farId)
+    const archive = (on: boolean) => (w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived(w.proto.id, on)
+    // He archives it by hand there, and leaves it shelved while the batch goes on.
+    await archive(true)
+    await w.agents.refreshBatch('m')
+    // Still a member, its pointer kept for his restore; off the active board, out of Archive done's pick, no hold on the end.
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toContain(w.proto.id)
+    const state = w.engine.get('m')
+    expect((state.children ?? []).map((c) => c.sessionId)).not.toContain(w.proto.id)
+    expect(state.done).not.toContain(w.farId)
+    // A conditional archive that still reaches it is answered: archived by hand, and the pointer stays.
+    const r = await w.agents.batchAction('m', 'archive', [w.farId], { atRest: true })
+    expect(r.failed.map((f) => f.error).join(' ')).toContain('archived it by hand')
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toContain(w.proto.id)
+    // His restore brings it back to the board.
+    await archive(false)
+    await w.agents.refreshBatch('m')
+    expect((w.engine.get('m').children ?? []).map((c) => c.sessionId)).toContain(w.proto.id)
+  })
+
+  it('the land step keeps a held build he archived from the rail: the saved membership answers for landing, and the batch lands the held commit (I R7-S1)', async () => {
+    const w = await far()
+    ;(w.agents as unknown as { deps: { landing: (l: never) => unknown } }).deps.landing = (l) => w.engine.remoteLanding(l)
+    ;(w.svc as unknown as { deps: { pushBranch: () => Promise<void> } }).deps.pushBranch = async () => {}
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    const a = w.looks.get(w.proto.id).looks[0]
+    const built = (await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })) as { threadId: string }
+    await w.svc.tellChildren()
+    const farBuild = `${MAC}:${built.threadId}`
+    void w.engine.setRules('m', { steps: [{ id: 'land', name: 'Land', kind: 'land' }], land: 'all-at-once' }, 'thread')
+    await w.agents.refreshBatch('m')
+    // The build's branch is held under all-at-once and confirmed; the build finishes its turn.
+    const held = await w.svc.landingHold(w.registry.get(built.threadId)!, { cwd: '/wt', branch: 'build-head', target: 'master', subjects: ['Head'], head: 'abc1230000000000000000000000000000000000' })
+    expect(held).toMatch(/^HELD/)
+    expect(w.engine.get('m').held).toContain(farBuild)
+    w.registry.sessions.set(built.threadId, { ...w.registry.get(built.threadId)!, status: 'idle' })
+    w.registry.append(built.threadId, { type: 'turn-complete' } as AgentEvent)
+    // He archives the finished build from the Mac rail; the box reads the hand archive and keeps the member.
+    await (w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived(built.threadId, true)
+    await w.agents.refreshBatch('m')
+    expect(w.agents.batchChildren('m').find((r) => r.sessionId === built.threadId)?.byHand).toBe(true)
+    expect(w.engine.get('m').held).toContain(farBuild)
+    // The end runs: the held commit lands — the hold was never dropped for the hand archive.
+    await w.engine.review('m')
+    await settled()
+    expect(w.merges.map((m) => m.branch)).toContain('build-head')
+    expect(w.engine.get('m').landed).toContain(farBuild)
+    expect(w.engine.get('m').held).toEqual([])
+  })
+
+  it("the batch misses no restore of its only far member: a host read is due by the saved pointers, through the batch's own review (I R7-S2)", async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    // A local sibling of the batch still works here on the box.
+    const sibling = { id: 'loc1', title: 'Local build', status: 'running', masterId: 'm', parentId: null, threadType: 'implementation', provider: 'claude', model: 'm', agentType: 'implementer', archived: false, isMaster: false, cwd: '/repo' } as unknown as SessionMeta
+    w.locals.push(sibling)
+    void w.engine.setRules('m', { steps: [{ id: 'land', name: 'Land', kind: 'land' }] }, 'thread')
+    await w.agents.refreshBatch('m')
+    // He archives the prototype by hand on the Mac; the box reads it and takes the row off the board.
+    await (w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived(w.proto.id, true)
+    await w.agents.refreshBatch('m')
+    expect((w.engine.get('m').children ?? []).map((c) => c.sessionId)).not.toContain(w.proto.id)
+    // He restores it there and asks it to revise the looks: no settle reaches the box.
+    await (w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived(w.proto.id, false)
+    w.set({ status: 'running' })
+    // The local sibling finishes; the batch's own review must read the Mac, by the saved pointer, before any end.
+    w.locals[0] = { ...sibling, status: 'idle' } as SessionMeta
+    await w.engine.review('m')
+    await settled()
+    expect(w.engine.get('m').finishedAt).toBeFalsy()
+    expect((w.engine.get('m').children ?? []).map((c) => c.sessionId)).toContain(w.proto.id)
+    expect(w.agents.batchChildren('m').find((r) => r.sessionId === w.proto.id)?.byHand).toBeUndefined()
+    expect(w.engine.liveChild('m')).toMatchObject({ id: w.farId })
+  })
+
+  it('a build he tried and shelved unlanded is no lander: with no hold and no recorded landing the gate and the release never start (I R8-S1)', async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    const a = w.looks.get(w.proto.id).looks[0]
+    const built = (await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })) as { threadId: string }
+    await w.svc.tellChildren()
+    void w.engine.setRules('m', { steps: [{ id: 'land', name: 'Land', kind: 'land' }, { id: 'gate', name: 'Gate', kind: 'gate' }, { id: 'release', name: 'Release', kind: 'release' }] }, 'thread')
+    // He tries the build, changes his mind, and archives it from the Mac rail before it holds or lands anything.
+    w.registry.sessions.set(built.threadId, { ...w.registry.get(built.threadId)!, status: 'idle' })
+    w.registry.append(built.threadId, { type: 'turn-complete' } as AgentEvent)
+    await (w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived(built.threadId, true)
+    await w.agents.refreshBatch('m')
+    // The prototype is settled; the end runs: nothing landed, so the gate and the release are skipped, never started.
+    await w.engine.review('m')
+    await settled()
+    const state = w.engine.get('m')
+    expect(state.steps.find((s) => s.id === 'gate')?.status).toBe('skipped')
+    expect(state.steps.find((s) => s.id === 'release')?.status).toBe('skipped')
+    expect(state.landed).toEqual([])
+    expect(state.finishedAt).toBeTruthy()
+  })
+
+  it('Archive all reads the owning host for a member whose cached hand archive would hide it: the prototype he just restored is archived there, not skipped (I R8-S2)', async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    await w.agents.refreshBatch('m')
+    const archive = (on: boolean) => (w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived(w.proto.id, on)
+    // He archives the prototype by hand on the Mac; the box reads it.
+    await archive(true)
+    await w.agents.refreshBatch('m')
+    expect(w.agents.batchChildren('m').find((r) => r.sessionId === w.proto.id)?.byHand).toBe(true)
+    // He restores it there: idle stays idle, so no settle reaches the box. Archive all comes with no refresh between.
+    await archive(false)
+    await w.engine.archive('m', 'all')
+    expect(w.registry.get(w.proto.id)!.archived).toBe(true)
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).not.toContain(w.proto.id)
+  })
+
+  it('Archive all starts nothing: its check of a cached hand archive is a plain read, so a start that never arrived is not resent, and the late start meets the tombstone (I R9-S1)', async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    await w.agents.refreshBatch('m')
+    // He shelves the prototype by hand; the box reads it.
+    await (w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived(w.proto.id, true)
+    await w.agents.refreshBatch('m')
+    expect(w.agents.batchChildren('m').find((r) => r.sessionId === w.proto.id)?.byHand).toBe(true)
+    // A second thread's start never reached the Mac: the link dropped as it went.
+    w.link.up = false
+    const r = await w.agents.startThread(w.master, MAC, { threadType: 'implementation', provider: 'claude', title: 'Dropped start', firstMessage: 'go', cwd: '/Users/landon/IdeaProjects/temp-code' } as never)
+    expect(r.pending).toBeTruthy()
+    // The link is back; Archive all comes before any recovery read has resent the start: the check reads, it never resends.
+    w.link.up = true
+    await w.engine.archive('m', 'all')
+    expect([...w.registry.sessions.values()].filter((m) => m.title === 'Dropped start')).toEqual([])
+    expect(w.registry.sent.filter((s) => s.text === 'go')).toEqual([])
+    // The archive call took the pending start out with a tombstone: the start arriving late is refused, nothing made.
+    const childId = r.threadId.slice(r.threadId.lastIndexOf(':') + 1)
+    await expect(
+      w.svc.handle(
+        'thread.start',
+        { caller: { environmentId: BOX, sessionId: 'm', title: 'Menu batch', permission: 'auto' }, args: { threadType: 'implementation', provider: 'claude', title: 'Dropped start', firstMessage: 'go', cwd: '/Users/landon/IdeaProjects/temp-code', masterId: 'm', masterHost: BOX, childId } },
+        ctx
+      )
+    ).rejects.toThrow('taken out before it arrived')
+    expect([...w.registry.sessions.values()].filter((m) => m.title === 'Dropped start')).toEqual([])
+  })
+
+  it("a restore sends nothing to the owner — no report, no turn; the hand archive is read at the press, so the menu's count asks and takes the restored prototype (I R10-S1, R10-S2)", async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    const a = w.looks.get(w.proto.id).looks[0]
+    await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })
+    await w.svc.tellChildren()
+    await w.agents.refreshBatch('m')
+    expect(w.engine.get('m').done).toContain(w.farId)
+    const archive = (on: boolean) => (w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived(w.proto.id, on)
+    // He archives it by hand; the box reads it: no eligible child is left on the board.
+    await archive(true)
+    await w.agents.refreshBatch('m')
+    expect(w.engine.get('m').done).not.toContain(w.farId)
+    // He restores it there: nothing goes to the owner. No report reaches the master, and no turn starts.
+    const told = w.delivered.length
+    await archive(false)
+    await settled()
+    expect(w.delivered.length).toBe(told)
+    expect(w.agents.batchChildren('m').find((r) => r.sessionId === w.proto.id)?.byHand).toBe(true)
+    // The board's menu asks at the open (batch.done): the fresh count takes the restored prototype, and the answer is
+    // the caller's alone — the cache is not written, and the board's display may lag until the next full read.
+    expect(await w.engine.doneNow('m')).toContain(w.farId)
+    expect(w.agents.batchChildren('m').find((r) => r.sessionId === w.proto.id)?.byHand).toBe(true)
+    expect(w.engine.get('m').done).not.toContain(w.farId)
+  })
+
+  it('a far wait on a shelved row leaves the shelf standing: a partial update never clears the hand archive, and the row stays off the board and out of done (I R10-S4)', async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    const a = w.looks.get(w.proto.id).looks[0]
+    await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })
+    await w.svc.tellChildren()
+    await w.agents.refreshBatch('m')
+    await (w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived(w.proto.id, true)
+    await w.agents.refreshBatch('m')
+    expect(w.agents.batchChildren('m').find((r) => r.sessionId === w.proto.id)?.byHand).toBe(true)
+    // His master waits on the shelved child while collecting results: the Mac answers idle, with no archive state.
+    const r = await w.agents.wait(w.master, w.farId, 100)
+    expect(typeof r).not.toBe('string')
+    expect(w.agents.batchChildren('m').find((r) => r.sessionId === w.proto.id)?.byHand).toBe(true)
+    expect(w.engine.get('m').done).not.toContain(w.farId)
+    expect((w.engine.get('m').children ?? []).map((c) => c.sessionId)).not.toContain(w.proto.id)
+  })
+
+  it("Archive all at the press: the peek's answer is the caller's alone — the stale shelf it clears is archived, no review or recovery starts from the read, and a pending sibling's brief never goes (I R10-S5)", async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    await w.agents.refreshBatch('m')
+    // The production review callback, as index.ts wires it: a batch change schedules the engine's review.
+    ;(w.agents as unknown as { deps: { batchChanged?: (id: string) => void } }).deps.batchChanged = (id) => w.engine.schedule(id)
+    armLandOnly(w)
+    const archive = (on: boolean) => (w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived(w.proto.id, on)
+    await archive(true)
+    await w.agents.refreshBatch('m')
+    // He restores it on the Mac (nothing is sent); the cache still says shelved.
+    await archive(false)
+    // A second thread's start never reached the Mac: the link dropped as it went; it is back at the press.
+    w.link.up = false
+    const r = await w.agents.startThread(w.master, MAC, { threadType: 'implementation', provider: 'claude', title: 'Dropped start', firstMessage: 'go', cwd: '/Users/landon/IdeaProjects/temp-code' } as never)
+    expect(r.pending).toBeTruthy()
+    // The start's own review runs while the link is still down: recovery reaches nothing. The press then stands
+    // alone — whatever it starts is its own doing.
+    await settled()
+    w.link.up = true
+    await w.engine.archive('m', 'all')
+    await settled()
+    // The stale flag the peek cleared: the restored prototype is archived at the press.
+    expect(w.registry.get(w.proto.id)!.archived).toBe(true)
+    // No review or recovery ran from the read: the dropped start was never resent, no brief went out.
+    expect([...w.registry.sessions.values()].filter((m) => m.title === 'Dropped start')).toEqual([])
+    expect(w.registry.sent.filter((s) => s.text === 'go')).toEqual([])
+    // The archive call took the pending start out with its tombstone: the start arriving late is refused.
+    const childId = r.threadId.slice(r.threadId.lastIndexOf(':') + 1)
+    await expect(
+      w.svc.handle(
+        'thread.start',
+        { caller: { environmentId: BOX, sessionId: 'm', title: 'Menu batch', permission: 'auto' }, args: { threadType: 'implementation', provider: 'claude', title: 'Dropped start', firstMessage: 'go', cwd: '/Users/landon/IdeaProjects/temp-code', masterId: 'm', masterHost: BOX, childId } },
+        ctx
+      )
+    ).rejects.toThrow('taken out before it arrived')
+    expect([...w.registry.sessions.values()].filter((m) => m.title === 'Dropped start')).toEqual([])
+  })
+
+  it('opening a finished board never starts a review: with the shelf offline no report goes and no work starts, and the saved shelf stands (I R13-S3)', async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    const a = w.looks.get(w.proto.id).looks[0]
+    await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })
+    await w.svc.tellChildren()
+    await w.agents.refreshBatch('m')
+    // The production review callback, as index.ts wires it.
+    ;(w.agents as unknown as { deps: { batchChanged?: (id: string) => void } }).deps.batchChanged = (id) => w.engine.schedule(id)
+    await (w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived(w.proto.id, true)
+    await w.agents.refreshBatch('m')
+    await settled()
+    // The Mac goes offline; he opens the finished board on his phone. No review starts: an offline host read would
+    // name the shelved member unreachable and wake the finished master.
+    w.link.up = false
+    const told = w.told.length + w.delivered.length
+    await handleBatch({ id: 'r', method: 'batch.board', params: { masterId: 'm' } } as never, w.engine, { batchChildren: () => [] } as never)
+    await settled()
+    expect(w.told.length + w.delivered.length).toBe(told)
+    expect((w.engine.get('m').children ?? []).map((c) => c.sessionId)).not.toContain(w.proto.id)
+  })
+
+  it('batch.done answers only the shelved rows the board has not caught up with: an ordinary eligible member rides the live list alone (I R13-S4)', async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    const a = w.looks.get(w.proto.id).looks[0]
+    await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })
+    await w.svc.tellChildren()
+    await w.agents.refreshBatch('m')
+    expect(w.engine.get('m').done).toContain(w.farId)
+    expect(await w.engine.doneNow('m')).toEqual([])
+  })
+
+  it('an adoption during the archive teardown on its host is refused: nothing is taken while its archive is finishing (I R8-O1)', async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    const a = w.looks.get(w.proto.id).looks[0]
+    const built = (await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })) as { threadId: string }
+    await w.svc.tellChildren()
+    const farBuild = `${MAC}:${built.threadId}`
+    w.registry.sessions.set(built.threadId, { ...w.registry.get(built.threadId)!, status: 'idle' })
+    w.registry.append(built.threadId, { type: 'turn-complete' } as AgentEvent)
+    // The owed archive has reached the Mac, whose teardown is still running when the readoption arrives.
+    let finish!: () => void
+    const teardown = new Promise<void>((r) => (finish = r))
+    const real = (w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived
+    ;(w.registry as unknown as { setArchived(id: string, on: boolean): Promise<void> }).setArchived = async (id, on) => {
+      await teardown
+      return real(id, on)
+    }
+    const call = w.agents.batchAction('m', 'archive', [farBuild], { atRest: true })
+    await new Promise((r) => setTimeout(r, 5))
+    const adopted = await w.agents.adopt(w.master, [farBuild])
+    expect(adopted.adopted).toEqual([])
+    expect(adopted.refused[0]?.why).toContain('archive')
+    finish()
+    await call
+    expect(w.registry.get(built.threadId)!.archived).toBe(true)
+  })
+
+  it('an adoption takes the owed archive back with the removal: the retry archives nothing he took back, and rechecks the debt after its host read (I R7-S3)', async () => {
+    const w = await far()
+    await w.looks.pin(w.registry.get(w.proto.id)!, { title: 'Head', note: 'n', url: 'http://localhost:5199/Head' })
+    w.set({ status: 'idle' })
+    const a = w.looks.get(w.proto.id).looks[0]
+    const built = (await w.looks.build(w.registry.get(w.proto.id)!, { look: a.id, rev: a.rev }, { kind: 'owner' })) as { threadId: string }
+    await w.svc.tellChildren()
+    const farBuild = `${MAC}:${built.threadId}`
+    // The build finishes; the link drops; the master takes it out by name, owing its host the archive.
+    w.registry.sessions.set(built.threadId, { ...w.registry.get(built.threadId)!, status: 'idle' })
+    w.registry.append(built.threadId, { type: 'turn-complete' } as AgentEvent)
+    w.link.up = false
+    expect((await w.agents.batchAction('m', 'archive', [farBuild])).away).toEqual([farBuild])
+    expect(w.boxSettings.get('crossHost.archiveOwed')).toBeTruthy()
+    // The link is back and he takes the idle build back before the minute watch: the adoption cancels the debt.
+    w.link.up = true
+    expect((await w.agents.adopt(w.master, [farBuild])).adopted).toEqual([farBuild])
+    expect(w.boxSettings.get('crossHost.archiveOwed')).toBeUndefined()
+    await w.agents.retryArchives()
+    expect(w.registry.get(built.threadId)!.archived).toBe(false)
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toContain(built.threadId)
+    // Taken out and owed again; this time the adoption lands while the retry's host read is out: the debt is
+    // rechecked after the read, and the build stays.
+    w.link.up = false
+    expect((await w.agents.batchAction('m', 'archive', [farBuild])).away).toEqual([farBuild])
+    w.link.up = true
+    let release!: () => void
+    w.link.holdReplyTo = { method: 'thread.list', until: new Promise<void>((r) => (release = r)) }
+    const retry = w.agents.retryArchives()
+    await new Promise((r) => setTimeout(r, 5))
+    expect((await w.agents.adopt(w.master, [farBuild])).adopted).toEqual([farBuild])
+    release()
+    await retry
+    expect(w.registry.get(built.threadId)!.archived).toBe(false)
+    expect(w.agents.batchChildren('m').map((r) => r.sessionId)).toContain(built.threadId)
   })
 
   it("a far registration against a starter whose pointer survives its master's deletion is refused: a master deleted on its host is gone (I R5-S1)", async () => {

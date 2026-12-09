@@ -406,9 +406,10 @@ export interface ToolCtx extends WorkCtx {
   pressed?: boolean
   /**
    * A Result's Undo: the way back still to go, said as each part of it ends (outbox/results.ts `undo`), so a stop in
-   * the middle keeps what went back. Absent elsewhere.
+   * the middle keeps what went back, and whether this press has put anything back its writer confirmed (`went`).
+   * Absent elsewhere.
    */
-  undoProgress?(rest: Record<string, unknown>): void
+  undoProgress?(rest: Record<string, unknown>, went?: boolean): void
 }
 
 /** What an act's `execute` gets: the context, the held item and who decided. */

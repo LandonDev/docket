@@ -635,7 +635,9 @@ export function renameLifeos(ctx: WorkCtx, by: Caller, p: ChangeAsk & { ref: Fil
     if (!title || title.length > 500) throw new Error('A name needs 1 to 500 characters.')
     admitWrite(by, { verb: 'rename', from: doorOf(ctx, false), entry: { name: row.title, kind: row.table === 'docs' ? 'document' : 'sheet', shared: row.shared }, asked: p.asked })
     await m(ctx, `${row.table}:rename`, { id: row.id, title })
-    const entry = await entryNow(ctx, workspace.sector, row.table, row.id)
+    // LifeOS answered the rename: the read after it is display alone, and a read that fails never turns the
+    // writer's done into a refusal (Sol R14-S2's rule, carried here).
+    const entry = await entryNow(ctx, workspace.sector, row.table, row.id).catch(() => null)
     pushPlaces(ctx, workspace.sector)
     return { entries: entry ? [entry] : [], refused: [], op: p.op }
   })
@@ -659,7 +661,8 @@ export function moveLifeos(ctx: WorkCtx, by: Caller, p: ChangeAsk & { refs: File
         const row = await lifeosRow(ctx, workspace, ref)
         admitWrite(by, { verb: 'move', from: doorOf(ctx, false), entry: { name: row.title, kind: row.table === 'docs' ? 'document' : 'sheet', shared: row.shared }, asked: p.asked })
         await m(ctx, `${row.table}:setProject`, { id: row.id, projectId })
-        const entry = await entryNow(ctx, workspace.sector, row.table, row.id)
+        // LifeOS answered the move: a failed read after it never refuses the moved row (Sol R14-S2's rule).
+        const entry = await entryNow(ctx, workspace.sector, row.table, row.id).catch(() => null)
         if (entry) entries.push(entry)
       } catch (e) {
         refused.push({ name: ref.id, text: textOf(e) })

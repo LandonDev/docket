@@ -47,6 +47,7 @@ import { commandShell, posixShell, shellLine, type ShellSpec } from './loginShel
 import { adoptTree, killTree, treeSpawnOptions } from './procTree'
 import { spawnLowered } from './childPriority'
 import { encodeAgentId, isRemoteAgentId } from '@shared/contract-crosshost'
+import type { CrossHostThreadState } from '@shared/contract-crosshost'
 import type { RemoteBatchAction, RemoteChildRecord, RemoteLanding } from './crossHostAgents'
 import { CROSS_HOST_PROTOCOL } from '@shared/contract-crosshost'
 import { MergeRefusal, ShuttingDown, atFirstWrite, branchOf, fastForwardFromOrigin, fastForwardMerge, fetchFastForward, missingFrom, revParse, treeMoved, type MergeResult } from './mergeBranch'
@@ -168,6 +169,14 @@ export function canLand(s: Pick<SessionMeta, 'threadType' | 'scope'>): boolean {
 /** The statuses a prototype has settled cleanly in: Archive done may take it (then only once he has nothing to pick). */
 const SETTLED_PROTOTYPE: ReadonlySet<string> = new Set(['idle', 'done', 'watching'])
 
+/** `archivable`, judged from a fresh peeked state instead of the record: a shelved row read at the press (`doneNow`,
+ *  `archiveAll`), whose cache says nothing an act may trust (I R10-S2, R10-S5). Mirrors the far branch of
+ *  `archivable`: a prototype by its host's own word, any other thread done there with nothing owed. */
+const archivableNow = (s: CrossHostThreadState): boolean =>
+  s.threadType === 'prototype'
+    ? s.prototype?.archivable === true && SETTLED_PROTOTYPE.has(s.status) && !s.stopped
+    : REMOTE_DONE.has(s.status) && !s.landing && !s.resumes && !s.failed && !s.stopped && !s.kickoff && !s.handoff
+
 /** A prototype thread of the batch, here or on another host (docs/agents/prototype-threads.md). */
 const isPrototype = (m: { local?: Pick<SessionMeta, 'threadType'> | null; remote?: { threadType?: string | null } | null }): boolean =>
   (m.local?.threadType ?? m.remote?.threadType) === 'prototype'
@@ -215,6 +224,10 @@ export interface RemoteBatchLike {
   children(masterId: string): RemoteChildRecord[]
   /** their state as their hosts see it now; a host out of reach is named */
   refresh(masterId: string): Promise<{ children: RemoteChildRecord[]; unreachable: string[] }>
+  /** a side-effect-free look at named members, answered to the caller alone (one plain thread.list per host; no
+   *  record update, no review, nothing resent): how a hand archive is read at the press (crossHostAgents.ts
+   *  `peekBatch`, I R9-S1, R10-S2, R10-S5) */
+  peek?(masterId: string, ids: readonly string[]): Promise<Map<string, CrossHostThreadState>>
   /** `atRest`: an archive its host makes only while the thread is still at rest there. `away`: an archive whose host is
    *  out of reach; the thread left the batch here, and Docket tries to archive it when its host answers, if at rest */
   act(
@@ -423,8 +436,8 @@ export interface BatchesDeps {
     onRemoved?(listener: (sessionIds: string[]) => void): () => void
     /** adopt: an existing root thread takes the master's id (and startedBy when it had none) */
     setBatchMembership?(sessionId: string, masterId: string): void
-    /** archive: the fleet's own action over many threads, with its resource cleanup */
-    batch?(action: SessionBatchAction, ids: readonly string[], options?: { cleanup?: boolean }): Promise<SessionBatchResult>
+    /** archive: the fleet's own action over many threads. It removes no resources (I R15). */
+    batch?(action: SessionBatchAction, ids: readonly string[]): Promise<SessionBatchResult>
     /** the master's standing rules (masterRules.ts): read as its threads obey them, and set by `batch_rules`' standing fields */
     masterRules?: Pick<SessionRegistry['masterRules'], 'effectiveOf'>
     patchStanding?(sessionId: string, patch: StandingPatch): EffectiveRules
@@ -871,7 +884,8 @@ export class Batches {
       done: members.filter((m) => this.archivable(m)).map((m) => m.id),
       finishedAt: row.finishedAt,
       needs: this.openNeeds(row),
-      children: members.map((m) => ({
+      // The board shows no row he archived by hand on its host (`byHand`): it comes back with his restore (I R6-S3).
+      children: members.filter((m) => !m.remote?.byHand).map((m) => ({
         sessionId: m.sessionId,
         environmentId: m.environmentId ?? this.deps.environmentId ?? 'local',
         title: m.title,
@@ -908,6 +922,10 @@ export class Batches {
       local: s,
       remote: null
     }))
+    // THE SAVED MEMBERSHIP IS THE BATCH'S ONE ANSWER (I R7-S1, R7-S2): a far thread he archived by hand (`byHand`)
+    // stays a member here — its hold still lands, and its host is still read. The flag decides only what the board
+    // shows (`get`), what Archive done picks (`archivable`, `archiveAll`) and whether its work holds the end
+    // (`memberDone`, `atWork`).
     const remote: BatchMember[] = (this.deps.remote?.children(masterId) ?? []).map((r) => ({
       id: encodeAgentId(r.environmentId, r.sessionId),
       sessionId: r.sessionId,
@@ -1068,6 +1086,8 @@ export class Batches {
 
   /** At work or yet to start. A prototype that watches only the preview it left running has stopped (looks.ts `looksAtWork`): the master edits again. */
   private atWork(m: BatchMember): boolean {
+    // One he archived by hand on its host is shelved, whatever its last recorded status: no live thread of the batch.
+    if (m.remote?.byHand) return false
     if (m.status === 'watching' && m.local && isPrototype(m)) return this.protoAtWork(m.local)
     // A far prototype by its own host's word, where that host gives it.
     if (m.status === 'watching' && m.remote?.prototype) return m.remote.prototype.atWork !== false
@@ -1169,21 +1189,25 @@ export class Batches {
 
   /** The batch's children leave (`batch.archive`): `done` = the done ones
    *  (done, or idle after a turn), `all` = every one, the live ones
-   *  stopped first; through the fleet's own batch action, four at a time,
-   *  with its resource cleanup when asked. The master stays. */
-  async archive(masterId: string, which: 'done' | 'all', removeResources = false): Promise<SessionBatchResult> {
+   *  stopped first; through the fleet's own batch action, four at a time.
+   *  A BATCH ARCHIVE NEVER DELETES ANYTHING (I R15): no resource cleanup
+   *  runs here — a thread's worktrees, simulators and dev instances are
+   *  removed only from its Resources, by name. The master stays. */
+  async archive(masterId: string, which: 'done' | 'all'): Promise<SessionBatchResult> {
     // One whose host is out of reach left the batch here, which is what the board asked (`succeeded`), and is not yet
     // archived (`away`, which the board says): Docket tries to archive it when its host answers, if still at rest. One at work again
     // when its turn came is not archived and stays (`left`, which the board says too).
-    const { result, away, left, unknown } = await this.archiveAll(masterId, which, removeResources)
+    const { result, away, left, unknown } = await this.archiveAll(masterId, which)
     return { ...result, succeeded: [...result.succeeded, ...away, ...unknown], ...(away.length ? { away } : {}), ...(left.length ? { left } : {}), ...(unknown.length ? { unknown } : {}) }
   }
 
   private async archiveAll(
     masterId: string,
-    which: 'done' | 'all',
-    removeResources = false
+    which: 'done' | 'all'
   ): Promise<{ result: SessionBatchResult; away: string[]; left: string[]; unknown: string[] }> {
+    // Round 12's confirmed-ids wire is withdrawn (I R13): an older hop would silently drop the ids and archive
+    // without the bound. The host's own at-press eligibility decides, and the one guard that matters is below the
+    // archive: cleanup never destroys work (threadResourcesRemove.ts keeps a worktree with changes).
     const children = batchChildren(this.deps.registry, masterId)
     const targets = (which === 'all' ? children : children.filter((s) => this.archivable(this.asMember(s)))).map((s) => s.id)
     let result: SessionBatchResult = { attempted: [], succeeded: [], failed: [] }
@@ -1197,10 +1221,10 @@ export class Batches {
         // The queued ones leave first: stopping a sibling meets their
         // `after`, and the scheduler started them before their archive came.
         const queued = children.filter((s) => s.status === 'queued').map((s) => s.id)
-        if (queued.length) result = await this.deps.registry.batch('archive', queued, { cleanup: removeResources })
+        if (queued.length) result = await this.deps.registry.batch('archive', queued)
         const live = children.filter((s) => !this.done(s) && s.status !== 'queued').map((s) => s.id)
         if (live.length) await this.deps.registry.batch('stop', live)
-        add(await this.deps.registry.batch('archive', targets.filter((id) => !result.attempted.includes(id)), { cleanup: removeResources }))
+        add(await this.deps.registry.batch('archive', targets.filter((id) => !result.attempted.includes(id))))
       } else
         for (const id of targets) {
           // Read again at its turn, as the end's own archive does: an archive stops a live thread, and one he sent back
@@ -1208,20 +1232,43 @@ export class Batches {
           const s = this.deps.registry.get(id)
           if (!s || s.archived || s.masterId !== masterId) continue
           if (!this.archivable(this.asMember(s))) left.push(id)
-          else add(await this.deps.registry.batch('archive', [id], { cleanup: removeResources }))
+          else add(await this.deps.registry.batch('archive', [id]))
         }
     }
     // The children on other hosts: each archived on its host (a live one stopped there first).
-    const remote = this.members(masterId).filter((m) => m.remote && (which === 'all' || this.archivable(m)))
+    // A HAND ARCHIVE IS READ AT THE PRESS, NEVER TRUSTED FROM THE CACHE FOR AN ACT (I R8-S2, R10-S5): the shelved
+    // rows are asked of their owning hosts with the side-effect-free peek, whose answer is this press's alone — no
+    // record is written, no review or recovery starts, and no pending start is resent (that stays the archive call's,
+    // with its tombstone). A row the peek says he restored is archived by its fresh state; one still archived, or on
+    // a host out of reach, keeps its pointer and is left alone. The board's cache may lag until the next full read.
+    const shelved = this.members(masterId).filter((m) => m.remote?.byHand).map((m) => m.id)
+    const fresh = shelved.length && this.deps.remote?.peek ? await this.deps.remote.peek(masterId, shelved) : new Map<string, CrossHostThreadState>()
+    const remote = this.members(masterId).filter((m) => {
+      if (!m.remote) return false
+      if (m.remote.byHand) {
+        const now = fresh.get(m.id)
+        if (!now || now.archivedByHand || now.archivedByBatch) return false
+        return which === 'all' || archivableNow(now)
+      }
+      return which === 'all' || this.archivable(m)
+    })
     let away: string[] = []
     let unknown: string[] = []
     if (remote.length && this.deps.remote) {
       if (which === 'all') {
-        const r = await this.deps.remote.act(masterId, 'archive', remote.map((m) => m.id))
-        away = r.away ?? []
-        // A start an older host never answered left the batch here alone: archived nowhere, what happened there unknown.
-        unknown = r.unknown ?? []
-        add({ attempted: remote.map((m) => m.id), succeeded: r.succeeded, failed: r.failed })
+        // The pending starts go first, alone: their tombstones land before any review this pass's own touches could
+        // schedule, so a recovery read that resends one mid-pass meets the tombstone and is refused — cleanup never
+        // starts the thread he is clearing (I R10-S5).
+        const pending = remote.filter((m) => m.remote!.pending).map((m) => m.id)
+        const rest = remote.filter((m) => !m.remote!.pending).map((m) => m.id)
+        for (const ids of [pending, rest]) {
+          if (!ids.length) continue
+          const r = await this.deps.remote.act(masterId, 'archive', ids)
+          away = [...away, ...(r.away ?? [])]
+          // A start an older host never answered left the batch here alone: archived nowhere, what happened there unknown.
+          unknown = [...unknown, ...(r.unknown ?? [])]
+          add({ attempted: ids, succeeded: r.succeeded, failed: r.failed })
+        }
       } else
         for (const m of remote) {
           // Archive done's far threads are archived only while their host still finds them at rest by its own rule: one
@@ -1291,6 +1338,26 @@ export class Batches {
     if (result.failed.length) lines.push(`Failed: ${result.failed.map((f) => `${titleOf(f.sessionId)} (${f.error})`).join(', ')}.`)
     if (refused.length) lines.push(`Refused: ${refused.join(', ')}.`)
     return lines.join(' ')
+  }
+
+  /**
+   * Archive done's eligibility as it stands NOW (`batch.done`, asked when the board's menu opens): a hand archive is
+   * read at the press, never trusted from the cache for an act (I R10-S2). The shelved rows (`byHand`) are asked of
+   * their owning hosts with the side-effect-free peek; one the fresh answer says he restored, and that is at rest by
+   * its own host's word, counts. One still archived, or on a host out of reach, stays out. Nothing is written: the
+   * board's display may lag a restore until the next full read, and no act depends on that lag.
+   */
+  async doneNow(masterId: string): Promise<string[]> {
+    // THE COUNT IS THE LIVE ELIGIBILITY LIST (I R13-S4): this press-time answer adds only the shelved rows the
+    // board has not caught up with — a row he restored on its own host whose shelf flag still hides it here. It
+    // never names an ordinary row, so a stale answer can never put back an id the live list dropped.
+    const shelved = this.members(masterId).filter((m) => m.remote?.byHand).map((m) => m.id)
+    if (!shelved.length || !this.deps.remote?.peek) return []
+    const fresh = await this.deps.remote.peek(masterId, shelved)
+    return shelved.filter((id) => {
+      const now = fresh.get(id)
+      return !!now && !now.archivedByHand && !now.archivedByBatch && archivableNow(now)
+    })
   }
 
   /** Threads taken out of the batch by name (`archive_threads` with ids), or far ones out of it here while their
@@ -1587,7 +1654,12 @@ export class Batches {
   private landers(row: StoredBatch, members = this.members(row.masterId)): BatchMember[] {
     // A child on another host says it is a Work thread by its record (crossHostAgents.ts `work`).
     const scopeOf = (m: BatchMember): SessionMeta['scope'] => (m.local ? m.local.scope : m.remote?.work ? 'work' : undefined)
-    return members.filter((m) => canLand({ threadType: (m.local?.threadType ?? m.remote?.threadType ?? null) as SessionMeta['threadType'], scope: scopeOf(m) }) || row.landed.includes(m.id) || row.held.includes(m.id))
+    // A build he archived by hand on its host with no hold and no recorded landing is shelved work, never counted by
+    // its type alone (I R8-S1): as the only lander it would say "0 of 1 landed" and let the gate and release run on
+    // the project's bare head. One with a hold or a recorded landing still counts (R7-S1).
+    return members.filter(
+      (m) => (!m.remote?.byHand && canLand({ threadType: (m.local?.threadType ?? m.remote?.threadType ?? null) as SessionMeta['threadType'], scope: scopeOf(m) })) || row.landed.includes(m.id) || row.held.includes(m.id)
+    )
   }
 
   private leftOut(row: StoredBatch, members?: BatchMember[]): number {
@@ -1988,6 +2060,8 @@ export class Batches {
 
   private memberDone(m: BatchMember): boolean {
     if (m.local) return this.done(m.local)
+    // One he archived by hand on its host: shelved work holds no end, until a read says he restored it (I R7-S1).
+    if (m.remote?.byHand) return true
     // Its landing still runs on its host (merge_branch let its call go and the turn ended): the branch is not in yet.
     // Nor one stopped on a usage limit that its host resumes by itself (`resumes`): it is not finished, only paused there.
     // Nor one whose hold here waits for its host to confirm it (`provisional`): its landing is still being decided there.
@@ -2016,6 +2090,8 @@ export class Batches {
    *  off his board. One on another host is judged by what its host says of
    *  its looks, and stays where its host says nothing. */
   private archivable(m: BatchMember): boolean {
+    // One he archived by hand on its host is archived already: not Archive done's to take (I R6-S3, R7-S1).
+    if (m.remote?.byHand) return false
     if (!this.memberDone(m)) return false
     // Its branch is held for the end: that still waits in it, and archiving it as done must not lose it.
     const masterId = m.local?.masterId ?? m.remote?.masterId
@@ -2259,7 +2335,8 @@ export class Batches {
     const away = onDown.find((m) => !this.memberDone(m)) ?? onDown[0]
     const noTurn = (m: MemberLike): boolean => this.noTurn(m)
     const interrupted = (m: MemberLike): boolean => this.interrupted(m)
-    const blocker = members.find((m) => blockOf(m, noTurn, interrupted))
+    // One he archived by hand on its host is shelved: whatever its last recorded state, it blocks nothing (I R7-S1).
+    const blocker = members.find((m) => !m.remote?.byHand && blockOf(m, noTurn, interrupted))
     const blocked: BatchState['blocked'] = blocker
       ? { sessionId: blocker.id, why: blockOf(blocker, noTurn, interrupted)! }
       : away
@@ -4660,7 +4737,7 @@ function ordinal(n: number): string {
 
 export async function handleBatch(
   req: ClientRequest,
-  batches: Pick<Batches, 'get' | 'setRules' | 'stopStep' | 'adoptAll' | 'archive'> & Partial<Pick<Batches, 'clearNeed'>>,
+  batches: Pick<Batches, 'get' | 'setRules' | 'stopStep' | 'adoptAll' | 'archive' | 'doneNow'> & Partial<Pick<Batches, 'clearNeed'>>,
   registry: Pick<SessionRegistry, 'batchChildren'>,
   board?: { board(masterId: string, state: () => BatchState): Promise<BatchBoard> },
   timeline?: { page(masterId: string, before?: number, limit?: number): Promise<BatchTimeline> } & Partial<{ seenOf(masterId: string): FeedSeen; markSeen(masterId: string, at: number, also?: readonly number[]): FeedSeen; hasPast(masterId: string): boolean }>,
@@ -4699,7 +4776,12 @@ export async function handleBatch(
     case 'batch.adopt':
       return { handled: true, result: await batches.adoptAll(req.params.masterId, req.params.sessionIds) }
     case 'batch.archive':
-      return { handled: true, result: await batches.archive(req.params.masterId, req.params.which, req.params.removeResources ?? false) }
+      // An older client still sends `removeResources`; it is ignored — a batch archive never deletes anything (I R15).
+      return { handled: true, result: await batches.archive(req.params.masterId, req.params.which) }
+    case 'batch.done':
+      // Archive done's eligibility as it stands now: the menu asks at its open, and a hand archive is read at the
+      // press, never trusted from the cache (`doneNow`, I R10-S2).
+      return { handled: true, result: { done: await batches.doneNow(req.params.masterId) } }
     default:
       return { handled: false }
   }

@@ -5,7 +5,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { nameProblem } from '@shared/work/files'
 import { driveOf } from '../office/files/reach'
-import { renameExclusive } from './exclusiveRename'
+import { renameBound, renameExclusive, type RenameBinding } from './exclusiveRename'
 
 /**
  * The one way the Files place changes a disk on this host (docs/agents/work-files.md). Every verb that makes,
@@ -49,7 +49,7 @@ export interface WriteFence {
  * empty folder reserved for it, so a test can take that name there. `across` makes every move take the path
  * between volumes. `afterMake` runs once a file is made, so a test can save over it there.
  */
-export const writeSeams: { afterMake?: (to: string) => Promise<void> | void; beforeWrite?: (to: string) => Promise<void> | void; beforeCheck?: (copy: string) => Promise<void> | void; beforeRename?: (to: string) => Promise<void> | void; beforeRemove?: (src: string) => Promise<void> | void; across?: boolean | ((src: string) => boolean) } = {}
+export const writeSeams: { afterMake?: (to: string) => Promise<void> | void; beforeWrite?: (to: string) => Promise<void> | void; beforeCheck?: (copy: string) => Promise<void> | void; beforeRename?: (to: string) => Promise<void> | void; /** right after the checked writer answered ok, before any later read of the destination (Sol R9-S1 tests) */ afterRename?: (to: string) => Promise<void> | void; beforeRemove?: (src: string) => Promise<void> | void; across?: boolean | ((src: string) => boolean) } = {}
 /** Whether the test seam sends this move down the copy path (`writeSeams.across`: every move, or the ones it picks). */
 const acrossSeam = (src: string): boolean => (typeof writeSeams.across === 'function' ? writeSeams.across(src) : !!writeSeams.across)
 
@@ -70,7 +70,8 @@ const gone = (): FileRefused => new FileRefused('gone', 'That file or folder is 
 const isLink = (): FileRefused => new FileRefused('link', 'That is a link to somewhere else, so it cannot be changed here.')
 const changed = (): FileRefused => new FileRefused('outside', 'The folder changed while this ran, so nothing was put there.')
 /** A move's source written or replaced after it was copied or linked: it stays, and the copy goes. */
-const writtenWhileMoved = (path: string): FileRefused => new FileRefused('busy', `${basename(path)} was written while it moved, so it stays where it is.`)
+export const WRITTEN_WHILE = (name: string): string => `${name} was written while it moved, so it stays where it is.`
+const writtenWhileMoved = (path: string): FileRefused => new FileRefused('busy', WRITTEN_WHILE(basename(path)))
 
 /** What a file was when a move took it: the same inode, size and change time are the bytes it copied or linked. */
 const sameFile = (a: Pick<Stats, 'ino' | 'dev' | 'size' | 'mtimeMs'>, b: Pick<Stats, 'ino' | 'dev' | 'size' | 'mtimeMs'>): boolean => a.ino === b.ino && a.dev === b.dev && a.size === b.size && a.mtimeMs === b.mtimeMs
@@ -100,7 +101,8 @@ export const CHANGED_SINCE = (name: string): string => `${name} changed since, s
 export const notAsNamed = (origin: { from: string } | undefined, name: string): string => (origin?.from === 'act' ? HELD_MOVED(name) : CHANGED_SINCE(name))
 /** His Undo's thing, or the folder it goes back into, whose identity the change kept and the writer cannot read now (a Windows VM helper from before it said one): it stays, never moved by name in its place. */
 export const UNCHECKABLE = (name: string): string => `${name} could not be checked as the one that moved, so nothing was done.`
-/** His Undo's way back that landed where its proof does not hold: left there, said, and his Undo kept for it. */
+/** His Undo's change of capitals alone that this computer cannot make bound to what it names (Sol R7-S2): nothing was done, and his Undo keeps it. */
+export const CASE_UNSAFE = (name: string): string => `${name} cannot have its capitals changed back safely on this computer, so nothing was done.`
 /** A read the writer needed in the Windows VM that did not answer (the link dropped, the machine asleep): nothing was done, and it may be asked again. */
 export const GUEST_UNREAD = (name: string): string => `${name} could not be read in the Windows VM just now, so nothing was done.`
 export const NOT_ITS_FOLDER = (name: string, folder: string): string => `${name} is now in ${folder}, which is not the folder it left, so it was not undone.`
@@ -364,7 +366,7 @@ async function copyAside(from: string, parent: string, to: string): Promise<void
  * sha256 for a file of 64 MB or less, size alone above), then the source removed. A folder across volumes
  * over 2 GB, or holding a link (a copy leaves links out), is refused. Returns the new path.
  */
-export async function moveNoReplace(fence: WriteFence, from: string, toDir: string, name: string, opts: { /** only as the disk's one rename that never replaces (`moveInPlace`); where it cannot make that, refuse (`IN_PLACE_ONLY`) and change nothing */ inPlace?: boolean } = {}): Promise<string> {
+export async function moveNoReplace(fence: WriteFence, from: string, toDir: string, name: string, opts: { /** only as the disk's one rename that never replaces (`moveInPlace`); where it cannot make that, refuse (`IN_PLACE_ONLY`) and change nothing */ inPlace?: boolean; /** his Undo's (or, `forward`, a sampled change's own, Sol R8-S4): the identities the renaming process itself checks (`renameBound`), and the words for one that is not */ bound?: RenameBinding & { says: (which: 'thing' | 'into') => string; forward?: true } } = {}): Promise<string> {
   checkName(name)
   const src = await admitPath(fence, from)
   if ((await realRoots(fence)).includes(src)) throw new FileRefused('outside', 'A place itself cannot be moved.')
@@ -376,10 +378,13 @@ export async function moveNoReplace(fence: WriteFence, from: string, toDir: stri
     () => false
   )
   if (same) {
+    // His Undo's change of capitals goes through the bound writer as any of its renames does, never by name: the
+    // process that renames checks the thing, its version and its folder, or refuses (Sol R7-S2).
+    if (opts.bound) return moveInPlace(src, info, parent, to, name, { ...opts.bound, case: true })
     await rename(src, to)
     return to
   }
-  if (opts.inPlace) return moveInPlace(src, info, parent, to, name)
+  if (opts.inPlace) return moveInPlace(src, info, parent, to, name, opts.bound)
   if (!info.isDirectory()) {
     try {
       if (acrossSeam(src)) throw Object.assign(new Error('across'), { code: 'EXDEV' })
@@ -458,11 +463,31 @@ export async function moveNoReplace(fence: WriteFence, from: string, toDir: stri
  * name taken, the thing gone, or else a disk or computer that cannot make the one step (`IN_PLACE_ONLY`). A call
  * whose answer was lost but whose rename was made is read as made.
  */
-async function moveInPlace(src: string, info: Stats, parent: string, to: string, name: string): Promise<string> {
+async function moveInPlace(src: string, info: Stats, parent: string, to: string, name: string, bound?: RenameBinding & { says: (which: 'thing' | 'into') => string; forward?: true }): Promise<string> {
   if (info.isDirectory() && within(parent, src)) throw new FileRefused('outside', 'A folder cannot go inside itself.')
   if (acrossSeam(src)) throw new FileRefused('copy', IN_PLACE_ONLY)
   await writeSeams.beforeRename?.(to)
+  // His Undo's, or a sampled forward change's own (`forward`): the process that renames checks what it names, so a
+  // folder swapped in at that name is never renamed, and a file written between the sample and the rename is refused
+  // with the sample, never moved under a receipt from before the write (Sol R8-S4).
+  if (bound) {
+    const done = await renameBound(src, to, bound)
+    if (done === 'thing' || done === 'into') throw bound.forward ? writtenWhileMoved(src) : new Error(bound.says(done))
+    if (done === 'gone') throw gone()
+    if (done === 'taken') throw await taken(name, to)
+    // A change of capitals this computer cannot make bound: a forward change keeps its press (`IN_PLACE_ONLY`, the
+    // press-only refusal, so the card waits and auto-approve holds it: Sol R9-S6); his Undo's refusal stays.
+    if (done === 'case') throw bound.forward ? new FileRefused('copy', IN_PLACE_ONLY) : new Error(CASE_UNSAFE(basename(src)))
+    // A computer that cannot make the bound rename: a forward change keeps its press (as a disk without the one step
+    // does); his Undo keeps the thing where it is.
+    if (done === 'cannot') throw bound.forward ? new FileRefused('copy', IN_PLACE_ONLY) : new Error(UNCHECKABLE(basename(src)))
+    // The writer's answer is the outcome: nothing reads the file after it to judge the write (Sol R9-S1). A later
+    // read may only add a location line to the success (verbs.ts `placedAt`).
+    await writeSeams.afterRename?.(to)
+    return to
+  }
   if (!(await renameExclusive(src, to))) {
+    // A call whose answer was lost but whose rename was made is read as made: a read here only upgrades a refusal.
     const there = await lstat(to).catch(() => null)
     if (!there || there.ino !== info.ino || there.dev !== info.dev) {
       if (there) throw await taken(name, to)
@@ -470,7 +495,7 @@ async function moveInPlace(src: string, info: Stats, parent: string, to: string,
       throw new FileRefused('copy', IN_PLACE_ONLY)
     }
   }
-  await landed(parent, to, (real) => renameExclusive(real, src))
+  await writeSeams.afterRename?.(to)
   return to
 }
 
@@ -596,8 +621,9 @@ export const fileLocked = (key: string): boolean => queues.has(key)
 
 /**
  * A change whose answer was lost on the way back (the Windows VM's link dropped after the request went): what it did
- * is not known here. `runOp` keeps no row for it, so the same id again runs again, and the other side's own journal
- * answers what the first did (docs/agents/work-files.md "The Windows VM's verbs").
+ * is not known here. `runOp` keeps its row as `lost`, writer and all (Sol R10-S3): the same id reclaims it and runs
+ * again, and the other side's own journal answers what the first did (docs/agents/work-files.md "The Windows VM's
+ * verbs"); `replayed` and the delete door read a lost row as no answer.
  */
 export class OpLost extends Error {}
 
@@ -614,13 +640,17 @@ const kept = (result: string | null): Error => {
  * does nothing twice). `fn` must answer something JSON holds: a later call gets it back through JSON
  * (undefined comes back as null). An id seen with another workspace, verb or refs is refused. A run that
  * threw is kept as failed with its sentence, and the same id again throws that sentence without running
- * (the caller mints a new id to try again), save an `OpLost`, which keeps no row. While one is running, the same
- * id again waits for it in this process.
+ * (the caller mints a new id to try again), save an `OpLost`, whose row is kept as `lost` with its writer (the same
+ * id asked again reclaims and runs it; the writer tag routes any recovery meanwhile: Sol R10-S3). While one is
+ * running, the same id again waits for it in this process.
  */
-export function runOp<T>(db: DatabaseSync, op: { id: string; workspaceId: string; verb: string; refs: unknown }, fn: () => Promise<T>): Promise<T> {
+export function runOp<T>(db: DatabaseSync, op: { id: string; workspaceId: string; verb: string; refs: unknown; /** the writer that takes this op (Sol R9-S3): the guest's helper, else this host's disk */ writer?: 'guest' }, fn: () => Promise<T>): Promise<T> {
   const refs = JSON.stringify(op.refs ?? null)
-  // One statement decides who runs it: the caller whose row went in.
-  const mine = Number(db.prepare(`INSERT INTO work_files_ops (id, workspace_id, verb, refs, state, at) VALUES (?, ?, ?, ?, 'running', ?) ON CONFLICT (id) DO NOTHING`).run(op.id, op.workspaceId, op.verb, refs, Date.now()).changes) === 1
+  // One statement decides who runs it: the caller whose row went in. The writer is recorded as the op starts, so a
+  // recovery asks that writer's journal alone (vmVerbs.ts `writerOutcome`, Sol R9-S3). A row a lost answer left
+  // (`lost`) is reclaimed by the same change and run again (Sol R10-S3).
+  const reclaimed = Number(db.prepare(`UPDATE work_files_ops SET state = 'running', at = ? WHERE id = ? AND state = 'lost' AND workspace_id = ? AND verb = ? AND refs = ?`).run(Date.now(), op.id, op.workspaceId, op.verb, refs).changes) === 1
+  const mine = reclaimed || Number(db.prepare(`INSERT INTO work_files_ops (id, workspace_id, verb, refs, state, at, writer) VALUES (?, ?, ?, ?, 'running', ?, ?) ON CONFLICT (id) DO NOTHING`).run(op.id, op.workspaceId, op.verb, refs, Date.now(), op.writer ?? null).changes) === 1
   if (!mine) {
     const row = db.prepare(`SELECT workspace_id, verb, refs, state, result FROM work_files_ops WHERE id = ?`).get(op.id) as { workspace_id: string; verb: string; refs: string; state: string; result: string | null }
     if (row.workspace_id !== op.workspaceId || row.verb !== op.verb || row.refs !== refs) return Promise.reject(new Error('That operation id was used for another change.'))
@@ -637,7 +667,9 @@ export function runOp<T>(db: DatabaseSync, op: { id: string; workspaceId: string
         return value
       },
       (e: unknown) => {
-        if (e instanceof OpLost) db.prepare(`DELETE FROM work_files_ops WHERE id = ? AND state = 'running'`).run(op.id)
+        // A lost answer keeps its row, state `lost`, writer and all: the same id reclaims it, and until then a
+        // recovery still knows which writer's journal to ask (Sol R10-S3).
+        if (e instanceof OpLost) db.prepare(`UPDATE work_files_ops SET state = 'lost' WHERE id = ? AND state = 'running'`).run(op.id)
         else db.prepare(`UPDATE work_files_ops SET state = 'failed', result = ? WHERE id = ?`).run(failedRow(e), op.id)
         throw e
       }

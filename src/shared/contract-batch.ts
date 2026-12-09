@@ -634,10 +634,23 @@ export const BatchRequestSchemas = [
   //   of another batch or a host out of reach is refused, each id with its reason.
   request('batch.adopt', z.object({ masterId: z.string(), sessionIds: z.array(z.string()).min(1).max(200) })),
   // → SessionBatchResult: archive the batch's children (done = done, or idle after a turn; all = every one,
-  //   live ones stopped first), through the fleet's cleanup when removeResources; the master stays. Done reads each
+  //   live ones stopped first); the master stays. A BATCH ARCHIVE NEVER DELETES ANYTHING (I R15): `removeResources`
+  //   is dead — an older client still sends it and the host ignores it; a thread's worktrees, simulators and dev
+  //   instances are removed only from its Resources, by name. Done reads each
   //   again at its turn and a far one is archived only while at rest there: one at work again is in `left`.
   request(
     'batch.archive',
     z.object({ masterId: z.string(), which: z.enum(['done', 'all']), removeResources: z.boolean().optional() })
-  )
+  ),
+  // → BatchDoneResult: Archive done's eligibility as it stands now, asked when the board's menu opens. A member
+  //   he archived by hand on its host is read at the press with a side-effect-free peek, never trusted from the
+  //   cache: one he restored there counts; one still archived, or on a host out of reach, stays out. Nothing is
+  //   written, so the board's own display may lag a restore until the next full read.
+  request('batch.done', z.object({ masterId: z.string() }))
 ] as const
+
+/** `batch.done`'s answer: the shelved member ids Archive done may take now — rows he restored on their own hosts
+ *  that the board's shelf cache has not caught up with. Only those: the live pushed list is the count for ordinary
+ *  rows, and this answer can never put back an id that list dropped (I R13-S4). */
+export const BatchDoneResultSchema = z.object({ done: z.array(z.string()) })
+export type BatchDoneResult = z.infer<typeof BatchDoneResultSchema>

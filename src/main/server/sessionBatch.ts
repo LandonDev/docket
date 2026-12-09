@@ -35,9 +35,6 @@ export type SessionBatchDeps = {
    *  `given` are the ids asked for under this root, for an action that
    *  acts on those threads alone. */
   run: (action: SessionBatchAction, rootId: string, given: readonly string[]) => Promise<void>
-  /** Optional: release a thread's worktree, simulator and the like after
-   *  an archive. Called only when the caller asked (`cleanup`). */
-  cleanup?: (rootId: string) => Promise<void>
   width?: number
 }
 
@@ -70,8 +67,7 @@ export function batchByRoot(ids: readonly string[], rootOf: (id: string) => stri
 export async function runSessionBatch(
   action: SessionBatchAction,
   ids: readonly string[],
-  deps: SessionBatchDeps,
-  options: { cleanup?: boolean } = {}
+  deps: SessionBatchDeps
 ): Promise<SessionBatchResult> {
   const given = batchByRoot(ids, deps.rootOf)
   const attempted = [...given.keys()]
@@ -85,7 +81,6 @@ export async function runSessionBatch(
       const id = attempted[next++]
       try {
         await deps.run(action, id, given.get(id) ?? [id])
-        if (action === 'archive' && options.cleanup && deps.cleanup) await deps.cleanup(id)
         outcomes.set(id, null)
       } catch (error) {
         outcomes.set(id, error instanceof Error ? error.message : String(error))

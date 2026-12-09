@@ -911,8 +911,68 @@ routed to (aliax-core's `forward`). Two listeners:
   words, a steer, a master's send, a forward, Send now. It has no row
   until it goes. The words queued behind an owed start are saved on disk
   under their own key (`saved_queues`, one row per thread, written by
-  `notifyQueue` alone and gone when the queue empties or the thread goes),
-  apart from the record, so no write of the record can drop them. Nothing
+  the queue (`notifyQueue`) and, at boot, by the restore that promotes its
+  head; gone when the queue empties or the thread goes), apart from the
+  record, so no write of the record can drop them. A saved word has the
+  owed start's dispatch boundary: the release that takes it (the drain,
+  Send now) owns it through preparation, and it stays saved, at the head,
+  until the driver's last check hands it over (`handOff`). That check, and
+  a read before any boot or replacement boot, fail after an Archive or
+  Delete, and after his Stop or Pause since the release: nothing boots or
+  is sent, and the word waits at the front of the queue with its row. A
+  released word goes back into the queue one way only, the release's
+  put-back (`back`): once, as its current copy (the echo once its row is
+  written, so the row is never written twice), to the front, with the
+  reason on the row when there is one (a refused start, Codex's lost
+  `turn/start` reply included). A restart before the handoff makes it the
+  start owed, with its options and its row, and the boot ledger defers to
+  it; but a steer into a live turn whose resume the ledger owes goes back
+  as the plain head of the queue, and the turn's recovery goes first. A
+  thread has one release at a time. One list says what holds a queue
+  (`queueHold`): his pause, a start owed, a compaction, a Stop's receipt,
+  a release in flight or in preparation, a recovery the host owes. The
+  drain returns on any; Send now answers queued on any but a recovery the
+  host owes (it waits for a release's result), and the item goes after; an
+  order is refused in words on the
+  three that last (paused, a start owed, a recovery owed:
+  `ORDER_HELD_RECOVERY`, true for a limit or a dropped turn). A release's
+  claim lasts until its result (accepted, refused or uncertain); its saved
+  copy retires at the last check, and a settle the claim held back gives
+  the queue another look from idle or watching when it ends, whatever the
+  result (a refused head is never retried by itself; a turn the release
+  opened says running, Codex's turn of its own after a refused steer
+  included, so the look leaves it alone). A send whose halt check has
+  failed leaves through the stand-down, whatever error it met: a
+  replacement boot his Stop or an Archive ended, a refusal after his Stop,
+  an order's outright refusal. A boot his Stop or Pause reached ends
+  stopped, whatever it returns and however it dies: one that rejects with
+  his Stop pending settles as that Stop before any error is written; a
+  harness that dies during that boot (Antigravity's engine says so before
+  its boot rejects) is the boot's to settle, so no crash row, no cut and
+  no recovery; and a boot that fails after his Pause or Stop leaves the
+  release through the stand-down before any put-back (first boot and
+  replacement alike). A queued Codex
+  `/compact` carries the same last check as a send. At boot a saved release on a paused row goes back as the queue
+  head, so his Resume releases it. A board order steered straight into a
+  live turn carries its admission halt check to the driver and to a
+  replacement; his Stop or Pause since ends it on its own row. An item taken from a saved queue is saved again
+  when it goes back, even as the only row. Nothing drains on its own
+  while a recovery owns the thread's failure (`resumer.owes`): the queue
+  goes at the recovered turn's settle. A Pause of a row whose only work
+  is a release in preparation is uncut, recording the row's status at the
+  take; the release stands down to the head, and once the tree is
+  unpaused (his Resume first or after) the queue goes as at a settle,
+  with no continue nudge. Restore of an archived thread lets its queue go
+  only from idle or watching; an errored row keeps it for his press. The release also owns an order's receipt on its one
+  row: Codex's turn of its own after a refused steer asks the release's
+  check again first (his Stop then starts nothing, and the row reads not
+  delivered); the boot leaves Queued on an order the queue or the owed
+  start still holds; an Archive holds an order its teardown overtook
+  (Restore releases it once), and only his Stop or Pause ends one; Send
+  now of an echoed order steers under the receipt id its row carries. A
+  stopped or failed turn's recovery owns the next dispatch: words merely
+  waiting never hold the host's resume (a release in flight does), and go
+  once after it settles. Nothing
   sends from or empties the queue but the owner's release after the start
   goes out (Send now and the drain leave it alone; a /compact waits in it
   with no compaction claimed). A message into a thread whose start was cancelled with its
@@ -933,10 +993,14 @@ routed to (aliax-core's `forward`). Two listeners:
   the words behind it, live or at boot. A first brief his Stop dropped
   leaves the first message's preamble owed to the first real turn after
   it, a /compact ahead of it or not, on the thread's row (`owes_first`),
-  so a host move carries it. A restart while his Stop is saved finishes
+  owed at boot too when nothing was queued, and discharged only when a
+  turn carrying it reaches its harness. A host move carries it, named in
+  its own move module, so a host from before it refuses the move
+  (firstRulesMove.ts). A restart while his Stop is saved finishes
   the Stop and makes the head of the queue the start owed, the rest
-  behind it; a /compact made the start owed takes the one-compaction
-  claim at its send, as the queue's release does. A host move
+  behind it; a /compact made the start owed is the one compaction while
+  it waits for a slot, and takes the claim at its send, as the queue's
+  release does. A host move
   declines a cancelled child that still holds queued words, and drops one
   that holds none, moving its row archived and idle. Every
   reader acts on that record alone. The scheduler sends it, never the last
@@ -1269,7 +1333,18 @@ routed to (aliax-core's `forward`). Two listeners:
   start after a refused steer, or any awaited start) is uncertain too, and
   a replacement harness's uncertain reply ends at the receipt as the
   first handoff's does. The receipt goes on the order's own row, its
-  steer id or its receipt id, moving an old Queued on (`stampUncertain`). What is retried is kept by the timer
+  steer id or its receipt id, moving an old Queued on (`stampUncertain`).
+  Every queue release (`drainQueue`, Send now) carries his halt count to
+  the driver's dispatch (`haltsAt`, read after the boot and as
+  `SendOpts.still`): a Stop or Pause before the dispatch ends the release.
+  A board order then reads not delivered on its own row, a plain message
+  goes back to the front of the queue (its one saved copy, through the
+  release's one put-back), and the watchdog's retry ends as before. That count and
+  the release's own hold (limits' round 39: the item stays saved at the
+  head until the handoff; an Archive or Delete since holds it) are one
+  `still`. An echo, saved, owed or put back, carries no halt count: the
+  counts live in memory, and each release binds its own. A board order always waits for Codex's `turn/start`, so a lost
+  reply there is uncertain, never a send taken as done. What is retried is kept by the timer
   itself: a send that arms the first-output timer hands the driver its
   record (`SendOpts.retry`), the exact prepared input it gave the harness
   (batch news prepended included), and the driver drops it at the turn's

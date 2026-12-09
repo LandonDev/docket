@@ -37,7 +37,7 @@ vi.mock("../lib/tcserver/commands", () => ({ sessionBatch: vi.fn() }));
 vi.mock("../lib/connection/registry", () => ({ registry: { environment: () => undefined } }));
 
 import * as commands from "../lib/tcserver/commands";
-import { requestThreadBatch, resetThreadBatchForTests, setResourceCleanup, useBatchPending } from "../lib/threadBatch";
+import { requestThreadBatch, resetThreadBatchForTests, useBatchPending } from "../lib/threadBatch";
 import { ThreadBatchDialog } from "./ThreadBatchDialog";
 
 function meta(over: Partial<SessionMeta>): SessionMeta {
@@ -84,7 +84,7 @@ describe("ThreadBatchDialog", () => {
       return { attempted: [], succeeded: [], failed: [] };
     });
     fireEvent.click(screen.getByRole("button", { name: "Pause 1" }));
-    await waitFor(() => expect(commands.sessionBatch).toHaveBeenCalledWith("local", "pause", ["a"], {}));
+    await waitFor(() => expect(commands.sessionBatch).toHaveBeenCalledWith("local", "pause", ["a"]));
     expect(openWhenRun).toBe(false);
     expect(screen.getByTestId("pending").textContent).toBe("none");
   });
@@ -100,34 +100,16 @@ describe("ThreadBatchDialog", () => {
     expect(commands.sessionBatch).not.toHaveBeenCalled();
   });
 
-  it("offers the clean-up checkbox, on by default, only when the host can release resources", async () => {
+  it("offers no clean-up checkbox and sends no cleanup: a batch archive never deletes anything (I R15-S2)", async () => {
     render(<ThreadBatchDialog />);
     await act(() => requestThreadBatch("archiveDone", box, sel));
     expect(screen.getByText("Archive 1 finished thread on the box?")).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Archive 1" }));
-    });
-    expect(commands.sessionBatch).toHaveBeenLastCalledWith("local", "archive", ["c"], {});
-
-    setResourceCleanup({ count: (ids) => ids.length * 2 });
-    await act(() => requestThreadBatch("archiveDone", box, sel));
-    const checkbox = screen.getByRole("checkbox");
-    expect(checkbox.getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText("and remove their 2 worktrees and simulators")).toBeTruthy();
-    // Red only while the box that removes files is ticked.
-    expect(screen.getByRole("button", { name: "Archive 1" }).getAttribute("data-variant")).toBe("destructive");
-    fireEvent.click(checkbox);
+    // Archiving loses nothing, so the confirm is not red.
     expect(screen.getByRole("button", { name: "Archive 1" }).getAttribute("data-variant")).toBe("default");
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Archive 1" }));
     });
-    expect(commands.sessionBatch).toHaveBeenLastCalledWith("local", "archive", ["c"], {});
-
-    await act(() => requestThreadBatch("archiveDone", box, sel));
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Archive 1" }));
-    });
-    expect(commands.sessionBatch).toHaveBeenLastCalledWith("local", "archive", ["c"], { cleanup: true });
+    expect(commands.sessionBatch).toHaveBeenLastCalledWith("local", "archive", ["c"]);
   });
 });

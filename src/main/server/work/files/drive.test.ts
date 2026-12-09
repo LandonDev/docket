@@ -257,6 +257,22 @@ describe('his window\'s verbs, each one Drive call', () => {
     expect(names(await list(TOP)).filter((x) => x.startsWith('Untitled document'))).toEqual(['Untitled document', 'Untitled document 2'])
   })
 
+  it("a read after the write never erases a confirmed rename: the receipt is Google's own PATCH reply (Sol R14-S2)", async () => {
+    // Google answers the rename; the connection drops on every read after it. The receipt and the journal's done
+    // row stand on the PATCH reply and the sharing checked before the write.
+    const id = op()
+    fake.dropWhen = (m) => m === 'GET' && fake.calls.some((c) => c.startsWith('PATCH'))
+    try {
+      const renamed = await call<DriveDone>('work.files.rename', { ref: doc('dBrief'), name: 'Brief v3', op: id })
+      expect(renamed.entries[0]).toMatchObject({ name: 'Brief v3', key: 'google:dBrief' })
+      expect(renamed.before).toEqual([{ key: 'google:dBrief', name: 'Brief', parents: ['fEvents'] }])
+    } finally {
+      fake.dropWhen = null
+    }
+    expect(fake.files.get('dBrief')!.name).toBe('Brief v3')
+    expect(rig.db.prepare('SELECT state FROM work_files_ops WHERE id = ?').get(id)).toMatchObject({ state: 'done' })
+  })
+
   it('renames and moves within the Drive; a copy and an upload are not offered', async () => {
     const renamed = await call<DriveDone>('work.files.rename', { ref: doc('dBrief'), name: 'Brief v2', op: op() })
     expect(renamed.entries[0]).toMatchObject({ name: 'Brief v2', key: 'google:dBrief' })
@@ -327,8 +343,8 @@ describe("a held Drive change at the write", () => {
     // the first goes back where it was; the rest never move.
     expect(done.entries).toEqual([])
     expect(done.refused).toEqual([
-      { name: 'One', text: 'Events is not as it was when this was held, so nothing was done.' },
-      { name: 'Two', text: 'Events is not as it was when this was held, so nothing was done.' }
+      { name: 'One', text: 'Events is not as it was when this was held, so nothing was done.', i: 0 },
+      { name: 'Two', text: 'Events is not as it was when this was held, so nothing was done.', i: 1 }
     ])
     expect(fake.files.get('dOne')!.parents).not.toContain('fEvents')
     expect(fake.files.get('dTwo')!.parents).not.toContain('fEvents')
@@ -341,7 +357,7 @@ describe("a held Drive change at the write", () => {
     await expect(call('work.files.rename', { ref: doc('dBrief'), name: 'Brief v2', op: op(), origin: shared })).rejects.toThrow('Brief is not as it was when this was held')
     expect(fake.files.get('dBrief')!.name).toBe('Brief')
     const moved = await call<FileDone>('work.files.move', { refs: [doc('dBrief')], to: folder('fStaff'), op: op(), asked: true, origin: edited })
-    expect(moved.refused).toEqual([{ name: 'Brief', text: 'Brief is not as it was when this was held, so nothing was done.' }])
+    expect(moved.refused).toEqual([{ name: 'Brief', text: 'Brief is not as it was when this was held, so nothing was done.', i: 0 }])
     const gone = await call<FileDone>('work.files.trash', { refs: [doc('dBrief')], op: op(), origin: edited })
     expect(gone.refused).toEqual([{ name: 'Brief', text: 'Brief is not as it was when this was held, so nothing was done.' }])
     expect(fake.files.get('dBrief')).toMatchObject({ name: 'Brief', trashed: false })

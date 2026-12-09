@@ -2546,7 +2546,8 @@ Around the canvas:
   popover's depth): "3 selected", Download, Move, Copy, Delete, Clear;
   while it shows the list keeps 56px under its last row. A master's
   board draws the same bar over its selected rows (`master/SelectionBar.tsx`:
-  "3 selected", Pause, Resume, Stop, Archive done, Clear).
+  "3 selected", Pause, Resume, Stop, Clear — Archive done is the batch's
+  whole-list act and lives in Batch actions alone).
   A Microsoft form's row (no file: the form and its results workbook) takes
   Open, Open beside a chat… and, under a rule, Move to…; it is dragged alone,
   and its drop is always "Move to …". Either asks first in the confirm, "Move
@@ -6538,7 +6539,10 @@ host counts what waits, then opens the question the job's Settings asks, and
 turns nothing on by itself. A held item's Send menu ends with the same
 words, "Approve everything automatically…", under a separator of its own. A
 Result whose Undo left some things as they were reads "Partly undone" on its
-row and in its toast, with what was left at the end of its words. A thread's later ask joins its open card,
+row and in its toast, with what was left at the end of its words, when
+something went back, "Not undone" when nothing did, and "Undo unconfirmed"
+while no writer has confirmed anything and the outcome is unknown — the row
+claims nothing either way and keeps its Undo. A thread's later ask joins its open card,
 and an older call's place is one muted line, "Joined the card below". A
 tick holds only while its row keeps the receipt it was given for. A held
 interrupt toast (a request, a held act) takes the Outbox's muted glyph, never

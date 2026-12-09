@@ -165,7 +165,9 @@ function world(opts: { master?: string | null; branch?: string | null; children?
       const s = sessions.get(id)!
       sessions.set(id, { ...s, masterId, startedBy: s.startedBy ?? masterId })
     },
-    batch: async (action, ids, options) => {
+    // The optional third argument is the proof's ear: the engine's own type takes none (a batch archive never
+    // deletes anything, I R15), so a recorded `cleanup` key fails the cells below.
+    batch: async (action, ids, options?: { cleanup?: boolean }) => {
       batchCalls.push({ action, ids: [...ids], ...(options?.cleanup !== undefined ? { cleanup: options.cleanup } : {}) })
       for (const id of ids) {
         const s = sessions.get(id)
@@ -2096,7 +2098,7 @@ describe('Batches: publish and deploy', () => {
     expect(b.get('m').pending).toEqual(['a', 'b'])
     expect(b.open('m')).toBe(true)
     await b.archive('m', 'done')
-    expect(w.batchCalls).toEqual([{ action: 'archive', ids: ['a'], cleanup: false }])
+    expect(w.batchCalls).toEqual([{ action: 'archive', ids: ['a'] }])
     expect(w.sessions.get('b')?.archived).toBe(false)
     // Its subagents settle: done, and the batch can end.
     w.set('b', { status: 'idle', background: { ...watching, agents: [] } })
@@ -2759,22 +2761,24 @@ describe('Batches: adopt and archive', () => {
     expect(await b.adoptTool(w.sessions.get('m')!, { threadId: 'fresh' })).toBe('Adopted "Fresh one" (fresh) into your batch: its settles reach you from here, and it counts toward the batch\'s end.')
   })
 
-  it('archive done archives the done children through the fleet\'s batch with the cleanup flag; all takes the queued ones out, then stops the live ones; the master stays', async () => {
+  it('archive done archives the done children through the fleet\'s batch and never removes a resource; all takes the queued ones out, then stops the live ones; the master stays (I R15-S2)', async () => {
     const w = world({ children: [meta('m'), meta('a', { masterId: 'm', createdAt: 2 }), meta('b', { masterId: 'm', createdAt: 3, status: 'running' }), meta('q', { masterId: 'm', createdAt: 4, status: 'queued' }), meta('f', { masterId: 'm', createdAt: 5, status: 'idle' })] })
     const b = w.make()
-    // a has a turn behind it (done); f is idle with none (not done).
-    const done = await b.archive('m', 'done', true)
-    expect(done.succeeded).toEqual(['a'])
-    expect(w.batchCalls).toEqual([{ action: 'archive', ids: ['a'], cleanup: true }])
+    // a has a turn behind it (done); f is idle with none (not done). An older client's removeResources rides the
+    // request and is ignored: A BATCH ARCHIVE NEVER DELETES ANYTHING — a second thread settling between his count
+    // and this request is archived plain, its simulator and worktree untouched, whatever the flag said.
+    const done = await handleBatch({ id: 'x', method: 'batch.archive', params: { masterId: 'm', which: 'done', removeResources: true } } as never, b, w.registry)
+    expect(done.handled && (done.result as { succeeded: string[] }).succeeded).toEqual(['a'])
+    expect(w.batchCalls).toEqual([{ action: 'archive', ids: ['a'] }])
     expect(w.sessions.get('a')?.archived).toBe(true)
     expect(w.sessions.get('m')?.archived).toBe(false)
     const all = await b.archive('m', 'all')
     // The queued one leaves before its siblings stop: a stop meets its `after` and would start it.
     expect(all.succeeded).toEqual(['q', 'b', 'f'])
     expect(w.batchCalls.slice(1)).toEqual([
-      { action: 'archive', ids: ['q'], cleanup: false },
+      { action: 'archive', ids: ['q'] },
       { action: 'stop', ids: ['b', 'f'] },
-      { action: 'archive', ids: ['b', 'f'], cleanup: false }
+      { action: 'archive', ids: ['b', 'f'] }
     ])
     expect(w.sessions.get('m')?.archived).toBe(false)
     expect(await b.archive('m', 'all')).toEqual({ attempted: [], succeeded: [], failed: [] })
@@ -2787,7 +2791,7 @@ describe('Batches: adopt and archive', () => {
     expect(adopt.handled && (adopt.result as { adopted: string[] }).adopted).toEqual(['loose'])
     const archive = await handleBatch({ id: '2', method: 'batch.archive', params: { masterId: 'm', which: 'done' } } as never, b, w.registry)
     expect(archive.handled && (archive.result as { succeeded: string[] }).succeeded).toEqual(['a'])
-    expect(w.batchCalls).toEqual([{ action: 'archive', ids: ['a'], cleanup: false }])
+    expect(w.batchCalls).toEqual([{ action: 'archive', ids: ['a'] }])
   })
 })
 
@@ -6198,8 +6202,8 @@ describe('Batches: Archive done archives only what is still done when its turn c
     const w = world({ children: [meta('m'), meta('a', { masterId: 'm', createdAt: 2 }), meta('b', { masterId: 'm', createdAt: 3 })] })
     const batch = w.registry.batch!
     // While a is archived he sends b a message: it runs again.
-    w.registry.batch = async (action, ids, options) => {
-      const r = await batch(action, ids, options)
+    w.registry.batch = async (action, ids) => {
+      const r = await batch(action, ids)
       if (ids.includes('a')) w.set('b', { status: 'running' })
       return r
     }

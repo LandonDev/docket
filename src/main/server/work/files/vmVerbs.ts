@@ -17,7 +17,7 @@ import type { ShownWrites } from './copies'
 import { dropName } from './names'
 import { workspaceHere, type DoorPlace } from './policy'
 import type { Caller } from '../modules'
-import { fileLocked, FileRefused, GUEST_UNREAD, HASH_MAX, NAME_TAKEN, NOT_ITS_FOLDER, NOT_ITS_THING, OpLost, UNCHECKABLE, withFileLocks } from './write'
+import { fileLocked, FileRefused, GUEST_UNREAD, HASH_MAX, NAME_TAKEN, OpLost, UNCHECKABLE, withFileLocks } from './write'
 
 /**
  * New, rename, move, edit and delete in a library OneDrive syncs in the Windows VM this host keeps
@@ -59,21 +59,36 @@ export const guestOp = (op: string, i = 0): string => `tc-files:${op}:${i}`
 const CHANGE_MS = 120_000
 
 /**
+ * The guest's own word that an operation id's outcome cannot be told (Sol R9-S2): its journal holds a record a stopped
+ * helper left (still `running` on disk), or one it cannot read. A new helper answers these with its own `unresolved`
+ * code; an older one said `failed` with the same sentences. Either way nothing is known here: the change may have been
+ * made, so it is carried as `OpLost` (the op id and the Undo stay), never as an ordinary refusal.
+ */
+const unresolvedReplay = (err: unknown): OpLost | null => {
+  if (!(err instanceof OfficeError)) return null
+  if (err.code === 'unresolved' || /^tc-office stopped before this change was known to be done\./.test(err.message) || /^The record of that operation id cannot be read/.test(err.message)) return new OpLost(err.message)
+  return null
+}
+
+/**
  * One change in the guest, under its operation id. A lost answer (the link dropped after the request went, the
  * machine did not answer in time) is asked once more with the same id: the helper's journal answers what the first
- * did, or does it now if it never arrived. Lost twice, nothing is known here: `OpLost`.
+ * did, or does it now if it never arrived. Lost twice, nothing is known here: `OpLost`. A replay the journal cannot
+ * settle (a stopped helper's record, an unreadable one) is `OpLost` too, never an ordinary refusal (Sol R9-S2).
  */
 export async function guestChange<T>(verb: string, args: Record<string, unknown> & { op: string }, signal?: AbortSignal): Promise<T> {
   try {
     return (await vmCall(verb, args, { timeoutMs: CHANGE_MS, signal })) as T
   } catch (err) {
+    const unresolved = unresolvedReplay(err)
+    if (unresolved) throw unresolved
     if (!(err instanceof VmUnreachable)) throw err
   }
   try {
     return (await vmCall(verb, args, { timeoutMs: CHANGE_MS, signal })) as T
   } catch (again) {
     if (again instanceof VmUnreachable) throw new OpLost(`${again.message} Try again: the same change is asked of it once.`)
-    throw again
+    throw unresolvedReplay(again) ?? again
   }
 }
 
@@ -162,19 +177,19 @@ export interface VmBound {
 const guestVersion = (e: GuestEntry): string => `${e.dir ? 0 : e.size}:${e.modified}:`
 
 /**
- * The helper moved `e` from `was` as bound, or the change is refused: its version, and on his Undo's way back the
- * identities the change kept, the thing's by the helper's answer and the folder it now lies in by a look right after
- * (the guest does not compare them itself, so the host reads them on each side of its change). A held act's thing that
- * is not that version goes back where it was. His Undo's that its proof does not hold is left where it lies, said:
- * an Undo never moves anything back by a path that may name another's by now.
+ * The helper moved `e` from `was` as bound, or the change is refused. A held act's version bound (`expect`) goes with
+ * the change for a helper that checks it inside its own operation; this proves the answer for one that does not, and a
+ * thing that was not that version goes back where it was. His Undo's way back (an identity bound) is the record
+ * helper's own to check at the write, so its answer stands as the outcome (Sol R8-S2).
  */
 async function provedOrBack(ctx: WorkCtx, e: GuestEntry, was: string, i: number, bound: VmBound | undefined, op: string): Promise<void> {
+  // His Undo's way back (an identity bound): it went only to a helper that takes the whole record (`provenArgs`),
+  // which checked the thing's identity and version and the folder's on the handles it wrote through. That answer is
+  // the outcome; a read after it only says where the file is, never whether the writer ran, so no look here may turn
+  // the helper's done into a refusal (Sol R8-S2).
+  if (bound?.id?.(i) !== undefined || bound?.intoId !== undefined) return
   const expect = bound?.version(i)
-  const id = bound?.id?.(i)
-  const thing = (expect === undefined || guestVersion(e) === expect) && (id === undefined || guestIdOf(e) === id)
-  const into = !thing || bound?.intoId === undefined || (await guestIdAt(dirOf(e.path))) === bound.intoId
-  if (thing && into) return
-  if (id !== undefined || bound?.intoId !== undefined) throw new Error(thing ? NOT_ITS_FOLDER(baseOf(was), baseOf(dirOf(e.path))) : NOT_ITS_THING(baseOf(e.path), baseOf(dirOf(e.path))))
+  if (expect === undefined || guestVersion(e) === expect) return
   try {
     if (!sameGuest(e.path, was)) await guestChange('files.move', { path: e.path, dir: dirOf(was), op })
     if (baseOf(e.path) !== baseOf(was)) await guestChange('files.rename', { path: inDir(dirOf(was), baseOf(e.path)), name: baseOf(was), op: `${op}:name` })
@@ -194,15 +209,20 @@ export function guestIdOf(e: GuestEntry): string | null {
   const id = (e as GuestEntry & { fileId?: unknown }).fileId
   return typeof id === 'string' && /^[0-9a-f]{16}:[0-9a-f]{32}$|^f\d+$/.test(id) ? `vmf:${id}` : null
 }
-/** The helper takes his Undo's identities and checks them on the handles it writes through (TcOffice.cs `MoveProven`). */
-export const PROVEN_VERB = 'files.proven'
+/**
+ * The helper takes each file's whole record of his Undo (TcOffice.cs `MoveProven`): the identities and a file's version
+ * from the change, checked on the handles it writes through for every rename, a change of capitals alone included,
+ * and a receipt from the handle alone (Sol R7-S2). `files.proven` came before the version and the capitals: a helper
+ * that says only it is refused his Undo, which keeps the thing where it is.
+ */
+export const RECORD_VERB = 'files.record'
 /** The guest's own word for a thing (an identity as `guestIdOf` makes it, without its mark). */
 const guestWord = (id: string | undefined): string | undefined => (id?.startsWith('vmf:') ? id.slice(4) : undefined)
 /** A helper's refusal that the thing or folder is another (it checked it on its handle): his Undo's permanent refusal, in the bound's words. */
 const NOT_THE_ONE = /^(.+) is not the one the change moved, so nothing was done\.$/
 /**
- * His Undo's way back in the VM goes only to a helper that checks its identities on the handles it writes through
- * (`PROVEN_VERB`), with each identity it must find: the thing's and, for a move, the folder it goes back into's. One
+ * His Undo's way back in the VM goes only to a helper that takes the whole record (`RECORD_VERB`), with each identity
+ * it must find: the thing's and, for a move, the folder it goes back into's (a file's version goes as `expect`). One
  * without a helper's word for them is refused for now (`UNCHECKABLE`), and keeps his Undo.
  */
 function provenArgs(ctx: WorkCtx, i: number, bound: VmBound | undefined, name: string): Record<string, string> {
@@ -210,13 +230,14 @@ function provenArgs(ctx: WorkCtx, i: number, bound: VmBound | undefined, name: s
   if (id === undefined && bound?.intoId === undefined) return {}
   const expectId = guestWord(id)
   const intoId = guestWord(bound?.intoId)
-  if (!vmVerbs(ctx.db).includes(PROVEN_VERB) || (id !== undefined && !expectId) || (bound?.intoId !== undefined && !intoId)) throw new Error(UNCHECKABLE(name))
+  if (!vmVerbs(ctx.db).includes(RECORD_VERB) || (id !== undefined && !expectId) || (bound?.intoId !== undefined && !intoId)) throw new Error(UNCHECKABLE(name))
   return { ...(expectId ? { expectId } : {}), ...(intoId ? { intoId } : {}) }
 }
 /** A guest change of his Undo's way back: the helper's refusal that a thing is another is said as the bound says it. */
-async function provenChange(verb: 'files.rename' | 'files.move', args: Record<string, unknown> & { op: string }, bound: VmBound | undefined): Promise<{ entry: GuestEntry; fromId?: string }> {
+type Changed = { entry: GuestEntry; fromId?: string; unlisted?: boolean; unproved?: boolean }
+async function provenChange(verb: 'files.rename' | 'files.move', args: Record<string, unknown> & { op: string }, bound: VmBound | undefined): Promise<Changed> {
   try {
-    return await guestChange<{ entry: GuestEntry; fromId?: string }>(verb, args)
+    return await guestChange<Changed>(verb, args)
   } catch (err) {
     const other = bound ? NOT_THE_ONE.exec(message(err)) : null
     if (other) throw new Error(bound!.says(other[1]!))
@@ -224,14 +245,6 @@ async function provenChange(verb: 'files.rename' | 'files.move', args: Record<st
   }
 }
 const fromWord = (fromId: unknown): string | null => (typeof fromId === 'string' && fromId ? guestIdOf({ fileId: fromId } as never) : null)
-/** The identity of what lies at a guest path now; null where the helper cannot say (an older one), nothing is there, or the read did not answer. */
-export async function guestIdAt(path: string): Promise<string | null> {
-  try {
-    return (await guestIdHere(path))?.id ?? null
-  } catch {
-    return null
-  }
-}
 /**
  * What lies at a guest path now, by its identity (null where the helper cannot say one); null where the helper answered
  * that nothing is there. A read that did not answer proves nothing either way: it throws `GUEST_UNREAD`, a refusal his
@@ -246,26 +259,37 @@ export async function guestIdHere(path: string): Promise<{ id: string | null } |
   }
 }
 
+/** A thing's receipt from the helper's handle at the write: its identity, the folder it left, and a file's version (Sol R7-S4). */
+const receiptOf = (e: GuestEntry, id: string, from: string | null): { id: string; from?: string; version?: string } => ({ id, ...(from ? { from } : {}), ...(e.dir ? {} : { version: guestVersion(e) }) })
+
 export async function vmRename(ctx: WorkCtx, workspaceId: string, w: VmWhere, name: string, op: string, bound?: VmBound): Promise<FileDone> {
   const dir = dirOf(w.path)
   const to = inDir(dir, name)
   const key = libraryKey(w.library, to)
   const expect = bound?.version(0)
   let from: string | null = null
+  let unlisted = false
+  let unproved = false
   const moved = await withFileLocks([w.key, key], async () => {
     const proven = provenArgs(ctx, 0, bound, baseOf(w.path))
     const answer = await provenChange('files.rename', { path: w.path, name, op: guestOp(op), ...(expect ? { expect } : {}), ...proven }, bound)
+    // The thing as its own handle said it at the rename (Sol R6-S4): its receipt, also where a listing of its new name
+    // found nothing or another thing (`unlisted`).
     const e = answer.entry
+    unlisted = answer.unlisted === true
+    unproved = answer.unproved === true
     // The folder it stays in, by the helper's word on the handle it held through the rename.
     from = fromWord(answer.fromId)
-    await provedOrBack(ctx, e, w.path, 0, bound, guestOp(`${op}:back`))
+    // Written, and no receipt from its handle (`unproved`): kept with no identity, so nothing is ever held to it or
+    // moved back by its name (Sol R7-S4).
+    if (!unproved) await provedOrBack(ctx, e, w.path, 0, bound, guestOp(`${op}:back`))
     carry(ctx, w, e, key)
     return e
   })
   guestSaid(ctx, workspaceId, w.library, [dir])
   const entry = guestEntryOf(ctx, workspaceId, w.library, moved)
-  const id = guestIdOf(moved)
-  return { entries: [entry], refused: [], op, ...(id ? { ids: { [entry.key]: { id, ...(from ? { from } : {}) } } } : {}) }
+  const id = unproved ? null : guestIdOf(moved)
+  return { entries: [entry], refused: [], op, order: [0], ...(id ? { ids: { [entry.key]: receiptOf(moved, id, from) } } : {}), ...(unlisted ? { unlisted: [entry.name] } : {}) }
 }
 
 /** Carries what hangs on a moved thing (its items, star, recent, tab) to where the guest says it went. The thing has moved already; a fault here is said, not undone in the guest. */
@@ -281,8 +305,13 @@ function carry(ctx: WorkCtx, w: VmWhere, e: GuestEntry, key: string): void {
 /** Move inside one place of the VM: each thing one move into the folder; a taken name is that thing's refused row, and the rest still move. */
 export async function vmMove(ctx: WorkCtx, workspaceId: string, all: readonly VmWhere[], to: VmWhere, op: string, check?: (i: number) => Promise<void>, bound?: VmBound): Promise<FileDone> {
   const done: GuestEntry[] = []
+  /** each thing in `done` by its index in this ordered call — the record's one name (Sol R12-S2) */
+  const order: number[] = []
   /** the identity of the folder each thing in `done` left, read just before its move (Sol R3-S3) */
   const froms: (string | null)[] = []
+  /** a thing in `done` the helper moved with no receipt from its handle: kept with no identity (Sol R7-S4) */
+  const unproved: boolean[] = []
+  const unlisted: string[] = []
   const refused: FileDone['refused'] = []
   const changed = new Set<string>([to.path])
   for (const [i, w] of all.entries()) {
@@ -298,20 +327,26 @@ export async function vmMove(ctx: WorkCtx, workspaceId: string, all: readonly Vm
         const proven = provenArgs(ctx, i, bound, name)
         const answer = await provenChange('files.move', { path: w.path, dir: to.path, op: guestOp(op, i), ...(expect ? { expect } : {}), ...proven }, bound)
         const e = answer.entry
+        if (answer.unlisted) unlisted.push(e.name)
         // The folder it left, by the helper's word on the handle it held on it through the move: one put at that path
         // since is never recorded as the folder it left (Sol R3-S3, R5-S1).
         const from = fromWord(answer.fromId)
-        await provedOrBack(ctx, e, w.path, i, bound, guestOp(`${op}:back`, i))
+        if (!answer.unproved) await provedOrBack(ctx, e, w.path, i, bound, guestOp(`${op}:back`, i))
         carry(ctx, w, e, key)
-        return { e, from }
+        return { e, from, unproved: answer.unproved === true }
       })
       done.push(went.e)
+      order.push(i)
       froms.push(went.from)
+      unproved.push(went.unproved)
       changed.add(dirOf(w.path))
     } catch (err) {
-      // A lost answer is the whole change's: nothing is said done or refused that is not known.
-      if (err instanceof OpLost) throw err
-      refused.push({ name, text: message(err) })
+      // A lost answer with nothing done before it is the whole change's: nothing is said done or refused that is not
+      // known. After one that went, the ones that went keep their receipts, and this one is said unknown, its outcome
+      // kept in the guest's journal under its own id (`guestOutcomes`), never guessed (Sol R6-S3).
+      if (err instanceof OpLost && !done.length) throw err
+      refused.push({ name, text: message(err), i, ...(err instanceof OpLost ? { unknown: true } : {}) })
+      if (err instanceof OpLost) continue
     }
   }
   guestSaid(ctx, workspaceId, to.library, changed)
@@ -319,12 +354,11 @@ export async function vmMove(ctx: WorkCtx, workspaceId: string, all: readonly Vm
   // Each thing by its identity and the folder it left's, for his Undo (`FileDone.ids`); an older helper says neither.
   const ids: NonNullable<FileDone['ids']> = {}
   for (const [i, e] of done.entries()) {
-    const id = guestIdOf(e)
-    const from = froms[i]
+    const id = unproved[i] ? null : guestIdOf(e)
     // Each identity the writer could read is kept, the thing's even where its folder's could not be.
-    if (id) ids[entries[i]!.key] = { id, ...(from ? { from } : {}) }
+    if (id) ids[entries[i]!.key] = receiptOf(e, id, froms[i] ?? null)
   }
-  return { entries, refused, op, ...(Object.keys(ids).length ? { ids } : {}) }
+  return { entries, refused, op, order, ...(Object.keys(ids).length ? { ids } : {}), ...(unlisted.length ? { unlisted } : {}) }
 }
 
 /** What a save in the VM answers: as `saveFile` does on this host (save.ts `Saved`). */
@@ -361,18 +395,72 @@ export interface VmTrashRef {
   recycleOp?: string
 }
 
+/**
+ * What the guest's journal kept of each thing of one change (`guestOp(op, i)`, i < count): done, failed, never there
+ * (`none`: it never ran, so it may be asked again), or `unread`: the guest could not be asked, its helper stopped
+ * mid-change (`stopped`), or its record cannot be read (`unreadable`) — all unresolved, never "never ran" (Sol R8-S5).
+ */
+export async function guestOutcomes(op: string, count: number): Promise<{ fates: GuestFate[]; values: (unknown | undefined)[] }> {
+  const fates: GuestFate[] = []
+  // A done record's kept answer rides along (Sol R10-S1): a forward file whose reply was lost takes its receipt from
+  // the journal, never from a path.
+  const values: (unknown | undefined)[] = []
+  for (let i = 0; i < count; i++) {
+    try {
+      const got = (await vmCall('files.outcome', { op: guestOp(op, i) }, { wake: false })) as { state: string; value?: unknown }
+      fates.push(got.state === 'done' ? 'done' : got.state === 'failed' ? 'failed' : got.state === 'running' ? 'running' : got.state === 'unknown' ? 'none' : 'unread')
+      values.push(got.state === 'done' ? got.value : undefined)
+    } catch {
+      fates.push('unread')
+      values.push(undefined)
+    }
+  }
+  return { fates, values }
+}
+
+/**
+ * What the guest's journal keeps of one thing's change: done, failed, still running (a live helper's own word: one that
+ * stopped answers `stopped`, read here as `unread`), no row, or not read (`unread`: unresolved either way, Sol R8-S5).
+ */
+export type GuestFate = 'done' | 'failed' | 'running' | 'none' | 'unread'
+/**
+ * What the writer on this host kept of a change under its operation id (`work.files.outcome`, Sol R6-S3, R7-S3): its
+ * journal's answer (`running` while it is still under way here), and where that says nothing (a lost answer keeps no
+ * row) or names a thing as unknown, the guest's own journal for each of its `count` things. Read on the writer's host
+ * before any path is looked at.
+ */
+export type WriterOutcome = { journal: 'done' | 'failed' | 'stopped' | 'running' | 'none'; result?: FileDone; guest?: GuestFate[]; /** the guest journal's kept answer per thing where its fate is done (Sol R10-S1) */ guestValues?: (unknown | undefined)[] }
+export async function writerOutcome(db: WorkCtx['db'], op: string, count: number): Promise<WriterOutcome> {
+  const row = db.prepare(`SELECT state, result, writer FROM work_files_ops WHERE id = ?`).get(op) as { state: string; result: string | null; writer: string | null } | undefined
+  // A row a stop cut off (write.ts `settleOps`) may have run: `stopped`, which only its own writer can settle.
+  const stopped = row?.state === 'failed' && /The app stopped before this finished\./.test(row.result ?? '')
+  if (row?.state === 'running') return { journal: 'running' }
+  const journal = row?.state === 'done' ? 'done' : stopped ? 'stopped' : row?.state === 'failed' ? 'failed' : 'none'
+  const result = journal === 'done' ? (JSON.parse(row!.result ?? '{}') as FileDone) : undefined
+  // A journal is asked only of the writer that took the op (Sol R9-S3, R10-S3): the guest's for an op its helper
+  // took (`writer`, recorded as the op starts and kept through a lost answer). An absent row means no writer here
+  // ever took it (a dispatch that never began), and a row from before the writer was recorded cannot tell: neither
+  // ever asks an unrelated VM.
+  const guests = row?.writer === 'guest'
+  const ask = guests && (journal === 'none' || journal === 'stopped' || !!result?.refused?.some((r) => r.unknown))
+  const asked = ask && count > 0 && vmVerbs(db).includes('files.outcome') ? await guestOutcomes(op, Math.min(count, 100)) : null
+  return { journal, ...(result ? { result } : {}), ...(asked ? { guest: asked.fates, guestValues: asked.values } : {}) }
+}
+
 /** What the helper's `files.recycle` answers: where the thing lies in the bin, or `gone` where Windows deleted it with no bin entry (a cloud's bin took it). */
 type Recycled = { bin?: string; gone?: FileGoneTo }
 type RecycleOutcome =
   | { state: 'done'; verb: string; value: Recycled }
   | { state: 'failed'; verb: string; message: string }
   | { state: 'running'; verb: string }
+  /** a record a stopped helper left, or one its journal cannot read: unresolved either way (Sol R8-S5) */
+  | { state: 'stopped' | 'unreadable'; verb?: string }
   | { state: 'unknown' }
 
 async function recycleOutcome(op: string, opts?: { wake?: boolean; signal?: AbortSignal }): Promise<RecycleOutcome> {
   try {
     const got = (await vmCall('files.outcome', { op }, opts)) as RecycleOutcome
-    if (got.state === 'unknown' || got.verb === 'files.recycle') return got
+    if (got.state === 'unknown' || got.state === 'unreadable' || got.verb === 'files.recycle') return got
     throw new Error('The helper journal answered for another change.')
   } catch (err) {
     throw new OpLost(message(err))
@@ -438,6 +526,10 @@ export async function vmRecycle(ctx: WorkCtx, workspaceId: string, w: VmWhere, o
     try {
       const outcome = pending ? await recycleOutcome(helperOp) : null
       if (outcome?.state === 'running') throw new OpLost('The Recycle Bin has not confirmed that delete yet. Try again.')
+      // Unresolved (the helper stopped during it, or its record cannot be read): the pending row and its helper id
+      // stay for a later look, and the delete is never run again blind under a fresh id (Sol R8-S5).
+      if (outcome?.state === 'stopped') throw new OpLost('It is not known whether that delete was made: tc-office stopped during it. Nothing more was done.')
+      if (outcome?.state === 'unreadable') throw new OpLost('It is not known whether that delete was made: its record there cannot be read. Nothing more was done.')
       if (outcome?.state === 'failed') throw new Error(outcome.message)
       got = outcome?.state === 'done' ? outcome.value : await guestChange<Recycled>('files.recycle', { path: ref.path, op: helperOp })
     } catch (err) {
