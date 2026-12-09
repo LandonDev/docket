@@ -114,6 +114,18 @@ import { FailLine, rawError } from "./FailLine";
 const MIN_WIDTH = 240;
 const MAX_WIDTH = 420;
 const DEFAULT_WIDTH = PAGE_LIST_WIDTH;
+/** The room the detail keeps beside the list: its 16px insets and its two actions ("Send to agent", "Open on
+ *  GitHub") on one line. */
+export const DETAIL_MIN_WIDTH = 320;
+
+/** A detail action's label may wrap inside its button: 28px on one line, as tall as its lines past that. */
+const ACTION_WRAP = "h-auto min-h-7 max-w-full py-1 whitespace-normal text-start";
+
+/** The widest the list may be in an Inbox body this wide: the detail keeps `DETAIL_MIN_WIDTH`, and the list
+ *  never goes under its least width (a body narrower than both leaves the detail less, its actions wrapping). */
+export function inboxListMax(bodyWidth: number): number {
+  return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(bodyWidth - DETAIL_MIN_WIDTH)));
+}
 /** A stored snapshot older than this is refreshed when the inbox opens. */
 const OPEN_REFRESH_AGE_MS = 60_000;
 /** While the inbox is open and the window visible, GitHub is asked again this often. */
@@ -323,9 +335,13 @@ export function InboxView({
     [environmentIds, inboxStates],
   );
 
+  // The list's bound is the Inbox body's own width, not the window's: a rail beside it takes its share first.
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [bodyWidth, setBodyWidth] = useState<number | null>(null);
+  const listMax = () => inboxListMax(bodyRef.current?.clientWidth || bodyWidth || window.innerWidth);
   const resize = useDragResize({
     min: MIN_WIDTH,
-    max: () => Math.min(MAX_WIDTH, Math.round(window.innerWidth * 0.5)),
+    max: listMax,
     defaultWidth: DEFAULT_WIDTH,
     initial: rememberedWidth,
     onCommit: (width) => {
@@ -337,11 +353,27 @@ export function InboxView({
     orientation: "vertical",
     value: resize.width,
     min: MIN_WIDTH,
-    max: Math.min(MAX_WIDTH, Math.round(window.innerWidth * 0.5)),
+    max: inboxListMax(bodyWidth ?? window.innerWidth),
     getSpan: (handle) => handle.closest(".app-shell")?.getBoundingClientRect().width || window.innerWidth,
     onChange: resize.resizeTo,
     onReset: resize.reset,
   });
+
+  // The body's width as it changes (the window, the rail, a restore): the list is fitted to it at once.
+  const { refit } = resize;
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body || sidebar) return;
+    const measure = () => setBodyWidth(body.clientWidth || null);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [sidebar]);
+  useEffect(() => {
+    if (bodyWidth !== null) refit();
+  }, [bodyWidth, refit]);
 
   // The filter menu closes itself on Escape; the inbox stays.
   usePageEscape(() => onCloseRef.current?.(), { enabled: !sidebar && !filterMenu, fields: "blur" });
@@ -619,7 +651,7 @@ export function InboxView({
         {IS_MAC ? null : <WindowControls />}
       </div>
 
-      <div className="flex min-h-0 min-w-0 flex-1">
+      <div ref={bodyRef} data-inbox-body className="flex min-h-0 min-w-0 flex-1">
         {list}
         <div
           ref={detailLock}
@@ -1147,11 +1179,14 @@ function InboxDetail({
             ))}
           </div>
         ) : null}
+        {/* The actions wrap onto lines of their own, and in a detail narrower than one, each label wraps in its
+            button: never cut by the pane's edge (ACTION_WRAP). */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {onStart && item.kind !== "pr" ? (
             <>
               <Button
                 size="sm"
+                className={ACTION_WRAP}
                 disabled={starting || (linear && (!startProject || loading || !!error))}
                 onClick={() => {
                   if (starting) return;
@@ -1174,6 +1209,7 @@ function InboxDetail({
           ) : null}
           <Button
             size="sm"
+            className={ACTION_WRAP}
             variant={item.kind === "pr" ? "default" : "ghost"}
             onClick={() => void openUrl(item.url)}
           >

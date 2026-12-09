@@ -338,7 +338,7 @@ describe("SearchView across hosts", () => {
     view.unmount();
   });
 
-  it("when no host answers it says so, naming the offline one, and a failure is a red word with no raw text", async () => {
+  it("when no host answers it says so once, naming each host, with Retry, and the foot leaves them out", async () => {
     h.statuses = new Map();
     h.invokeOn.mockImplementation(() => Promise.reject(new Error("EPIPE: broken pipe, write")));
     h.searchProject.mockImplementation(() => Promise.reject(new Error("EPIPE: broken pipe, write")));
@@ -347,15 +347,64 @@ describe("SearchView across hosts", () => {
     await search(view, "zzqx");
     const empty = view.container.querySelector('[data-slot="empty"]')!;
     expect(empty.textContent).toContain("No host answered");
-    expect(empty.textContent).toContain("box is offline");
-    const footer = view.getByLabelText("Hosts searched");
-    expect(footer.textContent).not.toContain("EPIPE");
-    expect(footer.textContent).not.toContain(":");
-    const failed = footer.querySelector<HTMLElement>('[data-host-state="failed"]')!;
-    expect(failed.lastElementChild!.textContent).toBe("failed");
-    expect(failed.lastElementChild!.className).toContain("text-destructive");
+    expect(empty.textContent).toContain("box is offline and This Mac did not answer");
+    expect(empty.textContent).not.toContain("EPIPE");
+    // Said in the empty state, so not again in the foot: no host is left to time, and the foot goes.
+    expect(view.queryByLabelText("Hosts searched")).toBeNull();
+    // Retry asks again.
+    h.invokeOn.mockClear();
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Retry" }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(260);
+    });
+    expect(h.invokeOn).toHaveBeenCalledWith("local", "search_sessions", expect.anything(), expect.anything());
     view.unmount();
     h.statuses = new Map([["env_box", { transport: "open", fresh: true }]]);
+  });
+
+  it("a host that answers in part keeps its rows, says so once over them with Retry, and the foot keeps its time", async () => {
+    h.invokeOn.mockImplementation((env: string, method: string) => {
+      if (env === "env_box" && method === "search_sessions") return Promise.reject(new Error("EPIPE"));
+      if (method === "notes_search")
+        return Promise.resolve({ hits: env === "env_box" ? [{ id: "n1", title: "Gateway notes", snippet: "about the gateway", updatedAt: Date.now() }] : [], truncated: false });
+      return Promise.resolve({ hits: [], truncated: false });
+    });
+    const view = render(<SearchView open cwd="/Users/me/app" recents={recents} {...props()} />);
+    await search(view, "gateway");
+    expect(kinds(view)).toContain("note");
+    const line = view.container.querySelector<HTMLElement>("[data-search-missed]")!;
+    expect(line.textContent).toBe("box answered in partRetry");
+    expect(line.querySelector('[data-slot="page-error"]')!.className).toContain("text-destructive");
+    expect(line.textContent).not.toContain("EPIPE");
+    const footer = view.getByLabelText("Hosts searched");
+    expect(footer.querySelectorAll("[data-host-state]")).toHaveLength(2);
+    expect(footer.querySelector(".text-destructive")).toBeNull();
+    view.unmount();
+    answers();
+  });
+
+  it("a hit of the last words is never offered while the new words wait their turn", async () => {
+    const p = props();
+    const view = render(<SearchView open cwd="/Users/me/app" recents={recents} {...p} />);
+    await search(view, "gateway");
+    expect(kinds(view)).toContain("message");
+    const input = view.container.querySelector("input") as HTMLInputElement;
+    // New words, Return at once, inside the debounce: the box's read for "gateway" must not answer them.
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "zzqx" } });
+    });
+    expect(rows(view)).toHaveLength(0);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(p.onOpenSession).not.toHaveBeenCalled();
+    expect(p.onOpenFile).not.toHaveBeenCalled();
+    expect(p.onOpenNote).not.toHaveBeenCalled();
+    expect(p.onClose).not.toHaveBeenCalled();
+    // Nor is "No results" said before the new words ran: the field spins.
+    expect(view.container.querySelector('[data-slot="empty"]')).toBeNull();
+    expect(view.getByLabelText("Searching")).toBeTruthy();
+    view.unmount();
   });
 
   it("no results after a partial failure says which host never searched, not a bare No results", async () => {

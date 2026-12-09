@@ -9,7 +9,7 @@ vi.mock("../hooks/useTabGroupLogos", () => ({ useTabGroupLogos: () => ({}) }));
 vi.mock("../chrome/TitleBar", () => ({ OverlayNav: () => null }));
 vi.mock("../chrome/WindowControls", () => ({ WindowControls: () => null }));
 
-import { InboxView } from "./InboxView";
+import { DETAIL_MIN_WIDTH, InboxView, inboxListMax } from "./InboxView";
 import { saveInboxSource } from "../lib/inboxFilters";
 
 afterEach(cleanup);
@@ -86,5 +86,36 @@ describe("the inbox list's failures", () => {
     expect(line.textContent).not.toContain(":");
     expect(line.className).toContain("text-destructive");
     expect(line.className).not.toContain("text-muted-foreground");
+  });
+});
+
+describe("the inbox list's sash", () => {
+  it("bounds the list by the Inbox body's width, leaving the detail room for its actions", () => {
+    // 800px window, a 280px rail: a 520px body keeps the list at its least, never the window's half.
+    expect(inboxListMax(520)).toBe(240);
+    expect(inboxListMax(700)).toBe(700 - DETAIL_MIN_WIDTH);
+    expect(inboxListMax(1600)).toBe(420);
+  });
+
+  it("fits a remembered width to a narrow body at once, and the keys stop at that bound", async () => {
+    const real = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth")!;
+    Object.defineProperty(Element.prototype, "clientWidth", {
+      configurable: true,
+      get(this: Element) {
+        return this.hasAttribute("data-inbox-body") ? 520 : 0;
+      },
+    });
+    try {
+      const { view } = await mount();
+      const sash = view.getByRole("separator", { name: "Resize inbox list" });
+      expect(sash.getAttribute("aria-valuemax")).toBe("240");
+      const list = view.container.querySelector<HTMLElement>("[data-inbox-body]")!.firstElementChild as HTMLElement;
+      expect(list.style.width).toBe("240px");
+      sash.focus();
+      fireEvent.keyDown(sash, { key: "ArrowRight" });
+      expect(list.style.width).toBe("240px");
+    } finally {
+      Object.defineProperty(Element.prototype, "clientWidth", real);
+    }
   });
 });

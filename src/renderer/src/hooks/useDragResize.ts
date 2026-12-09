@@ -50,6 +50,8 @@ export function useDragResize({
   const [dragging, setDragging] = useState(false);
   const paneRef = useRef<HTMLElement | null>(null);
   const widthRef = useRef(width);
+  /** The width he chose, before any bound cut it: `refit` brings it back once the bound allows. */
+  const wantedRef = useRef(initial);
   const stopDrag = useRef<(() => void) | null>(null);
 
   const apply = (next: number) => {
@@ -74,6 +76,7 @@ export function useDragResize({
     settle.current?.stop();
     settle.current = null;
     widthRef.current = value;
+    wantedRef.current = value;
     setWidth(value);
     onCommitRef.current?.(value);
     if (!pane) return;
@@ -156,6 +159,17 @@ export function useDragResize({
   /** Keyboard and reset changes commit at once, without a settling spring. */
   const resizeTo = (next: number) => commit(next, true);
   const reset = () => resizeTo(defaultRef.current);
+  /** Fit the chosen width to the bound as it stands now (its room changed): no spring, nothing committed, so
+   *  the width he chose comes back when the room does. */
+  const refit = useCallback(() => {
+    if (stopDrag.current) return;
+    const value = clamp(wantedRef.current);
+    if (value === widthRef.current) return;
+    settle.current?.stop();
+    settle.current = null;
+    apply(value);
+    setWidth(value);
+  }, [clamp]);
 
   return {
     width,
@@ -164,5 +178,6 @@ export function useDragResize({
     onPointerDown,
     resizeTo,
     reset,
+    refit,
   };
 }

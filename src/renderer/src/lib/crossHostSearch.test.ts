@@ -5,6 +5,8 @@ import {
   dedupePairedFiles,
   foldFileHits,
   formatSeconds,
+  failedDetail,
+  failedLine,
   hostTimingWord,
   offlineLine,
   unsearchedLine,
@@ -452,6 +454,22 @@ describe("runCrossHostSearch", () => {
     }
   });
 
+  it("a host whose notes answer but whose transcripts fail keeps its hits and is marked as answering in part", async () => {
+    const snapshots: SearchSnapshot[] = [];
+    runCrossHostSearch({
+      hosts: [{ environmentId: "box", name: "box", online: true }],
+      sources: () => [Promise.reject(new Error("EPIPE")), Promise.resolve([])],
+      onUpdate: (s) => snapshots.push(s),
+      now: () => 0,
+    });
+    await flush();
+    const box = snapshots.at(-1)!.progress[0];
+    expect(box).toMatchObject({ state: "done", missed: "EPIPE" });
+    expect(failedLine(snapshots.at(-1)!.progress)).toBe("box answered in part");
+    expect(unsearchedLine(snapshots.at(-1)!.progress)).toBe("box answered in part");
+    expect(failedDetail(snapshots.at(-1)!.progress)).toBe("EPIPE");
+  });
+
   it("aborts every host's signal on cancel, so the host drops the reads a newer query replaced", async () => {
     const signals: AbortSignal[] = [];
     const cancel = runCrossHostSearch({
@@ -491,7 +509,7 @@ describe("runCrossHostSearch", () => {
     const last = snapshots[snapshots.length - 1];
     expect(last.settled).toBe(true);
     expect(last.progress).toEqual([
-      { environmentId: "a", name: "a", state: "done", elapsedMs: 0 },
+      { environmentId: "a", name: "a", state: "done", elapsedMs: 0, missed: "boom" },
       { environmentId: "b", name: "b", state: "failed", elapsedMs: 0, detail: "down" },
     ]);
     const count = snapshots.length;
@@ -589,5 +607,14 @@ describe("hit builders and labels", () => {
     expect(unsearchedLine([row("Mac", "skipped", "offline"), row("Air", "skipped", "offline"), row("Studio", "done")])).toBe("Mac and Air are offline");
     // The raw reason never reaches the line.
     expect(unsearchedLine([row("Studio", "failed", "EPIPE"), row("Mac", "done")])).not.toContain("EPIPE");
+  });
+
+  it("says what failed once: hosts that did not answer, then those that answered in part; a slow host only once late", () => {
+    const row = (name: string, state: "done" | "skipped" | "failed" | "searching", extra: object = {}) => ({ environmentId: name, name, state, elapsedMs: 0, ...extra });
+    expect(failedLine([row("Mac", "done"), row("Air", "skipped", { detail: "offline" })])).toBeNull();
+    expect(failedLine([row("Mac", "failed", { detail: "x" }), row("Studio", "done", { missed: "y" })])).toBe("Mac did not answer and Studio answered in part");
+    expect(failedLine([row("Mac", "searching")])).toBeNull();
+    expect(failedLine([row("Mac", "searching")], true)).toBe("Mac did not answer");
+    expect(failedDetail([row("Mac", "done"), row("Studio", "failed", { detail: "EPIPE" })])).toBe("EPIPE");
   });
 });

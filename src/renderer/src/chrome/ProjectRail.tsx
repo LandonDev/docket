@@ -762,7 +762,9 @@ export function ProjectRail({
           <div
             ref={attachList}
             data-rail-list
-            className={`flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-none pb-2 ${OVERFLOW_FADE_Y_EDGE}`}
+            // Three whole rows' pitch (28px and the 4px between) at least: a short window's foot scrolls before it
+            // takes the workspaces' last room (RailFoot).
+            className={`flex min-h-24 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-none pb-2 ${OVERFLOW_FADE_Y_EDGE}`}
           >
             <RowsContextMenu
               label="Workspace actions"
@@ -1370,8 +1372,10 @@ export function RailFoot({
         );
     }
   };
+  // At its own height while the window has room; in a short window it gives way to the list's three rows and
+  // scrolls inside itself, so Working, the rows, the usage and the limits strip's Resume all stay in reach.
   return (
-    <div className="flex shrink-0 flex-col border-t border-border">
+    <div data-rail-foot className="flex min-h-0 shrink flex-col overflow-x-hidden overflow-y-auto overscroll-none border-t border-border">
       {working ? <RailWorking activeSessionId={activeSessionId} openPath={openPath} onSelect={onSelectThread} /> : null}
       <div className="flex flex-col p-2">{ids.map(row)}</div>
       <UsageMeter sessionId={activeSessionId} />

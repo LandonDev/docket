@@ -192,6 +192,15 @@ describe("the inbox detail", () => {
     expect(line.className.split(/\s+/)).not.toContain("gap-3");
   });
 
+  it("lets an action's label wrap in its button rather than run past a narrow pane's edge", async () => {
+    h.item = item({ kind: "issue", reviewDecision: undefined });
+    const view = await mount(() => Promise.resolve());
+    for (const name of [/Send to agent/, /Open on GitHub/]) {
+      const classes = view.getByRole("button", { name }).className.split(/\s+/);
+      expect(classes).toEqual(expect.arrayContaining(["whitespace-normal", "max-w-full", "h-auto", "min-h-7"]));
+    }
+  });
+
   it("insets its body 16px in a narrow pane and 32px from 576px", async () => {
     h.item = item();
     const view = await mount();

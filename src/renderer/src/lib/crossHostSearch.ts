@@ -160,6 +160,9 @@ export type HostProgress = {
   elapsedMs: number;
   /** Why it was skipped or failed. */
   detail?: string;
+  /** A host that answered with some of its sources while others failed: the first failure's text. Its hits
+   *  stand; the search says it answered in part rather than read as a clean answer. */
+  missed?: string;
 };
 
 export type SearchSnapshot = {
@@ -190,8 +193,8 @@ export type RunOptions = {
 /** Ask every online host in parallel and publish a snapshot after each
  *  answer, so results stream in host by host and source by source. An
  *  offline host is skipped at once; a host whose every source fails is
- *  failed with the first error; one failed source among others is
- *  tolerated. Returns a cancel: nothing is published after it, and each
+ *  failed with the first error; one failed source among others keeps the
+ *  host's hits and marks it `missed`, so the search can say it answered in part. Returns a cancel: nothing is published after it, and each
  *  source's signal aborts, so a host drops the reads a newer query replaced. */
 export function runCrossHostSearch(options: RunOptions): () => void {
   const now = options.now ?? (() => performance.now());
@@ -260,6 +263,7 @@ export function runCrossHostSearch(options: RunOptions): () => void {
             state: !done ? "searching" : answered === 0 && firstError !== null ? "failed" : "done",
             elapsedMs,
             ...(done && answered === 0 && firstError !== null ? { detail: firstError } : {}),
+            ...(done && answered > 0 && firstError !== null ? { missed: firstError } : {}),
           });
           publish();
         });
@@ -622,18 +626,40 @@ export function offlineLine(progress: readonly HostProgress[]): string | null {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are offline`;
 }
 
-/** What a settled search did not search, for its empty state when some hosts answered: the hosts that
- *  are offline, then those that failed or never answered in time ("Mac is offline and the box did not
- *  answer"), each by its own name, as `offlineLine` says it. Null when every host searched. */
-export function unsearchedLine(progress: readonly HostProgress[]): string | null {
-  const and = (names: string[]) => (names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
-  const offline = progress.filter((row) => row.state === "skipped" && row.detail === "offline").map((row) => row.name);
-  const silent = progress.filter((row) => row.state === "failed" || row.state === "searching").map((row) => row.name);
+const andList = (names: string[]): string => (names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
+/** What the hosts that were asked failed to search, said once in plain words: the hosts that failed ("The box
+ *  did not answer"), then those that answered only in part ("Studio answered in part"). With `late`, a host
+ *  still out once the search settled counts as one that did not answer. Null when none failed. */
+export function failedLine(progress: readonly HostProgress[], late = false): string | null {
+  const silent = progress.filter((row) => row.state === "failed" || (late && row.state === "searching")).map((row) => row.name);
+  const partial = progress.filter((row) => row.state === "done" && row.missed !== undefined).map((row) => row.name);
   const parts = [
-    offline.length > 0 ? `${and(offline)} ${offline.length === 1 ? "is" : "are"} offline` : null,
-    silent.length > 0 ? `${and(silent)} did not answer` : null,
+    silent.length > 0 ? `${andList(silent)} did not answer` : null,
+    partial.length > 0 ? `${andList(partial)} answered in part` : null,
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(" and ") : null;
+}
+
+/** What a settled search did not search, for its empty state: the hosts that are offline, then those that
+ *  failed, answered in part or never answered in time ("Mac is offline and the box did not answer"), each by
+ *  its own name, as `offlineLine` says it. Null when every host searched in full. */
+export function unsearchedLine(progress: readonly HostProgress[]): string | null {
+  const offline = progress.filter((row) => row.state === "skipped" && row.detail === "offline").map((row) => row.name);
+  const parts = [
+    offline.length > 0 ? `${andList(offline)} ${offline.length === 1 ? "is" : "are"} offline` : null,
+    failedLine(progress, true),
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(" and ") : null;
+}
+
+/** The raw text of the first failure `failedLine` names, for its tooltip alone; never on screen. */
+export function failedDetail(progress: readonly HostProgress[]): string | null {
+  for (const row of progress) {
+    if (row.state === "failed" && row.detail) return row.detail;
+    if (row.state === "done" && row.missed) return row.missed;
+  }
+  return null;
 }
 
 export function formatSeconds(ms: number): string {

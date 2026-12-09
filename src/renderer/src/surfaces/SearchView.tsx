@@ -39,8 +39,9 @@ import { usePageEscape } from "../lib/pageEscape";
 import type { Environment, EnvironmentStatus } from "../lib/connection/types";
 import {
   browseHits,
+  failedDetail,
+  failedLine,
   hostTimingWord,
-  offlineLine,
   unsearchedLine,
   hostsMatching,
   mergeCrossHost,
@@ -77,6 +78,8 @@ import { useWorkspaceNameAt } from "../hooks/useWorkspaceNameAt";
 import { EmptyState } from "./SurfaceSkeleton";
 import { Region } from "../components/bones";
 import { Tip } from "../components/tip";
+import { PageError } from "../components/page";
+import { Button } from "../components/ui/button";
 
 /**
  * Search over every connected host at once. The field takes the words and
@@ -158,7 +161,9 @@ export function SearchView({
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [files, setFiles] = useState(() => peekProjectFiles(cwd) ?? []);
-  const [snapshot, setSnapshot] = useState<SearchSnapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<StampedSnapshot | null>(null);
+  /** Bumped by Retry: a new stamp, so the same words are asked again. */
+  const [attempt, setAttempt] = useState(0);
 
   const parsed = useMemo(() => parseSearchQuery(query), [query]);
   const text = parsed.text;
@@ -177,6 +182,12 @@ export function SearchView({
   const workspaceNameAt = useWorkspaceNameAt();
   const pairs = useMemo(() => pairWorkspaces(workspaces), [workspaces]);
   const currentHost = hostOfCwd(cwd);
+  // What a host read was asked for: the words, the hosts asked and the project, and the attempt. A snapshot
+  // whose stamp differs answers other words (the field changed inside the debounce): its hits, progress and
+  // settled state are not read, so Return never opens a hit of the last query and "No results" is never said
+  // before these words ran.
+  const stamp = `${attempt}\n${text}\n${cwd}\n${askedHosts.map((env) => env.id).join(",")}`;
+  const current = snapshot !== null && snapshot.stamp === stamp ? snapshot : null;
 
   useEffect(() => {
     if (!open) return;
@@ -303,7 +314,7 @@ export function SearchView({
       }));
       cancel = runCrossHostSearch({
         hosts,
-        onUpdate: setSnapshot,
+        onUpdate: (next) => setSnapshot({ ...next, stamp }),
         sources: (host, signal) => {
           const id = host.environmentId;
           const metasById = new Map<string, ThreadMeta>(
@@ -355,7 +366,7 @@ export function SearchView({
     // `statuses` changes on every heartbeat; a host's online state is read
     // when the search starts, which the query's debounce already delays.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [askedHosts, currentHost, fileCwdOf, open, text]);
+  }, [askedHosts, attempt, currentHost, fileCwdOf, open, text]);
 
   // A browse that may show notes reads each asked, online host's notes: the
   // cache paints at once, the host's answer replaces it. An offline host is
@@ -417,7 +428,7 @@ export function SearchView({
     if (!text) return [];
     const combined = new Map<string, AppSearchHit[]>();
     for (const env of askedHosts) {
-      combined.set(env.id, [...(memoryHits.get(env.id) ?? []), ...(snapshot?.hits.get(env.id) ?? [])]);
+      combined.set(env.id, [...(memoryHits.get(env.id) ?? []), ...(current?.hits.get(env.id) ?? [])]);
     }
     const merged = mergeCrossHost(combined, {
       pairs,
@@ -426,11 +437,12 @@ export function SearchView({
       project: parsed.project,
     });
     return flattenGrouped(groupHits(merged, parsed.types));
-  }, [askedHosts, browsed, environments, memoryHits, pairs, parsed.project, parsed.types, snapshot, text]);
+  }, [askedHosts, browsed, current, environments, memoryHits, pairs, parsed.project, parsed.types, text]);
 
   const activeHit = hits[active] ?? null;
-  const searching = !!text && snapshot !== null && !snapshot.settled;
-  const progress = snapshot?.progress ?? [];
+  // Words whose read is still out, or not yet started (the debounce): only the in-memory matches stand.
+  const searching = !!text && (current === null || !current.settled);
+  const progress = current?.progress ?? [];
 
   useEffect(() => {
     setActive(0);
@@ -482,7 +494,19 @@ export function SearchView({
   const empty = !text && !browsing;
   const noHost = parsed.hosts !== null && askedHosts.length === 0;
   const failed = !browsing && progress.length > 0 && progress.every((row) => row.state === "failed" || row.state === "skipped");
-  const noResults = !empty && hits.length === 0 && (browsing || snapshot?.settled === true);
+  const noResults = !empty && hits.length === 0 && (browsing || current?.settled === true);
+  // What the hosts failed to search, said once: in the empty state when nothing matched, else as one red line
+  // over the rows it keeps. Either way the timing foot leaves those hosts out.
+  const emptyHere = !empty && !noHost && hits.length === 0 && (failed || noResults);
+  const missed = browsing ? null : emptyHere ? unsearchedLine(progress) : failedLine(progress);
+  const canRetry = !browsing && failedLine(progress, emptyHere) !== null;
+  const retry = () => {
+    setAttempt((n) => n + 1);
+    focusField();
+  };
+  const footRows = progress.filter((row) =>
+    emptyHere && missed ? row.state === "done" && row.missed === undefined : row.state !== "failed",
+  );
   const focusField = () => inputRef.current?.focus();
   const clearFilters = () => {
     setQuery(setQueryToken(setQueryToken(setQueryToken(query, "host", null), "type", null), "project", null));
@@ -556,17 +580,24 @@ export function SearchView({
             action={{ label: "Clear filters", onClick: clearFilters }}
           />
         ) : failed && hits.length === 0 ? (
-          <EmptyState title="No host answered" line={offlineLine(progress) ?? undefined} />
+          <EmptyState
+            title="No host answered"
+            line={missed ?? undefined}
+            action={canRetry ? { label: "Retry", onClick: retry } : undefined}
+          />
         ) : noResults ? (
           // A host that never searched is said first: "No results" alone would claim it had nothing.
           <EmptyState
             title="No results"
-            line={(!browsing && unsearchedLine(progress)) || (filtered ? "Filters are narrowing this search" : undefined)}
-            action={filtered ? { label: "Clear filters", onClick: clearFilters } : undefined}
+            line={missed || (filtered ? "Filters are narrowing this search" : undefined)}
+            action={canRetry ? { label: "Retry", onClick: retry } : filtered ? { label: "Clear filters", onClick: clearFilters } : undefined}
           />
         ) : (
           // Hits on their way: result rows from a sample until the first host answers.
           <Region loading={searching && hits.length === 0} label="Searching" bones={SampleResultRows}>
+            {searching && hits.length === 0 ? null : missed ? (
+              <MissedLine words={missed} detail={failedDetail(progress)} onRetry={retry} />
+            ) : null}
             {searching && hits.length === 0 ? null : (
               <ResultList
                 hits={hits}
@@ -582,7 +613,7 @@ export function SearchView({
         )}
       </div>
 
-      {multiHost && !empty && progress.length > 0 ? <HostFooter progress={progress} /> : null}
+      {multiHost && !empty && footRows.length > 0 ? <HostFooter progress={footRows} /> : null}
     </div>
   );
 }
@@ -616,6 +647,33 @@ function SampleResultRows() {
   );
 }
 
+type StampedSnapshot = SearchSnapshot & { stamp: string };
+
+/** What the hosts failed to search while some rows stand: one red line over them on the rows' words edge (the
+ *  1px edge and 10px in), Retry at its end, the hosts' own text on hover alone. */
+function MissedLine({ words, detail, onRetry }: { words: string; detail: string | null; onRetry: () => void }) {
+  return (
+    <div data-search-missed className="border border-transparent px-2.5">
+      <PageError
+        className="py-0"
+        action={
+          <Button variant="ghost" size="sm" onClick={onRetry}>
+            Retry
+          </Button>
+        }
+      >
+        {detail ? (
+          <Tip label={<span className="min-w-0 break-words">{detail}</span>}>
+            <span>{words}</span>
+          </Tip>
+        ) : (
+          words
+        )}
+      </PageError>
+    </div>
+  );
+}
+
 function isOnline(env: Environment, status: EnvironmentStatus | undefined): boolean {
   // This machine's own server answers on the loopback socket whatever the
   // registry says about it; a saved host is online while its socket is open.
@@ -623,8 +681,8 @@ function isOnline(env: Environment, status: EnvironmentStatus | undefined): bool
   return status?.transport === "open";
 }
 
-/** Each host at the foot: its name, then 4px on its time muted, "offline",
- *  or "failed" in red with the raw reason on hover alone. A 28px line that
+/** Each host at the foot: its name, then 4px on its time muted, or "offline". A host that failed is not here:
+ *  the red line over the rows, or the empty state, says it once, with Retry. A 28px line that
  *  wraps between hosts (never inside one), so no host is cut off the end. */
 export function HostFooter({ progress }: { progress: HostProgress[] }) {
   return (
@@ -637,13 +695,7 @@ export function HostFooter({ progress }: { progress: HostProgress[] }) {
         parts={progress.map((row) => (
           <span key={row.environmentId} data-host-state={row.state} className="inline-flex items-baseline gap-1 whitespace-nowrap">
             <span className="text-foreground">{row.name}</span>
-            {row.state === "failed" && row.detail ? (
-              <Tip label={<span className="min-w-0 break-words">{row.detail}</span>}>
-                <span className="text-destructive">{hostTimingWord(row)}</span>
-              </Tip>
-            ) : (
-              <span className={row.state === "failed" ? "text-destructive" : undefined}>{hostTimingWord(row)}</span>
-            )}
+            <span>{hostTimingWord(row)}</span>
           </span>
         ))}
       />
