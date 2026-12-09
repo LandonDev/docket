@@ -430,7 +430,10 @@
   only), `… asleep`, `… unreachable since HH:MM`; a drop mid-request is
   `linkDown: …` and closes the lane 4010, and so is every hand-off the box
   could not finish (the 30-second frame deadline, its service closing): the
-  frame may have run, so the phone checks; an unregistered host is 503 at the
+  frame may have run, so the phone checks. A request still queued for a lane's
+  open never left the box: `unavailable: …`, a plain refusal that frees his
+  press, before the close, whether the open failed (4010) or the Mac speaks
+  another contract (4012, R1-S10); an unregistered host is 503 at the
   upgrade. `/mcp` takes `host` and `env_…:id` sessions (docs/remote-mcp.md
   "Hosts"). A Mac with no delivery of its own sends its notices as
   `relay.notice`. Seams: `TEMP_CODE_PRESENCE`, `presence.set` under

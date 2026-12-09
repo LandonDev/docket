@@ -337,7 +337,11 @@ describe('HostRelay lanes', () => {
     mismatch.transport.openAnswer = async () => ({ ok: true, contract: 2 })
     const ws1 = new FakeWs()
     mismatch.relay.attachRelayed(ws1, principal(), 'env_mac')
+    // A press queued while the open is in flight never left the box: a plain refusal before the close (R1-S10).
+    ws1.request('1', 'session.list', {})
     await tick()
+    expect(ws1.answers()).toEqual([{ id: '1', ok: false, error: 'unavailable: the Mac runs another version of Docket' }])
+    expect(mismatch.transport.frames).toEqual([])
     expect(ws1.closed).toEqual({ code: 4012, reason: 'contract' })
 
     const failing = make()

@@ -358,6 +358,8 @@ export class HostRelay {
         if (lane.closed) return
         if (answer.contract !== this.deps.contract) {
           this.log(`${envId}: lane ${socketId} speaks contract ${answer.contract}, this host ${this.deps.contract}`)
+          // What waited for the open never left the box: a plain refusal that frees his press, before the close (R1-S10).
+          for (const r of lane.queued.splice(0)) this.send(lane, { id: r.id, ok: false, error: 'unavailable: the Mac runs another version of Docket' })
           this.end(lane, RELAY_CLOSE_CONTRACT, 'contract')
           return
         }
