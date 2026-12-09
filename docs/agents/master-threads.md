@@ -1175,9 +1175,11 @@ this is the short one.
   batch on this host (four at a time through sessionBatch.ts
   `batchChildIds`), `session.resume` resumes them, Stop stays per thread.
   A batch thread still waiting to start (the running cap, `after`) is
-  paused as a queued row (`{cut: false, was: 'queued'}`), so a freed slot
-  starts none of it; the master is paused with it when its batch has
-  queued work, even while it only watches, and his Resume gives each back
+  paused as a queued row (`{cut: false, was: 'queued'}`) first, before any
+  interrupt is awaited, so a slot freed while the cascade waits on a
+  booting harness starts none of it; the master is paused with it when its
+  batch has queued work, here or on another host, even while it only
+  watches (R2-S7), and his Resume gives each back
   to the scheduler once (R1-O2). His Stop on a running master settles it
   idle, stamped stopped (a driver that settles it as watching by itself
   is read the same way): a report parked during the turn, or by a child

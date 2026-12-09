@@ -1827,6 +1827,51 @@ describe('pause and resume cascade', () => {
     expect(status(master)).toBe('watching')
   })
 
+  it("his Pause on a master whose harness is still booting holds its queued batch threads at once: a slot freed meanwhile starts none (R2-S7)", async () => {
+    let booted!: () => void
+    startGate = new Promise((r) => (booted = r))
+    registry.admission = { cap: () => 1, memoryLow: () => false }
+    const m = await registry.create({ cwd: root, provider: 'claude', title: 'Master', master: true })
+    void registry.send(m.id, 'open the batch')
+    await settle()
+    const a = await registry.create({ cwd: root, provider: 'claude', masterId: m.id, title: 'A' })
+    await registry.send(a.id, 'work A')
+    const b = await registry.create({ cwd: root, provider: 'claude', masterId: m.id, title: 'B' })
+    await registry.send(b.id, 'work B')
+    await settle()
+    expect([a.id, b.id].map(status)).toEqual(['queued', 'queued'])
+    // The cascade waits on the master's boot; a slot frees meanwhile.
+    const pausing = registry.pauseRun(m.id)
+    registry.admission = { cap: () => 10, memoryLow: () => false }
+    await registry.scheduler.tick()
+    await settle(50)
+    expect([a.id, b.id].map(status)).toEqual(['paused', 'paused'])
+    startGate = null
+    booted()
+    await pausing
+    await settle(50)
+    expect([a.id, b.id].map(status)).toEqual(['paused', 'paused'])
+  })
+
+  it('a watching master whose only queued thread is on another host is paused with it (R2-S7)', async () => {
+    const { master } = await pinnedMaster()
+    const far = {
+      children: () => [{ environmentId: 'env_m', sessionId: 'x', title: 'Far', kind: 'started' as const, status: 'queued' as const, cwd: '/x', provider: 'codex', model: 'g', agentType: 'implementer', masterId: master, seenAt: 1 }],
+      refresh: async () => ({ children: [], unreachable: [] }),
+      act: async () => ({ succeeded: ['env_m:x'], failed: [] }),
+      adopt: async () => ({ adopted: [], refused: [] })
+    }
+    batches.dispose()
+    batches = new Batches({ registry, store, runGate: async () => ({ ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master', remote: far })
+    batches.attach()
+    setBatches(batches)
+    idle(master)
+    await settle()
+    expect(['idle', 'watching']).toContain(status(master))
+    await registry.pauseRun(master)
+    expect(status(master)).toBe('paused')
+  })
+
   it('pausing a child alone never touches its master or its siblings', async () => {
     const { projectId, master } = await pinnedMaster()
     const a = await child(projectId, master, 'A')

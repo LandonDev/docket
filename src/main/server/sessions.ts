@@ -6241,9 +6241,14 @@ export class SessionRegistry {
    *  provider interrupt, so late callbacks can only observe `paused`. */
   async pauseRun(sessionId: string): Promise<void> {
     const rootId = this.rootSessionOf(sessionId)
-    // A master whose batch has a thread waiting to start is paused with it, so his Resume shows on the master.
-    const queuedBatch = this.isMaster(rootId) && batchChildIds(this.store.listSessions(), rootId).some((id) => this.row(id)?.status === 'queued')
-    await this.pauseTree(rootId, queuedBatch)
+    const queued = this.isMaster(rootId) ? batchChildIds(this.store.listSessions(), rootId).filter((id) => this.row(id)?.status === 'queued') : []
+    // Its queued batch threads are held first, before any interrupt is awaited: a slot that frees while the cascade
+    // still waits on a preparing harness starts none of them (R2-S7). Each hold's state lands at the call.
+    const holds = queued.map((id) => this.pauseTree(id))
+    // A master whose batch has a thread waiting to start, here or on another host, is paused with it, so his Resume
+    // shows on the master (R1-O2, R2-S7).
+    await this.pauseTree(rootId, queued.length > 0 || (this.isMaster(rootId) && (batches()?.farQueued?.(rootId) ?? false)))
+    await Promise.allSettled(holds)
     await this.cascadeBatch('pause', rootId)
   }
 

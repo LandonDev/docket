@@ -1094,6 +1094,11 @@ export class Batches {
     return AT_WORK.has(m.status)
   }
 
+  /** Whether a child of the batch on another host waits to start there (sessions.ts pauseRun: the master's Pause is kept). */
+  farQueued(masterId: string): boolean {
+    return (this.deps.remote?.children(masterId) ?? []).some((r) => r.status === 'queued')
+  }
+
   /** Pause or Resume on the master reaching the batch's children on other hosts (sessions.ts cascadeBatch runs the local ones). */
   async cascade(masterId: string, action: 'pause' | 'resume'): Promise<void> {
     if (!this.deps.remote || this.deps.remote.children(masterId).length === 0) return
