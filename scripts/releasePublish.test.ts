@@ -70,11 +70,11 @@ describe('release-publish.sh', () => {
     expect(named).toEqual(['  for installed in /Applications/Docket.app /Applications/TempCode.app; do'])
   })
 
-  it('reads the feed once a second, for a minute at most, instead of a fixed wait', () => {
+  it('reads the feed once a second, for five minutes at most, instead of a fixed wait', () => {
     const feed = code.slice(at('begin feed'), code.lastIndexOf(TOTAL))
     expect(feed).not.toMatch(/sleep [2-9]/)
     expect(feed).toContain('sleep 1')
-    expect(feed).toContain('[ "$tries" -lt 60 ]')
+    expect(feed).toContain('[ "$tries" -lt 300 ]')
   })
 
   it('compiles the ShipIt check once per version of its source', () => {
