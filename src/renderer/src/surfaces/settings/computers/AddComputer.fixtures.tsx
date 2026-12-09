@@ -39,7 +39,7 @@ const fixtures: { name: string; props: AddComputerProps }[] = [
     props: {
       onClose: close,
       ask: { way: "device" },
-      preview: { inLine: "the box", stage: 380, madeKey: { key: { id: "key-1" } as never, token: "tc_8F2KQ.vX0mR7yLq4wN2pTj9sDc", webhookSecret: "whsec_Qm4Zr8LxT2vN6pYc" } },
+      preview: { inLine: "the box", stage: 430, madeKey: { key: { id: "key-1" } as never, token: "tc_8F2KQ.vX0mR7yLq4wN2pTj9sDc", webhookSecret: "whsec_Qm4Zr8LxT2vN6pYc" } },
     },
   },
   { name: "Set up a new computer", props: { onClose: close, ask: { way: "setup" }, preview: { stage: 540, setup: { workspaces, lifeosSignedIn: true } } } },

@@ -22,6 +22,19 @@ describe("Modal", () => {
     expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
   });
 
+  it("keeps a subtitle on one line: the merge drops the base's text-pretty, which would set wrapping back over truncate (END-SWEEP E2)", () => {
+    render(
+      <Modal title="Design system" description="What prototype threads in a workspace with a long name build from" onClose={vi.fn()}>
+        Body
+      </Modal>,
+    );
+    const line = screen.getByText("What prototype threads in a workspace with a long name build from");
+    const classes = line.className.split(/\s+/);
+    expect(line.getAttribute("data-slot")).toBe("dialog-description");
+    expect(classes).toEqual(expect.arrayContaining(["truncate", "text-nowrap", "text-xs"]));
+    expect(classes).not.toContain("text-pretty");
+  });
+
   it("insets its header, body and footer 20px from the dialog's edge", () => {
     render(
       <Modal title="Example" onClose={vi.fn()}>
@@ -34,7 +47,7 @@ describe("Modal", () => {
     expect(header.className).toContain("px-5");
     expect(header.className).toContain("pt-5");
     expect(screen.getByTestId("body").className).toContain("px-5");
-    const footer = screen.getByRole("button", { name: "Save" }).parentElement!;
+    const footer = screen.getByRole("button", { name: "Save" }).closest<HTMLElement>("[data-slot=dialog-footer]")!;
     expect(footer.className).toContain("px-5");
     // 20px under the buttons, as ui/dialog's own footer sits.
     expect(footer.className).toContain("pb-5");

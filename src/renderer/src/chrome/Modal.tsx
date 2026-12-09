@@ -123,13 +123,15 @@ export function ModalPanel({
       <header className="flex shrink-0 items-start gap-2 px-5 pt-5">
         <div className="min-w-0 flex-1">
           <DialogTitle>{title}</DialogTitle>
-          {/* One line; a subtitle that is cut says the whole of itself on hover. */}
+          {/* One line; a subtitle that is cut says the whole of itself on hover. `text-nowrap` sits in
+              `text-pretty`'s group, so the merge drops the base's wrap and `truncate` holds (a subtitle
+              that wrapped was END-SWEEP E2). Words he must read whole (an instruction) go in the body. */}
           {typeof description === "string" ? (
             <TruncateTip text={description}>
-              <DialogDescription className="mt-1 truncate text-xs">{description}</DialogDescription>
+              <DialogDescription className="mt-1 truncate text-nowrap text-xs">{description}</DialogDescription>
             </TruncateTip>
           ) : description ? (
-            <DialogDescription className="mt-1 truncate text-xs">{description}</DialogDescription>
+            <DialogDescription className="mt-1 truncate text-nowrap text-xs">{description}</DialogDescription>
           ) : null}
         </div>
         <DialogClose

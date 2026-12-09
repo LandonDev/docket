@@ -52,10 +52,13 @@ describe("Frame.io in Settings, Work", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in…" }));
     const confirm = await screen.findByRole("button", { name: "Open Adobe sign-in" });
     expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    // Read whole: the body's first line, never a subtitle that may be cut.
+    expect(screen.getByText("With the OAuth Native App credential from the Adobe Developer Console.").closest("header")).toBeNull();
     fireEvent.change(screen.getByLabelText("Client ID"), { target: { value: "adobe-native-client" } });
     await act(async () => fireEvent.click(confirm));
     expect(asked[0]).toEqual(["work.frameio.signIn", { clientId: "adobe-native-client", redirectUri: OUT.redirectUri }]);
     expect(opened).toEqual(["https://ims.example.test/ims/authorize/v2?x"]);
+    expect(screen.getByText("Finish in the browser. If it ends on a page that does not load, paste its address here.").closest("header")).toBeNull();
     fireEvent.change(screen.getByLabelText("Address the sign-in ended on"), { target: { value: "http://127.0.0.1:7697/frameio/callback?code=c&state=s" } });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Sign in" })));
     expect(asked[1]).toEqual(["work.frameio.finish", { url: "http://127.0.0.1:7697/frameio/callback?code=c&state=s" }]);
@@ -67,6 +70,7 @@ describe("Frame.io in Settings, Work", () => {
     expect(screen.getByText("Off")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Set address…" }));
     fireEvent.change(await screen.findByLabelText("Address"), { target: { value: "http://box.example.test" } });
+    expect(screen.getByText("The public https address that reaches this host. Leave it empty to turn webhooks off.").closest("header")).toBeNull();
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

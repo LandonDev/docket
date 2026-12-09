@@ -3,6 +3,7 @@ import { modOrCtrl } from "../lib/keys";
 import { WandSparkles } from "./icons";
 import { useRef, useState } from "react";
 import { BusyLabel, Button } from "@renderer/components/ui/button";
+import { DialogDescription } from "@renderer/components/ui/dialog";
 import { Textarea } from "@renderer/components/ui/textarea";
 import { DialogFooter, ErrorLine } from "./ConfirmDialog";
 import { Tip } from "../components/tip";
@@ -32,7 +33,6 @@ export function SwitchBranchDialog(props: Props) {
       onClose={props.onCancel}
       busy={Boolean(props.busy) || generating}
       title="Uncommitted changes"
-      description={`Stash or commit them before ${props.creating ? "creating" : "switching to"} “${props.branch}”.`}
       size="sm"
     >
       <Body {...props} generating={generating} setGenerating={setGenerating} />
@@ -42,6 +42,8 @@ export function SwitchBranchDialog(props: Props) {
 
 function Body({
   cwd,
+  branch,
+  creating,
   busy,
   error,
   onStash,
@@ -82,6 +84,8 @@ function Body({
   return (
     <>
       <div className="flex flex-col gap-4 px-5 py-4">
+        {/* The ask names a branch that may be long: it is the body's first line, read whole, never a cut subtitle. */}
+        <DialogDescription>{`Stash or commit them before ${creating ? "creating" : "switching to"} “${branch}”.`}</DialogDescription>
         <div className="relative">
           <Field label="Commit message">
           <Textarea

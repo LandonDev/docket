@@ -18,7 +18,7 @@ import {
 import { Region } from "../components/bones";
 import { ChoiceToggle } from "../components/choice-toggle";
 import { BusyLabel, Button } from "../components/ui/button";
-import { Dialog } from "../components/ui/dialog";
+import { Dialog, DialogDescription } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { cn } from "../lib/cn";
@@ -245,7 +245,7 @@ export function DesignSystemDialog({ workspace, onClose }: { workspace: DesignSy
 
   return (
     <Dialog {...root} onOpenChange={(open) => (open ? root.onOpenChange(open) : void cancel())}>
-      <ModalPanel title="Design system" description={`What prototype threads in ${workspace.name} build from`} size="md" busy={pending}>
+      <ModalPanel title="Design system" size="md" busy={pending}>
         <form
           ref={form}
           onSubmit={(e) => void submit(e)}
@@ -258,6 +258,8 @@ export function DesignSystemDialog({ workspace, onClose }: { workspace: DesignSy
           className="flex min-h-0 flex-1 flex-col"
         >
           <ModalBody>
+            {/* It names a workspace that may be long: the body's first line, read whole, never a cut subtitle. */}
+            <DialogDescription>{`What prototype threads in ${workspace.name} build from`}</DialogDescription>
             <Region loading={reading && fill.auto} label="Reading the repo" bones={<Fields draft={SAMPLE} />}>
               <Fields
                 draft={draft}

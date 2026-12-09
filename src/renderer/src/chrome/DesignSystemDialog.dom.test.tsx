@@ -82,6 +82,8 @@ describe("DesignSystemDialog", () => {
     open(WS(KOBRA));
     await flush();
     expectModalShape(document.querySelector('[data-slot="dialog-content"]')!);
+    // Read whole: the body's first line, never a subtitle that may be cut.
+    expect(screen.getByText(/^What prototype threads in .+ build from$/).closest("header")).toBeNull();
     expect(library().value).toBe("Kobra on Base UI");
     expect((screen.getByLabelText("Docs") as HTMLTextAreaElement).value).toBe("docs/DESIGN.md");
     expect((screen.getByLabelText("Add-on") as HTMLInputElement).value).toBe("kobra");

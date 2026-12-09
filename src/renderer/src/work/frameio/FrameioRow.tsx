@@ -5,7 +5,7 @@ import { Field } from "../../chrome/DialogField";
 import { DialogFooter, ErrorLine, errorText } from "../../chrome/ConfirmDialog";
 import { PageRow, PageRowsSkeleton } from "../../components/page";
 import { BusyLabel, Button } from "../../components/ui/button";
-import { Dialog } from "../../components/ui/dialog";
+import { Dialog, DialogDescription } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import type { Link } from "../../lib/connection/link";
 import { useHostRead } from "../../lib/connection/hostRead";
@@ -149,9 +149,11 @@ export function SignInDialog({ status, request, onClose }: { status: FrameioStat
 
   return (
     <Dialog {...root}>
-      <ModalPanel onClose={() => closeThen(onClose)} busy={pending} title="Sign in to Frame.io" description={opened ? "Finish in the browser. If it ends on a page that does not load, paste its address here." : "With the OAuth Native App credential from the Adobe Developer Console."} size="sm">
+      <ModalPanel onClose={() => closeThen(onClose)} busy={pending} title="Sign in to Frame.io" size="sm">
         <form onSubmit={(event) => void submit(event)}>
           <div className="flex flex-col gap-4 px-5 py-4">
+            {/* What to do is read whole, so it is the body's first line, never a subtitle that may be cut. */}
+            <DialogDescription>{opened ? "Finish in the browser. If it ends on a page that does not load, paste its address here." : "With the OAuth Native App credential from the Adobe Developer Console."}</DialogDescription>
             {opened ? (
               <Field label="Address the sign-in ended on">
                 <Input value={address} onChange={(event) => setAddress(event.target.value)} placeholder="http://127.0.0.1:7697/frameio/callback?code=…" spellCheck={false} autoComplete="off" autoFocus />
@@ -197,9 +199,10 @@ function AddressDialog({ status, request, onClose }: { status: FrameioStatus; re
   };
   return (
     <Dialog {...root}>
-      <ModalPanel onClose={() => closeThen(onClose)} busy={pending} title="Frame.io webhooks" description="The public https address that reaches this host. Leave it empty to turn webhooks off." size="sm">
+      <ModalPanel onClose={() => closeThen(onClose)} busy={pending} title="Frame.io webhooks" size="sm">
         <form onSubmit={(event) => void submit(event)}>
           <div className="flex flex-col gap-4 px-5 py-4">
+            <DialogDescription>The public https address that reaches this host. Leave it empty to turn webhooks off.</DialogDescription>
             <Field label="Address">
               <Input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://" spellCheck={false} autoComplete="off" autoFocus />
             </Field>

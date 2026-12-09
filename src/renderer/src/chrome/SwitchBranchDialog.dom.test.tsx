@@ -33,7 +33,8 @@ describe("SwitchBranchDialog", () => {
     expect(field.getAttribute("placeholder")).toBeNull();
     expect(screen.getByText("Commit message").tagName).toBe("LABEL");
     await waitFor(() => expect(document.activeElement).toBe(field));
-    expect(screen.getByText("Stash or commit them before switching to “feature”.")).toBeTruthy();
+    // A long branch name is read whole: the ask is the body's first line, never a subtitle that may be cut.
+    expect(screen.getByText("Stash or commit them before switching to “feature”.").closest("header")).toBeNull();
     expect((screen.getByRole("button", { name: "Commit" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(field, { target: { value: "  Save work  " } });
     fireEvent.keyDown(field, { key: "Enter", metaKey: true });

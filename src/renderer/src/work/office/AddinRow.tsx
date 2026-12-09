@@ -5,7 +5,7 @@ import { confirmAction, DialogFooter, ErrorLine } from "../../chrome/ConfirmDial
 import { Region } from "../../components/bones";
 import { PageRow } from "../../components/page";
 import { BusyLabel, Button } from "../../components/ui/button";
-import { Dialog } from "../../components/ui/dialog";
+import { Dialog, DialogDescription } from "../../components/ui/dialog";
 import { hostFailure } from "../../lib/hostFailure";
 import type { Link } from "../../lib/connection/link";
 import { useHostRead } from "../../lib/connection/hostRead";
@@ -154,8 +154,10 @@ function PairDialog({ link, known, onPaired, onClose }: { link: Link; known: rea
   };
   return (
     <Dialog {...root}>
-      <ModalPanel onClose={close} title="Pair the Office add-in" description="Enter this code in the Docket pane in Excel, Word or PowerPoint." size="sm">
+      <ModalPanel onClose={close} title="Pair the Office add-in" size="sm">
         <ModalBody>
+          {/* What to do with the code is read whole: the body's first line, never a subtitle that may be cut. */}
+          <DialogDescription>Enter this code in the Docket pane in Excel, Word or PowerPoint.</DialogDescription>
           <div className="flex items-baseline justify-between gap-3">
             {/* The code's own 24px line, drawn from a sample code: nothing moves when it lands. */}
             <Region inline loading={!code && !error} label="Asking for a code" bones={<CodeLine code="R4T8W2NB" />}>

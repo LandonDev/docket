@@ -290,7 +290,8 @@ describe("a key for a bot", () => {
     expect(key.value).toBe("tc_k1.secret");
     expect(key.readOnly).toBe(true);
     expect(title()).toBe("A key for a bot");
-    expect(screen.getByText("It signs in to the box. Copy the key now; it is not shown again.")).toBeTruthy();
+    // An order he must read whole: the body's first line, never a subtitle that may be cut.
+    expect(screen.getByText("It signs in to the box. Copy the key now; it is not shown again.").closest("header")).toBeNull();
     await press("Copy key");
     expect(writeText).toHaveBeenCalledWith("tc_k1.secret");
     expectModalShape(dialog(), { cancel: false });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const NOW = Date.UTC(2026, 10, 23, 17);
 import type { OfficeAddinKey } from "@shared/contract-work-office";
@@ -88,6 +88,8 @@ describe("AddinRow", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Pair…" })));
     // The bones are a sample code on the code's own 24px line, unseen and inert.
     const dialog = screen.getByRole("dialog");
+    // Read whole: the body's first line, never a subtitle that may be cut.
+    expect(within(dialog).getByText("Enter this code in the Docket pane in Excel, Word or PowerPoint.").closest("header")).toBeNull();
     expect(dialog.querySelector("[data-region][data-bones]")).toBeTruthy();
     expect(dialog.querySelector("[skullet-loading] .leading-6")!.textContent).toBe("R4T8W2NB");
     expect(screen.queryByText("Asking for a code…")).toBeNull();

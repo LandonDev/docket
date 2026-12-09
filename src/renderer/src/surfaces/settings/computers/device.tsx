@@ -3,6 +3,7 @@ import QRCode from "qrcode";
 import type { RemoteKey, RemotePairing, RemoteStatus } from "@server/shared/contract-remote";
 import { ChoiceToggle } from "../../../components/choice-toggle";
 import { BusyLabel, Button } from "../../../components/ui/button";
+import { DialogDescription } from "../../../components/ui/dialog";
 import { Input } from "../../../components/ui/input";
 import { RadioChoice, RadioGroup } from "../../../components/ui/radio-group";
 import { ConfirmDialog, DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
@@ -87,11 +88,11 @@ export function DeviceWay({ computer = registry.primaryEnvironmentId, onClose, o
   const forBot = kind === "bot" || !!madeKey;
   useFrame({
     title: forBot ? "A key for a bot" : `Sign a device in to ${inLine}`,
-    description: madeKey ? `It signs in to ${inLine}. Copy the key now; it is not shown again.` : made ? undefined : forBot ? `It signs in to ${inLine} with a key.` : "A phone, a browser, or a computer that already runs Docket.",
+    description: madeKey || made ? undefined : forBot ? `It signs in to ${inLine} with a key.` : "A phone, a browser, or a computer that already runs Docket.",
     endsAt: made && !madeKey ? made.pairing.expiresAt : undefined,
     busy: pending,
   });
-  if (madeKey) return <KeyShown made={madeKey} onClose={onClose} />;
+  if (madeKey) return <KeyShown made={madeKey} inLine={inLine} onClose={onClose} />;
   if (made) return <LinkShown made={made} computer={computer} inLine={inLine} onClose={onClose} onChanged={onChanged} />;
   return <DeviceForm computer={computer} inLine={inLine} kind={kind} setKind={setKind} pending={pending} setPending={setPending} onClose={onClose} onChanged={onChanged} onLink={setMade} onKey={setMadeKey} />;
 }
@@ -304,10 +305,12 @@ function LinkShown({ made, computer, inLine, onClose, onChanged }: { made: MadeL
 }
 
 /** A bot's key, shown once. Nothing is left to cancel once it exists: Done alone. */
-function KeyShown({ made, onClose }: { made: MadeKey; onClose: () => void }) {
+function KeyShown({ made, inLine, onClose }: { made: MadeKey; inLine: string; onClose: () => void }) {
   return (
     <>
       <ModalBody>
+        {/* Copy it now is an order he must read whole: the body's first line, never a subtitle that may be cut. */}
+        <DialogDescription>{`It signs in to ${inLine}. Copy the key now; it is not shown again.`}</DialogDescription>
         <Secret label="Key" value={made.token} />
         {made.webhookSecret ? <Secret label="Secret for notices" value={made.webhookSecret} /> : null}
       </ModalBody>
