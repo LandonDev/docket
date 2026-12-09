@@ -30,7 +30,7 @@ TempCode's own computer use: a Swift service on the Mac, `tc-computer` (on Windo
 | When the `session` tier may run | `src/main/server/computer/schedule.ts` | Tier scheduling |
 | Box threads → the Mac | `src/shared/contract-maccomputer.ts`; the Mac's `src/main/server/remote/macComputer.ts`, the box's `src/main/server/computer/bridge.ts` (§18) | Computer through the Mac bridge |
 | Activity row, preview pane, images in results | renderer, drivers, bridge script | Preview and image results |
-| Timed task suite | `scripts/bench-computer.ts` | Task benchmark |
+| Timed task suite | `scripts/e2e-computer-bench.ts` | Task benchmark |
 | Fixtures | `src/main/server/computer/fixtures/` | Computer protocol spec |
 | The Linux service: the box's Chromium over DevTools (§28) | `src/main/server/work/browser/box/` | Work milestone 38 |
 | The Windows VM's service on the box: `tc-computer.exe` in the guest, through the door (§28.7) | `src/main/server/work/winvm/` | plan-m1X24rQ6nikm B5 |

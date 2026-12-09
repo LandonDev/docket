@@ -353,15 +353,16 @@ push and hears the thread's next settle. Refused, each with its reason:
 the master itself, another master, a subagent, an archived thread, a
 thread of another batch, an unknown id. The master does the same with the
 `adopt_thread { threadId }` tool (codex over the bridge as
-`app.adoptThread`). `batch.archive { masterId, which, removeResources? }`
+`app.adoptThread`). `batch.archive { masterId, which }`
 (operate) archives the batch's children and leaves the master: `done` is
 the done ones (done, or idle on a completed turn with no failure; the ids
 `BatchState.done` lists, which the board's Archive done count reads), `all` is every one: the
 queued ones leave first (stopping a sibling meets their `after`, and the
 scheduler started them before their archive came), then the live ones
 stop, then the rest archive; all of it through the fleet's own
-`session.batch` (sessionBatch.ts, four at a time, the resource cleanup
-when asked). The master does the same with `archive_threads` (below).
+`session.batch` (sessionBatch.ts, four at a time). A batch archive never
+deletes anything (I R15, 2026-12-08): an older client's `removeResources`
+is ignored, and the relay drops it (remote/relay.ts). The master does the same with `archive_threads` (below).
 
 **Stopping, archiving and deleting a batch thread.** The rule: the person
 may stop, archive or delete any batch thread; the master may stop and
@@ -558,12 +559,15 @@ rows "(orchestrators only)" for a `thread` caller with the same note.
 Every thread lands through the `merge_branch` app tool (mergeReview.ts):
 the optional review, then the gate, then the fast-forward and push. The
 gate step depends on who calls (`MergeReviews.stepFor`): a batch child (a
-session with `masterId`) runs `bun run typecheck` alone in the branch's
-worktree; a thread outside any batch runs `bun scripts/gate.ts --tier
-commit --since <merge-base>` there, the commit tier its preamble used to
-make it run itself. Both run on one `GateQueue` per host
-(src/main/server/gateQueue.ts: FIFO, one run at a time, a waiter told its
-position), so two runs never share the box's cores.
+session with `masterId`) runs `bun run typecheck` alone; a thread outside
+any batch runs `bun scripts/gate.ts --tier commit --since <merge-base>`,
+the commit tier its preamble used to make it run itself. Both run in the
+app's own checkout of the commit that lands (`treeAt`, since 2026-12-06;
+docs/agents/review-before-merge.md), not in the branch's worktree, and on
+the `GateQueue` line of that repo (src/main/server/gateQueue.ts: FIFO, one
+run at a time per line, a waiter told its place). Since 2026-12-08 there
+is one line per repo (`lineOf`, the repo's git dir), so a landing never
+waits behind another repo's.
 
 **A batch's gate and its release are one turn at the queue (2026-12-07).**
 The two were two turns, so a landing queued behind the gate went in
@@ -956,8 +960,8 @@ hold after the first is no fast-forward: it is reported and stays held,
 and its thread lands again. Rebasing it here would need its host's
 checkout and dependencies, and its host's word on what was checked.
 
-Then, on the host's
-`GateQueue`: the held branches (all-at-once) under the land step, and the
+Then, on the project repo's
+`GateQueue` line: the held branches (all-at-once) under the land step, and the
 steps after it in the order written (`runSteps`), the each-landing ones
 passed over. A red step stops the rest, the step says why, and the master
 is told. **The end runs once per cycle.** It runs at all-done when it has
@@ -1866,8 +1870,8 @@ the thread).
   `batch.setRules { masterId, rules }`, `batch.stopStep { masterId,
   stepId }`,
   `batch.clearNeed { masterId, id }` (the board's Dismiss), `batch.adopt
-  { masterId, sessionIds }` and `batch.archive { masterId, which,
-  removeResources? }` (operate)
+  { masterId, sessionIds }` and `batch.archive { masterId, which }`
+  (operate)
   (src/shared/contract-batch.ts: `BatchRulesSchema` with `steps:
   BatchStepSpec[]`, `BatchStep` with its spec's id, name and kind and its
   telemetry, `BatchState` with `rules`, `steps`, `held`, `blocked`,

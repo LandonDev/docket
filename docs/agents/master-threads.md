@@ -253,7 +253,8 @@ this is the short one.
   an existing unarchived root of this host in (`masterId`, and `startedBy`
   when it had none); a master, a subagent or a thread of another batch is
   refused with its reason. `batch.archive { masterId, which: 'done' |
-  'all', removeResources? }` (operate) archives the children through the
+  'all' }` (operate; it never deletes anything, and an older client's
+  `removeResources` is ignored) archives the children through the
   fleet's `session.batch` (done = done, or idle after a turn; all = every
   one, the queued ones archived first so stopping a sibling never starts
   them, then the live ones stopped) and leaves the master.

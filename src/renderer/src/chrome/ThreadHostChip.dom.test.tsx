@@ -20,6 +20,10 @@ vi.mock("../lib/workRow", () => ({ useWorkSessionId: () => scope.work }));
 import { MoveThreadConfirm, MoveToasts, moveRows } from "./ThreadHostChip";
 import { dialogsChunk } from "../surfaces/chunks";
 
+// The move confirm is a lazy chunk (e2b14f271), and a chunk's first import is cold in vitest: 3 to 5 s alone on the
+// box, past findByText's 1 s.
+const COLD_CHUNK = { timeout: 15_000 };
+
 // The move confirm is in the dialogs chunk, loaded after the first paint (e2b14f271): loaded here once, so a test reads
 // the confirm itself and not a chunk still coming in under a loaded box.
 beforeAll(() => dialogsChunk.load(), 30_000);
@@ -33,7 +37,7 @@ afterEach(() => {
 describe("the move confirm", () => {
   it("says what travels as one comma run of facts, never a middle dot or space alone", async () => {
     render(<MoveThreadConfirm sessionId="s1" to="env_box" toName="box" fromName="This Mac" onClose={() => {}} />);
-    const branch = await screen.findByText("Branch ios/home travels too");
+    const branch = await screen.findByText("Branch ios/home travels too", {}, COLD_CHUNK);
     const line = branch.parentElement!;
     expect(Array.from(line.children, (c) => c.textContent)).toEqual(["Branch ios/home travels too", "3 uncommitted files travel too"]);
     expect(screen.getByText("Its subagents and pages move with it; undo history stays on this Mac.")).toBeTruthy();
@@ -46,7 +50,7 @@ describe("the move confirm", () => {
 describe("a host's name mid-line", () => {
   it("the confirm and the toast say the box and this Mac in lower case, as every other line does", async () => {
     render(<MoveThreadConfirm sessionId="s1" to="env_box" toName="The box" fromName="This Mac" onClose={() => {}} />);
-    expect(await screen.findByText("Move this thread to the box?")).toBeTruthy();
+    expect(await screen.findByText("Move this thread to the box?", {}, COLD_CHUNK)).toBeTruthy();
     expect(screen.getByText("Its subagents and pages move with it; undo history stays on this Mac.")).toBeTruthy();
     cleanup();
     moves.notices = [{ key: 3, sessionId: "s3", title: "Review", fromName: "This Mac", toName: "The box", result: null, error: null }];
@@ -68,7 +72,7 @@ describe("the move confirm for a Work thread", () => {
     const threadMove = await import("../lib/threadMove");
     const asked = vi.spyOn(threadMove, "previewMove");
     render(<MoveThreadConfirm sessionId="s1" to="env_box" toName="box" fromName="This Mac" onClose={() => {}} />);
-    expect(await screen.findByText("Its subagents and pages move with it; undo history stays on this Mac.")).toBeTruthy();
+    expect(await screen.findByText("Its subagents and pages move with it; undo history stays on this Mac.", {}, COLD_CHUNK)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/branch|uncommitted/i);
     expect(asked).not.toHaveBeenCalled();
     scope.work = false;
@@ -82,7 +86,7 @@ describe("the move confirm's verb", () => {
     });
     const onClose = vi.fn();
     render(<MoveThreadConfirm sessionId="s1" to="env_box" toName="box" fromName="This Mac" onClose={onClose} />);
-    await screen.findByText("Branch ios/home travels too");
+    await screen.findByText("Branch ios/home travels too", {}, COLD_CHUNK);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Move thread" }));
     });
@@ -95,7 +99,7 @@ describe("the move confirm's verb", () => {
     moves.move = vi.fn(async () => ({}));
     const onClose = vi.fn();
     render(<MoveThreadConfirm sessionId="s1" to="env_box" toName="box" fromName="This Mac" onClose={onClose} />);
-    await screen.findByText("Branch ios/home travels too");
+    await screen.findByText("Branch ios/home travels too", {}, COLD_CHUNK);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Move thread" }));
     });

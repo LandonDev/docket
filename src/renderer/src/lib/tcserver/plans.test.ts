@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PLAN_SETTINGS } from "@shared/plans";
 import { HOME_RECHECK_MS } from "../settingsHome";
@@ -222,8 +222,13 @@ describe("plan settings in the production build", () => {
       plugins: [[compiler, { target: "19", compilationMode: "infer", panicThreshold: "none" }]],
     });
     expect(out?.code).toContain("react/compiler-runtime");
-    const path = join(__dirname, `plans.compiled-${process.pid}.tmp.ts`);
-    writeFileSync(path, out!.code!);
+    // Out of the source tree, where the guards that read every renderer file (accessGuard.test.ts) would meet it, and
+    // under the repo, so its packages resolve; its own imports point back at the modules the test drives.
+    const scratch = join(__dirname, "../../../../../.temp-code");
+    mkdirSync(scratch, { recursive: true });
+    const dir = mkdtempSync(join(scratch, "compiled-"));
+    const path = join(dir, "plans.ts");
+    writeFileSync(path, out!.code!.replace(/from "\.\.\//g, `from "${dirname(__dirname)}/`).replace(/from "\.\//g, `from "${__dirname}/`));
     try {
       const built = (await import(/* @vite-ignore */ path)) as typeof import("./plans");
       built.resetPlanSettingsForTests();
@@ -241,7 +246,7 @@ describe("plan settings in the production build", () => {
       await act(() => vi.advanceTimersByTimeAsync(LOAD_DEADLINE_MS));
       expect(project.result.current.failure?.error).toBe(NO_ANSWER);
     } finally {
-      rmSync(path, { force: true });
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

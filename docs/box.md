@@ -2541,9 +2541,10 @@ a thread that holds something.
   thread with rows asks first: "and remove 2 resources on the Mac" as a
   checkbox, on by default, the resources as plain lines under it. A single archive calls
   `archiveThread(sessionId, { removeResources })` (lib/threadResources.ts);
-  the fleet's Archive done sends `session.batch { cleanup: true }`, and the
-  host's `registry.resourceCleanup` (index.ts) is `resources.remove` for each
-  archived thread. The renderer reads every host's `resources.listAll` once
+  the fleet's Archive done and a batch archive remove nothing (a batch
+  archive never deletes anything, I R15, 2026-12-08: the host ignores an
+  older client's `cleanup` and `removeResources`, and the relay drops them,
+  remote/relay.ts `withoutCleanup`). The renderer reads every host's `resources.listAll` once
   per link-up, so the fleet's count is right before any menu opened.
 - Proof: `bun run script:e2e-mac-bridge` makes a worktree on the Mac through
   the bridge, finds it on the box's ledger with the Mac's id, removes it, and
