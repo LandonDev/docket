@@ -470,6 +470,53 @@ describe("Tooltip", () => {
   });
 });
 
+describe("Tooltip by keyboard", () => {
+  it("wakes on a cold trigger's focus with no pointer: the new trigger holds the focus, under the same id, and its label opens", async () => {
+    await tooltipChunk.load();
+    resetTooltips();
+    render(
+      <Tooltip>
+        <TooltipTrigger render={<button type="button" aria-label="Copy" />} />
+        <TooltipContent>Copy the turn</TooltipContent>
+      </Tooltip>,
+    );
+    const cold = screen.getByRole("button", { name: "Copy" });
+    expect(cold.getAttribute("data-slot")).toBeNull();
+    const id = cold.getAttribute("data-tip-id");
+    expect(id).toBeTruthy();
+    await act(async () => {
+      cold.focus();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const warm = screen.getByRole("button", { name: "Copy" });
+    expect(warm.getAttribute("data-slot")).toBe("tooltip-trigger");
+    expect(warm.getAttribute("data-tip-id")).toBe(id);
+    expect(document.activeElement).toBe(warm);
+    expect(await screen.findByText("Copy the turn")).toBeTruthy();
+  });
+
+  it("still holds the swap while the focus is inside a trigger rather than on it", async () => {
+    await tooltipChunk.load();
+    resetTooltips();
+    render(
+      <Tooltip>
+        <TooltipTrigger render={<span />}>
+          <input aria-label="Rename" defaultValue="a" />
+        </TooltipTrigger>
+        <TooltipContent>Rename the thread</TooltipContent>
+      </Tooltip>,
+    );
+    const field = screen.getByLabelText("Rename");
+    await act(async () => {
+      field.focus();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByLabelText("Rename")).toBe(field);
+    expect(field.closest("[data-slot=tooltip-trigger]")).toBeNull();
+    expect(document.activeElement).toBe(field);
+  });
+});
+
 describe("TooltipProvider", () => {
   it("keeps what it holds when the tooltips wake: a control inside is not remounted (J43)", async () => {
     await tooltipChunk.load();

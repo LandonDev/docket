@@ -193,6 +193,30 @@ describe("CutTip", () => {
     expect(container.contains(line())).toBe(true);
   });
 
+  it("reads whole on a keyboard's first focus when focusable, before any pointer has woken the tooltips (the board's failed step)", async () => {
+    resetTooltips();
+    const long = "Inbox swipe, then the usage cap, then the rail";
+    render(
+      <TooltipProvider>
+        <CutTip text={long} focusable>
+          <span className="truncate" data-chars data-line>
+            {long}
+          </span>
+        </CutTip>
+      </TooltipProvider>,
+    );
+    resize(line());
+    const cold = line();
+    expect(cold.tabIndex).toBe(0);
+    expect(cold.getAttribute("data-slot")).toBeNull();
+    await act(async () => {
+      cold.focus();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => expect(tip()?.textContent).toBe(long), { timeout: 2000 });
+    expect(document.activeElement).toBe(line());
+  });
+
   it("stops watching the element once it unmounts", () => {
     const { unmount } = render(draw("Design tokens"));
     const el = line();
