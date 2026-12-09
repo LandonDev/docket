@@ -1352,7 +1352,7 @@ this is the short one.
   its row to the first and each later build is its own row (`foldRows`):
   rows never share a key, which kept `useBoardLayout`'s snapshot from
   settling (React #185 on "Update 35 more"). A Needs you or Working row
-  is two lines, 48px (master/MasterRow.tsx; `boardLine` and `rowClock` in
+  is two lines or more (LAYOUT "The rows, on columns"; master/MasterRow.tsx; `boardLine` and `rowClock` in
   master/rowBody.ts): the type glyph (a star for a sub-master, whose line
   is its own status and whose press opens its board), the title, the host
   glyph, the model's column and the clock's (the row's time in its state,
@@ -1369,8 +1369,8 @@ this is the short one.
   (master/taskFold.ts). A Waiting or Landed row is one 32px line in
   columns: the title, its cause (`causeWords`) or a landed summary, the
   model, the clock (a landed row's when it landed); a landed row he has
-  seen is muted (`fresh`: after his last look, the host's mark). Nothing wraps: a
-  cut line is whole on hover (`CutTip`, components/cutTip.tsx). Rows that are not threads
+  seen is muted (`fresh`: after his last look, the host's mark). Its status, an ask and a failed
+  step's words wrap up to their clamp; a line cut there is whole on hover (`CutTip`, components/cutTip.tsx). Rows that are not threads
   (master/BoardRows.tsx): a step only while it runs (under Working, its
   console behind a press of its row, Stop → `batch.stopStep` on a shell step or a publish
   alone) or once it failed (under Needs you, "Failed" and the failure in

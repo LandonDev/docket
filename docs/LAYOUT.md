@@ -2402,8 +2402,8 @@ switch in the head; the diagram below still shows that head.)
   when no title is held) and a secondary Retry at its end, and its
   siblings paint) is an `Item` (a `div role="button"`, `rounded-md`, hover
   `foreground/5`, no border) on a 16px glyph column, in one of two shapes
-  by its group. Nothing on it wraps: every line is one line cut with an
-  ellipsis and whole on hover only while it is cut (`CutTip`,
+  by its group. A line cut with an ellipsis is whole on hover only while
+  it is cut (which lines wrap: "The rows, on columns" below; `CutTip`,
   `components/cutTip.tsx`: one ResizeObserver for every line on the board,
   each line read after the layout that sized it, nothing measured as a row
   mounts). Nothing is separated by a dot or a run of spaces.
