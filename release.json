@@ -1,5 +1,5 @@
 {
-  "n": 487,
-  "notes": "Docket Philosophy, the review pass: expected times at 9 from both reviewers; Work's Undo closed (a refusal counts as an answer; each file has one name); the busy-thread view shows a named log as itself, with its write time; a fix for the box's 5-second freezes on large output.",
-  "ts": 1796786747806
+  "n": 488,
+  "notes": "Docket Philosophy, the review pass: the master board at 9 from both reviewers (a stale-status wake reads stored facts, not transcripts; a thread's Work or code label is carried, never guessed).",
+  "ts": 1796790154231
 }
