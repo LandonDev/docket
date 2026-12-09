@@ -118,7 +118,13 @@ const bridgeMechanics = (session: SessionMeta): string =>
  */
 export function systemPromptMechanics(session: SessionMeta): string | null {
   const typed = !!session.threadType && session.threadType !== 'orchestration' && reachesAppTools(session.provider)
-  const parts = [typed ? bridgeMechanics(session) : '', computerMechanicsFor(session), isMasterSession(session) ? masterMechanicsFor(session) : '']
+  // agy has no TodoWrite or TaskCreate: where a thread type's words say to keep
+  // a task list, tell it which tools it really has. Both reach the board alike.
+  const tasks =
+    typed && session.provider === 'antigravity'
+      ? `Task lists: the task-list tool this session has is update_plan, on the MCP server named "app". Call it with every task, then again at each status change. The steps you keep with your own checklist tool count on the board the same way.`
+      : ''
+  const parts = [typed ? bridgeMechanics(session) : '', tasks, computerMechanicsFor(session), isMasterSession(session) ? masterMechanicsFor(session) : '']
   return parts.filter(Boolean).join('\n\n') || null
 }
 

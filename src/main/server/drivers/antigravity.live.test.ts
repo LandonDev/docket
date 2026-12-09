@@ -207,6 +207,26 @@ describe.skipIf(!LIVE || CHECKS.size === 0)('Antigravity live, against Google', 
     expect(types(seen)).not.toContain('approval-request')
   }, 240_000)
 
+  it.skipIf(!want('plan'))("agy's checklist lands on the board: update_plan calls, and the host's own tally done", async () => {
+    const id = await thread('checklist on the board', 'auto')
+    await ok('session.send', {
+      sessionId: id,
+      text: 'Keep a step list with your own checklist tool: exactly two steps, "Say the word" and "Finish up". Work them one at a time — mark each in progress, do it, mark it done — and when both are done reply only with: planned'
+    })
+    const seen = await until(id, ended, 240_000)
+    const plans = seen.filter((r) => r.event.type === 'tool-call' && r.event.name === 'update_plan')
+    const summaries = (await ok('session.list')) as { id: string; tasks?: { done: number; total: number } | null }[]
+    const tally = summaries.find((s) => s.id === id)?.tasks ?? null
+    keep('plan', seen, { reply: text(seen), plans: plans.map((r) => r.event.input), tally })
+    expect(types(seen)).toContain('turn-complete')
+    // The checklist reached the event log as the todo tool every other harness uses…
+    expect(plans.length).toBeGreaterThanOrEqual(2)
+    // …and the host's own tally — what the board, the master and the phone read — counted it to done.
+    expect(tally).toBeTruthy()
+    expect(tally!.total).toBeGreaterThanOrEqual(2)
+    expect(tally!.done).toBe(tally!.total)
+  }, 300_000)
+
   it.skipIf(!want('approval'))('an approval asked and answered', async () => {
     const id = await thread('approval', 'safe')
     await ok('session.send', { sessionId: id, text: 'Run the shell command `echo live-proof` in the terminal and reply with its output.' })

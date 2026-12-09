@@ -55,8 +55,17 @@ export type HarnessEvent =
       /** "cancelled" = a PermissionRequest hook decided before the user could. */
       decision: 'allow' | 'deny' | 'cancelled'
     }
-  | { type: 'plan'; text: string }
+  | { type: 'plan'; text: string; items?: PlanItem[] }
   /** Context-window level after the harness's latest request. */
   | { type: 'context'; used?: number; window?: number }
 
 export type ApprovalDecision = 'allow' | 'deny'
+
+/** A step of the harness's own checklist, statuses already on the todo
+ *  fold's ladder: the translator turns a plan that carries them into an
+ *  `update_plan` tool call, so the board, the tally and the ETA count the
+ *  harness's steps as they count TodoWrite's. */
+export interface PlanItem {
+  name: string
+  status: 'pending' | 'in_progress' | 'completed'
+}

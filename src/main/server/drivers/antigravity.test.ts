@@ -167,11 +167,24 @@ describe('the antigravity driver over the fake agy', () => {
     const calls = of(t.events, 'tool-call')
     expect(calls.find((c) => c.callId === 'tc-shell-1')).toMatchObject({ name: 'Bash', input: { command: 'ls -la', cwd: '/work' } })
     expect(calls.find((c) => c.callId === 'tc-edit-1')).toMatchObject({ name: 'Edit' })
-    expect(of(t.events, 'tool-result').map((r) => [r.callId, r.output, r.isError])).toEqual([
+    expect(of(t.events, 'tool-result').filter((r) => r.callId.startsWith('tc-')).map((r) => [r.callId, r.output, r.isError])).toEqual([
       ['tc-shell-1', 'total 8\nREADME.md', false],
       ['tc-edit-1', '', false]
     ])
-    expect(of(t.events, 'plan').map((p) => p.text)).toEqual(['[…] List the files\n[ ] Fix the typo', '[x] List the files\n[x] Fix the typo'])
+    // The checklist is the thread's task list: update_plan calls the todo fold reads (todos.ts), never plan blocks.
+    const plans = calls.filter((c) => c.name === 'update_plan')
+    expect(plans.map((c) => (c.input as { plan: unknown }).plan)).toEqual([
+      [
+        { step: 'List the files', status: 'in_progress' },
+        { step: 'Fix the typo', status: 'pending' }
+      ],
+      [
+        { step: 'List the files', status: 'completed' },
+        { step: 'Fix the typo', status: 'completed' }
+      ]
+    ])
+    expect(of(t.events, 'tool-result').filter((r) => plans.some((c) => c.callId === r.callId))).toHaveLength(2)
+    expect(of(t.events, 'plan')).toEqual([])
     expect(said(t.events)).toEqual(['Listing the files.', 'Fixed the typo.'])
   })
 

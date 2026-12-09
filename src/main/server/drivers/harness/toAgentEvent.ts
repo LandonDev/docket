@@ -85,6 +85,7 @@ export function createTranslator(ctx: DriverCtx, opts: TranslatorOptions = {}): 
   const emit = (event: AgentEvent): void => ctx.emit(event)
   const scope = nanoid(6)
   let approvalSeq = 0
+  let planSeq = 0
   const approvals = new Map<string, number>()
   const approvalIds = new Map<number, string>()
 
@@ -231,6 +232,18 @@ export function createTranslator(ctx: DriverCtx, opts: TranslatorOptions = {}): 
         return
       }
       case 'plan':
+        // A plan that carries structured steps IS the harness's task list:
+        // surface it as an update_plan call (as codex.ts does for its native
+        // plan), so the todo fold, the board, the percent and the ETA's step
+        // timing count it. A text-only plan stays a plan block.
+        if (ev.items?.length) {
+          ensureTurn()
+          closeBlock()
+          const callId = `plan-${scope}-${++planSeq}`
+          emit({ type: 'tool-call', callId, name: 'update_plan', input: { plan: ev.items.map((i) => ({ step: i.name, status: i.status })) } })
+          emit({ type: 'tool-result', callId, output: 'task list updated', isError: false })
+          return
+        }
         emit({ type: 'plan', text: ev.text })
         return
       case 'context':

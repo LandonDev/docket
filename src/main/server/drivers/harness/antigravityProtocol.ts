@@ -5,7 +5,7 @@ import type { Attachment, LimitWindow, PermissionPolicy } from '@shared/events'
 import { AGY_NO_CAPACITY, AGY_PROTOCOL_UNKNOWN, AGY_SIGNED_OUT } from './antigravityWords'
 import { JsonRpcError } from './jsonRpc'
 import { extractToolPreview } from './preview'
-import type { HarnessEvent } from './types'
+import type { HarnessEvent, PlanItem } from './types'
 
 /**
  * The pure half of the Antigravity driver: what Docket says to `agy acp` and
@@ -317,7 +317,8 @@ export function eventsOfUpdate(params: unknown, state: AgyUpdateState, sessionId
       return { events: toolEvents(kind, update, state), replyEnded: false }
     case 'plan': {
       const text = planText(update.entries)
-      return { events: text ? [{ type: 'plan', text }] : [], replyEnded: false }
+      const items = planItems(update.entries)
+      return { events: text ? [{ type: 'plan', text, ...(items.length ? { items } : {}) }] : [], replyEnded: false }
     }
     case 'usage_update': {
       const used = numberOf(update.used)
@@ -349,8 +350,10 @@ function toolEvents(kind: string, update: Record<string, unknown>, state: AgyUpd
   if (title && /^Run(?:ning)? update_steps\??$/.test(title)) state.planCalls.add(callId)
   if (state.planCalls.has(callId)) {
     if (ended) state.planCalls.delete(callId)
-    const text = planText(stepsOf(update.rawInput))
-    return text ? [{ type: 'plan', text }] : []
+    const steps = stepsOf(update.rawInput)
+    const text = planText(steps)
+    const items = planItems(steps)
+    return text ? [{ type: 'plan', text, ...(items.length ? { items } : {}) }] : []
   }
   const input = toolInput(update.rawInput)
   const command = stringOf(input?.command)
@@ -405,6 +408,25 @@ function stepsOf(rawInput: unknown): unknown[] | undefined {
   return steps.map((s) => ({ content: asRecord(s)?.title, status: asRecord(s)?.status === 'done' ? 'completed' : asRecord(s)?.status }))
 }
 
+/**
+ * The same entries as structured steps on the todo fold's ladder, so the
+ * translator can hand agy's checklist to the board as an `update_plan`
+ * call. agy says `done` for a finished step; a cancelled one is no longer
+ * open work, so it counts as completed rather than holding the percent
+ * down for good.
+ */
+function planItems(entries: unknown): PlanItem[] {
+  if (!Array.isArray(entries)) return []
+  return entries.flatMap((item) => {
+    const rec = asRecord(item)
+    const name = stringOf(rec?.content)?.trim()
+    if (!name) return []
+    const raw = String(rec?.status ?? 'pending')
+    const status: PlanItem['status'] = raw === 'completed' || raw === 'done' || raw === 'cancelled' ? 'completed' : raw === 'in_progress' ? 'in_progress' : 'pending'
+    return [{ name, status }]
+  })
+}
+
 function planText(entries: unknown): string {
   if (!Array.isArray(entries)) return ''
   return entries
@@ -443,12 +465,19 @@ export function agyToolName(tool: { title?: string; kind?: string; input?: unkno
   return /^Run(?:ning)? ([A-Za-z0-9_.-]+)\??$/.exec(title)?.[1] ?? /^MCP Tool ([A-Za-z0-9_.-]+)\??$/.exec(title)?.[1]
 }
 
-/** `mcp__<server>__<tool>` for an input that names both (`ServerName`, `ToolName`); else undefined. */
+/** The app bridge's tools the app itself renders from (the board's task
+ *  list, the inline pages): named bare, as codex.ts names them
+ *  (APP_FACED_TOOLS), so the todo fold and the transcript read agy's calls
+ *  as every other harness's. */
+const APP_FACED_TOOLS = new Set(['update_plan', 'html_preview', 'html_render'])
+
+/** `mcp__<server>__<tool>` for an input that names both (`ServerName`, `ToolName`); an app-faced tool bare; else undefined. */
 function agyMcpName(input: unknown): string | undefined {
   const rec = asRecord(input)
   const server = stringOf(rec?.ServerName)
   const tool = stringOf(rec?.ToolName)
-  return server && tool ? `mcp__${server}__${tool}` : undefined
+  if (!server || !tool) return undefined
+  return server === 'app' && APP_FACED_TOOLS.has(tool) ? tool : `mcp__${server}__${tool}`
 }
 
 // ── session/request_permission ──────────────────────────────────────

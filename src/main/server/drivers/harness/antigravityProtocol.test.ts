@@ -153,7 +153,46 @@ describe('session updates', () => {
     const done = eventsOfUpdate(update({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'failed', content: [{ type: 'content', content: { type: 'text', text: '1 failed' } }] }), state)
     expect(done.events).toEqual([{ type: 'tool.updated', callId: 't1', status: 'failed', detail: '1 failed' }])
     expect(state.openTools.size).toBe(0)
-    expect(eventsOfUpdate(update({ sessionUpdate: 'plan', entries: [{ content: 'One', status: 'completed' }, { content: 'Two', status: 'pending' }] }), state).events).toEqual([{ type: 'plan', text: '[x] One\n[ ] Two' }])
+    expect(eventsOfUpdate(update({ sessionUpdate: 'plan', entries: [{ content: 'One', status: 'completed' }, { content: 'Two', status: 'pending' }] }), state).events).toEqual([
+      { type: 'plan', text: '[x] One\n[ ] Two', items: [{ name: 'One', status: 'completed' }, { name: 'Two', status: 'pending' }] }
+    ])
+  })
+
+  it("agy's own checklist (update_steps) carries its steps as items, done and cancelled counted completed", () => {
+    const state = newUpdateState()
+    const events = eventsOfUpdate(
+      update({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'tc-steps-1',
+        title: 'Run update_steps',
+        kind: 'other',
+        status: 'in_progress',
+        rawInput: { steps: [{ title: 'One', status: 'done' }, { title: 'Two', status: 'in_progress' }, { title: 'Three', status: 'cancelled' }, { title: 'Four', status: 'pending' }] }
+      }),
+      state
+    ).events
+    expect(events).toEqual([
+      {
+        type: 'plan',
+        text: '[x] One\n[…] Two\n[-] Three\n[ ] Four',
+        items: [
+          { name: 'One', status: 'completed' },
+          { name: 'Two', status: 'in_progress' },
+          { name: 'Three', status: 'completed' },
+          { name: 'Four', status: 'pending' }
+        ]
+      }
+    ])
+    // The ended frame with no steps repeats nothing.
+    expect(eventsOfUpdate(update({ sessionUpdate: 'tool_call_update', toolCallId: 'tc-steps-1', status: 'completed' }), state).events).toEqual([])
+  })
+
+  it("the app's board-faced tools are named bare, as codex names them, so the todo fold reads agy's calls", () => {
+    const input = (tool: string) => ({ ServerName: 'app', ToolName: tool, plan: [] })
+    expect(agyToolName({ kind: 'execute', input: input('update_plan') })).toBe('update_plan')
+    expect(agyToolName({ kind: 'execute', input: input('html_render') })).toBe('html_render')
+    expect(agyToolName({ kind: 'execute', input: input('post_status') })).toBe('mcp__app__post_status')
+    expect(agyToolName({ kind: 'execute', input: { ServerName: 'probe', ToolName: 'update_plan' } })).toBe('mcp__probe__update_plan')
   })
 
   it('names a tool from its title when the kind says nothing', () => {

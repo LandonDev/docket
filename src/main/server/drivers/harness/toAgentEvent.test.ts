@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import type { DriverCtx } from '../types'
+import { foldTodo, newTodoFold, tallyOf } from '../../todos'
 import { createTranslator, type TranslatorOptions } from './toAgentEvent'
 
 function harness(opts?: TranslatorOptions) {
@@ -193,6 +194,26 @@ describe('session and turn', () => {
       { type: 'context', tokens: 1200, window: 200_000 },
       { type: 'status', status: 'running', detail: 'Thinking' }
     ])
+  })
+
+  test("a plan with structured items becomes an update_plan call the todo fold counts (agy's checklist on the board)", () => {
+    const { events, t } = harness()
+    t.push({ type: 'plan', text: '[…] One\n[ ] Two', items: [{ name: 'One', status: 'in_progress' }, { name: 'Two', status: 'pending' }] })
+    t.push({ type: 'plan', text: '[x] One\n[x] Two', items: [{ name: 'One', status: 'completed' }, { name: 'Two', status: 'completed' }] })
+    const calls = of(events, 'tool-call')
+    expect(calls.map((c) => c.name)).toEqual(['update_plan', 'update_plan'])
+    expect(calls[0]!.input).toEqual({ plan: [{ step: 'One', status: 'in_progress' }, { step: 'Two', status: 'pending' }] })
+    expect(new Set(calls.map((c) => c.callId)).size).toBe(2)
+    expect(of(events, 'tool-result').map((r) => r.callId)).toEqual(calls.map((c) => c.callId))
+    expect(of(events, 'plan')).toEqual([])
+
+    // The server fold reads them as it reads TodoWrite: the tally and the percent move.
+    const fold = newTodoFold()
+    foldTodo(fold, { type: 'user-text', text: 'go' } as AgentEvent, 1)
+    foldTodo(fold, calls[0] as AgentEvent, 2)
+    expect(tallyOf(fold)).toEqual({ done: 0, total: 2, current: 'One' })
+    foldTodo(fold, calls[1] as AgentEvent, 3)
+    expect(tallyOf(fold)).toEqual({ done: 2, total: 2, current: null })
   })
 
   test('providerBound → setNativeId; error → error event', () => {

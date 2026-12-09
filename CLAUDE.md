@@ -188,7 +188,10 @@ Read the file a task touches before changing that subject.
   A thread holds its Google account: his pick moves it (`session.reroute {account}`), failover is a switch on
   by default (`limits.agySwitch`), never off a pin (`hold` in `chooseAccount`).
   Work threads run fenced: own config dir and empty root per start, built-ins off by name, watched
-  (antigravityWork.ts; offline proof fence-antigravity.proof.test.ts). [docs/agents/antigravity.md](docs/agents/antigravity.md)
+  (antigravityWork.ts; offline proof fence-antigravity.proof.test.ts). agy's checklist (ACP `plan`,
+  `update_steps`) lands as `update_plan` calls the todo fold counts (antigravityProtocol.ts `planItems`,
+  toAgentEvent.ts), so the board's tally, percent and ETA steps move as on every provider.
+  [docs/agents/antigravity.md](docs/agents/antigravity.md)
 - **The giver** — `give`, `device` (devices/). [docs/agents/pc-setup.md](docs/agents/pc-setup.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
   pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's

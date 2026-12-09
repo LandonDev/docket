@@ -492,11 +492,24 @@ on one computer.
 - **Updates** (`eventsOfUpdate`): `agent_message_chunk` → text,
   `agent_thought_chunk` → thinking, `tool_call` and `tool_call_update` → a tool
   row and its result (agy's `CommandLine`/`Cwd` become `command`/`cwd`, its
-  `combinedOutput` the result), `plan` and agy's own `update_steps` calls → the
-  plan, `usage_update` → the context reading and the end of a reply. An update
-  for another session id (a subagent's) is dropped. The tokens of a turn come
-  from the `session/prompt` answer's `usage` (input plus cached reads; output
-  already holds the thinking).
+  `combinedOutput` the result), `usage_update` → the context reading and the end
+  of a reply. An update for another session id (a subagent's) is dropped. The
+  tokens of a turn come from the `session/prompt` answer's `usage` (input plus
+  cached reads; output already holds the thinking).
+- **The task list.** agy's checklist — ACP `plan` updates and its own
+  `update_steps` calls — carries its steps as structured items (`planItems`),
+  and the translator turns each into an `update_plan` tool call with a result
+  row (toAgentEvent.ts, as codex.ts does for its native plan). So the todo fold
+  (todos.ts), the board's tally and percent, the ETA's step timing
+  (eta/track.ts), the master's `check_agent` and the phone all count an agy
+  thread's steps as they count TodoWrite's. `done` and a cancelled step count
+  completed; nothing is shown as a plan block. The bridge's own `update_plan`
+  (and `html_preview`, `html_render`) called through agy's lazy loader is named
+  bare, as codex names it, so the same fold reads it (`APP_FACED_TOOLS`,
+  antigravityProtocol.ts). A typed thread's system-prompt append names
+  `update_plan` as the task-list tool this session has (threads.ts
+  `systemPromptMechanics`). The host's mid-turn minutes nudge still skips agy
+  (no whisper; eta/restate.ts, docs/agents/etas.md).
 - **Approvals.** agy refuses the `yolo` and `auto_edit` modes, so its session
   stays in `default`, where it asks, and the thread's access is answered here.
   Every ask goes to `ctx.requestApproval`, where the registry decides for Away
