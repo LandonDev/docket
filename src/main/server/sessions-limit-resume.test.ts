@@ -8,6 +8,7 @@ import type { AgentEvent } from '@shared/events'
 import { CUT_BACKOFF_MS, gaveUpWords, RESUME_BACKOFF_MS, RESUME_CAP, resumedWords } from '@shared/limitResume'
 import { openDb, Store } from './db'
 import { BootResumer } from './resumeAfterBoot'
+import { Batches, setBatches } from './batch'
 import { LIMIT_CONTINUE_DELAY_MS, SessionRegistry, type AccountRouter } from './sessions'
 
 /** One controlled driver, as sessions-limits.test.ts has it: every start hands back its emit, every send is recorded. */
@@ -242,6 +243,46 @@ describe('a usage limit with no room anywhere', () => {
     await sleep(30)
     expect(continues(id)).toHaveLength(0)
     expect(sends.filter((s) => s.id === id)).toHaveLength(1)
+  })
+
+  it("the overnight case: a master resting on a limit, his Stop, then the strip's Resume all: his Stop stands no more, the settle watches and a child's report goes in (R5-O1)", async () => {
+    const engine = new Batches({ registry, store, runGate: async () => ({ ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master' })
+    engine.attach()
+    setBatches(engine)
+    try {
+      const m = await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', master: true, title: 'Master' })
+      await registry.send(m.id, 'open the batch')
+      const kid = await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', masterId: m.id, title: 'Kid' })
+      await registry.send(kid.id, 'work')
+      await sleep(30)
+      // The night: the master hits its limit and rests watching its batch.
+      await fail(m.id, LIMIT, 'watching')
+      expect(registry.get(m.id)?.status).toBe('watching')
+      await registry.stopRun(m.id, { person: true })
+      expect(registry.stopMarked(m.id)).toBe(true)
+      // The morning: the strip's Resume all.
+      room.own = true
+      await registry.batch('continueLimit', [m.id])
+      await sleep(50)
+      expect(continues(m.id)).toHaveLength(1)
+      expect(registry.stopMarked(m.id)).toBe(false)
+      // The resumed turn completes and settles: the master watches its open batch again.
+      emits.get(m.id)!({ type: 'turn-complete' } as AgentEvent)
+      emits.get(m.id)!({ type: 'status', status: 'idle' })
+      await sleep(30)
+      expect(registry.get(m.id)?.status).toBe('watching')
+      // The child settles: its report goes in.
+      const before = sends.filter((s) => s.id === m.id).length
+      emits.get(kid.id)!({ type: 'status', status: 'running' })
+      emits.get(kid.id)!({ type: 'turn-complete' } as AgentEvent)
+      emits.get(kid.id)!({ type: 'status', status: 'idle' })
+      await sleep(80)
+      expect(sends.filter((s) => s.id === m.id).length).toBeGreaterThan(before)
+      expect(sends.filter((s) => s.id === m.id).at(-1)?.text).toContain('<subagent-report')
+    } finally {
+      setBatches(null)
+      engine.dispose()
+    }
   })
 
   it('a restart forgets neither the stop, the hold nor the count', async () => {

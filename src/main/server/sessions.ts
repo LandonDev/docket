@@ -3238,7 +3238,6 @@ export class SessionRegistry {
   async continueByHim(sessionId: string, by: { owner: boolean }, run?: RunSettings, compact = false): Promise<void> {
     this.admitRestart(sessionId)
     this.tookOver(sessionId, by)
-    this.permitAfterStop(sessionId)
     await this.continueRun(sessionId, compact ? CONTINUE_AFTER_COMPACT : undefined, run, compact ? { compactFirst: true } : undefined)
   }
 
@@ -8132,6 +8131,14 @@ export class SessionRegistry {
       }
       // He stopped it while the nudge went out, read before the row moves: the failure keeps showing below.
       const stopped = !!still && !still(sessionId)
+      // A Continue's nudge is in: a turn he permits (his Continue, Continue all, the strip's Resume all and Resume as
+      // Opus), so a Stop of his before it stands no more. The host's own resumes never get here for a thread he stopped:
+      // their checks refuse it first (R5-O1).
+      // A master he stopped watching may watch again after it, as after his message (sendTurn).
+      if (!stopped) {
+        this.permitAfterStop(sessionId)
+        this.stopWatching.delete(sessionId)
+      }
       this.bootRefusals.delete(sessionId)
       // The nudge is in: a nudge on another model moves the row in this same step, before anyone is told it went.
       if (model) {
