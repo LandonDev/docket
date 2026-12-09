@@ -369,7 +369,8 @@ export function batchMayHold(facts: ScopeFacts, master: SessionMeta, thread: Ses
     return typeof home !== 'string' && marked(thread) && thread.linkFrom!.workspaceId === home.id && thread.linkFrom!.host === hostOf(facts)
   }
   if (workThread) return acrossLink(facts, master, thread, 'write')
-  return !marked(master) || marked(thread)
+  // A marked master holds only its own job's marked threads (R2-S8).
+  return !marked(master) || (marked(thread) && oneJob(master, thread))
 }
 
 /** Why a Work thread may not reach `other`, in the words a model reads. */

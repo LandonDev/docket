@@ -386,6 +386,38 @@ describe('the fence a marked code thread runs inside', () => {
     expect(sent.get(old.id)?.length ?? 0).toBe(before)
   })
 
+  it("a marked master of one job holds no other job's marked build, and one it already holds settles to it as state alone, by a read and a parked line too (R2-S8)", async () => {
+    const { code, project, workThread } = await setup()
+    const cosmic = await registry.createWorkspace(folder('Work/cosmic'), 'Cosmic', { kind: 'work', sector: 'cosmic' })
+    addLink(db, { workHost: HERE, workWorkspaceId: cosmic.id, workName: cosmic.name, workSector: 'cosmic', codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null, codeName: code.name })
+    const cosmicThread = await registry.startWith({ threadType: 'chat', workspaceId: cosmic.id }, 'mind cosmic')
+    const purdue = (await start(workThread.id, { workspaceId: code.id, projectId: project.id, title: 'Roster build', firstMessage: 'Export the Purdue roster with salaries' })) as { threadId: string }
+    const theirs = (await start(cosmicThread.id, { workspaceId: code.id, projectId: project.id, title: 'Cosmic master' })) as { threadId: string }
+    registry.setMaster(theirs.threadId, true)
+    expect(() => registry.setBatchMembership(purdue.threadId, theirs.threadId)).toThrow(/a batch holds threads of one scope/)
+    // A membership an older version let in: its settle reaches the master as state alone.
+    store.updateSession(purdue.threadId, { masterId: theirs.threadId })
+    const told: string[] = []
+    const real = registry.deliverAgentReport.bind(registry)
+    registry.deliverAgentReport = (to, report, opts) => {
+      if (to === theirs.threadId) told.push(report.text)
+      return real(to, report, opts)
+    }
+    emits.get(purdue.threadId)?.({ type: 'assistant-text', text: 'salaries total 99k', delta: false } as AgentEvent)
+    emits.get(purdue.threadId)?.({ type: 'turn-complete' } as AgentEvent)
+    emits.get(purdue.threadId)?.({ type: 'status', status: 'idle' })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(told.length).toBeGreaterThan(0)
+    expect(told.join('\n')).not.toContain('99k')
+    // A direct read gives no words, and a line parked before the rule is drained as state alone.
+    const { appReadThread } = await import('../../apptools')
+    expect(await appReadThread(registry, purdue.threadId, registry.get(theirs.threadId)!)).not.toContain('salaries')
+    const drained = (registry as unknown as { withinReach: (id: string, items: unknown[]) => { text: string }[] }).withinReach(theirs.threadId, [
+      { agentId: purdue.threadId, title: 'Roster build', status: 'idle', settle: true, fenced: true, text: 'salaries total 99k' }
+    ])
+    expect(drained[0]!.text).not.toContain('99k')
+  })
+
   it("its worktree is cut from the project branch, never from the work branch his checkout has out", async () => {
     const { project, workThread } = await setup()
     const git = (...args: string[]) => execFileSync('git', ['-C', project.cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' }).trim()

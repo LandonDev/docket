@@ -11258,7 +11258,14 @@ export class SessionRegistry {
    */
   private withinReach(sessionId: string, items: AgentReport[]): AgentReport[] {
     const reader = this.store.getSession(sessionId)
-    if (!reader || fencedSession(reader)) return items
+    if (!reader) return items
+    // A reader inside the fence takes its own job's settles whole; another job's marked thread's, parked before the
+    // one-job rule too, as its state alone (R2-S8).
+    if (fencedSession(reader))
+      return items.map((item) => {
+        const source = item.settle ? this.store.getSession(item.agentId) : null
+        return source && !oneJob(reader, source) ? { ...item, text: statusOnlyReport({ id: item.agentId, status: item.status }) } : item
+      })
     return items.map((item) => {
       if (!item.settle || item.fenced === false) return item
       const source = item.fenced === undefined ? this.store.getSession(item.agentId) : null

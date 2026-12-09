@@ -59,7 +59,7 @@ import { foldTodo, newTodoFold, tallyOf } from './todos'
 import { computerActivity } from '@shared/computer/words'
 import { FENCED_TITLE, fencedSession, sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
 import { materialLineOf } from '@shared/forward'
-import { acrossLink, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, withinFence, type Reach } from './work/scope'
+import { acrossLink, oneJob, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, withinFence, type Reach } from './work/scope'
 import { defaultBranchOf } from './mergeBranch'
 
 // Work's scope rule for the app tools (apptools.ts), which may load nothing under work/ itself. work/scope.ts is
@@ -630,7 +630,8 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
     // Words from inside the Work fence (a Work thread, or a code thread a job's thread started: marked) never wake a
     // thread that loads his own servers: its report there is status alone. The fence is the source's, not its scope
     // (docs/agents/workspace-links.md "Reach between threads").
-    if (!wordsReach(parent, fencedSession(child))) {
+    // A marked reader takes another job's marked thread's settle as its state alone (R2-S8).
+    if (!wordsReach(parent, fencedSession(child)) || !oneJob(parent, child)) {
       reg.deliverAgentReport(targetId, {
         agentId: child.id,
         title: child.title,
