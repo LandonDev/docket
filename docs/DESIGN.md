@@ -3327,7 +3327,8 @@ Around the canvas:
   row each, a 32px picture (6px corners on the image outline, the receipt
   glyph where there is none), who or the file's name in foreground over
   the date in 12px muted on its edge (the year only when it is not this
-  year's), the amount, Review and the row's menu; a receipt still being
+  year's; where the column is too narrow the first fact cuts with an
+  ellipsis, the rest drop whole, and the words' tip says the whole row), the amount, Review and the row's menu; a receipt still being
   read shows the spinner and "Reading…" and nothing to press, its slots
   kept so the rows line up. Discard is in the row's menu and is said back
   in a toast with Undo, never asked about. The calendar's games and paid
@@ -3530,8 +3531,8 @@ Around the canvas:
   file's name (which truncates) and the per cent (which never does), with
   a spinner in the bar's place until the size is known.
   Add people is the 448px form dialog: a search, then a list that keeps
-  its height, a 32px row a person with a checkbox, the face, the name and
-  the address muted.
+  its height, a row a person with a checkbox, the face, and the name over
+  the address in 12px muted on its edge, 44px (32px with no address).
 - **Project screens** (the Projects view; the tracker's projects screens,
   shared with LifeOS, on TempCode's scale). The view's one 40px header
   holds the screens' bar: the view's name on the list, else the way

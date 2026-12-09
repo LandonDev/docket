@@ -45,6 +45,8 @@ const waiting = (id: string, over: Partial<ToConfirm>): ToConfirm => ({ id, stat
 const TO_CONFIRM: ToConfirm[] = [
   waiting("a", { fields: { amount: 4210, date: "2026-11-20", who: "Corner Fuel", category: "Travel" } }),
   waiting("b", { name: "IMG_2231.jpg", fields: { amount: 2875, date: "2026-11-22", who: null, category: null } }),
+  // From another year: its date carries the year, the longest first fact a row holds.
+  waiting("d", { name: "scan-2025.jpg", fields: { amount: 1599, date: "2025-11-20", who: "Stripe & Whistle Supply", category: null } }),
   waiting("c", { state: "reading", name: "scan-0112.pdf" }),
 ];
 

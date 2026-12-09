@@ -63,6 +63,44 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("trips and pay from the calendar", () => {
+  // Round 4 of area P (R4-O1): at 400px the day was clipped to "Sat Nov" and nothing said the rest.
+  it("says the whole row in the words' tip while the day is cut or the miles dropped, and nothing while all shows", async () => {
+    const { tooltipChunk, warmTooltips } = await import("../../components/ui/tooltip");
+    await act(async () => {
+      await tooltipChunk.load();
+      warmTooltips();
+    });
+    host.read = (p) => readOf(p, undefined, { calendar: [offer("e1")] });
+    let dropped = false;
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return dropped && this.hasAttribute("data-facts") ? 32 : 16;
+    });
+    const high = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(16);
+    try {
+      mount();
+      await settle();
+      const words = () => document.querySelector<HTMLElement>("[data-calendar-offer=e1] [data-row-words]")!;
+      expect(words().hasAttribute("data-base-ui-tooltip-trigger")).toBe(false);
+      cleanup();
+      dropped = true;
+      mount();
+      await settle();
+      expect(words().hasAttribute("data-base-ui-tooltip-trigger")).toBe(true);
+      fireEvent.pointerEnter(words());
+      fireEvent.mouseEnter(words());
+      fireEvent.focus(words());
+      await act(async () => {});
+      fireEvent.pointerMove(words());
+      fireEvent.mouseMove(words());
+      await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+      const title = words().firstElementChild!.textContent;
+      expect(document.querySelector('[data-slot="tooltip-content"]')?.textContent).toBe(`${title}, Sat Nov 21, 24 mi`);
+    } finally {
+      tall.mockRestore();
+      high.mockRestore();
+    }
+  });
+
   it("adds a whole offer with its own values, and offers Review for an estimate", async () => {
     host.read = (p) => readOf(p, undefined, { calendar: [offer("e1"), offer("e2", { title: "Freshman at Oak Ridge", miles: 40, measured: false })] });
     mount();
@@ -70,9 +108,12 @@ describe("trips and pay from the calendar", () => {
     const row = document.querySelector("[data-calendar-offer=e1]") as HTMLElement;
     expect(row.textContent).toContain("Sat Nov 21");
     expect([...row.querySelectorAll("[data-offer-fact]")].map((f) => f.textContent)).toEqual(["Sat Nov 21", "24 mi"]);
-    // The miles carry their comma, so a day never ends in one when they give way; both drop whole, after the event.
+    // The miles carry their comma, so a day never ends in one when they give way; they drop whole, and the day, which
+    // cannot drop, cuts with an ellipsis rather than be clipped mid-word (round 4 of area P, R4-O1).
     expect(row.querySelectorAll("[data-offer-fact]")[1]!.className).toContain("before:content-[',']");
     expect(row.querySelector("[data-offer-fact]")!.parentElement!.className).toContain("flex-wrap");
+    expect(row.querySelector("[data-offer-fact]")!.className).toContain("first:truncate");
+    expect(row.querySelector("[data-offer-fact]")!.className).toContain("first:min-w-0");
     // Round 3 of area P: the day and miles stand under the event's name on its edge, not after it.
     expect(row.querySelector("[data-offer-facts]")!.parentElement!.className).toContain("flex-col");
     // The fee stands in the amount's cell, on the edge a receipt's amount ends on.

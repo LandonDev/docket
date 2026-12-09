@@ -1,10 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import type { CalendarOffer, MoneyRead, MoneyTripped, ToConfirm as Waiting } from "@shared/contract-work-money";
 import { formatDay, formatMoney, today } from "@shared/work/money";
 import { MoreHorizontal } from "../../chrome/icons";
 import { Calendar, Receipt } from "../icons";
 import { RowsMenu } from "../../chrome/menuRows";
-import { TruncateTip } from "../../components/tip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { Spinner } from "../../components/ui/spinner";
 import { loadToast } from "../../components/ui/toaster";
@@ -26,14 +26,68 @@ import { addOffer, offerWhole } from "./TripDialog";
 
 /** A To confirm row: the picture, the words, the amount, then the verb and the menu, each on its own column (layout.ts). */
 /**
- * A row's words: the name on its line, cut short with its tip (`NAME`); its facts (a day, miles) as one muted comma
- * line under it on its edge (DESIGN "Grounded text"), 20 + 16 in the 48px row (`FACTS`). Where the line is too narrow
- * a fact drops whole to a second line the box hides, the least first (`FACT` on each).
+ * A row's words: the name on its line, cut short (`NAME`); its facts (a day, miles) as one muted comma line under it on
+ * its edge (DESIGN "Grounded text"), 20 + 16 in the 48px row (`FACTS`). Where the line is too narrow the facts after
+ * the first drop whole to a second line the box hides, the least first, and the first, which cannot drop, cuts with an
+ * ellipsis ("Sat Nov 2…", never "Sat Nov"). Whenever anything is cut or dropped, the words' tip says the whole row
+ * as one comma sentence (`RowWords`).
  */
 const WORDS = "flex min-w-0 flex-col";
 const NAME = "min-w-0 truncate leading-5";
 const FACTS = "flex h-4 min-w-0 flex-wrap gap-x-1 overflow-hidden text-xs leading-4 text-muted-foreground tabular-nums";
-const FACT = "shrink-0";
+const FACT = "shrink-0 first:min-w-0 first:shrink first:truncate";
+/** A fact after the first: its comma leads it, so the line never ends in one when it drops. */
+const NEXT_FACT = cn(FACT, "-ms-1 before:me-1 before:content-[',']");
+
+/** Whether a row's words are cut: the name or the first fact past its width, or a fact dropped to the hidden line. */
+function useRowCut(whole: string): { ref: (el: HTMLElement | null) => void; cut: boolean } {
+  const [el, ref] = useState<HTMLElement | null>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    if (!el) {
+      setCut(false);
+      return;
+    }
+    const measure = () => {
+      const facts = el.querySelector<HTMLElement>("[data-facts]");
+      setCut([...el.querySelectorAll<HTMLElement>(".truncate")].some((t) => t.scrollWidth > t.clientWidth) || (!!facts && facts.scrollHeight > facts.clientHeight));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el, whole]);
+  return { ref, cut };
+}
+
+/** The name over its facts; the whole row in its tip while any of it is cut. `kind` names the facts for the tests. */
+function RowWords({ name, facts, kind, nameClass }: { name: string; facts: string[]; kind: "receipt" | "offer"; nameClass?: string }) {
+  const whole = [name, ...facts].join(", ");
+  const { ref, cut } = useRowCut(whole);
+  const words = (
+    <span ref={ref} data-row-words="" className={WORDS}>
+      <span className={cn(NAME, nameClass)}>{name}</span>
+      {facts.length ? (
+        <span data-facts="" data-receipt-facts={kind === "receipt" ? "" : undefined} data-offer-facts={kind === "offer" ? "" : undefined} className={FACTS}>
+          {facts.map((fact, i) => (
+            <span key={i} data-offer-fact={kind === "offer" ? "" : undefined} className={i ? NEXT_FACT : FACT}>
+              {fact}
+            </span>
+          ))}
+        </span>
+      ) : null}
+    </span>
+  );
+  return (
+    <Tooltip disabled={!cut}>
+      <TooltipTrigger render={words} />
+      <TooltipContent side="top" align="start">
+        <span className="min-w-0 break-words">{whole}</span>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 const ROW = cn("grid min-h-12 items-center gap-3 border-b border-border text-[13px] last:border-0", TO_CONFIRM_GRID);
 
 /** "Nov 20", or "Nov 20, 2025" when it is not this year's. */
@@ -162,16 +216,7 @@ function ReceiptRow({ env, item, onReview, onDiscard }: { env: string; item: Wai
           Reading…
         </span>
       ) : (
-        <span className={WORDS}>
-          <TruncateTip text={name}>
-            <span className={cn(NAME, "text-foreground")}>{name}</span>
-          </TruncateTip>
-          {item.fields.date ? (
-            <span data-receipt-facts="" className={FACTS}>
-              <span className={FACT}>{shortDay(item.fields.date)}</span>
-            </span>
-          ) : null}
-        </span>
+        <RowWords name={name} facts={item.fields.date ? [shortDay(item.fields.date)] : []} kind="receipt" nameClass="text-foreground" />
       )}
       <span className="text-end tabular-nums">{!reading && item.fields.amount ? formatMoney(item.fields.amount) : null}</span>
       {/* A receipt still being read has nothing to press. */}
@@ -262,22 +307,7 @@ function CalendarRows({ env, workspaceId, read, adding, onReview, reload }: { en
               <Calendar className="size-3.5" />
             </span>
             {/* As a receipt's: the event over its day and miles as a comma run; the fee on money's one edge. */}
-            <span className={WORDS}>
-              <TruncateTip text={offer.title}>
-                <span className={NAME}>{offer.title}</span>
-              </TruncateTip>
-              <span data-offer-facts="" className={FACTS}>
-                <span data-offer-fact className={FACT}>
-                  {offerDay(offer.date)}
-                </span>
-                {offer.miles !== null ? (
-                  // Its comma leads it, so the day never ends in one when the miles give way.
-                  <span data-offer-fact className={cn(FACT, "-ms-1 before:me-1 before:content-[',']")}>
-                    {`${offer.miles.toLocaleString("en-US")} mi`}
-                  </span>
-                ) : null}
-              </span>
-            </span>
+            <RowWords name={offer.title} facts={[offerDay(offer.date), ...(offer.miles !== null ? [`${offer.miles.toLocaleString("en-US")} mi`] : [])]} kind="offer" />
             <span className="text-end tabular-nums">{offer.fee !== null ? formatMoney(offer.fee) : null}</span>
             <Actions>
               {whole ? (
