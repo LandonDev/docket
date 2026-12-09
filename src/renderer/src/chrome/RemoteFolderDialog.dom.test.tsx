@@ -110,7 +110,14 @@ describe("RemoteFolderDialog", () => {
     expect((within(dialog).getByLabelText("Folder path") as HTMLInputElement).value).toBe("/srv/agents/work");
     expect(within(dialog).getByText("The box did not answer.")).toBeTruthy();
     fs.broken.clear();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
+    const retry = within(dialog).getByRole("button", { name: "Retry" });
+    retry.focus();
+    fireEvent.click(retry);
+    // While his Retry's read is out: the line he pressed stays, its Retry spinning and focused; the list stands, no bones (R3-O1).
+    expect(within(dialog).getByText("The box did not answer.")).toBeTruthy();
+    expect(retry.querySelector("[data-slot=busy-label][data-busy]")).not.toBeNull();
+    expect(document.activeElement).toBe(retry);
+    expect(frame().querySelector("[data-region][data-bones]")).toBeNull();
     await flush();
     expect(within(frame()).getAllByRole("button").map((b) => b.textContent)).toEqual(["plugins"]);
     expect((within(dialog).getByLabelText("Folder path") as HTMLInputElement).value).toBe("/srv/agents/work/cosmic");

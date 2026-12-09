@@ -30,7 +30,7 @@ vi.mock("./connection", () => {
   };
 });
 
-import { applyNotesPush, loadNotes, notesFailureOf, notesOf, resetNotesStore, retryNotes, saveNotes, subscribeNotes } from "./threadNotes";
+import { applyNotesPush, loadNotes, notesFailureOf, notesOf, notesRetrying, resetNotesStore, retryNotes, saveNotes, subscribeNotes } from "./threadNotes";
 
 const push = (p: unknown): void => {
   for (const l of pushListeners) l(p);
@@ -48,10 +48,14 @@ describe("the renderer's notes store", () => {
     const off = subscribeNotes("s1", () => woke++);
     expect(await loadNotes("local", "s1")).toBeNull();
     expect(notesFailureOf("s1")).toBe("did not answer");
-    expect(woke).toBe(1);
+    expect(woke).toBeGreaterThanOrEqual(1);
     const again = retryNotes("local", "s1");
-    expect(notesFailureOf("s1")).toBeNull();
+    // His Retry keeps the failure said, spinning, until the answer replaces it (R3-O1).
+    expect(notesFailureOf("s1")).toBe("did not answer");
+    expect(notesRetrying("s1")).toBe(true);
     await again;
+    expect(notesFailureOf("s1")).toBeNull();
+    expect(notesRetrying("s1")).toBe(false);
     expect(notesOf("s1")?.updatedAt).toBe(10);
     request.mockImplementationOnce(() => Promise.reject(new Error("closed")));
     resetNotesStore();

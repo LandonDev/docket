@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import type { ActKind } from "@shared/work";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { Bone, Region } from "../../components/bones";
@@ -180,7 +180,7 @@ export function HostRetry({ environmentId }: { environmentId: string }) {
  * Done record. The list leaves the picture's bytes out, so the whole act is read for it; an act that kept none draws
  * nothing, and a read that failed says so with Retry.
  */
-export type Picture = { kept: { width?: number; height?: number } | null | undefined; src: string | null | undefined | "failed"; loaded: boolean; retry(): void; onLoad(): void; onError(): void };
+export type Picture = { kept: { width?: number; height?: number } | null | undefined; src: string | null | undefined | "failed"; loaded: boolean; /** his Retry's read is out: the failed line stays, spinning */ retrying?: boolean; retry(): void; onLoad(): void; onError(): void };
 
 /** The kept picture of a computer act, read whole: undefined while it comes, "failed" when the host did not answer, null when none was kept. */
 export function usePicture(item: HostItem): Picture {
@@ -189,25 +189,42 @@ export function usePicture(item: HostItem): Picture {
   const [src, setSrc] = useState<string | null | undefined | "failed">(undefined);
   const [loaded, setLoaded] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // His Retry keeps "did not load" said, its Retry spinning, until the answer replaces it: never the bone (R3-O1).
+  const [retrying, setRetrying] = useState(false);
+  const pressed = useRef(false);
   useEffect(() => {
     if (!key) return;
     let live = true;
-    setSrc(undefined);
+    const again = pressed.current;
+    pressed.current = false;
+    if (!again) setSrc(undefined);
     setLoaded(false);
-    fetchDetail(item).then(
-      (whole) => {
-        const picture = (whole.payload as { picture?: { data?: string; mimeType?: string } | null } | null)?.picture;
-        // A picture the act kept but whose bytes did not come is a failure, never "none kept".
-        if (live) setSrc(picture?.data ? `data:${picture.mimeType ?? "image/jpeg"};base64,${picture.data}` : "failed");
-      },
-      () => live && setSrc("failed"),
-    );
+    fetchDetail(item)
+      .then(
+        (whole) => {
+          const picture = (whole.payload as { picture?: { data?: string; mimeType?: string } | null } | null)?.picture;
+          // A picture the act kept but whose bytes did not come is a failure, never "none kept".
+          if (live) setSrc(picture?.data ? `data:${picture.mimeType ?? "image/jpeg"};base64,${picture.data}` : "failed");
+        },
+        () => live && setSrc("failed"),
+      )
+      .finally(() => live && setRetrying(false));
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read again only for another act or a Retry
   }, [key, attempt]);
-  return { kept, src: key ? src : null, loaded, retry: () => setAttempt((n) => n + 1), onLoad: () => setLoaded(true), onError: () => setSrc("failed") };
+  return {
+    kept,
+    src: key ? src : null,
+    loaded,
+    retrying,
+    retry: () => {
+      pressed.current = true;
+      setRetrying(true);
+      setAttempt((n) => n + 1);
+    },
+    onLoad: () => setLoaded(true), onError: () => setSrc("failed") };
 }
 
 /** Whether what his press approves is all on screen: a computer act's kept picture has drawn, or none was kept. */
@@ -221,8 +238,8 @@ export function KeptPicture({ item, picture }: { item: HostItem; picture: Pictur
     return (
       <p className="flex items-baseline gap-2 text-[13px] leading-5">
         <span className="text-destructive">The picture did not load</span>
-        <Button variant="ghost" size="xs" onClick={picture.retry}>
-          Retry
+        <Button variant="ghost" size="xs" disabled={!!picture.retrying} focusableWhenDisabled={!!picture.retrying} className="aria-disabled:opacity-50" onClick={picture.retry}>
+          <BusyLabel busy={!!picture.retrying} label="Retry" />
         </Button>
       </p>
     );

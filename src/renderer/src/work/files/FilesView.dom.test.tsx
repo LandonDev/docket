@@ -422,8 +422,17 @@ describe("the window", () => {
     fireEvent.click(places.getByRole("button", { name: "Show the folders of Events" }));
     await waitFor(() => expect(state()).toBe("failed"));
     expect(places.getByText("Did not load").className).toContain("text-destructive");
+    // His Retry keeps the line he pressed, its Retry spinning and focused, never a bone in its place (R3-O1).
+    events = "wait";
+    const retry = places.getByRole("button", { name: "Retry" });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry.querySelector("[data-slot=busy-label][data-busy]")).not.toBeNull());
+    expect(state()).toBe("failed");
+    expect(places.getByText("Did not load")).toBeTruthy();
+    expect(document.activeElement).toBe(retry);
     events = "ok";
-    fireEvent.click(places.getByRole("button", { name: "Retry" }));
+    release();
     await waitFor(() => expect(state()).toBe("none"));
     // A refusal is not fixed by Retry: none is offered.
     fireEvent.click(places.getByRole("button", { name: "Hide the folders of Events" }));

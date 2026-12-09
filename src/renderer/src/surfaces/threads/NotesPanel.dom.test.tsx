@@ -310,9 +310,21 @@ describe("NotesBody", () => {
     rerender(<NotesBody session={{ ...session, title: "Renamed" } as Session} />);
     await flush();
     expect(request.mock.calls.filter(([m]) => m === "session.notes.get")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    // His Retry: the line he pressed stays, its Retry spinning and focused, with no wait in its place (R3-O1).
+    let answer!: () => void;
+    request.mockImplementationOnce((method: string) => new Promise((done) => (answer = () => done(method === "session.notes.get" ? { text: "## Goal\n\nShip the notes panel.\n", updatedAt: Date.now(), path: "/p/notes.md" } : null))) as never);
+    const retry = screen.getByRole("button", { name: "Retry" });
+    retry.focus();
+    fireEvent.click(retry);
     await flush();
     expect(request.mock.calls.filter(([m]) => m === "session.notes.get")).toHaveLength(2);
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't read the notes");
+    expect(container.querySelector("[data-bones]")).toBeNull();
+    expect(retry.isConnected).toBe(true);
+    expect(retry.querySelector("[data-slot=busy-label][data-busy]")).not.toBeNull();
+    expect(document.activeElement).toBe(retry);
+    await act(async () => answer());
+    await flush();
     expect(screen.getByTestId("md").textContent).toContain("Ship the notes panel.");
     expect(screen.queryByRole("alert")).toBeNull();
   });

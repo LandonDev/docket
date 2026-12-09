@@ -50,7 +50,8 @@ export function FailLine({
       {/* The 28px button overhangs the 16px line evenly, as PageError's. */}
       <span className="-my-1.5 flex shrink-0">
         <HeldTip held={held}>
-          <Button variant="ghost" size="sm" disabled={retrying || !!held} onClick={onRetry}>
+          {/* Spinning, it stays where his focus is (`focusableWhenDisabled`): the line stays until the answer replaces it. */}
+          <Button variant="ghost" size="sm" disabled={retrying || !!held} focusableWhenDisabled={retrying} className="aria-disabled:opacity-50" onClick={onRetry}>
             <BusyLabel busy={retrying} label="Retry" />
           </Button>
         </HeldTip>

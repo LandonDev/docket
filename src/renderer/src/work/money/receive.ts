@@ -116,7 +116,7 @@ export const LEFT_WORDS = "Money files pictures and PDFs.";
 
 export type PictureOf = { id: string } | { workspaceId: string; receipt: string };
 
-export type Picture = { state: "none" } | { state: "loading" } | { state: "ready"; url: string; broken: () => void } | { state: "failed"; retry: () => void };
+export type Picture = { state: "none" } | { state: "loading" } | { state: "ready"; url: string; broken: () => void } | { state: "failed"; retry: () => void; /** his Retry's read is out: the line stays, spinning, until the answer replaces it */ retrying?: boolean };
 
 /** A waiting receipt's picture, or a filed row's, as a URL: loading, ready, or failed with a way to ask again. The URL goes with the component. */
 export function usePicture(env: string, of: PictureOf | null): Picture {
@@ -130,8 +130,16 @@ export function usePicture(env: string, of: PictureOf | null): Picture {
     }
     let live = true;
     let made: string | null = null;
-    const failed = (): Picture => ({ state: "failed", retry: () => setAttempt((n) => n + 1) });
-    setPicture({ state: "loading" });
+    const failed = (): Picture => ({
+      state: "failed",
+      retry: () => {
+        // His press keeps the failed slot, its Retry spinning: the wait never comes back for it (R3-O1).
+        setPicture((now) => (now.state === "failed" ? { ...now, retrying: true } : now));
+        setAttempt((n) => n + 1);
+      },
+    });
+    // A Retry's read keeps the failed slot; any other read (a first, another receipt) waits.
+    setPicture((now) => (now.state === "failed" && now.retrying ? now : { state: "loading" }));
     const ask = (part: number) => request<MoneyPicture>(env, "work.money.picture", { ...of, part });
     void (async () => {
       const first = await ask(0);

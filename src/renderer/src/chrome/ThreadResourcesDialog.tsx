@@ -17,7 +17,7 @@ import { DialogFooter, ErrorLine } from './ConfirmDialog'
 import { CheckRow } from './DialogField'
 import { Tip } from '../components/tip'
 import { Modal, ModalBody, useModalClose } from './Modal'
-import { Button } from '../components/ui/button'
+import { BusyLabel, Button } from '../components/ui/button'
 import { useHostHeld } from '../lib/connection/degraded'
 import { useLinkMay } from '../lib/linkMay'
 import { registry } from '../lib/connection/registry'
@@ -116,6 +116,8 @@ function ResourcesForm({
   // The host did not answer the read: said as such with Retry, never "Nothing left" (edges-26).
   const [readFailed, setReadFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  // His Retry's read is out: the failed line stays, spinning, until the answer replaces it (R3-O1).
+  const [reading, setReading] = useState(false)
   const environmentId = sessionStore.environmentOf(sessionId)
   const held = useHostHeld(environmentId)
   // A key that may not remove gets the list to read and no Remove (D5).
@@ -126,12 +128,18 @@ function ResourcesForm({
 
   useEffect(() => {
     let live = true
-    setReadFailed(false)
+    // The failure is cleared by the answer, never by the ask: while a Retry's read is out its line stays.
     void readThreadResources(sessionId).then(
-      () => live && setLoaded(true),
+      () => {
+        if (!live) return
+        setReadFailed(false)
+        setReading(false)
+        setLoaded(true)
+      },
       () => {
         if (!live) return
         setReadFailed(true)
+        setReading(false)
         setLoaded(true)
       }
     )
@@ -186,8 +194,18 @@ function ResourcesForm({
         {empty && !loaded ? null : empty && readFailed ? (
           <div className="flex items-center gap-2 py-1 text-[13px] text-destructive">
             <span className="min-w-0 flex-1">{didNotAnswer(environmentId)}</span>
-            <Button variant="ghost" size="xs" onClick={() => setAttempt((n) => n + 1)}>
-              Retry
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={reading}
+              focusableWhenDisabled={reading}
+              className="aria-disabled:opacity-50"
+              onClick={() => {
+                setReading(true)
+                setAttempt((n) => n + 1)
+              }}
+            >
+              <BusyLabel busy={reading} label="Retry" />
             </Button>
           </div>
         ) : empty ? (

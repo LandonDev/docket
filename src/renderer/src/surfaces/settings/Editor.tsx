@@ -87,17 +87,19 @@ function OpenFilesIn() {
   const saved = useSaved();
   const [chosen, setChosen] = useState<EditorChoice | null>(null);
   const web = isWebMode();
-  const ask = useCallback(() => {
-    setAsked(undefined);
-    // A bridge that throws at the call is a failed read too.
-    void Promise.resolve()
-      .then(loadEditorConfig)
-      .then(setAsked, () => setAsked(null));
-  }, []);
+  // A bridge that throws at the call is a failed read too. His Retry keeps the failure said, spinning (ReadFailure
+  // waits on this promise), until the answer replaces it: never the rows' bones for his press (R3-O1).
+  const ask = useCallback(
+    () =>
+      Promise.resolve()
+        .then(loadEditorConfig)
+        .then(setAsked, () => setAsked(null)),
+    [],
+  );
   // Asked once on open; a change he makes comes back through the store.
   const first = useRef(!web && !live);
   useEffect(() => {
-    if (first.current) ask();
+    if (first.current) void ask();
   }, [ask]);
   const config = live ?? asked;
   if (!config) {

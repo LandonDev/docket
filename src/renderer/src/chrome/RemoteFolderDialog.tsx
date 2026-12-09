@@ -1,6 +1,6 @@
 import { dialogErrorWords } from "../lib/dialogErrorWords";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Button } from "@renderer/components/ui/button";
+import { BusyLabel, Button } from "@renderer/components/ui/button";
 import { Input } from "@renderer/components/ui/input";
 import { ItemButton, ItemContent, ItemMedia, ItemTitle } from "@renderer/components/ui/item";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbSeparator } from "@renderer/components/ui/breadcrumb";
@@ -108,14 +108,14 @@ function FolderRows({ entries, onOpen, onPick }: { entries: readonly FsEntry[]; 
 }
 
 /** A read that failed: its words, and Retry at the line's end for the read that failed. */
-function ErrorRetry({ error, onRetry }: { error: string; onRetry: () => void }) {
+function ErrorRetry({ error, onRetry, retrying = false }: { error: string; onRetry: () => void; /** his Retry's read is out: the line stays, spinning */ retrying?: boolean }) {
   return (
     <div className="flex items-start gap-3">
       <div className="min-w-0 flex-1">
         <ErrorLine error={error} />
       </div>
-      <Button variant="secondary" size="sm" className="-my-1.5 shrink-0" onClick={onRetry}>
-        Retry
+      <Button variant="secondary" size="sm" className="-my-1.5 shrink-0 aria-disabled:opacity-50" disabled={retrying} focusableWhenDisabled={retrying} onClick={onRetry}>
+        <BusyLabel busy={retrying} label="Retry" />
       </Button>
     </div>
   );
@@ -138,7 +138,7 @@ function FolderPicker({ environmentId, hostName, onClose, onPick, pending, setPe
   const [entries, setEntries] = useState<FsEntry[] | null>(null);
   const [listing, setListing] = useState(false);
   // The folder whose listing failed, for Retry beside its words.
-  const [failed, setFailed] = useState<{ path: string; error: string } | null>(null);
+  const [failed, setFailed] = useState<{ path: string; error: string; retrying?: boolean } | null>(null);
   const [typed, setTyped] = useState("");
   const [newFolder, setNewFolder] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -151,14 +151,19 @@ function FolderPicker({ environmentId, hostName, onClose, onPick, pending, setPe
   // Only the newest listing lands: a slow answer for a folder already left is dropped.
   const latest = useRef(0);
   const load = useCallback(
-    async (path: string) => {
+    async (path: string, again = false) => {
       const n = ++latest.current;
-      setListing(true);
-      setFailed(null);
+      // His Retry keeps the failed line, spinning, until the answer replaces it; any other listing waits in bones (R3-O1).
+      if (again) setFailed((now) => (now ? { ...now, retrying: true } : now));
+      else {
+        setListing(true);
+        setFailed(null);
+      }
       setError(null);
       try {
         const listed = await listDir(environmentId, path);
         if (n !== latest.current) return;
+        setFailed(null);
         setEntries(listed.filter((e) => e.isDir && !e.name.startsWith(".")));
         setDir(path);
         setTyped(path);
@@ -316,7 +321,7 @@ function FolderPicker({ environmentId, hostName, onClose, onPick, pending, setPe
         {rootError ? (
           <ErrorRetry error={rootError} onRetry={() => void rootRead.retry()} />
         ) : failed ? (
-          <ErrorRetry error={failed.error} onRetry={() => void load(failed.path)} />
+          <ErrorRetry error={failed.error} retrying={!!failed.retrying} onRetry={() => void load(failed.path, true)} />
         ) : (
           <ErrorLine error={error} />
         )}

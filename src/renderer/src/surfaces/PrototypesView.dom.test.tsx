@@ -350,8 +350,18 @@ describe("PrototypesView", () => {
     place();
     await flush();
     expect(screen.getByRole("alert").textContent).toBe("Couldn't load prototypes");
-    store.list = vi.fn(async () => []);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    // His Retry keeps the line he pressed, its Retry spinning and focused, never bones in its place (R3-O1).
+    let land!: () => void;
+    store.list = vi.fn(() => new Promise<never[]>((done) => (land = () => done([]))));
+    const retry = screen.getByRole("button", { name: "Retry" });
+    retry.focus();
+    fireEvent.click(retry);
+    await flush();
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't load prototypes");
+    expect(document.querySelector("[data-region][data-bones]")).toBeNull();
+    expect(retry.querySelector("[data-slot=busy-label][data-busy]")).not.toBeNull();
+    expect(document.activeElement).toBe(retry);
+    land();
     await flush();
     expect(store.list).toHaveBeenCalledWith("box", { archived: true, projectId: "proj" });
     expect(screen.queryByRole("alert")).toBeNull();

@@ -54,6 +54,9 @@ export function BuildPanel({ projectId }: { projectId: string }) {
   // A read of the command that failed is its own state, never "No build command"; Retry asks again.
   const [readFailed, setReadFailed] = useState(false);
   const [readTry, setReadTry] = useState(0);
+  // His Retry's read is out: the failed line stays, spinning, until the answer replaces it (R3-O1).
+  const [retryingRead, setRetryingRead] = useState(false);
+  const pressedRead = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // Which branch to build: the project's own by default; another checkout
   // or local branch builds there without switching this checkout.
@@ -82,16 +85,26 @@ export function BuildPanel({ projectId }: { projectId: string }) {
   useEffect(() => {
     if (!environmentId) return;
     let live = true;
-    setEffective(undefined);
-    setReadFailed(false);
+    const pressed = pressedRead.current;
+    pressedRead.current = false;
+    // Another branch or project reads afresh; his Retry keeps the failure said until its answer.
+    if (!pressed) {
+      setEffective(undefined);
+      setReadFailed(false);
+    }
     void registry.linkOf(environmentId)
       .request("build.effective", { projectId, ...(branchArg ? { branch: branchArg } : {}) })
-      .then((e) => live && setEffective(e as EffectiveBuild | null))
+      .then((e) => {
+        if (!live) return;
+        setEffective(e as EffectiveBuild | null);
+        setReadFailed(false);
+      })
       .catch(() => {
         if (!live) return;
         setEffective(null);
         setReadFailed(true);
-      });
+      })
+      .finally(() => live && setRetryingRead(false));
     return () => {
       live = false;
     };
@@ -149,7 +162,12 @@ export function BuildPanel({ projectId }: { projectId: string }) {
       own={own}
       effective={effective}
       readFailed={readFailed}
-      onRetryRead={() => setReadTry((n) => n + 1)}
+      onRetryRead={() => {
+        pressedRead.current = true;
+        setRetryingRead(true);
+        setReadTry((n) => n + 1);
+      }}
+      retryingRead={retryingRead}
       run={run}
       lines={build?.lines ?? []}
       remote={remote}
@@ -192,6 +210,7 @@ export function BuildView({
   effective,
   readFailed = false,
   onRetryRead,
+  retryingRead = false,
   run,
   lines,
   remote,
@@ -217,6 +236,8 @@ export function BuildView({
   /** the command's read failed: one red line with Retry, never "No build command" */
   readFailed?: boolean;
   onRetryRead?: () => void;
+  /** His Retry's read is out: the failed line stays, its Retry spinning. */
+  retryingRead?: boolean;
   run: BuildRun | null;
   lines: string[];
   remote: RemoteStatus | null | undefined;
@@ -283,8 +304,8 @@ export function BuildView({
         <p role="alert" className="flex h-7 shrink-0 items-center gap-2 px-3 text-xs text-destructive" data-slot="build-read-failed">
           <span className="min-w-0 flex-1 truncate">Couldn't read the build command</span>
           {onRetryRead ? (
-            <Button variant="ghost" size="xs" onClick={onRetryRead}>
-              Retry
+            <Button variant="ghost" size="xs" disabled={retryingRead} focusableWhenDisabled={retryingRead} className="aria-disabled:opacity-50" onClick={onRetryRead}>
+              <BusyLabel busy={retryingRead} label="Retry" />
             </Button>
           ) : null}
         </p>

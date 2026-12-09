@@ -273,8 +273,8 @@ export function ReceiptPicture({ env, of, name }: { env: string; of: { id: strin
         <div data-receipt-picture="failed" className="flex h-[420px] w-full flex-col items-center justify-center gap-2 rounded-lg bg-muted text-muted-foreground outline-1 -outline-offset-1 outline-(--image-outline)">
           <Receipt className="size-4" />
           <p className="text-xs">The picture did not load</p>
-          <Button variant="ghost" size="xs" onClick={picture.retry}>
-            Retry
+          <Button variant="ghost" size="xs" disabled={!!picture.retrying} focusableWhenDisabled={!!picture.retrying} className="aria-disabled:opacity-50" onClick={picture.retry}>
+            <BusyLabel busy={!!picture.retrying} label="Retry" />
           </Button>
         </div>
       ) : null}

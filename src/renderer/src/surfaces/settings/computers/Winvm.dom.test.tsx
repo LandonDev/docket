@@ -329,7 +329,8 @@ describe("Settings › Windows VM", () => {
     await flush();
     expect(line.isConnected).toBe(true);
     const retry = screen.getByRole("button", { name: "Retry" }) as HTMLButtonElement;
-    expect(retry.disabled).toBe(true);
+    // Held while it spins, yet still where his focus is (`focusableWhenDisabled`: aria-disabled, not the attribute).
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
     expect(retry.querySelector("[data-busy]")).not.toBeNull();
     await act(async () => answer(at({ state: "asleep" })));
     expect(document.querySelector("[data-read-failure]")).toBeNull();

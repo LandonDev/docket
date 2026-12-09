@@ -4,7 +4,7 @@ import { DialogFooter } from "../../../chrome/ConfirmDialog";
 import { Modal, ModalBody } from "../../../chrome/Modal";
 import { Bone, Region } from "../../../components/bones";
 import { Tip } from "../../../components/tip";
-import { Button } from "../../../components/ui/button";
+import { BusyLabel, Button } from "../../../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../components/ui/popover";
 import { ROW_PRESS } from "../../../components/ui/press";
 import { dayTime } from "../../../lib/duration";
@@ -24,7 +24,7 @@ import type { HandSession } from "./session";
 
 export const FIRST_WORDS = "Before Docket changed it";
 
-export type Kept = { list: DeckVersion[] | null; error: string | null };
+export type Kept = { list: DeckVersion[] | null; error: string | null; /** his Retry's read is out: the error stays, its Retry spinning */ retrying?: boolean };
 
 export function HistoryButton({ host, session, engine }: { host: DeckHost; session: HandSession; engine: PdfEngine }) {
   const [open, setOpen] = useState(false);
@@ -33,9 +33,10 @@ export function HistoryButton({ host, session, engine }: { host: DeckHost; sessi
   const [looking, setLooking] = useState<DeckVersion | null>(null);
   // Each opening asks again, so a version kept a moment ago is there; an answer for an older opening is dropped.
   const asked = useRef(0);
-  const read = (): void => {
+  const read = (again = false): void => {
     const ask = ++asked.current;
-    setKept((was) => ({ list: was.list, error: null }));
+    // An opening asks afresh; his Retry keeps the error said, spinning, until the answer replaces it (R3-O1).
+    setKept((was) => (again && was.error ? { ...was, retrying: true } : { list: was.list, error: null }));
     host.versions().then(
       (list) => ask === asked.current && setKept({ list, error: null }),
       (error: unknown) => ask === asked.current && setKept({ list: null, error: error instanceof Error && error.message ? error.message : "The host did not answer" }),
@@ -79,7 +80,7 @@ export function HistoryButton({ host, session, engine }: { host: DeckHost; sessi
         />
       </Tip>
       <PopoverContent align="end" sideOffset={4} aria-label="History" className="w-[280px] gap-0 p-1">
-        <VersionList kept={kept} onRetry={read} onLook={look} />
+        <VersionList kept={kept} onRetry={() => read(true)} onLook={look} />
       </PopoverContent>
     </Popover>
     {looking ? <VersionLook version={looking} host={host} engine={engine} restoring={restoring === looking.id} onRestore={() => restore(looking)} onClose={() => setLooking(null)} /> : null}
@@ -97,16 +98,22 @@ type Opened = { doc: PdfDoc | null; error: string | null };
 export function VersionLook({ version, host, engine, restoring, onRestore, onClose }: { version: DeckVersion; host: DeckHost; engine: PdfEngine; restoring: boolean; onRestore(): void; onClose(): void }) {
   const [opened, setOpened] = useState<Opened>({ doc: null, error: null });
   const [tries, setTries] = useState(0);
+  // His Retry keeps the error said, its Retry spinning, until the copy opens or fails again (R3-O1).
+  const [retrying, setRetrying] = useState(false);
+  const pressed = useRef(false);
   useEffect(() => {
     let live = true;
-    setOpened({ doc: null, error: null });
+    const again = pressed.current;
+    pressed.current = false;
+    if (!again) setOpened({ doc: null, error: null });
     void host
       .version(version.id, 0, 1)
       .then(({ size, rev }) => engine.open({ size, read: async (offset, length) => (await host.version(version.id, offset, length, rev)).data }))
       .then(
         (doc) => live && setOpened({ doc, error: null }),
         (error: unknown) => live && setOpened({ doc: null, error: error instanceof Error && error.message ? error.message : "The host did not answer" }),
-      );
+      )
+      .finally(() => live && setRetrying(false));
     return () => {
       live = false;
     };
@@ -120,8 +127,19 @@ export function VersionLook({ version, host, engine, restoring, onRestore, onClo
           {error ? (
             <div className="flex min-h-7 items-center justify-between gap-2 text-[13px] leading-5 text-muted-foreground">
               <span className="min-w-0">{error}</span>
-              <Button variant="ghost" size="xs" className="shrink-0 text-foreground" onClick={() => setTries((n) => n + 1)}>
-                Retry
+              <Button
+                variant="ghost"
+                size="xs"
+                className="shrink-0 text-foreground aria-disabled:opacity-50"
+                disabled={retrying}
+                focusableWhenDisabled={retrying}
+                onClick={() => {
+                  pressed.current = true;
+                  setRetrying(true);
+                  setTries((n) => n + 1);
+                }}
+              >
+                <BusyLabel busy={retrying} label="Retry" />
               </Button>
             </div>
           ) : doc ? (
@@ -165,8 +183,8 @@ export function VersionList({ kept, onRetry, onLook }: { kept: Kept; onRetry(): 
       {kept.error ? (
         <div className="flex min-h-7 items-center justify-between gap-2 py-1 ps-2 text-[13px] leading-5 text-muted-foreground">
           <span className="min-w-0">{kept.error}</span>
-          <Button variant="ghost" size="xs" className="shrink-0 text-foreground" onClick={onRetry}>
-            Retry
+          <Button variant="ghost" size="xs" className="shrink-0 text-foreground aria-disabled:opacity-50" disabled={!!kept.retrying} focusableWhenDisabled={!!kept.retrying} onClick={onRetry}>
+            <BusyLabel busy={!!kept.retrying} label="Retry" />
           </Button>
         </div>
       ) : kept.list?.length === 0 ? (

@@ -104,6 +104,9 @@ function FailureLine({ words, retries, className }: { words: string; retries: re
           variant="ghost"
           size="sm"
           disabled={retrying}
+          // Spinning, it stays where his focus is.
+          focusableWhenDisabled={retrying}
+          className="aria-disabled:opacity-50"
           onClick={() => {
             setRetrying(true);
             void Promise.allSettled(retries.map((again) => again())).finally(() => setRetrying(false));

@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { Region } from "../../components/bones";
-import { Button } from "../../components/ui/button";
+import { BusyLabel, Button } from "../../components/ui/button";
 import { acceleratorHint, acceleratorOf, bareKey, keyCaps } from "../../lib/keys";
 import { Keys } from "../../surfaces/settings/keys";
 import { SettingRow } from "../../surfaces/settings/parts/SettingRow";
@@ -33,15 +33,25 @@ export function CaptureKeyRow({ api }: { api: CaptureKeyApi }) {
   const [state, setState] = useState<CaptureKeyState | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [asked, setAsked] = useState(0);
+  // His Retry's read is out: the failure stays said, its Retry spinning, until the answer replaces it (R3-O1).
+  const [retrying, setRetrying] = useState(false);
   const [recording, setRecording] = useState(false);
 
   // Until main answers the key is unknown: the button's shape, never "Off". A failed read says why, with Retry.
   useEffect(() => {
     let live = true;
-    setFailed(null);
     api.get().then(
-      (s) => live && setState(s),
-      (err: unknown) => live && setFailed(err instanceof Error ? err.message : String(err)),
+      (s) => {
+        if (!live) return;
+        setState(s);
+        setFailed(null);
+        setRetrying(false);
+      },
+      (err: unknown) => {
+        if (!live) return;
+        setFailed(err instanceof Error ? err.message : String(err));
+        setRetrying(false);
+      },
     );
     return () => {
       live = false;
@@ -76,8 +86,18 @@ export function CaptureKeyRow({ api }: { api: CaptureKeyApi }) {
       error={state ? (saved.error ?? (!recording && state.error ? state.error : undefined)) : failed}
     >
       {!state && failed ? (
-        <Button variant="ghost" size="sm" onClick={() => setAsked((n) => n + 1)}>
-          Retry
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={retrying}
+          focusableWhenDisabled={retrying}
+          className="aria-disabled:opacity-50"
+          onClick={() => {
+            setRetrying(true);
+            setAsked((n) => n + 1);
+          }}
+        >
+          <BusyLabel busy={retrying} label="Retry" />
         </Button>
       ) : (
         <Region loading={!state} label="" bones={<KeyButton data-capture-key="loading" chord="CommandOrControl+Shift+Space" recording={false} />}>

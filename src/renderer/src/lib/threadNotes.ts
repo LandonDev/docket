@@ -56,10 +56,11 @@ export async function loadNotes(environmentId: string, sessionId: string): Promi
     } catch (error) {
       // Kept, so the section says it failed and offers Retry instead of standing in bones for good.
       failed.set(sessionId, error instanceof Error ? error.message : String(error));
-      emit(sessionId);
       return null;
     } finally {
       pending.delete(sessionId);
+      // Told once the read is no longer out, so a Retry's spin ends with it.
+      emit(sessionId);
     }
   })();
   pending.set(sessionId, p);
@@ -101,10 +102,18 @@ export function notesFailureOf(sessionId: string): string | null {
   return failed.get(sessionId) ?? null;
 }
 
-/** Ask again after a failed read: the failure is forgotten while the read is in flight. */
+/** His Retry after a failed read: the failure stays, said with its Retry spinning, until the answer replaces it
+ *  (a read clears it in `put`) or a new failure does; the wait never comes back for his press (DESIGN.md
+ *  "Loading and empty states"). */
 export function retryNotes(environmentId: string, sessionId: string): Promise<ThreadNotesDoc | null> {
-  if (failed.delete(sessionId)) emit(sessionId);
-  return loadNotes(environmentId, sessionId);
+  const asked = loadNotes(environmentId, sessionId);
+  emit(sessionId);
+  return asked;
+}
+
+/** A Retry's read is out for a thread whose last read failed. */
+export function notesRetrying(sessionId: string): boolean {
+  return failed.has(sessionId) && pending.has(sessionId);
 }
 
 /** A thread's notes, live. Fetches on first use; `undefined` until then. A failed read is not asked again
@@ -124,6 +133,14 @@ export function useNotesFailure(sessionId: string | null | undefined): string | 
   return useSyncExternalStore(
     (cb) => (sessionId ? subscribeNotes(sessionId, cb) : () => {}),
     () => (sessionId ? (failed.get(sessionId) ?? null) : null),
+  );
+}
+
+/** Whether his Retry's read is out, live. */
+export function useNotesRetrying(sessionId: string | null | undefined): boolean {
+  return useSyncExternalStore(
+    (cb) => (sessionId ? subscribeNotes(sessionId, cb) : () => {}),
+    () => (sessionId ? notesRetrying(sessionId) : false),
   );
 }
 

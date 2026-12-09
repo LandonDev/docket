@@ -47,7 +47,7 @@ import { requestLookStage } from "./threads/prototype/stageRequest";
 /** The page's column: a document's inset, wide enough for four looks across. */
 const COLUMN = "mx-auto w-full max-w-5xl px-8 @max-[36rem]/prototypes:px-4";
 
-type Read = { state: "loading" } | { state: "ready" } | { state: "failed"; why: string };
+type Read = { state: "loading" } | { state: "ready" } | { state: "failed"; why: string; /** his Retry's read is out */ retrying?: boolean };
 
 /** Every archived root prototype of one project on one computer, walked page by page where its link pages them: the window's own list holds none of them. */
 async function archivedPrototypes(environmentId: string, projectId: string): Promise<PlaceThread[]> {
@@ -145,7 +145,8 @@ export function PrototypesView({
   const mayEdit = useLinkMay(place.environmentId, "workspace.setDesignSystem");
   const editHeld = useHostHeld(workspace?.environmentId ?? place.environmentId);
   const retry = useCallback(() => {
-    setRead({ state: "loading" });
+    // His press keeps the failed line, its Retry spinning, until the answer replaces it: never bones for it (R3-O1).
+    setRead((now) => (now.state === "failed" ? { ...now, retrying: true } : now));
     setAttempt((n) => n + 1);
   }, []);
   return (
@@ -224,8 +225,8 @@ export function PrototypesPage({
           {read.state === "failed" ? (
             <div className="flex items-center gap-2">
               <FailLine words="Couldn't load prototypes" detail={read.why} />
-              <Button variant="ghost" size="xs" onClick={onRetry}>
-                Retry
+              <Button variant="ghost" size="xs" disabled={!!read.retrying} focusableWhenDisabled={!!read.retrying} className="aria-disabled:opacity-50" onClick={onRetry}>
+                <BusyLabel busy={!!read.retrying} label="Retry" />
               </Button>
             </div>
           ) : null}

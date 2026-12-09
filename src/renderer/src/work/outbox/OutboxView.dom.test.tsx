@@ -902,7 +902,13 @@ describe("the Outbox", () => {
       await waitFor(() => expect(screen.getByText("The picture did not load")).toBeTruthy());
       expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
       world.getFails = false;
-      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      const retry = screen.getByRole("button", { name: "Retry" });
+      retry.focus();
+      fireEvent.click(retry);
+      // While his Retry's read is out the line he pressed stays, its Retry spinning and focused, never the bone (R3-O1).
+      expect(screen.getByText("The picture did not load")).toBeTruthy();
+      expect(retry.querySelector("[data-slot=busy-label][data-busy]")).not.toBeNull();
+      expect(document.activeElement).toBe(retry);
       fireEvent.load(await screen.findByRole("img"));
       await waitFor(() => expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false));
     } finally {

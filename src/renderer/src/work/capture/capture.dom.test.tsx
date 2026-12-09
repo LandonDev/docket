@@ -529,4 +529,26 @@ describe("the capture key row", () => {
     expect(api.set).toHaveBeenLastCalledWith(null);
     expect(button.textContent).toBe("Off");
   });
+
+  it("keeps a failed read said while his Retry's read is out, its Retry spinning and focused, never the key's bones (R3-O1)", async () => {
+    const now: CaptureKeyState = { key: "Alt+Shift+Space", defaultKey: "Alt+Shift+Space", held: true, error: null, workOn: true };
+    let land!: () => void;
+    const get = vi.fn<CaptureKeyApi["get"]>(async () => {
+      throw new Error("Main did not answer");
+    });
+    render(<CaptureKeyRow api={{ get, set: vi.fn() }} />);
+    await flush();
+    expect(screen.getByText("Main did not answer")).toBeTruthy();
+    get.mockImplementation(() => new Promise<CaptureKeyState>((done) => (land = () => done(now))));
+    const retry = screen.getByRole("button", { name: "Retry" });
+    retry.focus();
+    fireEvent.click(retry);
+    await flush();
+    expect(screen.getByText("Main did not answer")).toBeTruthy();
+    expect(retry.querySelector("[data-slot=busy-label][data-busy]")).not.toBeNull();
+    expect(document.activeElement).toBe(retry);
+    expect(document.querySelector("[data-region][data-bones]")).toBeNull();
+    await act(async () => land());
+    expect(screen.getByRole("button", { name: "Alt+Shift+Space" })).toBeTruthy();
+  });
 });

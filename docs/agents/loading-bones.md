@@ -95,6 +95,10 @@ stands in the content's place. `Bones` is a `Region` that is always loading.
 7. **An error and an empty state are content.** They go inside the region,
    with `loading` false. A failed read keeps the last good rows and says so
    in its red line with Retry (docs/DESIGN.md "Loading and empty states").
+   His Retry never turns `loading` back on: the line he pressed stays, its
+   Retry spinning (`BusyLabel`, `focusableWhenDisabled` so his focus stays),
+   until the answer replaces it. Clear a failure when the answer lands, never
+   when the ask goes out.
 8. **A spinner is for a busy control or a wait with no shape** (`BusyLabel`,
    `LoadingLine`). Bones are for a load whose shape is known: a list, a card
    or a picture, however small. A lazy surface's fallback is never a spinner

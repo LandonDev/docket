@@ -295,7 +295,13 @@ describe("BuildPanel", () => {
     expect(screen.queryByText("No build command")).toBeNull();
     expect(screen.queryByRole("button", { name: "Set one" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Build" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const retry = screen.getByRole("button", { name: "Retry" });
+    retry.focus();
+    fireEvent.click(retry);
+    // While his Retry's read is out the line he pressed stays, its Retry spinning and focused (R3-O1).
+    expect(screen.getByRole("alert").textContent).toContain("Couldn't read the build command");
+    expect(retry.querySelector("[data-slot=busy-label][data-busy]")).not.toBeNull();
+    expect(document.activeElement).toBe(retry);
     await flush();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(document.querySelector("[data-build-command]")?.textContent).toBe("./gradlew shadowJar");

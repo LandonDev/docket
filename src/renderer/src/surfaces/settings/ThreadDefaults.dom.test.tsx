@@ -571,6 +571,26 @@ describe("Use New threads, before it knows what it would bring", () => {
     expect(within(dialog).getByRole("button", { name: "Use New threads" })).toBeTruthy();
   });
 
+  it("keeps the failure said while his Retry's read is out, its Retry spinning and focused, never bones (R3-O1)", async () => {
+    state.overriding = new Set(["w1"]);
+    state.inheritedFails = true;
+    render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {});
+    state.inheritedFails = false;
+    state.inheritedOut = true;
+    const retry = within(dialog).getByRole("button", { name: "Retry" });
+    retry.focus();
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+    expect(within(dialog).getByRole("alert").textContent).toBe("This Mac did not answer.");
+    expect(retry.querySelector("[data-slot=busy-label][data-busy]")).not.toBeNull();
+    expect(document.activeElement).toBe(retry);
+    expect(dialog.querySelector("[data-skeleton-control]")).toBeNull();
+    state.inheritedOut = false;
+  });
+
   it("checks Full access again on the answer at the press", async () => {
     state.overriding = new Set(["w1"]);
     render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);

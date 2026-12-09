@@ -9,7 +9,7 @@ import { RowsContextMenu, type MenuRow } from "../../chrome/menuRows";
 import { requestSettings } from "../../lib/monaco/debugTab";
 import { folderRowOfPlace } from "../office/folderNames";
 import { confirmAction, confirmChoice } from "../../chrome/ConfirmDialog";
-import { Button } from "../../components/ui/button";
+import { BusyLabel, Button } from "../../components/ui/button";
 import { Region } from "../../components/bones";
 import { DISCLOSURE_CHEVRON } from "../../components/ui/disclosure";
 import { ItemButton } from "../../components/ui/item";
@@ -195,8 +195,8 @@ function SideFolders({ from, at, depth, current, tree, drop, onGo, onNewTab }: {
   const listing = useListing(from, at, DEFAULT_SORT);
   const folders = listing.entries.filter((entry) => entry.folder);
   const inset = { paddingInlineStart: 8 + depth * 16 };
-  // His Retry is a read under way too: the bones again, in the failure's place.
-  const waiting = !listing.loaded || !!listing.retrying;
+  // Bones for the first read alone: his Retry keeps the line he pressed, spinning, until the answer replaces it (R3-O1).
+  const waiting = !listing.loaded;
   return (
     <Region
       loading={waiting}
@@ -235,8 +235,8 @@ function SideFoldersRead({ listing, folders, from, depth, current, tree, drop, i
           <span className="min-w-0 truncate text-destructive">Did not load</span>
         </Tip>
         {readRefused(listing.error) ? null : (
-          <Button variant="ghost" size="xs" className="ms-auto shrink-0 text-muted-foreground" onClick={() => void listing.retry()}>
-            Retry
+          <Button variant="ghost" size="xs" disabled={!!listing.retrying} focusableWhenDisabled={!!listing.retrying} className="ms-auto shrink-0 text-muted-foreground aria-disabled:opacity-50" onClick={() => void listing.retry()}>
+            <BusyLabel busy={!!listing.retrying} label="Retry" />
           </Button>
         )}
       </div>

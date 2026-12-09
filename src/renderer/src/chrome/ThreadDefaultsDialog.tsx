@@ -576,6 +576,8 @@ export function useUseNewThreads(place: Pick<WorkspaceMeta, "id" | "environmentI
   const may = useLinkMay(place.environmentId, "defaults.set", { workspaceId: place.id, defaults: null });
   const [fresh, setFresh] = useState<{ read: InheritedRead | null; error: string | null }>({ read: null, error: null });
   const [attempt, setAttempt] = useState(0);
+  // His Retry: the failed line stays, spinning (ReadFailure waits on the promise), until the answer replaces it (R3-O1).
+  const retried = useRef<(() => void) | null>(null);
   const environmentId = place.environmentId;
   const read = useCallback(async (): Promise<InheritedRead> => {
     const ask = (id: string) => withDeadline(readWhenOpen<unknown>(registry.linkOf(id), "defaults.get", { workspaceId: null })).then(parseDefaultsScope);
@@ -591,11 +593,16 @@ export function useUseNewThreads(place: Pick<WorkspaceMeta, "id" | "environmentI
   }, [environmentId]);
   useEffect(() => {
     let live = true;
-    setFresh({ read: null, error: null });
-    read().then(
-      (answer) => live && setFresh({ read: answer, error: null }),
-      (err: unknown) => live && setFresh({ read: null, error: failureOf(err) }),
-    );
+    const pressed = retried.current;
+    retried.current = null;
+    // Another place's read starts afresh; his Retry keeps what is said until its answer.
+    if (!pressed) setFresh({ read: null, error: null });
+    read()
+      .then(
+        (answer) => live && setFresh({ read: answer, error: null }),
+        (err: unknown) => live && setFresh({ read: null, error: failureOf(err) }),
+      )
+      .finally(() => pressed?.());
     return () => {
       live = false;
     };
@@ -658,7 +665,17 @@ export function useUseNewThreads(place: Pick<WorkspaceMeta, "id" | "environmentI
   return {
     may,
     inherited: fresh.read?.scope ?? null,
-    failure: fresh.error === null ? null : { error: fresh.error, retry: () => setAttempt((n) => n + 1) },
+    failure:
+      fresh.error === null
+        ? null
+        : {
+            error: fresh.error,
+            retry: () =>
+              new Promise<void>((done) => {
+                retried.current = done;
+                setAttempt((n) => n + 1);
+              }),
+          },
     environmentId,
     run,
     pressing: phase !== undefined,
