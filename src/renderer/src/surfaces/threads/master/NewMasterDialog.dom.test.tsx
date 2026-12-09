@@ -43,7 +43,10 @@ describe("NewMasterDialog", () => {
     expect(h.request).toHaveBeenCalledWith("session.successorPlan", { sessionId: "m39" });
     expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Update 40 Master");
     expect((screen.getByLabelText("Folder") as HTMLInputElement).value).toBe("Update 40");
-    expect(screen.getByText("Update 39 Master is archived when this one starts.")).toBeTruthy();
+    // The fate is the form's first line, read whole: a cut subtitle would hide "archived" after a long title (R3-O2).
+    const fate = screen.getByText("Update 39 Master is archived when this one starts.");
+    expect(fate.closest("header")).toBeNull();
+    expect(fate.closest("[data-new-master]")).not.toBeNull();
     fireEvent.change(screen.getByLabelText("Folder"), { target: { value: "update-40-hotfix" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "Notes" }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -68,7 +71,7 @@ describe("NewMasterDialog", () => {
     render(<NewMasterDialog masterId="m39" onClose={() => {}} />);
     await flush();
     expect(screen.queryByLabelText("Folder")).toBeNull();
-    expect(screen.getByText("Update 39 Master keeps running.")).toBeTruthy();
+    expect(screen.getByText("Update 39 Master keeps running.").closest("header")).toBeNull();
     expect(screen.getAllByRole("checkbox").map((c) => c.getAttribute("aria-labelledby") && document.getElementById(c.getAttribute("aria-labelledby")!)?.textContent)).toEqual(["Batch steps"]);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await flush();

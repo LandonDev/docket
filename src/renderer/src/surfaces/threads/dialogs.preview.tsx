@@ -77,9 +77,9 @@ export function DeleteThread() { return <DeleteThreadDialog title="Check the bri
 const NEXT = { title: "Update 40 Master", folder: "Update 40", carry: { rules: true, steps: true, notes: true }, open: false };
 const STILL = { title: "Stability and Bug Fixes 2", folder: null, carry: { rules: false, steps: true, notes: false }, open: true };
 /** New master from this…: a release master in a worktree, its batch closed, everything to carry. */
-export function NewMaster() { return <NewMasterShell oldTitle="Update 39 Master" plan={NEXT} failed={null} onClose={noop}><NewMasterForm plan={NEXT} failed={null} onClose={noop} onContinue={noop} /></NewMasterShell>; }
+export function NewMaster() { return <NewMasterShell onClose={noop}><NewMasterForm oldTitle="Update 39 Master" plan={NEXT} failed={null} onClose={noop} onContinue={noop} /></NewMasterShell>; }
 /** A theme master in the checkout that still runs: no folder, only its steps to carry. */
-export function NewMasterStillRunning() { return <NewMasterShell oldTitle="Stability and Bug Fixes" plan={STILL} failed={null} onClose={noop}><NewMasterForm plan={STILL} failed={null} onClose={noop} onContinue={noop} /></NewMasterShell>; }
+export function NewMasterStillRunning() { return <NewMasterShell onClose={noop}><NewMasterForm oldTitle="Stability and Bug Fixes" plan={STILL} failed={null} onClose={noop} onContinue={noop} /></NewMasterShell>; }
 /** While the host reads the old master. */
-export function NewMasterLoading() { return <NewMasterShell oldTitle="Update 39 Master" plan={null} failed={null} onClose={noop}><NewMasterForm plan={null} failed={null} onClose={noop} onContinue={noop} /></NewMasterShell>; }
+export function NewMasterLoading() { return <NewMasterShell onClose={noop}><NewMasterForm oldTitle="Update 39 Master" plan={null} failed={null} onClose={noop} onContinue={noop} /></NewMasterShell>; }
 export function RenameThread() { return <RenameThreadDialog sessionId={master.id} title={master.title} onClose={noop} />; }

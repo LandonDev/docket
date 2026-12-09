@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { SUCCESSOR_FOLDER_MAX, type SuccessorPlan } from "@server/shared/contract";
+import { DialogDescription } from "@renderer/components/ui/dialog";
 import { Input } from "@renderer/components/ui/input";
 import { Loaded } from "../../../components/bones";
 import { CheckRow, Field } from "../../../chrome/DialogField";
@@ -50,8 +51,9 @@ export function NewMasterDialog({ masterId, onClose }: Props) {
   const projectId = master?.projectId ?? null;
   const oldTitle = master?.title ?? "The old master";
   return (
-    <NewMasterShell oldTitle={oldTitle} plan={plan} failed={failed} onClose={onClose}>
+    <NewMasterShell onClose={onClose}>
       <NewMasterForm
+        oldTitle={oldTitle}
         plan={plan}
         failed={failed}
         onClose={onClose}
@@ -73,18 +75,11 @@ export function NewMasterDialog({ masterId, onClose }: Props) {
   );
 }
 
-/** The dialog round the form: its subtitle says what becomes of the old master, as bones until the host answers. */
-export function NewMasterShell({ oldTitle, plan, failed, onClose, children }: { oldTitle: string; plan: SuccessorPlan | null; failed: string | null; onClose: () => void; children: ReactNode }) {
-  // The answer is a plain line, so the dialog cuts it to one with the whole on hover; bones in its place while it reads.
-  const fate = plan ? (
-    oldMasterWords(oldTitle, plan.open)
-  ) : failed ? undefined : (
-    <Loaded inline data={null} sample={oldMasterWords(oldTitle, false)} label="">
-      {(words) => words}
-    </Loaded>
-  );
+/** The dialog round the form. What becomes of the old master is the form's first line, not a subtitle: after a long
+ *  title, a cut line would hide the one fact it is for ("archived", "keeps running"). */
+export function NewMasterShell({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   return (
-    <Modal onClose={onClose} title="New master" description={fate}>
+    <Modal onClose={onClose} title="New master">
       {children}
     </Modal>
   );
@@ -92,11 +87,14 @@ export function NewMasterShell({ oldTitle, plan, failed, onClose, children }: { 
 
 /** The form itself, given the host's answer (null while it reads); the preview draws it with fixtures. */
 export function NewMasterForm({
+  oldTitle,
   plan,
   failed,
   onClose,
   onContinue,
 }: {
+  /** The old master's title, named in the first line, which says what becomes of it. */
+  oldTitle: string;
   plan: SuccessorPlan | null;
   failed: string | null;
   onClose: () => void;
@@ -133,6 +131,8 @@ export function NewMasterForm({
       <Loaded data={plan} sample={SAMPLE} label="" failed={failed ? <ModalBody><ErrorLine error={failed} /></ModalBody> : undefined}>
         {(p) => (
           <ModalBody data-new-master="">
+            {/* Read whole, wrapped if it must: drawn from the sample as bones until the host answers. */}
+            <DialogDescription data-new-master-fate="">{oldMasterWords(oldTitle, p.open)}</DialogDescription>
             <Field label="Title">
               <Input autoFocus value={title ?? p.title} onChange={(e) => setTitle(e.target.value)} />
             </Field>

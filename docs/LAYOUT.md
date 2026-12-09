@@ -3553,9 +3553,10 @@ switch in the head; the diagram below still shows that head.)
   a key that may not start threads) opens `master/NewMasterDialog.tsx`, the
   default form Modal titled "New master". The host's answer
   (`session.successorPlan`) fills it, and its bones wait in the form's shape
-  until then. Its subtitle says what becomes of the old master ("Update 39
-  Master is archived when this one starts." or "… keeps running."), as
-  bones while the host reads. The body (`ModalBody`): Title (the next name), Folder (the next worktree
+  until then. The body (`ModalBody`) opens on what becomes of the old
+  master, read whole ("Update 39 Master is archived when this one starts."
+  or "… keeps running."; no subtitle, which a long title would cut before
+  the fact), then Title (the next name), Folder (the next worktree
   name, only when the old master runs in a worktree project; "Leave empty to
   stay in the old folder."), and "Carry over" with a `CheckRow` for each of Standing
   rules, Batch steps and Notes that the old master has, all ticked. Not
