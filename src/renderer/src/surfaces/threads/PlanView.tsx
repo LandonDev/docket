@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Play } from "../../chrome/icons";
 import { useLinkMay } from "../../lib/linkMayCore";
 import { useHostHeld } from "../../lib/connection/degraded";
 import { HeldTip } from "../../components/heldTip";
 import { Button } from "../../components/ui/button";
 import { JumpList, type JumpHow } from "../../chrome/JumpList";
-import { StatusMark, threadStateOf } from "../../components/ui/status";
+import { STATUS_WORD, StatusMark, threadStateOf } from "../../components/ui/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { sessionStore } from "../../lib/tcserver/store";
 import type { SessionMeta, ThreadType } from "../../lib/tcserver/types";
@@ -19,7 +19,7 @@ import { AgentMarkdown } from "../AgentMarkdown";
 import { THREAD_LABELS } from "./threadTypes";
 import { TypeGlyph } from "./TypeGlyph";
 import { heldRowOf } from "./chatSlots";
-import { HeaderTip } from "./headerTip";
+import { glyphAlone, HeaderTip, HeaderWidth } from "./headerTip";
 import { SplitShell } from "./SplitShell";
 import { StartBuildDialog } from "./StartBuildDialog";
 import type { ThreadViewProps } from "./ThreadView";
@@ -335,18 +335,27 @@ const BUILD_NOUN: Partial<Record<ThreadType, string>> = {
 /** After Start: the header points at the thread working the plan. In a
  *  narrow header (SplitShell's `@container/header`, under 22rem) the build's
  *  noun goes to the tooltip and the button's
- *  name, its glyph and state stay, so the plan's title keeps the room. */
+ *  name, its glyph and state stay, so the plan's title keeps the room. Under
+ *  16rem (the plan opened from a master's board, Back before it, dragged to
+ *  its least) the state's word goes the same way: the two glyphs stay, the
+ *  word is in the button's name and, there, in its tooltip, and the title
+ *  and its count keep what room there is. */
 function HandoffButton({ spawned, onOpen }: { spawned: SessionMeta; onOpen: () => void }) {
   const type: ThreadType = spawned.threadType ?? "implementation";
   const noun = BUILD_NOUN[type] ?? THREAD_LABELS[type];
+  const state = threadStateOf(spawned.status, { settled: true });
+  const glyphs = glyphAlone(useContext(HeaderWidth), 256);
   return (
     <Tooltip>
-      <TooltipTrigger render={<Button variant="ghost" size="sm" className="gap-2" onClick={onOpen} />}>
+      <TooltipTrigger render={<Button variant="ghost" size="sm" className="gap-2 @max-[16rem]/header:px-1.5" onClick={onOpen} />}>
         <TypeGlyph type={type} className="size-3.5" />
         <span data-build-noun className="@max-[22rem]/header:sr-only">{noun}</span>
-        <StatusMark state={threadStateOf(spawned.status, { settled: true })} />
+        <StatusMark state={state} wordClassName="@max-[16rem]/header:sr-only" />
       </TooltipTrigger>
-      <TooltipContent>Open the {noun.toLowerCase()}</TooltipContent>
+      <TooltipContent>{handoffTip(noun, glyphs ? STATUS_WORD[state] : null)}</TooltipContent>
     </Tooltip>
   );
 }
+
+/** The handoff's tooltip: where to, and the build's state when the header is too narrow to say it on the button. */
+export const handoffTip = (noun: string, state: string | null): string => `Open the ${noun.toLowerCase()}${state ? `, ${state.toLowerCase()}` : ""}`;

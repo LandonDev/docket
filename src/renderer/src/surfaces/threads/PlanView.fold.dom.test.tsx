@@ -48,7 +48,7 @@ vi.mock("./SplitShell", () => ({
 }));
 
 import { resetChatFolds } from "../../lib/chatFold";
-import { PlanView } from "./PlanView";
+import { handoffTip, PlanView } from "./PlanView";
 
 const session = (over: Partial<Session>): Session =>
   ({
@@ -158,6 +158,12 @@ describe("PlanView's header", () => {
     expect((handoff.querySelector("[data-slot=status-mark]") as HTMLElement).className).not.toContain("ml-1");
     // A narrow header keeps the plan's title: the noun leaves the eye but stays in the button's name.
     expect((handoff.querySelector("[data-build-noun]") as HTMLElement).className).toContain("@max-[22rem]/header:sr-only");
+    // Round 8: opened from a master's board and dragged to its least, Back and the build's "Working" left the title
+    // some 10px. Under 16rem the state's word leaves the eye too (its glyph stays), in the name and the tooltip.
+    expect((handoff.querySelector("[data-slot=status-word]") as HTMLElement).className).toContain("@max-[16rem]/header:sr-only");
+    expect(handoff.querySelector("[data-slot=status-mark] [data-slot=status-word]")!.textContent).toBe("Working");
+    expect(handoffTip("Implementation", null)).toBe("Open the implementation");
+    expect(handoffTip("Implementation", "Needs you")).toBe("Open the implementation, needs you");
     delete metas.impl;
   });
 
