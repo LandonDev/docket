@@ -2,6 +2,7 @@
 import { dueClock, etaTitle, etaWords } from "@shared/etaWords";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { resetTooltips } from "../../components/ui/tooltip";
 
 // These keys are a Mac's (⌘): the suite runs on any machine, so it says which platform it means (lib/keys.ts).
 vi.mock("../../lib/platform", () => ({ IS_MAC: true }));
@@ -481,6 +482,9 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  // Each test starts with the tooltips cold, as a window does: a wake left by the last test would turn a status
+  // mark into a tooltip trigger under it.
+  resetTooltips();
   sessionStore.reset();
   resetNotesStore();
   for (const l of [link, boxLink]) {

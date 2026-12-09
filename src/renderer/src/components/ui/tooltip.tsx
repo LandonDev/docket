@@ -26,7 +26,9 @@ export const TOOLTIP_CLOSE_DELAY = TOOLTIP.closeDelay;
  * loads the code; the swap waits for a pointer or a focus.) The swap mounts
  * each trigger again: a trigger that holds the focus is focused again at
  * once, under the same `data-tip-id`, so the ring stays and Base UI opens its
- * label; focus anywhere else (a rename field) holds the swap until it leaves.
+ * label; focus inside a trigger (a rename field in a row) or in an open
+ * dialog or menu holds the swap until it leaves, and focus anywhere else
+ * (the composer) is not touched by it, so it holds nothing.
  *
  * The provider is never cold: it is Base UI's own from the first paint (a
  * context and a delay group, no floating stack), because a swap there would
@@ -42,15 +44,24 @@ function subscribe(listener: () => void): () => void {
     listeners.delete(listener);
   };
 }
-/** What holds the focus: nothing, a trigger itself (the swap hands the focus
- *  to its new element), or anything else (a field being typed in, a control
- *  inside a trigger), which the swap would pull from under the keyboard. */
+/** What holds the focus, as the swap sees it: nothing it mounts again (no
+ *  focus, or focus outside every trigger, such as the composer: the swap
+ *  remounts only what sits inside a trigger), a trigger itself (the swap
+ *  hands the focus to its new element), or a hold: a control inside a
+ *  trigger (a rename field), which the swap would pull from under the
+ *  keyboard, or an open dialog or menu, which gives the focus back on close
+ *  to the element that opened it, perhaps a cold trigger the swap would
+ *  have replaced. */
 function focusNow(): { kind: "none" } | { kind: "trigger"; id: string } | { kind: "held" } {
   const active = typeof document === "undefined" ? null : document.activeElement;
   if (!active || active === document.body) return { kind: "none" };
   const id = active.getAttribute(TIP_ID);
-  return id ? { kind: "trigger", id } : { kind: "held" };
+  if (id) return { kind: "trigger", id };
+  return active.closest(HOLDS) ? { kind: "held" } : { kind: "none" };
 }
+
+/** Where a focus holds the swap: inside a trigger, or in a popup that hands the focus back when it closes. */
+const HOLDS = "[data-tip-id], [role=dialog], [role=alertdialog], [role=menu]";
 
 /** The attribute that names a trigger across the swap: the cold element and
  *  the real one carry the same id, its Tooltip's. */
@@ -87,9 +98,13 @@ if (typeof document !== "undefined") {
 }
 
 /** Wakes every cold tooltip on screen. A focused trigger swaps at once and
- *  its new element takes the focus; while any other control has focus the
- *  swap waits for it to leave, so a rename in progress keeps its text; while
- *  a pointer is pressed it waits for the release. */
+ *  its new element takes the focus; while a control inside a trigger, or an
+ *  open dialog or menu, has the focus the swap waits for it to leave, so a
+ *  rename in progress keeps its text and a closing dialog finds its opener; while a pointer is pressed it waits for the release. The wait after
+ *  the focus leaves is a macrotask, not a microtask: the browser clears the
+ *  focus before it places the next one, so a microtask would swap while
+ *  nothing is focused and unmount the trigger a Tab was landing on. A task
+ *  later, `wake` sees where the focus landed and carries it across. */
 function wake(): void {
   if (published) return;
   if (pressed) {
@@ -98,7 +113,7 @@ function wake(): void {
   }
   const focus = focusNow();
   if (focus.kind === "held") {
-    document.addEventListener("focusout", () => queueMicrotask(wake), { once: true });
+    document.addEventListener("focusout", () => setTimeout(wake, 0), { once: true });
     return;
   }
   const publish = () => {

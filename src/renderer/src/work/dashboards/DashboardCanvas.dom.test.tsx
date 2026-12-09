@@ -132,6 +132,11 @@ describe("the dashboard kind", () => {
 
   /** Council round 5, sitting E (Sol): Refresh became a spinner in a span while it read, so the keyboard fell off it. */
   it("keeps Refresh where it is, focused, through its read: busy, a second press asks nothing, back to Refresh when the figures land", async () => {
+    // The tooltips awake as after his first hover: a cold Refresh's first focus would swap it for the real trigger.
+    await act(async () => {
+      await tooltipChunk.load();
+      warmTooltips();
+    });
     open(page());
     await found("[data-dashboard]");
     let done!: () => void;

@@ -311,9 +311,11 @@ describe("the lazy menus", () => {
     );
     screen.getByRole("button", { name: "Notes" }).focus();
     const more = screen.getByRole("button", { name: "More" });
+    // The wake arrives during the press (a hover's warm a task after the enter): it waits for the release. A focus
+    // outside every trigger (Notes) holds nothing since R3-O1, so a wake before the press would swap at once.
     await act(async () => {
-      warmTooltips();
       fireEvent.pointerDown(more);
+      warmTooltips();
       more.focus();
       await Promise.resolve();
       fireEvent.pointerUp(more);

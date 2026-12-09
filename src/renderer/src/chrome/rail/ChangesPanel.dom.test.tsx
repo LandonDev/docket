@@ -709,6 +709,9 @@ describe("ChangesPanel's virtual list", () => {
   });
 
   it("a focused row stays mounted, and focused, when the list scrolls it out of the window", async () => {
+    // The tooltips awake as after his first hover: a cold open control's first focus would swap it for the real trigger.
+    await tooltipChunk.load();
+    act(() => warmTooltips());
     h.index = indexOf({ files: many(10_000) });
     const { rerender } = mount();
     await flush();
@@ -735,6 +738,7 @@ describe("ChangesPanel's virtual list", () => {
     });
     await flush();
     expect(open.isConnected).toBe(false);
+    resetTooltips();
   });
 
   it("a fold opens inside its row without remounting the toggle, and the row's growth moves the rows under it", async () => {

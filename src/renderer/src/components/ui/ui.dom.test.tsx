@@ -438,7 +438,8 @@ describe("Tooltip", () => {
     await act(async () => {
       field.blur();
       fireEvent.focusOut(field);
-      await Promise.resolve();
+      // A task later, not a microtask: the browser places the next focus first (R3-O1).
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(screen.getByLabelText("Rename").closest("[data-slot=tooltip-trigger]")).not.toBeNull();
   });
@@ -536,6 +537,115 @@ describe("Tooltip by keyboard", () => {
     expect(screen.getByLabelText("Rename")).toBe(field);
     expect(field.closest("[data-slot=tooltip-trigger]")).toBeNull();
     expect(document.activeElement).toBe(field);
+  });
+});
+
+describe("Tooltip while a field holds the focus", () => {
+  it("wakes on the first hover while a field outside every trigger (the composer) holds the focus, and leaves the field focused", async () => {
+    await tooltipChunk.load();
+    resetTooltips();
+    render(
+      <>
+        <textarea aria-label="Message" defaultValue="typed" />
+        <Tooltip>
+          <TooltipTrigger render={<button type="button" aria-label="Settings" />} />
+          <TooltipContent>Open settings</TooltipContent>
+        </Tooltip>
+      </>,
+    );
+    const composer = screen.getByLabelText("Message");
+    composer.focus();
+    await act(async () => {
+      fireEvent.pointerEnter(screen.getByRole("button", { name: "Settings" }), { pointerType: "mouse" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const warm = screen.getByRole("button", { name: "Settings" });
+    expect(warm.getAttribute("data-slot")).toBe("tooltip-trigger");
+    expect(screen.getByLabelText("Message")).toBe(composer);
+    expect(document.activeElement).toBe(composer);
+    await act(async () => {
+      fireEvent.pointerEnter(warm, { pointerType: "mouse" });
+      fireEvent.mouseEnter(warm);
+      fireEvent.mouseMove(warm);
+    });
+    expect(await screen.findByText("Open settings", undefined, { timeout: 2000 })).toBeTruthy();
+  });
+
+  it("keeps the focus a Tab carries onto a cold trigger while a wake waits on a field inside another: the warm trigger, same id, label open", async () => {
+    await tooltipChunk.load();
+    resetTooltips();
+    render(
+      <>
+        <Tooltip>
+          <TooltipTrigger render={<span />}>
+            <input aria-label="Rename" defaultValue="a" />
+          </TooltipTrigger>
+          <TooltipContent>Rename the thread</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger render={<button type="button" aria-label="Copy" />} />
+          <TooltipContent>Copy the turn</TooltipContent>
+        </Tooltip>
+      </>,
+    );
+    const field = screen.getByLabelText("Rename");
+    // The field takes the focus and asks the tooltips to wake: the swap waits on it.
+    await act(async () => {
+      field.focus();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const cold = screen.getByRole("button", { name: "Copy" });
+    expect(cold.getAttribute("data-slot")).toBeNull();
+    const id = cold.getAttribute("data-tip-id");
+    // A Tab as the browser runs it: the focus leaves (nothing focused), the microtasks run, then it lands.
+    await act(async () => {
+      field.blur();
+      await Promise.resolve();
+      await Promise.resolve();
+      cold.focus();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const warm = screen.getByRole("button", { name: "Copy" });
+    expect(warm.getAttribute("data-slot")).toBe("tooltip-trigger");
+    expect(warm.getAttribute("data-tip-id")).toBe(id);
+    expect(document.activeElement).toBe(warm);
+    expect(await screen.findByText("Copy the turn")).toBeTruthy();
+  });
+});
+
+describe("Tooltip while a dialog holds the focus", () => {
+  it("waits for an open dialog to give the focus back, so it returns to the trigger that opened it, then swaps it", async () => {
+    await tooltipChunk.load();
+    resetTooltips();
+    render(
+      <>
+        <Tooltip>
+          <TooltipTrigger render={<button type="button" aria-label="Archive" />} />
+          <TooltipContent>Archive the thread</TooltipContent>
+        </Tooltip>
+        <div role="dialog" aria-label="Archive?">
+          <button type="button">Cancel</button>
+        </div>
+      </>,
+    );
+    const opener = screen.getByRole("button", { name: "Archive" });
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    cancel.focus();
+    await act(async () => {
+      warmTooltips();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // Still cold and still in the document: the dialog can hand the focus back to it.
+    expect(opener.isConnected).toBe(true);
+    expect(opener.getAttribute("data-slot")).toBeNull();
+    await act(async () => {
+      opener.focus();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const warm = screen.getByRole("button", { name: "Archive" });
+    expect(warm.getAttribute("data-slot")).toBe("tooltip-trigger");
+    expect(document.activeElement).toBe(warm);
   });
 });
 
