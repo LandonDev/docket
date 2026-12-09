@@ -309,11 +309,13 @@ export interface InAppMenu {
 }
 
 /** The menus of the in-app bar: the tree's command rows a page can run (no roles, no
- *  main ids, nothing desktop-only), toggles under their show label, a submenu's rows
+ *  main ids, nothing desktop-only), a toggle under its show label unless `open` names it
+ *  (then its hide label: "Close Masters" while Masters is the page on screen, as the
+ *  native bar says it), a submenu's rows
  *  inline under its name; the app menu, Window and anything left empty go. In a
  *  `desktop` window (Windows, whose native bar is hidden) the desktop-only rows and
  *  main's own stay, Quit aside: the bar is the only way to the ones with no key. */
-export function inAppMenus(tree: MenuSection[], where: 'web' | 'desktop' = 'web'): InAppMenu[] {
+export function inAppMenus(tree: MenuSection[], where: 'web' | 'desktop' = 'web', open: readonly string[] = []): InAppMenu[] {
   const main = MAIN_MENU_IDS as readonly string[]
   const left = (item: MenuCommand): boolean =>
     where === 'desktop' ? item.id === 'quit' : main.includes(item.id) || item.desktopOnly === true
@@ -326,7 +328,7 @@ export function inAppMenus(tree: MenuSection[], where: 'web' | 'desktop' = 'web'
         {
           kind: 'item',
           id: item.id,
-          label: `${prefix}${item.label}`,
+          label: `${prefix}${item.toggle && open.includes(item.id) ? item.toggle.hide : item.label}`,
           ...(item.accelerator ? { accelerator: (where === 'desktop' && item.offMac) || item.accelerator } : {}),
           ...(item.checkbox ? { checkbox: true as const } : {})
         }

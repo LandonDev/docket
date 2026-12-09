@@ -213,6 +213,23 @@ describe("the head's percent", () => {
     expect(percent()!.textContent).toBe("99%");
   });
 
+  it("beside something that waits on him the finish says it holds only once he has acted: needs you first, under the time on its edge, in amber", () => {
+    const finishCell = () => document.querySelector("[data-finish]")!;
+    draw(<HeadCells eta={{ finish: eta(60, { slip: 25 * MIN }), coming: [] }} now={NOW} needs />);
+    const said = [...finishCell().children].map((el) => el.textContent);
+    // The quiet word, the clock, how late, then the condition: one column, one edge.
+    expect(said).toEqual(["Done about", expect.any(String), "25 min late", "needs you first"]);
+    const needs = finishCell().querySelector("[data-finish-needs]")!;
+    expect(classes(needs)).toEqual(expect.arrayContaining(["text-xs", "text-warning", "whitespace-nowrap"]));
+    // A screen reader hears it with the time.
+    expect(finishCell().getAttribute("aria-description")).toMatch(/, needs you first$/);
+    cleanup();
+    // With nothing waiting on him the finish is the plain promise it was.
+    draw(<HeadCells eta={{ finish: eta(60), coming: [] }} now={NOW} />);
+    expect(finishCell().querySelector("[data-finish-needs]")).toBeNull();
+    expect(finishCell().getAttribute("aria-description")).not.toMatch(/needs you/);
+  });
+
   it("is not drawn without the host's progress, without a finish, or with a finish whose moment has passed", () => {
     draw(<HeadCells eta={{ finish: eta(60), coming: [] }} now={NOW} />);
     expect(percent()).toBeNull();
@@ -374,8 +391,8 @@ describe("the folded strip's finish", () => {
     cleanup();
     draw(<StatusStrip status={status} needs="" now={NOW} onShow={() => {}} />);
     expect(document.querySelector("[data-status-strip] [data-finish]")).toBeNull();
-    // With no finish the line is as it was: one row, the sentence taking what the age leaves.
-    expect(classes(document.querySelector("[data-status-strip] [data-status-words]")!.parentElement)).not.toContain("flex-wrap");
+    // With no finish the age alone stands beside the sentence, and wraps under it where the strip is too narrow for both.
+    expect(classes(document.querySelector("[data-status-strip] [data-status-words]")!.parentElement)).toContain("flex-wrap");
   });
 });
 

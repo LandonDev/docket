@@ -554,7 +554,7 @@ export const BOARD_RENEW_MS = 45_000;
  */
 export class BatchHolder {
   private state: BatchState;
-  private answer: BoardAnswer = { children: NO_METAS, loaded: false, failed: false };
+  private answer: BoardAnswer = { children: NO_METAS, loaded: false, failed: false, stale: false };
   /** A state from the host is in (an answer or a push): its rules are the batch's, not the defaults. */
   private known = false;
   /** The board's read while `useBoard` watches: the head's Retry. */
@@ -641,9 +641,11 @@ export class BatchHolder {
       const children = answer.children ?? this.answer.children;
       const loaded = this.answer.loaded || !!answer.loaded;
       const failed = answer.read === undefined ? this.answer.failed : answer.read === "failed" && !this.known;
-      if (children !== this.answer.children || loaded !== this.answer.loaded || failed !== this.answer.failed) {
+      // A read that fails after one answered keeps what is held, and says it could not be read again until one answers.
+      const stale = answer.read === undefined ? this.answer.stale : answer.read === "failed" && this.known;
+      if (children !== this.answer.children || loaded !== this.answer.loaded || failed !== this.answer.failed || stale !== this.answer.stale) {
         if (loaded && !this.answer.loaded) this.answeredAt = this.now();
-        this.answer = { children, loaded, failed };
+        this.answer = { children, loaded, failed, stale };
         moved = true;
       }
     }
@@ -655,9 +657,10 @@ export class BatchHolder {
   };
 }
 
-/** The answer's rows for children the store does not hold yet, whether the first answer is in, and whether
- *  every read so far failed (the batch's rules are not known). */
-export type BoardAnswer = { children: SessionMeta[]; loaded: boolean; failed: boolean };
+/** The answer's rows for children the store does not hold yet, whether the first answer is in, whether
+ *  every read so far failed (the batch's rules are not known), and whether the newest read failed after one
+ *  answered (`stale`: the board keeps what it holds and says so, with Retry). */
+export type BoardAnswer = { children: SessionMeta[]; loaded: boolean; failed: boolean; stale: boolean };
 
 /** The master's own status, followed: the board's head and the strip above the composer. */
 export function useMasterStatus(holder: BatchHolder): MasterStatus | null {

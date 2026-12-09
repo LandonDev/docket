@@ -170,6 +170,27 @@ describe("a running step", () => {
   });
 });
 
+describe("a running step's console at its line cap", () => {
+  it("follows a new line that takes an old one's place at the same count, unless he scrolled up", () => {
+    const lines = (from: number) => Array.from({ length: 200 }, (_, i) => `line ${String(from + i)}`);
+    const { rerender } = draw(<StepRow step={runningGate({ log: lines(0) })} rules={RULES} clock={NOW} onStop={noop} defaultOpen />);
+    const log = document.querySelector("[data-console]") as HTMLElement;
+    let height = 400;
+    Object.defineProperty(log, "scrollHeight", { configurable: true, get: () => height });
+    Object.defineProperty(log, "clientHeight", { configurable: true, value: 60 });
+    // Same 200 lines by count, a different newest one, and taller (it wraps): the bottom is followed.
+    height = 460;
+    rerender(<TooltipProvider><StepRow step={runningGate({ log: lines(1) })} rules={RULES} clock={NOW} onStop={noop} defaultOpen /></TooltipProvider>);
+    expect(log.scrollTop).toBe(460);
+    // Scrolled up, the next replacement leaves him where he reads.
+    log.scrollTop = 10;
+    fireEvent.scroll(log);
+    height = 520;
+    rerender(<TooltipProvider><StepRow step={runningGate({ log: lines(2) })} rules={RULES} clock={NOW} onStop={noop} defaultOpen /></TooltipProvider>);
+    expect(log.scrollTop).toBe(10);
+  });
+});
+
 describe("a failed step", () => {
   it("leads a failure whose words do not say failed with the word Failed, in red", () => {
     draw(<StepRow step={failedGate({ id: "gate", kind: "shell", detail: "2 screens differ from the baseline", log: ["$ bun run shots", "home.png differs by 312 px"] })} rules={RULES} clock={NOW} />);

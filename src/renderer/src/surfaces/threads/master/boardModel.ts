@@ -580,6 +580,24 @@ export function landedWhen(at: number, now: number, locale?: string): string {
 }
 
 /** What the folded board says needs him, above the composer: the rows' titles, in the board's order. */
+/**
+ * Something on the board waits on him: what the master raised, a thread that asks, a limit that asks him, a failed
+ * step. The host's finish counts none of his time, so a finish drawn beside one says so (`NEEDS_FIRST`), never
+ * as a plain promise. A limit its host clears by itself asks him nothing.
+ */
+export function needsHim(items: readonly BoardItem[]): boolean {
+  return items.some(
+    (item) =>
+      item.kind === "need" ||
+      (item.kind === "limit" && !item.limit.quiet) ||
+      (item.kind === "step" && item.group === "needs") ||
+      (item.kind === "thread" && item.row.group === "needs"),
+  );
+}
+
+/** Under a finish while something waits on him: the time holds only once he has acted. The board's head and the Masters page say it the same. */
+export const NEEDS_FIRST = "needs you first";
+
 export function needsLine(titles: readonly string[]): string {
   return titles.filter(Boolean).join(", ");
 }

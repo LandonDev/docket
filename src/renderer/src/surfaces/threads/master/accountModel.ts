@@ -57,7 +57,7 @@ export type AccountItem =
    *  (`seen`, "Seen updates": an update he read can be newer than one above the rule that he has not reached). */
   | { kind: "earlier"; key: string; open: boolean; seen: boolean }
   /** Older pages remain: the press that reads on. `unseen`: the pages held stop short of what he has seen, so some of what is new to him is still on the host. */
-  | { kind: "older"; key: string; busy: boolean; unseen: boolean }
+  | { kind: "older"; key: string; busy: boolean; unseen: boolean; /** The last read of older pages failed. */ failed?: boolean }
   /** The first read is out. */
   | { kind: "loading"; key: string }
   /** No read answered. */
@@ -199,6 +199,8 @@ export type AccountInput = {
   reached?: boolean;
   /** An older page is being read. */
   busy: boolean;
+  /** The last press for older pages failed: its row says so, and the press reads on from where it stopped. */
+  olderFailed?: boolean;
   /** The first read is still out; `failed`: none answered. */
   loading?: boolean;
   failed?: boolean;
@@ -272,7 +274,7 @@ export function accountItems(input: AccountInput): AccountItem[] {
   // The pages held stop short of what he has seen: there may be more that is new to him on the host, whether or not
   // any of what is held is, and it is one press away.
   const gap = !!input.seen && input.hasOlder && input.reached === false;
-  if (gap && (rest.length === 0 || input.more)) items.push({ kind: "older", key: "a:older:unseen", busy: input.busy, unseen: true });
+  if (gap && (rest.length === 0 || input.more)) items.push({ kind: "older", key: "a:older:unseen", busy: input.busy, unseen: true, ...(input.olderFailed ? { failed: true } : {}) });
   // The rule parts what he has not seen from what he has, so it stands only under something: an update row he has not
   // seen, or the gap. The head says its own update is new: with that alone unseen, what he has seen lays out as at rest.
   const split = unseen > 0 || gap;
@@ -309,7 +311,7 @@ export function accountItems(input: AccountInput): AccountItem[] {
     items.push({ kind: "earlier", key: "a:earlier", open: input.earlier, seen: split });
     if (input.earlier) {
       for (const t of behind) push(t);
-      if (input.hasOlder && !gap) items.push({ kind: "older", key: "a:older", busy: input.busy, unseen: false });
+      if (input.hasOlder && !gap) items.push({ kind: "older", key: "a:older", busy: input.busy, unseen: false, ...(input.olderFailed ? { failed: true } : {}) });
     }
   }
   return items;

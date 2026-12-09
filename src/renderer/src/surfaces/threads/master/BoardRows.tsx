@@ -196,10 +196,12 @@ function Console({ step }: { step: LiveStep }) {
   useLayoutEffect(() => {
     follow.current = true;
   }, [step.id]);
+  // By the text, not the count: at the cap a new line takes an old one's place, and may wrap to more lines than it.
+  const text = lines.join("\n");
   useLayoutEffect(() => {
     const el = logRef.current;
     if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [lines.length, step.id]);
+  }, [text, step.id]);
   // A box that gets shorter (a shorter window) keeps its newest line in view too, unless he scrolled up.
   useLayoutEffect(() => {
     const el = logRef.current;
@@ -224,7 +226,7 @@ function Console({ step }: { step: LiveStep }) {
       tabIndex={0}
       className={cn(CONSOLE, "mt-1.5 mb-0.5 max-h-[min(8rem,20vh)] min-h-10 overflow-x-hidden overflow-y-auto whitespace-pre-wrap")}
     >
-      {lines.length > 0 ? lines.join("\n") : "Starting…"}
+      {lines.length > 0 ? text : "Starting…"}
     </pre>
   );
 }

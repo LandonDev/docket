@@ -31,7 +31,7 @@ import { COLUMN_GUTTER_CLASS, chatOf, columnClass, heldRowOf } from "./chatSlots
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
 import { updateUnseen, type BatchState, type FeedSeen, type FeedSummary, type NeedsYou } from "@server/shared/contract-batch";
-import { boardItems, clockOf, expiryOf, expiryParts, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, rowTimed, runAgainWords, sortBy, stepRowsOf, stickyHeader, workingOrder, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget, type WorkingSort } from "./master/boardModel";
+import { boardItems, clockOf, expiryOf, expiryParts, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsHim, needsLine, openNeeds, rowTimed, runAgainWords, sortBy, stepRowsOf, stickyHeader, workingOrder, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget, type WorkingSort } from "./master/boardModel";
 import { accountItems, linesWant, updateTimes, type AccountInput } from "./master/accountModel";
 import { AccountRow, type AccountPresses } from "./master/AccountRows";
 import { useFeedSeen, type RuleSight } from "./master/feedSeen";
@@ -571,8 +571,11 @@ const LiveHead = memo(function LiveHead({
   onShowUnseen,
   onAsk,
   held,
+  needs,
 }: {
   holder: BatchHolder;
+  /** Something on the board waits on him: the finish says so under its time. */
+  needs: boolean;
   seen: FeedSeen | null;
   watch?: (el: Element, at: number) => () => void;
   /** Whether the rule under the unseen updates is on screen. */
@@ -589,7 +592,7 @@ const LiveHead = memo(function LiveHead({
   // The master's host out of reach: its finish is from when it was last heard, and is not said.
   const eta = useBatchEta(holder);
   const shown = held ? null : eta;
-  const { loaded, failed } = useSyncExternalStore(holder.subscribe, holder.answered);
+  const { loaded, failed, stale } = useSyncExternalStore(holder.subscribe, holder.answered);
   const inSight = useSyncExternalStore(sight.subscribe, sight.get);
   const now = useBoardNow();
   return (
@@ -598,7 +601,7 @@ const LiveHead = memo(function LiveHead({
       now={now}
       finish={shown && !shown.finish && shown.heldBy ? <HeadFinish eta={shown} /> : undefined}
       finishLong={!!shown && !shown.finish && !!shown.heldBy}
-      cells={shown?.finish && etaLive(shown.finish, now) ? <HeadCells eta={shown} now={now} /> : undefined}
+      cells={shown?.finish && etaLive(shown.finish, now) ? <HeadCells eta={shown} now={now} needs={needs} /> : undefined}
       unseen={!!status && !!seen && updateUnseen(seen, status.at)}
       watch={watch}
       onShowUnseen={inSight && !folded ? undefined : onShowUnseen}
@@ -606,6 +609,8 @@ const LiveHead = memo(function LiveHead({
       held={held}
       loaded={loaded}
       failed={failed}
+      // A host out of reach says so in the link's own words: the red line is for a read that failed on a live link.
+      refreshFailed={stale && !held}
       onRetry={holder.retry}
     />
   );
@@ -969,6 +974,7 @@ function MasterBoardView(props: ThreadViewProps) {
       // What a summary covers is seen: the pages need reach back no further than its edge for the unseen side to be whole.
       reached: seenAt === null || reaches(timeline.state.pages, Math.max(seenAt, timeline.state.summary?.through ?? 0)),
       busy: timeline.state.busy,
+      olderFailed: timeline.state.olderFailed,
       loading: timeline.state.loading,
       failed: timeline.state.failed,
     }),
@@ -1589,6 +1595,7 @@ function MasterBoardView(props: ThreadViewProps) {
     });
   }, [setBoardView]);
 
+  const waitsOnHim = useMemo(() => needsHim(items), [items]);
   // Folded, the board's stand-in above the composer names what needs him: the titles in the board's order.
   const needsNames = useCallback(() => {
     const titles: string[] = [];
@@ -1653,7 +1660,7 @@ function MasterBoardView(props: ThreadViewProps) {
   };
   const board = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <LiveHead holder={batch} seen={feed.seen} watch={watch} sight={sight} folded={foldedUnseen} onShowUnseen={backlog ? showUnseen : undefined} onAsk={maySend ? askStatus : undefined} held={hostHeld} />
+      <LiveHead holder={batch} needs={waitsOnHim} seen={feed.seen} watch={watch} sight={sight} folded={foldedUnseen} onShowUnseen={backlog ? showUnseen : undefined} onAsk={maySend ? askStatus : undefined} held={hostHeld} />
       <div className="relative flex min-h-0 min-w-0 flex-1" onKeyDown={onListKey}>
         <BoardDigestContext.Provider value={digests}>
           <AgentSummaryContext.Provider value={summaries}>

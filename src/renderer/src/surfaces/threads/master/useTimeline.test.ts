@@ -50,7 +50,7 @@ beforeEach(() => {
 describe("the first read", () => {
   it("starts loading, with nothing held and no cursor yet", () => {
     const store = new TimelineStore(host([], 10).ask);
-    expect(store.get()).toEqual({ pages: { entries: [], before: undefined }, loading: true, failed: false, busy: false, summary: null });
+    expect(store.get()).toEqual({ pages: { entries: [], before: undefined }, loading: true, failed: false, busy: false, olderFailed: false, summary: null });
   });
 
   it("goes on to older pages until about twenty lines show, then stops though more pages exist", async () => {
@@ -182,6 +182,28 @@ describe("the first read", () => {
     expect(ask).toHaveBeenLastCalledWith(sec(2));
     expect(shown(store)).toBe(5);
     expect(store.get().pages.before).toBeNull();
+  });
+});
+
+describe("an Older press whose read fails", () => {
+  it("keeps the pages and the cursor, says the read failed, and the next press reads on from where it stopped", async () => {
+    const ask = vi
+      .fn<(before?: number) => Promise<BatchTimeline>>()
+      .mockResolvedValueOnce({ entries: statuses(30), before: sec(2) })
+      .mockRejectedValueOnce(new Error("gone"))
+      .mockResolvedValueOnce({ entries: statuses(2, 40), before: null });
+    const store = new TimelineStore(ask);
+    await store.head();
+    const held = shown(store);
+    expect(store.get().olderFailed).toBe(false);
+    await store.older();
+    expect(store.get()).toMatchObject({ busy: false, olderFailed: true });
+    expect(shown(store)).toBe(held);
+    expect(store.get().pages.before).toBe(sec(2));
+    await store.older();
+    expect(ask).toHaveBeenLastCalledWith(sec(2));
+    expect(store.get()).toMatchObject({ busy: false, olderFailed: false });
+    expect(shown(store)).toBe(held + 2);
   });
 });
 

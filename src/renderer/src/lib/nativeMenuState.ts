@@ -125,6 +125,11 @@ export function menuStateOf(f: MenuFacts): MenuState {
 
 const EVERYWHERE = { kind: "all" } as const;
 
+/** The state last published for this window: the in-app bar (chrome/MenuBarView.tsx, a Windows window's only menu)
+ *  names its toggles from it as it opens, so a row says what its press does ("Close Masters"). */
+let shown: MenuState = EMPTY_MENU_STATE;
+export const shownMenuState = (): MenuState => shown;
+
 /** The caret is in a live Office file: its `<webview>` (work/office/live/LiveLayer.tsx marks it) holds the focus. */
 export function liveFocused(target: EventTarget | null | undefined): boolean {
   return !!target && typeof (target as Element).matches === "function" && (target as Element).matches("webview[data-office-live]");
@@ -189,6 +194,7 @@ export function publishMenuState(
     if (sent && sameMenuState(next, last)) return;
     last = next;
     sent = true;
+    shown = next;
     send(next);
   };
   const schedule = (): void => {

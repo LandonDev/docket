@@ -6,6 +6,7 @@ import { workCommands } from "../lib/appCommands";
 import { useAway } from "../lib/away";
 import { cn } from "../lib/cn";
 import { runMainMenu } from "../lib/native";
+import { shownMenuState } from "../lib/nativeMenuState";
 import { workFilePort } from "../lib/workSwitch";
 import { RowsMenu, type MenuRow } from "./menuRows";
 
@@ -61,7 +62,7 @@ type Props = {
 };
 
 export function MenuBar({ onCommand, disabled, place = "web" }: Props) {
-  const menus = useMemo(() => inAppMenus(MENU_TREE, place), [place]);
+
   // Print… and Export… are live only while a Work editor on screen answers them (lib/appCommands.ts).
   const answered = useSyncExternalStore(workCommands.subscribe, () => `${workCommands.has("print")}${workCommands.has("export")}${workCommands.has("save_word")}${workCommands.has("share")}`);
   const off = useMemo(
@@ -72,6 +73,9 @@ export function MenuBar({ onCommand, disabled, place = "web" }: Props) {
   const away = useAway();
   const [open, setOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
+  // Read again each time the bar or a menu opens: a toggle's row says what its press does now (Hide Sidebar, Close Masters).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const menus = useMemo(() => inAppMenus(MENU_TREE, place, shownMenuState().open), [place, open, activeMenu]);
   const barRef = useRef<HTMLDivElement>(null);
   // The title holding the bar's one tab stop, and where the focus was
   // before a lone Alt opened the bar.

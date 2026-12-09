@@ -448,6 +448,15 @@ describe("inAppMenus in a Windows desktop window", () => {
     expect(view.items.find((i) => i.kind === 'item' && i.id === 'full_screen')).toMatchObject({ accelerator: 'F11' })
   })
 
+  it('names a toggle by what its press does: the show label at rest, the hide label for one the window says is open', () => {
+    const label = (open: string[], id: string): string | undefined =>
+      inAppMenus(MENU_TREE, 'desktop', open).flatMap((m) => m.items.flatMap((i) => (i.kind === 'item' && i.id === id ? [i.label] : [])))[0]
+    expect(label([], 'open_masters')).toBe('Masters')
+    expect(label(['open_masters'], 'open_masters')).toBe('Close Masters')
+    expect(label(['toggle_sidebar'], 'toggle_sidebar')).toBe('Hide Sidebar')
+    expect(label(['toggle_sidebar'], 'toggle_panel')).toBe('Show Panel')
+  })
+
   it("names main's rows a window may ask for: all of them but Quit", () => {
     expect(MAIN_MENU_IDS.filter(runsInMain)).toEqual(['profile_host', 'show_logs', 'force_reload'])
     expect(runsInMain('toggle_sidebar')).toBe(false)

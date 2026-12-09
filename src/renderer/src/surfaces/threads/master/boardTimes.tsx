@@ -7,7 +7,7 @@ import { CutTip } from "../../../components/cutTip";
 import { Item } from "../../../components/ui/item";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { cn } from "../../../lib/cn";
-import { DONE_BY, type ComingRow } from "./boardModel";
+import { DONE_BY, NEEDS_FIRST, type ComingRow } from "./boardModel";
 import { useLiveFade } from "./boardMotion";
 import { CLOCK_COLUMN_CLASS, CLOCK_WIDTH_CLASS, COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, DONE_WIDTH_CLASS, DUE_CLOCK_CLASS, FIGURE_CLASS, LEAD_GRID_CLASS, MODEL_COLUMN_CLASS } from "./columns";
 
@@ -68,12 +68,12 @@ export function FinishLine({ finish, now, tip = false }: { finish: Eta; now: num
  * the board's: beside the sentence, and under 40rem under it. Under 28rem, where the rows have no Done column, the
  * percent stands on the sentence's left edge and the finish stays on the rows' right one.
  */
-export function HeadCells({ eta, now }: { eta: BatchEta; now: number }) {
+export function HeadCells({ eta, now, needs = false }: { eta: BatchEta; now: number; /** Something on the board waits on him: the finish says it holds only once he has acted. */ needs?: boolean }) {
   const finish = eta.finish;
   const clock = finish ? dueClock(finish.at, now) : "";
   const time = useLiveFade(clock);
   if (!finish || !etaLive(finish, now)) return null;
-  const hover = etaTitle(finish, now);
+  const hover = needs ? `${etaTitle(finish, now)}, ${NEEDS_FIRST}` : etaTitle(finish, now);
   const late = lateFact(finish);
   const word = "text-xs leading-4 text-muted-foreground";
   return (
@@ -94,6 +94,8 @@ export function HeadCells({ eta, now }: { eta: BatchEta; now: number }) {
             {clock}
           </span>
           {late ? <span className="text-xs leading-4 font-medium whitespace-nowrap text-foreground tabular-nums" data-finish-late>{late}</span> : null}
+          {/* Amber is his alone: the time is no promise while the board waits on him. Under the time, on its edge. */}
+          {needs ? <span className="text-xs leading-4 font-medium whitespace-nowrap text-warning" data-finish-needs>{NEEDS_FIRST}</span> : null}
         </TooltipTrigger>
         <TooltipContent className={HOVER}>{hover}</TooltipContent>
       </Tooltip>

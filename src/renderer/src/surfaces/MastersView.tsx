@@ -37,7 +37,7 @@ import { aliasKeys } from "../lib/linkedRail";
 import { useWorkspaces } from "../lib/tcserver/workspaces";
 import { actionFailed } from "../lib/threadActionToast";
 import { EmptyState } from "./SurfaceSkeleton";
-import { runAgainWords } from "./threads/master/boardModel";
+import { NEEDS_FIRST, runAgainWords } from "./threads/master/boardModel";
 
 /**
  * Masters (docs/LAYOUT.md "Masters"): every live master on every linked
@@ -231,9 +231,11 @@ const MasterBlock = memo(function MasterBlock({ row, now, host, hostOf, stop, pr
   // A finish from when it was last heard would be a wrong time. One whose moment has passed with no new one is no time either.
   const finish = row.eta && !host.down && etaLive(row.eta, now) ? row.eta : null;
   const late = lateFact(finish);
+  // The host's finish counts none of his time: beside something that waits on him (its own, or a sub-master's) it says so.
+  const needsFirst = finish && (row.needs.length > 0 || row.subs.length > 0) ? NEEDS_FIRST : "";
   // A fact that comes or goes under the workspace narrows the status without resizing the row: read the cut again then.
-  const { measure, cut } = useCut(`${row.title}\n${row.line}\n${finish ? "finish" : ""}\n${down}`);
-  const said = [row.title, MARK_WORD[row.mark], row.line, finish ? finishWords(finish, now) : "", down || when].filter(Boolean).join(", ");
+  const { measure, cut } = useCut(`${row.title}\n${row.line}\n${finish ? "finish" : ""}\n${needsFirst}\n${down}`);
+  const said = [row.title, MARK_WORD[row.mark], row.line, finish ? finishWords(finish, now) : "", needsFirst, down || when].filter(Boolean).join(", ");
   return (
     // A master with lines under it stands 8px further from the next: the lines are its own.
     <div role="listitem" data-master={row.id} data-tier={row.tier} data-host-offline={host.down || undefined} className={cn("flex flex-col gap-0.5", (row.needs.length > 0 || row.subs.length > 0) && "pb-2")}>
@@ -279,6 +281,12 @@ const MasterBlock = memo(function MasterBlock({ row, now, host, hostOf, stop, pr
         {late ? (
           <span aria-hidden data-row-late className={cn("col-start-3 row-start-3 text-xs leading-4 whitespace-nowrap text-muted-foreground tabular-nums @max-[30rem]/masters:row-start-4", UNDER_WORDS, ROW_SHOWS)}>
             {late}
+          </span>
+        ) : null}
+        {/* Under the finish on its edge, in his colour: the time holds only once he has acted. */}
+        {needsFirst ? (
+          <span aria-hidden data-row-needs-first className={cn("col-start-3 text-xs leading-4 font-medium whitespace-nowrap text-warning", late ? "row-start-4 @max-[30rem]/masters:row-start-5" : "row-start-3 @max-[30rem]/masters:row-start-4", UNDER_WORDS, ROW_SHOWS)}>
+            {needsFirst}
           </span>
         ) : null}
       </div>

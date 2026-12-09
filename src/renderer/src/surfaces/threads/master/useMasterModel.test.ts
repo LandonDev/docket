@@ -872,6 +872,27 @@ describe("a batch whose reads failed", () => {
     expect(holder.answered().failed).toBe(false);
   });
 
+  it("a read that fails after one answered keeps what is held and reads stale until a read answers", () => {
+    const holder = new BatchHolder("m1");
+    holder.set(emptyBatch("m1"), { loaded: true, read: "ok" });
+    expect(holder.answered()).toMatchObject({ failed: false, stale: false });
+    const held = holder.get();
+    let told = 0;
+    holder.subscribe(() => told++);
+    holder.set(holder.get(), { loaded: true, read: "failed" });
+    // Not the first-read failure (the rules are known), and the state is what it was: the head says it could not refresh.
+    expect(holder.answered()).toMatchObject({ failed: false, stale: true });
+    expect(holder.get()).toBe(held);
+    expect(told).toBe(1);
+    // A push of the host's own state is a good read: the line goes.
+    holder.set(holder.get(), { read: "ok" });
+    expect(holder.answered().stale).toBe(false);
+    // A first read that fails is `failed`, never `stale`: there is nothing held to call old.
+    const cold = new BatchHolder("m2");
+    cold.set(emptyBatch("m2"), { loaded: true, read: "failed" });
+    expect(cold.answered()).toMatchObject({ failed: true, stale: false });
+  });
+
   it("retries through the board's read while one is set, and answers at once without one", async () => {
     const holder = new BatchHolder("m1");
     await expect(holder.retry()).resolves.toBeUndefined();

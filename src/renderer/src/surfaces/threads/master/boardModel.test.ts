@@ -22,6 +22,7 @@ import {
   limitRows,
   limitRowsOf,
   limitStopOf,
+  needsHim,
   needsLine,
   nextSort,
   sortBy,
@@ -696,5 +697,20 @@ describe("sorting Working by finish", () => {
     expect(rowTimed(r, { gone: new Set(["t:a"]) })).toBe(false);
     expect(rowTimed(r, { away: (env) => env === "box" })).toBe(false);
     expect(rowTimed(r, { away: (env) => env === "mac" })).toBe(true);
+  });
+});
+
+describe("needsHim: something on the board waits on him", () => {
+  const limit = (quiet: boolean) => ({ kind: "limit", key: "l", limit: { quiet } }) as unknown as Parameters<typeof needsHim>[0][number];
+  const thread = (group: string) => ({ kind: "thread", key: "t", row: { group }, dense: false, fresh: false }) as unknown as Parameters<typeof needsHim>[0][number];
+  it("is what the master raised, a thread that asks, a limit that asks him, a failed step", () => {
+    expect(needsHim([{ kind: "need", key: "n", id: "n1" }])).toBe(true);
+    expect(needsHim([thread("needs")])).toBe(true);
+    expect(needsHim([limit(false)])).toBe(true);
+    expect(needsHim([{ kind: "step", key: "s", stepId: "gate", group: "needs" }])).toBe(true);
+  });
+  it("is not a limit its host clears by itself, a running step, or a thread at work", () => {
+    expect(needsHim([limit(true), { kind: "step", key: "s", stepId: "gate", group: "working" }, thread("working")])).toBe(false);
+    expect(needsHim([])).toBe(false);
   });
 });

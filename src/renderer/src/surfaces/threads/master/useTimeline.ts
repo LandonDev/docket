@@ -26,12 +26,14 @@ export type TimelineState = {
   failed: boolean;
   /** An older page is being read. */
   busy: boolean;
+  /** The last press for older pages failed; the pages that arrived, and the cursor, stay. */
+  olderFailed: boolean;
   /** What Summarize has archived and whether a summary is being written, as the host last said; null before it
    *  said, and on a host that has no Summarize. */
   summary: FeedSummary | null;
 };
 
-const START: TimelineState = { pages: NO_PAGES, loading: true, failed: false, busy: false, summary: null };
+const START: TimelineState = { pages: NO_PAGES, loading: true, failed: false, busy: false, olderFailed: false, summary: null };
 
 /** How long after the host's wait for a summary ends the timeline is read again, so a press nobody answered stops reading busy. */
 const ASK_SLACK_MS = 1_500;
@@ -264,8 +266,9 @@ export class TimelineStore {
   older(): Promise<void> {
     if (this.state.busy || this.state.pages.before == null) return Promise.resolve();
     this.resting = false;
-    this.set({ busy: true });
+    this.set({ busy: true, olderFailed: false });
     return this.after(async () => {
+      let olderFailed = false;
       try {
         const from = this.lines(this.state.pages);
         // Each page is kept as it arrives: a later one that fails takes none back.
@@ -273,9 +276,10 @@ export class TimelineStore {
           this.set({ pages: withOlder(this.state.pages, await this.page(this.state.pages.before)) });
         }
       } catch {
-        /* what arrived stays */
+        // What arrived stays, and the cursor with it: the row says the read failed, and its Retry goes on from there.
+        olderFailed = true;
       }
-      this.set({ busy: false });
+      this.set({ busy: false, olderFailed });
     });
   }
 }

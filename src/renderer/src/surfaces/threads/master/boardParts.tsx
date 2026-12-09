@@ -60,7 +60,8 @@ export function StatusWords({ text, size = "prose", unseen = false, className, r
   );
 }
 
-const SAMPLE_STATUS = "Four of nine parts are done and the tests are running. Nothing needs you.";
+// A status as masters write them: two lines at the board's usual widths, so the rows under the head land where they wait.
+const SAMPLE_STATUS = "Four of nine parts are done and the tests are running on the result. Two parts wait for review. Nothing needs you.";
 
 /**
  * The board's head: the master's newest update, then one line: when the
@@ -93,6 +94,7 @@ export function StatusHead({
   held = null,
   loaded = true,
   failed = false,
+  refreshFailed = false,
   onRetry,
 }: {
   status: MasterStatus | null;
@@ -118,6 +120,8 @@ export function StatusHead({
   loaded?: boolean;
   /** No read of the batch answered. */
   failed?: boolean;
+  /** The newest read failed after one answered: what is held stays, with one red line and Retry under it. */
+  refreshFailed?: boolean;
   onRetry?: () => Promise<void>;
 }) {
   const stale = !!status && isStale(status, now);
@@ -174,7 +178,22 @@ export function StatusHead({
               the right. The age is under the sentence at every width. */}
           <div className={cn("grid min-w-0 items-start", cells ? "grid-cols-[minmax(0,1fr)_auto] gap-x-6 @max-[28rem]/head:grid-cols-1" : "grid-cols-1")}>
             <div className="col-start-1 row-start-1 min-w-0 @max-[40rem]/head:col-span-full">
-              <Region loading={!loaded} label="Loading the status" className="min-w-0" bones={() => <StatusWords text={SAMPLE_STATUS} size="lead" className={CLAMP} />}>
+              {/* The bones hold the head's whole room: the sentence and the age's line under it, which mounts beside the region as the
+                  answer lands (`snap`: the region gives that line's room up in the same frame, so nothing under the head moves). */}
+              <Region
+                loading={!loaded}
+                snap
+                label="Loading the status"
+                className="min-w-0"
+                bones={() => (
+                  <>
+                    <StatusWords text={SAMPLE_STATUS} size="lead" className={cn(CLAMP, "max-w-[768px]")} />
+                    <div className="mt-1.5 flex h-5 items-center">
+                      <span className="text-xs text-muted-foreground">Updated 2 min ago</span>
+                    </div>
+                  </>
+                )}
+              >
                 {!loaded ? null : status?.line ? (
                   <CutTip text={status.line}>
                     <StatusWords text={status.line} size="lead" unseen={unseen} className={cn(CLAMP, "max-w-[768px]")} />
@@ -216,6 +235,11 @@ export function StatusHead({
             </div>
           ) : null}
           </div>
+          {loaded && refreshFailed ? (
+            <div className="mt-1.5">
+              <BoardReadFailed onRetry={onRetry} words="Couldn't refresh the batch" />
+            </div>
+          ) : null}
         </>
       )}
       </div>
@@ -224,7 +248,7 @@ export function StatusHead({
 }
 
 /** No read of the batch answered: one red line with Retry (DESIGN "Loading and empty states"); Retry spins until its read settles. */
-function BoardReadFailed({ onRetry }: { onRetry?: () => Promise<void> }) {
+function BoardReadFailed({ onRetry, words = "Couldn't load the batch" }: { onRetry?: () => Promise<void>; /** What could not be read: the batch at first, a refresh after. */ words?: string }) {
   const [busy, setBusy] = useState(false);
   const retry = () => {
     if (busy || !onRetry) return;
@@ -234,7 +258,7 @@ function BoardReadFailed({ onRetry }: { onRetry?: () => Promise<void> }) {
   return (
     <div className="flex min-h-6 items-center gap-2" data-board-read-failed>
       <span role="alert" className="min-w-0 flex-1 text-xs text-destructive">
-        Couldn't load the batch
+        {words}
       </span>
       {onRetry ? (
         <Button variant="ghost" size="xs" className="-me-2 shrink-0" onClick={retry} disabled={busy} aria-busy={busy || undefined}>
@@ -410,9 +434,10 @@ export function StatusStrip({
           // The sentence keeps the width that holds it whole on two lines: where the finish and the age have no room
           // beside it they go under it. The age gives way where it has no room beside the finish: it would take a
           // line of its own, so it wraps out of the one line this holds and is not seen.
-          <span className={cn("flex min-w-0 items-baseline gap-x-2", finish && "flex-wrap")}>
-            {/* Whole in a narrow pane too, as the head is: a third line under 24rem, where a status of the cap's hundred characters needs it. */}
-            <StatusWords text={status.line} size="line" unseen={unseen} className={cn("line-clamp-2 flex-1 @max-[24rem]/strip:line-clamp-3", finish && "basis-[22rem]")} />
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            {/* Whole in a narrow pane too, as the head is: a third line under 24rem, where a status of the cap's hundred characters needs it.
+                The sentence keeps 22rem before anything stands beside it: in a narrower strip the age goes under it, on its edge. */}
+            <StatusWords text={status.line} size="line" unseen={unseen} className="line-clamp-2 flex-1 basis-[22rem] @max-[24rem]/strip:line-clamp-3" />
             {finish ? (
               <span className="flex h-4 max-w-full min-w-0 flex-wrap items-baseline gap-x-2 overflow-hidden" data-strip-times>
                 {finish}

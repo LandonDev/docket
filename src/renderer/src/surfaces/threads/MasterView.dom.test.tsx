@@ -1269,6 +1269,10 @@ describe("the master view", () => {
     // The glyph sits 8px from the title, and the 20px line answers a 24px target.
     expect(line.className.split(/\s+/)).toEqual(expect.arrayContaining(["gap-2", "relative", "after:absolute", "after:-inset-y-0.5"]));
     expect(line.className.split(/\s+/)).not.toContain("gap-1.5");
+    // The name stands in a column of its own, the same on every agent line, so what each does starts on one edge
+    // under the last (grounded text): never wherever its title happens to end.
+    expect(line.querySelector("[data-agent-title]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["w-[40%]", "shrink-0", "truncate"]));
+    expect(line.querySelector("[data-agent-what]")!.className.split(/\s+/)).not.toContain("-ms-1");
   });
 
   it("no text on the board holds two spaces in a row, and every detail starts with its capital", async () => {

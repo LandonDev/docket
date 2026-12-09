@@ -61,6 +61,9 @@ describe("the account", () => {
     // Older pages on the host: the press that reads on closes the open history.
     expect(read(items({ earlier: true, hasOlder: true })).at(-1)).toBe("older");
     expect(read(items({ earlier: false, hasOlder: true })).at(-1)).toBe("earlier");
+    // A press for older pages that failed marks that row, and no other.
+    expect(items({ earlier: true, hasOlder: true, olderFailed: true }).at(-1)).toMatchObject({ kind: "older", failed: true });
+    expect(items({ earlier: true, hasOlder: true }).at(-1)).not.toHaveProperty("failed");
   });
 
   it("lays the threads' lines in their place in time only when he asks for them", () => {

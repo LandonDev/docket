@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The rows of the board's Updates section: one AccountRow an item of accountModel.ts. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { within, act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import { clockForTest } from "../../../lib/turnClock";
 import { AccountNow, AccountRow, type AccountPresses } from "./AccountRows";
@@ -347,6 +347,18 @@ describe("the rule", () => {
     const offered = (over: Partial<Extract<AccountItem, { kind: "rule" }>> = {}): AccountItem => ({ ...(rule(AT) as Extract<AccountItem, { kind: "rule" }>), summarize: true, ...over });
     const press = () => row("rule").querySelector("[data-summarize]") as HTMLButtonElement | null;
 
+    it("is held with Mark seen while the master's host is out of reach, in the link's words, and a press sends nothing", () => {
+      const onSummarize = vi.fn(() => Promise.resolve());
+      draw(offered(), { onSummarize, onMarkSeen: () => Promise.resolve(), held: "The box is offline" });
+      const button = press()!;
+      expect(button.disabled).toBe(true);
+      expect(button.closest("[data-held]")).toBeTruthy();
+      // Held, not busy: no order is out.
+      expect(button.hasAttribute("aria-busy")).toBe(false);
+      fireEvent.click(button);
+      expect(onSummarize).not.toHaveBeenCalled();
+    });
+
     it("stands while the rule offers it and the press is handed, before Mark seen", () => {
       draw(offered(), { onSummarize: () => Promise.resolve(), onMarkSeen: () => Promise.resolve() });
       const button = press()!;
@@ -569,6 +581,16 @@ describe("the folds, Older and a failed read", () => {
     expect((row("older") as HTMLButtonElement).disabled).toBe(true);
     expect(row("older").getAttribute("aria-busy")).toBe("true");
     fireEvent.click(row("older"));
+    expect(onOlder).toHaveBeenCalledTimes(1);
+  });
+
+  it("an Older read that failed says so in one red line, and its Retry is the same press", () => {
+    const onOlder = vi.fn();
+    draw({ kind: "older", key: "older", busy: false, unseen: false, failed: true }, { onOlder });
+    const line = row("older");
+    expect(line.querySelector("[role=alert]")?.textContent).toBe("Couldn't load older updates");
+    expect(line.querySelector("[role=alert]")?.className).toContain("text-destructive");
+    fireEvent.click(within(line).getByRole("button", { name: "Retry" }));
     expect(onOlder).toHaveBeenCalledTimes(1);
   });
 

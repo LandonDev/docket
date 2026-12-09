@@ -96,6 +96,25 @@ describe("the Masters page", () => {
     expect(second.querySelector("[data-row-finish]")).toBeNull();
   });
 
+  it("a finish beside something that waits on him says it holds only once he has acted: needs you first, under it on its edge, in amber", () => {
+    const two = fixture("Two masters").props;
+    const need = { key: "box:m1:n1", id: "n1", title: "Enter Apple's code", at: FIXTURE_NOW - 3 * 60_000 } as (typeof two.rows)[number]["needs"][number];
+    const asks = { ...two, rows: two.rows.map((row) => (row.eta ? { ...row, needs: [need] } : row)) };
+    render(<MastersPage {...asks} />);
+    const [first] = masters();
+    const said = first.querySelector("[data-row-needs-first]")!;
+    expect(said.textContent).toBe("needs you first");
+    expect(said.className).toContain("text-warning");
+    // Under the finish on the workspace's column: the third line, the fourth when the finish is also late.
+    expect(said.className).toMatch(/\bcol-start-3\b/);
+    expect(said.className).toMatch(/\brow-start-3\b/);
+    expect(within(first).getByRole("button", { name: /, Done about 3:10 AM, needs you first, 4 min ago$/ })).toBeTruthy();
+    cleanup();
+    // With nothing for him the finish is the plain promise it was.
+    render(<MastersPage {...two} />);
+    expect(masters()[0].querySelector("[data-row-needs-first]")).toBeNull();
+  });
+
   it("says how late a finish is under it, muted, in a board row's words, and no finish once its moment has passed", () => {
     const two = fixture("Two masters").props;
     const with_ = (eta: (was: NonNullable<(typeof two.rows)[number]["eta"]>) => NonNullable<(typeof two.rows)[number]["eta"]>) => ({ ...two, rows: two.rows.map((row) => (row.eta ? { ...row, eta: eta(row.eta) } : row)) });

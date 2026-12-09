@@ -93,6 +93,28 @@ describe("the board's head", () => {
     expect(classes(head().firstElementChild)).toContain("max-w-[1104px]");
   });
 
+  it("a refresh that failed keeps the head it holds and says so in one red line with Retry under it", async () => {
+    const onRetry = vi.fn(async () => {});
+    draw(<StatusHead status={fresh()} now={NOW} refreshFailed onRetry={onRetry} />);
+    // What was held stays: the sentence and its age.
+    expect(words()).toBeTruthy();
+    expect(age()).toBeTruthy();
+    const line = document.querySelector("[data-board-read-failed]")!;
+    expect(line.querySelector("[role=alert]")?.textContent).toBe("Couldn't refresh the batch");
+    expect(head().firstElementChild!.contains(line)).toBe(true);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    cleanup();
+    // The first read's failure keeps its own words, and a head that read well says neither.
+    draw(<StatusHead status={null} now={NOW} failed onRetry={async () => {}} />);
+    expect(document.querySelector("[data-board-read-failed] [role=alert]")?.textContent).toBe("Couldn't load the batch");
+    cleanup();
+    draw(<StatusHead status={fresh()} now={NOW} />);
+    expect(document.querySelector("[data-board-read-failed]")).toBeNull();
+  });
+
   it("sets what it is handed as cells beside the sentence, after it in reading order; under 40rem under it beside the age's line, under 28rem the last line", () => {
     draw(<StatusHead status={fresh()} now={NOW} cells={<span data-cells-probe>58%</span>} />);
     const probe = document.querySelector("[data-cells-probe]")!;
@@ -451,6 +473,10 @@ describe("the strip above the composer", () => {
     expect(classes(strip.querySelector("[data-status-words]"))).not.toContain("truncate");
     expect(strip.querySelector("[data-status-age]")?.textContent).toBe("Updated 2 min ago");
     expect(strip.querySelector("[data-strip-needs]")).toBeNull();
+    // The sentence keeps 22rem before anything stands beside it: in a narrower strip the age wraps under it, on
+    // its edge, and never squeezes it to a cut ("I need your…").
+    expect(classes(strip.querySelector("[data-status-words]"))).toEqual(expect.arrayContaining(["flex-1", "basis-[22rem]"]));
+    expect(classes(strip.querySelector("[data-status-words]")!.parentElement)).toContain("flex-wrap");
   });
 
   it("says what needs him under the status, led by the word Needs you", () => {
