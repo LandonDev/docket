@@ -70,6 +70,9 @@ facts with `setAntigravityHost({ installed })` (fed by G2's binary lookup) and
   (`isForeignModel`) stay out of every row while `AGY_FOREIGN_MODELS_SHOWN` is
   false. Whether Docket runs them on his Google account is Landon's call; the
   probe still names them (`antigravityForeignModels`).
+- **Unapproved until he says.** A model the probe brings that his rules never
+  decided starts off for subagents (`defaultApproval` is false for
+  `antigravity`); he turns each on in Settings, and a row he set keeps its answer.
 - **No fallback table.** A host with no signed-in profile lists no models, so the
   provider stays hidden (rule 5). Gemini 4 Carbon, Gemini 4 Argon and Gemini 3.8
   Flash appear only when agy lists them.

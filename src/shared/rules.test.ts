@@ -68,6 +68,17 @@ describe('model policy by role', () => {
     expect(modelApproved(DEFAULT_RULES, 'codex', 'gpt-6.1-sol', 'thread')).toBe(true)
   })
 
+  it('a new Antigravity model starts unapproved; a decided row keeps its answer', () => {
+    expect(defaultApproval('antigravity', 'gemini-4-neon')).toBe(false)
+    expect(defaultApproval('antigravity', 'gemini-5-pro')).toBe(false)
+    const elsewhere = [{ provider: 'antigravity' as const, id: 'gemini-4-neon' }, { provider: 'antigravity' as const, id: 'gemini-5-pro' }]
+    const rules = withProbedDefaults({ ...DEFAULT_RULES, models: { 'antigravity:gemini-4-neon': { approved: true } } }, elsewhere)
+    expect(rules.models['antigravity:gemini-4-neon']).toEqual({ approved: true })
+    expect(rules.models['antigravity:gemini-5-pro']).toEqual({ approved: false })
+    expect(modelApproved(rules, 'antigravity', 'gemini-4-neon', 'thread')).toBe(true)
+    expect(modelApproved(rules, 'antigravity', 'gemini-5-pro', 'orchestrator')).toBe(false)
+  })
+
   it('Muse Wonder Full is orchestrators only, Spark and Wonder for everyone, probed rows written out the same way', () => {
     expect(defaultApproval('muse', 'muse-wonder-1.0-full')).toBe('orchestrators')
     expect(defaultApproval('muse', 'muse-wonder-1.0')).toBe(true)

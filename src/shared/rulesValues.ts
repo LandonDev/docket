@@ -81,11 +81,14 @@ export type ConductOverride = NonNullable<ThreadRules['conduct']>
 // second opinion. Never Haiku.
 /** The approval a catalog model gets before anyone decides: Fable and
  *  Muse Wonder Full for orchestrators and masters only (CLAUDE.md "Master
- *  threads"), everything else for every thread. One rule for the defaults
+ *  threads"), an Antigravity model for no one until he turns it on (a
+ *  Gemini model Google adds later is never spawned by itself), everything
+ *  else for every thread. One rule for the defaults
  *  and for `explicitModels`, which writes probed rows out the same way. */
 export function defaultApproval(provider: ProviderId, modelId: string): ModelPolicy['approved'] {
   if (provider === 'claude' && modelId.startsWith('claude-fable')) return 'orchestrators'
   if (provider === 'muse' && /-full\b/.test(modelId)) return 'orchestrators'
+  if (provider === 'antigravity') return false
   return true
 }
 
