@@ -315,6 +315,36 @@ describe('Stop and the queue', () => {
     expect(sends.get(id)!.slice(3).map((t) => t.text)).toEqual(['first', 'second', 'older'])
   })
 
+  it("a master the driver settles watching before the steer's cancel receipt: the harness waits for it, the steer goes again once, and no report turn opens (R4-S1)", async () => {
+    // Pinned before its first turn, as a master is: a pin mid-turn would put its harness down at the settle.
+    const s = await registry.create({ cwd: root, provider: 'claude', master: true })
+    await registry.send(s.id, 'go')
+    await settle()
+    const id = s.id
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    let land = (): void => {}
+    receipt = new Promise((r) => (land = r))
+    const stopping = registry.interrupt(id, PERSON)
+    // A background task keeps the harness up: the driver settles watching first.
+    emit(id, { type: 'error', message: 'turn ended: error_during_execution' })
+    emit(id, { type: 'status', status: 'watching' })
+    await settle()
+    expect(registry.get(id)?.status).toBe('idle')
+    // A child's report meanwhile wakes nothing.
+    registry.deliverAgentReport(id, { agentId: 'child1', title: 'Child', status: 'idle', settle: true, text: '<subagent-report>\nchild done\n</subagent-report>' })
+    await settle()
+    const before = sends.get(id)!.length
+    land()
+    await stopping
+    await settle()
+    // The cancelled steer goes again, once, as its own turn; it is never said failed.
+    const after = sends.get(id)!.slice(before)
+    expect(after.filter((t) => t.text.includes('Status?'))).toHaveLength(1)
+    expect(after.every((t) => t.text.includes('Status?'))).toBe(true)
+    expect(steerStates(id)).not.toContain('failed')
+  })
+
   it('a Stop that is not his (archive, a master) ends the turn, cancels the steer in the harness and says so', async () => {
     const id = await busy()
     registry.queueAdd(id, 'Status?', { steer: true, by: HIM })

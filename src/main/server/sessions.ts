@@ -1151,6 +1151,8 @@ export class SessionRegistry {
   private readonly stopSettledAt = new Map<string, number>()
   /** Masters the person stopped while they watched: idle for real (no slot) until the next turn starts. */
   private readonly stopWatching = new Set<string>()
+  /** Stopped masters whose harness waits for a steer's cancel receipt before it goes (retireStoppedWatch, R4-S1). */
+  private readonly retireAfterReceipt = new Set<string>()
   /** Threads whose next idle is an error: the message went unanswered twice. */
   private readonly silenceFailed = new Set<string>()
   /** A harness the first-output watchdog put down, while its process closes (retireSilent): the next one waits for it. */
@@ -6110,6 +6112,15 @@ export class SessionRegistry {
       this.drainIfSettled(sessionId, false)
       void receipt.then((late) => this.applyReceipt(sessionId, unread, late))
     }
+    this.retireStoppedWatch(sessionId)
+  }
+
+  /** A stopped master the driver left watching, its harness kept for a steer's cancel receipt (R4-S1): the receipt has
+   *  had its bounded wait, so the harness goes now, unless a steer it cancelled is being sent again on it. */
+  private retireStoppedWatch(sessionId: string): void {
+    if (!this.retireAfterReceipt.delete(sessionId) || this.closed) return
+    if (this.handing.has(sessionId) || this.draining.has(sessionId) || (this.queues.get(sessionId)?.length ?? 0) > 0) return
+    if (this.store.getSession(sessionId)?.status === 'idle') void this.dropHandle(sessionId)
   }
 
   /** A Stop's receipt landed: the cancelled steers go back (never onto an
@@ -8633,7 +8644,10 @@ export class SessionRegistry {
       if (event.type === 'status' && event.status === 'watching') {
         event = { ...event, status: 'idle' }
         this.stopWatching.add(sessionId)
-        queueMicrotask(() => void this.dropHandle(sessionId))
+        // A steer's cancel receipt still on its way: the harness goes only once the receipt has had its bounded wait,
+        // so a steer it cancelled is sent again once, never said failed by the teardown (R4-S1).
+        if (this.awaitingReceipt.has(sessionId)) this.retireAfterReceipt.add(sessionId)
+        else queueMicrotask(() => void this.dropHandle(sessionId))
       }
     }
     // Stamped on the row, as the error row of a Stop is: every fold reads it, live or rebuilt from the rows after a
