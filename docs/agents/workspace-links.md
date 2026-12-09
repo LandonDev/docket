@@ -288,10 +288,13 @@ supervising tool (orchestration.ts `supervisedBy`); what a read gives is the one
     at no transcript. A copy an older version wrote is the mirror's own to take away: at boot (`clearFencedMirrors`,
     waited on in index.ts up to 3 s before its hello, then finished in the background; archived threads too, as in
     every cleanup pass; one raw list, each project asked once, each folder read once against its set of fenced ids,
-    each checkout on its own), and at the thread's next pass. A code harness in a checkout the pass has not cleared
-    yet waits for that checkout alone, up to 30 s (`fencedClearOf`, in sessions.ts handleFor); a checkout that refuses
-    the clearing refuses that start, for that checkout alone, and is tried again at the next (R1-S1). A folder that
-    refuses costs itself alone, in the boot pass and in the background backfill (R1-O8). HIS FILES ARE NEVER AT RISK (A R11):
+    every checkout at once and on its own, none waiting on another), and at the thread's next pass. A checkout is
+    clear only when its scan and every removal it needed succeeded: a folder that is not there is clear; one that
+    cannot be read, or a proven copy that cannot be removed, holds it (R2-S1). A code harness start in a held or
+    unfinished checkout waits for that checkout alone (`fencedClearOf`, before `ensureCwd` in sessions.ts handleFor),
+    all of it within one 30 s deadline; a failed checkout is cleared once more by one clearing its waiters share, and
+    a start past the deadline, or on a checkout that still refuses, is refused for that checkout alone (R1-S1, R2-S5).
+    A folder that refuses costs itself alone, in the boot pass and in the background backfill (R1-O8). HIS FILES ARE NEVER AT RISK (A R11):
     - A mirror goes only as `ownMirror` proves it the app's: a regular file with the app's whole header (title, type,
       provider, status, updated, sessionId) for that thread, under the exact name `mirrorName` gives the title it
       stores (a kebab ends on a dash only when cut at 40). A seed copy in `refs/` needs the same whole header. Anything

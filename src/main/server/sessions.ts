@@ -33,7 +33,8 @@ import {
 } from './notesPrompts'
 import { wrapThreadWord, type WordFrom } from '@shared/threadWord'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { mkdirSync, readFileSync, statSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join, resolve as resolvePath } from 'node:path'
 import { CreateSessionParams, SuccessorPickSchema, type CreateSessionInput } from '@shared/contract'
@@ -8182,7 +8183,8 @@ export class SessionRegistry {
    *  slug → same path, and the branch is re-created from the repo HEAD
    *  when it was deleted along with the directory. */
   private async ensureCwd(meta: SessionMeta): Promise<void> {
-    if (existsSync(meta.cwd)) return
+    // Asked without holding the loop: a hung mount stalls this start alone (R2-S5).
+    if (await stat(meta.cwd).then(() => true, () => false)) return
     const project = meta.projectId ? this.store.getProject(meta.projectId) : null
     if (project && project.mode === 'worktree' && project.cwd === meta.cwd) {
       const ws = this.store.listWorkspaces().find((w) => w.id === project.workspaceId)
@@ -8286,7 +8288,7 @@ export class SessionRegistry {
         : fencedClearOf([meta.cwd, project?.cwd]).then((refused) => {
             if (refused) throw new Error(refused)
           })
-    const startP = (noKey ? Promise.reject(new Error(NO_META_KEY_MESSAGE)) : this.ensureCwd(meta).then(cleared))
+    const startP = (noKey ? Promise.reject(new Error(NO_META_KEY_MESSAGE)) : cleared().then(() => this.ensureCwd(meta)))
       .then(() => {
         if (this.closed) throw new BootStopped()
         // claude reads the away state into its system prompt at this spawn
