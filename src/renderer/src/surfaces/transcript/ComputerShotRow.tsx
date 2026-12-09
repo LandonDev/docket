@@ -70,6 +70,8 @@ function readShot(host: string, path: string): Promise<ShotRead> {
   );
 }
 
+const NO_READS: Readonly<Record<string, ShotRead>> = {};
+
 /**
  * Each picture of a line as its host answers, read once a picture; `retry` asks every failed one again. A failed
  * picture stays failed while it is asked again (`retrying`), and each lands as its own answer comes: a picture that
@@ -81,26 +83,26 @@ export function useShotsMedia(
   paths: readonly string[],
   known?: Readonly<Record<string, ShotMedia>>,
 ): { media: (path: string) => ShotMedia; failed: readonly string[]; retry: () => void; retrying: boolean } {
-  const [reads, setReads] = useState<Readonly<Record<string, ShotRead>>>({});
-  const [asking, setAsking] = useState(false);
-  // Which set of pictures the answers are for: a retry that answers after the line changed is dropped.
-  const round = useRef(0);
   const key = paths.join("\n");
   // What the caller already holds is never asked for; the effect keys on which paths those are, not on the object.
   const knownKey = paths.filter((path) => known?.[path]).join("\n");
+  // Which set of pictures the answers are for: an answer that lands after the line changed is for another set, and
+  // is dropped where it is written (state alone, no ref read while rendering).
+  const set = `${host}\n${key}\n\n${knownKey}`;
+  const [held, setHeld] = useState<{ set: string; reads: Readonly<Record<string, ShotRead>> }>({ set, reads: {} });
+  const [askingSet, setAskingSet] = useState<string | null>(null);
+  const reads = held.set === set ? held.reads : NO_READS;
+  const asking = askingSet === set;
+  const publish = (of: string, path: string, read: ShotRead): void => setHeld((was) => (was.set === of ? { set: of, reads: { ...was.reads, [path]: read } } : was));
   useEffect(() => {
-    const mine = ++round.current;
-    setReads({});
-    setAsking(false);
-    const held = new Set(knownKey ? knownKey.split("\n") : []);
+    setHeld({ set, reads: {} });
+    setAskingSet(null);
+    const have = new Set(knownKey ? knownKey.split("\n") : []);
     for (const path of key ? key.split("\n") : []) {
-      if (held.has(path)) continue;
-      void readShot(host, path).then((read) => mine === round.current && setReads((was) => ({ ...was, [path]: read })));
+      if (have.has(path)) continue;
+      void readShot(host, path).then((read) => setHeld((was) => (was.set === set ? { set, reads: { ...was.reads, [path]: read } } : was)));
     }
-    return () => {
-      round.current++;
-    };
-  }, [host, key, knownKey]);
+  }, [host, key, knownKey, set]);
   // A picture the caller held as ready whose image did not load: failed until its Retry.
   const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => setBroken(new Set()), [host, key]);
@@ -108,7 +110,7 @@ export function useShotsMedia(
   /** The image of a picture the host answered for did not load: it is a failed read, asked again by the one Retry. */
   const fail = (path: string): void => {
     if (known?.[path]) setBroken((was) => new Set(was).add(path));
-    else setReads((was) => ({ ...was, [path]: { status: "failed" } }));
+    else publish(set, path, { status: "failed" });
   };
   const retrying = asking || paths.some((path) => {
     const m = given(path);
@@ -124,19 +126,16 @@ export function useShotsMedia(
       if (m?.status === "failed") m.retry();
     }
     if (asked.length === 0) return;
-    const mine = round.current;
-    setAsking(true);
+    setAskingSet(set);
     // Each answer is published as it lands (a region lands as soon as its own read answers); a picture that fails
     // again changes nothing until the last is in, so the line and its spinning Retry stay put.
     void Promise.all(
       asked.map((path) =>
         readShot(host, path).then((read) => {
-          if (mine === round.current && read.status !== "failed") setReads((was) => ({ ...was, [path]: read }));
+          if (read.status !== "failed") publish(set, path, read);
         }),
       ),
-    ).then(() => {
-      if (mine === round.current) setAsking(false);
-    });
+    ).then(() => setAskingSet((was) => (was === set ? null : was)));
   };
   const media = (path: string): ShotMedia => {
     if (broken.has(path)) return { status: "failed", retry, retrying };
