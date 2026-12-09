@@ -40,8 +40,8 @@ export function reportWords(r: EtaReport): string[] {
   for (const o of r.own.filter((x) => x.gave === 0)) lines.push(`${FAMILY[o.family] ?? o.family}${o.harness ? ` on ${HARNESS[o.harness] ?? o.harness}` : ''}: none of ${o.builds} builds gave minutes for every step (${wording(o.words)}).`)
   if (r.board) lines.push(`The board's times, ${span}: ${r.board.runs} finished run${r.board.runs === 1 ? '' : 's'}. Done by the time first said ${inTen(r.board.heldFirst)}, by the time last said ${inTen(r.board.heldLast)}${r.board.ratio !== null ? `; in the middle a run took ${times(r.board.ratio)} times what the first time allowed` : ''}.`)
   else lines.push(`The board's times, ${span}: no run with a kept time has finished.`)
-  // Minutes kept true: one line a model that was asked or that restated; a model asked three times or more that
-  // never said its minutes again is named, as one that gives none is.
+  // Minutes kept true: one line a model that was asked or that restated; a model that never answered an ask with
+  // minutes is named, as one that gives none is.
   for (const o of r.restate ?? []) {
     const who = `${FAMILY[o.family] ?? o.family}${o.harness ? ` on ${HARNESS[o.harness] ?? o.harness}` : ''}`
     const asked = o.asked ? (o.answered ? `asked ${o.asked} time${o.asked === 1 ? '' : 's'}, it answered with minutes after ${o.answered}` : `asked ${o.asked} time${o.asked === 1 ? '' : 's'}, it never answered with minutes`) : 'never asked'

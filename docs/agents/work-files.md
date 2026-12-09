@@ -1998,12 +1998,23 @@ contract-work-files.ts; pillar `files`). Verbs `make`, `rename`, `move`,
   its answer on either route — its deadline (`PeerAnswerLost`) or its socket
   closing with the call out (`PeerCallDropped`, still a `PeerOfflineError`
   for its other readers; `answerLost`, kept through `HostLinks`); a pre-write
-  unreachable — the VM class, a mapped share's away words, a peer with no
-  link — sent nothing and refuses. And the writer's answer is
+  unreachable — a mapped share's away words, a peer with no link — sent
+  nothing and refuses. The VM's carrier does not yet tell "could not send"
+  from "sent, no answer": a guest helper that cannot be opened on both
+  attempts (`VmUnreachable` before the verb left) still reads as a loss
+  (`guestChange`'s `OpLost`), so such a change may say it may or may not have
+  gone though it never left, and a far host marks a bare `VmUnreachable` as
+  `lost` on a read too (E R17-O3, left for later; the file is never at risk).
+  And the writer's answer is
   the outcome for Drive and LifeOS too (Sol R14-S2): the receipt stands on
   Google's own PATCH reply with the sharing read before the write, and on
   LifeOS's reply — a read that fails after the write is a display gap, never
-  the journal's verdict.
+  the journal's verdict. One check after the write decides: a Drive move reads
+  its destination's sharing again once Google took it (driveVerbs.ts
+  `boundTo`), and a folder shared since the card, or a read that fails, moves
+  the thing back and refuses the press. A move back that fails too is only
+  logged: the thing can sit in the new folder while the reply says refused
+  (E R17-O4, older than this batch).
   For every other verb a call that throws is followed by a look at the bound
   things on the file's own host before the row is marked (`seenAfter`):
   every thing where it was and nothing at its new name or folder is not sent

@@ -607,9 +607,10 @@ a clock time he can read off the board. Read this before changing
   the run the restatement was made. An answer is minutes given after an
   ask, first minutes for a list that carried none as well as minutes
   said again, so the table's row is "Answered with minutes" and the
-  line "it answered with minutes after 9". A model asked that never says its
-  minutes again reads "it never answered with minutes", as one that
-  gives none is named. A host from before the record says nothing.
+  line "it answered with minutes after 9". A model that never answered an
+  ask with minutes reads "it never answered with minutes", as one that
+  gives none is named; one that gave first minutes once and never restated
+  reads "it answered with minutes after 1". A host from before the record says nothing.
   **The review** (GPT-6.2 Sol, one read: 5, four blockers and five
   more, the cap): the same number newly said to be left was ignored; a
   rename with no status changed the estimate and not the name, and the
@@ -2118,7 +2119,7 @@ a clock time he can read off the board. Read this before changing
   Codex settle writes no finish and scores nothing, one that ends by
   itself writes both). A call to land ends with its turn. On the merge
   queue the floor holds the listed landing task and those after it. An
-  Update says the tests failed only for a red gate the merge service
+  Update names a failed check only for a red gate the merge service
   marked (`onFlightEnd`'s `gate`, `TrackRun.redGates`, `Glance.redGates`);
   a review hold falls through to the other causes. A refusal is charged
   to the run its landing was asked in, and a first set of minutes

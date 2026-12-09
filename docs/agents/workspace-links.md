@@ -385,8 +385,10 @@ LifeOS writes through the draft-only sector key. Since it lands:
   process-guard mark; at full access that is no more than the thread's shell, and nothing sweeps what it leaves.
 - **A far landing's first push.** A batch thread of another host's master pushes its branch to origin before that
   host is asked, held or not, whatever `push` it was called with (as every far batch thread does).
-- **His own code master.** It may hold a marked thread (`batchMayHold`); that thread's reply, its branch name and
-  its commit subjects reach that master in full, as they did before.
+- **His own code master.** It may hold a marked thread (`batchMayHold`). The thread's reply and posts reach that
+  master as its state alone (above), but the batch engine's own messages still name it: its branch name, its commit
+  subjects (a landing's and a release's notes) and its title in batch.ts's lines to the master (a landing, a held
+  land, a gate, a release) reach that master in full.
 
 The Purdue note and the stricter and looser choices are in the landing note,
 `.temp-code/plans/landed/F-workspace-links.md`.

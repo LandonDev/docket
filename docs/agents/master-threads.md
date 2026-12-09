@@ -1173,8 +1173,15 @@ this is the short one.
   line and no Question.
 - **Pause cascades.** `session.pause` on a master pauses every root of its
   batch on this host (four at a time through sessionBatch.ts
-  `batchChildIds`), `session.resume` resumes them, Stop stays per thread;
-  the paused banner folds those children under the master as "and N batch
+  `batchChildIds`), `session.resume` resumes them, Stop stays per thread.
+  A batch thread still waiting to start (the running cap, `after`) is
+  paused as a queued row (`{cut: false, was: 'queued'}`), so a freed slot
+  starts none of it; the master is paused with it when its batch has
+  queued work, even while it only watches, and his Resume gives each back
+  to the scheduler once (R1-O2). His Stop on a running master settles it
+  idle, stamped stopped: a report parked during the turn waits for its
+  next permitted send and starts no turn of its own (R1-O1). The paused
+  banner folds those children under the master as "and N batch
   threads with it", and the master's own strip says the same when it is
   on screen. A board view (master, plan, implementation, research) whose
   chat is folded draws the thread's paused row under its header
