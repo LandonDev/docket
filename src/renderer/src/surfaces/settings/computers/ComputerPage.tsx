@@ -227,8 +227,9 @@ function VersionSection({ host }: { host: Host }) {
             label=""
             className="shrink-0"
             bones={
-              <Button data-skeleton-control variant="secondary" size="sm" disabled>
-                Update…
+              // One block the button's own size, spinner's room and all, as Updates draws it (read.tsx `ButtonBone`).
+              <Button data-skeleton-control variant="secondary" size="sm" disabled skullet-block="">
+                <BusyLabel busy={false} label="Update…" />
               </Button>
             }
           >
