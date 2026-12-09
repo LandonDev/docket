@@ -182,19 +182,23 @@ export function MeterDetails({ provider, meter, now }: MeterProps) {
         <p className="text-xs text-muted-foreground">No usage reported yet</p>
       ) : (
         <>
-          {meter.windows.map((w) => (
-            <div key={w.label} data-window={w.label} className="flex flex-col gap-1">
-              {/* A window's name and when it refills are one fact: 4px apart. */}
-              <div className="flex items-baseline gap-1">
-                <span className="text-[13px] text-foreground">{w.name}</span>
-                {future(w.resetsAt, now) ? (
-                  <span className="text-xs text-muted-foreground tabular-nums">in {untilShort(w.resetsAt, now)}</span>
-                ) : null}
-                <span className="ms-auto text-[13px] text-foreground tabular-nums">{percent(w.share)}% left</span>
+          {/* Three columns shared down the popover: the window's name, then when it refills and the share left,
+              each right-aligned in tabular figures, so every time and every share starts on one edge. The bar
+              spans all three under its row. */}
+          <div data-windows className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-2 gap-y-3">
+            {meter.windows.map((w) => (
+              <div key={w.label} data-window={w.label} className="col-span-full grid grid-cols-subgrid items-baseline gap-y-1">
+                <span className="min-w-0 truncate text-[13px] text-foreground">{w.name}</span>
+                <span data-window-reset className="text-end text-xs text-muted-foreground tabular-nums">
+                  {future(w.resetsAt, now) ? `in ${untilShort(w.resetsAt, now)}` : null}
+                </span>
+                <span data-window-share className="text-end text-[13px] text-foreground tabular-nums">
+                  {percent(w.share)}% left
+                </span>
+                <Progress className="col-span-full" value={percent(w.share)} fill={fillOf(w.share)} aria-label={`${w.name} left`} />
               </div>
-              <Progress value={percent(w.share)} fill={fillOf(w.share)} aria-label={`${w.name} left`} />
-            </div>
-          ))}
+            ))}
+          </div>
           {meter.limited ? (
             <p className="mt-1 text-xs text-warning">
               {future(meter.limited.until, now) ? `Limited for ${untilShort(meter.limited.until, now)}` : "Limited"}

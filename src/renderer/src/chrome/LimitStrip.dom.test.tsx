@@ -15,7 +15,7 @@ import { workspaceStore } from '../lib/tcserver/workspaces'
 import { accountsChunk, limitStripChunk, menuChunk } from '../surfaces/chunks'
 import { mountProbe } from '../test/renderProbe'
 import { resetLimitShownForTests, useStripSeated } from '../lib/limitShown'
-import { LimitLineView, LimitStrip, accountsWords, unbroken, type OfferedPress } from './LimitStrip'
+import { LimitLineView, LimitStrip, accountsWords, switchIdsOf, unbroken, type OfferedPress } from './LimitStrip'
 import { UsageMeter } from './UsageMeter'
 import { warmMenus } from './menuRows'
 
@@ -391,6 +391,60 @@ describe('LimitStrip', () => {
       ['session.continue', { sessionId: 'a' }],
       ['session.continue', { sessionId: 'b' }]
     ])
+  })
+
+  it('moves only the threads a switch may move: a paused tree keeps its thread in the count and off the switch', async () => {
+    google = [{ name: 'work@env_box', email: 'work@school.edu' }, { name: 'home@env_box', email: 'me@gmail.com' }]
+    const link = await linked([agy('a'), agy('b', { treeHasPaused: true })])
+    probe = mountProbe(<LimitStrip provider="antigravity" />)
+    await probe.act(flush)
+    const [block] = blocks(probe.container)
+    expect(detail(block).textContent).toBe('2 threads resume then')
+    await probe.act(async () => {
+      fireEvent.click(presses(block)[0])
+      await vi.waitFor(() => expect(document.querySelector('[role=option]')).not.toBeNull())
+    })
+    const home = [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent?.includes('me@gmail.com'))!
+    await probe.act(async () => {
+      fireEvent.click(home)
+      await flush()
+    })
+    const sent = link.calls.filter((c) => c.method === 'session.reroute' || c.method === 'session.continue').map((c) => [c.method, c.params])
+    expect(sent).toEqual([
+      ['session.reroute', { sessionId: 'a', account: 'home@env_box' }],
+      ['session.continue', { sessionId: 'a' }]
+    ])
+  })
+
+  it('offers no switch when no stopped thread may move', async () => {
+    google = [{ name: 'work@env_box', email: 'work@school.edu' }, { name: 'home@env_box', email: 'me@gmail.com' }]
+    await linked([agy('a', { treeHasPaused: true })])
+    probe = mountProbe(<LimitStrip provider="antigravity" />)
+    await probe.act(flush)
+    expect(blocks(probe.container)).toHaveLength(1)
+    expect(presses(probe.container)).toEqual([])
+  })
+
+  it("holds the switch while its computer is away, the link's words its tooltip", async () => {
+    google = [{ name: 'work@env_box', email: 'work@school.edu' }, { name: 'home@env_box', email: 'me@gmail.com' }]
+    await linked([agy('a')], { transport: 'offline' })
+    probe = mountProbe(<LimitStrip provider="antigravity" />)
+    await probe.act(flush)
+    const [sw] = presses(probe.container)
+    expect([sw.textContent, sw.disabled]).toEqual(['Switch account', true])
+    expect(sw.closest('[data-held]')).not.toBeNull()
+  })
+
+  it('leaves a pinned thread out of the switch: it keeps its account and waits for the reset', () => {
+    const project = { id: 'p1', workspaceId: 'w1', name: 'Docs', accountPins: { antigravity: 'work@env_box' } }
+    const workspace = { id: 'w1', name: 'Home' }
+    const ids = switchIdsOf(
+      ['pinned', 'free', 'paused'],
+      [agy('pinned', { projectId: 'p1' }), agy('free'), agy('paused', { treeHasPaused: true })],
+      [project] as never,
+      [workspace] as never,
+    )
+    expect(ids).toEqual(['free'])
   })
 
   it('offers no switch with one Google account, or threads on two computers', async () => {

@@ -73,20 +73,28 @@ describe("InboxRow", () => {
     expect(facts.className).toContain("flex-nowrap");
   });
 
-  it("marks failed checks with the status mark and approved with nothing", () => {
+  it("marks failed checks with a glyph in the line's end seat, its words on hover and to a reader, approved with nothing", () => {
+    h.unseen = true;
     const failed = render(<InboxRow item={pr({ checks: "FAILURE" })} active={false} showSource={false} onSelect={() => {}} />);
-    const mark = failed.container.querySelector('[data-slot="status-mark"]');
+    const seat = failed.container.querySelector<HTMLElement>("[data-row-line] [data-row-seat]")!;
+    expect(seat.className.split(" ")).toEqual(expect.arrayContaining(["ms-auto", "size-4", "shrink-0"]));
+    const mark = seat.querySelector('[data-slot="status-mark"]');
     expect(mark?.getAttribute("data-state")).toBe("failed");
-    expect(failed.container.textContent).toContain("Failedchecks");
-    // One mark: the word in its tone, "checks" its muted detail; nothing red beside it.
+    // The glyph alone in the list: no word crowds the repo and author.
+    expect(failed.container.textContent).not.toContain("Failed");
     expect(failed.container.querySelectorAll('[data-slot="status-mark"]')).toHaveLength(1);
-    expect(mark?.querySelector('[data-slot="status-detail"]')?.textContent).toBe("checks");
-    const red = [...failed.container.querySelectorAll(".text-destructive")].filter((el) => !el.closest('[data-slot="status-mark"]'));
-    expect(red).toHaveLength(0);
+    // An unseen row's name says new; its description says the state.
+    const button = failed.getByRole("button");
+    expect(button.getAttribute("aria-label")).toBe("Fix the gate, new");
+    expect(button.getAttribute("aria-description")).toBe("Failed: checks");
     cleanup();
+    h.unseen = false;
+    // Every row keeps the seat, so the facts end on one edge down the list.
     const approved = render(<InboxRow item={pr({ reviewDecision: "APPROVED" })} active={false} showSource={false} onSelect={() => {}} />);
+    expect(approved.container.querySelector("[data-row-seat]")).not.toBeNull();
     expect(approved.container.querySelector('[data-slot="status-mark"]')).toBeNull();
     expect(approved.container.textContent).not.toContain("Approved");
+    expect(approved.getByRole("button").getAttribute("aria-description")).toBeNull();
   });
 
   it("draws one glyph, no provider mark, labels or avatar, and no dots between facts", () => {

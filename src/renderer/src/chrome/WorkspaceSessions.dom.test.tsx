@@ -205,16 +205,22 @@ describe('a project card', () => {
     probe.unmount()
   })
 
-  it('a paused thread is a line that says Paused, never a count', () => {
+  it('a paused thread is a line led by the pause glyph, its frozen time in the working time\'s seat, never a count', () => {
     const probe = mountProbe(projectCard([threadRow(meta('p', { title: 'Docs pass', status: 'paused', frozenActiveElapsed: 6 * 60_000 }), {})]))
     const line = lineOf(probe.container, 'Docs pass')
     expect(line.getAttribute('data-card-line')).toBe('paused')
-    expect(line.textContent).toContain('Paused')
-    // The state's word and its frozen time are two spans: the word medium, the time muted.
-    const mark = line.querySelector('[data-slot="status-word"]')!.closest('[data-slot="status-mark"]')!
-    expect(mark.getAttribute('data-state')).toBe('paused')
-    expect(mark.querySelector('[data-slot="status-word"]')?.textContent).toBe('Paused')
-    expect(mark.querySelector('[data-slot="status-detail"]')?.textContent).toBe('6m')
+    // The glyph says Paused on hover and to a reader; the word is not said again on the line.
+    const lead = line.querySelector<HTMLElement>('[data-line-mark]')!
+    expect(lead.getAttribute('role')).toBe('img')
+    expect(lead.getAttribute('aria-label')).toBe('Paused')
+    expect(lead.querySelector('[data-slot="status-mark"]')!.getAttribute('data-state')).toBe('paused')
+    expect(line.querySelector('[data-slot="status-word"]')).toBeNull()
+    expect(line.textContent).not.toContain('Paused')
+    // The frozen time sits where a working line's elapsed sits: the line's last child, tabular, muted, the line's size.
+    const time = line.firstElementChild!.lastElementChild as HTMLElement
+    expect(time.textContent).toBe('6m')
+    expect(time.className.split(' ')).toEqual(expect.arrayContaining(['shrink-0', 'tabular-nums', 'text-muted-foreground']))
+    expect(time.className).not.toContain('text-xs')
     expect(probe.container.querySelector('[data-card-counts]')?.textContent ?? '').not.toContain('paused')
     probe.unmount()
   })

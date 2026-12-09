@@ -101,6 +101,18 @@ describe("SurfaceTabs", () => {
     expect(props.onSelectFile).toHaveBeenCalledWith("store");
   });
 
+  it("keeps a short name whole: a tab is its content's width up to 208px, never shrunk, and the bar scrolls", () => {
+    strip();
+    for (const name of ["app.ts", "store.ts", "diff.ts"]) {
+      const classes = wrapperOf(name).className.split(/\s+/);
+      expect(classes).toEqual(expect.arrayContaining(["shrink-0", "max-w-52"]));
+      expect(classes).not.toContain("shrink");
+      expect(classes).not.toContain("min-w-24");
+    }
+    const list = screen.getByRole("tablist");
+    expect(list.className).toContain("overflow-x-auto");
+  });
+
   it("prints no change counts in any tab", () => {
     strip({ files: [APP, STORE, REVIEW] });
     for (const el of screen.getAllByRole("tab")) {

@@ -263,6 +263,34 @@ describe("the pane while a transcript loads", () => {
     expect(screen.getByRole("button", { name: "Retry" }).querySelector('[data-busy="true"]')).toBeNull();
   });
 
+  it("a refusal ends the bones: nothing is on its way until Retry starts a new read", () => {
+    const refused = session({ phase: "failed", since: NOW, attempt: 1, error: "unknown session" });
+    const { rerender } = pane(refused);
+    expect(parts()).toEqual(["Box could not open this thread"]);
+    expect(skeleton()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
+    expect(retryLoad).toHaveBeenCalledWith("s1");
+    // The retry's read is out: the bones come back under the line.
+    rerender(
+      <SessionActionsContext.Provider value={actions}>
+        <SessionPane {...paneProps(session({ phase: "loading", since: NOW, attempt: 2 }))} />
+      </SessionActionsContext.Provider>,
+    );
+    expect(skeleton()).not.toBeNull();
+  });
+
+  it("wraps its reason in a narrow pane rather than cut it, Retry on the line's right edge", () => {
+    pane(session({ phase: "failed", since: NOW, attempt: 1, error: "unknown session" }));
+    const row = line() as HTMLElement;
+    const classes = row.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["min-h-6", "items-start"]));
+    expect(classes).not.toContain("h-6");
+    const facts = row.querySelector<HTMLElement>('[data-slot="facts"]')!;
+    expect(facts.className).not.toMatch(/truncate|flex-nowrap/);
+    expect(facts.className.split(/\s+/)).toEqual(expect.arrayContaining(["flex-1", "py-1"]));
+    expect(row.lastElementChild!.textContent).toBe("Retry now");
+  });
+
   it("a host that is down says so once, above the composer, not here too", () => {
     block.degraded = { kind: "reconnecting" };
     pane(session({ phase: "failed", since: NOW, attempt: 1, error: "connection closed", retryAt: NOW + 1_000 }));

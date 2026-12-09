@@ -8,7 +8,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * and Send to agent showing a spinner while the start is pending.
  */
 
-const h = vi.hoisted(() => ({ item: null as unknown, detailsFail: null as string | null, hold: null as Promise<void> | null }));
+const h = vi.hoisted(() => ({
+  item: null as unknown,
+  detailsFail: null as string | null,
+  hold: null as Promise<void> | null,
+  holdThread: null as Promise<void> | null,
+  cached: null as unknown,
+  detailsCalls: 0,
+}));
 
 vi.mock("../lib/inboxSelection", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/inboxSelection")>()),
@@ -21,14 +28,18 @@ vi.mock("../lib/tcserver/workspaces", async (importOriginal) => ({
 }));
 vi.mock("../lib/githubTasks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/githubTasks")>()),
-  peekGithubWorkItemDetails: () => null,
+  peekGithubWorkItemDetails: () => h.cached,
   peekGithubWorkItemThread: () => null,
   peekGithubPrDiff: () => null,
   githubWorkItemDetails: async () => {
+    h.detailsCalls += 1;
     if (h.hold) await h.hold;
     return h.detailsFail ? Promise.reject(new Error(h.detailsFail)) : Promise.resolve({ body: "The gate holds a merge.", author: "ana" });
   },
-  githubWorkItemThread: () => Promise.resolve({ comments: [] }),
+  githubWorkItemThread: async () => {
+    if (h.holdThread) await h.holdThread;
+    return { comments: [{ id: "c1" }], truncated: false };
+  },
   githubPrDiff: () => Promise.resolve(null),
 }));
 vi.mock("../lib/native", async (importOriginal) => ({
@@ -38,7 +49,10 @@ vi.mock("../lib/native", async (importOriginal) => ({
 vi.mock("./AgentMarkdown", () => ({
   AgentMarkdown: ({ text, size }: { text: string; size?: string }) => <div data-markdown-size={size}>{text}</div>,
 }));
-vi.mock("./InboxComments", () => ({ InboxComments: () => null, InboxCommentForm: () => null }));
+vi.mock("./InboxComments", () => ({
+  InboxComments: ({ thread }: { thread: { comments: unknown[] } | null }) => (thread ? <div data-comments>{thread.comments.length}</div> : null),
+  InboxCommentForm: () => null,
+}));
 vi.mock("./InboxPrDiff", () => ({ InboxPrDiff: () => null }));
 
 import { InboxDetailPane } from "./InboxView";
@@ -68,6 +82,9 @@ afterEach(() => {
   h.item = null;
   h.detailsFail = null;
   h.hold = null;
+  h.holdThread = null;
+  h.cached = null;
+  h.detailsCalls = 0;
 });
 
 async function mount(onStart?: () => Promise<void>) {
@@ -142,6 +159,9 @@ describe("the inbox detail", () => {
     expect(marks).toHaveLength(1);
     expect(marks[0].getAttribute("data-state")).toBe("failed");
     expect(marks[0].querySelector('[data-slot="status-detail"]')?.textContent).toBe("checks");
+    // On the facts line's left edge, among the other status facts: never pushed to the line's far end.
+    expect(marks[0].closest('[data-slot="facts"]')).not.toBeNull();
+    expect(marks[0].className).not.toContain("ms-auto");
     expect([...header.querySelectorAll(".text-destructive")].filter((el) => !el.closest('[data-slot="status-mark"]'))).toHaveLength(0);
   });
 
@@ -175,6 +195,51 @@ describe("the inbox detail", () => {
     expect(line.textContent).toBe("Couldn't load this pull request");
     expect(line.className).toContain("text-destructive");
     expect(view.container.textContent).not.toContain("Bad credentials");
+  });
+
+  it("keeps the last body when a refresh fails, says so with Retry, and Retry reads again", async () => {
+    h.item = item();
+    h.cached = { body: "The last good body.", author: "ana" };
+    h.detailsFail = "gh: HTTP 502";
+    const view = await mount();
+    expect(view.container.querySelector("[data-markdown-size]")!.textContent).toBe("The last good body.");
+    const line = view.container.querySelector<HTMLElement>('[data-slot="fail-line"]')!;
+    expect(line.textContent).toContain("Couldn't load this pull request");
+    h.detailsFail = null;
+    const calls = h.detailsCalls;
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Retry" }));
+    });
+    expect(h.detailsCalls).toBe(calls + 1);
+    expect(view.container.querySelector('[data-slot="fail-line"]')).toBeNull();
+    expect(view.container.querySelector("[data-markdown-size]")!.textContent).toBe("The gate holds a merge.");
+  });
+
+  it("lands the comments though the body's cold read failed: two regions", async () => {
+    h.item = item();
+    h.detailsFail = "exit status 1";
+    const view = await mount();
+    expect(view.getByRole("alert").textContent).toBe("Couldn't load this pull request");
+    expect(view.container.querySelector("[data-comments]")!.textContent).toBe("1");
+  });
+
+  it("waits for the comments in a region of their own, drawn from sample comment rows, never a spinner", async () => {
+    let release = () => {};
+    h.holdThread = new Promise<void>((resolve) => (release = resolve));
+    h.item = item({ kind: "issue" });
+    const view = await mount();
+    const waits = view.container.querySelectorAll<HTMLElement>("[data-region][data-bones]");
+    expect(waits).toHaveLength(1);
+    expect(waits[0].getAttribute("aria-busy")).toBe("true");
+    // Its bones are the comments' own rows, given the sample thread.
+    expect(waits[0].querySelector("[skullet-loading] [data-comments]")!.textContent).toBe("2");
+    // The body landed on its own.
+    expect(view.container.querySelector("[data-markdown-size]")!.textContent).toBe("The gate holds a merge.");
+    expect(view.container.querySelector('[data-slot="spinner"]')).toBeNull();
+    await act(async () => {
+      release();
+    });
+    expect(view.container.querySelector("[data-comments]")!.textContent).toBe("1");
   });
 
   it("names an issue's failed read as the issue's", async () => {

@@ -39,6 +39,25 @@ const comment = (over: Record<string, unknown> = {}) => ({
 });
 
 describe("the inbox comments", () => {
+  it("says a later failed read over a cached empty answer, with Retry", () => {
+    const onRetry = vi.fn();
+    const view = render(
+      <InboxComments thread={{ comments: [], truncated: false }} loading={false} error="gh: HTTP 502" onRetry={onRetry} cwd="/srv/app" provider="github" />,
+    );
+    expect(view.getByRole("alert").textContent).toBe("Couldn't load the comments");
+    expect(view.container.textContent).not.toContain("502");
+    fireEvent.click(view.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the last comments under the failed read's line", () => {
+    const view = render(
+      <InboxComments thread={{ comments: [comment()], truncated: false }} loading={false} error="boom" onRetry={() => {}} cwd="/srv/app" provider="github" />,
+    );
+    expect(view.getByRole("alert").textContent).toBe("Couldn't load the comments");
+    expect(view.container.textContent).toContain("Looks good.");
+  });
+
   it("opens 24px under its hairline, the detail's section gap", () => {
     const view = render(
       <InboxComments thread={{ comments: [comment()], truncated: false }} loading={false} error={null} cwd="/srv/app" provider="github" />,

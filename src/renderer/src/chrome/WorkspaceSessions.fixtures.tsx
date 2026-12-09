@@ -10,6 +10,7 @@ import { cardThreads, threadRow, type ThreadRow } from "../lib/workspaceSessions
 import { Button } from "../components/ui/button";
 import { Plus } from "./icons";
 import { CardNowContext, ProjectCardView, SectionHeading, ThreadRowView } from "./WorkspaceSessions";
+import { WorkspaceThreadsList } from "./WorkspaceThreadsPopover";
 
 const NOW = Date.now();
 const noop = () => {};
@@ -187,6 +188,36 @@ export function Column({ width = 260 }: { width?: number }) {
           <SectionHeading label="Archived" open={false} onToggle={noop} />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The workspace status popover's list (`…#ThreadsPopover`): a watching thread says what it waits on under its
+ *  title with its glyph at the row's end, as a failed one prints its verdict; a working and a waiting row keep
+ *  their words at the end. 300px wide, as the popover. */
+export function ThreadsPopover() {
+  const failure = { kind: "account_unknown" as const, account: "work@example.com", summary: "Account work@example.com is no longer on file", cause: "The account was removed." };
+  const project = { environmentId: "local", id: "p", workspaceId: "w", name: "temp-code", mode: "local" as const, branch: null, cwd: "/wt/p", archived: false, createdAt: 1 };
+  const groups = {
+    projects: [
+      {
+        project,
+        threads: [
+          row("t1", { title: "Land the rail fixes", status: "watching", statusDetail: "Running the commit-tier gate" }),
+          row("t2", { title: "Probe the gateway", threadType: "research", status: "running", busySince: minutes(4) }),
+          row("t3", { title: "Tabs or spaces", status: "waiting" }),
+          row("t4", { title: "Ship the inbox", status: "error", failure }),
+        ],
+        latest: NOW,
+        archivedCount: 0,
+      },
+    ],
+    archived: [],
+    chats: [],
+  };
+  return (
+    <div className="w-[300px] rounded-xl bg-popover p-2 text-sm ring-1 ring-border">
+      <WorkspaceThreadsList groups={groups} activeSessionId={null} onSelectThread={noop} />
     </div>
   );
 }

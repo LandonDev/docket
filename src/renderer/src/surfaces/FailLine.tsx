@@ -1,4 +1,5 @@
 import { Tip } from "../components/tip";
+import { BusyLabel, Button } from "../components/ui/button";
 import { cn } from "../lib/cn";
 
 /**
@@ -7,15 +8,49 @@ import { cn } from "../lib/cn";
  * is any, on hover alone (docs/DESIGN.md "Loading and empty states": a
  * failure is one red line; "Typography": no raw error on screen).
  */
-export function FailLine({ words, detail, className }: { words: string; detail?: string | null; className?: string }) {
-  const line = (
-    <p role="alert" data-slot="fail-line" className={cn("text-xs text-destructive", className)}>
-      {words}
-    </p>
+export function FailLine({
+  words,
+  detail,
+  className,
+  onRetry,
+  retrying = false,
+}: {
+  words: string;
+  detail?: string | null;
+  className?: string;
+  /** The read's Retry, at the line's end; it spins while `retrying`. */
+  onRetry?: () => void;
+  retrying?: boolean;
+}) {
+  const raw = !detail?.trim() || detail.trim() === words ? null : detail.trim();
+  if (!onRetry) {
+    const line = (
+      <p role="alert" data-slot="fail-line" className={cn("text-xs text-destructive", className)}>
+        {words}
+      </p>
+    );
+    return raw ? <Tip label={<span className="min-w-0 break-words">{raw}</span>}>{line}</Tip> : line;
+  }
+  const said = raw ? (
+    <Tip label={<span className="min-w-0 break-words">{raw}</span>}>
+      <span>{words}</span>
+    </Tip>
+  ) : (
+    words
   );
-  const raw = detail?.trim();
-  if (!raw || raw === words) return line;
-  return <Tip label={<span className="min-w-0 break-words">{raw}</span>}>{line}</Tip>;
+  return (
+    <div data-slot="fail-line" className={cn("flex items-start gap-3", className)}>
+      <p role="alert" className="min-w-0 flex-1 text-xs text-destructive">
+        {said}
+      </p>
+      {/* The 28px button overhangs the 16px line evenly, as PageError's. */}
+      <span className="-my-1.5 flex shrink-0">
+        <Button variant="ghost" size="sm" disabled={retrying} onClick={onRetry}>
+          <BusyLabel busy={retrying} label="Retry" />
+        </Button>
+      </span>
+    </div>
+  );
 }
 
 /** The message of whatever a promise rejected with. */

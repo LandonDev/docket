@@ -167,6 +167,32 @@ describe("WorkspaceThreadsList", () => {
     expect(text.match(/Failed/g)).toHaveLength(2);
   });
 
+  it("a watching thread says what it waits on under its title, its glyph alone at the end, and a reader hears it", () => {
+    const groups: WorkspaceSessionGroups = {
+      projects: [
+        {
+          project: project("p1", { name: "Alpha" }),
+          threads: [threadRow(meta("t1", { title: "Land the rail", status: "watching", statusDetail: "Running the commit-tier gate" }), {})],
+          latest: 100,
+          archivedCount: 0,
+        },
+      ],
+      archived: [],
+      chats: [],
+    };
+    const probe = mountProbe(<WorkspaceThreadsList groups={groups} activeSessionId={null} onSelectThread={() => {}} />);
+    const row = probe.container.querySelector<HTMLElement>("[data-thread-row]")!;
+    expect(row.querySelector("[data-row-under]")!.textContent).toBe("Running the commit-tier gate");
+    // Under the title, on its edge: one column holds both.
+    expect(row.querySelector("[data-row-under]")!.previousElementSibling!.textContent).toBe("Land the rail");
+    // The end is the glyph alone: no word repeats it.
+    const mark = row.querySelector<HTMLElement>('[data-slot="status-mark"]')!;
+    expect(mark.textContent).toBe("");
+    const open = row.querySelector<HTMLElement>("[data-row-open]")!;
+    expect(open.getAttribute("aria-label")).toBe("Land the rail");
+    expect(open.getAttribute("aria-description")).toBe("Running the commit-tier gate");
+  });
+
   it("renders a loose chat under Chats, not a project label", () => {
     const groups: WorkspaceSessionGroups = {
       projects: [],

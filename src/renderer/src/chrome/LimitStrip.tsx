@@ -5,7 +5,7 @@ import { limitLinesOf, limitPressLabel, type LimitLine, type LimitPress } from "
 import { HeldTip } from "../components/heldTip";
 import { Tip } from "../components/tip";
 import { BusyLabel, Button } from "../components/ui/button";
-import { shortName } from "../lib/accountScope";
+import { scopeOf, shortName } from "../lib/accountScope";
 import { cn } from "../lib/cn";
 import { useEnvironmentStatuses } from "../lib/connection";
 import { degradedNow, useGraceEnd } from "../lib/connection/degraded";
@@ -19,6 +19,8 @@ import { useSessionMetasDerived } from "../lib/tcserver/metaSelect";
 import type { SessionMeta } from "../lib/tcserver/types";
 import { useSlowClock } from "../lib/turnClock";
 import { useAccounts } from "../stores/accounts";
+import { useWorkspaceCatalog } from "../lib/tcserver/workspaces";
+import type { ProjectMeta, WorkspaceMeta } from "@server/shared/domain";
 import { AccountsPopover } from "./AccountsPopover";
 import { hostsHeld } from "./hostOffline";
 
@@ -59,7 +61,7 @@ export function LimitStrip({ provider }: { provider: AccountProvider }) {
   return (
     <div className="flex flex-col gap-1">
       {lines.map((line) => (
-        <LiveLine key={line.key} line={line} />
+        <LiveLine key={line.key} line={line} metas={held} />
       ))}
     </div>
   );
@@ -68,7 +70,7 @@ export function LimitStrip({ provider }: { provider: AccountProvider }) {
 /** A press as the view draws it: how many threads it reaches from here, and why it is held when no host of theirs answers. */
 export type OfferedPress = { press: LimitPress; ids: readonly string[]; held: string | null };
 
-function LiveLine({ line }: { line: LimitLine }) {
+function LiveLine({ line, metas }: { line: LimitLine; metas: readonly SessionMeta[] }) {
   const may = useLinksMay();
   // A link that opens, drops or leaves its grace draws the presses again: the reads below are of the registry, so the
   // memo names what moves them.
@@ -98,7 +100,7 @@ function LiveLine({ line }: { line: LimitLine }) {
       () => setBusy(null),
     );
   };
-  const pick = useGooglePick(line, offered.length === 0);
+  const pick = useGooglePick(line, offered.length === 0, metas, may, statuses, graceEnded);
   return <LimitLineView line={line} presses={offered} busy={busy} onPress={press} pick={pick} />;
 }
 
@@ -119,20 +121,50 @@ function sayMoveFailed(failed: unknown[], total: number, to: string): void {
  * and waits for the reset. Threads on several computers have no one list
  * to pick from, so none is offered.
  */
-function useGooglePick(line: LimitLine, first: boolean): ReactNode {
+function useGooglePick(
+  line: LimitLine,
+  first: boolean,
+  metas: readonly SessionMeta[],
+  may: ReturnType<typeof useLinksMay>,
+  statuses: ReturnType<typeof useEnvironmentStatuses>,
+  graceEnded: unknown,
+): ReactNode {
   const hosts = new Set(line.ids.map(limitHostOf));
   const host = line.provider === "antigravity" && hosts.size === 1 ? [...hosts][0] : "";
   const accounts = useAccounts(host).snapshot.providers.antigravity;
+  const { projects, workspaces } = useWorkspaceCatalog();
+  // The threads a switch may move: never a pinned one, nor one of a tree he paused; the rest of the count waits.
+  const ids = useMemo(() => switchIdsOf(line.ids, metas, projects, workspaces), [line.ids, metas, projects, workspaces]);
+  // With the threads' host not answering, the press is held and says why (read again when the link's grace ends).
+  const held = useMemo(() => {
+    void statuses;
+    void graceEnded;
+    return host ? hostsHeld([host]) : null;
+  }, [host, statuses, graceEnded]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const now = useSlowClock(open) || Date.now();
   if (!host || !accounts || !accounts.profiles.some((p) => !line.accounts.includes(p.name))) return null;
+  // No press where none would act: no thread may move, or this window's key may not move them.
+  // (A switch reroutes, then continues: both need operate; the table names the continue.)
+  if (ids.length === 0 || !may(host, "session.continue")) return null;
+  const variant = first ? "secondary" : "ghost";
+  const look = first ? undefined : "hover:bg-chrome-hover-ghost";
+  if (held) {
+    return (
+      <HeldTip held={held} className="flex-col">
+        <Button variant={variant} size="xs" className={look} disabled data-press="google">
+          Switch account
+        </Button>
+      </HeldTip>
+    );
+  }
   const pick = (name: string): void => {
     setOpen(false);
     if (line.accounts.includes(name)) return;
     setBusy(true);
     const profile = accounts.profiles.find((p) => p.name === name);
-    void Promise.allSettled(line.ids.map((id) => rerouteSession(id, name).then(() => continueSession(id)))).then((results) => {
+    void Promise.allSettled(ids.map((id) => rerouteSession(id, name).then(() => continueSession(id)))).then((results) => {
       setBusy(false);
       const failed = results.flatMap((r) => (r.status === "rejected" ? [r.reason as unknown] : []));
       const to = profile ? shortName(profile) : name;
@@ -150,12 +182,27 @@ function useGooglePick(line: LimitLine, first: boolean): ReactNode {
       now={now}
       onPick={pick}
       trigger={
-        <Button variant={first ? "secondary" : "ghost"} size="xs" className={first ? undefined : "hover:bg-chrome-hover-ghost"} disabled={busy} aria-busy={busy || undefined} data-press="google">
+        <Button variant={variant} size="xs" className={look} disabled={busy} aria-busy={busy || undefined} data-press="google">
           <BusyLabel busy={busy} label="Switch account" />
         </Button>
       }
     />
   );
+}
+
+/** The stopped threads a Switch account may move to another Google account: not one under a project's or
+ *  workspace's pin (it keeps its account and waits for the reset), nor one of a tree he paused (his Resume's). */
+export function switchIdsOf(
+  ids: readonly string[],
+  metas: readonly SessionMeta[],
+  projects: readonly ProjectMeta[],
+  workspaces: readonly WorkspaceMeta[],
+): string[] {
+  const byId = new Map(metas.map((m) => [m.id, m]));
+  return ids.filter((id) => {
+    const m = byId.get(id);
+    return !!m && m.treeHasPaused !== true && !scopeOf(m, projects, workspaces)?.inherited;
+  });
 }
 
 /** "On a@x.com", "On a@x.com and b@x.com", "On a@x.com, b@x.com and 3 more". */

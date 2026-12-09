@@ -43,7 +43,7 @@ import { ItemButton } from "../components/ui/item";
 import { ROW_OPEN, ROW_SHOWS } from "../components/ui/press";
 import { Input } from "../components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
-import { useTruncated } from "../components/tip";
+import { Tip, useTruncated } from "../components/tip";
 import { cn } from "../lib/cn";
 import { Collapsible, CollapsibleContent } from "../components/ui/collapsible";
 import { DISCLOSURE_CHEVRON } from "../components/ui/disclosure";
@@ -484,6 +484,10 @@ export function ThreadRowView({
   const planReady = !!useContext(PlanReadyContext)[row.id];
   const verdict = word && row.failure && rowState(row) === "failed" ? row.failure : null;
   const mark = rowMark(row, planReady);
+  // In the popover a watching row says what it waits on under its title, on the title's edge, as a failed row
+  // says its verdict; its glyph alone ends the row ("Watching" would only repeat the glyph).
+  const waits = word && !verdict && mark.state === "watching" && mark.detail ? mark.detail : null;
+  const under = verdict ?? waits;
   const shownTitle = row.title || (child && !row.masterId ? "Subagent" : "Untitled");
   // A Work root leads with its provider and says a type other than chat after its title (chrome/RowMarks.tsx).
   const work = !child && isWorkThread(row);
@@ -521,6 +525,8 @@ export function ThreadRowView({
       data-row-open
       aria-current={selected || undefined}
       aria-label={marksAtRest(mark.state) && !word ? `${named}, ${mark.label}` : named}
+      // The popover's row draws its state in words; a reader hears them as the row's description.
+      aria-description={word && marksAtRest(mark.state) ? mark.label : undefined}
       onClick={() => onOpen?.()}
       className={ROW_OPEN}
     />
@@ -535,7 +541,7 @@ export function ThreadRowView({
       data-menu-id={menuId}
       className={cn(
         ROW,
-        verdict ? "min-h-8 py-1.5" : child ? "h-7" : "h-8",
+        under ? "min-h-8 py-1.5" : child ? "h-7" : "h-8",
         selected ? "bg-sidebar-group-selected text-foreground" : "text-muted-foreground hover:bg-chrome-hover hover:text-foreground",
         offline && "opacity-50",
         className,
@@ -564,12 +570,14 @@ export function ThreadRowView({
       ) : null}
       {editing ? (
         title
-      ) : verdict ? (
+      ) : under ? (
         <span aria-hidden className={cn(ROW_SHOWS, "flex min-w-0 flex-1 flex-col gap-0.5")}>
           <span ref={titleRef} className="truncate">
             {shownTitle}
           </span>
-          <span className="truncate text-xs text-muted-foreground">{verdict}</span>
+          <span className="truncate text-xs text-muted-foreground" data-row-under>
+            {under}
+          </span>
         </span>
       ) : (
         <span aria-hidden ref={titleRef} className={cn(ROW_SHOWS, "min-w-0 truncate", live ? "shrink" : "flex-1", row.unread && "font-medium text-foreground")}>
@@ -622,7 +630,7 @@ export function ThreadRowView({
               </span>
             ) : null}
             <span className={cn("grid shrink-0 place-items-center", word ? "min-w-4" : "size-4")}>
-              <RowMark row={row} word={word} />
+              <RowMark row={row} word={word && !waits} />
             </span>
           </span>
           {more}
@@ -878,7 +886,17 @@ type CardMenu = { rows: () => readonly MenuRow[]; onPick: (id: string) => void }
 /** A card line's 12px lead: the state's glyph, so titles one level down
  *  share one column whatever the mark; empty for an unread line. `still`
  *  draws working as a dot, for a line under its master's. */
-function LineMark({ state, still }: { state: ThreadState | null; still?: boolean }) {
+function LineMark({ state, still, label }: { state: ThreadState | null; still?: boolean; label?: string }) {
+  // A mark that stands for its word (a paused line's): the word on hover and to a reader, never on the line.
+  if (label && state && marksAtRest(state)) {
+    return (
+      <Tip label={label}>
+        <span role="img" aria-label={label} data-line-mark className="grid size-3 shrink-0 place-items-center">
+          <StatusMark state={state} word={false} still={still} className="[&_svg]:size-3" />
+        </span>
+      </Tip>
+    );
+  }
   return (
     <span aria-hidden className="grid size-3 shrink-0 place-items-center">
       {state && marksAtRest(state) ? <StatusMark state={state} word={false} still={still} className="[&_svg]:size-3" /> : null}
@@ -949,7 +967,8 @@ const AgentsLine = memo(function AgentsLine({ summary, indent }: { summary: Agen
 });
 
 /** One root's line: its mark, type glyph, title and host; at the end the
- *  elapsed while it works, Paused and the frozen elapsed while paused. */
+ *  elapsed while it works, or the frozen elapsed while paused, in the same right-aligned seat. A paused line's
+ *  lead glyph says Paused on hover and to a reader; the word is not on the line. */
 export function ThreadLine({ kind, thread }: { kind: "working" | "paused" | "unread"; thread: ThreadRow }) {
   const tasks = kind === "unread" ? null : cardTasks(thread);
   const line = useRef<HTMLSpanElement>(null);
@@ -958,16 +977,14 @@ export function ThreadLine({ kind, thread }: { kind: "working" | "paused" | "unr
   return (
     <span ref={line} className="flex min-w-0 flex-col" data-card-line={kind}>
       <span className={LINE}>
-        <LineMark state={kind === "unread" ? null : rowState(thread)} />
+        <LineMark state={kind === "unread" ? null : rowState(thread)} label={kind === "paused" ? STATUS_WORD.paused : undefined} />
         <LineGlyph thread={thread} />
         <span className={cn("min-w-0 flex-1 truncate", kind === "unread" ? "font-medium text-foreground" : "text-muted-foreground")}>
           {thread.title || "Untitled"}
         </span>
         <HostGlyph environmentId={thread.environmentId} />
         {kind === "working" ? <LineElapsed thread={thread} seen={onScreen && page} /> : null}
-        {kind === "paused" ? (
-          <StatusMark state="paused" glyph={false} detail={duration(pausedElapsed(thread))} className="shrink-0 text-xs" />
-        ) : null}
+        {kind === "paused" ? <span className={LINE_TIME}>{duration(pausedElapsed(thread))}</span> : null}
       </span>
       {tasks ? <TaskLine tasks={tasks} indent="pl-10" /> : null}
     </span>

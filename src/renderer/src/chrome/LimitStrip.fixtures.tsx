@@ -3,6 +3,7 @@
 import type { Failure } from "@server/shared/events";
 import { limitLinesOf, type LimitLine, type LimitPress } from "@server/shared/limitStrip";
 import type { UsageMeter } from "@server/shared/usageMeter";
+import { HeldTip } from "../components/heldTip";
 import { Button } from "../components/ui/button";
 import { resetClock } from "../lib/resetClock";
 import { LimitLineView, unbroken, type OfferedPress } from "./LimitStrip";
@@ -130,10 +131,35 @@ export const GoogleOut = () => {
   );
 };
 
+/** The same, its computer away: Switch account held in place, the link's words its tooltip. */
+export const GoogleHeld = () => {
+  const stops = ["a", "b"].map((id) => stop(id, { window: "5h" }, "owed", "antigravity"));
+  return (
+    <div className="flex flex-col bg-sidebar px-2 py-2" style={{ width: 200 }}>
+      <MeterRowView provider="antigravity" meter={spent} now={NOW} said={[TODAY]} />
+      {linesOf(stops).map((line) => (
+        <LimitLineView
+          key={line.key}
+          line={line}
+          presses={[]}
+          onPress={() => {}}
+          pick={
+            <HeldTip held="The box is offline" className="flex-col">
+              <Button variant="secondary" size="xs" disabled>
+                Switch account
+              </Button>
+            </HeldTip>
+          }
+        />
+      ))}
+    </div>
+  );
+};
+
 /** Every state in one look. */
 export const All = () => (
   <div className="flex flex-wrap items-start gap-4 p-4">
-    {[OutWithOpus, Back, Split, ResumesThen, AboutOneThread, NoTime, TwoLimits, NoRowOfItsOwn, OutWithOpusWide, BackWide, Pressing, HostAway, GoogleOut].map((State, i) => (
+    {[OutWithOpus, Back, Split, ResumesThen, AboutOneThread, NoTime, TwoLimits, NoRowOfItsOwn, OutWithOpusWide, BackWide, Pressing, HostAway, GoogleOut, GoogleHeld].map((State, i) => (
       <State key={i} />
     ))}
   </div>

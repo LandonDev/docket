@@ -58,6 +58,9 @@ type Props = {
   provider: InboxProvider;
   replyMode?: "thread" | "parent";
   onReply?: (target: InboxReplyTarget) => void;
+  /** Ask for the comments again; `retrying` while that read is out. */
+  onRetry?: () => void;
+  retrying?: boolean;
 };
 
 export function InboxComments({
@@ -68,16 +71,12 @@ export function InboxComments({
   provider,
   replyMode,
   onReply,
+  onRetry,
+  retrying = false,
 }: Props) {
-  if (thread && thread.comments.length === 0 && !thread.truncated) {
-    if (loading) return <CommentsPending />;
-    return null;
-  }
-  if (!thread) {
-    if (error) return <FailLine words="Couldn't load the comments" detail={error} />;
-    if (loading) return <CommentsPending />;
-    return null;
-  }
+  // A failed read is said whatever stands: no comments yet, none at all, or the last answer's rows under it.
+  const failed = error ? <FailLine words="Couldn't load the comments" detail={error} onRetry={onRetry} retrying={retrying} /> : null;
+  if (!thread || (thread.comments.length === 0 && !thread.truncated)) return failed;
 
   const count = thread.comments.reduce(
     (total, comment) => total + 1 + comment.replies.length,
@@ -93,7 +92,7 @@ export function InboxComments({
         {thread.truncated ? <span>Latest shown, more on {moreOn}</span> : null}
         {loading ? <Spinner aria-label="Loading comments" className="size-3" /> : null}
       </div>
-      {error ? <FailLine words="Couldn't load the comments" detail={error} /> : null}
+      {failed}
       <ol className="flex flex-col gap-2">
         {thread.comments.map((comment) => (
           <li key={comment.id}>
@@ -194,19 +193,6 @@ export function InboxCommentForm({
         </Button>
       </div>
     </form>
-  );
-}
-
-function CommentsPending() {
-  return (
-    <div
-      role="status"
-      aria-busy
-      className="flex items-center gap-2 border-t border-border pt-6 text-xs text-muted-foreground"
-    >
-      <Spinner aria-hidden className="size-3.5" />
-      Loading comments
-    </div>
   );
 }
 

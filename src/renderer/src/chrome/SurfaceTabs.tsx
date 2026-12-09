@@ -163,7 +163,9 @@ export function SurfaceTabs({
                   sortable.setItemRef(file.id, el);
                   if (el && file.id === activeFileId) activeTabRef.current = el;
                 }}
-                className={`relative min-w-24 max-w-52 shrink pt-1 ${dragging ? "z-10" : ""}`}
+                // A tab is as wide as its name and close seat, up to 208px, where a long name truncates; it never
+                // shrinks below that, so a short name stays whole and the strip scrolls when the tabs cannot all fit.
+                className={`relative max-w-52 shrink-0 pt-1 ${dragging ? "z-10" : ""}`}
                 onMouseEnter={() => setHoveredId(file.id)}
                 onMouseLeave={() => setHoveredId((id) => (id === file.id ? null : id))}
               >

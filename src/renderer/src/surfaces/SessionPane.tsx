@@ -130,6 +130,9 @@ export const SessionPane = memo(function SessionPane({
   const isEmpty = noRows && draft;
   const hostEmpty = noRows && !draft;
   const waiting = !master && session.blocks.length === 0 && loadPhase !== "loaded";
+  // The host refused the read outright (no retry scheduled): nothing is on its way, so no bones sweep. A Retry
+  // starts a new read, whose phase brings them back while it is out.
+  const refused = loadPhase === "failed" && session.load?.retryAt === undefined;
   // A Work thread's canvas never waits on its rows: an item opened before the first message shows beside them.
   const work = useSessionMetaValue(session.id, isWorkThread) === true;
   // First rows later than half a second after the pane opened: one stall
@@ -225,9 +228,11 @@ export const SessionPane = memo(function SessionPane({
         {session.load && !block.degraded ? (
           <LoadLine name={block.name} load={session.load} onRetry={retryLoad} />
         ) : null}
-        <div className="min-h-0 flex-1">
-          <SurfaceSkeleton kind="transcript" label="Loading thread" />
-        </div>
+        {refused ? null : (
+          <div className="min-h-0 flex-1">
+            <SurfaceSkeleton kind="transcript" label="Loading thread" />
+          </div>
+        )}
       </div>
       <ChatFooter slots={{ transcript: null, strip: null, composer: composerOf(), anchor }} />
     </>
@@ -323,12 +328,14 @@ export function LoadLineView({ name, load, now, retrying = false, onRetry }: { n
   if (!parts) return null;
   return (
     <div className={`${COLUMN_GUTTER_CLASS} mt-2 shrink-0`}>
+      {/* One 24px line while it fits; in a narrow pane the reason wraps whole onto lines of its own (never cut),
+          its words on 16px lines inset 4px so the first sits on Retry's centre, and Retry keeps the right edge. */}
       <div
         role="status"
         data-load-line={load.phase}
-        className={`${columnClass()} flex h-6 items-center gap-2 text-xs text-muted-foreground`}
+        className={`${columnClass()} flex min-h-6 items-start gap-2 text-xs text-muted-foreground`}
       >
-        <Facts parts={parts} className="flex-1 flex-nowrap items-center [&>span:first-child]:min-w-0 [&>span:first-child]:truncate [&>span:not(:first-child)]:shrink-0" />
+        <Facts parts={parts} className="min-w-0 flex-1 items-center py-1 [&>span]:min-w-0 [&>span]:break-words" />
         <Button variant="ghost" size="xs" className="shrink-0" onClick={onRetry} disabled={retrying}>
           <BusyLabel busy={retrying} label={load.phase === "failed" ? "Retry now" : "Retry"} align="end" />
         </Button>

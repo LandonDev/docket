@@ -269,14 +269,22 @@ describe('UsageMeter', () => {
     })
     const body = details()!
     expect([...body.querySelectorAll('[data-window]')].map((w) => w.getAttribute('data-window'))).toEqual(['5h', 'Weekly'])
-    // "5h in 2h": the window's name and its refill 4px apart, one fact.
-    const head = body.querySelector('[data-window="5h"]')!.firstElementChild!
-    expect(head.className.split(/\s+/)).toContain('gap-1')
-    expect(head.className.split(/\s+/)).not.toContain('gap-2')
+    // The windows share three columns: the name, the refill and the share, each time and share right-aligned and
+    // tabular, so they start on one edge down the popover whatever the name's width.
+    const grid = body.querySelector<HTMLElement>('[data-windows]')!
+    expect(grid.className.split(/\s+/)).toEqual(expect.arrayContaining(['grid', 'grid-cols-[minmax(0,1fr)_auto_auto]']))
+    for (const w of body.querySelectorAll<HTMLElement>('[data-window]')) {
+      expect(w.parentElement).toBe(grid)
+      expect(w.className.split(/\s+/)).toEqual(expect.arrayContaining(['col-span-full', 'grid-cols-subgrid', 'items-baseline']))
+      const reset = w.querySelector<HTMLElement>('[data-window-reset]')!
+      const share = w.querySelector<HTMLElement>('[data-window-share]')!
+      for (const cell of [reset, share]) expect(cell.className.split(/\s+/)).toEqual(expect.arrayContaining(['text-end', 'tabular-nums']))
+      // Each window's number is the share left, as the head's is: one meaning on the rail and on Accounts.
+      expect(share.textContent).toMatch(/^\d+% left$/)
+    }
+    expect(body.querySelector('[data-window="5h"] [data-window-reset]')!.textContent).toMatch(/^in /)
     expect(body.textContent).toContain('Week')
     expect(body.textContent).toContain('40% left')
-    // Each window's number is the share left, as the head's is: one meaning on the rail and on Accounts.
-    for (const w of body.querySelectorAll('[data-window]')) expect(w.firstElementChild!.lastElementChild!.textContent).toMatch(/^\d+% left$/)
     expect(body.textContent).toContain('2 accounts with room')
     expect(body.textContent).not.toMatch(/@x\.com|Main|Max 20x/)
   })

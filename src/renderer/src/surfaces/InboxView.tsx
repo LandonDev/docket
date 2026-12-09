@@ -28,7 +28,8 @@ import { BusyLabel, Button } from "../components/ui/button";
 import { GroupInput, InputGroup } from "../components/ui/input";
 import { ItemButton } from "../components/ui/item";
 import { Region } from "../components/bones";
-import { StatusMark } from "../components/ui/status";
+import { StatusMark, statusText } from "../components/ui/status";
+import { Tip } from "../components/tip";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
@@ -814,11 +815,14 @@ export function InboxRow({
   const unseen = isInboxEntryUnseen({ key: inboxItemKey(item), updatedAt: item.updatedAt });
   const row = inboxRowModel(item, { unseen, showSource });
   const KindIcon = row.kind === "pr" ? GitPullRequest : CircleDot;
+  const statusWords = row.status ? statusText(row.status.state, row.status.detail) : null;
   return (
     <ItemButton
       size="sm"
       aria-current={active ? "true" : undefined}
       aria-label={unseen ? `${item.title}, new` : undefined}
+      // The glyph at the line's end says its state to the eye; its words, to a reader.
+      aria-description={statusWords ?? undefined}
       data-roving-key={rovingKey}
       tabIndex={tabIndex}
       onKeyDown={onKeyDown}
@@ -847,9 +851,17 @@ export function InboxRow({
           className="flex-nowrap overflow-hidden [&>span]:min-w-0 [&>span]:truncate [&>span:first-child]:shrink-0"
         />
         <HostGlyph environmentId={environmentId} />
-        {row.status ? (
-          <StatusMark state={row.status.state} detail={row.status.detail} className="ms-auto shrink-0" />
-        ) : null}
+        {/* One 16px seat at the line's end on every row, so the facts end on one edge down the list; a failed
+            check is its glyph there, "Failed: checks" on hover (the detail pane says it in words). */}
+        <span data-row-seat className="ms-auto grid size-4 shrink-0 place-items-center">
+          {row.status && statusWords ? (
+            <Tip label={statusWords}>
+              <span className="grid place-items-center">
+                <StatusMark state={row.status.state} word={false} />
+              </span>
+            </Tip>
+          ) : null}
+        </span>
       </span>
     </ItemButton>
   );
@@ -900,6 +912,15 @@ function InboxDetail({
   >(cachedThread);
   const [threadLoading, setThreadLoading] = useState(cachedThread == null);
   const [threadError, setThreadError] = useState<string | null>(null);
+  // Each read's Retry: a new attempt runs its read again, and the press spins until it answers. A failure keeps
+  // the last answer on screen and says so in its own red line (the detail is keyed by its item, so a new item
+  // starts clean).
+  const [bodyAttempt, setBodyAttempt] = useState(0);
+  const [bodyRetrying, setBodyRetrying] = useState(false);
+  const [threadAttempt, setThreadAttempt] = useState(0);
+  const [threadRetrying, setThreadRetrying] = useState(false);
+  const [diffAttempt, setDiffAttempt] = useState(0);
+  const [diffRetrying, setDiffRetrying] = useState(false);
   const [replyTo, setReplyTo] = useState<InboxReplyTarget | null>(null);
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
@@ -943,10 +964,8 @@ function InboxDetail({
     if (cachedDetails) {
       setDetails(cachedDetails);
       setLoading(false);
-      setError(null);
-    } else {
+    } else if (bodyAttempt === 0) {
       setLoading(true);
-      setError(null);
       setDetails(null);
     }
     const pending = linear
@@ -964,16 +983,18 @@ function InboxDetail({
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        if (cachedDetails) return;
         setError(err instanceof Error ? err.message : String(err));
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (cancelled) return;
+        setLoading(false);
+        setBodyRetrying(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [environmentId, githubKind, item.id, item.number, item.projectPath, linear, revision]);
+    // `bodyAttempt` is its Retry.
+  }, [bodyAttempt, environmentId, githubKind, item.id, item.number, item.projectPath, linear, revision]);
 
   useEffect(() => {
     let cancelled = false;
@@ -983,13 +1004,11 @@ function InboxDetail({
       if (cachedThread) {
         setThread(cachedThread);
         setThreadLoading(false);
-        setThreadError(null);
-      } else {
+      } else if (threadAttempt === 0) {
         setThreadLoading(true);
-        setThreadError(null);
         setThread(null);
       }
-      void linearIssueThread(environmentId, id)
+      void linearIssueThread(environmentId, id, threadAttempt > 0 ? { force: true } : undefined)
         .then((next) => {
           if (cancelled) return;
           setThread(next);
@@ -997,11 +1016,12 @@ function InboxDetail({
         })
         .catch((err: unknown) => {
           if (cancelled) return;
-          if (cachedThread) return;
           setThreadError(err instanceof Error ? err.message : String(err));
         })
         .finally(() => {
-          if (!cancelled) setThreadLoading(false);
+          if (cancelled) return;
+          setThreadLoading(false);
+          setThreadRetrying(false);
         });
       return () => {
         cancelled = true;
@@ -1016,13 +1036,11 @@ function InboxDetail({
     if (cachedThread) {
       setThread(cachedThread);
       setThreadLoading(false);
-      setThreadError(null);
-    } else {
+    } else if (threadAttempt === 0) {
       setThreadLoading(true);
-      setThreadError(null);
       setThread(null);
     }
-    void githubWorkItemThread(environmentId, item.projectPath, githubKind, item.number, { repo: item.repo })
+    void githubWorkItemThread(environmentId, item.projectPath, githubKind, item.number, { repo: item.repo, force: threadAttempt > 0 })
       .then((next) => {
         if (cancelled) return;
         setThread(next);
@@ -1030,16 +1048,18 @@ function InboxDetail({
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        if (cachedThread) return;
         setThreadError(err instanceof Error ? err.message : String(err));
       })
       .finally(() => {
-        if (!cancelled) setThreadLoading(false);
+        if (cancelled) return;
+        setThreadLoading(false);
+        setThreadRetrying(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [environmentId, githubKind, item.id, item.number, item.projectPath, linear, revision]);
+    // `threadAttempt` is its Retry.
+  }, [environmentId, githubKind, item.id, item.number, item.projectPath, linear, revision, threadAttempt]);
 
   useEffect(() => {
     if (!isPr) return;
@@ -1048,10 +1068,8 @@ function InboxDetail({
     if (cachedDiff) {
       setPrDiff(cachedDiff);
       setDiffLoading(false);
-      setDiffError(null);
-    } else {
+    } else if (diffAttempt === 0) {
       setDiffLoading(true);
-      setDiffError(null);
       setPrDiff(null);
     }
     void githubPrDiff(environmentId, item.projectPath, item.number)
@@ -1062,16 +1080,18 @@ function InboxDetail({
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        if (cachedDiff) return;
         setDiffError(err instanceof Error ? err.message : String(err));
       })
       .finally(() => {
-        if (!cancelled) setDiffLoading(false);
+        if (cancelled) return;
+        setDiffLoading(false);
+        setDiffRetrying(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [environmentId, isPr, item.number, item.projectPath, revision]);
+    // `diffAttempt` is its Retry.
+  }, [diffAttempt, environmentId, isPr, item.number, item.projectPath, revision]);
 
   const postComment = async (body: string) => {
     setPosting(true);
@@ -1125,12 +1145,20 @@ function InboxDetail({
     <div data-inbox-detail className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 @xl/detail:px-8">
       <header className="flex flex-col">
         <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-          {/* The mark 8px from the ref; the ref, its states and source one comma run. */}
+          {/* The mark 8px from the ref; the ref, its states (a failed check's mark among them, in words) and source
+              one comma run on the line's left edge. */}
           <span className="flex min-w-0 items-center gap-2">
             <InboxProviderMark provider={item.provider} className="size-3.5 shrink-0" />
-            <Facts parts={[inboxItemRef(item), ...stateWords, source]} className="[&>span]:min-w-0 [&>span]:truncate" />
+            <Facts
+              parts={[
+                inboxItemRef(item),
+                ...stateWords,
+                checksFailed(item) ? <StatusMark key="checks" state="failed" detail="checks" /> : null,
+                source,
+              ]}
+              className="[&>span]:min-w-0 [&>span]:truncate"
+            />
           </span>
-          {checksFailed(item) ? <StatusMark state="failed" detail="checks" className="ms-auto shrink-0" /> : null}
         </div>
         <h1 className="mt-2 text-base font-semibold leading-6 tracking-[-0.01em] text-balance text-foreground">
           {item.title}
@@ -1238,48 +1266,85 @@ function InboxDetail({
       {isPr && tab === "code" ? (
         // The diff's read: the diff itself drawn from a sample while it is out; how long it runs is the diff's own, so it lands with no ease.
         <Region key="diff" loading={diffLoading} label="Loading changes" snap bones={() => <InboxPrDiff diff={SAMPLE_PR_DIFF} />}>
-          {diffLoading ? null : diffError ? (
-            <FailLine words="Couldn't load the changes" detail={diffError} />
-          ) : prDiff ? (
-            <InboxPrDiff key={`${item.projectPath}:${item.number}:${revision}`} diff={prDiff} />
-          ) : (
-            <EmptyState title="No file changes" />
+          {diffLoading ? null : (
+            <>
+              {diffError ? (
+                <FailLine
+                  words="Couldn't load the changes"
+                  detail={diffError}
+                  retrying={diffRetrying}
+                  onRetry={() => {
+                    setDiffRetrying(true);
+                    setDiffAttempt((n) => n + 1);
+                  }}
+                />
+              ) : null}
+              {prDiff ? (
+                <InboxPrDiff key={`${item.projectPath}:${item.number}:${revision}`} diff={prDiff} />
+              ) : diffError ? null : (
+                <EmptyState title="No file changes" />
+              )}
+            </>
           )}
         </Region>
       ) : (
         // The item's read: its body drawn from a sample paragraph, in the body's own type, while it is out.
-        <Region key="body" loading={loading} label={isPr ? "Loading pull request" : "Loading issue"} snap bones={SampleBody}>
-          {loading ? null : error ? (
-            <FailLine words={isPr ? "Couldn't load this pull request" : "Couldn't load this issue"} detail={error} />
-          ) : (
-            <>
-              {details?.body.trim() ? (
-                <AgentMarkdown text={details.body} cwd={markdownCwd} size="compact" />
-              ) : (
-                <p className="text-[13px] text-muted-foreground">No description</p>
-              )}
+        <>
+          {/* The body and the comments are two reads, two regions: either lands, or fails, on its own. */}
+          <Region key="body" loading={loading} label={isPr ? "Loading pull request" : "Loading issue"} snap bones={SampleBody}>
+            {loading ? null : (
+              <>
+                {error ? (
+                  <FailLine
+                    words={isPr ? "Couldn't load this pull request" : "Couldn't load this issue"}
+                    detail={error}
+                    retrying={bodyRetrying}
+                    onRetry={() => {
+                      setBodyRetrying(true);
+                      setBodyAttempt((n) => n + 1);
+                    }}
+                  />
+                ) : null}
+                {details?.body.trim() ? (
+                  <AgentMarkdown text={details.body} cwd={markdownCwd} size="compact" />
+                ) : details ? (
+                  <p className="text-[13px] text-muted-foreground">No description</p>
+                ) : null}
+              </>
+            )}
+          </Region>
+          {/* The comments on their way: comment rows from a sample, as they read. */}
+          <Region key="comments" loading={threadLoading && !thread} label="Loading comments" snap bones={SampleComments}>
+            {threadLoading && !thread ? null : (
               <InboxComments
                 thread={thread}
                 loading={threadLoading}
                 error={threadError}
+                retrying={threadRetrying}
+                onRetry={() => {
+                  setThreadRetrying(true);
+                  setThreadAttempt((n) => n + 1);
+                }}
                 cwd={markdownCwd}
                 provider={item.provider}
                 replyMode={linear ? "parent" : "thread"}
                 onReply={setReplyTo}
               />
-              <InboxCommentForm
-                replyTo={replyTo}
-                posting={posting}
-                error={postError}
-                onCancelReply={() => {
-                  setReplyTo(null);
-                  setPostError(null);
-                }}
-                onSubmit={postComment}
-              />
-            </>
+            )}
+          </Region>
+          {threadLoading && !thread ? null : (
+            <InboxCommentForm
+              replyTo={replyTo}
+              posting={posting}
+              error={postError}
+              onCancelReply={() => {
+                setReplyTo(null);
+                setPostError(null);
+              }}
+              onSubmit={postComment}
+            />
           )}
-        </Region>
+        </>
       )}
     </div>
   );
@@ -1310,6 +1375,19 @@ const SAMPLE_PR_DIFF: GithubPrDiff = {
     " \treturn join(root, ...parts);",
   ].join("\n"),
 };
+
+/** The comments on their way: two comments in the thread's own rows. */
+const SAMPLE_THREAD = {
+  truncated: false,
+  comments: [
+    { id: "s1", kind: "comment", author: "ana", body: "The gate holds this until the checks pass on the box.", createdAt: "2026-12-01T10:00:00Z", url: "", state: "", path: "", line: null, resolved: false, replies: [] },
+    { id: "s2", kind: "comment", author: "lee", body: "Ran it again; it passes now.", createdAt: "2026-12-01T11:00:00Z", url: "", state: "", path: "", line: null, resolved: false, replies: [] },
+  ],
+};
+
+function SampleComments() {
+  return <InboxComments thread={SAMPLE_THREAD} loading={false} error={null} cwd="" provider="github" />;
+}
 
 /** An item's body on its way: one paragraph in the compact markdown's type, as a description reads. */
 function SampleBody() {
