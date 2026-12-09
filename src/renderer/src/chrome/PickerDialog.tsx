@@ -1,4 +1,5 @@
 import { useId, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { GroupInput, InputGroup } from "../components/ui/input";
 import { MENU_ROW } from "../components/ui/menu-row";
@@ -125,6 +126,19 @@ export function PickerFrame({ label, search, query, onQuery, onSearchKey, leadin
  *  an empty state (docs/DESIGN.md "Loading and empty states"). */
 export function PickerNote({ children }: { children: ReactNode }) {
   return <p data-picker-note className="flex h-7 items-center px-3 text-[13px] text-muted-foreground">{children}</p>;
+}
+
+/** A picker's failed read: one red line in a row's box with Retry at its end, never the muted note an empty
+ *  answer gets (docs/DESIGN.md "Loading and empty states"). Go to File keeps its last good rows under it. */
+export function PickerFailure({ children, onRetry, ...data }: { children: ReactNode; onRetry: () => void; [data: `data-${string}`]: string | boolean | undefined }) {
+  return (
+    <p role="alert" className="flex h-7 items-center gap-2 pl-3 text-xs text-destructive" {...data}>
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <Button variant="ghost" size="xs" onClick={onRetry}>
+        Retry
+      </Button>
+    </p>
+  );
 }
 
 /** One row of a picker list, in a menu row's box (`MENU_ROW`: 28px, 12px

@@ -139,6 +139,9 @@ describe('MacBridgeRunningList', () => {
     expect(countParts(2, 0, 'box', 0, { live: 1, waiting: 0 })).toEqual(['2 commands running on this Mac from box', '1 computer session'])
     expect(countParts(0, 0, 'box', 0, { live: 2, waiting: 1 })).toEqual(['2 computer sessions on this Mac from box', '1 computer session waiting'])
     expect(countParts(0, 0, 'box', 0, { live: 0, waiting: 1 })).toEqual(['1 computer session waiting for this Mac from box'])
+    // The box's real name is a common noun mid-line: "from the box", never "from The box" (nameInLine).
+    expect(countParts(1, 0, 'The box')).toEqual(['1 command running on this Mac from the box'])
+    expect(countParts(0, 0, 'Studio Mac', 1)).toEqual(['1 call paused with its thread from Studio Mac'])
   })
 
   it("a live computer session is a row in words with its thread and Stop; one held by the cap says its place", () => {

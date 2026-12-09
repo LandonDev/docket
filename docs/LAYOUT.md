@@ -876,7 +876,10 @@ new words the old rows go and the picker says "Searching…" until their answer
 lands, so Enter never opens a result of the last query. Go to File keeps the
 names it last read when a fresh read fails, under one red 12px line,
 "Couldn't list this project's files", with Retry (Tab reaches it; his words stay);
-no "No matching files" stands in for the failure.
+no "No matching files" stands in for the failure. Go to Symbol says a failed
+search the same way, "Couldn't search symbols" in red with Retry, which asks
+the same words again (`PickerFailure`); no language server for the project is
+a muted note, since nothing failed.
 
 ### Load
 
@@ -969,8 +972,8 @@ An image (chrome/Lightbox.tsx) and an agent's HTML page
 (`size="full"`, the window less 24px a side), each on its own module
 store (lightboxStore.ts, htmlRenderOverlayStore.ts) and each in a lazy
 chunk, so neither Dialog is in the first paint. The lightbox has no chrome but the close, the arrows at the
-window's sides and the 12px counter; a slide change fades over
-`--dur-fast`. The page fills the same frame on `background`, the
+window's sides and the 12px counter; a slide changes at once, with no fade
+(an arrow key is pressed often). The page fills the same frame on `background`, the
 document filling it, one secondary close button over its top right corner
 that holds focus when it opens, and no title bar. Escape and the arrow keys
 reach both through the command map (lib/appCommands.ts); while focus is
@@ -980,7 +983,7 @@ only through Close or a click outside. A click outside the image or the
 page closes them, and focus goes back to what opened them. An image on a
 sent message is always a Preview button that opens the lightbox: the chip
 shows the thumbnail once its bytes arrive and the file's glyph until then,
-and the lightbox says "Couldn't open <name>" when they never do. This
+and the lightbox says "Couldn't open <name>" in red, with Retry, when they never do. This
 machine's desktop reads an image at any path (`attachment.read` is fenced
 only for remote callers).
 

@@ -9,7 +9,7 @@ import { useLockOverscroll } from "../hooks/useLockOverscroll";
 import { usePointerHighlight } from "../hooks/usePointerHighlight";
 import type { EditorNavigation } from "../lib/search";
 import type { WorkspaceSymbolRow } from "../surfaces/monaco/lsp/providers";
-import { PickerDialog, PickerNote, pickerRowClass } from "./PickerDialog";
+import { PickerDialog, PickerFailure, PickerNote, pickerRowClass } from "./PickerDialog";
 import { MatchText } from "./MatchText";
 
 /**
@@ -49,6 +49,8 @@ export function SymbolPicker({ projectId, onOpen, onClose }: Props) {
   const [active, setActive] = useState(0);
   /** The last answer and the words it answers: rows of an older query are never drawn, nor opened by Enter (S F9.1, round 4). */
   const [answer, setAnswer] = useState<{ key: string; rows: WorkspaceSymbolRow[]; failure: "none" | "failed" | null } | null>(null);
+  /** Retry asks the same words again: a new attempt drops the failed answer and runs the query once more. */
+  const [attempt, setAttempt] = useState(0);
   const trimmed = query.trim();
   const key = `${projectId ?? ""}\n${trimmed}`;
   const current = answer?.key === key ? answer : null;
@@ -78,7 +80,7 @@ export function SymbolPicker({ projectId, onOpen, onClose }: Props) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [projectId, trimmed]);
+  }, [projectId, trimmed, attempt]);
 
   const listId = useId();
   const pick = (row: WorkspaceSymbolRow) => {
@@ -115,7 +117,7 @@ export function SymbolPicker({ projectId, onOpen, onClose }: Props) {
         : failure === "none"
           ? "No language server is running for this project"
           : failure
-            ? "Couldn't search symbols"
+            ? null
             : rows.length === 0
               ? "No matching symbols"
               : null;
@@ -133,10 +135,25 @@ export function SymbolPicker({ projectId, onOpen, onClose }: Props) {
       onSearchKey={onSearchKey}
       onClose={onClose}
       // The field is the list's combobox, so a reader hears the row the arrows are on.
-      listId={empty ? undefined : listId}
+      listId={empty || failure === "failed" ? undefined : listId}
       activeId={rows[active] ? `${listId}-${active}` : null}
     >
-      {empty ? <PickerNote>{empty}</PickerNote> : <SymbolList id={listId} rows={rows} active={active} query={query} onActive={setActive} onPick={pick} />}
+      {/* A failed search is a red line with Retry, never the muted note an empty answer gets. */}
+      {failure === "failed" ? (
+        <PickerFailure
+          data-symbol-picker-failed
+          onRetry={() => {
+            setAnswer(null);
+            setAttempt((n) => n + 1);
+          }}
+        >
+          Couldn't search symbols
+        </PickerFailure>
+      ) : empty ? (
+        <PickerNote>{empty}</PickerNote>
+      ) : (
+        <SymbolList id={listId} rows={rows} active={active} query={query} onActive={setActive} onPick={pick} />
+      )}
     </PickerDialog>
   );
 }

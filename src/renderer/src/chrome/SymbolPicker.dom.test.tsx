@@ -109,6 +109,27 @@ describe("SymbolPicker", () => {
     answer.next = null;
   });
 
+  it("says a failed search as Go to File does, one red line with Retry, and Retry asks again", async () => {
+    answer.next = () => Promise.reject(new Error("boom"));
+    await mount();
+    const line = screen.getByRole("alert");
+    expect(line.hasAttribute("data-symbol-picker-failed")).toBe(true);
+    expect(line.className).toContain("text-destructive");
+    expect(line.textContent).toContain("Couldn't search symbols");
+    expect(document.querySelector("[data-picker-note]")).toBeNull();
+    answer.next = null;
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.getByText("Searching…")).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    vi.useRealTimers();
+    await act(async () => {});
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getAllByRole("option")).toHaveLength(symbols.length);
+  });
+
   it("marks the typed words in a symbol's name, its container 4px after it", async () => {
     answer.next = () => Promise.resolve([{ ...symbols[0], containerName: "Rail" }]);
     await mount();

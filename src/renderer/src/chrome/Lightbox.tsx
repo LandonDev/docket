@@ -40,6 +40,8 @@ type SlideState = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; sr
 
 function Slide({ item }: { item: LightboxItem }) {
   const [state, setState] = useState<SlideState>(item.src ? { kind: 'ready', src: item.src } : { kind: 'loading' })
+  /** Retry reads the item again: the attachment from its host, or the image's own address. */
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (item.src) {
       setState({ kind: 'ready', src: item.src })
@@ -57,7 +59,7 @@ function Slide({ item }: { item: LightboxItem }) {
     return () => {
       alive = false
     }
-  }, [item])
+  }, [item, attempt])
   if (state.kind === 'loading') {
     return (
       <p data-lightbox-state="loading" className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -67,14 +69,21 @@ function Slide({ item }: { item: LightboxItem }) {
     )
   }
   if (state.kind === 'failed') {
+    // A failure says itself in red with Retry, never in an empty state's muted words (DESIGN "Loading and empty states").
     return (
-      <p data-lightbox-state="failed" className="text-sm text-muted-foreground">
-        Couldn't open {item.name}
+      <p role="alert" data-lightbox-state="failed" className="flex items-center gap-2 text-sm text-destructive">
+        <span>Couldn't open {item.name}</span>
+        {item.src || item.path ? (
+          <Button variant="ghost" size="sm" onClick={() => setAttempt((n) => n + 1)}>
+            Retry
+          </Button>
+        ) : null}
       </p>
     )
   }
   return (
     <img
+      key={attempt}
       src={state.src}
       alt={item.name}
       draggable={false}
@@ -124,10 +133,8 @@ export function Lightbox() {
         }}
       >
         <DialogTitle className="sr-only">{item.name}</DialogTitle>
-        <div
-          key={shown.index}
-          className="flex items-center justify-center duration-(--dur-fast) ease-(--ease-out) animate-in fade-in-0"
-        >
+        {/* No fade between images: an arrow key is pressed often, and nothing moves on a keystroke. */}
+        <div key={shown.index} className="flex items-center justify-center">
           <Slide item={item} />
         </div>
         {many ? (

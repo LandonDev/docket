@@ -109,6 +109,28 @@ describe("Dialog", () => {
 });
 
 describe("Dialog and sheet anatomy", () => {
+  it("fades alone over --dur-fast under reduced motion, in and out, the sheet's 300ms leave too (DESIGN \"Panels\")", () => {
+    render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>Rename</DialogTitle>
+        </DialogContent>
+      </Dialog>,
+    );
+    const dialog = document.querySelector("[data-slot=dialog-content]")!.className.split(/\s+/);
+    expect(dialog).toEqual(expect.arrayContaining(["motion-reduce:transition-opacity", "motion-reduce:duration-(--dur-fast)"]));
+    cleanup();
+    render(
+      <Sheet open>
+        <SheetContent>
+          <SheetTitle>Project</SheetTitle>
+        </SheetContent>
+      </Sheet>,
+    );
+    const sheet = document.querySelector("[data-slot=sheet-content]")!.className.split(/\s+/);
+    expect(sheet).toEqual(expect.arrayContaining(["motion-reduce:duration-(--dur-fast)", "motion-reduce:data-ending-style:duration-(--dur-fast)"]));
+  });
+
   it("one title recipe, a 22px body and one close recipe seated on the title's line", () => {
     render(
       <Dialog open>

@@ -7,6 +7,7 @@ import "../lib/approvalToast";
 import { seatedSession, subscribeToastAnchor } from "../lib/toastAnchor";
 import { useToastSync } from "./toastSync";
 import { HeldTip } from "../components/heldTip";
+import { TruncateTip } from "../components/tip";
 import { hostsHeld } from "./hostOffline";
 import { TOAST_ACTION, TOAST_CANCEL } from "../components/ui/toaster";
 import { registry, useEnvironmentStatuses } from "../lib/connection";
@@ -75,7 +76,10 @@ export function ApprovalToasts({ notices, onFocusSession, onApproval }: Props) {
       toast.warning(
         // A toast is one line: the title shrinks inside the text column and ends in an ellipsis before the pair.
         <Button variant="link" data-approval-title className="h-auto min-w-0 max-w-full shrink justify-start p-0 font-medium" onClick={() => actions.current.onFocusSession(sessionId)}>
-          <span className="truncate">{title}</span>
+          {/* Cut, it says the whole of itself on hover. */}
+          <TruncateTip text={title}>
+            <span className="truncate">{title}</span>
+          </TruncateTip>
         </Button>,
         {
           id,

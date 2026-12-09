@@ -24,10 +24,12 @@ describe("WhatsNewDialog", () => {
     expect(dialog.textContent).toContain("One line");
   });
 
-  it("sets the date 4px after the release, and says missing notes in the release tab's words", () => {
-    const { container } = render(<>{whatsNewLine("1.0.9", "Nov 5, 2026")}</>);
-    expect((container.firstElementChild as HTMLElement).className).toContain("gap-1");
-    expect((container.firstElementChild as HTMLElement).className).not.toContain("gap-1.5");
+  it("draws its subtitle as every dialog's, one muted face with no louder version, and says missing notes in the release tab's words", () => {
+    render(<WhatsNewDialog version="1.0.9" markdown="" onClose={vi.fn()} />);
+    const line = screen.getByText(whatsNewLine("1.0.9", null));
+    expect(line.getAttribute("data-slot")).toBe("dialog-description");
+    expect(line.querySelector(".font-medium, .text-foreground")).toBeNull();
+    expect(line.children).toHaveLength(0);
     cleanup();
     render(<WhatsNewDialog version="0.0.0-none" markdown="" onClose={vi.fn()} />);
     expect(screen.getByText(NO_RELEASE_NOTES)).toBeTruthy();

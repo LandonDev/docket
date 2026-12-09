@@ -149,4 +149,26 @@ describe('Lightbox loading and failure', () => {
     fireEvent.error(screen.getByRole('img', { name: 'broken.png' }))
     expect(screen.getByText("Couldn't open broken.png")).toBeTruthy()
   })
+
+  it('says a failed read in red with Retry, and Retry reads the image again', async () => {
+    render(<Lightbox />)
+    act(() => openLightbox([{ environmentId: 'local', name: 'late.png', path: '/att/late.png' }]))
+    await act(async () => reads.get('/att/late.png')!.reject(new Error('timeout')))
+    const line = await screen.findByRole('alert')
+    expect(line.className).toContain('text-destructive')
+    expect(line.className).not.toContain('text-muted-foreground')
+    reads.delete('/att/late.png')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(screen.getByText('Loading…')).toBeTruthy()
+    await waitFor(() => expect(reads.has('/att/late.png')).toBe(true))
+    await act(async () => reads.get('/att/late.png')!.resolve('data:image/png;base64,AA=='))
+    expect(screen.getByRole('img', { name: 'late.png' })).toBeTruthy()
+  })
+
+  it('steps between images with no fade: nothing animates on a keystroke', () => {
+    render(<Lightbox />)
+    act(() => openLightbox(items, 0))
+    const slide = () => screen.getByRole('img').parentElement as HTMLElement
+    for (const name of ['animate-in', 'fade-in-0']) expect(slide().className).not.toContain(name)
+  })
 })

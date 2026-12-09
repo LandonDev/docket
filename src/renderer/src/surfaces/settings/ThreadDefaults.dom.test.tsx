@@ -625,6 +625,31 @@ describe("A place's own set: the dialog", () => {
     expect(state.save).toHaveBeenCalledWith("local", "w1", null);
   });
 
+  it("waits in its own rows' shape: field rows with no rule, Access with its line, so the dialog keeps its height when the set lands", async () => {
+    state.absent = true;
+    render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);
+    const dialog = await screen.findByRole("dialog");
+    const bones = [...dialog.querySelectorAll<HTMLElement>("[data-slot=field-bone]")];
+    expect(bones.map((row) => row.querySelector("[data-slot=item-title]")!.textContent)).toEqual(["Agent app", "Model", "Effort", "Access"]);
+    // A `FieldRow`'s box: 9px over and under (its 8px and its border's 1px), no hairline, the rows touching as the dialog lays them.
+    for (const row of bones) expect(row.className).toContain("py-[9px]");
+    expect(bones[3].querySelector("[data-slot=item-description]")).not.toBeNull();
+    expect(bones[0].parentElement!.className.split(/\s+/)).toContain("gap-0");
+    for (const el of bones[0].closest("[role=status]")!.querySelectorAll("*")) {
+      for (const rule of ["border-t", "border-b", "divide-y"]) expect(el.classList.contains(rule)).toBe(false);
+    }
+  });
+
+  it("hangs Use New threads on the body's text edge: its padding outside it, its word at its start", async () => {
+    state.overriding = new Set(["w1"]);
+    render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {});
+    const press = within(dialog).getByRole("button", { name: "Use New threads" });
+    expect(press.closest<HTMLElement>("[data-region]")!.className.split(/\s+/)).toContain("-ms-2.5");
+    expect(press.querySelector("[data-slot=busy-label] .justify-start")).not.toBeNull();
+  });
+
   it("says so in the rows' place when the computer never answers, naming it, with its Retry", async () => {
     state.failed = true;
     render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);

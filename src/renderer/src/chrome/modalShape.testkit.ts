@@ -16,7 +16,8 @@ export function expectModalShape(panel: Element, { cancel = true }: { cancel?: b
   expect(footer, "a DialogFooter").not.toBeNull();
   expect(footer!.className).toContain("border-t");
   expect(footer!.className).toContain("pb-5");
-  const buttons = [...footer!.querySelectorAll(":scope > button")];
+  // Cancel and the verbs are one group, so they wrap together (never the verb alone under Cancel).
+  const buttons = [...footer!.querySelectorAll(":scope > [data-footer-verbs] > button")];
   expect(buttons.at(-1)!.hasAttribute("data-dialog-confirm")).toBe(true);
   const cancelButton = footer!.querySelector("[data-dialog-cancel]");
   if (cancel) {

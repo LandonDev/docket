@@ -29,7 +29,8 @@ import { AS_LAST_READ, LastRead } from "../surfaces/settings/parts/LastRead";
 
 export { AS_LAST_READ };
 import { confirmAction, DialogFooter } from "./ConfirmDialog";
-import { FieldRow } from "./DialogField";
+import { cn } from "../lib/cn";
+import { FieldBones, FieldRow, type FieldBone } from "./DialogField";
 import { Modal, ModalBody } from "./Modal";
 
 /**
@@ -278,6 +279,14 @@ function DefaultsRows({ set, environmentId, startOn, layout }: { set: DefaultsSe
 /** The five rows in their shape while the set loads. */
 const DEFAULTS_SKELETON = [{}, {}, {}, { description: true }];
 
+/** The same rows as the dialog lays them, `FieldRow`s, Access with its line. */
+const DIALOG_BONES: readonly FieldBone[] = [
+  { control: "select", label: "Agent app" },
+  { control: "select", label: "Model" },
+  { control: "select", label: "Effort" },
+  { control: "select", label: "Access", description: ACCESS_LINE.edits },
+];
+
 /**
  * A scope's set on a page: `null` is New threads' "Start with" section; a workspace id is that workspace's own set
  * (its page's "New threads" section, until the job and workspace pages open `ThreadDefaultsDialog` instead).
@@ -503,6 +512,7 @@ function UseNewThreadsPress({
   held = false,
   disabled,
   variant,
+  lead = false,
 }: {
   reset: ReturnType<typeof useUseNewThreads>;
   saved: Saved;
@@ -511,15 +521,17 @@ function UseNewThreadsPress({
   /** Drawn held: once a hold has lasted 150 ms, or at once for a blocked set. */
   disabled?: boolean;
   variant: "outline" | "ghost";
+  /** First in a dialog's footer: its word sits on the body's text edge, the button's padding hung outside it. */
+  lead?: boolean;
 }) {
   return (
     <Region
       loading={!reset.inherited && !reset.failure}
       label=""
-      className={reset.failure ? undefined : "shrink-0"}
+      className={reset.failure ? undefined : cn("shrink-0", lead && "-ms-2.5")}
       bones={
         <Button data-skeleton-control variant={variant} size="sm" disabled>
-          <BusyLabel busy={false} label="Use New threads" />
+          <BusyLabel busy={false} label="Use New threads" align={lead ? "start" : "center"} />
         </Button>
       }
     >
@@ -537,7 +549,7 @@ function UseNewThreadsPress({
         >
           {/* The button pressed is the one that spins: from 150 ms of the press, through the check and the clear (never while
               the confirm is open), in every editor of the place. */}
-          <BusyLabel busy={reset.spin} label="Use New threads" />
+          <BusyLabel busy={reset.spin} label="Use New threads" align={lead ? "start" : "center"} />
         </Button>
       ) : null}
     </Region>
@@ -676,13 +688,14 @@ export function ThreadDefaultsDialog({ workspace, onClose }: { workspace: Worksp
         ) : set.failure ? (
           <ReadFailure computer={workspace.environmentId} error={set.failure.error} retry={set.failure.retry} />
         ) : (
-          <PageRowsSkeleton rows={DEFAULTS_SKELETON} />
+          // The dialog's own rows drawn from a sample: field rows with no rule, at the height the set lands in.
+          <FieldBones rows={DIALOG_BONES} className="gap-0" />
         )}
         {set.cleared.error ? <PageError>{set.cleared.error}</PageError> : null}
       </ModalBody>
       <DialogFooter
         start={
-          set.scope?.overridden && reset.may ? <UseNewThreadsPress reset={reset} saved={set.cleared} held={set.held} disabled={set.look} variant="ghost" /> : null
+          set.scope?.overridden && reset.may ? <UseNewThreadsPress reset={reset} saved={set.cleared} held={set.held} disabled={set.look} variant="ghost" lead /> : null
         }
         note={set.scope && !set.scope.overridden ? "Same as New threads" : undefined}
         confirmLabel="Done"

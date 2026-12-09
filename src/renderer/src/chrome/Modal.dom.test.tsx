@@ -4,6 +4,7 @@ import { useRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConfirmDialog, ConfirmHost, DialogFooter, confirmAction } from "./ConfirmDialog";
 import { Modal, ModalBody } from "./Modal";
+import { Button } from "../components/ui/button";
 
 afterEach(cleanup);
 
@@ -33,6 +34,22 @@ describe("Modal", () => {
     expect(line.getAttribute("data-slot")).toBe("dialog-description");
     expect(classes).toEqual(expect.arrayContaining(["truncate", "text-nowrap", "text-xs"]));
     expect(classes).not.toContain("text-pretty");
+  });
+
+  it("puts Cancel and the verb in one group that wraps whole, so a full row never leaves the verb alone under Cancel", () => {
+    render(
+      <Modal title="Example" onClose={vi.fn()}>
+        <DialogFooter onCancel={vi.fn()} confirmLabel="Save" start={<Button variant="ghost" size="sm">Clear</Button>} note="Saved on the box" />
+      </Modal>,
+    );
+    const footer = screen.getByRole("button", { name: "Save" }).closest<HTMLElement>("[data-slot=dialog-footer]")!;
+    const verbs = footer.querySelector<HTMLElement>(":scope > [data-footer-verbs]")!;
+    expect([...verbs.querySelectorAll(":scope > button")].map((b) => b.textContent)).toEqual(["Cancel", "Save"]);
+    expect(verbs.className.split(/\s+/)).toEqual(expect.arrayContaining(["ms-auto", "flex", "flex-wrap", "justify-end"]));
+    // The start keeps the first line; its leading ghost sits on the body's text edge, its 10px padding hung outside.
+    const start = footer.querySelector<HTMLElement>(":scope > [data-footer-start]")!;
+    expect(start.contains(screen.getByRole("button", { name: "Clear" }))).toBe(true);
+    expect(start.className).toContain("[&>[data-variant=ghost]:first-child]:-ms-2.5");
   });
 
   it("insets its header, body and footer 20px from the dialog's edge", () => {

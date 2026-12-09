@@ -1231,8 +1231,10 @@ dev servers pane, never in a dialog.
 Every form or decision dialog has one shape: `Modal` (or `ModalPanel` when a parent holds it open), `ModalBody` and `DialogFooter`, whose `start` slot holds a quiet verb (Remove override, Delete) and whose children sit between Cancel and the confirm; `lib/dialogShapeGuard.test.ts` refuses a bare `DialogContent`, ui/dialog's `DialogFooter` or AlertDialog's content, header and footer outside the shells (ConfirmDialog, the pickers, the lightbox, the page viewer). A confirm's verb plays the exit too: `useConfirm()` answers at the click and drops its dialog after the exit, a `ConfirmDialog`'s `onConfirm` returns the work's promise (its rejection is the dialog's red line, worded by `dialogErrorWords`, lib/dialogErrorWords.ts: the link down or silent, a key the host refuses and git's first sentence in words, never the host's raw text) and its required `onDone` runs once the exit has played, the verb spinning through it, so the caller clears its state there and never in `onConfirm`; a confirm whose work removes the thing it names (an account, a note) is held by that thing's owner, never inside the row it removes; and the first close a dialog starts wins, so a Cancel during that exit never replaces the verb. `chrome/Modal.tsx` and `chrome/ConfirmDialog.tsx` are thin shells on
 `Dialog` and `AlertDialog`, and every form dialog has their one shape:
 `Modal`, `ModalBody` and `DialogFooter`, 448px or wider, a hairline over
-the footer, Cancel then the verb, an action of the dialog's own at the
-footer's start; a field's label is `Field` over it, a choice a `FieldRow`. A confirm has the same shape (448px, the 20px inset, the hairline over Cancel and the verb, its red line in the body) with no close and no room kept for one. A single choice of a few is `ChoiceToggle`, a 32px track like the select beside it; where each choice needs a line of words it is a `RadioGroup` of `RadioChoice` rows, and a list too long to scan is a `ChoiceCombobox`, a select with a field that filters. A text field whose answer is often one of a few known ones (who was paid) is a `TextCombobox`: the field itself, which keeps whatever he types, with the rows that hold his words under it in the combobox's popup; it forces no pick, Escape shuts the rows and keeps the words, and Enter with no row highlighted submits the form. A dialog's subtitle is one line and says the whole of itself on hover while it is cut; words he must read whole (what to do, a long name in an ask) are the body's first line instead, in the confirm body's 14px muted face (`DialogDescription`). A sheet is for a long form or picker
+the footer, Cancel then the verb, one group that takes the next line whole
+when the row is full (never the verb alone under Cancel), an action of the
+dialog's own at the footer's start, a leading ghost's word on the body's
+text edge (its padding hung outside it); a field's label is `Field` over it, a choice a `FieldRow`. A confirm has the same shape (448px, the 20px inset, the hairline over Cancel and the verb, its red line in the body) with no close and no room kept for one. A single choice of a few is `ChoiceToggle`, a 32px track like the select beside it; where each choice needs a line of words it is a `RadioGroup` of `RadioChoice` rows, and a list too long to scan is a `ChoiceCombobox`, a select with a field that filters. A text field whose answer is often one of a few known ones (who was paid) is a `TextCombobox`: the field itself, which keeps whatever he types, with the rows that hold his words under it in the combobox's popup; it forces no pick, Escape shuts the rows and keeps the words, and Enter with no row highlighted submits the form. A dialog's subtitle is one line and says the whole of itself on hover while it is cut; words he must read whole (what to do, a long name in an ask) are the body's first line instead, in the confirm body's 14px muted face (`DialogDescription`). A sheet is for a long form or picker
 that would not fit a dialog. A menu (`DropdownMenu`, `ContextMenu`) is
 verbs; a popover is content (a picker, a preview, a list of accounts). A
 menu's rows are `MenuRow` data rendered by `RowsMenu` (from a trigger) or
@@ -1254,9 +1256,11 @@ tooltip on its open control, which says what a line cuts with the model and
 its role, never a tooltip of their own (surfaces/threads/fleet/AgentRow.tsx). A
 popover scales from its trigger; a menu scales from its trigger; a context
 menu fades at the pointer; a dialog rises 4px and fades; a sheet slides 16px
-from its edge. Every one of them exits in `--dur-fast`, back a quarter of
-the way it came, and keeps its direction. Under reduced motion they cross-
-fade in `--dur-fast`; nothing appears in one frame.
+from its edge. Each leaves the way it came, faster than it came, at the
+times "Motion values" sets (a popover, a menu and a dialog settle to 0.98
+over `--dur-fast`; a sheet slides its 16px back over `--dur-slow`). Under
+reduced motion each is a fade alone over `--dur-fast`, in and out; nothing
+appears in one frame.
 
 A page (Settings, Accounts, Stats) is `Page`, `PageSection` and `PageRow`
 from `components/page.tsx`: a 672px column with a 24px inset (a page that
@@ -6183,8 +6187,8 @@ never cut (`StatusMark`'s `wrap`).
 
 | Surface | Enter | Exit | Reduced motion |
 | --- | --- | --- | --- |
-| Dialog (transitions, so a close mid-open turns back from where it is; the entry is CSS `@starting-style`) | fade + scale 0.95→1 + rise 4px, `--dur-slow` `--ease-out`; a picker opened by a key (⌘P, ⌘⇧O) appears at once | fade + scale →0.98, `--dur-fast` `--ease-exit` | fade only |
-| Sheet (transitions) | fade + slide 16px from its edge, `--dur-drawer` `--ease-drawer` | fade + slide 16px back by the same edge, `--dur-slow` | fade only |
+| Dialog (transitions, so a close mid-open turns back from where it is; the entry is CSS `@starting-style`) | fade + scale 0.95→1 + rise 4px, `--dur-slow` `--ease-out`; a picker opened by a key (⌘P, ⌘⇧O) appears at once | fade + scale →0.98, `--dur-fast` `--ease-exit` | fade only, `--dur-fast` |
+| Sheet (transitions) | fade + slide 16px from its edge, `--dur-drawer` `--ease-drawer` | fade + slide 16px back by the same edge, `--dur-slow` | fade only, `--dur-fast` both ways |
 | Popover, menu, select (transitions) | fade + scale 0.95→1 from the trigger, `--dur-base` | fade + scale →0.98, `--dur-fast` `--ease-exit` | fade only |
 | Context menu (transitions) | fade at the pointer, `--dur-fast` | fade, `--dur-fast` | same |
 | Tooltip (13px regular on 20px lines, 24px tall) | after 300ms (`TOOLTIP` in lib/ease.ts), fade + scale 0.98→1, `--dur-fast` `--ease-drawer`; neighbours in one `TooltipProvider` (a closing line's or a notice's actions, the title bar's groups, a split view's header, a rail row's hover actions) open at once within the 120ms grace, the label moving instead of reopening | fade + scale →0.98, `--dur-fast` | fade |

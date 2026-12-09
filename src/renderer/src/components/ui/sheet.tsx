@@ -57,8 +57,8 @@ function SheetContent({
         data-slot="sheet-content"
         data-side={side}
         className={cn(
-          "fixed z-(--layer-dialog) flex flex-col overflow-hidden rounded-2xl bg-popover text-sm text-popover-foreground shadow-overlay ring-1 ring-border transition-[opacity,translate] duration-(--dur-drawer) ease-(--ease-drawer) starting:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-(--dur-slow) data-ending-style:ease-(--ease-exit)",
-          // The slide rides motion-safe, so reduced motion keeps the fade alone.
+          "fixed z-(--layer-dialog) flex flex-col overflow-hidden rounded-2xl bg-popover text-sm text-popover-foreground shadow-overlay ring-1 ring-border transition-[opacity,translate] duration-(--dur-drawer) ease-(--ease-drawer) starting:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-(--dur-slow) data-ending-style:ease-(--ease-exit) motion-reduce:duration-(--dur-fast) motion-reduce:data-ending-style:duration-(--dur-fast)",
+          // The slide rides motion-safe, so reduced motion keeps the fade alone, over `--dur-fast` both ways.
           "data-[side=bottom]:inset-x-3 data-[side=bottom]:bottom-3 data-[side=bottom]:h-auto motion-safe:data-[side=bottom]:starting:translate-y-4 motion-safe:data-[side=bottom]:data-ending-style:translate-y-4",
           "data-[side=top]:inset-x-3 data-[side=top]:top-3 data-[side=top]:h-auto motion-safe:data-[side=top]:starting:-translate-y-4 motion-safe:data-[side=top]:data-ending-style:-translate-y-4",
           "data-[side=left]:inset-y-3 data-[side=left]:left-3 data-[side=left]:w-[440px] data-[side=left]:max-w-[calc(100%-1.5rem)] motion-safe:data-[side=left]:starting:-translate-x-4 motion-safe:data-[side=left]:data-ending-style:-translate-x-4",

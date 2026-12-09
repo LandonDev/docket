@@ -42,7 +42,7 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
 }
 
 const dialogContentVariants = cva(
-  "fixed left-1/2 top-1/2 z-(--layer-dialog) grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl bg-popover p-5 text-sm leading-[22px] text-popover-foreground shadow-overlay ring-1 ring-border outline-none transition-[opacity,scale,translate] duration-(--dur-slow) ease-(--ease-out) starting:opacity-0 starting:scale-95 starting:translate-y-[calc(-50%+4px)] data-ending-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:duration-(--dur-fast) data-ending-style:ease-(--ease-exit) motion-reduce:transition-opacity",
+  "fixed left-1/2 top-1/2 z-(--layer-dialog) grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl bg-popover p-5 text-sm leading-[22px] text-popover-foreground shadow-overlay ring-1 ring-border outline-none transition-[opacity,scale,translate] duration-(--dur-slow) ease-(--ease-out) starting:opacity-0 starting:scale-95 starting:translate-y-[calc(-50%+4px)] data-ending-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:duration-(--dur-fast) data-ending-style:ease-(--ease-exit) motion-reduce:transition-opacity motion-reduce:duration-(--dur-fast)",
   {
     variants: {
       size: {

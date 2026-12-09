@@ -5,7 +5,7 @@ import { macBridgeStore } from '../lib/macBridge'
 const req = (id: string, over: Partial<MacBridgeRequest>): MacBridgeRequest => ({
   id,
   environmentId: 'env_box',
-  hostName: 'box',
+  hostName: 'The box',
   sessionId: id,
   threadTitle: 'iOS build',
   kind: 'run',
@@ -36,4 +36,4 @@ macBridgeStore.setState({
   )
 })
 
-export default [{ name: 'A command, a live session and one in line', props: { environmentId: 'env_box', hostName: 'box' } }]
+export default [{ name: 'A command, a live session and one in line', props: { environmentId: 'env_box', hostName: 'The box' } }]

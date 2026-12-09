@@ -48,10 +48,9 @@ describe("WhatsNewBody with feed notes", () => {
 });
 
 describe("whatsNewLine", () => {
-  it("draws the release and its date as two spans, never a run of spaces or a dot", () => {
-    const line = renderToStaticMarkup(createElement("div", null, whatsNewLine("1.0.305", "Oct 27")));
-    expect(line).toContain('<span class="font-medium text-foreground">Release 1.0.305</span><span data-release-date="true">Oct 27</span>');
-    expect(line).not.toMatch(/\S {2,}\S/);
-    expect(renderToStaticMarkup(createElement("div", null, whatsNewLine("1.0.305", null)))).not.toContain("data-release-date");
+  it("is one plain string, the release then its date after a comma, never a run of spaces or a dot", () => {
+    expect(whatsNewLine("1.0.305", "Oct 27")).toBe("Release 1.0.305, Oct 27");
+    expect(whatsNewLine("1.0.305", null)).toBe("Release 1.0.305");
+    expect(whatsNewLine("1.0.305", "Oct 27")).not.toMatch(/\S {2,}\S/);
   });
 });

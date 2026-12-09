@@ -287,7 +287,7 @@ Converted examples to copy:
 | A control on its way: the real button, disabled, as the bones | `chrome/ThreadDefaultsDialog.tsx` (`UseNewThreadsPress`) |
 | A piece that cannot be reused (its effects ask a host, its role takes keys): the row written out in its own box | `chrome/FileTree.tsx` (`SampleTreeRow`) |
 | A lazy chunk's fallback (`Bones`, sample words, `skullet-own` for known words, `Bone` for blocks) | `surfaces/SurfaceSkeleton.tsx`, `chrome/Sidebar.tsx`, `chrome/WorkspaceSessions.tsx`, `chrome/ProjectRail.tsx` |
-| A settings section's rows | `components/page.tsx` (`PageRowsSkeleton`), `chrome/ProjectDialogs.tsx` (`FieldBones`) |
+| A settings section's rows | `components/page.tsx` (`PageRowsSkeleton`), `chrome/DialogField.tsx` (`FieldBones`: a project's sections, the New threads dialog) |
 | A fixture of the wait beside the loaded screen | `components/bones.fixtures.tsx` |
 | A console whose command is known and whose output is on its way (`skullet-own` for the command) | `surfaces/threads/ActivitySection.tsx` (`SAMPLE_OUTPUT`) |
 | A list from one read, drawn from sample lines through the real row | `surfaces/threads/master/AccountRows.tsx` (`SAMPLE` through the real `Update` row) |

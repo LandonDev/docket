@@ -1,5 +1,6 @@
 import { cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from "react";
 import { Checkbox } from "@renderer/components/ui/checkbox";
+import { Bone, Bones } from "@renderer/components/bones";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@renderer/components/ui/item";
 import { cn } from "../lib/cn";
 
@@ -93,6 +94,54 @@ export function FieldRow({
         })}
       </ItemActions>
     </Item>
+  );
+}
+
+/** Sample labels for a group's rows while its read is out: a setting's title's length, cycled by row. */
+const SAMPLE_FIELD_LABELS = ["Run the checks", "Build the project", "Commit after each turn", "Start the build", "Merge when done"];
+
+/** A bone row: its control's kind, or the label and the line under it the loaded row will have. */
+export type FieldBone = "switch" | "select" | "field" | { control: "switch" | "select"; label: string; description?: string };
+
+/**
+ * Field rows while their read is out, drawn in bones from the pieces a `FieldRow` is made of: the title holding
+ * sample words (or the row's own label) at the row's start, the line under it when the row has one, the control's
+ * bone at its end (or, `stacked`, Build's label over a full-width field). The rows are 8px apart as a project's
+ * section lays them; `className` sets the gap the loaded rows have where it differs (a dialog whose rows touch:
+ * `gap-0`), so nothing moves when they land.
+ */
+export function FieldBones({ rows, stacked = false, className }: { rows: readonly FieldBone[]; stacked?: boolean; className?: string }) {
+  return (
+    // The box names the wait; the bones inside it say nothing more (an empty label).
+    <div role="status" aria-label="Loading" className="flex flex-col">
+      <Bones label="">
+        <div className={cn("flex flex-col gap-2", className)}>
+          {rows.map((row, i) => {
+            const control = typeof row === "string" ? row : row.control;
+            const label = typeof row === "string" ? SAMPLE_FIELD_LABELS[i % SAMPLE_FIELD_LABELS.length] : row.label;
+            const description = typeof row === "string" ? undefined : row.description;
+            return stacked ? (
+              <div key={i} data-slot="field-bone" className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">{i === 0 ? "Command" : "What it makes"}</span>
+                <Bone className="h-8 w-full rounded-lg" />
+              </div>
+            ) : (
+              // A `FieldRow`'s box with no border: Skullet reads any border as paint, and would draw the row as one
+              // block. Its 1px is in the padding instead.
+              <div key={i} data-slot="field-bone" className="flex w-full items-center gap-2.5 py-[9px]">
+                <ItemContent className="min-w-0">
+                  <ItemTitle>{label}</ItemTitle>
+                  {description ? <ItemDescription>{description}</ItemDescription> : null}
+                </ItemContent>
+                <ItemActions className="max-w-full shrink-0">
+                  <Bone className={control === "switch" ? "h-[18px] w-8 rounded-full" : "h-7 w-40 rounded-md"} />
+                </ItemActions>
+              </div>
+            );
+          })}
+        </div>
+      </Bones>
+    </div>
   );
 }
 

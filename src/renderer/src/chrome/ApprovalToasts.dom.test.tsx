@@ -190,7 +190,8 @@ describe("ApprovalToasts", () => {
     probe.rerender(render("Renamed", current));
     await act(async () => { await loadToast(); });
     expect(toast.warning).toHaveBeenCalledTimes(2);
-    expect(toast.warning.mock.calls[1][0].props.children.props.children).toBe("Renamed");
+    // The title's line is a TruncateTip round the cut span: its text is the new title.
+    expect(toast.warning.mock.calls[1][0].props.children.props.text).toBe("Renamed");
   });
 });
 
@@ -249,6 +250,18 @@ describe("ApprovalToasts", () => {
     expect(classes).toEqual(expect.arrayContaining(["min-w-0", "max-w-full", "shrink"]));
     expect(classes).not.toContain("shrink-0");
     expect(view.getByText("Fix the build").className).toContain("truncate");
+  });
+
+  it("says a cut title whole on hover: the line is a tooltip's trigger while it is cut", async () => {
+    const wide = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(400);
+    const box = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(120);
+    render(<ApprovalToasts notices={[notice]} onFocusSession={vi.fn()} onApproval={vi.fn()} />);
+    await flushToast();
+    const [title] = vi.mocked(toast.warning).mock.calls[0];
+    const view = render(<>{title as React.ReactNode}</>);
+    expect(view.getByText("Fix the build").hasAttribute("data-tip-id")).toBe(true);
+    wide.mockRestore();
+    box.mockRestore();
   });
 
   // edges-04: while the thread's host is away both presses are held, the host's state their tooltip; the toast stays.

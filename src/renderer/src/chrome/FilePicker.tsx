@@ -18,10 +18,9 @@ import { useRankQuery } from "../lib/rankQuery";
 import { looksLikeProject } from "../lib/recents";
 import { useLockOverscroll } from "../hooks/useLockOverscroll";
 import { usePointerHighlight } from "../hooks/usePointerHighlight";
-import { Button } from "../components/ui/button";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { MatchText } from "./MatchText";
-import { PickerDialog, PickerNote, pickerRowClass } from "./PickerDialog";
+import { PickerDialog, PickerFailure, PickerNote, pickerRowClass } from "./PickerDialog";
 
 type Props = {
   open: boolean;
@@ -180,12 +179,9 @@ export function FilePicker({
     >
       {/* A failed read keeps the last good rows under one red line with Retry; no empty note stands in for it. */}
       {error ? (
-        <p role="alert" data-file-picker-failed className="flex h-7 items-center gap-2 pl-3 text-xs text-destructive">
-          <span className="min-w-0 flex-1 truncate">Couldn't list this project's files</span>
-          <Button variant="ghost" size="xs" onClick={() => reload.current()}>
-            Retry
-          </Button>
-        </p>
+        <PickerFailure data-file-picker-failed onRetry={() => reload.current()}>
+          Couldn't list this project's files
+        </PickerFailure>
       ) : null}
       {empty ? (
         error ? null : <PickerNote>{empty}</PickerNote>

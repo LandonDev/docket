@@ -2,7 +2,7 @@
 // Export PickerGallery. The frame holds a chosen row without pointer or keyboard events.
 import { useRef, type ReactNode } from "react";
 import { FileList } from "./FilePicker";
-import { PickerFrame, PickerNote } from "./PickerDialog";
+import { PickerFailure, PickerFrame, PickerNote } from "./PickerDialog";
 import { SymbolList } from "./SymbolPicker";
 
 const noop = () => {};
@@ -31,9 +31,10 @@ export function PickerGallery() {
     <div className="grid gap-4 md:grid-cols-2">
       <Frame label="Go to file"><FileList id="preview-files" files={files} active={1} query="" onActive={noop} onPick={noop} /></Frame>
       <Frame label="Go to symbol" query="route"><SymbolList id="preview-symbols" rows={symbols} active={0} onActive={noop} onPick={noop} /></Frame>
-      {["Indexing files…", "Searching…", "No matching files", "Couldn't search symbols"].map((note) => (
+      {["Indexing files…", "Searching…", "No matching files"].map((note) => (
         <Frame key={note} label="Search files"><PickerNote>{note}</PickerNote></Frame>
       ))}
+      <Frame label="Go to symbol" query="route"><PickerFailure onRetry={noop}>Couldn't search symbols</PickerFailure></Frame>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@renderer/components/ui/dialog";
+import { cn } from "../lib/cn";
 import { useClosingDialog, useModalClose } from "./Modal";
 import { dropConfirm, headConfirm, subscribeConfirms } from "./confirmQueue";
 
@@ -66,10 +67,12 @@ export function DialogFooter({
 }) {
   const close = useModalClose();
   const confirm = onConfirm && closeOnConfirm && close ? () => close(onConfirm) : onConfirm;
+  const verbs = onCancel || children || confirmLabel;
   return (
     <div data-slot="dialog-footer" className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-5 pt-4 pb-5">
+      {/* A leading ghost (Clear, Remove…) sits on the body's text edge: its 10px of padding hangs outside it. */}
       {start || note ? (
-        <div data-footer-start className={`flex min-w-0 items-center gap-2 ${fill ? "flex-1 basis-0" : "me-auto"}`}>
+        <div data-footer-start className={cn("flex min-w-0 items-center gap-2 [&>[data-variant=ghost]:first-child]:-ms-2.5", fill ? "flex-1 basis-0" : "me-auto")}>
           {start}
           {note ? (
             <span data-footer-note className="min-w-0 truncate text-xs text-muted-foreground">
@@ -78,22 +81,28 @@ export function DialogFooter({
           ) : null}
         </div>
       ) : null}
-      {onCancel ? (
-        <Button data-dialog-cancel variant="secondary" disabled={pending || busy} onClick={() => (close ? close(onCancel) : onCancel())}>
-          Cancel
-        </Button>
-      ) : null}
-      {children}
-      {confirmLabel ? (
-        <Button
-          data-dialog-confirm
-          type={onConfirm ? "button" : "submit"}
-          variant={danger ? "destructive" : "default"}
-          onClick={confirm}
-          disabled={pending || busy || disabled}
-        >
-          <BusyLabel busy={!!pending} label={confirmLabel} busyLabel={busyLabel} />
-        </Button>
+      {/* Cancel and the verbs are one group: when the row is full they take the next line together, and the start
+          keeps the first; never the verb alone under Cancel. */}
+      {verbs ? (
+        <div data-footer-verbs className="ms-auto flex flex-wrap items-center justify-end gap-2">
+          {onCancel ? (
+            <Button data-dialog-cancel variant="secondary" disabled={pending || busy} onClick={() => (close ? close(onCancel) : onCancel())}>
+              Cancel
+            </Button>
+          ) : null}
+          {children}
+          {confirmLabel ? (
+            <Button
+              data-dialog-confirm
+              type={onConfirm ? "button" : "submit"}
+              variant={danger ? "destructive" : "default"}
+              onClick={confirm}
+              disabled={pending || busy || disabled}
+            >
+              <BusyLabel busy={!!pending} label={confirmLabel} busyLabel={busyLabel} />
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

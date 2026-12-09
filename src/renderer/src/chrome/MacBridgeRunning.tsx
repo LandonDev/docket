@@ -8,6 +8,7 @@ import { Row } from '../surfaces/settings/hosts/Group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip'
 import { Facts } from '../surfaces/settings/hosts/Facts'
 import { Pause } from './icons'
+import { nameInLine } from '../lib/hostWords'
 
 /**
  * Every command running on this Mac for a host or a thread, quiet ones
@@ -128,7 +129,7 @@ export function countParts(
   paused = 0,
   sessions: { live: number; waiting: number } = { live: 0, waiting: 0 }
 ): string[] {
-  const from = hostName ? ` from ${hostName}` : ''
+  const from = hostName ? ` from ${nameInLine(hostName)}` : ''
   const noun = (n: number) => (n === 1 ? 'command' : 'commands')
   const sessionNoun = (n: number) => (n === 1 ? 'computer session' : 'computer sessions')
   const parts: string[] = []

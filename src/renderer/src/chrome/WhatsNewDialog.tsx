@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { formatReleaseDate, NO_RELEASE_NOTES, releaseNotesTitle } from "../lib/releaseNotes";
 import { listedNotes, presentReleaseNotes, type ReleaseNotesPresentation } from "../lib/releaseNotesParse";
 import { AgentMarkdown } from "../surfaces/AgentMarkdown";
@@ -55,15 +54,11 @@ export function WhatsNewBody({
   );
 }
 
-/** The frame's one line: the release in medium weight, then its date
- *  regular and muted 4px after it (docs/DESIGN.md "Typography"). */
-export function whatsNewLine(version: string, date: string | null): ReactNode {
-  return (
-    <span className="flex min-w-0 gap-1">
-      <span className="font-medium text-foreground">Release {version}</span>
-      {date ? <span data-release-date>{date}</span> : null}
-    </span>
-  );
+/** The frame's one line, drawn as every subtitle is: one muted string,
+ *  the release and its date (docs/DESIGN.md "Grounded text": no lighter
+ *  fact trailing a louder one), whole on hover when it is cut. */
+export function whatsNewLine(version: string, date: string | null): string {
+  return date ? `Release ${version}, ${date}` : `Release ${version}`;
 }
 
 export function WhatsNewDialog({ version, markdown, onClose }: Props) {
