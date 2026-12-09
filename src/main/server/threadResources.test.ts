@@ -255,11 +255,18 @@ describe('removeResource rules', () => {
   })
   it('a regular file named like a build directory is somebody\'s file, and the host\'s untracked-files setting cannot hide one (I R16-S2, R16-S3)', async () => {
     // `!! out` is a file (no trailing slash): kept. `!! out/` is the build directory: disposable.
-    const h = host([COMMON, [/status --porcelain --ignored --untracked-files=normal/, ok('!! out\n')]])
+    const h = host([COMMON, [/status --porcelain --ignored --untracked-files=normal/, ok('!! out\n')], [/^test -L/, fail('', 1)]])
     expect(await removeResource(wt('feat'), h.run)).toEqual({ kept: true, note: 'kept: it has ignored files (out)' })
     expect(h.lines().some((l) => l.includes('worktree remove'))).toBe(false)
     const h2 = host([COMMON, [/status --porcelain --ignored --untracked-files=normal/, ok('!! out/\n')]])
     expect(await removeResource(wt(null), h2.run)).toEqual({ note: null })
+  })
+  it('a symlinked node_modules (git lists a link with no slash) goes with the tree; a regular file of a listed name stays (R1-O3)', async () => {
+    const h = host([COMMON, [/status --porcelain --ignored --untracked-files=normal/, ok('!! node_modules\n')], [/^test -L \/repo\/\.claude\/worktrees\/feat\/node_modules$/, ok()]])
+    expect(await removeResource(wt(null), h.run)).toEqual({ note: null })
+    expect(h.lines()).toContain('git worktree remove /repo/.claude/worktrees/feat')
+    const h2 = host([COMMON, [/status --porcelain --ignored --untracked-files=normal/, ok('!! node_modules\n')], [/^test -L/, fail('', 1)]])
+    expect(await removeResource(wt(null), h2.run)).toEqual({ kept: true, note: 'kept: it has ignored files (node_modules)' })
   })
   it('a removal git itself refuses for a fresh edit is kept with the note, never forced (I R15-S3)', async () => {
     const h = host([COMMON, [/worktree remove/, fail("fatal: '/repo/.claude/worktrees/feat' contains modified or untracked files, use --force to delete it")]])

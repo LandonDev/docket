@@ -1,4 +1,4 @@
-import { basename, dirname } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { ThreadResource } from '@shared/contract-resources'
 import { parseLsof, parseSs } from './threadPortsParse'
 
@@ -115,7 +115,13 @@ async function removeWorktree(row: ThreadResource, run: ResourceRunner): Promise
   if (status.exitCode !== 0) return { kept: true, note: `kept: could not read its state (${trimmed(status) || 'git status failed'})` }
   const lines = status.stdout.split('\n').filter((l) => l.trim().length > 0)
   if (lines.some((l) => !l.startsWith('!!'))) return { kept: true, note: 'kept: it has changes' }
-  const ignored = lines.map((l) => l.slice(2).trim()).filter((p) => p.length > 0 && !disposable(p))
+  const ignored: string[] = []
+  for (const p of lines.map((l) => l.slice(2).trim()).filter((p) => p.length > 0 && !disposable(p))) {
+    // Git lists a link with no slash: a symlinked node_modules (the box's worktrees link the main checkout's) holds
+    // nothing of its own, so a link whose name is on the list goes; a regular file of that name stays (R1-O3).
+    if (DISPOSABLE_IGNORED.has(p.split('/').pop() ?? '') && (await run(['test', '-L', join(path, p)], path)).exitCode === 0) continue
+    ignored.push(p)
+  }
   if (ignored.length > 0) return { kept: true, note: `kept: it has ignored files (${ignored[0].replace(/\/$/, '')})` }
   // The main working tree is the parent of its .git; a bare common dir is run from itself.
   const main = basename(commonDir) === '.git' ? dirname(commonDir) : commonDir
