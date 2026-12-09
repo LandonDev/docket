@@ -322,8 +322,9 @@ supervising tool (orchestration.ts `supervisedBy`); what a read gives is the one
     file, that thread's own digest frontmatter). His own attachments keep the owner's rule, with one limit: a thread
     he attaches from another host (`@thread:<host>:<id>`, thread.read) says its fence (`ThreadReadResult.fenced`), and
     one inside the fence, or from an older host that does not say, goes inline, never into `refs/` (sessions.ts
-    `foreignReference`, R1-S3). The boot pass takes away a far copy an older version wrote there on the same proof (a
-    `refs/<id>.md` with that id's whole digest header, where this host has no thread of that id).
+    `foreignReference`, R1-S3). The boot pass never takes a far copy: its fence cannot be known here, and a plain one
+    may be in use (R2-S2). Fenced far copies written before R1-S3 stay where they are; END-SWEEP names them for his
+    ruling.
   - A parked settle keeps its source's fence (`AgentReport.fenced`); a reader outside the fence takes one from inside
     it, or one parked before the fence was kept whose source is not plain code here, as its state alone, its settle id
     and wake as they were (sessions.ts `withinReach`, A R9-S6). A far group wait's state-only answer says so

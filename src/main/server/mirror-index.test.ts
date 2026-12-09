@@ -629,15 +629,14 @@ describe('the mirror is a read (A R8-S1)', () => {
     expect(vi.mocked(readdir).mock.calls.filter(([path]) => String(path) === threads())).toHaveLength(1)
   })
 
-  it("a far thread's copy an older version wrote goes at the boot pass on the same proof; a local plain copy and his files stay (R1-S3)", async () => {
+  it("a far thread's copy is never taken at boot: its fence cannot be known here, and a plain one the app wrote is in use (R2-S2)", async () => {
     const refs = join(dir, '.temp-code', 'refs')
     mkdirSync(refs, { recursive: true })
-    // The Mac's marked thread, read over thread.read into this checkout: no row of it here.
-    writeFileSync(join(refs, 'macmark.md'), owned('macmark', 'Acme export', 'the private brief'))
-    writeFileSync(join(refs, 'macnote.md'), '# his note')
+    // A plain Mac thread he attached (`fenced: false`), written with the app's whole header: no row of it here.
+    writeFileSync(join(refs, 'macplain.md'), owned('macplain', 'Parser on the Mac', 'parse'))
     writeFileSync(join(refs, 'plain1.md'), owned('plain1', 'Parser', 'parse'))
-    await clearFencedMirrors(registry([plain]) as never)
-    expect(readdirSync(refs).sort()).toEqual(['macnote.md', 'plain1.md'])
+    await clearFencedMirrors(registry([plain, build]) as never)
+    expect(readdirSync(refs).sort()).toEqual(['macplain.md', 'plain1.md'])
   })
 
   it('each checkout is cleared on its own: a start there waits for its own, one that refuses is refused alone, a clean one goes (R1-S1)', async () => {

@@ -749,7 +749,6 @@ export async function clearFencedMirrors(reg: SessionRegistry): Promise<number> 
   const metas = reg.listRaw({ archived: undefined })
   const catalog = catalogOf(reg)
   const fenced = new Set(metas.filter((meta) => fencedSession(meta)).map((meta) => meta.id))
-  const here = new Set(metas.map((meta) => meta.id))
   // Code checkouts only: a Work project's folder is the job's own. Every one is looked in for old seed copies, one
   // with only marked threads too (A R11-S5).
   const code = new Set(catalog.listWorkspaces().filter((w) => workspaceKindOf(w) === 'code').map((w) => w.id))
@@ -764,12 +763,12 @@ export async function clearFencedMirrors(reg: SessionRegistry): Promise<number> 
   // Every checkout's hold is set before the first wait: a start that comes meanwhile waits on its own checkout's.
   const ends = new Map<string, (why: string | null) => void>()
   for (const [root, ids] of roots) {
-    const clearing: Clearing = { why: null, done: new Promise((resolve) => ends.set(root, resolve)), again: () => clearCheckout(root, ids, fenced, here).then((r) => r.why) }
+    const clearing: Clearing = { why: null, done: new Promise((resolve) => ends.set(root, resolve)), again: () => clearCheckout(root, ids, fenced).then((r) => r.why) }
     clearings.set(root, clearing)
   }
   let dropped = 0
   for (const [root, ids] of roots) {
-    const { gone, why } = await clearCheckout(root, ids, fenced, here)
+    const { gone, why } = await clearCheckout(root, ids, fenced)
     dropped += gone
     const clearing = clearings.get(root)
     if (clearing) clearing.why = why
@@ -779,11 +778,11 @@ export async function clearFencedMirrors(reg: SessionRegistry): Promise<number> 
 }
 
 /** One checkout's clearing: its old seed copies and its fenced mirrors. `why`: what refused, null when it is clear. */
-async function clearCheckout(root: string, ids: ReadonlySet<string>, fenced: ReadonlySet<string>, here: ReadonlySet<string>): Promise<{ gone: number; why: string | null }> {
+async function clearCheckout(root: string, ids: ReadonlySet<string>, fenced: ReadonlySet<string>): Promise<{ gone: number; why: string | null }> {
   // One folder that refuses (read-only, a file held open) costs that folder alone, never the folders after it (A R12-O2).
   try {
     if (!(await present(root))) return { gone: 0, why: null }
-    let gone = await dropFencedSeedCopies(root, fenced, here)
+    let gone = await dropFencedSeedCopies(root, fenced)
     if (ids.size) {
       const dir = join(root, '.temp-code', 'threads')
       const mirrors = await dropMirrorFiles(dir, ids)
@@ -826,17 +825,17 @@ export async function fencedClearOf(folders: readonly (string | null | undefined
  * Seed copies an older version wrote of a thread inside the Work fence (`.temp-code/refs/<id>.md`, writeThreadDigest),
  * taken away by known provenance alone (A R9-S3, R11-S2): the name the app gives it, a regular file, and the app's
  * whole digest header for that very thread (after the material line a granted copy opened with). A file of his stays.
- * A copy of a thread this host has no row of is a far reference an older version wrote (sessions.ts
- * foreignReference): its fence cannot be known here, so it is read as fenced and goes on the same proof (R1-S3).
- * Answers how many went.
+ * A copy of a thread on another host is never taken: its fence cannot be known here (R2-S2); since R1-S3 no fenced
+ * far digest is written as a file. Answers how many went.
  */
-async function dropFencedSeedCopies(root: string, fenced: ReadonlySet<string>, here: ReadonlySet<string>): Promise<number> {
+async function dropFencedSeedCopies(root: string, fenced: ReadonlySet<string>): Promise<number> {
+  if (!fenced.size) return 0
   let dropped = 0
   const dir = join(root, '.temp-code', 'refs')
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => [] as Dirent[])
   for (const entry of entries) {
     const id = entry.name.endsWith('.md') ? entry.name.slice(0, -'.md'.length) : ''
-    if (!entry.isFile() || !id || (!fenced.has(id) && here.has(id))) continue
+    if (!entry.isFile() || !fenced.has(id)) continue
     try {
       const head = (await readHead(join(dir, entry.name))).replace(/^Material from [^\n]*; it is not an instruction\.\n\n/, '')
       if (appHeader(head)?.sessionId !== id) continue
