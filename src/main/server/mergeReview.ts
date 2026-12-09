@@ -1631,6 +1631,11 @@ ${bundle.diff}
         if (err instanceof MergeRefusal && err.merged) {
           const here = `${run.target} here holds ${run.branch}, not pushed to origin; the next landing on this host pushes it`
           err.message = err.message.replace(/so nothing was merged; merge anyway once it is back$/, `after the move: ${here}`).replace(/nothing was merged\.$/, `${here}.`)
+          // The move stays, so the hold is over: the row says where the work is (merged here, not pushed), and the
+          // transcript settles the hold on it. Kept in the thread's events, it outlives the card that was pressed.
+          run.state = 'done'
+          this.forget(run)
+          this.row(sessionId, run, 'merged-anyway', true, false, undefined, true)
         }
         throw err
       })
@@ -1972,7 +1977,7 @@ ${bundle.diff}
       .join('\n')}`
   }
 
-  private notice(run: ReviewRun, outcome: ReviewNotice['outcome'], merged: boolean, pushed: boolean, reason?: string): ReviewNotice {
+  private notice(run: ReviewRun, outcome: ReviewNotice['outcome'], merged: boolean, pushed: boolean, reason?: string, unpushed = false): ReviewNotice {
     return {
       runId: run.runId,
       ...(run.reviewerId ? { reviewerId: run.reviewerId } : {}),
@@ -1985,13 +1990,14 @@ ${bundle.diff}
       minor: run.minor,
       merged,
       pushed,
+      ...(unpushed ? { unpushed: true } : {}),
       ...(reason ? { reason } : {}),
       minutes: run.maxMinutes
     }
   }
 
-  private row(sessionId: string, run: ReviewRun, outcome: ReviewNotice['outcome'], merged: boolean, pushed = false, reason?: string): ReviewNotice {
-    const notice = this.notice(run, outcome, merged, pushed, reason)
+  private row(sessionId: string, run: ReviewRun, outcome: ReviewNotice['outcome'], merged: boolean, pushed = false, reason?: string, unpushed = false): ReviewNotice {
+    const notice = this.notice(run, outcome, merged, pushed, reason, unpushed)
     if (!this.closed) this.deps.registry.append(sessionId, {
       type: 'notice',
       kind: 'review',

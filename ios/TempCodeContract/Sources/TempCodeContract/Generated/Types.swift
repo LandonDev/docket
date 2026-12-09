@@ -453,10 +453,11 @@ public struct ReviewNotice: Codable, Hashable, Sendable {
     public let minor: [ReviewFinding]
     public let merged: Bool
     public let pushed: Bool
+    public let unpushed: Bool?
     public let reason: String?
     public let minutes: Double?
 
-    public init(runId: String, reviewerId: String? = nil, provider: String, model: String, outcome: ReviewOutcome, branch: String, target: String, blocking: [ReviewFinding], minor: [ReviewFinding], merged: Bool, pushed: Bool, reason: String? = nil, minutes: Double? = nil) {
+    public init(runId: String, reviewerId: String? = nil, provider: String, model: String, outcome: ReviewOutcome, branch: String, target: String, blocking: [ReviewFinding], minor: [ReviewFinding], merged: Bool, pushed: Bool, unpushed: Bool? = nil, reason: String? = nil, minutes: Double? = nil) {
         self.runId = runId
         self.reviewerId = reviewerId
         self.provider = provider
@@ -468,6 +469,7 @@ public struct ReviewNotice: Codable, Hashable, Sendable {
         self.minor = minor
         self.merged = merged
         self.pushed = pushed
+        self.unpushed = unpushed
         self.reason = reason
         self.minutes = minutes
     }

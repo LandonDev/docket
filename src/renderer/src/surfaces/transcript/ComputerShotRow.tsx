@@ -32,7 +32,8 @@ const LINE_MAX = 4;
  *  of reach, a dropped call): nothing is known of the picture, and `retry` asks again; `retrying` while it does. */
 export type ShotMedia =
   | { status: "pending" }
-  | { status: "ready"; url: string }
+  /** `fail`: the image itself did not load (the host answered, then dropped): the picture becomes a failed read. */
+  | { status: "ready"; url: string; fail?: () => void }
   | { status: "missing" }
   | { status: "failed"; retry: () => void; retrying?: boolean };
 
@@ -77,14 +78,24 @@ export function useShotsMedia(
       round.current++;
     };
   }, [host, key, knownKey]);
-  const given = (path: string): ShotMedia | undefined => known?.[path];
+  // A picture the caller held as ready whose image did not load: failed until its Retry.
+  const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => setBroken(new Set()), [host, key]);
+  const given = (path: string): ShotMedia | undefined => (broken.has(path) ? undefined : known?.[path]);
+  /** The image of a picture the host answered for did not load: it is a failed read, asked again by the one Retry. */
+  const fail = (path: string): void => {
+    if (known?.[path]) setBroken((was) => new Set(was).add(path));
+    else setReads((was) => ({ ...was, [path]: { status: "failed" } }));
+  };
   const retrying = asking || paths.some((path) => {
     const m = given(path);
     return m?.status === "failed" && !!m.retrying;
   });
   const retry = (): void => {
     if (retrying) return;
-    const asked = paths.filter((path) => !given(path) && reads[path]?.status === "failed");
+    // A held picture whose image broke is drawn again from what the caller holds.
+    if (paths.some((path) => broken.has(path))) setBroken(new Set());
+    const asked = paths.filter((path) => !known?.[path] && reads[path]?.status === "failed");
     for (const path of paths) {
       const m = given(path);
       if (m?.status === "failed") m.retry();
@@ -99,10 +110,12 @@ export function useShotsMedia(
     });
   };
   const media = (path: string): ShotMedia => {
+    if (broken.has(path)) return { status: "failed", retry, retrying };
     const m = given(path);
-    if (m) return m.status === "failed" ? { ...m, retry, retrying } : m;
+    if (m) return m.status === "failed" ? { ...m, retry, retrying } : m.status === "ready" ? { ...m, fail: () => fail(path) } : m;
     const read = reads[path];
     if (!read) return { status: "pending" };
+    if (read.status === "ready") return { ...read, fail: () => fail(path) };
     return read.status === "failed" ? { status: "failed", retry, retrying } : read;
   };
   const failed = paths.filter((path) => media(path).status === "failed");
@@ -112,6 +125,39 @@ export function useShotsMedia(
 /** One picture as its host answers (the code dialog's window). */
 export function useShotMedia(host: string, path: string, known?: ShotMedia): ShotMedia {
   return useShotsMedia(host, [path], known ? { [path]: known } : undefined).media(path);
+}
+
+/**
+ * A picture's image once its host answered with it: its bone stays over it until the image has loaded, so an answer
+ * whose bytes never come is never a blank frame; an image that does not load is the picture's failed read (`fail`),
+ * which the one Retry asks again.
+ */
+export function ShotImage({ media, lazy = false }: { media: Extract<ShotMedia, { status: "ready" }>; lazy?: boolean }) {
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const shown = loaded === media.url;
+  return (
+    <>
+      <img
+        // A cached image may have loaded before its handler: read it as it mounts.
+        ref={(el) => {
+          if (el?.complete && el.naturalWidth > 0 && loaded !== media.url) setLoaded(media.url);
+        }}
+        src={media.url}
+        alt=""
+        loading={lazy ? "lazy" : undefined}
+        decoding="async"
+        draggable={false}
+        data-loaded={shown || undefined}
+        onLoad={() => setLoaded(media.url)}
+        onError={() => media.fail?.()}
+        className={cn(
+          "block size-full rounded-lg object-contain outline outline-1 -outline-offset-1 outline-image-outline transition-opacity duration-(--dur-fast) ease-(--ease-out)",
+          shown ? "opacity-100" : "opacity-0",
+        )}
+      />
+      {shown ? null : <Bone data-shot-wait="" className="absolute inset-0 size-full rounded-lg" />}
+    </>
+  );
 }
 
 /**
@@ -178,16 +224,7 @@ function Picture({
       style={{ aspectRatio: `${shot.width} / ${shot.height}`, maxWidth: `${Math.round(max * aspect)}px` }}
     >
       <Region loading={media.status !== "ready"} label="" bones={<Bone className="size-full rounded-lg" />} className="absolute inset-0">
-        {media.status === "ready" ? (
-          <img
-            src={media.url}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            draggable={false}
-            className="block size-full rounded-lg object-contain outline outline-1 -outline-offset-1 outline-image-outline"
-          />
-        ) : null}
+        {media.status === "ready" ? <ShotImage media={media} lazy /> : null}
       </Region>
     </button>
   );

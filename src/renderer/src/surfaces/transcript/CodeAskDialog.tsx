@@ -7,7 +7,7 @@ import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
 import { Bone, Region } from "../../components/bones";
 import { Input } from "../../components/ui/input";
 import { refusalWords } from "../../lib/settingsHome";
-import { PictureReadFailed, useShotMedia, type ShotMedia } from "./ComputerShotRow";
+import { PictureReadFailed, ShotImage, useShotMedia, type ShotMedia } from "./ComputerShotRow";
 
 type Props = {
   /** The picture's host: the computer the window is on. */
@@ -116,9 +116,7 @@ function Picture({ host, picture, known }: { host: string; picture: NonNullable<
   return (
     <div className="relative w-full min-w-0 self-center" style={{ aspectRatio: `${picture.width} / ${picture.height}`, maxWidth: `${Math.round(PICTURE_MAX * aspect)}px` }}>
       <Region loading={media.status !== "ready"} label="" bones={<Bone className="size-full rounded-lg" />} className="absolute inset-0">
-        {media.status === "ready" ? (
-          <img src={media.url} alt="" draggable={false} className="block size-full rounded-lg object-contain outline outline-1 -outline-offset-1 outline-image-outline" />
-        ) : null}
+        {media.status === "ready" ? <ShotImage media={media} /> : null}
       </Region>
     </div>
   );

@@ -1418,7 +1418,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     })
   }),
   // Live context-window usage breakdown (claude: the /context data);
-  // null when the provider has no live handle or no accounting.
+  // null when the provider has no live handle or no accounting; `{ failed: true }`
+  // when the harness was asked and its read failed (a host from before it answers null).
   z.object({
     id: z.string(),
     method: z.literal('session.context'),

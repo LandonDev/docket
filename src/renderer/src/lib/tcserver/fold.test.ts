@@ -1257,9 +1257,23 @@ describe("merge review rows", () => {
     expect(reviews[0].blocking).toEqual([finding]);
   });
 
-  it("a merged-anyway row whose hold is not in the loaded rows is its own line", () => {
+  it("a merged-anyway row whose hold is not in the loaded rows is its own line, and one line once the hold loads", () => {
     const state = foldAll(rows([notice("merged-anyway", "r1")]), CWD);
     expect(state.blocks.filter((b) => b.review).map((b) => b.review!.outcome)).toEqual(["merged-anyway"]);
+    // Its findings ride with it (the host sends both lists), so its caret can open them.
+    expect(state.blocks.find((b) => b.review)!.review!.blocking).toEqual([finding]);
+    // Earlier history loads: the page is folded again from its first row, and the hold takes the override.
+    const whole = foldAll(rows([notice("held", "r1"), notice("merged-anyway", "r1")]), CWD);
+    expect(whole.blocks.filter((b) => b.review).map((b) => [b.review!.outcome, b.review!.resolved ?? false])).toEqual([["held", true]]);
+  });
+
+  // Round 3 (R3-S2): the merge went in here and the push failed; a fresh fold of the saved events showed the hold still held.
+  it("an override whose push failed settles its hold, carrying that the work is here and not pushed, on a fresh fold", () => {
+    const unpushed = { ...notice("merged-anyway", "r1"), review: { ...(notice("merged-anyway", "r1") as { review: object }).review, pushed: false, unpushed: true } } as AgentEvent;
+    const state = foldAll(rows([notice("held", "r1"), unpushed]), CWD);
+    const reviews = state.blocks.filter((b) => b.review).map((b) => b.review!);
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]).toMatchObject({ outcome: "held", resolved: true, unpushed: true });
   });
 
   it("a gate notice is its own system row carrying the run for the card", () => {

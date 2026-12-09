@@ -1573,6 +1573,29 @@ describe('what the second round of review added', () => {
     expect(calls).toEqual(['merge feature->master@/repo push'])
   })
 
+  // Round 3 (R3-S2): the merge went in here and the push failed; the card kept "merge held" and Merge anyway.
+  it('Merge anyway whose push fails after the move rows the outcome: merged here, not pushed, the hold over', async () => {
+    const { git } = fakeGit({
+      fastForwardMerge: async () => {
+        throw Object.assign(new MergeRefusal('merged feature into master, but git push origin master failed: remote hung up'), { merged: true as const })
+      }
+    })
+    reg.setReview(ON)
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green })
+    const impl = reg.add({ cwd: '/wt' })
+    const p = reviews.mergeBranch(impl, {})
+    await tick()
+    reviews.reportFindings(reg.reviewer()!, { findings: [finding()] })
+    expect(await p).toMatch(/^HELD/)
+    const runId = reg.notices(impl.id).at(-1)!.review!.runId
+    await expect(reviews.override(impl.id, runId)).rejects.toThrow(/merged feature into master, but git push origin master failed/)
+    const last = reg.notices(impl.id).at(-1)!
+    expect(last.review).toMatchObject({ runId, outcome: 'merged-anyway', merged: true, pushed: false, unpushed: true })
+    expect(last.message).toMatch(/^Merged anyway, not pushed: 1 blocking finding overridden/)
+    // The hold is over: a second press finds nothing to merge past.
+    await expect(reviews.override(impl.id, runId)).rejects.toThrow(/no held review/)
+  })
+
   it('a branch the thread itself rebased under its landing is refused, though the lock found nothing to rebase', async () => {
     const { git, calls } = fakeGit({
       targetMoved: async () => true,

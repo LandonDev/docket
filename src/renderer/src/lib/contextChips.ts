@@ -10,8 +10,13 @@ import type { ContextChip } from "@shared/work";
 export interface ChipPort {
   /** How many chips the thread's composer holds. */
   count(sessionId: string): number;
-  /** The composer sent `text`: the message with the chips' lines in it, and the chips are gone. A draft's first chip is kept for its create. */
-  send(sessionId: string, firstSend: boolean, text: string): string;
+  /** The chips the composer holds now: what a press that waits (an upload) sends when it goes. */
+  snapshot(sessionId: string): readonly ContextChip[];
+  /**
+   * The composer sent `text`: the message with the chips' lines in it, and the chips are gone. A draft's first chip
+   * is kept for its create. `pressed`: the chips of a press that waited; only they go, and a chip added since stays.
+   */
+  send(sessionId: string, firstSend: boolean, text: string, pressed?: readonly ContextChip[]): string;
   /** What `session.create` says the new thread is about, until the thread exists. */
   about(sessionId: string): ContextChip | undefined;
 }

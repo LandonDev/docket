@@ -57,17 +57,21 @@ export function ReviewCard({
     return <HeldReview review={review} label={label} openThread={openThread} cwd={cwd} onOpenFile={onOpenFile} />;
   }
 
-  // A hold he merged over keeps the blocking findings he overrode behind its caret, with the minor ones: no other row says them.
-  const folded = review.outcome === "held" ? [...review.blocking, ...review.minor] : review.minor;
-  const which = review.outcome === "held" && review.blocking.length ? "findings" : "minor findings";
+  // A merge he made over a hold (its settled hold, or the override's own row when the hold is not loaded) keeps the
+  // blocking findings he overrode behind its caret, with the minor ones: no other row says them.
+  const overridden = review.outcome === "merged-anyway" || review.outcome === "held";
+  const folded = overridden ? [...review.blocking, ...review.minor] : review.minor;
+  const which = overridden && review.blocking.length ? "findings" : "minor findings";
+  // Merged here and the push failed: the line says where the work is, under the failed mark, as a landing's row does.
+  const unpushed = overridden && !!review.unpushed;
   // A review that never reported is over: the muted stopped glyph, never Queued's dashed ring.
-  const glyph = <StatusMark state={review.outcome === "timeout" || review.outcome === "failed" ? "stopped" : "done"} word={false} />;
+  const glyph = <StatusMark state={unpushed ? "failed" : review.outcome === "timeout" || review.outcome === "failed" ? "stopped" : "done"} word={false} />;
   return (
     <Collapsible open={minorOpen} onOpenChange={setMinorOpen}>
       <NoticeLine
         glyph={glyph}
-        lead={leadOf(review.outcome, label)}
-        details={detailOf(review)}
+        lead={unpushed ? "Merged but not pushed" : leadOf(review.outcome, label)}
+        details={unpushed ? [`${review.branch} into ${review.target}`, `over ${plural(review.blocking.length, "blocking finding")}`] : detailOf(review)}
         // Every settled line wraps: its words are the verdict ("2 minor", "merged without it"), never cut away in a narrow column.
         wrap
         fold={folded.length ? { open: minorOpen, label: `${minorOpen ? "Hide" : "Show"} ${which}` } : undefined}

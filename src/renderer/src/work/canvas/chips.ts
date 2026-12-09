@@ -74,18 +74,21 @@ export function setSendChips(sessionId: string, next: readonly ContextChip[] | n
 
 /**
  * The composer sent: its chips go with the message. A draft's first send leads with the chips set for it
- * (`setSendChips`) and keeps its first chip for the create.
+ * (`setSendChips`) and keeps its first chip for the create. `pressed`: the chips at a press that waited (an
+ * upload): those go, whatever the row holds now, and a chip picked since stays for the next message.
  */
-export function takeContextChips(sessionId: string, firstSend: boolean): readonly ContextChip[] {
+export function takeContextChips(sessionId: string, firstSend: boolean, pressed?: readonly ContextChip[]): readonly ContextChip[] {
   const have = contextChipsOf(sessionId);
+  const mine = pressed ?? have;
   const lead = (firstSend && sendChips.get(sessionId)) || NONE;
-  const sent = lead.length ? [...lead, ...have.filter((c) => !lead.some((l) => same(l, c)))].slice(0, CHIPS_MAX) : have;
+  const sent = lead.length ? [...lead, ...mine.filter((c) => !lead.some((l) => same(l, c)))].slice(0, CHIPS_MAX) : mine;
   if (sent.length === 0) return sent;
   if (firstSend) {
     abouts.set(sessionId, sent[0]);
     sendChips.delete(sessionId);
   }
-  if (have.length) put(sessionId, NONE);
+  const left = pressed ? have.filter((c) => !pressed.some((p) => same(p, c))) : NONE;
+  if (left.length !== have.length) put(sessionId, left);
   return sent;
 }
 
@@ -156,6 +159,7 @@ export function resetContextChips(): void {
 
 chipPort.set({
   count: (sessionId) => contextChipsOf(sessionId).length,
-  send: (sessionId, firstSend, text) => withContextChips(takeContextChips(sessionId, firstSend), text),
+  snapshot: (sessionId) => contextChipsOf(sessionId),
+  send: (sessionId, firstSend, text, pressed) => withContextChips(takeContextChips(sessionId, firstSend, pressed), text),
   about: createAbout,
 });

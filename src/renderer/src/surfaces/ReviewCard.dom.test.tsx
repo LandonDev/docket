@@ -152,6 +152,33 @@ describe("ReviewCard", () => {
     expect(container.textContent).toContain("Small thing");
   });
 
+  // Round 3 (R3-S5): the override's own row (its hold outside the loaded history) counted blockers but had no caret.
+  it("an override whose hold is not loaded opens the findings it overrode, as the settled hold does", () => {
+    const { container } = mount(review({ outcome: "merged-anyway", blocking: [finding("x.ts", 1, "Drops the error")], minor: [finding("y.ts", 2, "Small thing")] }));
+    expect(container.querySelector('[data-slot="notice-details"]')!.textContent).toBe("over 1 blocking finding");
+    fireEvent.click(screen.getByRole("button", { name: "Show findings" }));
+    expect(container.textContent).toContain("Drops the error");
+    expect(container.textContent).toContain("Small thing");
+  });
+
+  // Round 3 (R3-S2): after a Merge anyway whose push failed, the card still said "merge held" and offered the press again.
+  it("a hold merged here whose push failed says so, under the failed mark, with no Merge anyway and its findings behind the caret", () => {
+    for (const block of [
+      review({ outcome: "held", resolved: true, unpushed: true, blocking: [finding("x.ts", 1, "Drops the error")] }),
+      review({ outcome: "merged-anyway", unpushed: true, merged: true, pushed: false, blocking: [finding("x.ts", 1, "Drops the error")] }),
+    ]) {
+      const { container } = mount(block);
+      expect(container.querySelector('[data-slot="review-hold"]')).toBeNull();
+      expect(screen.queryByRole("button", { name: /Merge anyway/ })).toBeNull();
+      expect(container.querySelector('[data-slot="notice-line"] .font-medium')!.textContent).toBe("Merged but not pushed");
+      expect(container.querySelector('[data-slot="notice-details"]')!.textContent).toBe("feature into master, over 1 blocking finding");
+      expect(container.querySelector('[data-slot="status-mark"][data-state="failed"]')).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Show findings" }));
+      expect(container.textContent).toContain("Drops the error");
+      cleanup();
+    }
+  });
+
   // Round 2 (R2-O8): a passed review's line cut "no blocking findings, 2 minor" mid-word at 400px.
   it("every settled line wraps rather than cutting its verdict", () => {
     for (const over of [{}, { minor: [finding("a.ts", 3, "Nit")] }, { outcome: "held" as const, resolved: true, blocking: [finding("a.ts", 1, "A")] }, { outcome: "skipped" as const, reason: "review is off" }]) {

@@ -7140,7 +7140,9 @@ export class SessionRegistry {
     if (next) this.notifyMeta(next)
   }
 
-  /** Live context usage from the session's harness, if it can report it. */
+  /** Live context usage from the session's harness, if it can report it: null when it cannot be asked (a turn
+   *  running, no handle, no accounting), `{ failed: true }` when the harness was asked and did not answer, so the
+   *  breakdown says a failed read apart from an empty one (a client from before the field reads it as null). */
   async contextUsage(sessionId: string): Promise<unknown> {
     // Never poke a streaming harness. Mid-turn control requests can't be
     // answered until the turn settles, and a queue of them at result time
@@ -7153,7 +7155,7 @@ export class SessionRegistry {
     try {
       return await handle.contextUsage()
     } catch {
-      return null
+      return { failed: true }
     }
   }
 

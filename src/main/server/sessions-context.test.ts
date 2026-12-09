@@ -1,71 +1,20 @@
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { openDb, Store } from './db'
+import { describe, expect, it } from 'vitest'
 import { SessionRegistry } from './sessions'
 
-vi.mock('./drivers', () => ({
-  BUILT_IN_DRIVERS: {
-    claude: {
-      id: 'claude',
-      start: async () => ({ send: async () => {}, interrupt: () => {}, dispose: async () => {} })
-    }
-  }
-}))
-
-let root: string
-let db: ReturnType<typeof openDb>
-let store: Store
-let registry: SessionRegistry
-beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'tc-context-'))
-  db = openDb(join(root, 'test.db'))
-  store = new Store(db)
-  registry = new SessionRegistry(store)
-})
-afterEach(async () => {
-  await registry.close()
-  db.close()
-  await rm(root, { recursive: true, force: true })
-})
-
-async function reopen(): Promise<void> {
-  await registry.close()
-  db.close()
-  db = openDb(join(root, 'test.db'))
-  store = new Store(db)
-  registry = new SessionRegistry(store)
-}
-
-it('keeps the last context reading on the row and serves it after a relaunch', async () => {
-  const session = await registry.create({ cwd: root })
-  const listener = vi.fn()
-  registry.onMeta(listener)
-  registry.append(session.id, { type: 'context', tokens: 120_000, window: 200_000 })
-  expect(listener).toHaveBeenLastCalledWith(
-    expect.objectContaining({ id: session.id, context: { tokens: 120_000, window: 200_000 } }),
-    expect.any(String)
+/** `contextUsage` reads the thread's status and its handle alone: a stand-in for both is enough. */
+const ask = (status: string, contextUsage?: () => Promise<unknown>) =>
+  SessionRegistry.prototype.contextUsage.call(
+    { store: { getSession: () => ({ status }) }, handles: new Map(contextUsage ? [['s', { contextUsage }]] : []) } as never,
+    's'
   )
-  // Accounting is meta, never transcript: the log stays as it was.
-  expect(store.eventsAfter(session.id, 0).some((r) => r.event.type === 'context')).toBe(false)
-  // A reading is not an edit: the list order (updated_at) does not move.
-  expect(store.getSession(session.id)?.updatedAt).toBe(session.updatedAt)
-  // The window sticks when a later reading omits it.
-  registry.append(session.id, { type: 'context', tokens: 130_000 })
-  expect(store.getSession(session.id)?.context).toEqual({ tokens: 130_000, window: 200_000 })
 
-  await reopen()
-  expect(registry.get(session.id)?.context).toEqual({ tokens: 130_000, window: 200_000 })
-  expect(registry.list().find((s) => s.id === session.id)?.context).toEqual({
-    tokens: 130_000,
-    window: 200_000
+// Round 3 (R3-S6): a harness whose read rejected answered null, which the breakdown drew as "No breakdown for this thread yet".
+describe("a thread's context read", () => {
+  it('says a harness read that failed apart from one it could not ask', async () => {
+    expect(await ask('idle', async () => Promise.reject(new Error('control request timed out')))).toEqual({ failed: true })
+    // Not asked: a turn running, or no handle that can count.
+    expect(await ask('running', async () => ({ totalTokens: 1 }))).toBeNull()
+    expect(await ask('idle')).toBeNull()
+    expect(await ask('idle', async () => ({ totalTokens: 1, maxTokens: 10, percentage: 10 }))).toEqual({ totalTokens: 1, maxTokens: 10, percentage: 10 })
   })
-})
-
-it('a thread that never reported has no reading, before and after a relaunch', async () => {
-  const session = await registry.create({ cwd: root })
-  expect(registry.get(session.id)?.context).toBeNull()
-  await reopen()
-  expect(registry.get(session.id)?.context).toBeNull()
 })

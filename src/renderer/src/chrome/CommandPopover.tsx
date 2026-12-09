@@ -33,6 +33,11 @@ const COMMAND_NAME = "max-w-56 truncate font-medium";
 const MENTION_PAIR = "flex min-w-0 flex-1 items-center gap-2";
 const MENTION_NAME = "max-w-full shrink-0 truncate";
 const MENTION_FACT = "min-w-0 flex-1 truncate text-end text-xs text-muted-foreground";
+/**
+ * A folder cuts at its start ("…/vm/migrations"): its end is where two files of one name differ, so the highlighted
+ * row, and every other, keeps that part. Right to left only for the cut; the path inside reads as written.
+ */
+const MENTION_FOLDER = "min-w-0 flex-1 truncate text-right text-xs text-muted-foreground";
 
 /**
  * The composer's autocomplete, ported from temp-code's PromptBar: one flat
@@ -281,12 +286,13 @@ export function CommandPopover({
                     {label}
                     <div {...rowProps(n)} data-mention={hit.chip.kind}>
                       <Glyph className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className={MENTION_PAIR}>
-                        <TruncateTip text={hit.chip.label}>
+                      {/* Cut, the name and its detail read whole on hover, as one line. */}
+                      <TruncateTip text={hit.detail ? `${hit.chip.label}, ${hit.detail}` : hit.chip.label}>
+                        <span className={MENTION_PAIR}>
                           <span className={MENTION_NAME}>{hit.chip.label}</span>
-                        </TruncateTip>
-                        {hit.detail ? <span className={MENTION_FACT}>{hit.detail}</span> : null}
-                      </span>
+                          {hit.detail ? <span className={MENTION_FACT}>{hit.detail}</span> : null}
+                        </span>
+                      </TruncateTip>
                       {when ? <span className="ml-auto shrink-0 pl-2 text-xs tabular-nums text-muted-foreground">{when}</span> : null}
                     </div>
                   </div>
@@ -303,13 +309,18 @@ export function CommandPopover({
                     {label}
                     <div {...rowProps(n)}>
                       <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className={MENTION_PAIR}>
-                        <TruncateTip text={base ?? ""}>
+                      {/* Cut, the whole path reads on hover. */}
+                      <TruncateTip text={m.kind === "file" ? p : (base ?? "")}>
+                        <span className={MENTION_PAIR}>
                           <span data-mention-name className={MENTION_NAME}>{base}</span>
-                        </TruncateTip>
-                        {/* The folder gives way first; the name is cut, with its ellipsis, only once the folder is gone. */}
-                        {dir ? <span data-mention-fact className={MENTION_FACT}>{dir}</span> : null}
-                      </span>
+                          {/* The folder gives way first; the name is cut, with its ellipsis, only once the folder is gone. */}
+                          {dir ? (
+                            <span data-mention-fact dir="rtl" className={MENTION_FOLDER}>
+                              <bdi dir="ltr">{dir}</bdi>
+                            </span>
+                          ) : null}
+                        </span>
+                      </TruncateTip>
                     </div>
                   </div>
                 );
@@ -326,12 +337,12 @@ export function CommandPopover({
                     <span className="flex size-3.5 shrink-0 items-center justify-center">
                       <ThreadGlyph status={t.status} />
                     </span>
-                    <span className={MENTION_PAIR}>
-                      <TruncateTip text={t.title}>
+                    <TruncateTip text={projectName ? `${t.title}, ${projectName}` : t.title}>
+                      <span className={MENTION_PAIR}>
                         <span className={MENTION_NAME}>{t.title}</span>
-                      </TruncateTip>
-                      {projectName ? <span className={MENTION_FACT}>{projectName}</span> : null}
-                    </span>
+                        {projectName ? <span className={MENTION_FACT}>{projectName}</span> : null}
+                      </span>
+                    </TruncateTip>
                     <span className="ml-auto shrink-0 pl-2 text-xs tabular-nums text-muted-foreground">
                       {timeAgo(t.updatedAt)}
                     </span>

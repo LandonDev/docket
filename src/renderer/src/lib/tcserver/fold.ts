@@ -1155,7 +1155,8 @@ function foldRow(d: Draft, s: Scalars, row: EventRow, cwd: string): void {
             const b = d.at(i);
             const r = b.review;
             if (r && r.runId === review.runId && r.outcome === "held" && !r.resolved) {
-              d.set(i, { ...b, review: { ...r, resolved: true } });
+              // A push that failed after the move rides onto the hold: its line says the work is here, not on origin.
+              d.set(i, { ...b, review: { ...r, resolved: true, ...(review.unpushed ? { unpushed: true } : {}) } });
               settled = true;
               break;
             }

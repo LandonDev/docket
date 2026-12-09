@@ -161,4 +161,25 @@ describe("ContextCache", () => {
     expect(cache.read("a")).toBeNull();
     expect(listener).toHaveBeenCalledTimes(told + 1);
   });
+
+  // Round 3 (R3-S6): the host's harness read rejected and it answered null: "No breakdown" with no Retry, or rows with no word.
+  it("reads the host's failed harness read as a failed read, with no reading in hand and with one", async () => {
+    let reply: unknown = { failed: true };
+    const cache = new ContextCache(async () => reply, fakeTimers().timers);
+    await cache.refresh("a");
+    expect(cache.read("a")).toBe("failed");
+    expect(cache.get("a")).toBeNull();
+    reply = { totalTokens: 1, maxTokens: 10, percentage: 10 };
+    await cache.refresh("a");
+    expect(cache.read("a")).toBeNull();
+    reply = { failed: true };
+    await cache.refresh("a");
+    expect(cache.read("a")).toBe("failed");
+    expect(cache.get("a")?.percentage).toBe(10);
+    // An older host's null is still an empty answer.
+    const old = new ContextCache(async () => null, fakeTimers().timers);
+    await old.refresh("b");
+    expect(old.read("b")).toBe("none");
+  });
 });
+

@@ -143,6 +143,11 @@ export class ContextCache {
       if (this.setRead(sessionId, "failed")) for (const l of this.listeners) l();
       return;
     }
+    // The host asked its harness and the read failed: the breakdown's failed line, as for a call that did not answer.
+    if (raw && typeof raw === "object" && (raw as { failed?: unknown }).failed === true) {
+      if (this.setRead(sessionId, "failed")) for (const l of this.listeners) l();
+      return;
+    }
     const next = parseReading(raw);
     if (!next) {
       // The host answered, with no reading. Said only where none is held: an idle harness answers so between

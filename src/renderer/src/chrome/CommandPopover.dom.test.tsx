@@ -233,7 +233,7 @@ describe("CommandPopover", () => {
       // The name never shrinks below its own width (it cuts only at the room's whole width); the fact takes what is left.
       expect(name.className.split(" ")).toEqual(expect.arrayContaining(["shrink-0", "max-w-full", "truncate"]));
       expect(name.className.split(" ")).not.toContain("flex-1");
-      expect(fact.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "flex-1", "truncate", "text-end"]));
+      expect(fact.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "flex-1", "truncate"]));
       expect(fact.className).not.toMatch(/max-w-/);
     }
   });
@@ -260,4 +260,28 @@ describe("CommandPopover", () => {
     const { container } = render(<CommandPopover matches={{ mode: "file", rows: [{ kind: "file", file: file("src/a.ts") }] }} {...props} />);
     expect(container.querySelector<HTMLElement>("[role=listbox]")!.className.split(" ")).not.toContain("grid");
   });
+
+  // Round 3 (R3-S3): two index.ts files in long folders that differ at the end looked alike, the end of each folder cut away.
+  it("cuts a folder at its start, so two files of one name keep the end of their folders where they differ", () => {
+    const { container } = render(
+      <CommandPopover
+        matches={{ mode: "file", rows: [{ kind: "file", file: file("src/renderer/src/work/canvas/index.ts") }, { kind: "file", file: file("src/renderer/src/work/office/index.ts") }] }}
+        {...props}
+        active={1}
+      />,
+    );
+    const folders = [...container.querySelectorAll<HTMLElement>("[data-mention-fact]")];
+    expect(folders.map((f) => f.textContent)).toEqual(["src/renderer/src/work/canvas", "src/renderer/src/work/office"]);
+    for (const folder of folders) {
+      // Right to left for the cut alone: the ellipsis lands at the start, and the path inside reads as written.
+      expect(folder.getAttribute("dir")).toBe("rtl");
+      expect(folder.className.split(" ")).toEqual(expect.arrayContaining(["truncate", "text-right"]));
+      expect(folder.firstElementChild!.tagName).toBe("BDI");
+      expect(folder.firstElementChild!.getAttribute("dir")).toBe("ltr");
+    }
+    // The highlighted row is drawn the same way: its folder's end is on screen.
+    const active = container.querySelector<HTMLElement>('[data-active="true"]')!;
+    expect(active.querySelector("[data-mention-fact]")!.textContent).toBe("src/renderer/src/work/office");
+  });
 });
+

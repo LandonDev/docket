@@ -90,6 +90,32 @@ describe("NoticeLine", () => {
     expect(container.textContent).toContain("the log");
   });
 
+  // Round 3 pictures: a wrapped line that opens ("…over 2 blocking findings") dropped its caret to a line of its own at 400px.
+  it("a wrapped line that opens keeps its caret with its last word", () => {
+    const { container } = render(
+      <Collapsible open={false}>
+        <NoticeLine lead="Merged but not pushed" details={["port-the-view into master", "over 2 blocking findings"]} fold={{ open: false, label: "Show findings" }} wrap>
+          the findings
+        </NoticeLine>
+      </Collapsible>,
+    );
+    const chevron = container.querySelector("[data-notice-chevron]")!;
+    const hold = chevron.parentElement!;
+    expect(hold.className).toContain("whitespace-nowrap");
+    expect(hold.textContent).toBe("findings");
+    expect(container.querySelector('[data-slot="notice-details"]')!.textContent).toBe("port-the-view into master, over 2 blocking findings");
+    // A line that does not wrap keeps its caret as the row's own item.
+    cleanup();
+    const flat = render(
+      <Collapsible open={false}>
+        <NoticeLine lead="Reviewed" details={["no blocking findings"]} fold={{ open: false, label: "Show" }}>
+          x
+        </NoticeLine>
+      </Collapsible>,
+    );
+    expect(flat.container.querySelector("[data-notice-chevron]")!.parentElement!.getAttribute("data-slot")).not.toBe("notice-details");
+  });
+
   it("sizes only its own glyph, never a StatusMark's inside it", () => {
     const { container } = render(<NoticeLine lead="Gate" glyph={<svg data-testid="glyph" />} />);
     const slot = container.querySelector('[data-testid="glyph"]')?.parentElement;

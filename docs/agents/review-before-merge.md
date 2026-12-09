@@ -42,7 +42,11 @@
   merges the branch as it stands now and rows "Merged anyway"; the
   transcript folds that row into the hold it settles, one line ending
   "merged anyway" whose caret opens the blocking and the minor findings,
-  and draws it alone only when the hold is not in the loaded rows), and the tool
+  and draws it alone, with the same caret, only when the hold is not in
+  the loaded rows. A press whose merge went in here and whose push failed
+  rows it as well, `unpushed: true` on the notice, before the refusal
+  goes back: the hold settles to "Merged but not pushed" under the failed
+  mark, so the card never says "merge held" over a target that moved), and the tool
   answers "HELD … Address these before merging, then call merge_branch
   again"; timeout → the reviewer is interrupted and the merge proceeds with a
   row saying so; a review that gives no report → a second reviewer is

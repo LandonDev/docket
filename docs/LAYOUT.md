@@ -1227,7 +1227,8 @@ tools each under the category it details (at most six, largest first, then
 its total; a memory file reads by its name and where it applies, "CLAUDE.md,
 user" or "CLAUDE.md, docs", its path the row's tooltip alone; a tool reads
 "linear/list_issues"; both lists in the sans, one face for names), rows drawn as bones from a sample until the first reading and "Breakdown after
-this turn" mid-turn without one; a read that did not answer is one red line,
+this turn" mid-turn without one; a read that did not answer (the call, or
+the harness the host asked: `{ failed: true }` from `session.context`) is one red line,
 "Couldn't load the breakdown", with Retry (which spins until the read
 settles) under whatever rows it keeps, and a host that answered with no
 breakdown reads "No breakdown for this thread yet", muted, in the rows'

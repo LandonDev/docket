@@ -6188,7 +6188,7 @@ never cut (`StatusMark`'s `wrap`).
 | Toast (sonner, on `--layer-toast`; index.css overrides its 400-500ms defaults, out-specifying its injected stylesheet) | rise and fade, `--dur-base` `--ease-out`, no height or shadow transition | fade, `--dur-fast` `--ease-exit` | fade, `--dur-fast` |
 | Right panel (a toggle in place; the thread takes its width at once, so no frame lays out the transcript) | slides in from the row's right edge (`translate-x-full`→0) and fades, `--dur-slow` `--ease-out`; mounted open (a tab switch, a launch) it is just there; a section's body fades `--dur-fast` | drawn over the thread, inert: a quarter of its width back out and a fade, `--dur-fast` `--ease-exit` | fade only |
 | Rail | no width animation; content fades `--dur-fast` | same | same |
-| The composer's slash and @ menu (transitions; the entry is `@starting-style`; open while a `/` or `@` is typed, with nothing to pick one muted 28px row, "No matches" (on a bare `/` with no commands at all, "No commands"), or "Loading…" while the project's files or the host's commands are read, or "Couldn't load commands" in red when the host gave no list, which Escape closes and the next `/` asks again; a failed read of the project's files is "Couldn't search files" (Work's, its own words), in red as the `/` menu's, in the empty row or one row under the names already in hand, and the next `@` reads again; a file's, a note's, a thread's or a Work thing's name keeps its whole width while there is room, its folder, project or detail on the row's right taking what is left and cut first, and the name ends in an ellipsis only once it alone is wider than the row; the `/` list is one grid, its names' column as wide as the longest name shown (14rem at most) so every description starts on one edge, a cut name or description whole on hover) | fade + rise 4px from the box's edge, `--dur-base` `--ease-out`; a row keeps its element as the filter narrows, and the frame's height follows the list on the same transition | its last rows stay, inert, while it fades 1px back down, `--dur-fast` `--ease-exit`; typing it open again turns it back | fade only |
+| The composer's slash and @ menu (transitions; the entry is `@starting-style`; open while a `/` or `@` is typed, with nothing to pick one muted 28px row, "No matches" (on a bare `/` with no commands at all, "No commands"), or "Loading…" while the project's files or the host's commands are read, or "Couldn't load commands" in red when the host gave no list, which Escape closes and the next `/` asks again; a failed read of the project's files is "Couldn't search files" (Work's, its own words), in red as the `/` menu's, in the empty row or one row under the names already in hand, and the next `@` reads again; a file's, a note's, a thread's or a Work thing's name keeps its whole width while there is room, its folder, project or detail on the row's right taking what is left and cut first (a folder at its start, "…/vm/migrations", so two files of one name keep the end where their folders differ), the whole path or title and project on hover, and the name ends in an ellipsis only once it alone is wider than the row; the `/` list is one grid, its names' column as wide as the longest name shown (14rem at most) so every description starts on one edge, a cut name or description whole on hover) | fade + rise 4px from the box's edge, `--dur-base` `--ease-out`; a row keeps its element as the filter narrows, and the frame's height follows the list on the same transition | its last rows stay, inert, while it fades 1px back down, `--dur-fast` `--ease-exit`; typing it open again turns it back | fade only |
 | Tab indicator | segmented: the pill glides on `SPRING_LAYOUT_CSS` (`TabsIndicator`); line tabs and the tab strip: instant | — | jump |
 | Press, a raised button (`default`, `secondary`, `destructive`) | its fill layer scales 0.985 (0.997 × 0.985 full width) while the label stays put, `--dur-fast` | release, `--dur-hover` | none |
 | Press, ghost, link, outline and every row (a rail row, an Item, a toggle, a tab, a hover action, a board row, a task list's header, a row control around the composer) | the fill steps to `foreground/12` at once; nothing scales (`ROW_PRESS` in components/ui/press.ts for a row drawn by hand, `ROW_CONTROL` in chrome/composerRow.ts for the quiet controls under and over the composer's box); a control floating on its own fill (jump to latest) lays `foreground/12` over that fill instead | back over `--dur-hover` | same |
@@ -6629,7 +6629,11 @@ it was going, then why: the host's sentence set into the comma run, lower
 case at its start and with no full stop, and with no running clock (where
 the landing was, never "3m 12s so far"). A review he merged over is one
 line, "… merged anyway", its caret opening the blocking findings he
-overrode with the minor ones; no second row repeats it. Every settled
+overrode with the minor ones; no second row repeats it, and the override's
+own row, where its hold is not loaded, opens the same findings. Merged
+here with a push that failed, that line is "Merged but not pushed", the
+branch and where it went, "over 2 blocking findings", under the failed
+mark, with no Merge anyway left on it. Every settled
 review line wraps rather than cutting its verdict, and a finding the
 reviewer only found plausible says "Plausible" first on the line under its
 summary. Every agent row names its agent by
@@ -6672,13 +6676,15 @@ own row where it settled, as a published page does: its line as a lone
 step, then 8px under it the picture at the column's width in its own shape,
 at most 320px tall (two to four in one line 8px apart, each at most 240px
 tall and keeping its shape), `rounded-lg` on the `image-outline` edge, a
-`Bone` in that shape while it loads, a click opening the lightbox from
+`Bone` in that shape while it loads (until the image itself has loaded,
+not only its address), a click opening the lightbox from
 it; a file its host no longer has is one muted line in its place. A
 read that did not answer (the host out of reach) is not a picture that is
 gone: however many of a line failed, one red line under it says so
 ("Couldn't load this picture", "Couldn't load these pictures") with one
 Retry, which asks every failed picture again and spins until they answer,
-the pictures that loaded staying in the line. A running
+the pictures that loaded staying in the line; an image that does not load
+after its host answered is such a failed read too. A running
 computer call is told by the working line in the host's words ("Clicking
 Save in TextEdit"), and a held one says the scheduler's line whole.
 

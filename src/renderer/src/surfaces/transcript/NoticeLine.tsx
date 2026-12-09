@@ -69,6 +69,15 @@ export function NoticeLine({
   // A step reads verb then target: its first detail stands on its own.
   const target = step ? shown[0] : undefined;
   const run = step ? shown.slice(1) : shown;
+  const chevron = fold ? (
+    <ChevronRight
+      aria-hidden
+      data-notice-chevron=""
+      className={cn("ms-1 size-3 shrink-0 text-muted-foreground", NOTICE_LIFT, DISCLOSURE_CHEVRON, fold.open && "rotate-90", wrap && "inline align-middle")}
+    />
+  ) : null;
+  // A line that wraps keeps its caret after its last word: alone, it would fall to a line of its own.
+  const inlineChevron = !!chevron && wrap && run.length > 0 && !trailing;
   // What opens under the line is no step: its own lines read as notices.
   const body = children ? (
     <div data-slot="notice-body" className={cn("min-w-0 pl-5.5", TABLE_BODY)}>
@@ -102,19 +111,9 @@ export function NoticeLine({
           {target != null ? (
             <span className={cn("text-foreground", wrap ? "" : "min-w-0 truncate")}>{target}</span>
           ) : null}
-          {run.length ? <DetailRun items={run} wrap={wrap} /> : null}
+          {run.length ? <DetailRun items={run} wrap={wrap} after={inlineChevron ? chevron : undefined} /> : null}
           {trailing ? <span className="ms-1 flex shrink-0 items-center">{trailing}</span> : null}
-          {fold ? (
-            <ChevronRight
-              aria-hidden
-              className={cn(
-                "ms-1 size-3 shrink-0 text-muted-foreground",
-                NOTICE_LIFT,
-                DISCLOSURE_CHEVRON,
-                fold.open && "rotate-90",
-              )}
-            />
-          ) : null}
+          {inlineChevron ? null : chevron}
           {actions ? (
             <span
               data-slot="notice-actions"
@@ -142,14 +141,14 @@ const NOTICE_LIFT = "group-hover/notice:text-foreground group-has-focus-visible/
  * "no blocking findings, a…"); the first is cut mid-phrase only when it alone
  * is too wide.
  */
-export function DetailRun({ items, wrap = false, className }: { items: ReactNode[]; wrap?: boolean; className?: string }) {
+export function DetailRun({ items, wrap = false, className, after }: { items: ReactNode[]; wrap?: boolean; className?: string; after?: ReactNode }) {
   return (
     <span data-slot="notice-details" className={cn("text-muted-foreground", wrap ? "" : "min-w-0 truncate", className)}>
       {items.map((detail, i) =>
         i === 0 || wrap ? (
           <Fragment key={i}>
             {i > 0 ? joiner(items[i - 1]) : null}
-            {detail}
+            {after != null && i === items.length - 1 ? <WithLastWord detail={detail} after={after} /> : detail}
           </Fragment>
         ) : (
           <span key={i} data-slot="notice-detail" className="inline-block whitespace-pre">
@@ -159,6 +158,21 @@ export function DetailRun({ items, wrap = false, className }: { items: ReactNode
         ),
       )}
     </span>
+  );
+}
+
+/** The run's last word and what follows it (a caret) on one line, so a wrap never leaves the caret alone. */
+function WithLastWord({ detail, after }: { detail: ReactNode; after: ReactNode }) {
+  if (typeof detail !== "string") return <>{detail}{after}</>;
+  const cut = detail.lastIndexOf(" ") + 1;
+  return (
+    <>
+      {detail.slice(0, cut)}
+      <span className="whitespace-nowrap">
+        {detail.slice(cut)}
+        {after}
+      </span>
+    </>
   );
 }
 

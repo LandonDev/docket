@@ -94,6 +94,7 @@ import { projectDrafts, type DraftPlace } from '../lib/projectDrafts'
 import { commandMenuChunk, draftTypeChunk, lightboxChunk, talkChunk, workCanvasChunk, workComposerChunk } from '../surfaces/chunks'
 import { preloadWhenIdle } from '../lib/lazyChunk'
 import { chipPort } from '../lib/contextChips'
+import type { ContextChip } from '@shared/work'
 
 // The image viewer rides its own chunk (surfaces/chunks.ts); a thumbnail's hover warms it.
 const Lightbox = lightboxChunk.surface('Lightbox')
@@ -885,7 +886,8 @@ export function Composer({
   // What he sent is the words and files in the box at his press. The field stays live while they go up: what he
   // types or adds after it is the next message's, never this one's, and stays in the box when this one clears.
   const uploadThenSubmit = async (threadId: string, invert: boolean, compactFirst: boolean, pressedValue: string, pressedFiles: Attachment[]) => {
-    const pressed = { segments: inputRef.current?.snapshot() ?? [], ids: new Set(pressedFiles.map((file) => file.id)) }
+    // Work's chips of the press go with it; one picked while the files go up is the next message's.
+    const pressed = { segments: inputRef.current?.snapshot() ?? [], ids: new Set(pressedFiles.map((file) => file.id)), chips: chipPort.get()?.snapshot(threadId) ?? [] }
     uploadingRef.current = true
     setUploading(true)
     setAttachNote(null)
@@ -921,7 +923,7 @@ export function Composer({
     }
   }
 
-  const finishSubmit = (text: string, files: Attachment[], invert: boolean, compactFirst = false, pressed?: { segments: ComposerSegment[]; ids: Set<string> }) => {
+  const finishSubmit = (text: string, files: Attachment[], invert: boolean, compactFirst = false, pressed?: { segments: ComposerSegment[]; ids: Set<string>; chips: readonly ContextChip[] }) => {
     const intent = decideComposerAction({
       busy,
       paused,
@@ -942,7 +944,7 @@ export function Composer({
     // The chips go as lines of the message; a draft's first one also rides its create (commands.ts ensureCreated).
     const also = isMaster ? alsoTo : []
     const extra = also.length > 0 ? { alsoTo: also } : undefined
-    const taken = onSubmit((sessionId && chipPort.get()?.send(sessionId, draft, text)) || text, files, intent === 'pause' ? 'send' : intent, extra)
+    const taken = onSubmit((sessionId && chipPort.get()?.send(sessionId, draft, text, pressed?.chips)) || text, files, intent === 'pause' ? 'send' : intent, extra)
     // Nothing took it: his words stay in the field, with the reason the caller gave, else "Not sent" alone.
     if (taken === false || typeof taken === 'string') {
       setAttachNote(refusalWords(taken))

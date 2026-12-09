@@ -59,6 +59,17 @@ describe("what a message is about", () => {
     expect(aboutFor("t1", draft)).toBeUndefined();
   });
 
+  // Round 3 (R3-S1): a chip picked while a file went up left with the earlier message.
+  it("a press that waited sends the chips it held, and a chip picked since stays for the next message", () => {
+    addContextChip("t1", task);
+    const pressed = chipPort.get()!.snapshot("t1");
+    addContextChip("t1", mail);
+    const text = chipPort.get()!.send("t1", false, "read this", pressed);
+    expect(text).toContain("Book the ballroom");
+    expect(text).not.toContain("Re: Ballroom");
+    expect(contextChipsOf("t1")).toEqual([mail]);
+  });
+
   it("keeps a draft's first chip for its create until the thread exists, so a create tried again still says it", () => {
     addContextChip("d1", mail);
     addContextChip("d1", task);

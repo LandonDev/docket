@@ -37,7 +37,8 @@ export const fixtures: { name: string; props: { block: Block; cwd: string } }[] 
   { name: "Passed, two minor (behind the caret)", props: review({ minor }) },
   { name: "Timed out, merged without it", props: review({ outcome: "timeout", minutes: 15 }) },
   { name: "Failed to run, merged without it", props: review({ outcome: "failed", reason: "the reviewer ended without reporting" }) },
-  { name: "Merged anyway", props: review({ outcome: "merged-anyway", blocking }) },
+  { name: "Merged anyway, its hold not loaded: the findings behind its caret", props: review({ outcome: "merged-anyway", blocking }) },
+  { name: "Merged anyway here, the push failed", props: review({ outcome: "held", resolved: true, unpushed: true, merged: true, pushed: false, blocking, minor }) },
   { name: "Held, then merged anyway: one line, the findings behind its caret", props: review({ outcome: "held", resolved: true, merged: true, blocking, minor }) },
   { name: "Held: the one card, Merge anyway", props: review({ outcome: "held", merged: false, pushed: false, blocking, minor }) },
 ];

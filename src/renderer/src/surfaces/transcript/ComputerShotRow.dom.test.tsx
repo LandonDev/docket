@@ -136,6 +136,32 @@ describe("ComputerShotRow", () => {
     expect(container.querySelectorAll("img")).toHaveLength(3);
   });
 
+  // Round 3 (R3-S4): the host answered with the picture's address, then dropped before the image came: a blank frame, no Retry.
+  it("keeps the bone over a picture until its image loads, and an image that does not load is the failed line with Retry", async () => {
+    fileMedia.mockImplementation(async (_host: string, path: string) => media(path));
+    const { container } = render(<ComputerShotRow block={block([shot(1), shot(2)])} host="local" />);
+    await flush();
+    const [first, second] = [...container.querySelectorAll<HTMLImageElement>("img")];
+    // Answered, not yet loaded: the bone stays over each image.
+    expect(container.querySelectorAll("[data-shot-wait]")).toHaveLength(2);
+    expect(first.className).toContain("opacity-0");
+    fireEvent.load(first);
+    expect(first.getAttribute("data-loaded")).toBe("true");
+    expect(container.querySelectorAll("[data-shot-wait]")).toHaveLength(1);
+    // The second image never comes: one red line with Retry; the first stays.
+    fireEvent.error(second);
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't load this picture");
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await flush();
+    // Retry asks the host again for that picture alone, and waits for its image.
+    expect(fileMedia).toHaveBeenCalledTimes(3);
+    expect(fileMedia.mock.calls[2][1]).toBe(shot(2).path);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(container.querySelectorAll("img")).toHaveLength(2);
+    expect(container.querySelectorAll("[data-shot-wait]")).toHaveLength(1);
+  });
+
   it("keeps the pictures that loaded, and says the one that failed in the singular", async () => {
     fileMedia.mockImplementation(async (_host: string, path: string) => {
       if (path === shot(2).path) throw new Error("dropped");

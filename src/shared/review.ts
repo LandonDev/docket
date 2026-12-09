@@ -145,6 +145,9 @@ export const ReviewNoticeSchema = z.object({
   /** the merge landed (pass, timeout, failed-but-merged, merged-anyway) */
   merged: z.boolean().default(false),
   pushed: z.boolean().default(false),
+  /** Merge anyway moved the target here and its push to origin failed: the commit is in the target on this host
+   *  alone. Absent from an older host's rows. */
+  unpushed: z.boolean().optional(),
   /** why a failed or skipped run did what it did */
   reason: z.string().optional(),
   /** the budget the timeout row names, minutes */
@@ -166,7 +169,7 @@ export function reviewLine(n: ReviewNotice, modelLabel = n.model): string {
     case 'failed':
       return `Review by ${modelLabel} failed to run${n.reason ? ` (${n.reason})` : ''} — merged without it`
     case 'merged-anyway':
-      return `Merged anyway: ${n.blocking.length} blocking finding${n.blocking.length === 1 ? '' : 's'} overridden`
+      return `Merged anyway${n.unpushed ? ', not pushed' : ''}: ${n.blocking.length} blocking finding${n.blocking.length === 1 ? '' : 's'} overridden`
     case 'skipped':
       return `Merged ${n.branch} into ${n.target}${n.reason ? ` (${n.reason})` : ''}`
   }

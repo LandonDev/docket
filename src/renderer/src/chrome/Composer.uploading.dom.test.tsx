@@ -23,6 +23,7 @@ vi.mock("../lib/attachmentUpload", async (importOriginal) => {
 
 import { Composer } from "./Composer";
 import { saveComposerDraft } from "../lib/composerDrafts";
+import { addContextChip, contextChipsOf } from "../work/canvas/chips";
 
 afterEach(cleanup);
 
@@ -153,5 +154,49 @@ describe("an upload under way", () => {
     await send(b.field, "read th");
     expect(b.onSubmit.mock.calls[0][0]).toBe("read this");
     expect(b.field.textContent).toBe("");
+  });
+
+  // Round 3 (R3-S1): in a Work thread a task picked with @ while the file went up left with the first message.
+  it("sends the Work chips of the press; a chip picked while the files go up stays for the next message", async () => {
+    const id = "chat-uploading-5";
+    saveComposerDraft(id, {
+      segments: [{ text: "read this" }],
+      attachments: [{ id: "f1", name: "notes.txt", kind: "file", mimeType: "text/plain", size: 10, path: "/Users/me/notes.txt", environmentId: "mac" }],
+    });
+    const task = { kind: "task", label: "Book the ballroom", ref: { at: "lifeos", table: "tasks", id: "k1" } } as const;
+    const mail = { kind: "mail", label: "Re: the ballroom", ref: { at: "lifeos", table: "mailThreads", id: "m1" } } as const;
+    addContextChip(id, task);
+    const onSubmit = vi.fn();
+    const view = render(
+      <Composer
+        focused={false}
+        harness="claude"
+        model="claude-opus-5-5"
+        runtimeMode={"supervised" as never}
+        executionCwd="/jobs/app"
+        cwd="/jobs/app"
+        sessionId={id}
+        onFocus={() => {}}
+        onCwdChange={() => {}}
+        onModelChange={() => {}}
+        onRuntimeModeChange={() => {}}
+        onSubmit={onSubmit}
+      />,
+    );
+    const field = view.container.querySelector<HTMLElement>("[data-composer-input]")!;
+    await act(async () => {
+      fireEvent.keyDown(field, { key: "Enter" });
+    });
+    // While it goes up he picks a mail with @: the chip row gains it.
+    await act(async () => {
+      addContextChip(id, mail);
+    });
+    await act(async () => {
+      h.release(null);
+    });
+    const sent = onSubmit.mock.calls[0][0] as string;
+    expect(sent).toContain("Book the ballroom");
+    expect(sent).not.toContain("Re: the ballroom");
+    expect(contextChipsOf(id)).toEqual([mail]);
   });
 });
