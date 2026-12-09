@@ -740,6 +740,7 @@ What a signed-in agy answered:
 | `/compact` | `compact` is in `available_commands_update`; a manual compaction started and ended with 10,958 tokens before and 12,484 after, in 7.7 s. |
 | Skills | `available_commands_update` lists the skills store's skills through the profile's link (council, sol-loop, grill-me among them). |
 | A Work turn (G13) | A fenced chat in a Work workspace answered as asked. |
+| The checklist on the board | 2026-12-09, the `plan` check: a turn asked to keep a two-step list ran `update_steps` six times (each step's start and end), every call reached the thread as an `update_plan` tool call, and the host's own tally — what the board, the master and the phone read — ended `{done: 2, total: 2}`. This check runs a scratch server from the working tree (`TEMP_CODE_AGY_LIVE`) with the box's signed-in profile linked in as a real directory of symlinks (`profileSlots` skips a symlinked slot), since a running host proves only its deployed code. Run file `<proof>/runs/plan.json`. |
 | A quota or auth failure | None happened. |
 
 Fixed from what it showed: the unused group's 1970 reset counted as a reset
@@ -758,8 +759,9 @@ Still unproven:
 - On a Mac: the Keychain left alone, no browser opened, and whether the fake
   `SSH_CONNECTION` is still needed.
 - Two accounts side by side. No proof may rotate between two real accounts.
-- A question (`interaction_` ids), an edit's diff, the `update_steps` checklist,
-  and the thinking level set for a turn.
+- A question (`interaction_` ids), an edit's diff, and the thinking level set
+  for a turn. (The `update_steps` checklist was proven 2026-12-09, "The
+  checklist on the board" above.)
 - `-32002` for a session agy does not have, and `session/load`'s replay.
 - `_meta.antigravity.systemPrompt.append` reaching the model.
 - Images and PDFs; the session log (`steps`, error type 17); a reply agy starts by
