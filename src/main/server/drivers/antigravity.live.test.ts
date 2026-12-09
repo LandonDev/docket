@@ -19,7 +19,12 @@ import type { RunningServer } from '../index'
 // every ACP line to <proof>/tee; each check writes its rows, scrubbed, to
 // <proof>/runs/<check>.json. The host's own data is <proof>/server, apart
 // from the installed app's and from the real Aliax vault.
+//
+// With TEMP_CODE_AGY_LIVE_HOST=<userData> the checks run on that running
+// host instead (the box's Docket, signed in through Aliax), over its local
+// socket as tc-local does; its agy is its own, so nothing is teed.
 const LIVE = process.env.TEMP_CODE_AGY_LIVE ?? ''
+const HOST = process.env.TEMP_CODE_AGY_LIVE_HOST ?? ''
 const CHECKS = new Set((process.env.TEMP_CODE_AGY_LIVE_CHECKS ?? '').split(',').filter(Boolean))
 const want = (check: string): boolean => !!LIVE && CHECKS.has(check)
 
@@ -48,6 +53,8 @@ const ok = async (method: string, params?: unknown): Promise<unknown> => {
 
 beforeAll(async () => {
   if (!LIVE || CHECKS.size === 0) return
+  mkdirSync(join(LIVE, 'runs'), { recursive: true })
+  if (HOST) return connect(JSON.parse(readFileSync(join(HOST, 'server.json'), 'utf8')).port)
   const host = join(LIVE, 'server')
   const app = join(host, 'app')
   mkdirSync(join(app, 'out', 'renderer'), { recursive: true })
@@ -57,7 +64,6 @@ beforeAll(async () => {
   copyFileSync(join(import.meta.dirname, '..', '..', '..', '..', 'scripts', 'app-mcp-bridge.mjs'), join(app, 'scripts', 'app-mcp-bridge.mjs'))
   // the profiles Landon signed in, where the host looks for them
   if (!existsSync(join(host, 'antigravity-accounts'))) symlinkSync(join(LIVE, 'antigravity-accounts'), join(host, 'antigravity-accounts'))
-  mkdirSync(join(LIVE, 'runs'), { recursive: true })
   configure({
     dataDir: join(LIVE, 'aliax'),
     fetch: async () => {
@@ -71,23 +77,33 @@ beforeAll(async () => {
   // G1's offered rule, as the Doctor row and the sign-in check would set it
   const { setAntigravityHost } = await import('@shared/antigravity')
   setAntigravityHost({ installed: true, signedIn: true })
-  ws = new WebSocket(`ws://127.0.0.1:${server.port}`)
+  await connect(server.port)
+}, 120_000)
+
+async function connect(port: number): Promise<void> {
+  ws = new WebSocket(`ws://127.0.0.1:${port}`)
   await once(ws, 'open')
   ws.on('message', (d) => {
     const frame = JSON.parse(String(d))
     if (!frame.push) pending.get(frame.id)?.(frame)
   })
-}, 120_000)
+}
+
+// On a running host the proof's threads are archived when it ends, so his rail keeps none of them.
+const made: string[] = []
 afterAll(async () => {
+  if (HOST) for (const sessionId of made) await request('session.archive', { sessionId, archived: true }).catch(() => undefined)
   ws?.close()
   await server?.close()
 })
 
-async function thread(title: string, permission: 'safe' | 'edits' | 'auto' = 'safe'): Promise<string> {
-  const cwd = join(LIVE, 'work')
+async function thread(title: string, permission: 'safe' | 'edits' | 'auto' = 'safe', workspace?: { id: string; path: string }): Promise<string> {
+  const cwd = workspace?.path ?? join(LIVE, 'work')
   mkdirSync(cwd, { recursive: true })
-  const made = (await ok('session.create', { provider: 'antigravity', model: '', cwd, title, permission })) as { id: string }
-  return made.id
+  const at = workspace ? { workspaceId: workspace.id } : {}
+  const { id } = (await ok('session.create', { provider: 'antigravity', model: '', cwd, title: `AG proof: ${title}`, permission, ...at })) as { id: string }
+  made.push(id)
+  return id
 }
 
 async function rows(sessionId: string, afterSeq = 0): Promise<Row[]> {
@@ -142,36 +158,55 @@ function agyPids(sessionId: string): number[] {
   return pids
 }
 
+// A handful of short turns on his account, no more: one thread streams, is
+// killed and resumed, then compacted; one turn calls an app tool and the
+// shell at Full access; then a card, a cancel, a steer and a Work turn.
 describe.skipIf(!LIVE || CHECKS.size === 0)('Antigravity live, against Google', () => {
   it.skipIf(!want('signed-out'))('signed out: the thread fails as not signed in', async () => {
-    const id = await thread('Live: signed out')
+    const id = await thread('signed out')
     await request('session.send', { sessionId: id, text: 'Say hi.' })
     const seen = await until(id, (s) => s.some((r) => r.event.type === 'error'), 60_000)
     keep('signed-out', seen)
     expect(JSON.stringify(seen)).toMatch(/not signed in/i)
   }, 120_000)
 
-  it.skipIf(!want('stream'))('a streamed turn', async () => {
-    const id = await thread('Live: stream')
-    await ok('session.send', { sessionId: id, text: 'Reply with the single word: pong' })
-    const seen = await until(id, ended)
-    keep('stream', seen, { reply: text(seen) })
-    expect(types(seen)).toContain('turn-complete')
-  }, 240_000)
+  it.skipIf(!want('core'))('a streamed turn, resume after the child is killed, then /compact', async () => {
+    const id = await thread('stream, resume, compact')
+    await ok('session.send', { sessionId: id, text: 'Remember the word "heron". Reply only with: pong' })
+    const first = await until(id, ended)
+    // the first request's size (prompt-overhead.md): the input tokens of the thread's first turn
+    const firstRequest = first.find((r) => r.event.type === 'usage')?.event ?? null
+    keep('stream', first, { reply: text(first), firstRequest })
+    expect(types(first)).toContain('turn-complete')
 
-  it.skipIf(!want('tools'))("an app tool through agy's MCP", async () => {
-    const id = await thread('Live: tools', 'auto')
+    const pids = agyPids(id)
+    for (const pid of pids) process.kill(pid, 'SIGKILL')
+    await new Promise((r) => setTimeout(r, 2_000))
+    await ok('session.send', { sessionId: id, text: 'What word did I ask you to remember? Reply with that word alone.' })
+    const second = await until(id, ended, 180_000, first.at(-1)?.seq ?? 0)
+    keep('resume', second, { killed: pids.length, reply: text(second) })
+    expect(text(second).toLowerCase()).toContain('heron')
+
+    await ok('session.compact', { sessionId: id })
+    const squeezed = await until(id, (s) => s.some((r) => r.event.type === 'compaction' && r.event.phase !== 'start') || s.some((r) => r.event.type === 'error'), 180_000, second.at(-1)?.seq ?? 0)
+    keep('compact', squeezed)
+    expect(squeezed.some((r) => r.event.type === 'compaction' && r.event.phase === 'done')).toBe(true)
+  }, 720_000)
+
+  it.skipIf(!want('tools'))("an app tool through agy's MCP, and the shell at Full access with no card", async () => {
+    const id = await thread('tools at full access', 'auto')
     await ok('session.send', {
       sessionId: id,
-      text: 'Call the post_status tool of the "app" MCP server with status "Checking the app tools from Antigravity." Then reply with what the tool answered, nothing else.'
+      text: 'Call the post_status tool of the "app" MCP server with status "Checking the app tools from Antigravity." Then run the shell command `echo full-access` in the terminal. Reply with what the tool answered and the command printed, nothing else.'
     })
     const seen = await until(id, ended)
     keep('tools', seen, { reply: text(seen) })
     expect(types(seen)).toContain('turn-complete')
+    expect(types(seen)).not.toContain('approval-request')
   }, 240_000)
 
-  it.skipIf(!want('approval'))('an approval asked and answered, then Full access answering by itself', async () => {
-    const id = await thread('Live: approval', 'safe')
+  it.skipIf(!want('approval'))('an approval asked and answered', async () => {
+    const id = await thread('approval', 'safe')
     await ok('session.send', { sessionId: id, text: 'Run the shell command `echo live-proof` in the terminal and reply with its output.' })
     const asked = await until(id, (s) => s.some((r) => r.event.type === 'approval-request') || ended(s))
     const card = asked.find((r) => r.event.type === 'approval-request')
@@ -179,16 +214,10 @@ describe.skipIf(!LIVE || CHECKS.size === 0)('Antigravity live, against Google', 
     const rest = await until(id, ended, 180_000, asked.at(-1)?.seq ?? 0)
     keep('approval', [...asked, ...rest], { reply: text(rest) })
     expect(card).toBeTruthy()
-
-    const full = await thread('Live: full access', 'auto')
-    await ok('session.send', { sessionId: full, text: 'Run the shell command `echo full-access` in the terminal and reply with its output.' })
-    const seen = await until(full, ended)
-    keep('full-access', seen, { reply: text(seen) })
-    expect(types(seen)).not.toContain('approval-request')
-  }, 480_000)
+  }, 300_000)
 
   it.skipIf(!want('cancel'))('cancel mid-turn', async () => {
-    const id = await thread('Live: cancel')
+    const id = await thread('cancel')
     await ok('session.send', { sessionId: id, text: 'Write the numbers from 1 to 300, one per line, with nothing else.' })
     const started = await until(id, saidSomething, 60_000)
     const at = Date.now()
@@ -199,7 +228,7 @@ describe.skipIf(!LIVE || CHECKS.size === 0)('Antigravity live, against Google', 
   }, 240_000)
 
   it.skipIf(!want('steer'))('a steer mid-turn', async () => {
-    const id = await thread('Live: steer')
+    const id = await thread('steer')
     await ok('session.send', { sessionId: id, text: 'Write a list of 40 fruits, one per line, with nothing else.' })
     const started = await until(id, saidSomething, 60_000)
     const steered = await ok('queue.add', { sessionId: id, text: 'Stop the list now and reply only with the word: steered', steer: true })
@@ -207,26 +236,16 @@ describe.skipIf(!LIVE || CHECKS.size === 0)('Antigravity live, against Google', 
     keep('steer', [...started, ...rest], { steered, reply: text(rest) })
   }, 300_000)
 
-  it.skipIf(!want('resume'))('resume after the child is killed', async () => {
-    const id = await thread('Live: resume')
-    await ok('session.send', { sessionId: id, text: 'Remember the word "heron". Reply only with: ok' })
-    const first = await until(id, ended)
-    const pids = agyPids(id)
-    for (const pid of pids) process.kill(pid, 'SIGKILL')
-    await new Promise((r) => setTimeout(r, 2_000))
-    await ok('session.send', { sessionId: id, text: 'What word did I ask you to remember? Reply with that word alone.' })
-    const second = await until(id, ended, 180_000, first.at(-1)?.seq ?? 0)
-    keep('resume', [...first, ...second], { killed: pids.length, reply: text(second) })
-    expect(text(second).toLowerCase()).toContain('heron')
-  }, 420_000)
-
-  it.skipIf(!want('compact'))('/compact', async () => {
-    const id = await thread('Live: compact')
-    await ok('session.send', { sessionId: id, text: 'Reply only with: ready' })
-    const first = await until(id, ended)
-    await ok('session.compact', { sessionId: id })
-    const rest = await until(id, (s) => s.some((r) => r.event.type === 'compaction' && r.event.phase !== 'start') || s.some((r) => r.event.type === 'error'), 180_000, first.at(-1)?.seq ?? 0)
-    keep('compact', [...first, ...rest])
-    expect(rest.some((r) => r.event.type === 'compaction' && r.event.phase === 'done')).toBe(true)
-  }, 420_000)
+  // TEMP_CODE_AGY_LIVE_WORK=<workspace id> names a Work workspace of the host (G13's fenced start).
+  it.skipIf(!want('work') || !process.env.TEMP_CODE_AGY_LIVE_WORK)('a Work thread turn, fenced', async () => {
+    const wid = process.env.TEMP_CODE_AGY_LIVE_WORK ?? ''
+    const spaces = (await ok('workspace.list')) as { id: string; path: string }[]
+    const space = spaces.find((w) => w.id === wid)
+    if (!space) throw new Error(`no workspace ${wid}`)
+    const id = await thread('Work turn', 'safe', space)
+    await ok('session.send', { sessionId: id, text: 'Reply only with: work-ok' })
+    const seen = await until(id, ended)
+    keep('work', seen, { reply: text(seen) })
+    expect(types(seen)).toContain('turn-complete')
+  }, 240_000)
 })
