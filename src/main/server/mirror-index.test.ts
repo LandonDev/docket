@@ -1,11 +1,11 @@
-import { closeSync, constants as fsConstants, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, constants as fsConstants, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { open, readdir, rename } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
-import { backfillMirrors, cancelMirrors, clearFencedMirrors, DIGEST_TAIL_PAGE, THREADS_INDEX_SLICE, mirrorName, mirrorSession, removeMirror, scheduleMirror, stopMirrors, renderMirror, renderMirrorOffLoop, threadDigestTail, writeThreadsIndex } from './mirror'
+import { backfillMirrors, cancelMirrors, clearFencedMirrors, DIGEST_TAIL_PAGE, fencedClearOf, THREADS_INDEX_SLICE, mirrorName, mirrorSession, removeMirror, scheduleMirror, stopMirrors, renderMirror, renderMirrorOffLoop, threadDigestTail, writeThreadsIndex } from './mirror'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 
 vi.mock('node:fs/promises', async (original) => {
@@ -608,6 +608,53 @@ describe('the mirror is a read (A R8-S1)', () => {
     writeFileSync(join(refs, 'plain1.md'), owned('plain1', 'Parser', 'parse'))
     await clearFencedMirrors(registry([plain]) as never)
     expect(readdirSync(refs).sort()).toEqual(['macnote.md', 'plain1.md'])
+  })
+
+  it('each checkout is cleared on its own: a start there waits for its own, one that refuses is refused alone, a clean one goes (R1-S1)', async () => {
+    const [a, b] = [join(dir, 'a'), join(dir, 'b')]
+    const builds = [{ ...build, id: 'mark1', projectId: 'pa' }, { ...build, id: 'mark2', projectId: 'pb' }]
+    const projects = [{ id: 'pa', cwd: a, workspaceId: 'ws-code' }, { id: 'pb', cwd: b, workspaceId: 'ws-code' }]
+    const reg = { ...registry(builds), getProject: (id: string) => projects.find((p) => p.id === id) ?? null, listProjects: () => projects }
+    for (const [root, id] of [[a, 'mark1'], [b, 'mark2']]) {
+      mkdirSync(join(root, '.temp-code', 'threads'), { recursive: true })
+      writeFileSync(join(root, '.temp-code', 'threads', `${id}-export.md`), owned(id, 'Export', 'invoice total 40k'))
+    }
+    // b's folder refuses the removal.
+    chmodSync(join(b, '.temp-code', 'threads'), 0o555)
+    try {
+      // a's first folder read waits for the test: its clearing is still under way.
+      let go!: () => void
+      const gate = new Promise<void>((r) => (go = r))
+      const real = vi.mocked(readdir).getMockImplementation()!
+      vi.mocked(readdir).mockImplementationOnce((async (...args: Parameters<typeof readdir>) => (await gate, real(...args))) as never)
+      const pass = clearFencedMirrors(reg as never)
+      // A start while the pass runs waits on its checkout: past its wait, it is refused, naming that checkout.
+      expect(await fencedClearOf([a], 10)).toMatch(new RegExp(`^refused: ${a} still holds old Work copies`))
+      const waiting = fencedClearOf([a])
+      go()
+      expect(await waiting).toBeNull()
+      expect(existsSync(join(a, '.temp-code', 'threads', 'mark1-export.md'))).toBe(false)
+      await pass
+      expect(await fencedClearOf([b])).toMatch(new RegExp(`^refused: ${b} holds old Work copies Docket could not clear`))
+      // A folder never held, and the clean one, start at once.
+      expect(await fencedClearOf([join(dir, 'elsewhere'), a])).toBeNull()
+      // b comes right: its next start clears it and goes.
+      chmodSync(join(b, '.temp-code', 'threads'), 0o755)
+      expect(await fencedClearOf([b])).toBeNull()
+      expect(existsSync(join(b, '.temp-code', 'threads', 'mark2-export.md'))).toBe(false)
+    } finally {
+      chmodSync(join(b, '.temp-code', 'threads'), 0o755)
+    }
+  })
+
+  it("the background backfill's fenced loop costs a refusing folder alone (R1-O8)", async () => {
+    olderCopy()
+    chmodSync(threads(), 0o555)
+    try {
+      await expect(backfillMirrors(registry([build]) as never, async () => {})).resolves.toBeUndefined()
+    } finally {
+      chmodSync(threads(), 0o755)
+    }
   })
 
   it('a code checkout with only marked threads is looked in for old seed copies (A R11-S5)', async () => {

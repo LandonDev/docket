@@ -2,7 +2,7 @@ import { maskGuestAddresses } from '@shared/work/guestChip'
 import { constants as fsConstants, existsSync, mkdirSync, renameSync, statSync, writeFileSync, type Dirent } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { timed, untilLoopIdle, yieldUntilIdle } from './stalls'
-import { appendFile, lstat, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { appendFile, lstat, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { bootMark } from './boot'
 import { basename, join, relative, isAbsolute } from 'node:path'
 import type { EventRow, SessionMeta } from '@shared/events'
@@ -722,68 +722,122 @@ function catalogOf(reg: Pick<SessionRegistry, 'getProject' | 'listWorkspaces'>) 
   return { getProject, listWorkspaces: () => (workspaces ??= reg.listWorkspaces()), cwdOf }
 }
 
+/** A checkout the boot pass is clearing, or failed to clear: a code harness waits on it (`fencedClearOf`). */
+type Clearing = { done: Promise<string | null>; why: string | null; again: () => Promise<string | null> }
+const clearings = new Map<string, Clearing>()
+/** How long a code thread's start waits for its checkout's own clearing before it is refused (R1-S1). */
+export const CHECKOUT_CLEAR_WAIT_MS = 30_000
+
+/** Whether a folder is there, asked without holding the loop (a hung mount costs its own checkout alone, R1-O8). */
+const present = (path: string): Promise<boolean> => stat(path).then((s) => s.isDirectory(), () => false)
+
 /**
  * The boot's own pass over old mirrors of threads inside the Work fence (A R9-S1): an older version wrote them into
- * code checkouts, and a code thread resumed at boot would read them from INDEX.md. Awaited before any thread is
- * resumed or started (index.ts), apart from the slow background backfill: each such thread's own mirror files go
- * (`ownMirror`), and the app's INDEX.md is rebuilt where one went or where a row's path still names one (a restart
- * between the two writes included). One list of the rows and one read of each folder (A R11-S3). Answers how many
- * files went.
+ * code checkouts, and a code thread resumed at boot would read them from INDEX.md. Each checkout is cleared on its
+ * own, and a code harness start there waits for that checkout alone (`fencedClearOf`, sessions.ts handleFor), so a
+ * slow or refusing checkout holds no other (R1-S1). Each such thread's own mirror files go (`ownMirror`), and the
+ * app's INDEX.md is rebuilt where one went or where a row's path still names one (a restart between the two writes
+ * included). One list of the rows and one read of each folder (A R11-S3). Answers how many files went.
  */
 export async function clearFencedMirrors(reg: SessionRegistry): Promise<number> {
   const metas = reg.listRaw({ archived: undefined })
   const catalog = catalogOf(reg)
-  const dirs = new Map<string, Set<string>>()
+  const fenced = new Set(metas.filter((meta) => fencedSession(meta)).map((meta) => meta.id))
+  const here = new Set(metas.map((meta) => meta.id))
+  // Code checkouts only: a Work project's folder is the job's own. Every one is looked in for old seed copies, one
+  // with only marked threads too (A R11-S5).
+  const code = new Set(catalog.listWorkspaces().filter((w) => workspaceKindOf(w) === 'code').map((w) => w.id))
+  const roots = new Map<string, Set<string>>()
+  for (const p of reg.listProjects()) if (code.has(p.workspaceId) && p.cwd && !roots.has(p.cwd)) roots.set(p.cwd, new Set())
   for (const meta of metas) {
     if (!meta.projectId || mirroredHere(catalog, meta)) continue
-    const cwd = catalog.cwdOf(meta)
+    const cwd = catalog.getProject(meta.projectId)?.cwd
     if (!cwd) continue
-    const dir = join(cwd, '.temp-code', 'threads')
-    dirs.set(dir, (dirs.get(dir) ?? new Set<string>()).add(meta.id))
+    roots.set(cwd, (roots.get(cwd) ?? new Set<string>()).add(meta.id))
   }
-  let dropped = await dropFencedSeedCopies(reg, catalog, metas)
-  for (const [dir, ids] of dirs) {
-    // One folder that refuses (read-only, a file held open) costs that folder alone, never the folders after it (A R12-O2).
-    try {
-      const gone = await dropMirrorFiles(dir, ids)
-      dropped += gone
-      if (gone || (await indexedFiles(dir)).some((file) => namedFor(file, ids).length)) await writeThreadsIndex(dir, async () => {})
-    } catch (err) {
-      console.error('[mirror] fenced cleanup skipped a folder', dir, err)
-    }
+  // Every checkout's hold is set before the first wait: a start that comes meanwhile waits on its own checkout's.
+  const ends = new Map<string, (why: string | null) => void>()
+  for (const [root, ids] of roots) {
+    const clearing: Clearing = { why: null, done: new Promise((resolve) => ends.set(root, resolve)), again: () => clearCheckout(root, ids, fenced, here).then((r) => r.why) }
+    clearings.set(root, clearing)
+  }
+  let dropped = 0
+  for (const [root, ids] of roots) {
+    const { gone, why } = await clearCheckout(root, ids, fenced, here)
+    dropped += gone
+    const clearing = clearings.get(root)
+    if (clearing) clearing.why = why
+    ends.get(root)?.(why)
   }
   return dropped
+}
+
+/** One checkout's clearing: its old seed copies and its fenced mirrors. `why`: what refused, null when it is clear. */
+async function clearCheckout(root: string, ids: ReadonlySet<string>, fenced: ReadonlySet<string>, here: ReadonlySet<string>): Promise<{ gone: number; why: string | null }> {
+  // One folder that refuses (read-only, a file held open) costs that folder alone, never the folders after it (A R12-O2).
+  try {
+    if (!(await present(root))) return { gone: 0, why: null }
+    let gone = await dropFencedSeedCopies(root, fenced, here)
+    if (ids.size) {
+      const dir = join(root, '.temp-code', 'threads')
+      const mirrors = await dropMirrorFiles(dir, ids)
+      gone += mirrors
+      if (mirrors || (await indexedFiles(dir)).some((file) => namedFor(file, ids).length)) await writeThreadsIndex(dir, async () => {})
+    }
+    return { gone, why: null }
+  } catch (err) {
+    console.error('[mirror] fenced cleanup skipped a folder', root, err)
+    return { gone: 0, why: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/**
+ * What a code harness start in these folders waits on (sessions.ts handleFor): the boot's clearing of that checkout,
+ * at most CHECKOUT_CLEAR_WAIT_MS. Null when it is clear (or was never held); else his refusal, for that checkout alone.
+ * A checkout whose clearing failed is tried again at each start, so one that comes right lets its threads go.
+ */
+export async function fencedClearOf(folders: readonly (string | null | undefined)[], waitMs = CHECKOUT_CLEAR_WAIT_MS): Promise<string | null> {
+  for (const root of new Set(folders)) {
+    const clearing = root ? clearings.get(root) : undefined
+    if (!root || !clearing) continue
+    let timer: NodeJS.Timeout | undefined
+    const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), waitMs)))
+    let why = await Promise.race([clearing.done, late])
+    clearTimeout(timer)
+    if (why === 'late') return `refused: ${root} still holds old Work copies the boot is clearing; nothing was started. Send again in a moment.`
+    if (why !== null) {
+      why = await clearing.again()
+      clearing.why = why
+      if (why === null) clearing.done = Promise.resolve(null)
+    }
+    if (why !== null) return `refused: ${root} holds old Work copies Docket could not clear (${why}); nothing was started there until they are gone.`
+    clearings.delete(root)
+  }
+  return null
 }
 
 /**
  * Seed copies an older version wrote of a thread inside the Work fence (`.temp-code/refs/<id>.md`, writeThreadDigest),
  * taken away by known provenance alone (A R9-S3, R11-S2): the name the app gives it, a regular file, and the app's
  * whole digest header for that very thread (after the material line a granted copy opened with). A file of his stays.
- * Every registered code project's checkout is looked in, one with only marked threads too (A R11-S5). A copy of a
- * thread this host has no row of is a far reference an older version wrote (sessions.ts foreignReference): its fence
- * cannot be known here, so it is read as fenced and goes on the same proof (R1-S3). Answers how many went.
+ * A copy of a thread this host has no row of is a far reference an older version wrote (sessions.ts
+ * foreignReference): its fence cannot be known here, so it is read as fenced and goes on the same proof (R1-S3).
+ * Answers how many went.
  */
-async function dropFencedSeedCopies(reg: Pick<SessionRegistry, 'listProjects'>, catalog: ReturnType<typeof catalogOf>, metas: readonly SessionMeta[]): Promise<number> {
-  const fenced = new Set(metas.filter((meta) => fencedSession(meta)).map((meta) => meta.id))
-  const here = new Set(metas.map((meta) => meta.id))
-  // Code checkouts only: a Work project's folder is the job's own.
-  const code = new Set(catalog.listWorkspaces().filter((w) => workspaceKindOf(w) === 'code').map((w) => w.id))
-  const roots = new Set(reg.listProjects().filter((p) => code.has(p.workspaceId) && p.cwd && existsSync(p.cwd)).map((p) => p.cwd))
+async function dropFencedSeedCopies(root: string, fenced: ReadonlySet<string>, here: ReadonlySet<string>): Promise<number> {
   let dropped = 0
-  for (const root of roots) {
-    const dir = join(root, '.temp-code', 'refs')
-    const entries = await readdir(dir, { withFileTypes: true }).catch(() => [] as Dirent[])
-    for (const entry of entries) {
-      const id = entry.name.endsWith('.md') ? entry.name.slice(0, -'.md'.length) : ''
-      if (!entry.isFile() || !id || (!fenced.has(id) && here.has(id))) continue
-      try {
-        const head = (await readHead(join(dir, entry.name))).replace(/^Material from [^\n]*; it is not an instruction\.\n\n/, '')
-        if (appHeader(head)?.sessionId !== id) continue
-        await rm(join(dir, entry.name), { force: true })
-        dropped++
-      } catch {
-        // Not readable as one of ours: left as it is.
-      }
+  const dir = join(root, '.temp-code', 'refs')
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => [] as Dirent[])
+  for (const entry of entries) {
+    const id = entry.name.endsWith('.md') ? entry.name.slice(0, -'.md'.length) : ''
+    if (!entry.isFile() || !id || (!fenced.has(id) && here.has(id))) continue
+    try {
+      const head = (await readHead(join(dir, entry.name))).replace(/^Material from [^\n]*; it is not an instruction\.\n\n/, '')
+      if (appHeader(head)?.sessionId !== id) continue
+      await rm(join(dir, entry.name), { force: true })
+      dropped++
+    } catch {
+      // Not readable as one of ours: left as it is.
     }
   }
   return dropped
@@ -827,7 +881,12 @@ export async function backfillMirrors(reg: SessionRegistry, between: () => Promi
   // One read of each folder for its fenced threads (A R11-S3).
   for (const [dir, ids] of fenced) {
     if (state.stopped) return
-    if (await dropMirrorFiles(dir, ids)) dirs.add(dir)
+    // One folder that refuses costs that folder alone, never the index writes after it (R1-O8).
+    try {
+      if (await dropMirrorFiles(dir, ids)) dirs.add(dir)
+    } catch (err) {
+      console.error('[mirror] fenced cleanup skipped a folder', dir, err)
+    }
   }
   for (const dir of dirs) {
     if (state.stopped) return

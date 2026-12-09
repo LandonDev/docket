@@ -220,6 +220,7 @@ import {
   scheduleMirror,
   seedJournal,
   writeDigestFile,
+  fencedClearOf,
   writeThreadDigest
 } from './mirror'
 import type { ForeignThreadRead } from './crossHostAgents'
@@ -8277,7 +8278,15 @@ export class SessionRegistry {
     // (failureKind.ts reads it as account_unknown with Add key…).
     const noKey = this.limits !== null && route === null && routedProviderOf(meta.provider, meta.model) === 'meta'
 
-    const startP = (noKey ? Promise.reject(new Error(NO_META_KEY_MESSAGE)) : this.ensureCwd(meta))
+    // A code harness in a checkout the boot is still clearing of old Work copies waits for that checkout alone (R1-S1).
+    const project = fencedSession(meta) ? null : meta.projectId ? this.store.getProject(meta.projectId) : null
+    const cleared = (): Promise<void> =>
+      fencedSession(meta)
+        ? Promise.resolve()
+        : fencedClearOf([meta.cwd, project?.cwd]).then((refused) => {
+            if (refused) throw new Error(refused)
+          })
+    const startP = (noKey ? Promise.reject(new Error(NO_META_KEY_MESSAGE)) : this.ensureCwd(meta).then(cleared))
       .then(() => {
         if (this.closed) throw new BootStopped()
         // claude reads the away state into its system prompt at this spawn

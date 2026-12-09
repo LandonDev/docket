@@ -5478,7 +5478,8 @@ export async function startServer(
   const port = typeof address === 'object' && address ? address.port : 0
   ownPort = port
   // Old mirrors of threads inside the Work fence leave the code checkouts before any thread is resumed or started (A R9-S1).
-  // Bounded: a stalled mount never holds his start; past 3 s the pass finishes in the background (A R12-O6).
+  // Bounded: a stalled mount never holds his start; past 3 s the pass finishes in the background (A R12-O6), and a code
+  // harness in a checkout not yet cleared waits for that checkout alone (mirror.ts fencedClearOf, R1-S1).
   const fencedCleared = clearFencedMirrors(registry).then((n) => n && bootMark('fenced-mirrors cleared', `${n} files`)).catch((err) => console.error('[mirror] fenced cleanup failed', err))
   await Promise.race([fencedCleared, new Promise((resolve) => setTimeout(resolve, 3_000).unref())])
   stampBoot('hello-ready')

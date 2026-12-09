@@ -281,10 +281,13 @@ supervising tool (orchestration.ts `supervisedBy`); what a read gives is the one
   - THE MIRROR IS A READ: a thread inside the Work fence is never mirrored into a code project's
     `.temp-code/threads/` (mirror.ts `mirroredHere`), so it is in no INDEX.md, no `<project-context>` sibling list of a
     thread outside the fence, and no `transcript` path app_list_threads gives such a reader; a seed digest of it points
-    at no transcript. A copy an older version wrote is the mirror's own to take away: before any thread is resumed or
-    started at boot (`clearFencedMirrors`, awaited in index.ts before its hello; archived threads too, as in every cleanup
-    pass; one raw list, each project asked once, each folder read once against its set of fenced ids), and at the
-    thread's next pass. HIS FILES ARE NEVER AT RISK (A R11):
+    at no transcript. A copy an older version wrote is the mirror's own to take away: at boot (`clearFencedMirrors`,
+    waited on in index.ts up to 3 s before its hello, then finished in the background; archived threads too, as in
+    every cleanup pass; one raw list, each project asked once, each folder read once against its set of fenced ids,
+    each checkout on its own), and at the thread's next pass. A code harness in a checkout the pass has not cleared
+    yet waits for that checkout alone, up to 30 s (`fencedClearOf`, in sessions.ts handleFor); a checkout that refuses
+    the clearing refuses that start, for that checkout alone, and is tried again at the next (R1-S1). A folder that
+    refuses costs itself alone, in the boot pass and in the background backfill (R1-O8). HIS FILES ARE NEVER AT RISK (A R11):
     - A mirror goes only as `ownMirror` proves it the app's: a regular file with the app's whole header (title, type,
       provider, status, updated, sessionId) for that thread, under the exact name `mirrorName` gives the title it
       stores (a kebab ends on a dash only when cut at 40). A seed copy in `refs/` needs the same whole header. Anything
