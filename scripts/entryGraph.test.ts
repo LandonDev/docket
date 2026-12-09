@@ -33,6 +33,10 @@ describe('the renderer entry, read from source', () => {
     expect(graph.has('src/renderer/src/lib/computerCue.ts')).toBe(true)
     expect(graph.has('src/renderer/src/lib/computerSection.ts')).toBe(false)
     expect(graph.has('src/renderer/src/lib/computerHistory.ts')).toBe(false)
+    // the chat cards' waits draw their frame from a leaf (surfaces/cardShapes.ts), never through the question card's
+    // own code, which rides the transcript's question rows (22.8 kB, 2026-12-09)
+    expect(graph.has('src/renderer/src/surfaces/transcript/cardWaits.tsx')).toBe(true)
+    expect(graph.has('src/renderer/src/components/ui/question-card.tsx')).toBe(false)
   })
 
   it('holds no lazy surface and nothing of Work', () => {

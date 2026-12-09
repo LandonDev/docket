@@ -124,21 +124,10 @@ const RemoveProjectDialog = dialogsChunk.surface("RemoveProjectDialog");
 // chunk lands its rows are drawn in bones, each in a rail row's box: 28px, its 16px glyph, 13px words.
 const SettingsNav = settingsChunk.surface(
   "SettingsNav",
-  <div aria-hidden className="flex min-h-0 flex-1 flex-col gap-1 px-2 pt-7">
-    <Bones label="">
-      <div className="flex flex-col gap-1">
-        {["General", "Appearance", "New threads", "Accounts", "Notifications"].map((label) => (
-          <div key={label} className="flex h-7 items-center gap-2 px-3 text-[13px]">
-            <Bone className="size-4 rounded-sm" />
-            <span className="min-w-0 truncate">{label}</span>
-          </div>
-        ))}
-      </div>
-    </Bones>
-  </div>,
+  <RailRowBones aria-hidden className="flex min-h-0 flex-1 flex-col gap-1 px-2 pt-7" names={["General", "Appearance", "New threads", "Accounts", "Notifications"]} />,
 );
 import { Kbd } from "../components/ui/kbd";
-import { Bone, Bones } from "../components/bones";
+import { RailRowBones } from "./railBones";
 import { StatusMark, UnreadMark } from "../components/ui/status";
 import { isWorkWorkspace } from "../lib/workRow";
 

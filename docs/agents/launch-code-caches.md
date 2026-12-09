@@ -129,7 +129,15 @@
   layout projection and drag no element of ours uses, and `motion/react` is
   aliased to `framer-motion` (electron.vite.config.ts), because its local
   rebinding of `motion` kept work-kit's lazy combobox's copy in the entry
-  (2026-12-07: 5,149.5 kB with them, 5,062.2 kB without); and
+  (2026-12-07: 5,149.5 kB with them, 5,062.2 kB without); a lazy surface's
+  fallback, and any wait the first paint draws, is light markup that imports
+  nothing of the lazy screen (the chat cards' waits, surfaces/transcript/cardWaits.tsx,
+  take their frame from the leaf surfaces/cardShapes.ts, never through QuestionCard,
+  which brought the question card's 24 kB into the entry; the rail's row bones are
+  one drawing, chrome/railBones.tsx), and a file of static drawings is
+  `"use no memo"`, since the React Compiler's cache code around a drawing that never
+  changes is bytes for nothing (SurfaceSkeleton, cardWaits, railBones: 4.1 kB;
+  2026-12-09: 5,158.7 kB before, 5,131.6 kB after); and
   `scripts/check-bundle-size.ts` (`bun run check:bundle`, in `bun run
   build` and the release gate) fails when the index chunk's static closure
   passes 5 MiB + 16 KiB or holds one of the lazy modules (the Base UI primitives

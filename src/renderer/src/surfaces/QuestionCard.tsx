@@ -13,13 +13,9 @@ import { NoticeLine } from "./transcript/NoticeLine";
 import { registerToastSeat } from "../lib/toastAnchor";
 import { plainLabel } from "@shared/questions";
 
-/** The transcript's card frame, the held review's: full width, the lg radius
- *  and a 12px inset. The type is the card's own. */
-export const CARD_SHAPE = "max-w-none rounded-lg p-3";
-
-/** The question's frame: full width, a card that stands alone (12px corners,
- *  16px inset; the card's own). */
-export const QUESTION_SHAPE = "max-w-none rounded-xl p-4";
+// The frames live in a leaf so a first-paint drawing can take them without this card's code (cardShapes.ts).
+import { CARD_SHAPE, QUESTION_SHAPE } from "./cardShapes";
+export { CARD_SHAPE, QUESTION_SHAPE };
 
 /** A question arriving enters as a transcript row does: it fades in and rises
  *  4px over --dur-base (CSS @starting-style), and only fades under reduced motion. */

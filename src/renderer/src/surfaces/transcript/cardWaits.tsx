@@ -1,3 +1,7 @@
+// Out of the React Compiler's hands: static drawings of a wait, the same every render, so a memo of them saves no
+// work and its cache code is first-paint bytes for nothing (scripts/check-bundle-size.ts).
+"use no memo";
+
 /*
  * The chat cards' waits, light, so the transcript's fallbacks for the mail and Outbox chunks can draw them in the
  * first paint (scripts/entryGraph.test.ts keeps work/ out of it), and the cards' own reads draw the same: the bones
@@ -7,7 +11,7 @@ import { Bone, Bones } from "../../components/bones";
 import { Button } from "../../components/ui/button";
 import { Outbox } from "../../chrome/icons";
 import { cn } from "../../lib/cn";
-import { QUESTION_SHAPE } from "../QuestionCard";
+import { QUESTION_SHAPE } from "../cardShapes";
 
 /** A mail card in the transcript: 12px radius, a hairline, no card inside it (work/mail/chat/cardParts.tsx). */
 export const CARD = "tc-mail min-w-0 overflow-hidden rounded-xl border border-border bg-background";
@@ -45,12 +49,12 @@ const SAMPLE_ROWS = [
  */
 export function RequestCardBones() {
   return (
-    <section className={cn("w-full border border-border bg-card font-sans text-card-foreground", QUESTION_SHAPE)}>
+    <section className={cn("w-full border border-border bg-card", QUESTION_SHAPE)}>
       <div className="flex min-h-5 items-center gap-2">
-        <Outbox aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        <h3 className="min-w-0 text-sm leading-5 font-medium text-pretty">Send 2 mails to 2 people</h3>
+        <Outbox className="size-3.5 shrink-0" />
+        <h3 className="min-w-0 text-sm leading-5 font-medium">Send 2 mails to 2 people</h3>
       </div>
-      <p className="mt-1 ps-[22px] text-[13px] leading-5 text-muted-foreground">You asked: “send the travel mails to Priya and Coach”</p>
+      <p className="mt-1 ps-[22px] text-[13px] leading-5">You asked: “send the travel mails to Priya and Coach”</p>
       <ul className="mt-3 flex flex-col">
         {SAMPLE_ROWS.map((row) => (
           <li key={row.act} data-summary-row={row.act} className="flex min-h-9 min-w-0 items-start gap-2 border-t border-border py-2 ps-0.5 text-[13px] leading-5 first:border-t-0">
@@ -60,7 +64,7 @@ export function RequestCardBones() {
             </span>
             <span className="flex min-w-0 flex-1 items-baseline gap-x-2">
               <span className="min-w-0 truncate">{row.act}</span>
-              <span className="min-w-0 flex-1 basis-0 truncate text-muted-foreground">{row.about}</span>
+              <span className="min-w-0 flex-1 basis-0 truncate">{row.about}</span>
             </span>
             <span className="grid size-6 shrink-0 place-items-center -my-0.5">
               <Bone className="size-3.5 rounded-sm" />

@@ -1,3 +1,7 @@
+// Out of the React Compiler's hands: static drawings of a wait, the same every render, so a memo of them saves no
+// work and its cache code is first-paint bytes for nothing (scripts/check-bundle-size.ts).
+"use no memo";
+
 import type { ReactNode } from "react";
 import { Bone, Bones } from "../components/bones";
 import { PAGE_SCROLLER, PAGE_WIDTH } from "../components/pageLayout";
