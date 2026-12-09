@@ -44,6 +44,8 @@ describe("the Computer section's fixtures", () => {
     expect(done.querySelector('[data-face="picture"]')).not.toBeNull();
     // one titled heading, the subagent's, in each of the two panes
     expect([...done.querySelectorAll('[data-slot="step-heading"]')].map((h) => h.textContent!.replace(/\d+:\d+.*/, "").trim()).filter(Boolean)).toEqual(["Fill in the order form", "Fill in the order form"]);
+    // its time on the heading's right edge, a column of its own, never trailing the title
+    for (const h of done.querySelectorAll('[data-slot="step-heading"]')) expect(h.className).toContain("justify-between");
     cleanup();
     const pinned = draw("9.");
     expect(pinned.querySelector('[data-slot="go-live"]')).not.toBeNull();

@@ -129,6 +129,9 @@ export function ofWords(used: number, total: number): string {
 /** Cores busy as a figure: "19.8", "0.4", "0". */
 export const coresFigure = (cores: number): string => (cores >= 100 ? String(Math.round(cores)) : cores < 0.05 ? '0' : cores.toFixed(1))
 
+/** Cores in a right-aligned column of tenths: "0.0", never a bare "0" whose digit stands under the others' tenths. */
+export const coresColumn = (cores: number): string => (cores < 0.05 ? '0.0' : coresFigure(cores))
+
 /** "1 core", "1.8 cores", "0 cores". */
 export const coresWords = (cores: number): string => (coresFigure(cores) === '1.0' ? '1 core' : `${coresFigure(cores)} cores`)
 

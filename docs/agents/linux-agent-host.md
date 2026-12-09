@@ -216,8 +216,8 @@
   holds every new one while the one-minute load is over it until it is
   back under 0.75 × the limit. A held call is `status: 'held'` with its `held` standing
   (reason, position, load, limit), a row with Stop in the host's running
-  list and the thread's Mac approvals dialog ("Waiting for the Mac, load
-  12.3 of 8, 3rd in line"), never a card, and waits only within the call's
+  list and the thread's Mac approvals dialog ("Waiting for the Mac to be
+  free, 3rd in line"; the load figure is on Load and in the Mac's log), never a card, and waits only within the call's
   own deadline. `macBridge.maxThreads.<envId>` (default 2) caps the
   Mac-local threads a host starts here: `MacBridge.admitThread(envId)`
   (also `macBridge.admitThread`, local) is asked by crossHostThreads.ts

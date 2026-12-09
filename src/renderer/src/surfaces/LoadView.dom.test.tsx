@@ -85,6 +85,15 @@ describe("the list under a computer", () => {
     expect(names()).toHaveLength(LOAD_SHOWN);
   });
 
+  it("writes an idle row's cores in tenths, so its digit stands under the others' and the page keeps its edge at its least", () => {
+    const idle = { ...BOX_CALM, costs: [{ name: "Idle helper", kind: "helper" as const, cpu: 0, memory: 1024 ** 3, threads: 1 }] };
+    const { container } = draw([box(idle)]);
+    const cells = container.querySelector('[data-load-line="Idle helper"]')!.querySelectorAll(".text-end");
+    expect(cells[0].textContent).toBe("0.0");
+    // At its least the page keeps 16px from the window's edge, so a meter key's dot (12px into the gutter) never meets it.
+    expect(container.querySelector("[data-load-scroll] > div")?.className).toContain("@max-[30rem]/load:px-4");
+  });
+
   it("shows one row past the few and no press for it", () => {
     const { container } = draw([box(BOX_CALM)]);
     expect(container.querySelectorAll("[data-load-line]")).toHaveLength(6);
@@ -139,11 +148,13 @@ describe("a computer with no reading", () => {
 });
 
 describe("a computer whose processes could not be read", () => {
-  it("keeps its meters, says Docket's memory is not measured, and lists nothing in place of a list", () => {
+  it("keeps its meters and says the one cause once, in the list's place", () => {
     const blind = { ...MAC_CALM, docket: { cpu: null, memory: null }, breakdown: false, costs: [], threads: [] };
     const { container } = draw([{ id: "local", name: { name: "MacBook Pro", own: true }, state: "ok", load: blind }]);
     expect(container.querySelectorAll("[data-load-meter]")).toHaveLength(2);
-    expect(meter(container, "Memory").textContent).toContain("Docket's memory not measured here");
+    // The meters add no key line of their own: "not measured here" twice and the list's line would be one cause thrice.
+    expect(container.textContent).not.toContain("not measured here");
+    expect(meter(container, "Memory").querySelector("[role=meter]")?.getAttribute("aria-label")).toBe("Memory: 27 of 64 GB in use");
     expect(container.querySelector("[data-load-blind]")?.textContent).toBe("Could not read what is running here");
     expect(container.querySelector("[data-load-line]")).toBeNull();
     // The page names machines, not this window: no "this Mac" beside the name.

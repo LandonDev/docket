@@ -90,7 +90,7 @@ describe("computerCue", () => {
 
   it("a hold says Waiting for the Mac only when its own line does: a clipboard wait or a wait for the thread is Waiting", () => {
     expect(computerCue([entry({ running: running("Waiting for the Mac to be free, 2nd in line", true) })])).toMatchObject({ state: "queued", label: "Waiting for the Mac" });
-    expect(computerCue([entry({ running: running("Waiting for the Mac, load 12.3 of 8, 3rd in line", true) })])?.label).toBe("Waiting for the Mac");
+    expect(computerCue([entry({ running: running("Waiting for the Mac to be free, 3rd in line", true) })])?.label).toBe("Waiting for the Mac");
     expect(computerCue([entry({ running: running("Waiting for the clipboard", true) })])).toMatchObject({ state: "queued", label: "Waiting", line: "Computer use: Waiting for the clipboard" });
     expect(computerCue([entry({ running: running("Ready, waiting for the thread", true) })])?.label).toBe("Waiting");
   });

@@ -25,8 +25,8 @@ import { isWebMode } from './nativeWeb'
  *    host (the oldest, decided first) with a count of the rest.
  *  - A held request (allowed, waiting its turn on the load guard; docs/box.md
  *    "The load guard") is never a card either: it is a row in the same lists
- *    as the running ones, with its place ("Waiting for the Mac · load 12.3 of
- *    8 · 3rd in line") and Stop, which takes it out of the line.
+ *    as the running ones, with its place ("Waiting for the Mac to be free, 3rd
+ *    in line") and Stop, which takes it out of the line.
  *  - A box thread's switch (`macBridge.thread.get/set`) lives on the box and
  *    is reached over the thread's own link; "on" names this Mac's real
  *    environment id.

@@ -152,7 +152,14 @@ choice at the page's head (kept in `docket.load.show`); five rows, then
 that is a thread's is one button, named by its own words and figures with
 "Open" before them for a reader: it opens the thread on its host and leaves
 the page. A cost with no cores to say reads an en dash. With no table read,
-the list's place says "Could not read what is running here".
+the list's place says "Could not read what is running here"; where Docket's
+part could not be read either, that one line is the cause, and the meters
+add no key line of their own (a computer that lists its processes but not
+Docket's cores, Windows, keeps "Docket's CPU not measured here"). A cost row's
+cores are tenths in their right-aligned column: an idle row reads "0.0",
+never a bare "0" under the others' tenths. At its least the page keeps 16px
+from the window's edge, so a meter key's dot, hung 12px into the gutter,
+never meets it.
 
 Under a computer with no reading, one line: "Out of reach", "Update Docket
 here to see its load", or "Did not answer". Before any has answered the page
@@ -162,7 +169,9 @@ is Skullet's bones of a sample computer.
 the page is on screen and the window is in view, and never otherwise; one
 read is out per computer at a time, so a slow machine gets no queue, and
 only the newest read's answer is kept. A reading older than `LOAD_STALE_MS`
-(15 s) shows as "Did not answer", and a computer out of reach drops its
+(15 s) shows as "Did not answer", the 15 s counted from when the window last
+came into view if that is later: a window hidden for a minute does not call
+every computer silent while its fresh answers come in; and a computer out of reach drops its
 reading, so a reconnect waits for a fresh one.
 
 Fixtures and pictures: LoadView.fixtures.tsx (a calm computer, a tight one,

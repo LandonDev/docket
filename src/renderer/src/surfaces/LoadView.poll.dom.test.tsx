@@ -23,7 +23,8 @@ vi.mock("../lib/settings/computerName", async (original) => ({
   ...(await original<typeof import("../lib/settings/computerName")>()),
   useComputerNames: () => () => ({ name: "The box", own: false }),
 }));
-vi.mock("../hooks/paneVisibility", () => ({ useDocumentVisible: () => true }));
+let visible = true;
+vi.mock("../hooks/paneVisibility", () => ({ useDocumentVisible: () => visible }));
 
 const ENVIRONMENTS = [{ id: "env_box", name: "The box", routes: [] }];
 const { useHostLoads, LOAD_POLL_MS, LOAD_STALE_MS } = await import("./LoadView");
@@ -35,6 +36,7 @@ beforeEach(() => {
   clock = 1_000;
   vi.spyOn(performance, "now").mockImplementation(() => clock);
   transport = "open";
+  visible = true;
 });
 afterEach(() => {
   cleanup();
@@ -77,6 +79,23 @@ describe("the Load page's reads", () => {
     await tick(LOAD_STALE_MS + LOAD_POLL_MS);
     expect(result.current[0].state).toBe("silent");
     expect(result.current[0].load).toBeUndefined();
+  });
+
+  it("does not call a computer silent for the time the window was hidden", async () => {
+    const { result, rerender } = renderHook(() => useHostLoads());
+    await answer(0, BOX_CALM);
+    // He hides the window for 20 s: nothing is asked meanwhile, so the reading he left stays as old as that.
+    visible = false;
+    rerender();
+    await tick(20_000);
+    visible = true;
+    rerender();
+    // Back: the computer is asked at once, and until it answers its last reading still stands.
+    expect(link.request).toHaveBeenCalledTimes(2);
+    expect(result.current[0]).toMatchObject({ state: "ok", load: BOX_CALM });
+    // A computer that then says nothing for LOAD_STALE_MS of his looking has stopped answering.
+    await tick(LOAD_STALE_MS + LOAD_POLL_MS);
+    expect(result.current[0].state).toBe("silent");
   });
 
   it("drops a computer's reading once it is out of reach, so a reconnect waits for a fresh one", async () => {

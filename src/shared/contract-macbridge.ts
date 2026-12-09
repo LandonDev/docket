@@ -409,30 +409,33 @@ export interface MacBridgeHeld {
 
 export { ordinal }
 
-/** What a held row says, on the Mac and in the log: "Waiting for the Mac,
- *  load 12.3 of 8, 3rd in line" (statusWords.ts: a comma before each
- *  fact; `heldFacts` has them apart). */
+/** What a held row says, on the Mac and in the log: "Waiting for the Mac to
+ *  be free, 3rd in line", "Waiting for the Mac, 4 of 4 running, 1st in line"
+ *  (statusWords.ts: a comma before each fact; `heldParts` has them apart). */
 export function heldLine(held: MacBridgeHeld): string {
-  return `${HELD_LEAD}, ${heldFacts(held).join(', ')}`
+  return heldParts(held).join(', ')
 }
 
 /** The held row's lead. */
 export const HELD_LEAD = 'Waiting for the Mac'
+/** A load hold's lead: a busy Mac, worded as a step held behind another (statusWords `toolHoldWords`); the load's
+ *  figure is the Load page's, never a bare "12.3 of 8" here. */
+export const HELD_FREE = 'Waiting for the Mac to be free'
 
 /** The held row as facts for a line that sets them apart by margin: the lead, why, the place in line. */
 export function heldParts(held: MacBridgeHeld): string[] {
-  return [HELD_LEAD, ...heldFacts(held)]
+  return [held.reason === 'load' ? HELD_FREE : HELD_LEAD, ...heldFacts(held)]
 }
 
-/** The held row's facts after its lead: why ("load 12.3 of 8", "4 of 4 running") and the place in line. */
+/** The held row's facts after its lead: why where it is a count ("4 of 4 running") and the place in line. */
 export function heldFacts(held: MacBridgeHeld): string[] {
   const why =
     held.reason === 'load'
-      ? `load ${held.load.toFixed(1)} of ${trimNumber(held.limit)}`
+      ? null
       : held.reason === 'computer'
         ? `${held.computer ?? 0} of ${held.maxComputer ?? 0} computer sessions`
         : `${held.running} of ${held.maxRunning} running`
-  return [why, `${ordinal(held.position)} in line`]
+  return [...(why ? [why] : []), `${ordinal(held.position)} in line`]
 }
 
 /** 16 → "16", 4.5 → "4.5". */

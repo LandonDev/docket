@@ -1177,7 +1177,8 @@ is out of reach.
   words, what it acted on, how it went, its time (with its day when that
   is not today, "Nov 3 2:03 PM": no comma of its own), as one comma
   sentence that wraps as text does, a long unbroken word too, the time
-  kept whole, so a narrow panel never puts a short fact on a line of its
+  kept whole and bound to the word before it by a space that does not
+  break, so a narrow panel never puts a short fact on a line of its
   own); and a read line
   ("46 elements" after a read row, "Read 3 changes" after an act; a
   batch's read sits on the last step that was tried) whose
@@ -1186,7 +1187,9 @@ is out of reach.
   row, so the text stays while more steps land; where the viewport
   already shows that text, the line says what was read and opens nothing.
 - **Groups**: one turn of one session, 16px apart under a 12px medium
-  muted heading, the clock time of the turn's first call. The newest group has
+  muted heading, the clock time of the turn's first call (beside a
+  subagent's title, in regular weight on the heading's right edge, as a
+  row's count is). The newest group has
   no heading unless it is a subagent's, whose title says whose steps
   they are.
 - **Following and pinning.** With nothing chosen the section follows the

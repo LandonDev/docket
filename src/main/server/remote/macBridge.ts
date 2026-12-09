@@ -1,6 +1,5 @@
 import { browserEndpointsFromReply, type BrowserEndpoints } from '@shared/browserEndpoints'
 import { randomBytes } from 'node:crypto'
-import { leadDetail } from '@shared/statusWords'
 import { isCode } from '@shared/computer/codeCard'
 import { existsSync, statSync } from 'node:fs'
 import { lstat, open, readdir, readFile, stat } from 'node:fs/promises'
@@ -8,7 +7,8 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, posix, resolve, sep, win32 } from 'node:path'
 import type { ClientRequest, ServerPush } from '@shared/contract'
 import {
-  heldLine,
+  heldFacts,
+  trimNumber,
   MAC_APPROVAL_WAIT_MS,
   MAC_BRIDGE_OFF,
   MAC_BRIDGE_DEFAULT_MAX_RUNNING,
@@ -871,7 +871,8 @@ export class MacBridge {
       this.emit({ push: 'macBridge.request', request: p.request })
     }
     this.standingListeners.get(id)?.(gate.held)
-    line(`held (${leadDetail(heldLine(gate.held), 'Waiting for the Mac') ?? heldLine(gate.held)})`)
+    // the log keeps the load's figure, which the row's words leave to the Load page
+    line(`held (${[gate.held.reason === 'load' ? `load ${gate.held.load.toFixed(1)} of ${trimNumber(gate.held.limit)}` : null, ...heldFacts(gate.held)].filter(Boolean).join(', ')})`)
     const end: HoldEnd = await gate.done
     if (end === 'admitted') {
       line('released')

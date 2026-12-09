@@ -408,7 +408,8 @@ The service uses physical pixels for window geometry and input at every Windows 
   with his own admin key, remote/linkDefaults.ts; off otherwise), under
   `macBridge.maxComputer.<envId>` (2) live sessions. A call the Mac holds
   (`running.held` on its row) is the box thread's tool hold, so its status
-  says the Mac's line ("Waiting for the Mac, load 12.3 of 8, 3rd in line").
+  says the Mac's line ("Waiting for the Mac to be free, 3rd in line"; a count where the hold is a
+  cap, "Waiting for the Mac, 2 of 2 computer sessions, 1st in line"; the load's figure only on Load and in the log).
   The bridge's path is one round trip a call, and its added cost is held on
   loopback by the gate's bridge row (over the real link it was last measured
   on 2026-11-10, §18): the Mac

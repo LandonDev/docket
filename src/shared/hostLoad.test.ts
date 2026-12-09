@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { coresFigure, coresWords, costWeight, ofWords, sizeWords } from './hostLoad'
+import { coresColumn, coresFigure, coresWords, costWeight, ofWords, sizeWords } from './hostLoad'
 
 const GB = 1024 ** 3
 
@@ -24,6 +24,12 @@ describe('load figures in words', () => {
     expect(coresWords(1)).toBe('1 core')
     expect(coresWords(1.8)).toBe('1.8 cores')
     expect(coresWords(0)).toBe('0 cores')
+  })
+
+  it("keeps a column's idle row in tenths, under the others' digits", () => {
+    expect(coresColumn(0.02)).toBe('0.0')
+    expect(coresColumn(0.4)).toBe('0.4')
+    expect(coresColumn(128.4)).toBe('128')
   })
 
   it('weighs a cost by its larger share of the two wholes', () => {

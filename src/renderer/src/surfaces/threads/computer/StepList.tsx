@@ -194,6 +194,12 @@ function ReadText({ text, element }: { text: string; element?: number }) {
   );
 }
 
+/**
+ * The comma before the time: its space does not break, so a narrow panel takes the word before the time down with it
+ * and never leaves "2:02 PM" alone on a line of its own.
+ */
+const BEFORE_TIME = ",\u00a0";
+
 /** A step's facts as one line of prose: each fact a span, a comma and a space between them; the time, last, stays whole. */
 function StepFacts({ parts }: { parts: readonly ReactNode[] }) {
   const shown = parts.filter((part) => part !== null && part !== undefined && part !== false && part !== "");
@@ -202,7 +208,7 @@ function StepFacts({ parts }: { parts: readonly ReactNode[] }) {
     <p data-slot="facts" className="m-0 text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
       {shown.map((part, i) => (
         <Fragment key={i}>
-          {i > 0 ? ", " : null}
+          {i > 0 ? (i === shown.length - 1 ? BEFORE_TIME : ", ") : null}
           <span className={i === shown.length - 1 ? "whitespace-nowrap" : undefined}>{part}</span>
         </Fragment>
       ))}
@@ -574,9 +580,9 @@ export function StepList({ running, groups, openId, followId, pinned, read, stat
         // groups sit 16px apart; a first group with a heading (a subagent's) stands 8px off the running lines above it
         <section key={group.id} data-slot="step-group" aria-label={group.heading ? groupName(group.heading) : "Latest steps"} className={g > 0 ? "mt-4" : group.heading && running.length ? "mt-2" : undefined}>
           {group.heading ? (
-            <h3 data-slot="step-heading" className={cn(ROW_INSET, "m-0 flex min-w-0 items-baseline gap-1 pb-1 text-xs leading-4 font-medium text-muted-foreground")}>
+            <h3 data-slot="step-heading" className={cn(ROW_INSET, "m-0 flex min-w-0 items-baseline justify-between gap-2 pb-1 text-xs leading-4 font-medium text-muted-foreground")}>
               {group.heading.title ? <span className="min-w-0 truncate">{group.heading.title}</span> : null}
-              {/* beside a title the time is the lighter of the two facts */}
+              {/* beside a title the time is the lighter of the two facts, on the heading's right edge as a row's count is */}
               <span className={cn("shrink-0 tabular-nums", group.heading.title && "font-normal")}>{dayTime(group.heading.at)}</span>
             </h3>
           ) : null}

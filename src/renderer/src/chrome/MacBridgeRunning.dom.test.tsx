@@ -83,7 +83,7 @@ describe('MacBridgeRunningList', () => {
     expect(rows.map((r) => r.getAttribute('data-mac-bridge-held'))).toEqual([null, '1', '2'])
     expect(count(root)).toEqual(['1 command running on this Mac from box', '2 waiting'])
     expect(facts(rows[1])).toEqual(['Waiting for the Mac', '1 of 1 running', '1st in line'])
-    expect(facts(rows[2])).toEqual(['Waiting for the Mac', 'load 12.3 of 8', '2nd in line'])
+    expect(facts(rows[2])).toEqual(['Waiting for the Mac to be free', '2nd in line'])
     expect(root.textContent).not.toContain('·')
     expect(rows[0].textContent).not.toContain('Waiting')
     // Every row has Stop; the list has Stop all.

@@ -198,10 +198,12 @@ describe("following", () => {
     // one comma run that breaks between words, never a fact alone on its line for want of room beside the last
     const run = openRow()!.querySelector('[data-slot="facts"]')!;
     expect(run.tagName).toBe("P");
-    expect(run.textContent).toBe(`${COMPUTER_TIER_WORDS.ax}, "Total", ${factTime(AT + 2400)}`);
+    expect(run.textContent).toBe(`${COMPUTER_TIER_WORDS.ax}, "Total",\u00a0${factTime(AT + 2400)}`);
     expect(run.className).not.toMatch(/flex/);
     // the time is the one fact kept whole: "2:03 PM" never ends a line on "2:03"
     expect([...run.querySelectorAll("span")].map((x) => x.className)).toEqual(["", "", "whitespace-nowrap"]);
+    // and never alone on a line: the space before it does not break, so the fact before it goes down with it
+    expect(run.textContent).not.toMatch(/, \d/);
     // the rest are one line each, and only the oldest names its app
     expect(rows().map(words)).toEqual(["Typedinto Save As", "ClickedStep 1 in TextEdit"]);
     expect(rows()[1].querySelector('[data-slot="step-detail"]')).toBeNull();
@@ -318,8 +320,8 @@ describe("following", () => {
     expect(runningLines([boxEntry({ asking: { line: "Click Save in TextEdit?" }, running: { tool: "computer_act", words: "x", startedAt: 1 } })], list)).toEqual([
       { id: "running:env_box:b1", state: "waiting", verb: "", object: "Click Save in TextEdit?" },
     ]);
-    expect(runningLines([boxEntry({ running: { tool: "computer_act", words: "Waiting for the Mac, load 12.3 of 8, 3rd in line", startedAt: 1, held: true } })], list)).toEqual([
-      { id: "running:env_box:b1", state: "queued", verb: "", object: "Waiting for the Mac, load 12.3 of 8, 3rd in line", waits: "Clicking Save" },
+    expect(runningLines([boxEntry({ running: { tool: "computer_act", words: "Waiting for the Mac to be free, 3rd in line", startedAt: 1, held: true } })], list)).toEqual([
+      { id: "running:env_box:b1", state: "queued", verb: "", object: "Waiting for the Mac to be free, 3rd in line", waits: "Clicking Save" },
     ]);
   });
 
