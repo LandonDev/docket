@@ -8901,7 +8901,13 @@ export class SessionRegistry {
       if (event.status === 'idle' || event.status === 'watching') {
         const pass = this.passActive.has(sessionId) ? null : this.passPending.get(sessionId)
         this.passActive.delete(sessionId)
-        if (pass) {
+        // His Stop goes ahead of every host-only send: no pass and no notes reminder open a turn of their own (a
+        // Codex turn completes even when stopped, arming both); each stays owed for the next turn he permits (R4-S3).
+        const stopStands = stoppedSettle || this.stopMarked(sessionId)
+        if (stopStands) {
+          // The person's queued text still goes in (carrying the reports); nothing else wakes it.
+          if ((this.queues.get(sessionId)?.length ?? 0) > 0) this.drainQueue(sessionId)
+        } else if (pass) {
           this.passPending.delete(sessionId)
           this.passActive.add(sessionId)
           void this.runTurnPass(sessionId, pass)
@@ -8914,9 +8920,6 @@ export class SessionRegistry {
             this.holdNotice(sessionId, NOTES_REMINDER_COMMIT)
             this.drainSettled(sessionId)
           } else void this.runNotesReminder(sessionId)
-        } else if (stoppedSettle) {
-          // The person's queued text still goes in (carrying the reports); nothing else wakes it.
-          if ((this.queues.get(sessionId)?.length ?? 0) > 0) this.drainQueue(sessionId)
         } else {
           this.drainSettled(sessionId)
         }
@@ -10617,8 +10620,9 @@ export class SessionRegistry {
     if (this.isTreePaused(sessionId)) return
     const asked = this.haltsOf(sessionId)
     // His Pause or Stop, read where the turn is chosen: after the harness is readied and again at the driver's own
-    // handoff (`still`), after whatever it awaited. Its marker is written at the handoff alone (R1-O6, R2-S6).
-    const standing = (): boolean => !this.closed && !this.isTreePaused(sessionId) && this.haltsOf(sessionId) === asked
+    // handoff (`still`), after whatever it awaited, his Stop's mark on disk too. Its marker is written at the handoff
+    // alone (R1-O6, R2-S6, R4-S3).
+    const standing = (): boolean => !this.closed && !this.isTreePaused(sessionId) && this.haltsOf(sessionId) === asked && !this.stopMarked(sessionId)
     let handed = false
     const hand = (): boolean => {
       if (!standing()) return false
@@ -11015,9 +11019,10 @@ export class SessionRegistry {
     if (this.closed) return
     if (this.isTreePaused(sessionId)) return
     const asked = this.haltsOf(sessionId)
-    // His Pause or Stop, read after the last wait here and again at the driver's own handoff (`still`); the marker is
-    // written at the handoff alone, and a pass that does not go stays owed, with no claim on it (R1-O6, R2-S6).
-    const standing = (): boolean => !this.closed && !this.isTreePaused(sessionId) && this.haltsOf(sessionId) === asked
+    // His Pause or Stop, read after the last wait here and again at the driver's own handoff (`still`), his Stop's mark
+    // on disk too; the marker is written at the handoff alone, and a pass that does not go stays owed, with no claim on
+    // it (R1-O6, R2-S6, R4-S3).
+    const standing = (): boolean => !this.closed && !this.isTreePaused(sessionId) && this.haltsOf(sessionId) === asked && !this.stopMarked(sessionId)
     let handed = false
     const hand = (): boolean => {
       if (!standing()) return false

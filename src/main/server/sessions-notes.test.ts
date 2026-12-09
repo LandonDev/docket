@@ -257,6 +257,26 @@ describe('the reminder after a commit', () => {
     expect(registry.eventsAfter(id, 0).some((r) => r.event.type === 'turn-pass')).toBe(false)
   })
 
+  it("his Stop after a commit, in Codex's order (the stopped turn still completes): no reminder turn, his Stop stands, and the reminder waits for his next turn (R4-S3)", async () => {
+    const id = await startThread()
+    running()
+    emit!({ type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'git commit -am "notes"' } })
+    await registry.stopRun(id, { person: true })
+    // Codex: turn-complete for the interrupted turn, then idle.
+    settle()
+    await flush()
+    expect(sends.length).toBe(1)
+    expect(registry.eventsAfter(id, 0).some((r) => r.event.type === 'turn-pass')).toBe(false)
+    expect(registry.stopMarked(id)).toBe(true)
+    // His next message is a turn he permits; at its end the reminder still owed goes.
+    await registry.send(id, 'go on')
+    await flush()
+    expect(registry.stopMarked(id)).toBe(false)
+    settle()
+    await flush()
+    expect(sends.at(-1)).toContain('<notes-reminder reason="commit">')
+  })
+
   it('a turn that committed AND called update_notes owes nothing', async () => {
     await startThread()
     running()
