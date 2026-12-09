@@ -796,7 +796,7 @@ stays one line, the ref whole and the rest truncating. An inbox row's facts
 line ends in one 16px seat on every row (`data-row-seat`): a pull request
 whose checks failed draws its failed glyph there, "Failed: checks" its
 tooltip and the row's accessible description; the detail says it in words,
-its `StatusMark` among the meta line's states on the line's left edge, words alone in the run's regular weight ("Failed checks", red; no second glyph after the provider's mark). The
+its `StatusMark` among the meta line's states on the line's left edge, words alone in the run's regular weight ("Failed" in red, "checks" muted after it; no second glyph after the provider's mark). The
 list's sash is bounded by the Inbox body's own width: the detail keeps 320px
 (`DETAIL_MIN_WIDTH`, `inboxListMax`), on drag, keys and restore, the list never
 under 240px; in a body narrower still the detail's action labels wrap inside
