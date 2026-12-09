@@ -410,8 +410,8 @@ UPLOAD_PID=
 
 # ── feed ────────────────────────────────────────────────────────────────
 # Out of draft, then what the app will actually fetch, read once a second
-# until it names this version (a minute at most), rather than trusting the
-# upload.
+# until it names this version (five minutes at most: GitHub's latest
+# redirect lagged past a minute for 1.0.485), rather than trusting the upload.
 begin feed
 # Bounded: a stalled read never holds the promotion; unread, the proofs say the baseline is unknown.
 FEED_BEFORE=$(feed_version latest-mac.yml 20 || true)
@@ -420,7 +420,7 @@ DRAFTED=0
 tries=0
 until [ "$(feed_version latest-mac.yml)" = "$VERSION" ]; do
   tries=$((tries + 1))
-  [ "$tries" -lt 60 ] || {
+  [ "$tries" -lt 300 ] || {
     echo "the feed still serves '$(feed_version latest-mac.yml)', expected '$VERSION'" >&2
     exit 1
   }
