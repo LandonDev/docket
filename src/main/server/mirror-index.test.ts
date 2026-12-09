@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
-import { backfillMirrors, cancelMirrors, clearFencedMirrors, DIGEST_TAIL_PAGE, fencedClearOf, inlineSeedDigest, INLINE_DIGEST_MAX_CHARS, THREADS_INDEX_SLICE, mirrorName, mirrorSession, removeMirror, scheduleMirror, stopMirrors, renderMirror, renderMirrorOffLoop, threadDigestTail, writeThreadsIndex } from './mirror'
+import { backfillMirrors, cancelMirrors, clearFencedMirrors, DIGEST_TAIL_PAGE, fencedClearOf, inlineSeedDigest, INLINE_DIGEST_MAX_CHARS, seedJournal, THREADS_INDEX_SLICE, mirrorName, mirrorSession, removeMirror, scheduleMirror, stopMirrors, renderMirror, renderMirrorOffLoop, threadDigestTail, writeThreadsIndex } from './mirror'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 
 vi.mock('node:fs/promises', async (original) => {
@@ -376,6 +376,19 @@ describe('inlineSeedDigest (R1-S9)', () => {
     const cut = inlineSeedDigest(long as never, meta)
     expect(cut).toContain('FIRST DECISION')
     expect(cut.length).toBeLessThanOrEqual(INLINE_DIGEST_MAX_CHARS)
+  })
+})
+
+describe('seedJournal (A R12-O4)', () => {
+  it('writes through no file of his at the old fixed temp name', () => {
+    const cwd = join(dir, 'proj')
+    mkdirSync(join(cwd, '.temp-code'), { recursive: true })
+    const his = join(dir, 'his-notes.md')
+    writeFileSync(his, 'his own notes')
+    symlinkSync(his, join(cwd, '.temp-code', 'PROJECT.md.tmp'))
+    seedJournal({ id: 'p', workspaceId: 'w', name: 'App', mode: 'local', branch: null, cwd, archived: false, createdAt: 1 })
+    expect(readFileSync(his, 'utf8')).toBe('his own notes')
+    expect(readFileSync(join(cwd, '.temp-code', 'PROJECT.md'), 'utf8')).toContain('# App')
   })
 })
 

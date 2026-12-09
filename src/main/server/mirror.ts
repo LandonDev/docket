@@ -1081,8 +1081,10 @@ export function seedJournal(project: ProjectMeta): void {
           ? `local on ${project.branch}`
           : 'local'
     const path = journalPath(project.cwd)
-    writeFileSync(`${path}.tmp`, `# ${project.name}\n\n_Project journal. One dated line per durable outcome, naming the files it touched — append under ## Log, never rewrite. Humans read it to catch up._\n\n## Log\n\n- ${today()} — project created (${where})\n`)
-    renameSync(`${path}.tmp`, path)
+    // A fresh temp name made exclusively, as every write here: no file of his at a fixed name is written through (A R12-O4).
+    const tmp = `${path}.${randomBytes(6).toString('hex')}.tmp`
+    writeFileSync(tmp, `# ${project.name}\n\n_Project journal. One dated line per durable outcome, naming the files it touched — append under ## Log, never rewrite. Humans read it to catch up._\n\n## Log\n\n- ${today()} — project created (${where})\n`, { flag: 'wx' })
+    renameSync(tmp, path)
   } catch {
     // best-effort
   }
