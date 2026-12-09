@@ -303,13 +303,14 @@ describe("BuildPanel", () => {
   });
 
   // council 5 S F5.2: a refused Build or Fetch is worded once (lib/dialogErrorWords), never the raw rejection.
-  it("words a refused Build and a refused Fetch, never the raw rejection", async () => {
+  it("words a refused Build and a refused Fetch, never the raw rejection, with no full stop (R3)", async () => {
     state.run.mockRejectedValueOnce(new Error("build.run: forbidden: build.run needs admin"));
     render(<BuildPanel projectId="p1" />);
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "Build" }));
     await flush();
-    expect(screen.getByText("This computer's key may not do that on its host.")).toBeTruthy();
+    // A red line ends with no full stop, as every other red line in the section (R3).
+    expect(document.querySelector("[data-build-refused]")!.textContent).toBe("This computer's key may not do that on its host");
     expect(document.body.textContent).not.toContain("build.run");
     cleanup();
     state.remote = { branch: "master", upstream: true, ahead: 0, behind: 3, stale: false };
@@ -318,7 +319,7 @@ describe("BuildPanel", () => {
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "Fetch" }));
     await flush();
-    expect(screen.getByText("Not possible to fast-forward, aborting.")).toBeTruthy();
+    expect(document.querySelector("[data-fetch-refused]")!.textContent).toBe("Not possible to fast-forward, aborting");
     expect(document.body.textContent).not.toContain("fatal");
     expect(document.body.textContent).not.toContain("build.pull");
   });

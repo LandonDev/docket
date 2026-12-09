@@ -19,8 +19,6 @@ import { AgentMarkdown, MarkdownSourceHighlight } from "../AgentMarkdown";
 import { timeAgo } from "../../lib/duration";
 import { SwapIcon } from "../../motion/IconSwap";
 import { IconAction } from "../transcript/IconAction";
-import { TruncateTip } from "@renderer/components/tip";
-import { plainStatus } from "@shared/statusWords";
 
 const SAVE_DEBOUNCE_MS = 700;
 /** How long the copy button shows its check. */
@@ -28,12 +26,14 @@ const SAVE_DEBOUNCE_MS = 700;
 type SaveState = "idle" | "saving" | "saved" | "failed";
 
 /** Why a save of the notes failed, as the link says it everywhere, a sentence with the host named ("The box did not
- *  answer", `dialogErrorWords`' first sentence), or null when the host said nothing he can act on (R1-O12). */
+ *  answer", `dialogErrorWords`' first sentence), or null when the host said nothing he can act on (R1-O12) or the
+ *  link is down, which the line over the composer already says (R3-O1). */
 export function notesSaveWhy(error: unknown, host?: string): string | null {
   const raw = error instanceof Error ? error.message : String(error);
   const named = host ? nameInLine(host) : "its host";
   const Named = named.charAt(0).toUpperCase() + named.slice(1);
-  if (/not connected|connection closed|socket closed|^closed\.?$/i.test(raw)) return `${Named} is not connected`;
+  // A link that is down is the line over the composer's to say (`linkWords`): worded once, never here too (R3-O1).
+  if (/not connected|connection closed|socket closed|^closed\.?$/i.test(raw)) return null;
   if (/did not answer|timed out|no answer/i.test(raw)) return `${Named} did not answer`;
   if (/^forbidden\b|not allowed|may not/i.test(raw)) return `This computer's key may not do that on ${named}`;
   return null;
@@ -252,39 +252,45 @@ export function NotesView({
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-slot="notes-section">
       <TooltipProvider>
-        <div data-slot="section-top" className="flex h-9 shrink-0 items-center justify-between gap-2 px-3">
-          {saving === "failed" ? (
-            // A failed save in the one status vocabulary, as a file pane's header says it, with its reason and Retry.
-            <span className="flex min-w-0 items-center gap-2">
-              {/* One line of its own in a narrow panel: the word at its own width, the reason whole on hover when cut. */}
-              <TruncateTip text={plainStatus("Save failed", why ?? undefined)}>
-                <StatusMark state="failed" word="Save failed" detail={why ?? undefined} className="min-w-0 text-xs" />
-              </TruncateTip>
-              {onRetry ? (
-                <Button variant="ghost" size="xs" className="shrink-0" disabled={retrying} onClick={onRetry}>
-                  <BusyLabel busy={retrying} label="Retry" />
-                </Button>
-              ) : null}
-            </span>
-          ) : (
-            <span className="truncate text-xs tabular-nums text-muted-foreground">{state}</span>
-          )}
-          {loading ? null : (
-            <div className="flex items-center gap-0.5">
-              {has || editing ? <CopyBrief text={editing ? draft : text} title={title} /> : null}
-              {editing ? (
-                <Button variant="ghost" size="sm" onClick={onDone}>
-                  Done
-                </Button>
-              ) : onEdit ? (
-                <HeldTip held={held}>
-                  <IconAction label="Edit notes" disabled={!!held} onClick={onEdit}>
-                    <Pencil className="size-3.5" />
-                  </IconAction>
-                </HeldTip>
-              ) : null}
-            </div>
-          )}
+        {/* A 16px line 10px from each edge keeps the 36px row; a failed save's reason stacks under it, across the row. */}
+        <div data-slot="section-top" className="flex shrink-0 flex-col px-3 py-2.5">
+          <div className="flex h-4 items-center justify-between gap-2">
+            {saving === "failed" ? (
+              // A failed save in the one status vocabulary, as a file pane's header says it, with Retry.
+              <span className="flex min-w-0 items-center gap-2" data-save-failed>
+                <StatusMark state="failed" word="Save failed" className="shrink-0 text-xs" />
+                {onRetry ? (
+                  <Button variant="ghost" size="xs" className="shrink-0" disabled={retrying} onClick={onRetry}>
+                    <BusyLabel busy={retrying} label="Retry" />
+                  </Button>
+                ) : null}
+              </span>
+            ) : (
+              <span className="block min-w-0 truncate text-xs leading-4 tabular-nums text-muted-foreground">{state}</span>
+            )}
+            {loading ? null : (
+              <div className="flex shrink-0 items-center gap-0.5">
+                {has || editing ? <CopyBrief text={editing ? draft : text} title={title} /> : null}
+                {editing ? (
+                  <Button variant="ghost" size="sm" onClick={onDone}>
+                    Done
+                  </Button>
+                ) : onEdit ? (
+                  <HeldTip held={held}>
+                    <IconAction label="Edit notes" disabled={!!held} onClick={onEdit}>
+                      <Pencil className="size-3.5" />
+                    </IconAction>
+                  </HeldTip>
+                ) : null}
+              </div>
+            )}
+          </div>
+          {/* Its reason stacks 2px under the word, on the word's edge, and wraps across the row: never cut (R3-O1). */}
+          {saving === "failed" && why ? (
+            <p data-save-why className="mt-0.5 ps-5.5 text-xs text-pretty text-muted-foreground">
+              {why}
+            </p>
+          ) : null}
         </div>
       </TooltipProvider>
       {editing ? (

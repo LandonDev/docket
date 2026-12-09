@@ -694,8 +694,9 @@ drawer's map, the orchestrator log's state, the classic diff pane) are gone.
     default branch confirms. Then the index: Staged and Changes headed
     only when both have rows, each row the file's type icon, its name alone
     (its place in the checkout is the row's name and tooltip; where two rows
-    of one list share a name, each says the shortest end of its folder that
-    tells them apart, "rail", in the row's 13px muted, `folderHints`), and `+n −n` (New, Deleted; a file in both groups counts each group's
+    of one list share a name, each says the shortest part of its folder, from
+    either end, that tells them apart ("main", "server"), in the row's 13px
+    muted, `folderHints`), and `+n −n` (New, Deleted; a file in both groups counts each group's
     own lines, `stagedCounts`/`unstagedCounts` from the host), over which
     Unstage or Discard and Stage lie on the hover reveal (Discard asks
     first, and its confirm waits for git: a refusal is the confirm's red
@@ -737,7 +738,7 @@ drawer's map, the orchestrator log's state, the classic diff pane) are gone.
     leaves it out of every listing behind the section (git status and
     numstats, Stage all, Stash, the commit message's draft).
   - **Notes** (`NotesBody`): the state line ("Updated 2m ago", "Saving…",
-    "Save failed" as the failed `StatusMark` with its reason in the link's sentence, "The box did not answer", "The box is not connected" or "This computer's key may not do that on the box", and Retry beside it, as a file pane's header says it), Copy as brief and a pencil at the top; the pencil
+    "Save failed" as the failed `StatusMark` with Retry beside it, as a file pane's header says it, and under the word, on its edge and wrapping, never cut, its reason in the link's sentence, "The box did not answer" or "This computer's key may not do that on the box"; with the link down no reason, since the line over the composer says it), Copy as brief and a pencil at the top; the pencil
     swaps the rendered notes (`AgentMarkdown size="compact"`) for the
     source in place and becomes Done (Escape too); a thread write while the
     person types is one line with Load theirs. A save that failed keeps the
@@ -767,7 +768,8 @@ drawer's map, the orchestrator log's state, the classic diff pane) are gone.
     one" (the workspace's Build settings) and no Build button beside it; a
     read of the command that failed is never that: one red line, "Couldn't
     read the build command", with Retry, and no Build. A refused Build or
-    Fetch is one red line in `dialogErrorWords`'s words, never the rejection.
+    Fetch is one red line in `dialogErrorWords`'s words, never the rejection,
+    and like every red line here it ends with no full stop (`redLine`).
   - **Debug** (`DebugPanel`): with no session one muted line, "⌃D in a
     Java file starts a session here"; while one runs, the step controls,
     its `StatusMark` (Working, Paused, Failed while its error line shows) and Stop, then Call stack, Variables

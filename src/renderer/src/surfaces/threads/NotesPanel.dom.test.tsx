@@ -76,7 +76,9 @@ describe("NotesBody", () => {
     expect(screen.getByText("Updated 2m ago")).toBeTruthy();
     // The section's top row: 36px on the panel's 12px inset, as Changes, Build, Notes and Files all draw it.
     const top = screen.getByText("Updated 2m ago").closest('[data-slot="section-top"]')!;
-    expect(top.className).toContain("h-9");
+    // 36px: a 16px line 10px from each edge, so a failed save's reason can stack under it (R3-O1).
+    expect(top.className.split(/\s+/)).toContain("py-2.5");
+    expect(top.firstElementChild!.className.split(/\s+/)).toContain("h-4");
     expect(top.className).toContain("px-3");
 
     expect(screen.getByTestId("md").dataset.size).toBe("compact");
@@ -153,15 +155,39 @@ describe("NotesBody", () => {
     await flush();
     const mark = screen.getByText("Save failed").closest<HTMLElement>('[data-slot="status-mark"]')!;
     expect(mark.dataset.state).toBe("failed");
-    // R1-O12: the link's own sentence, sentence-cased, never words of its own in lower case.
-    expect(mark.querySelector('[data-slot="status-detail"]')!.textContent).toBe("Its host is not connected");
+    // R3-O1: a link that is down is the composer's line to say: no reason here, and no detail on the mark.
+    expect(mark.querySelector('[data-slot="status-detail"]')).toBeNull();
+    expect(document.querySelector("[data-save-why]")).toBeNull();
     // The source stays open with his words, never the old rendered text (rightpanel-16).
     expect((screen.getByLabelText("Notes source") as HTMLTextAreaElement).value).toBe("## Goal\n\nlost?\n");
     expect(screen.queryByTestId("md")).toBeNull();
   });
 
+  it("a reason the line keeps stacks under the word on its edge and wraps, never cut (R3-O1)", async () => {
+    render(<NotesBody session={session} />);
+    await flush();
+    request.mockImplementationOnce(() => Promise.reject(new Error("no answer in 15s")));
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }));
+    fireEvent.change(screen.getByLabelText("Notes source"), { target: { value: "## Goal\n\nx\n" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await flush();
+    const mark = screen.getByText("Save failed").closest<HTMLElement>('[data-slot="status-mark"]')!;
+    // The word stands alone on its line; the reason is its own line under it.
+    expect(mark.querySelector('[data-slot="status-detail"]')).toBeNull();
+    const why = document.querySelector<HTMLElement>("[data-save-why]")!;
+    expect(why.textContent).toBe("Its host did not answer");
+    const cls = why.className.split(/\s+/);
+    // 2px under, on the word's edge (the 14px glyph and 8px gap), wrapping rather than cut.
+    expect(cls).toEqual(expect.arrayContaining(["mt-0.5", "ps-5.5", "text-pretty"]));
+    expect(cls).not.toContain("truncate");
+    expect(why.closest('[data-slot="tooltip-trigger"]')).toBeNull();
+    // It runs across the whole top row, under the actions too, so it wraps at the panel's edge, not at Retry's.
+    expect(why.parentElement!.getAttribute("data-slot")).toBe("section-top");
+  });
+
   it("says why a save failed as the link does, the host named (R1-O12)", () => {
-    expect(notesSaveWhy(new Error("not connected"), "The box")).toBe("The box is not connected");
+    expect(notesSaveWhy(new Error("not connected"), "The box")).toBeNull();
+    expect(notesSaveWhy(new Error("connection closed"), "The box")).toBeNull();
     expect(notesSaveWhy(new Error("no answer in 15s"), "The box")).toBe("The box did not answer");
     expect(notesSaveWhy(new Error("forbidden: session.notes.set needs admin"), "The box")).toBe("This computer's key may not do that on the box");
     expect(notesSaveWhy(new Error("did not answer"), "MacBook")).toBe("MacBook did not answer");

@@ -13,9 +13,10 @@ export function Counts({ status, additions, deletions, className }: { status?: s
 }
 
 /**
- * What tells a file apart from the other files of its list that share its name: the shortest end of
- * its folder that none of them shares ("rail", or "chrome/rail" when two folders are both called rail),
- * as `workspaceHint` does for workspaces. A file with no twin, or at the top of the checkout, gets none.
+ * What tells a file apart from the other files of its list that share its name: the shortest part of its folder,
+ * from either end, that none of them has at that end ("main" for src/main against src/renderer, "server" for
+ * server/build/libs against proxy/build/libs). The end is tried first, at each length, as `workspaceHint` reads a
+ * workspace. A file with no twin, or at the top of the checkout, gets none.
  */
 export function folderHints(paths: readonly string[]): Map<string, string> {
   const folder = (path: string) => path.split("/").filter(Boolean).slice(0, -1);
@@ -30,10 +31,13 @@ export function folderHints(paths: readonly string[]): Map<string, string> {
     for (const path of twins) {
       const own = folder(path);
       const others = twins.filter((p) => p !== path).map(folder);
+      const parts = (dirs: string[], n: number, end: boolean) => (end ? dirs.slice(-n) : dirs.slice(0, n)).join("/");
       for (let n = 1; n <= own.length; n++) {
-        const tail = own.slice(-n).join("/");
-        if (others.every((parts) => parts.slice(-n).join("/") !== tail) || n === own.length) {
-          hints.set(path, tail);
+        const end = parts(own, n, true);
+        const start = parts(own, n, false);
+        const hint = others.every((o) => parts(o, n, true) !== end) ? end : others.every((o) => parts(o, n, false) !== start) ? start : n === own.length ? end : null;
+        if (hint !== null) {
+          hints.set(path, hint);
           break;
         }
       }

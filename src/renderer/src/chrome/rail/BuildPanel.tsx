@@ -181,6 +181,9 @@ const TARGET_GROUP: Record<BuildTarget["kind"], string | undefined> = {
   branch: "Branches",
 };
 
+/** A refusal as a red line: a line, like every other red line here, ends with no full stop (R3, the refused build). */
+export const redLine = (words: string): string => words.replace(/\.\s*$/, "");
+
 /** The Build section drawn from its data: the tests and ui:preview render this without a host. */
 export function BuildView({
   targets,
@@ -274,7 +277,7 @@ export function BuildView({
           )}
         </div>
       </TooltipProvider>
-      {error ? <p className="shrink-0 px-3 pb-2 text-xs break-words text-destructive">{error}</p> : null}
+      {error ? <p data-build-refused className="shrink-0 px-3 pb-2 text-xs break-words text-destructive">{redLine(error)}</p> : null}
       <OriginLine remote={remote} pulling={pulling} progress={progress} error={pullError} disabled={running} onFetch={onFetch} />
       {effective === null && readFailed ? (
         <p role="alert" className="flex h-7 shrink-0 items-center gap-2 px-3 text-xs text-destructive" data-slot="build-read-failed">
@@ -398,7 +401,7 @@ function OriginLine({
   const behind = !!remote && remote.upstream && remote.behind > 0;
   const stale = !!remote && remote.stale === true;
   if (!behind && !stale && !pulling) {
-    return error ? <p className="shrink-0 px-3 pb-2 text-xs break-words text-destructive">{error}</p> : null;
+    return error ? <p data-fetch-refused className="shrink-0 px-3 pb-2 text-xs break-words text-destructive">{redLine(error)}</p> : null;
   }
   const text = pulling ? fetchLine(progress) : behind ? `${remote!.behind} behind origin` : "Origin has new commits";
   return (
@@ -412,7 +415,7 @@ function OriginLine({
         </Button>
       </div>
       {pulling && progress?.percent != null ? <Progress value={progress.percent} fill="muted" aria-label="Fetching" className="mt-1" /> : null}
-      {error && !pulling ? <p className="mt-1 text-xs break-words text-destructive">{error}</p> : null}
+      {error && !pulling ? <p data-fetch-refused className="mt-1 text-xs break-words text-destructive">{redLine(error)}</p> : null}
     </div>
   );
 }
