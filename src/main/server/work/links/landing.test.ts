@@ -378,10 +378,13 @@ describe('a marked thread lands through merge_branch', () => {
     expect(existsSync(join(code.path, 'wip.ts'))).toBe(false)
     // Naming its own branch is the same as leaving it out.
     expect(await reviews.mergeBranch(registry.get(build.id)!, { branch: own })).toMatch(/Merged tc\/link-.* into staging/)
-    // A marked thread with no project runs in the shared checkout, on whatever branch that is: his, never its own.
+    // A marked thread with no project runs in a worktree of its own too, on its own branch, never his shared checkout
+    // (R1-O5): with nothing committed it lands nothing, and his branches stay as they were.
     git(code.path, 'branch', 'main', 'HEAD~1')
     const loose = await startCode(master.id, project, { projectId: undefined })
-    expect(await reviews.mergeBranch(registry.get(loose.id)!, {})).toMatch(/^refused: this thread's folder is on staging, not its own branch tc\/link-/)
+    expect(registry.get(loose.id)!.cwd).not.toBe(code.path)
+    expect(git(registry.get(loose.id)!.cwd, 'branch', '--show-current').trim()).toBe(linkBranch(loose.id))
+    expect(await reviews.mergeBranch(registry.get(loose.id)!, {})).not.toMatch(/^Merged/)
     expect(git(code.path, 'rev-parse', 'main').trim()).toBe(git(code.path, 'rev-parse', 'staging~1').trim())
   })
 

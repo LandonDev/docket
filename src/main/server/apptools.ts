@@ -895,6 +895,7 @@ async function startThread(
   // inherits — it can never grant itself more than the user granted.
   const callerNow = reg.get(caller.id) ?? caller
   const membership = batchMembershipOf(args.from ? null : callerNow)
+  const markedHome = callerNow.linkFrom?.by === 'thread' ? (callerNow.workspaceId ?? (callerNow.projectId ? reg.getProject(callerNow.projectId)?.workspaceId : null) ?? null) : null
   // A successor carries everything, its next folder too (masterSuccessor.ts successorPlan).
   const plan = args.from ? successorPlan(reg.successorDeps(), args.from) : null
   // The thread and its first message are one step (startWith): a refused
@@ -923,7 +924,9 @@ async function startThread(
         // plan's build) inherits it; `after` names the sibling it waits for.
         ...membership,
         ...('masterId' in membership && args.after ? { after: args.after } : {}),
-        ...(projectId ? {} : { cwd: caller.cwd })
+        // A marked caller works in a worktree of its own, no workspace's folder: what it starts with no project is in its
+        // workspace, where it gets its own worktree too (R1-O5).
+        ...(projectId ? {} : markedHome ? { workspaceId: markedHome } : { cwd: caller.cwd })
       },
       args.firstMessage,
       {

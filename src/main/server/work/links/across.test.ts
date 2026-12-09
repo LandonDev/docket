@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ThreadStartArgsSchema } from '@shared/contract-crosshost'
 import type { AgentEvent } from '@shared/events'
@@ -319,6 +319,21 @@ describe('the fence a marked code thread runs inside', () => {
     expect(await start(workThread.id, { workspaceId: project.workspaceId, provider: 'cursor', model: 'auto' })).toMatch(/not offered for Work/)
   })
 
+  it('a marked thread with no project runs in its own worktree too: its report is never in the shared folder; a workspace that is no git checkout is refused (R1-O5)', async () => {
+    const { job, code, workThread } = await setup()
+    const into = (await start(workThread.id, { workspaceId: code.id, threadType: 'research' })) as { threadId: string }
+    const made = registry.get(into.threadId)!
+    expect(made.projectId ?? null).toBeNull()
+    expect(made.cwd).not.toBe(code.path)
+    expect(made.cwd).toContain(join('.temp-code', 'worktrees', `link-${made.id}`))
+    expect(made.planPath!.startsWith(join(code.path, '.temp-code'))).toBe(false)
+    const loose = await registry.createWorkspace(folder('loose'), 'Loose')
+    addLink(db, { workHost: HERE, workWorkspaceId: job.id, workName: job.name, workSector: 'purdue', codeHost: HERE, codeWorkspaceId: loose.id, codeLinkId: null, codeName: loose.name })
+    const before = registry.list().length
+    expect(await start(workThread.id, { workspaceId: loose.id })).toMatch(/runs in its own git worktree cut from the workspace's default branch, and Loose is not a git checkout/)
+    expect(registry.list()).toHaveLength(before)
+  })
+
   it("its worktree is cut from the project branch, never from the work branch his checkout has out", async () => {
     const { project, workThread } = await setup()
     const git = (...args: string[]) => execFileSync('git', ['-C', project.cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' }).trim()
@@ -347,6 +362,7 @@ describe('the fence a marked code thread runs inside', () => {
     const { code, workThread } = await setup()
     const planner = (await start(workThread.id, { workspaceId: code.id, threadType: 'planning' })) as { threadId: string }
     const plan = registry.get(planner.threadId)!
+    mkdirSync(dirname(plan.planPath!), { recursive: true })
     writeFileSync(plan.planPath!, '# Fix the form\n\n## Tasks\n\n- [ ] one\n')
     const build = await registry.implementPlan(plan.id)
     expect(build.linkFrom).toEqual(plan.linkFrom)

@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -90,7 +91,9 @@ beforeEach(async () => {
   store.insertWorkspace({ id: 'ws1', name: 'repo', path: ws, git: false, createdAt: 1 })
   store.insertProject({ id: 'p1', workspaceId: 'ws1', name: 'app', mode: 'local', branch: null, cwd: ws, archived: false, createdAt: 1 })
 })
+const realHome = process.env.HOME
 afterEach(async () => {
+  process.env.HOME = realHome
   await registry.close()
   cancelMirrors()
   db.close()
@@ -584,7 +587,12 @@ describe('Away by kind', () => {
 
   /** A code thread a job's thread started across a link (docs/agents/workspace-links.md): fenced, and a code thread for Away. */
   async function startMarked(provider: 'claude' | 'codex' = 'claude'): Promise<string> {
-    const workspaceId = registry.getProject('p1')!.workspaceId
+    const { workspaceId, cwd } = registry.getProject('p1')!
+    // A marked thread runs in its own worktree of its workspace's checkout (under HOME, here the test's folder).
+    const git = (...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'ignore' })
+    git('init', '-q', '-b', 'master')
+    git('commit', '-q', '--allow-empty', '-m', 'first')
+    process.env.HOME = root
     const s = await registry.create({ workspaceId, threadType: 'chat', provider }, { linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread' } })
     expect(s.linkFrom?.by).toBe('thread')
     expect(s.scope).toBeUndefined()

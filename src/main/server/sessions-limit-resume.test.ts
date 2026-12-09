@@ -1,4 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -96,7 +98,9 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'tc-limit-resume-'))
   open()
 })
+const realHome = process.env.HOME
 afterEach(async () => {
+  process.env.HOME = realHome
   await registry.close()
   db.close()
   await rm(root, { recursive: true, force: true })
@@ -1291,7 +1295,15 @@ describe('his Stop is not taken for a death (R2-O3)', () => {
 
 describe('a message the thread\'s fence refuses changes nothing (R2-S6)', () => {
   it('a refused provider change on a stopped fenced thread keeps its count and its stop', async () => {
-    const session = await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5' }, { linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread' } })
+    // A marked thread runs in its own worktree of its workspace's checkout (under HOME, here the test's folder).
+    const repo = join(root, 'repo')
+    mkdirSync(repo)
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'ignore' })
+    git('init', '-q', '-b', 'master')
+    git('commit', '-q', '--allow-empty', '-m', 'first')
+    process.env.HOME = root
+    const ws = await registry.createWorkspace(repo, 'repo')
+    const session = await registry.create({ workspaceId: ws.id, provider: 'claude', model: 'claude-sonnet-5-5' }, { linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread' } })
     await registry.send(session.id, 'hello')
     emits.get(session.id)!({ type: 'status', status: 'idle' })
     await fail(session.id, LIMIT)

@@ -4595,13 +4595,16 @@ export class SessionRegistry {
     let cwd =
       project?.cwd ??
       (stamp ? (stamp.from && params.cwd ? params.cwd : (workspace?.path ?? this.workChatsFolder())) : (workspace?.path ?? params.cwd ?? homedir()))
-    // A marked root thread in a project runs in its own git worktree, never the shared checkout: a CLAUDE.md, .mcp.json
-    // or .claude/settings it writes reaches no thread of his: its own merge_branch lands none of them (links/rule.ts
-    // harnessConfigFiles), so those wait for him (docs/agents/workspace-links.md).
-    if (!stamp && linkFrom?.by === 'thread' && project && !params.parentId) {
+    // A marked root thread runs in its own git worktree, never the shared checkout: a CLAUDE.md, .mcp.json or
+    // .claude/settings it writes reaches no thread of his: its own merge_branch lands none of them (links/rule.ts
+    // harnessConfigFiles), so those wait for him (docs/agents/workspace-links.md). With no project it is cut from the
+    // workspace checkout's default branch, so its reports and plan stay out of his shared folder too.
+    if (!stamp && linkFrom?.by === 'thread' && !params.parentId) {
       // The branch it lands is this one alone (work/links/rule.ts `linkBranch`: `tc/link-<id>`).
-      const own = await linkWorktreeFor(project.cwd, project.branch, `link-${id}`)
-      if (!own) throw new WorkRefused(`refused: a thread a job's thread starts runs in its own git worktree cut from the project branch, and ${project.name} is not a git checkout with one; nothing was started.`)
+      const base = project?.cwd ?? workspace?.path
+      const own = base ? await linkWorktreeFor(base, project?.branch ?? null, `link-${id}`) : null
+      if (!own && project) throw new WorkRefused(`refused: a thread a job's thread starts runs in its own git worktree cut from the project branch, and ${project.name} is not a git checkout with one; nothing was started.`)
+      if (!own) throw new WorkRefused(`refused: a thread a job's thread starts runs in its own git worktree cut from the workspace's default branch, and ${workspace?.name ?? 'its workspace'} is not a git checkout with one; nothing was started.`)
       cwd = own
     }
     // A code thread the host itself runs in a checkout of its own, whatever its project's folder: a merge's reviewer

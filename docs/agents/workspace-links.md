@@ -103,7 +103,9 @@ thread inside the fence asks it:
 - in a project it runs in its own git worktree (`~/.temp-code/worktrees/link-<id>`), cut from the project branch,
   origin's copy when the checkout knows one (orchestration.ts `linkWorktreeFor`), never from what his checkout has
   out, so his unpushed commits on a branch of his never ride its landing; a project that is not a git checkout, or
-  has no project branch, is refused;
+  has no project branch, is refused. With no project it runs in its own worktree all the same, cut from the
+  workspace checkout's default branch; a workspace that is not a git checkout is refused (R1-O5). It never works in
+  his shared checkout, so its CLAUDE.md, reports and plans stay out of it;
 - it starts nothing on another host but a Work thread of a linked job, spawns no subagent there and never moves host;
 - its first message opens with `linkPreambleHead` (work/preamble.ts), which tells it to land with `merge_branch`
   and never to push by hand.
@@ -295,7 +297,8 @@ supervising tool (orchestration.ts `supervisedBy`); what a read gives is the one
 
     A Work thread of a Work project keeps its mirror in the job's own folder.
   - A REPORT IS A READ TOO: a marked research thread writes its report and angle files under its own checkout's
-    `.temp-code/reports/` (sessions.ts `reportsRootFor`), never the repo's shared one; a reader outside the fence finds
+    `.temp-code/reports/` (sessions.ts `reportsRootFor`; every marked root has its own worktree, with or without a
+    project), never the repo's shared one; a reader outside the fence finds
     no fenced thread's report in its `<project-context>` list (by the file's name, the thread's id; one an older
     version left in the shared folder stays there, unlisted) and no `planPath` in app_list_threads (A R9-S5).
   - The mark travels: a Work thread that carries one hands it to the Work thread it starts on another host
