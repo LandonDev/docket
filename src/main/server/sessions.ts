@@ -8314,7 +8314,13 @@ export class SessionRegistry {
     if (refused) throw new Error(refused)
     // An old marked thread in a folder his code threads share takes no further turn there, whatever opens it: his send,
     // the host's resume at boot or after a limit, a Resume, a report drain, a subagent of it. Never moved (R2-S4, R3-O2).
-    if (this.legacySharedMarked(sessionId)) throw new WorkRefused(LEGACY_SHARED_MARKED)
+    if (this.legacySharedMarked(sessionId)) {
+      // A host-made attempt (a boot resume, a report drain, a limit's resume) has no one to answer: the reason goes on
+      // the thread once, where he reads it (R4-S6). His own send was refused in its words before it got here.
+      const said = this.store.lastEvents(sessionId, 10).some((r) => r.event.type === 'error' && r.event.message === LEGACY_SHARED_MARKED)
+      if (!said) this.append(sessionId, { type: 'error', message: LEGACY_SHARED_MARKED })
+      throw new WorkRefused(LEGACY_SHARED_MARKED)
+    }
     // A harness the watchdog put down is still closing: the next one starts once it has.
     const retiring = this.retiring.get(sessionId)
     if (retiring) await retiring.catch(() => {})

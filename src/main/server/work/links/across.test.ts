@@ -427,6 +427,24 @@ describe('the fence a marked code thread runs inside', () => {
     expect(drained[0]!.text).not.toContain('99k')
   })
 
+  it('a boot resume of an old marked thread in the shared checkout is refused with the plain line on the thread, once (R4-S6)', async () => {
+    const { job, code, workThread } = await setup()
+    const old = await registry.startWith({ threadType: 'research', workspaceId: code.id }, 'look into the export')
+    db.prepare(`UPDATE sessions SET link_from = ?, started_by = ? WHERE id = ?`).run(JSON.stringify({ host: HERE, workspaceId: job.id, by: 'thread' }), workThread.id, old.id)
+    store.updateSession(old.id, { title: 'Acme export research' })
+    // Mid-turn at the upgrade's restart: the boot ledger holds it.
+    expect(store.listResumeAfterBoot().some((r) => r.sessionId === old.id)).toBe(true)
+    const before = sent.get(old.id)?.length ?? 0
+    const { BootResumer } = await import('../../resumeAfterBoot')
+    await new BootResumer({ store, registry, gapMs: 0, log: () => {} }).run()
+    const said = (): number => registry.eventsAfter(old.id, 0).filter((r) => r.event.type === 'error' && (r.event as { message: string }).message === LEGACY_SHARED_MARKED).length
+    expect(said()).toBe(1)
+    expect(sent.get(old.id)?.length ?? 0).toBe(before)
+    // Another host-made attempt (the limit resumer's) says nothing twice.
+    await registry.resumeStopped(old.id).catch(() => undefined)
+    expect(said()).toBe(1)
+  })
+
   it("its worktree is cut from the project branch, never from the work branch his checkout has out", async () => {
     const { project, workThread } = await setup()
     const git = (...args: string[]) => execFileSync('git', ['-C', project.cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' }).trim()

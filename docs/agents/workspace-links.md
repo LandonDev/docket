@@ -107,9 +107,10 @@ thread inside the fence asks it:
   workspace checkout's default branch; a workspace that is not a git checkout is refused (R1-O5). It never works in
   his shared checkout, so its CLAUDE.md, reports and plans stay out of it. A marked root an older version made there
   (before d3b4da747) is never moved while it lives: it and its subagents (judged on the tree's root) take no further
-  turn, whatever opens it (his send or steer, the host's resume at boot or after a limit, a Resume, a report drain),
-  and each try says "This thread ran in a folder code threads share. Start a new one from the job."
-  (`LEGACY_SHARED_MARKED`, sessions.ts `handleFor` and `send`; R2-S4, R3-O2);
+  turn, whatever opens it (his send or steer, the host's resume at boot or after a limit, a Resume, a report drain).
+  His own send or steer is refused in the words "This thread ran in a folder code threads share. Start a new one from
+  the job."; a host-made try (a boot resume, a report drain, a limit's resume) writes that line on the thread, once,
+  where he reads it (`LEGACY_SHARED_MARKED`, sessions.ts `handleFor` and `send`; R2-S4, R3-O2, R4-S6);
 - it starts nothing on another host but a Work thread of a linked job, spawns no subagent there and never moves host;
 - its first message opens with `linkPreambleHead` (work/preamble.ts), which tells it to land with `merge_branch`
   and never to push by hand.
