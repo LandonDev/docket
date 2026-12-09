@@ -875,13 +875,16 @@ export function Composer({
     // memory) is uploaded there first; the text and chips stay put until
     // every file landed, and a failure stays here on its chip.
     if (sessionId && files.some((file) => needsUpload(file, environmentId))) {
-      void uploadThenSubmit(sessionId, invert, compactFirst)
+      void uploadThenSubmit(sessionId, invert, compactFirst, value, files)
       return
     }
     finishSubmit(text, files, invert, compactFirst)
   }
 
-  const uploadThenSubmit = async (threadId: string, invert: boolean, compactFirst: boolean) => {
+  // What he sent is the words and files in the box at his press. The field stays live while they go up: what he
+  // types or adds after it is the next message's, never this one's, and stays in the box when this one clears.
+  const uploadThenSubmit = async (threadId: string, invert: boolean, compactFirst: boolean, pressedValue: string, pressedFiles: Attachment[]) => {
+    const pressed = { value: pressedValue, ids: new Set(pressedFiles.map((file) => file.id)) }
     uploadingRef.current = true
     setUploading(true)
     setAttachNote(null)
@@ -893,7 +896,7 @@ export function Composer({
       const files = await uploadAttachments({
         threadEnv: environmentId,
         sessionId: threadId,
-        files: attachmentsRef.current,
+        files: pressedFiles,
         onProgress: (id, progress) => setUploads((prev) => ({ ...prev, [id]: progress })),
         onUploaded: (file) => {
           replace(file)
@@ -904,7 +907,7 @@ export function Composer({
           })
         }
       })
-      finishSubmit(composeInboxMessage(inboxCard, inputRef.current?.value() ?? ''), files, invert, compactFirst)
+      finishSubmit(composeInboxMessage(inboxCard, pressedValue), files, invert, compactFirst, pressed)
     } catch (error) {
       if (error instanceof AttachmentUploadError) {
         const id = error.fileId
@@ -917,7 +920,7 @@ export function Composer({
     }
   }
 
-  const finishSubmit = (text: string, files: Attachment[], invert: boolean, compactFirst = false) => {
+  const finishSubmit = (text: string, files: Attachment[], invert: boolean, compactFirst = false, pressed?: { value: string; ids: Set<string> }) => {
     const intent = decideComposerAction({
       busy,
       paused,
@@ -944,13 +947,19 @@ export function Composer({
       setAttachNote(refusalWords(taken))
       return
     }
+    // After an upload the box may hold more than what went: the words typed since the press (what follows the sent
+    // text, or all of it where he rewrote it) and the files added since stay, as the next message's draft.
+    const now = pressed ? (inputRef.current?.value() ?? '') : ''
+    const later = !pressed || now === pressed.value ? '' : now.startsWith(pressed.value) ? now.slice(pressed.value.length).replace(/^\s+/, '') : now
+    const kept = pressed ? attachmentsRef.current.filter((file) => !pressed.ids.has(file.id)) : []
     inputRef.current?.clear()
-    setAttachments([])
+    if (later) inputRef.current?.insertText(later)
+    setAttachments(kept)
     setUploads({})
     setAttachNote(null)
     setTrigger(null)
     setAlsoTo([])
-    syncHasValue('', [])
+    syncHasValue(later, kept)
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {

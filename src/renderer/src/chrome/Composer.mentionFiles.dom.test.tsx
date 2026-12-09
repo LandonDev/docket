@@ -6,7 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ProjectFile } from "../lib/fs";
 
 vi.mock("./ComposerBar", async (importOriginal) => ({ ...(await importOriginal<typeof import("./ComposerBar")>()), useDraftRow: () => false }));
-vi.mock("../lib/contextCache", () => ({ useContextReading: () => null }));
+vi.mock("../lib/contextCache", () => ({ useContextReading: () => null, useContextRead: () => ({ read: null, retry: async () => {} }) }));
 vi.mock("../lib/tcserver/slashCommands", () => ({ useSlashCommands: () => ({ commands: [], loaded: true, failed: false }) }));
 const h = vi.hoisted(() => ({ load: vi.fn() }));
 const files: ProjectFile[] = ["src/app.ts", "README.md"].map((relative) => ({ name: relative.split("/").pop()!, path: `/repo/${relative}`, relative }));

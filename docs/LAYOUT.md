@@ -1512,13 +1512,13 @@ pieces it draws are surfaces/paneChrome.tsx.
 
 ### Chat
 
-The classic transcript, restyled with BUI primitives on the existing
-virtualized list: *Streaming Text* (assistant deltas), *Tool Chips*
-(call/result pairs), *Code Block* (shiki stays), *Approval Card*, and one
+The classic transcript, on Kobra's primitives (docs/DESIGN.md "The one
+standard") over the existing virtualized list: streamed assistant text,
+tool calls clumped into action lines, the code block (shiki stays), the
+approval card, and one
 *working line* per live turn (the working mark and the shimmering words of
-the phase: Sending, the host's wait, Thinking and then the thought's newest
-sentence in its place, the running call), which becomes the closing line when the turn ends. A thought
-is no row; a group opened by hand shows it as "Thought". The person's message is a soft
+the phase: Sending, the host's wait, Thinking, the running call), which becomes the closing line when the turn ends. A thought
+is no row: how it is drawn while it streams and after is docs/DESIGN.md "The transcript". The person's message is a soft
 bubble on the right (`card`, 12px corners, 12/8 padding, at most 85% of the
 column, no outline); the model's prose is plain text on the left at 14px on
 22px lines. Column max-w-3xl (768px) centered (`COLUMN_MAX_CLASS` in

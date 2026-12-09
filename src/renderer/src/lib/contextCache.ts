@@ -99,8 +99,12 @@ function signature(r: ContextReading): string {
   return `${r.totalTokens}/${r.maxTokens}/${r.percentage}|${cats}|${r.memoryFiles?.length ?? ""}|${r.mcpTools?.length ?? ""}`;
 }
 
+/** How a session's last read went: `failed` (it did not answer), `none` (it answered with no reading), else read or not asked yet. */
+export type ContextRead = "failed" | "none" | null;
+
 export class ContextCache {
   private readings = new Map<string, ContextReading>();
+  private reads = new Map<string, ContextRead>();
   private listeners = new Set<() => void>();
   private polls = new Map<string, { refs: number; timer: number }>();
 
@@ -118,18 +122,40 @@ export class ContextCache {
     return () => this.listeners.delete(listener);
   };
 
-  /** Fetch once now; a null reply leaves the last reading in place. */
+  /** How the last read went, for the breakdown's own line: a read that did not answer, or one that answered with nothing. */
+  read(sessionId: string): ContextRead {
+    return this.reads.get(sessionId) ?? null;
+  }
+
+  private setRead(sessionId: string, read: ContextRead): boolean {
+    if ((this.reads.get(sessionId) ?? null) === read) return false;
+    if (read === null) this.reads.delete(sessionId);
+    else this.reads.set(sessionId, read);
+    return true;
+  }
+
+  /** Fetch once now; a null reply or a failed read leaves the last reading in place, and says so (`read`). */
   async refresh(sessionId: string): Promise<void> {
     let raw: unknown;
     try {
       raw = await this.fetcher(sessionId);
     } catch {
+      if (this.setRead(sessionId, "failed")) for (const l of this.listeners) l();
       return;
     }
     const next = parseReading(raw);
-    if (!next) return;
+    if (!next) {
+      // The host answered, with no reading. Said only where none is held: an idle harness answers so between
+      // turns, and the last reading stands.
+      if (this.setRead(sessionId, this.readings.has(sessionId) ? null : "none")) for (const l of this.listeners) l();
+      return;
+    }
+    const cleared = this.setRead(sessionId, null);
     const prev = this.readings.get(sessionId);
-    if (prev && signature(prev) === signature(next)) return;
+    if (prev && signature(prev) === signature(next)) {
+      if (cleared) for (const l of this.listeners) l();
+      return;
+    }
     this.readings.set(sessionId, next);
     for (const l of this.listeners) l();
   }
@@ -168,6 +194,12 @@ export const contextCache = new ContextCache();
  * fetch fires as soon as a live row mounts, so the ring shows before the
  * first 20 s tick.
  */
+/** How the session's last read went, and the press that reads again. */
+export function useContextRead(sessionId: string): { read: ContextRead; retry: () => Promise<void> } {
+  const read = useSyncExternalStore(contextCache.subscribe, () => contextCache.read(sessionId));
+  return { read, retry: () => contextCache.refresh(sessionId) };
+}
+
 export function useContextReading(sessionId: string, live: boolean): ContextReading | null {
   const reading = useSyncExternalStore(contextCache.subscribe, () => contextCache.get(sessionId));
   useEffect(() => {

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { COMPACTING_WORDS } from "@shared/statusWords";
 import { BusyLabel, Button } from "../components/ui/button";
 import { cn } from "../lib/cn";
-import { useContextReading } from "../lib/contextCache";
+import { useContextRead, useContextReading } from "../lib/contextCache";
 import { COMPACT_OFFER_PERCENT, COMPACT_WORDS, contextPercent, contextRatio, contextTone, formatTokens, type CompactState, type ContextUsage } from "../lib/contextUsage";
 import { timeAgo } from "../lib/duration";
 import { SwapIcon } from "../motion/IconSwap";
@@ -54,6 +54,7 @@ export function ContextMeter({
 }) {
   const [open, setOpen] = useState(false);
   const reading = useContextReading(sessionId, open && !busy);
+  const { read, retry } = useContextRead(sessionId);
   const ratio = contextRatio(usage);
   if (!usage?.window || ratio === null) return null;
   const percent = contextPercent(usage);
@@ -106,7 +107,7 @@ export function ContextMeter({
       finalFocus={finalFocus}
       className="w-80 gap-0 p-3"
     >
-      <Breakdown reading={reading} usage={usage} busy={busy} compacting={compacting} compact={compacting ? undefined : foot} />
+      <Breakdown reading={reading} read={read} onRetry={retry} usage={usage} busy={busy} compacting={compacting} compact={compacting ? undefined : foot} />
     </LazyPopover>
   );
 }

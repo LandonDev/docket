@@ -12,6 +12,16 @@ import { marksAtRest } from "../lib/threadStripModel";
 import { registerToastSeat } from "../lib/toastAnchor";
 import { AddonMark, hasOwnMark } from "./AddonMark";
 import { FileText, MessageSquare, StickyNote } from "./icons";
+import { TruncateTip } from "../components/tip";
+import { cn } from "../lib/cn";
+
+/** A command as its row names it: an add-on's by its title, the rest as typed. */
+const commandName = (c: SlashCommand): string => (c.source === "plugin" || c.source === "mcp" ? addonTitle(c.name) : `/${c.name}`);
+/** The name's column in a command row: 38% of the list, 9rem at least and 14rem at most, so the descriptions share one left edge. */
+const COMMAND_NAME = "w-[38%] max-w-56 min-w-36 shrink-0 truncate font-medium";
+/** A mention's name takes the row; what says more of it (a folder, a project, a detail) stands after it on the row's right side, in its own smaller face. */
+const MENTION_NAME = "min-w-0 flex-1 truncate";
+const MENTION_FACT = "min-w-0 shrink-[2] truncate text-end text-xs text-muted-foreground";
 
 /**
  * The composer's autocomplete, ported from temp-code's PromptBar: one flat
@@ -217,13 +227,16 @@ export function CommandPopover({
                 <div {...rowProps(n)}>
                   {/* A plain command keeps the 14px slot empty, so every name starts on one edge. */}
                   {hasOwnMark(c) ? <AddonMark command={c} size={14} /> : <span data-mark-slot aria-hidden className="size-3.5 shrink-0" />}
-                  <span className="shrink-0 font-medium">
-                    {c.source === "plugin" || c.source === "mcp"
-                      ? addonTitle(c.name)
-                      : `/${c.name}`}
-                  </span>
+                  {/* Grounded: the name in a column of its own, the same on every row, so each description starts on one
+                      edge under the last (a smaller face never trails a name wherever it ends). A name too long for its
+                      column cuts, whole on hover. */}
+                  <TruncateTip text={commandName(c)}>
+                    <span data-command-name className={COMMAND_NAME}>
+                      {commandName(c)}
+                    </span>
+                  </TruncateTip>
                   {c.description ? (
-                    <span className="min-w-0 truncate text-xs text-muted-foreground">
+                    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
                       {c.description}
                     </span>
                   ) : null}
@@ -253,8 +266,10 @@ export function CommandPopover({
                     {label}
                     <div {...rowProps(n)} data-mention={hit.chip.kind}>
                       <Glyph className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className="min-w-0 truncate">{hit.chip.label}</span>
-                      {hit.detail ? <span className="min-w-0 shrink-[2] truncate text-xs text-muted-foreground">{hit.detail}</span> : null}
+                      <TruncateTip text={hit.chip.label}>
+                        <span className={MENTION_NAME}>{hit.chip.label}</span>
+                      </TruncateTip>
+                      {hit.detail ? <span className={MENTION_FACT}>{hit.detail}</span> : null}
                       {when ? <span className="ml-auto shrink-0 pl-2 text-xs tabular-nums text-muted-foreground">{when}</span> : null}
                     </div>
                   </div>
@@ -271,10 +286,12 @@ export function CommandPopover({
                     {label}
                     <div {...rowProps(n)}>
                       <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className="min-w-0 truncate">{base}</span>
+                      <TruncateTip text={base ?? ""}>
+                        <span className={MENTION_NAME}>{base}</span>
+                      </TruncateTip>
                       {dir ? (
                         // The folder gives way first; the name is cut, with its ellipsis, only once the folder is gone.
-                        <span className="min-w-0 shrink-[99] truncate text-xs text-muted-foreground">{dir}</span>
+                        <span className={cn(MENTION_FACT, "shrink-[99]")}>{dir}</span>
                       ) : null}
                     </div>
                   </div>
@@ -292,9 +309,11 @@ export function CommandPopover({
                     <span className="flex size-3.5 shrink-0 items-center justify-center">
                       <ThreadGlyph status={t.status} />
                     </span>
-                    <span className="min-w-0 truncate">{t.title}</span>
+                    <TruncateTip text={t.title}>
+                      <span className={MENTION_NAME}>{t.title}</span>
+                    </TruncateTip>
                     {projectName ? (
-                      <span className="min-w-0 max-w-[40%] shrink-[2] truncate text-xs text-muted-foreground">{projectName}</span>
+                      <span className={cn(MENTION_FACT, "max-w-[40%]")}>{projectName}</span>
                     ) : null}
                     <span className="ml-auto shrink-0 pl-2 text-xs tabular-nums text-muted-foreground">
                       {timeAgo(t.updatedAt)}

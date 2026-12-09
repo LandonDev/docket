@@ -6621,7 +6621,11 @@ end, so the line he pressed never leaves from under the pointer). An
 away line is the host's words, muted; a question leads with its still help
 glyph and an approval with its lock, both in the muted tone, and a decision
 has no glyph. A held review, a failure, Stopped, compaction, "Batch done" and
-account-gone stay lines of their own. Every agent row names its agent by
+account-gone stay lines of their own, and so does a landing that ended
+short with no call left to answer it: "Landing cancelled" or "Landing
+refused" under the merge glyph, "Merged but not pushed" or "Not known
+whether it merged" under the failed mark, each with the branch and where
+it was going, then why. Every agent row names its agent by
 title, the one bright text on its line (28px alone, 32px in a table), and an open wait is no row:
 the working line says "Waiting on <title>", drawn like a call: "Waiting on"
 muted, the title (or "2 subagents") in foreground. A handoff keeps its bubble: its text is the person's brief. The

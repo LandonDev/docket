@@ -24,7 +24,7 @@ vi.mock("../lib/tcserver/store", () => ({
   },
 }));
 
-vi.mock("../lib/contextCache", () => ({ useContextReading: () => null }));
+vi.mock("../lib/contextCache", () => ({ useContextReading: () => null, useContextRead: () => ({ read: null, retry: async () => {} }) }));
 
 import { AddMenu, ComposerBar, SendButton, useDraftRow } from "./ComposerBar";
 import { ContextMeter } from "./ContextMeter";

@@ -12,7 +12,7 @@ import type { SessionMeta } from "../lib/tcserver/types";
 import type { ProjectFile } from "../lib/fs";
 
 vi.mock("./ComposerBar", async (importOriginal) => ({ ...(await importOriginal<typeof import("./ComposerBar")>()), useDraftRow: () => false }));
-vi.mock("../lib/contextCache", () => ({ useContextReading: () => null }));
+vi.mock("../lib/contextCache", () => ({ useContextReading: () => null, useContextRead: () => ({ read: null, retry: async () => {} }) }));
 vi.mock("../lib/tcserver/slashCommands", () => ({
   useSlashCommands: () => ({
     commands: [

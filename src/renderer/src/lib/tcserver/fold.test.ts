@@ -1283,6 +1283,28 @@ describe("merge review rows", () => {
     expect(new Set(shown.map((b) => b.id)).size).toBe(2);
   });
 
+  it("a landing notice is a row each with its payload, even when two read the same", () => {
+    const landing = { branch: "fix-rail", target: "master", outcome: "refused" as const, detail: "master moved under the landing." };
+    const notice = { type: "notice", kind: "landing", message: "Landing refused: fix-rail into master", landing } as AgentEvent;
+    const state = foldAll(rows([notice, notice]), CWD);
+    const shown = state.blocks.filter((b) => b.notice?.kind === "landing");
+    expect(shown).toHaveLength(2);
+    expect(shown[0]).toMatchObject({ role: "system", text: "Landing refused: fix-rail into master", notice: { kind: "landing", landing } });
+    expect(new Set(shown.map((b) => b.id)).size).toBe(2);
+    // An older row with no payload keeps its kind and the host's own line.
+    const bare = foldAll(rows([{ type: "notice", kind: "landing", message: "Landing cancelled: fix-rail into master" } as AgentEvent]), CWD);
+    expect(bare.blocks.at(-1)).toMatchObject({ text: "Landing cancelled: fix-rail into master", notice: { kind: "landing" } });
+  });
+
+  it("two children with one title and one status are two reports, each opening its own child; the same child again adds nothing", () => {
+    const report = (agentId: string) => ({ type: "agent-report", agentId, title: "Review the change", status: "done" }) as AgentEvent;
+    const state = foldAll(rows([report("c1"), report("c2"), report("c2")]), CWD);
+    const reports = state.blocks.filter((b) => b.agent);
+    expect(reports.map((b) => b.agent!.id)).toEqual(["c1", "c2"]);
+    expect(reports.map((b) => b.text)).toEqual(["Agent Review the change: done", "Agent Review the change: done"]);
+    expect(new Set(reports.map((b) => b.id)).size).toBe(2);
+  });
+
   it("an allowed away notice folds like the others, its payload kept", () => {
     const away = { kind: "allowed" as const, text: "Run bun test?" };
     const state = foldAll(rows([{ type: "notice", kind: "away", message: "Allowed while away: Run bun test?", away } as AgentEvent]), CWD);

@@ -155,6 +155,12 @@ describe("CommandPopover", () => {
       expect(row.querySelector("[data-mark-slot]")!.className.split(" ")).toEqual(expect.arrayContaining(["size-3.5", "shrink-0"]));
     }
     expect(linear.querySelector("svg, img")).not.toBeNull();
+    // Grounded: every name stands in one column (38% of the list, 9rem to 14rem), so each description starts on one
+    // edge under the last; a name too long for its column cuts there.
+    for (const row of [review, deploy, linear]) {
+      expect(row.querySelector("[data-command-name]")!.className.split(" ")).toEqual(expect.arrayContaining(["w-[38%]", "min-w-36", "max-w-56", "shrink-0", "truncate", "font-medium"]));
+    }
+    expect(review.querySelector("[data-command-name]")!.textContent).toBe("/review");
     const headings = [...container.querySelectorAll<HTMLElement>("[data-command-popover] p")];
     expect(headings.length).toBeGreaterThan(0);
     for (const h of headings) {

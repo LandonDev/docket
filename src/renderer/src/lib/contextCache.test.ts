@@ -124,4 +124,41 @@ describe("ContextCache", () => {
     await expect(cache.refresh("a")).resolves.toBeUndefined();
     expect(cache.get("a")).toBeNull();
   });
+
+  it("says how the last read went: failed, answered with nothing, or read; and tells its listeners when that changes", async () => {
+    let reply: unknown = null;
+    let down = true;
+    const cache = new ContextCache(async () => {
+      if (down) throw new Error("down");
+      return reply;
+    }, fakeTimers().timers);
+    const listener = vi.fn();
+    cache.subscribe(listener);
+    expect(cache.read("a")).toBeNull();
+    await cache.refresh("a");
+    expect(cache.read("a")).toBe("failed");
+    expect(listener).toHaveBeenCalledTimes(1);
+    // The same failure again tells nobody.
+    await cache.refresh("a");
+    expect(listener).toHaveBeenCalledTimes(1);
+    // The host answers, with no reading (an idle harness): a different fact.
+    down = false;
+    await cache.refresh("a");
+    expect(cache.read("a")).toBe("none");
+    expect(listener).toHaveBeenCalledTimes(2);
+    reply = { totalTokens: 1, maxTokens: 10, percentage: 10 };
+    await cache.refresh("a");
+    expect(cache.read("a")).toBeNull();
+    expect(cache.get("a")?.percentage).toBe(10);
+    // A refresh that fails keeps the reading and says it failed; one that answers the same reading clears the word.
+    down = true;
+    await cache.refresh("a");
+    expect(cache.read("a")).toBe("failed");
+    expect(cache.get("a")?.percentage).toBe(10);
+    down = false;
+    const told = listener.mock.calls.length;
+    await cache.refresh("a");
+    expect(cache.read("a")).toBeNull();
+    expect(listener).toHaveBeenCalledTimes(told + 1);
+  });
 });

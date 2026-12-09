@@ -1166,6 +1166,11 @@ function foldRow(d: Draft, s: Scalars, row: EventRow, cwd: string): void {
         // away: a row each, even when two read the same.
         const notice = e.away ? { kind: e.kind, away: e.away } : { kind: e.kind };
         append(d, { id: `notice:${row.seq}`, role: "system", text: e.message, notice });
+      } else if (e.kind === "landing") {
+        // A landing that ended with nothing merged, or merged and not pushed: the transcript's one record of it, a
+        // row each with its payload (two landings of one branch read the same).
+        const notice = e.landing ? { kind: e.kind, landing: e.landing } : { kind: e.kind };
+        append(d, { id: `notice:${row.seq}`, role: "system", text: e.message, notice });
       } else if (appendStatus(d, e.message, `notice:${row.seq}`)) {
         // A batch's or an account's notice keeps its kind, so it draws typed.
         d.set(d.length - 1, { ...d.at(d.length - 1), notice: { kind: e.kind } });
@@ -1229,16 +1234,18 @@ function foldRow(d: Draft, s: Scalars, row: EventRow, cwd: string): void {
       stampTail(d, s.thread, row.ts);
       th().inPass = true;
       break;
-    case "agent-report":
-      appendStatus(d, `Agent ${e.title}: ${e.status}`, fresh("s"));
+    case "agent-report": {
+      const text = `Agent ${e.title}: ${e.status}`;
       // The batch's own report names the master itself: it reads as the batch and links nowhere.
-      withAgent(d, {
-        id: e.agentId,
-        title: e.title,
-        status: e.status,
-        ...(e.agentId === row.sessionId ? { batch: true } : {}),
-      });
+      const agent = { id: e.agentId, title: e.title, status: e.status, ...(e.agentId === row.sessionId ? { batch: true } : {}) };
+      // A report is its child's: the same child saying the same again adds nothing, but two children with one
+      // title and one status are two rows, each opening its own child (by text alone the second took the first's row).
+      let last: Block | undefined;
+      for (let i = d.length - 1; i >= 0 && !last; i--) if (d.at(i).role !== "reasoning") last = d.at(i);
+      if (last?.role === "system" && last.text === text && last.agent?.id === e.agentId) break;
+      append(d, { id: fresh("s"), role: "system", text, agent });
       break;
+    }
     case "background-task":
       // A task that settled is a step of the run it woke (the driver never
       // emits one for ambient housekeeping); live work is the Activity section.

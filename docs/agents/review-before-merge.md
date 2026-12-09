@@ -505,8 +505,14 @@ a sandbox or a second user would stop that, and neither is built.
   `cancelled`, `refused`, `unpushed` or `unknown`, one sentence of why). A
   Stop under a landing and a refusal after a steer both leave one;
   `unpushed` is the merge that went in here while its push failed, and
-  `unknown` the merge git failed in with the target unreadable after. No
-  client draws a card for it yet; each shows its message as a plain line.
+  `unknown` the merge git failed in with the target unreadable after. The
+  desktop draws it as one notice line (transcript/NoticeRow.tsx
+  `LandingNoticeLine`): what happened ("Landing cancelled", "Landing
+  refused", "Merged but not pushed", "Not known whether it merged"), the
+  branch and where it was going, then the sentence of why; the two that
+  leave his branch somewhere he must look lead with the failed mark. The
+  fold keeps the payload and gives each landing its own row
+  (lib/tcserver/fold.ts). The phone shows the message as a plain line.
 
 ## A review that failed to run holds the merge
 

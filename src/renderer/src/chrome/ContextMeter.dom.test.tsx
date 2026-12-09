@@ -17,6 +17,7 @@ vi.mock("../lib/contextCache", () => ({
     cache.live.push(live);
     return cache.reading;
   },
+  useContextRead: () => ({ read: null, retry: async () => {} }),
 }));
 
 import { TooltipProvider, tooltipChunk, warmTooltips } from "../components/ui/tooltip";
@@ -182,6 +183,35 @@ describe("ContextBreakdown", () => {
     expect(rows).toEqual(["Messages52K", "System tools15K", "System prompt3.1K"]);
     // The harness's own colours never paint: tokens and colour that means something only.
     for (const el of container.querySelectorAll<HTMLElement>("*")) expect(el.style.backgroundColor).toBe("");
+  });
+
+  it("a first read that did not answer says so with Retry, never bones that wait for nothing", async () => {
+    const onRetry = vi.fn(async () => {});
+    const { container } = render(<ContextBreakdown reading={null} read="failed" onRetry={onRetry} usage={{ used: 90_000, window: 200_000 }} />);
+    expect(container.querySelector("[data-context-loading]")).toBeNull();
+    expect(container.querySelector("[data-context-failed] [role=alert]")?.textContent).toBe("Couldn't load the breakdown");
+    // The live total still heads it.
+    expect(screen.getByText("90K of 200K")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("a refresh that failed keeps the last breakdown and says so under it; a host with no breakdown says that in the rows' place", () => {
+    const kept = render(<ContextBreakdown reading={READING} read="failed" onRetry={async () => {}} />);
+    expect(kept.container.querySelectorAll("[data-context-categories] > div").length).toBeGreaterThan(0);
+    expect(kept.container.querySelector("[data-context-failed]")).toBeTruthy();
+    kept.unmount();
+    const none = render(<ContextBreakdown reading={null} read="none" usage={{ used: 90_000, window: 200_000 }} />);
+    expect(none.container.querySelector("[data-context-none]")?.textContent).toBe("No breakdown for this thread yet");
+    expect(none.container.querySelector("[data-context-loading]")).toBeNull();
+    expect(none.container.querySelector("[data-context-failed]")).toBeNull();
+    none.unmount();
+    // Mid-turn the line is the turn's own, whatever the last read said.
+    const busy = render(<ContextBreakdown reading={null} read="failed" busy />);
+    expect(busy.container.textContent).toContain("Breakdown after this turn");
+    expect(busy.container.querySelector("[data-context-failed]")).toBeNull();
   });
 
   it("cuts each list at six rows, largest first, with +N more", () => {

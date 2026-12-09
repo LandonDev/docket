@@ -66,6 +66,8 @@ export function ReviewCard({
         glyph={glyph}
         lead={leadOf(review.outcome, label)}
         details={detailOf(review)}
+        // A review that never reported has no fold to read its verdict in: the line wraps, so "merged without it" is never cut away.
+        wrap={review.outcome === "timeout" || review.outcome === "failed"}
         fold={minor ? { open: minorOpen, label: minorOpen ? "Hide minor findings" : "Show minor findings" } : undefined}
         actions={
           openThread ? (
@@ -120,11 +122,16 @@ function HeldReview({
 
   return (
     <div data-slot="review-hold" className={`${CARD_SHAPE} min-w-0 border border-border bg-card font-sans text-[13px]`}>
-      {/* The line rule: the glyph 8px from the title, each fact 4px from the next. */}
-      <div data-review-head className="flex min-w-0 items-center gap-1 leading-5">
-        <StatusMark state="waiting" word={false} className="me-1" />
-        <span className="shrink-0 font-medium text-foreground">Reviewed by {label}:</span>
-        <Facts parts={[plural(blocking, "blocking finding"), "merge held"]} className="text-muted-foreground" />
+      {/* Grounded: the glyph 8px from the title, and the verdict under the title on its edge, never beside it in another weight
+          (in a narrow column it wrapped beside the reviewer's name and started above it). */}
+      <div data-review-head className="flex min-w-0 items-start gap-2 leading-5">
+        <span className="flex h-5 shrink-0 items-center">
+          <StatusMark state="waiting" word={false} />
+        </span>
+        <span className="flex min-w-0 flex-col">
+          <span className="min-w-0 font-medium text-foreground">Reviewed by {label}</span>
+          <Facts parts={[plural(blocking, "blocking finding"), "merge held"]} className="text-muted-foreground" />
+        </span>
       </div>
       <FindingList findings={review.blocking} cwd={cwd} onOpenFile={onOpenFile} className="mt-3" strong />
       {minor ? (

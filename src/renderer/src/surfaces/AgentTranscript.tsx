@@ -1134,7 +1134,13 @@ export const AgentTranscript = memo(function AgentTranscript({
   // render re-rendered every mounted row on every push.
   const loadEarlier = useCallback(() => {
     release();
-    return sessionId ? sessionStore.loadOlder(sessionId) : undefined;
+    if (!sessionId) return undefined;
+    // The store answers whether more remains, for every caller; the press that asked also hears that its read
+    // failed, as a rejection, so its button says so and offers the read again.
+    return sessionStore.loadOlder(sessionId).then((more) => {
+      if (sessionStore.olderFailed(sessionId)) throw new Error("older rows could not be read");
+      return more;
+    });
   }, [release, sessionId]);
 
   // Which harness answered a turn, for its duration line. Read through a

@@ -16,7 +16,7 @@ vi.mock("./ComposerBar", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./ComposerBar")>()),
   useDraftRow: () => draftRow.value,
 }));
-vi.mock("../lib/contextCache", () => ({ useContextReading: () => null }));
+vi.mock("../lib/contextCache", () => ({ useContextReading: () => null, useContextRead: () => ({ read: null, retry: async () => {} }) }));
 
 import { Composer, clearComposerHandoff, recordComposerHandoff } from "./Composer";
 import { draftTypeChunk } from "../surfaces/chunks";

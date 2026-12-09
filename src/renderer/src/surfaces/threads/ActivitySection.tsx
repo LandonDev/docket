@@ -174,6 +174,10 @@ export const ActivityRows = memo(function ActivityRows({
   // thread's line has the count and the output is moving in front of the reader. The fact stands on the output's
   // row, or on a line over it when that row holds the choice of where the output is read from.
   const said = alone && fact && !fact.fresh ? fact : null;
+  // Whether anything on screen says when the item last printed: its row (every row but a lone item's, which has
+  // none), or the lone item's fact over its output. Alone and printing, the thread's line gives a count and no
+  // time, so nothing dates the log and the console says its write time itself.
+  const timed = !alone || !!said;
   const output =
     chosen && chosen.taskId && picks ? (
       <Console
@@ -185,10 +189,10 @@ export const ActivityRows = memo(function ActivityRows({
         // The host read its own output in place of the log asked for: "Output" stands in for that log, shown as
         // chosen, and the reader's own pick stays his.
         onOwn={fall}
-        // What its row and the thread's line say of its last output, while it runs: the console dates the log only
-        // where that is another time.
-        dated={chosen.ended ? undefined : chosen.life?.lastOutputAt}
-        datedFrom={chosen.ended ? undefined : chosen.life?.lastFrom}
+        // What its row or its fact says of its last output, while it runs: the console dates the log only where
+        // that is another time, and always where nothing on screen says one.
+        dated={chosen.ended || !timed ? undefined : chosen.life?.lastOutputAt}
+        datedFrom={chosen.ended || !timed ? undefined : chosen.life?.lastFrom}
         trailing={alone ? <StopButton row={chosen} held={held} /> : null}
         lead={
           alone && !several ? (

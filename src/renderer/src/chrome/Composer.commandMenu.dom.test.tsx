@@ -12,7 +12,7 @@ vi.mock("./ComposerBar", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./ComposerBar")>()),
   useDraftRow: () => false,
 }));
-vi.mock("../lib/contextCache", () => ({ useContextReading: () => null }));
+vi.mock("../lib/contextCache", () => ({ useContextReading: () => null, useContextRead: () => ({ read: null, retry: async () => {} }) }));
 const slash = vi.hoisted(() => ({ commands: [] as unknown[] }));
 vi.mock("../lib/tcserver/slashCommands", () => ({ useSlashCommands: () => ({ commands: slash.commands, loaded: true, failed: false }) }));
 

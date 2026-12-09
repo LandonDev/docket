@@ -89,6 +89,21 @@ describe("ComputerShotRow", () => {
     expect(items[0]).toMatchObject({ environmentId: "local", name: "Screenshot of TextEdit" });
   });
 
+  it("a read that did not answer is not a picture that is gone: one red line with Retry, which asks its host again", async () => {
+    vi.spyOn(registry, "environment").mockReturnValue({ name: "The box" } as never);
+    fileMedia.mockRejectedValueOnce(new Error("the box is away")).mockImplementation(async (_host: string, path: string) => media(path));
+    const { container } = render(<ComputerShotRow block={block([shot(1)])} host="env_box" />);
+    await flush();
+    // Nothing is known of the picture: it never says the host no longer has it.
+    expect(screen.queryByText("The box no longer has this picture")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't load this picture");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await flush();
+    expect(fileMedia).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(media(shot(1).path).url);
+  });
+
   it("says a file the host no longer has in the picture's place, naming the host", async () => {
     vi.spyOn(registry, "environment").mockReturnValue({ name: "The box" } as never);
     fileMedia.mockResolvedValue(null);

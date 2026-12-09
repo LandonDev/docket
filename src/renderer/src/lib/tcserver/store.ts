@@ -222,6 +222,8 @@ type Head = {
   waiters: (() => void)[];
   /** Remote profile: the older page on its way, if one is. */
   page: Promise<boolean> | null;
+  /** The last run for older pages met an ask that failed: what arrived before it is in, the rest is still on the host. */
+  failed?: boolean;
 };
 
 type EventsResult = EventRow[] | EventsPage;
@@ -2154,6 +2156,11 @@ class SessionStore {
     return this.entries.get(id)?.head?.beforeSeq ?? null;
   }
 
+  /** The last run for older rows stopped on an ask that failed (the host out of reach, a dropped call): the press that asked says so, with Retry. */
+  olderFailed(id: string): boolean {
+    return this.entries.get(id)?.head?.failed === true;
+  }
+
   /**
    * Remote profile: fetch older rows below what is loaded and refold the log
    * with them in front. Resolves to whether more remain. One run at a time:
@@ -2177,6 +2184,7 @@ class SessionStore {
     if (through !== undefined && head.beforeSeq <= through) return Promise.resolve(true);
     const live = (): boolean => this.entries.get(id) === entry && entry.head === head;
     head.fetching = true;
+    head.failed = false;
     head.page = (async (): Promise<boolean> => {
       // Newest page first, each oldest row first.
       const pages: EventRow[][] = [];
@@ -2207,6 +2215,8 @@ class SessionStore {
         }
       } catch {
         if (!live()) return false;
+        // Whoever asked says so (`olderFailed`): the pages that arrived fold in below, and the next press asks from where this one stopped.
+        head.failed = true;
         if (gathered === 0) {
           head.fetching = false;
           head.page = null;

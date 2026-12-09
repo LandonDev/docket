@@ -289,15 +289,34 @@ describe("several things running", () => {
     expect(consoleEl()?.dataset.source).toBe("0");
   });
 
-  it("tells the console the last output its row and line say, so the quieter of two logs is dated by its own write", () => {
-    // `cargo build > build.out 2> build.err`: build.err printed just now, build.out has sat for minutes.
+  it("tells the console the last output its row says, so the quieter of two logs is dated by its own write", () => {
+    // `cargo build > build.out 2> build.err`: build.err printed just now, build.out has sat for minutes. A second
+    // command runs beside it, so the build has a row, and the row says when it last printed.
     const task = { id: "b1", label: "Build", kind: "shell" as const, startedAt: now - 9 * MIN, sources: ["build.out", "build.err", "Output"], life: { lastOutputAt: now - 5_000, lastFrom: "build.err" } };
-    const meta: Meta = { id: "s1", status: "watching", background: bg({ tasks: [task] }), busyWith: { line: "Building", item: "b1" } };
+    const other = { id: "b2", label: "Lint", kind: "shell" as const, startedAt: now - 2 * MIN };
+    const meta: Meta = { id: "s1", status: "watching", background: bg({ tasks: [task, other] }), busyWith: { line: "Building", item: "b1" } };
     mount(meta);
     expect(consoleEl()?.dataset.source).toBe("0");
     expect(consoles.at(-1)?.dated).toBe(now - 5_000);
     // With its source: build.err's time, so the console dates build.out by its own write.
     expect(consoles.at(-1)?.datedFrom).toBe("build.err");
+  });
+
+  it("alone and printing, nothing on screen says when the log was written (the thread's line gives a count), so the console is told no time and dates the log itself", () => {
+    const fresh = { id: "b1", label: "Suite", kind: "shell" as const, startedAt: now - 42 * MIN, sources: ["suite.log", "Output"], life: { lastOutputAt: now - 5_000, lastFrom: "suite.log", count: { done: 412, total: 1471 } } };
+    const meta: Meta = { id: "s1", status: "watching", background: bg({ tasks: [fresh] }), busyWith: { line: "Running the whole suite, 412 of 1471", item: "b1" } };
+    const view = mount(meta);
+    // No row and no fact: a fresh count is the line's.
+    expect(document.querySelector('[data-slot="run-fact"]')).toBeNull();
+    expect(consoles.at(-1)?.dated).toBeUndefined();
+    expect(consoles.at(-1)?.datedFrom).toBeUndefined();
+    view.unmount();
+    // Gone a while without printing, its fact says when: the console is told, and does not say the same time twice.
+    const slow = { ...fresh, life: { ...fresh.life, lastOutputAt: now - 6 * MIN } };
+    mount({ ...meta, background: bg({ tasks: [slow] }) });
+    expect(document.querySelector('[data-slot="run-fact"]')?.textContent).toContain("Last output 6m ago");
+    expect(consoles.at(-1)?.dated).toBe(now - 6 * MIN);
+    expect(consoles.at(-1)?.datedFrom).toBe("suite.log");
   });
 
   it("moves back to the log from Output on the first read of it that succeeds, with nothing else changed; his own Output stays", async () => {

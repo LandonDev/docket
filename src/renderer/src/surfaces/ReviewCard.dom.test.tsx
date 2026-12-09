@@ -83,16 +83,19 @@ describe("ReviewCard", () => {
     expect(card.textContent).toContain("Drops the error");
     expect(card.textContent).toContain("A 500 reads as success");
     expect(card.textContent).not.toContain("Address the findings");
-    // The head line: the glyph 8px from the title (the line's 4px and its own 4px), each fact 4px apart.
+    // The head: the glyph 8px from the title, and the verdict under the title on its edge (grounded text), never
+    // beside it in another weight, where a narrow column wrapped it up beside the reviewer's name.
     const head = card.querySelector<HTMLElement>("[data-review-head]")!;
-    expect(head.className.split(" ")).toContain("gap-1");
-    expect(head.className.split(" ")).not.toContain("gap-2");
-    expect((head.firstElementChild as HTMLElement).className.split(" ")).toContain("me-1");
+    expect(head.className.split(" ")).toEqual(expect.arrayContaining(["gap-2", "items-start"]));
+    const column = head.lastElementChild as HTMLElement;
+    expect(column.className.split(" ")).toContain("flex-col");
+    expect(column.firstElementChild!.textContent).toBe("Reviewed by GPT-6.1 Sol");
+    expect(column.lastElementChild).toBe(card.querySelector('[data-review-head] [data-slot="facts"]'));
     // A 20px file button reaches 24px through its hit area.
     // The file's name and line on screen, never its path (the tooltip holds it).
     expect(screen.getByRole("button", { name: "x.ts:12" }).className).toContain("after:-inset-y-0.5");
     expect(card.textContent).not.toContain("src/x.ts");
-    expect(head.textContent).toContain("Reviewed by GPT-6.1 Sol:");
+    expect(head.textContent).toContain("Reviewed by GPT-6.1 Sol");
     // The actions sit 8px apart, as the failure card's do.
     expect(screen.getByRole("button", { name: /Merge anyway/ }).parentElement!.classList).toContain("gap-2");
     fireEvent.click(screen.getByRole("button", { name: "x.ts:12" }));
@@ -128,6 +131,9 @@ describe("ReviewCard", () => {
     expect(detailOf(review({ outcome: "merged-anyway", blocking: [finding("a.ts", 1, "A"), finding("b.ts", 2, "B")] }).review!)).toEqual(["over 2 blocking findings"]);
     const { container } = mount(review({ outcome: "failed", reason: "the reviewer ended without reporting" }));
     expect(container.querySelector('[data-slot="notice-line"] .font-medium')!.textContent).toBe("Review by GPT-6.1 Sol did not run:");
+    // A review that never reported has no fold to read its verdict in: its line wraps, so "merged without it" is never cut away in a narrow column.
+    expect(container.querySelector('[data-slot="notice-details"]')!.className.split(" ")).not.toContain("truncate");
+    expect(container.querySelector('[data-slot="notice-details"]')!.textContent).toContain("merged without it");
     expect(container.textContent).not.toContain("?");
     expect(container.querySelector('[data-slot="status-mark"][data-state="stopped"]')).not.toBeNull();
   });

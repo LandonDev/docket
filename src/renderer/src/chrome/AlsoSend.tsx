@@ -2,6 +2,7 @@
 import { Button } from "../components/ui/button";
 import { DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
+import { TruncateTip } from "../components/tip";
 import { alsoNames, masterPlace, otherMasters } from "../lib/alsoSend";
 import { useSessionMetas, useSessionTitles } from "../lib/tcserver/store";
 import { Users, X } from "./icons";
@@ -17,7 +18,10 @@ export function AlsoLine({ ids, onClear }: { ids: readonly string[]; onClear: ()
   return (
     <div data-composer-also className="flex min-w-0 items-center gap-1 ps-10.5 pe-1.5 pt-1.5 text-xs leading-4 text-muted-foreground">
       <span className="shrink-0">Also to</span>
-      <span className="min-w-0 truncate text-foreground">{alsoNames(titles, ids.length)}</span>
+      {/* Cut in a narrow box, the whole list is its tooltip: he reads where the message goes before he sends it. */}
+      <TruncateTip text={alsoNames(titles, ids.length)}>
+        <span className="min-w-0 truncate text-foreground">{alsoNames(titles, ids.length)}</span>
+      </TruncateTip>
       <Tooltip>
         <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Send to this thread only" onClick={onClear} className="ms-1 shrink-0 text-muted-foreground hover:text-foreground" />}>
           <X />

@@ -1,6 +1,7 @@
 import type { CodeCardInput } from "@server/shared/computer/codeCard";
 import type { GateNotice } from "@server/shared/gate";
 import type { AwayNotice, NoticeKind } from "@server/shared/events";
+import type { LandingNotice } from "@server/shared/review";
 import type { ReviewNotice } from "@server/shared/review";
 import type { ContextUsage } from "./contextUsage";
 import type { HandoffComposerCard } from "./handoff";
@@ -207,7 +208,7 @@ export type Block = {
   gate?: GateNotice;
   /** A plain notice row the host typed (a batch's merge or end, an account
    *  gone from this host): the kind it was sent with, so it draws typed. */
-  notice?: { kind: NoticeKind; away?: AwayNotice };
+  notice?: { kind: NoticeKind; away?: AwayNotice; /** A landing that ended with nothing merged, or merged and not pushed. */ landing?: LandingNotice };
   approval?: {
     requestId: string | number;
     decided?: "allow" | "deny";

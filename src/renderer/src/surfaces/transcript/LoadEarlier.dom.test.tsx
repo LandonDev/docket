@@ -23,13 +23,30 @@ describe("LoadEarlierButton", () => {
     expect(button.textContent).toBe("Load earlier messages");
   });
 
-  it("a page that fails puts the button back", async () => {
+  it("a page that fails says so in one red line with Retry in the button's place, and a Retry that lands puts the button back", async () => {
     let fail!: () => void;
-    render(<LoadEarlierButton onLoad={() => new Promise<void>((_, reject) => (fail = () => reject(new Error("x"))))} label="Earlier messages" />);
+    let land!: () => void;
+    const onLoad = vi
+      .fn<() => Promise<void>>()
+      .mockImplementationOnce(() => new Promise<void>((_, reject) => (fail = () => reject(new Error("x")))))
+      .mockImplementationOnce(() => new Promise<void>((resolve) => (land = resolve)));
+    render(<LoadEarlierButton onLoad={onLoad} label="Earlier messages" />);
     fireEvent.click(screen.getByRole("button"));
     expect(screen.getByRole("button").getAttribute("aria-busy")).toBe("true");
     await act(async () => fail());
-    expect(screen.getByRole("button").getAttribute("aria-busy")).toBeNull();
+    // Never the same words back with no reason: what could not be read, and the way to ask again.
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't load earlier messages");
+    expect(screen.getByRole("alert").className).toContain("text-destructive");
+    const retry = screen.getByRole("button", { name: "Retry" });
+    expect(retry.getAttribute("aria-busy")).toBeNull();
+    fireEvent.click(retry);
+    // The line stays while Retry spins.
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByRole("button").getAttribute("aria-busy")).toBe("true");
+    expect(onLoad).toHaveBeenCalledTimes(2);
+    await act(async () => land());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button").textContent).toBe("Earlier messages");
   });
 
   it("a load with nothing to wait on never spins", () => {

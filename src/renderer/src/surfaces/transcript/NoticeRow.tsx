@@ -65,6 +65,7 @@ export function NoticeRow({
   if (block.notice?.kind === "limit") return <NoticeLine glyph={<Hourglass />} lead={block.text} wrap />;
   if (block.notice?.kind === "away") return <AwayNoticeLine block={block} />;
   if (block.notice?.kind === "plan-build") return <PlanBuildNotice text={block.text} />;
+  if (block.notice?.kind === "landing") return <LandingNoticeLine block={block} />;
   if (isErrorBlock(block)) return <ErrorRowView block={block} />;
   const actions = passActionsOf(block);
   if (actions) return <PassRow actions={actions} />;
@@ -118,6 +119,36 @@ function PlanBuildNotice({ text }: { text: string }) {
   const glyph = <StatusMark state="failed" word={false} />;
   if (!why) return <NoticeLine glyph={glyph} lead={text} wrap />;
   return <NoticeLine glyph={glyph} lead="The build did not start" details={[why[1]]} wrap />;
+}
+
+/** What a landing came to, as the line's lead: nothing merged (his cancel, a refusal), or merged and left short. */
+const LANDING_LEAD = {
+  cancelled: "Landing cancelled",
+  refused: "Landing refused",
+  unpushed: "Merged but not pushed",
+  unknown: "Not known whether it merged",
+} as const;
+
+/**
+ * A landing that ended with no call left to answer it (he steered the thread while it ran): cancelled or refused
+ * with nothing merged, merged and not pushed, or not known. The transcript's one record of it: what happened, the
+ * branch and where it was going, then the host's one sentence of why. The two that left his branch somewhere he
+ * must look (not pushed, not known) lead with the failed mark; a cancel or a refusal is the quiet merge glyph. An
+ * older row with no payload says the host's own line.
+ */
+function LandingNoticeLine({ block }: { block: Block }) {
+  const landing = block.notice?.landing;
+  if (!landing) return <NoticeLine data-landing="" glyph={<GitMerge />} lead={block.text} wrap />;
+  const wrong = landing.outcome === "unpushed" || landing.outcome === "unknown";
+  return (
+    <NoticeLine
+      data-landing={landing.outcome}
+      glyph={wrong ? <StatusMark state="failed" word={false} /> : <GitMerge />}
+      lead={LANDING_LEAD[landing.outcome]}
+      details={[`${landing.branch} into ${landing.target}`, ...(landing.detail ? [landing.detail] : [])]}
+      wrap
+    />
+  );
 }
 
 /** A batch's line on the master or a child: a merge it made, or its end. */

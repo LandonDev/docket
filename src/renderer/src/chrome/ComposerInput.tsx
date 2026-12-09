@@ -395,6 +395,10 @@ export const ComposerInput = forwardRef<
       }}
       onFocus={onFocus}
       onKeyDown={(e) => {
+        // An input method is composing: Return picks its candidate and the arrows move among them. The keys are its
+        // own until the composition ends (keyCode 229 is how an engine marks a key it has taken), so none of them
+        // sends, accepts a row of the open list or moves in it.
+        if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229) return
         // A pasted block goes in as one Range edit the browser's undo stack
         // never sees. Once the browser has undone whatever was typed after
         // it, the box matches the post-paste text and this ⌘Z takes the

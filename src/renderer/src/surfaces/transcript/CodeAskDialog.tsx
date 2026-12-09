@@ -7,7 +7,7 @@ import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
 import { Bone, Region } from "../../components/bones";
 import { Input } from "../../components/ui/input";
 import { refusalWords } from "../../lib/settingsHome";
-import { useShotMedia, type ShotMedia } from "./ComputerShotRow";
+import { PictureReadFailed, useShotMedia, type ShotMedia } from "./ComputerShotRow";
 
 type Props = {
   /** The picture's host: the computer the window is on. */
@@ -110,6 +110,8 @@ function CodeAskForm({ host, give, ask, onGiven, onClose, media, pending, setPen
 function Picture({ host, picture, known }: { host: string; picture: NonNullable<CodeCardInput["picture"]>; known?: ShotMedia }) {
   const media = useShotMedia(host, picture.path, known);
   if (media.status === "missing") return null;
+  // The read did not answer: the picture is not known to be gone, so its place says so and offers the read again.
+  if (media.status === "failed") return <PictureReadFailed retry={media.retry} />;
   const aspect = picture.width / picture.height;
   return (
     <div className="relative w-full min-w-0 self-center" style={{ aspectRatio: `${picture.width} / ${picture.height}`, maxWidth: `${Math.round(PICTURE_MAX * aspect)}px` }}>

@@ -1,9 +1,10 @@
 import { COMPACTING_WORDS } from "@shared/statusWords";
-import { Button } from "../components/ui/button";
+import { BusyLabel, Button } from "../components/ui/button";
 import { Region } from "../components/bones";
 import { Spinner } from "../components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
-import type { ContextCategory, ContextReading } from "../lib/contextCache";
+import { useState } from "react";
+import type { ContextCategory, ContextRead, ContextReading } from "../lib/contextCache";
 import { COMPACT_WORDS, formatTokens, type CompactState, type ContextUsage } from "../lib/contextUsage";
 
 const LIST_ROWS = 6;
@@ -14,16 +15,24 @@ const LIST_ROWS = 6;
  * under the category it details so no total is said twice, and Compact.
  * The live total heads it; the breakdown is the last settled reading, its
  * rows in bones from a sample until the first one lands, and one line
- * mid-turn when there is none yet.
+ * mid-turn when there is none yet. A read that did not answer says so in one
+ * red line with Retry, under the rows it keeps; a host that answered with no
+ * breakdown says that, quietly, in the rows' place. Bones are for a read
+ * still out, never for one that failed.
  */
 export function ContextBreakdown({
   reading,
+  read = null,
+  onRetry,
   usage,
   busy = false,
   compacting = false,
   compact,
 }: {
   reading: ContextReading | null;
+  /** How the last read went (lib/contextCache.ts `read`): it did not answer, or it answered with nothing. */
+  read?: ContextRead;
+  onRetry?: () => Promise<void>;
   usage?: ContextUsage;
   busy?: boolean;
   compacting?: boolean;
@@ -53,6 +62,10 @@ export function ContextBreakdown({
       ) : null}
       {!reading && busy ? (
         <p className="text-xs text-muted-foreground">Breakdown after this turn</p>
+      ) : !reading && read === "failed" ? null : !reading && read === "none" ? (
+        <p className="text-xs text-muted-foreground" data-context-none>
+          No breakdown for this thread yet
+        </p>
       ) : !reading || categories.length > 0 ? (
         <Region
           loading={!reading}
@@ -66,6 +79,7 @@ export function ContextBreakdown({
           <CategoryRows categories={categories} listOf={listOf} />
         </Region>
       ) : null}
+      {read === "failed" && !busy ? <ReadFailed onRetry={onRetry} /> : null}
       {loose.map((list) => (
         <div key={list.title} className="flex flex-col" data-context-list={list.title}>
           <div className="mb-1 flex items-baseline justify-between gap-3 text-xs text-muted-foreground">
@@ -82,6 +96,28 @@ export function ContextBreakdown({
             {compact.state === "queued" ? "Cancel" : COMPACT_WORDS[compact.state].label}
           </Button>
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The breakdown's read did not answer: one red line with Retry, which spins until its read settles. */
+function ReadFailed({ onRetry }: { onRetry?: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const retry = (): void => {
+    if (busy || !onRetry) return;
+    setBusy(true);
+    void onRetry().finally(() => setBusy(false));
+  };
+  return (
+    <div className="-my-1 flex min-h-6 items-center gap-2" data-context-failed>
+      <span role="alert" className="min-w-0 flex-1 text-xs text-destructive">
+        Couldn't load the breakdown
+      </span>
+      {onRetry ? (
+        <Button variant="ghost" size="xs" className="-me-2 shrink-0" onClick={retry} disabled={busy} aria-busy={busy || undefined}>
+          <BusyLabel busy={busy} label="Retry" />
+        </Button>
       ) : null}
     </div>
   );

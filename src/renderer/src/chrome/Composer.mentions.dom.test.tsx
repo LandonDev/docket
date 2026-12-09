@@ -14,7 +14,7 @@ import type { SessionMeta } from "../lib/tcserver/types";
 
 const search = vi.hoisted(() => vi.fn());
 vi.mock("./ComposerBar", async (importOriginal) => ({ ...(await importOriginal<typeof import("./ComposerBar")>()), useDraftRow: () => false }));
-vi.mock("../lib/contextCache", () => ({ useContextReading: () => null }));
+vi.mock("../lib/contextCache", () => ({ useContextReading: () => null, useContextRead: () => ({ read: null, retry: async () => {} }) }));
 vi.mock("../lib/tcserver/slashCommands", () => ({ useSlashCommands: () => ({ commands: [], loaded: true, failed: false }) }));
 vi.mock("../work/canvas/mentions", async (importOriginal) => {
   const real = await importOriginal<typeof import("../work/canvas/mentions")>();

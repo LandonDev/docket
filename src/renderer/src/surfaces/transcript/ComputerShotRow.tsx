@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Bone, Region } from "../../components/bones";
+import { Button } from "../../components/ui/button";
 import { openLightbox, type LightboxItem } from "../../chrome/lightboxStore";
 import { cn } from "../../lib/cn";
 import { registry } from "../../lib/connection";
@@ -27,23 +28,41 @@ const SEVERAL_MAX = 240;
 /** What one line holds; the result attaches at most this many (MAX_IMAGE_PARTS). */
 const LINE_MAX = 4;
 
-export type ShotMedia = { status: "pending" } | { status: "ready"; url: string } | { status: "missing" };
+/** `missing`: its host answered that it has no such picture. `failed`: the read itself did not answer (the host out
+ *  of reach, a dropped call): nothing is known of the picture, and `retry` asks again. */
+export type ShotMedia = { status: "pending" } | { status: "ready"; url: string } | { status: "missing" } | { status: "failed"; retry: () => void };
 
 export function useShotMedia(host: string, path: string, known?: ShotMedia): ShotMedia {
   const [media, setMedia] = useState<ShotMedia>(known ?? { status: "pending" });
+  const [asked, setAsked] = useState(0);
   useEffect(() => {
     if (known) return;
     let alive = true;
     setMedia({ status: "pending" });
     fileMedia(host, path).then(
       (m) => alive && setMedia(m && m.kind === "image" ? { status: "ready", url: assetHref(m.url) } : { status: "missing" }),
-      () => alive && setMedia({ status: "missing" }),
+      // A read that did not answer is not a picture that is gone: say so, with the way to ask again.
+      () => alive && setMedia({ status: "failed", retry: () => setAsked((n) => n + 1) }),
     );
     return () => {
       alive = false;
     };
-  }, [host, path, known]);
+  }, [host, path, known, asked]);
   return known ?? media;
+}
+
+/** A picture whose read did not answer: one red line with Retry, where the picture would stand (DESIGN "Loading and empty states"). */
+export function PictureReadFailed({ retry }: { retry: () => void }) {
+  return (
+    <p data-slot="computer-shot-failed" className="flex min-w-0 items-center gap-2 text-xs">
+      <span role="alert" className="min-w-0 text-destructive">
+        Couldn't load this picture
+      </span>
+      <Button variant="ghost" size="xs" className="shrink-0" onClick={retry}>
+        Retry
+      </Button>
+    </p>
+  );
 }
 
 const hostNameOf = (host: string): string | null => (host === registry.primaryEnvironmentId ? null : (registry.environment(host)?.name ?? "that host"));
@@ -73,6 +92,7 @@ function Picture({
   const media = useShotMedia(host, shot.path, known);
   const box = useRef<HTMLButtonElement>(null);
   const aspect = shot.width / shot.height;
+  if (media.status === "failed") return <PictureReadFailed retry={media.retry} />;
   if (media.status === "missing") {
     return (
       <p data-slot="computer-shot-missing" className="min-w-0 text-xs text-muted-foreground">

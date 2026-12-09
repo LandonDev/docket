@@ -246,6 +246,25 @@ describe('ComposerInput under jsdom', () => {
     expect(onState.mock.lastCall?.[0]).toBe('にほ')
   })
 
+  it('leaves the keys to an input method while it composes: Return picks its candidate and never reaches the composer', () => {
+    const { onKeyDown, root, probe } = mount()
+    const key = (init: KeyboardEventInit) => probe.act(() => root.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })))
+    probe.act(() => root.dispatchEvent(new Event('compositionstart', { bubbles: true })))
+    probe.act(() => type(root, 'にほ'))
+    // The Return that confirms the candidate, and the arrows that move among candidates: all the IME's.
+    key({ key: 'Enter' })
+    key({ key: 'ArrowDown' })
+    expect(onKeyDown).not.toHaveBeenCalled()
+    probe.act(() => root.dispatchEvent(new Event('compositionend', { bubbles: true })))
+    // An engine that marks its own keys (keyCode 229, isComposing) is believed too, whatever the events' order.
+    key({ key: 'Enter', isComposing: true })
+    key({ key: 'Process', keyCode: 229 })
+    expect(onKeyDown).not.toHaveBeenCalled()
+    // Composition over: the next Return is the composer's.
+    key({ key: 'Enter' })
+    expect(onKeyDown).toHaveBeenCalledTimes(1)
+  })
+
   it('fades a clear with the shared exit timing and the current CSS curve', async () => {
     const { ref, root, probe } = mount()
     root.style.setProperty('--ease-out', 'linear')
