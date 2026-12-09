@@ -116,10 +116,10 @@ describe("FindBar", () => {
       // The floor is the input's, so the group's floor is the input plus what sits beside it.
       expect(field.className).not.toMatch(/min-w-(28|36)/);
       expect(field.className).toContain("min-w-fit");
-      expect(field.className.split(" ")).toContain("w-60");
+      expect(field.className.split(" ")).toContain("w-64");
       expect(field.parentElement!.className).toContain("flex-wrap");
     }
-    // Find has no width of its own (an input's intrinsic 20 characters would set the floor) and a 112px floor, so its widest count ("Not a valid pattern", about 80px) still fits the 240px field: it never
+    // Find has no width of its own (an input's intrinsic 20 characters would set the floor) and a 112px floor, so its widest count ("Not a valid pattern", about 80px) still fits the 256px field: it never
     // widens and the toggles never drop. Replace has no count and keeps 144px.
     expect(findField.querySelector("input")!.className.split(" ")).toEqual(expect.arrayContaining(["w-0", "min-w-28"]));
     expect(replaceField.querySelector("input")!.className.split(" ")).toContain("min-w-36");

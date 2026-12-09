@@ -158,14 +158,14 @@ export function useShotMedia(host: string, path: string, known?: ShotMedia): Sho
 /**
  * A picture's image. What the hook read is drawn only once its image has decoded (`readShot`), so it lands whole
  * over the Region's bone; an image that dies later (the address dropped) is the picture's failed read (`fail`),
- * which the one Retry asks again.
+ * which the one Retry asks again. Never lazy: its bytes are in before it is drawn, and a lazy image can wait a frame
+ * on its visibility check, an empty outline just after the bone leaves.
  */
-export function ShotImage({ media, lazy = false }: { media: Extract<ShotMedia, { status: "ready" }>; lazy?: boolean }) {
+export function ShotImage({ media }: { media: Extract<ShotMedia, { status: "ready" }> }) {
   return (
     <img
       src={media.url}
       alt=""
-      loading={lazy ? "lazy" : undefined}
       decoding="async"
       draggable={false}
       onError={() => media.fail?.()}
@@ -238,7 +238,7 @@ function Picture({
       style={{ aspectRatio: `${shot.width} / ${shot.height}`, maxWidth: `${Math.round(max * aspect)}px` }}
     >
       <Region loading={media.status !== "ready"} label="" bones={<Bone className="size-full rounded-lg" />} className="absolute inset-0">
-        {media.status === "ready" ? <ShotImage media={media} lazy /> : null}
+        {media.status === "ready" ? <ShotImage media={media} /> : null}
       </Region>
     </button>
   );

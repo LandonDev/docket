@@ -110,8 +110,8 @@ export function FindBar(props: FindBarProps) {
         />
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-1">
-            {/* The input's 112px floor leaves the count room inside 240px, so "Not a valid pattern" never widens the field or drops the toggles to a second line; the group fits around the floor and the count. */}
-            <InputGroup className={cn("h-7 w-60 min-w-fit gap-1 pe-2", invalid && "border-destructive", missed && "border-find-miss-edge")}>
+            {/* The input's 112px floor leaves the count room inside 256px (240 ran 8px short of it), so "Not a valid pattern" never widens the field or drops the toggles to a second line; the group fits around the floor and the count. */}
+            <InputGroup className={cn("h-7 w-64 min-w-fit gap-1 pe-2", invalid && "border-destructive", missed && "border-find-miss-edge")}>
               <GroupInput
                 ref={props.searchRef}
                 main-field="true"
@@ -173,7 +173,7 @@ export function FindBar(props: FindBarProps) {
           </div>
           {replaceVisible ? (
             <div className="flex flex-wrap items-center gap-1">
-              <InputGroup className="h-7 w-60 min-w-fit">
+              <InputGroup className="h-7 w-64 min-w-fit">
                 <GroupInput
                   ref={props.replaceRef}
                   aria-label="Replace"

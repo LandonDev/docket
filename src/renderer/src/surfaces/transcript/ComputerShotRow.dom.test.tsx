@@ -49,14 +49,14 @@ describe("ComputerShotRow", () => {
     expect(picture.querySelector("img")).toBeNull();
   });
 
-  it("loads the picture from the thread's own host, lazily, with the image outline", async () => {
+  it("loads the picture from the thread's own host, with the image outline, and never lazily (its bytes are in before it is drawn)", async () => {
     fileMedia.mockImplementation(async (_host: string, path: string) => media(path));
     render(<ComputerShotRow block={block([shot(1)])} host="env_box" />);
     await flush();
     expect(fileMedia).toHaveBeenCalledWith("env_box", shot(1).path);
     const img = screen.getByRole("button").querySelector("img")!;
     expect(img.getAttribute("src")).toContain("tempcode-asset://file/");
-    expect(img.getAttribute("loading")).toBe("lazy");
+    expect(img.getAttribute("loading")).toBeNull();
     expect(img.getAttribute("decoding")).toBe("async");
     expect(img.className).toContain("outline-image-outline");
     expect(img.className).toContain("rounded-lg");
