@@ -305,6 +305,13 @@ export const nextSort = (sort: WorkingSort, by: SortBy = "finish"): WorkingSort 
 };
 export const isWorkingSort = (value: unknown): value is WorkingSort => [...SORTS.finish, ...SORTS.percent].includes(value as WorkingSort);
 /** What each order is called: the control's name, and what its next press gives. */
+/** Under 28rem the rows have no Done column and the heading one press, on the Done by edge: it goes through every order
+ *  in turn (the board's, by finish both ways, by percent done both ways), so none is out of reach in a narrow pane. */
+const NARROW_SORTS: readonly WorkingSort[] = ["board", "soonest", "latest", "most", "least"];
+export const nextNarrowSort = (sort: WorkingSort): WorkingSort => NARROW_SORTS[(NARROW_SORTS.indexOf(sort) + 1) % NARROW_SORTS.length]!;
+/** The narrow press's word while a sort by percent is on: the order itself, never "Done" over the finish column. */
+export const NARROW_PERCENT_WORD: Partial<Record<WorkingSort, string>> = { most: "Most done", least: "Least done" };
+
 export const SORT_NAME: Record<WorkingSort, string> = { board: "In the board's order", soonest: "Soonest first", latest: "Latest first", most: "Most done first", least: "Least done first" };
 
 /** Whether a row shows a finish, as the heading's word and the sort judge it: its host gave one, the master's host

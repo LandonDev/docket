@@ -363,6 +363,18 @@ export function BoardNightLines({ messages = true }: { messages?: boolean }) {
   return <Frame crop={HALF} height={1180} column={<BoardColumn board={NIGHT_BOARD} view={{ lines: true, earlier: true, messages }} />} />;
 }
 
+/** The night board's head in a pane between 28rem and 40rem with the most it ever holds on its second line: a stale
+ *  status (Ask), what he has not seen past the screen's foot (Show unseen), and the figures beside it. */
+export function BoardNightMiddle() {
+  const now = NIGHT_BOARD.clock ?? LOOK_CLOCK;
+  const board = { ...NIGHT_BOARD, status: NIGHT_BOARD.status ? { ...NIGHT_BOARD.status, at: now - 40 * 60_000, movedAt: now - 5 * 60_000 } : null };
+  return (
+    <div data-board-shot className="flex h-[520px] w-full max-w-[540px] flex-col border-r border-border bg-background">
+      <BoardColumn board={board} backlog />
+    </div>
+  );
+}
+
 /** BoardNightNarrow before `batch.board` answers: the head's bones hold the sentence, its age and the batch's figures,
  *  so Needs you stands where it will when the answer lands. */
 export function BoardNightNarrowLoading() {

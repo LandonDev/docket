@@ -12,11 +12,11 @@ import { reveal } from "../../../components/ui/reveal";
 import { StatusMark } from "../../../components/ui/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { cn } from "../../../lib/cn";
-import { ageWords, isStale, nextSort, sortBy, SORT_NAME, type SortBy, type WorkingSort } from "./boardModel";
+import { ageWords, isStale, NARROW_PERCENT_WORD, nextNarrowSort, nextSort, sortBy, SORT_NAME, type SortBy, type WorkingSort } from "./boardModel";
 import { arrive, riseIn } from "./boardMotion";
 import { CutTip } from "../../../components/cutTip";
 import { HeadCells } from "./boardTimes";
-import { COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, DONE_WIDTH_CLASS, MODEL_COLUMN_CLASS } from "./columns";
+import { COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, MODEL_COLUMN_CLASS } from "./columns";
 
 /**
  * The parts of the master board that are not rows (docs/LAYOUT.md
@@ -282,7 +282,10 @@ function HeadGrid({ sentence, age, cells }: { sentence: ReactNode; age: ReactNod
           {cells}
         </div>
       ) : null}
-      {age ? <div className={cn("row-start-2 mt-1.5 flex h-5 min-w-0 items-center gap-3", cells ? "col-span-1 col-start-1" : "col-span-full")}>{age}</div> : null}
+      {/* The age leads its line; where the track has no room for Ask and Show unseen beside it (a stale status with the
+          figures beside it, between 28rem and 40rem), they wrap under it in the track, which takes their height:
+          nothing runs into the figures. */}
+      {age ? <div className={cn("row-start-2 mt-1.5 flex min-h-5 min-w-0 flex-wrap items-center gap-x-3 gap-y-1", cells ? "col-span-1 col-start-1" : "col-span-full")} data-head-line>{age}</div> : null}
     </div>
   );
 }
@@ -332,17 +335,24 @@ export function GroupHeading({ label, first = false, id, action, atRest = false,
           <span className={MODEL_COLUMN_CLASS} data-group-head="model">
             <span className="@max-[38rem]:hidden">Model</span>
           </span>
-          {/* Under 28rem, where the rows have no Done column, it goes with its column, as the plain word does: over the
-              model marks it would name what is not under it. While a sort by percent is on it stays, beside Done by,
-              so the sort can be seen and undone there. */}
-          <span className={times && sort && sortBy(sort.value) === "percent" ? cn(DONE_WIDTH_CLASS, "flex shrink-0 @max-[28rem]:w-auto") : cn(DONE_COLUMN_CLASS, "flex")} data-group-head="done">
+          {/* Under 28rem, where the rows have no Done column, it goes with its column, press or plain word: over the
+              model marks it would name what is not under it. The one press on the Done by edge sorts by percent there. */}
+          <span className={cn(DONE_COLUMN_CLASS, "flex")} data-group-head="done">
             {times && sort ? <SortPress word="Done" by="percent" value={sort.value} onChange={sort.onChange} /> : "Done"}
           </span>
         </>
       ) : null}
       <span className="flex w-24 shrink-0 justify-end">
         {!times ? null : sort ? (
-          <SortPress word={times} by="finish" value={sort.value} onChange={sort.onChange} />
+          <>
+            {/* From 28rem "Done by" sorts by finish and "Done" by percent; under it this one press goes through every order. */}
+            <span className="flex @max-[28rem]:hidden">
+              <SortPress word={times} by="finish" value={sort.value} onChange={sort.onChange} />
+            </span>
+            <span className="hidden @max-[28rem]:flex">
+              <NarrowSortPress word={times} value={sort.value} onChange={sort.onChange} />
+            </span>
+          </>
         ) : (
           <span className="shrink-0" data-group-times>
             {times}
@@ -407,6 +417,39 @@ function SortPress({ word, by, value, onChange }: { word: string; by: SortBy; va
         {finish ? null : arrow}
       </TooltipTrigger>
       <TooltipContent>{next === "board" ? "Back to the board's order" : `Sort by ${finish ? "finish" : "percent done"}: ${SORT_NAME[next].toLowerCase()}`}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * The heading's one sort press in a pane under 28rem, on the Done by edge, where the rows have no Done column: each
+ * press gives the next order (the board's, soonest first, latest first, most done first, least done first, then the
+ * board's again), and the press says the order in force: "Done by" with its arrow while the rows go by their finish,
+ * "Most done" or "Least done" while they go by percent (never "Done" over the finish column), "Done by" alone in the
+ * board's order. Its name says the order that is on, its tooltip the one a press gives.
+ */
+function NarrowSortPress({ word, value, onChange }: { word: string; value: WorkingSort; onChange: (next: WorkingSort) => void }) {
+  const next = nextNarrowSort(value);
+  const Arrow = sortBy(value) !== "finish" ? null : value === "soonest" ? ArrowUpLong : ArrowDownLong;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="xs"
+            className="-my-1 -me-2 h-6 shrink-0 gap-1 px-2 font-normal text-muted-foreground"
+            onClick={() => onChange(next)}
+            aria-label={`Sort: ${SORT_NAME[value].toLowerCase()}`}
+            data-group-sort=""
+            data-sort={value}
+          />
+        }
+      >
+        {Arrow ? <Arrow aria-hidden className="size-3" /> : null}
+        {NARROW_PERCENT_WORD[value] ?? word}
+      </TooltipTrigger>
+      <TooltipContent>{next === "board" ? "Back to the board's order" : `Sort: ${SORT_NAME[next].toLowerCase()}`}</TooltipContent>
     </Tooltip>
   );
 }

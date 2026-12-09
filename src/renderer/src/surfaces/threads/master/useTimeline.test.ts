@@ -50,7 +50,7 @@ beforeEach(() => {
 describe("the first read", () => {
   it("starts loading, with nothing held and no cursor yet", () => {
     const store = new TimelineStore(host([], 10).ask);
-    expect(store.get()).toEqual({ pages: { entries: [], before: undefined }, loading: true, failed: false, busy: false, olderFailed: false, summary: null });
+    expect(store.get()).toEqual({ pages: { entries: [], before: undefined }, loading: true, failed: false, busy: false, olderFailed: false, stale: false, summary: null });
   });
 
   it("goes on to older pages until about twenty lines show, then stops though more pages exist", async () => {
@@ -397,6 +397,24 @@ describe("what the timeline has confirmed", () => {
     expect(store.confirmedThrough()).toBe(sec(1));
   });
 
+  it("a refresh of the newest page that fails after a good read keeps the rows and says it may be behind, until a read of the newest page answers", async () => {
+    const ask = vi
+      .fn<(before?: number) => Promise<BatchTimeline>>()
+      .mockResolvedValueOnce({ entries: statuses(3, 5), before: null })
+      .mockRejectedValueOnce(new Error("timed out"))
+      .mockResolvedValueOnce({ entries: statuses(4, 5), before: null });
+    const store = new TimelineStore(ask, seenNone, () => sec(5));
+    await store.head();
+    expect(store.get()).toMatchObject({ loading: false, failed: false, stale: false });
+    const held = store.get().pages;
+    await store.head();
+    // Not the first read's failure: the rows held stay, marked as maybe behind.
+    expect(store.get()).toMatchObject({ loading: false, failed: false, stale: true });
+    expect(store.get().pages).toBe(held);
+    await store.head();
+    expect(store.get().stale).toBe(false);
+  });
+
   it("a read that fails confirms nothing", async () => {
     const head = sec(2);
     const ask = vi.fn<(before?: number) => Promise<BatchTimeline>>().mockResolvedValueOnce({ entries: statuses(3, 5), before: null }).mockRejectedValueOnce(new Error("dropped"));
@@ -463,15 +481,15 @@ describe("a read again as the batch moves", () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
-  it("a failed read after one answered keeps what is held and is not failed", async () => {
+  it("a failed read after one answered keeps what is held and is not failed: it is stale", async () => {
     const { ask } = host(statuses(30), 25);
     const store = new TimelineStore(ask);
     await store.head();
     const held = store.get();
     ask.mockRejectedValueOnce(new Error("dropped"));
     await store.head();
-    expect(store.get()).toBe(held);
-    expect(store.get()).toMatchObject({ loading: false, failed: false });
+    expect(store.get().pages).toBe(held.pages);
+    expect(store.get()).toMatchObject({ loading: false, failed: false, stale: true });
   });
 });
 

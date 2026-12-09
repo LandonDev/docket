@@ -596,3 +596,18 @@ describe("an entry's row", () => {
     ]);
   });
 });
+
+describe("a refresh that failed after a good read", () => {
+  it("keeps every row and stands one red line under the heading, on a live link alone (the caller's `stale`)", () => {
+    const kept = items();
+    const marked = items({ stale: true });
+    expect(marked[0]!.kind).toBe("head");
+    expect(marked[1]).toEqual({ kind: "stale", key: "a:stale" });
+    expect(marked.slice(2)).toEqual(kept.slice(1));
+    expect(kept.some((item) => item.kind === "stale")).toBe(false);
+  });
+
+  it("says nothing where there is no section to stand in", () => {
+    expect(items({ stale: true, entries: [], headAt: null, hasOlder: false })).toEqual([]);
+  });
+});

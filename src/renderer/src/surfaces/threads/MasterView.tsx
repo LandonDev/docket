@@ -978,8 +978,10 @@ function MasterBoardView(props: ThreadViewProps) {
       olderFailed: timeline.state.olderFailed,
       loading: timeline.state.loading,
       failed: timeline.state.failed,
+      // A host out of reach says so in the link's words: the red line is for a read that failed on a live link.
+      stale: timeline.state.stale && !hostHeld,
     }),
-    [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.messages, timeline.state.summary, timeline.state.pages, timeline.state.busy, timeline.state.loading, timeline.state.failed],
+    [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.messages, timeline.state.summary, timeline.state.pages, timeline.state.busy, timeline.state.olderFailed, timeline.state.loading, timeline.state.failed, timeline.state.stale, hostHeld],
   );
   const account = useMemo(() => accountItems(accountInput), [accountInput]);
   const accountRef = useRef(account);

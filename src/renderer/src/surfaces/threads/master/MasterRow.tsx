@@ -796,6 +796,10 @@ function AgentLines({ agents, hostGlyph, onOpen }: { agents: RowAgents; hostGlyp
   );
 }
 
+/** What a subagent does: on one line from 28rem; under it, its words wrap rather than cut, on 16px lines that fill
+ *  the line's 20px. Literal classes: Tailwind reads no built ones. */
+export const AGENT_WHAT_CLASS = "min-w-0 flex-1 @max-[28rem]:py-0.5 @max-[28rem]:leading-4 @max-[28rem]:[&_[data-slot=status-detail]]:whitespace-normal @max-[28rem]:[&_[data-slot=status-detail]]:text-pretty";
+
 function AgentLineRow({ line, hostGlyph, onOpen }: { line: AgentLine; hostGlyph: HostGlyphOf; onOpen: (id: string) => void }) {
   return (
     <li>
@@ -808,18 +812,20 @@ function AgentLineRow({ line, hostGlyph, onOpen }: { line: AgentLine; hostGlyph:
         onKeyDown={stop}
         data-menu-id={line.id}
         // The row's columns (its 4px of padding each side give the hover fill its margin and keep the content on
-        // the row's edges): what each agent does starts on the Model column's edge, under the "Model" word.
-        className={cn("relative -mx-1 grid h-5 w-[calc(100%+8px)] min-w-0 justify-stretch rounded-sm px-1 text-left text-xs font-normal hover:bg-foreground/5 after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-['']", COLUMNS_CLASS, COLUMN_GAP_CLASS)}
+        // the row's edges): what each agent does starts on the Model column's edge, under the "Model" word. Under
+        // 28rem, where the columns leave an ask no room ("Needs you Approv…"), it stands under the title on the
+        // title's edge (the glyph's 14px and the 8px gap), whole: it may wrap to a second line.
+        className={cn("relative -mx-1 grid h-5 w-[calc(100%+8px)] min-w-0 justify-stretch rounded-sm px-1 text-left text-xs font-normal hover:bg-foreground/5 after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-[''] @max-[28rem]:h-auto @max-[28rem]:items-start", COLUMNS_CLASS, COLUMN_GAP_CLASS, "gap-y-0")}
         data-agent={line.id}
       >
-        <span className="flex min-w-0 items-center gap-2" data-agent-thread>
+        <span className="flex h-5 min-w-0 items-center gap-2 @max-[28rem]:col-span-full" data-agent-thread>
           <StatusMark state={line.state} word={false} still aria-hidden />
           <span className="min-w-0 truncate text-foreground" data-agent-title>{line.title || "Subagent"}</span>
         </span>
         {/* Working says no word here: the still dot and the detail say it, and the mark's name keeps "Working" for a
-            screen reader. Under 28rem there is no Done column: it spans the two that are left. */}
-        <span className="col-span-3 flex min-w-0 items-center gap-2 @max-[28rem]:col-span-2" data-agent-columns>
-          <StatusMark state={line.state} word={line.state !== "working"} glyph={false} detail={line.detail || undefined} className="min-w-0 flex-1" data-agent-what />
+            screen reader. */}
+        <span className="col-span-3 flex min-h-5 min-w-0 items-center gap-2 @max-[28rem]:col-span-full @max-[28rem]:items-start @max-[28rem]:ps-[22px]" data-agent-columns>
+          <StatusMark state={line.state} word={line.state !== "working"} glyph={false} detail={line.detail || undefined} className={AGENT_WHAT_CLASS} data-agent-what />
           {hostGlyph(line.environmentId)}
         </span>
       </Button>

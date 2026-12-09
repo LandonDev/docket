@@ -2307,22 +2307,23 @@ switch in the head; the diagram below still shows that head.)
 - **The head** (`StatusHead` in `master/boardParts.tsx`, drawn by
   MasterView's `LiveHead`) sits under the header: the master's newest
   update in its own words (`MasterStatus { line, at, movedAt, stale }`
-  from `batch.board`'s `status` and the `board-status` push), and under it
-  one quiet 20px line: first `finish`, when the batch will be done ("Done
-  about 9:40 AM" in the foreground, the time in medium weight, never cut:
-  `HeadFinish` in `master/boardTimes.tsx`, from `BatchBoard.eta.finish` and
-  the `board-eta` push; a late one is the same ink, then how late in muted
-  words, ", 45 min later than planned", which are cut before the time is;
-  its hover says the range and what the time rests on; with no finish on a
-  host that says why, the place says what holds it in one muted phrase,
-  "No finish yet: iPad layout has no estimate", else nothing is drawn; a
-  finish whose moment has passed with no new one is not drawn; and the
-  line stands for the finish alone on a master with no status), then its
-  age (not drawn at any width after a finish that ends in muted words, how
-  late it is or why there is none, `finishLong`: two muted facts parted by
-  space alone read as one, and the update's age is in Updates) ("Updated 2 min ago", 12px muted,
-  `ageWords`; the word "Updated" gives way under 22rem, and beside a finish
-  the age is what yields), then Ask when the status is stale. The
+  from `batch.board`'s `status` and the `board-status` push), the quiet
+  20px line under it, and the batch's two figures; how the three stand at
+  each width (`HeadGrid`, the figures `HeadCells` from
+  `BatchBoard.eta.finish` and the `board-eta` push) is the one recipe in
+  "Grounded text on the rest of the board" below. The line under the
+  sentence: with no finish on a host that says why, what holds it in one
+  muted phrase, "No finish yet: iPad layout has no estimate" (`HeadFinish`
+  in `master/boardTimes.tsx`; the line stands for it alone on a master
+  with no status), else nothing of the finish; then the update's age
+  ("Updated 2 min ago", 12px muted, `ageWords`, "Updated" at every width;
+  not drawn after the no-finish phrase, `finishLong`: two muted facts
+  parted by space alone read as one, and the update's age is in Updates),
+  then Ask when the status is stale, then Show unseen at the line's end.
+  Where the track has no room for the two presses beside the age (a stale
+  status with the figures beside it, between 28rem and 40rem) they wrap
+  under it in the track, which takes their height. A finish whose moment
+  has passed with no new one is not drawn. The
   sentence leads the board (Landon: the status line did "not look very
   good or commanding"): it is the board's largest text, the title's 16px
   on 24px at -0.01em (`StatusWords` `lead`), one step over the 13px rows
@@ -2690,10 +2691,15 @@ switch in the head; the diagram below still shows that head.)
   percent counts on between pushes, so the order reads the half-minute
   clock the rows' figures read (MasterView's `sortClock`): a row that
   passes another with no push moves at the tick, once settled. Under
-  28rem the rows have no Done column; "Done" as a press stays in the
-  heading there, beside "Done by", so a sort by percent can be seen,
-  turned and undone in a narrow pane (as a plain word it goes with its
-  column).
+  28rem the rows have no Done column, and "Done" goes with it, press or
+  word: over the model marks it would name what is not under it. The two
+  words give way there to one press on the Done by edge
+  (`NarrowSortPress`, `nextNarrowSort`) that goes through every order in
+  turn, the board's, soonest first, latest first, most done first,
+  least done first, and says the order in force: "Done by" with its
+  arrow while the rows go by their finish, "Most done" or "Least done"
+  while they go by percent, "Done by" alone in the board's order; its
+  name says the order that is on and its tooltip the next.
   The bar's fill wears the band its percent is
   in (docs/DESIGN.md, the done bands): red under 25, orange 25 to 49,
   yellow 50 to 74, green from 75, the fill alone. A band's change eases
@@ -2819,7 +2825,11 @@ switch in the head; the diagram below still shows that head.)
   working: beside the title in the same ink it read as one run-on title,
   so the dot says it and the line's name keeps "Working"), what its state
   is about in 12px muted (the board row's own words, `rowStatus` from the
-  meta) and the host's glyph; no role glyph (the title says the role). Its
+  meta) and the host's glyph; no role glyph (the title says the role).
+  Under 28rem, where those columns leave an ask no room ("Needs you
+  Approv…"), the state's word and what it is about stand under the title
+  on the title's edge, whole, wrapping to a second line where they must
+  (`AGENT_WHAT_CLASS`). Its
   whole tree by the parentId chain (archived ones left out, a far child's
   from that host's rows in the store), the person's first (waiting,
   failed, working, then paused or queued, oldest first within each), at
@@ -3147,8 +3157,12 @@ switch in the head; the diagram below still shows that head.)
   400 ms after the batch moves (a new status, a landing, a step changing
   state; never a log line, `movedSig`) and every 45 s (`BOARD_RENEW_MS`).
   The first read is bones from sample lines (`Region`); a read that never
-  answered is "Couldn't load the updates" in red with Retry; an Older
-  page that fails says "Couldn't load older updates" on its row.
+  answered is "Couldn't load the updates" in red with Retry; a read of
+  the newest page that fails after one answered keeps the rows and says
+  "Couldn't refresh the updates" in red with Retry under the heading
+  until a read of the newest page answers (`TimelineState.stale`; a host
+  out of reach says so in the link's words and draws no such line); an
+  Older page that fails says "Couldn't load older updates" on its row.
 - **A row's new line.** A Working row whose own status line was written
   after his last look (`BoardDigest.stateAt` against `SeenMarkContext`,
   the later of the drawn mark's `at` and `lookedAt`) says it in the

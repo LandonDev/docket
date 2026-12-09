@@ -41,7 +41,10 @@ run, Ctrl where the Mac has ⌘: [windows-build.md](windows-build.md)), so a lon
 Windows window it lists every row but Quit and the roles (`inAppMenus(tree, 'desktop')`): the desktop-only
 rows a browser drops (Open File…, New Window, the terminal's) and Help with What's New and main's own rows,
 Show Logs, Force Reload and the profile, which it sends to main (`menu:run`, `runsInMain`; main runs those
-three ids and nothing else it is asked). Open File… is greyed while no Work file page is on screen. File → Open Beside Chat… (⌥⌘O, a `pageKey` and
+three ids and nothing else it is asked). A toggle's row says what its press does (Hide Sidebar, Close Masters) from
+the state the window publishes (lib/nativeMenuState.ts `shownMenuState`; at /ui, with no native bar to send it to,
+`menuStateSink` publishes it for this bar alone), and follows it while its menu is open (`subscribeShownMenuState`;
+⌃B with View open renames the row in place, the focus kept). Open File… is greyed while no Work file page is on screen. File → Open Beside Chat… (⌥⌘O, a `pageKey` and
 `workOnly` row: the renderer's resolver takes the key by its code, since
 Option changes the key on a Mac) opens the picker over the job's things for
 the Work thread in front (`rightPanel.focused()`), greyed with none and gone

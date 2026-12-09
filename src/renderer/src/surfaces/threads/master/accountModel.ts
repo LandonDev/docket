@@ -61,7 +61,9 @@ export type AccountItem =
   /** The first read is out. */
   | { kind: "loading"; key: string }
   /** No read answered. */
-  | { kind: "failed"; key: string };
+  | { kind: "failed"; key: string }
+  /** A read of the newest page failed after one answered: one red line with Retry under the heading, the rows kept. */
+  | { kind: "stale"; key: string };
 
 type Timed = Extract<AccountItem, { kind: "update" | "said" | "you" }>;
 
@@ -204,6 +206,8 @@ export type AccountInput = {
   /** The first read is still out; `failed`: none answered. */
   loading?: boolean;
   failed?: boolean;
+  /** A read of the newest page failed after one answered, on a live link: the rows held may be behind. */
+  stale?: boolean;
   locale?: string;
 };
 
@@ -231,6 +235,12 @@ export type AccountInput = {
  * visit still draws its split from.
  */
 export function accountItems(input: AccountInput): AccountItem[] {
+  const items = accountRows(input);
+  // A refresh that failed says so once, under the heading, over the rows it kept.
+  return input.stale && items[0]?.kind === "head" ? [items[0], { kind: "stale", key: "a:stale" }, ...items.slice(1)] : items;
+}
+
+function accountRows(input: AccountInput): AccountItem[] {
   // His messages and the thread lines are above the rule when they came after his last look.
   const looked = input.seen ? Math.max(input.seen.at, input.seen.lookedAt) : Infinity;
   const messages = input.messages !== false;

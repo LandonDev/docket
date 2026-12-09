@@ -387,10 +387,28 @@ describe("a subagent's line", () => {
       const [thread, what] = [...line.children];
       expect(thread!.querySelector("[data-agent-title]")).toBeTruthy();
       expect(classes(thread!.querySelector("[data-agent-title]"))).not.toContain("w-[40%]");
-      // Model, Done and Done by; under 28rem, where there is no Done column, the two that are left.
-      expect(classes(what)).toEqual(expect.arrayContaining(["col-span-3", "@max-[28rem]:col-span-2"]));
+      // Model, Done and Done by.
+      expect(classes(what)).toContain("col-span-3");
       expect(what!.querySelector("[data-agent-what]")).toBeTruthy();
     }
+  });
+
+  it("under 28rem stands its status under its title, on the title's edge, whole: an ask is never cut to the columns' room", () => {
+    const c = render(<MasterRowView {...base} now={NOW} meta={build} digest={saidAt("Wiring the board")} agents={agents} />).container;
+    const line = c.querySelector<HTMLElement>("[data-agent='a2']")!;
+    const [thread, what] = [...line.children];
+    // The line grows to two rows; the title and the status each take the whole width.
+    expect(classes(line)).toEqual(expect.arrayContaining(["@max-[28rem]:h-auto", "@max-[28rem]:items-start"]));
+    // No row gap of the button's own: the status's line follows the title's 20px with nothing between.
+    expect(classes(line)).toContain("gap-y-0");
+    expect(classes(thread)).toContain("@max-[28rem]:col-span-full");
+    // The title's edge: the glyph's 14px box and the 8px gap.
+    expect(classes(what)).toEqual(expect.arrayContaining(["@max-[28rem]:col-span-full", "@max-[28rem]:ps-[22px]"]));
+    expect(classes(what)).not.toContain("@max-[28rem]:col-span-2");
+    // Its words wrap rather than cut there; from 28rem the line keeps one line on the Model column's edge.
+    const mark = what!.querySelector("[data-agent-what]")!;
+    expect(classes(mark)).toEqual(expect.arrayContaining(["@max-[28rem]:[&_[data-slot=status-detail]]:whitespace-normal", "@max-[28rem]:leading-4", "@max-[28rem]:py-0.5"]));
+    expect(mark.querySelector("[data-slot=status-detail]")?.textContent).toBe("Approve Bash");
   });
 });
 

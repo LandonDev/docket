@@ -5901,8 +5901,10 @@ describe("Working sorted by finish", () => {
     act(() => link.push({ push: "board", masterId: "m", sessionId: "c-run", digest: eta(30) } as unknown as ServerPush));
     await flush();
     expect(press()?.getAttribute("data-sort")).toBe("board");
-    // Working's two words are its two presses, Done by percent and Done by by finish; Waiting's is still a word.
-    expect([...document.querySelectorAll("[data-sort]")].map((el) => el.textContent)).toEqual(["Done", "Done by"]);
+    // Working's two words are its two presses, Done by percent and Done by by finish, and under 28rem its one press
+    // (hidden from 28rem); Waiting's is still a word.
+    expect([...document.querySelectorAll("[data-sort]")].map((el) => el.textContent)).toEqual(["Done", "Done by", "Done by"]);
+    expect(document.querySelectorAll("[data-group-header='working'] [data-group-sort]")).toHaveLength(1);
     expect(document.querySelectorAll("[data-group-header='waiting'] [data-sort]")).toHaveLength(0);
   });
 });

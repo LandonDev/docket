@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MENU_TREE, inAppMenus } from "@shared/menuTree";
 import { MenuBar, acceleratorLabel, rowsOf } from "./MenuBarView";
@@ -253,6 +253,29 @@ describe("MenuBar on the /ui page off a Mac", () => {
       tapAlt();
       fireEvent.click(menuButton("View"));
       expect((await openRows()).some((r) => (r.textContent ?? "").startsWith("Show Sidebar"))).toBe(true);
+    } finally {
+      shellStore.setState({ projectRailOpen: was });
+    }
+  });
+
+  it("follows a toggle that changes while its menu is open (⌃B with View open), and keeps the focused row", async () => {
+    const was = shellStore.getState().projectRailOpen;
+    try {
+      shellStore.setState({ projectRailOpen: false });
+      render(<Window />);
+      tapAlt();
+      fireEvent.click(menuButton("View"));
+      const sidebar = () => (within(screen.getByRole("menu")).getAllByRole("menuitem") as HTMLElement[]).find((r) => /^(Show|Hide) Sidebar/.test(r.textContent ?? ""))!;
+      await screen.findByRole("menu");
+      const row = sidebar();
+      expect(row.textContent).toMatch(/^Show Sidebar/);
+      act(() => row.focus());
+      // The sidebar opens under the open menu: the row's name changes with it, in the same row, the focus still on it.
+      act(() => shellStore.setState({ projectRailOpen: true }));
+      await waitFor(() => expect(sidebar().textContent).toMatch(/^Hide Sidebar/));
+      expect(sidebar()).toBe(row);
+      expect(document.activeElement).toBe(row);
+      expect(screen.getByRole("menu")).toBeTruthy();
     } finally {
       shellStore.setState({ projectRailOpen: was });
     }

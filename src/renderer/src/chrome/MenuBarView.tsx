@@ -6,7 +6,7 @@ import { workCommands } from "../lib/appCommands";
 import { useAway } from "../lib/away";
 import { cn } from "../lib/cn";
 import { runMainMenu } from "../lib/native";
-import { shownMenuState } from "../lib/nativeMenuState";
+import { shownMenuState, subscribeShownMenuState } from "../lib/nativeMenuState";
 import { workFilePort } from "../lib/workSwitch";
 import { RowsMenu, type MenuRow } from "./menuRows";
 
@@ -73,9 +73,10 @@ export function MenuBar({ onCommand, disabled, place = "web" }: Props) {
   const away = useAway();
   const [open, setOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
-  // Read again each time the bar or a menu opens: a toggle's row says what its press does now (Hide Sidebar, Close Masters).
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const menus = useMemo(() => inAppMenus(MENU_TREE, place, shownMenuState().open), [place, open, activeMenu]);
+  // A toggle's row says what its press does now (Hide Sidebar, Close Masters), and follows a change while its menu is
+  // open; the rows are keyed by id, so the focused one keeps the focus as its label changes.
+  const toggled = useSyncExternalStore(subscribeShownMenuState, () => shownMenuState().open);
+  const menus = useMemo(() => inAppMenus(MENU_TREE, place, toggled), [place, toggled]);
   const barRef = useRef<HTMLDivElement>(null);
   // The title holding the bar's one tab stop, and where the focus was
   // before a lone Alt opened the bar.

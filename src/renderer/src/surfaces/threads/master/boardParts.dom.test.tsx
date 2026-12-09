@@ -178,6 +178,18 @@ describe("the board's head", () => {
   });
 
 
+  it("lets Ask and Show unseen wrap under the age in its own track, which takes their height, rather than run into the figures", () => {
+    draw(<StatusHead status={stale()} now={NOW} cells={<span data-cells-probe>58%</span>} onAsk={async () => {}} onShowUnseen={noop} />);
+    const line = age()!.parentElement!;
+    expect(line.hasAttribute("data-head-line")).toBe(true);
+    // The age first, then the two presses, all in the sentence's track (never the figures').
+    expect([...line.children].filter((el) => !el.classList.contains("sr-only")).map((el) => (el.hasAttribute("data-status-age") ? "age" : el.querySelector("[data-ask]") || el.hasAttribute("data-ask") ? "ask" : el.hasAttribute("data-show-unseen") ? "unseen" : "?"))).toEqual(["age", "ask", "unseen"]);
+    expect(classes(line)).toEqual(expect.arrayContaining(["flex", "flex-wrap", "min-h-5", "gap-x-3", "gap-y-1", "col-start-1", "col-span-1"]));
+    // No fixed height: a wrapped line makes the track taller, and the figures keep their columns.
+    expect(classes(line)).not.toContain("h-5");
+    expect(document.querySelector("[data-head-figures]")!.contains(line)).toBe(false);
+  });
+
   it("keeps a 140-character status whole in the DOM: only the clamp cuts it, never the text", () => {
     const long = "a".repeat(60) + " " + "b".repeat(79);
     expect(long).toHaveLength(140);
@@ -281,7 +293,7 @@ describe("the board's head", () => {
     const head = document.querySelector("[data-status-head]")!;
     expect(classes(head)).toEqual(expect.arrayContaining(["px-3", "pt-3", "pb-2.5"]));
     // The line under it (the finish, the age) is the quiet 12px, 6px below.
-    expect(classes(age()!.parentElement)).toEqual(expect.arrayContaining(["mt-1.5", "h-5"]));
+    expect(classes(age()!.parentElement)).toEqual(expect.arrayContaining(["mt-1.5", "min-h-5"]));
     expect(classes(age())).toEqual(expect.arrayContaining(["text-xs", "text-muted-foreground"]));
     cleanup();
     // With no status the words are there in the same size, muted and regular: nothing leads yet.
@@ -696,8 +708,8 @@ describe("a group's heading and a fold's line", () => {
     expect(press.hasAttribute("data-group-times")).toBe(true);
     expect(columns.lastElementChild!.contains(press)).toBe(true);
     expect(columns.querySelector("[data-group-head='done']")!.nextElementSibling).toBe(columns.lastElementChild);
-    // Done is the other press, by percent; Model is a word.
-    expect([...columns.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Done", "Done by"]);
+    // Done is the other press, by percent; Model is a word. The last is the narrow pane's one press (hidden from 28rem).
+    expect([...columns.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Done", "Done by", "Done by"]);
     expect(columns.querySelector("[data-group-head='model'] button")).toBeNull();
     fireEvent.click(press);
     expect(onChange).toHaveBeenCalledWith("soonest");
@@ -748,6 +760,49 @@ describe("a fold's lead column", () => {
     // On the glyphs' edge there too, as the queue's fold: the time column's end is no edge anything shares.
     expect(classes(fold().firstElementChild)).toEqual(expect.arrayContaining(["w-4", "justify-center"]));
     expect(classes(fold().firstElementChild)).not.toContain("justify-end");
+  });
+});
+
+describe("the one sort press under 28rem", () => {
+  const narrow = () => document.querySelector<HTMLButtonElement>("[data-group-sort]")!;
+
+  it("stands on the Done by edge in place of the two words, and goes through every order in turn", () => {
+    const onChange = vi.fn();
+    const { rerender } = draw(<GroupHeading label="Working" id="working" times="Done by" heads sort={{ value: "board", onChange }} />);
+    // The two words sort from 28rem; under it they give way to this one press, which is hidden from 28rem.
+    expect(classes(narrow().parentElement)).toEqual(expect.arrayContaining(["hidden", "@max-[28rem]:flex"]));
+    expect(classes(document.querySelector("[data-group-times]")!.parentElement)).toContain("@max-[28rem]:hidden");
+    expect(narrow().closest("[data-group-columns]")!.lastElementChild!.contains(narrow())).toBe(true);
+    const seen: string[] = [];
+    for (const value of ["board", "soonest", "latest", "most", "least"] as const) {
+      rerender(
+        <TooltipProvider>
+          <GroupHeading label="Working" id="working" times="Done by" heads sort={{ value, onChange }} />
+        </TooltipProvider>,
+      );
+      seen.push(`${narrow().textContent}|${narrow().getAttribute("aria-label")}`);
+      onChange.mockClear();
+      fireEvent.click(narrow());
+      expect(onChange).toHaveBeenCalledTimes(1);
+      seen.push(String(onChange.mock.calls[0]![0]));
+    }
+    // It says the order in force: "Done by" for the board's and the finish's (with the arrow), the order's own words
+    // for a percent sort, never "Done" over the finish column.
+    expect(seen).toEqual([
+      "Done by|Sort: in the board's order", "soonest",
+      "Done by|Sort: soonest first", "latest",
+      "Done by|Sort: latest first", "most",
+      "Most done|Sort: most done first", "least",
+      "Least done|Sort: least done first", "board",
+    ]);
+  });
+
+  it("draws its arrow only while the rows go by their finish", () => {
+    for (const [value, arrow] of [["board", false], ["soonest", true], ["latest", true], ["most", false], ["least", false]] as const) {
+      draw(<GroupHeading label="Working" id="working" times="Done by" heads sort={{ value, onChange: vi.fn() }} />);
+      expect(!!narrow().querySelector("svg")).toBe(arrow);
+      cleanup();
+    }
   });
 });
 
@@ -826,18 +881,11 @@ describe("Done by as the sort's press", () => {
         // The press's padding hangs off the column's left edge, so the word stands on it.
         expect(classes(done())).toEqual(expect.arrayContaining(["-ms-2", "px-2", "h-6"]));
         // It keeps the Done column's width. Under 28rem, where the rows have no Done column, it goes with its column
-        // as the plain word does (over the model marks it would name what is not under it), unless a sort by percent
-        // is on: then it stays, so the sort can be seen and undone.
+        // whatever the sort (over the model marks it would name what is not under it): the one narrow press sorts by
+        // percent there.
         const head = done().closest("[data-group-head='done']")!;
-        expect(classes(head)).toContain("w-[112px]");
-        expect(classes(head)).toContain("shrink-0");
-        if (value === "most" || value === "least") {
-          expect(classes(head)).toContain("@max-[28rem]:w-auto");
-          expect(classes(head)).not.toContain("@max-[28rem]:hidden");
-        } else {
-          expect(classes(head)).toContain("@max-[28rem]:hidden");
-          expect(classes(head)).not.toContain("@max-[28rem]:w-auto");
-        }
+        expect(classes(head)).toEqual(expect.arrayContaining(["w-[112px]", "shrink-0", "@max-[28rem]:hidden"]));
+        expect(classes(head)).not.toContain("@max-[28rem]:w-auto");
         cleanup();
       }
     });

@@ -294,7 +294,7 @@ function Rule({ item, onMarkSeen, onSummarize, ruleRef, held = null }: { item: E
   );
 }
 
-function Failed({ onRetry }: { onRetry: AccountPresses["onRetry"] }) {
+function Failed({ onRetry, words = "Couldn't load the updates", kind = "failed" }: { onRetry: AccountPresses["onRetry"]; /** A refresh after a good read: the rows are kept under it. */ words?: string; kind?: "failed" | "stale" }) {
   const [busy, setBusy] = useState(false);
   const retry = () => {
     if (busy) return;
@@ -302,9 +302,9 @@ function Failed({ onRetry }: { onRetry: AccountPresses["onRetry"] }) {
     void Promise.resolve(onRetry()).finally(() => setBusy(false));
   };
   return (
-    <div className="flex min-h-7 items-center gap-2 px-2" data-account="failed">
+    <div className="flex min-h-7 items-center gap-2 px-2" data-account={kind}>
       <span role="alert" className="min-w-0 flex-1 text-xs text-destructive">
-        Couldn't load the updates
+        {words}
       </span>
       <Button variant="ghost" size="xs" className="shrink-0" onClick={retry} disabled={busy} aria-busy={busy || undefined}>
         <BusyLabel busy={busy} label="Retry" />
@@ -391,5 +391,7 @@ export const AccountRow = memo(function AccountRow({ item, presses, first = fals
       return <Loading />;
     case "failed":
       return <Failed onRetry={presses.onRetry} />;
+    case "stale":
+      return <Failed onRetry={presses.onRetry} words="Couldn't refresh the updates" kind="stale" />;
   }
 });

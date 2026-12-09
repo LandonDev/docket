@@ -635,6 +635,21 @@ describe("the folds, Older and a failed read", () => {
     expect(retry.disabled).toBe(false);
   });
 
+  it("a refresh that failed after a good read says so in its own words, with Retry that spins until it settles", async () => {
+    let settle: () => void = noop;
+    const onRetry = vi.fn(() => new Promise<void>((resolve) => (settle = resolve)));
+    draw({ kind: "stale", key: "stale" }, { onRetry });
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't refresh the updates");
+    expect(screen.getByRole("alert").className).toContain("text-destructive");
+    const retry = row("stale").querySelector("button") as HTMLButtonElement;
+    fireEvent.click(retry);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(retry.disabled).toBe(true);
+    expect(retry.getAttribute("aria-busy")).toBe("true");
+    await act(async () => settle());
+    expect(retry.disabled).toBe(false);
+  });
+
   it("the first read is bones", () => {
     draw({ kind: "loading", key: "loading" });
     const region = document.querySelector("[data-region]") as HTMLElement;

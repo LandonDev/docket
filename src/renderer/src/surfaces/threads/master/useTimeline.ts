@@ -28,12 +28,15 @@ export type TimelineState = {
   busy: boolean;
   /** The last press for older pages failed; the pages that arrived, and the cursor, stay. */
   olderFailed: boolean;
+  /** A read of the newest page failed after one answered: what is held stays, and says it may be behind until a read
+   *  of the newest page answers. */
+  stale: boolean;
   /** What Summarize has archived and whether a summary is being written, as the host last said; null before it
    *  said, and on a host that has no Summarize. */
   summary: FeedSummary | null;
 };
 
-const START: TimelineState = { pages: NO_PAGES, loading: true, failed: false, busy: false, olderFailed: false, summary: null };
+const START: TimelineState = { pages: NO_PAGES, loading: true, failed: false, busy: false, olderFailed: false, stale: false, summary: null };
 
 /** How long after the host's wait for a summary ends the timeline is read again, so a press nobody answered stops reading busy. */
 const ASK_SLACK_MS = 1_500;
@@ -244,10 +247,10 @@ export class TimelineStore {
       const confirmed = head > this.through;
       if (confirmed) this.through = head;
       // A read that only confirms the head's update still tells whoever waits on it (feedSeen.ts).
-      if (pages !== this.state.pages || this.state.loading || this.state.failed || confirmed) this.set({ pages, loading: false, failed: false });
+      if (pages !== this.state.pages || this.state.loading || this.state.failed || this.state.stale || confirmed) this.set({ pages, loading: false, failed: false, stale: false });
     } catch {
-      // A read that fails after one answered keeps what is held: the next one settles it.
-      if (first) this.set({ loading: false, failed: true });
+      // A read that fails after one answered keeps what is held and says it may be behind; the next one settles it.
+      this.set(first ? { loading: false, failed: true } : { stale: true });
       return;
     }
     // Every read goes on until it holds all he has not seen (a read before it may have failed, rested or run out of
