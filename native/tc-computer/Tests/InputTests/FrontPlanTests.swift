@@ -197,6 +197,9 @@ private func activeHold(at: Int = 1_000) -> FrontHoldPlan {
         var windowless: Set<Int32> = []
         var refusing: Set<Int32> = []
         var ignoring: Set<Int32> = []
+        /// apps whose `activate` takes only after this many ms
+        var late: [Int32: Int] = [:]
+        private var pending: (pid: Int32, at: Int)?
         var writes: [GiveFront.Write] = []
         var slept = 0
 
@@ -205,7 +208,8 @@ private func activeHold(at: Int = 1_000) -> FrontHoldPlan {
             switch w {
             case .activate:
                 guard !refusing.contains(pid) else { return false }
-                if !ignoring.contains(pid) { front = pid }
+                if let ms = late[pid] { pending = (pid, slept + ms) }
+                else if !ignoring.contains(pid) { front = pid }
             case .axFrontmost:
                 // accepted either way; it moves only an app with a window
                 if !windowless.contains(pid) { front = pid }
@@ -214,7 +218,10 @@ private func activeHold(at: Int = 1_000) -> FrontHoldPlan {
         }
 
         func give(_ pid: Int32) -> Bool {
-            GiveFront.give(pid: pid, write: write, isFront: { self.front == pid }, sleep: { self.slept += $0 })
+            GiveFront.give(pid: pid, write: write, isFront: { self.front == pid }, sleep: { ms in
+                self.slept += ms
+                if let p = self.pending, self.slept >= p.at { self.front = p.pid; self.pending = nil }
+            })
         }
     }
 
@@ -243,5 +250,47 @@ private func activeHold(at: Int = 1_000) -> FrontHoldPlan {
         #expect(mac.front == 1)
         #expect(mac.writes == [.activate, .axFrontmost])
         #expect(mac.slept == GiveFront.fallbackMs)
+    }
+
+    /// §26.17's give-back after a brief front: his app back by `activate` alone when it takes inside the
+    /// fallback time, so the two writes back to back that let a later background launch take the front
+    /// (thread YAL9dR7p9guV, 6 of 10) are never made for an app that is only slow to come back.
+    @Test func anActivateThatTakesLateButInTimeWritesNoAXFrontmost() {
+        let mac = Mac()
+        mac.late = [1: 60]
+        #expect(mac.give(1))
+        #expect(mac.front == 1)
+        #expect(mac.writes == [.activate])
+        #expect(mac.slept == 60)
+    }
+}
+
+/// The fall from the background to a brief front (§26.17): a drag and a page's scroll go to `front`
+/// before `session`, and a drag's whole hold fits the cap.
+@Suite struct FrontFallRouteTests {
+    @Test func aDragFallsFromProcessToFrontBeforeSession() {
+        let drag = ComputerAction(action: .leftClickDrag, coordinate: [9, 9], start_coordinate: [1, 1])
+        #expect(hasFrontRoute(drag))
+        #expect(hasFrontRoute(ComputerAction(action: .leftClickDrag, coordinate: [9, 9], start_coordinate: [1, 1], duration: 3)))
+        let all: [Tier] = [.ax, .process, .front, .session]
+        guard case .runs(let steps, _, _) = planRoutes(drag, element: nil, tiers: all, held: nil) else { Issue.record("no plan"); return }
+        #expect(steps.map(\.tier) == [.process, .front, .session])
+        // the host left process out after two misses (Aside's drag:2) and session is not his to give now:
+        // the drag runs in front, where it once answered needs_tier { needed: 'process' }
+        #expect(chooseRoute(drag, element: nil, tiers: [.ax, .front], held: nil) == .run(.front, .events, exact: true))
+    }
+
+    @Test func aPageScrollFallsToFrontBeforeSession() {
+        let down = ComputerAction(action: .scroll, coordinate: [5, 5], scroll_direction: .down, scroll_amount: 5)
+        let web = RouteFacts(webContent: { true })
+        guard case .runs(let steps, _, _) = planRoutes(down, element: nil, facts: web, tiers: [.ax, .process, .front, .session], held: nil) else { Issue.record("no plan"); return }
+        #expect(steps.map { "\($0.route) \($0.tier.rawValue)" } == ["scrollIntoView ax", "events process", "events front", "events session"])
+        // Aside's scroll:front verdict leaves process out: in front, not "needs your pointer and keyboard"
+        #expect(chooseRoute(down, element: nil, facts: RouteFacts(webContent: { true }), tiers: [.front], held: nil) == .run(.front, .events, exact: true))
+    }
+
+    @Test func aDragHoldFitsTheCap() {
+        let worst = InputTiming.frontActivateMaxMs + InputTiming.dragMs + InputTiming.frontSettleMaxMs + InputTiming.frontRestoreMaxMs
+        #expect(worst < InputTiming.frontHoldMaxMs)
     }
 }

@@ -518,7 +518,7 @@ export function settledSteps(s: SettleInput): ComputerHistoryStep[] {
       stepTargetWords(actions, k, s.ctx.book, undefined, !went)
     const element = a.element ?? (r?.status === 'ok' ? r.resolved : undefined)
     // a failed step keeps the tier it was trying, where the service names it
-    const tried = r?.status === 'failed' && r.tier ? { tier: r.tier } : {}
+    const tried = r?.status === 'failed' ? { ...(r.tier ? { tier: r.tier } : {}), ...(r.error.front ? { frontMs: Math.round(r.error.front.heldMs) } : {}) } : {}
     const base = { ...words, ...(target ? { target } : {}), ...(element !== undefined ? { element } : {}), ...tried }
     // A text step whose field is known only now (named by name, or found by focus) and is a password field: its
     // planned target was a length, made before anyone knew; not even that is kept.
@@ -532,6 +532,7 @@ export function settledSteps(s: SettleInput): ComputerHistoryStep[] {
         state: 'ok',
         ...(r.tier ? { tier: r.tier } : {}),
         ...(r.waited ? { waitedMs: r.waited.waitedMs } : {}),
+        ...(r.tier === 'front' && r.front ? { frontMs: Math.round(r.front.heldMs) } : {}),
         ...(facts.length ? { facts } : {})
       }
     }

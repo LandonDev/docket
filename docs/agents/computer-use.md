@@ -303,7 +303,17 @@ The service uses physical pixels for window geometry and input at every Windows 
   (`computer.activeApp` `brief`); `away` makes it wait as the session tier
   does, with the card "Bring TextEdit forward for a moment to …"
   (`frontFreedom`, `SessionScheduler.frontAdmitted`). A hold's span leaves
-  the person's idle time like a session step's.
+  the person's idle time like a session step's. Under `brief` a step that
+  cannot work in the background takes the front rather than fail (§26.17,
+  src/shared/computer/frontFall.ts, run.ts `frontTiers`, `mayFall`): a
+  `needs_tier front` runs again with `front` kept whatever the class's
+  learned verdict says (a `session` verdict used to drop it, so Aside's
+  shortcuts failed blaming his setting); a short step that saw no change at
+  `ax` or `process`, nothing after it run, runs once more at `front` alone;
+  the service gives drags and page scrolls a `front` route (TierPlan.swift).
+  `away` runs none of it. The step line names the hold's length
+  (`front 240 ms`) and the journal keeps `frontMs`. The refusal words blame
+  the setting only for a Skip.
   The service's hold (native/tc-computer Input/FrontTier.swift) waits for
   the person's keyboard to be quiet (a listen-only key monitor run while
   any computer session is open), takes the

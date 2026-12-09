@@ -39,7 +39,6 @@ private func routes(_ plan: RoutePlan) -> [String] {
     @Test func longOrHeldVerbsHaveNoFrontRoute() {
         let cases: [ComputerAction] = [
             ComputerAction(action: .holdKey, text: "shift", duration: 1),
-            ComputerAction(action: .leftClickDrag, coordinate: [9, 9], start_coordinate: [1, 1]),
             ComputerAction(action: .leftMouseDown, coordinate: [1, 1]),
             ComputerAction(action: .leftMouseUp, coordinate: [1, 1]),
             ComputerAction(action: .mouseMove, coordinate: [1, 1]),

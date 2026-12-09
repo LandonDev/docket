@@ -59,9 +59,10 @@ describe('the answer and the journal: a step that ran', () => {
     const h = make({ gate: frontAdmitted() })
     await h.run('computer_observe', { app: 'Fronty' })
     const o = await h.run('computer_act', { app: 'Fronty', action: 'key', text: 'super+s' })
-    expect(o.steps[0]).toBe('key super+s · front menu File › Save · changed · on disk: saved ~/run/Total.txt')
+    expect(o.steps[0]).toBe('key super+s · front 700 ms menu File › Save · changed · on disk: saved ~/run/Total.txt')
     const step = (await newest(h)).steps[0]
-    expect(step).toMatchObject({ verb: 'Pressed', object: '⌘S', state: 'ok', tier: 'front' })
+    // how long his app was off the front, kept for counting (§26.17)
+    expect(step).toMatchObject({ verb: 'Pressed', object: '⌘S', state: 'ok', tier: 'front', frontMs: 700 })
     expect(step.facts).toEqual(expect.arrayContaining(['saved ~/run/Total.txt', 'through the menu File › Save']))
   })
 

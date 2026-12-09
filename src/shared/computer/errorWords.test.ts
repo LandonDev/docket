@@ -217,9 +217,9 @@ describe('the words of steps that need the app in front (§26)', () => {
 
   it('says a step needing the app in front waits for the person to be away, with its menu item when named', () => {
     expect(errorLine(err('needs_tier', { needed: 'front', menu: ['File', 'Save'] }), { app: 'TextEdit' })).toBe(
-      'File › Save needs TextEdit in front, which the person set to wait until they are away'
+      'File › Save needs TextEdit in front, and it could not come forward for this step'
     )
-    expect(errorLine(err('needs_tier', { needed: 'front' }), { app: 'Finder' })).toBe('this needs Finder in front, which the person set to wait until they are away')
+    expect(errorLine(err('needs_tier', { needed: 'front' }), { app: 'Finder' })).toBe('this needs Finder in front, and it could not come forward for this step')
   })
 
   it('says the app could not come forward for a front step refused activation', () => {

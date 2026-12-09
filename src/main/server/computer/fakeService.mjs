@@ -400,6 +400,14 @@ function activeStep(ctx, action, tiers, result, fail) {
     ctx.state.dirty = true
     return { ...result, tier: 'front', effect: 'changed', input: { via: 'menu', on: 'File › Save' }, front: frontHold(), ...(speaks('commit') ? { disk: { saved: '~/run/Total.txt', edited: { before: true, after: false } } } : {}) }
   }
+  // §26.17: Fronty's buttons, keys into its page and drags do nothing in the background and work in front
+  if (ctx.app.name === 'Fronty' && ['left_click', 'key', 'paste', 'left_click_drag'].includes(verb)) {
+    if (tiers.length === 1 && front) {
+      ctx.state.dirty = true
+      return { ...result, tier: 'front', effect: 'changed', front: frontHold() }
+    }
+    return { ...result, tier: verb === 'paste' ? 'ax' : 'process', effect: 'none' }
+  }
   if (ctx.app.name === 'Committy' && (verb === 'set_value' || (verb === 'key' && combo === 'return'))) {
     ctx.state.dirty = true
     // a commit step in a background app skips process and runs once in front (§26, decision 12)

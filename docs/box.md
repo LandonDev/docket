@@ -2254,6 +2254,21 @@ app's process (`process`), and only while the person is away the real
 pointer and keyboard (`session`), which the tier scheduling gives back
 (docs/computer-protocol.md §20).
 
+Between `process` and `session` sits `front`: the app brought forward for
+under a second, the step run, the person's app given back (§26). His setting
+(Settings → Computer use, `computer.activeApp`) says when: `brief`, the
+default, at once; `away`, only once he is away. Since 2026-12-08 (§26.17) a
+step that cannot work in the background takes that brief front rather than
+fail or do nothing: a key whose menu item the background disables, a drag,
+a page's scroll, and a press, key or paste that saw no change in the
+background, tried once more in front. A month of his journal showed why it
+mattered: 30 steps refused while his setting said `brief`, and threads
+working around them with pointer programs that had no guard at all. The
+guard is as it was: a hold waits for a quiet keyboard and stops at his
+touch. Each step that held the front says for how long (`front 240 ms`),
+and the journal keeps it (`frontMs`), so the cost to him can be counted;
+`away` turns all of it off.
+
 The parts, and who owns each:
 
 | Part | Where | Owner |

@@ -86,11 +86,14 @@ func isRaise(_ action: ComputerAction) -> Bool {
 }
 
 /// Whether a verb has a `front` route (§26.3, decision 3): short verbs only, so a hold's bound
-/// holds per step. `hold_key`, drags, a held button, hover and a click with `duration` stay `session`.
+/// holds per step. `hold_key`, a held button, hover and a click with `duration` stay `session`. A drag
+/// has one since §26.17: down, its path and up take `dragMs` (180 ms) whatever `duration` says, and a
+/// web page or an app that ignores a pid-posted drag in the background takes it once active.
 public func hasFrontRoute(_ action: ComputerAction) -> Bool {
     switch action.action {
     case .key: (action.repeat ?? 1) <= InputTiming.frontKeyRepeatMax
     case .leftClick, .rightClick, .middleClick, .doubleClick, .tripleClick: action.duration == nil
+    case .leftClickDrag: true
     case .scroll, .type, .paste, .setValue, .selectText, .saveAs: true
     case .perform: !isRaise(action)
     default: false
@@ -283,7 +286,8 @@ private func candidates(_ action: ComputerAction, element f: ElementFacts?, fact
     case .scroll where (action.text ?? "").isEmpty:
         let bar = facts.scrollBar() ? [c(.ax, .scrollBar)] : []
         // §25.6: a web page takes no page actions (M4); scroll-into-view runs before the process wheel
-        if facts.webContent() { return bar + [c(.ax, .scrollIntoView, exact: false, early: true), c(.process, .events), c(.session, .events)] }
+        // §26.17: and at `front` before `session`, as every other scroll has
+        if facts.webContent() { return bar + [c(.ax, .scrollIntoView, exact: false, early: true), c(.process, .events)] + atFront + [c(.session, .events)] }
         let pages = (f?.pageScrolls ?? []).union(f == nil ? facts.pageScrolls() : [])
         let page = pageScrollAction(action.scroll_direction).map(pages.contains) == true ? [c(.ax, .scrollPage, exact: false)] : []
         return bar + [c(.process, .events)] + atFront + page + [c(.session, .events)]

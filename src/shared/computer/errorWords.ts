@@ -165,10 +165,10 @@ export const COMPUTER_ERROR_WORDS: Readonly<Record<ComputerErrorKind, Words>> = 
   },
   needs_tier: (e, ctx) =>
     e.needed === 'front'
-      ? // front left out of the call's tiers: the person chose to wait until they are away (§26.6)
+      ? // front left out of the step's tiers after the host's own retry (§26.17): the gate's refusal carries its own words
         e.menu?.length
-        ? menuLine(e.menu, ` needs ${quoteApp(ctx.app)} in front, which the person set to wait until they are away`)
-        : `this needs ${quoteApp(ctx.app)} in front, which the person set to wait until they are away`
+        ? menuLine(e.menu, ` needs ${quoteApp(ctx.app)} in front, and it could not come forward for this step`)
+        : `this needs ${quoteApp(ctx.app)} in front, and it could not come forward for this step`
       : e.menu?.length
       ? menuLine(e.menu, ` is disabled while ${quoteApp(ctx.app)} is in the background; it runs when the Mac is free`)
       : !e.needed || e.needed === 'session'

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { COMPUTER_WAIT, type Observation } from '@shared/computer/protocol'
 import { tierVerdictSetting } from '@shared/computer/tools'
 import { hostErrorLine } from '@shared/computer/hostErrors'
+import { frontFallLine } from '@shared/computer/frontFall'
 import { LOCAL_CARD_WORDS, READER_WAIT_WORDS, UNREAD_WORDS } from '@shared/computer/heldCalls'
 import { PERMISSION_SWITCH, remember, waitedIn, type ThreadComputer } from './run'
 import { CallTiming, parseTimingLine } from '@shared/computer/bridgeTiming'
@@ -942,7 +943,7 @@ describe('steps that need the app active (§26)', () => {
     await h.run('computer_observe', { app: 'Fronty' })
     const o = await h.run('computer_act', { app: 'Fronty', action: 'key', text: 'super+s' })
     expect(last(h, 'action.run').params.tiers).toEqual(['ax', 'process', 'front'])
-    expect(o.steps[0]).toBe('key super+s · front menu File › Save · changed · on disk: saved ~/run/Total.txt')
+    expect(o.steps[0]).toBe('key super+s · front 700 ms menu File › Save · changed · on disk: saved ~/run/Total.txt')
   })
 
   it('under wait-until-away a step that needs front asks the gate for front, and runs once admitted', async () => {
@@ -952,7 +953,7 @@ describe('steps that need the app active (§26)', () => {
     const o = await h.run('computer_act', { app: 'Fronty', action: 'key', text: 'super+s' })
     expect(asked).toEqual([{ step: 0, needed: 'front' }])
     expect(last(h, 'action.run').params.tiers).toEqual(['ax', 'process', 'front'])
-    expect(o.steps[0]).toMatch(/^key super\+s · front menu File › Save · changed/)
+    expect(o.steps[0]).toMatch(/^key super\+s · front 700 ms menu File › Save · changed/)
   })
 
   it('a retry that fails whole is the step’s end in the journal, not the first try’s refusal', async () => {
@@ -1004,7 +1005,7 @@ describe('steps that need the app active (§26)', () => {
     await h2.run('computer_observe', { app: 'Committy' })
     const o = await h2.run('computer_act', { app: 'Committy', action: 'key', text: 'Return' })
     expect(last(h2, 'action.run').params.tiers).toEqual(['ax', 'front'])
-    expect(o.steps[0]).toBe('key Return · front · changed · on disk: renamed ~/run/a.txt to ~/run/b.txt')
+    expect(o.steps[0]).toBe('key Return · front 700 ms · changed · on disk: renamed ~/run/a.txt to ~/run/b.txt')
     expect(JSON.parse(h2.rows.get(tierVerdictSetting('dev.fake.committy'))!).classes.key).toBe('front')
   })
 
@@ -1022,6 +1023,65 @@ describe('steps that need the app active (§26)', () => {
     await h.run('computer_observe', { app: 'Menuy' })
     const o = await h.run('computer_act', { app: 'Menuy', action: 'perform', element: 4, name: 'show menu' })
     expect(o.steps).toContain('menu left open: Action')
+  })
+})
+
+describe('a step that cannot work in the background takes the front for a moment (§26.17)', () => {
+  const frontGate = (asked: { step: number; needed?: string }[], frontAdmitted: boolean): SessionTierGate => ({
+    admitted: () => false,
+    frontAdmitted: () => frontAdmitted,
+    request: async (c) => (asked.push({ step: c.step, ...(c.needed ? { needed: c.needed } : {}) }), { admit: false, reason: 'skipped', message: 'no' }),
+    run: (c, send) => send(c.tiers)
+  })
+  const sessionVerdict = () => JSON.stringify({ bundleId: 'dev.fake.fronty', classes: { key: 'session', click: 'session' }, misses: {}, updatedAt: Date.now() })
+
+  it('under brief a shortcut whose item needs the app active runs in front, even where the verdict learned session', async () => {
+    const h = make({ gate: frontGate([], true) })
+    h.rows.set(tierVerdictSetting('dev.fake.fronty'), sessionVerdict())
+    await h.run('computer_observe', { app: 'Fronty' })
+    const o = await h.run('computer_act', { app: 'Fronty', action: 'key', text: 'super+s' })
+    expect(last(h, 'action.run').params.tiers).toEqual(['ax', 'front'])
+    expect(o.steps[0]).toMatch(/^key super\+s · front 700 ms menu File › Save · changed/)
+  })
+
+  it('under brief a press that changed nothing in the background runs once more in front, and says why', async () => {
+    const h = make({ gate: frontGate([], true) })
+    await h.run('computer_observe', { app: 'Fronty' })
+    const o = await h.run('computer_act', { app: 'Fronty', action: 'left_click', coordinate: [5, 5] })
+    const runs = h.requests().filter((r) => r.method === 'action.run')
+    expect(runs.map((r) => r.params.tiers)).toEqual([['ax', 'process', 'front'], ['front']])
+    expect(o.steps[0]).toBe(`${frontFallLine('Fronty')}\nleft_click 5,5 · front 700 ms · changed`)
+    // the miss and the change in front are learned: two such presses make the class's verdict front
+    expect(JSON.parse(h.rows.get(tierVerdictSetting('dev.fake.fronty'))!).misses).toEqual({ click: 1 })
+  })
+
+  it('under brief a drag and a paste fall the same way; a step is never brought forward twice', async () => {
+    const h = make({ gate: frontGate([], true) })
+    await h.run('computer_observe', { app: 'Fronty' })
+    const drag = await h.run('computer_act', { app: 'Fronty', action: 'left_click_drag', start_coordinate: [5, 5], coordinate: [50, 5] })
+    expect(drag.steps[0]).toMatch(/\nleft_click_drag .* · front 700 ms · changed$/)
+    const paste = await h.run('computer_act', { app: 'Fronty', action: 'paste', text: 'hello' })
+    expect(paste.steps[0]).toMatch(/\npaste .* · front 700 ms · changed$/)
+    expect(count(h, 'action.run')).toBe(4)
+  })
+
+  it('under wait-until-away a press that changed nothing answers as before: no front, no wait', async () => {
+    const asked: { step: number; needed?: string }[] = []
+    const h = make({ gate: frontGate(asked, false) })
+    await h.run('computer_observe', { app: 'Fronty' })
+    const o = await h.run('computer_act', { app: 'Fronty', action: 'left_click', coordinate: [5, 5] })
+    expect(o.steps[0]).toBe('left_click 5,5 · process · no change seen')
+    expect(count(h, 'action.run')).toBe(1)
+    expect(asked).toEqual([])
+  })
+
+  it('under wait-until-away a step that needs front still asks the gate, and a Skip blames the setting', async () => {
+    const asked: { step: number; needed?: string }[] = []
+    const h = make({ gate: frontGate(asked, false) })
+    await h.run('computer_observe', { app: 'Fronty' })
+    const o = await h.run('computer_act', { app: 'Fronty', action: 'key', text: 'super+s' })
+    expect(asked).toEqual([{ step: 0, needed: 'front' }])
+    expect(o.steps[0]).toMatch(/which the person set to wait until they are away: the person did not choose Run now$/)
   })
 })
 
@@ -1444,7 +1504,7 @@ describe('fewer calls (§27)', () => {
       const h = make({ gate: frontOnAsk() })
       await h.run('computer_observe', { app: 'Splitty' })
       const o = await h.run('computer_batch', { app: 'Splitty', actions: [{ action: 'key', text: 'super+o' }, { action: 'type', text: 'notes' }] })
-      expect(o.steps).toEqual(['key super+o · front menu File › Open… · changed · opened window "Opened"', 'type "notes" · ax-insert · changed'])
+      expect(o.steps).toEqual(['key super+o · front 700 ms menu File › Open… · changed · opened window "Opened"', 'type "notes" · ax-insert · changed'])
       const sent = batches(h)
       expect(tiersSent(h)).toEqual([['ax', 'process'], ['ax', 'process', 'front'], ['ax', 'process']])
       expect(sent.map((r) => r.params.window)).toEqual([{ id: 168260 }, { id: 168260 }, { id: 168261 }])
@@ -1460,7 +1520,7 @@ describe('fewer calls (§27)', () => {
       const reads = count(h, 'state.get')
       const o = await h.run('computer_batch', { app: 'Splitty', actions: [{ action: 'key', text: 'super+s' }, { action: 'key', text: 'Return' }] })
       expect(o.steps).toEqual([
-        'key super+s · front menu File › Save · no change seen',
+        'key super+s · front 700 ms menu File › Save · no change seen',
         'Not executed: step 1 changed nothing, so these keys had no planned place.'
       ])
       expect(tiersSent(h)).toEqual([['ax', 'process'], ['ax', 'process', 'front']])

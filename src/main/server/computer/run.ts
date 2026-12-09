@@ -30,6 +30,7 @@ import { FAILED_WORDS, maskedTexts, planWords, plannedSteps, readSummary, scrubR
 import { approvalLine } from '@shared/approvalLine'
 import { CONFIRM_KIND_INFO, type ConfirmNeed } from '@shared/computer/policy'
 import { formatHeldLine } from '@shared/computer/scheduleRules'
+import { fallsToFront, frontFallLine, withFront } from '@shared/computer/frontFall'
 import { LOCAL_CARD_WORDS, READER_WAIT_WORDS, UNREAD_WORDS } from '@shared/computer/heldCalls'
 import { awayVerdict } from '@shared/away'
 import { RUN_BOX_EXES, clicksBlind, confirmOf, cutFields, formsPageHost, heldTargets, isBrowserApp, isMirrorUrl, mirrorPage, isCutValue, withValues, namedKeysUnplaced, needsFreshRead, pointerAfter, readOutward, restage, screenMark, screenOfBook, screenOfObservation, type HeldTarget, type OutwardRead, type PointerAt, type Screen } from '@shared/computer/outward'
@@ -1684,6 +1685,8 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
     const cls = classOf(a)
     return { ...gateCtx(cls ? [cls] : []), step: i, action: a, words: run.wordsOf(a), call: run.callKey, signal }
   }
+  /** A step that needs the app in front: the verdict's tiers, `front` kept where a learned `session` verdict left it out (§26.17). */
+  const frontTiers = (a: ComputerAction): Tier[] => withFront(host.verdicts.tiersFor(bundleOf(), a, { front: true, session: admitted.session }))
   /** The gate for a step that needs `front` or `session`; admitted, the step's tiers with that one in them. */
   const askGate = async (i: number, menu?: string[], needed: 'front' | 'session' = 'session'): Promise<Tier[] | null> => {
     const decision = await gate.request({ ...stepCtx(i), ...(needed === 'front' ? { needed } : {}) })
@@ -1693,9 +1696,7 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
     }
     const line = decision.via && decision.waitedMs ? formatHeldLine({ waitedMs: decision.waitedMs, via: decision.via }) : null
     if (line) heldLines.set(i, line)
-    return needed === 'front'
-      ? host.verdicts.tiersFor(bundleOf(), actions[i], { front: true, session: admitted.session })
-      : host.verdicts.tiersFor(bundleOf(), actions[i], { front: admitted.front, session: true })
+    return needed === 'front' ? frontTiers(actions[i]) : host.verdicts.tiersFor(bundleOf(), actions[i], { front: admitted.front, session: true })
   }
   /** A paste the service held off for the person's copy: wait for a quiet clipboard, then run it again; null when it may not. */
   const askClipboard = async (i: number, tiers: Tier[]): Promise<Tier[] | null> => {
@@ -1757,6 +1758,12 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
   /** the tiers each step has been offered past its first run: `process → front → session`, each once (§26, decision 13) */
   const offered = new Map<number, Set<Tier>>()
   const wasOffered = (i: number, tier: Tier): boolean => offered.get(i)?.has(tier) === true
+  /** §26.17: a short step that saw no change in the background, nothing after it run, `front` not yet tried for it nor seen to miss for its class */
+  const mayFall = (i: number, s: StepResult, later: StepResult[]): boolean => {
+    const cls = classOf(actions[i])
+    const missesInFront = cls !== null && (host.verdicts.ignoredFor(bundleOf())?.front ?? []).includes(cls)
+    return served && !wasOffered(i, 'front') && !missesInFront && fallsToFront(actions[i], s, later.some((x) => x.status !== 'not-run'))
+  }
   /** a key or paste whose window was not key leaves out the tiers that refused it on every later retry */
   const dropped = new Map<number, Tier[]>()
   let from = 0
@@ -1767,6 +1774,8 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
   while (from < stopAt && !signal.aborted) {
     const segments = planBatch(actions.slice(from, stopAt), (a, k) => tiersOf(a, from + k))
     let failedAt: number | null = null
+    /** a step that saw no change in the background and runs again in front (§26.17) */
+    let fellAt: number | null = null
     for (const seg of segments) {
       const at = from + seg.from
       // the host's half of §27.8: blind keys after a step that changed nothing in an earlier request never go out
@@ -1817,6 +1826,11 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
       const appName = r.observation?.app.name ?? run.appOf()?.name
       for (const [k, s] of r.steps.entries()) host.verdicts.learn(r.observation?.app.bundleId ?? bundleOf(), seg.actions[k], s, appName)
       for (const s of r.steps) if (s.status === 'ok' && s.tier === 'session') gate.ran?.(gateCtx(classes), s.session)
+      const fell = admitted.front ? r.steps.findIndex((s, k) => mayFall(at + k, s, r.steps.slice(k + 1))) : -1
+      if (fell >= 0) {
+        fellAt = at + fell
+        break
+      }
       if (seg.last) {
         observation = r.observation
         observationError = r.observationError
@@ -1834,6 +1848,20 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
         break
       }
     }
+    if (fellAt !== null && !signal.aborted) {
+      // the same step once more, at `front` alone: what ran before it stands, nothing after it ran
+      axFirst.delete(fellAt)
+      offered.set(fellAt, new Set([...(offered.get(fellAt) ?? []), 'front']))
+      override.set(fellAt, ['front'])
+      heldLines.set(fellAt, frontFallLine(run.appOf()?.name ?? run.args.app ?? 'the app'))
+      if (observation) run.drop(observation)
+      observation = undefined
+      observationError = undefined
+      for (let i = fellAt; i < actions.length; i++) steps[i] = { index: i, action: actions[i].action, status: 'not-run' }
+      tell()
+      from = fellAt
+      continue
+    }
     // a refused named target or a focus the call did not plan for is the model's to resolve: never retried
     if (stopped || failedAt === null || signal.aborted) break
     const failed = steps[failedAt]
@@ -1848,9 +1876,7 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
     if (recentCopy) retry = await askClipboard(failedAt, tiersOf(a, failedAt))
     else if (failed.error.kind === 'needs_tier' && failed.error.needed === 'front' && served && !wasOffered(failedAt, 'front')) {
       offering = 'front'
-      retry = admitted.front
-        ? host.verdicts.tiersFor(bundleOf(), a, { front: true, session: admitted.session })
-        : await askGate(failedAt, failed.error.menu, 'front')
+      retry = admitted.front ? frontTiers(a) : await askGate(failedAt, failed.error.menu, 'front')
     } else if (failed.error.kind === 'needs_tier' && (failed.error.needed === 'session' || wasAxFirst) && !wasOffered(failedAt, 'session')) {
       offering = 'session'
       retry = await askGate(failedAt, failed.error.menu)
@@ -1867,9 +1893,7 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
         // a front the gate refuses goes on to the session tier's own ask
         if (served && !wasOffered(failedAt, 'front')) {
           offering = 'front'
-          const tiers = admitted.front
-            ? host.verdicts.tiersFor(bundleOf(), a, { front: true, session: admitted.session })
-            : await askGate(failedAt, undefined, 'front')
+          const tiers = admitted.front ? frontTiers(a) : await askGate(failedAt, undefined, 'front')
           retry = tiers?.filter((tier) => !drop.includes(tier)) ?? null
         }
         if (!retry && !signal.aborted && !wasOffered(failedAt, 'session')) {

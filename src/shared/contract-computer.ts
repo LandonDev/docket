@@ -138,6 +138,8 @@ export const ComputerHistoryStepSchema = z.object({
   tier: TierSchema.optional(),
   /** how long the wait after the step took, settled or not, ms: a record for the next look, never words */
   waitedMs: z.number().int().nonnegative().optional(),
+  /** how long the step held the app in front, his own app off the front, ms (§26.17): a record for counting, never words */
+  frontMs: z.number().int().nonnegative().optional(),
   /** what it acted on, more exactly than the words: `a button in the "Save As" sheet`, `at 500, 300` */
   target: z.string().optional(),
   /** how it went, each a fact of one comma run */

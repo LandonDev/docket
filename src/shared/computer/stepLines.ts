@@ -272,11 +272,20 @@ function howWords(action: ComputerAction, step: Extract<StepResult, { status: 'o
     // the separator never appears inside the part, so the line reads back
     const on = step.input?.on?.split(STEP_SEPARATOR).join(' ')
     const route = on ? `${via} ${on}` : via
-    // a route run with the app brought forward says so first: `front menu File › Save`
-    return step.tier === 'front' ? `front ${route}` : route
+    // a route run with the app brought forward says so first, with how long his app was off the front: `front 240 ms menu File › Save`
+    return step.tier === 'front' ? `${frontWords(step)} ${route}` : route
   }
+  if (step.tier === 'front' && (!via || action.action === 'paste')) return frontWords(step)
   if (action.action === 'paste') return via === 'ax-insert' ? via : (step.tier ?? 'no tier')
   return via ?? step.tier ?? 'no tier'
+}
+
+/**
+ * `front`, and the hold's length when this step closed it (§26.17): `front 240 ms`. Steps that shared a hold
+ * say `front` and the last of them the whole hold's time, so the time his app was off the front adds up once.
+ */
+function frontWords(step: Extract<StepResult, { status: 'ok' }>): string {
+  return step.front ? `front ${Math.round(step.front.heldMs)} ms` : 'front'
 }
 
 /** `screenshot 1 (step 2): <path> (1280×800)`, or `(observation)`; ` (not attached)` past MAX_IMAGE_PARTS. */
@@ -326,6 +335,8 @@ export interface StepLine {
   tier?: string
   /** the background route a `front` step took, kept apart from its tier: `menu File › Save` */
   route?: string
+  /** how long the app was held in front, for the step that closed the hold: `front 240 ms` (§26.17) */
+  frontMs?: number
   effect?: StepEffect
   /** what commits an `uncommitted` step instead */
   hint?: string
@@ -404,6 +415,9 @@ function openedEnding(line: string, from: number): { at: number; title: string }
   return null
 }
 
+/** A step line's tier part when it ran in front: `front`, `front 240 ms`, `front menu File › Save`, `front 240 ms menu File › Save`. */
+const FRONT_HOW = /^front(?: (\d+) ms)?(?: (.+))?$/
+
 const EFFECT_OF: Readonly<Record<string, StepEffect>> = Object.fromEntries(Object.entries(EFFECT_WORDS).map(([k, v]) => [v, k as StepEffect]))
 
 /** One `formatStepLine` line back to its parts; null for any other line (a `Not executed` line, a shot line, the body). */
@@ -432,7 +446,8 @@ export function parseStepLine(line: string): StepLine | null {
   if (NO_INPUT_ACTIONS.includes(name)) return out
   const [how, effectPart, ...extra] = rest.split(STEP_SEPARATOR)
   if (!how || extra.length > 1 || (extra.length === 1 && !extra[0].startsWith(DISK_PREFIX))) return null
-  const front = how.startsWith('front ') ? { tier: 'front', route: how.slice('front '.length) } : { tier: how }
+  const held = FRONT_HOW.exec(how)
+  const front = held ? { tier: 'front', ...(held[1] ? { frontMs: Number(held[1]) } : {}), ...(held[2] ? { route: held[2] } : {}) } : { tier: how }
   if (effectPart === undefined) return { ...out, ...front }
   const cut = effectPart.indexOf(HINT_SEPARATOR)
   const effectWords = cut < 0 ? effectPart : effectPart.slice(0, cut)
