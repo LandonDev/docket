@@ -4656,6 +4656,8 @@ export async function startServer(
               // A refusal is his to hear, never answered as done.
               const refused = registry.restartRefusal(req.params.sessionId)
               if (refused) throw new Error(refused)
+              // His Resume is a turn he permits: a Stop of his before it stands no more (R4-S2).
+              registry.permitAfterStop(req.params.sessionId)
               await registry.resumeStopped(req.params.sessionId)
             } else {
               await registry.resumePausedRun(req.params.sessionId)

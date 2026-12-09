@@ -521,6 +521,9 @@ function inlineReference(text: string, tokens: string[], title: string, digest: 
   return `${out}\n\n<thread-reference title=${JSON.stringify(title)}${hostAttr}>\n${maskGuestAddresses(digest)}\n</thread-reference>`
 }
 
+/** The settings key of his Stop's durable mark (SessionRegistry.recordStop, R4-S2). */
+const STOP_MARK = 'stop-mark:'
+
 /** Why a marked thread left in a shared checkout by an older version takes no turn (R2-S4). */
 export const LEGACY_SHARED_MARKED = 'This thread ran in a folder code threads share. Start a new one from the job.'
 
@@ -2255,6 +2258,12 @@ export class SessionRegistry {
     const meta = this.store.getSession(sessionId)
     // A thread of a tree he paused waits for his Resume of the tree (the one admission).
     if (!meta || meta.archived || meta.status === 'paused' || this.restartRefusal(sessionId) !== null) return false
+    // His Stop stands, though the restart came before its settle or its harness's teardown: the boot nudges nothing, a
+    // lost watch included, and the row the restart left live settles (R4-S2).
+    if (opts.restartedAt !== undefined && this.stopMarked(sessionId)) {
+      if (meta.status !== 'idle' && meta.status !== 'error') this.append(sessionId, { type: 'status', status: 'idle' })
+      return false
+    }
     // The gate at the send: his Pause or Stop after this admission ends the recovery, after the teardown, after the
     // boot and at the driver's acceptance alike.
     const asked = this.haltsOf(sessionId)
@@ -3227,6 +3236,7 @@ export class SessionRegistry {
   async continueByHim(sessionId: string, by: { owner: boolean }, run?: RunSettings, compact = false): Promise<void> {
     this.admitRestart(sessionId)
     this.tookOver(sessionId, by)
+    this.permitAfterStop(sessionId)
     await this.continueRun(sessionId, compact ? CONTINUE_AFTER_COMPACT : undefined, run, compact ? { compactFirst: true } : undefined)
   }
 
@@ -3246,7 +3256,7 @@ export class SessionRegistry {
     // A thread the boot resumer is about to bring back is its to wake: the reports go in when that turn settles.
     const booting = new Set(this.store.listResumeAfterBoot().map((row) => row.sessionId))
     for (const id of [...this.pendingReports.keys()]) {
-      if (booting.has(id) || this.storedContinuableError(id) || this.store.lastTurnStopped(id)) continue
+      if (booting.has(id) || this.storedContinuableError(id) || this.store.lastTurnStopped(id) || this.stopMarked(id)) continue
       this.resumerHost().released(id)
     }
   }
@@ -4996,6 +5006,9 @@ export class SessionRegistry {
     }
     // The queue item's insertion time follows the send when the scheduler releases it.
     this.spans.begin(sessionId, queuedAt)
+    // His Stop held a master's report wakes: this send, a turn he permits, takes them and ends the hold (R2-S3, R4-S2).
+    const afterStop = this.heldByStop(sessionId)
+    this.permitAfterStop(sessionId)
     // A turn starts: a master the person stopped watching may watch again after it.
     this.stopWatching.delete(sessionId)
     // A new turn is never the old stop.
@@ -5030,8 +5043,6 @@ export class SessionRegistry {
     const held = this.resumer.holds(sessionId)
     // So do reports parked without a wake (a quiet watch settle): this message is the wake they ride.
     // The watchdog's retry, sent as it was handed, carries none: they stay on the list for the settle after it.
-    // His message after his Stop of a master takes every report parked since (R2-S3).
-    const afterStop = this.heldByStop(sessionId)
     const carry = this.releaseCapHold(sessionId) || held || afterStop || this.pendingReports.get(sessionId)?.some((r) => r.held)
     if (carry && !opts?.prepared) this.carryReports(sessionId)
     // A completed plan stays complete through a message: it opens again only when a turn changes it (reopenIfPlanEdited).
@@ -5824,6 +5835,7 @@ export class SessionRegistry {
     // reads this count), then acts on the row it left. Past its dispatch the Stop interrupts the turn it opened at once.
     const flight = this.kickoffs.get(sessionId)
     if (flight && !flight.dispatched) {
+      this.recordStop(sessionId)
       // His Stop is on disk with the owed start before anything settles, so a restart first finishes it.
       // Saved with whether a teardown (Archive, Delete) sent it: such a Stop never promotes the words behind it.
       const owedNow = this.store.owedStart(sessionId)
@@ -5850,6 +5862,7 @@ export class SessionRegistry {
       // no error row), so the Stop writes the row a Stop on a running turn
       // gets: the turn closes Stopped, never "Worked for", and a batch
       // child blocks as "was stopped". The row leaves paused first.
+      this.recordStop(sessionId)
       this.stopping.add(sessionId)
       const next = this.store.updateSession(sessionId, {
         status: 'idle',
@@ -5869,6 +5882,7 @@ export class SessionRegistry {
     // dropHandle settles the row idle, and a master's open batch does not
     // rewrite it to watching until its next turn.
     if (meta?.status === 'watching') {
+      this.recordStop(sessionId)
       this.stopWatching.add(sessionId)
       // A master's watching Stop writes the stopped row his Stop on a turn gets: the stop mark on disk holds its report
       // wakes until his next message, across a restart too (R3-O1).
@@ -5878,6 +5892,7 @@ export class SessionRegistry {
     }
     const handle = this.handles.get(sessionId)
     if (handle && !opts.person) {
+      this.recordStop(sessionId)
       this.stopping.add(sessionId)
       if (!handle.interruptHeld) {
         handle.interrupt()
@@ -5921,6 +5936,8 @@ export class SessionRegistry {
         this.stopping.delete(sessionId)
         return
       }
+      // He stops this turn: the decision is on disk before any wait below, so a restart before the settle finds it.
+      this.recordStop(sessionId)
       const answers = unread.length > 0 && !!handle.interruptHeld
       // A steer waits: the harness drops it with the turn, and the host
       // sends it again as a fresh turn once the stop settles. Nothing else
@@ -5943,6 +5960,8 @@ export class SessionRegistry {
       if (kept === true) {
         this.awaitingReceipt.delete(sessionId)
         this.stopping.delete(sessionId)
+        // The turn goes on to answer his steer: this press stopped nothing.
+        this.permitAfterStop(sessionId)
         this.letAnswer.add(sessionId)
         // The turn may have settled meanwhile, its drain held for the receipt: it moves now.
         this.drainIfSettled(sessionId, false)
@@ -5956,6 +5975,7 @@ export class SessionRegistry {
     // there is nothing to interrupt yet, so the stop waits for the handle,
     // which handleFor then puts down instead of handing over.
     if (this.starting.has(sessionId)) {
+      this.recordStop(sessionId)
       this.stopBooting.add(sessionId)
       return
     }
@@ -5964,6 +5984,7 @@ export class SessionRegistry {
     // work: clear the stale status so the UI settles. A question kept open
     // across a restart is dismissed by it, as a live one is.
     if (meta && meta.status !== 'idle' && meta.status !== 'error') {
+      this.recordStop(sessionId)
       if (meta.status === 'waiting') {
         for (const req of this.openQuestions(sessionId)) this.append(sessionId, { type: 'question-resolved', requestId: req.requestId, answers: null })
       }
@@ -7392,6 +7413,7 @@ export class SessionRegistry {
       this.passPending.delete(id)
       this.passActive.delete(id)
       this.stopping.delete(id)
+      this.store.setSetting(`${STOP_MARK}${id}`, null)
       this.stopBooting.delete(id)
       this.pendingReboot.delete(id)
       this.pendingApprovals.delete(id)
@@ -7481,6 +7503,7 @@ export class SessionRegistry {
     for (const id of ids) {
       await this.dropHandle(id)
       this.stopping.delete(id)
+      this.store.setSetting(`${STOP_MARK}${id}`, null)
       this.stopBooting.delete(id)
       this.pendingReboot.delete(id)
       this.pendingApprovals.delete(id)
@@ -8508,8 +8531,9 @@ export class SessionRegistry {
       event = { type: 'status', status: 'error' }
     }
     // His Stop is read here, where the settle is chosen: a stopped master idles, and what is parked waits for its next
-    // permitted send (a watching settle would drain it into a turn of its own).
-    const masterWatch = event.type === 'status' && event.status === 'idle' && !this.stopping.has(sessionId) && this.masterKeepsWatching(sessionId)
+    // permitted send (a watching settle would drain it into a turn of its own); his Stop's mark on disk too, so a
+    // restart before the settle idles it the same way (R4-S2).
+    const masterWatch = event.type === 'status' && event.status === 'idle' && !this.stopping.has(sessionId) && this.masterKeepsWatching(sessionId) && !this.stopMarked(sessionId)
     if (masterWatch) event = { type: 'status', status: 'watching' }
     // Research boards: web tool calls anywhere in a research thread's agent
     // tree surface as research-source events on the ROOT session (partials
@@ -8602,11 +8626,10 @@ export class SessionRegistry {
     // (its subagents' reports) waits for its next turn instead of starting one.
     // The driver's own `watching` settle (a task or cron still alive) ends a stopped turn the same way (R2-S3).
     const stoppedSettle = event.type === 'status' && (event.status === 'idle' || event.status === 'watching') && this.stopping.has(sessionId)
-    // A master he stopped holds its report wakes until his next send takes them, by the stop mark on disk (R2-S3,
-    // R3-O1): a driver that wrote no stopped row of its own gets the one his Stop writes. A stopped master the driver
-    // leaves watching (a task or cron alive) settles idle, its harness put down, as his Stop on a watching master does.
+    // A master he stopped holds its report wakes until his next send takes them, by his Stop's mark written at the
+    // press (R2-S3, R3-O1, R4-S2). A stopped master the driver leaves watching (a task or cron alive) settles idle, its
+    // harness put down, as his Stop on a watching master does.
     if (stoppedSettle && this.isMaster(sessionId)) {
-      if (!this.store.lastTurnStopped(sessionId)) this.append(sessionId, { type: 'error', message: 'turn ended: interrupted', stopped: true })
       if (event.type === 'status' && event.status === 'watching') {
         event = { ...event, status: 'idle' }
         this.stopWatching.add(sessionId)
@@ -11178,10 +11201,28 @@ export class SessionRegistry {
     return true
   }
 
-  /** A master whose last turn ended on his Stop, by the stop mark the database keeps (his next user row clears it):
-   *  its report wakes wait for his next send, which carries them, across a restart too (R2-S3, R3-O1). */
+  /** A master he stopped: its report wakes wait for his next send, which carries them, across a restart too (R2-S3,
+   *  R3-O1, R4-S2). */
   private heldByStop(sessionId: string): boolean {
-    return this.isMaster(sessionId) && this.store.lastTurnStopped(sessionId)
+    return this.isMaster(sessionId) && this.stopMarked(sessionId)
+  }
+
+  /** His Stop, one durable decision for the turn (R4-S2): written the moment the host commits to the interrupt, before
+   *  any wait; read by boot recovery, by every host-made send (report wakes, the pass, the notes reminder, a boot
+   *  nudge) and by the settle; cleared by the next turn he permits (his message, a steer of his sent again, his
+   *  Continue or Resume). */
+  private recordStop(sessionId: string): void {
+    this.store.setSetting(`${STOP_MARK}${sessionId}`, String(Date.now()))
+  }
+
+  /** The turn he permits after a Stop (R4-S2). */
+  permitAfterStop(sessionId: string): void {
+    if (this.stopMarked(sessionId)) this.store.setSetting(`${STOP_MARK}${sessionId}`, null)
+  }
+
+  /** Whether his Stop stands for the thread: no turn he permits has started since (R4-S2). */
+  stopMarked(sessionId: string): boolean {
+    return this.store.getSetting(`${STOP_MARK}${sessionId}`) !== null
   }
 
   /** Whether a report waits that is owed a turn of its own (a held one rides another's). */

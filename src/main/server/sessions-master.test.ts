@@ -7,6 +7,7 @@ import { SessionRegistry } from './sessions'
 import { FIRST_OUTPUT_SILENCE } from './drivers/silence'
 import { Batches, masterEditRefusal, setBatches, SUB_MASTER_BATCH_RULES, type StoredBatch } from './batch'
 import { cancelMirrors } from './mirror'
+import { BootResumer } from './resumeAfterBoot'
 import { orchCheckAgent, orchListAgents, orchSendToAgent, orchWaitForAgent, setOrchestrationRegistry, isMasterSession, mechanicsFor, MASTER_MECHANICS, MASTER_TOOLS_DEFERRED, SUB_MASTER_MECHANICS, chatPinsItself, setBatchOwnerLookup } from './orchestration'
 import { appStartThread, batchToolsFor, bridgeMcpConfig, setAppBridge, setAppToolsRegistry } from './apptools'
 import { writeFileSync } from 'node:fs'
@@ -376,7 +377,7 @@ describe('the watching master', () => {
     await registry.stopRun(master, { person: true })
     idle(master)
     await settle(80)
-    expect(registry.lastTurnStopped(master)).toBe(true)
+    expect(registry.stopMarked(master)).toBe(true)
     // The app restarts: a fresh registry on the same database.
     cancelMirrors()
     setBatches(null)
@@ -395,6 +396,59 @@ describe('the watching master', () => {
     await settle(80)
     expect(sends.get(master)!.length).toBe(before + 1)
     expect(sends.get(master)!.at(-1)).toContain('A settled.')
+  })
+
+  /** A second registry on the same database, as the app after a restart while the first one's work was cut. */
+  const restarted = (): SessionRegistry => {
+    const next = new SessionRegistry(store)
+    setOrchestrationRegistry(next)
+    return next
+  }
+
+  it("a restart while his Stop of a watching master waits on its harness's teardown: the boot nudges nothing and the row rests (R4-S2)", async () => {
+    const { projectId, master } = await pinnedMaster()
+    await child(projectId, master, 'A')
+    idle(master)
+    await settle()
+    expect(status(master)).toBe('watching')
+    expect(store.listResumeAfterBoot().some((r) => r.sessionId === master)).toBe(true)
+    let closed!: () => void
+    knobs.closeGate = new Promise((r) => (closed = r))
+    void registry.stopRun(master, { person: true })
+    await settle()
+    // The app goes down here, the teardown not done: its boot ledger row is still there.
+    const before = sends.get(master)?.length ?? 0
+    const next = restarted()
+    try {
+      await new BootResumer({ store, registry: next, gapMs: 0, log: () => {} }).run()
+      await settle(50)
+      expect(sends.get(master)?.length ?? 0).toBe(before)
+      expect(store.listResumeAfterBoot().some((r) => r.sessionId === master)).toBe(false)
+      expect(store.getSession(master)?.status).toBe('idle')
+    } finally {
+      closed()
+      knobs.closeGate = null
+      await next.close()
+      setOrchestrationRegistry(registry)
+    }
+  })
+
+  it("a restart after his Stop of a running master whose driver had not settled yet: the boot nudges nothing (R4-S2)", async () => {
+    const { projectId, master } = await pinnedMaster()
+    await child(projectId, master, 'A')
+    expect(status(master)).toBe('running')
+    await registry.stopRun(master, { person: true })
+    // The interrupt went out; the driver never settled before the app went down.
+    expect(status(master)).toBe('running')
+    const before = sends.get(master)?.length ?? 0
+    const next = restarted()
+    await new BootResumer({ store, registry: next, gapMs: 0, log: () => {} }).run()
+    await settle(50)
+    expect(sends.get(master)?.length ?? 0).toBe(before)
+    expect(store.listResumeAfterBoot().some((r) => r.sessionId === master)).toBe(false)
+    expect(store.getSession(master)?.status).toBe('idle')
+    await next.close()
+    setOrchestrationRegistry(registry)
   })
 
   it("a person's message to a watching master starts a turn at once", async () => {
