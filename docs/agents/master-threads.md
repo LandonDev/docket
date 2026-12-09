@@ -1186,9 +1186,12 @@ this is the short one.
   to the scheduler once (R1-O2). His Stop is one durable decision for the
   turn: a mark on disk (sessions.ts `recordStop`, `stopMarked`) written the
   moment the host commits to the interrupt, before any wait, on every Stop
-  path (running, watching, paused, booting, resting on a usage limit), and
-  cleared only by a turn he permits (his message, a steer of his sent
-  again, his Continue or Resume). While it stands: a report parked during
+  path (running, watching, paused, booting; a master resting on a usage
+  limit rests watching, so his Stop reaches it there), and cleared only by
+  a turn he permits (his message, a steer of his sent again, his Resume of
+  a stopped thread, and every Continue's nudge once it is in: his
+  Continue, Continue all, the limits strip's Resume all and Resume as
+  Opus; R5-O1). While it stands: a report parked during
   the turn, or by a child that settles after, starts no turn of its own,
   and his next message carries every one of them; the settle idles the
   master (never watching) and runs no turn pass or notes reminder, which
