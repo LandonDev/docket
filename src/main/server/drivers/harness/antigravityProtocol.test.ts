@@ -183,8 +183,24 @@ describe('session updates', () => {
         ]
       }
     ])
-    // The ended frame with no steps repeats nothing.
-    expect(eventsOfUpdate(update({ sessionUpdate: 'tool_call_update', toolCallId: 'tc-steps-1', status: 'completed' }), state).events).toEqual([])
+    // agy repeats the steps on the call's closing frame (live, 1.5.26): a repeat makes no second row.
+    expect(
+      eventsOfUpdate(
+        update({
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'tc-steps-1',
+          status: 'completed',
+          rawInput: { steps: [{ title: 'One', status: 'done' }, { title: 'Two', status: 'in_progress' }, { title: 'Three', status: 'cancelled' }, { title: 'Four', status: 'pending' }] }
+        }),
+        state
+      ).events
+    ).toEqual([])
+    // An ended frame with no steps repeats nothing either.
+    expect(eventsOfUpdate(update({ sessionUpdate: 'tool_call', toolCallId: 'tc-steps-2', title: 'Run update_steps', kind: 'other', status: 'completed' }), state).events).toEqual([])
+    // A changed list is a new row; the same words again over ACP `plan` are not.
+    const moved = [{ content: 'One', status: 'completed' }, { content: 'Two', status: 'completed' }, { content: 'Three', status: 'cancelled' }, { content: 'Four', status: 'completed' }]
+    expect(eventsOfUpdate(update({ sessionUpdate: 'plan', entries: moved }), state).events).toHaveLength(1)
+    expect(eventsOfUpdate(update({ sessionUpdate: 'plan', entries: moved }), state).events).toEqual([])
   })
 
   it("the app's board-faced tools are named bare, as codex names them, so the todo fold reads agy's calls", () => {

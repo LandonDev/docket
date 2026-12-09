@@ -282,9 +282,12 @@ export interface AgyUpdateState {
   options: AgyConfigOption[]
   /** The last context reading, for a compaction's before and after. */
   contextTokens: number | null
+  /** The checklist as last sent: agy repeats the steps on a call's closing
+   *  frame (live, 1.5.26), and a repeat makes no second task-list row. */
+  lastPlan: string | null
 }
 
-export const newUpdateState = (): AgyUpdateState => ({ planCalls: new Set(), openTools: new Set(), commands: new Set(), options: [], contextTokens: null })
+export const newUpdateState = (): AgyUpdateState => ({ planCalls: new Set(), openTools: new Set(), commands: new Set(), options: [], contextTokens: null, lastPlan: null })
 
 const TOOL_TEXT_LIMIT = 8_000
 const ENDED = new Set(['completed', 'failed', 'cancelled', 'canceled'])
@@ -315,11 +318,8 @@ export function eventsOfUpdate(params: unknown, state: AgyUpdateState, sessionId
     case 'tool_call':
     case 'tool_call_update':
       return { events: toolEvents(kind, update, state), replyEnded: false }
-    case 'plan': {
-      const text = planText(update.entries)
-      const items = planItems(update.entries)
-      return { events: text ? [{ type: 'plan', text, ...(items.length ? { items } : {}) }] : [], replyEnded: false }
-    }
+    case 'plan':
+      return { events: planEvents(update.entries, state), replyEnded: false }
     case 'usage_update': {
       const used = numberOf(update.used)
       const size = numberOf(update.size)
@@ -350,10 +350,7 @@ function toolEvents(kind: string, update: Record<string, unknown>, state: AgyUpd
   if (title && /^Run(?:ning)? update_steps\??$/.test(title)) state.planCalls.add(callId)
   if (state.planCalls.has(callId)) {
     if (ended) state.planCalls.delete(callId)
-    const steps = stepsOf(update.rawInput)
-    const text = planText(steps)
-    const items = planItems(steps)
-    return text ? [{ type: 'plan', text, ...(items.length ? { items } : {}) }] : []
+    return planEvents(stepsOf(update.rawInput), state)
   }
   const input = toolInput(update.rawInput)
   const command = stringOf(input?.command)
@@ -408,12 +405,21 @@ function stepsOf(rawInput: unknown): unknown[] | undefined {
   return steps.map((s) => ({ content: asRecord(s)?.title, status: asRecord(s)?.status === 'done' ? 'completed' : asRecord(s)?.status }))
 }
 
+/** The checklist as one plan event, or nothing when it says what the last one said. */
+function planEvents(entries: unknown, state: AgyUpdateState): HarnessEvent[] {
+  const text = planText(entries)
+  if (!text || text === state.lastPlan) return []
+  state.lastPlan = text
+  const items = planItems(entries)
+  return [{ type: 'plan', text, ...(items.length ? { items } : {}) }]
+}
+
 /**
  * The same entries as structured steps on the todo fold's ladder, so the
  * translator can hand agy's checklist to the board as an `update_plan`
  * call. agy says `done` for a finished step; a cancelled one is no longer
  * open work, so it counts as completed rather than holding the percent
- * down for good.
+ * down for good (the list shows it ticked).
  */
 function planItems(entries: unknown): PlanItem[] {
   if (!Array.isArray(entries)) return []

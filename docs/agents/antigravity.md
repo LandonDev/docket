@@ -503,7 +503,9 @@ on one computer.
   (todos.ts), the board's tally and percent, the ETA's step timing
   (eta/track.ts), the master's `check_agent` and the phone all count an agy
   thread's steps as they count TodoWrite's. `done` and a cancelled step count
-  completed; nothing is shown as a plan block. The bridge's own `update_plan`
+  completed (a cancelled one shows ticked); agy repeats the steps on a call's
+  closing frame, and a list that says what the last one said makes no second
+  row (`lastPlan`); nothing is shown as a plan block. The bridge's own `update_plan`
   (and `html_preview`, `html_render`) called through agy's lazy loader is named
   bare, as codex names it, so the same fold reads it (`APP_FACED_TOOLS`,
   antigravityProtocol.ts). A typed thread's system-prompt append names
@@ -740,7 +742,7 @@ What a signed-in agy answered:
 | `/compact` | `compact` is in `available_commands_update`; a manual compaction started and ended with 10,958 tokens before and 12,484 after, in 7.7 s. |
 | Skills | `available_commands_update` lists the skills store's skills through the profile's link (council, sol-loop, grill-me among them). |
 | A Work turn (G13) | A fenced chat in a Work workspace answered as asked. |
-| The checklist on the board | 2026-12-09, the `plan` check: a turn asked to keep a two-step list ran `update_steps` six times (each step's start and end), every call reached the thread as an `update_plan` tool call, and the host's own tally — what the board, the master and the phone read — ended `{done: 2, total: 2}`. This check runs a scratch server from the working tree (`TEMP_CODE_AGY_LIVE`) with the box's signed-in profile linked in as a real directory of symlinks (`profileSlots` skips a symlinked slot), since a running host proves only its deployed code. Run file `<proof>/runs/plan.json`. |
+| The checklist on the board | 2026-12-09, the `plan` check: a turn asked to keep a two-step list ran `update_steps` three times (and repeated the steps on each call's closing frame — the repeat makes no second row), each change reached the thread as an `update_plan` tool call, and the host's own tally — what the board, the master and the phone read — ended `{done: 2, total: 2}`. This check runs a scratch server from the working tree (`TEMP_CODE_AGY_LIVE`) with the box's signed-in profile linked in as a real directory of symlinks (`profileSlots` skips a symlinked slot), since a running host proves only its deployed code. Run file `<proof>/runs/plan.json`. |
 | A quota or auth failure | None happened. |
 
 Fixed from what it showed: the unused group's 1970 reset counted as a reset
