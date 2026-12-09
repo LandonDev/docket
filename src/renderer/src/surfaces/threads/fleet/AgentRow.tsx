@@ -6,7 +6,7 @@ import { Button } from "../../../components/ui/button";
 import { Item, ItemButton } from "../../../components/ui/item";
 import { ROW_HOLDS, ROW_OPEN, ROW_SHOWS } from "../../../components/ui/press";
 import { reveal, yields } from "../../../components/ui/reveal";
-import { STATUS_WORD, StatusMark, statusText as statusLine, type ThreadState } from "../../../components/ui/status";
+import { STATUS_OWN_WIDTH, STATUS_WORD, StatusMark, statusText as statusLine, type ThreadState } from "../../../components/ui/status";
 import { actionFailed } from "../../../lib/threadActionToast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { cn } from "../../../lib/cn";
@@ -191,7 +191,7 @@ export function AgentRowView({
                 glyph={false}
                 word={ownWord}
                 detail={detail || undefined}
-                className={cn("min-w-0", toned && "**:data-[slot=status-detail]:text-current")}
+                className={cn("min-w-0", STATUS_OWN_WIDTH, toned && "**:data-[slot=status-detail]:text-current")}
               />
             </span>
             {/* The tally and the time are one comma run ("3/7, 2m 31s"), the comma drawn after all but the last. */}

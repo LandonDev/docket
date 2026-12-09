@@ -1405,12 +1405,13 @@ describe("his notes", () => {
     expect(document.querySelector('[data-stage="compare"]')).not.toBeNull();
   });
 
-  it("Send notes stands in the header in the state line's place while notes are unsent, sends once, and says why when it fails", async () => {
+  it("Send notes stands in the header while notes are unsent, the state line still under the title, sends once, and says why when it fails", async () => {
     store.doc = { sessionId: "p1", looks: PINNED, picks: [], notes: NOTES };
     let settle!: () => void;
     store.send.mockReturnValueOnce(new Promise<void>((resolve) => (settle = resolve)));
     view();
-    expect(document.querySelector("[data-detail]")!.textContent).toBe("");
+    // The state line keeps its place under the title: the header is the same height with a note waiting as without, so the looks do not move for a note.
+    expect(document.querySelector("[data-detail]")!.textContent).toBe("Showing you 3 looks");
     const send = screen.getByRole("button", { name: "Send 3 notes" });
     fireEvent.click(send);
     expect(store.send).toHaveBeenCalledWith("box", "p1");

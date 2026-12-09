@@ -325,8 +325,8 @@ export function heldDetail(status: Pick<RowView["status"], "detail" | "tally">, 
 const ON_PLUS_AXIS = "*:data-[slot=status-glyph]:w-7";
 /** Where a held row's word starts: past the 28px glyph box and the mark's 8px. */
 const HELD_WORD = "pl-9";
-/** The turn's time as a column: the word column's 36px and 56px for the longest time it reads short of a day ("59m 59s", "23h 59m"), so the finish after it stands on one edge in every strip. A longer one grows it. */
-const TIME_COLUMN = "min-w-[5.75rem]";
+/** The turn's time as a column: the word column's 36px and 72px, room for the longest time it reads short of a day ("59m 59s", "23h 59m"), so the finish after it stands on one edge in every strip, and on the edge a held row's detail keeps after its word's column (28px glyph box, 8px, the 76px word column, 8px). A longer one grows it. */
+const TIME_COLUMN = "min-w-[6.75rem]";
 /** The turn's time in the strip: muted tabular figures on the word column, in its own column. */
 export const STRIP_TIME = cn("shrink-0 tabular-nums text-muted-foreground", HELD_WORD, TIME_COLUMN);
 

@@ -728,7 +728,7 @@ regular weight and `muted-foreground` in the next, 8px on (two spans,
 `StatusMark`; down a list every detail starts on one edge). Every line
 keeps one spacing rule: a glyph sits 8px
 from the first word; each word, detail, count or time sits 4px from the
-next, about a space; a chevron or the hover actions sit 8px after the last
+next, about a space (a status word's column aside: its detail starts 8px after the column); a chevron or the hover actions sit 8px after the last
 value. Two texts of different sizes on one line share a baseline: a row
 that pairs them aligns on baselines (`items-baseline`), or puts both on one
 line height, and a clipped inline-block (`WorkingText`) aligns to the
@@ -829,12 +829,20 @@ over), the detail starts 8px after it, so down a list of marks every
 detail stands on one edge: Working then "Editing Rail.tsx", Needs you then
 "Approve Bash", Failed then "Usage cap". The column is a floor and never
 cuts a word: a longer word of a caller's own ("Did not answer") keeps its
-width, and a list of such words sets `--status-word` on itself to move the
-edge for all its rows. A word with no detail has no column. Two places
-have no list edge to keep, and there the word keeps its own width: a mark
-alone in a tooltip (`STATUS_ON_TIP`) and a mark that ends a row on the
-row's right edge (`STATUS_AT_END`: the rail's "Paused 6m", the inbox's
-"Failed checks", a research angle's "Working Searching"). The host sends the detail on its own
+width (a list of such words may set `--status-word` on itself to move the
+edge for all its rows; none needs to yet). A word with no detail has no
+column. A mark with no list edge to keep takes `STATUS_OWN_WIDTH`: the
+word at its own width and its detail 4px after it, as any two words of a
+line stand. Those are: one sentence said alone (the transcript's busy
+line, "Running the commit-tier gate", which the board and the Agents
+panel say as one phrase too); a mark alone in a tooltip
+(`STATUS_ON_TIP`); a mark that ends a row on the row's right edge
+(`STATUS_AT_END`: the rail's "Paused 6m", the inbox's "Failed checks", a
+research angle's "Working Searching"); and a line under a row's title in
+a list whose other lines carry no word (a board row's "Paused", a failed
+agent's "Failed", a subagent's "Needs you", a failed step's, an
+account's "Limited"): there a column would give that one line an edge
+nothing above or below it shares. The host sends the detail on its own
 (`SessionMeta.statusDetail`); `activity` keeps a legacy two-space string
 for old readers and is read only when the detail is absent.
 
@@ -883,9 +891,10 @@ set at its width's end (`align="end"`) so the word stands over Send; a held
 row's glyph sits in the `+` button's 28px box, on `+`'s axis (the row
 carries the box's 1px sides, unseen), its word 8px after that box (the
 open turn's time starts on that same column, 36px in, so a pause or a
-continue never moves it, and is a column itself, 92px with the word
+continue never moves it, and is a column itself, 108px with the word
 column's 36px, wide enough for "59m 59s" in tabular figures, so the
-thread's finish after it starts on one edge whatever the time reads; in
+thread's finish after it starts on one edge whatever the time reads, the
+edge a held row's detail keeps after its word's 76px column; in
 a strip too narrow for the time, the finish and Stop, the finish is what
 cuts, at its end), and its
 detail, the tally and the frozen time one comma run ("Stopped The harness

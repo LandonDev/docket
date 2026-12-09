@@ -6,7 +6,7 @@ import { Item } from "../../../components/ui/item";
 import { ROW_PRESS } from "../../../components/ui/press";
 import { Progress } from "../../../components/ui/progress";
 import { reveal, yields } from "../../../components/ui/reveal";
-import { STATUS_WORD, StatusMark, statusText, statusToneClass } from "../../../components/ui/status";
+import { STATUS_OWN_WIDTH, STATUS_WORD, StatusMark, statusText, statusToneClass } from "../../../components/ui/status";
 import { TaskRows } from "../../../components/ui/task-list";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { usePaneVisible } from "../../../hooks/paneVisibility";
@@ -652,7 +652,7 @@ export function MasterRowView({
     </CutTip>
   ) : (
     <CutTip text={detail}>
-      <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} className={cn("min-w-0 flex-1", toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
+      <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} className={cn("min-w-0 flex-1", STATUS_OWN_WIDTH, toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
     </CutTip>
   );
   return (
@@ -812,7 +812,7 @@ function AgentLineRow({ line, hostGlyph, onOpen }: { line: AgentLine; hostGlyph:
         <span className="max-w-[45%] min-w-0 shrink-0 truncate text-foreground">{line.title || "Subagent"}</span>
         {/* Working says no word here: beside the title in the same ink it read as one run-on title. The still dot and the
             detail say it, and the mark's name keeps "Working" for a screen reader. */}
-        <StatusMark state={line.state} word={line.state !== "working"} glyph={false} detail={line.detail || undefined} className="min-w-0 flex-1 -ms-1" data-agent-what />
+        <StatusMark state={line.state} word={line.state !== "working"} glyph={false} detail={line.detail || undefined} className={cn("min-w-0 flex-1 -ms-1", STATUS_OWN_WIDTH)} data-agent-what />
         {hostGlyph(line.environmentId)}
       </Button>
     </li>

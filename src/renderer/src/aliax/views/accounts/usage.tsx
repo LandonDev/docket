@@ -4,7 +4,7 @@ import { drawnWindows, windowName } from "@shared/usageMeter";
 import type { PlanInfo, UsageReport, UsageWindow } from "aliax-core/shared/types";
 import { Region, useInBones } from "@renderer/components/bones";
 import { Tip, useTruncated } from "@renderer/components/tip";
-import { StatusMark } from "@renderer/components/ui/status";
+import { STATUS_OWN_WIDTH, StatusMark } from "@renderer/components/ui/status";
 import { Button } from "@renderer/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@renderer/components/ui/popover";
 import { Progress, type ProgressFill } from "@renderer/components/ui/progress";
@@ -392,9 +392,9 @@ export function RowFacts({
     <>
       {mask ? <span className="tabular-nums">{mask}</span> : null}
       {line?.limited ? (
-        <StatusMark state="waiting" glyph={false} word={line.text} detail={ownReset !== null ? <ResetTime at={ownReset} now={now} /> : undefined} />
+        <StatusMark state="waiting" glyph={false} word={line.text} detail={ownReset !== null ? <ResetTime at={ownReset} now={now} /> : undefined} className={STATUS_OWN_WIDTH} />
       ) : line ? (
-        // Two facts, as a status says them: the state in medium weight and its tone, the detail regular and muted 4px after it.
+        // Two facts, as a status with no list edge says them (`STATUS_OWN_WIDTH`): the state in medium weight and its tone, the detail regular and muted 4px after it.
         <span data-slot="row-line" className="flex flex-wrap items-center gap-x-1">
           {line.busy ? <Spinner className="me-1 size-3" /> : null}
           <span className={cn("font-medium", line.tone === "warning" ? "text-warning" : "text-muted-foreground")}>{line.text}</span>

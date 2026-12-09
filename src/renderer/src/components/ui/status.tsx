@@ -215,15 +215,21 @@ function Glyph({ state, still, className }: { state: ThreadState; still?: boolea
   }
 }
 
+/**
+ * A mark with no list edge to keep: the word at its own width and its detail 4px after it, as any two words of one
+ * line stand. For one sentence said alone (the transcript's "Running the commit-tier gate"), a mark in a tooltip, a
+ * mark that ends a row, and a line under a row's title in a list whose other lines carry no word (a board row's
+ * "Paused" among lines that say only what they do): there a column would give that one line an edge nothing shares.
+ */
+export const STATUS_OWN_WIDTH = "[--status-word:0px] [&>[data-slot=status-word]+[data-slot=status-detail]]:-ms-1";
+
 /** A StatusMark inside a tooltip, which is inverted (background on
  *  foreground): the word in the tooltip's ink, the detail its muted step.
- *  A tip is one mark on its own, with no list to share an edge with, so the
- *  word keeps its own width. */
-export const STATUS_ON_TIP = "text-background **:data-[slot=status-detail]:text-background/70 [--status-word:0px]";
+ *  A tip is one mark on its own, with no list to share an edge with. */
+export const STATUS_ON_TIP = cn("text-background **:data-[slot=status-detail]:text-background/70", STATUS_OWN_WIDTH);
 
-/** A mark that ends a row on the row's right edge ("Paused 6m"): its edge is the row's end, so the word keeps its
- *  own width and the detail closes the row. */
-export const STATUS_AT_END = "shrink-0 [--status-word:0px]";
+/** A mark that ends a row on the row's right edge ("Paused 6m"): its edge is the row's end. */
+export const STATUS_AT_END = cn("shrink-0", STATUS_OWN_WIDTH);
 
 /**
  * The 14px glyph box, one element for the mark's life. A change of state
@@ -269,11 +275,11 @@ function GlyphBox({ state, still }: { state: ThreadState; still?: boolean }) {
  * detail down a list starts on one edge. A list whose words run longer (a
  * link's "Did not answer") sets `--status-word` on the list, and every mark
  * in it takes that width; a word longer than its column keeps its own width.
- * Two places have no list edge to keep and set it to 0: a mark alone in a
- * tooltip (`STATUS_ON_TIP`) and one that ends a row on the row's right edge
- * (`STATUS_AT_END`).
+ * A mark with no list edge to keep takes `STATUS_OWN_WIDTH`. `text-start`:
+ * inside a button, whose text centres, the word still stands on the
+ * column's left edge, 8px from its glyph.
  */
-const STATUS_WORD_COLUMN = "min-w-[var(--status-word,4.75rem)] shrink-0";
+const STATUS_WORD_COLUMN = "min-w-[var(--status-word,4.75rem)] shrink-0 text-start";
 
 /**
  * A state drawn as two spans (docs/DESIGN.md "Status vocabulary"): the

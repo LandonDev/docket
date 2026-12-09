@@ -1606,8 +1606,8 @@ title's 20px line, 2px, the state's 16px line, centred); a view with none (a
 build, a master) keeps the one 36px line. The state line is never beside the
 title (grounded text: the status under the title). The header is a size
 container for the view's own controls (a build's noun, Compare's word); the
-title and the state line each cut to an ellipsis at the header's width, a
-state's word and detail included, and nothing leaves a narrow header; the
+title and the state line each cut to an ellipsis at the header's width (in
+a state, its word holds its column and its detail cuts), and nothing leaves a narrow header; the
 actions never cut. Under the narrow fold the open chat lies under the header
 it has, 52px or 36px down. While the chat is folded and the thread is paused, the
 board draws the paused row of the slot above the composer under its header
@@ -1892,9 +1892,10 @@ you 4 looks" once the thread has stopped and waits on his pick (the words
 its master's board files under Needs you); "3 looks so far" while it still
 builds the round ("Round 2, 2 looks so far" past the first); "Picked B"
 once he has picked from the newest round ("Picked A and C" for two: the
-letters alone, since the edge on the look says which). While notes wait
-to be sent the state line gives way whole to Send notes, never cut to a
-stub. Its actions, in order: Send notes (`default`, `sm`; "Send note", "Send 3 notes"; only
+letters alone, since the edge on the look says which). The state line
+stands under the title at the header's whole width, and stays while notes
+wait to be sent: the header keeps its height, so the looks never move for
+a note. Its actions, in order: Send notes (`default`, `sm`; "Send note", "Send 3 notes"; only
 while notes of his wait to be sent and his key may send them; "Sending…"
 with its spinner while they go), Prototypes (a 28px ghost glyph, the
 gallery; opens the project's Prototypes page; absent for a thread with no

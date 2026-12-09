@@ -57,14 +57,16 @@ describe("a line's words sit 4px apart, its glyph and chevron 8px", () => {
     expect(classes(text("Working"))).toContain("min-w-[var(--status-word,4.75rem)]");
   });
 
-  it("the line of a busy, settled thread: what it is about in the column after its lead, the age 4px after the subject", () => {
+  it("the line of a busy, settled thread: what it is about 4px after its lead, the age 4px after the subject", () => {
     // A whole second, so the clock's first tick lands a second in; past a minute the age says whole minutes (TurnEnd.tsx).
     vi.useFakeTimers({ now: 1_700_000_000_000 });
     render(<WatchingLine since={Date.now() - 5 * 60_000} line="Waiting on 3 subagents" onOpen={() => {}} />);
     act(() => vi.advanceTimersByTime(1_000));
     const age = text("5m");
-    // The lead is the mark's word: in its column, the subject a column gap after it.
-    expect(space(text("Waiting on"), text("3 subagents"))).toBe(8);
+    // One sentence said alone: the lead at its own width, its subject 4px after it (the mark's 8px less the pull
+    // `STATUS_OWN_WIDTH` gives a detail that follows a word).
+    const mark = text("Waiting on").parentElement!;
+    expect(classes(mark)).toEqual(expect.arrayContaining(["gap-2", "[--status-word:0px]", "[&>[data-slot=status-word]+[data-slot=status-detail]]:-ms-1"]));
     expect(space(text("3 subagents"), age)).toBe(4);
   });
 

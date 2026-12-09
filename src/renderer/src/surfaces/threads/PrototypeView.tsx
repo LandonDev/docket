@@ -197,8 +197,8 @@ export function PrototypeView(props: ThreadViewProps) {
         collapsed={hasBoard && !chatOpen}
         onToggleChat={setChatOpen}
         title={session.title || "Prototype"}
-        // While notes wait to be sent, Send notes is the header's word: the state line gives way whole, never cut to a stub.
-        detail={doc && !(unsent > 0 && mayNote) ? boardLine({ status: session.status ?? "idle", background: session.background }, doc) : null}
+        // Under the title at the header's whole width: it stays while notes wait to be sent, so nothing under the header moves for a note.
+        detail={doc ? boardLine({ status: session.status ?? "idle", background: session.background }, doc) : null}
         actions={header}
         held={heldRowOf(props, session)}
         narrowFold

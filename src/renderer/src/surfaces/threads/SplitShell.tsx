@@ -253,6 +253,8 @@ export function ChatToggle({ open, onToggle, words }: { open: boolean; onToggle:
  *  beside it in a smaller face). One line that ends in an ellipsis at the header's width; a StatusMark in it is laid
  *  out as a row, so its detail is what cuts and its word keeps its column. */
 const VIEW_DETAIL_CLASS = "min-w-0 truncate text-xs leading-4 text-muted-foreground tabular-nums [&>[data-slot=status-mark]]:flex";
+/** A view with a state line stands two lines tall (52px); one with none, or with a `lead` of its own, keeps the 36px line. The header's height and the folded chat's offset both read this. */
+const stackedHeader = (lead: ReactNode, detail: ReactNode): boolean => lead === undefined && !!detail;
 /** The title's column: the title, and 2px under it the state line where the view has one. */
 const VIEW_TITLE_COLUMN_CLASS = "flex min-w-0 flex-1 flex-col justify-center gap-0.5 overflow-hidden";
 
@@ -274,8 +276,7 @@ function ViewHeader({
   chatToggle?: ChatToggleWords;
 }) {
   const heading = <span data-view-title className="min-w-0 truncate text-sm leading-5 font-semibold text-foreground">{title}</span>;
-  // A view with a state line stands two lines tall (52px); one with none keeps the 36px line.
-  const stacked = lead === undefined && !!detail;
+  const stacked = stackedHeader(lead, detail);
   // Opened from a master's board, the header leads with Back (viewBack.tsx)
   // and the child pane draws no bar of its own.
   const back = useViewBack();
@@ -474,7 +475,7 @@ export function SplitShell({
           folded
             ? "invisible absolute inset-y-0 right-0"
             : fold
-              ? `relative min-w-90 flex-1 ${FOLD_CHAT} ${!header ? "@max-[680px]/split:top-0" : lead === undefined && detail ? "@max-[680px]/split:top-13" : "@max-[680px]/split:top-9"}`
+              ? `relative min-w-90 flex-1 ${FOLD_CHAT} ${!header ? "@max-[680px]/split:top-0" : stackedHeader(lead, detail) ? "@max-[680px]/split:top-13" : "@max-[680px]/split:top-9"}`
               : hasBoard
                 ? "relative min-w-90 flex-1"
                 : "relative flex-1"
