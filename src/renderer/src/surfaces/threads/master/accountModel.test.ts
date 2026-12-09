@@ -607,7 +607,11 @@ describe("a refresh that failed after a good read", () => {
     expect(kept.some((item) => item.kind === "stale")).toBe(false);
   });
 
-  it("says nothing where there is no section to stand in", () => {
-    expect(items({ stale: true, entries: [], headAt: null, hasOlder: false })).toEqual([]);
+  // Round 5: a good read with nothing to list drew no section. A refresh that then fails brings the heading back to
+  // carry the line and its Retry: what he is not shown may now be missing.
+  it("brings the heading back to carry the line when the last good read had nothing to list", () => {
+    expect(items({ entries: [], headAt: null, hasOlder: false })).toEqual([]);
+    const marked = items({ stale: true, entries: [], headAt: null, hasOlder: false });
+    expect(marked.map((item) => item.kind)).toEqual(["head", "stale"]);
   });
 });

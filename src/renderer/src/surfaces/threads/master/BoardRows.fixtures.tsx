@@ -46,6 +46,11 @@ export const StepRow = [
     props: props(gate({ status: "failed", detail: missing, endedAt: t, log: [missing] })),
   },
   {
+    // With no log the row's words are the only explanation: they wrap, and the row grows.
+    name: "a long failure with no log",
+    props: props(gate({ status: "failed", detail: "The release script stopped: the signing identity was not found in the keychain, and the notary step never ran", endedAt: t, log: [] })),
+  },
+  {
     // A key that may only read: no Stop.
     name: "running, read only",
     props: { step: gate({ progress: { done: 3, total: 7, label: "vitest" }, log: ["✓ typecheck 12s"] }), rules: RULES, clock },

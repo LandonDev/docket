@@ -1787,7 +1787,7 @@ describe("the master view", () => {
     let fail = true;
     const request = link.request.bind(link);
     const spy = vi.spyOn(link, "request").mockImplementation(((method: string, params?: unknown) =>
-      fail && (method === "batch.board" || method === "batch.get") ? Promise.reject(new Error("socket closed")) : request(method, params)) as typeof link.request);
+      fail && (method === "batch.board" || method === "batch.get" || method === "batch.timeline") ? Promise.reject(new Error("socket closed")) : request(method, params)) as typeof link.request);
     try {
       renderView();
       await flush();
@@ -1796,6 +1796,10 @@ describe("the master view", () => {
       expect(screen.getByRole("button", { name: /Home/ })).toBeTruthy();
       expect(head.querySelector("[data-board-read-failed]")).toBeTruthy();
       expect(within(head).getByRole("alert").textContent).toBe("Couldn't load the batch");
+      // One cause, one red line: the updates' read failed with it, and the head's Retry asks both.
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(1);
+      expect(document.querySelector("[data-account='failed']")).toBeNull();
       expect(document.querySelectorAll("[data-kind='step']")).toHaveLength(0);
       expect(head.querySelector("[data-status-words]")).toBeNull();
       // Retry reads again; a good answer brings the status and the running step.

@@ -2878,7 +2878,11 @@ switch in the head; the diagram below still shows that head.)
   part that failed says that part alone, "Typecheck failed", "Build
   failed", and the tests part, which the row's title "Tests" already
   names, "Failed" alone, `gateFailureWords`: words that end in "failed"
-  take no "Failed" before them), and Run again at rest: his message to the master, "Run
+  take no "Failed" before them; the word and its words run on as one sentence that
+  wraps on the word's own edge in the thread column, up to four lines
+  with the rest on hover, and the row grows, since a step
+  with no log has nowhere else to say why), and Run again at rest, on the
+  first line's right edge: his message to the master, "Run
   the batch's Gate step again." (`runAgainWords`, sent as a steer like
   Ask), since the master runs the batch; the step starts through the
   master's own tools and its chat says what it did. No press for a key
@@ -3161,7 +3165,11 @@ switch in the head; the diagram below still shows that head.)
   the newest page that fails after one answered keeps the rows and says
   "Couldn't refresh the updates" in red with Retry under the heading
   until a read of the newest page answers (`TimelineState.stale`; a host
-  out of reach says so in the link's words and draws no such line); an
+  out of reach says so in the link's words and draws no such line; the
+  heading comes back to carry it when the last good read had nothing to
+  list; while the head's own red line is up, for a refresh or a first
+  read, that line and its Retry stand for the updates' too, one cause one
+  line); an
   Older page that fails says "Couldn't load older updates" on its row.
 - **A row's new line.** A Working row whose own status line was written
   after his last look (`BoardDigest.stateAt` against `SeenMarkContext`,

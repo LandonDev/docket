@@ -248,6 +248,25 @@ describe("a failed step", () => {
     expect(row().querySelector("[data-step-detail]")?.textContent).toContain("The script is missing");
   });
 
+  // Round 5: with no log the row's words are the only explanation, and a keyboard never reaches a tooltip on them.
+  it("a failed step's words wrap in the thread column, up to four lines, and Run again keeps the first line", () => {
+    const long = "The release script stopped: the signing identity was not found in the keychain, and the notary step never ran";
+    draw(<StepRow step={failedGate({ kind: "shell", detail: long, log: [] })} rules={RULES} clock={NOW} onRerun={noop} />);
+    const line = row().querySelector<HTMLElement>("[data-step-detail]")!;
+    expect(line.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-4", "items-start"]));
+    expect(line.className.split(/\s+/)).not.toContain("h-4");
+    const mark = line.querySelector('[data-slot="status-mark"]')!;
+    // One sentence on the word's own edge: the word and the detail flow inline and the mark clamps at four lines.
+    expect(mark.className.split(/\s+/)).toEqual(expect.arrayContaining(["line-clamp-4", "whitespace-normal", "[&>[data-slot]]:inline", "[&>[data-slot=status-detail]]:whitespace-normal"]));
+    expect(line.textContent).toContain("the notary step never ran");
+    cleanup();
+    // A running step keeps its one 16px line.
+    draw(<StepRow step={runningGate()} rules={RULES} clock={NOW} />);
+    const live = row().querySelector<HTMLElement>("[data-step-detail]")!;
+    expect(live.className.split(/\s+/)).toContain("h-4");
+    expect(live.querySelector('[data-slot="status-mark"]')!.className).not.toContain("whitespace-normal");
+  });
+
   it("draws no Run again where the key may not use it, and holds it while the master's host is away", () => {
     draw(<StepRow step={failedGate()} rules={RULES} clock={NOW} />);
     expect(screen.queryByRole("button", { name: "Run again" })).toBeNull();

@@ -946,7 +946,8 @@ function MasterBoardView(props: ThreadViewProps) {
   const scroller = useRef<HTMLDivElement>(null);
   // A new look with updates he has not seen opens on them: Needs you and Updates are the top of their list.
   const timelineStore = timeline.store;
-  const boardStale = useSyncExternalStore(batch.subscribe, () => batch.answered().stale);
+  // The head's red line is up (a refresh that failed, or no read at all): its one Retry asks the updates too.
+  const boardStale = useSyncExternalStore(batch.subscribe, () => batch.answered().stale || (batch.answered().loaded && batch.answered().failed));
   const retryBoard = useCallback(() => Promise.all([batch.retry(), timelineStore.head()]).then(() => undefined), [batch, timelineStore]);
   // Its folds start closed again (the thread lines are a way of reading and stay): a fold left open would make the
   // next long absence a wall.
@@ -982,7 +983,8 @@ function MasterBoardView(props: ThreadViewProps) {
       busy: timeline.state.busy,
       olderFailed: timeline.state.olderFailed,
       loading: timeline.state.loading,
-      failed: timeline.state.failed,
+      // One cause, one red line: while the head says its own read failed, its line and Retry stand for the updates' too.
+      failed: timeline.state.failed && !boardStale,
       // A host out of reach says so in the link's words: the red line is for a read that failed on a live link.
       // One cause, one red line: while the batch's own read says it could not refresh, the head's line stands for both, and its Retry asks both.
       stale: timeline.state.stale && !hostHeld && !boardStale,

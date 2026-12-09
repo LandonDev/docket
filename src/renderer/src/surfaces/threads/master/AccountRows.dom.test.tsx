@@ -642,6 +642,8 @@ describe("the folds, Older and a failed read", () => {
     expect(screen.getByRole("alert").textContent).toBe("Couldn't refresh the updates");
     expect(screen.getByRole("alert").className).toContain("text-destructive");
     const retry = row("stale").querySelector("button") as HTMLButtonElement;
+    // The word holds the board's right edge: the spinner joins it on its left, in the room kept for it.
+    expect(retry.querySelector('[data-slot="busy-label"] > span')!.className).toContain("justify-end");
     fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledTimes(1);
     expect(retry.disabled).toBe(true);

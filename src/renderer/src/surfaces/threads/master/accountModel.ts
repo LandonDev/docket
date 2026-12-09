@@ -236,15 +236,20 @@ export type AccountInput = {
  */
 export function accountItems(input: AccountInput): AccountItem[] {
   const items = accountRows(input);
-  // A refresh that failed says so once, under the heading, over the rows it kept.
-  return input.stale && items[0]?.kind === "head" ? [items[0], { kind: "stale", key: "a:stale" }, ...items.slice(1)] : items;
+  if (!input.stale) return items;
+  // A refresh that failed says so once, under the heading, over the rows it kept. A good read that had nothing to
+  // list drew no section: the heading comes back to carry the line, since what he is not shown may now be missing.
+  const [head, ...rest] = items[0]?.kind === "head" ? items : [headOf(input), ...items];
+  return [head!, { kind: "stale", key: "a:stale" }, ...rest];
 }
+
+const headOf = (input: AccountInput): AccountItem => ({ kind: "head", key: "a:head", lines: input.lines, messages: input.messages !== false });
 
 function accountRows(input: AccountInput): AccountItem[] {
   // His messages and the thread lines are above the rule when they came after his last look.
   const looked = input.seen ? Math.max(input.seen.at, input.seen.lookedAt) : Infinity;
   const messages = input.messages !== false;
-  const head: AccountItem = { kind: "head", key: "a:head", lines: input.lines, messages };
+  const head = headOf(input);
   if (input.failed) return [head, { kind: "failed", key: "a:failed" }];
   if (input.loading) return input.headAt === null ? [] : [head, { kind: "loading", key: "a:loading" }];
 

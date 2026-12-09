@@ -41,6 +41,11 @@ const ROW = cn("group relative grid items-start gap-x-2 gap-y-0 rounded-md borde
 const REVEALS = reveal("", { row: true, overlay: true });
 const YIELDS = yields("");
 const TONED = "**:data-[slot=status-detail]:text-current";
+/** A failed step's words are its only explanation when it has no log: the word and its detail run on as one
+ *  sentence that wraps on the word's own edge, up to four lines (the rest on hover), and the row grows; Run again
+ *  keeps the first line's right edge. */
+const FAILED_WRAP =
+  "line-clamp-4 break-words whitespace-normal [&>[data-slot]]:inline [&>[data-slot=status-word]+[data-slot=status-detail]]:ms-1 [&>[data-slot=status-detail]]:overflow-visible [&>[data-slot=status-detail]]:whitespace-normal";
 const LEAD = "flex h-5 items-center text-muted-foreground";
 const stop = (e: { stopPropagation(): void }) => e.stopPropagation();
 /** A word button in a 16px line: 20px tall with 2px of its own above and under, so the row keeps its 48px. */
@@ -153,9 +158,9 @@ export const StepRow = memo(function StepRow({ step, rules, onStop, onRerun, hel
       <span className="flex h-4 items-center">
         <StatusMark state={stepState(step.status)} word={false} aria-hidden />
       </span>
-      <span className="flex h-4 min-w-0 items-center gap-2" data-step-detail>
+      <span className={cn("flex min-w-0 gap-2", failed ? "min-h-4 items-start" : "h-4 items-center")} data-step-detail>
         <CutTip text={words}>
-          <StatusMark state={stepState(step.status)} glyph={false} word={failed && !SAYS_FAILED.test(words) ? "Failed" : false} detail={words || undefined} className={cn("min-w-0 flex-1", failed && TONED)} />
+          <StatusMark state={stepState(step.status)} glyph={false} word={failed && !SAYS_FAILED.test(words) ? "Failed" : false} detail={words || undefined} className={cn("min-w-0 flex-1", failed && cn(TONED, FAILED_WRAP))} />
         </CutTip>
         {running && stops ? (
           // The word alone, as every Stop; the spinner joins it in its reserved slot while the stop runs.

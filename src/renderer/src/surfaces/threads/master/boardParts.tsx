@@ -308,7 +308,8 @@ function BoardReadFailed({ onRetry, words = "Couldn't load the batch" }: { onRet
       </span>
       {onRetry ? (
         <Button variant="ghost" size="xs" className="-me-2 shrink-0" onClick={retry} disabled={busy} aria-busy={busy || undefined}>
-          <BusyLabel busy={busy} label="Retry" />
+          {/* The word stays on the board's right edge; the spinner joins it on its left. */}
+          <BusyLabel busy={busy} label="Retry" align="end" />
         </Button>
       ) : null}
     </div>
