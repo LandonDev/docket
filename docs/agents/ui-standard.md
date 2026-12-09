@@ -94,7 +94,12 @@
   (delays in `TOOLTIP`, lib/ease.ts). The provider is Base UI's own from
   the first paint, never a lazy swap: when it was one, the tooltips waking
   remounted all it wrapped, and a pane's More lost the menu its first press
-  opened (J43, components/ui/tooltip.tsx, menus.dom.test.tsx). A
+  opened (J43, components/ui/tooltip.tsx, menus.dom.test.tsx). The
+  waking does mount each trigger again, so a control kept to take the
+  focus back later (a menu's opener, held from the press while the menu's
+  code loads) is read through `liveTrigger`, which finds the new trigger by
+  its `data-tip-id`; a menu's Escape gives the focus back that way
+  (`restoreFocus`, chrome/menuBody.tsx; WorkRail.dom.test.tsx). A
   hover reveal is `reveal(group)` on a wrapper (components/ui/reveal.ts;
   what it covers `yields(group)`; lib/revealGuard.test.ts refuses a reveal
   without `--delay-hover` or on focus-within), a

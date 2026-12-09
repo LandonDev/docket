@@ -9,7 +9,7 @@ import { computerServiceMarkOf, linkMarkOf, STATUS_TONE, STATUS_WORD, StatusMark
 import { Kbd } from "./kbd";
 import { GroupInput, InputGroup } from "./input";
 import { Progress } from "./progress";
-import { TOOLTIP_CLOSE_DELAY, TOOLTIP_DELAY, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, resetTooltips, tooltipChunk, warmTooltips } from "./tooltip";
+import { TOOLTIP_CLOSE_DELAY, TOOLTIP_DELAY, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, liveTrigger, resetTooltips, tooltipChunk, warmTooltips } from "./tooltip";
 import { TOOLTIP } from "@renderer/lib/ease";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./table";
 import { Item, ItemButton } from "./item";
@@ -646,6 +646,28 @@ describe("Tooltip while a dialog holds the focus", () => {
     const warm = screen.getByRole("button", { name: "Archive" });
     expect(warm.getAttribute("data-slot")).toBe("tooltip-trigger");
     expect(document.activeElement).toBe(warm);
+  });
+
+  it("finds an opener the swap mounted again, so a menu taken at the press gives the focus back to the trigger there now", async () => {
+    await tooltipChunk.load();
+    resetTooltips();
+    render(
+      <Tooltip>
+        <TooltipTrigger render={<button type="button" aria-label="Add" />} />
+        <TooltipContent>Add a workspace</TooltipContent>
+      </Tooltip>,
+    );
+    // The press keeps the cold +; its focus wakes the tooltips before the menu opens.
+    const opener = screen.getByRole("button", { name: "Add" });
+    await act(async () => {
+      opener.focus();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const warm = screen.getByRole("button", { name: "Add" });
+    expect(opener.isConnected).toBe(false);
+    expect(liveTrigger(opener)).toBe(warm);
+    expect(liveTrigger(warm)).toBe(warm);
+    expect(liveTrigger(null)).toBeNull();
   });
 });
 

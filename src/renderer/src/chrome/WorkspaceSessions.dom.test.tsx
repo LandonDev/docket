@@ -728,8 +728,11 @@ describe('a thread row ends in its mark', () => {
     const open = row.querySelector<HTMLElement>('[data-row-open]')!
     expect(open.tagName).toBe('BUTTON')
     expect(open.getAttribute('aria-label')).toContain('Needs you')
-    expect(row.querySelector('[aria-label="Needs you"]')).not.toBeNull()
-    expect(row.querySelector('[data-slot="tooltip-trigger"]')).toBeNull()
+    const mark = row.querySelector<HTMLElement>('[aria-label="Needs you"]')!
+    expect(mark).not.toBeNull()
+    // The open control is the trigger, cold or warm: the glyph under More is not a trigger of its own.
+    expect(open.hasAttribute('data-tip-id')).toBe(true)
+    expect(mark.closest('[data-tip-id]')).toBeNull()
     probe.unmount()
   })
 

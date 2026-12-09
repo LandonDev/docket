@@ -328,6 +328,10 @@ describe("the Work heading's + menu", () => {
     });
     const menu = await screen.findByRole("menu", { name: "Workspace actions" });
     fireEvent.keyDown(menu, { key: "Escape" });
-    await waitFor(() => expect(document.activeElement).toBe(add));
+    // The focus on the + wakes the tooltips while the menu loads, and the swap mounts the + again: the focus goes to the one there now.
+    await waitFor(() => {
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(root.querySelector(selector));
+    });
   });
 });

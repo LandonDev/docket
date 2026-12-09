@@ -231,11 +231,14 @@ describe("the rail", () => {
   it("Working sits in the foot, under its one hairline, above Settings", async () => {
     const root = await mountRail([LOCAL, BOX]);
     const working = root.querySelector("[data-rail-working]")!;
-    const foot = working.parentElement!;
+    // The foot scrolls in a short window: the hairline is on the scroller, Working and the rows in one box inside it.
+    const foot = working.closest<HTMLElement>("[data-rail-foot]")!;
     expect(foot.className).toContain("border-t");
     expect(working.className).not.toContain("border-t");
+    expect(working.parentElement!.className).not.toContain("border-t");
     expect(foot.textContent).toContain("Settings");
-    expect(root.querySelector('nav[aria-label="Main"] .overflow-y-auto [data-rail-working]')).toBeNull();
+    // Not in the list's scroller: the one that holds it is the foot's own.
+    expect(working.closest(".overflow-y-auto")).toBe(foot);
   });
 
   it("Mark all read marks every thread on every host seen", async () => {

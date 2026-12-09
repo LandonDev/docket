@@ -132,6 +132,18 @@ function wake(): void {
   }
 }
 
+/** The element a trigger is now: itself while it is in the document, else
+ *  the one the swap mounted in its place under the same `data-tip-id`. A
+ *  control kept to be given the focus back later (a menu's opener, taken at
+ *  the press while the menu's code loads) is read through this, since the
+ *  tooltips may wake between the press and the close. */
+export function liveTrigger(el: HTMLElement | null): HTMLElement | null {
+  if (!el || el.isConnected) return el;
+  const id = el.getAttribute(TIP_ID);
+  if (!id) return el;
+  return el.ownerDocument.querySelector<HTMLElement>(`[${TIP_ID}="${CSS.escape(id)}"]`) ?? el;
+}
+
 /** Test seam: forget the published primitive and any press. */
 export function resetTooltips(): void {
   published = null;

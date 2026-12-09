@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { Tip } from "../components/tip";
+import { liveTrigger } from "../components/ui/tooltip";
 import {
   ContextMenu,
   ContextMenuCheckboxItem,
@@ -122,7 +123,8 @@ export function MenuRows({ items: given, onPick, kind }: { items: readonly MenuR
  * Focus after a menu has finished closing. A pick that opened a dialog
  * gets the dialog's first field (the menu held focus while it closed, so
  * the dialog's own first focus was lost); a pick that moved focus anywhere
- * else keeps it; otherwise focus goes back to `target`.
+ * else keeps it; otherwise focus goes back to `target`, or to the trigger
+ * the tooltips' swap put in its place while the menu was open or loading.
  */
 function restoreFocus(target: HTMLElement | null): void {
   const dialogs = document.querySelectorAll<HTMLElement>("[data-slot='dialog-content'], [data-slot='alert-dialog-content']");
@@ -133,7 +135,7 @@ function restoreFocus(target: HTMLElement | null): void {
     return;
   }
   if (active && active !== document.body && !active.closest("[data-slot$='menu-content']")) return;
-  target?.focus({ preventScroll: true });
+  liveTrigger(target)?.focus({ preventScroll: true });
 }
 
 /** The control a row's menu gives focus back to: the row itself when it
