@@ -371,6 +371,13 @@ function StatusRow({ run, own, chosen, effective }: { run: BuildRun | null; own:
   );
 }
 
+/** Git's own line while fetching. The bar under it is the share done, so the line drops git's percent when the bar
+ *  has one: "Receiving objects (812/1268)", never 64% in words over 64% drawn. */
+export function fetchLine(progress: SyncProgress | undefined): string {
+  if (!progress?.line) return "Fetching…";
+  return progress.percent == null ? progress.line : progress.line.replace(/:?\s+\d{1,3}%(?=\s|$)/, "");
+}
+
 /** The chosen branch against origin, said only when origin has commits
  *  this checkout lacks; git's own progress while fetching. */
 function OriginLine({
@@ -393,7 +400,7 @@ function OriginLine({
   if (!behind && !stale && !pulling) {
     return error ? <p className="shrink-0 px-3 pb-2 text-xs break-words text-destructive">{error}</p> : null;
   }
-  const text = pulling ? (progress?.line ?? "Fetching…") : behind ? `${remote!.behind} behind origin` : "Origin has new commits";
+  const text = pulling ? fetchLine(progress) : behind ? `${remote!.behind} behind origin` : "Origin has new commits";
   return (
     <div className="shrink-0 px-3 pb-2" data-slot="build-origin">
       <div className="flex h-7 items-center gap-2">

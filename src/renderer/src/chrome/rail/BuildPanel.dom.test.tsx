@@ -58,7 +58,7 @@ vi.mock("../../lib/native", async (importOriginal) => ({
   invoke: state.invoke,
 }));
 
-const { BuildPanel, BuildView } = await import("./BuildPanel");
+const { BuildPanel, BuildView, fetchLine } = await import("./BuildPanel");
 const { resetTooltips, tooltipChunk, warmTooltips } = await import("../../components/ui/tooltip");
 
 const now = Date.now();
@@ -210,7 +210,13 @@ describe("BuildView", () => {
       pulling: true,
       progress: { branch: "master", line: "Receiving objects: 64%", percent: 64 },
     });
-    expect(screen.getByText("Receiving objects: 64%")).toBeTruthy();
+    // The bar is the share done: git's percent is not said again in words over it.
+    expect(screen.getByText("Receiving objects")).toBeTruthy();
+    expect(screen.queryByText(/64%/)).toBeNull();
+    expect(fetchLine({ branch: "master", line: "Receiving objects:  64% (812/1268)", percent: 64 })).toBe("Receiving objects (812/1268)");
+    // No share known: git's line as it came.
+    expect(fetchLine({ branch: "master", line: "remote: Counting objects: 12, done." })).toBe("remote: Counting objects: 12, done.");
+    expect(fetchLine(undefined)).toBe("Fetching…");
     expect(document.querySelector("[data-slot=progress]")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Fetch" }) as HTMLButtonElement).disabled).toBe(true);
   });

@@ -760,7 +760,7 @@ drawer's map, the orchestrator log's state, the classic diff pane) are gone.
     (where a command not set on the project came from is its hover, never
     a word after it; no tip shows an absolute path, and a cut command is
     whole on hover only while cut);
-    "2 behind origin" with Fetch only when a fetch is due; the log; the
+    "2 behind origin" with Fetch only when a fetch is due (while fetching, git's line over a bar, the line without its percent when the bar has one); the log; the
     outputs as rows that reveal the file, each its name alone with its size
     in a right column, its place in the checkout on hover, as the Changes
     rows (two of one name say the end of the folder that parts them). No command is one Empty with "Set
