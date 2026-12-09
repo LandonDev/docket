@@ -6201,11 +6201,14 @@ export class SessionRegistry {
    *  provider interrupt, so late callbacks can only observe `paused`. */
   async pauseRun(sessionId: string): Promise<void> {
     const rootId = this.rootSessionOf(sessionId)
-    await this.pauseTree(rootId)
+    // A master whose batch has a thread waiting to start is paused with it, so his Resume shows on the master.
+    const queuedBatch = this.isMaster(rootId) && batchChildIds(this.store.listSessions(), rootId).some((id) => this.row(id)?.status === 'queued')
+    await this.pauseTree(rootId, queuedBatch)
     await this.cascadeBatch('pause', rootId)
   }
 
-  private async pauseTree(rootId: string): Promise<void> {
+  /** `forBatch`: the root is paused even with nothing of its own at work (a master for its queued batch), uncut. */
+  private async pauseTree(rootId: string, forBatch = false): Promise<void> {
     const tree = this.sessionTree(rootId)
     // A pause is his word on the whole tree, a member at rest on a failure too (a watching master the host was going to resume).
     this.noteHalt(tree.map((session) => session.id))
@@ -6213,8 +6216,9 @@ export class SessionRegistry {
     // Marked as a pause's: his Resume of the tree gives each such stop back to the resumer (`resumeTree`).
     this.resumer.halted(tree.map((session) => session.id), { pause: true })
     // A member whose owed start a pick holds before its dispatch is paused as a queued row, whatever its status says
-    // (queued still, or starting): its start never reached the harness, so no turn is cut.
-    const picked = tree.filter((session) => this.store.owedStart(session.id)?.state === 'picked')
+    // (queued still, or starting): its start never reached the harness, so no turn is cut. A member still waiting in
+    // the queue (the running cap, `after`) is paused the same way, or the scheduler would start it under his Pause.
+    const picked = tree.filter((session) => session.status === 'queued' || this.store.owedStart(session.id)?.state === 'picked')
     // A member whose only work is a queue release still in preparation (starting, its item not handed over): no turn
     // is open, so the pause is uncut; the release stands down to the head, and his Resume releases it.
     const releasing = tree.filter((session) => session.status === 'starting' && this.handing.get(session.id)?.handed === false && !picked.includes(session))
@@ -6230,7 +6234,8 @@ export class SessionRegistry {
     // running before its text is in) is paused too: its root reads paused for the tree, so his Resume shows and gives
     // the stops back (`resumeTree`).
     const nudged = tree.some((session) => this.nudging.has(session.id))
-    if (live.length === 0 && picked.length === 0 && releasing.length === 0 && !nudged) return
+    const idleTree = live.length === 0 && picked.length === 0 && releasing.length === 0 && !nudged
+    if (idleTree && !forBatch) return
 
     const root = tree.find((session) => session.id === rootId)
     // A row already paused keeps its pause as it was written: a second Pause (Pause all reaching a batch root twice,
@@ -6270,7 +6275,9 @@ export class SessionRegistry {
       if (next) this.notifyMeta(next)
     }
 
-    // A picked start stands down at its own dispatch check (`startQueued`): there is no turn to interrupt.
+    // A picked start stands down at its own dispatch check (`startQueued`): there is no turn to interrupt, nor in a
+    // root paused for its batch alone.
+    if (idleTree) return
     await Promise.allSettled(
       targets.filter((session) => !picked.includes(session) && !releasing.includes(session)).map(async (session) => {
         const handle =

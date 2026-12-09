@@ -1743,6 +1743,35 @@ describe('pause and resume cascade', () => {
     expect(acts).toEqual(['pause', 'resume'])
   })
 
+  it('pausing a watching master whose batch waits at the cap pauses the queued threads too: a freed slot starts none, and Resume gives them back to the scheduler once (R1-O2)', async () => {
+    const { projectId, master } = await pinnedMaster()
+    // The master holds the one slot: its batch threads wait.
+    registry.admission = { cap: () => 1, memoryLow: () => false }
+    const a = await child(projectId, master, 'A')
+    const b = await child(projectId, master, 'B')
+    expect([a, b].map(status)).toEqual(['queued', 'queued'])
+    idle(master)
+    await settle()
+    expect(status(master)).toBe('watching')
+    await registry.pauseRun(master)
+    expect([master, a, b].map(status)).toEqual(['paused', 'paused', 'paused'])
+    // A slot frees: nothing of the paused batch starts.
+    registry.admission = { cap: () => 10, memoryLow: () => false }
+    await registry.scheduler.tick()
+    await settle(50)
+    expect(sends.get(a)).toBeUndefined()
+    expect(sends.get(b)).toBeUndefined()
+    expect([master, a, b].map(status)).toEqual(['paused', 'paused', 'paused'])
+    await registry.resumePausedRun(master)
+    await registry.scheduler.tick()
+    for (let i = 0; i < 50 && !(sends.get(a)?.length && sends.get(b)?.length); i++) await settle(10)
+    expect(sends.get(a)).toHaveLength(1)
+    expect(sends.get(a)?.[0]).toContain('work A')
+    expect(sends.get(b)).toHaveLength(1)
+    expect(sends.get(b)?.[0]).toContain('work B')
+    expect(status(master)).toBe('watching')
+  })
+
   it('pausing a child alone never touches its master or its siblings', async () => {
     const { projectId, master } = await pinnedMaster()
     const a = await child(projectId, master, 'A')
