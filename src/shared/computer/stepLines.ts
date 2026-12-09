@@ -48,7 +48,8 @@ export const heldBackText = (text: string): string => {
   return `‹${n} character${n === 1 ? '' : 's'}›`
 }
 
-const isPasswordBrief = (brief: ElementBrief | undefined): boolean => !!brief && (brief.line === 'password' || brief.line.startsWith('password '))
+/** A brief read back from a bench or an older record may lack its line: no line is no password field, never a throw. */
+const isPasswordBrief = (brief: ElementBrief | undefined): boolean => typeof brief?.line === 'string' && (brief.line === 'password' || brief.line.startsWith('password '))
 
 /**
  * Whether a step's line holds its text back: the thread marked it secret, the step failed (its text may be what made

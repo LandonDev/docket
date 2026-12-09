@@ -37,6 +37,12 @@ describe('step lines', () => {
     expect(formatStepLine(ok({ index: 12, line: lines[12] }), type({ element: 12 }))).not.toContain(TOKEN)
   })
 
+  it('an element with no line (a bench or an older record) is no password field and breaks no line', () => {
+    const lineless = { index: 3 } as unknown as ElementBrief
+    expect(holdsTextBack(type(), ok(lineless))).toBe(false)
+    expect(formatStepLine(ok(lineless), type())).toContain(JSON.stringify(TOKEN))
+  })
+
   it('a plain step that went in still says its text', () => {
     expect(formatStepLine(ok({ index: 3, line: lines[3] }), type())).toContain(JSON.stringify(TOKEN))
     expect(holdsTextBack(type(), ok())).toBe(false)
