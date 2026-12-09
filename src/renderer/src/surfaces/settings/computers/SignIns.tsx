@@ -13,6 +13,7 @@ import { Countdown } from "../hosts/dialogs/fields";
 import type { Host } from "../parts/hostRpc";
 import { ListFilter, useListFilter } from "../parts/ListFilter";
 import { ManagedLine } from "../parts/ManagedLine";
+import { ownLine } from "../parts/ComputerName";
 import { SettingSection } from "../parts/SettingRow";
 import { SectionRead, useComputerRead } from "./read";
 import { lastManager, mayInLine, signInsOf, type SignIn } from "./words";
@@ -118,16 +119,9 @@ function SignInRows({ host, rows, computer, onChanged }: { host: Host; rows: Sig
             data-sign-in={row.id}
             data-device={row.device}
             data-own={own(row) ? "" : undefined}
-            title={
-              own(row) ? (
-                <>
-                  {row.name} <span className="font-normal text-muted-foreground">{ownWords()}</span>
-                </>
-              ) : (
-                row.name
-              )
-            }
-            description={row.line}
+            // The name alone; this window's own says so leading its line, in its kind word's place (`ownLine`).
+            title={row.name}
+            description={own(row) ? ownLine(capital(ownWords()), row.said) : row.line}
             error={errors[row.id]}
           >
             <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => void remove(row)}>

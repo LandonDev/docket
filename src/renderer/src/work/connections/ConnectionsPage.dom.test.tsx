@@ -471,9 +471,10 @@ describe("a computer Work is off on", () => {
     render(<ConnectionsView hosts={[{ id: "local", name: "MacBook Pro", own: true, status: "failed", error: "Work is off on this Mac" }, { id: "box", name: "The box", status: "failed", silent: true }]} onRecheck={() => {}} />);
     const row = document.querySelector<HTMLElement>('[data-work-off="local"]')!;
     expect(row.textContent).toContain("Work is off");
-    // The title says this Mac; the line does not say it again.
-    expect(row.textContent!.match(/this Mac/g)).toHaveLength(1);
-    expect(row.textContent).toContain("this Mac");
+    // The title is the name alone; "This Mac" leads the line under it, once.
+    expect(row.querySelector("[data-slot=item-title]")!.textContent).toBe("MacBook Pro");
+    expect(row.querySelector("[data-slot=item-description]")!.textContent).toBe("This Mac, Work is off");
+    expect(row.textContent!.match(/this Mac/gi)).toHaveLength(1);
     expect(row.querySelector(".text-destructive")).toBeNull();
     expect(row.querySelector("[data-host-retry]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Work is on for" }));

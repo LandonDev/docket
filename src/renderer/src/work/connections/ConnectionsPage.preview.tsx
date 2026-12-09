@@ -64,6 +64,16 @@ const HOSTS: Record<string, HostView[]> = {
     { id: "box", name: "the box", status: "ready", report: { host: "env_box", at: NOW, rows: BOX } },
     { id: "mac", name: "Mac", status: "failed", silent: true },
   ],
+  /** This window's own Mac in the Computers list: its name alone, "This Mac" leading the line under it (Work off),
+   *  and over a status line where its check did not answer. */
+  ownMac: [
+    { id: "box", name: "The box", status: "failed", silent: true },
+    { id: "local", name: "MacBook Pro", own: true, status: "failed", error: "Work is off on this Mac" },
+  ],
+  ownMacSilent: [
+    { id: "box", name: "The box", status: "ready", report: { host: "env_box", at: NOW, rows: BOX } },
+    { id: "local", name: "MacBook Pro", own: true, status: "failed", silent: true },
+  ],
   /** The Mac answered with a refusal: Not checked, the refusal's own words after it. */
   macRefused: [
     { id: "box", name: "the box", status: "ready", report: { host: "env_box", at: NOW, rows: BOX } },

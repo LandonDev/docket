@@ -5,7 +5,7 @@ import { setMacBridgeLoadLimit, useMacBridgeHosts, useMacBridgeLoad } from "../.
 import { openMaySheet } from "../../../lib/settings/maySheet";
 import { computerInLine, useComputerNames } from "../../../lib/settings/computerName";
 import { CommitField } from "../hosts/CommitField";
-import { ComputerName } from "../parts/ComputerName";
+import { computerRow } from "../parts/ComputerName";
 import { useHost } from "../parts/hostRpc";
 import { OpenCue, SettingRow, SettingSection } from "../parts/SettingRow";
 import { useSaved } from "../parts/useSaved";
@@ -49,8 +49,7 @@ function OtherComputers() {
           <PageRow
             key={host.environmentId}
             data-may={host.environmentId}
-            title={<ComputerName computer={name} />}
-            description={mayHereWords(host)}
+            {...computerRow(name, mayHereWords(host))}
             onOpen={() => openMaySheet(host.environmentId)}
             openLabel={`What ${computerInLine(name)} may do on this Mac`}
           >

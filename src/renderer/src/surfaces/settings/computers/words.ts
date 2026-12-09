@@ -43,10 +43,12 @@ export function keyKind(key: RemoteKey & { client?: string | null }): DeviceKind
   return "app";
 }
 
-/** One row of "Who can sign in to <computer>": a key, a browser signed in, or a sign-in link not yet used. */
+/** One row of "Who can sign in to <computer>": a key, a browser signed in, or a sign-in link not yet used. `line` is
+ *  the row's line under its name ("Browser, manages the box, used just now"); `said` is the same without its kind
+ *  word, which this window's own row leads with its marker in place of ("This browser, manages the box, …"). */
 export type SignIn =
-  | { kind: "key"; id: string; name: string; device: DeviceKind; caps: readonly Capability[]; line: string; own?: boolean }
-  | { kind: "session"; id: string; name: string; device: "browser"; caps: readonly Capability[]; line: string; own?: boolean }
+  | { kind: "key"; id: string; name: string; device: DeviceKind; caps: readonly Capability[]; line: string; said: string; own?: boolean }
+  | { kind: "session"; id: string; name: string; device: "browser"; caps: readonly Capability[]; line: string; said: string; own?: boolean }
   | { kind: "link"; id: string; name: string; caps: readonly Capability[]; expiresAt: number };
 
 /** "Chrome", "Safari", "Edge"…: the browser a session signed in from; "" when the agent names none. */
@@ -73,17 +75,20 @@ export function signInsOf(
     .map((k) => {
       const device = keyKind(k);
       const used = k.lastUsedAt ? `used ${ago(k.lastUsedAt, now)}` : "never used";
-      return { kind: "key", id: k.id, name: k.name, device, caps: k.caps, line: [KIND_WORD[device], mayInLine(k.caps, computer), used].join(", "), own: k.id === ownKey };
+      const said = [mayInLine(k.caps, computer), used].join(", ");
+      return { kind: "key", id: k.id, name: k.name, device, caps: k.caps, line: `${KIND_WORD[device]}, ${said}`, said, own: k.id === ownKey };
     });
   const sessions: SignIn[] = lists.sessions.map((s) => {
     const browser = shortAgent(s.userAgent ?? "");
+    const said = [mayInLine(s.caps, computer), `used ${ago(s.lastSeenAt, now)}`].join(", ");
     return {
       kind: "session",
       id: s.id,
       name: browser ? `${browser}, ${s.keyName}` : s.keyName,
       device: "browser",
       caps: s.caps,
-      line: ["Browser", mayInLine(s.caps, computer), `used ${ago(s.lastSeenAt, now)}`].join(", "),
+      line: `Browser, ${said}`,
+      said,
       own: s.id === ownSession,
     };
   });

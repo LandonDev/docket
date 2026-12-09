@@ -9,14 +9,14 @@ import { thisDesktopInLine, thisDesktopName } from "../native";
 /**
  * A computer's one name (docs/agents/settings.md "A computer has one name"). Where computers stand side by side (rows,
  * or headings in parallel) each is its own name, the same in every window: this window's own computer by what it calls
- * itself (its host label, "MacBook Pro"), with `own` so the row says "this Mac" after it in the muted tone; a computer
+ * itself (its host label, "MacBook Pro"), with `own` so the row's line leads with "This Mac" under it (`computerRow`); a computer
  * this window is linked to by the name it is saved under here (the computer's own label until he renames it); any
  * other by the name whoever listed it gave, shortened as every host label is. Where only this computer is meant, the
  * words are "this Mac" (`thisDesktopInLine`).
  */
 export type ComputerName = {
   name: string;
-  /** This window's own computer: its row carries "this Mac" after the name. */
+  /** This window's own computer: its row's line, under the name, leads with "This Mac" (`computerRow`). */
   own: boolean;
 };
 

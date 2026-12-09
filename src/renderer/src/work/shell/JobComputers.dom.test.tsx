@@ -95,10 +95,13 @@ const settle = () => act(async () => void (await new Promise((r) => setTimeout(r
 const rowOf = (name: string) => screen.getByRole("switch", { name }).closest<HTMLElement>("[data-slot=page-row]")!;
 
 describe("a job's computers", () => {
-  it("names each computer once, this window's own with this Mac after it", async () => {
+  it("names each computer once, this window's own with This Mac on the line under its name", async () => {
     render(<WorkWorkspacePage workspaceId="ws" />);
     await settle();
-    expect(rowOf("MacBook Pro").textContent).toContain("MacBook Prothis Mac");
+    const mine = rowOf("MacBook Pro");
+    expect(mine.querySelector("[data-slot=item-title]")!.textContent).toBe("MacBook Pro");
+    expect(mine.querySelector("[data-slot=item-description]")!.textContent).toMatch(/^This Mac/);
+    expect(rowOf("PURDUE-LT").querySelector("[data-own-marker]")).toBeNull();
     expect(rowOf("PURDUE-LT")).toBeTruthy();
   });
 

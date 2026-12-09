@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const opened: string[] = [];
@@ -7,11 +8,13 @@ vi.mock("../../../lib/native", async (original) => ({
   ...(await original<typeof import("../../../lib/native")>()),
   openUrl: (url: string) => (opened.push(url), Promise.resolve()),
   thisDesktopInLine: () => "this Mac",
+  thisDesktopName: () => "This Mac",
 }));
 
+import { PageRow } from "../../../components/page";
 import { registry } from "../../../lib/connection";
 import { FOLD_OPEN_EVENT, FOUND_HOLD_MS, showFound } from "../../../lib/settings/reveal";
-import { ComputerName } from "./ComputerName";
+import { computerRow, inSentence } from "./ComputerName";
 import { Fold } from "./Fold";
 import { hostLink, hostRequest, NOT_LINKED } from "./hostRpc";
 import { LIST_FILTER_PAST, ListFilter, filterList, useListFilter } from "./ListFilter";
@@ -48,18 +51,43 @@ describe("hostRpc: one request to one computer", () => {
   });
 });
 
-describe("ComputerName", () => {
-  it("says this window's own computer by its name with this Mac after it, muted", () => {
-    render(<ComputerName computer={{ name: "MacBook-Pro", own: true }} />);
-    const own = screen.getByText("this Mac");
-    expect(own.className).toContain("text-muted-foreground");
-    expect(own.parentElement?.textContent).toBe("MacBook-Prothis Mac");
+describe("computerRow", () => {
+  const draw = (computer: { name: string; own: boolean }, line?: ReactNode) => render(<PageRow {...computerRow(computer, line)} />);
+  const title = () => document.querySelector("[data-slot=item-title]")!;
+  const line = () => document.querySelector("[data-slot=item-description]");
+
+  it("titles this window's own computer by its name alone and leads its line with This Mac, a comma after", () => {
+    draw({ name: "MacBook-Pro", own: true }, "Reads files, uses apps");
+    expect(title().textContent).toBe("MacBook-Pro");
+    expect(line()!.textContent).toBe("This Mac, reads files, uses apps");
+    expect(line()!.firstElementChild!.hasAttribute("data-own-marker")).toBe(true);
   });
 
-  it("says any other computer by its name alone", () => {
-    render(<ComputerName computer={{ name: "The box", own: false }} />);
-    expect(screen.queryByText("this Mac")).toBeNull();
-    expect(screen.getByText("The box")).toBeTruthy();
+  it("gives a row with no line the marker as its line, under the name on its edge", () => {
+    draw({ name: "MacBook-Pro", own: true });
+    expect(title().textContent).toBe("MacBook-Pro");
+    expect(line()!.textContent).toBe("This Mac");
+  });
+
+  it("puts the marker on its own line over a line that is more than words", () => {
+    draw({ name: "MacBook-Pro", own: true }, <span data-testid="status">Did not answer</span>);
+    const marker = line()!.querySelector("[data-own-marker]")!;
+    expect(marker.className).toContain("block");
+    expect(marker.nextElementSibling).toBe(screen.getByTestId("status"));
+  });
+
+  it("says any other computer by its name alone, its line as it was", () => {
+    draw({ name: "The box", own: false }, "Offline");
+    expect(title().textContent).toBe("The box");
+    expect(line()!.textContent).toBe("Offline");
+    expect(document.querySelector("[data-own-marker]")).toBeNull();
+  });
+
+  it("lowers a plain first word after the comma and keeps a name or a figure", () => {
+    expect(inSentence("Offline")).toBe("offline");
+    expect(inSentence("Work is off")).toBe("Work is off");
+    expect(inSentence("PURDUE-LT")).toBe("PURDUE-LT");
+    expect(inSentence("212 files")).toBe("212 files");
   });
 });
 

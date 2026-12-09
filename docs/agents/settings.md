@@ -39,8 +39,10 @@ holds a Docket checkout, the Windows VM where a computer can hold one) tells the
    that mixes scopes gives each scope its own section with the scope in the heading ("The box on this Mac", "On
    this Mac"). No row carries a chip or badge for scope.
 3. **A computer has one name** (`lib/settings/computerName.ts`): where computers stand side by side each is its own
-   name, the same in every window, and this window's own carries "this Mac" after it, muted (`ComputerName`). Where
-   only this computer is meant it is "this Mac".
+   name, the same in every window. The title is the name alone; this window's own says "This Mac" on the line under
+   it, on the name's edge: leading the row's line, a comma after ("This Mac, reads files, uses apps"), or as the
+   whole line where the row has none (`computerRow`, `ownLine` in parts/ComputerName.tsx; never a lighter word after
+   the name). Where only this computer is meant it is "this Mac".
 4. **No write reaches a computer the row does not name.** A page about a computer asks that computer over its own
    link (`parts/hostRpc.ts`). A setting kept the same everywhere by design (Away, Digest, Sync) says so in its page
    line and names the computers.
@@ -108,7 +110,7 @@ scrolled to the row, Escape clears the field and a second Escape closes Settings
 ## The parts
 
 Under `src/renderer/src/surfaces/settings/parts/`: `SettingRow` and `SettingSection`; `useSaved` and `SaveMark`;
-`hostRpc` (`useHost`, `hostRequest`); `ComputerName`; `ManagedLine`; `Fold` (the one disclosure, "Advanced");
+`hostRpc` (`useHost`, `hostRequest`); `computerRow` (ComputerName.tsx); `ManagedLine`; `Fold` (the one disclosure, "Advanced");
 `ListFilter` and `useListFilter`; `Permissions` (the two macOS grants: Computer use lists both, another page shows
 one only while it is missing). `ReadFailure` is every failed read: in its section's place it draws nothing, and the page's
 `FailuresSaidOnce` (SettingsView wraps every page) says it at the page's head, under the title: the computers that did
@@ -222,7 +224,8 @@ through `useSaved`.
   behind, with Update… (`computers/update.ts`: a button's bone while its deploy status is read; the press reads how
   many threads run there, then asks: it restarts, they pause about a minute, or "Running threads may pause about a
   minute." when that read fails) and the update's log; Threads on <computer>; Agent apps; Your MCP servers; Who can sign in (this
-  window's own key, by its socket's hello, says "this Mac" after its name, "this browser" at /ui, and its Remove…
+  window's own key, by its socket's hello, leads its line with "This Mac" ("This browser" at /ui) in its kind word's
+  place, "This browser, manages the box, used just now", and its Remove…
   says this Mac loses the computer until it signs in again); Work, under its heading, "Work on the box", read of the
   computer itself (`work.get`: bones until it answers, then On or Off as the `work` push keeps it; out of reach, "On
   when last seen" from the last answer, kept in `docket.settings.workSeen`, or no state), opening the Work page at its

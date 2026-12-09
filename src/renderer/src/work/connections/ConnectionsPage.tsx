@@ -23,7 +23,7 @@ import { FirstCheckBones, STATE_LINE } from "./FirstCheckBones";
 import { checkFailure, commandOf, fixVariant, markOf, sectionsOf, signOutAsk, signsOut, unchecked, usableFix, type HostView, type PlacedRow } from "./model";
 import { confirmAction } from "../../chrome/ConfirmDialog";
 import { computerInLine, useComputerNames } from "../../lib/settings/computerName";
-import { ComputerName } from "../../surfaces/settings/parts/ComputerName";
+import { computerRow } from "../../surfaces/settings/parts/ComputerName";
 import { OpenCue } from "../../surfaces/settings/parts/SettingRow";
 import { COPIED_MS, copyText } from "../../lib/clipboard";
 
@@ -176,19 +176,19 @@ export function ConnectionsView({ hosts, onRecheck, now = Date.now() }: { hosts:
       {away.length || machines.length ? (
         <PageSection title="Computers" data-setting="connections.list">
           {away.map((one) => {
-            const title = <ComputerName computer={{ name: one.name, own: !!one.own }} />;
-            if (one.status === "offline") return <PageRow key={one.id} title={title} description={<StatusMark className={STATE_LINE} state="stopped" word="Offline" detail="Checked when it is back" />} />;
+            const row = (line: ReactNode) => computerRow({ name: one.name, own: !!one.own }, line);
+            if (one.status === "offline") return <PageRow key={one.id} {...row(<StatusMark className={STATE_LINE} state="stopped" word="Offline" detail="Checked when it is back" />)} />;
             const why = one.status === "failed" ? one.error : one.status === "checking" ? one.failed?.error : undefined;
             // Work off there is no failure and no Retry can mend it: the words, and the way to the switch.
             if (why && workOff(why))
               // The title names the computer: the line says the state alone.
               return (
-                <PageRow key={one.id} data-work-off={one.id} title={title} description="Work is off" onOpen={() => requestSettings("work", "work.on")} openLabel="Work is on for">
+                <PageRow key={one.id} data-work-off={one.id} {...row("Work is off")} onOpen={() => requestSettings("work", "work.on")} openLabel="Work is on for">
                   <OpenCue />
                 </PageRow>
               );
             return (
-              <PageRow key={one.id} title={title} description={<StatusMark className={STATE_LINE} state="failed" word={"silent" in one && one.silent ? "Did not answer" : "Not checked"} detail={why} />}>
+              <PageRow key={one.id} {...row(<StatusMark className={STATE_LINE} state="failed" word={"silent" in one && one.silent ? "Did not answer" : "Not checked"} detail={why} />)}>
                 {/* The row's own press, a ghost as every Retry is; it spins while the check it began runs, and a new cause replaces the reason. */}
                 <Button data-host-retry variant="ghost" size="sm" disabled={one.status === "checking"} onClick={() => onRecheck(one.id, "hosts")}>
                   <BusyLabel busy={one.status === "checking" && one.by === "hosts"} label="Retry" />

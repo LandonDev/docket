@@ -14,7 +14,7 @@ import { thisDesktopInLine } from "../../../lib/native";
 import { useComputerNames, computerInLine, useReadFailWords } from "../../../lib/settings/computerName";
 import { refusalWords } from "../../../lib/settingsHome";
 import { ago } from "../../harnessLine";
-import { ComputerName } from "../parts/ComputerName";
+import { computerRow } from "../parts/ComputerName";
 import { SettingRow, SettingSection } from "../parts/SettingRow";
 import { useSaved } from "../parts/useSaved";
 import { SectionRead } from "./read";
@@ -308,8 +308,7 @@ function LastSynced({
   return (
     <PageRow
       data-synced={id}
-      title={<ComputerName computer={names(id, name)} />}
-      description={line.words}
+      {...computerRow(names(id, name), line.words)}
       error={error ?? line.error ?? undefined}
     >
       <Button variant="ghost" size="sm" disabled={(!harnessOn && !memoryOn) || !reachable || running || busy} onClick={() => void sync()}>

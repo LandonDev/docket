@@ -23,7 +23,7 @@ import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { useWorkspaces } from "../../lib/tcserver/workspaces";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { useWorkHosts } from "../../lib/workSwitch";
-import { ComputerName } from "../../surfaces/settings/parts/ComputerName";
+import { computerRow } from "../../surfaces/settings/parts/ComputerName";
 import { ManagedLine } from "../../surfaces/settings/parts/ManagedLine";
 import { SaveMark } from "../../surfaces/settings/parts/SaveMark";
 import { SettingRow, SettingSection } from "../../surfaces/settings/parts/SettingRow";
@@ -331,7 +331,7 @@ function DesktopRow({
     </>
   ) : may ? undefined : on ? "Allowed" : "Not allowed";
   return (
-    <PageRow data-computer={desktop.host} title={<ComputerName computer={name} />} description={description} error={saved.error ?? undefined}>
+    <PageRow data-computer={desktop.host} {...computerRow(name, description)} error={saved.error ?? undefined}>
       {may ? (
         <>
           <SaveMark state={saved.state} />

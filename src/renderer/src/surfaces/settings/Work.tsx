@@ -24,7 +24,7 @@ const withStop = (line: string): string => (/[.!?]$/.test(line) ? line : `${line
 import { useWorkspaces } from "../../lib/tcserver/workspaces";
 import { setWorkOn, useWorkHosts } from "../../lib/workSwitch";
 import { FOUND_ROW, workOnRow } from "../../lib/settings/reveal";
-import { ComputerName } from "./parts/ComputerName";
+import { computerRow } from "./parts/ComputerName";
 import { useHost } from "./parts/hostRpc";
 import { SaveMark } from "./parts/SaveMark";
 import { SettingSection } from "./parts/SettingRow";
@@ -159,8 +159,7 @@ export function WorkOnRow({ environmentId, report }: { environmentId: string; re
       // The row a computer's own page reveals (`workOnRow`): the list is the map's, this row its computer's.
       data-setting-row={workOnRow(environmentId)}
       className={FOUND_ROW}
-      title={<ComputerName computer={computer.name} />}
-      description={description}
+      {...computerRow(computer.name, description)}
       error={saved.error ?? (failed && !report ? hostFailure(environmentId, read.error, "did not say whether Work is on") : undefined)}
     >
       {control}

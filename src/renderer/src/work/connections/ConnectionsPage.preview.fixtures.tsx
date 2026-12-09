@@ -6,6 +6,8 @@ export const fixtures = [
   { name: "Neither host linked", props: { hosts: "offline" } },
   { name: "The Mac did not answer", props: { hosts: "macFailed" } },
   { name: "The Mac refused", props: { hosts: "macRefused" } },
+  { name: "This Mac with Work off", props: { hosts: "ownMac" } },
+  { name: "This Mac did not answer", props: { hosts: "ownMacSilent" } },
   { name: "LifeOS down on both", props: { hosts: "lifeosDown" } },
   { name: "LifeOS unreachable, the Mac silent", props: { hosts: "unreachable" } },
   { name: "The Mac asked again", props: { hosts: "rechecking" } },

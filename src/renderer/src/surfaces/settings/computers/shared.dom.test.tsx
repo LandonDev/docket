@@ -545,7 +545,15 @@ describe("Who can sign in", () => {
       render(<SignIns host={hostOf("env_box", "The box")} rows="pc" />);
       await flush();
       expect(document.querySelector("[data-sign-in=k1]")?.hasAttribute("data-own")).toBe(true);
-      expect(document.querySelector("[data-sign-in=k1]")?.textContent).toContain("MacBook Pro this Mac");
+      // The title is the name alone; "This Mac" leads the line under it, in the kind word's place ("Computer").
+      const mine = document.querySelector<HTMLElement>("[data-sign-in=k1]")!;
+      expect(mine.querySelector("[data-slot=item-title]")!.textContent).toBe("MacBook Pro");
+      const line = mine.querySelector("[data-slot=item-description]")!;
+      expect(line.textContent).toMatch(/^This Mac, manages the box, /);
+      expect(line.firstElementChild!.hasAttribute("data-own-marker")).toBe(true);
+      expect(line.textContent).not.toContain("Computer");
+      // Every other row keeps its kind word.
+      expect(document.querySelector("[data-sign-in=k2] [data-slot=item-description]")!.textContent).toMatch(/^(Phone|Computer|App), /);
       expect(document.querySelector("[data-sign-in=k2]")?.hasAttribute("data-own")).toBe(false);
       fireEvent.click(document.querySelector("[data-sign-in=k1] button")!);
       await flush();

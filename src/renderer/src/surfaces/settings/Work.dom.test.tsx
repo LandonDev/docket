@@ -101,13 +101,16 @@ const rowOf = (env: string): HTMLElement => document.querySelector<HTMLElement>(
 const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 0))));
 
 describe("Settings → Work: Work is on for", () => {
-  it("draws one row per computer by its one name, this Mac's with its mark, under the section the reveal lands on", async () => {
+  it("draws one row per computer by its one name, this Mac's mark leading its line, under the section the reveal lands on", async () => {
     render(<WorkPage />);
     await settle();
     expect(document.querySelector('section[data-setting="work.on"]')).toBeTruthy();
     expect(screen.getByText("Work is on for")).toBeTruthy();
     expect(rowOf("env_box").textContent).toContain("2 jobs");
-    expect(rowOf("local").textContent).toContain("this Mac");
+    // The name alone on the title line; "This Mac" under it on the name's edge, never trailing it.
+    expect(rowOf("local").querySelector("[data-slot=item-title]")!.textContent).not.toMatch(/this Mac/i);
+    expect(rowOf("local").querySelector("[data-slot=item-description]")!.textContent).toMatch(/^This Mac/);
+    expect(rowOf("env_box").querySelector("[data-own-marker]")).toBeNull();
     expect(screen.getAllByRole("switch")).toHaveLength(3);
   });
 
