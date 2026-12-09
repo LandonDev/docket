@@ -14,8 +14,8 @@ import { reducedMotion } from "../../lib/motion";
 /**
  * The board | sash | chat recipe every thread view with a board shares.
  * The board sits left at `split%` (30–70, double-click resets to 50) under
- * one 36px header: the view's title, one muted state line, its actions and
- * the conversation toggle. A board that asks for a `fit` (px) gets that
+ * one header: the view's title, under it one muted state line where the view
+ * has one (52px then, 36px without), its actions and the conversation toggle. A board that asks for a `fit` (px) gets that
  * width, never over half the pane, until the person drags the sash;
  * double-click then goes back to the fit. Folding is a toggle, never a tween: the board
  * takes the full width at once and the chat stays mounted (`inert`,
@@ -249,14 +249,12 @@ export function ChatToggle({ open, onToggle, words }: { open: boolean; onToggle:
   );
 }
 
-/** The header's one fact: shrinks while the title holds, ends in an ellipsis (a StatusMark laid out as a row,
- *  its word allowed to cut too), and leaves a header narrower than 376px (22rem inside its 12px insets). A state's
- *  word ("Plan ready") stays there: its detail leaves and the title cuts for it. Literal: Tailwind reads no built class. */
-const VIEW_DETAIL_CLASS =
-  "min-w-0 shrink-[1000] truncate text-xs text-muted-foreground tabular-nums @max-[22rem]/header:not-has-[[data-slot=status-word]]:hidden @max-[22rem]/header:shrink-0 @max-[22rem]/header:[&_[data-slot=status-detail]]:hidden [&>[data-slot=status-mark]]:flex [&_[data-slot=status-word]]:min-w-0 [&_[data-slot=status-word]]:shrink [&_[data-slot=status-word]]:truncate";
-/** The title's row: in a narrow header that keeps a state's word, the title is what cuts. */
-const VIEW_TITLE_ROW_CLASS =
-  "flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden @max-[22rem]/header:has-[[data-view-detail]_[data-slot=status-word]]:[&_[data-view-title]]:shrink";
+/** The header's state line, under the title on the title's edge (grounded text: the status under the title, never
+ *  beside it in a smaller face). One line that ends in an ellipsis at the header's width; a StatusMark in it is laid
+ *  out as a row, so its detail is what cuts and its word keeps its column. */
+const VIEW_DETAIL_CLASS = "min-w-0 truncate text-xs leading-4 text-muted-foreground tabular-nums [&>[data-slot=status-mark]]:flex";
+/** The title's column: the title, and 2px under it the state line where the view has one. */
+const VIEW_TITLE_COLUMN_CLASS = "flex min-w-0 flex-1 flex-col justify-center gap-0.5 overflow-hidden";
 
 function ViewHeader({
   title,
@@ -275,20 +273,21 @@ function ViewHeader({
   onToggleChat: (open: boolean) => void;
   chatToggle?: ChatToggleWords;
 }) {
-  // The title never shrinks for the fact beside it (a sub-pixel share would cut it to an ellipsis);
-  // it truncates only at the row's own width, which clips the fact's gap behind it.
-  const heading = <span data-view-title className="max-w-full shrink-0 truncate text-sm font-semibold text-foreground">{title}</span>;
+  const heading = <span data-view-title className="min-w-0 truncate text-sm leading-5 font-semibold text-foreground">{title}</span>;
+  // A view with a state line stands two lines tall (52px); one with none keeps the 36px line.
+  const stacked = lead === undefined && !!detail;
   // Opened from a master's board, the header leads with Back (viewBack.tsx)
   // and the child pane draws no bar of its own.
   const back = useViewBack();
   // The title reads as the header (14px semibold) over 13px rows; its one
-  // fact sits 8px after it at 12px, muted, giving way first and leaving a
-  // narrow header, so the title truncates last and the actions never do. The controls are equal 28px
+  // fact sits under it at 12px, muted, on the title's own left edge; each cuts
+  // at the header's width and the actions never do. The controls are equal 28px
   // squares 2px apart, the last ending on the rows' 12px right edge.
   return (
     <div
       data-view-header
-      className={`@container/header flex h-9 shrink-0 items-center border-b border-border ${
+      data-stacked={stacked || undefined}
+      className={`@container/header flex shrink-0 items-center border-b border-border ${stacked ? "h-13" : "h-9"} ${
         // A lead is a row of chips: the strip's fill, 6px from the header's ends, the chips 2px apart.
         lead !== undefined ? "gap-0.5 bg-sidebar px-1.5" : `gap-2 bg-background pr-3 ${back ? "pl-2" : "pl-3"}`
       }`}
@@ -299,11 +298,9 @@ function ViewHeader({
           {lead}
         </div>
       ) : (
-        <div className={VIEW_TITLE_ROW_CLASS}>
+        <div className={VIEW_TITLE_COLUMN_CLASS}>
           {typeof title === "string" ? <TruncateTip text={title}>{heading}</TruncateTip> : heading}
           {detail ? (
-            // The fact gives way before the title (it shrinks first, to an ellipsis, a StatusMark's word
-            // included), and leaves a narrow header, where it would be a stub.
             <span data-view-detail className={VIEW_DETAIL_CLASS}>
               {detail}
             </span>
@@ -477,7 +474,7 @@ export function SplitShell({
           folded
             ? "invisible absolute inset-y-0 right-0"
             : fold
-              ? `relative min-w-90 flex-1 ${FOLD_CHAT} ${header ? "@max-[680px]/split:top-9" : "@max-[680px]/split:top-0"}`
+              ? `relative min-w-90 flex-1 ${FOLD_CHAT} ${!header ? "@max-[680px]/split:top-0" : lead === undefined && detail ? "@max-[680px]/split:top-13" : "@max-[680px]/split:top-9"}`
               : hasBoard
                 ? "relative min-w-90 flex-1"
                 : "relative flex-1"

@@ -36,7 +36,7 @@ import {
 import { agentSummaryParts, leadStripped, modelLabel, type AgentSummary } from "../lib/threads/agents";
 import { AGENT_GLYPHS, THREAD_MENU_ICONS } from "../surfaces/threads/threadTypes";
 import { TypeGlyph } from "../surfaces/threads/TypeGlyph";
-import { STATUS_ON_TIP, STATUS_WORD, StatusMark, UnreadMark, statusText, type ThreadState } from "../components/ui/status";
+import { STATUS_AT_END, STATUS_ON_TIP, STATUS_WORD, StatusMark, UnreadMark, statusText, type ThreadState } from "../components/ui/status";
 import { reveal, yields } from "../components/ui/reveal";
 import { Button } from "../components/ui/button";
 import { ItemButton } from "../components/ui/item";
@@ -966,7 +966,7 @@ export function ThreadLine({ kind, thread }: { kind: "working" | "paused" | "unr
         <HostGlyph environmentId={thread.environmentId} />
         {kind === "working" ? <LineElapsed thread={thread} seen={onScreen && page} /> : null}
         {kind === "paused" ? (
-          <StatusMark state="paused" glyph={false} detail={duration(pausedElapsed(thread))} className="shrink-0 text-xs" />
+          <StatusMark state="paused" glyph={false} detail={duration(pausedElapsed(thread))} className={cn(STATUS_AT_END, "text-xs")} />
         ) : null}
       </span>
       {tasks ? <TaskLine tasks={tasks} indent="pl-10" /> : null}

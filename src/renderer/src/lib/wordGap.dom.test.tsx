@@ -47,20 +47,24 @@ function space(a: Element, b: Element): number {
 const text = (words: string) => screen.getByText(words, { exact: true });
 
 describe("a line's words sit 4px apart, its glyph and chevron 8px", () => {
-  it("StatusMark: the glyph 8px from the word, the detail 4px after it", () => {
+  it("StatusMark: the glyph 8px from the word, the detail in a column of its own 8px after the word's", () => {
     const { container } = render(<StatusMark state="working" detail="Editing Rail.tsx" />);
     const glyph = container.querySelector("[data-slot=status-glyph]")!;
     expect(space(glyph, text("Working"))).toBe(8);
-    expect(space(text("Working"), text("Editing Rail.tsx"))).toBe(4);
+    // Grounded text: two weights share a line only in columns. The word's column is 76px wide, so the detail
+    // of every mark down a list starts on one edge, a column gap after it.
+    expect(space(text("Working"), text("Editing Rail.tsx"))).toBe(8);
+    expect(classes(text("Working"))).toContain("min-w-[var(--status-word,4.75rem)]");
   });
 
-  it("the line of a busy, settled thread: what it is about 4px after its lead, the age 4px after the subject", () => {
+  it("the line of a busy, settled thread: what it is about in the column after its lead, the age 4px after the subject", () => {
     // A whole second, so the clock's first tick lands a second in; past a minute the age says whole minutes (TurnEnd.tsx).
     vi.useFakeTimers({ now: 1_700_000_000_000 });
     render(<WatchingLine since={Date.now() - 5 * 60_000} line="Waiting on 3 subagents" onOpen={() => {}} />);
     act(() => vi.advanceTimersByTime(1_000));
     const age = text("5m");
-    expect(space(text("Waiting on"), text("3 subagents"))).toBe(4);
+    // The lead is the mark's word: in its column, the subject a column gap after it.
+    expect(space(text("Waiting on"), text("3 subagents"))).toBe(8);
     expect(space(text("3 subagents"), age)).toBe(4);
   });
 

@@ -4,7 +4,7 @@ import type { OpenFileFn } from "../../lib/search";
 import { FileText, Search } from "../../chrome/icons";
 import { Button } from "../../components/ui/button";
 import { Item, ItemButton, ItemContent, ItemTitle } from "../../components/ui/item";
-import { StatusMark, threadStateOf } from "../../components/ui/status";
+import { STATUS_AT_END, StatusMark, threadStateOf } from "../../components/ui/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { usePlanFile } from "../../hooks/usePlanFile";
 import type { Block, Session } from "../../lib/session";
@@ -350,7 +350,7 @@ function AngleGroup({
         <ItemTitle>{label}</ItemTitle>
       </ItemContent>
       {/* Any state but finished says itself through the one mark: Queued, Paused, Needs you, Failed. */}
-      {live ? <StatusMark state="working" detail={angleStatus(agent.blocks)} /> : quietState(agent.status) ? null : <StatusMark state={threadStateOf(agent.status)} />}
+      {live ? <StatusMark state="working" detail={angleStatus(agent.blocks)} className={STATUS_AT_END} /> : quietState(agent.status) ? null : <StatusMark state={threadStateOf(agent.status)} />}
     </>
   );
   return (

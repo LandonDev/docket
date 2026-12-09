@@ -216,8 +216,14 @@ function Glyph({ state, still, className }: { state: ThreadState; still?: boolea
 }
 
 /** A StatusMark inside a tooltip, which is inverted (background on
- *  foreground): the word in the tooltip's ink, the detail its muted step. */
-export const STATUS_ON_TIP = "text-background **:data-[slot=status-detail]:text-background/70";
+ *  foreground): the word in the tooltip's ink, the detail its muted step.
+ *  A tip is one mark on its own, with no list to share an edge with, so the
+ *  word keeps its own width. */
+export const STATUS_ON_TIP = "text-background **:data-[slot=status-detail]:text-background/70 [--status-word:0px]";
+
+/** A mark that ends a row on the row's right edge ("Paused 6m"): its edge is the row's end, so the word keeps its
+ *  own width and the detail closes the row. */
+export const STATUS_AT_END = "shrink-0 [--status-word:0px]";
 
 /**
  * The 14px glyph box, one element for the mark's life. A change of state
@@ -258,10 +264,23 @@ function GlyphBox({ state, still }: { state: ThreadState; still?: boolean }) {
 }
 
 /**
+ * The word's column before a detail: 76px, the widest of the vocabulary's own
+ * words ("Plan ready") with room to spare, so the word never cuts and every
+ * detail down a list starts on one edge. A list whose words run longer (a
+ * link's "Did not answer") sets `--status-word` on the list, and every mark
+ * in it takes that width; a word longer than its column keeps its own width.
+ * Two places have no list edge to keep and set it to 0: a mark alone in a
+ * tooltip (`STATUS_ON_TIP`) and one that ends a row on the row's right edge
+ * (`STATUS_AT_END`).
+ */
+const STATUS_WORD_COLUMN = "min-w-[var(--status-word,4.75rem)] shrink-0";
+
+/**
  * A state drawn as two spans (docs/DESIGN.md "Status vocabulary"): the
  * glyph, the word in medium weight and its tone, then what the state is
- * about in regular weight and muted, 4px after it (the glyph sits 8px from
- * the word). The glyph alone
+ * about in regular weight and muted, each in a column of its own (the glyph
+ * sits 8px from the word, the detail 8px after the word's 76px column:
+ * grounded text, two weights never side by side on a gap alone). The glyph alone
  * (`word={false}`), glyph and the state's word, or glyph and a given word
  * (a link's); `glyph={false}` draws the word without its glyph. A line that
  * depends on a row's own mark (a subagent's under its thread) passes
@@ -311,14 +330,15 @@ export function StatusMark({
       {/* One 14px box for every state, so a change of state never moves the word. */}
       {glyph ? <GlyphBox state={state} still={still} /> : null}
       {text !== null ? (
-        <span data-slot="status-word" className={cn("font-medium", wrap ? "min-w-0 text-pretty" : hasDetail ? "shrink-0" : "min-w-0 truncate", wordClassName)}>
+        <span data-slot="status-word" className={cn("font-medium", wrap ? "min-w-0 text-pretty" : hasDetail ? STATUS_WORD_COLUMN : "min-w-0 truncate", wordClassName)}>
           {text}
         </span>
       ) : null}
       {hasDetail ? (
-        // 4px after the word; a detail with no word before it keeps the
-        // glyph's 8px, or starts at the row's own edge with neither.
-        <span data-slot="status-detail" className={cn("min-w-0 truncate font-normal text-muted-foreground tabular-nums", text !== null && "-ms-1")}>
+        // In its own column, 8px after the word's: every detail down a list
+        // starts on one edge. With no word before it, it keeps the glyph's
+        // 8px, or starts at the row's own edge with neither.
+        <span data-slot="status-detail" className="min-w-0 truncate font-normal text-muted-foreground tabular-nums">
           {about}
         </span>
       ) : null}

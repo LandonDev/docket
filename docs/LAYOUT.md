@@ -1597,15 +1597,19 @@ board may ask for a fitted width (`fit`, in px): it gets `min(<fit>px,
 double-click then goes back to the fit instead of 50; only
 implementation asks today. The
 transcript's prose breaks a token longer than its column (a bare URL, a
-path) instead of widening it; a code block scrolls inside its own box. The board has one 36px header: a short title, one muted state line in
+path) instead of widening it; a code block scrolls inside its own box. The board has one header: a short title, under it on the title's own left
+edge one muted state line in
 `tabular-nums` (its facts one comma run, "2 of 3 angles, 12 sources, 4 searches", never a middle dot or space alone), the view's
 actions, and last the conversation `Toggle` (`ChatToggle`, pressed while
-the chat shows). The header is a size container: the state line gives way first (it
-shrinks before the title, to an ellipsis) and leaves a header narrower
-than 376px (22rem inside its 12px insets), except a state's word ("Plan
-ready"), which stays there whole while its detail leaves and the title
-cuts for it;
-then the title truncates; the actions never do. While the chat is folded and the thread is paused, the
+the chat shows). A view with a state line stands two lines tall, 52px (the
+title's 20px line, 2px, the state's 16px line, centred); a view with none (a
+build, a master) keeps the one 36px line. The state line is never beside the
+title (grounded text: the status under the title). The header is a size
+container for the view's own controls (a build's noun, Compare's word); the
+title and the state line each cut to an ellipsis at the header's width, a
+state's word and detail included, and nothing leaves a narrow header; the
+actions never cut. Under the narrow fold the open chat lies under the header
+it has, 52px or 36px down. While the chat is folded and the thread is paused, the
 board draws the paused row of the slot above the composer under its header
 (`held`, `heldRowOf` in chatSlots.tsx: Stop, Continue, a master's "and 3
 batch threads with it"), so a pause never goes out of sight; with the chat

@@ -34,9 +34,11 @@ describe("type on one grid", () => {
     expect(container.querySelector("[data-slot=empty-description]")!.className).toContain("leading-5");
   });
 
-  it("a status word and its detail sit 4px apart: the root's 8px less 4", () => {
+  it("a status word and its detail stand in two columns: the word's 76px, then the root's 8px", () => {
     const { container } = render(<StatusMark state="working" word detail="Editing Rail.tsx" />);
-    expect(container.querySelector("[data-slot=status-detail]")!.className).toContain("-ms-1");
+    expect(container.querySelector("[data-slot=status-word]")!.className).toContain("min-w-[var(--status-word,4.75rem)]");
+    expect(container.querySelector("[data-slot=status-detail]")!.className).not.toContain("-ms-1");
+    expect(container.querySelector("[data-slot=status-mark]")!.className).toContain("gap-2");
   });
 
   it("a menu's shortcut is a KbdGroup with no tracking, as the context menu's", async () => {

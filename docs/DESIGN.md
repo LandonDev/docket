@@ -722,9 +722,11 @@ tone, or at the end of the row in `tabular-nums` when it is a count or a
 time. Groups are 16px apart; a group that needs a name gets a short
 `font-medium` heading in 12px `muted-foreground`, never a label with a
 colon. Two facts on one line differ in weight and colour, never only in
-the space between them: a state's word in medium weight and its tone, then
-its detail in regular weight and `muted-foreground`, 4px after it (two
-spans, `StatusMark`). Every line keeps one spacing rule: a glyph sits 8px
+the space between them, and each stands in a column of its own: a state's
+word in medium weight and its tone in a 76px column, then its detail in
+regular weight and `muted-foreground` in the next, 8px on (two spans,
+`StatusMark`; down a list every detail starts on one edge). Every line
+keeps one spacing rule: a glyph sits 8px
 from the first word; each word, detail, count or time sits 4px from the
 next, about a space; a chevron or the hover actions sit 8px after the last
 value. Two texts of different sizes on one line share a baseline: a row
@@ -821,9 +823,18 @@ dot in the working tone, never a still arc: a frozen arc reads as a spinner
 that hung.
 
 The word may be followed by what the state is about, drawn as a second
-span in regular weight and muted, 4px after the word: Working then
-"Editing Rail.tsx", Needs you then "Approve Bash", Failed then "Usage
-cap". The host sends the detail on its own
+span in regular weight and muted, in a column of its own: the word's
+column is 76px (the vocabulary's widest word, "Plan ready", fits with room
+over), the detail starts 8px after it, so down a list of marks every
+detail stands on one edge: Working then "Editing Rail.tsx", Needs you then
+"Approve Bash", Failed then "Usage cap". The column is a floor and never
+cuts a word: a longer word of a caller's own ("Did not answer") keeps its
+width, and a list of such words sets `--status-word` on itself to move the
+edge for all its rows. A word with no detail has no column. Two places
+have no list edge to keep, and there the word keeps its own width: a mark
+alone in a tooltip (`STATUS_ON_TIP`) and a mark that ends a row on the
+row's right edge (`STATUS_AT_END`: the rail's "Paused 6m", the inbox's
+"Failed checks", a research angle's "Working Searching"). The host sends the detail on its own
 (`SessionMeta.statusDetail`); `activity` keeps a legacy two-space string
 for old readers and is read only when the detail is absent.
 

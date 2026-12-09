@@ -103,7 +103,7 @@ describe("SplitShell", () => {
     expect(screen.getByRole("separator", { name: "Resize" })).toBeTruthy();
   });
 
-  it("the header reads as a header: a 14px semibold title, its fact 12px muted and tabular, then equal 28px controls 2px apart", () => {
+  it("the header reads as a header: a 14px semibold title, under it its fact 12px muted and tabular, then equal 28px controls 2px apart", () => {
     render(shell({ detail: "3/7", actions: <button type="button">More</button> }));
     const title = document.querySelector("[data-view-title]") as HTMLElement;
     expect(title.className).toContain("text-sm");
@@ -112,10 +112,14 @@ describe("SplitShell", () => {
     expect(detail.className).toContain("text-xs");
     expect(detail.className).toContain("text-muted-foreground");
     expect(detail.className).toContain("tabular-nums");
-    // The detail can give way in a narrow header too: it truncates, never holds its width.
+    // Each is one line that cuts at the header's width.
     expect(detail.className.split(/\s+/)).toContain("truncate");
-    expect(detail.className.split(/\s+/)).not.toContain("shrink-0");
-    expect(title.parentElement?.className).toContain("gap-2");
+    expect(title.className.split(/\s+/)).toContain("truncate");
+    // Grounded: the fact stands under the title on the title's edge, 2px below it, never beside it.
+    const column = title.parentElement!;
+    expect(column).toBe(detail.parentElement);
+    expect(column.className.split(/\s+/)).toEqual(expect.arrayContaining(["flex-col", "justify-center", "gap-0.5"]));
+    expect(title.compareDocumentPosition(detail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const actions = document.querySelector("[data-view-actions]") as HTMLElement;
     expect(actions.className).toContain("gap-0.5");
     // The view's buttons, then the conversation toggle last, with no extra margin.
@@ -354,26 +358,38 @@ describe("SplitShell's narrow fold", () => {
     expect(screen.getByRole("button", { name: "Conversation" }).getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("a narrow header lets its one fact go before the title: the detail shrinks first and leaves a narrow header", () => {
-    render(shell({ detail: "3 tasks" }));
-    const header = document.querySelector("[data-view-header]")!;
-    expect(header.className).toContain("@container/header");
-    const detail = document.querySelector("[data-view-detail]")!.className.split(/\s+/);
-    expect(detail).toEqual(expect.arrayContaining(["@max-[22rem]/header:not-has-[[data-slot=status-word]]:hidden", "shrink-[1000]", "truncate"]));
-    // The title holds whole beside the fact, and cuts only at the row's width.
-    expect(document.querySelector("[data-view-title]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["shrink-0", "max-w-full", "truncate"]));
+  it("a view with a state line stands two lines tall, 52px; one with none keeps the 36px line", () => {
+    const { unmount } = render(shell({ detail: "3 tasks" }));
+    const stacked = document.querySelector<HTMLElement>("[data-view-header]")!;
+    expect(stacked.className.split(/\s+/)).toContain("h-13");
+    expect(stacked.hasAttribute("data-stacked")).toBe(true);
+    // The views' own container queries (a build's noun, Compare's word) still read the header's width.
+    expect(stacked.className).toContain("@container/header");
     expect(document.querySelector("[data-view-actions]")!.className).toContain("shrink-0");
+    unmount();
+    render(shell({}));
+    const plain = document.querySelector<HTMLElement>("[data-view-header]")!;
+    expect(plain.className.split(/\s+/)).toContain("h-9");
+    expect(plain.hasAttribute("data-stacked")).toBe(false);
+    expect(document.querySelector("[data-view-detail]")).toBeNull();
   });
 
-  it("a narrow header keeps a state's word: its detail leaves and the title cuts for it", () => {
+  it("a narrow header keeps the state line on its own line: nothing leaves, a state's word holds its column and its detail cuts at the header's width", () => {
     render(shell({ detail: <StatusMark state="plan-ready" detail="3 tasks" /> }));
-    const detail = document.querySelector("[data-view-detail]")!.className.split(/\s+/);
-    // Under 22rem the fact leaves only when it has no state word; a state keeps its word whole and drops its detail.
-    expect(detail).not.toContain("@max-[22rem]/header:hidden");
-    expect(detail).toEqual(expect.arrayContaining(["@max-[22rem]/header:shrink-0", "@max-[22rem]/header:[&_[data-slot=status-detail]]:hidden"]));
-    expect(document.querySelector("[data-view-detail] [data-slot=status-word]")!.textContent).toBe("Plan ready");
-    const row = document.querySelector("[data-view-title]")!.closest("[data-view-header] > div")!;
-    expect(row.className).toContain("@max-[22rem]/header:has-[[data-view-detail]_[data-slot=status-word]]:[&_[data-view-title]]:shrink");
+    const detail = document.querySelector("[data-view-detail]")!;
+    expect(detail.className).not.toContain("hidden");
+    expect(detail.querySelector("[data-slot=status-word]")!.textContent).toBe("Plan ready");
+    expect(detail.querySelector("[data-slot=status-detail]")!.textContent).toBe("3 tasks");
+    // The mark is a row inside the line: the word keeps its column, the detail is what cuts.
+    expect(detail.className.split(/\s+/)).toEqual(expect.arrayContaining(["truncate", "[&>[data-slot=status-mark]]:flex"]));
+    expect(detail.querySelector("[data-slot=status-word]")!.className.split(/\s+/)).toContain("shrink-0");
+    expect(detail.querySelector("[data-slot=status-detail]")!.className.split(/\s+/)).toContain("truncate");
+  });
+
+  it("under the narrow fold the open chat lies under the header it has: 52px down beside a state line", () => {
+    render(shell({ narrowFold: true, detail: "3 tasks" }));
+    expect(chat().className).toContain(`${q}top-13`);
+    expect(chat().className).not.toContain(`${q}top-9`);
   });
 
   it("with no header, the chat lies from the top", () => {
