@@ -23,4 +23,10 @@ describe("the box's page as /ui draws it", () => {
     expect(screen.queryByText(/releases? behind/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Update…" })).toBeNull();
   });
+
+  it("answers the job page's links, so its picture shows the page and never a method's name", async () => {
+    render(<SettingsPagePreview page="job" host="answers" />);
+    for (let i = 0; i < 6; i++) await act(async () => void (await new Promise((done) => setTimeout(done, 0))));
+    expect(document.body.textContent).not.toMatch(/work\.links\.list/);
+  });
 });

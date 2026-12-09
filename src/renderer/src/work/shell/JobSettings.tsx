@@ -304,12 +304,11 @@ function DesktopRow({
   onChange: (next: boolean) => Promise<void>;
 }) {
   const saved = useSaved();
-  const description = refusal ? (
-    // Two permissions disagree: the job's (this switch) and the computer's own. The first line is the switch's, the
-    // second the computer's refusal with where it changes, said together.
-    <>
-      <span className="block">Allowed for this job</span>
-      <span data-refusal className="block text-warning">
+  const description = refusal ? ([
+    // Two permissions disagree: the job's (this switch) and the computer's own. The first line is the switch's (this
+    // Mac's mark leads it, `computerRow`), the second the computer's refusal with where it changes, said together.
+    "Allowed for this job",
+    <span key="refusal" data-refusal className="block text-warning">
       {refusal}
       {/* This Mac's own refusal changes here, in Sharing; another computer's only on that computer. */}
       {name.own ? " " : null}
@@ -327,9 +326,8 @@ function DesktopRow({
           Open Sharing
         </Button>
       ) : null}
-      </span>
-    </>
-  ) : may ? undefined : on ? "Allowed" : "Not allowed";
+    </span>,
+  ] as const) : may ? undefined : on ? "Allowed" : "Not allowed";
   return (
     <PageRow data-computer={desktop.host} {...computerRow(name, description)} error={saved.error ?? undefined}>
       {may ? (

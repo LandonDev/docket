@@ -19,6 +19,7 @@ import { refreshMacBridgeHosts, useMacBridgeHosts } from "../../lib/macBridge";
 import { openMaySheet } from "../../lib/settings/maySheet";
 import { thisDesktopInLine } from "../../lib/native";
 import { useComputerNames } from "../../lib/settings/computerName";
+import { refusalWords } from "../../lib/settingsHome";
 import {
   IDLE_MINUTES,
   forgetComputerApps,
@@ -37,7 +38,6 @@ import { Permissions } from "./parts/Permissions";
 import { OpenCue, SettingRow, SettingSection } from "./parts/SettingRow";
 import { useSaved, type Saved } from "./parts/useSaved";
 
-const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** When a step that needs the app in front gets it (docs/computer-protocol.md §26.6). */
 const ACTIVE_APP_CHOICES: { value: ActiveAppMode; label: string }[] = [
@@ -71,7 +71,8 @@ export function ComputerPage() {
         ) : settings.error ? (
           <ReadFailure computer={link.environmentId} error={settings.error} retry={settings.retry} />
         ) : (
-          <PageRowsSkeleton rows={[{ control: "number" }, { control: "select", wide: true }, { control: "switch" }, { control: "switch" }]} />
+          // The minutes field's bone ends where the field lands: before "min"'s 24px column and the 8px gap to it.
+          <PageRowsSkeleton rows={[{ control: "number", controlClassName: "me-8" }, { control: "select", wide: true }, { control: "switch" }, { control: "switch" }]} />
         )}
       </PageSection>
 
@@ -117,7 +118,10 @@ function SettingsRows({ link, value, onSaved }: { link: Link; value: ComputerSet
           max={IDLE_MINUTES.max}
           onCommit={(minutes) => (minutes === null ? false : save(wait, { sessionIdleMs: idleMs(minutes) }))}
         />
-        <span className="text-xs text-muted-foreground">min</span>
+        {/* The unit in a 24px column of its own, as Threads' fields have theirs, so its bone can end where the field does. */}
+        <span data-unit="" className="w-6 shrink-0 text-xs text-muted-foreground">
+          min
+        </span>
       </SettingRow>
       {/* A long title beside a long choice: at a narrow width the choice takes its own full line. */}
       <SettingRow id="computer.front" saved={front} wide>
@@ -170,7 +174,7 @@ function HelperRow({ link, service }: { link: Link; service: ComputerServiceStat
     try {
       setComputerService(link.environmentId, await retryComputerService(link));
     } catch (err) {
-      setError(message(err));
+      setError(refusalWords(err));
     } finally {
       setBusy(false);
     }
@@ -261,7 +265,7 @@ function AppsSection({
     try {
       onForgot(await forgetComputerApps(link, bundleId));
     } catch (err) {
-      setRefused({ key, line: message(err) });
+      setRefused({ key, line: refusalWords(err) });
     } finally {
       setForgetting(null);
     }

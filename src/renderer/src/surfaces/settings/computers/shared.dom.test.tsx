@@ -240,6 +240,20 @@ describe("Threads on a computer", () => {
     expect(screen.getByLabelText("Minutes before a thread is stuck").nextElementSibling!.textContent).toBe("min");
   });
 
+  it("waits in the fields' shape: each field's bone ends where the field lands, before its unit column", async () => {
+    answers = { "admission.get": () => new Promise(() => {}), "remote.status": status(), "attachment.settings": { maxBytes: 1 } };
+    const { container, unmount } = render(<ThreadsRows host={hostOf("env_box", "The box")} rows="pc" />);
+    await flush();
+    const bones = [...container.querySelectorAll<HTMLElement>("[data-slot=page-row-skeleton] [data-skeleton-control]")];
+    expect(bones).toHaveLength(3);
+    for (const bone of bones) expect(bone.className.split(" ")).toEqual(expect.arrayContaining(["w-20", "me-8"]));
+    unmount();
+    // A key that may only read sees words on the column's edge: its bones end there.
+    render(<ThreadsRows host={hostOf("env_pc", "PURDUE-LT", false)} rows="pc" />);
+    await flush();
+    for (const bone of document.querySelectorAll<HTMLElement>("[data-slot=page-row-skeleton] [data-skeleton-control]")) expect(bone.className).not.toContain("me-8");
+  });
+
   it("says a read-only key's values in the one 12px form, numbers in tabular figures", async () => {
     answers = { "admission.get": admission({ running: 2, cap: 6, queued: 0 }), "attachment.settings": { maxBytes: 200 * 1024 * 1024 }, "limits.settings": { resume: true, fableFallback: false } };
     const { container } = render(<ThreadsRows host={hostOf("env_pc", "PURDUE-LT", false)} rows="pc" />);

@@ -3,7 +3,7 @@ import type { AttachmentSettings } from "@server/shared/contract-attachments";
 import type { LimitSettings } from "@server/shared/contract-limits";
 import { RESUME_CAP_WORDS } from "@server/shared/limitResume";
 import type { RemoteStatus } from "@server/shared/contract-remote";
-import { PageSection } from "../../../components/page";
+import { PageSection, type SkeletonRow } from "../../../components/page";
 import { SettingSwitch } from "../../../components/setting-switch";
 import { Button } from "../../../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
@@ -28,6 +28,8 @@ const MB = 1024 * 1024;
  */
 const Unit = ({ children }: { children: string }) => <span data-unit="" className="w-6 shrink-0 text-xs text-muted-foreground">{children}</span>;
 const NoUnit = () => <span data-unit="" aria-hidden className="w-6 shrink-0" />;
+/** A field's bone, ended where the field ends: the unit column's 24px and the 8px gap before it. */
+const FIELD_BONE = "me-8";
 
 /**
  * Threads at once, Tell me a thread is stuck after, Largest attachment and the two rows of what a thread does at a
@@ -43,17 +45,20 @@ export function ThreadsRows({ host, rows, saysWhoCan = true }: { host: Host; row
   const status = useComputerRead<RemoteStatus>(host, "remote.status", { skip: !manage });
   const attachments = useComputerRead<AttachmentSettings>(host, "attachment.settings");
   const vars = { computer: computerInLine(host.name) };
+  // A field's bone where the field lands: before its 24px unit column and the 8px gap to it (`Unit`, `NoUnit`). A
+  // key that may only read sees words on the column's edge, so its bones end there.
+  const field: SkeletonRow = { control: "number", controlClassName: manage ? FIELD_BONE : undefined };
   const body = (
-    <SectionRead read={admission} computer={host.environmentId} rows={[{ description: true, control: "number" }, { control: "number" }, { control: "number" }]}>
+    <SectionRead read={admission} computer={host.environmentId} rows={[{ ...field, description: true }, field, field]}>
       {(state) => (
         <>
           <AtOnceRow host={host} id={`${rows}.atOnce`} state={state} onState={admission.set} manage={manage} />
           {manage ? (
-            <SectionRead read={status} computer={host.environmentId} rows={1}>
+            <SectionRead read={status} computer={host.environmentId} rows={[field]}>
               {(value) => <StuckRow host={host} id={`${rows}.stuck`} status={value} onStatus={status.set} />}
             </SectionRead>
           ) : null}
-          <SectionRead read={attachments} computer={host.environmentId} rows={1}>
+          <SectionRead read={attachments} computer={host.environmentId} rows={[field]}>
             {(value) => <AttachmentRow host={host} id={`${rows}.attachment`} settings={value} onSettings={attachments.set} manage={manage} />}
           </SectionRead>
           <LimitRows host={host} rows={rows} manage={manage} />

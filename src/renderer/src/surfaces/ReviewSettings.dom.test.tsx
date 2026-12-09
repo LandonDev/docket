@@ -290,6 +290,22 @@ describe("Reviews page", () => {
     expect(lastSet()).toMatchObject({ provider: "claude", model: "claude-opus-5-5" });
   });
 
+  it("draws Wait at most as every settings field: the field in its own ink, its unit a 24px column, its bone where it lands", async () => {
+    state.get = () => new Promise(() => {});
+    const { unmount } = render(<ReviewsPage />);
+    const bones = [...document.querySelectorAll<HTMLElement>("[data-testid=review-skeleton] [data-skeleton-control]")];
+    expect(bones.at(-1)!.className.split(" ")).toEqual(expect.arrayContaining(["w-16", "me-8"]));
+    unmount();
+    answer({ ...SETTINGS, beforeMerge: true });
+    await renderPage();
+    const field = screen.getByRole("textbox", { name: "Wait at most" });
+    expect(field.parentElement!.className).not.toContain("text-muted-foreground");
+    expect(field.parentElement!.className).not.toContain("text-xs");
+    const unit = field.nextElementSibling as HTMLElement;
+    expect(unit.textContent).toBe("min");
+    expect(unit.className.split(" ")).toEqual(expect.arrayContaining(["w-6", "shrink-0", "text-xs"]));
+  });
+
   it("commits Wait at most on Enter and reverts what is out of range", async () => {
     answer({ ...SETTINGS, beforeMerge: true });
     await renderPage();

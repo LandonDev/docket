@@ -339,6 +339,8 @@ describe("Updates", () => {
         for (let i = 0; i < 4; i++) await flush();
         const row = screen.getByRole("region", { name: "Other computers" }).querySelector("[data-computer=env_box]")!;
         expect(row.querySelector("[data-skeleton-control]")).not.toBeNull();
+        // Drawn as one block at the button's box, never a bar of its label.
+        expect(row.querySelector("[data-skeleton-control]")!.hasAttribute("skullet-block")).toBe(true);
         expect(row.querySelector("[data-slot=open-cue]")).toBeNull();
       } finally {
         host.deployPending = false;

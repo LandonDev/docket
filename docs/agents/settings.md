@@ -50,7 +50,10 @@ holds a Docket checkout, the Windows VM where a computer can hold one) tells the
    control at once. A change that leaves it moves the control at once; past 150 ms a 12px spinner sits before the
    control; the answer holds a check and "Saved" for 1.4 s; a refusal puts the control back to the last value the
    computer confirmed and the row's red line says why (`refusalWords`). A field commits on Enter or blur and a
-   refused value snaps back (`hosts/CommitField.tsx`). A section still reading is `PageRowsSkeleton`; a failed read
+   refused value snaps back (`hosts/CommitField.tsx`). A number field's unit ("min", "MB") is a 24px column of its
+   own after it, kept empty on a field with none beside one that has it, so a section's fields end on one edge; the
+   field's bone ends where the field lands (`controlClassName: "me-8"`), and a key that may only read sees the value
+   and its unit as one phrase on the column's edge. A section still reading is `PageRowsSkeleton`; a failed read
    is `PageError` with Retry; a failure never stands in as a value.
 6. **Nothing is offered that cannot work from this window.** A control the key may not use is words, with one line
    saying who can (`ManagedLine`). A control the platform cannot run is absent. A page never fails whole because one

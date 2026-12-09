@@ -76,6 +76,17 @@ describe("computerRow", () => {
     expect(marker.nextElementSibling).toBe(screen.getByTestId("status"));
   });
 
+  it("leads the first of a row's stacked lines with the marker, the rest under it", () => {
+    draw({ name: "MacBook-Pro", own: true }, ["Allowed for this job", <span key="r" data-testid="refusal" className="block">No access</span>]);
+    const first = line()!.firstElementChild!;
+    expect(first.textContent).toBe("This Mac, allowed for this job");
+    expect(first.className).toContain("block");
+    expect(first.nextElementSibling).toBe(screen.getByTestId("refusal"));
+    cleanup();
+    draw({ name: "The box", own: false }, ["Allowed for this job", <span key="r">No access</span>]);
+    expect(line()!.firstElementChild!.textContent).toBe("Allowed for this job");
+  });
+
   it("says any other computer by its name alone, its line as it was", () => {
     draw({ name: "The box", own: false }, "Offline");
     expect(title().textContent).toBe("The box");

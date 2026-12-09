@@ -29,10 +29,11 @@ export function useComputerRead<T>(host: Host, method: string, { params, poll = 
  *  refusal is a failed read, said with Retry. */
 export const lacksMethod = (error: string | null): boolean => !!error && /unknown method|bad request|invalid request/i.test(error);
 
-/** A row's end while whether it offers its button is not known yet: the button itself, held, drawn as bones. */
+/** A row's end while whether it offers its button is not known yet: the button itself, held, drawn as one block at
+ *  its own box (`skullet-block`), so the bone is the button that lands, never a bar of its label. */
 export const ButtonBone = ({ label = "Update…" }: { label?: string }) => (
   <Bones label="" className="shrink-0">
-    <Button data-skeleton-control variant="secondary" size="sm" disabled>
+    <Button data-skeleton-control variant="secondary" size="sm" disabled skullet-block="">
       {label}
     </Button>
   </Bones>

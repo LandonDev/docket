@@ -140,8 +140,13 @@ describe("a job's computers", () => {
     render(<WorkWorkspacePage workspaceId="ws" />);
     await settle();
     const line = rowOf("MacBook Pro").querySelector("[data-refusal]")!;
-    expect(line.previousElementSibling?.textContent).toBe("Allowed for this job");
+    // This Mac's mark leads the job's own line, as every list's own row does: never a line of its own above it.
+    expect(line.previousElementSibling?.textContent).toBe("This Mac, allowed for this job");
+    expect(line.previousElementSibling?.className).toContain("block");
+    expect(rowOf("MacBook Pro").querySelector("[data-slot=item-description]")!.firstElementChild).toBe(line.previousElementSibling);
     expect(line.className).toContain("block");
+    // Another computer's row says its own line plainly.
+    expect(rowOf("PURDUE-LT").querySelector("[data-refusal]")!.previousElementSibling?.textContent).toBe("Allowed for this job");
   });
 });
 

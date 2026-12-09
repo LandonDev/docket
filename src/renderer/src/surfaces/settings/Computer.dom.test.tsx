@@ -166,6 +166,42 @@ describe("Settings › Computer use", () => {
     expect(document.querySelector('[data-setting="computer.helper"]')).toBeNull();
   });
 
+  it("waits with the minutes field's bone where the field lands, before its unit's 24px column", async () => {
+    host.handlers["computer.settings.get"] = () => new Promise(() => {});
+    const { unmount } = render(<ComputerPage />);
+    await settle();
+    const bone = document.querySelector<HTMLElement>("[data-slot=page-row-skeleton] [data-skeleton-control]")!;
+    expect(bone.className.split(" ")).toEqual(expect.arrayContaining(["w-20", "me-8"]));
+    unmount();
+    host.handlers["computer.settings.get"] = answer(SETTINGS);
+    render(<ComputerPage />);
+    await settle();
+    const unit = screen.getByRole("textbox", { name: "Wait after my last input, in minutes" }).nextElementSibling as HTMLElement;
+    expect(unit.textContent).toBe("min");
+    expect(unit.className.split(" ")).toEqual(expect.arrayContaining(["w-6", "shrink-0"]));
+  });
+
+  it("says a refused Try again or Forget in the page's words, never the host's raw text", async () => {
+    host.service = { ...SERVICE, state: "down", reason: "tc-computer crashed 5 times in two minutes: x" };
+    host.handlers["computer.service.retry"] = async () => {
+      throw new Error("refused: the helper is still starting");
+    };
+    host.handlers["computer.verdicts.forget"] = async () => {
+      throw new Error("refused: the apps file is locked");
+    };
+    render(<ComputerPage />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+    const helper = document.querySelector<HTMLElement>('[data-setting="computer.helper"]')!;
+    expect(helper.textContent).toContain("The helper is still starting");
+    expect(helper.textContent).not.toContain("refused:");
+    fireEvent.click(screen.getByRole("button", { name: "Forget TextEdit" }));
+    await settle();
+    expect(screen.getByText("The apps file is locked")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("refused:");
+  });
+
   it("shows the threshold in minutes and commits milliseconds; a refusal snaps back with the host's line", async () => {
     let refuse = false;
     host.handlers["computer.settings.set"] = async (params) => {

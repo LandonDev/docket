@@ -483,6 +483,10 @@ const JOB_ANSWERS: Record<string, unknown> = {
     { environmentId: "env_box", name: "The box", policy: "off", shared: [], showRunning: false, registered: true, maxRunning: 4, maxThreads: 4, running: 0, held: 0, threads: 0, computer: false, computerUnavailable: null, maxComputer: 1, computerLive: 0 },
   ],
   "defaults.get": { defaults: { provider: "claude", model: "", reasoning: "high", permission: "auto" }, overridden: true },
+  // One code workspace linked to the job (docs/agents/workspace-links.md): the page draws its links, never a red line.
+  "work.links.list": {
+    links: [{ id: "l1", workHost: "env_box", workWorkspaceId: JOB.id, workName: JOB.name, workSector: "purdue", codeHost: "env_box", codeWorkspaceId: "site", codeLinkId: null, codeName: "esports-site", madeAt: 1 }],
+  },
 };
 
 let mode: HostMode = "answers";

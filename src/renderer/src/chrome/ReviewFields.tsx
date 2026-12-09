@@ -47,7 +47,8 @@ const title = (row: ReviewRow): string => settingEntry(ROW_ID[row]).title;
 export function ReviewSkeleton() {
   return (
     <div data-testid="review-skeleton">
-      <PageRowsSkeleton rows={[{ control: "switch" }, {}, {}, {}, { description: true, control: "number" }]} />
+      {/* Wait at most's bone is its 64px field, ended where the field lands: before "min"'s 24px column and the gap. */}
+      <PageRowsSkeleton rows={[{ control: "switch" }, {}, {}, {}, { description: true, control: "number", controlClassName: "w-16 me-8" }]} />
     </div>
   );
 }
@@ -211,7 +212,8 @@ export function ReviewFields({
           {row("stop", <ChoiceSelect label={title("stop")} disabled={disabled} value={value.blockOn} options={BLOCK_OPTIONS} onChange={(blockOn) => void set("stop", { blockOn })} />)}
           {row(
             "wait",
-            <span className="flex items-center gap-2 text-xs text-muted-foreground">
+            // The field in a field's own ink and size; its unit in a 24px column of its own, as every settings field's is.
+            <span className="flex items-center gap-2">
               <CommitField
                 kind="int"
                 min={1}
@@ -222,7 +224,9 @@ export function ReviewFields({
                 onCommit={(maxMinutes) => Promise.resolve(set("wait", { maxMinutes: maxMinutes ?? value.maxMinutes })).then((landed) => landed !== false)}
                 className="w-16 text-right tabular-nums"
               />
-              min
+              <span data-unit="" className="w-6 shrink-0 text-xs text-muted-foreground">
+                min
+              </span>
             </span>,
             "Past it the merge goes ahead unreviewed",
           )}
