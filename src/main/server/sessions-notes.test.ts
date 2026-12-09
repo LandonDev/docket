@@ -40,10 +40,11 @@ let returnWhispers: ((texts: string[]) => void) | null = null
 const reads: ((read: boolean) => void)[] = []
 /** Set: the next send waits for it inside the driver, before its last check (`SendOpts.still`). */
 let dispatchGate: Promise<void> | null = null
-vi.mock('./drivers', () => ({
-  BUILT_IN_DRIVERS: {
-    claude: {
-      id: 'claude',
+/** Goal calls a Codex harness took (`/goal clear` opens no turn). */
+const goals: string[] = []
+vi.mock('./drivers', () => {
+  const fake = (id: string) => ({
+      id,
       start: async (ctx: { emit: (e: AgentEvent) => void; returnWhispers?: (texts: string[]) => void }) => {
         emit = ctx.emit
         returnWhispers = ctx.returnWhispers ?? null
@@ -65,13 +66,14 @@ vi.mock('./drivers', () => ({
             if (opts?.untilRead) return new Promise<boolean>((read) => void reads.push(read))
             return true
           },
+          clearGoal: async () => void goals.push('clear'),
           interrupt: () => {},
           dispose: async () => {}
         }
       }
-    }
-  }
-}))
+  })
+  return { BUILT_IN_DRIVERS: { claude: fake('claude'), codex: fake('codex') } }
+})
 
 let root: string
 let db: ReturnType<typeof openDb>
@@ -80,6 +82,7 @@ let registry: SessionRegistry
 
 beforeEach(async () => {
   sends.length = 0
+  goals.length = 0
   dispatchGate = null
   whispers.length = 0
   reads.length = 0
@@ -255,6 +258,41 @@ describe('the reminder after a commit', () => {
     expect(sends[1]).toContain('also rename the helper')
     expect(sends[1]).not.toContain('<turn-pass>')
     expect(registry.eventsAfter(id, 0).some((r) => r.event.type === 'turn-pass')).toBe(false)
+    // His message's turn settles: the pass it owed runs then, once (R4-S5).
+    settle()
+    await flush()
+    expect(sends.filter((t) => t.includes('<turn-pass>'))).toHaveLength(1)
+    settle()
+    await flush()
+    expect(sends.filter((t) => t.includes('<turn-pass>'))).toHaveLength(1)
+  })
+
+  it('an owed pass and /goal clear queued while paused on Codex: the command opens no turn, and the pass goes once the release ends at rest (R4-S5)', async () => {
+    registry.setTurnPass('ws1', { verify: true, build: false, commit: 'off' })
+    const s = await registry.create({ projectId: 'p1', threadType: 'implementation', provider: 'codex' })
+    await registry.send(s.id, 'build it')
+    await flush()
+    const id = s.id
+    let go!: () => void
+    dispatchGate = new Promise<void>((r) => (go = r))
+    running()
+    emit!({ type: 'tool-call', callId: 'e1', name: 'Edit', input: { file_path: 'a.ts' } } as AgentEvent)
+    emit!({ type: 'tool-result', callId: 'e1', output: 'ok' } as AgentEvent)
+    settle()
+    await flush()
+    const nudging = (registry as unknown as { nudging: Map<string, Promise<void>> }).nudging
+    nudging.set(id, Promise.resolve())
+    await registry.pauseRun(id)
+    nudging.delete(id)
+    go()
+    await flush()
+    const before = sends.length
+    await registry.send(id, '/goal clear')
+    await flush()
+    await registry.resumePausedRun(id)
+    await flush()
+    expect(goals).toEqual(['clear'])
+    expect(sends.slice(before).filter((t) => t.includes('<turn-pass>'))).toHaveLength(1)
   })
 
   it("his Stop after a commit, in Codex's order (the stopped turn still completes): no reminder turn, his Stop stands, and the reminder waits for his next turn (R4-S3)", async () => {

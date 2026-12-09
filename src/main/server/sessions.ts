@@ -3587,20 +3587,25 @@ export class SessionRegistry {
    *  down), runs as the settle would have run it. A row with words to send, or at work, keeps it for its next settle. */
   private releaseOwedPasses(rootId: string): void {
     if (this.closed || this.isTreePaused(rootId)) return
-    for (const { id } of this.sessionTree(rootId)) {
-      // A row whose queued message the release above is already sending (`handing`, `draining`) runs its pass at that
-      // turn's settle, never beside it (R3-O3).
-      if (this.row(id)?.status !== 'idle' || (this.queues.get(id)?.length ?? 0) > 0 || this.passActive.has(id) || this.handing.has(id) || this.draining.has(id)) continue
-      const pass = this.passPending.get(id)
-      if (pass) {
-        this.passPending.delete(id)
-        this.passActive.add(id)
-        void this.runTurnPass(id, pass)
-      } else if (this.notesDue.has(id) && !this.notesReminderSent.has(id) && !this.notedRecently(id)) {
-        this.notesDue.delete(id)
-        this.notesReminderSent.add(id)
-        void this.runNotesReminder(id)
-      }
+    for (const { id } of this.sessionTree(rootId)) this.owedAtRest(id)
+  }
+
+  /** A row at rest with nothing queued runs the pass, else the notes reminder, it still owes. A row whose queued message
+   *  a release is sending (`handing`, `draining`) keeps it for that turn's settle, never beside it (R3-O3); a release
+   *  that ended at rest with no turn (a command that opens none) looks here again (R4-S5); his Stop keeps it for a turn
+   *  he permits. */
+  private owedAtRest(id: string): void {
+    if (this.closed || this.isTreePaused(id) || this.stopMarked(id)) return
+    if (this.row(id)?.status !== 'idle' || (this.queues.get(id)?.length ?? 0) > 0 || this.passActive.has(id) || this.handing.has(id) || this.draining.has(id)) return
+    const pass = this.passPending.get(id)
+    if (pass) {
+      this.passPending.delete(id)
+      this.passActive.add(id)
+      void this.runTurnPass(id, pass)
+    } else if (this.notesDue.has(id) && !this.notesReminderSent.has(id) && !this.notedRecently(id)) {
+      this.notesDue.delete(id)
+      this.notesReminderSent.add(id)
+      void this.runNotesReminder(id)
     }
   }
 
@@ -11547,7 +11552,11 @@ export class SessionRegistry {
         // Anything else goes back as the release's one copy, the reason on the row (a refused start, a refused setup).
         release.back(err)
       })
-      .finally(() => this.draining.delete(sessionId))
+      .finally(() => {
+        this.draining.delete(sessionId)
+        // A release that ended at rest with nothing queued (a command that opens no turn): what it owes goes now (R4-S5).
+        this.owedAtRest(sessionId)
+      })
   }
 
   /** A child's status moved: its non-root parent and its master read it in
