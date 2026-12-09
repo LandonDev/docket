@@ -13,7 +13,7 @@ import { EditAccountDialog } from "@aliax/views/edit-account-dialog";
 import { limitOf, rowLine, type OwnerView, type RowAction } from "./rowLine";
 import { barResets, planFacts, RowFacts, UsageBars, type BarColumns } from "./usage";
 
-export { barColumns, MAX_BARS, planFacts, ResetTime, RowFacts, UsageBars, type BarColumns, type PlanFact, type PlanLine } from "./usage";
+export { barColumns, MAX_BARS, PageBars, planFacts, ResetTime, RowFacts, UsageBars, type BarColumns, type PlanFact, type PlanLine } from "./usage";
 
 export interface AccountRowProps {
   serviceId: ServiceId;

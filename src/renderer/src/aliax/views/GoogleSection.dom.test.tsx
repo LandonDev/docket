@@ -47,6 +47,22 @@ describe("GoogleSection", () => {
     expect(screen.queryByRole("button", { name: /More actions/ })).toBeNull();
   });
 
+  it("draws a row's usage from its computer's report, 5h first, waits for one not come, and gives a signed-out row no meters", () => {
+    const host: GoogleHost = {
+      ...box,
+      accounts: [box.accounts[0], { name: "g3@env_box", slot: "g3", label: "Google 2", signedIn: true }, box.accounts[1]],
+      reports: [
+        { profileName: "g1@env_box", windows: [{ label: "Weekly", usedPercent: 54 }, { label: "5h", usedPercent: 38 }] },
+        { profileName: "g2@env_box", windows: [{ label: "5h", usedPercent: 10 }] },
+      ],
+    };
+    render(<GoogleSection hosts={[host]} onSignIn={vi.fn()} onSignOut={vi.fn()} />);
+    const row = (label: string) => screen.getByText(label).closest<HTMLElement>('[data-slot="page-row"]')!;
+    expect(within(row("Google")).getByRole("button", { name: "Usage details for Google" }).textContent).toMatch(/5h.*62% left.*Week.*46% left/);
+    expect(row("Google 2").querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(row("Work").querySelector('[data-slot="usage-cells"], [aria-busy]')).toBeNull();
+  });
+
   it("names an empty computer's list plainly", () => {
     render(<GoogleSection hosts={[{ ...box, accounts: [] }]} onSignIn={vi.fn()} onSignOut={vi.fn()} />);
     expect(within(document.body).getByText("No accounts saved")).toBeTruthy();

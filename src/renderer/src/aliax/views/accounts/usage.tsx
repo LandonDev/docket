@@ -1,4 +1,4 @@
-import { Fragment, type CSSProperties, type ReactNode } from "react";
+import { createContext, Fragment, type CSSProperties, type ReactNode } from "react";
 import type { AccountHeadroom } from "@shared/accounts";
 import { drawnWindows, windowName } from "@shared/usageMeter";
 import type { PlanInfo, UsageReport, UsageWindow } from "aliax-core/shared/types";
@@ -66,6 +66,9 @@ const RATE_TEXT: Record<HeadroomLook["tone"], string> = {
 
 /** The bar columns the page reserves: as many window columns as its busiest row, then one Rate column when any row has one. */
 export type BarColumns = { windows: number; rate: boolean };
+
+/** The page's columns and clock, for rows in a section drawn after the providers' (GoogleSection); null outside the page. */
+export const PageBars = createContext<{ columns: BarColumns; now: number } | null>(null);
 
 export function barColumns(rows: { report: UsageReport | undefined; headroom: AccountHeadroom | undefined }[], now: number): BarColumns {
   const rate = rows.some((r) => r.headroom !== undefined);

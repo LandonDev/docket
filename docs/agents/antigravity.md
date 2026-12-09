@@ -179,7 +179,11 @@ in. src/main/server/antigravitySignIn.ts (`AntigravitySignIn`, made at boot as
 
 **On screen.** Accounts shows an Antigravity section (aliax/views/GoogleSection.tsx)
 on every linked computer where agy is installed (`useGoogleAccounts`,
-aliax/lib/googleAccounts.ts), drawn with the page's own rows. Add account (one
+aliax/lib/googleAccounts.ts), drawn with the page's own rows. A signed-in row
+draws its usage with the providers' `UsageBars`, in the page's columns
+(`PageBars`, `childReports` on AccountsView): the report whose profile name is the
+row's, from that computer's accounts snapshot (`googleReport`), 5h then Weekly;
+bones until one comes, no meters while signed out. Add account (one
 choice per computer when there are several) and a signed-out row's Sign in open
 GoogleSignInDialog.tsx: Open sign-in page and Copy link, the Code field, and a
 Name field for a new account, prefilled "Google", "Google 2", …

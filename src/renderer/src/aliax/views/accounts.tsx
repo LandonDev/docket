@@ -19,7 +19,7 @@ import {
 import { Spinner } from "@renderer/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@renderer/components/ui/tooltip";
 import { useNow } from "@aliax/lib/accounts";
-import { AccountRow, barColumns, type BarColumns } from "./accounts/row";
+import { AccountRow, barColumns, PageBars, type BarColumns } from "./accounts/row";
 import { SAMPLE_ACCOUNT_USAGE, SAMPLE_ACCOUNT_VIEWS, SAMPLE_NOW } from "./accounts/samples";
 import { STATIC_WARN_MS, type OwnerView, type RowAction } from "./accounts/rowLine";
 
@@ -67,8 +67,10 @@ export interface AccountsViewProps extends AccountsActions {
   mint?: MintProgress;
   /** A fixed clock for previews and tests; live otherwise. */
   now?: number;
-  /** Sections drawn after the providers' (Antigravity's, GoogleSection). */
+  /** Sections drawn after the providers' (Antigravity's, GoogleSection); their rows take the page's columns (`PageBars`). */
   children?: React.ReactNode;
+  /** Those sections' reports, laid into the page's usage columns with the providers'. */
+  childReports?: UsageReport[];
 }
 
 /** Which host refreshes new sign-ins, as radio rows; `''` is this machine. */
@@ -229,7 +231,8 @@ export function AccountsView(props: AccountsViewProps) {
   const columns = barColumns(
     props.views
       .filter((s) => s.installed)
-      .flatMap((s) => s.profiles.map((p) => ({ report: reports[s.id]?.find((r) => r.profileName === p.name), headroom: props.headroom[s.id]?.[p.name] }))),
+      .flatMap((s) => s.profiles.map((p) => ({ report: reports[s.id]?.find((r) => r.profileName === p.name), headroom: props.headroom[s.id]?.[p.name] })))
+      .concat((props.childReports ?? []).map((report) => ({ report, headroom: undefined }))),
     now,
   );
   return (
@@ -237,7 +240,7 @@ export function AccountsView(props: AccountsViewProps) {
       {props.views.map((s) => (
         <ProviderSection key={s.id} service={s} props={props} now={now} columns={columns} />
       ))}
-      {props.children}
+      <PageBars value={{ columns, now }}>{props.children}</PageBars>
     </div>
   );
 }

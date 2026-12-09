@@ -21,7 +21,7 @@ import { AccountsAtRest, AccountsView } from "@aliax/views/accounts";
 import { AddKeyDialog } from "@aliax/views/AddKeyDialog";
 import { GoogleSection } from "@aliax/views/GoogleSection";
 import { GoogleSignInDialog } from "@aliax/views/GoogleSignInDialog";
-import { nextGoogleLabel, useGoogleAccounts } from "@aliax/lib/googleAccounts";
+import { googleReport, nextGoogleLabel, useGoogleAccounts } from "@aliax/lib/googleAccounts";
 import type { AntigravityAccountView } from "@shared/contract-antigravity";
 import { hostRequest } from "@renderer/surfaces/settings/parts/hostRpc";
 import { StatsView } from "@aliax/views/stats";
@@ -252,6 +252,7 @@ export function AccountsPage(): React.JSX.Element {
             onConvertAll={() => void convert()}
             onSetHome={(provider, id) => void onSetHome(provider, id)}
             onSync={(id) => void onSync(id)}
+            childReports={googleHosts.flatMap((h) => h.accounts.flatMap((a) => googleReport(h, a) ?? []))}
           >
             <GoogleSection
               hosts={googleHosts}
