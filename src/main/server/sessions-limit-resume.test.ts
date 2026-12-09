@@ -228,6 +228,22 @@ describe('a usage limit with no room anywhere', () => {
     expect(registry.resumesItself(child.id)).toBe(false)
   })
 
+  it("his Stop on a master resting on a usage limit is kept on disk: across a restart the host resumes nothing and a child's report wakes nothing (R4 walk)", async () => {
+    const id = await stopped(LIMIT)
+    registry.setMaster(id, true)
+    await registry.interrupt(id, { person: true })
+    expect(registry.stopMarked(id)).toBe(true)
+    await registry.close()
+    db.close()
+    open()
+    room.own = true
+    await registry.resumer.tick()
+    registry.deliverAgentReport(id, { text: '<subagent-report>kid done</subagent-report>', agentId: 'kid1', title: 'Kid', status: 'idle', settle: true })
+    await sleep(30)
+    expect(continues(id)).toHaveLength(0)
+    expect(sends.filter((s) => s.id === id)).toHaveLength(1)
+  })
+
   it('a restart forgets neither the stop, the hold nor the count', async () => {
     const id = await stopped(FABLE, { model: 'claude-fable-5-1' }, 'watching')
     registry.resumer.take(id)

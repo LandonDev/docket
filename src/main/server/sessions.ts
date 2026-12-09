@@ -3505,7 +3505,8 @@ export class SessionRegistry {
     claimed: (sessionId: string) => boolean
   ): Promise<string[]> {
     const allowed = (id: string): boolean => (fallback.includes(id) ? this.limitSettings().fableFallback : this.limitSettings().resume)
-    const still = (id: string): boolean => !this.closed && claimed(id) && this.storedContinuableError(id) && allowed(id) && !this.store.movingTo(id)
+    // His Stop's mark too: the host resumes nothing he stopped, across a restart as well (R4 walk).
+    const still = (id: string): boolean => !this.closed && claimed(id) && this.storedContinuableError(id) && allowed(id) && !this.store.movingTo(id) && !this.stopMarked(id)
     // Each of these was just charged a try: an older try's boot refusal is no longer the last one's (R21-S3).
     for (const id of ids) this.bootRefusals.delete(id)
     const picked = ids.filter((id) => still(id) && !this.nudging.has(id))
@@ -5990,6 +5991,9 @@ export class SessionRegistry {
     // actually running, whatever the persisted status says. Stop must still
     // work: clear the stale status so the UI settles. A question kept open
     // across a restart is dismissed by it, as a live one is.
+    // A thread resting on a failure the host would resume (a usage limit, a cut turn): his Stop there is the same durable
+    // decision, so neither the limit resumer nor a restart takes it up again (R4 walk).
+    if (meta && (meta.status === 'error' || this.storedContinuableError(sessionId))) this.recordStop(sessionId)
     if (meta && meta.status !== 'idle' && meta.status !== 'error') {
       this.recordStop(sessionId)
       if (meta.status === 'waiting') {
