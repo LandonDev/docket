@@ -86,21 +86,24 @@ export function useShotsMedia(
   const key = paths.join("\n");
   // What the caller already holds is never asked for; the effect keys on which paths those are, not on the object.
   const knownKey = paths.filter((path) => known?.[path]).join("\n");
-  // Which set of pictures the answers are for: an answer that lands after the line changed is for another set, and
-  // is dropped where it is written (state alone, no ref read while rendering).
+  // Which read cycle the answers are for. Each cycle (a mount, a change of host or pictures) holds a token of its
+  // own, and an answer or a Retry's end is written only where the state still holds that token: an answer that
+  // lands after the line changed is dropped, and so is one from an earlier cycle for the same pictures (a thread
+  // that moved hosts and came back). State alone, no ref read while rendering.
   const set = `${host}\n${key}\n\n${knownKey}`;
-  const [held, setHeld] = useState<{ set: string; reads: Readonly<Record<string, ShotRead>> }>({ set, reads: {} });
-  const [askingSet, setAskingSet] = useState<string | null>(null);
+  const [held, setHeld] = useState<{ set: string; cycle: object; reads: Readonly<Record<string, ShotRead>> }>(() => ({ set, cycle: {}, reads: {} }));
+  const [askingIn, setAskingIn] = useState<object | null>(null);
   const reads = held.set === set ? held.reads : NO_READS;
-  const asking = askingSet === set;
-  const publish = (of: string, path: string, read: ShotRead): void => setHeld((was) => (was.set === of ? { set: of, reads: { ...was.reads, [path]: read } } : was));
+  const asking = held.set === set && askingIn === held.cycle;
+  const publish = (cycle: object, path: string, read: ShotRead): void => setHeld((was) => (was.cycle === cycle ? { ...was, reads: { ...was.reads, [path]: read } } : was));
   useEffect(() => {
-    setHeld({ set, reads: {} });
-    setAskingSet(null);
+    const cycle = {};
+    setHeld({ set, cycle, reads: {} });
+    setAskingIn(null);
     const have = new Set(knownKey ? knownKey.split("\n") : []);
     for (const path of key ? key.split("\n") : []) {
       if (have.has(path)) continue;
-      void readShot(host, path).then((read) => setHeld((was) => (was.set === set ? { set, reads: { ...was.reads, [path]: read } } : was)));
+      void readShot(host, path).then((read) => setHeld((was) => (was.cycle === cycle ? { ...was, reads: { ...was.reads, [path]: read } } : was)));
     }
   }, [host, key, knownKey, set]);
   // A picture the caller held as ready whose image did not load: failed until its Retry.
@@ -110,7 +113,7 @@ export function useShotsMedia(
   /** The image of a picture the host answered for did not load: it is a failed read, asked again by the one Retry. */
   const fail = (path: string): void => {
     if (known?.[path]) setBroken((was) => new Set(was).add(path));
-    else publish(set, path, { status: "failed" });
+    else publish(held.cycle, path, { status: "failed" });
   };
   const retrying = asking || paths.some((path) => {
     const m = given(path);
@@ -126,16 +129,17 @@ export function useShotsMedia(
       if (m?.status === "failed") m.retry();
     }
     if (asked.length === 0) return;
-    setAskingSet(set);
+    const cycle = held.cycle;
+    setAskingIn(cycle);
     // Each answer is published as it lands (a region lands as soon as its own read answers); a picture that fails
     // again changes nothing until the last is in, so the line and its spinning Retry stay put.
     void Promise.all(
       asked.map((path) =>
         readShot(host, path).then((read) => {
-          if (read.status !== "failed") publish(set, path, read);
+          if (read.status !== "failed") publish(cycle, path, read);
         }),
       ),
-    ).then(() => setAskingSet((was) => (was === set ? null : was)));
+    ).then(() => setAskingIn((was) => (was === cycle ? null : was)));
   };
   const media = (path: string): ShotMedia => {
     if (broken.has(path)) return { status: "failed", retry, retrying };

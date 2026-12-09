@@ -202,6 +202,26 @@ describe("ComputerShotRow", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  // Round 7 (R7-S1): the same pictures shown again after another set (a thread that moved hosts and came back)
+  // shared the first read's key, so the first read's late answer could overwrite the newer one.
+  it("drops a late answer from an earlier read of the same pictures", async () => {
+    const answers: ((m: unknown) => void)[] = [];
+    fileMedia.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const view = render(<ComputerShotRow block={block([shot(1)])} host="mac" />);
+    await flush();
+    view.rerender(<ComputerShotRow block={block([shot(1)])} host="box" />);
+    await flush();
+    view.rerender(<ComputerShotRow block={block([shot(1)])} host="mac" />);
+    await flush();
+    expect(answers).toHaveLength(3);
+    // The newest read answers that the picture is gone; the first read's picture then lands late.
+    await act(async () => answers[2](null));
+    expect(view.container.querySelector('[data-slot="computer-shot-missing"]')).not.toBeNull();
+    await act(async () => answers[0](media(shot(1).path)));
+    expect(view.container.querySelector("img")).toBeNull();
+    expect(view.container.querySelector('[data-slot="computer-shot-missing"]')).not.toBeNull();
+  });
+
   it("keeps the pictures that loaded, and says the one that failed in the singular", async () => {
     fileMedia.mockImplementation(async (_host: string, path: string) => {
       if (path === shot(2).path) throw new Error("dropped");
