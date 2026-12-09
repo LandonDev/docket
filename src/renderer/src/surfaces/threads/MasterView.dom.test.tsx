@@ -1267,11 +1267,10 @@ describe("the master view", () => {
     expect(line.querySelector("[data-slot=working-dot]")).toBeTruthy();
     expect(line.querySelector("[data-slot=status-word]")).toBeNull();
     // The glyph sits 8px from the title, and the 20px line answers a 24px target.
-    expect(line.className.split(/\s+/)).toEqual(expect.arrayContaining(["gap-2", "relative", "after:absolute", "after:-inset-y-0.5"]));
-    expect(line.className.split(/\s+/)).not.toContain("gap-1.5");
-    // The name stands in a column of its own, the same on every agent line, so what each does starts on one edge
-    // under the last (grounded text): never wherever its title happens to end.
-    expect(line.querySelector("[data-agent-title]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["w-[40%]", "shrink-0", "truncate"]));
+    expect(line.querySelector("[data-agent-thread]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["gap-2"]));
+    expect(line.className.split(/\s+/)).toEqual(expect.arrayContaining(["relative", "after:absolute", "after:-inset-y-0.5"]));
+    // The name stands in the thread's column and what it does from the Model column's edge (MasterRow.columns.dom.test.tsx).
+    expect(line.querySelector("[data-agent-title]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["truncate"]));
     expect(line.querySelector("[data-agent-what]")!.className.split(/\s+/)).not.toContain("-ms-1");
   });
 
@@ -1766,7 +1765,8 @@ describe("the master view", () => {
       expect(document.querySelector("[aria-busy=true]")?.closest("[data-status-head]")).toBe(head);
       expect(head.querySelector("[data-region][data-bones]")).toBeTruthy();
       expect(head.textContent).not.toContain("Home is half done");
-      expect(head.querySelector("[data-status-age]")).toBeNull();
+      // The head's bones are the head drawn from a sample (its age with it), in the inert drawing alone.
+      expect([...head.querySelectorAll("[data-status-age]")].every((el) => el.closest("[skullet-loading]"))).toBe(true);
       expect(head.querySelector("[data-turning]")).toBeNull();
       expect(screen.getByRole("button", { name: /Home/ })).toBeTruthy();
       await act(async () => answer({ children: [], digests: {}, state: batch, status: link.status }));

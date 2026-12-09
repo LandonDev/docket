@@ -10,6 +10,7 @@ import { leafIds } from "./layout";
 import { threadsToMarkRead } from "./markRead";
 import { messageListFold } from "./messageListFold";
 import { menuStateSender } from "./native";
+import { menuBarPlace } from "../chrome/MenuBar";
 import { rightPanel } from "./rightPanel";
 import { loadLastSeen, seenFloor, subscribeLastSeen } from "./sessionSeen";
 import { sessionStore } from "./tcserver/store";
@@ -239,11 +240,18 @@ export function publishMenuState(
   };
 }
 
+/** Where the window's menu state goes: main's native bar, or, at /ui off a Mac, where there is none, the in-app bar
+ *  alone (chrome/MenuBar.tsx `menuBarPlace`), which names its toggles from what is published (`shownMenuState`);
+ *  undefined where no bar reads it. */
+export function menuStateSink(): Send | undefined {
+  return menuStateSender() ?? (menuBarPlace() ? () => {} : undefined);
+}
+
 /** App.tsx mounts this once with the dock's facts; it renders nothing. */
 export function useNativeMenuState(dock: { dockOpen: boolean; dockUsable: boolean }): void {
   const { dockOpen, dockUsable } = dock;
   useEffect(() => {
-    const setState = menuStateSender();
+    const setState = menuStateSink();
     if (!setState) return;
     const publisher = publishMenuState(() => ({ dockOpen, dockUsable }), setState);
     return publisher.stop;

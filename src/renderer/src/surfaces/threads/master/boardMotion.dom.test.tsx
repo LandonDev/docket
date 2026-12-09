@@ -333,6 +333,17 @@ describe("the list", () => {
     expect(moving()).toBe(false);
   });
 
+  it("holds the travel for the named settle beat past the transition, and no longer", () => {
+    board();
+    const view = render(<List keys={["a", "b", "c"]} />);
+    view.rerender(<List keys={["b", "a", "c"]} />);
+    expect(BOARD_LIVE.settleMs).toBe(40);
+    wait(DUR.slow * 1000 + BOARD_LIVE.settleMs - 1);
+    expect(moving()).toBe(true);
+    wait(2);
+    expect(moving()).toBe(false);
+  });
+
   it("moves nothing for a change he made, nor under reduced motion", () => {
     board();
     const view = render(<List keys={["a", "b", "c"]} />);

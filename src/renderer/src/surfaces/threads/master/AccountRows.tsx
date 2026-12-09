@@ -367,20 +367,23 @@ export const AccountRow = memo(function AccountRow({ item, presses, first = fals
       // Under the rule everything is seen, and may be newer than what stands above it: the fold says what it holds.
       return <FoldLine label={item.seen ? "Seen updates" : "Earlier updates"} open={item.open} onToggle={presses.onEarlier} name="earlier" lead="time" />;
     case "older":
-      // A read that failed keeps the rows it brought: one red line on the sentences' edge, its Retry the same press, reading on from where it stopped.
-      if (item.failed && !item.busy)
+      // A read that failed keeps the rows it brought: one red line on the sentences' edge (the rows' 8px, the time
+      // column's 72px and its 8px gap), its Retry the same press, reading on from where it stopped. The line stays
+      // while Retry spins on it, until an answer replaces it.
+      if (item.failed)
         return (
-          <div className="ms-[72px] flex min-h-7 items-center gap-2 ps-2" data-account="older" data-failed data-unseen={item.unseen || undefined}>
+          <div className="ms-[80px] flex min-h-7 items-center gap-2 ps-2" data-account="older" data-failed data-unseen={item.unseen || undefined}>
             <span role="alert" className="min-w-0 text-xs text-destructive">
               Couldn't load older updates
             </span>
-            <Button variant="ghost" size="xs" className="shrink-0" onClick={presses.onOlder}>
-              Retry
+            <Button variant="ghost" size="xs" className="shrink-0" onClick={presses.onOlder} disabled={item.busy} aria-busy={item.busy || undefined}>
+              <BusyLabel busy={item.busy} label="Retry" />
             </Button>
           </div>
         );
       return (
-        <Button variant="ghost" size="xs" className="ms-[72px] w-fit font-normal text-muted-foreground" onClick={presses.onOlder} disabled={item.busy} aria-busy={item.busy || undefined} data-account="older" data-unseen={item.unseen || undefined}>
+        // Its word on the sentences' edge: the button's own 8px of padding stand where the time column's gap does.
+        <Button variant="ghost" size="xs" className="ms-[80px] w-fit font-normal text-muted-foreground" onClick={presses.onOlder} disabled={item.busy} aria-busy={item.busy || undefined} data-account="older" data-unseen={item.unseen || undefined}>
           <BusyLabel busy={item.busy} label={item.unseen ? "Load older updates" : "Older"} />
         </Button>
       );

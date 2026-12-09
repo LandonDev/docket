@@ -372,6 +372,28 @@ describe("the task press", () => {
   });
 });
 
+describe("a subagent's line", () => {
+  const agent = (id: string, title: string, state: "working" | "waiting") => ({ id, environmentId: "local", title, state, detail: state === "working" ? "Editing Rail.tsx" : "Approve Bash", agentType: undefined, threadType: undefined });
+  const agents = { lines: [agent("a1", "Rail rows", "working"), agent("a2", "A much longer subagent title", "waiting")], more: 0, moreWaiting: 0, done: 0 } as unknown as NonNullable<Parameters<typeof MasterRowView>[0]["agents"]>;
+
+  it("stands on the row's own columns: the title in the thread's, what it does from the Model column's edge", () => {
+    const c = render(<MasterRowView {...base} now={NOW} meta={build} digest={saidAt("Wiring the board")} agents={agents} />).container;
+    const lines = [...c.querySelectorAll<HTMLElement>("[data-agent]")];
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      // The same grid and gap as the row's columns, so the second cell starts where the Model column does at every width.
+      expect(classes(line)).toEqual(expect.arrayContaining([...split(COLUMNS_CLASS), ...split(COLUMN_GAP_CLASS), "grid"]));
+      expect(classes(line)).not.toContain("flex");
+      const [thread, what] = [...line.children];
+      expect(thread!.querySelector("[data-agent-title]")).toBeTruthy();
+      expect(classes(thread!.querySelector("[data-agent-title]"))).not.toContain("w-[40%]");
+      // Model, Done and Done by; under 28rem, where there is no Done column, the two that are left.
+      expect(classes(what)).toEqual(expect.arrayContaining(["col-span-3", "@max-[28rem]:col-span-2"]));
+      expect(what!.querySelector("[data-agent-what]")).toBeTruthy();
+    }
+  });
+});
+
 describe("a dense row", () => {
   const waiting = (over: Over = {}) =>
     draw({ group: "waiting", dense: true, due: true, clock: "7:52 AM", meta: { ...chat, status: "queued", activity: "Queued for a free slot", busyWith: QUIET }, digest: { since: 0, eta: LATE }, ...over });

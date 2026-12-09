@@ -771,11 +771,13 @@ function RowAction({
   );
 }
 
-/** The thread's live subagents under its two lines (agentSummary.ts), in
- *  the title's column: per agent a still status glyph, working as a dot
- *  (the row's own spinner is its one moving mark), its title, the state's word in its
- *  tone 4px after the title (none for working, which the dot says) and what it is about, muted, then the host's glyph; one quiet line
- *  for the ones past the cap ("2 more"). A
+/** The thread's live subagents under its two lines (agentSummary.ts), on
+ *  the row's own columns: per agent a still status glyph, working as a dot
+ *  (the row's own spinner is its one moving mark), and its title in the
+ *  thread's column; the state's word in its tone (none for working, which the
+ *  dot says) and what it is about, muted, from the Model column's edge across
+ *  Done and Done by, under the "Model" word, then the host's glyph; one quiet
+ *  line for the ones past the cap ("2 more"). A
  *  line opens its agent in the board's place, where its approval or
  *  question is answered; its click never reaches the row. */
 function AgentLines({ agents, hostGlyph, onOpen }: { agents: RowAgents; hostGlyph: HostGlyphOf; onOpen: (id: string) => void }) {
@@ -805,16 +807,21 @@ function AgentLineRow({ line, hostGlyph, onOpen }: { line: AgentLine; hostGlyph:
         }}
         onKeyDown={stop}
         data-menu-id={line.id}
-        className="relative -mx-1 flex h-5 w-[calc(100%+8px)] min-w-0 justify-start gap-2 rounded-sm px-1 text-left text-xs font-normal hover:bg-foreground/5 after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-['']"
+        // The row's columns (its 4px of padding each side give the hover fill its margin and keep the content on
+        // the row's edges): what each agent does starts on the Model column's edge, under the "Model" word.
+        className={cn("relative -mx-1 grid h-5 w-[calc(100%+8px)] min-w-0 justify-stretch rounded-sm px-1 text-left text-xs font-normal hover:bg-foreground/5 after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-['']", COLUMNS_CLASS, COLUMN_GAP_CLASS)}
         data-agent={line.id}
       >
-        <StatusMark state={line.state} word={false} still aria-hidden />
-        {/* A column of its own, the same on every line: what each agent does starts on one edge under the last. */}
-        <span className="w-[40%] min-w-0 shrink-0 truncate text-foreground" data-agent-title>{line.title || "Subagent"}</span>
-        {/* Working says no word here: beside the title in the same ink it read as one run-on title. The still dot and the
-            detail say it, and the mark's name keeps "Working" for a screen reader. */}
-        <StatusMark state={line.state} word={line.state !== "working"} glyph={false} detail={line.detail || undefined} className="min-w-0 flex-1" data-agent-what />
-        {hostGlyph(line.environmentId)}
+        <span className="flex min-w-0 items-center gap-2" data-agent-thread>
+          <StatusMark state={line.state} word={false} still aria-hidden />
+          <span className="min-w-0 truncate text-foreground" data-agent-title>{line.title || "Subagent"}</span>
+        </span>
+        {/* Working says no word here: the still dot and the detail say it, and the mark's name keeps "Working" for a
+            screen reader. Under 28rem there is no Done column: it spans the two that are left. */}
+        <span className="col-span-3 flex min-w-0 items-center gap-2 @max-[28rem]:col-span-2" data-agent-columns>
+          <StatusMark state={line.state} word={line.state !== "working"} glyph={false} detail={line.detail || undefined} className="min-w-0 flex-1" data-agent-what />
+          {hostGlyph(line.environmentId)}
+        </span>
       </Button>
     </li>
   );

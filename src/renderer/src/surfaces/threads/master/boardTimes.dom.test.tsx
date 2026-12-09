@@ -354,7 +354,8 @@ describe("the head with its cells", () => {
     expect(document.querySelector("[data-status-age]")).toBeNull();
     cleanup();
     withCells(status, false);
-    expect(document.querySelector("[data-head-cells]")).toBeNull();
+    // The cells handed wait with the status; the bones draw a sample's in their place, in the inert drawing.
+    expect([...document.querySelectorAll("[data-head-cells]")].every((el) => el.closest("[skullet-loading]"))).toBe(true);
   });
 });
 

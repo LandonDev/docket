@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import type { MasterStatus } from "@server/shared/contract-batch";
+import type { BatchEta } from "@server/shared/contract-eta";
 import { ArrowDownLong, ArrowUpLong, ChevronRight, PanelLeft } from "../../../chrome/icons";
 import { Region } from "../../../components/bones";
 import { HeldTip } from "../../../components/heldTip";
@@ -14,6 +15,7 @@ import { cn } from "../../../lib/cn";
 import { ageWords, isStale, nextSort, sortBy, SORT_NAME, type SortBy, type WorkingSort } from "./boardModel";
 import { arrive, riseIn } from "./boardMotion";
 import { CutTip } from "../../../components/cutTip";
+import { HeadCells } from "./boardTimes";
 import { COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, DONE_WIDTH_CLASS, MODEL_COLUMN_CLASS } from "./columns";
 
 /**
@@ -60,8 +62,16 @@ export function StatusWords({ text, size = "prose", unseen = false, className, r
   );
 }
 
-// A status as masters write them: two lines at the board's usual widths, so the rows under the head land where they wait.
-const SAMPLE_STATUS = "Four of nine parts are done and the tests are running on the result. Two parts wait for review. Nothing needs you.";
+// The bones' sample, at a fixed clock: a status as masters write them (two lines at the board's usual widths) two
+// minutes old, and a batch at work, halfway through with its finish 40 minutes out, so the rows under the head land
+// where they wait.
+const SAMPLE_NOW = Date.UTC(2026, 0, 5, 15);
+const SAMPLE_STATUS: MasterStatus = { line: "Four of nine parts are done and the tests are running on the result. Two parts wait for review. Nothing needs you.", at: SAMPLE_NOW - 2 * 60_000, movedAt: null, stale: false };
+const SAMPLE_ETA: BatchEta = {
+  finish: { at: SAMPLE_NOW + 40 * 60_000, low: SAMPLE_NOW + 30 * 60_000, high: SAMPLE_NOW + 55 * 60_000, asOf: SAMPLE_NOW, basis: { from: "history", samples: 9 } },
+  progress: { worked: 1_800_000, total: 3_600_000, rate: 0 },
+  coming: [],
+};
 
 /**
  * The board's head: the master's newest update, then one line: when the
@@ -79,7 +89,7 @@ const SAMPLE_STATUS = "Four of nine parts are done and the tests are running on 
  * the title's semibold (`unseen`) and its row is watched (`watch`): on screen long
  * enough, it is seen. A stale status keeps its words and its tone,
  * and Ask sends the master for a new one. Before the first answer
- * the sentence is bones; a board no read answered for says so, with Retry.
+ * the whole head is bones, figures and all; a board no read answered for says so, with Retry.
  */
 export function StatusHead({
   status,
@@ -88,6 +98,7 @@ export function StatusHead({
   finish,
   finishLong = false,
   cells,
+  needs = false,
   watch,
   onShowUnseen,
   onAsk,
@@ -112,6 +123,8 @@ export function StatusHead({
   onShowUnseen?: () => void;
   /** The batch's figures (boardTimes.tsx `HeadCells`): its percent and its finish, on the rows' Done and Done by columns. */
   cells?: ReactNode;
+  /** Something on the board waits on him: the bones' sample finish says so too, as the answer's will. */
+  needs?: boolean;
   /** Ask the master for a new status (a stale one); absent for a key that may not send. */
   onAsk?: () => Promise<unknown>;
   /** The master's host away: Ask is held, this its tooltip. */
@@ -133,10 +146,6 @@ export function StatusHead({
       .catch(() => undefined)
       .finally(() => setAsking(false));
   };
-  // At the title's size a sentence of the cap's hundred characters is two lines, three in a board under 32rem and
-  // four in the narrowest, so it is never cut.
-  // Beside the figures (40rem and up) it has their 244px less: a third line under 50rem.
-  const CLAMP = cn("line-clamp-2 @max-[32rem]/head:line-clamp-3 @max-[22rem]/head:line-clamp-4", cells ? "@max-[50rem]/head:line-clamp-3 @max-[40rem]/head:line-clamp-2" : null);
   const at = status?.at;
   const root = useRef<HTMLDivElement | null>(null);
   const seenWhenShown = useCallback(
@@ -163,6 +172,27 @@ export function StatusHead({
     riseIn(root.current.querySelector("[data-status-words]"));
     arrive(root.current);
   }, [at, loaded]);
+  // Ask and Show unseen: the answer's alone, never in the bones.
+  const ends = (
+    <>
+      {stale && onAsk ? (
+        <HeldTip held={held}>
+          <Tooltip>
+            <TooltipTrigger render={<Button variant="secondary" size="xs" className="h-5 shrink-0" onClick={ask} disabled={asking || !!held} aria-busy={asking || undefined} aria-label="Ask for an update" data-ask />}>
+              <BusyLabel busy={asking} label="Ask" />
+            </TooltipTrigger>
+            <TooltipContent>Ask for an update</TooltipContent>
+          </Tooltip>
+        </HeldTip>
+      ) : null}
+      {onShowUnseen ? (
+        // At the line's end, its word on the clock column's edge: the one way from the head to the rest of what is new.
+        <Button variant="ghost" size="xs" className="ms-auto -me-2 h-5 shrink-0 font-normal text-muted-foreground" onClick={onShowUnseen} data-show-unseen>
+          Show unseen
+        </Button>
+      ) : null}
+    </>
+  );
   return (
     <div ref={seenWhenShown} className="@container/head relative shrink-0 border-b border-border px-3 pt-3 pb-2.5" data-status-head data-stale={stale || undefined}>
       {/* In a very wide pane the head's words keep the rows' measure and stand on their left edge (MasterView's BOARD_MEASURE_CLASS, less the rows' own 8px each side). */}
@@ -171,70 +201,50 @@ export function StatusHead({
         <BoardReadFailed onRetry={onRetry} />
       ) : (
         <>
-          {/* The sentence leads; the batch's two figures stand beside it on the columns the rows keep, so the eye
-              runs down from the batch's percent and finish to each row's. Under 40rem the sentence has the width:
-              the figures go under it, still on the rows' two columns, beside the age's line. Under 28rem, where
-              the rows have no Done column, they are the last line, the percent on the left edge and the finish on
-              the right. The age is under the sentence at every width. */}
-          <div className={cn("grid min-w-0 items-start", cells ? "grid-cols-[minmax(0,1fr)_auto] gap-x-6 @max-[28rem]/head:grid-cols-1" : "grid-cols-1")}>
-            <div className="col-start-1 row-start-1 min-w-0 @max-[40rem]/head:col-span-full">
-              {/* The bones hold the head's whole room: the sentence and the age's line under it, which mounts beside the region as the
-                  answer lands (`snap`: the region gives that line's room up in the same frame, so nothing under the head moves). */}
-              <Region
-                loading={!loaded}
-                snap
-                label="Loading the status"
-                className="min-w-0"
-                bones={() => (
-                  <>
-                    <StatusWords text={SAMPLE_STATUS} size="lead" className={cn(CLAMP, "max-w-[768px]")} />
-                    <div className="mt-1.5 flex h-5 items-center">
-                      <span className="text-xs text-muted-foreground">Updated 2 min ago</span>
-                    </div>
-                  </>
-                )}
-              >
-                {!loaded ? null : status?.line ? (
-                  <CutTip text={status.line}>
-                    <StatusWords text={status.line} size="lead" unseen={unseen} className={cn(CLAMP, "max-w-[768px]")} />
-                  </CutTip>
-                ) : (
-                  <StatusWords text="No status yet" size="lead" className="font-normal text-muted-foreground" />
-                )}
-              </Region>
-            </div>
-            {loaded && cells ? (
-              <div className="col-start-2 row-start-1 flex min-w-0 @max-[40rem]/head:row-start-2 @max-[40rem]/head:mt-2 @max-[28rem]/head:col-start-1 @max-[28rem]/head:row-start-3 @max-[28rem]/head:mt-1.5" data-head-figures>
-                {cells}
-              </div>
-            ) : null}
-          {/* The second line stands for a master with no status too, while it holds the way to what he has not seen or the batch's finish. */}
-          {loaded && (status?.line || onShowUnseen || finish) ? (
-            <div className={cn("col-span-full row-start-2 mt-1.5 flex h-5 min-w-0 items-center gap-3", cells && "@max-[40rem]/head:col-span-1 @max-[40rem]/head:col-start-1")}>
-              {unseen ? <span className="sr-only">Not seen yet</span> : null}
-              {finish}
-              {/* Beside a finish the age gives way first: the finish is never cut. After a finish that ends in muted
-                  words it is not drawn at any width: two muted facts parted by space alone read as one. */}
-              {status?.line && !(finish && finishLong) ? <StatusAge status={status} now={now} className={finish ? "shrink-[999]" : "shrink-0"} /> : null}
-              {stale && onAsk ? (
-                <HeldTip held={held}>
-                  <Tooltip>
-                    <TooltipTrigger render={<Button variant="secondary" size="xs" className="h-5 shrink-0" onClick={ask} disabled={asking || !!held} aria-busy={asking || undefined} aria-label="Ask for an update" data-ask />}>
-                      <BusyLabel busy={asking} label="Ask" />
-                    </TooltipTrigger>
-                    <TooltipContent>Ask for an update</TooltipContent>
-                  </Tooltip>
-                </HeldTip>
-              ) : null}
-              {onShowUnseen ? (
-                // At the line's end, its word on the clock column's edge: the one way from the head to the rest of what is new.
-                <Button variant="ghost" size="xs" className="ms-auto -me-2 h-5 shrink-0 font-normal text-muted-foreground" onClick={onShowUnseen} data-show-unseen>
-                  Show unseen
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-          </div>
+          {/* The bones are the head itself drawn from a sample: the sentence, the age's line and the batch's figures
+              (a batch at work has a finish), so the rows under it stand where the answer puts them at every width.
+              A batch with no finish gives the figures' room up in the same frame (`snap`). */}
+          <Region
+            loading={!loaded}
+            snap
+            label="Loading the status"
+            className="min-w-0"
+            bones={() => (
+              <HeadGrid
+                sentence={<StatusWords text={SAMPLE_STATUS.line} size="lead" className={cn(headClamp(true), "max-w-[768px]")} />}
+                age={<StatusAge status={SAMPLE_STATUS} now={SAMPLE_NOW} className="shrink-0" />}
+                cells={<HeadCells eta={SAMPLE_ETA} now={SAMPLE_NOW} needs={needs} />}
+              />
+            )}
+          >
+            {!loaded ? null : (
+              <HeadGrid
+                sentence={
+                  status?.line ? (
+                    <CutTip text={status.line}>
+                      <StatusWords text={status.line} size="lead" unseen={unseen} className={cn(headClamp(!!cells), "max-w-[768px]")} />
+                    </CutTip>
+                  ) : (
+                    <StatusWords text="No status yet" size="lead" className="font-normal text-muted-foreground" />
+                  )
+                }
+                // The second line stands for a master with no status too, while it holds the way to what he has not seen or the batch's finish.
+                age={
+                  status?.line || onShowUnseen || finish ? (
+                    <>
+                      {unseen ? <span className="sr-only">Not seen yet</span> : null}
+                      {finish}
+                      {/* Beside a finish the age gives way first: the finish is never cut. After a finish that ends in muted
+                          words it is not drawn at any width: two muted facts parted by space alone read as one. */}
+                      {status?.line && !(finish && finishLong) ? <StatusAge status={status} now={now} className={finish ? "shrink-[999]" : "shrink-0"} /> : null}
+                      {ends}
+                    </>
+                  ) : null
+                }
+                cells={cells}
+              />
+            )}
+          </Region>
           {loaded && refreshFailed ? (
             <div className="mt-1.5">
               <BoardReadFailed onRetry={onRetry} words="Couldn't refresh the batch" />
@@ -243,6 +253,36 @@ export function StatusHead({
         </>
       )}
       </div>
+    </div>
+  );
+}
+
+/** At the title's size a sentence of the cap's hundred characters is two lines, three in a board under 32rem and four
+ *  in the narrowest, so it is never cut. Beside the figures (40rem and up) it has their 244px less: a third line under
+ *  50rem. */
+function headClamp(cells: boolean): string {
+  return cn("line-clamp-2 @max-[32rem]/head:line-clamp-3 @max-[22rem]/head:line-clamp-4", cells ? "@max-[50rem]/head:line-clamp-3 @max-[40rem]/head:line-clamp-2" : null);
+}
+
+/**
+ * The head's grid, for the answer and for its bones alike. The sentence leads; the batch's two figures stand beside
+ * it on the columns the rows keep, so the eye runs down from the batch's percent and finish to each row's. From 40rem
+ * the figures span the sentence's row and the age's, and the age's row takes what the figures need past the
+ * sentence (`1fr`): the age stands 6px under its sentence however tall the figures are (a late finish that waits on
+ * him is four lines). Under 40rem the sentence has the width: the figures go under it, still on the rows' two
+ * columns, beside the age's line. Under 28rem, where the rows have no Done column, they are the last line, the
+ * percent on the left edge and the finish on the right. The age is under the sentence at every width.
+ */
+function HeadGrid({ sentence, age, cells }: { sentence: ReactNode; age: ReactNode; cells?: ReactNode }) {
+  return (
+    <div className={cn("grid min-w-0 grid-rows-[auto_1fr] items-start", cells ? "grid-cols-[minmax(0,1fr)_auto] gap-x-6 @max-[28rem]/head:grid-cols-1" : "grid-cols-1")} data-head-grid>
+      <div className="col-start-1 row-start-1 min-w-0 @max-[40rem]/head:col-span-full">{sentence}</div>
+      {cells ? (
+        <div className="col-start-2 row-start-1 flex min-w-0 @min-[40rem]/head:row-[1/span_2] @max-[40rem]/head:row-start-2 @max-[40rem]/head:mt-2 @max-[28rem]/head:col-start-1 @max-[28rem]/head:row-start-3 @max-[28rem]/head:mt-1.5" data-head-figures>
+          {cells}
+        </div>
+      ) : null}
+      {age ? <div className={cn("row-start-2 mt-1.5 flex h-5 min-w-0 items-center gap-3", cells ? "col-span-1 col-start-1" : "col-span-full")}>{age}</div> : null}
     </div>
   );
 }
@@ -292,9 +332,10 @@ export function GroupHeading({ label, first = false, id, action, atRest = false,
           <span className={MODEL_COLUMN_CLASS} data-group-head="model">
             <span className="@max-[38rem]:hidden">Model</span>
           </span>
-          {/* As a press it stays in a pane under 28rem, where the rows have no Done column: a sort by percent can be
-              seen, turned and undone there, beside Done by. As a plain word it goes with its column. */}
-          <span className={times && sort ? cn(DONE_WIDTH_CLASS, "flex shrink-0 @max-[28rem]:w-auto") : cn(DONE_COLUMN_CLASS, "flex")} data-group-head="done">
+          {/* Under 28rem, where the rows have no Done column, it goes with its column, as the plain word does: over the
+              model marks it would name what is not under it. While a sort by percent is on it stays, beside Done by,
+              so the sort can be seen and undone there. */}
+          <span className={times && sort && sortBy(sort.value) === "percent" ? cn(DONE_WIDTH_CLASS, "flex shrink-0 @max-[28rem]:w-auto") : cn(DONE_COLUMN_CLASS, "flex")} data-group-head="done">
             {times && sort ? <SortPress word="Done" by="percent" value={sort.value} onChange={sort.onChange} /> : "Done"}
           </span>
         </>
@@ -402,8 +443,10 @@ export function FoldLine({ label, open, onToggle, name, lead = "glyph", ref }: {
  * says it (`finish`): folded, "when is it done" stays in sight; in a strip
  * with no room for it beside the sentence it goes under it, with the age
  * where the two fit on one line and alone where they do not, so the
- * sentence is never squeezed and the age never takes a line. It is drawn
- * whatever it has to say: nothing else can bring the board back.
+ * sentence is never squeezed. With no finish, the age stands beside the
+ * sentence where both fit and on the line under it, on its edge, where
+ * they do not. It is drawn whatever it has to say: nothing else can bring
+ * the board back.
  */
 export function StatusStrip({
   status,

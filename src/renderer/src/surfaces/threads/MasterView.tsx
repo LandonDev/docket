@@ -602,6 +602,7 @@ const LiveHead = memo(function LiveHead({
       finish={shown && !shown.finish && shown.heldBy ? <HeadFinish eta={shown} /> : undefined}
       finishLong={!!shown && !shown.finish && !!shown.heldBy}
       cells={shown?.finish && etaLive(shown.finish, now) ? <HeadCells eta={shown} now={now} needs={needs} /> : undefined}
+      needs={needs}
       unseen={!!status && !!seen && updateUnseen(seen, status.at)}
       watch={watch}
       onShowUnseen={inSight && !folded ? undefined : onShowUnseen}

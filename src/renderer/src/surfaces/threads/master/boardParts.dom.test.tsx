@@ -122,24 +122,28 @@ describe("the board's head", () => {
     expect(figures.hasAttribute("data-head-figures")).toBe(true);
     const grid = figures.parentElement!;
     // One grid of three: the sentence, the figures, the age's line.
-    expect(classes(grid)).toEqual(expect.arrayContaining(["grid", "items-start", "grid-cols-[minmax(0,1fr)_auto]", "gap-x-6", "@max-[28rem]/head:grid-cols-1"]));
+    expect(classes(grid)).toEqual(expect.arrayContaining(["grid", "items-start", "grid-cols-[minmax(0,1fr)_auto]", "gap-x-6", "@max-[28rem]/head:grid-cols-1", "grid-rows-[auto_1fr]"]));
     expect(grid.firstElementChild!.contains(words())).toBe(true);
     expect(words()!.compareDocumentPosition(probe) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Beside the sentence; under 40rem the sentence has the width and the figures the second row's end; under 28rem a row of their own, last.
     expect(classes(grid.firstElementChild)).toEqual(expect.arrayContaining(["col-start-1", "row-start-1", "min-w-0", "@max-[40rem]/head:col-span-full"]));
     expect(classes(figures)).toEqual(expect.arrayContaining(["col-start-2", "row-start-1", "@max-[40rem]/head:row-start-2", "@max-[28rem]/head:col-start-1", "@max-[28rem]/head:row-start-3"]));
-    // The age is on the line under the sentence at every width: the whole second row, and its first column under 40rem.
+    // From 40rem the figures span the sentence's row and the age's, and the age's row takes what they need past the
+    // sentence (`1fr`): however tall the figures stand ("needs you first" under a late finish), the age is 6px under
+    // its sentence, never pushed down to the figures' foot.
+    expect(classes(figures)).toContain("@min-[40rem]/head:row-[1/span_2]");
+    // The age is on the line under the sentence at every width, in the sentence's column.
     const line = age()!.parentElement!;
     expect(line.parentElement).toBe(grid);
     expect(figures.contains(age())).toBe(false);
-    expect(classes(line)).toEqual(expect.arrayContaining(["col-span-full", "row-start-2", "@max-[40rem]/head:col-span-1", "@max-[40rem]/head:col-start-1"]));
+    expect(classes(line)).toEqual(expect.arrayContaining(["col-span-1", "col-start-1", "row-start-2", "mt-1.5"]));
+    expect(classes(line)).not.toContain("col-span-full");
     // Beside the figures the sentence has less room: a third line under 50rem, two again where it has the width.
     expect(classes(words())).toEqual(expect.arrayContaining(["line-clamp-2", "@max-[50rem]/head:line-clamp-3", "@max-[40rem]/head:line-clamp-2", "@max-[32rem]/head:line-clamp-3", "@max-[22rem]/head:line-clamp-4"]));
     cleanup();
     // While the status loads, the cells wait with it; with none handed, the grid is one column and the sentence's clamp as it was.
     draw(<StatusHead status={fresh()} now={NOW} loaded={false} cells={<span data-cells-probe>58%</span>} />);
     expect(document.querySelector("[data-cells-probe]")).toBeNull();
-    expect(document.querySelector("[data-head-figures]")).toBeNull();
     cleanup();
     draw(<StatusHead status={fresh()} now={NOW} />);
     expect(document.querySelector("[data-head-figures]")).toBeNull();
@@ -147,8 +151,32 @@ describe("the board's head", () => {
     expect(classes(alone)).toContain("grid-cols-1");
     expect(classes(alone)).not.toContain("gap-x-6");
     expect(classes(words())).not.toContain("@max-[50rem]/head:line-clamp-3");
-    expect(classes(age()!.parentElement)).not.toContain("@max-[40rem]/head:col-span-1");
+    expect(classes(age()!.parentElement)).toContain("col-span-full");
   });
+
+  it("holds the batch's figures' room in its bones, on the same grid the answer lands in", () => {
+    // The bones are the head drawn from a sample: the sentence, the age's line and a batch at work's two figures
+    // (the room a split pane under 28rem gives them is a third block), so nothing under the head moves when the answer lands.
+    draw(<StatusHead status={null} now={NOW} loaded={false} needs />);
+    const drawing = document.querySelector("[skullet-loading]") as HTMLElement;
+    expect(drawing).toBeTruthy();
+    const figures = drawing.querySelector("[data-head-figures]")!;
+    expect(figures).toBeTruthy();
+    expect(figures.querySelector("[data-head-percent]")).toBeTruthy();
+    expect(figures.querySelector("[data-finish]")?.textContent).toContain("Done about");
+    // He is waited on: the sample says so as the answer will, so its room is the answer's.
+    expect(figures.querySelector("[data-finish-needs]")).toBeTruthy();
+    const grid = figures.parentElement!;
+    expect(grid.hasAttribute("data-head-grid")).toBe(true);
+    expect(classes(grid)).toContain("grid-cols-[minmax(0,1fr)_auto]");
+    expect(drawing.querySelector("[data-status-words]")).toBeTruthy();
+    expect(drawing.querySelector("[data-status-age]")!.parentElement!.parentElement).toBe(grid);
+    cleanup();
+    // Not waited on: the sample's finish has no line for it.
+    draw(<StatusHead status={null} now={NOW} loaded={false} />);
+    expect(document.querySelector("[skullet-loading] [data-finish-needs]")).toBeNull();
+  });
+
 
   it("keeps a 140-character status whole in the DOM: only the clamp cuts it, never the text", () => {
     const long = "a".repeat(60) + " " + "b".repeat(79);
@@ -373,7 +401,8 @@ describe("the board's head", () => {
     expect(region.hasAttribute("data-bones")).toBe(true);
     expect(document.body.textContent).not.toContain("Three threads run");
     expect(document.body.textContent).not.toContain("No status yet");
-    expect(age()).toBeNull();
+    // The one age is the sample's, in the inert drawing.
+    expect(age()?.closest("[skullet-loading]")).toBeTruthy();
     expect(ask()).toBeNull();
   });
 
@@ -796,10 +825,19 @@ describe("Done by as the sort's press", () => {
         expect(screen.getByRole("button", { name })).toBe(done());
         // The press's padding hangs off the column's left edge, so the word stands on it.
         expect(classes(done())).toEqual(expect.arrayContaining(["-ms-2", "px-2", "h-6"]));
-        // It keeps the Done column's width, and stays in a pane under 28rem, where the plain word goes with its column.
+        // It keeps the Done column's width. Under 28rem, where the rows have no Done column, it goes with its column
+        // as the plain word does (over the model marks it would name what is not under it), unless a sort by percent
+        // is on: then it stays, so the sort can be seen and undone.
         const head = done().closest("[data-group-head='done']")!;
-        expect(classes(head)).toEqual(expect.arrayContaining(["w-[112px]", "shrink-0", "@max-[28rem]:w-auto"]));
-        expect(classes(head)).not.toContain("@max-[28rem]:hidden");
+        expect(classes(head)).toContain("w-[112px]");
+        expect(classes(head)).toContain("shrink-0");
+        if (value === "most" || value === "least") {
+          expect(classes(head)).toContain("@max-[28rem]:w-auto");
+          expect(classes(head)).not.toContain("@max-[28rem]:hidden");
+        } else {
+          expect(classes(head)).toContain("@max-[28rem]:hidden");
+          expect(classes(head)).not.toContain("@max-[28rem]:w-auto");
+        }
         cleanup();
       }
     });

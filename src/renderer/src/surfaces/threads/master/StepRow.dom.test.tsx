@@ -203,12 +203,13 @@ describe("a failed step", () => {
     const onRerun = vi.fn(noop);
     draw(<StepRow step={failedGate()} rules={RULES} clock={NOW} onRerun={onRerun} />);
     expect(row().dataset.stepStatus).toBe("failed");
-    // The gate's failing part in words; the path and the test's name stay in the log. The words end in "failed",
-    // so no Failed word leads them.
+    // The gate's failing part in words; the path and the test's name stay in the log. The row's title already says
+    // "Tests", so the tests part says the state's word alone, once: no Failed word leads it, and no "Tests" repeats.
     const detail = row().querySelector("[data-step-detail]")!;
     expect(detail.querySelector("[data-slot=status-word]")).toBeNull();
-    expect(detail.querySelector("[data-slot=status-detail]")?.textContent).toBe("Tests failed");
+    expect(detail.querySelector("[data-slot=status-detail]")?.textContent).toBe("Failed");
     expect((detail.textContent ?? "").match(/failed/gi)).toHaveLength(1);
+    expect(detail.textContent).not.toMatch(/tests/i);
     expect(row().querySelector("[data-clock]")?.textContent).toBe("3m");
     const again = screen.getByRole("button", { name: "Run again" });
     expect(again.hasAttribute("data-fix")).toBe(true);

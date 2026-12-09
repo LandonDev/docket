@@ -594,6 +594,25 @@ describe("the folds, Older and a failed read", () => {
     expect(onOlder).toHaveBeenCalledTimes(1);
   });
 
+  it("the Older row and its failed line stand on the sentences' edge, and the failed line's Retry spins in place", () => {
+    const onOlder = vi.fn();
+    const { rerender } = draw({ kind: "older", key: "older", busy: false, unseen: false }, { onOlder });
+    // The rows' 8px, the time column's 72px and its 8px gap: 88px, the button's own 8px of padding the last of them.
+    expect(row("older").className.split(/\s+/)).toContain("ms-[80px]");
+    rerender(ui({ kind: "older", key: "older", busy: false, unseen: false, failed: true }, { onOlder }));
+    expect(row("older").className.split(/\s+/)).toEqual(expect.arrayContaining(["ms-[80px]", "ps-2"]));
+    expect(row("older").className.split(/\s+/)).not.toContain("ms-[72px]");
+    // Busy, the red line stays and its Retry spins on it, held, until an answer replaces it.
+    rerender(ui({ kind: "older", key: "older", busy: true, unseen: false, failed: true }, { onOlder }));
+    const line = row("older");
+    expect(line.hasAttribute("data-failed")).toBe(true);
+    expect(line.querySelector("[role=alert]")?.textContent).toBe("Couldn't load older updates");
+    const retry = line.querySelector("button")!;
+    expect(retry.disabled).toBe(true);
+    expect(retry.getAttribute("aria-busy")).toBe("true");
+    expect(retry.querySelector('[data-slot="busy-label"]')?.getAttribute("data-idle")).toBe("Retry");
+  });
+
   it("the press above the rule says it loads older updates", () => {
     const onOlder = vi.fn();
     draw({ kind: "older", key: "a:older:unseen", busy: false, unseen: true }, { onOlder });

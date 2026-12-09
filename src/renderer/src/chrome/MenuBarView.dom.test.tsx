@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MENU_TREE, inAppMenus } from "@shared/menuTree";
 import { MenuBar, acceleratorLabel, rowsOf } from "./MenuBarView";
 import { IS_MAC } from "../lib/platform";
+import { useNativeMenuState } from "../lib/nativeMenuState";
+import { shellStore } from "../stores/shell";
+import { asWebPage } from "../test/webMode";
 
 afterEach(cleanup);
 
@@ -221,6 +224,38 @@ describe("MenuBar while a menu is open", () => {
     expect(focusedAtCommand).toBe(field);
     expect(screen.queryByRole("menubar")).toBeNull();
     expect(document.activeElement).toBe(field);
+  });
+});
+
+describe("MenuBar on the /ui page off a Mac", () => {
+  // The page has no `window.api` (lib/nativeWeb.ts `isWebMode`), so no native bar to send the state to.
+  let restore = (): void => {};
+  beforeEach(() => void (restore = asWebPage()));
+  afterEach(() => restore());
+  function Window() {
+    useNativeMenuState({ dockOpen: false, dockUsable: true });
+    return <MenuBar onCommand={() => {}} />;
+  }
+
+  it("names a toggle by what its press does: the sidebar open reads Hide Sidebar, closed Show Sidebar", async () => {
+    const was = shellStore.getState().projectRailOpen;
+    try {
+      shellStore.setState({ projectRailOpen: true });
+      render(<Window />);
+      tapAlt();
+      fireEvent.click(menuButton("View"));
+      const rows = (await openRows()).map((r) => r.textContent ?? "");
+      expect(rows.some((r) => r.startsWith("Hide Sidebar"))).toBe(true);
+      expect(rows.some((r) => r.startsWith("Show Sidebar"))).toBe(false);
+      cleanup();
+      shellStore.setState({ projectRailOpen: false });
+      render(<Window />);
+      tapAlt();
+      fireEvent.click(menuButton("View"));
+      expect((await openRows()).some((r) => (r.textContent ?? "").startsWith("Show Sidebar"))).toBe(true);
+    } finally {
+      shellStore.setState({ projectRailOpen: was });
+    }
   });
 });
 

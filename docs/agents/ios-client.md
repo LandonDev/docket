@@ -892,7 +892,7 @@
   the open handler: Home's mark reads it), when the page shows and every
   45 s while it does (`showMasters`, `mastersRenewMs`), and once a second
   after the first of a burst of `sessions`, `batch`, `batch-delta`,
-  `notes` or `session-removed` pushes while it shows (`mastersHeard`,
+  `notes`, `session-removed`, `master-eta` or `master-line` pushes while it shows (`mastersHeard`,
   `mastersSettleMs`). Re-asking is the rule, not the desktop's
   `foldMasterPush`: a socket that asked for a board stops hearing the
   whole `batch` push for the masters it does not watch. A refusal counts

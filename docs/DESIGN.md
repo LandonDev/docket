@@ -1335,7 +1335,9 @@ second board.
   glyph's edge, when the batch will be done in 12px foreground tabular,
   the time in medium ("Done about 3:10 AM"). How late that is stands
   under the finish in 12px muted, in a board row's words ("45 min late"),
-  never cut: a late master's row is three lines, and a finish too long
+  never cut, and while something on the master's board waits on him
+  "needs you first" in amber under that: a late master's row is three
+  lines, one that waits on him three, both four, and a finish too long
   for the column (a day and a zone) wraps in it. A status with no finish
   beside it runs to the row's end. The lead is one `StatusMark` glyph, no
   word: the amber waiting

@@ -35,9 +35,10 @@ export const WRITTEN = { holdMs: 1600, fadeMs: 600, waitMs: 1000 } as const;
  * opens many times a day, with no show). `inputMs`: how long after a press, a key or a scroll of his a change is his
  * own act, answered in the same frame. `catchUpMs`: how long after the window comes back what arrives is catching up,
  * said by the "You last looked" rule and not replayed. `bulk`: more new rows than this in one commit is a page read,
- * not an arrival. `risePx`: the rise of the one entrance (`ENTER`).
+ * not an arrival. `risePx`: the rise of the one entrance (`ENTER`). `settleMs`: the beat a list's travel is held
+ * past its transition's end, so the last frame lands before the rows stop being placed by it.
  */
-export const BOARD_LIVE = { openMs: 1200, inputMs: 400, catchUpMs: 1500, bulk: 3, risePx: 4 } as const;
+export const BOARD_LIVE = { openMs: 1200, inputMs: 400, catchUpMs: 1500, bulk: 3, risePx: 4, settleMs: 40 } as const;
 
 /** A tooltip's wait before it opens and the grace after the pointer leaves,
  *  in ms: inside one TooltipProvider a neighbour's label opens at once within

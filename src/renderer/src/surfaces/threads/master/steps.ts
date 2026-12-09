@@ -190,11 +190,13 @@ export function failureWords(text: string): string {
 /** A gate step's failure on its row, in words: the host writes the gate's
  *  failing step and its first error line ("vitest: src/total.test.ts >
  *  rounds the total", `gateFailureDetail`), a path and a test's name that
- *  Log shows whole. The row says which part failed ("Tests failed"); the
+ *  Log shows whole. The row says which part failed ("Typecheck failed"), and
+ *  for the tests part, which the row's title already names ("Tests",
+ *  `stepWord`), the state's word alone ("Failed"); the
  *  step is the one the gate's own lines name failing (`✗ vitest`, `gate
  *  failed: vitest`), so an error line that merely starts "word:" keeps its
  *  words. Null when the detail names no such step. */
-const GATE_PART_WORDS: Readonly<Record<string, string>> = { vitest: "Tests failed", typecheck: "Typecheck failed", build: "Build failed", guards: "Guards failed" };
+const GATE_PART_WORDS: Readonly<Record<string, string>> = { vitest: "Failed", typecheck: "Typecheck failed", build: "Build failed", guards: "Guards failed" };
 const GATE_PART_PLACE: Readonly<Record<string, string>> = { vitest: "In the tests", typecheck: "In typecheck", build: "In the build", guards: "In the guards" };
 /** A gate's failing part as a place, from its detail alone ("typecheck: src/rail.ts" → "In typecheck"), for a line
  *  whose word already says the gate failed and that holds no log to check it against (the timeline's); null when the

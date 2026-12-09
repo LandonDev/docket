@@ -186,7 +186,7 @@ export function useListMotion(order: string, holder: { current: HTMLElement | nu
   useEffect(() => {
     if (!until) return;
     const end = (): void => setMoving((was) => (was.until === until ? { ...was, until: 0 } : was));
-    const timer = setTimeout(end, Math.max(0, until - now()) + BOARD_LIVE.risePx * 10);
+    const timer = setTimeout(end, Math.max(0, until - now()) + BOARD_LIVE.settleMs);
     const el = holder.current;
     el?.addEventListener("scroll", end, { passive: true, once: true });
     return () => {

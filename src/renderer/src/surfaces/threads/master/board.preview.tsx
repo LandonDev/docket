@@ -21,10 +21,10 @@ import { setHarnessModels } from "../../../lib/models";
 import { SplitShell } from "../SplitShell";
 import { AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_SUMMED, NIGHT_SUMMED_BOARD, NIGHT_SUMMING, NIGHT_UNTIMED_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
 import { AccountNow, AccountRow, type AccountPresses } from "./AccountRows";
-import { clockOf, needsLine, type BoardGroupId, type WorkingSort } from "./boardModel";
+import { clockOf, needsHim, needsLine, type BoardGroupId, type WorkingSort } from "./boardModel";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
 import { ComingRowView, FinishLine, HeadCells, HeadFinish } from "./boardTimes";
-import { dueClock } from "@shared/etaWords";
+import { dueClock, etaLive } from "@shared/etaWords";
 import { LimitRowView, NeedRow, StepRow } from "./BoardRows";
 import { MasterRowView, type SelectedAs } from "./MasterRow";
 import { SelectionBar } from "./SelectionBar";
@@ -113,7 +113,7 @@ export function BoardPreview({
   const steps = liveSteps(shown.batch);
   const held = access === "held" ? "This Mac is not connected" : null;
   let brokeOne = false;
-  const whole = fixtureItems(shown, open, view, sort);
+  const whole = fixtureItems(shown, open, view, sort, access === "held");
   const all = whole;
   const start = from ? Math.max(0, all.findIndex((item) => item.kind === "header" && item.group === from)) : 0;
   const shownItems = all.slice(start);
@@ -194,9 +194,13 @@ export function BoardPreview({
 function BoardColumn({ board, list, foot, loaded = true, failed = false, access = "owner", view, backlog = false }: { board: FixtureBoard; list?: ReactNode; /** The selection bar, over the rows' foot. */ foot?: ReactNode; loaded?: boolean; failed?: boolean; access?: Access; view?: FixtureView; /** The end of what he has not seen is off screen: the head offers the way to it. */ backlog?: boolean }) {
   const now = board.clock ?? (board === FIXTURE_BOARD ? BOARD_FIXTURE_CLOCK : LOOK_CLOCK);
   const unseen = !!board.status && !!board.seen && updateUnseen(board.seen, board.status.at);
+  // As LiveHead draws it: no finish and no figures while the master's host is out of reach, and "needs you first" by
+  // what waits on him on the board (`needsHim`), not by the batch's needs alone.
+  const eta = access === "held" ? undefined : board.eta;
+  const needs = needsHim(fixtureItems(board, undefined, view, undefined, access === "held"));
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <StatusHead status={board.status} now={now} finish={board.eta && !board.eta.finish && board.eta.heldBy ? <HeadFinish eta={board.eta} /> : undefined} finishLong={!!board.eta && !board.eta.finish && !!board.eta.heldBy} cells={board.eta?.finish ? <HeadCells eta={board.eta} now={now} needs={(board.batch.needs?.length ?? 0) > 0} /> : undefined} unseen={unseen} onShowUnseen={backlog ? noop : undefined} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
+      <StatusHead status={board.status} now={now} finish={eta && !eta.finish && eta.heldBy ? <HeadFinish eta={eta} /> : undefined} finishLong={!!eta && !eta.finish && !!eta.heldBy} cells={eta?.finish && etaLive(eta.finish, now) ? <HeadCells eta={eta} now={now} needs={needs} /> : undefined} needs={needs} unseen={unseen} onShowUnseen={backlog ? noop : undefined} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-board-column="all">
           {list ?? <BoardPreview board={board} access={access} view={view} />}
@@ -357,6 +361,16 @@ export function BoardNightNarrow() {
  *  he hid his own messages from the heading's menu, and the list closes up with nothing said of them. */
 export function BoardNightLines({ messages = true }: { messages?: boolean }) {
   return <Frame crop={HALF} height={1180} column={<BoardColumn board={NIGHT_BOARD} view={{ lines: true, earlier: true, messages }} />} />;
+}
+
+/** BoardNightNarrow before `batch.board` answers: the head's bones hold the sentence, its age and the batch's figures,
+ *  so Needs you stands where it will when the answer lands. */
+export function BoardNightNarrowLoading() {
+  return (
+    <div data-board-shot className="flex h-[480px] w-full max-w-[400px] flex-col border-r border-border bg-background">
+      <BoardColumn board={NIGHT_BOARD} loaded={false} />
+    </div>
+  );
 }
 
 /** The same in a 400px pane. */

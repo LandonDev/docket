@@ -205,6 +205,26 @@ describe("an Older press whose read fails", () => {
     expect(store.get()).toMatchObject({ busy: false, olderFailed: false });
     expect(shown(store)).toBe(held + 2);
   });
+
+  it("keeps the failed line while its Retry reads, and a second failure leaves it as it stood", async () => {
+    let fail: (e: Error) => void = () => {};
+    const ask = vi
+      .fn<(before?: number) => Promise<BatchTimeline>>()
+      .mockResolvedValueOnce({ entries: statuses(30), before: sec(2) })
+      .mockRejectedValueOnce(new Error("gone"))
+      .mockImplementationOnce(() => new Promise<BatchTimeline>((_, reject) => (fail = reject)));
+    const store = new TimelineStore(ask);
+    await store.head();
+    await store.older();
+    expect(store.get().olderFailed).toBe(true);
+    const retry = store.older();
+    // The press spins on the red line: the line is not taken away before an answer.
+    expect(store.get()).toMatchObject({ busy: true, olderFailed: true });
+    await Promise.resolve();
+    fail(new Error("still gone"));
+    await retry;
+    expect(store.get()).toMatchObject({ busy: false, olderFailed: true });
+  });
 });
 
 describe("reaching back to what he has seen", () => {

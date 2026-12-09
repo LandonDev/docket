@@ -266,7 +266,8 @@ export class TimelineStore {
   older(): Promise<void> {
     if (this.state.busy || this.state.pages.before == null) return Promise.resolve();
     this.resting = false;
-    this.set({ busy: true, olderFailed: false });
+    // A failed line stays while its Retry spins: only an answer clears it.
+    this.set({ busy: true });
     return this.after(async () => {
       let olderFailed = false;
       try {

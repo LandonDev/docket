@@ -184,6 +184,8 @@ export function fixtureItems(
   open: { queue: boolean; landed: boolean } = { queue: false, landed: false },
   view: FixtureView = {},
   sort: WorkingSort = "board",
+  /** The master's host out of reach: its times are from when it was last heard, and none is drawn (MasterView's `untimed`). */
+  untimed = false,
 ): BoardItem<FixtureThread>[] {
   const threads = board.rows.map(threadOf);
   const limits = limitRows(
@@ -214,10 +216,10 @@ export function fixtureItems(
   const byPercent = sortBy(sort) === "percent";
   const order = workingOrder(threads, sort, (row) => {
     const eta = row.row.digest.eta;
-    if (!eta || !rowTimed(row, { gone: passed })) return null;
+    if (!eta || !rowTimed(row, { untimed, gone: passed })) return null;
     return byPercent ? rowPercent(eta, board.clock ?? LOOK_CLOCK) : eta.at;
   });
-  return boardItems({ threads, needs: board.batch.needs ?? [], limits, steps: stepRowsOf(board.batch.steps), open, lookedAt: looked, account, eta: board.eta, expired, sort, order });
+  return boardItems({ threads, needs: board.batch.needs ?? [], limits, steps: stepRowsOf(board.batch.steps), open, lookedAt: looked, account, eta: board.eta, untimed, expired, sort, order });
 }
 
 const t = at - 5 * 60_000;

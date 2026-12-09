@@ -2346,12 +2346,17 @@ switch in the head; the diagram below still shows that head.)
   needs him); Ask shows beside the age, which sends the master
   `ASK_STATUS` as his message (`queue.add`, steer; absent for a key that
   may not `session.send`, held while the
-  host is away). Before the first answer the sentence is Skullet bones
-  (`Region`, a sample sentence); when no read of the batch answered the
-  head is one red 12px line, "Couldn't load the batch", with Retry, which
-  spins until its read settles (a later failed read keeps what was read:
-  `BatchHolder`, `failed`); with no status it says "No status yet",
-  muted.
+  host is away). Before the first answer the whole head is Skullet bones
+  (`Region`): the same grid (`HeadGrid`) drawn from a sample sentence, its
+  age and a batch at work's two figures, so nothing under the head moves
+  when the answer lands, and a batch with no finish gives the figures'
+  room up in the same frame (`snap`). When no read of the batch answered
+  the head is one red 12px line, "Couldn't load the batch", with Retry,
+  which spins until its read settles. A later read that fails keeps what
+  was read and says "Couldn't refresh the batch" in one red line with
+  Retry under the head (`BatchHolder`, `stale`); a host out of reach says
+  so in the link's words and draws no such line. With no status it says
+  "No status yet", muted.
 - **Groups**, each a 12px medium muted heading in the status vocabulary's
   words and no count, 32px with its words on the last 16px and 4px under
   them (the first 28px), in this order (`BOARD_GROUPS`, `boardGroupOf` in
@@ -2516,11 +2521,14 @@ switch in the head; the diagram below still shows that head.)
   boardTimes.tsx): "Done" over the percent on the Done column's left
   edge, and "Done about" over the finish on the Done by column's right
   edge, with how late it is under the finish on that edge ("45 min
-  late", the rows' words), so the eye runs down from the batch's
+  late", the rows' words) and, while something on the board waits on
+  him (`needsHim`), "needs you first" in amber under that, so the eye runs down from the batch's
   percent and finish to each row's. The pair keeps the two columns'
   widths (columns.ts `DONE_WIDTH_CLASS`, `CLOCK_WIDTH_CLASS`) and their
   gap, so it is on them wherever its right edge is the board's: beside
-  the sentence from 40rem; under 40rem the sentence has the width and
+  the sentence from 40rem, spanning the sentence's row and the age's,
+  so the age stays 6px under its sentence however many lines the
+  finish holds; under 40rem the sentence has the width and
   the pair ends the age's line under it; under 28rem, where the rows
   have no Done column, it is the last line, the percent on the left
   edge and the finish still on the rows' right one. The age says
@@ -2803,9 +2811,11 @@ switch in the head; the diagram below still shows that head.)
   Message alone: its row is the launch mirror's and lifts when the host is
   back.
   Under a live row's lines, the thread's live subagents, one 20px line
-  each in the text column: `StatusMark`'s glyph with working as a dot
-  (`still`: no line under a row ever spins), the title in 12px regular
-  foreground, the state's word in 12px medium in its tone (none for
+  each on the row's own columns (`COLUMNS_CLASS`): in the thread's column
+  `StatusMark`'s glyph with working as a dot
+  (`still`: no line under a row ever spins) and the title in 12px regular
+  foreground; from the Model column's edge, under the "Model" word, across
+  Done and Done by, the state's word in 12px medium in its tone (none for
   working: beside the title in the same ink it read as one run-on title,
   so the dot says it and the line's name keeps "Working"), what its state
   is about in 12px muted (the board row's own words, `rowStatus` from the
@@ -2855,9 +2865,10 @@ switch in the head; the diagram below still shows that head.)
   sits under Needs you: "Failed" and the failure in words in red
   (`failureWords`, without a runtime's "error:" lead, a script that is not
   there said as "The script is missing"; a gate whose own lines name the
-  part that failed says that part alone, "Tests failed", "Typecheck
-  failed", `gateFailureWords`: words that end in "failed" take no "Failed"
-  before them), and Run again at rest: his message to the master, "Run
+  part that failed says that part alone, "Typecheck failed", "Build
+  failed", and the tests part, which the row's title "Tests" already
+  names, "Failed" alone, `gateFailureWords`: words that end in "failed"
+  take no "Failed" before them), and Run again at rest: his message to the master, "Run
   the batch's Gate step again." (`runAgainWords`, sent as a steer like
   Ask), since the master runs the batch; the step starts through the
   master's own tools and its chat says what it did. No press for a key
@@ -3043,9 +3054,13 @@ switch in the head; the diagram below still shows that head.)
   (the one place they show with their times: a master's chat has no
   message index; a press lands on the message in the chat,
   `requestTranscriptJump`, opening the chat if he folded it) and Older,
-  which pages back about ten lines a press (`EARLIER_LINES`). A fold's
-  chevron stands at the end of the time column, beside its words, which
-  start where the lines it opens do. On a host that keeps no mark nothing reads unseen and the
+  which pages back about ten lines a press (`EARLIER_LINES`); Older's word
+  stands on the sentences' edge, and a page that fails to come keeps the
+  rows it brought and says "Couldn't load older updates" in red on that
+  edge with Retry, which spins on the line until an answer replaces it
+  (`olderFailed`). A fold's chevron stands at the start of the time
+  column, on the glyphs' edge, and its words start where the lines it
+  opens do. On a host that keeps no mark nothing reads unseen and the
   section is that history alone. With nothing at all the section is not
   drawn.
   **Thread lines.** The switch lays everything the threads said, and what
@@ -3132,7 +3147,8 @@ switch in the head; the diagram below still shows that head.)
   400 ms after the batch moves (a new status, a landing, a step changing
   state; never a log line, `movedSig`) and every 45 s (`BOARD_RENEW_MS`).
   The first read is bones from sample lines (`Region`); a read that never
-  answered is "Couldn't load the updates" in red with Retry.
+  answered is "Couldn't load the updates" in red with Retry; an Older
+  page that fails says "Couldn't load older updates" on its row.
 - **A row's new line.** A Working row whose own status line was written
   after his last look (`BoardDigest.stateAt` against `SeenMarkContext`,
   the later of the drawn mark's `at` and `lookedAt`) says it in the
@@ -3201,9 +3217,10 @@ switch in the head; the diagram below still shows that head.)
   whole in a narrow pane), then when the batch will be done in the head's own words
   ("Done about 9:40 AM", and how late it is; `FinishLine`; the sentence
   keeps 22rem, and with no room beside it the finish and the age go under
-  it; the age never takes a line of its own, so where it has no room
-  beside the finish it is not seen, and after a finish that says how late
-  it is it is not drawn), then its age ("No status yet" before the master wrote one), and under
+  it, on its edge; with a finish, the age never takes a line of its own,
+  so where it has no room beside the finish it is not seen, and after a
+  finish that says how late it is it is not drawn; with none, in a strip
+  too narrow for both the age takes the line under the sentence), then its age ("No status yet" before the master wrote one), and under
   it, in amber by its word alone, "Needs you" and the
   names of what needs him in the board's order (`needsLine`). A press on
   the strip brings the board back, and in a pane too narrow for both
