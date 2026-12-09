@@ -293,6 +293,27 @@ describe('the watching master', () => {
     expect(status(master)).toBe('idle')
   })
 
+  it('his Stop on a running master with a report parked settles it idle: no turn starts, the row is stamped stopped, the report waits (R1-O1)', async () => {
+    const { projectId, master } = await pinnedMaster()
+    const a = await child(projectId, master, 'A')
+    await child(projectId, master, 'B')
+    expect(status(master)).toBe('running')
+    // A settles while the master's turn runs: its report parks until the turn ends.
+    finish(a)
+    await settle(50)
+    const parked = (): unknown[] => (registry as unknown as { pendingReports: Map<string, unknown[]> }).pendingReports.get(master) ?? []
+    expect(parked().length).toBeGreaterThan(0)
+    const before = sends.get(master)?.length ?? 0
+    await registry.stopRun(master, { person: true })
+    idle(master)
+    await settle(80)
+    expect(sends.get(master)?.length ?? 0).toBe(before)
+    expect(status(master)).toBe('idle')
+    const last = store.events(master).map((r) => r.event).filter((e) => e.type === 'status').at(-1)
+    expect(last).toMatchObject({ status: 'idle', stopped: true })
+    expect(parked().length).toBeGreaterThan(0)
+  })
+
   it("a person's message to a watching master starts a turn at once", async () => {
     const { projectId, master } = await pinnedMaster()
     await child(projectId, master, 'A')

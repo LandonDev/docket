@@ -8433,7 +8433,9 @@ export class SessionRegistry {
       this.append(sessionId, { type: 'error', message: row })
       event = { type: 'status', status: 'error' }
     }
-    const masterWatch = event.type === 'status' && event.status === 'idle' && this.masterKeepsWatching(sessionId)
+    // His Stop is read here, where the settle is chosen: a stopped master idles, and what is parked waits for its next
+    // permitted send (a watching settle would drain it into a turn of its own).
+    const masterWatch = event.type === 'status' && event.status === 'idle' && !this.stopping.has(sessionId) && this.masterKeepsWatching(sessionId)
     if (masterWatch) event = { type: 'status', status: 'watching' }
     // Research boards: web tool calls anywhere in a research thread's agent
     // tree surface as research-source events on the ROOT session (partials
