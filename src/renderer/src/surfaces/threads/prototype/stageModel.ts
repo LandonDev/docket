@@ -52,11 +52,6 @@ export function themedAddress(url: string, theme: Pick<LookTheme, "query"> | und
 /** The size or theme chosen by name, else the first: a setting changed under an open stage never leaves it on nothing. */
 export const chosenOf = <T extends { name: string }>(all: readonly T[], name: string | null): T => all.find((each) => each.name === name) ?? all[0];
 
-/** A look's round, said beside its title once a thread has more than one: "round 2". Picked is its edge and Open build. */
-export function lookFacts(doc: LooksDoc, look: Look): string {
-  return roundsOf(doc.looks).length > 1 ? `round ${look.round}` : "";
-}
-
 /**
  * A round's line: "4 looks", and for a round before the newest what he picked from it ("4 looks, picked B"). The
  * newest round's picks are the view's own state line ("Picked B"), so its line does not say them twice.

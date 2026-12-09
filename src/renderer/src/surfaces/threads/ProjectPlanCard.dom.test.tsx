@@ -12,6 +12,10 @@ const actions = vi.hoisted(() => ({
   tickMilestone: vi.fn(async () => {}),
 }));
 vi.mock("../../lib/projectPlan", () => actions);
+const link = vi.hoisted(() => ({ may: true, held: null as string | null, failed: vi.fn() }));
+vi.mock("../../lib/linkMayCore", () => ({ useLinkMay: () => link.may }));
+vi.mock("../../lib/connection/degraded", () => ({ useHostHeld: () => link.held }));
+vi.mock("../../lib/threadActionToast", () => ({ actionFailed: link.failed }));
 
 import { MilestoneList, ProjectPlanCard, ProjectPlanOptions } from "./ProjectPlanCard";
 
@@ -186,6 +190,41 @@ describe("MilestoneList", () => {
     fireEvent.click(boxes[0]);
     await act(async () => {});
     expect(actions.tickMilestone).toHaveBeenLastCalledWith("p1", 1, false);
+  });
+});
+
+describe("MilestoneList's ticks and its host (R1-O5)", () => {
+  afterEach(() => {
+    link.may = true;
+    link.held = null;
+    link.failed.mockClear();
+  });
+
+  it("a refused tick says so, and the box comes back to what the plan says", async () => {
+    actions.tickMilestone.mockRejectedValueOnce(new Error("not connected"));
+    const onTicked = vi.fn();
+    render(<MilestoneList doc={DOC} projectId="p1" environmentId="box" onTicked={onTicked} />);
+    fireEvent.click(screen.getAllByRole("checkbox")[1]);
+    await act(async () => {});
+    expect(link.failed).toHaveBeenCalledWith("tick", "API", expect.any(Error));
+    expect(onTicked).not.toHaveBeenCalled();
+  });
+
+  it("while the host is away the ticks are held, the link's words their tooltip", () => {
+    link.held = "The box is not connected";
+    render(<MilestoneList doc={DOC} projectId="p1" environmentId="box" />);
+    for (const box of screen.getAllByRole("checkbox")) {
+      expect(box.hasAttribute("disabled") || box.getAttribute("aria-disabled") === "true" || box.hasAttribute("data-disabled")).toBe(true);
+      expect(box.closest("[data-held]")).not.toBeNull();
+    }
+  });
+
+  it("a key that may not tick gets no tick: a done milestone its check alone", () => {
+    link.may = false;
+    render(<MilestoneList doc={DOC} projectId="p1" environmentId="box" />);
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    const marks = [...document.querySelectorAll("[data-milestone-mark]")];
+    expect(marks.map((m) => m.querySelector('[data-slot="status-mark"]')?.getAttribute("data-state") ?? null)).toEqual(["done", null, null]);
   });
 });
 

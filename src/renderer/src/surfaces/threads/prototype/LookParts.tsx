@@ -167,10 +167,10 @@ export function BuildPress({ look, actions }: { look: Look; actions: LookActions
  * A look's letter and title over its one line, whole (it is what he compares
  * looks on), and its presses at the row's end: his notes on it (`notes`,
  * the caller's press), Open live where it has an address, then Build this
- * (Open build once it is picked). `facts` follow the title, muted: its
- * round, and that it was picked, where the place does not already say them.
+ * (Open build once it is picked). Nothing trails the title: its round is the
+ * strip's grouping and the tile's tooltip, its pick the frame's edge (R1-O3).
  */
-export function LookCaption({ look, letter, actions, facts, notes }: { look: Look; letter: string; actions: LookActions; facts?: string; notes?: ReactNode }) {
+export function LookCaption({ look, letter, actions, notes }: { look: Look; letter: string; actions: LookActions; notes?: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       {/* The title's line is the presses' height, so the letter, the title and the verb sit on one centre. Where the
@@ -184,7 +184,6 @@ export function LookCaption({ look, letter, actions, facts, notes }: { look: Loo
               {look.title}
             </span>
           </TruncateTip>
-          {facts ? <span className="shrink-0 text-xs text-muted-foreground">{facts}</span> : null}
         </div>
         <div className="ms-auto flex shrink-0 items-center gap-1">
           {notes}

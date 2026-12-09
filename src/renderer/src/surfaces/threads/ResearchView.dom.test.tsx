@@ -137,12 +137,19 @@ describe("the research view", () => {
 
   it("an unfinished report shows its state and summary; a complete one renders the body", () => {
     docs[REPORT] = "---\ntitle: Build speed\nstatus: draft\nsummary: Three causes so far\n---\nhidden body";
-    const view = render(<ResearchView {...props(session({ status: "running" }))} />);
+    const view = render(<ResearchView {...props(session({ status: "running", statusDetail: "Waiting on Bundler angle and 1 more" }))} />);
     expect(screen.getByText("Build speed")).toBeTruthy();
-    expect(screen.getByText("Writing")).toBeTruthy();
+    // R1-O1: the thread's own detail, as its chat's working line says it; never a fixed "Writing".
+    expect(screen.getByText("Waiting on Bundler angle and 1 more")).toBeTruthy();
+    expect(screen.queryByText("Writing")).toBeNull();
     expect(screen.getByText("Three causes so far")).toBeTruthy();
     expect(document.querySelector("[data-md]")).toBeNull();
     view.unmount();
+    // With no detail from the host, the word alone.
+    const bare = render(<ResearchView {...props(session({ status: "running" }))} />);
+    expect(screen.getByText("Working")).toBeTruthy();
+    expect(screen.queryByText("Writing")).toBeNull();
+    bare.unmount();
     docs[REPORT] = "---\ntitle: Build speed\nstatus: complete\n---\nthe findings";
     render(<ResearchView {...props(session())} />);
     expect(document.querySelector("[data-md]")?.textContent).toBe("the findings");
@@ -171,6 +178,10 @@ describe("the research view", () => {
     expect(waiting.textContent).not.toContain("Working");
     expect(screen.getByRole("button", { name: /Cache angle/ }).textContent).toContain("Working");
     expect(screen.getByText("1 angle still running")).toBeTruthy();
+    // R1-O10: the angle's own row spins; the line that counts it holds still.
+    const line = screen.getByText("1 angle still running").closest("[data-slot=status-mark]")!;
+    expect(line.querySelector("[data-slot=working-dot]")).toBeTruthy();
+    expect(line.querySelector("[data-slot=spinner]")).toBeNull();
     // Waiting is not settled either: neither angle is done.
     expect(document.querySelector("[data-detail]")?.textContent).toMatch(/^0 of 2 angles/);
   });
@@ -201,6 +212,10 @@ describe("the research view", () => {
     const source = screen.getByRole("button", { name: /Vite guide/ });
     expect(source.textContent).toContain("vitejs.dev");
     expect(source.textContent).toContain("Pre-bundling is cached");
+    // R1-O11: the favicon starts where its query's text does (8px + a 12px glyph + 8px), under it.
+    const query = screen.getByText("vite cold start").parentElement!;
+    expect(query.className.split(/\s+/)).toEqual(expect.arrayContaining(["px-2", "gap-2"]));
+    expect(source.className.split(/\s+/)).toContain("pl-7");
     fireEvent.click(source);
     expect(open).toHaveBeenCalledWith("https://www.vitejs.dev/guide", "_blank");
     open.mockRestore();

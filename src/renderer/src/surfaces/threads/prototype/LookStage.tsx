@@ -21,7 +21,7 @@ import { LookNotes, NotePin, NotesPress, type NotesTarget, type Pending } from "
 import { LookCaption, LookFrame, STRIP_TILE, frameClass, type LookActions } from "./LookParts";
 import { LookPicture } from "./LookPicture";
 import { compareShown, compareToggle } from "./prototypeBoard";
-import { chosenOf, earlierPicture, lookFacts, numberedNotes, pinsFor, scaleWords, stepLook, themedAddress, type BoardMode } from "./stageModel";
+import { chosenOf, earlierPicture, numberedNotes, pinsFor, scaleWords, stepLook, themedAddress, type BoardMode } from "./stageModel";
 
 /**
  * The stage (docs/LAYOUT.md "Prototype", "The stage"): one look at full
@@ -225,7 +225,7 @@ export function LookStage({
             className="grid min-h-0 min-w-0 flex-1 content-start gap-x-6 gap-y-3 overflow-x-hidden overflow-y-auto [grid-template-areas:'caption'_'frame'_'notes'] @min-[44rem]/stage:grid-cols-[minmax(0,1fr)_18rem] @min-[44rem]/stage:grid-rows-[auto_minmax(0,1fr)] @min-[44rem]/stage:overflow-visible @min-[44rem]/stage:[grid-template-areas:'frame_caption'_'frame_notes']"
           >
             <div className="min-w-0 [grid-area:caption]">
-              <LookCaption look={shown[0]} letter={letterOf(looks, shown[0].id)} facts={doc ? lookFacts(doc, shown[0]) : undefined} actions={actions} />
+              <LookCaption look={shown[0]} letter={letterOf(looks, shown[0].id)} actions={actions} />
             </div>
             <div className="flex min-h-0 min-w-0 flex-col [grid-area:frame]">{frameOf(shown[0], true)}</div>
             <div className="min-h-0 min-w-0 overflow-x-hidden [grid-area:notes] @min-[44rem]/stage:overflow-y-auto">
@@ -313,8 +313,9 @@ export function LookStage({
  */
 export function liveOffWords(canRun: boolean, pictured: boolean, pageHeight?: number): string {
   const why = canRun ? "Its page didn't load" : "Not running live here";
-  // A picture of a page cut to what a capture holds says so here too: it could otherwise pass for the whole look.
-  return pictured ? `${why}, so this is its picture${pageHeight ? `, ${cutAt(pageHeight)}` : ""}` : why;
+  // The frame shows what stands in; the line says why alone (R1-O9). A picture of a page cut to what a capture holds
+  // says so here too: it could otherwise pass for the whole look.
+  return pictured && pageHeight ? `${why}, ${cutAt(pageHeight)}` : why;
 }
 
 /**

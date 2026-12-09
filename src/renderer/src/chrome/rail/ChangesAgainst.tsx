@@ -348,31 +348,39 @@ const SAMPLE_AGAINST_FILES: readonly FileChange[] = [
 /** One file this branch changed since the merge base; opens its diff against it.
  *  A deleted one behaves as the index groups' does: it keeps its focus and
  *  hover with only its name muted, and opens nothing. */
-export function AgainstFileRow({ file, target, selectedPath, onOpen }: { file: FileChange; target: string; selectedPath?: string; onOpen: (path: string) => void }) {
+export function AgainstFileRow({ file, hint, target, selectedPath, onOpen }: { file: FileChange; hint?: string; target: string; selectedPath?: string; onOpen: (path: string) => void }) {
   const deleted = file.status === "deleted";
   const active = selectedPath === file.path;
+  // The file's place in the checkout is the row's name and its tooltip, never on the row.
   return (
-    <ItemButton
-      size="xs"
-      aria-disabled={deleted || undefined}
-      onClick={deleted ? undefined : () => onOpen(file.path)}
-      aria-current={active || undefined}
-      aria-label={deleted ? `${file.path}, deleted` : `Open the diff of ${file.path} against ${target}`}
-      className={cn(
-        "min-h-7 flex-nowrap gap-2 py-0 text-left hover:bg-foreground/5 aria-disabled:cursor-default aria-disabled:active:bg-foreground/5",
-        active && "bg-muted hover:bg-muted",
-      )}
-    >
-      <ItemMedia className="size-4">
-        <FileTypeIcon name={file.path} isDir={false} size={16} />
-      </ItemMedia>
-      <ItemContent className="min-w-0">
-        <FileName relative={file.path} muted={deleted} />
-      </ItemContent>
-      <ItemActions>
-        <Counts status={file.status} additions={file.adds} deletions={file.dels} />
-      </ItemActions>
-    </ItemButton>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <ItemButton
+            size="xs"
+            aria-disabled={deleted || undefined}
+            onClick={deleted ? undefined : () => onOpen(file.path)}
+            aria-current={active || undefined}
+            aria-label={deleted ? `${file.path}, deleted` : `Open the diff of ${file.path} against ${target}`}
+            className={cn(
+              "min-h-7 flex-nowrap gap-2 py-0 text-left hover:bg-foreground/5 aria-disabled:cursor-default aria-disabled:active:bg-foreground/5",
+              active && "bg-muted hover:bg-muted",
+            )}
+          />
+        }
+      >
+        <ItemMedia className="size-4">
+          <FileTypeIcon name={file.path} isDir={false} size={16} />
+        </ItemMedia>
+        <ItemContent className="min-w-0">
+          <FileName relative={file.path} muted={deleted} hint={hint} />
+        </ItemContent>
+        <ItemActions>
+          <Counts status={file.status} additions={file.adds} deletions={file.dels} />
+        </ItemActions>
+      </TooltipTrigger>
+      <TooltipContent>{file.path}</TooltipContent>
+    </Tooltip>
   );
 }
 

@@ -8,6 +8,8 @@ import {
   panelFit,
   rightPanel,
   CODE_SECTIONS,
+  SECTIONS,
+  SECTION_LABEL,
   sectionsCompact,
   sectionsFor,
   shownSection,
@@ -360,5 +362,18 @@ describe("the shown thread", () => {
     rightPanel.open("master");
     expect(rightPanel.get("master")).not.toBe(before);
     off();
+  });
+});
+
+describe("DESIGN.md's list of the panel's sections (R1-O15)", () => {
+  it("names every section `sectionsFor` can list, in the header's order", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const design = readFileSync(join(__dirname, "../../../../docs/DESIGN.md"), "utf8");
+    const start = design.indexOf("The right side is one panel");
+    const sentence = design.slice(start, design.indexOf("lists only those sections", start));
+    const at = SECTIONS.map((s) => sentence.indexOf(SECTION_LABEL[s]));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 });

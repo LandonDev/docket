@@ -4,6 +4,11 @@ import { nextMilestone, parseProjectPlan, type Milestone } from "@server/shared/
 import { Pin } from "../../chrome/icons";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
+import { HeldTip } from "../../components/heldTip";
+import { StatusMark } from "../../components/ui/status";
+import { useHostHeld } from "../../lib/connection/degraded";
+import { useLinkMay } from "../../lib/linkMayCore";
+import { actionFailed } from "../../lib/threadActionToast";
 import { Item, ItemButton, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "../../components/ui/item";
 import { Spinner } from "../../components/ui/spinner";
 import { Toggle } from "../../components/ui/toggle";
@@ -32,12 +37,15 @@ import { AgentMarkdown } from "../AgentMarkdown";
 export function MilestoneList({
   doc,
   projectId,
+  environmentId,
   onTicked,
   cwd,
   onOpenFile,
 }: {
   doc: string;
   projectId: string | null | undefined;
+  /** The project's host: its ticks are held while its link is down, and not drawn for a key that may not tick. */
+  environmentId?: string;
   onTicked?: () => void;
   /** Where a scope's file links resolve and open, as the plan's own text does. */
   cwd?: string;
@@ -45,6 +53,10 @@ export function MilestoneList({
 }) {
   const { milestones } = parseProjectPlan(doc);
   const [busy, setBusy] = useState<number | null>(null);
+  // No tick is offered that the host can only refuse (R1-O5): held while its link is down, the link's words its tooltip;
+  // not drawn for a key that may not tick, a done milestone then its check alone; a refusal says so.
+  const held = useHostHeld(environmentId);
+  const mayTick = useLinkMay(environmentId ?? "", "projectPlan.tick");
   if (milestones.length === 0) return null;
   const tick = async (m: Milestone, done: boolean): Promise<void> => {
     if (!projectId || busy !== null) return;
@@ -52,6 +64,8 @@ export function MilestoneList({
     try {
       await tickMilestone(projectId, m.index, done);
       onTicked?.();
+    } catch (err) {
+      actionFailed(done ? "tick" : "untick", m.title, err);
     } finally {
       setBusy(null);
     }
@@ -60,13 +74,19 @@ export function MilestoneList({
     <ItemGroup aria-label="Milestones" className="-mx-2.5 my-2 gap-1">
       {milestones.map((m) => (
         <Item key={m.index} size="sm" role="listitem">
-          <ItemMedia>
-            <Checkbox
-              checked={m.done}
-              disabled={!projectId || busy === m.index}
-              onCheckedChange={(checked) => void tick(m, checked)}
-              aria-label={`Milestone ${m.index}: ${m.title}`}
-            />
+          <ItemMedia className="size-4" data-milestone-mark>
+            {mayTick ? (
+              <HeldTip held={held}>
+                <Checkbox
+                  checked={m.done}
+                  disabled={!projectId || busy === m.index || !!held}
+                  onCheckedChange={(checked) => void tick(m, checked)}
+                  aria-label={`Milestone ${m.index}: ${m.title}`}
+                />
+              </HeldTip>
+            ) : m.done ? (
+              <StatusMark state="done" word={false} />
+            ) : null}
           </ItemMedia>
           <ItemContent>
             <ItemTitle className="text-sm font-normal">

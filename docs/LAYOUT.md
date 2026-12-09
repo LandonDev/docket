@@ -692,9 +692,10 @@ drawer's map, the orchestrator log's state, the classic diff pane) are gone.
     tree; its upstream on hover), Sync with `↓2 ↑1` or Publish, Create PR or PR #n, and a ⋯
     menu (Pull, Push, Stash changes, Stage all, Unstage all); a push to the
     default branch confirms. Then the index: Staged and Changes headed
-    only when both have rows, each row the file's type icon, its name with
-    the folder after it (cut from its start, "…/chrome/rail", so its last
-    folder stays whole; where not even "…/rail" fits, no folder), and `+n −n` (New, Deleted; a file in both groups counts each group's
+    only when both have rows, each row the file's type icon, its name alone
+    (its place in the checkout is the row's name and tooltip; where two rows
+    of one list share a name, each says the shortest end of its folder that
+    tells them apart, "rail", in the row's 13px muted, `folderHints`), and `+n −n` (New, Deleted; a file in both groups counts each group's
     own lines, `stagedCounts`/`unstagedCounts` from the host), over which
     Unstage or Discard and Stage lie on the hover reveal (Discard asks
     first, and its confirm waits for git: a refusal is the confirm's red
@@ -736,7 +737,7 @@ drawer's map, the orchestrator log's state, the classic diff pane) are gone.
     leaves it out of every listing behind the section (git status and
     numstats, Stage all, Stash, the commit message's draft).
   - **Notes** (`NotesBody`): the state line ("Updated 2m ago", "Saving…",
-    "Save failed" as the failed `StatusMark` with its reason, "no answer" or "not allowed", and Retry beside it, as a file pane's header says it), Copy as brief and a pencil at the top; the pencil
+    "Save failed" as the failed `StatusMark` with its reason in the link's sentence, "The box did not answer", "The box is not connected" or "This computer's key may not do that on the box", and Retry beside it, as a file pane's header says it), Copy as brief and a pencil at the top; the pencil
     swaps the rendered notes (`AgentMarkdown size="compact"`) for the
     source in place and becomes Done (Escape too); a thread write while the
     person types is one line with Load theirs. A save that failed keeps the
@@ -757,10 +758,12 @@ drawer's map, the orchestrator log's state, the classic diff pane) are gone.
     exit code, Stopped; its detail one comma run, "exit 1, 1m 2s", naming
     the run's branch only when the select shows another) over the command
     (where a command not set on the project came from is its hover, never
-    a word after it; no tip shows a path, and a cut command or output is
+    a word after it; no tip shows an absolute path, and a cut command is
     whole on hover only while cut);
     "2 behind origin" with Fetch only when a fetch is due; the log; the
-    outputs as rows that reveal the file. No command is one Empty with "Set
+    outputs as rows that reveal the file, each its name alone with its size
+    in a right column, its place in the checkout on hover, as the Changes
+    rows (two of one name say the end of the folder that parts them). No command is one Empty with "Set
     one" (the workspace's Build settings) and no Build button beside it; a
     read of the command that failed is never that: one red line, "Couldn't
     read the build command", with Retry, and no Build. A refused Build or
@@ -819,10 +822,10 @@ line under the list's head, rows listed or not (`FailLine`,
 surfaces/FailLine.tsx): plain words ("Couldn't load Linear issues",
 "Couldn't read owner/repo", "Couldn't make a note"; a note's failed save,
 "Couldn't save this note", under its title), the program's own text
-on hover alone; a failed source hides its repos' lines. Notes with no note
-to show says a failed read as its `EmptyState` ("Couldn't load notes on the
-box") with Retry; over listed notes the same words are the red line, with
-Retry at its end, and the rows stay (`readNotes` rejects a failed read; the
+on hover alone; a failed source hides its repos' lines. Notes says a failed
+read the same way, one red line ("Couldn't load notes on the box") with Retry
+at its end, whether notes are listed or not, never an `EmptyState`; listed
+notes stay (`readNotes` rejects a failed read; the
 pickers' `loadNotes` keeps the last good list). The detail says its own failures the same way, one line a
 place ("Couldn't load this pull request", "Couldn't load the changes",
 "Couldn't load the comments", "Couldn't post the comment"). A comment's head
@@ -2024,14 +2027,15 @@ Compare he asks for folds the chat, so what he asked for is what he sees.
   20 s, the web window) is its picture, as large as its place allows and
   never larger than itself; a press opens it whole in the lightbox. Where
   the look does have an address, one 12px muted line 8px under the frame
-  says why (`liveOffWords`: "Its page didn't load, so this is its
-  picture", "Not running live here, so this is its picture") with Try
+  says why and no more, since the frame shows the picture (`liveOffWords`:
+  "Its page didn't load", "Not running live here"; a cut page adds "cut at
+  4,000px of 6,212px") with Try
   again (`ghost`, `xs`) where a ticket can be asked again. A look with no
   picture says "No picture of this look" in its frame, and the line says
   the why alone.
 - **One look** lays out as the frame and, beside it in a 288px column 24px
-  away, its caption (the grid's, its round after the title in 12px muted
-  past the first round) and his notes; the frame stands in the middle of
+  away, its caption (the grid's: nothing trails the title, its round is the
+  strip's grouping and the tile's tooltip) and his notes; the frame stands in the middle of
   its room, so a phone-sized frame never sits at an edge. Where the board
   is under 704px they stack and scroll as one: the caption, the frame held
   to 60% of the board's height, and the notes 12px under it. Tab goes

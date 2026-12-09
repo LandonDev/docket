@@ -236,7 +236,7 @@ describe("BuildView", () => {
 });
 
 describe("BuildView's tooltips", () => {
-  it("puts no tip on a project's command that fits, nor an absolute path on an output or the branch (rightpanel-18)", async () => {
+  it("puts no tip on a project's command that fits, nor an absolute path on an output or the branch (rightpanel-18, R1-O2)", async () => {
     resetTooltips();
     await tooltipChunk.load();
     act(() => warmTooltips());
@@ -244,7 +244,10 @@ describe("BuildView's tooltips", () => {
       run: run({ outputs: [{ path: "build/libs/plugin.jar", abs: "/w/plugin/build/libs/plugin.jar", size: 10, mtimeMs: now, fresh: true }] }),
     });
     expect(document.querySelector("[data-build-command]")!.getAttribute("data-slot")).toBeNull();
-    expect(document.querySelector('[data-output="build/libs/plugin.jar"] [data-slot="tooltip-trigger"]')).toBeNull();
+    // R1-O2: the output's name alone on its row, its place in the checkout its hover, never its absolute path.
+    const output = document.querySelector<HTMLElement>('[data-output="build/libs/plugin.jar"]')!;
+    expect(output.getAttribute("data-slot")).toBe("tooltip-trigger");
+    expect(output.querySelector('[data-slot="item-content"]')!.textContent).toBe("plugin.jar");
     expect(document.querySelector('[data-slot="section-top"] [data-slot="tooltip-trigger"]')).toBeNull();
     expect(document.body.textContent).not.toContain("/w/plugin");
     cleanup();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Look, LookNote, LooksDoc } from "@shared/looks";
-import { GRID, chosenOf, liveMode, lookFacts, noteFacts, numberedNotes, pinsFor, roundFacts, scaleWords, sendNotesWords, stepLook, stripOrder, themedAddress } from "./stageModel";
+import { GRID, chosenOf, liveMode, noteFacts, numberedNotes, pinsFor, roundFacts, scaleWords, sendNotesWords, stepLook, stripOrder, themedAddress } from "./stageModel";
 
 const look = (id: string, round = 1): Look => ({ id, round, title: `Look ${id}`, note: "n", at: 1 });
 const ONE = [look("a"), look("b"), look("c")];
@@ -82,14 +82,6 @@ describe("the size or theme chosen (chosenOf)", () => {
 });
 
 describe("what a look and a round say of themselves", () => {
-  it("a look: its round past the first, and nothing else", () => {
-    expect(lookFacts({ looks: ONE, picks: [] }, ONE[1])).toBe("");
-    const two: LooksDoc = { looks: TWO, picks: [{ lookId: "e", threadId: "t", at: 1 }] };
-    expect(lookFacts(two, TWO[1])).toBe("round 1");
-    // Picked is the edge's to say, not the line's.
-    expect(lookFacts(two, TWO[4])).toBe("round 2");
-  });
-
   it("a round: its count, and the letters he picked from it", () => {
     expect(roundFacts({ looks: TWO, picks: [] }, 1)).toBe("3 looks");
     expect(roundFacts({ looks: [look("a")], picks: [] }, 1)).toBe("1 look");

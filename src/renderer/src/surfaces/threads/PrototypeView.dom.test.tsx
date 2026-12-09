@@ -546,11 +546,11 @@ describe("PrototypeView", () => {
     expect(onStage()).toBe("c");
   });
 
-  it("a caption on the stage names its round; side by side it does not", () => {
+  it("a caption names no round, on the stage or side by side: the strip groups by round (R1-O3)", () => {
     store.doc = { sessionId: "p1", looks: ROUNDS, picks: [] };
     view();
     putOnStage("Head, tighter");
-    expect(document.querySelector('[data-stage="one"] [data-look="d"]')!.textContent).toContain("round 2");
+    expect(document.querySelector('[data-stage="one"] [data-look="d"]')!.textContent).not.toContain("round");
     fireEvent.click(screen.getByRole("button", { name: "Compare" }));
     const columns = [...document.querySelectorAll('[data-stage="compare"] section[data-look]')];
     expect(columns).toHaveLength(2);
@@ -593,7 +593,7 @@ describe("the stage, one look", () => {
     view();
     putOnStage("Long page");
     await flush();
-    expect(tile("b").querySelector("[data-live-off]")!.textContent).toBe("Not running live here, so this is its picture, cut at 4,000px of 6,212px");
+    expect(tile("b").querySelector("[data-live-off]")!.textContent).toBe("Not running live here, cut at 4,000px of 6,212px");
   });
 
   it("← and → step through the looks in the strip's order, newest round first, and stop at the ends", () => {
@@ -909,7 +909,7 @@ describe("a look running live", () => {
     expect(guests).toHaveLength(0);
     const off = document.querySelector<HTMLElement>("[data-live-off]")!;
     // The fence's own words are not his to read.
-    expect(off.textContent).toBe("Its page didn't load, so this is its pictureTry again");
+    expect(off.textContent).toBe("Its page didn't loadTry again");
     expect(off.closest("[data-look-place]")).not.toBeNull();
     expect(within(tile("a")).getByRole("img", { name: "Head" }).getAttribute("src")).toBe("data:/att/a.png");
     expect(screen.queryByRole("group", { name: "Size" })).toBeNull();
@@ -947,7 +947,7 @@ describe("a look running live", () => {
     await fire(guest, "did-fail-load", { errorCode: -105, isMainFrame: false });
     expect(document.querySelector("[data-live-off]")).toBeNull();
     await fire(guest, "did-fail-load", { errorCode: -105, isMainFrame: true });
-    expect(document.querySelector("[data-live-off]")!.textContent).toContain("Its page didn't load, so this is its picture");
+    expect(document.querySelector("[data-live-off]")!.textContent).toMatch(/^Its page didn't load(Try again)?$/);
     expect(guest.isConnected).toBe(false);
   });
 
@@ -957,7 +957,7 @@ describe("a look running live", () => {
     const guest = guestOf(LIVE);
     await fire(guest, "did-finish-load");
     await fire(guest, gone);
-    expect(document.querySelector("[data-live-off]")!.textContent).toContain("Its page didn't load, so this is its picture");
+    expect(document.querySelector("[data-live-off]")!.textContent).toMatch(/^Its page didn't load(Try again)?$/);
     expect(screen.queryByRole("group", { name: "Size" })).toBeNull();
   });
 
@@ -987,7 +987,8 @@ describe("a look running live", () => {
     putOnStage("Head");
     await flush();
     expect(ticket).not.toHaveBeenCalled();
-    expect(document.querySelector("[data-live-off]")!.textContent).toBe("Not running live here, so this is its picture");
+    // R1-O9: the reason alone; the frame shows the picture.
+    expect(document.querySelector("[data-live-off]")!.textContent).toBe("Not running live here");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(screen.queryByRole("group", { name: "Size" })).toBeNull();
   });

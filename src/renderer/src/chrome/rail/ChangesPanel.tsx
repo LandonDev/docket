@@ -62,7 +62,7 @@ import { BranchPicker } from "../BranchPicker";
 import { RowsContextMenu, tidy, type MenuRow } from "../menuRows";
 import { VirtualRows } from "../railVirtualRows";
 import { SessionActionsContext } from "../../surfaces/threadChat";
-import { Counts, FileName } from "./changeRows";
+import { Counts, FileName, folderHints } from "./changeRows";
 import { changesItems, estimateItem, foldKey, type ChangeSide, type ChangesItem } from "./changesItems";
 import { ChevronDown, ChevronRight, ExternalLink, GitCompare, Minus, MoreHorizontal, Plus, Trash2, Undo2, WandSparkles } from "../icons";
 import { DISCLOSURE_CHEVRON } from "../../components/ui/disclosure";
@@ -532,6 +532,9 @@ export function ChangesView({
     for (const item of items) if (item.kind === "file") byKey.set(item.key, item);
     return byKey;
   }, [items]);
+  // Two rows of one list that share a name each say the end of the folder that parts them.
+  const hints = useMemo(() => folderHints(files.map((f) => f.relative)), [files]);
+  const againstHints = useMemo(() => folderHints((compare?.files ?? []).map((f) => f.path)), [compare]);
   // The element that scrolls, as state: the list attaches to it the render it arrives.
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
 
@@ -578,11 +581,11 @@ export function ChangesView({
           <span className="tabular-nums">{item.count}</span>
         </h3>
       ) : item.kind === "file" ? (
-        <FileRow file={item.file} side={item.side} fold={folds[item.key]} selectedPath={selectedPath} busy={busy} actions={actions} />
+        <FileRow file={item.file} side={item.side} hint={hints.get(item.file.relative)} fold={folds[item.key]} selectedPath={selectedPath} busy={busy} actions={actions} />
       ) : !against ? null : item.kind === "against" ? (
         <AgainstHead model={against} />
       ) : item.kind === "against-file" ? (
-        <AgainstFileRow file={item.file} target={against.compare?.target ?? ""} selectedPath={selectedPath} onOpen={against.onOpen} />
+        <AgainstFileRow file={item.file} hint={againstHints.get(item.file.path)} target={against.compare?.target ?? ""} selectedPath={selectedPath} onOpen={against.onOpen} />
       ) : against.compare ? (
         <AgainstCommits compare={against.compare} open={against.commitsOpen} onOpenChange={against.onCommitsOpen} />
       ) : null;
@@ -865,6 +868,7 @@ function useFoldPanel(open: boolean): { held: boolean; shown: boolean } {
 function FileRow({
   file,
   side,
+  hint,
   fold,
   selectedPath,
   busy,
@@ -872,6 +876,8 @@ function FileRow({
 }: {
   file: GitChangedFile;
   side: ChangeSide;
+  /** the end of its folder, where another row of the list shares its name (`folderHints`) */
+  hint?: string;
   fold?: HunkFold;
   selectedPath?: string;
   busy: string | null;
@@ -897,13 +903,21 @@ function FileRow({
       className={cn("group/row min-h-7 flex-nowrap gap-2 py-0", ROW_HOLDS, active && "bg-muted hover:bg-muted")}
     >
       {/* A deleted file has no diff to open, but its row still takes focus: its actions show on focus. */}
-      <ItemButton
-        data-row-open
-        aria-disabled={deleted || undefined}
-        onClick={() => actions.open(file)}
-        className={cn(ROW_OPEN, "aria-disabled:cursor-default")}
-        aria-label={deleted ? `${file.relative}, deleted` : `Open the diff of ${file.relative}`}
-      />
+      {/* The file's place in the checkout is the open control's name and its tooltip, never on the row. */}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <ItemButton
+              data-row-open
+              aria-disabled={deleted || undefined}
+              onClick={() => actions.open(file)}
+              className={cn(ROW_OPEN, "aria-disabled:cursor-default")}
+              aria-label={deleted ? `${file.relative}, deleted` : `Open the diff of ${file.relative}`}
+            />
+          }
+        />
+        <TooltipContent>{file.relative}</TooltipContent>
+      </Tooltip>
       <ItemMedia className={cn("size-4", ROW_SHOWS)}>
         {foldable ? (
           <>
@@ -930,7 +944,7 @@ function FileRow({
         )}
       </ItemMedia>
       <ItemContent className={cn("min-w-0", ROW_SHOWS)}>
-        <FileName relative={file.relative} muted={deleted} />
+        <FileName relative={file.relative} muted={deleted} hint={hint} />
       </ItemContent>
       <ItemActions className={cn("gap-1", ROW_SHOWS)}>
         {rowBusy ? <Spinner className="size-3 text-muted-foreground" /> : null}

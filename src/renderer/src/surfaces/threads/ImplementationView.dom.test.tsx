@@ -296,6 +296,21 @@ describe("the implementation board", () => {
     expect(tally.querySelector("svg")!.getAttribute("class")!.split(/\s+/)).toContain("size-3");
   });
 
+  it("the current pass's request is 13px medium, the size of the rows and of the past pass's own request (R1-O8)", () => {
+    view(
+      session({
+        status: "running",
+        blocks: [first, edit("e0", "src/a.ts", 0, 0), { id: "u1", role: "user", text: "Now test it", round: 1 } as Block, edit("e1", "src/a.test.ts", 0, 1)],
+        rounds: [[todo("Write a", "completed")]],
+        todos: [todo("Test a", "in_progress")],
+      }),
+    );
+    const request = screen.getByText("Now test it");
+    expect(request.tagName).toBe("P");
+    expect(request.className.split(/\s+/)).toEqual(expect.arrayContaining(["text-[13px]", "font-medium"]));
+    expect(request.className.split(/\s+/)).not.toContain("text-sm");
+  });
+
   it("an earlier pass folds into a row that opens its tasks and changes", async () => {
     view(
       session({

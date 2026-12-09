@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { TruncateTip, useTruncated } from "@renderer/components/tip";
+import { useTruncated } from "@renderer/components/tip";
 import { useLinkMay } from "../../lib/linkMayCore";
 import { useHostHeld } from "../../lib/connection/degraded";
 import { HeldTip } from "../../components/heldTip";
@@ -29,6 +29,7 @@ import {
   type SyncProgress,
 } from "../../lib/projectRailStore";
 import { openBuildSettings } from "./buildSettings";
+import { FileName, folderHints } from "./changeRows";
 
 const targetKey = (projectId: string): string => `build-target:${projectId}`;
 
@@ -450,6 +451,7 @@ const fmtSize = (n: number): string =>
   n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
 
 function Outputs({ outputs, onReveal }: { outputs: BuildRun["outputs"]; onReveal: (path: string) => void }) {
+  const hints = folderHints(outputs.map((o) => o.path));
   return (
     <div className="flex max-h-44 shrink-0 flex-col pt-2 pb-3" data-slot="build-outputs">
       <h3 className="flex h-6 shrink-0 items-center px-3 text-xs font-medium text-muted-foreground">
@@ -458,7 +460,7 @@ function Outputs({ outputs, onReveal }: { outputs: BuildRun["outputs"]; onReveal
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
         <div className="flex flex-col px-1">
           {outputs.map((o) => (
-            <OutputRow key={o.abs} output={o} onReveal={onReveal} />
+            <OutputRow key={o.abs} output={o} hint={hints.get(o.path)} onReveal={onReveal} />
           ))}
         </div>
       </div>
@@ -466,40 +468,40 @@ function Outputs({ outputs, onReveal }: { outputs: BuildRun["outputs"]; onReveal
   );
 }
 
-function OutputRow({ output, onReveal }: { output: BuildRun["outputs"][number]; onReveal: (path: string) => void }) {
-  const slash = output.path.lastIndexOf("/");
-  const name = output.path.slice(slash + 1);
-  const folder = slash > 0 ? output.path.slice(0, slash) : "";
+function OutputRow({ output, hint, onReveal }: { output: BuildRun["outputs"][number]; hint?: string; onReveal: (path: string) => void }) {
   const reveal = (): void => onReveal(output.abs);
   const onKeyDown = (e: KeyboardEvent): void => {
     if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();
     reveal();
   };
+  // The output's place in the checkout is the row's name and its tooltip (never its absolute path), not a folder after its name.
   return (
     <FileRefMenu target={output.abs}>
-      <Item
-        size="xs"
-        role="button"
-        tabIndex={0}
-        data-output={output.path}
-        onClick={reveal}
-        onKeyDown={onKeyDown}
-        className="min-h-7 flex-nowrap py-0 hover:bg-foreground/5"
-      >
-        <ItemContent className="min-w-0">
-          {/* The output's place in the checkout on hover only while the name or folder is cut; never its absolute path. */}
-          <TruncateTip text={output.path}>
-            <span className="flex min-w-0 items-baseline">
-              <span className={cn("min-w-0 truncate text-[13px]", output.fresh ? "text-foreground" : "text-muted-foreground")}>{name}</span>
-              {folder ? <span className="ml-2 min-w-0 shrink-[1000] truncate text-xs text-muted-foreground">{folder}</span> : null}
-            </span>
-          </TruncateTip>
-        </ItemContent>
-        <ItemActions>
-          <span className="text-xs text-muted-foreground tabular-nums">{output.fresh ? fmtSize(output.size) : "Not rebuilt"}</span>
-        </ItemActions>
-      </Item>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Item
+              size="xs"
+              role="button"
+              tabIndex={0}
+              aria-label={output.path}
+              data-output={output.path}
+              onClick={reveal}
+              onKeyDown={onKeyDown}
+              className="min-h-7 flex-nowrap py-0 hover:bg-foreground/5"
+            />
+          }
+        >
+          <ItemContent className="min-w-0">
+            <FileName relative={output.path} muted={!output.fresh} hint={hint} />
+          </ItemContent>
+          <ItemActions>
+            <span className="text-xs text-muted-foreground tabular-nums">{output.fresh ? fmtSize(output.size) : "Not rebuilt"}</span>
+          </ItemActions>
+        </TooltipTrigger>
+        <TooltipContent>{output.path}</TooltipContent>
+      </Tooltip>
     </FileRefMenu>
   );
 }

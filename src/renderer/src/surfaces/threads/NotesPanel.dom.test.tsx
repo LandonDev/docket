@@ -49,7 +49,7 @@ if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => []
 
 import { resetNotesStore } from "../../lib/threadNotes";
 import type { Session } from "../../lib/session";
-import { NotesBody, NotesView } from "./NotesPanel";
+import { NotesBody, NotesView, notesSaveWhy } from "./NotesPanel";
 import { resetTooltips, tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
 
 const session = { id: "s1", environmentId: "local", title: "Notes feature", cwd: "/p", status: "idle", blocks: [] } as unknown as Session;
@@ -153,10 +153,19 @@ describe("NotesBody", () => {
     await flush();
     const mark = screen.getByText("Save failed").closest<HTMLElement>('[data-slot="status-mark"]')!;
     expect(mark.dataset.state).toBe("failed");
-    expect(mark.querySelector('[data-slot="status-detail"]')!.textContent).toBe("no answer");
+    // R1-O12: the link's own sentence, sentence-cased, never words of its own in lower case.
+    expect(mark.querySelector('[data-slot="status-detail"]')!.textContent).toBe("Its host is not connected");
     // The source stays open with his words, never the old rendered text (rightpanel-16).
     expect((screen.getByLabelText("Notes source") as HTMLTextAreaElement).value).toBe("## Goal\n\nlost?\n");
     expect(screen.queryByTestId("md")).toBeNull();
+  });
+
+  it("says why a save failed as the link does, the host named (R1-O12)", () => {
+    expect(notesSaveWhy(new Error("not connected"), "The box")).toBe("The box is not connected");
+    expect(notesSaveWhy(new Error("no answer in 15s"), "The box")).toBe("The box did not answer");
+    expect(notesSaveWhy(new Error("forbidden: session.notes.set needs admin"), "The box")).toBe("This computer's key may not do that on the box");
+    expect(notesSaveWhy(new Error("did not answer"), "MacBook")).toBe("MacBook did not answer");
+    expect(notesSaveWhy(new Error("ENOSPC"))).toBeNull();
   });
 
   it("Retry saves the kept draft again; the line stays, spinning, until the answer", async () => {

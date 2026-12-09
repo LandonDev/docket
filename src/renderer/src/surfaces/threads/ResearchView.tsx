@@ -5,6 +5,8 @@ import { FileText, Search } from "../../chrome/icons";
 import { Button } from "../../components/ui/button";
 import { Item, ItemButton, ItemContent, ItemTitle } from "../../components/ui/item";
 import { StatusMark, threadStateOf } from "../../components/ui/status";
+import { ThreadStatusMark } from "../../chrome/TabIndicator";
+import { threadStatus } from "../../lib/threadStripModel";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { usePlanFile } from "../../hooks/usePlanFile";
 import type { Block, Session } from "../../lib/session";
@@ -191,7 +193,6 @@ export function ResearchView(props: ThreadViewProps) {
             <ReportPane
               session={session}
               report={report}
-              running={running}
               liveAngles={liveAngles}
               onOpenFile={onOpenFile}
             />
@@ -263,35 +264,45 @@ export function withoutTitle(body: string, title: string | null): string {
 function ReportPane({
   session,
   report,
-  running,
   liveAngles,
   onOpenFile,
 }: {
   session: Session;
   report: Report;
-  running: boolean;
   /** spawned angles still working — a "complete" report with any is early */
   liveAngles: number;
   onOpenFile: OpenFileFn;
 }) {
   const complete = report.status === "complete";
-  const state = running ? "working" : threadStateOf(session.status);
+  // The thread's own status and detail, as its chat's working line says it ("Waiting on Bundler and 1 more"):
+  // `threadStatus` decides both, never a fixed word here (R1-O1).
+  const status = threadStatus({
+    status: session.status,
+    activity: session.activity,
+    statusDetail: session.statusDetail,
+    tasks: session.tasks,
+    background: session.background,
+    busyWith: session.busyWith,
+  });
+  const { state } = status;
   return (
     // The header says the report's title; the pane starts with what it adds.
     <div className="[&>:first-child]:mt-0">
       {!complete ? (
         <>
           {state !== "idle" && state !== "done" ? (
-            <StatusMark className="mt-2" state={state} detail={state === "working" ? "Writing" : undefined} />
+            <ThreadStatusMark className="mt-2" status={status} />
           ) : null}
           {report.summary ? <p className="mt-2 text-[13px] text-muted-foreground">{report.summary}</p> : null}
         </>
       ) : (
         <>
           {liveAngles > 0 ? (
+            // The angle rows below move with their own marks: this line's working mark holds still (R1-O10).
             <StatusMark
               className="mt-2"
               state="working"
+              still
               detail={`${liveAngles} angle${liveAngles === 1 ? "" : "s"} still running`}
             />
           ) : null}
@@ -407,7 +418,7 @@ function SourceLink({ src }: { src: SourceRow }) {
           <Button
             variant="ghost"
             onClick={() => window.open(src.url, "_blank")}
-            className="h-auto min-h-7 w-full flex-col items-stretch justify-start gap-0.5 py-1 pr-2 pl-6 text-left font-normal whitespace-normal"
+            className="h-auto min-h-7 w-full flex-col items-stretch justify-start gap-0.5 py-1 pr-2 pl-7 text-left font-normal whitespace-normal"
           />
         }
       >

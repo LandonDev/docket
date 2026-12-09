@@ -22,15 +22,12 @@ describe("FilePreview", () => {
 
   it("names the file and its counts on one header row", () => {
     const { container } = render(<FilePreview preview={preview} status="accepted" cwd="/repo" />);
-    // The name first and whole, the folder after it muted, cut first (rightpanel-20).
+    // R1-O2: the name alone, no folder trailing it in a smaller face; the place is the row's hover.
     const name = [...container.querySelectorAll("span")].find((s) => s.textContent === "app.ts" && !s.children.length)!;
-    expect(name.className).toContain("shrink-0");
     expect(name.className).toContain("text-foreground");
-    const folder = name.nextElementSibling as HTMLElement;
-    // The folder's last part stays whole; where it would not fit, the folder wraps away (ChangesPanel.dom.test.tsx).
-    expect(folder.dataset.slot).toBe("file-folder");
-    expect(folder.textContent!.replace(/\u200e/g, "")).toBe("src");
-    expect(folder.className.split(" ")).toEqual(expect.arrayContaining(["grow", "text-muted-foreground"]));
+    expect(name.nextElementSibling).toBeNull();
+    expect(container.querySelector('[data-slot="file-folder"]')).toBeNull();
+    expect(container.textContent).not.toContain("src/");
     const counts = container.querySelector("[data-slot=counts]")!;
     expect(counts.className).toContain("font-sans");
     expect(counts.className).toContain("gap-1");

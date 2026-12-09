@@ -240,6 +240,7 @@ export function PlanView(props: ThreadViewProps) {
                   <MilestoneList
                     doc={doc}
                     projectId={session.projectId}
+                    environmentId={session.environmentId}
                     cwd={session.cwd}
                     onOpenFile={props.onOpenFile}
                     onTicked={() => {

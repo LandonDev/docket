@@ -2,6 +2,8 @@ import { COPIED_MS } from "../../lib/clipboard";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLinkMay } from "../../lib/linkMayCore";
 import { useHostHeld } from "../../lib/connection/degraded";
+import { useEnvironments } from "../../lib/connection/status";
+import { nameInLine } from "../../lib/hostWords";
 import { HeldTip } from "../../components/heldTip";
 import { emptyNotes, notesAsBrief, notesEmpty } from "@shared/notes";
 import { BusyLabel, Button } from "@renderer/components/ui/button";
@@ -25,11 +27,15 @@ const SAVE_DEBOUNCE_MS = 700;
 
 type SaveState = "idle" | "saving" | "saved" | "failed";
 
-/** Why a save of the notes failed, in plain words, or null when the host said nothing he can act on. */
-export function notesSaveWhy(error: unknown): string | null {
+/** Why a save of the notes failed, as the link says it everywhere, a sentence with the host named ("The box did not
+ *  answer", `dialogErrorWords`' first sentence), or null when the host said nothing he can act on (R1-O12). */
+export function notesSaveWhy(error: unknown, host?: string): string | null {
   const raw = error instanceof Error ? error.message : String(error);
-  if (/not connected|connection closed|socket closed|^closed\.?$|did not answer|timed out|no answer/i.test(raw)) return "no answer";
-  if (/^forbidden\b|not allowed|may not/i.test(raw)) return "not allowed";
+  const named = host ? nameInLine(host) : "its host";
+  const Named = named.charAt(0).toUpperCase() + named.slice(1);
+  if (/not connected|connection closed|socket closed|^closed\.?$/i.test(raw)) return `${Named} is not connected`;
+  if (/did not answer|timed out|no answer/i.test(raw)) return `${Named} did not answer`;
+  if (/^forbidden\b|not allowed|may not/i.test(raw)) return `This computer's key may not do that on ${named}`;
   return null;
 }
 
@@ -47,6 +53,7 @@ export function NotesBody({ session }: { session: Session }) {
   const mayEdit = useLinkMay(session.environmentId, "session.notes.set");
   // Round 2: an edit begun while the host is away could only end in a failed save; Edit waits, the link's words its tooltip.
   const held = useHostHeld(session.environmentId);
+  const hostName = useEnvironments().find((e) => e.id === session.environmentId)?.name;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState<SaveState>("idle");
@@ -73,13 +80,13 @@ export function NotesBody({ session }: { session: Session }) {
         setWhy(null);
       } catch (error) {
         setSaving("failed");
-        setWhy(notesSaveWhy(error));
+        setWhy(notesSaveWhy(error, hostName));
         setEditing(true);
       } finally {
         if (again) setRetrying(false);
       }
     },
-    [session.environmentId, session.id],
+    [session.environmentId, session.id, hostName],
   );
 
   const retry = (): void => {

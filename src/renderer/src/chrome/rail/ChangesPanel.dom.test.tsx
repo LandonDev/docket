@@ -249,34 +249,35 @@ describe("ChangesPanel", () => {
     expect(screen.queryByLabelText("Commit message")).toBeNull();
   });
 
-  it("cuts a row's folder from its start, so its last folder is what stays", async () => {
-    h.index = indexOf({ files: [file(".temp-code/plans/a.ts")] });
-    const { container } = mount();
-    await flush();
-    const lead = [...container.querySelectorAll<HTMLElement>("span[dir=rtl]")].find((s) => s.textContent?.includes("temp-code"))!;
-    expect(lead.className).toContain("truncate");
-    expect(lead.className).toContain("text-left");
-    // The path keeps its order between two left-to-right marks: a leading "." stays in front.
-    expect(lead.textContent).toBe("\u200E.temp-code/\u200E");
-    // The last folder is never cut: it sits after the lead, whole.
-    const folder = lead.parentElement!;
-    expect(folder.getAttribute("data-slot")).toBe("file-folder");
-    expect(folder.textContent).toBe("\u200E.temp-code/\u200Eplans");
-    expect(folder.lastElementChild!.className).not.toContain("truncate");
-  });
-
-  it("drops a row's folder where not even its last part would show: it wraps onto a line the row hides", async () => {
+  it("sets a row's name alone, its place the open control's name and tooltip (R1-O2)", async () => {
     h.index = indexOf({ files: [file("src/renderer/src/lib/rightPanel.ts"), file("lib/a.ts")] });
     const { container } = mount();
     await flush();
-    const folders = [...container.querySelectorAll<HTMLElement>('[data-slot="file-folder"]')];
-    expect(folders.map((f) => f.textContent)).toEqual(["\u200Esrc/renderer/src/\u200Elib", "lib"]);
-    const line = folders[0]!.parentElement!.className.split(/\s+/);
-    expect(line).toEqual(expect.arrayContaining(["flex-wrap", "h-5", "overflow-hidden"]));
-    // The folder asks for no room of its own: it fits beside the name, or wraps away whole.
-    expect(folders[0]!.className.split(/\s+/)).toEqual(expect.arrayContaining(["basis-0", "grow", "grid-cols-[minmax(1em,max-content)_max-content]"]));
-    // The name truncates only past the whole row.
-    expect(folders[0]!.previousElementSibling!.className.split(/\s+/)).toEqual(expect.arrayContaining(["max-w-full", "truncate"]));
+    // No folder trails the name in a smaller face: no path is on the row.
+    expect(container.querySelector('[data-slot="file-folder"]')).toBeNull();
+    const names = [...container.querySelectorAll<HTMLElement>('[data-menu-id] [data-slot="item-content"]')].map((n) => n.textContent);
+    expect(names.sort()).toEqual(["a.ts", "rightPanel.ts"]);
+    screen.getByRole("button", { name: "Open the diff of src/renderer/src/lib/rightPanel.ts" });
+    // Warm, the open control is the tooltip's trigger: the place is its hover.
+    resetTooltips();
+    await tooltipChunk.load();
+    act(() => warmTooltips());
+    await flush();
+    const open = screen.getByRole("button", { name: "Open the diff of src/renderer/src/lib/rightPanel.ts" });
+    expect(open.getAttribute("data-slot")).toBe("tooltip-trigger");
+    resetTooltips();
+  });
+
+  it("parts two rows of one name by the shortest end of their folders, in the row's size (R1-O2)", async () => {
+    h.index = indexOf({ files: [file("src/main/index.ts"), file("src/renderer/index.ts"), file("src/a.ts")] });
+    const { container } = mount();
+    await flush();
+    const hints = [...container.querySelectorAll<HTMLElement>('[data-slot="file-folder"]')];
+    expect(hints.map((f) => f.textContent)).toEqual(["main", "renderer"]);
+    // One size on the line: the hint takes the row's 13px from the line, muted, and gives way first.
+    expect(hints[0]!.className.split(/\s+/)).toEqual(expect.arrayContaining(["text-muted-foreground", "truncate", "shrink-[1000]"]));
+    expect(hints[0]!.className).not.toMatch(/text-xs/);
+    expect(hints[0]!.parentElement!.className.split(/\s+/)).toContain("text-[13px]");
   });
 
   it("names the groups only when both have rows", async () => {

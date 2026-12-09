@@ -308,7 +308,7 @@ export function ImplementationView(props: ThreadViewProps) {
         ) : null}
 
         {curRound > 0 && cur.header ? (
-          <p className="mb-2 text-sm font-medium text-foreground">{firstLine(cur.header)}</p>
+          <p className="mb-2 text-[13px] font-medium text-foreground">{firstLine(cur.header)}</p>
         ) : null}
         {cur.todos.length > 0 ? (
           <TaskList key={curRound} title="Tasks" tasks={boardTasks} onFitWidth={setCardWidth} />

@@ -136,7 +136,11 @@ describe('DevStarter', () => {
     const wait = probe.container.querySelector('[data-dev-starter] [data-region][data-bones]')!
     expect(wait).not.toBeNull()
     // The field drawn from a sample sits in the unseen drawing; no live field is offered until the targets land.
-    expect(wait.querySelector('[skullet-loading] [aria-label="Dev server target"]')).not.toBeNull()
+    const sample = wait.querySelector<HTMLElement>('[skullet-loading] [aria-label="Dev server target"]')!
+    expect(sample).not.toBeNull()
+    // R1-O7: the sample fills the row as the field does, so its bone is the field's width and nothing moves on landing.
+    expect(sample.className.split(/\s+/)).toContain('w-full')
+    expect(wait.className.split(/\s+/)).toContain('flex-1')
     const live = [...probe.container.querySelectorAll('[aria-label="Dev server target"]')].filter((el) => !el.closest('[skullet-loading]'))
     expect(live).toHaveLength(0)
   })

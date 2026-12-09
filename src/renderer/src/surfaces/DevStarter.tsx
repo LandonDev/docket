@@ -185,7 +185,7 @@ const SAMPLE_TARGETS = [{ value: "sample:dev", label: "bun run dev" }];
 
 /** The target field at rest, from a sample: what the targets' bones are drawn from. */
 function SampleTargetField() {
-  return <ChoiceSelect label="Dev server target" size="sm" value={SAMPLE_TARGETS[0].value} options={SAMPLE_TARGETS} disabled onChange={noop} className="min-w-0 flex-1" />;
+  return <ChoiceSelect label="Dev server target" size="sm" value={SAMPLE_TARGETS[0].value} options={SAMPLE_TARGETS} disabled onChange={noop} className="w-full min-w-0" />;
 }
 const noop = () => {};
 

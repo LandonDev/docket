@@ -120,9 +120,12 @@ describe("the notes view", () => {
     expect((field as HTMLTextAreaElement).value).toBe("The gate holds a merge.");
   });
 
-  it("asks before Delete", async () => {
+  it("asks before Delete, and says so with its ellipsis; Updated sits 2px under the title (R1-O13)", async () => {
     const view = await mount();
-    const del = view.getByRole("button", { name: "Delete" });
+    const updated = view.getByText(/^Updated /);
+    expect(updated.className.split(/\s+/)).toContain("mt-0.5");
+    expect(updated.className.split(/\s+/)).not.toContain("mt-2");
+    const del = view.getByRole("button", { name: "Delete…" });
     expect(del.getAttribute("data-slot")).toBe("button");
     await act(async () => {
       fireEvent.click(del);
@@ -135,7 +138,7 @@ describe("the notes view", () => {
     fireEvent.click(view.getByRole("button", { name: /Deploy/ }));
     vi.mocked(deleteNote).mockRejectedValueOnce(new Error("The host did not answer"));
     await act(async () => {
-      fireEvent.click(view.getByRole("button", { name: "Delete" }));
+      fireEvent.click(view.getByRole("button", { name: "Delete…" }));
     });
     const dialog = view.getByRole("alertdialog");
     await act(async () => {
@@ -159,7 +162,7 @@ describe("the notes view", () => {
   it("leaves Escape inside the Delete confirm to the confirm, and closes from the page", async () => {
     const view = await mount();
     await act(async () => {
-      fireEvent.click(view.getByRole("button", { name: "Delete" }));
+      fireEvent.click(view.getByRole("button", { name: "Delete…" }));
     });
     const cancel = view.getByRole("button", { name: "Cancel" });
     expect(cancel.closest('[role="alertdialog"]')).not.toBeNull();
@@ -226,7 +229,7 @@ describe("the notes view", () => {
     fireEvent.change(filter, { target: { value: "zzz" } });
     expect(view.getByText("Nothing matches")).toBeTruthy();
     expect(view.queryByLabelText("Note title")).toBeNull();
-    expect(view.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(view.queryByRole("button", { name: "Delete…" })).toBeNull();
     fireEvent.change(filter, { target: { value: "gate" } });
     expect(view.queryByLabelText("Note title")).toBeNull();
     fireEvent.change(filter, { target: { value: "" } });
@@ -323,14 +326,17 @@ describe("the notes view", () => {
     }
   });
 
-  it("with no note to show, a failed load is the list's one empty state, the host named, with Retry", async () => {
+  it("with no note to show, a failed load is one red line under the head with Retry, never an empty state (R1-O4)", async () => {
     const failed = Promise.reject(new Error("connect ECONNREFUSED 127.0.0.1:8787"));
     failed.catch(() => {});
     h.pending = failed;
     try {
       const view = await mount();
-      const empty = view.container.querySelector('[data-slot="empty"]')!;
-      expect(empty.textContent).toContain("Couldn't load notes on the box");
+      expect(view.container.querySelector('[data-slot="empty"]')).toBeNull();
+      const line = view.getByRole("alert");
+      expect(line.textContent).toBe("Couldn't load notes on the box");
+      expect(line.className).toContain("text-destructive");
+      expect(view.queryByText("No notes yet")).toBeNull();
       expect(view.container.textContent).not.toContain("ECONNREFUSED");
       h.pending = null;
       await act(async () => {

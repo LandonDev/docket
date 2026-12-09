@@ -132,6 +132,10 @@ export default [
   { name: "empty", props: base(index()) },
   { name: "unstaged only", props: base(unstaged) },
   {
+    name: "two files of one name: each says the end of the folder that parts them",
+    props: base(index({ files: [f("src/main/index.ts"), f("src/renderer/index.ts"), f("src/renderer/src/lib/rightPanel.ts", { additions: 4, deletions: 0 })] })),
+  },
+  {
     name: "staged and unstaged, a hunk fold open, one selected",
     props: base(mixed, "Fold Branch into Changes", {
       selectedPath: "src/renderer/src/lib/rightPanel.ts",

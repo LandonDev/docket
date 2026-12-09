@@ -20,6 +20,15 @@ describe("FleetHeader", () => {
     expect([...line.querySelectorAll("span")].find((s) => s.textContent === "1 failed")?.className).toBe("text-destructive");
   });
 
+  it("sets the goal over its counts as a view header does, 14px semibold over 12px (R1-O14)", () => {
+    const { container } = render(<FleetHeader goal="Ship it" agents={FLEET_METAS} />);
+    const [goal, line] = [...container.querySelectorAll("p")];
+    expect(goal.className.split(/\s+/)).toEqual(expect.arrayContaining(["text-sm", "font-semibold"]));
+    expect(goal.className).not.toContain("text-[15px]");
+    expect(line.className.split(/\s+/)).toContain("text-xs");
+    expect(line.className).not.toContain("text-[13px]");
+  });
+
   it("counts an agent busy with its turn settled on its own, as waiting", () => {
     const { container } = render(<FleetHeader goal="g" agents={[{ status: "watching" }, { status: "done" }]} />);
     expect(container.querySelectorAll("p")[1].textContent).toBe("1 waiting, 1 done");

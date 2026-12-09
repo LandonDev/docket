@@ -27,6 +27,7 @@ const NEEDS = {
   "looks.build": "operate",
   "looks.note": "operate",
   "macBridge.thread.set": "approve",
+  "projectPlan.tick": "operate",
   "resources.remove": "operate",
   "review.override": "approve",
   "session.answer": "operate",

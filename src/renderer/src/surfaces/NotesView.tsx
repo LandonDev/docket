@@ -282,8 +282,8 @@ export function NotesView({
         ref={listLock}
         className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-none"
       >
-        {/* With no note to show, a failed load is the list's one empty state with Retry; over notes, one red line under the head, a failed load's with its Retry. */}
-        {error && !(error.load && notes.length === 0) ? (
+        {/* A failed read is one red line under the head, with Retry, whether rows are listed or not: never an empty state (R1-O4). */}
+        {error ? (
           error.load ? (
             <div className="flex items-center gap-2 py-1 pr-2 pl-3">
               <FailLine words={error.words} detail={error.raw} className="min-w-0 flex-1" />
@@ -295,16 +295,7 @@ export function NotesView({
             <FailLine words={error.words} detail={error.raw} className="px-3 py-2" />
           )
         ) : null}
-        {error?.load && notes.length === 0 ? (
-          <EmptyState
-            title={error.words}
-            action={{
-              label: "Retry",
-              busy: retrying,
-              onClick: retry,
-            }}
-          />
-        ) : loading && notes.length === 0 ? (
+        {error?.load && notes.length === 0 ? null : loading && notes.length === 0 ? (
           <SurfaceSkeleton kind="rows" lines={3} count={6} label="Loading notes" />
         ) : visible.length === 0 ? (
           query.trim() ? (
@@ -663,7 +654,7 @@ function NoteEditor({
             placeholder="Untitled"
           />
           {time ? (
-            <div className="mt-2 text-xs text-muted-foreground tabular-nums">Updated {time}</div>
+            <div className="mt-0.5 text-xs text-muted-foreground tabular-nums">Updated {time}</div>
           ) : null}
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <Button size="sm" disabled={!canAddToChat} onClick={() => onAddToChat(draft)}>
@@ -676,7 +667,7 @@ function NoteEditor({
               className="text-muted-foreground hover:text-destructive"
             >
               <Trash2 />
-              Delete
+              Delete…
             </Button>
           </div>
           {confirmDelete ? (

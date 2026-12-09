@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { Button } from "../components/ui/button";
+import { Tip } from "../components/tip";
 import { MAX_PREVIEW_LINES } from "../lib/harness/preview";
 import { displayPath, resolveWorkspacePath } from "../lib/paths";
 import { RenderCache, cacheKey } from "../lib/renderCache";
@@ -92,18 +93,23 @@ export function FilePreview({ preview, status, cwd, onOpenFile }: Props) {
     <div className="overflow-hidden rounded-lg border border-border bg-card">
       <div className="flex h-9 items-center gap-2 px-3">
         <FileTypeIcon name={fileName || "file"} isDir={false} size={14} />
-        {filePath && onOpenFile ? (
-          <Button
-            variant="link"
-            className="h-auto min-w-0 shrink justify-start p-0 font-normal"
-            aria-label={label}
-            onClick={() => onOpenFile(filePath)}
-          >
-            <FileName relative={label} />
-          </Button>
-        ) : (
-          <FileName relative={label} />
-        )}
+        {/* The name alone; its place in the checkout is its hover and the button's name (R1-O2). */}
+        <Tip label={label} disabled={!label.includes("/")}>
+          {filePath && onOpenFile ? (
+            <Button
+              variant="link"
+              className="h-auto min-w-0 shrink justify-start p-0 font-normal"
+              aria-label={label}
+              onClick={() => onOpenFile(filePath)}
+            >
+              <FileName relative={label} />
+            </Button>
+          ) : (
+            <span className="flex min-w-0">
+              <FileName relative={label} />
+            </span>
+          )}
+        </Tip>
         <span className="ms-auto flex shrink-0 items-center gap-2 text-xs">
           <Counts additions={added} deletions={deleted} />
           {status === "rejected" ? <StatusMark state="stopped" word="Rejected" /> : null}

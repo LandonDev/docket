@@ -1047,8 +1047,11 @@ cue does, its words morph, and it leaves at once.
 ## Panels, modals, menus, popovers, sheets
 
 The right side is one panel, one width (320px, resizable), one header, with
-sections that exist only when they have content (Agents, Activity, Computer,
-Changes, Notes) and a 40px header of flat icon buttons, the selected one filled, that
+sections in the header's order (`sectionsFor`, lib/rightPanel.ts): Agents,
+Activity, Computer and Results only while they have content; Changes where
+the thread has a checkout; Notes on a root thread; Files where it has a
+checkout; Build on a project's thread, and Debug after it when debugging is
+on. A Work thread lists no section of a checkout or a project. A 40px header of flat icon buttons, the selected one filled,
 lists only those sections, each named on hover and by its accessible name;
 its default section follows the thread's state, Agents first. Activity is
 where a thread's running work is read. One thing running draws no list:

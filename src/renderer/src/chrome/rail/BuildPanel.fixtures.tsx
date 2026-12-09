@@ -1,3 +1,4 @@
+// Fixtures for `bun run ui:preview src/renderer/src/chrome/rail/BuildPanel.tsx#BuildView`.
 import type { BuildRun, BuildTarget, EffectiveBuild, RemoteStatus } from "@server/shared/build";
 
 const now = Date.now();
@@ -77,6 +78,19 @@ export default [
         ],
       }),
       lines: log,
+    },
+  },
+  {
+    name: "two outputs of one name",
+    props: {
+      ...base,
+      run: run({
+        outputs: [
+          { path: "server/build/libs/plugin.jar", abs: "/srv/agents/work/plugin/server/build/libs/plugin.jar", size: 18_400_000, mtimeMs: now, fresh: true },
+          { path: "proxy/build/libs/plugin.jar", abs: "/srv/agents/work/plugin/proxy/build/libs/plugin.jar", size: 2_100_000, mtimeMs: now, fresh: true },
+        ],
+      }),
+      lines: log.slice(4),
     },
   },
   { name: "behind origin", props: { ...base, remote: { ...current, behind: 2 } } },
