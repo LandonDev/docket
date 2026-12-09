@@ -1,5 +1,5 @@
 {
-  "n": 486,
-  "notes": "Docket Philosophy, the review pass: limits and the chat half of a master at 9 from both reviewers; the phone and prototypes closed (archiving a batch never deletes anything; a worktree with uncommitted changes is never removed); the main code's test suite passes again.",
-  "ts": 1796778328916
+  "n": 487,
+  "notes": "Docket Philosophy, the review pass: expected times at 9 from both reviewers; Work's Undo closed (a refusal counts as an answer; each file has one name); the busy-thread view shows a named log as itself, with its write time; a fix for the box's 5-second freezes on large output.",
+  "ts": 1796786747806
 }
