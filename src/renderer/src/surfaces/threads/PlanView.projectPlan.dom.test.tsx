@@ -147,6 +147,8 @@ describe("PlanView for a project plan", () => {
       expect(start.disabled).toBe(true);
       // In a header under 22rem its words leave the screen and stay its name: the glyph alone, so the title and "Plan ready" keep the room.
       expect(start.querySelector("span")!.className).toContain("@max-[22rem]/header:sr-only");
+      // There it is the controls' 28px square, and says its name on hover (held, the link's words are the tooltip instead).
+      expect(start.className.split(/\s+/)).toEqual(expect.arrayContaining(["@max-[22rem]/header:size-7", "@max-[22rem]/header:px-0"]));
       expect(start.closest("[data-held]")).not.toBeNull();
     } finally {
       key.held = null;

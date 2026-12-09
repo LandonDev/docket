@@ -4,12 +4,13 @@ import { ChevronDown, ChevronUp, Plus, Undo2 } from "../chrome/icons";
 import { Counts } from "../chrome/rail/changeRows";
 import { TruncateTip } from "../components/tip";
 import { Button } from "../components/ui/button";
-import { StatusMark } from "../components/ui/status";
+import { STATUS_OWN_WIDTH, StatusMark } from "../components/ui/status";
 import { Spinner } from "../components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { displayPath } from "../lib/paths";
 import { plainStatus } from "@shared/statusWords";
+import { cn } from "../lib/cn";
 
 export type SaveState =
   | { status: "idle" | "saving" | "saved" }
@@ -108,7 +109,7 @@ function SaveWord({ save }: { save: SaveState }) {
   // it on hover only while the detail is cut, as one plain string.
   return (
     <TruncateTip text={plainStatus("Save failed", save.message || undefined)}>
-      <StatusMark state="failed" word="Save failed" detail={save.message || undefined} className="max-w-64" />
+      <StatusMark state="failed" word="Save failed" detail={save.message || undefined} className={cn("max-w-64", STATUS_OWN_WIDTH)} />
     </TruncateTip>
   );
 }

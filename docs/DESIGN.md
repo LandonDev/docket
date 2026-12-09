@@ -835,7 +835,10 @@ column. A mark with no list edge to keep takes `STATUS_OWN_WIDTH`: the
 word at its own width and its detail 4px after it, as any two words of a
 line stand. Those are: one sentence said alone (the transcript's busy
 line, "Running the commit-tier gate", which the board and the Agents
-panel say as one phrase too); a mark alone in a tooltip
+panel say as one phrase too; research's report line; a save failure's
+line in a file's header and in Notes; a held row of the strip above the
+composer in a strip under 26rem, where the word's room goes to why it
+stopped and a cut reason is whole on hover); a mark alone in a tooltip
 (`STATUS_ON_TIP`); a mark that ends a row on the row's right edge
 (`STATUS_AT_END`: the rail's "Paused 6m", the inbox's "Failed checks", a
 research angle's "Working Searching"); and a line under a row's title in

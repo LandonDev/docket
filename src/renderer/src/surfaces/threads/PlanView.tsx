@@ -3,6 +3,7 @@ import { Play } from "../../chrome/icons";
 import { useLinkMay } from "../../lib/linkMayCore";
 import { useHostHeld } from "../../lib/connection/degraded";
 import { HeldTip } from "../../components/heldTip";
+import { Tip } from "../../components/tip";
 import { Button } from "../../components/ui/button";
 import { JumpList, type JumpHow } from "../../chrome/JumpList";
 import { StatusMark, threadStateOf } from "../../components/ui/status";
@@ -188,12 +189,15 @@ export function PlanView(props: ThreadViewProps) {
   ) : !running && !waiting && mayStart ? (
     // The build is a new thread on the plan's host: held while it is away, rather than a dialog whose start can only fail.
     <HeldTip held={startHeld}>
-      <Button size="sm" disabled={!!startHeld} onClick={() => setStarting(true)}>
-        <Play />
-        {/* In a header under 22rem (a board dragged to its least beside the chat) the glyph alone, named still: the
-            title and "Plan ready" under it keep the room. */}
-        <span className="@max-[22rem]/header:sr-only">Start build</span>
-      </Button>
+      {/* In a header under 22rem (a board dragged to its least beside the chat) the glyph alone, in the controls' 28px
+          square, named still and on hover: the title and "Plan ready" under it keep the room. Held, the link's words
+          are the one tooltip. */}
+      <Tip label="Start build" disabled={!!startHeld}>
+        <Button size="sm" className="@max-[22rem]/header:size-7 @max-[22rem]/header:px-0" disabled={!!startHeld} onClick={() => setStarting(true)}>
+          <Play />
+          <span className="@max-[22rem]/header:sr-only">Start build</span>
+        </Button>
+      </Tip>
     </HeldTip>
   ) : null;
 
@@ -329,8 +333,8 @@ const BUILD_NOUN: Partial<Record<ThreadType, string>> = {
 };
 
 /** After Start: the header points at the thread working the plan. In a
- *  narrow header (SplitShell's `@container/header`, under 22rem, where the
- *  plan's fact leaves) the build's noun goes to the tooltip and the button's
+ *  narrow header (SplitShell's `@container/header`, under 22rem) the build's
+ *  noun goes to the tooltip and the button's
  *  name, its glyph and state stay, so the plan's title keeps the room. */
 function HandoffButton({ spawned, onOpen }: { spawned: SessionMeta; onOpen: () => void }) {
   const type: ThreadType = spawned.threadType ?? "implementation";
