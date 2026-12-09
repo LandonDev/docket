@@ -127,6 +127,53 @@ describe('the reminder after a commit', () => {
     expect(sends.length).toBe(2)
   })
 
+  it('his Pause while the reminder readies its harness: nothing is sent and no marker written; the reminder stays owed for the next settle (R1-O6)', async () => {
+    const id = await startThread()
+    let ready!: () => void
+    vi.spyOn(registry as unknown as { rebootIfStale: (id: string) => Promise<void> }, 'rebootIfStale').mockImplementationOnce(() => new Promise<void>((r) => (ready = r)))
+    running()
+    emit!({ type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'git commit -am "notes"' } })
+    settle()
+    await flush()
+    await registry.pauseRun(id)
+    ready()
+    await flush()
+    expect(sends.length).toBe(1)
+    expect(registry.eventsAfter(id, 0).some((r) => r.event.type === 'turn-pass')).toBe(false)
+    // His next turn settles: the reminder it still owes goes then.
+    await registry.send(id, 'go on')
+    await flush()
+    settle()
+    await flush()
+    expect(sends.at(-1)).toContain('<notes-reminder reason="commit">')
+  })
+
+  it('his Pause while the completed-turn pass prepares: the pass does not send, writes no marker, and goes at the next settle (R1-O6)', async () => {
+    registry.setTurnPass('ws1', { verify: true, build: false, commit: 'off' })
+    const id = await startThread()
+    let ready!: () => void
+    vi.spyOn(registry as unknown as { rebootIfStale: (id: string) => Promise<void> }, 'rebootIfStale').mockImplementationOnce(() => new Promise<void>((r) => (ready = r)))
+    const edit = (callId: string): void => {
+      emit!({ type: 'tool-call', callId, name: 'Edit', input: { file_path: 'a.ts' } } as AgentEvent)
+      emit!({ type: 'tool-result', callId, output: 'ok' } as AgentEvent)
+    }
+    running()
+    edit('e1')
+    settle()
+    await flush()
+    await registry.pauseRun(id)
+    ready()
+    await flush()
+    expect(sends.length).toBe(1)
+    expect(registry.eventsAfter(id, 0).some((r) => r.event.type === 'turn-pass')).toBe(false)
+    await registry.send(id, 'go on')
+    await flush()
+    edit('e2')
+    settle()
+    await flush()
+    expect(sends.at(-1)).toContain('<turn-pass>')
+  })
+
   it('a turn that committed AND called update_notes owes nothing', async () => {
     await startThread()
     running()

@@ -10528,10 +10528,17 @@ export class SessionRegistry {
   private async runNotesReminder(sessionId: string): Promise<void> {
     if (this.closed) return
     if (this.isTreePaused(sessionId)) return
+    const asked = this.haltsOf(sessionId)
     try {
       await this.rebootIfStale(sessionId)
       const handle = await this.handleFor(sessionId)
       if (this.closed) return
+      // His Pause or Stop while the harness was readied: read where the turn is chosen; the reminder stays owed (R1-O6).
+      if (this.isTreePaused(sessionId) || this.haltsOf(sessionId) !== asked) {
+        this.notesDue.add(sessionId)
+        this.notesReminderSent.delete(sessionId)
+        return
+      }
       this.append(sessionId, { type: 'turn-pass', actions: ['Notes'] })
       this.lastActivity.set(sessionId, Date.now())
       await handle.send(NOTES_REMINDER_COMMIT)
@@ -10906,15 +10913,13 @@ export class SessionRegistry {
   private async runTurnPass(sessionId: string, pass: TurnPass): Promise<void> {
     if (this.closed) return
     if (this.isTreePaused(sessionId)) return
+    const asked = this.haltsOf(sessionId)
     // Reports whose text rides in the notices this pass takes.
     let carried: AgentReport[] = []
     try {
       await this.rebootIfStale(sessionId)
       const handle = await this.handleFor(sessionId)
       if (this.closed) return
-      this.notesStreaks.delete(sessionId)
-      this.append(sessionId, { type: 'turn-pass', actions: passActions(pass) })
-      this.lastActivity.set(sessionId, Date.now())
       const meta = this.store.getSession(sessionId)
       const project = meta?.projectId ? this.store.getProject(meta.projectId) : null
       const steps: string[] = []
@@ -10977,6 +10982,16 @@ export class SessionRegistry {
         )
       }
       if (this.closed) return
+      // His Pause or Stop during the prep above: read after its last wait, where the turn is chosen. The pass stays owed
+      // for the next settle, and no marker is written (R1-O6).
+      if (this.isTreePaused(sessionId) || this.haltsOf(sessionId) !== asked) {
+        this.passPending.set(sessionId, pass)
+        this.passActive.delete(sessionId)
+        return
+      }
+      this.notesStreaks.delete(sessionId)
+      this.append(sessionId, { type: 'turn-pass', actions: passActions(pass) })
+      this.lastActivity.set(sessionId, Date.now())
       // A settle with an unfinished list is housekeeping, not a finish
       // line — the pass must not read as "the work is done".
       const tally = this.tasksOf(sessionId)
