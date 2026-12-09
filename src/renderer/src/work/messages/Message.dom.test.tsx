@@ -43,6 +43,10 @@ describe("a conversation's heads", () => {
     expect(time.tagName).toBe("TIME");
     expect(time.className).toContain("tabular-nums");
     expect(time.className).toContain("group-hover/message:opacity-0");
+    // Round 3 of area P (R3-O2): the ⋯ shows on hover alone, so keyboard focus on a link or file keeps the time.
+    expect(time.className).not.toContain("group-has-focus-visible/message:opacity-0");
+    expect(time.className).not.toContain("group-focus-visible/message:opacity-0");
+    expect(time.className).toContain("group-has-[[data-popup-open]]/message:opacity-0");
   });
 
   it("stacks the chat's fact under its name in the toolbar, on the name's edge", () => {

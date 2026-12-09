@@ -26,13 +26,14 @@ import { addOffer, offerWhole } from "./TripDialog";
 
 /** A To confirm row: the picture, the words, the amount, then the verb and the menu, each on its own column (layout.ts). */
 /**
- * A row's words on one line: the name cuts only when it stands alone; the facts after it (a day, miles) drop whole to a
- * second line the box hides, the least first, never a name cut to nothing beside a whole date. A name cut short reads
- * whole in its tip (`NAME`; `FACT` on each fact).
+ * A row's words: the name on its line, cut short with its tip (`NAME`); its facts (a day, miles) as one muted comma
+ * line under it on its edge (DESIGN "Grounded text"), 20 + 16 in the 48px row (`FACTS`). Where the line is too narrow
+ * a fact drops whole to a second line the box hides, the least first (`FACT` on each).
  */
-const WORDS = "flex h-5 min-w-0 flex-wrap items-baseline gap-x-1 overflow-hidden leading-5";
-const NAME = "min-w-0 truncate";
-const FACT = "shrink-0 text-xs text-muted-foreground tabular-nums";
+const WORDS = "flex min-w-0 flex-col";
+const NAME = "min-w-0 truncate leading-5";
+const FACTS = "flex h-4 min-w-0 flex-wrap gap-x-1 overflow-hidden text-xs leading-4 text-muted-foreground tabular-nums";
+const FACT = "shrink-0";
 const ROW = cn("grid min-h-12 items-center gap-3 border-b border-border text-[13px] last:border-0", TO_CONFIRM_GRID);
 
 /** "Nov 20", or "Nov 20, 2025" when it is not this year's. */
@@ -165,7 +166,11 @@ function ReceiptRow({ env, item, onReview, onDiscard }: { env: string; item: Wai
           <TruncateTip text={name}>
             <span className={cn(NAME, "text-foreground")}>{name}</span>
           </TruncateTip>
-          {item.fields.date ? <span className={FACT}>{shortDay(item.fields.date)}</span> : null}
+          {item.fields.date ? (
+            <span data-receipt-facts="" className={FACTS}>
+              <span className={FACT}>{shortDay(item.fields.date)}</span>
+            </span>
+          ) : null}
         </span>
       )}
       <span className="text-end tabular-nums">{!reading && item.fields.amount ? formatMoney(item.fields.amount) : null}</span>
@@ -256,20 +261,22 @@ function CalendarRows({ env, workspaceId, read, adding, onReview, reload }: { en
             <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
               <Calendar className="size-3.5" />
             </span>
-            {/* As a receipt's: the event, then its day and miles as a comma run; the fee on money's one edge. */}
+            {/* As a receipt's: the event over its day and miles as a comma run; the fee on money's one edge. */}
             <span className={WORDS}>
               <TruncateTip text={offer.title}>
                 <span className={NAME}>{offer.title}</span>
               </TruncateTip>
-              <span data-offer-fact className={FACT}>
-                {offerDay(offer.date)}
-              </span>
-              {offer.miles !== null ? (
-                // Its comma leads it, so the day never ends in one when the miles give way.
-                <span data-offer-fact className={cn(FACT, "-ms-1 before:me-1 before:content-[',']")}>
-                  {`${offer.miles.toLocaleString("en-US")} mi`}
+              <span data-offer-facts="" className={FACTS}>
+                <span data-offer-fact className={FACT}>
+                  {offerDay(offer.date)}
                 </span>
-              ) : null}
+                {offer.miles !== null ? (
+                  // Its comma leads it, so the day never ends in one when the miles give way.
+                  <span data-offer-fact className={cn(FACT, "-ms-1 before:me-1 before:content-[',']")}>
+                    {`${offer.miles.toLocaleString("en-US")} mi`}
+                  </span>
+                ) : null}
+              </span>
             </span>
             <span className="text-end tabular-nums">{offer.fee !== null ? formatMoney(offer.fee) : null}</span>
             <Actions>

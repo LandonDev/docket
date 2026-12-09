@@ -90,14 +90,15 @@ export function Asked({
       {invitees.length ? (
         <ul aria-label="People asked" className="-my-1 flex flex-col">
           {invitees.map((p, i) => (
-            // Under 26rem of the sheet the address goes under the name, whole and wrapping: he checks it before Publish.
-            <li key={p.email} data-invitee={p.email} className="flex min-h-8 min-w-0 items-center gap-2 text-[13px] @max-[26rem]/maker:items-start @max-[26rem]/maker:py-1">
-              <span className="flex shrink-0 @max-[26rem]/maker:h-5 @max-[26rem]/maker:items-center">
+            // The address stands under the name on its edge (DESIGN "Grounded text"); under 26rem of the sheet both wrap
+            // whole: he checks the address before Publish.
+            <li key={p.email} data-invitee={p.email} className="flex min-h-8 min-w-0 items-start gap-2 py-1 text-[13px]">
+              <span className="flex h-5 shrink-0 items-center">
                 <Face name={p.name} address={p.email} size="bar" />
               </span>
-              <span className="flex min-w-0 flex-1 items-baseline gap-1.5 @max-[26rem]/maker:flex-col @max-[26rem]/maker:items-start @max-[26rem]/maker:gap-0">
-                <span className="max-w-full shrink-0 truncate leading-5 text-foreground @max-[26rem]/maker:whitespace-normal @max-[26rem]/maker:[overflow-wrap:anywhere]">{p.name === p.email ? p.email : p.name}</span>
-                {p.name === p.email ? null : <span data-invitee-address className="min-w-0 truncate text-xs text-muted-foreground @max-[26rem]/maker:whitespace-normal @max-[26rem]/maker:[overflow-wrap:anywhere]">{p.email}</span>}
+              <span data-invitee-words="" className="flex min-w-0 flex-1 flex-col items-start">
+                <span className="max-w-full truncate leading-5 text-foreground @max-[26rem]/maker:whitespace-normal @max-[26rem]/maker:[overflow-wrap:anywhere]">{p.name === p.email ? p.email : p.name}</span>
+                {p.name === p.email ? null : <span data-invitee-address className="max-w-full truncate text-xs leading-4 text-muted-foreground @max-[26rem]/maker:whitespace-normal @max-[26rem]/maker:[overflow-wrap:anywhere]">{p.email}</span>}
               </span>
               <Tip label={p.must ? "Must attend" : "Mark as must attend"}>
                 <Button

@@ -73,6 +73,8 @@ describe("trips and pay from the calendar", () => {
     // The miles carry their comma, so a day never ends in one when they give way; both drop whole, after the event.
     expect(row.querySelectorAll("[data-offer-fact]")[1]!.className).toContain("before:content-[',']");
     expect(row.querySelector("[data-offer-fact]")!.parentElement!.className).toContain("flex-wrap");
+    // Round 3 of area P: the day and miles stand under the event's name on its edge, not after it.
+    expect(row.querySelector("[data-offer-facts]")!.parentElement!.className).toContain("flex-col");
     // The fee stands in the amount's cell, on the edge a receipt's amount ends on.
     expect(row.querySelector(".text-end")?.textContent).toBe("$75.00");
     expect(row.textContent).not.toContain("·");

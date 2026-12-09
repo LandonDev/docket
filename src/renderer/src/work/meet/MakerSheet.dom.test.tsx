@@ -211,6 +211,11 @@ describe("a poll he made", () => {
     fireEvent.keyDown(add, { key: "Enter" });
     const asked = screen.getByRole("list", { name: "People asked" });
     expect(within(asked).getAllByRole("listitem").map((r) => r.getAttribute("data-invitee"))).toEqual(["sam.ortiz@example.com", "new.person@example.com"]);
+    // Round 3 of area P: the address stands under the name on its edge, never 6px after it in a smaller face.
+    const sam = within(asked).getAllByRole("listitem")[0]!.querySelector<HTMLElement>("[data-invitee-words]")!;
+    expect(sam.className).toContain("flex-col");
+    expect(sam.lastElementChild!.textContent).toBe("sam.ortiz@example.com");
+    expect(sam.lastElementChild!.hasAttribute("data-invitee-address")).toBe(true);
     const must = screen.getByRole("button", { name: "Sam Ortiz must attend" });
     expect(must.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(must);

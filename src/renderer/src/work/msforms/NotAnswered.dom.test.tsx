@@ -23,5 +23,10 @@ describe("Who hasn't answered, LifeOS down", () => {
     fireEvent.change(screen.getByLabelText("Or paste addresses"), { target: { value: "dana@purdue.edu, sam@purdue.edu" } });
     fireEvent.click(screen.getByRole("button", { name: "Check" }));
     expect(screen.getByText("1 of 2 haven't answered")).toBeTruthy();
+    // Round 3 of area P: a row's words stack on the name's edge, an address never trailing a name in a smaller face.
+    const words = screen.getByRole("list", { name: "Not answered" }).querySelector<HTMLElement>("[data-person-words]")!;
+    expect(words.textContent).toBe("sam@purdue.edu");
+    expect(words.className).toContain("flex-col");
+    expect(words.className).not.toContain("items-baseline");
   });
 });

@@ -172,6 +172,18 @@ describe("receipts in", () => {
     expect(asked("work.money.read").length).toBeGreaterThan(reads);
   });
 
+  // Round 3 of area P: the date trailed the name 4px after it in a smaller face.
+  it("stacks a receipt's date under its name, on the name's edge", async () => {
+    host.read = (p) => readOf(p, undefined, { toConfirm: [waiting("a", { fields: { amount: 4210, date: "2026-11-20", who: "Corner Fuel", category: null } })] });
+    render(<View {...props} />);
+    await settle();
+    const row = document.querySelector<HTMLElement>('[data-to-confirm="a"]')!;
+    const facts = row.querySelector<HTMLElement>("[data-receipt-facts]")!;
+    expect(facts.textContent).toBe("Nov 20");
+    expect(facts.parentElement!.className).toContain("flex-col");
+    expect(facts.previousElementSibling!.textContent).toBe("Corner Fuel");
+  });
+
   it("says a receipt a Save filed first was not discarded, and offers no Undo", async () => {
     host.read = (p) => readOf(p, undefined, { toConfirm: [waiting("a", { fields: { amount: 4210, date: null, who: "Corner Fuel", category: null } })] });
     const before = host.answer;

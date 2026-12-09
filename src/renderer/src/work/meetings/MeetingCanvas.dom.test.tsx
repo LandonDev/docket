@@ -180,6 +180,11 @@ describe("the meeting canvas", () => {
     await waitFor(() => expect(container.querySelector('[data-task="a1"]')).toBeTruthy());
     const row = container.querySelector('[data-turn="s2"] [data-task="a1"]') as HTMLElement;
     expect(row.getAttribute("data-state")).toBe("proposed");
+    // Round 3 of area P (R3-O1): the due ends the row on its right edge, tabular, as a Tasks row's does.
+    const due = row.querySelector<HTMLElement>("[data-task-due]")!;
+    expect(due.textContent).toBe("Nov 20");
+    expect(due.className).toContain("ms-auto");
+    expect(due.className).toContain("tabular-nums");
     expect(row.hasAttribute("data-current")).toBe(true);
     // The filed one shows as LifeOS's and is not counted.
     expect(container.querySelector('[data-task="a4"]')!.getAttribute("data-state")).toBe("filed");

@@ -328,6 +328,11 @@ describe("Add people", () => {
       const dialog = await screen.findByRole("dialog", { name: "Add people" });
       const row = [...dialog.querySelectorAll<HTMLElement>("[data-pick-row]")].find((r) => r.textContent?.includes("@"))!;
       expect(row.hasAttribute("data-base-ui-tooltip-trigger")).toBe(true);
+      // Round 3 of area P: the address stands under the name on its edge, never 4px after it in a smaller face.
+      const words = row.querySelector<HTMLElement>("[data-person-words]")!;
+      expect(words.className).toContain("flex-col");
+      expect(words.lastElementChild!.textContent).toContain("@");
+      expect(words.lastElementChild!.className).toContain("text-xs");
       await act(async () => {
         row.querySelector<HTMLElement>('[role="checkbox"]')!.focus();
         await new Promise((r) => setTimeout(r, 50));

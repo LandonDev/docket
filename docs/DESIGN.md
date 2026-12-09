@@ -3027,7 +3027,7 @@ Around the canvas:
   sliver of a cut line sits at the seam. The messages are rows, not bubbles,
   in a 680px column stacked from its foot: a run of one writer inside five
   minutes shares one head (28px face, name 600 on the left edge, time 12px
-  muted tabular on the right edge, giving way to the message's ⋯ on hover), the words
+  muted tabular on the right edge, giving way to the message's ⋯ on hover and while its menu is open, kept under keyboard focus), the words
   14/22 with their line breaks and http, https and mailto links in `link`;
   runs are 16px apart, messages in a run 4px. A day opens with its date,
   12px muted, centred on a hairline; "New" sits at the end of the hairline
@@ -3325,8 +3325,8 @@ Around the canvas:
   content box, inside its padding, for both the toggle's container query and More's measure
   (`headIsNarrow`, on the fractional width), so at no width is the choice in neither. To confirm leads the column while anything waits: a
   row each, a 32px picture (6px corners on the image outline, the receipt
-  glyph where there is none), who or the file's name in foreground with
-  the date 4px after it in 12px muted (the year only when it is not this
+  glyph where there is none), who or the file's name in foreground over
+  the date in 12px muted on its edge (the year only when it is not this
   year's), the amount, Review and the row's menu; a receipt still being
   read shows the spinner and "Reading…" and nothing to press, its slots
   kept so the rows line up. Discard is in the row's menu and is said back
@@ -3335,7 +3335,7 @@ Around the canvas:
   16px below the receipts (still drawn when only offers wait), with Add
   all at the end of that line once two can be added ("Add 2" when some
   need Review, so the label says its reach), each as a receipt's row: the
-  event, then its day ("Sat Nov 21") and its miles as a muted comma run
+  event over its day ("Sat Nov 21") and its miles as a muted comma run
   (`Facts`), never a dot, and its fee with cents in the amount column, on
   money's one edge; Add when both are known and the miles
   were measured, else Review, its word on the column's edge as Review's;
@@ -5377,9 +5377,9 @@ of each).
   makes. An open poll's fixed part reads
   as words, its first line 13px `foreground`, the rest 12px muted, with a ghost
   Duplicate to change, its words on the column's text edge; Keep answers reads
-  as words there too, and a live page's address. A person asked is a 32px row
-  of face, name and address with the star and Remove at its end; under 26rem
-  of the sheet the address goes under the name, whole, wrapping. Mails this poll
+  as words there too, and a live page's address. A person asked is a row of
+  face, the name over the address in 12px muted on its edge, with the star and
+  Remove at its end; under 26rem of the sheet both wrap whole. Mails this poll
   sends offers Read only when a mail goes; else its line says none goes and
   why. A field's fault is the red line under it, in his words,
   and the press that found it takes the keys there. The footer is the dialog
@@ -6216,7 +6216,7 @@ never cut (`StatusMark`'s `wrap`).
 | Press, ghost, link, outline and every row (a rail row, an Item, a toggle, a tab, a hover action, a board row, a task list's header, a row control around the composer) | the fill steps to `foreground/12` at once; nothing scales (`ROW_PRESS` in components/ui/press.ts for a row drawn by hand, `ROW_CONTROL` in chrome/composerRow.ts for the quiet controls under and over the composer's box); a control floating on its own fill (jump to latest) lays `foreground/12` over that fill instead | back over `--dur-hover` | same |
 | A row that acts on the way down (a Work view's row, Today, Projects, Review, Chats, Work Chats: `actOnPress` on `RailRow`, lib/pressAct.ts) | a primary mouse press with no modifier is the activation; the click of the same gesture is ignored, the keyboard's click always acts; a press slid off still navigates. Rows that drag, rename or drop (workspace rows, threads, tabs) keep the release, and their rest of 150ms, focus or press warms the place instead (lib/placeIntent.ts) | — | same |
 | Hover fill (a button; a pressable row on a board or in a card at `foreground/5`, never `muted`, which means selected; a menu row and a rail row highlight at once; a raised button lightens, and secondary lifts its shadow, over `--dur-fast`). A pressed toggle is `muted` with foreground text, as `Toggle` draws it, the title bar's Panel and the agents cue included, so hovering it never looks like pressing it | `--dur-hover` | `--dur-hover` | same |
-| Hover reveal (`reveal(group)` in components/ui/reveal.ts, the one recipe: a closing line's and a notice's actions, a message's Copy, a code block's and a tool output's Copy and Raw, an edit's Edit here and Show diff, an HTML page's Open, the queue's Send now, Remove and tune button, a model row's star, a dock tab's close, a Changes row's Discard and Stage over its counts and its fold's chevron over the file's icon, a hunk's Stage, the new-thread chooser's options, an Agents row's Open and Stop over its title line's end, a board row's actions over its model mark, the master board's Working heading's press at its line's end, an archived row's and a device's actions, a rail row's Pin and ⋯ over its trailing mark or, beside a workspace's state glyph, over the name's end right before it on the row's own fill, a task's chevron, an archived thread's Restore over its age) | waits `--delay-hover`, then fades in `--dur-fast`; keyboard focus (`has-focus-visible`; `row` adds focus on or anywhere in a row that takes focus itself) and an open menu show it at once, a mouse click does not hold it (focus-within never shows a reveal: lib/revealGuard.test.ts); the fade rides a wrapper, so the button keeps its own hover fill; controls over something at rest (`overlay`) take no pointer until they show: the pointer turns on with the fade, after the same wait. What they cover gives way on the same timing (`yields(group)`: the model mark, the counts, a file's icon, a workspace's diff, a listed thread's age, an Agents row's host glyph), so nothing reflows and the two cross over together: the controls keep their place at rest or lie over what yields, and nothing toggles its display on a hover (lib/revealGuard.test.ts). A control that arrives with its owner (the title bar's agents cue) fades in on a wrapper too (`FADE_IN`) | fades `--dur-fast`, at once | same |
+| Hover reveal (`reveal(group)` in components/ui/reveal.ts, the one recipe: a closing line's and a notice's actions, a message's Copy, a code block's and a tool output's Copy and Raw, an edit's Edit here and Show diff, an HTML page's Open, the queue's Send now, Remove and tune button, a model row's star, a dock tab's close, a Changes row's Discard and Stage over its counts and its fold's chevron over the file's icon, a hunk's Stage, the new-thread chooser's options, an Agents row's Open and Stop over its title line's end, a board row's actions over its model mark, the master board's Working heading's press at its line's end, an archived row's and a device's actions, a rail row's Pin and ⋯ over its trailing mark or, beside a workspace's state glyph, over the name's end right before it on the row's own fill, a task's chevron, an archived thread's Restore over its age) | waits `--delay-hover`, then fades in `--dur-fast`; keyboard focus (`has-focus-visible`; `row` adds focus on or anywhere in a row that takes focus itself) and an open menu show it at once, a mouse click does not hold it (focus-within never shows a reveal: lib/revealGuard.test.ts); the fade rides a wrapper, so the button keeps its own hover fill; controls over something at rest (`overlay`) take no pointer until they show: the pointer turns on with the fade, after the same wait. What they cover gives way on the same timing (`yields(group)`: the model mark, the counts, a file's icon, a workspace's diff, a listed thread's age, an Agents row's host glyph; a message's time, with `focus: false` since its ⋯ shows on hover alone, so keyboard focus leaves the time in its seat), so nothing reflows and the two cross over together: the controls keep their place at rest or lie over what yields, and nothing toggles its display on a hover (lib/revealGuard.test.ts). A control that arrives with its owner (the title bar's agents cue) fades in on a wrapper too (`FADE_IN`) | fades `--dur-fast`, at once | same |
 | Fold (collapsible) | height, `--dur-slow` `--ease-out` | height, `--dur-base` | opacity |
 | Fold that opens on its own (`.collapsible-auto`: the transcript's working group, the running task's steps, the title bar's shelf) | height on the layout spring (`--dur-layout` `--ease-layout`) + opacity `--dur-base` `--ease-out` | the same, so the rows are gone before the box closes | opacity, `--dur-fast` |
 | A step landing in it (`.step-land`) | fade + rise 4px, `--dur-base` `--ease-out`; only a step that lands while the fold is open, never at mount, on a hand open or when a panel unhides; steps that land in one commit wait their place in the batch, `--stagger-step` (30ms, `STAGGER`) apart, the fourth and later at three steps | none | the fade; no rise |

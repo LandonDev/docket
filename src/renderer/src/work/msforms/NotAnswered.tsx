@@ -56,10 +56,11 @@ export function NotAnsweredDialog({ env, workspaceId, answered, onClose }: { env
           {missing.length ? (
             <div role="list" aria-label="Not answered" className="-mx-2 max-h-64 overflow-x-hidden overflow-y-auto">
               {missing.map((m) => (
-                <div key={m.email} role="listitem" className="flex h-8 items-center gap-2 px-2 text-[13px]">
-                  <span className="flex min-w-0 flex-1 items-baseline gap-1">
-                    <span className="shrink-0 truncate text-foreground">{m.name ?? m.email}</span>
-                    {m.name ? <span className="min-w-0 truncate text-xs text-muted-foreground select-text">{m.email}</span> : null}
+                // The address under the name on its edge (DESIGN "Grounded text"), never 4px after it in a smaller face.
+                <div key={m.email} role="listitem" className="flex min-h-8 items-center gap-2 px-2 py-1 text-[13px]">
+                  <span data-person-words="" className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate leading-5 text-foreground">{m.name ?? m.email}</span>
+                    {m.name ? <span className="truncate text-xs leading-4 text-muted-foreground select-text">{m.email}</span> : null}
                   </span>
                 </div>
               ))}
@@ -125,12 +126,12 @@ export function NotAnsweredDialog({ env, workspaceId, answered, onClose }: { env
 /** The sector's people to tick: each row takes the pointer, the box inside it takes the keyboard. */
 function PersonRows({ people, picked, onToggle }: { people: readonly DirectoryPerson[]; picked: ReadonlySet<string>; onToggle(id: string): void }) {
   return people.map((person) => (
-    <div key={person._id} data-pick-row={person._id} className="flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-[13px] transition-colors duration-(--dur-hover) hover:bg-foreground/5" onClick={() => onToggle(person._id)}>
+    <div key={person._id} data-pick-row={person._id} className="flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 py-1 text-[13px] transition-colors duration-(--dur-hover) hover:bg-foreground/5" onClick={() => onToggle(person._id)}>
       <Checkbox aria-label={person.name} checked={picked.has(person._id)} onCheckedChange={() => onToggle(person._id)} onClick={(e) => e.stopPropagation()} />
       <Face name={person.name} size="row" />
-      <span className="flex min-w-0 flex-1 items-baseline gap-1">
-        <span className="shrink-0 truncate text-foreground">{person.name}</span>
-        {person.emails[0] ? <span className="min-w-0 truncate text-xs text-muted-foreground">{person.emails[0]}</span> : null}
+      <span data-person-words="" className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate leading-5 text-foreground">{person.name}</span>
+        {person.emails[0] ? <span className="truncate text-xs leading-4 text-muted-foreground">{person.emails[0]}</span> : null}
       </span>
     </div>
   ));

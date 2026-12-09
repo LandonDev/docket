@@ -68,10 +68,11 @@ export const MessageBlock = memo(function MessageBlock({
             <>
               <Face name={message.who.name} picture={message.who.picture} size="head" className="row-span-2 self-start" />
               {/* The name on the left edge, the time on the right, tabular (DESIGN "Grounded text"); the time gives way to
-                  the message's ⋯ on hover as a row's time does. */}
+                  the message's ⋯ on hover and while its menu is open, never to keyboard focus, since the ⋯ shows on hover
+                  alone and the time's seat would stand empty. */}
               <div data-message-head="" className="flex h-5 min-w-0 items-baseline justify-between gap-3">
                 <span className="min-w-0 truncate text-[13px] leading-5 font-semibold text-foreground">{message.who.name}</span>
-                <time className={cn("shrink-0 text-xs text-muted-foreground tabular-nums", onMore && yields("message"))}>{clockTime(message.sentAt)}</time>
+                <time className={cn("shrink-0 text-xs text-muted-foreground tabular-nums", onMore && yields("message", { focus: false }))}>{clockTime(message.sentAt)}</time>
               </div>
             </>
           ) : null}

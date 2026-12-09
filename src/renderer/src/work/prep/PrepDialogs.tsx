@@ -183,12 +183,12 @@ function ListBones() {
   return (
     <Bones label="Loading people">
       {SAMPLE_PICKS.map((person) => (
-        <div key={person.name} className="flex h-8 items-center gap-2 px-2 text-[13px]">
+        <div key={person.name} className="flex min-h-8 items-center gap-2 px-2 py-1 text-[13px]">
           <Bone className="size-4 rounded-[4px]" />
           <Bone className="size-6 rounded-full" />
-          <span className="flex min-w-0 flex-1 items-baseline gap-1">
-            <span className="shrink-0 truncate text-foreground">{person.name}</span>
-            <span className="min-w-0 truncate text-xs text-muted-foreground">{person.address}</span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate leading-5 text-foreground">{person.name}</span>
+            <span className="truncate text-xs leading-4 text-muted-foreground">{person.address}</span>
           </span>
         </div>
       ))}
@@ -470,13 +470,14 @@ function PickRow({ person, rowKey, ticked, pending, picture, onToggle }: { perso
   return (
     <Tooltip disabled={!cut}>
       <TooltipTrigger
-        render={<div data-pick-row={rowKey} className="flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-[13px] transition-colors duration-(--dur-hover) hover:bg-foreground/5" onClick={onToggle} />}
+        render={<div data-pick-row={rowKey} className="flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 py-1 text-[13px] transition-colors duration-(--dur-hover) hover:bg-foreground/5" onClick={onToggle} />}
       >
         <Checkbox aria-label={person.name} checked={ticked} disabled={pending} onCheckedChange={onToggle} onClick={(e) => e.stopPropagation()} />
         <Face name={person.name} picture={picture} size="row" />
-        <span ref={cutRef} className="flex min-w-0 flex-1 items-baseline gap-1">
-          <span className="shrink-0 truncate text-foreground">{person.name}</span>
-          {address ? <span className="min-w-0 truncate text-xs text-muted-foreground">{address}</span> : null}
+        {/* The address under the name on its edge (DESIGN "Grounded text"), never 4px after it in a smaller face. */}
+        <span ref={cutRef} data-person-words="" className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate leading-5 text-foreground">{person.name}</span>
+          {address ? <span className="truncate text-xs leading-4 text-muted-foreground">{address}</span> : null}
         </span>
       </TooltipTrigger>
       <TooltipContent side="top" align="start">

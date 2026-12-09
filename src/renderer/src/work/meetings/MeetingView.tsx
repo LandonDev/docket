@@ -170,7 +170,9 @@ export function TaskRow({ action, current, doc = false, onPick, at }: { action: 
             </span>
           </TruncateTip>
         )}
-        {!doc && due ? <span className="shrink-0 text-xs text-muted-foreground">{due}</span> : null}
+        {/* On the row's right edge, tabular, as a Tasks row ends in its due (DESIGN "Grounded text"); a document says it
+            in its one sentence instead. */}
+        {!doc && due ? <span data-task-due="" className="ms-auto shrink-0 ps-2 text-xs text-muted-foreground tabular-nums">{due}</span> : null}
       </span>
     </div>
   );

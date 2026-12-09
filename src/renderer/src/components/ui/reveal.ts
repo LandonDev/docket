@@ -70,9 +70,12 @@ export function reveal(group: RevealGroup, options: { row?: boolean; overlay?: b
  *  counts): it fades out on the reveal's own timing, so the two cross over
  *  together, and comes back at once when the group is left. Pair it with a
  *  `row` reveal: keyboard focus on or in the group yields it. */
-export function yields(group: YieldGroup): string {
+export function yields(group: YieldGroup, options: { focus?: boolean } = {}): string {
   const hover = on("group-hover", group);
-  return `hover-yield ${FADE} ${hover}:opacity-0 ${hover}:delay-(--delay-hover) ${atOnce(["group-focus-visible", "group-has-focus-visible", "group-has-[[data-popup-open]]"], group, "opacity-0")}`;
+  // `focus: false`: what it gives way to shows on hover alone (a message's ⋯), so keyboard focus inside the group
+  // keeps it in place rather than leave its seat empty; an open menu still crosses over.
+  const at = options.focus === false ? ["group-has-[[data-popup-open]]"] : ["group-focus-visible", "group-has-focus-visible", "group-has-[[data-popup-open]]"];
+  return `hover-yield ${FADE} ${hover}:opacity-0 ${hover}:delay-(--delay-hover) ${atOnce(at, group, "opacity-0")}`;
 }
 
 /** A control that appears with what it belongs to (the title bar's agents

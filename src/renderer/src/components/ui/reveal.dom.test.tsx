@@ -97,6 +97,13 @@ describe("the hover reveal recipe", () => {
     }
   });
 
+  it("what yields to a hover-only reveal keeps its place under keyboard focus, and still crosses over for an open menu", () => {
+    const cls = yields("message", { focus: false });
+    expect(cls).toContain("group-hover/message:opacity-0");
+    expect(cls).toContain("group-has-[[data-popup-open]]/message:opacity-0");
+    expect(cls).not.toContain("focus-visible");
+  });
+
   it("FADE_IN fades an arriving control in from @starting-style", () => {
     expect(FADE_IN).toContain("starting:opacity-0");
     expect(FADE_IN).toContain("duration-(--dur-fast)");
