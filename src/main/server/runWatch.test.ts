@@ -47,7 +47,7 @@ describe('RunWatch', () => {
     r.write(OWN)
     await r.at(10_000)
     expect(r.changes).toEqual([['s'], ['s']])
-    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 8_000 })
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 8_000, lastFrom: 'Output' })
   })
 
   it('pushes a command that prints all the time once a minute, never once a line', async () => {
@@ -71,11 +71,11 @@ describe('RunWatch', () => {
     await r.at(1_000 + 10 * MIN - 1)
     expect(r.watch.lifeOf(item)?.quietSince).toBeUndefined()
     await r.at(1_000 + 10 * MIN)
-    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 1_000, quietSince: 1_000 })
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 1_000, lastFrom: 'Output', quietSince: 1_000 })
     r.clock.now = 12 * MIN
     r.write(OWN)
     await r.at(12 * MIN + 5_000)
-    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 12 * MIN })
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 12 * MIN, lastFrom: 'Output' })
   })
 
   it('reads the log a command sends its output to, by name, and counts its growth as life', async () => {
@@ -85,7 +85,22 @@ describe('RunWatch', () => {
     r.clock.now = 2_000
     r.write('/tmp/psugg/suite10.log')
     await r.at(5_000)
-    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 2_000 })
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 2_000, lastFrom: 'suite10.log' })
+  })
+
+  it('says which source its last output is of: the newer of a log and its own output, 70 s apart, is Output', async () => {
+    const item = shell({ label: 'Build', command: 'bun run build >> /tmp/b/build.log' })
+    const r = rig([item])
+    r.clock.now = 10_000
+    r.write('/tmp/b/build.log', 'bundling\n')
+    await r.at(12_000)
+    expect(r.watch.lifeOf(item)).toMatchObject({ lastOutputAt: 10_000, lastFrom: 'build.log' })
+    // A warning on stderr, the harness's Output, 70 s later.
+    r.clock.now = 80_000
+    r.write(OWN, 'warning: large chunk\n')
+    await r.at(82_000)
+    expect(r.watch.lifeOf(item)).toMatchObject({ lastOutputAt: 80_000, lastFrom: 'Output' })
+    expect(r.watch.sourcesOf(item).map((src) => src.name)).toEqual(['build.log'])
   })
 
   it("judges a wait loop by the file it watches, never by its own output", async () => {
@@ -98,7 +113,7 @@ describe('RunWatch', () => {
     r.clock.now = 5 * MIN
     r.write('/tmp/s7r4/test.log', '[79 / 94] TempCodeClientTests-product\n')
     await r.at(5 * MIN + 5_000)
-    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 5 * MIN, count: { done: 79, total: 94 }, watches: 'test.log' })
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 5 * MIN, lastFrom: 'test.log', count: { done: 79, total: 94 }, watches: 'test.log' })
     await r.at(16 * MIN)
     expect(r.watch.lifeOf(item)?.quietSince).toBe(5 * MIN)
   })
@@ -111,8 +126,8 @@ describe('RunWatch', () => {
     r.write('/tmp/check.log', 'checking 3 projects\n')
     r.files.set('/tmp/ready', { size: 0, mtimeMs: MIN })
     await r.at(8 * MIN + 5_000)
-    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 0, watches: 'check.log' })
-    expect(r.watch.lifeOf(empty)).toEqual({ lastOutputAt: MIN, watches: 'ready' })
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 0, lastFrom: 'check.log', watches: 'check.log' })
+    expect(r.watch.lifeOf(empty)).toEqual({ lastOutputAt: MIN, lastFrom: 'ready', watches: 'ready' })
     // Quiet waits its delay from the wait's own start, then says the file's real age.
     await r.at(17 * MIN)
     expect(r.watch.lifeOf(item)?.quietSince).toBeUndefined()
@@ -219,7 +234,7 @@ describe('RunWatch', () => {
     r.clock.now = 46 * MIN
     r.write('/tmp/build.done')
     await r.at(46 * MIN + 5_000)
-    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 46 * MIN, watches: 'build.done' })
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 46 * MIN, lastFrom: 'build.done', watches: 'build.done' })
   })
 
   it('asks the host whether a silent item serves before calling it quiet', async () => {
@@ -261,7 +276,7 @@ describe('RunWatch', () => {
     const after = shell({ id: 'bwttibj2c', callId: 'c1' })
     items[0] = after
     await r.at(10_000)
-    expect(r.watch.lifeOf(after)).toEqual({ lastOutputAt: 1_000 })
+    expect(r.watch.lifeOf(after)).toEqual({ lastOutputAt: 1_000, lastFrom: 'Output' })
   })
 
   it('moves a count on the wire at most every fifteen seconds', async () => {
@@ -289,7 +304,7 @@ describe('RunWatch', () => {
     await r.at(1_234 + 11 * MIN)
     const life = r.watch.lifeOf(item)!
     expect(RunLifeSchema.safeParse(life).success).toBe(true)
-    expect(life).toEqual({ lastOutputAt: 1_235, quietSince: 1_235 })
+    expect(life).toEqual({ lastOutputAt: 1_235, lastFrom: 'Output', quietSince: 1_235 })
   })
 
   it('keeps the count a tool printed last when plain lines follow it', async () => {
@@ -311,7 +326,7 @@ describe('RunWatch', () => {
     r.clock.now = 1_000
     r.write('/tmp/claude/tasks/w1.output')
     await r.at(5_000)
-    expect(r.watch.lifeOf(before)).toEqual({ lastOutputAt: 1_000 })
+    expect(r.watch.lifeOf(before)).toEqual({ lastOutputAt: 1_000, lastFrom: 'Output' })
     // The turn's end names its command: it only waits, and its own output said nothing of the gate.
     const after = { ...before, command: 'until grep -q "^EXIT" /tmp/p/gate.log; do sleep 20; done' }
     items[0] = after
@@ -347,7 +362,7 @@ describe('RunWatch', () => {
     await r.at(3 * MIN + 5_000)
     own = '/tmp/claude/tasks/b1.output'
     await r.at(3 * MIN + 10_000)
-    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 3 * MIN, count: { done: 80, total: 94 } })
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 3 * MIN, lastFrom: 'build.log', count: { done: 80, total: 94 } })
     // The longest gap it saw still sets how long a silence is normal: quiet at ten minutes, not sooner or never.
     await r.at(13 * MIN)
     expect(r.watch.lifeOf(item)?.quietSince).toBe(3 * MIN)

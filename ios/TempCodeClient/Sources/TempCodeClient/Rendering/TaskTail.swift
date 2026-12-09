@@ -119,14 +119,24 @@ public struct TaskTail: Hashable, Sendable {
         return "\(name), written \(EtaWords.clockWords(lastAt, now: now))"
     }
 
-    /// The one line under the sheet's title: the host's state first (`hostLine`); then the busy line's fact when it
-    /// warns, in amber, after the name of the log on screen ("gate.log, no output for 11m"); then the named log read
-    /// (`sourceLine`); else the busy line's fact. Its first letter is a capital.
-    public static func sheetLine(host: String?, name: String?, source: String?, fact: (text: String, warn: Bool)?) -> (text: String, warn: Bool)? {
-        if let host { return (host, false) }
-        if let fact, fact.warn { return (name.map { "\($0), \(fact.text)" } ?? capital(fact.text), true) }
-        if let source { return (source, false) }
-        return fact.map { (capital($0.text), false) }
+    /// The lines under the sheet's title: the host's state alone while it does not answer (`hostLine`). The busy
+    /// line's warning, in amber, is the item's own: where its time is of the log on screen (`from`, the line's
+    /// `lastFrom`), the log's name goes before it ("gate.log, no output for 11m"), or nothing where the line's title
+    /// names that file already (a wait on it, `watches`); where it is of another source, or of one not known (an
+    /// older host), it stands alone over the log's own line (`sourceLine`: its name and its own write). Without a
+    /// warning, the log's line, else the busy line's fact. Each first letter is a capital.
+    public static func sheetLines(
+        host: String?, name: String?, source: String?, fact: (text: String, warn: Bool)?, from: String?, watches: String?
+    ) -> [(text: String, warn: Bool)] {
+        if let host { return [(host, false)] }
+        if let fact, fact.warn {
+            guard let name, from == name || watches == name else {
+                return [(capital(fact.text), true)] + (source.map { [($0, false)] } ?? [])
+            }
+            return [(watches == name ? capital(fact.text) : "\(name), \(fact.text)", true)]
+        }
+        if let source { return [(source, false)] }
+        return fact.map { [(capital($0.text), false)] } ?? []
     }
 
     private static func capital(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }

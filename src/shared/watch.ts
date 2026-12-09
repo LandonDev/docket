@@ -128,6 +128,7 @@ export function itemTimes(item: { id: string; startedAt: number }, life: RunLife
     ...(life?.quietSince !== undefined && life.lastOutputAt === undefined ? { neverPrinted: true } : {}),
     ...(life?.notStarted ? { notStarted: true } : {}),
     ...(life?.lastOutputAt !== undefined ? { lastOutputAt: life.lastOutputAt } : {}),
+    ...(life?.lastOutputAt !== undefined && life.lastFrom !== undefined ? { lastFrom: life.lastFrom } : {}),
     ...(life?.count ? { count: life.count } : {}),
     ...(life?.watches ? { watches: life.watches } : {})
   }

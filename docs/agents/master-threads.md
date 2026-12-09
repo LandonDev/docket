@@ -290,11 +290,22 @@ this is the short one.
   is someone else, so a plan's build started by the plan reports to the
   master and to the plan; `notifyParentOfSettle` writes the
   `<subagent-report>`, a waiting one with its question for `answer_agent`;
-  a `wait_for_agent` in flight takes the settle instead (a far child's
-  settle that comes while the wait is open is parked as any other, and
-  only the wait's answer, when it comes back with it, spends it: a lost
-  answer, or a stop that carries no give-up's reason, leaves it for the
-  turn's end); a plan child's
+  a `wait_for_agent` in flight takes the settle instead. A far child's
+  settle has a fixed id on its host, the seq of the status row it settled
+  on (`settleSeq`), carried by the wait's answer, a check and the push
+  (`crossHost.settled`), which its host sends about 300 ms after the wait
+  answered. A read that returns a settle marks it collected for that
+  reader (crossHostAgents.ts `collected`) and drops a parked copy
+  (`dropSettleReports` by id); a push of a settle already collected is
+  taken and wakes no one. A push that came first (a slow link) is parked
+  until the read drops it. A read whose answer is lost collects nothing,
+  so the push is the reader's; a give-up always goes, since no read
+  carries its reason. A host that sends no id keeps the older rule, by
+  the times the two reads were made. What any read gives a master of a
+  thread (check_agent, wait_for_agent, app_read_thread, here or on
+  another host) is the one reach rule on the thread's own host
+  (work/scope.ts `reach`; workspace-links.md "Reach between threads"):
+  its words, its words under its job's material line, or its state; a plan child's
   plan-complete report is its one report; two threads naming each other as
   master wake neither. A thread a master (or a batch root) starts on
   another host is a batch member there and counted here: the asking side
@@ -1213,7 +1224,29 @@ this is the short one.
   nothing is filled, read or kept: that batch is judged at a later tick,
   never taken for one whose master never posted, and the fresh-status wake
   skips it too (`postedAt` answers undefined). No timestamp repair runs on
-  the timer. A watching master whose status has stood `STATUS_FRESH_MS`
+  the timer. The facts are whole only while they cover every stored row
+  (`facts_seq` against the log's last seq): a row an older app wrote, or a
+  flush whose facts failed, makes them not whole until they are filled
+  again. Rows still waiting for their flush lay their facts over the kept
+  ones (`statusFacts`, from memory): a post made this tick is read at once,
+  with its summary mark and its time. A fill covers the rows the worker read, and also the rows flushed
+  while it read when they join those and every such flush kept its facts
+  (db.ts `markFills`): a thread that streams through a fill is whole after
+  it. They are kept in a savepoint of their own inside the flush, so a
+  fault there is logged and never costs his rows. The board's head, each
+  row's said-at and the menu bar's line (`lineOf`) read the same facts
+  (`readLastStatus`), never a transcript; a read the worker cannot make
+  now keeps no "none" and stays pending, apart from a child's tail (its
+  last words show; its said-at waits). Pending reads are made again every
+  `STATUS_RETRY_MS` (5 s, the worker's own restart wait) through the same
+  facts, so a down worker costs the writer nothing; one that lands is told
+  again: the head as a `board-status` push, the child's row as a `board`
+  push, and the master's line as a `master-line` push (`onLineRead`) to this
+  host's menu bar watch and to every socket that asked `batch.masters`, so
+  the Mac's menu bar and Masters page take a box master's line with no new
+  post (menu-bar-masters.md). That read, his, repairs old shared status
+  times (`backfillStatusFacts` with `repair`); the stale and fresh-status
+  watches only merge facts. A watching master whose status has stood `STATUS_FRESH_MS`
   (15 min) over news it has not read is woken once for a fresh one, with
   that news and `statusFreshLine` (statusWake.ts; never in a turn, held,
   stopped by him, a sub-master, or with a message of his queued; nothing

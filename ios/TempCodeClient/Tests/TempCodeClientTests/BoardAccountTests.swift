@@ -158,10 +158,35 @@ private func many(_ count: Int) -> [TimelineEntry] {
         #expect(Array(read(items(entries: many(8), more: true)).dropFirst(BoardAccount.unseenShown + 1)) == ["more 3", "NEW Update 5", "NEW Update 6", "NEW Update 7", "rule"])
     }
 
-    @Test("draws the rule for the head's update alone, and none once everything is seen") func ruleForHead() {
+    // G R2-S3 (J R1-O3): the master posted once since his last look. The head says that post and reads unseen by
+    // itself; a rule with no unseen row above it, and every update he has seen folded behind it, hid the lines he
+    // would scan to understand the new sentence.
+    @Test("draws no rule for the head's update alone: what he has seen lies as it does at rest") func noRuleForHeadAlone() {
         let only = [update(HEAD, "head"), update(at(22, 30, true), "The plan is written.")]
-        // Something unseen: what he has seen is all behind the fold.
-        #expect(read(items(entries: only)) == ["head", "rule", "earlier"])
+        #expect(BoardAccount.headUnseen(at: HEAD, seen: SEEN, summary: nil))
+        #expect(read(items(entries: only)) == ["head", "day Yesterday", "seen The plan is written."])
+        // He looked at 5:20 AM and the master posted once since, at 6:52: the board lies as it does with everything seen.
+        let once = FeedSeen(at: at(5, 15), lookedAt: at(5, 20))
+        #expect(BoardAccount.unseenCount(NIGHT, headAt: HEAD, seen: once) == 1)
+        #expect(rule(items(seen: once)) == nil)
+        #expect(read(items(seen: once)) == read(items(seen: CAUGHT)))
+        #expect(earlierOf(items(seen: once)) == .earlier(open: false, seen: false))
+        #expect(read(items(seen: once, lines: true)) == read(items(seen: CAUGHT, lines: true)))
+        #expect(read(items(seen: once, earlier: true)) == read(items(seen: CAUGHT, earlier: true)))
+        // The head's alone with nothing else to list: no section, as with everything seen.
+        #expect(items(entries: [update(HEAD, "head")]).isEmpty)
+        // A second post, unseen under the head: the rule is back, with what he has seen behind it.
+        let twice = [update(HEAD, "head"), update(at(6, 0), "Second."), update(at(5, 0), "Seen.")]
+        #expect(read(items(entries: twice, seen: once)) == ["head", "NEW Second.", "rule", "earlier"])
+        // A page gap with only the head unseen keeps the rule: what is new to him may still be on the host.
+        let held = NIGHT.filter { $0.at > SEEN.at }
+        let readAll = FeedSeen(at: SEEN.at, lookedAt: at(6, 0), also: BoardAccount.updateTimes(held, headAt: HEAD).filter { $0 != HEAD })
+        #expect(read(items(entries: held, seen: readAll, hasOlder: true, reached: false)) == ["head", "older unseen", "rule", "earlier"])
+    }
+
+    @Test("draws the rule for an unseen update under the head, and none once everything is seen") func ruleForHead() {
+        // Something unseen besides the head's: what he has seen is all behind the fold.
+        #expect(read(items()).suffix(2) == ["rule", "earlier"])
         // Nothing unseen: the newest three he has seen stay in view, the rest behind Earlier updates.
         #expect(BoardAccount.seenShown == 3)
         #expect(read(items(seen: CAUGHT)) == ["head", "seen Sync broke; a new thread is fixing it.", "seen The outbox is done.", "seen Offline reading is done.", "earlier"])
@@ -712,8 +737,8 @@ private func isSummary(_ item: BoardAccount.Item) -> Bool {
         let asking = FeedSummary(through: 0, asking: .init(at: at(7, 0), until: at(7, 10)))
         let only = [update(HEAD, "head")]
         #expect(press(items(entries: only, summary: asking)) == Press(summarize: true, summarizing: true))
-        // Not asked: one unseen offers nothing.
-        #expect(press(items(entries: only, summary: FeedSummary(through: 0))) == Press(summarize: false, summarizing: false))
+        // Not asked: the head's update alone draws no rule, so no press (G R2-S3).
+        #expect(press(items(entries: only, summary: FeedSummary(through: 0))) == nil)
     }
 
     // He marks everything seen while the master writes (R3-S4): the order's receipt does not hang on the seen split,
@@ -759,7 +784,9 @@ private func isSummary(_ item: BoardAccount.Item) -> Bool {
 
     @Test("archives a line at its edge, and not one a millisecond after it") func edge() {
         let entries = [update(HEAD, "head"), update(at(5, 0), "At the edge.")]
-        #expect(read(items(entries: entries, summary: FeedSummary(through: at(5, 0)))) == ["head", "rule", "earlier"])
+        // Archived, the one update under the head is seen: the head's alone draws no rule (G R2-S3), and nothing
+        // archived stays in view.
+        #expect(read(items(entries: entries, summary: FeedSummary(through: at(5, 0)))) == ["head", "earlier"])
         #expect(read(items(entries: entries, summary: FeedSummary(through: at(5, 0) - 1))) == ["head", "NEW At the edge.", "rule"])
     }
 

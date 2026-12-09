@@ -354,6 +354,26 @@ describe("the list", () => {
     expect(document.querySelector("[data-item-key] [data-arrival]")).toBeNull();
   });
 
+  // R2-S5 (motion M1): a row that comes in is placed at once where the travel is still opening its place. Its entrance
+  // runs on the travel's clock: hidden until the rows that stood there have gone, so it never shows over them or over
+  // the rule under them. With nothing travelling it comes in at once.
+  it("holds a new row's entrance until the rows travelling out of its place have gone", () => {
+    board();
+    const view = render(<List keys={["head", "a", "rule"]} still={["head", "rule"]} />);
+    view.rerender(<List keys={["head", "new", "a", "rule"]} still={["head", "rule"]} />);
+    expect(moving()).toBe(true);
+    expect(played).toHaveLength(1);
+    expect(played[0].options.delay).toBe(DUR.slow * 1000);
+    // Hidden while it waits: the first frame's opacity holds until the entrance starts.
+    expect(played[0].options.fill).toBe("backwards");
+    expect(played[0].keyframes[0]).toMatchObject({ opacity: 0 });
+    // Reduced: nothing travels, so nothing is in its place and it fades in at once.
+    reduced = true;
+    view.rerender(<List keys={["head", "newer", "new", "a", "rule"]} still={["head", "rule"]} />);
+    expect(played).toHaveLength(2);
+    expect(played[1].options.delay ?? 0).toBe(0);
+  });
+
   it("ends the travel at his scroll, so the rest snap", () => {
     board();
     const view = render(<List keys={["a", "b", "c"]} />);

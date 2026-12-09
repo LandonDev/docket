@@ -441,6 +441,9 @@ interface AgentReport {
   settledAt?: number
   /** It carries what its host gave up on and why, which no read there repeats: a read never drops it. */
   gaveUp?: boolean
+  /** Another host's settle: which one, fixed there (the status row it settled on). A read that names it, or a newer
+   *  one, drops it whatever the two times say (`dropSettleReports` `settleSeq`). */
+  settleSeq?: number
 }
 
 /** Dispose idle harness handles after this long; resume restores them. */
@@ -11009,11 +11012,14 @@ export class SessionRegistry {
   /** The thread has read this agent's settle in a tool's answer (wait_for_agent, check_agent: orchestration.ts
    *  `collected`): the report of it still parked for the thread's next turn is dropped, so the turn's end does not
    *  wake it with a reply it has. A report a send has already claimed goes out with that send. */
-  dropSettleReports(sessionId: string, agentId: string, upTo?: number): void {
+  dropSettleReports(sessionId: string, agentId: string, upTo?: number, settleSeq?: number): void {
     const list = this.pendingReports.get(sessionId)
-    // Another host's read holds only the settles its host read by then, and never a give-up's reason.
-    const read = (r: AgentReport): boolean =>
-      !!r.settle && r.agentId === agentId && (upTo === undefined || (r.settledAt !== undefined && r.settledAt <= upTo && !r.gaveUp))
+    // Another host's read holds the settle it names and older ones (by their fixed ids, `settleSeq`), else, from a host
+    // that names none, the settles its host read by then; never a give-up's reason.
+    const far = (r: AgentReport): boolean =>
+      !r.gaveUp &&
+      (settleSeq !== undefined && r.settleSeq !== undefined ? r.settleSeq <= settleSeq : upTo !== undefined && r.settledAt !== undefined && r.settledAt <= upTo)
+    const read = (r: AgentReport): boolean => !!r.settle && r.agentId === agentId && (upTo === undefined && settleSeq === undefined ? true : far(r))
     if (this.closed || !list?.some(read)) return
     const rest = list.filter((r) => !read(r))
     if (rest.length) this.pendingReports.set(sessionId, rest)

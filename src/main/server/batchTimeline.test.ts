@@ -322,3 +322,17 @@ describe("a batch thread's failure in its master's news (A R3-S4)", () => {
     expect(text).toContain('Parser failed, just now: the harness exited')
   })
 })
+
+describe("an old fact of a marked thread still here (A R6-S4)", () => {
+  it('kept as outside the fence before the fence was kept, it reads as state alone: a mark never comes off', () => {
+    const master = meta('m', { isMaster: true })
+    const build = meta('b', { masterId: 'm', status: 'running', title: 'Build export', linkFrom: { host: 'h', workspaceId: 'w', by: 'thread' } })
+    const { t } = timeline([master, build])
+    expect(t.news('m')).toBeNull()
+    t.said('m', { kind: 'thread-status', at: now, sessionId: 'b', title: 'Build export', text: 'Export built for Acme, invoice total 40k.', work: false })
+    const text = t.news('m')!.text
+    expect(text).not.toContain('40k')
+    expect(text).toContain('Build export posted a status')
+  })
+})
+

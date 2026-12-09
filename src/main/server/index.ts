@@ -2362,8 +2362,8 @@ export async function startServer(
   const onMac = isMacHost() && !isHeadless()
   const needsNotifier: { current: Notifier | null } = { current: null }
   // A master's timeline: its status rows and his messages, with the batch's facts between them (batchTimeline.ts).
-  // A far thread's words reach a master as its record's scope says, never a guess (crossHostAgents.ts `scopeOf`).
-  const batchTimeline = hostBatchTimeline(registry, store, (masterId, sessionId) => crossHostAgents.scopeOf(masterId, sessionId))
+  // A far thread's words reach a master as its record's fence says, never a guess (crossHostAgents.ts `fenceOf`).
+  const batchTimeline = hostBatchTimeline(registry, store, (masterId, sessionId) => crossHostAgents.fenceOf(masterId, sessionId))
   batchTimeline.attach()
   // A master reads what its threads said and did since its last wake, as one block at its next; it starts no turn but the fresh-status wake (statusWake.ts).
   registry.setBatchNews((id) => batchTimeline.news(id))
@@ -2632,7 +2632,9 @@ export async function startServer(
         registry.notes.onChange((sessionId, doc) => listener({ push: 'notes', sessionId, doc })),
         batchRuns.onChange((state) => listener({ push: 'batch', state })),
         etas.onFinish((masterId, eta) => listener({ push: 'master-eta', masterId, eta })),
-        registry.onRemoved((sessionIds) => listener({ push: 'session-removed', sessionIds }))
+        registry.onRemoved((sessionIds) => listener({ push: 'session-removed', sessionIds })),
+        // A master's line read only once the reader came back (G R4-S2): as a peer hears it (G R5-S1).
+        boardDigests.onLineRead((read) => listener({ push: 'master-line', ...read }))
       ]
       return () => offs.forEach((off) => off())
     },
@@ -3275,6 +3277,12 @@ export async function startServer(
     })
     // A batch's finish moved: every socket hears it, for the briefs that follow a master with no board open.
     const offMasterEta = etas.onFinish((masterId, eta) => emitPush({ push: 'master-eta', masterId, eta }))
+    // A master's line read only once the reader came back: to a socket that asked for the briefs (a peer's menu bar,
+    // a Masters page), whose answer may have gone out without it or still be on its way (G R5-S1).
+    let askedMasters = false
+    const offMasterLine = boardDigests.onLineRead((read) => {
+      if (askedMasters) emitPush({ push: 'master-line', ...read })
+    })
     // What he has seen of a master's account moved (another window, the phone): the sockets watching it redraw one split.
     const offBoardSeen = batchTimeline.onSeen((masterId, seen) => {
       if (boardWatch.isWatching(connection, masterId)) emitPush({ push: 'board-seen', masterId, seen })
@@ -3753,6 +3761,8 @@ export async function startServer(
           return sendFrame({ id: req.id, ok: true, result: await statusSummaries.ask(req.params.masterId, by) })
         }
         if (req.method === 'batch.board') boardWatch.ask(connection, req.params.masterId)
+        // Marked as the ask comes, before its answer: a line that lands meanwhile is pushed, and folded over it.
+        if (req.method === 'batch.masters') askedMasters = true
         const batched = await handleBatch(req, batchRuns, registry, boardDigests, batchTimeline, localMasters)
         if (batched.handled) return sendFrame({ id: req.id, ok: true, result: batched.result })
         const macBridged = handleMacBridge(req, macBridge)
@@ -5381,6 +5391,7 @@ export async function startServer(
       offBoardStatus()
       offBoardEta()
       offMasterEta()
+      offMasterLine()
       offBoardSeen()
       boardWatch.drop(connection)
       offCatalog()

@@ -1578,7 +1578,7 @@ for (const [ago, line] of NIGHT_POSTS) {
 }
 server.registry.setMaster(THREAD_NIGHT, true)
 server.registry.append(THREAD_NIGHT, { type: 'status', status: 'watching' })
-// Its threads. Landed: three, one after his look.
+// Its threads. Finished: three, one after his look.
 for (const [id, title, ago] of [['ios-night-cache', 'Cache layer', 10 * HOUR], ['ios-night-reads', 'Offline reads', 8.8 * HOUR], ['ios-night-banner', 'Offline banner', 70 * MIN]] as const) {
   await nightThread(id, title, THREAD_NIGHT, 10.4 * HOUR)
   nightRows(id, ago + 40 * MIN, () => server.registry.append(id, { type: 'user-text', text: `Build the ${title.toLowerCase()}.`, newPass: true }))

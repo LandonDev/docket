@@ -1037,13 +1037,15 @@ public struct SessionMeta: Codable, Hashable, Sendable {
                 }
 
                 public let lastOutputAt: Int?
+                public let lastFrom: String?
                 public let quietSince: Int?
                 public let notStarted: Bool?
                 public let count: Count?
                 public let watches: String?
 
-                public init(lastOutputAt: Int? = nil, quietSince: Int? = nil, notStarted: Bool? = nil, count: Count? = nil, watches: String? = nil) {
+                public init(lastOutputAt: Int? = nil, lastFrom: String? = nil, quietSince: Int? = nil, notStarted: Bool? = nil, count: Count? = nil, watches: String? = nil) {
                     self.lastOutputAt = lastOutputAt
+                    self.lastFrom = lastFrom
                     self.quietSince = quietSince
                     self.notStarted = notStarted
                     self.count = count
@@ -1215,10 +1217,11 @@ public struct SessionMeta: Codable, Hashable, Sendable {
         public let neverPrinted: Bool?
         public let notStarted: Bool?
         public let lastOutputAt: Int?
+        public let lastFrom: String?
         public let count: Count?
         public let watches: String?
 
-        public init(line: String, since: Int? = nil, item: String? = nil, quietSince: Int? = nil, neverPrinted: Bool? = nil, notStarted: Bool? = nil, lastOutputAt: Int? = nil, count: Count? = nil, watches: String? = nil) {
+        public init(line: String, since: Int? = nil, item: String? = nil, quietSince: Int? = nil, neverPrinted: Bool? = nil, notStarted: Bool? = nil, lastOutputAt: Int? = nil, lastFrom: String? = nil, count: Count? = nil, watches: String? = nil) {
             self.line = line
             self.since = since
             self.item = item
@@ -1226,6 +1229,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
             self.neverPrinted = neverPrinted
             self.notStarted = notStarted
             self.lastOutputAt = lastOutputAt
+            self.lastFrom = lastFrom
             self.count = count
             self.watches = watches
         }

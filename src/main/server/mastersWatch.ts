@@ -11,7 +11,9 @@ import type { MastersState } from '@shared/mastersRules'
  * mastersBrief.ts), and after that only folds the pushes the link already
  * carries: it never polls, never boots a harness, and holds no timer but
  * the one to the next needs-you expiry. It asks a host again only when the
- * host says so itself: a master it holds no brief of, or a `resync`. Off (the setting, or no tray) it
+ * host says so itself: a master it holds no brief of, or a `resync`. A
+ * master's line its host could read only late comes as a push of its own
+ * (`master-line`), here and over a link alike. Off (the setting, or no tray) it
  * holds nothing and every push is dropped at the first line.
  */
 export interface WatchedHost {
@@ -34,7 +36,7 @@ export interface MastersWatchDeps {
   log?: (line: string) => void
 }
 
-const FOLDED = new Set(['session', 'sessions', 'notes', 'batch', 'master-eta', 'session-removed'])
+const FOLDED = new Set(['session', 'sessions', 'notes', 'batch', 'master-eta', 'master-line', 'session-removed'])
 
 /** An ask on its way, whether another was wanted meanwhile, and every push that landed since it left. */
 type Ask = { again: boolean; missed: { from: string; push: MasterPush }[] }

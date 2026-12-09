@@ -451,8 +451,10 @@ public enum BoardAccount {
     /// nothing reads unseen. Above the rule: the updates he has not seen, the
     /// newest `unseenShown` with what was said since his last look between
     /// them, the older behind "N more", and a press for older pages while the
-    /// ones held stop short of the mark. The rule is drawn while anything is
-    /// unseen, the head's update included. Under it, with nothing unseen, the
+    /// ones held stop short of the mark. The rule is drawn only under an
+    /// unseen update row or that gap: the head's update says its own unseen
+    /// state, so with that alone (the master posted once since his last look)
+    /// what he has seen lies as at rest. With no rule, the
     /// newest `seenShown` updates he has seen stay in view; the rest is one
     /// line, "Earlier updates", and when he opened it the history under its
     /// day headings, with the press for older pages. Thread lines newer than
@@ -480,14 +482,23 @@ public enum BoardAccount {
         // head, and for that moment the head still shows an update the summary covers.
         let headUnseen = Self.headUnseen(at: input.headAt, seen: input.seen, summary: input.summary)
         let unseen = timed.count(where: \.isUnseenUpdate)
-        let anyUnseen = headUnseen || unseen > 0
+        // The pages held stop short of what he has seen: there may be more that is new to him on the host, whether or not
+        // any of what is held is, and it is one press away.
+        let gap = input.seen != nil && input.hasOlder && input.reached == false
+        // The rule stands under an unseen update row or the gap. The head's update is no row here: it says its own
+        // unseen state, and with that alone the seen rows lie as at rest.
+        let split = unseen > 0 || gap
+        // While the master writes a summary the rule stays, its press busy, though a look (Mark seen, another device)
+        // left nothing unseen: the order's receipt never hangs on the seen split. From his touch, not from the host's
+        // word alone: Mark seen pressed while the order is still out (or its answer was lost) keeps it too.
+        let summarizing = input.summary?.asking != nil || input.ordering
         let above = { (t: Item) -> Bool in !archived(t) && (t.isUpdate ? t.isUnseenUpdate : (t.at ?? 0) > looked) }
         let fresh = timed.filter(above)
         let old = timed.filter { !above($0) }
         // With his messages hidden and nothing else to list, the heading stands alone: it holds the way to show them
         // again, and says nothing of what is hidden.
         let hidden = !input.messages && input.entries.contains { $0.kind == .message && !BoardTimeline.trimmed($0.text).isEmpty }
-        if timed.isEmpty, !anyUnseen, !input.hasOlder, !hasLines(input, moveWords: moveWords) { return hidden ? [head] : [] }
+        if timed.isEmpty, !input.hasOlder, !summarizing, !hasLines(input, moveWords: moveWords) { return hidden ? [head] : [] }
 
         var items: [Item] = [head]
         var day = "Today"
@@ -513,15 +524,8 @@ public enum BoardAccount {
             items.append(.more(count: rest.count(where: \.isUpdate), open: input.more))
             if input.more { for t in rest { push(t) } }
         }
-        // The pages held stop short of what he has seen: there may be more that is new to him on the host, whether or not
-        // any of what is held is, and it is one press away.
-        let gap = input.seen != nil && input.hasOlder && input.reached == false
         if gap, rest.isEmpty || input.more { items.append(.older(busy: input.busy, unseen: true)) }
-        // While the master writes a summary the rule stays, its press busy, though a look (Mark seen, another device)
-        // left nothing unseen: the order's receipt never hangs on the seen split. From his touch, not from the host's
-        // word alone: Mark seen pressed while the order is still out (or its answer was lost) keeps it too.
-        let summarizing = input.summary?.asking != nil || input.ordering
-        if anyUnseen || gap || summarizing {
+        if split || summarizing {
             // "You last looked" is said of a look before everything above the rule. After a look that did not reach an
             // update (it was folded, or under the screen's foot), the rule is a line with no words.
             let unseenTimes = timed.filter(\.isUnseenUpdate).compactMap(\.at)
@@ -544,7 +548,6 @@ public enum BoardAccount {
 
         // What he has seen: with nothing new above it the newest few stay in view; the rest is behind one line.
         var seenUpdates = 0
-        let split = anyUnseen || gap
         let keep: Int? = split ? 0 : old.indices.first { i in
             if archived(old[i]) || i >= seenRows { return true }
             guard old[i].isUpdate else { return false }

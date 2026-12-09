@@ -107,7 +107,7 @@ import { nameInLine } from "../../lib/hostWords";
  * The board's head is the master's newest update in its own words with its
  * age. Under it one list (boardModel.ts): Needs you, then Updates, the
  * master's account with what he has not seen above one rule
- * (accountModel.ts, feedSeen.ts), then Working, Waiting and Landed, each
+ * (accountModel.ts, feedSeen.ts), then Working, Waiting and Finished, each
  * heading kept at the list's top while its rows pass under it. The rows
  * are the batch's children on every host the renderer knows, a step of the
  * batch while it runs or once it failed, what the master raised for him,

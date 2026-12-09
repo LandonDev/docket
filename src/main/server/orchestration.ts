@@ -58,12 +58,13 @@ import { encodeAgentId } from '@shared/contract-crosshost'
 import { foldTodo, newTodoFold, tallyOf } from './todos'
 import { computerActivity } from '@shared/computer/words'
 import { fencedSession, sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
-import { acrossLink, OUTSIDE_FENCE, OUTSIDE_LINKS, scopeFactsOf, withinFence } from './work/scope'
+import { materialLineOf } from '@shared/forward'
+import { acrossLink, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, withinFence, type Reach } from './work/scope'
 import { defaultBranchOf } from './mergeBranch'
 
 // Work's scope rule for the app tools (apptools.ts), which may load nothing under work/ itself. work/scope.ts is
 // the host's own rule, not a pillar: it imports no pillar, not the registry and not the mount (work/scope.test.ts).
-export { acrossLink, farWorkHomeOf, fenced, hostOf, linksOf, marked, mayUseFarDesktop, notItsProjectWords, notLinkedWords, notWorkTypeWords, OUTSIDE_FENCE, OUTSIDE_LINKS, scopeFactsOf, sideOf, withinFence, WORK_THREAD_TYPES, workHomeOf, workHomeOfSession, workspaceOfSession, workspacesLinked, WorkRefused } from './work/scope'
+export { acrossLink, farWorkHomeOf, fenced, hostOf, linksOf, marked, mayUseFarDesktop, notItsProjectWords, notLinkedWords, notWorkTypeWords, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, sideOf, withinFence, WORK_THREAD_TYPES, workHomeOf, workHomeOfSession, workspaceOfSession, workspacesLinked, WorkRefused } from './work/scope'
 // A narrowed thread's rule for the app bridge (apptools.ts). work/narrowing.ts loads only the module registry, which
 // names each pillar behind a lazy loader, and asks the loaded ones inside a guard: a pillar's fault narrows the
 // thread at a call, never stops the host at boot (work/load.test.ts).
@@ -626,8 +627,10 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
       : child.masterId === targetId
         ? `batch thread "${child.title}" (${child.id}, ${child.threadType ?? 'thread'})`
         : `thread "${child.title}" (${child.id}, ${child.threadType ?? 'thread'}) you started`
-    // A Work thread's words never wake a thread that loads his own servers: its report there is status alone (docs/agents/workspace-links.md).
-    if (!wordsReach(parent, sessionScopeOf(child) === 'work')) {
+    // Words from inside the Work fence (a Work thread, or a code thread a job's thread started: marked) never wake a
+    // thread that loads his own servers: its report there is status alone. The fence is the source's, not its scope
+    // (docs/agents/workspace-links.md "Reach between threads").
+    if (!wordsReach(parent, fencedSession(child))) {
       reg.deliverAgentReport(targetId, {
         agentId: child.id,
         title: child.title,
@@ -766,16 +769,28 @@ export function refusedAgent(parent: SessionMeta, agentId: string, verb: Supervi
 }
 const idleSeconds = (id: string): number =>
   Math.max(0, Math.round((Date.now() - (registry?.lastActivityAt(id) ?? Date.now())) / 1000))
+/** What `parent`'s model may have of `child` here (work/scope.ts `reach`, the one rule every read asks). */
+const readerReach = (parent: SessionMeta, child: SessionMeta): Reach => reach(scopeFactsOf(registry!), { session: registry!.get(parent.id) ?? parent }, child)
+/** A read's text by its reach: as it is, under the job's line, or nothing (its state alone). */
+const underReach = (reached: Reach, text: string): string => {
+  if (reached === 'state') return ''
+  if (reached === 'words') return text
+  const line = materialLineOf(reached.job)
+  return text ? `${line}\n\n${text}` : line
+}
+
 /** The settled-agent report wait_for_agent returns. A watching child says
  *  what keeps it alive; a stopped one that its harness died. */
-const settledReport = (id: string, meta: SessionMeta): Record<string, unknown> => {
+const settledReport = (parent: SessionMeta, id: string, meta: SessionMeta): Record<string, unknown> => {
   const turn = latestTurnRows(registry!.eventsAfter(id, 0))
   const pending = meta.status === 'waiting' ? pendingOf(turn) : null
+  // The one reach rule, as the answer leaves (A R6-S3): a Work child's reply opens with its job's line.
+  const reached = readerReach(parent, meta)
   return {
     agentId: id,
     status: meta.status,
-    reply: turnText(turn).slice(-8000) || '(no reply yet)',
-    ...(pending ? { pending } : {}),
+    reply: underReach(reached, turnText(turn).slice(-8000)) || '(no reply yet)',
+    ...(pending ? { pending: reached === 'state' ? { kind: pending.kind, requestId: pending.requestId } : pending } : {}),
     ...(meta.status === 'watching'
       ? { waitingOn: watchPhrase(registry!.get(id)?.background ?? meta.background), note: 'its turn ended; background work keeps it alive, its reply is complete' }
       : {}),
@@ -1252,8 +1267,8 @@ async function checkAgent(parent: SessionMeta, agentId: string): Promise<string>
   if (!registry) return 'orchestration registry not ready'
   // A far agent's settle the host answered live is read as a local one's is; a last-seen state over a lost link is not.
   if (crossHost?.isRemote(agentId))
-    return crossHost.check(parent, agentId, (status, at) => {
-      if (CHECK_SETTLED.has(status)) collectedFar(parent, agentId, at)
+    return crossHost.check(parent, agentId, (status, at, settleSeq) => {
+      if (CHECK_SETTLED.has(status)) collectedFar(parent, agentId, at, settleSeq)
     })
   const meta = childOf(parent, agentId)
   if (!meta) return refusedAgent(parent, agentId)
@@ -1273,16 +1288,19 @@ async function checkAgent(parent: SessionMeta, agentId: string): Promise<string>
     .join('')
   // A settled agent's check shows its whole last turn: the parked report of that settle is spent.
   if (CHECK_SETTLED.has(meta.status)) collected(parent, agentId)
+  // The one reach rule: a Work child's words read by a thread outside the fence open with its job's line (A R6-S3).
+  const reached = readerReach(parent, meta)
+  const pending = pendingOf(turn)
   return JSON.stringify({
     agentId,
     title: meta.title,
     status: statusOf(meta),
     idleForSeconds: idleSeconds(agentId),
     currentTurn: {
-      toolCalls: toolLinesOf(turn),
-      lastText: (finals || deltas).slice(-2000)
+      toolCalls: reached === 'state' ? [] : toolLinesOf(turn),
+      lastText: underReach(reached, (finals || deltas).slice(-2000))
     },
-    pending: pendingOf(turn),
+    pending: reached === 'state' ? pending && { kind: pending.kind, requestId: pending.requestId } : pending,
     tasks: todoProgress(rows),
     tokens: tokensOf(rows, meta.provider)
   })
@@ -1360,12 +1378,12 @@ async function waitForAgent(
       const [metas, remotes] = both
       ids.forEach((id, i) => metas[i] && collected(parent, id))
       // Only a far answer that is its settle: a timeout or a lost link carries no reply, and its parked report stays.
-      remotes.forEach((r, i) => typeof r !== 'string' && r.settled && collectedFar(parent, remoteIds[i], r.at))
+      remotes.forEach((r, i) => typeof r !== 'string' && r.settled && collectedFar(parent, remoteIds[i], r.at, r.settleSeq))
       return JSON.stringify([
         ...ids.map((id, i) => {
           const meta = metas[i]
           return meta
-            ? settledReport(id, meta)
+            ? settledReport(parent, id, meta)
             : { agentId: id, status: 'timeout', note: 'still running' }
         }),
         ...remotes.map((r, i) => (typeof r === 'string' ? { agentId: remoteIds[i], status: 'refused', note: r } : r))
@@ -1373,7 +1391,7 @@ async function waitForAgent(
     }
     if (remoteIds.length > 0) {
       const local = ids.length
-        ? waitForAnySettled(registry, ids, timeoutMs).then((s) => (s ? settledReport(s.id, s.meta) : null))
+        ? waitForAnySettled(registry, ids, timeoutMs).then((s) => (s ? settledReport(parent, s.id, s.meta) : null))
         : null
       const first = await raced(
         Promise.race([
@@ -1385,11 +1403,11 @@ async function waitForAgent(
       if (steered(first)) return steerReport(first[STEERED])
       if (wasAborted(first)) return abortedReport()
       if (!first) return JSON.stringify({ status: 'timeout', note: 'still running — check_agent shows progress' })
-      const got = (first as { agentId?: unknown; status?: unknown; settled?: unknown; at?: unknown }) ?? {}
+      const got = (first as { agentId?: unknown; status?: unknown; settled?: unknown; at?: unknown; settleSeq?: unknown }) ?? {}
       const far = typeof got.agentId === 'string' && remoteIds.includes(got.agentId)
       if (typeof got.agentId === 'string' && got.status !== 'refused' && got.status !== 'timeout') {
         if (!far) collected(parent, got.agentId)
-        else if (got.settled === true) collectedFar(parent, got.agentId, typeof got.at === 'number' ? got.at : undefined)
+        else if (got.settled === true) collectedFar(parent, got.agentId, typeof got.at === 'number' ? got.at : undefined, typeof got.settleSeq === 'number' ? got.settleSeq : undefined)
       }
       return JSON.stringify(first)
     }
@@ -1403,7 +1421,7 @@ async function waitForAgent(
       })
     }
     collected(parent, settled.id)
-    return JSON.stringify(settledReport(settled.id, settled.meta))
+    return JSON.stringify(settledReport(parent, settled.id, settled.meta))
   } finally {
     steer.cancel()
     if (onAbort) signal?.removeEventListener('abort', onAbort)
@@ -1417,8 +1435,10 @@ async function waitForAgent(
 const collected = (parent: SessionMeta, agentId: string): void => registry?.dropSettleReports?.(parent.id, agentId)
 /** A far agent's settle its host answered, read at `at` by that host's clock: only the settles read by then are held
  *  (a later one, of a follow-up while a group wait ran on, stays parked); a host that says no time holds none. */
-const collectedFar = (parent: SessionMeta, agentId: string, at: number | undefined): void => {
-  if (at !== undefined) registry?.dropSettleReports?.(parent.id, agentId, at)
+const collectedFar = (parent: SessionMeta, agentId: string, at: number | undefined, settleSeq?: number): void => {
+  // Which settle it was, by its fixed id: its push, parked already or still to come, wakes the parent no more.
+  if (settleSeq !== undefined) crossHost?.collected(parent.id, agentId, settleSeq)
+  if (at !== undefined || settleSeq !== undefined) registry?.dropSettleReports?.(parent.id, agentId, at, settleSeq)
 }
 
 /** The wait's answer when the harness ended the call under it (Stop, the turn ending). */

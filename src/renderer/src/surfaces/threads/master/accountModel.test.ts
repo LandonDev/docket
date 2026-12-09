@@ -89,10 +89,28 @@ describe("the account", () => {
     expect(read(items({ entries: many, more: true })).slice(UNSEEN_SHOWN + 1)).toEqual(["more 3", "NEW Update 5", "NEW Update 6", "NEW Update 7", "rule"]);
   });
 
-  it("draws the rule for the head's update alone, and none once everything is seen", () => {
+  // R2-S3: one post between two looks is the most ordinary visit. The head says its own update is new; under it the
+  // rows he has seen lay out as at rest, with no rule over nothing and nothing folded away.
+  it("with only the head's update unseen draws no rule and folds nothing: the seen rows lay out as at rest", () => {
+    const headOnly: FeedSeen = { at: at(5, 15), lookedAt: at(6, 0) };
+    expect(unseenCount(NIGHT, HEAD, headOnly)).toBe(1);
+    for (const over of [{}, { lines: true }, { earlier: true }] satisfies Partial<AccountInput>[]) {
+      const list = items({ ...over, seen: headOnly });
+      expect(list.some((i) => i.kind === "rule")).toBe(false);
+      expect(read(list)).toEqual(read(items({ ...over, seen: { ...headOnly, also: [HEAD] } })));
+    }
+    expect(read(items({ seen: headOnly }))).toEqual(["head", "seen Sync broke; a new thread is fixing it.", "seen The outbox is done.", "seen Offline reading is done.", "earlier"]);
+    expect(items({ seen: headOnly }).find((i) => i.kind === "earlier")).toMatchObject({ seen: false });
+    // An unresolved gap still stands above a rule, the head alone unseen or not.
+    expect(read(items({ seen: headOnly, hasOlder: true, reached: false }))).toContain("rule");
+  });
+
+  it("draws no rule for the head's update alone, and none once everything is seen", () => {
     const only = [update(HEAD, "head"), update(at(22, 30, true), "The plan is written.")];
-    // Something unseen: what he has seen is all behind the fold.
-    expect(read(items({ entries: only }))).toEqual(["head", "rule", "earlier"]);
+    // The head's update alone unseen: the head says so, and what he has seen stays in view.
+    expect(read(items({ entries: only }))).toEqual(["head", "day Yesterday", "seen The plan is written."]);
+    // The head's update alone, nothing else held: no section.
+    expect(items({ entries: [update(HEAD, "head")] })).toEqual([]);
     // Nothing unseen: the newest three he has seen stay in view, the rest behind Earlier updates.
     expect(SEEN_SHOWN).toBe(3);
     expect(read(items({ seen: CAUGHT }))).toEqual(["head", "seen Sync broke; a new thread is fixing it.", "seen The outbox is done.", "seen Offline reading is done.", "earlier"]);
@@ -447,11 +465,13 @@ describe("a summary", () => {
 
   it("keeps Summarize, busy, while the master writes, though fewer are unseen", () => {
     const asking = { through: 0, asking: { at: at(7, 0), until: at(7, 10) } };
-    const only = [update(HEAD, "head")];
-    expect(ruleIn(items({ entries: only, summary: asking }))).toMatchObject({ summarize: true, summarizing: true });
-    // Not asked: one unseen offers nothing.
-    expect(ruleIn(items({ entries: only, summary: { through: 0 } }))).not.toHaveProperty("summarize");
-    expect(ruleIn(items({ entries: only, summary: { through: 0 } }))).not.toHaveProperty("summarizing");
+    const two = [update(HEAD, "head"), update(at(5, 0), "One.")];
+    expect(ruleIn(items({ entries: two, summary: asking }))).toMatchObject({ summarize: true, summarizing: true });
+    // Not asked: two unseen offer nothing.
+    expect(ruleIn(items({ entries: two, summary: { through: 0 } }))).not.toHaveProperty("summarize");
+    expect(ruleIn(items({ entries: two, summary: { through: 0 } }))).not.toHaveProperty("summarizing");
+    // The head's alone unseen: no rule, so no press, as with nothing unseen (below).
+    expect(ruleIn(items({ entries: [update(HEAD, "head"), update(at(22, 30, true), "Seen.")], summary: asking }))).toBeUndefined();
   });
 
   // The question: he marks everything seen while the master writes. With nothing unseen and no gap there is no rule,
@@ -474,7 +494,8 @@ describe("a summary", () => {
 
   it("archives a line at its edge, and not one a millisecond after it", () => {
     const entries = [update(HEAD, "head"), update(at(5, 0), "At the edge.")];
-    expect(read(items({ entries, summary: { through: at(5, 0) } }))).toEqual(["head", "rule", "earlier"]);
+    // Archived, it is seen: the head's update alone is unseen, so no rule, and the archive is behind Earlier updates.
+    expect(read(items({ entries, summary: { through: at(5, 0) } }))).toEqual(["head", "earlier"]);
     expect(read(items({ entries, summary: { through: at(5, 0) - 1 } }))).toEqual(["head", "NEW At the edge.", "rule"]);
   });
 });

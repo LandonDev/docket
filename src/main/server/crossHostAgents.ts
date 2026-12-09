@@ -45,7 +45,7 @@ import {
 import type { SessionMeta, SessionStatus } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
 import type { EffectiveRules } from '@shared/standingRules'
-import { sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
+import { fencedSession, sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
 import { batchGone, batchMembershipFrom, CODE_REPLY_IS_MATERIAL, farMasterWords, OWN_HOST_ONLY, INTERRUPT_WORDS, taskTitle, type ResolvedSpawn } from './orchestration'
 import { landsNothing } from './landsNothing'
 import type { HostTransport } from './remote/hostLinks'
@@ -127,6 +127,10 @@ export interface RemoteChildRecord {
    *  planner's build): it lands no branch; false a code thread; absent not known (a child an older host registered),
    *  and its words reach no master that loads his own servers until its host's read says (`touch`). Never coerced. */
   work?: boolean
+  /** Whether it runs inside the Work fence (Work scope, or marked): its words reach a master outside the fence as its
+   *  state alone (`wordsReach`). Known from the start, the spawn, its registration or a full read (`fenced`); absent
+   *  not known, and then state alone too. A record that knows only its scope does not know its fence. */
+  fenced?: boolean
   /** A prototype's looks as its host last told them: its pins, whether it still works, how many it shows him. */
   prototype?: Omit<FarPrototype, 'builds'>
   /** Archived on its host by his own hand (`CrossHostThreadState.archivedByHand`): still the batch's member, its
@@ -255,7 +259,7 @@ export interface CrossHostAgentsDeps {
   sessions: {
     get(id: string): SessionMeta | null | undefined
     append(id: string, event: { type: 'agent-spawned'; childSessionId: string; environmentId?: string }): void
-    deliverAgentReport(id: string, report: { agentId: string; title: string; status: string; text: string; settle?: boolean; settledAt?: number; gaveUp?: boolean }): void
+    deliverAgentReport(id: string, report: { agentId: string; title: string; status: string; text: string; settle?: boolean; settledAt?: number; settleSeq?: number; gaveUp?: boolean }): void
   }
   /** How the other hosts are reached (remote/hostLinks.ts). */
   links: HostTransport
@@ -314,6 +318,8 @@ export interface RemoteWaitReport {
   settled?: true
   /** When the host read it, by its clock: the caller holds the settles read by then, not one after (absent from an older host). */
   at?: number
+  /** Which settle it answered, fixed on its host (ThreadWaitResult.settleSeq): the caller holds that one (`collected`). */
+  settleSeq?: number
 }
 
 export type RemoteBatchAction = 'pause' | 'resume' | 'archive'
@@ -330,6 +336,8 @@ const legacyStart = (r: Pick<RemoteChildRecord, 'pending' | 'startOnce' | 'unsen
 
 export class CrossHostAgents {
   private readonly log: (line: string) => void
+  /** The newest settle of each far agent a read gave each reader (`collected`), by its fixed id: `parentId|agentId`. */
+  private readonly collectedSeq = new Map<string, number>()
   constructor(private readonly deps: CrossHostAgentsDeps) {
     this.log = deps.log ?? ((line) => console.log(`[cross-host] ${line}`))
   }
@@ -441,7 +449,7 @@ export class CrossHostAgents {
    * landing: one the engine has not counted is a `landed` report lost on the way, and is counted here, once.
    * False when the state was dropped as older than the one kept: whoever heard it tells nobody of it either.
    */
-  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing' | 'archivedByHand' | 'scope'>): boolean {
+  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing' | 'archivedByHand' | 'scope' | 'fenced'>): boolean {
     const list = this.children(parentId)
     const i = list.findIndex((r) => r.environmentId === envId && r.sessionId === state.sessionId)
     if (i < 0) return true
@@ -489,6 +497,8 @@ export class CrossHostAgents {
       ...(state.at !== undefined ? { hostAt: state.at } : {}),
       // Its scope as its host says it on a full read: a record that held none (an older host's registration) is confirmed.
       ...(full && state.scope ? { work: state.scope === 'work' } : {}),
+      // Its fence as its host says it on a full read; an older host's scope alone confirms only a Work thread's.
+      ...(full && state.fenced !== undefined ? { fenced: state.fenced } : full && state.scope === 'work' ? { fenced: true } : {}),
       ...(read ? { landing: !!state.landing, resumes: !!state.resumes, kickoff: !!state.kickoff, briefIn: !!state.briefIn, handoff: !!state.handoff, failed: !!state.failed, stopped: !!state.stopped, ...(state.stop !== undefined ? { stop: state.stop } : {}) } : {}),
       // Any read says what its host knows: an older host's says nothing, which is 0.
       ...('parentSessionId' in state ? { hostProtocol: state.protocol ?? 0 } : {}),
@@ -518,7 +528,7 @@ export class CrossHostAgents {
    * One far thread started from a thread held here, recorded once under that thread's holder in its master's batch,
    * with the holder kept by its id for the reports that name its starter there; whether it is new.
    */
-  private recordBuild(parentId: string, envId: string, masterId: string, b: Pick<CrossHostThreadState, 'sessionId' | 'title' | 'cwd' | 'provider' | 'model' | 'agentType' | 'threadType' | 'scope'> & { status: string }): boolean {
+  private recordBuild(parentId: string, envId: string, masterId: string, b: Pick<CrossHostThreadState, 'sessionId' | 'title' | 'cwd' | 'provider' | 'model' | 'agentType' | 'threadType' | 'scope' | 'fenced'> & { status: string }): boolean {
     // A RECORDED REMOVAL BINDS (I R6-S1): a thread the master took out of the batch (`leftBatch`) is not written a
     // member or a holder by any implicit path — a far read's recovery (`joinBuilds`) or a repeated registration.
     // Only an explicit readoption, a new pick's build or a start or adoption naming the batch, adds one again.
@@ -539,6 +549,8 @@ export class CrossHostAgents {
       masterId,
       // As its host registered it (scope carried, never guessed); a registration from an older host says none.
       ...(b.scope ? { work: b.scope === 'work' } : {}),
+      // And its fence (a marked code build is inside it); a registration with scope alone confirms only Work.
+      ...(b.fenced !== undefined ? { fenced: b.fenced } : b.scope === 'work' ? { fenced: true } : {}),
       seenAt: this.now()
     })
     return true
@@ -903,6 +915,7 @@ export class CrossHostAgents {
           masterId: master.id,
           // A host adopts no Work thread into a batch on another (thread.adopt): code, as its answer says when it says.
           work: r.scope === 'work',
+          ...(r.fenced !== undefined ? { fenced: r.fenced } : {}),
           seenAt: this.now(),
           ...(r.at !== undefined ? { hostAt: r.at } : {}),
           hostProtocol: r.protocol ?? 0,
@@ -1112,7 +1125,8 @@ export class CrossHostAgents {
   // ── the calls ──────────────────────────────────────────────────────
 
   private callerOf(session: SessionMeta): CrossHostCaller {
-    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, master: !!session.isMaster }
+    // Its fence as this host stamped it: the thread's host reads it by the one reach rule (work/scope.ts `reach`).
+    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, master: !!session.isMaster, fenced: fencedSession(session) }
   }
 
   private call<T>(envId: string, session: SessionMeta, method: CrossHostPeerMethod, args: unknown, deadlineMs = CROSS_HOST_CALL_MS): Promise<T> {
@@ -1155,6 +1169,10 @@ export class CrossHostAgents {
     // A batch's start names its thread's id, and is the batch's before it is sent: an answer that never comes leaves a
     // thread the batch can find. Every start is a new id: none is reused by matching its words.
     const childId = 'masterId' in membership ? nanoid(12) : undefined
+    // A Work thread that carries a link mark hands it to the Work thread it starts there, as a Work child here keeps its
+    // parent's (work/scope.ts stampScope): that host's reach rule then asks the link at every read (A R6-S2).
+    if (rest.work?.kind === 'start' && sessionScopeOf(session) === 'work' && session.linkFrom?.by === 'thread')
+      rest.work = { ...rest.work, mark: { host: session.linkFrom.host, workspaceId: session.linkFrom.workspaceId } }
     const wire: ThreadStartArgs = { ...rest, workRoot: this.deps.workRoot(), ...membership, ...(childId ? { childId } : {}), ...(rules ? { rules, rulesAt: this.rulesStamp() } : {}), ...(project ? { project } : {}) }
     // What the host that takes this send says it does, read as it goes; none while it is out of reach (nothing goes).
     const startOnce = childId && this.deps.links.via(host) ? this.deps.links.offers(host, START_ONCE) : undefined
@@ -1176,6 +1194,8 @@ export class CrossHostAgents {
         ...(args.link?.kind === 'code' ? { linkCode: true } : {}),
         // Known at the start: a Work start is Work, any other is code.
         work: !!args.work,
+        // Inside the fence: a Work start, or a code thread a Work thread starts across a link (marked there).
+        fenced: !!args.work || args.link?.kind === 'code',
         seenAt: this.now(),
         landedSha: null,
         ...(pending ? { pending, resend: wire, ...(startOnce !== undefined ? { startOnce } : { unsent: true as const }) } : {})
@@ -1291,6 +1311,7 @@ export class CrossHostAgents {
         agentType: r.agentType,
         // A Work thread's subagent there is a Work thread of that host's workspace for the job; any other is code.
         work: !!home,
+        fenced: !!home,
         seenAt: this.now()
       })
       // The parent's own log says it spawned, with the host, so its fleet
@@ -1333,14 +1354,14 @@ export class CrossHostAgents {
 
   /** `read`: told the status the host answered live (never a last-seen one) and when the host read it, so the caller
    *  can count the settles it read. */
-  async check(caller: SessionMeta, agentId: string, read?: (status: SessionStatus, at: number | undefined) => void): Promise<string> {
+  async check(caller: SessionMeta, agentId: string, read?: (status: SessionStatus, at: number | undefined, settleSeq?: number) => void): Promise<string> {
     const session = this.fresh(caller)
     const rec = this.childOf(session, agentId)
     if (!rec) return this.notChild(agentId)
     try {
       const r = await this.call<ThreadCheckResult>(rec.environmentId, session, 'thread.check', { sessionId: rec.sessionId })
       this.touch(rec.owner, rec.environmentId, r)
-      read?.(r.status, r.at)
+      read?.(r.status, r.at, r.settleSeq)
       return JSON.stringify({
         agentId,
         host: rec.environmentId,
@@ -1379,6 +1400,8 @@ export class CrossHostAgents {
     try {
       return await this.call<ThreadEventsResult>(rec.environmentId, session, 'thread.events', { sessionId: rec.sessionId, afterSeq, ...(limit ? { limit } : {}) })
     } catch (err) {
+      // Its host's refusal (the one reach rule there: no link joins the reader's workspace to its job now) is its word.
+      if (err instanceof PeerRefusal && err.message.startsWith('refused: ')) return err.message
       return `failed: ${this.offlineText(err, rec)}`
     }
   }
@@ -1437,7 +1460,7 @@ export class CrossHostAgents {
         return { agentId, status: latest.status, reply: '', title: latest.title, linkDown: true, note: this.offlineText(err, rec) }
       }
       this.touch(rec.owner, rec.environmentId, r)
-      if (r.settled) return { agentId, status: r.status, reply: r.reply || '(no reply yet)', ...(r.pending ? { pending: r.pending } : {}), title: r.title, settled: true, ...(r.at !== undefined ? { at: r.at } : {}) }
+      if (r.settled) return { agentId, status: r.status, reply: r.reply || '(no reply yet)', ...(r.pending ? { pending: r.pending } : {}), title: r.title, settled: true, ...(r.at !== undefined ? { at: r.at } : {}), ...(r.settleSeq !== undefined ? { settleSeq: r.settleSeq } : {}) }
       if (this.now() >= end) return { agentId, status: r.status, reply: '', title: r.title, note: r.placing ? this.keptWords(rec.environmentId) : 'timeout — still running; check_agent shows progress' }
     }
   }
@@ -1562,11 +1585,19 @@ export class CrossHostAgents {
       const now = this.children(parentId).find((r) => r.environmentId === from && r.sessionId === params.sessionId)
       if (!touched && now?.stop !== undefined && now.stop !== params.gaveUp.stop) return { ok: true }
       this.deps.store.setSetting(key, params.gaveUp.stop)
-    } else if (!touched) return { ok: true }
-    // A SETTLE IS PARKED UNTIL A READ RETURNS IT (A R3-S2): one that comes while a wait for the thread is open is
-    // parked like any other, and only that wait's answer, when it comes back with it, spends it (orchestration.ts
-    // `collectedFar`). A wait whose answer is lost, or that returns a stop without the give-up's reason, leaves it
-    // for the parent's next turn.
+    } else if (!touched) {
+      // A newer read holds the state. A newer turn (it works again) makes this settle old news: dropped, as ever. A
+      // later look at the same finished state (a batch refresh) read no reply to anyone (A R5-S3): a settle that names
+      // itself goes on, and only a read that returned it to this parent spends it (`collected`, below).
+      const held = this.children(parentId).find((r) => r.environmentId === from && r.sessionId === params.sessionId)?.status
+      if (params.settleSeq === undefined || !held || held === 'running' || held === 'queued' || held === 'starting') return { ok: true }
+    }
+    // ONE SETTLE, ONE REPORT (A R4-S1): a settle a read already gave this parent (the wait's answer, a check; by the
+    // settle's fixed id, `collected`) is taken and wakes no one. Its host pushes it about 300 ms after the wait
+    // answered, so this is the common order. One that comes first (a slow link) is parked, and the read that returns
+    // it drops it there (orchestration.ts `collectedFar`). A read whose answer is lost gives nothing, so the push is
+    // the parent's. A give-up always goes: no read carries its reason.
+    if (!params.gaveUp && params.settleSeq !== undefined && (this.collectedSeq.get(`${parentId}|${agentId}`) ?? -1) >= params.settleSeq) return { ok: true }
     const parent = this.deps.sessions.get(parentId)
     if (!parent || parent.archived) return { ok: true }
     // Its host gave up resuming it after a usage limit or a cut turn: what stopped it and what was tried, so the parent
@@ -1577,8 +1608,8 @@ export class CrossHostAgents {
     // A Work thread's words never wake a thread that loads his own servers, whatever its host sent: its state alone, as
     // a settle here is (wordsReach; the record keeps whether its host started it as a Work thread).
     // When its host read this settle, and whether it carries a give-up: a read of the agent holds only what it read.
-    const which = { ...(params.at !== undefined ? { settledAt: params.at } : {}), ...(params.gaveUp ? { gaveUp: true } : {}) }
-    if (!wordsReach(parent, rec?.work)) {
+    const which = { ...(params.at !== undefined ? { settledAt: params.at } : {}), ...(params.settleSeq !== undefined ? { settleSeq: params.settleSeq } : {}), ...(params.gaveUp ? { gaveUp: true } : {}) }
+    if (!wordsReach(parent, rec?.fenced)) {
       this.deps.sessions.deliverAgentReport(parentId, { agentId, title: params.title, status: params.status, settle: true, ...which, text: statusOnlyReport({ id: agentId, title: params.title, status: params.status }) })
       return { ok: true }
     }
@@ -1623,16 +1654,23 @@ export class CrossHostAgents {
     }
     // `seq` is the receipt: the timeline keeps one fact per row of the thread (Store.addBatchFact), in the write itself.
     // Never later than now here: the two hosts' clocks may differ, and an entry in the future would sit above every update.
-    this.deps.said?.(params.masterId, { kind: params.kind, at: Math.min(params.at, Date.now()), sessionId: encodeAgentId(from, params.sessionId), title: params.title, text: params.text, ...(params.seq !== undefined ? { seq: params.seq } : {}), ...(rec.work !== undefined ? { work: rec.work } : {}) })
+    this.deps.said?.(params.masterId, { kind: params.kind, at: Math.min(params.at, Date.now()), sessionId: encodeAgentId(from, params.sessionId), title: params.title, text: params.text, ...(params.seq !== undefined ? { seq: params.seq } : {}), ...(rec.fenced !== undefined ? { work: rec.fenced } : {}) })
     return { ok: true }
   }
 
+  /** A read (a wait's answer, a check) gave this reader the far agent's settle `settleSeq`: a push of it, or of an older
+   *  one, wakes it no more (`settled`). Kept in memory: the push follows the read by a breath. */
+  collected(parentId: string, agentId: string, settleSeq: number): void {
+    const key = `${parentId}|${agentId}`
+    if ((this.collectedSeq.get(key) ?? -1) < settleSeq) this.collectedSeq.set(key, settleSeq)
+  }
+
   /**
-   * A far batch thread's scope as its record holds it now (batchTimeline.ts `sourceWork`): true Work, false code,
-   * undefined not known or no record of it here. Null for an id that names no thread on another host. A fact a
-   * record with no scope once wrote as code never outweighs what the record says since.
+   * A far batch thread's fence as its record holds it now (batchTimeline.ts `sourceWork`): true inside the Work fence
+   * (Work scope, or marked), false outside it, undefined not known or no record of it here. Null for an id that names
+   * no thread on another host. A fact a record that knew no fence once wrote never outweighs what the record says since.
    */
-  scopeOf(masterId: string, agentId: string): boolean | undefined | null {
+  fenceOf(masterId: string, agentId: string): boolean | undefined | null {
     let decoded: ReturnType<typeof decodeAgentId>
     try {
       decoded = decodeAgentId(agentId)
@@ -1640,7 +1678,7 @@ export class CrossHostAgents {
       return null
     }
     if (!decoded) return null
-    return this.batchChildren(masterId).find((r) => r.environmentId === decoded.environmentId && r.sessionId === decoded.sessionId)?.work
+    return this.batchChildren(masterId).find((r) => r.environmentId === decoded.environmentId && r.sessionId === decoded.sessionId)?.fenced
   }
   /** Far threads whose lines this host dropped, each logged once since this boot. */
   private readonly droppedSaid = new Set<string>()

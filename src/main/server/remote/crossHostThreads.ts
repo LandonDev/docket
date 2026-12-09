@@ -65,7 +65,7 @@ import {
   type WorkProbeResult
 } from '@shared/contract-crosshost'
 import type { WorkspaceMeta } from '@shared/domain'
-import { sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
+import { fencedSession, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import type { EventRow, SessionMeta, SessionStatus, UserTextBy } from '@shared/events'
 import { looksAtWork, showingCount, type LooksDoc } from '@shared/looks'
 import { threadFact } from '../batchTimeline'
@@ -90,7 +90,8 @@ import { remapper, stripSlash, type HistoryMapping } from '../pathMap'
 import type { SessionRegistry } from '../sessions'
 import type { HostTransport } from './hostLinks'
 import { servePeerCall, type LinkRequest } from './peerCalls'
-import { LINK_PULL_WAIT_MS, checkLinked, linkedWorkspaceName, scopeFactsOf, sideOf, WORK_OFF, workEnabled } from '../work/scope'
+import { materialLineOf } from '@shared/forward'
+import { LINK_PULL_WAIT_MS, OUTSIDE_LINKS, checkLinked, linkedWorkspaceName, reach, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach } from '../work/scope'
 import { notItsProjectWords, notLinkedWords, unaskedWords } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
@@ -385,6 +386,9 @@ export function trimEvent(event: Record<string, unknown>, max = CROSS_HOST_ROW_T
 
 const unsettled = (status: SessionStatus): boolean =>
   status === 'starting' || status === 'running' || status === 'watching'
+
+/** A linked Work thread's words under the line naming its job (`reach`): the line alone when it said nothing. */
+const withMaterial = (material: string, text: string): string => (text ? `${material}\n\n${text}` : material)
 
 const pendingShape = (rows: EventRow[]): ThreadPending | null => {
   const p = pendingOf(rows)
@@ -699,6 +703,9 @@ export class CrossHostThreads {
       case 'thread.events': {
         const a = ThreadEventsArgsSchema.parse(args)
         const meta = this.own(caller, a.sessionId)
+        // app_read_thread's far route asks the one rule too (A R6-S1): no link now, no words; linked, under the line.
+        const reach = this.reachOf(caller, meta)
+        if (reach === 'state') throw new Error(`refused: thread "${a.sessionId}" ${OUTSIDE_LINKS}; its status is ${meta.status}. Nothing of its words reaches your workspace now.`)
         const rows = this.deps.registry.eventsRange(a.sessionId, a.afterSeq ?? 0, a.limit ?? 200)
         const dirs = (this.deps.attachmentDirs ?? ((m: SessionMeta) => attachmentDirsOf(m)))(meta)
         const result: ThreadEventsResult = {
@@ -706,7 +713,8 @@ export class CrossHostThreads {
           rows: rows.map((r) => ({ seq: r.seq, ts: r.ts, event: trimEvent(r.event as unknown as Record<string, unknown>) })),
           lastSeq: Math.max(a.afterSeq ?? 0, this.deps.registry.lastEvents(a.sessionId, 1)[0]?.seq ?? 0),
           status: meta.status,
-          attachments: listAttachments(dirs)
+          attachments: listAttachments(dirs),
+          ...(reach === 'words' ? {} : { material: materialLineOf(reach.job) })
         }
         return result
       }
@@ -768,15 +776,15 @@ export class CrossHostThreads {
           if (kept.refused) throw new Error(kept.refused)
           return { ...this.startingState(a.sessionId, kept), currentTurn: { toolCalls: [], lastText: '' }, pending: null, tasks: null }
         }
-        return this.check(this.own(caller, a.sessionId))
+        return this.check(this.own(caller, a.sessionId), caller)
       }
       case 'thread.wait': {
         const a = ThreadWaitArgsSchema.parse(args)
         const budget = Math.max(0, Math.min(a.deadlineMs, ctx.deadlineAt - Date.now() - 2_000))
         // A kept start still being placed: the wait waits for its placement, then for the thread as any wait does.
-        if (this.startingOf(a.sessionId) && this.ownerOf(a.sessionId) === caller.environmentId) return this.waitPlaced(a.sessionId, budget)
+        if (this.startingOf(a.sessionId) && this.ownerOf(a.sessionId) === caller.environmentId) return this.waitPlaced(a.sessionId, budget, caller)
         this.own(caller, a.sessionId)
-        return this.wait(a.sessionId, budget)
+        return this.wait(a.sessionId, budget, caller)
       }
       case 'thread.interrupt': {
         const a = ThreadInterruptArgsSchema.parse(args)
@@ -1315,7 +1323,18 @@ export class CrossHostThreads {
         ...(args.masterId ? { masterId: args.masterId } : {})
       },
       work.message,
-      { farWork: true, by: farBy(caller), ...(across ? { linkFrom: { host: across.from.host, workspaceId: across.from.workspaceId, by: 'thread' as const } } : {}), ...this.keptBy(id) }
+      {
+        farWork: true,
+        by: farBy(caller),
+        // Started for a code workspace across a link, or by a Work thread that was (its mark, A R6-S2): marked, so the
+        // reach rule asks that link at every read of it here.
+        ...(across
+          ? { linkFrom: { host: across.from.host, workspaceId: across.from.workspaceId, by: 'thread' as const } }
+          : work.mark
+            ? { linkFrom: { host: work.mark.host, workspaceId: work.mark.workspaceId, by: 'thread' as const } }
+            : {}),
+        ...this.keptBy(id)
+      }
     )
     const created = this.deps.registry.get(thread.id) ?? thread
     // The row decides: a thread that is not a Work thread here is removed, never left running.
@@ -1510,6 +1529,7 @@ export class CrossHostThreads {
       cwd: m.cwd,
       // As stamped here: its owner confirms a record that holds none (one registered by an older host).
       scope: sessionScopeOf(m),
+      fenced: fencedSession(m),
       idleForSeconds: Math.max(0, Math.round((Date.now() - this.deps.registry.lastActivityAt(m.id)) / 1000)),
       parentSessionId: m.parentId,
       at: Date.now(),
@@ -1679,8 +1699,10 @@ export class CrossHostThreads {
             model: meta.model,
             agentType: meta.agentType,
             threadType: meta.threadType ?? null,
-            // Its scope travels with it: the owner never guesses it (a Work planner's build is Work).
-            scope: sessionScopeOf(meta)
+            // Its scope and its fence travel with it: the owner never guesses them (a Work planner's build is Work; a
+            // code build a job's thread started is marked, inside the fence).
+            scope: sessionScopeOf(meta),
+            fenced: fencedSession(meta)
           })
           // Its owner holds no batch it could join (the batch is gone): the build is this host's own, as any thread
           // started here is, and its reports and landing stay here. Its membership goes with the owner mark: a
@@ -1719,38 +1741,61 @@ export class CrossHostThreads {
   private closed = false
   private childAgain: NodeJS.Timeout | null = null
 
-  private check(meta: SessionMeta): ThreadCheckResult {
+  /** What a far reader's model may have of a thread here, asked at every read and as an open wait's answer leaves:
+   *  the one rule (work/scope.ts `reach`), the reader being the peer the call came from and its fence as stamped there. */
+  private reachOf(caller: CrossHostCaller, meta: SessionMeta): Reach {
+    const facts = { ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }
+    return reach(facts, { host: caller.environmentId, ...(caller.fenced !== undefined ? { fenced: caller.fenced } : {}) }, meta)
+  }
+
+  /** A check's answer to `reader`: its words by `reach`; settled, a prototype's looks after them, as its push carries. */
+  private check(meta: SessionMeta, reader: CrossHostCaller): ThreadCheckResult {
     const rows = this.deps.registry.eventsAfter(meta.id, 0)
+    const settleSeq = unsettled(meta.status) ? undefined : settleSeqOf(rows)
     const turn = latestTurnRows(rows)
+    const reach = this.reachOf(reader, meta)
+    const pending = pendingShape(turn)
+    const known = { ...this.stateOf(meta), tasks: todoProgress(rows), ...(settleSeq !== undefined ? { settleSeq } : {}) }
+    if (reach === 'state') return { ...known, currentTurn: { toolCalls: [], lastText: '' }, pending: pending && { kind: pending.kind, requestId: pending.requestId } }
     const finals = turnText(turn)
     const deltas = turn
       .filter((r) => r.event.type === 'assistant-text' && r.event.delta && !('parentCallId' in r.event && r.event.parentCallId))
       .map((r) => (r.event as { text: string }).text)
       .join('')
-    return {
-      ...this.stateOf(meta),
-      currentTurn: { toolCalls: toolLinesOf(turn), lastText: (finals || deltas).slice(-2000) },
-      pending: pendingShape(turn),
-      tasks: todoProgress(rows)
-    }
+    const looks = unsettled(meta.status) ? '' : (this.deps.settleLines?.(meta) ?? '')
+    const text = `${(finals || deltas).slice(-2000)}${looks}`.slice(-2000)
+    return { ...known, currentTurn: { toolCalls: toolLinesOf(turn), lastText: reach === 'words' ? text : withMaterial(materialLineOf(reach.job), text) }, pending }
   }
 
-  private report(meta: SessionMeta, settled: boolean): ThreadWaitResult {
-    const turn = latestTurnRows(this.deps.registry.eventsAfter(meta.id, 0))
+  /**
+   * A wait's answer, and the push's report (`reportSettle`, no `reader`: it keeps its own rule and adds the looks
+   * itself). To a reader: its words by `reach`, asked as the answer leaves, so an unlink during an open wait holds;
+   * settled, a prototype's looks after them, as its push carries (A R5-S4).
+   */
+  private report(meta: SessionMeta, settled: boolean, reader?: CrossHostCaller): ThreadWaitResult {
+    const rows = this.deps.registry.eventsAfter(meta.id, 0)
+    const turn = latestTurnRows(rows)
+    // The settle's fixed id: the push of this same settle, 300 ms on (SETTLE_DEBOUNCE_MS), says the same one.
+    const settleSeq = settled ? settleSeqOf(rows) : undefined
+    const reach = reader === undefined ? 'words' : this.reachOf(reader, meta)
+    const pending = meta.status === 'waiting' ? pendingShape(turn) : null
+    const looks = reader !== undefined && settled ? (this.deps.settleLines?.(meta) ?? '') : ''
+    const reply = `${turnText(turn).slice(-CROSS_HOST_REPLY_MAX)}${looks}`.slice(-CROSS_HOST_REPLY_MAX)
     return {
       sessionId: meta.id,
       status: meta.status,
       settled,
-      reply: turnText(turn).slice(-CROSS_HOST_REPLY_MAX),
-      pending: meta.status === 'waiting' ? pendingShape(turn) : null,
+      reply: reach === 'state' ? '' : reach === 'words' ? reply : withMaterial(materialLineOf(reach.job), reply),
+      pending: reach === 'state' ? pending && { kind: pending.kind, requestId: pending.requestId } : pending,
       title: meta.title,
-      at: Date.now()
+      at: Date.now(),
+      ...(settleSeq !== undefined ? { settleSeq } : {})
     }
   }
 
   /** A wait on a kept start: until its brief is stored (the thread's own wait takes the rest), or the budget ends, when
    *  it answers placement. A refusal in placement is its answer. */
-  private async waitPlaced(sessionId: string, budgetMs: number): Promise<ThreadWaitResult> {
+  private async waitPlaced(sessionId: string, budgetMs: number, reader: CrossHostCaller): Promise<ThreadWaitResult> {
     const until = Date.now() + budgetMs
     let kept = this.startingOf(sessionId)
     while (kept && !kept.refused && Date.now() < until) {
@@ -1759,17 +1804,17 @@ export class CrossHostThreads {
     }
     if (kept?.refused) throw new Error(kept.refused)
     if (kept) return { sessionId, status: 'starting', settled: false, reply: '', pending: null, title: kept.args.title ?? '', at: Date.now(), placing: true }
-    return this.wait(sessionId, Math.max(0, until - Date.now()))
+    return this.wait(sessionId, Math.max(0, until - Date.now()), reader)
   }
 
-  private async wait(sessionId: string, budgetMs: number): Promise<ThreadWaitResult> {
+  private async wait(sessionId: string, budgetMs: number, reader: CrossHostCaller): Promise<ThreadWaitResult> {
     const now = this.deps.registry.get(sessionId)
     if (!now) throw new Error(`unknown session: ${sessionId}`)
-    if (!unsettled(now.status)) return this.report(now, true)
-    if (budgetMs <= 0) return this.report(now, false)
+    if (!unsettled(now.status)) return this.report(now, true, reader)
+    if (budgetMs <= 0) return this.report(now, false, reader)
     const settledMeta = await waitForSettled(this.deps.registry as SessionRegistry, sessionId, budgetMs)
     const after = this.deps.registry.get(sessionId) ?? now
-    return this.report(after, settledMeta !== null && !unsettled(after.status))
+    return this.report(after, settledMeta !== null && !unsettled(after.status), reader)
   }
 
   // ── a settle reported back to the box ──────────────────────────────
@@ -1944,6 +1989,7 @@ export class CrossHostThreads {
         pending: statusOnly && report.pending ? { kind: report.pending.kind, requestId: report.pending.requestId } : report.pending,
         completedTurn: completedTurn(this.deps.registry, meta),
         at,
+        ...(report.settleSeq !== undefined ? { settleSeq: report.settleSeq } : {}),
         // The status rule covers the give-up too: what stopped a linked Work thread (its login, its limit) is its words.
         ...(gaveUp ? { gaveUp: statusOnly ? { ...gaveUp, failure: '' } : gaveUp } : {})
       })
@@ -2221,3 +2267,13 @@ export class CrossHostThreads {
 
 /** The offer this Mac adds to its peer.register: it runs threads for the hosts it links to. */
 export const crossHostOffers = (): string[] => [CROSS_HOST_OFFER, START_ONCE]
+
+/** A settle's fixed id on this host: the seq of the thread's newest own status row (a subagent's is its own business).
+ *  Undefined with none. */
+export function settleSeqOf(rows: readonly EventRow[]): number | undefined {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const e = rows[i].event
+    if (e.type === 'status' && !('parentCallId' in e && e.parentCallId)) return rows[i].seq
+  }
+  return undefined
+}

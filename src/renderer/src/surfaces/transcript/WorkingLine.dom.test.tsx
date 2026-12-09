@@ -27,9 +27,11 @@ import { FELL_RETRY_MS } from "../../lib/activity";
 // The output console's stand-in: xterm draws nothing in jsdom; what it was asked to read is what matters here.
 const { consoleOwn } = vi.hoisted(() => ({ consoleOwn: [] as ((() => void) | undefined)[] }));
 vi.mock("../TerminalView", () => ({
-  RunConsole: ({ source, active, onOwn }: { source: { sessionId: string; taskId: string; source?: number; command?: string }; active: boolean; onOwn?: () => void }) => {
+  RunConsole: ({ source, active, onOwn, dated, datedFrom }: { source: { sessionId: string; taskId: string; source?: number; command?: string }; active: boolean; onOwn?: () => void; dated?: number; datedFrom?: string }) => {
     consoleOwn.push(onOwn);
-    return <div data-slot="run-console" data-session={source.sessionId} data-task={source.taskId} data-source={source.source ?? "own"} data-command={source.command ?? ""} data-active={String(active)} />;
+    return (
+      <div data-slot="run-console" data-session={source.sessionId} data-task={source.taskId} data-source={source.source ?? "own"} data-command={source.command ?? ""} data-active={String(active)} data-dated={dated ?? ""} data-dated-from={datedFrom ?? ""} />
+    );
   },
 }));
 
@@ -361,9 +363,9 @@ describe("a turn held by one long command", () => {
 
   it("opens in place on the log the command writes to, as Activity would, and on its own output when the host says so", async () => {
     const task = { id: "call:b1", label: "Run the suite", kind: "shell", startedAt: Date.now() - 60_000, callId: "b1", foreground: true, sources: ["suite.log", "Output"] };
-    const meta = (opens?: number) =>
+    const meta = (opens?: number, life?: object) =>
       ({ id: "s1", provider: "claude", model: "claude-sonnet-5-5", permission: "edits", title: "t", cwd: CWD, environmentId: "local", archived: false, status: "running", createdAt: 0,
-        background: { tasks: [{ ...task, ...(opens === undefined ? {} : { opens }) }], agents: [], batch: null, watchingSince: null } }) as unknown as SessionMeta;
+        background: { tasks: [{ ...task, ...(opens === undefined ? {} : { opens }), ...(life ? { life } : {}) }], agents: [], batch: null, watchingSince: null } }) as unknown as SessionMeta;
     const push = (m: SessionMeta) => act(async () => { sessionStore.injectPush({ push: "session", session: m }, "local"); await new Promise((r) => setTimeout(r, 50)); });
     // jsdom's frames stop once an earlier test has run on a fake clock: the store's pushes are heard on a timer here.
     vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 0));
@@ -377,7 +379,16 @@ describe("a turn held by one long command", () => {
       const shown = () => view.container.querySelector<HTMLElement>('[data-slot="live-output"] [data-slot="run-console"]');
       expect(shown()?.dataset.task).toBe("call:b1");
       expect(shown()?.dataset.source).toBe("0");
-      // The host says the log is not there or not the run's: its own output, with no index.
+      // The line says a fresh count in its time's place: no time is on screen, so the console keeps the log's.
+      const at = Date.now() - 5_000;
+      await push(meta(undefined, { lastOutputAt: at, lastFrom: "suite.log", count: { done: 428, total: 1471 } }));
+      expect(shown()?.dataset.dated).toBe("");
+      // The line says a time, of that log: the console is told it, with its source.
+      await push(meta(undefined, { lastOutputAt: at, lastFrom: "suite.log" }));
+      expect(shown()?.dataset.dated).toBe(String(at));
+      expect(shown()?.dataset.datedFrom).toBe("suite.log");
+      await push(meta());
+      // The host says the log is not there or cannot be read: its own output, with no index.
       await push(meta(1));
       expect(shown()?.dataset.source).toBe("own");
       // The log is the run's again; a read of it answered with its own output stands in until the host's word moves.

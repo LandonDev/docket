@@ -15,7 +15,7 @@ import { splitMore } from "../../lib/lineMore";
 import { DUR, EASE_SWAP_CSS, FADE_OUT, SPRING_LAYOUT } from "../../lib/ease";
 import { useHeldPhase, useHeldWord } from "../../lib/heldWord";
 import type { Busy } from "@server/shared/events";
-import { lineFact } from "@shared/runWords";
+import { FRESH_MS, lineFact } from "@shared/runWords";
 import { usePaneVisible } from "../../hooks/paneVisibility";
 import { useSlowClock } from "../../lib/turnClock";
 import type { Block } from "../../lib/session";
@@ -301,8 +301,19 @@ function LiveOutput({ sessionId, taskId, callId }: { sessionId: string; taskId: 
     const place = task ? sourceOf(task, undefined) : null;
     return place && !place.own ? place.index : null;
   });
-  // The line above says this last output already; the console dates the log only where that is another time.
-  const dated = useSessionMetaValue(sessionId, (meta) => taskOf(meta)?.life?.lastOutputAt ?? null) ?? undefined;
+  // What the line above says of the item (`lineFact`): its last output as a time, of a source, unless it says a count
+  // in its place. The console dates the log only where the line does not date that same log at that time, and
+  // names it only where the line's words do not.
+  const now = useSlowClock(shown);
+  const at = useSessionMetaValue(sessionId, (meta) => taskOf(meta)?.life?.lastOutputAt ?? null) ?? undefined;
+  // A count stands in the line's time while output is fresh (`lineFact`): no time is said there then.
+  const counts = useSessionMetaValue(sessionId, (meta) => {
+    const life = taskOf(meta)?.life;
+    return !!life?.count && !life.watches && life.quietSince === undefined;
+  });
+  const dated = at !== undefined && !(counts && now - at < FRESH_MS) ? at : undefined;
+  const datedFrom = useSessionMetaValue(sessionId, (meta) => taskOf(meta)?.life?.lastFrom ?? null) ?? undefined;
+  const lineWords = useSessionMetaValue(sessionId, (meta) => meta.busyWith?.line ?? null) ?? undefined;
   // The host read its own output in place of that log: its own output stands in until the host's word moves or a
   // read of the log answers again, as in Activity.
   const index = opens ?? undefined;
@@ -312,7 +323,7 @@ function LiveOutput({ sessionId, taskId, callId }: { sessionId: string; taskId: 
     <div data-slot="live-output" className="-mx-3 mt-3 -mb-3 flex h-60 min-w-0 flex-col border-t border-border">
       {/* One console per place: another starts clean. */}
       {/* No tab here: the console names the log it reads. */}
-      <RunConsole key={source ?? "own"} source={{ sessionId, taskId, ...(source === undefined ? {} : { source }) }} active={shown} onOwn={fall} named dated={dated} />
+      <RunConsole key={source ?? "own"} source={{ sessionId, taskId, ...(source === undefined ? {} : { source }) }} active={shown} onOwn={fall} named lineWords={lineWords} dated={dated} datedFrom={datedFrom} />
     </div>
   );
 }

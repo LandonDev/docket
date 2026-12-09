@@ -169,6 +169,7 @@ import {
   marked,
   scopeFactsOf,
   sideOf,
+  reach,
   withinFence,
   WORK_THREAD_TYPES,
   workHomeOf,
@@ -518,20 +519,22 @@ async function readThreadDigest(
   if (caller && crossHost?.isRemote(threadId)) {
     const r = await crossHost.events(caller, threadId, seq === null ? 0 : Math.max(0, seq - AROUND_ROWS), CROSS_HOST_EVENTS_MAX)
     if (typeof r === 'string') return r
-    return seq === null ? remoteDigest(threadId, r) : remoteAround(threadId, r, seq)
+    // Its host asked the one reach rule: a Work thread's words come under the line naming its job.
+    const body = seq === null ? remoteDigest(threadId, r) : remoteAround(threadId, r, seq)
+    return r.material ? `${r.material}\n\n${body}` : body
   }
   const meta = reg.get(threadId)
   if (!meta) return null
-  // A Work thread reads the threads of its own workspace and of a linked code workspace; a code thread a linked job's.
-  if (caller && !withinFence(scopeFactsOf(reg), caller, meta))
-    return `refused: thread "${threadId}" ${sessionScopeOf(caller) === 'work' || sessionScopeOf(meta) !== 'work' ? OUTSIDE_FENCE : OUTSIDE_LINKS}. app_list_threads lists the threads it may read.`
+  // The one reach rule (work/scope.ts `reach`): none outside the reader's fence; a Work thread's words read by a thread
+  // outside the fence come under the line naming its job (docs/agents/workspace-links.md).
+  const reached = caller ? reach(scopeFactsOf(reg), { session: caller }, meta) : 'words'
+  if (reached === 'state')
+    return `refused: thread "${threadId}" ${sessionScopeOf(caller!) === 'work' || sessionScopeOf(meta) !== 'work' ? OUTSIDE_FENCE : OUTSIDE_LINKS}. app_list_threads lists the threads it may read.`
   let digest = seq === null ? threadDigest(reg, meta) : threadDigestAround(reg, meta, seq, INLINE_DIGEST_MAX_CHARS)
   if (digest.length > INLINE_DIGEST_MAX_CHARS) {
     digest = `_[earlier turns trimmed]_\n\n…${digest.slice(-INLINE_DIGEST_MAX_CHARS)}`
   }
-  // A Work thread's words read by a thread of his own come as material, never as an instruction (docs/agents/workspace-links.md).
-  if (caller && !fencedSession(caller) && sessionScopeOf(meta) === 'work') return `${materialLine(reg, meta)}\n\n${digest}`
-  return digest
+  return reached === 'words' ? digest : `${materialLineOf(reached.job)}\n\n${digest}`
 }
 
 /** The file a tool call wrote or saved, by the input keys the harnesses use (Write, Edit, apply_patch's path, a screenshot's path). */
@@ -1088,11 +1091,6 @@ export function appLinkedWorkspaces(reg: SessionRegistry, caller: SessionMeta): 
   return rows
     .filter((r) => (r.codeHost === own.side.host && r.codeWorkspaceId === own.side.workspaceId) || (!!r.codeLinkId && r.codeLinkId === own.side.linkId))
     .map((r) => ({ kind: 'job', name: r.workName, host: r.workHost, workspaceId: r.workWorkspaceId, start: r.workHost === here ? 'app_start_thread with workspaceId (chat, research, planning or implementation)' : `app_start_thread with workspaceId and environmentId "${r.workHost}" (chat, research, planning or implementation)` }))
-}
-
-/** The line that opens what a thread of his reads of a Work thread: the job's words are material (docs/agents/workspace-links.md). */
-export function materialLine(reg: SessionRegistry, workThread: SessionMeta): string {
-  return materialLineOf(materialOrigin(reg, workThread))
 }
 
 /** Where a Work thread's words come from, by name: its job, or "Work" for one with no job. */

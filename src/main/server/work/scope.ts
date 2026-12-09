@@ -275,6 +275,42 @@ export function withinFence(facts: ScopeFacts, caller: SessionMeta, other: Sessi
   return marked(caller) ? marked(other) : true
 }
 
+/** What a reader's model may have of a thread (`reach`): its words, its words under the line naming its job
+ *  (`materialLineOf(job)`, shared/forward.ts), or its state alone. */
+export type Reach = 'words' | { job: string } | 'state'
+/** Who reads: a thread of this host, or one of another host, described by its host and its fence (`CrossHostCaller`:
+ *  the peer the call came from, and `fenced` as its host stamped the caller; absent from an older host: not fenced). */
+export type Reader = { session: SessionMeta } | { host: string; fenced?: boolean }
+
+/**
+ * ONE REACH RULE, ON THE THREAD'S OWN HOST (docs/agents/workspace-links.md "Reach between threads"): every model read
+ * of another thread asks it, here and over the link (app_read_thread, check_agent, wait_for_agent; thread.events,
+ * thread.check, thread.wait). Automatic input (settles, news) asks `wordsReach`.
+ * - A reader here: none outside its fence (`withinFence`); a Work thread's words read by a thread outside the fence
+ *   come under the line naming its job; any other, its words.
+ * - A reader on another host: a code thread's words as they are, and a Work thread's to a reader inside the fence. A
+ *   reader outside it gets a Work thread's words only through a link that stands now: the thread carries the mark of
+ *   the code workspace it was started for (`linkFrom`, carried by its Work starter's far start too), that mark names
+ *   the reader's host, and this host's own link rows join that workspace to the thread's job; then under the line.
+ *   Anything else, its state alone.
+ */
+export function reach(facts: ScopeFacts, reader: Reader, thread: SessionMeta): Reach {
+  const home = (): WorkspaceMeta | null => {
+    const h = workHomeOfSession(facts, thread)
+    return typeof h === 'string' ? null : h
+  }
+  if ('session' in reader) {
+    if (!withinFence(facts, reader.session, thread, 'read')) return 'state'
+    if (fencedSession(reader.session) || sessionScopeOf(thread) !== 'work') return 'words'
+    return { job: home()?.name ?? 'Work' }
+  }
+  if (sessionScopeOf(thread) !== 'work' || reader.fenced === true) return 'words'
+  const from = thread.linkFrom
+  const job = home()
+  if (from?.by !== 'thread' || !job || from.host !== reader.host || !workspacesLinked(facts, from, sideOf(facts, job))) return 'state'
+  return { job: job.name }
+}
+
 /**
  * Whether a master's batch may hold a thread (SessionRegistry.assertBatchScope): one scope, or across a link a Work
  * master's marked code threads of its own link and a code master's Work threads of a linked job. A marked master

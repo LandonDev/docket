@@ -82,6 +82,7 @@ type ConsoleProps = {
   active: boolean;
   onOwn?: () => void;
   dated?: number;
+  datedFrom?: string;
   lead?: ReactNode;
   trailing?: ReactNode;
   read?: (sessionId: string, taskId: string, from?: number, source?: number) => Promise<TaskLog>;
@@ -187,6 +188,7 @@ export const ActivityRows = memo(function ActivityRows({
         // What its row and the thread's line say of its last output, while it runs: the console dates the log only
         // where that is another time.
         dated={chosen.ended ? undefined : chosen.life?.lastOutputAt}
+        datedFrom={chosen.ended ? undefined : chosen.life?.lastFrom}
         trailing={alone ? <StopButton row={chosen} held={held} /> : null}
         lead={
           alone && !several ? (

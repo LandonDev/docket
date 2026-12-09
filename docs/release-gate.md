@@ -879,7 +879,7 @@ after it:
 | pack the box tarball | 4 s | 4 s | 4 s | beside the sign |
 | check (ShipIt-style unzip and verify) | inside the total | 9 s | 8 s | its own phase, beside the upload; sqrlcheck compiled once a version (2.6 s), cached; never reads /Applications on a dry run |
 | upload | not run | not run | not run | v1.0.333: 20 s; now beside the check |
-| feed | not run | not run | not run | a fetch each second up to 300 (60 until v1.0.485, which GitHub served after ~90 s), where it slept 5 s first; v1.0.333: 6 s |
+| feed | not run | not run | not run | a fetch each second up to 60, where it slept 5 s first; v1.0.333: 6 s |
 | total | 5m22s | 5m18s | 5m12s | |
 
 A real publish is now install, build, sign, then the longer of the check

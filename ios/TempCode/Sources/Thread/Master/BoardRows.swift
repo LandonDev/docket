@@ -14,7 +14,7 @@ import TempCodeContract
 /// (under a heading that says "Done by"; `times`), under the finish how
 /// late it is, under that the amber "no output for 11m" of a command gone
 /// quiet. Its own status reads in `foreground` while it was written after
-/// his last look. Under Waiting and Landed: the title, under it why it
+/// his last look. Under Waiting and Finished: the title, under it why it
 /// waits, and its clock on the trailing edge with its lateness under it. A
 /// plan and the build it started are one row under the plan's title; a child
 /// on another host carries that host's glyph. The row drills into the

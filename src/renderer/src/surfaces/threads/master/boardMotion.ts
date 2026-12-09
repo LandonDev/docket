@@ -99,12 +99,13 @@ export function fadeIn(el: Element | null | undefined): void {
   el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DUR.fast * 1000, easing: EASE_OUT_CSS });
 }
 
-/** The one entrance, for what has just arrived: a fade up 4px over `--dur-base`; reduced, the fade alone. */
-export function riseIn(el: Element | null | undefined): void {
+/** The one entrance, for what has just arrived: a fade up 4px over `--dur-base`; reduced, the fade alone. `after`: ms
+ *  it waits, unseen, before it starts (a row whose place the list's travel is still opening). */
+export function riseIn(el: Element | null | undefined, after = 0): void {
   if (!can(el) || !liveChange()) return;
   const from = reducedMotion() ? { opacity: 0 } : { opacity: 0, transform: `translateY(${BOARD_LIVE.risePx}px)` };
   const to = reducedMotion() ? { opacity: 1 } : { opacity: 1, transform: "translateY(0px)" };
-  el.animate([from, to], { duration: DUR.base * 1000, easing: EASE_OUT_CSS });
+  el.animate([from, to], { duration: DUR.base * 1000, easing: EASE_OUT_CSS, ...(after > 0 ? { delay: after, fill: "backwards" as const } : {}) });
 }
 
 /** The arrival mark's layer: a row's own hover fill, over the head's band edge to edge. */
@@ -165,7 +166,10 @@ export type Entering = { key: string; move: boolean };
  * first. It is true for one transition's length after the list's order changed by itself, never for a change he
  * made, at first paint or while catching up, nor under reduced motion. `entered`: after such a change, the items
  * that are new to the list come in on the one entrance. They wear no mark: a new update of the master's arrives in
- * the head, which wears it, and what joins the list then is the update the head held, seen there already. A page of
+ * the head, which wears it, and what joins the list then is the update the head held, seen there already. A new row
+ * is placed at once where the rows that stood there are still travelling out, so its entrance runs on their clock: it
+ * stays unseen until the travel has opened its place, then rises in, and never shows over them or the rule under
+ * them; with nothing travelling it comes in at once. A page of
  * rows read at once (more than `BOARD_LIVE.bulk` new items of any kind) is no arrival: it comes in still and nothing
  * under it glides. A scroll of his while rows travel ends the travel: the rest snap, and a heading that sticks or
  * lets go under the scroll never flies.
@@ -198,13 +202,15 @@ export function useListMotion(order: string, holder: { current: HTMLElement | nu
     if (!was || !liveChange()) return;
     const fresh = items.filter((item) => !was.has(item.key));
     if (fresh.length === 0 || fresh.length > BOARD_LIVE.bulk) return;
+    // Its place is open when the travel ends.
+    const opens = until > 0 ? Math.max(0, until - now()) : 0;
     for (const item of fresh) {
       if (!item.move) continue;
       const el = holder.current?.querySelector(`[data-item-key="${CSS.escape(item.key)}"]`)?.firstElementChild;
-      riseIn(el);
+      riseIn(el, opens);
     }
     // `order` names the list: the items are read as they stand when it changes.
-  }, [order, holder, entering]);
+  }, [order, holder, entering, until]);
   return until > 0;
 }
 

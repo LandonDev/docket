@@ -314,13 +314,15 @@ public struct BackgroundTasksEvent: Codable, Hashable, Sendable {
             }
 
             public let lastOutputAt: Int?
+            public let lastFrom: String?
             public let quietSince: Int?
             public let notStarted: Bool?
             public let count: Count?
             public let watches: String?
 
-            public init(lastOutputAt: Int? = nil, quietSince: Int? = nil, notStarted: Bool? = nil, count: Count? = nil, watches: String? = nil) {
+            public init(lastOutputAt: Int? = nil, lastFrom: String? = nil, quietSince: Int? = nil, notStarted: Bool? = nil, count: Count? = nil, watches: String? = nil) {
                 self.lastOutputAt = lastOutputAt
+                self.lastFrom = lastFrom
                 self.quietSince = quietSince
                 self.notStarted = notStarted
                 self.count = count

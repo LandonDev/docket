@@ -154,7 +154,7 @@ export const MasterRow = memo(function MasterRow({
   blocked?: string | null;
   /** The thread's host when it is not the master's; null otherwise. */
   host: RowHost | null;
-  /** One line (Waiting, Landed) in place of two. */
+  /** One line (Waiting, Finished) in place of two. */
   dense?: boolean;
   /** A Landed row he has not seen yet. */
   fresh?: boolean;

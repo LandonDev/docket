@@ -18,6 +18,8 @@ import { Batches, setBatches } from './batch'
 import { cancelMirrors } from './mirror'
 import { orchCheckAgent, orchSendToAgent, orchWaitForAgent, setCrossHostAgents, setOrchestrationRegistry } from './orchestration'
 import { quietWatchSettle } from './quietWakes'
+import { CHILDREN_PREFIX, CrossHostAgents } from './crossHostAgents'
+import type { ThreadWaitResult } from '../../shared/contract-crosshost'
 import type { DriverCtx, DriverHandle } from './drivers/types'
 import type { AgentEvent } from '../../shared/events'
 
@@ -349,6 +351,31 @@ describe('a settle the reader already holds', () => {
     return { parent: parent.id, kid: kid.id }
   }
 
+  it("a marked code child's settle reaches its unfenced parent as its state alone; a plain code child's carries its reply (A R5-S1)", async () => {
+    const parent = await registry.create({ cwd: root, provider: 'claude', title: 'Parent' })
+    const plain = await registry.create({ cwd: root, provider: 'claude', parentId: parent.id, title: 'Plain' })
+    const marked = await registry.create({ cwd: root, provider: 'claude', parentId: parent.id, title: 'Marked' })
+    db.prepare(`UPDATE sessions SET link_from = ? WHERE id = ?`).run(JSON.stringify({ host: '', workspaceId: 'w', by: 'thread' }), marked.id)
+    store.updateSession(marked.id, { title: 'Marked' })
+    expect(registry.get(marked.id)?.linkFrom?.by).toBe('thread')
+    await registry.send(parent.id, 'go')
+    await settle()
+    for (const kid of [plain.id, marked.id]) {
+      await registry.send(kid, 'work')
+      await settle()
+      say(kid, kid === marked.id ? 'Acme agreed to 40k for the export.' : 'The cap is read twice.')
+      emit(kid, { type: 'turn-complete' } as AgentEvent)
+      to(kid, 'idle')
+      await settle()
+    }
+    to(parent.id, 'idle')
+    await settle()
+    const told = heard(parent.id).slice(1).join('\n')
+    expect(told).toContain('The cap is read twice.')
+    expect(told).not.toContain('40k')
+    expect(told).toContain(`"Marked" settled with status idle; app_read_thread reads it (${marked.id}). Its words come as material`)
+  })
+
   it('is not replayed at the turn end once wait_for_agent has returned it', async () => {
     const { parent, kid } = await busyParentWithSettledKid()
     const got = JSON.parse(await orchWaitForAgent(registry.get(parent)!, { agentId: kid })) as { status: string; reply: string }
@@ -500,5 +527,67 @@ describe("a far agent's settle the reader holds", () => {
     to(older, 'idle')
     await settle()
     expect(heard(older)).toHaveLength(2)
+  })
+})
+
+describe('one far settle, one report (A R4-S1)', () => {
+  const MAC = `env_${'m'.repeat(22)}`
+  const FAR = `${MAC}:s1`
+  const REPLY = 'Far: the cap is read twice.'
+  /** A busy parent with a code child on the Mac, over a real CrossHostAgents whose link answers `thread.wait` as `wait`
+   *  says. The Mac's own order: the wait answers the moment the child settles (its status row, seq 7, read at 200), and
+   *  the push of that same settle follows SETTLE_DEBOUNCE_MS later (sent at 500). */
+  async function farWorld(wait: () => Promise<ThreadWaitResult>) {
+    const settings = new Map<string, string>()
+    const agents = new CrossHostAgents({
+      environmentId: `env_${'b'.repeat(22)}`,
+      store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => void (v === null ? settings.delete(k) : settings.set(k, v)) },
+      sessions: registry as never,
+      links: { call: async (_env: string, method: string) => (method === 'thread.wait' ? wait() : Promise.reject(new Error(`unexpected ${method}`))) } as never,
+      link: () => null,
+      macPeerOf: () => null,
+      workRoot: () => '/x',
+      log: () => {}
+    })
+    setCrossHostAgents(agents)
+    const parent = await registry.create({ cwd: root, provider: 'claude', title: 'Parent' })
+    settings.set(`${CHILDREN_PREFIX}${parent.id}`, JSON.stringify([{ environmentId: MAC, sessionId: 's1', title: 'Far', kind: 'spawned', status: 'running', cwd: '/x', provider: 'claude', model: 'm', agentType: 'implementer', work: false, fenced: false, seenAt: 1 }]))
+    await registry.send(parent.id, 'go')
+    await settle()
+    const push = () => agents.settled(MAC, { from: MAC, sessionId: 's1', parentSessionId: parent.id, title: 'Far', status: 'idle', reply: REPLY, pending: null, completedTurn: true, at: 500, settleSeq: 7 })
+    return { parent: parent.id, push }
+  }
+  const answered = (): ThreadWaitResult => ({ sessionId: 's1', status: 'idle', settled: true, reply: REPLY, pending: null, title: 'Far', at: 200, settleSeq: 7 })
+  afterEach(() => setCrossHostAgents(null))
+
+  it("the wait's answer first, then the push of the same settle: the thread is not woken again", async () => {
+    const w = await farWorld(async () => answered())
+    expect(await orchWaitForAgent(registry.get(w.parent)!, { agentId: FAR })).toContain(REPLY)
+    w.push()
+    to(w.parent, 'idle')
+    await settle()
+    expect(heard(w.parent)).toHaveLength(1)
+  })
+
+  it('a slow link: the push first, parked, then the wait that returns that settle spends it', async () => {
+    let w!: Awaited<ReturnType<typeof farWorld>>
+    w = await farWorld(async () => {
+      w.push()
+      return answered()
+    })
+    expect(await orchWaitForAgent(registry.get(w.parent)!, { agentId: FAR })).toContain(REPLY)
+    to(w.parent, 'idle')
+    await settle()
+    expect(heard(w.parent)).toHaveLength(1)
+  })
+
+  it("a wait whose answer is lost gives nothing: the push is the parent's", async () => {
+    const w = await farWorld(async () => Promise.reject(new Error('socket closed')))
+    expect(await orchWaitForAgent(registry.get(w.parent)!, { agentId: FAR })).toContain('linkDown')
+    w.push()
+    to(w.parent, 'idle')
+    await settle()
+    expect(heard(w.parent)).toHaveLength(2)
+    expect(heard(w.parent)[1]).toContain(REPLY)
   })
 })

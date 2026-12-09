@@ -153,17 +153,25 @@ is said moves, comes or goes (docs/agents/etas.md "Kept current").
   engine, and the stall watch tells the master of every batch the engine
   holds), the batch's steps and needs through `Batches.peek` (the held or
   stored row, not loaded), the far threads from this host's record, and
-  the line through `BoardDigests.lineOf` (no batch movement). So no timer,
-  push or turn follows from being asked.
+  the line through `BoardDigests.lineOf` (no batch movement). So being
+  asked starts no turn. One timer and one push can follow, for a pending
+  read: a line the reader worker cannot give now is none in that answer,
+  the digests read it again every `STATUS_RETRY_MS` (5 s) until it lands,
+  and then push it as `master-line` (`onLineRead`) to this host's own
+  watch and to every socket that asked `batch.masters` (a peer's menu bar,
+  a Masters page). The socket is marked as the ask comes, so a line that
+  lands while the answer is still on its way is folded over it.
 - **Then only pushes the link already carries** (`foldMasterPush`):
   `session` and `sessions` move a master's title, status, failure and read
   mark, drop an archived or unpinned one, and move a batch thread's state
   on its master, whichever host holds the master; `notes` moves the status
-  line and its time; `batch` (the whole state, sent to a socket that never
+  line and its time; `master-line` sets a line its host could read only
+  late, and its time; `batch` (the whole state, sent to a socket that never
   asked for a board) moves the needs-you items, the failed step and the
   threads; `session-removed` drops rows. This host's own listeners
   (`registry.onMeta`, `registry.notes.onChange`, `batchRuns.onChange`,
-  `registry.onRemoved`) are folded as the same pushes.
+  `etas.onFinish`, `registry.onRemoved`, `boardDigests.onLineRead`) are
+  folded as the same pushes.
 - **A thread's own host is believed over its master's.** A master's host
   holds only a record of a thread on another host, refreshed now and then.
   Once the thread's own host has said its state (`HeldThread.direct`), that

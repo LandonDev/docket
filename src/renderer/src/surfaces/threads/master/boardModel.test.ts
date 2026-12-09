@@ -3,6 +3,8 @@ import type { SessionMeta } from "../../../lib/tcserver/types";
 import { limitLinesOf } from "@shared/limitStrip";
 import {
   ageWords,
+  BOARD_GROUP_LABEL,
+  BOARD_GROUPS,
   boardGroupOf,
   boardItems,
   causeWords,
@@ -42,6 +44,15 @@ const NOW = new Date(2026, 11, 6, 21, 33).getTime();
 const min = (n: number) => NOW - n * 60_000;
 const facts = (patch: Partial<RowFacts> = {}): RowFacts => ({ wait: null, blocked: false, ...patch });
 const row = (key: string, group: BoardGroupId, patch: Partial<ListThread> = {}): ListThread => ({ key, id: key, group, wait: null, at: 0, ...patch });
+
+describe("the group headings", () => {
+  // R2-S4: the last group holds what settled, merged or not; a row says its own merge word ("Landed", "Not landed",
+  // Work's "Finished"), so the heading over them all says only that they finished.
+  it("names the settled group Finished, never Landed", () => {
+    expect(BOARD_GROUPS.map((g) => g.label)).toEqual(["Needs you", "Working", "Waiting", "Finished"]);
+    expect(BOARD_GROUP_LABEL.landed).toBe("Finished");
+  });
+});
 
 describe("where a thread sits", () => {
   it("a question is his, work is Working, a settled thread is Landed", () => {
@@ -325,7 +336,7 @@ describe("the list", () => {
       "q1 dense",
       "q2 dense",
       "> 3 more in the queue",
-      "# Landed",
+      "# Finished",
       "new dense fresh",
       "> 5 earlier",
     ]);
@@ -342,7 +353,7 @@ describe("the list", () => {
 
   it("an opened fold lists its rows after its line", () => {
     const items = words(boardItems({ ...input, open: { queue: true, landed: true } }));
-    expect(items.slice(items.indexOf("> 3 more in the queue"), items.indexOf("# Landed"))).toEqual(["> 3 more in the queue", "q3 dense", "q4 dense", "q5 dense"]);
+    expect(items.slice(items.indexOf("> 3 more in the queue"), items.indexOf("# Finished"))).toEqual(["> 3 more in the queue", "q3 dense", "q4 dense", "q5 dense"]);
     expect(items.slice(-6)).toEqual(["> 5 earlier", "old0 dense", "old1 dense", "old2 dense", "old3 dense", "old4 dense"]);
   });
 
@@ -524,7 +535,7 @@ describe("the Updates section", () => {
     items.map((i) => (i.kind === "header" ? `# ${i.label}` : i.kind === "account" ? `@ ${i.item.kind}` : i.kind === "thread" ? i.row.key : i.kind === "need" ? `need ${i.id}` : i.kind));
 
   it("sits after Needs you and before Working", () => {
-    expect(words(boardItems(input))).toEqual(["# Needs you", "need n1", "ask", "@ head", "@ update", "@ rule", "@ earlier", "# Working", "work", "# Waiting", "q0", "# Landed", "new"]);
+    expect(words(boardItems(input))).toEqual(["# Needs you", "need n1", "ask", "@ head", "@ update", "@ rule", "@ earlier", "# Working", "work", "# Waiting", "q0", "# Finished", "new"]);
   });
 
   it("leads the list when nothing needs him", () => {

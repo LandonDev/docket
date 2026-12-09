@@ -702,7 +702,7 @@
   batch, 2026-12-07; .temp-code/plans/docket-philosophy/p2-notes.md; the
   design is docs/IOS-DESIGN.md "Master: the batch is the hero"). The board
   is one list (the Timeline page is gone): the head, Needs you, Updates,
-  then Working, Waiting and Landed. Every rule is a twin of a desktop file,
+  then Working, Waiting and Finished. Every rule is a twin of a desktop file,
   named in its header, with that file's test cases ported so the two
   cannot drift:
   `Rendering/BoardAccount.swift` (master/accountModel.ts: `items`, `timeWords` (a line's age under an hour, its
@@ -757,7 +757,7 @@
   board is the page at rest. The wire: `batch.seen` and
   `session.taskLog` joined the phone's methods (scripts/gen-swift-contract.ts)
   and the relay's table (src/shared/contract-relay.ts), `board-eta`,
-  `board-seen` and `master-eta` its pushes, and `BatchBoardSchema` its
+  `board-seen`, `master-eta` and `master-line` its pushes, and `BatchBoardSchema` its
   `eta`, `seen` and `past` (src/shared/wireSchemas.ts). Elsewhere:
   `Thread/ThreadFinishLine.swift` ("Done about …" under a working
   thread's last turn), `Thread/TaskOutputSheet.swift` (a busy line's
@@ -943,7 +943,7 @@
   desktop's words and cases (LooksTests); `ThreadKind.prototype` with
   `[.looks, .chat]`, Looks once `ThreadPhase.hasLooks`; the board files a
   digest's `looks.showing` under Needs you (`MasterBoard.group`'s
-  `showing`, toned as a question is) and says "Picked <look>" under Landed,
+  `showing`, toned as a question is) and says "Picked <look>" under Finished,
   and a root prototype watching only shell tasks is settled there
   (`preview`). Views: ios/TempCode/Sources/Thread/Prototype/ (`LooksPage`,
   `LookTile` with `LookCaption`, `NoteCount`, `LookPress`; `LookStage`,

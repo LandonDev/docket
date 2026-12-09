@@ -24,6 +24,9 @@ export type BackgroundTaskKind = z.infer<typeof BackgroundTaskKindSchema>
 export const RunLifeSchema = z.object({
   /** When its output, or the file a waiter watches, last grew; absent while none was seen to grow. */
   lastOutputAt: z.number().int().optional(),
+  /** Which of its sources that time is of, by its name in `sources` ("build.log", "Output"): a reader dates another
+   *  source by that source's own write. Absent from an older host: the source is not known. */
+  lastFrom: z.string().optional(),
   /** Since when it has been quiet past what is normal for it (shared/runWords.ts `quietSince`); absent while it is not. */
   quietSince: z.number().int().optional(),
   /** A command of the open turn with no process a minute after its call. */
@@ -85,6 +88,8 @@ export const BusySchema = z.object({
   notStarted: z.boolean().optional(),
   /** When that item's output, or the file it watches, last grew: the line's sign of life ("last output 4m ago"). */
   lastOutputAt: z.number().int().optional(),
+  /** Which of that item's sources the time is of, by name (`RunLife.lastFrom`). */
+  lastFrom: z.string().optional(),
   /** The count that item's tool printed last ("428 of 1471"); never an estimate. */
   count: z.object({ done: z.number().int(), total: z.number().int() }).optional(),
   /** That item waits on a file, named here: its sign of life is the file's ("written 4m ago"). */

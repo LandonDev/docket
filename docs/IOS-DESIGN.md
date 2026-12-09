@@ -2435,7 +2435,9 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   will start, a dashed circle and "After Conflict screen", "After A and 3
   more" or "Not started", and each of the batch's own steps that is no row
   yet, the step's glyph and "When every thread is done", then "After the
-  tests"; a row of these opens nothing) and **Landed** (the rest).
+  tests"; a row of these opens nothing) and **Finished** (the rest; the
+  heading claims no merge, so a row the batch never landed says "Not
+  landed" and a Work build, which owes no branch, "Finished").
   The rule is the desktop's (`MasterBoard.group`, `wait`).
 - **One leading column**, the type glyph's 20 pt, on every row of the
   board, so every title stands on one edge: a thread's type glyph on its
@@ -2589,7 +2591,7 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   heading, more than any gap between its rows, no rule and no card; the
   board is one column at every width, the iPad's too.
 - **The folds**: Waiting shows the rows with a cause, then the queue's next
-  three over "57 more in the queue"; Landed shows what is new to him over
+  three over "57 more in the queue"; Finished shows what is new to him over
   "64 earlier" once more than three are seen. A fold is a row with a
   chevron that turns; opened, its rows follow it. Kept per master for the
   app's run.
@@ -2701,8 +2703,11 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   words). Under the rule one
   fold, closed, its chevron on the leading edge where a row's glyph stands: "Seen updates" (everything he has seen, under day
   headings; it can hold an update newer than one above the rule that he
-  has not reached). With nothing unseen there is no rule: the newest three
-  seen updates stay listed and the fold is "Earlier updates"; it opens in
+  has not reached). The rule stands only under an unseen update row or a
+  gap in the pages held: the head's update says its own unseen state, so
+  when it is the only new one (the master posted once since his last look)
+  the board lies as at rest. With no rule the newest three seen updates
+  stay listed and the fold is "Earlier updates"; it opens in
   place with his own messages to the master as "You …" lines (a tap brings
   the chat forward at that message) and Older, which pages back about ten
   lines a press. **His own messages can be left out** (Landon: "Add an option to
@@ -3099,7 +3104,7 @@ docs/agents/prototype-threads.md.
   with the amber mark and says "Showing you 4 looks" in foreground, with up
   to four of the round's small pictures in a strip under its line
   (`LookStrip`, 44 pt tall at their own shapes); once he has picked it sits
-  under Landed and says "Picked" and the look's title, its preview still
+  under Finished and says "Picked" and the look's title, its preview still
   running or not (`LookRules.watchesPreview`).
 - **Data**: `looks.get` when a prototype's screen or page shows and again
   when the socket reopens, then the `looks` push; pictures with

@@ -1232,6 +1232,8 @@ export const BoardStatusPushSchema = push('board-status', { masterId: z.string()
 export const BoardEtaPushSchema = push('board-eta', { masterId: z.string(), eta: BatchEtaSchema, rev: z.number().int().optional() })
 /** A batch's finish as shown moved, came or went: the phone's Masters page keeps `MasterBrief.eta` current by it. */
 export const MasterEtaPushSchema = push('master-eta', { masterId: z.string(), eta: EtaSchema.nullable() })
+/** A master's status line read only late: a brief answered without it takes it (the phone's Masters page asks again). */
+export const MasterLinePushSchema = push('master-line', { masterId: z.string(), line: z.string().nullable(), lineAt: z.number().int().nullable() })
 /** What he has seen of a master's account moved: the desktop and the phone draw one split. */
 export const BoardSeenPushSchema = push('board-seen', { masterId: z.string(), seen: FeedSeenSchema })
 export const ResourcesPushSchema = push('resources', {
@@ -2378,6 +2380,7 @@ export const RemotePushSchema = z.discriminatedUnion('push', [
   BoardStatusPushSchema,
   BoardEtaPushSchema,
   MasterEtaPushSchema,
+  MasterLinePushSchema,
   BoardSeenPushSchema,
   BootResumePushSchema,
   ResourcesPushSchema,
@@ -2523,6 +2526,7 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof BoardStatusPushSchema, PushOf<'board-status'>>>,
   Expect<Mirror<typeof BoardEtaPushSchema, PushOf<'board-eta'>>>,
   Expect<Mirror<typeof MasterEtaPushSchema, PushOf<'master-eta'>>>,
+  Expect<Mirror<typeof MasterLinePushSchema, PushOf<'master-line'>>>,
   Expect<Mirror<typeof BoardSeenPushSchema, PushOf<'board-seen'>>>,
   Expect<Mirror<typeof TaskLogSchema, TaskLog>>,
   Expect<Reads<typeof BatchBoardSchema, BatchBoard>>,

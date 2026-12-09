@@ -1799,6 +1799,10 @@ export type ServerPush =
   // brief that reads no board (the Masters page, the menu bar) keeps `MasterBrief.eta` current. Rare: a held
   // finish says nothing. The phone's Masters page asks again when it hears one.
   | { push: 'master-eta'; masterId: string; eta: import('./contract-eta').Eta | null }
+  // A master's status line the host could read only once its reader came back (boardDigest.ts `onLineRead`): to the
+  // sockets that asked `batch.masters`, so a brief answered without it (the Mac's menu bar, the Masters pages) takes
+  // it with no new post. Rare: only a read that was pending.
+  | { push: 'master-line'; masterId: string; line: string | null; lineAt: number | null }
   // What he has seen of a master's account moved (batchTimeline.ts `markSeen`): to the sockets watching it, so
   // two windows and the phone draw one split.
   | { push: 'board-seen'; masterId: string; seen: import('./contract-batch').FeedSeen }

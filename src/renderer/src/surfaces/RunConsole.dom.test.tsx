@@ -84,14 +84,26 @@ afterEach(() => {
 });
 
 describe("RunConsole's read loop", () => {
-  it("dates the named log unless a nearby line says that same time; never its own output", async () => {
+  it("dates the named log unless a nearby line says that same log's time; never its own output", async () => {
     const at = Date.now() - 7 * 60_000;
-    // Its row and the thread's line say this last output already: the console says it no second time.
+    // Its row and the thread's line say this log's last output already: the console says it no second time.
     const same = host(file("FAIL a.test.ts\n", 15, { name: "gate.log", lastAt: at }));
-    const dated = render(<RunConsole source={log} active dated={at + 20_000} read={same.read} lead={<span>gate.log</span>} />);
+    const dated = render(<RunConsole source={log} active dated={at + 20_000} datedFrom="gate.log" read={same.read} lead={<span>gate.log</span>} />);
     await tick();
     expect(screen.queryByText(/Written/)).toBeNull();
     dated.unmount();
+    // Two writes 70 s apart, the newer in Output (a warning on stderr): the line's time is Output's, the log's is said.
+    const near = host(file("bundling\n", 9, { name: "gate.log", lastAt: at }));
+    const other = render(<RunConsole source={log} active dated={at + 70_000} datedFrom="Output" read={near.read} lead={<span>gate.log</span>} />);
+    await tick();
+    expect(other.getByText(`Written ${dayTime(at)}`)).not.toBeNull();
+    other.unmount();
+    // A host one version back says no source: the log's time is said.
+    const oldHost = host(file("bundling\n", 9, { name: "gate.log", lastAt: at }));
+    const unknown = render(<RunConsole source={log} active dated={at + 20_000} read={oldHost.read} lead={<span>gate.log</span>} />);
+    await tick();
+    expect(unknown.getByText(`Written ${dayTime(at)}`)).not.toBeNull();
+    unknown.unmount();
     // The other stream printed just now, or the retry has printed nothing: the log's older write is said.
     const { read } = host(file("FAIL a.test.ts\n", 15, { name: "gate.log", lastAt: at }));
     const older = render(<RunConsole source={log} active dated={Date.now() - 5_000} read={read} lead={<span>gate.log</span>} />);
@@ -117,9 +129,15 @@ describe("RunConsole's read loop", () => {
     expect(view.getByText(`gate.log, written ${dayTime(at)}`)).not.toBeNull();
     view.unmount();
     const same = host(file("FAIL a.test.ts\n", 15, { name: "gate.log", lastAt: at }));
-    render(<RunConsole source={log} active named dated={at} read={same.read} />);
+    const dated = render(<RunConsole source={log} active named dated={at} datedFrom="gate.log" read={same.read} />);
     await tick();
     expect(screen.getByText("gate.log")).not.toBeNull();
+    dated.unmount();
+    // The line's own words name the log already (a wait for it): the console says its time alone.
+    const wait = host(file("ready\n", 6, { name: "gate.log", lastAt: at }));
+    render(<RunConsole source={log} active named lineWords="Waiting for gate.log" read={wait.read} />);
+    await tick();
+    expect(screen.getByText(`Written ${dayTime(at)}`)).not.toBeNull();
   });
 
   it("says No output yet only once a read came back with nothing, and not after output came", async () => {

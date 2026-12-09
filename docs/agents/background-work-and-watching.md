@@ -8,7 +8,7 @@ or waits on as one line, never "Watching". The line and the times behind it
 are `SessionMeta.busyWith` (`BusySchema`, src/shared/events.ts): `line`,
 `since`, `item` (the row a press opens), `quietSince`, `neverPrinted`,
 `notStarted`, and what the host last saw of the item the line names:
-`lastOutputAt`, `count`, `watches`. Every client draws that line; none
+`lastOutputAt` (with `lastFrom`, the source it is of), `count`, `watches`. Every client draws that line; none
 composes its own. After the line comes its age, then one fact that says
 whether the thing is alive (`lineFact` in runWords.ts; the phone's twin
 is ios/TempCodeClient/Sources/TempCodeClient/Rendering/RunWords.swift): the count its
@@ -135,7 +135,9 @@ watching row) for a reader that still says "Watching" in front.
   when joined by `&&`; after `cd <absolute> ;`, or a `;` that ends a
   chain with a cd in it (`cd /x && export P=…;`), the folder is not
   sure, since what follows runs even where that cd failed, so a relative
-  path names nothing until a later `cd <absolute> &&`; a relative cd refuses the line), then the work, the
+  path names nothing until a later `cd <absolute> &&`; a relative cd refuses the line; one balanced `( … )`
+  that fills the rest of the line is read inside by these same rules,
+  and any other group names no file), then the work, the
   line's first command, in one of these forms; what follows the work
   after `;`, `&&`, `||` or a background `&` runs once it ended and is read
   only for where output goes (a pipe there, or a redirect to any file but
@@ -216,15 +218,23 @@ watching row) for a reader that still says "Watching" in front.
   `lastAt`, when that source last grew, `name`, a named log's file name
   (the settled step's row and the phone's sheet show it, and `lastAt`,
   with the text, since a later run may have written the log since; the
-  Activity console says "Written 3:40 PM" beside the tab unless the
-  item's own last output, which its row and the thread's line say, is that
-  same time within a minute and a half (`dated`: an older write, before a
-  retry printed or in the quieter of two streams, is said); the console
-  under the thread's line, which has no tab, says the name too ("gate.log,
-  written 3:40 PM", or "gate.log" alone under the same rule); the phone's
-  sheet keeps the log's name before the line's amber, "gate.log, no output
-  for 11m", and keeps the old text's name and time until a new file's read
-  from its start replaces it),
+  Activity console says "Written 3:40 PM" beside the tab unless a line
+  near it already dates that same log at that time: the item's last
+  output, which its row and the thread's line say, carries the source it
+  is of (`lastFrom`, the name in `sources`, Output for its own), and the
+  log's time is left out only when that source is this log and the times
+  are within a minute and a half (`dated`, `datedFrom`). Another stream's
+  time (a warning in Output 70 s after the log's last write), a source not
+  known (a host one version back) or a line that says a count in its
+  time's place leaves the log's time said. The console under the thread's
+  line, which has no tab, says the name too ("gate.log, written 3:40 PM",
+  or "gate.log" alone under the same rule), unless the line's words name
+  the file already. The phone's sheet puts the log's name before the
+  line's amber, "gate.log, no output for 11m", only when the amber's time
+  is of that log (a wait whose title names it says the amber alone); of
+  another source or one not known, the amber stands alone over the log's
+  own line ("build.out, written 2:59 PM"). It keeps the old text's name
+  and time until a new file's read from its start replaces it),
   `file`, the file's own identity, `mark` and `seam` (a mark of the bytes
   before `next`, and before `from` as they stand now), and `own` when it
   read the item's own output in the place of a log that is not there or

@@ -127,6 +127,22 @@ function setup(
   return { agents, calls, settings, appended, reports, seen, socket, settle, states, changed, handler }
 }
 
+describe('CrossHostAgents: a Work start carries its starter\'s link mark (A R6-S2)', () => {
+  it("a Work thread with a link mark hands it to the Work thread it starts on another host; one with none hands none; every call names the caller's fence", async () => {
+    const marked = { ...parent, id: 'w1', scope: 'work', linkFrom: { host: BOX, workspaceId: 'w-site', by: 'thread' } } as unknown as SessionMeta
+    const work = { kind: 'start' as const, message: 'Tally the roster.', sector: null, workspaceLinkId: null, workspaceName: 'Purdue' }
+    const a = setup({ parent: marked })
+    await a.agents.startThread(marked, 'mac', { threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/x', work } as never)
+    const sent = a.seen.find((c) => c.method === 'thread.start')!
+    expect((sent.params.args as { work: { mark?: unknown } }).work.mark).toEqual({ host: BOX, workspaceId: 'w-site' })
+    expect(sent.params.caller).toMatchObject({ fenced: true })
+    const plainWork = { ...parent, id: 'w2', scope: 'work' } as unknown as SessionMeta
+    const b = setup({ parent: plainWork })
+    await b.agents.startThread(plainWork, 'mac', { threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/x', work } as never)
+    expect((b.seen.find((c) => c.method === 'thread.start')!.params.args as { work: { mark?: unknown } }).work.mark).toBeUndefined()
+  })
+})
+
 describe('CrossHostAgents: which Mac', () => {
   it('an explicit id must be registered with the threads offer; `mac` and nothing mean the bridge peer, else the only Mac', () => {
     const { agents } = setup()
@@ -160,7 +176,7 @@ describe('CrossHostAgents: start, spawn, supervise', () => {
     const call = seen[0]
     expect(call.method).toBe('thread.start')
     // It says what it knows as an owner (R3-S3): a landing there asks it with a provisional hold.
-    expect(call.params.caller).toEqual({ environmentId: BOX, sessionId: 'box-thread', title: 'Box thread', permission: 'auto', protocol: 1, master: false })
+    expect(call.params.caller).toEqual({ environmentId: BOX, sessionId: 'box-thread', title: 'Box thread', permission: 'auto', protocol: 1, master: false, fenced: false })
     expect(call.params.args).toMatchObject({ cwd: '/srv/agents/work/temp-code', workRoot: '/srv/agents/work', firstMessage: 'go' })
     expect(JSON.parse(settings.get(`${CHILDREN_PREFIX}box-thread`)!)).toMatchObject([{ environmentId: MAC, sessionId: 'mac1', kind: 'started' }])
   })
@@ -777,7 +793,7 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
   it("a linked Work planner's build registered beside it carries its scope to the code master's news; a code build's words reach it; a child registered with none is state alone until its host says (A R3-S1)", async () => {
     const box = linkedBox()
     const store = new Store(openDb(':memory:'))
-    const timeline = new BatchTimeline({ store, meta: (id) => (id === master.id ? master : null), readMasterRows: async () => [], farWork: (m, id) => agents.scopeOf(m, id) })
+    const timeline = new BatchTimeline({ store, meta: (id) => (id === master.id ? master : null), readMasterRows: async () => [], farWork: (m, id) => agents.fenceOf(m, id) })
     const { agents } = setup({ linked: { [BOX2]: box.request }, parent: master, said: (masterId, entry) => timeline.said(masterId, entry) })
     expect(timeline.news(master.id)).toBeNull()
     // The code master starts a Work planner in a linked job there; its plan's build registers beside it (crossHost.child).
@@ -790,16 +806,22 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
       link: { kind: 'work', from: { host: BOX, workspaceId: 'code' }, jobId: 'purdue' }
     } as never)
     const planner = 'box1'
-    const child = (sessionId: string, title: string, scope?: 'code' | 'work') =>
-      agents.child(BOX2, { from: BOX2, starterId: planner, masterId: master.id, sessionId, title, status: 'running', cwd: '/x', provider: 'claude', model: 'm', agentType: 'implementer', threadType: 'implementation', ...(scope ? { scope } : {}) })
+    const child = (sessionId: string, title: string, scope?: 'code' | 'work', fenced?: boolean) =>
+      agents.child(BOX2, { from: BOX2, starterId: planner, masterId: master.id, sessionId, title, status: 'running', cwd: '/x', provider: 'claude', model: 'm', agentType: 'implementer', threadType: 'implementation', ...(scope ? { scope } : {}), ...(fenced !== undefined ? { fenced } : {}) })
     const post = (sessionId: string, title: string, text: string, seq: number) =>
       agents.status(BOX2, { from: BOX2, sessionId, masterId: master.id, title, kind: 'thread-status', text, at: Date.now(), seq })
     expect(child('build-work', 'Build the budget', 'work')).toEqual({ ok: true, known: true })
-    expect(child('build-code', 'Build the parser', 'code')).toEqual({ ok: true, known: true })
+    expect(child('build-code', 'Build the parser', 'code', false)).toEqual({ ok: true, known: true })
+    // A code build a job's thread started there: marked, inside the fence (A R5-S1); and one an older host registered
+    // with its scope alone: its fence not known.
+    expect(child('build-marked', 'Build the export', 'code', true)).toEqual({ ok: true, known: true })
+    expect(child('build-scoped', 'Build the feed', 'code')).toEqual({ ok: true, known: true })
     expect(child('build-old', 'Build the rail')).toEqual({ ok: true, known: true })
     post('build-work', 'Build the budget', 'The client agreed to 40k for the budget.', 1)
     post('build-code', 'Build the parser', 'The parser is built.', 2)
     post('build-old', 'Build the rail', 'The rail reads the purdue roster.', 3)
+    post('build-marked', 'Build the export', 'Acme agreed to 40k for the export.', 5)
+    post('build-scoped', 'Build the feed', 'The feed lists the Acme invoices.', 6)
     const news = timeline.news(master.id)!
     // The master's input at its next wake: the Work build's post and the unconfirmed child's as state alone.
     expect(news.text).not.toContain('40k')
@@ -808,12 +830,15 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     expect(news.text).toContain('The parser is built.')
     expect(news.text).not.toContain('purdue roster')
     expect(news.text).toContain('Build the rail posted a status')
+    expect(news.text).toContain('Build the export posted a status, just now; its words, from inside the Work fence')
+    expect(news.text).not.toContain('Acme')
+    expect(news.text).toContain('Build the feed posted a status, just now; its words, read with')
     news.heard()
     // Its host's full read says the old child is code: its next words reach the master.
-    box.states.set('build-old', { status: 'running', title: 'Build the rail', scope: 'code' } as never)
+    box.states.set('build-old', { status: 'running', title: 'Build the rail', scope: 'code', fenced: false } as never)
     box.states.set('build-work', { status: 'running', title: 'Build the budget', scope: 'work' } as never)
     await agents.refreshBatch(master.id)
-    expect(agents.scopeOf(master.id, `${BOX2}:build-old`)).toBe(false)
+    expect(agents.fenceOf(master.id, `${BOX2}:build-old`)).toBe(false)
     post('build-old', 'Build the rail', 'The rail is wired.', 4)
     expect(timeline.news(master.id)!.text).toContain('The rail is wired.')
   })
@@ -821,7 +846,7 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
   it('a fact a scope-less record once wrote as code never outweighs the record its host corrected (A R3-S1)', async () => {
     const box = linkedBox()
     const store = new Store(openDb(':memory:'))
-    const timeline = new BatchTimeline({ store, meta: (id) => (id === master.id ? master : null), readMasterRows: async () => [], farWork: (m, id) => agents.scopeOf(m, id) })
+    const timeline = new BatchTimeline({ store, meta: (id) => (id === master.id ? master : null), readMasterRows: async () => [], farWork: (m, id) => agents.fenceOf(m, id) })
     const { agents } = setup({ linked: { [BOX2]: box.request }, parent: master })
     expect(timeline.news(master.id)).toBeNull()
     await agents.startThread(master, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
@@ -1082,6 +1107,33 @@ describe('CrossHostAgents: reads and settles in order, a landing in flight, a lo
     a.settle('idle', 250)
     expect(a.reports.length).toBe(before + 1)
     expect(a.reports.at(-1)).toMatchObject({ status: 'idle', settle: true })
+  })
+
+  it('a batch refresh of the same finished state spends no settle: the delayed push of it still tells the master; a newer turn still drops it (A R5-S3)', async () => {
+    const a = await batchThread()
+    // The child finished; its settle (read there at 150, its status row seq 9) waits behind a slow status line, and the
+    // batch refreshes meanwhile, reading the same idle at 200.
+    a.say({ status: 'idle', at: 200 })
+    await a.agents.refreshBatch('master-1')
+    const before = a.reports.length
+    a.agents.settled(BOX2, { from: BOX2, sessionId: 'box1', parentSessionId: 'master-1', title: 'Started', status: 'idle', reply: 'Built the export.', pending: null, at: 150, settleSeq: 9 })
+    expect(a.reports.length).toBe(before + 1)
+    expect((a.reports.at(-1) as { text: string }).text).toContain('Built the export.')
+    // Read already by a wait (collected): the same push wakes no one.
+    const b = await batchThread()
+    b.say({ status: 'idle', at: 200 })
+    await b.agents.refreshBatch('master-1')
+    b.agents.collected('master-1', `${BOX2}:box1`, 9)
+    const was = b.reports.length
+    b.agents.settled(BOX2, { from: BOX2, sessionId: 'box1', parentSessionId: 'master-1', title: 'Started', status: 'idle', reply: 'Built the export.', pending: null, at: 150, settleSeq: 9 })
+    expect(b.reports.length).toBe(was)
+    // A newer turn the refresh read (it works again): the old settle is old news.
+    const c = await batchThread()
+    c.say({ status: 'running', at: 200 })
+    await c.agents.refreshBatch('master-1')
+    const had = c.reports.length
+    c.agents.settled(BOX2, { from: BOX2, sessionId: 'box1', parentSessionId: 'master-1', title: 'Started', status: 'idle', reply: 'Built the export.', pending: null, at: 150, settleSeq: 9 })
+    expect(c.reports.length).toBe(had)
   })
 
   it('two landing receipts in either order: each commit is counted once, and an older one never takes the newer one\'s place (R2-S11)', async () => {

@@ -155,7 +155,7 @@
 #           item's words), light and dark, then both boards at the accessibility size.
 #   board   Lane P2's board on the test server's night seeds: "Ship the offline mode", left eight hours ago, at its
 #           top (the head with its late finish, Needs you, the unseen updates above "You last looked at …"), scrolled
-#           to Working, Waiting with what has not started and Landed (TC_TEST_OPEN=board-work), with its thread lines
+#           to Working, Waiting with what has not started and Finished (TC_TEST_OPEN=board-work), with its thread lines
 #           (thread-lines) and its Seen updates open (seen-updates); "Polish the widgets", whose head has no finish;
 #           the Masters page with the finish on the night's row; "Search offline" on its chat with its quiet busy
 #           line, and "Offline writes" with its "Done about …". Each night launch first puts his seen mark back
@@ -1138,7 +1138,7 @@ page_set() {
 # the gate row opened, and Home's fleet switch confirm; light and dark, then
 # the busiest at the accessibility size.
 # A master's board on the test server's seeded batch: one list (the status head, Needs you, Updates, Working,
-# Waiting, Landed), the same with its thread lines shown, and a needs-you notice tapped over the thread lines, which
+# Waiting, Finished), the same with its thread lines shown, and a needs-you notice tapped over the thread lines, which
 # brings the board forward at its row.
 master_shots() {
   local mode=$1

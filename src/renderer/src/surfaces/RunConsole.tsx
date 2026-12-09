@@ -58,7 +58,9 @@ export function RunConsole({
   read = taskLog,
   onOwn,
   dated,
+  datedFrom,
   named = false,
+  lineWords,
 }: {
   source: RunConsoleSource;
   /** On screen: the output is read only then. */
@@ -69,12 +71,16 @@ export function RunConsole({
   /** The host read the item's own output in place of the source asked for (that log is gone, or cannot be read):
    *  the caller shows "Output" as the place read. */
   onOwn?: () => void;
-  /** The last output a line near the console already says for this item (its life's `lastOutputAt`, on its row or
-   *  the thread's line); absent once it has ended. A named log's last write is said beside its tab unless it is that
-   *  same time: an older write (a retry that has not printed yet, the quieter of two streams) is said. */
+  /** The last output a line near the console says for this item, as a time (its life's `lastOutputAt`, on its row
+   *  or the thread's line), and the source it is of (`datedFrom`, `lastFrom`); absent once it has ended, or where
+   *  the line says no time (a count). A named log's last write is left out only when that line dates this same log
+   *  at that time: another source's time, a source not known (an older host), an older write is said. */
   dated?: number;
-  /** No tab names the log here (the console under the thread's line): the console says its name. */
+  datedFrom?: string;
+  /** No tab names the log here (the console under the thread's line): the console says its name, unless the line's
+   *  own words (`lineWords`) say it already. */
   named?: boolean;
+  lineWords?: string;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -96,11 +102,11 @@ export function RunConsole({
 
   const { sessionId, taskId, source: index, command } = source;
   const ownRef = useRef(onOwn);
-  const datedRef = useRef(dated);
+  const datedRef = useRef({ at: dated, from: datedFrom, words: lineWords });
   useEffect(() => {
     ownRef.current = onOwn;
-    datedRef.current = dated;
-  }, [onOwn, dated]);
+    datedRef.current = { at: dated, from: datedFrom, words: lineWords };
+  }, [onOwn, dated, datedFrom, lineWords]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -262,8 +268,9 @@ export function RunConsole({
       if (log.data) term.write(log.data);
       if (index !== undefined && log.source === "file") {
         const said = datedRef.current;
-        const at = log.lastAt !== undefined && (said === undefined || Math.abs(log.lastAt - said) >= FRESH_MS) ? log.lastAt : null;
-        const name = named ? (log.name ?? null) : null;
+        const same = said.at !== undefined && said.from !== undefined && said.from === log.name && log.lastAt !== undefined && Math.abs(log.lastAt - said.at) < FRESH_MS;
+        const at = log.lastAt !== undefined && !same ? log.lastAt : null;
+        const name = named && log.name && !said.words?.includes(log.name) ? log.name : null;
         setStamp((prev) => (prev.at === at && prev.name === name ? prev : { name, at }));
       }
       const blank = state.blank !== false && !log.data;

@@ -46,6 +46,13 @@ export interface BoardStatusPush {
   status: MasterStatus | null
 }
 
+/** A master's line read only once the reader came back (`onLineRead`): the `master-line` push's body. */
+export interface LineRead {
+  masterId: string
+  line: string | null
+  lineAt: number | null
+}
+
 export interface BoardDigestsDeps {
   /** The master's unarchived root threads here, decorated, oldest first (registry.batchChildren). */
   children(masterId: string): SessionMeta[]
@@ -64,8 +71,11 @@ export interface BoardDigestsDeps {
   onEvent?(listener: (row: EventRow) => void): () => void
   onMeta?(listener: (meta: SessionMeta) => void): () => void
   onNotes?(listener: (sessionId: string, text: string) => void): () => void
-  /** The newest `status-update` row of a thread, read once per master and per child off the loop; null when it wrote none. */
-  readLastStatus?(sessionId: string): Promise<EventRow | null>
+  /** A thread's newest post (its newest `status-update` row's line and time), read once per master and per child from
+   *  its status facts, filled on the reader worker when not whole; null when it wrote none. It rejects when the facts
+   *  cannot be known now (the reader is down): nothing is kept, and the read is pending, made again every
+   *  `retryEveryMs` until it lands (then told again: the head, the child's row, `onLineRead`). */
+  readLastStatus?(sessionId: string): Promise<{ line: string; at: number; summary?: true } | null>
   /** A thread's newest post and state as kept when written (db.ts `statusFacts`): the stale watch reads these alone. */
   statusFacts?(sessionId: string): StatusFacts | null
   /** Fill a thread's facts from its stored rows on the reader worker (db.ts `backfillStatusFacts`); false when it could not now. */
@@ -93,7 +103,12 @@ export interface BoardDigestsDeps {
   withForecast?(masterId: string, send: (rev?: number, also?: readonly string[]) => void): void
   now?: () => number
   pushEveryMs?: number
+  /** How often a pending status read is made again (STATUS_RETRY_MS). */
+  retryEveryMs?: number
 }
+
+/** How often a status read the reader could not make is made again, while any is pending (the reader's own restart wait). */
+export const STATUS_RETRY_MS = 5_000
 
 /** The two lines folded from the rows, and the seq they stand at. */
 interface Lines {
@@ -180,14 +195,29 @@ export class BoardDigests {
   private readonly statusSent = new Map<string, string>()
   /** the status time each master was last told was stale at (tellStale) */
   private readonly toldStale = new Map<string, number>()
+  /** Status reads the reader could not make (G R4-S2): masters with no line yet, children whose tail is in but whose
+   *  newest post (the said-at of an older line) is not. Made again every `retryEveryMs` while any is here. */
+  private readonly pendingMasters = new Set<string>()
+  private readonly pendingSaid = new Set<string>()
+  private readonly lineListeners = new Set<(read: LineRead) => void>()
   private readonly now: () => number
   private readonly pushEveryMs: number
+  private readonly retryEveryMs: number
   private timer: NodeJS.Timeout | null = null
+  private retryTimer: NodeJS.Timeout | null = null
   private detach: (() => void) | null = null
 
   constructor(private readonly deps: BoardDigestsDeps) {
     this.pushEveryMs = deps.pushEveryMs ?? BOARD_PUSH_MS
+    this.retryEveryMs = deps.retryEveryMs ?? STATUS_RETRY_MS
     this.now = deps.now ?? Date.now
+  }
+
+  /** A master's line that could not be read before is in, as a brief says it (`line`, `lineAt`): the menu bar and the
+   *  Masters pages, here and on every peer that asked for this host's briefs, fold it as the `master-line` push. */
+  onLineRead(listener: (read: LineRead) => void): () => void {
+    this.lineListeners.add(listener)
+    return () => this.lineListeners.delete(listener)
   }
 
   onStatus(listener: (push: BoardStatusPush) => void): () => void {
@@ -232,7 +262,8 @@ export class BoardDigests {
     this.detach = () => {
       for (const off of offs) off?.()
       if (this.timer) clearTimeout(this.timer)
-      this.timer = null
+      if (this.retryTimer) clearTimeout(this.retryTimer)
+      this.timer = this.retryTimer = null
       this.detach = null
     }
     return this.detach
@@ -503,6 +534,8 @@ export class BoardDigests {
       this.statusSent.delete(id)
       this.statusDirty.delete(id)
       this.toldStale.delete(id)
+      this.pendingMasters.delete(id)
+      this.pendingSaid.delete(id)
       this.sent.delete(id)
       this.dirty.delete(id)
     }
@@ -546,14 +579,26 @@ export class BoardDigests {
     if (this.masterLines.has(masterId)) return Promise.resolve()
     const pending = this.masterReads.get(masterId)
     if (pending) return pending
-    const done = (this.deps.readLastStatus?.(masterId) ?? Promise.resolve(null))
-      .catch(() => null)
-      .then((row) => {
+    const done = (this.deps.readLastStatus?.(masterId) ?? Promise.resolve(null)).then(
+      (post) => {
         this.masterReads.delete(masterId)
         // A row that arrived during the read already set the newer line.
-        if (this.masterLines.has(masterId)) return
-        this.masterLines.set(masterId, row?.event.type === 'status-update' ? { line: row.event.line, at: row.ts, ...(row.event.summary ? { summary: true as const } : {}) } : null)
-      })
+        if (!this.masterLines.has(masterId)) this.masterLines.set(masterId, post ? { line: post.line, at: post.at, ...(post.summary ? { summary: true as const } : {}) } : null)
+        // Pending till now: the head and the menu bar's line are told again.
+        if (this.pendingMasters.delete(masterId)) {
+          this.statusMoved(masterId)
+          const own = this.ownLine(masterId)
+          const read: LineRead = { masterId, line: own?.line ?? null, lineAt: own?.at ?? null }
+          for (const l of this.lineListeners) l(read)
+        }
+      },
+      // Not known now (the reader is down): no "none" is kept, and the read is made again until it lands.
+      () => {
+        this.masterReads.delete(masterId)
+        this.pendingMasters.add(masterId)
+        this.armRetry()
+      }
+    )
     this.masterReads.set(masterId, done)
     return done
   }
@@ -592,11 +637,12 @@ export class BoardDigests {
     if (pending) return pending.done
     const live: EventRow[] = []
     // Its newest status row is read by itself: a thread that said where it stands long ago keeps the time it said so.
-    const said = (this.deps.readLastStatus?.(sessionId) ?? Promise.resolve(null)).catch(() => null)
+    // Undefined: not known now (the reader is down); the tail stands, and that read alone is pending.
+    const said = (this.deps.readLastStatus?.(sessionId) ?? Promise.resolve(null)).catch(() => undefined)
     const done = Promise.all([this.deps.readTail(sessionId).catch(() => [] as EventRow[]), said])
       .then(([rows, last]) => {
         const lines: Lines = { seq: 0, questions: new Map() }
-        if (last?.event.type === 'status-update') lines.said = { line: last.event.line, at: last.ts }
+        if (last) lines.said = { line: last.line, at: last.at }
         for (const row of rows) foldLines(lines, row.event, row.seq, row.ts)
         for (const row of live) foldLines(lines, row.event, row.seq, row.ts)
         // A status posted while the read ran: the fold skips it when the tail already holds a later row, so it is taken by its own time.
@@ -606,9 +652,47 @@ export class BoardDigests {
         if (lines.status && meta && lines.status.status !== meta.status) lines.status = { status: meta.status, at: this.now() }
         this.lines.set(sessionId, lines)
         this.reading.delete(sessionId)
+        // A post in the tail or since is its newest; with none and no read, when it last posted is still to learn.
+        if (last === undefined && !lines.said) {
+          this.pendingSaid.add(sessionId)
+          this.armRetry()
+        }
       })
     this.reading.set(sessionId, { done, live })
     return done
+  }
+
+  private armRetry(): void {
+    if (this.retryTimer || (!this.pendingMasters.size && !this.pendingSaid.size)) return
+    this.retryTimer = setTimeout(() => void this.retryPending(), this.retryEveryMs)
+    this.retryTimer.unref?.()
+  }
+
+  /** The status reads the reader could not make, made again (through the facts, filled on the reader alone: still
+   *  down, each answers at once and stays pending). One that lands is told: a master's through `ensureMaster`, a
+   *  child's as its row moving. */
+  private async retryPending(): Promise<void> {
+    const masters = [...this.pendingMasters].map((id) => {
+      // A post that came since set the line, and told it.
+      if (this.masterLines.has(id)) return void this.pendingMasters.delete(id)
+      return this.ensureMaster(id)
+    })
+    const children = [...this.pendingSaid].map((id) =>
+      (this.deps.readLastStatus?.(id) ?? Promise.resolve(null)).then(
+        (post) => {
+          const lines = this.lines.get(id)
+          if (!this.pendingSaid.delete(id) || !lines) return
+          // A post folded since is newer than any stored.
+          if (post && !lines.said) lines.said = { line: post.line, at: post.at }
+          const master = this.deps.masterOf(id)
+          if (master) this.moved(id, master)
+        },
+        () => {}
+      )
+    )
+    await Promise.all([...masters, ...children])
+    this.retryTimer = null
+    this.armRetry()
   }
 }
 
@@ -636,10 +720,13 @@ export function hostBoardDigests(
         limit: BOARD_TAIL_ROWS,
         whereSql: `json_extract(payload, '$.type') IN (${BOARD_TAIL_TYPES.map((t) => `'${t}'`).join(', ')})`
       }),
+    // From its status facts, never its transcript (G R3-O3): filled on the reader worker alone when not whole. A read
+    // he asked for (the board, the menu bar, or its pending retry), so old shared status times are repaired here; the
+    // stale and fresh-status watches fill without it (G R4-O2).
     readLastStatus: async (sessionId) => {
-      // Its time names the post: statuses stored with one time get times of their own first (once).
-      store.settleStatusTimes?.(sessionId)
-      return (await store.readRows(sessionId, { afterSeq: 0, limit: 1, newest: true, whereSql: `json_extract(payload, '$.type') = 'status-update'` }))[0] ?? null
+      if (!store.statusFacts || !store.backfillStatusFacts) return null
+      if (!store.statusFacts(sessionId)?.whole && !(await store.backfillStatusFacts(sessionId, { repair: true }))) throw new Error('the status facts cannot be read now')
+      return store.statusFacts(sessionId)?.post ?? null
     },
     notesAt: (sessionId) => store.getSessionNotes(sessionId)?.updatedAt ?? null,
     statusFacts: store.statusFacts ? (sessionId) => store.statusFacts!(sessionId) : undefined,

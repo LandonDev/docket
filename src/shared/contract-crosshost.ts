@@ -116,7 +116,10 @@ export const CrossHostCallerSchema = z.object({
   /** What the calling host knows as an owner (CROSS_HOST_OWNER_PROTOCOL); absent from an older one. */
   protocol: z.number().int().min(0).max(1000).optional(),
   /** Whether the box thread is a master now, read there as it calls: a former master's word is a starter's. Absent from an older host. */
-  master: z.boolean().optional()
+  master: z.boolean().optional(),
+  /** Whether the calling thread runs inside the Work fence (Work scope, or marked), as its host stamped it: the thread's
+   *  host reads it by the one reach rule (work/scope.ts `reach`). Absent from an older host: not fenced. */
+  fenced: z.boolean().optional()
 })
 export type CrossHostCaller = z.infer<typeof CrossHostCallerSchema>
 
@@ -166,7 +169,13 @@ export const LinkCallSchema = z.object({
 export type LinkCall = z.infer<typeof LinkCallSchema>
 
 export const ThreadWorkSchema = z.discriminatedUnion('kind', [
-  WorkHomeSchema.extend({ kind: z.literal('start'), message: z.string().min(1).max(200_000) }),
+  WorkHomeSchema.extend({
+    kind: z.literal('start'),
+    message: z.string().min(1).max(200_000),
+    /** The link mark of the Work thread that starts it, which a Work child keeps on any host (work/scope.ts stampScope):
+     *  the host and code workspace the chain was started for. Its host's reach rule then asks that link at every read. */
+    mark: z.object({ host: z.string().min(1).max(200), workspaceId: z.string().min(1).max(200) }).optional()
+  }),
   WorkHomeSchema.extend({ kind: z.literal('probe') }),
   z.object({ kind: z.literal('link'), op: z.enum(['rows', 'changed', 'call']), call: LinkCallSchema.optional() }),
   z.object({
@@ -531,6 +540,9 @@ export interface CrossHostThreadState {
   /** Its scope as this host stamped it: its owner's record takes it from a read, which confirms a child registered with
    *  none. Absent from an older host, which says nothing either way. */
   scope?: 'code' | 'work'
+  /** Whether it runs inside the Work fence as this host stamped it (Work scope, or marked): its owner's record takes it
+   *  from a read. Absent from an older host, which says nothing either way. */
+  fenced?: boolean
   /** A root prototype's looks as its own host reads them (looks.ts): absent from a host that holds none, or an older one. */
   prototype?: FarPrototype
 }
@@ -600,9 +612,17 @@ export interface ThreadWaitResult {
   /** When this host read the state it answers, by its own clock: the reader holds every settle read by then. Absent
    *  from an older host. */
   at?: number
+  /** Which settle this is, fixed on its host: the seq of the status row the thread settled on (`settleSeqOf`). The
+   *  wait's answer, a check and the push of one settle carry the same one, so the reader drops a push of a settle a
+   *  read already gave it. Absent while it runs, and from an older host. */
+  settleSeq?: number
 }
 
 export interface ThreadCheckResult extends CrossHostThreadState {
+  /** Which settle this is, fixed on its host: the seq of the status row the thread settled on (`settleSeqOf`). The
+   *  wait's answer, a check and the push of one settle carry the same one, so the reader drops a push of a settle a
+   *  read already gave it. Absent while it runs, and from an older host. */
+  settleSeq?: number
   currentTurn: { toolCalls: string[]; lastText: string }
   pending: ThreadPending | null
   tasks: { done: number; total: number } | null
@@ -622,6 +642,9 @@ export interface ThreadEventsResult {
   status: SessionStatus
   /** Files under the thread's attachments directory on its host (screenshots, notes, what a computer-use run saved), at most CROSS_HOST_ATTACHMENTS_MAX. */
   attachments?: string[]
+  /** The line naming a Work thread's job, which its words come under for this reader (work/scope.ts `reach`); absent
+   *  when its words are the reader's as they are. */
+  material?: string
 }
 /** What thread.read answers: the referenced thread's digest, cut to INLINE_DIGEST_MAX_CHARS on its host. */
 export interface ThreadReadResult {
@@ -679,6 +702,10 @@ export const CrossHostSettledSchema = z.object({
   completedTurn: z.boolean().optional(),
   /** When the running host read the state it reports, by its own clock (CrossHostThreadState.at). */
   at: z.number().optional(),
+  /** Which settle this is: the seq of the status row the thread settled on, as the wait's answer and a check say it
+   *  (ThreadWaitResult.settleSeq). An owner whose read already gave the parent that settle takes it and wakes no one.
+   *  Absent from an older host. */
+  settleSeq: z.number().int().optional(),
   /** The running host gave up resuming the thread after a usage limit or a cut turn (limitResume.ts): which stop, by a
    *  stable id, what stopped it, and the tries it had. The owner applies it (no longer `resumes`) before it answers.
    *  Absent from an older host, and from every other settle. */
@@ -718,7 +745,11 @@ export const CrossHostChildSchema = z.object({
   /** Its scope as its host stamped it (a Work planner's build is Work): the owner keeps it with the record, so what
    *  the build says reaches a code master as words only when it is code. Absent from an older host: unknown, and its
    *  words reach no master that loads his own servers until a read says (`CrossHostThreadState.scope`). */
-  scope: z.enum(['code', 'work']).optional()
+  scope: z.enum(['code', 'work']).optional(),
+  /** Whether it runs inside the Work fence (a Work thread, or a code thread a job's thread started: marked): its words
+   *  reach a master outside the fence as its state alone. The fence is the source's, not its scope. Absent from an older
+   *  host: not known, and state alone until a read says (`CrossHostThreadState.fenced`). */
+  fenced: z.boolean().optional()
 })
 export type CrossHostChild = z.infer<typeof CrossHostChildSchema>
 

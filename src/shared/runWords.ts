@@ -377,6 +377,23 @@ function doneAt(text: string): number | null {
   return null
 }
 
+/** Where the group opened by the `(` at the text's start closes, quotes kept whole; -1 where it never does. */
+function groupEnd(text: string): number {
+  let depth = 0
+  let quote: string | null = null
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quote) {
+      if (c === quote) quote = null
+      continue
+    }
+    if (c === "'" || c === '"') quote = c
+    else if (c === '(') depth++
+    else if (c === ')' && --depth === 0) return i
+  }
+  return -1
+}
+
 /** A shell variable's value as a prelude's `export` may hold it: `$NAME` or `${NAME}`, never a substitution. */
 const VAR = String.raw`\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})`
 /** `export NAME=value…`, ending where the prelude's `&&` or `;` comes: a value is one plain word, a single-quoted
@@ -402,6 +419,7 @@ function readWork(command: string): { form: Form; kind: 'wait' | 'follow' | 'wri
   let text = command.trim()
   let dir: string | null = null
   let sure = true
+  let grouped = false
   for (;;) {
     const exported = EXPORT.exec(text)
     if (exported) {
@@ -410,7 +428,15 @@ function readWork(command: string): { form: Form; kind: 'wait' | 'follow' | 'wri
       text = text.slice(exported[0].length).trim()
       continue
     }
-    if (!/^cd[ \t]/.test(text)) break
+    if (!/^cd[ \t]/.test(text)) {
+      // One balanced `( … )` that fills the rest of the line is read inside, by the same rules; nothing else about a
+      // group is (one that leaves text after it, or a second inside, names no file).
+      if (grouped || !text.startsWith('(')) break
+      if (groupEnd(text) !== text.length - 1) return null
+      grouped = true
+      text = text.slice(1, -1).trim()
+      continue
+    }
     const end = joinerAt(text, 0)
     const joiner = text.slice(end.at, end.at + end.width)
     if (joiner !== '&&' && joiner !== ';') return null

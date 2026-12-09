@@ -176,8 +176,8 @@ export function boardLine(
     return { state: "queued", word: false, detail: cause, toned: false };
   }
   if (at.group === "landed") {
-    // "Landed 9:31 PM" is the clock's to say; what is left is a summary, or nothing. A thread that works toward a
-    // branch and settled without the batch landing it says so: under this heading its time would read as a landing.
+    // "Landed 9:31 PM" is the clock's to say; what is left is a summary, or nothing. The heading over the group says
+    // only Finished: a thread that works toward a branch and settled without the batch landing it says so on its row.
     const picked = digest.looks?.picked ? `Picked ${digest.looks.picked}` : "";
     // A Work build is never landed (batch.ts `canLand`): it says it finished, never that a landing is missing (R1-S14).
     const unlanded = BAR_TYPES.has(meta.threadType ?? "") ? (meta.scope === "work" ? FINISHED : NOT_LANDED) : "";

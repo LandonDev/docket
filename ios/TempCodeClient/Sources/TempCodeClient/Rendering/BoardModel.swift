@@ -23,7 +23,8 @@ extension MasterBoard {
             case .needs: StatusWord.needsYou
             case .working: StatusWord.working
             case .waiting: "Waiting"
-            case .landed: "Landed"
+            // Settled, merged or not: the heading claims no merge, each row says its own (`line`).
+            case .landed: "Finished"
             }
         }
     }
@@ -144,7 +145,7 @@ extension MasterBoard {
         public let blocked: String?
         /// The batch landed its branch.
         public let landed: Bool
-        /// When it took its state: the digest's `since`, else the meta's last change. A Landed row's clock and order.
+        /// When it took its state: the digest's `since`, else the meta's last change. A Finished row's clock and order.
         public let at: Int
 
         public init(row: Row, group: Group, wait: BoardWait?, digest: BoardDigest?, blocked: String?, landed: Bool, at: Int) {
@@ -387,7 +388,7 @@ extension MasterBoard {
         return queue.count > next + 1 ? (named + queue.prefix(next), Array(queue.dropFirst(next))) : (named + queue, [])
     }
 
-    /// Landed, newest first: what landed since he last looked, then the rest.
+    /// Finished, newest first: what settled since he last looked, then the rest.
     /// The rest folds behind "64 earlier" once it is more than three rows;
     /// under that it shows.
     public static func landedFold(_ rows: [Placed], lookedAt: Int, keep: Int = landedShown) -> (shown: [Placed], earlier: [Placed], fresh: Set<String>) {
@@ -424,7 +425,7 @@ extension MasterBoard {
     // MARK: the list
 
     public enum Item: Hashable, Sendable, Identifiable {
-        /// A thread. Live rows take two lines; a Waiting or Landed row is one dense line. `fresh`: landed since his
+        /// A thread. Live rows take two lines; a Waiting or Finished row is one dense line. `fresh`: landed since his
         /// last look. `times`: its clock is its finish (or nothing, with no time), as its group's heading says.
         case thread(Placed, dense: Bool, fresh: Bool, times: Bool)
         case need(NeedsYou)
@@ -590,7 +591,7 @@ extension MasterBoard {
     /// clears by itself (`quiet`), the cause its threads wait on, then the
     /// threads, then what has not started (`eta`'s `coming`): the threads the
     /// master will start and the batch's steps, in the order they will run.
-    /// Waiting and Landed fold (`waitingFold`, `landedFold`); an opened fold
+    /// Waiting and Finished fold (`waitingFold`, `landedFold`); an opened fold
     /// lists its rows after its line. Where a row of Working or Waiting has a
     /// finish time, the group's heading says "Done by" over the clock column
     /// and every row under it shows its finish or nothing: an elapsed time
@@ -783,6 +784,8 @@ extension MasterBoard {
 
     /// A settled thread whose branch the batch has not landed.
     public static let notLanded = "Not landed"
+    /// A settled Work build: it owes no branch (rowBody.ts `FINISHED`).
+    public static let finished = "Finished"
 
     /// What a board row's line says, as the row draws it: the mark's state,
     /// the state's word where the group's heading does not say it, the
@@ -823,9 +826,9 @@ extension MasterBoard {
     /// its word, a stopped thread under its word, and the thread that blocks
     /// the batch's end as a thing he must act on, in amber. Working: the
     /// thread's own status line, else what it runs, with no word before it;
-    /// under Paused where it is paused. Waiting: the cause alone (`causeWords`). Landed: nothing,
+    /// under Paused where it is paused. Waiting: the cause alone (`causeWords`). Finished: nothing,
     /// the clock says when; a research thread says its summary, a thread
-    /// whose branch the batch never landed "Not landed", a prototype the look
+    /// whose branch the batch never landed "Not landed", a Work build "Finished", a prototype the look
     /// he picked ("Picked Two modes"). A prototype showing looks says how many
     /// ("Showing you 4 looks", the pictures under the line), toned as a
     /// question is: the row draws its words in foreground beside the amber
@@ -841,11 +844,13 @@ extension MasterBoard {
             let cause = placed.wait.map { causeWords($0, model: ModelName.short(placed.row.model), fallback: status.state == .queued ? status.detail : "", hostName: hostName ?? "", time: time) } ?? status.detail
             return BoardLine(state: .queued, word: nil, detail: cause, toned: false)
         case .landed:
-            // "Landed 9:31 PM" is the clock's to say; what is left is a summary, or nothing. A thread that works toward
-            // a branch and settled without the batch landing it says so: under this heading its time would read as a landing.
+            // "Landed 9:31 PM" is the clock's to say; what is left is a summary, or nothing. The heading says only
+            // Finished: a thread that works toward a branch and settled without the batch landing it says so on its row,
+            // and a Work build, which is never landed (batch.ts `canLand`), says it finished.
             let tallied = placed.row.threadType.map(tallyTypes.contains) ?? false
+            let unlanded = !tallied ? "" : placed.row.meta?.scope == .work ? finished : notLanded
             let picked = placed.digest?.looks?.picked.map { "Picked \($0)" } ?? ""
-            let detail = !own.isEmpty ? own : !picked.isEmpty ? picked : placed.landed ? "" : !status.detail.isEmpty ? status.detail : tallied ? notLanded : ""
+            let detail = !own.isEmpty ? own : !picked.isEmpty ? picked : placed.landed ? "" : !status.detail.isEmpty ? status.detail : unlanded
             return BoardLine(state: .done, word: nil, detail: detail, toned: false)
         case .needs:
             switch status.state {
@@ -960,7 +965,7 @@ extension MasterBoard {
     }
 
     /// A row's clock (rowBody.ts `rowClock`): its time in its state ("41m");
-    /// for a Landed row when it settled. "" before the host says. Under a
+    /// for a Finished row when it settled. "" before the host says. Under a
     /// heading that says "Done by" the row draws `due` in its place.
     public static func clock(_ placed: Placed, now: Int, calendar: Calendar = .current) -> String {
         if placed.group == .landed { return placed.at > 0 ? landedWhen(placed.at, now: now, calendar: calendar) : "" }

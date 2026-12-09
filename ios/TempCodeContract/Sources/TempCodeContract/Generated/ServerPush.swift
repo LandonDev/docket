@@ -343,6 +343,29 @@ public struct MasterEtaPush: Codable, Hashable, Sendable {
     }
 }
 
+public struct MasterLinePush: Codable, Hashable, Sendable {
+    public let masterId: String
+    public let line: String?
+    public let lineAt: Int?
+
+    public init(masterId: String, line: String?, lineAt: Int?) {
+        self.masterId = masterId
+        self.line = line
+        self.lineAt = lineAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case masterId, line, lineAt
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(masterId, forKey: .masterId)
+        try container.encode(line, forKey: .line)
+        try container.encode(lineAt, forKey: .lineAt)
+    }
+}
+
 public struct BoardSeenPush: Codable, Hashable, Sendable {
     public let masterId: String
     public let seen: FeedSeen
@@ -747,6 +770,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
     case boardStatus(BoardStatusPush)
     case boardEta(BoardEtaPush)
     case masterEta(MasterEtaPush)
+    case masterLine(MasterLinePush)
     case boardSeen(BoardSeenPush)
     case bootResume(BootResumePush)
     case resources(ResourcesPush)
@@ -809,6 +833,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case "board-status": self = .boardStatus(try BoardStatusPush(from: decoder))
         case "board-eta": self = .boardEta(try BoardEtaPush(from: decoder))
         case "master-eta": self = .masterEta(try MasterEtaPush(from: decoder))
+        case "master-line": self = .masterLine(try MasterLinePush(from: decoder))
         case "board-seen": self = .boardSeen(try BoardSeenPush(from: decoder))
         case "boot-resume": self = .bootResume(try BootResumePush(from: decoder))
         case "resources": self = .resources(try ResourcesPush(from: decoder))
@@ -867,6 +892,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case .boardStatus(let value): try Self.encode(tag: "board-status", value, to: encoder)
         case .boardEta(let value): try Self.encode(tag: "board-eta", value, to: encoder)
         case .masterEta(let value): try Self.encode(tag: "master-eta", value, to: encoder)
+        case .masterLine(let value): try Self.encode(tag: "master-line", value, to: encoder)
         case .boardSeen(let value): try Self.encode(tag: "board-seen", value, to: encoder)
         case .bootResume(let value): try Self.encode(tag: "boot-resume", value, to: encoder)
         case .resources(let value): try Self.encode(tag: "resources", value, to: encoder)

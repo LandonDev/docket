@@ -815,7 +815,7 @@ describe("the master view", () => {
     renderView();
     await flush();
     expect(headers().map((h) => h.getAttribute("data-group-header"))).toEqual(["needs", "working", "waiting", "landed"]);
-    expect(headers().map(headingName)).toEqual(["Needs you", "Working", "Waiting", "Landed"]);
+    expect(headers().map(headingName)).toEqual(["Needs you", "Working", "Waiting", "Finished"]);
     expect(header("working").tagName).toBe("H3");
     // Working's heading stands Model and Done over its rows' columns though this host keeps no times (no Done by);
     // the others have no such columns, and none says a count.
@@ -1395,7 +1395,7 @@ describe("the master view", () => {
     expect(builds).toHaveLength(34);
     // No tally in the title bar; every build is a Landed row, the 34 he has seen folded behind one line.
     expect(document.querySelector("[data-view-detail]")).toBeNull();
-    expect(header("landed").textContent).toBe("Landed");
+    expect(header("landed").textContent).toBe("Finished");
     expect(document.querySelector("[data-fold='landed']")?.textContent).toBe("34 earlier");
   });
 
@@ -2441,7 +2441,7 @@ describe("the board's static preview", () => {
 
   it("draws the fixture through the board's own rules: its four groups, a limit as one Needs you row, the running step's row with its console, all in the vocabulary", () => {
     render(<BoardPreview />);
-    expect(headers().map(headingName)).toEqual(["Needs you", "Working", "Waiting", "Landed"]);
+    expect(headers().map(headingName)).toEqual(["Needs you", "Working", "Waiting", "Finished"]);
     expect([columnWords(header("working")).model, columnWords(header("working")).done]).toEqual(["Model", "Done"]);
     // Each thread where it waits on him, works, only waits, or has landed.
     expect(Object.fromEntries(["pricing", "home", "sleeper", "tabs", "inbox", "search", "foundations"].map((id) => [id, groupOf(id)]))).toEqual({
@@ -2504,7 +2504,7 @@ describe("the board's static preview", () => {
     render(<BoardLargeLanded />);
     expect(document.querySelector("[data-board-scroller] [data-group-header]")?.getAttribute("data-group-header")).toBe("waiting");
     expect(document.querySelector("[data-board-scroller] [data-group-header]")?.className).toContain("h-7");
-    expect([...document.querySelectorAll("[data-board-scroller] [data-group-header]")].map((h) => h.textContent)).toEqual(["Waiting", "Landed"]);
+    expect([...document.querySelectorAll("[data-board-scroller] [data-group-header]")].map((h) => h.textContent)).toEqual(["Waiting", "Finished"]);
   });
 
   it("BoardSmall heads the board with the status and its age, no switch; a needs-you item and a sub-master row with its own line", () => {
@@ -3661,7 +3661,9 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     await waitFor(() => expect(toasts.map((t) => t.message)).toEqual(["Couldn't mark the updates seen"]));
   });
 
-  it("after Mark seen with only the head's update unseen and nothing else to list, the keyboard goes to the first row", async () => {
+  // R2-S3: the head's update alone unseen and nothing else to list: the head says it is new, and there is no Updates
+  // section, no rule over nothing.
+  it("with only the head's update unseen and nothing else to list, draws no Updates section: the head says it is new", async () => {
     seed([meta({ id: "c-run", title: "Home", status: "running" })]);
     const head = status("Home is half done.", 60_000);
     link.status = head;
@@ -3670,13 +3672,9 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     renderView();
     await flush();
     await flush();
-    expect(accountKinds()).toEqual(["rule"]);
-    fireEvent.click(document.querySelector<HTMLElement>("[data-mark-seen]")!);
-    await flush();
-    // The whole section leaves with the rule.
     expect(updates()).toBeNull();
-    await settle(50);
-    expect(document.activeElement).toBe(document.querySelector("[data-board-key='c-run']"));
+    expect(document.querySelector("[data-account='rule']")).toBeNull();
+    expect(document.querySelector("[data-status-words]")?.hasAttribute("data-unseen")).toBe(true);
   });
 
   /** A night with eight of the master's updates unseen besides the head's: the oldest three fold behind "3 more". */
@@ -4727,11 +4725,12 @@ describe("the board's head, its timeline, its fold and what the master raises", 
       await settle(550);
       await flush();
       expect(timelineReads()).toHaveLength(2);
-      // The summary heads the board; every update it covers is behind the fold, none above the rule.
+      // The summary heads the board, new to him by its own weight; every update it covers is behind the fold, and with
+      // no update row unseen there is no rule.
       expect(head().querySelector("[data-status-words]")?.textContent).toBe(written.line);
       expect(head().querySelector("[data-status-age]")?.hasAttribute("data-summary")).toBe(true);
       expect(head().querySelector("[data-status-age]")?.textContent).toBe("Summarized just now");
-      expect(accountKinds()).toEqual(["rule", "earlier"]);
+      expect(accountKinds()).toEqual(["earlier"]);
       expect(press()).toBeNull();
       expect(document.querySelector("[data-account='update'][data-unseen]")).toBeNull();
       fireEvent.click(document.querySelector<HTMLElement>("[data-fold='earlier']")!);
@@ -4803,7 +4802,7 @@ describe("the board's head, its timeline, its fold and what the master raises", 
       await flush();
       expect(timelineReads().length).toBeGreaterThan(reads);
       expect(head().querySelector("[data-status-words]")?.textContent).toBe(written.line);
-      expect(accountKinds()).toEqual(["rule", "earlier"]);
+      expect(accountKinds()).toEqual(["earlier"]);
       expect(press()).toBeNull();
       expect(toasts).toEqual([]);
     });

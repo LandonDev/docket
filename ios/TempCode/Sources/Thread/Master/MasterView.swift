@@ -6,7 +6,7 @@ import TempCodeContract
 /// hero"): the head (the master's newest update, when the batch will be
 /// done, the update's age and the batch's ⋯), then one plain list: Needs
 /// you, Updates (the master's account, what he has not seen above one rule),
-/// then the work, Working, Waiting (with what has not started) and Landed,
+/// then the work, Working, Waiting (with what has not started) and Finished,
 /// with the batch's steps and what the master raised as rows among the
 /// threads. A tap on a row pushes the child's own thread screen. Select
 /// threads (the batch's ⋯) turns the list into ticks: a tap ticks a thread on
@@ -317,7 +317,7 @@ struct MasterView: View {
             case "thread-lines": feed.lines = true
             case "seen-updates": feed.earlier = true
             case "board-work":
-                // The proof's second shot: the work (Working, Waiting, Landed) at the list's top, once its rows are drawn.
+                // The proof's second shot: the work (Working, Waiting, Finished) at the list's top, once its rows are drawn.
                 Task {
                     try? await Task.sleep(for: MasterLayout.markHold)
                     reveal = Reveal(id: "h:\(MasterBoard.Group.working.rawValue)", anchor: .top)

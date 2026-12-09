@@ -33,6 +33,7 @@ function world(opts: { lastStatus?: EventRow | null; tails?: Record<string, Even
     for (const row of rows) if (row.event.type === 'status') facts.set(id, { ...factOf(id), state: { status: row.event.status, at: row.ts } })
   const backfills: string[] = []
   let readerUp = true
+  let readFails = false
   let watched = true
   const digests = new BoardDigests({
     children: (masterId) => [...sessions.values()].filter((s) => s.masterId === masterId),
@@ -54,7 +55,9 @@ function world(opts: { lastStatus?: EventRow | null; tails?: Record<string, Even
     },
     readLastStatus: async (id) => {
       lastStatusReads.push(id)
-      return opts.lastStatus ?? null
+      if (readFails) throw new Error('the reader is down')
+      const row = opts.lastStatus
+      return row?.event.type === 'status-update' ? { line: row.event.line, at: row.ts } : null
     },
     steps: () => steps,
     watched: () => watched,
@@ -91,6 +94,7 @@ function world(opts: { lastStatus?: EventRow | null; tails?: Record<string, Even
     tailReads,
     backfills,
     readerDown: (down: boolean) => (readerUp = !down),
+    readFails: (fails: boolean) => (readFails = fails),
     append,
     writeNotes: (id: string, text: string) => {
       notes.set(id, { text, at: now })
@@ -129,6 +133,14 @@ describe("a master's status on its board", () => {
     await w.digests.board('m', () => state)
     // Read once each: the master's for the head, and each child's for when its row's line was said.
     expect([...w.lastStatusReads].sort()).toEqual(['a', 'b', 'm'])
+  })
+
+  it("a head read that cannot be made now (the reader down) keeps no \"none\": the next ask reads it (G R3-O3)", async () => {
+    const w = world({ lastStatus: { sessionId: 'm', seq: 9, ts: 95 * MIN, event: { type: 'status-update', line: 'Two building.' } } })
+    w.readFails(true)
+    expect(await w.digests.status('m')).toBeNull()
+    w.readFails(false)
+    expect(await w.digests.status('m')).toMatchObject({ line: 'Two building.', at: 95 * MIN })
   })
 
   it('reads its notes line, timed by the notes, before it has a status row; null with neither', async () => {

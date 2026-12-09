@@ -2044,7 +2044,7 @@ question does (`boardLine`, `pickWords`), and 6px under it the row draws `LookSt
 most. The pictures say how many; with more looks than the strip draws the
 line ends "3 more in the thread", so the strip adds no "+3"; the pictures
 take no press, so the row's press opens the thread, where he picks. Once
-he has picked, the row is one Landed line that says "Picked Two modes". A
+he has picked, the row is one Finished line that says "Picked Two modes". A
 prototype's thread menu, there and on every surface, holds Prototypes.
 
 ### Prototypes — every prototype of a project
@@ -2184,7 +2184,7 @@ brought into view even when it moved group meanwhile.
 
 The board is one list under one head: Needs you, then Updates (the
 master's account, with what he has not seen above one rule), then Working,
-Waiting and Landed. It is one column at every width (Landon, 2026-12-08:
+Waiting and Finished. It is one column at every width (Landon, 2026-12-08:
 "the view shouldn't ever become side by side with the timeline and the
 working, always above each other and make the separation look better"):
 a very wide pane gives the column a measure, 1120px, centred
@@ -2232,7 +2232,7 @@ switch in the head; the diagram below still shows that head.)
 │  ☷  Onboarding        Waiting for a free slot     ✺ Opus 5.5 High      1h 4m │
 │  ☷  Haptics           Waiting for a free slot     ✺ Opus 5.5 High      1h 4m │
 │  ›  57 more in the queue                                                     │
-│ Landed                                                                       │
+│ Finished                                                                     │
 │  ☷  Settings sheet                                ✺ Opus 5.5 High    9:31 PM │
 │  ⌕  Pricing tiers     Three tiers; the middle…    ◉ GPT-6.1 Sol High 9:12 PM │
 │  ›  64 earlier                                                               │
@@ -2340,7 +2340,7 @@ switch in the head; the diagram below still shows that head.)
 - **Groups**, each a 12px medium muted heading in the status vocabulary's
   words and no count, 32px with its words on the last 16px and 4px under
   them (the first 28px), in this order (`BOARD_GROUPS`, `boardGroupOf` in
-  `master/boardModel.ts`): Needs you, Working, Waiting, Landed. A group
+  `master/boardModel.ts`): Needs you, Working, Waiting, Finished. A group
   with nothing in it is not drawn. The heading of the group at the list's
   top stays there while its rows pass under it: the virtualizer's range
   always holds it (`stickyHeader`) and it is drawn `sticky` on the
@@ -2356,7 +2356,8 @@ switch in the head; the diagram below still shows that head.)
   thread not working, queued for `after` (sibling) or for a slot. Working:
   what `groupOf` (lib/threadGroups.ts) counts as running (starting,
   running, watching, paused, and an idle child whose subagents still
-  work). Landed: the rest. Needs you lists what the master raised first,
+  work). Finished: the rest, landed or not; the heading claims no merge,
+  each row says its own (below). Needs you lists what the master raised first,
   then the threads, each limit that asks him, each failed step; Working
   the running steps first, then the threads; Waiting a limit its host
   clears by itself, then its rows; within the threads,
@@ -2446,14 +2447,18 @@ switch in the head; the diagram below still shows that head.)
   status as it is first read from the host is where the head starts,
   however late that answer came. (2) The update the head held joins
   Updates on the same entrance, and the rows under it move down as one
-  motion; it wears no mark, for he saw it arrive in the head. A thread's
-  line joining Updates comes in the same way. (3) A finish, a row's, a
+  motion; it wears no mark, for he saw it arrive in the head. It is
+  placed at once where those rows stood, so its entrance runs on their
+  clock: unseen until the travel has opened its place, then it rises in,
+  never over the rows or the rule under them (`riseIn`'s wait; with
+  nothing travelling, reduced motion among them, it comes in at once). A
+  thread's line joining Updates comes in the same way. (3) A finish, a row's, a
   running step's or a planned start's "Done by" time, tens of times a
   day: the new time fades in over `--dur-fast` in place and nothing
   travels (`useLiveFade`, keyed by the words he reads, so a time that
   moved within its minute is no change; the fade is on the words alone,
   so a clock hidden under the hover actions stays hidden). (4) A row
-  that changes group or place (Working to Waiting to Landed, or a sort's
+  that changes group or place (Working to Waiting to Finished, or a sort's
   re-order when a time moved): the list places each row by a transform
   and keys it by item, so while the order has just changed that
   transform has a transition (`useListMotion`: `--dur-slow` on
@@ -2585,7 +2590,7 @@ switch in the head; the diagram below still shows that head.)
   its words on the thread's edge, when it is expected done on the Done
   by edge (`TASK_FOLD_CLASS`). The Working heading says each column in
   a quiet word on its edge ("Model", "Done", and "Done by", which is
-  still the sort's press). A Waiting or Landed row keeps the same lead,
+  still the sort's press). A Waiting or Finished row keeps the same lead,
   Model and Done by edges: its title, under it why it waits, its finish
   on the right edge with its lateness under it. Narrow: under 38rem
   the model keeps its mark and gives up its name; under 28rem the lead
@@ -2751,20 +2756,20 @@ switch in the head; the diagram below still shows that head.)
   child pane and back, a new pass and a change of group; never across a
   reload. Planning, chat, research and project-plan rows have no bar, and
   a dense row has neither bar nor tally.
-  **A dense row** (Waiting, Landed) is one 32px line read down as
+  **A dense row** (Waiting, Finished) is one 32px line read down as
   columns: the title (in a column of 32% of the pane, 132px at least,
   `TITLE_COLUMN_CLASS`, while a line follows it), its line (12px muted),
   the model's column and the clock's. Waiting says the cause alone
   (`causeWords`, `waitWords`: "Waiting to merge, 2 ahead", "Waiting for
   Home screen", "Waiting for a free slot", "Waiting on the link to the
   box"; a limit as "<Model> limit", since the limit's own row says until
-  when). Landed says nothing, the clock saying when it landed ("9:31 PM"
+  when). A Finished row that landed says nothing, the clock saying when ("9:31 PM"
   today, "Dec 4" before, `landedWhen`), or a thread that never lands its
   summary (the notes' State line, else its last words), or "Not landed"
   for a build thread that settled with no summary and no landing
   (`NOT_LANDED`), since its time alone would read as one; a Work build,
   which owes no branch, says "Finished" (`FINISHED`); a master says its
-  own status. A Landed row he has seen is muted by its title; one new to
+  own status. A Finished row he has seen is muted by its title; one new to
   him is not (`fresh`: landed after his last look, which is the host's
   mark, the one the Updates and a row's new line read:
   `max(FeedSeen.at, FeedSeen.lookedAt)` of the mark his visit drew, so the
@@ -2889,8 +2894,8 @@ switch in the head; the diagram below still shows that head.)
   and the words 12px muted, "57 more in the queue", "64 earlier"). Waiting
   shows the rows with a cause of their own first (the gate queue, a
   sibling, a limit, a host), then the queue's next three (wait `slot`,
-  `QUEUE_SHOWN`), then the line for the rest. Landed is newest first: what
-  landed since his last look, then the rest; more than three seen rows
+  `QUEUE_SHOWN`), then the line for the rest. Finished is newest first: what
+  settled since his last look, then the rest; more than three seen rows
   (`LANDED_SHOWN`) fold behind the line, fewer show. A fold of one row is
   no fold. A press opens a fold in place, its rows after its line.
 - **Updates** (`master/accountModel.ts`, `master/AccountRows.tsx`,
@@ -2993,7 +2998,7 @@ switch in the head; the diagram below still shows that head.)
   is free again with nothing said. The press is offered only to a key that may write to the master, on a host that
   knows the order (`TimelineState.summary` is not null).
   **Seen and unseen.** An update he has not seen is medium weight in the
-  foreground; one he has seen is regular and muted, as a Landed row he has
+  foreground; one he has seen is regular and muted, as a Finished row he has
   seen is (weight is the app's unread language for a row of its own;
   there is no dot, no bar and no count). Seen is said of each update by
   itself (`updateUnseen`): one he read goes under the rule at his next
@@ -3006,8 +3011,11 @@ switch in the head; the diagram below still shows that head.)
   above it, "New to you" before he ever looked, and a hairline with no
   words after a look that did not reach what stands above it; then Mark
   seen. In the narrowest pane the words give way to the press. The rule is drawn
-  while anything is unseen, the head's update included. With nothing
-  unseen the newest three updates he has seen stay in view (`SEEN_SHOWN`,
+  only under something: an update row he has not seen, or the press that
+  loads older pages short of his mark. The head says its own update is new
+  (its weight), so with that alone unseen, the one post between two looks,
+  there is no rule and nothing folds. With no rule the newest three
+  updates he has seen stay in view (`SEEN_SHOWN`,
   eight rows at most with what lies between them), so the account is
   never an empty heading; the rest is one fold line, "Earlier updates".
   Under a rule the fold holds everything he has seen and is named for
@@ -3119,7 +3127,7 @@ switch in the head; the diagram below still shows that head.)
   that is not the thread's own status keep their tone.
 - **Wide**: one column still (see the top of this section): a pane wider
   than 1120px centres the column at that measure.
-- **Narrow**: in a pane under 32.5rem a Waiting or Landed row's cause has
+- **Narrow**: in a pane under 32.5rem a Waiting or Finished row's cause has
   no room beside its title and goes on a line of its own under it, whole.
   Under 32rem a Needs you row's title and what it asks take a second line
   (`ASK_TITLE`, `ASK_LINE`, `NeedRow`): the part a narrow pane cuts off an

@@ -113,6 +113,8 @@ interface Watched {
   longestGapMs: number
   /** The file that grew last, for the count. */
   lastGrown: string | null
+  /** The source `lastGrowthAt` is of, by its name in the wire's `sources` (Output for the item's own). */
+  lastFrom?: string
   count: RunLife['count']
   /** When the wire's count last moved. */
   countAt: number
@@ -307,7 +309,7 @@ export class RunWatch {
               if (seen) fresh.seenFiles.set(path, seen)
             }
             Object.assign(fresh, { told: w.told, toldKey: w.toldKey, countAt: w.countAt })
-            if (kept) Object.assign(fresh, { lastGrowthAt: w.lastGrowthAt, longestGapMs: w.longestGapMs, lastGrown: w.lastGrown, count: w.count })
+            if (kept) Object.assign(fresh, { lastGrowthAt: w.lastGrowthAt, longestGapMs: w.longestGapMs, lastGrown: w.lastGrown, lastFrom: w.lastFrom, count: w.count })
           }
           this.watched.set(k, (w = fresh))
         }
@@ -352,6 +354,11 @@ export class RunWatch {
       }
     }
     if (grewAt !== undefined) {
+      // The newest write names the source of the time; an older one found later (a file seen for the first time) does not.
+      if (w.lastGrown && grewAt >= (w.lastGrowthAt ?? 0)) {
+        const lastGrown = w.lastGrown
+        w.lastFrom = w.sources.find((src) => src.path === lastGrown)?.name ?? 'Output'
+      }
       if (w.lastGrowthAt !== undefined) w.longestGapMs = Math.max(w.longestGapMs, grewAt - w.lastGrowthAt)
       w.lastGrowthAt = Math.max(w.lastGrowthAt ?? 0, grewAt)
       if (w.lastGrown) {
@@ -389,8 +396,11 @@ export class RunWatch {
     const sameCount = w.told?.count?.done === w.count?.done && w.told?.count?.total === w.count?.total
     const count = sameCount || now - w.countAt >= COUNT_REFRESH_MS || quiet !== null ? w.count : w.told?.count
     if (!sameCount && count === w.count) w.countAt = now
+    // The source goes with the time it dates: a held time keeps the source it was told with.
+    const lastFrom = lastOutputAt === undefined ? undefined : lastOutputAt === toldAt && lastOutputAt !== w.lastGrowthAt ? w.told?.lastFrom : w.lastFrom
     const life: RunLife = {
       ...(lastOutputAt !== undefined ? { lastOutputAt } : {}),
+      ...(lastFrom !== undefined ? { lastFrom } : {}),
       ...(quiet !== null ? { quietSince: quiet } : {}),
       ...(notStarted ? { notStarted: true } : {}),
       ...(count ? { count } : {}),

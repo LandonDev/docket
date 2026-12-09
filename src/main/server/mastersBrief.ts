@@ -15,8 +15,10 @@ import { blockedOf, briefOfBatch, briefOfMeta, landedOf, threadOut } from '@shar
  * threads undecorated (decorating a watching master, which a batch thread
  * may itself be, loads its batch into the engine, and the stall watch tells
  * the master of every batch the engine holds), the batch without loading
- * it, the status line without its batch's movement. So no timer, push or
- * turn follows from being asked.
+ * it, the status line without its batch's movement. So being asked starts
+ * no turn. Its one timer and push are for a line the reader cannot give
+ * now: read again every few seconds until it lands, then pushed to whoever
+ * asked (`master-line`, boardDigest.ts `onLineRead`).
  */
 export interface MastersBriefDeps {
   /** this host's environment id: the host of its own threads */
@@ -29,7 +31,8 @@ export interface MastersBriefDeps {
   batch(masterId: string): Pick<BatchState, 'steps' | 'needs'> & Partial<Pick<BatchState, 'landed' | 'landedCount' | 'finishedAt' | 'blocked'>>
   /** the batch's threads on other hosts, as this host last recorded them */
   farThreads(masterId: string): readonly { sessionId: string; environmentId: string; title: string; status: string }[]
-  /** the master's status line and when it wrote it (boardDigest.ts `lineOf`) */
+  /** the master's status line and when it wrote it (boardDigest.ts `lineOf`); one the reader cannot give now is no
+   *  line here, read again until it lands, and then pushed to whoever asked (`master-line`, `onLineRead`) */
   line(masterId: string): Promise<Pick<MasterStatus, 'line' | 'at'> | null>
   /** when its batch is expected done, as the host last showed it (eta/host.ts `finishShown`: a read that settles nothing) */
   finish?(masterId: string): Eta | null

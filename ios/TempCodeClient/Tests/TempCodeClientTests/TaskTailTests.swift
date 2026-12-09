@@ -35,17 +35,22 @@ struct TaskTailTests {
         #expect(own.sourceLine(now: now) == nil)
     }
 
-    @Test func `the sheet keeps a quiet item's amber over the log's name, and names the log over a plain fact`() {
-        // The amber keeps the name of the text it is over.
-        let warn = TaskTail.sheetLine(host: nil, name: "gate.log", source: "gate.log, written 3:28 PM", fact: ("no output for 11m", true))
-        #expect(warn?.text == "gate.log, no output for 11m")
-        #expect(warn?.warn == true)
-        #expect(TaskTail.sheetLine(host: nil, name: nil, source: nil, fact: ("no output for 11m", true))?.text == "No output for 11m")
-        let plain = TaskTail.sheetLine(host: nil, name: "gate.log", source: "gate.log, written 3:28 PM", fact: ("last output 4m ago", false))
-        #expect(plain?.text == "gate.log, written 3:28 PM")
-        #expect(plain?.warn == false)
-        #expect(TaskTail.sheetLine(host: "The box isn't answering", name: "gate.log", source: "gate.log", fact: ("no output for 11m", true))?.text == "The box isn't answering")
-        #expect(TaskTail.sheetLine(host: nil, name: nil, source: nil, fact: ("last output 4m ago", false))?.text == "Last output 4m ago")
+    @Test func `the sheet's amber is the item's own: the log's name before it when its time is of that log, else over the log's own line`() {
+        let lines = { (name: String?, source: String?, fact: (text: String, warn: Bool)?, from: String?, watches: String?) in
+            TaskTail.sheetLines(host: nil, name: name, source: source, fact: fact, from: from, watches: watches).map { "\($0.warn ? "amber " : "")\($0.text)" }
+        }
+        // The amber's time is of the log on screen: the log's name goes before it.
+        #expect(lines("gate.log", "gate.log, written 3:28 PM", ("no output for 11m", true), "gate.log", nil) == ["amber gate.log, no output for 11m"])
+        // Of another stream (build.err wrote 11 minutes ago, build.out 40): the item's amber alone, over the log's own time.
+        #expect(lines("build.out", "build.out, written 2:59 PM", ("no output for 11m", true), "build.err", nil) == ["amber No output for 11m", "build.out, written 2:59 PM"])
+        // A host one version back says no source: the same.
+        #expect(lines("build.out", "build.out, written 2:59 PM", ("no output for 11m", true), nil, nil) == ["amber No output for 11m", "build.out, written 2:59 PM"])
+        // A wait whose title names its file: the amber age alone.
+        #expect(lines("gate.log", "gate.log, written 3:28 PM", ("not written for 11m", true), "gate.log", "gate.log") == ["amber Not written for 11m"])
+        #expect(lines(nil, nil, ("no output for 11m", true), nil, nil) == ["amber No output for 11m"])
+        #expect(lines("gate.log", "gate.log, written 3:28 PM", ("last output 4m ago", false), "gate.log", nil) == ["gate.log, written 3:28 PM"])
+        #expect(lines(nil, nil, ("last output 4m ago", false), nil, nil) == ["Last output 4m ago"])
+        #expect(TaskTail.sheetLines(host: "The box isn't answering", name: "gate.log", source: "gate.log", fact: ("no output for 11m", true), from: nil, watches: nil).map(\.text) == ["The box isn't answering"])
     }
 
     @Test func `a file written over in place and grown past the place read starts over, and an older host's answers join as before`() {

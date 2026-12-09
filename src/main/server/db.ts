@@ -290,7 +290,8 @@ export function openDb(path: string): DatabaseSync {
       post_summary INTEGER NOT NULL DEFAULT 0,
       state        TEXT,
       state_at     INTEGER,
-      whole        INTEGER NOT NULL DEFAULT 0
+      whole        INTEGER NOT NULL DEFAULT 0,
+      facts_seq    INTEGER NOT NULL DEFAULT 0
     );
     -- Given computers on the box (devices/binding.ts, mailbox.ts, farewell.ts;
     -- docs/agents/pc-setup.md): one binding per computer, the queue of letters
@@ -442,6 +443,8 @@ export function openDb(path: string): DatabaseSync {
     `ALTER TABLE thread_resources ADD COLUMN what TEXT`,
     // Whether a port row's call is its listener's by an identity the host verified, not a guess (threadPorts.ts).
     `ALTER TABLE thread_resources ADD COLUMN call_sure INTEGER`,
+    // The last row the status facts cover (status_facts, R3-O1): a write they did not see (an older app's) makes them not whole.
+    `ALTER TABLE status_facts ADD COLUMN facts_seq INTEGER NOT NULL DEFAULT 0`,
     // Work's core columns (docs/agents/work.md): all defaulted, so a build from before them
     // still reads and writes the database. A Work table is never added here: each is made by
     // the module that owns it, in its own `ensure` (work/schema.ts `ensureWorkTables`).
@@ -565,6 +568,23 @@ export const COLD_TIDY_PREFIX = 'cold.tidy:'
  *  list() never reads events. `foldedSeq` is the highest event folded in;
  *  a row behind MAX(seq) or FOLD_VERSION is stale and gets re-swept. A
  *  missing row means "never folded"; `tasks: null` means "no task list". */
+/** The status fact one row carries: a `status-update` is a post (with its summary mark), a thread's own `status` (not
+ *  a subagent's) its state; null for any other row. The flush keeps it (`keepStatusFacts`), and a pending row's is
+ *  read before its flush (`statusFacts`). */
+function statusFactOf(row: { type: string; ts: number; payload: string }): { post?: NonNullable<StatusFacts['post']>; state?: NonNullable<StatusFacts['state']> } | null {
+  if (row.type !== 'status-update' && row.type !== 'status') return null
+  const event = JSON.parse(row.payload) as AgentEvent
+  if (event.type === 'status-update') return { post: { line: event.line, at: row.ts, ...(event.summary ? { summary: true as const } : {}) } }
+  if (event.type === 'status' && !('parentCallId' in event && event.parentCallId)) return { state: { status: event.status, at: row.ts } }
+  return null
+}
+
+/** Whether a session holds two status rows with one time (`settleStatusTimes`): two parameters, the session twice. */
+const sharedStatusTimesSql = (table: string): string =>
+  `SELECT 1 AS found FROM ${table}
+     WHERE session_id = ? AND ts IN (SELECT ts FROM ${table} WHERE session_id = ? GROUP BY ts HAVING COUNT(*) > 1) AND json_extract(payload, '$.type') = 'status-update'
+     GROUP BY ts HAVING COUNT(*) > 1 LIMIT 1`
+
 /** A thread's newest posted status and newest state (`status_facts`); `whole` once nothing older is unknown. */
 export interface StatusFacts {
   post: { line: string; at: number; summary?: true } | null
@@ -1853,6 +1873,9 @@ export class Store {
   private statusFloor = 0
   /** The sessions whose stored status rows this process has looked over (`settleStatusTimes`). */
   private readonly statusSettled = new Set<string>()
+  /** Each status facts fill on its way, per thread: the rows flushed while the worker reads, and whether every one of
+   *  those flushes kept their facts (`markFills`). A fill whose mark joins the last row it read covers them too. */
+  private readonly fills = new Map<string, Set<{ from: number; seq: number; kept: boolean }>>()
 
   /**
    * A post is named by its time, to the timeline, the board's head and the mark of what he has seen of a master, so
@@ -1868,13 +1891,14 @@ export class Store {
     this.statusSettled.add(sessionId)
     this.flushEvents()
     const table = this.eventsTable(sessionId)
+    if (!this.stmt(sharedStatusTimesSql(table)).get(sessionId, sessionId)) return
+    this.repairStatusTimes(sessionId)
+  }
+
+  /** Give a session's status rows that share a time times of their own (`settleStatusTimes`), once a look found some. */
+  private repairStatusTimes(sessionId: string): void {
+    const table = this.eventsTable(sessionId)
     const isStatus = `json_extract(payload, '$.type') = 'status-update'`
-    const shared = this.stmt(
-      `SELECT 1 AS found FROM ${table}
-         WHERE session_id = ? AND ts IN (SELECT ts FROM ${table} WHERE session_id = ? GROUP BY ts HAVING COUNT(*) > 1) AND ${isStatus}
-         GROUP BY ts HAVING COUNT(*) > 1 LIMIT 1`
-    ).get(sessionId, sessionId)
-    if (!shared) return
     const rows = this.stmt(`SELECT seq, ts FROM ${table} WHERE session_id = ? AND ${isStatus} ORDER BY ts, seq`).all(sessionId) as unknown as { seq: number; ts: number }[]
     const move = this.stmt(`UPDATE ${table} SET ts = ? WHERE session_id = ? AND seq = ?`)
     let last = -Infinity
@@ -1883,53 +1907,107 @@ export class Store {
       if (ts !== row.ts) move.run(ts, sessionId, row.seq)
       last = ts
     }
+    // The newest post's kept time follows its row (status_facts): the board's head names it by the same time.
+    const newest = rows.at(-1)
+    if (newest && last !== newest.ts) this.stmt(`UPDATE status_facts SET post_at = ? WHERE session_id = ? AND post_at = ?`).run(last, sessionId, newest.ts)
   }
 
   /** Merge one thread's status facts: each fact is kept only when newer than the stored one; `whole` only rises. */
-  private mergeStatusFacts(sessionId: string, facts: { post?: StatusFacts['post']; state?: StatusFacts['state']; whole: boolean }): void {
+  /** `from`..`seq`: the rows these facts were read from. The cover (`facts_seq`) moves only across rows that join it, so
+   *  a row they never saw before `from` (an older app's, a flush whose facts failed) keeps them not whole until a fill. */
+  private mergeStatusFacts(sessionId: string, facts: { post?: StatusFacts['post']; state?: StatusFacts['state']; whole: boolean; seq: number; from: number }): void {
     const post = facts.post ?? null
     const state = facts.state ?? null
-    this.stmt(`INSERT INTO status_facts (session_id, post_line, post_at, post_summary, state, state_at, whole) VALUES (?, ?, ?, ?, ?, ?, ?)
+    this.stmt(`INSERT INTO status_facts (session_id, post_line, post_at, post_summary, state, state_at, whole, facts_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(session_id) DO UPDATE SET
         post_summary = CASE WHEN excluded.post_at IS NOT NULL AND (post_at IS NULL OR excluded.post_at >= post_at) THEN excluded.post_summary ELSE post_summary END,
         post_line = CASE WHEN excluded.post_at IS NOT NULL AND (post_at IS NULL OR excluded.post_at >= post_at) THEN excluded.post_line ELSE post_line END,
         post_at = CASE WHEN excluded.post_at IS NOT NULL AND (post_at IS NULL OR excluded.post_at >= post_at) THEN excluded.post_at ELSE post_at END,
         state = CASE WHEN excluded.state_at IS NOT NULL AND (state_at IS NULL OR excluded.state_at >= state_at) THEN excluded.state ELSE state END,
         state_at = CASE WHEN excluded.state_at IS NOT NULL AND (state_at IS NULL OR excluded.state_at >= state_at) THEN excluded.state_at ELSE state_at END,
-        whole = MAX(whole, excluded.whole)`)
-      .run(sessionId, post?.line ?? null, post?.at ?? null, post?.summary ? 1 : 0, state?.status ?? null, state?.at ?? null, facts.whole ? 1 : 0)
+        whole = MAX(whole, excluded.whole),
+        facts_seq = CASE WHEN ? <= facts_seq + 1 THEN MAX(facts_seq, excluded.facts_seq) ELSE facts_seq END`)
+      .run(sessionId, post?.line ?? null, post?.at ?? null, post?.summary ? 1 : 0, state?.status ?? null, state?.at ?? null, facts.whole ? 1 : 0, facts.seq, facts.from)
   }
 
   /** The status facts of the rows landing in one flush (flushEvents' transaction): only `status-update` and a
-   *  thread's own `status` rows are parsed; a flush holding a log's first row makes its facts whole. */
+   *  thread's own `status` rows are parsed; a flush holding a log's first row makes its facts whole, and every flush
+   *  moves the last row they cover (`facts_seq`). In a savepoint of its own: a fault here is logged and undone, and
+   *  costs his rows nothing; the facts it missed are not whole (their `facts_seq` lags), and the next fill repairs them. */
   private keepStatusFacts(rows: readonly { sessionId: string; seq: number; ts: number; payload: string; type: string }[]): void {
-    const kept = new Map<string, { post?: StatusFacts['post']; state?: StatusFacts['state']; whole: boolean }>()
-    for (const row of rows) {
-      if (row.type !== 'status-update' && row.type !== 'status' && row.seq !== 1) continue
-      const facts = kept.get(row.sessionId) ?? { whole: false }
-      if (row.seq === 1) facts.whole = true
-      if (row.type === 'status-update' || row.type === 'status') {
-        const event = JSON.parse(row.payload) as AgentEvent
-        if (event.type === 'status-update') facts.post = { line: event.line, at: row.ts, ...(event.summary ? { summary: true as const } : {}) }
-        else if (event.type === 'status' && !('parentCallId' in event && event.parentCallId)) facts.state = { status: event.status, at: row.ts }
+    this.db.exec('SAVEPOINT status_facts')
+    try {
+      const kept = new Map<string, { post?: StatusFacts['post']; state?: StatusFacts['state']; whole: boolean; seq: number; from: number; facts: boolean }>()
+      for (const row of rows) {
+        const facts = kept.get(row.sessionId) ?? { whole: false, seq: 0, from: Infinity, facts: false }
+        facts.seq = Math.max(facts.seq, row.seq)
+        facts.from = Math.min(facts.from, row.seq)
+        if (row.seq === 1) facts.whole = facts.facts = true
+        if (row.type === 'status-update' || row.type === 'status') {
+          const fact = statusFactOf(row)
+          if (fact?.post) facts.post = fact.post
+          if (fact?.state) facts.state = fact.state
+          facts.facts = true
+        }
+        kept.set(row.sessionId, facts)
       }
-      kept.set(row.sessionId, facts)
+      // Only across rows that join what they cover: a gap stays a gap until a fill reads it.
+      const cover = this.stmt(`UPDATE status_facts SET facts_seq = MAX(facts_seq, ?) WHERE session_id = ? AND ? <= facts_seq + 1`)
+      for (const [sessionId, facts] of kept) {
+        if (facts.facts) this.mergeStatusFacts(sessionId, facts)
+        // Rows that move no fact: the facts still cover them.
+        else cover.run(facts.seq, sessionId, facts.from)
+      }
+      this.db.exec('RELEASE status_facts')
+      this.markFills(rows, true)
+    } catch (error) {
+      this.db.exec('ROLLBACK TO status_facts')
+      this.db.exec('RELEASE status_facts')
+      this.markFills(rows, false)
+      console.error('[db] status facts not kept for this flush; they are filled again from the rows:', error)
     }
-    for (const [sessionId, facts] of kept) this.mergeStatusFacts(sessionId, facts)
+  }
+
+  /** Rows of a flush noted on each fill of their thread on its way: `kept` false when their facts were not kept (the
+   *  facts' savepoint failed, or the flush itself rolled back), so the fill's cover stops at the rows it read. */
+  private markFills(rows: readonly { sessionId: string; seq: number }[], kept: boolean): void {
+    if (this.fills.size === 0) return
+    for (const row of rows) {
+      for (const mark of this.fills.get(row.sessionId) ?? []) {
+        mark.from = Math.min(mark.from, row.seq)
+        mark.seq = Math.max(mark.seq, row.seq)
+        if (!kept) mark.kept = false
+      }
+    }
   }
 
   /** A thread's newest posted status and newest state as kept (`status_facts`); null when nothing is kept yet.
    *  One indexed row: the stale-status watch's read (boardDigest.ts tellStale). */
   statusFacts(sessionId: string): StatusFacts | null {
-    const row = this.stmt(`SELECT post_line, post_at, post_summary, state, state_at, whole FROM status_facts WHERE session_id = ?`).get(sessionId) as
-      | { post_line: string | null; post_at: number | null; post_summary: number; state: string | null; state_at: number | null; whole: number }
+    const row = this.stmt(`SELECT post_line, post_at, post_summary, state, state_at, whole, facts_seq FROM status_facts WHERE session_id = ?`).get(sessionId) as
+      | { post_line: string | null; post_at: number | null; post_summary: number; state: string | null; state_at: number | null; whole: number; facts_seq: number }
       | undefined
-    if (!row) return null
-    return {
-      post: row.post_at === null ? null : { line: row.post_line ?? '', at: row.post_at, ...(row.post_summary ? { summary: true as const } : {}) },
-      state: row.state_at === null || row.state === null ? null : { status: row.state, at: row.state_at },
-      whole: row.whole === 1
+    // Rows still pending are covered at their flush, and their facts are laid over the kept ones as that flush will
+    // merge them: a post or state written this tick is read at once, with its summary mark and its time.
+    let pending = 0
+    let first = false
+    let post: StatusFacts['post'] = row?.post_at == null ? null : { line: row.post_line ?? '', at: row.post_at, ...(row.post_summary ? { summary: true as const } : {}) }
+    let state: StatusFacts['state'] = row?.state_at == null || row.state === null ? null : { status: row.state, at: row.state_at }
+    for (const r of this.pendingEvents) {
+      if (r.sessionId !== sessionId) continue
+      pending++
+      if (r.seq === 1) first = true
+      if (r.type !== 'status-update' && r.type !== 'status') continue
+      const fact = statusFactOf(r)
+      if (fact?.post && (!post || fact.post.at >= post.at)) post = fact.post
+      if (fact?.state && (!state || fact.state.at >= state.at)) state = fact.state
     }
+    // Nothing kept and the log's first row not pending: older than the facts, so not known until filled.
+    if (!row && !first) return null
+    // Whole only while they cover every row stored: a write they never saw (an older app's, a flush whose facts failed)
+    // leaves them behind its log until they are filled again.
+    const whole = row ? row.whole === 1 && row.facts_seq >= this.lastSeq(sessionId) - pending : true
+    return { post, state, whole }
   }
 
   /**
@@ -1937,20 +2015,40 @@ export class Store {
    * while the worker is down or the thread's rows move between files, so the caller asks again later and never
    * keeps "none" it did not read. Nothing here runs on the writer but the one small merge.
    */
-  async backfillStatusFacts(sessionId: string): Promise<boolean> {
+  async backfillStatusFacts(sessionId: string, opts: { repair?: boolean } = {}): Promise<boolean> {
     if (this.statusFacts(sessionId)?.whole) return true
     const reader = this.reader
     if (!reader?.available) return false
+    // Marked before the worker reads: every flush from here on lands in it (`markFills`).
+    const mark = { from: Infinity, seq: 0, kept: true }
+    const marks = this.fills.get(sessionId) ?? new Set()
+    marks.add(mark)
+    this.fills.set(sessionId, marks)
+    try {
+      return await this.fillStatusFacts(sessionId, reader, mark, opts)
+    } finally {
+      marks.delete(mark)
+      if (marks.size === 0 && this.fills.get(sessionId) === marks) this.fills.delete(sessionId)
+    }
+  }
+
+  private async fillStatusFacts(sessionId: string, reader: EventReader, mark: { from: number; seq: number; kept: boolean }, opts: { repair?: boolean }): Promise<boolean> {
     const table = this.eventsTable(sessionId)
     const newest = (where: string): string => `SELECT ts, payload FROM ${table} WHERE session_id = ? AND ${where} ORDER BY seq DESC LIMIT 1`
     type Raw = { ts: number; payload: string }
     let post: Raw[]
     let state: Raw[]
+    let last: { seq: number | null }[]
+    let shared = false
     try {
-      ;[post, state] = await Promise.all([
+      ;[post, state, last] = await Promise.all([
         reader.query<Raw>(newest(`json_extract(payload, '$.type') = 'status-update'`), [sessionId]),
-        reader.query<Raw>(newest(`json_extract(payload, '$.type') = 'status' AND json_extract(payload, '$.parentCallId') IS NULL`), [sessionId])
+        reader.query<Raw>(newest(`json_extract(payload, '$.type') = 'status' AND json_extract(payload, '$.parentCallId') IS NULL`), [sessionId]),
+        reader.query<{ seq: number | null }>(`SELECT MAX(seq) AS seq FROM ${table} WHERE session_id = ?`, [sessionId])
       ])
+      // Statuses stored with one time, from before the host kept them apart (`settleStatusTimes`): looked for here,
+      // on the worker, so a thread with none (every one in practice) costs the writer nothing.
+      shared = !!opts.repair && !this.statusSettled.has(sessionId) && (await reader.query(sharedStatusTimesSql(table), [sessionId, sessionId])).length > 0
     } catch {
       return false
     }
@@ -1958,11 +2056,27 @@ export class Store {
     if (this.moving === sessionId || (this.coldIds.has(sessionId) ? 'cold.events' : 'events') !== table) return false
     const postEvent = post[0] ? (JSON.parse(post[0].payload) as AgentEvent) : null
     const stateEvent = state[0] ? (JSON.parse(state[0].payload) as AgentEvent) : null
+    // The rows the worker read, and the rows flushed while it read when they join them and kept their facts: those
+    // flushes could not move the cover themselves while it lagged, and the facts they merged are newer than any read
+    // here (G R5-O1).
+    const read = last[0]?.seq ?? 0
+    const seq = mark.kept && mark.seq > read && mark.from <= read + 1 ? mark.seq : read
     this.mergeStatusFacts(sessionId, {
       post: postEvent?.type === 'status-update' ? { line: postEvent.line, at: post[0]!.ts, ...(postEvent.summary ? { summary: true as const } : {}) } : null,
       state: stateEvent?.type === 'status' ? { status: stateEvent.status, at: state[0]!.ts } : null,
-      whole: true
+      whole: true,
+      seq,
+      // The worker read the log from its start.
+      from: 1
     })
+    // Their times given apart once, in the store, so the head and the timeline name the newest post by one time (the
+    // repair moves the kept post's time with its row). Only on `repair` (the board's and the menu's read): a timer's fill
+    // merges facts alone and leaves the writer be (G R4-O2); the timeline's own read settles them too.
+    if (opts.repair && shared && !this.statusSettled.has(sessionId)) {
+      this.statusSettled.add(sessionId)
+      this.flushEvents()
+      this.repairStatusTimes(sessionId)
+    }
     return true
   }
 
@@ -2126,6 +2240,8 @@ export class Store {
       end = performance.now()
       this.db.exec('ROLLBACK')
       for (const row of rows) this.nextSeq.delete(row.sessionId)
+      // Dropped rows: no fill on its way may cover past them.
+      this.markFills(rows, false)
       console.error('[db] event flush failed, rows dropped:', rows.length, error)
     }
     const writeMs = (commitAt ?? end) - writeAt

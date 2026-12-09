@@ -181,6 +181,16 @@ describe("a batch's finish in a master's brief", () => {
     expect(foldMasterPush(hosts, 'mac', { push: 'master-eta', masterId: 'm1', eta: eta(5) }, NOW)).toBe('none')
     expect(foldMasterPush(hosts, 'box', { push: 'master-eta', masterId: 'other', eta: eta(5) }, NOW)).toBe('none')
   })
+
+  it('takes a line its host read only late: a master-line push sets the line and its time, the same again says nothing (G R5-S1)', () => {
+    const hosts = hostsOf(brief({ line: null, lineAt: null }))
+    expect(foldMasterPush(hosts, 'box', { push: 'master-line', masterId: 'm1', line: 'Two building.', lineAt: NOW - 38 * MIN }, NOW)).toBe('changed')
+    expect(masterRows(hosts, NOW, CT)[0].says).toContain('Two building. (38\u00A0min\u00A0ago)')
+    expect(foldMasterPush(hosts, 'box', { push: 'master-line', masterId: 'm1', line: 'Two building.', lineAt: NOW - 38 * MIN }, NOW)).toBe('none')
+    expect(foldMasterPush(hosts, 'mac', { push: 'master-line', masterId: 'm1', line: 'Elsewhere.', lineAt: NOW }, NOW)).toBe('none')
+    expect(foldMasterPush(hosts, 'box', { push: 'master-line', masterId: 'other', line: 'Elsewhere.', lineAt: NOW }, NOW)).toBe('none')
+    expect(hosts.get('box')!.get('m1')!.line).toBe('Two building.')
+  })
 })
 
 describe('masterRows', () => {

@@ -109,6 +109,15 @@ describe('commandShape', () => {
     ['cd /tmp/gate-worktree && export PATH="/bin:$PATH"; bun run typecheck > gate.log 2>&1', null, true],
     ['cd /tmp/gate-worktree && export PATH="/bin:$PATH"; bun run typecheck > /tmp/gate.log 2>&1', { writes: ['/tmp/gate.log'] }],
     ['cd /tmp/a && export X=1; cd /srv/x && bun run build > out/build.log 2>&1', { writes: ['/srv/x/out/build.log'] }],
+    // One balanced group that fills the rest of the line is read inside by the same rules.
+    [
+      'export PATH="/srv/agents/home/.bun/bin:$PATH" && (bun run typecheck > /tmp/gate.log 2>&1; echo "EXIT $?" >> /tmp/gate.log)',
+      { writes: ['/tmp/gate.log'], stdout: ['/tmp/gate.log'], stderr: ['/tmp/gate.log'] }
+    ],
+    ['(cd /srv/x && bun run build > out/build.log 2>&1)', { writes: ['/srv/x/out/build.log'] }],
+    ['(bun run gate > /tmp/gate.log 2>&1) | tee /tmp/copy.log', null, true],
+    ['((bun run gate > /tmp/gate.log 2>&1))', null, true],
+    ['(bun run gate > /tmp/gate.log 2>&1', null, true],
     // An export that runs something is no harmless step.
     ['export X=$(cmd) && bun run gate > /tmp/gate.log 2>&1', null, true],
     ['export X=`cmd` && bun run gate > /tmp/gate.log 2>&1', null, true],

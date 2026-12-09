@@ -211,8 +211,9 @@ export type AccountInput = {
  * none, when nothing reads unseen. Above the rule: the updates he has not
  * seen, the newest `UNSEEN_SHOWN` with what was said since his last look
  * between them, the older behind "N more", and a press for older pages
- * while the ones held stop short of the mark. The rule is drawn while anything is unseen, the
- * head's update included. Under it, with nothing unseen, the newest
+ * while the ones held stop short of the mark. The rule is drawn only under an update row he
+ * has not seen or that press: the head says its own update is new, so with that alone unseen
+ * there is no rule. With no rule, the newest
  * `SEEN_SHOWN` updates he has seen stay in view; the rest is one line,
  * "Earlier updates", and when he opened it the history under its day
  * headings, with the press for older pages. Thread lines newer than every
@@ -240,14 +241,13 @@ export function accountItems(input: AccountInput): AccountItem[] {
   const timed = timedOf(input.entries, input.headAt === null ? null : { at: input.headAt, line: input.headLine }, input.seen, input.lines, input.now, messages).map((t) => (t.kind === "update" && t.unseen && archived(t) ? { ...t, unseen: false } : t));
   const headUnseen = input.headAt !== null && !!input.seen && updateUnseen(input.seen, input.headAt);
   const unseen = timed.filter((t) => t.kind === "update" && t.unseen).length;
-  const anyUnseen = headUnseen || unseen > 0;
   const above = (t: Timed): boolean => !archived(t) && (t.kind === "update" ? t.unseen : t.at > looked);
   const fresh = timed.filter(above);
   const old = timed.filter((t) => !above(t));
   // With his messages hidden and nothing else to list, the heading stands alone: it holds the way to show them again,
   // and says nothing of what is hidden.
   const hidden = !messages && input.entries.some((e) => e.kind === "message" && !!e.text?.trim());
-  if (timed.length === 0 && !anyUnseen && !input.hasOlder && !hasLines(input.entries)) return hidden ? [head] : [];
+  if (timed.length === 0 && !input.hasOlder && !hasLines(input.entries)) return hidden ? [head] : [];
 
   const items: AccountItem[] = [head];
   let day = "Today";
@@ -273,10 +273,13 @@ export function accountItems(input: AccountInput): AccountItem[] {
   // any of what is held is, and it is one press away.
   const gap = !!input.seen && input.hasOlder && input.reached === false;
   if (gap && (rest.length === 0 || input.more)) items.push({ kind: "older", key: "a:older:unseen", busy: input.busy, unseen: true });
-  if (anyUnseen || gap) {
+  // The rule parts what he has not seen from what he has, so it stands only under something: an update row he has not
+  // seen, or the gap. The head says its own update is new: with that alone unseen, what he has seen lays out as at rest.
+  const split = unseen > 0 || gap;
+  if (split) {
     // "You last looked" is said of a look before everything above the rule. After a look that did not reach an
     // update (it was folded, or under the screen's foot), the rule is a line with no words.
-    const oldest = Math.min(headUnseen ? (input.headAt ?? Infinity) : Infinity, ...timed.filter((t) => t.kind === "update" && t.unseen).map((t) => t.at));
+    const oldest = Math.min(...timed.filter((t) => t.kind === "update" && t.unseen).map((t) => t.at));
     const summarizing = !!input.summary?.asking;
     const said = input.seen?.lookedAt ?? 0;
     // With more still on the host the oldest unseen one is not known: no time is claimed.
@@ -298,7 +301,6 @@ export function accountItems(input: AccountInput): AccountItem[] {
 
   // What he has seen: with nothing new above it the newest few stay in view; the rest is behind one line.
   let seenUpdates = 0;
-  const split = anyUnseen || gap;
   const keep = split ? 0 : old.findIndex((t, i) => archived(t) || i >= SEEN_ROWS || (t.kind === "update" && ++seenUpdates > SEEN_SHOWN));
   const shown = keep < 0 ? old : old.slice(0, keep);
   const behind = keep < 0 ? [] : old.slice(keep);

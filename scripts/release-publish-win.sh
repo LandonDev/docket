@@ -95,7 +95,7 @@ FEED="https://github.com/$REPO/releases/download/v$VERSION/latest.yml"
 tries=0
 until [ "$(served "$FEED")" = "$VERSION" ]; do
   tries=$((tries + 1))
-  [ "$tries" -lt 300 ] || fail "$FEED serves '$(served "$FEED")', not $VERSION"
+  [ "$tries" -lt 60 ] || fail "$FEED serves '$(served "$FEED")', not $VERSION"
   sleep 1
 done
 

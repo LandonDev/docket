@@ -168,6 +168,8 @@ export type MasterPush =
   | { push: 'session-removed'; sessionIds: string[] }
   /** the batch's finish as its host shows it moved, came or went */
   | { push: 'master-eta'; masterId: string; eta: Eta | null }
+  /** the master's status line, read only once the host's reader came back: the brief's line and its time */
+  | { push: 'master-line'; masterId: string; line: string | null; lineAt: number | null }
 
 /** `unknown`: a master appeared that this side holds no brief of, so its host is asked for its briefs once. */
 export type FoldResult = 'none' | 'changed' | 'unknown'
@@ -270,7 +272,8 @@ export function dropDirect(hosts: MastersByHost, from: string): string[] {
  * One push from `from` folded into the held briefs, in place. Nothing is
  * asked of a host here: a `session` moves a master's title, status and
  * failure, or a batch thread's state on its master; `notes` its status
- * line; `batch` its needs-you items, failed step and threads.
+ * line; `master-line` the line its host could read only late; `batch` its
+ * needs-you items, failed step and threads.
  */
 export function foldMasterPush(hosts: MastersByHost, from: string, push: MasterPush, now: number): FoldResult {
   const own = hosts.get(from)
@@ -311,6 +314,12 @@ export function foldMasterPush(hosts: MastersByHost, from: string, push: MasterP
       if (!own || !held || (held.eta?.at === push.eta?.at && !held.eta?.slip === !push.eta?.slip)) return 'none'
       const { eta: _was, ...rest } = held
       own.set(held.id, push.eta ? { ...rest, eta: push.eta } : rest)
+      return 'changed'
+    }
+    case 'master-line': {
+      const held = own?.get(push.masterId)
+      if (!own || !held || (held.line === push.line && held.lineAt === push.lineAt)) return 'none'
+      own.set(held.id, { ...held, line: push.line, lineAt: push.line === null ? null : push.lineAt })
       return 'changed'
     }
     case 'session-removed': {

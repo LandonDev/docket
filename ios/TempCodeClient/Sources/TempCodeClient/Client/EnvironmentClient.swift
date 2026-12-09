@@ -1385,7 +1385,7 @@ public final class EnvironmentClient {
             changeBoard(value.masterId) { $0.eta = value.eta } // when the batch is done, what has not started
         case .boardSeen(let value):
             takeSeen(value.masterId, value.seen) // what he has seen of the account, from any of his screens
-        case .masterEta:
+        case .masterEta, .masterLine:
             break // the Masters page asks again (Client/Masters.swift `mastersHeard`)
         case .work, .workOutbox, .workOutboxResult, .workOutboxRequest, .workLifeos, .away, .workRules, .workGuests, .workCanvas, .workCanvasFetch, .workRoutines, .workFiles, .workDigest, .workDocs, .workSheets:
             work.applyPush(push) // milestone 46: Work on the phone (Work/Shell/WorkHost.swift)

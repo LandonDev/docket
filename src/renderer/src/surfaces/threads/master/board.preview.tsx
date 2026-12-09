@@ -481,7 +481,7 @@ export function BoardLarge() {
   return <Frame height={900} crop={HALF} column={<BoardColumn board={LARGE_BOARD} />} />;
 }
 
-/** The same batch further down: Waiting with the queue folded, Landed with the seen rows folded. */
+/** The same batch further down: Waiting with the queue folded, Finished with the seen rows folded. */
 export function BoardLargeLanded() {
   return <Frame height={900} crop={HALF} column={<BoardColumn board={LARGE_BOARD} list={<BoardPreview board={LARGE_BOARD} from="waiting" />} />} />;
 }

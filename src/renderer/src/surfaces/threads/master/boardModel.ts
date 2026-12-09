@@ -27,7 +27,7 @@ export const BOARD_GROUPS: readonly { id: BoardGroupId; label: string }[] = [
   { id: "needs", label: "Needs you" },
   { id: "working", label: "Working" },
   { id: "waiting", label: "Waiting" },
-  { id: "landed", label: "Landed" },
+  { id: "landed", label: "Finished" },
 ];
 
 export const BOARD_GROUP_LABEL = Object.fromEntries(BOARD_GROUPS.map((g) => [g.id, g.label])) as Record<BoardGroupId, string>;
@@ -270,7 +270,7 @@ export function waitingFold<T extends { wait: BoardWait["kind"] | null }>(rows: 
 }
 
 /**
- * Landed, newest first: what landed since he last looked, then the rest.
+ * Finished, newest first: what settled since he last looked, then the rest.
  * The rest folds behind "64 earlier" once it is more than three rows; under
  * that it shows.
  */
@@ -438,7 +438,7 @@ export type BoardItem<T extends ListThread = ListThread> =
  * Working: the running steps first (they keep their place while threads
  * come and go), then the threads. Waiting: first each limit its host clears
  * by itself (`quiet`), the cause its threads wait on, then the threads.
- * Waiting and Landed fold (`waitingFold`, `landedFold`);
+ * Waiting and Finished fold (`waitingFold`, `landedFold`);
  * an opened fold lists its rows after its line. Live rows take two lines;
  * a Waiting or Landed row is one dense line. A group with nothing in it is
  * not drawn. After Waiting's threads comes what has not started (`eta`'s

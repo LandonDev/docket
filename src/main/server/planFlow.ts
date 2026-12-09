@@ -282,8 +282,9 @@ export function notifyStarter(
   if (!targetId) return false
   const target = reg.get(targetId)
   if (!target || target.archived) return false
-  // A Work plan's words never wake a thread that loads his own servers: its status alone (orchestration.ts reportSettle's rule).
-  if (sessionScopeOf(plan) === 'work' && !fencedSession(target)) {
+  // A plan inside the Work fence (a Work plan, or a marked code plan) never wakes a thread outside it with its words:
+  // its status alone (orchestration.ts notifyParentOfSettle's rule; the fence is the source's, not its scope).
+  if (fencedSession(plan) && !fencedSession(target)) {
     reg.deliverAgentReport(targetId, { agentId: plan.id, title: plan.title, status: impl ? 'done' : 'idle', text: statusOnlyReport({ ...plan, status: impl ? 'done' : 'idle' }) })
     return true
   }

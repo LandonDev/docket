@@ -3,8 +3,8 @@ import Testing
 import TempCodeContract
 @testable import TempCodeClient
 
-private func thread(_ id: String, status: SessionStatus = .idle, title: String? = nil, type: ThreadType? = .implementation, model: String = "claude-fable-5-2", createdAt: Int = 1, updatedAt: Int = 1, busySince: Int? = nil, activity: String? = nil, statusDetail: String? = nil, background: SessionMeta.Background? = nil, busyWith: SessionMeta.BusyWith? = nil, tasks: SessionMeta.Tasks? = nil, failure: Failure? = nil, isMaster: Bool? = nil, after: String? = nil) -> SessionMeta {
-    SessionMeta(id: id, parentId: nil, projectId: "p", workspaceId: nil, threadType: type, planPath: nil, provider: .claude, model: model, reasoning: .high, agentType: .implementer, title: title ?? id, cwd: "/repo", status: status, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: busySince, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, activity: activity, statusDetail: statusDetail, background: background, busyWith: busyWith, tasks: tasks, failure: failure, isMaster: isMaster, masterId: "m", after: after, createdAt: createdAt, updatedAt: updatedAt)
+private func thread(_ id: String, status: SessionStatus = .idle, title: String? = nil, type: ThreadType? = .implementation, model: String = "claude-fable-5-2", createdAt: Int = 1, updatedAt: Int = 1, busySince: Int? = nil, activity: String? = nil, statusDetail: String? = nil, background: SessionMeta.Background? = nil, busyWith: SessionMeta.BusyWith? = nil, tasks: SessionMeta.Tasks? = nil, failure: Failure? = nil, isMaster: Bool? = nil, after: String? = nil, scope: SessionScope? = nil) -> SessionMeta {
+    SessionMeta(id: id, parentId: nil, projectId: "p", workspaceId: nil, threadType: type, planPath: nil, provider: .claude, model: model, reasoning: .high, agentType: .implementer, title: title ?? id, cwd: "/repo", status: status, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: busySince, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, activity: activity, statusDetail: statusDetail, background: background, busyWith: busyWith, tasks: tasks, failure: failure, isMaster: isMaster, masterId: "m", after: after, scope: scope, createdAt: createdAt, updatedAt: updatedAt)
 }
 
 private func limited(_ kind: FailureKind = .rateLimited, resetsAt: Double? = nil) -> Failure {
@@ -74,7 +74,7 @@ private let evening = 1_796_614_260_000
         #expect(MasterBoard.group(status: .done, wait: nil, blocked: false) == .landed)
         // Settled with subagents still out: it watches them.
         #expect(MasterBoard.group(status: .idle, agentsOut: true, wait: nil, blocked: false) == .working)
-        #expect(MasterBoard.Group.allCases.map(\.label) == ["Needs you", "Working", "Waiting", "Landed"])
+        #expect(MasterBoard.Group.allCases.map(\.label) == ["Needs you", "Working", "Waiting", "Finished"])
     }
 
     @Test("why a thread waits: the host's word first, then what its meta alone says") func waits() {
@@ -458,6 +458,25 @@ private let evening = 1_796_614_260_000
         #expect(MasterBoard.line(one(thread("n", status: .idle)), time: clock).detail == "Not landed")
         #expect(MasterBoard.line(one(thread("c", status: .idle, type: .chat)), time: clock).detail == "")
         #expect(MasterBoard.line(one(thread("r", status: .done, type: .research), digest: BoardDigest(last: "Three sources agree.")), time: clock).detail == "Three sources agree")
+    }
+
+    // G R2-S4 (J R3-S7): a settled thread the batch never landed sat under the heading "Landed" with "Not landed" on
+    // its own row. The heading covers the whole group; whether it merged is the row's word.
+    @Test("the settled group reads Finished, and each row keeps its own merge word") func finishedGroup() {
+        #expect(MasterBoard.Group.landed.label == "Finished")
+        let merged = one(thread("h", status: .idle, updatedAt: evening), state: state(landed: ["h"]))
+        let unmerged = one(thread("n", status: .idle))
+        #expect(merged.group == .landed)
+        #expect(unmerged.group == .landed)
+        #expect(MasterBoard.line(unmerged, time: clock).detail == MasterBoard.notLanded)
+        #expect(MasterBoard.line(merged, time: clock).detail == "")
+        // A Work build is never landed (batch.ts `canLand`): it says it finished, never that a landing is missing.
+        let work = one(thread("w", status: .idle, scope: .work))
+        #expect(work.group == .landed)
+        #expect(MasterBoard.line(work, time: clock).detail == "Finished")
+        #expect(MasterBoard.line(one(thread("o", status: .idle, type: .orchestration, scope: .work)), time: clock).detail == "Finished")
+        // A Work chat owes nothing either way.
+        #expect(MasterBoard.line(one(thread("c", status: .idle, type: .chat, scope: .work)), time: clock).detail == "")
     }
 
     @Test("the tally is a task thread's alone, the digest's list first") func tally() {
@@ -1029,7 +1048,7 @@ private let evening = 1_796_614_260_000
         let need = NeedsYou(id: "n1", title: "Press Publish", at: 1)
         let sections = MasterBoard.sections(threads: rows, needs: [need], limits: [], steps: ([], []), open: .init(), lookedAt: 30, account: account)
         #expect(sections.map(\.id) == ["needs", "updates", "working", "waiting", "landed"])
-        #expect(sections.map(\.label) == ["Needs you", "Updates", "Working", "Waiting", "Landed"])
+        #expect(sections.map(\.label) == ["Needs you", "Updates", "Working", "Waiting", "Finished"])
         #expect(sections[1].kind == .updates(lines: false))
         #expect(sections[1].group == nil)
         #expect(sections[1].items.map(\.id) == ["a:u2", "a:rule", "a:earlier"])
