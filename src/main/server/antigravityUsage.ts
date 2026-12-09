@@ -37,19 +37,18 @@ interface Bucket {
   reset_time?: unknown
 }
 
-/** A reset as agy writes it: an ISO time, or epoch seconds or milliseconds. */
+/**
+ * A reset as agy writes it: an ISO time, or epoch seconds or milliseconds.
+ * A group never used says 1970-01-01T00:00:00Z: that is no reset.
+ */
 function resetOf(value: unknown): number | undefined {
-  if (typeof value === 'number' && Number.isFinite(value)) return value < 1e12 ? value * 1000 : value
-  if (typeof value === 'string') {
-    const at = Date.parse(value)
-    return Number.isFinite(at) ? at : undefined
-  }
-  return undefined
+  const at = typeof value === 'number' ? (value < 1e12 ? value * 1000 : value) : typeof value === 'string' ? Date.parse(value) : NaN
+  return Number.isFinite(at) && at > 0 ? at : undefined
 }
 
 /**
  * `agy usage --json`'s output as windows: `5h` and `Weekly`, each the fullest
- * bucket of any group, used = 100 × (1 − remaining_fraction). Signed out when
+ * bucket of any group (of two as full, the one with a reset), used = 100 × (1 − remaining_fraction). Signed out when
  * no group came back and agy's words say so; null for anything else.
  */
 export function parseAgyUsage(text: string): AgyUsageRead {
@@ -73,8 +72,8 @@ export function parseAgyUsage(text: string): AgyUsageRead {
       if (!kind || typeof b.remaining_fraction !== 'number' || !Number.isFinite(b.remaining_fraction)) continue
       const usedPercent = Math.round(Math.min(100, Math.max(0, 100 * (1 - b.remaining_fraction))) * 10) / 10
       const had = byLabel.get(kind.label)
-      if (had && had.usedPercent >= usedPercent) continue
       const resetsAt = resetOf(b.reset_time)
+      if (had && (had.usedPercent > usedPercent || (had.usedPercent === usedPercent && (had.resetsAt !== undefined || resetsAt === undefined)))) continue
       byLabel.set(kind.label, { label: kind.label, usedPercent, periodMs: kind.periodMs, ...(resetsAt !== undefined ? { resetsAt } : {}) })
     }
   }

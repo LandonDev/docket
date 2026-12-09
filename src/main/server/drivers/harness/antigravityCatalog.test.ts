@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { agyModels, isForeignModel, readModels, type AgyModelRead } from './antigravityCatalog'
 import { startAgyEngine, type AgyEngine } from './antigravityEngine'
 
-// catalog.jsonl is written to T3 Code's recorded schema of a signed-in agy's
-// `configOptions`, not recorded: G8's scrubbed live capture replaces it.
+// catalog.jsonl is recorded: agy 1.5.26 signed in on the box, 2026-12-09, each
+// model chosen in turn (scripts/agy-live/acp-capture.ts --models), scrubbed.
 const fake = join(process.cwd(), 'src/main/server/drivers/harness/antigravityFakeAcp.mjs')
 const fixture = join(process.cwd(), 'src/main/server/drivers/fixtures/antigravity/1.5.26/catalog.jsonl')
 
@@ -16,7 +16,7 @@ afterEach(async () => {
 })
 
 describe('readModels', () => {
-  it('chooses each model once for its levels, then the first again, in that order', async () => {
+  it('reads agy’s pick as it stands, chooses each other model once for its levels, then the pick again', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'agy-catalog-'))
     const seen = join(dir, 'seen.jsonl')
     const engine = await startAgyEngine({
@@ -36,11 +36,18 @@ describe('readModels', () => {
 
     const { reads, current } = await readModels(engine)
 
-    expect(current).toBe('gemini-4-carbon')
+    const levels = ['low', 'medium', 'high']
+    const extra = [...levels, 'xhigh']
+    expect(current).toBe('gemini-4-neon')
     expect(reads).toEqual([
-      { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', levels: ['low', 'medium', 'high'], current: 'high' },
-      { id: 'gemini-4-argon', name: 'Gemini 4 Argon', levels: ['low', 'medium', 'high'], current: 'high' },
-      { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', levels: ['low', 'medium', 'high'], current: 'medium' }
+      { id: 'gemini-4-neon', name: 'Gemini 4 Neon', levels: extra, current: 'high' },
+      { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', levels, current: 'high' },
+      { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', levels: extra, current: 'high' },
+      { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)', levels: [], current: null },
+      { id: 'gemini-pro-orchestrator', name: 'Orchestrator (Carbon)', levels: [], current: null },
+      { id: 'gemini-pro-orchestrator-argon', name: 'Orchestrator (Argon)', levels: [], current: null },
+      { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', levels, current: 'medium' },
+      { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', levels, current: 'medium' }
     ])
     const chosen = readFileSync(seen, 'utf8')
       .split('\n')
@@ -48,8 +55,20 @@ describe('readModels', () => {
       .map((l) => JSON.parse(l) as { method?: string; params?: { value?: string } })
       .filter((l) => l.method === 'session/set_config_option')
       .map((l) => l.params?.value)
-    expect(chosen).toEqual(['gemini-4-argon', 'gemini-3.8-flash', 'gemini-4-carbon'])
-    expect(engine.state.options.find((o) => o.id === 'model')?.current).toBe('gemini-4-carbon')
+    expect(chosen).toEqual([...reads.slice(1).map((r) => r.id), 'gemini-4-neon'])
+    expect(engine.state.options.find((o) => o.id === 'model')?.current).toBe('gemini-4-neon')
+
+    // what the picker shows of it: agy's Gemini rows, the Claude models it offers kept out
+    const { models, foreign } = agyModels(reads, current)
+    expect(models.map((m) => [m.id, m.reasoning])).toEqual([
+      ['gemini-4-neon', extra],
+      ['gemini-4-carbon', levels],
+      ['gemini-4-hydrogen', extra],
+      ['gemini-pro-orchestrator-neon', []],
+      ['gemini-pro-orchestrator', []],
+      ['gemini-pro-orchestrator-argon', []]
+    ])
+    expect(foreign).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5'])
   })
 })
 

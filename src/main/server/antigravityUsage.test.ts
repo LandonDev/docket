@@ -4,16 +4,31 @@ import type { UsageWindow } from 'aliax-core/shared/types'
 import { describe, expect, it } from 'vitest'
 import { AgyUsage, parseAgyUsage, USAGE_FLOOR_MS, USAGE_STALE_MS } from './antigravityUsage'
 
-// usage.json and usage-signed-out.json are written to T3 Code's recorded
-// schema of `agy usage --json`, not recorded: G8's scrubbed live capture replaces them.
+// usage.json is agy 1.5.26's own `agy usage --json` stdout, recorded live on
+// 2026-12-09 (G8; it holds no email or account id). usage-signed-out.json is
+// still written to T3 Code's schema: a signed-out read was never recorded.
 const fixture = (name: string): string => readFileSync(join(process.cwd(), 'src/main/server/drivers/fixtures/antigravity/1.5.26', name), 'utf8')
 
 describe('parseAgyUsage', () => {
   it('reads 5h and Weekly as the fullest bucket of any group, used = 100 × (1 − remaining)', () => {
     expect(parseAgyUsage(fixture('usage.json'))).toEqual({
       windows: [
-        { label: '5h', usedPercent: 38, periodMs: 5 * 3_600_000, resetsAt: Date.parse('2026-12-08T19:30:00Z') },
-        { label: 'Weekly', usedPercent: 60, periodMs: 7 * 86_400_000, resetsAt: Date.parse('2026-12-12T00:00:00Z') }
+        { label: 'Weekly', usedPercent: 0, periodMs: 7 * 86_400_000, resetsAt: Date.parse('2026-12-16T21:09:30Z') },
+        { label: '5h', usedPercent: 0, periodMs: 5 * 3_600_000, resetsAt: Date.parse('2026-12-10T02:09:30Z') }
+      ]
+    })
+    const json = { command: { data: { groups: [{ buckets: [{ window: '5h', remaining_fraction: 0.62, reset_time: '2026-12-08T19:30:00Z' }] }, { buckets: [{ window: '5h', remaining_fraction: 0.4, reset_time: '2026-12-08T18:00:00Z' }] }] } } }
+    expect(parseAgyUsage(JSON.stringify(json))).toEqual({ windows: [{ label: '5h', usedPercent: 60, periodMs: 5 * 3_600_000, resetsAt: Date.parse('2026-12-08T18:00:00Z') }] })
+  })
+
+  it('reads a group never used, whose reset agy gives as 1970, as having no reset, and a tie takes the bucket with one', () => {
+    const live = JSON.parse(fixture('usage.json')) as { command: { data: { groups: { buckets: unknown[] }[] } } }
+    live.command.data.groups.reverse()
+    expect(parseAgyUsage(JSON.stringify(live))).toEqual(parseAgyUsage(fixture('usage.json')))
+    expect(parseAgyUsage(JSON.stringify({ command: { data: { groups: [live.command.data.groups[0]] } } }))).toEqual({
+      windows: [
+        { label: 'Weekly', usedPercent: 0, periodMs: 7 * 86_400_000 },
+        { label: '5h', usedPercent: 0, periodMs: 5 * 3_600_000 }
       ]
     })
   })
@@ -56,7 +71,7 @@ describe('AgyUsage', () => {
   it('reads a profile at most once every five minutes, whatever asks', async () => {
     const r = reader([])
     expect(await r.usage.read('a')).toBe(true)
-    expect(r.stored.get('a')?.windows.map((w) => w.label)).toEqual(['5h', 'Weekly'])
+    expect(r.stored.get('a')?.windows.map((w) => w.label)).toEqual(['Weekly', '5h'])
     expect(r.changed()).toBe(1)
     r.advance(USAGE_FLOOR_MS - 1)
     expect(await r.usage.read('a')).toBe(false)
@@ -87,7 +102,7 @@ describe('AgyUsage', () => {
     r.advance(60_000)
     await r.usage.tick()
     expect(r.runs).toHaveLength(1)
-    expect(r.stored.get('a')?.windows[0]?.usedPercent).toBe(38)
+    expect(r.stored.get('a')?.windows.find((w) => w.label === '5h')?.usedPercent).toBe(0)
   })
 
   it('records nothing for a signed-out profile and says so', async () => {
