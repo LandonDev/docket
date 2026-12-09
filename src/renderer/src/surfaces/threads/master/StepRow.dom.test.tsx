@@ -262,14 +262,22 @@ describe("a failed step", () => {
     // Round 7: not cut, it is no tab stop. Cut at its clamp, Tab reaches it and focus opens the whole reason.
     expect(mark.getAttribute("tabindex")).toBeNull();
     cleanup();
+    // With no ResizeObserver a line is read once as it mounts (the suite's stand-in never calls back).
+    vi.stubGlobal("ResizeObserver", undefined);
     const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(96);
     const shown = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(64);
     draw(<StepRow step={failedGate({ kind: "shell", detail: long, log: [] })} rules={RULES} clock={NOW} onRerun={noop} />);
     const cut = row().querySelector<HTMLElement>('[data-step-detail] [data-slot="status-mark"]')!;
     expect(cut.getAttribute("tabindex")).toBe("0");
     expect(cut.className).toContain("focus-ring");
+    cleanup();
+    // Round 8: a row with a log is the press that opens it; its reason is no second tab stop inside that press.
+    draw(<StepRow step={failedGate({ kind: "shell", detail: long, log: ["$ bun run release", "codesign: no identity found"] })} rules={RULES} clock={NOW} onRerun={noop} />);
+    expect(row().getAttribute("role")).toBe("button");
+    expect(row().querySelector('[data-step-detail] [data-slot="status-mark"]')!.getAttribute("tabindex")).toBeNull();
     tall.mockRestore();
     shown.mockRestore();
+    vi.unstubAllGlobals();
     cleanup();
     // A running step keeps its one 16px line.
     draw(<StepRow step={runningGate()} rules={RULES} clock={NOW} />);

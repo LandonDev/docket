@@ -2880,7 +2880,7 @@ switch in the head; the diagram below still shows that head.)
   names, "Failed" alone, `gateFailureWords`: words that end in "failed"
   take no "Failed" before them; the word and its words run on as one sentence that
   wraps on the word's own edge in the thread column, up to four lines
-  with the rest on hover or on focus (cut there, it is a tab stop), and the row grows, since a step
+  with the rest on hover, or on focus where the row has no log (cut there, it is a tab stop; a row with a log opens it instead), and the row grows, since a step
   with no log has nowhere else to say why), and Run again at rest, on the
   first line's right edge: his message to the master, "Run
   the batch's Gate step again." (`runAgainWords`, sent as a steer like
