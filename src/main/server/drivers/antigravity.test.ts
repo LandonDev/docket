@@ -188,6 +188,19 @@ describe('the antigravity driver over the fake agy', () => {
     expect(said(t.events)).toEqual(['Listing the files.', 'Fixed the typo.'])
   })
 
+  it('a checklist agy repeats at a fresh turn makes its row again: the dedupe clears per turn, so a new pass still gets its list', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-plan-repeat.jsonl')
+    const h = await t.start()
+    await h.send('start the job')
+    await waitFor(() => turns(t.events) === 1, 'the first turn')
+    await h.send('carry on')
+    await waitFor(() => turns(t.events) === 2, 'the second turn')
+    const plans = of(t.events, 'tool-call').filter((c) => c.name === 'update_plan')
+    expect(plans).toHaveLength(2)
+    expect(plans[0].input).toEqual(plans[1].input)
+  })
+
   it('an approval asked and answered: the card carries the command; Allow and Deny send the option agy offered', async () => {
     profileDir('spare')
     const t = ctxFor('1.5.26/turn-approval.jsonl')

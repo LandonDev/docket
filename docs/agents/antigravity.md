@@ -508,10 +508,15 @@ on one computer.
   row (`lastPlan`); nothing is shown as a plan block. The bridge's own `update_plan`
   (and `html_preview`, `html_render`) called through agy's lazy loader is named
   bare, as codex names it, so the same fold reads it (`APP_FACED_TOOLS`,
-  antigravityProtocol.ts). A typed thread's system-prompt append names
-  `update_plan` as the task-list tool this session has (threads.ts
-  `systemPromptMechanics`). The host's mid-turn minutes nudge still skips agy
-  (no whisper; eta/restate.ts, docs/agents/etas.md).
+  antigravityProtocol.ts). A typed thread's system-prompt append points it at
+  its own checklist tool wherever the thread type's words name a task-list
+  tool, one list for the whole job (threads.ts `systemPromptMechanics`) — never
+  at the bridge's `update_plan`, whose lazy-loader calls would take an approval
+  card at every status change under Supervised and Auto-accept edits.
+  `lastPlan` clears at each fresh turn (antigravityEngine.ts `prompt`), so a
+  list agy repeats when a new pass starts still makes its row. The host's
+  mid-turn minutes nudge still skips agy (no whisper; eta/restate.ts,
+  docs/agents/etas.md).
 - **Approvals.** agy refuses the `yolo` and `auto_edit` modes, so its session
   stays in `default`, where it asks, and the thread's access is answered here.
   Every ask goes to `ctx.requestApproval`, where the registry decides for Away

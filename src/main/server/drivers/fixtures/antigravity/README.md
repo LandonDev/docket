@@ -70,7 +70,8 @@ logging agy (scripts/agy-live/tee.mjs), cut by scripts/agy-live/fixture.ts:
 |---|---|
 | `open.jsonl` | the opening the turn files include: `initialize`, `authenticate`, `session/new` |
 | `turn-stream.jsonl` | a streamed turn: thought, text, `usage_update`, the answer's token counts |
-| `turn-tool.jsonl` | a shell call with output, an edit with a diff, the checklist twice |
+| `turn-tool.jsonl` | a shell call with output, an edit with a diff, the checklist twice (its closing frame repeats the steps, as the live 1.5.26 does) |
+| `turn-plan-repeat.jsonl` | two turns, the same checklist in each: the repeat dedupe clears per turn |
 | `turn-approval.jsonl` | a command asked for twice: the client answers once to allow, once to reject |
 | `turn-approval-edit.jsonl` | an edit asked for once |
 | `turn-question.jsonl` | agy's own question, as a permission request |

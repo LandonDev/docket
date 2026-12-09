@@ -407,6 +407,10 @@ export async function startAgyEngine(input: AgyEngineInput): Promise<AgyEngine> 
         const log = input.appDataDir ? sessionLogPath(input.appDataDir, nativeId) : null
         const t: Turn = { open: 0, cancelled: false, verdict: null, usage: null, startIndex: log ? lastStepIndex(log) : null, said: '', resolve }
         turn = t
+        // A new pass starts the board's list empty (todos.ts beginTurn), so a
+        // checklist agy repeats at a fresh turn must make a row again; the
+        // repeats worth dropping only ever come within one call's frames.
+        state.lastPlan = null
         dispatch(t, blocks)
       })
     },
