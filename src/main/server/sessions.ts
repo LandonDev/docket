@@ -1145,6 +1145,9 @@ export class SessionRegistry {
   private readonly stopSettledAt = new Map<string, number>()
   /** Masters the person stopped while they watched: idle for real (no slot) until the next turn starts. */
   private readonly stopWatching = new Set<string>()
+  /** Masters he stopped: a report parked since wakes nothing until a send he may make takes it (his message), which
+   *  carries every parked report (R2-S3). */
+  private readonly heldByStop = new Set<string>()
   /** Threads whose next idle is an error: the message went unanswered twice. */
   private readonly silenceFailed = new Set<string>()
   /** A harness the first-output watchdog put down, while its process closes (retireSilent): the next one waits for it. */
@@ -5004,7 +5007,9 @@ export class SessionRegistry {
     const held = this.resumer.holds(sessionId)
     // So do reports parked without a wake (a quiet watch settle): this message is the wake they ride.
     // The watchdog's retry, sent as it was handed, carries none: they stay on the list for the settle after it.
-    const carry = this.releaseCapHold(sessionId) || held || this.pendingReports.get(sessionId)?.some((r) => r.held)
+    // His message after his Stop of a master takes every report parked since (R2-S3).
+    const afterStop = this.heldByStop.delete(sessionId)
+    const carry = this.releaseCapHold(sessionId) || held || afterStop || this.pendingReports.get(sessionId)?.some((r) => r.held)
     if (carry && !opts?.prepared) this.carryReports(sessionId)
     // A completed plan stays complete through a message: it opens again only when a turn changes it (reopenIfPlanEdited).
     meta = this.store.getSession(sessionId) ?? meta
@@ -7354,6 +7359,7 @@ export class SessionRegistry {
       this.passPending.delete(id)
       this.passActive.delete(id)
       this.stopping.delete(id)
+      this.heldByStop.delete(id)
       this.stopBooting.delete(id)
       this.pendingReboot.delete(id)
       this.pendingApprovals.delete(id)
@@ -7443,6 +7449,7 @@ export class SessionRegistry {
     for (const id of ids) {
       await this.dropHandle(id)
       this.stopping.delete(id)
+      this.heldByStop.delete(id)
       this.stopBooting.delete(id)
       this.pendingReboot.delete(id)
       this.pendingApprovals.delete(id)
@@ -8550,7 +8557,10 @@ export class SessionRegistry {
     }
     // The settle that ends a stopped turn: what is parked for the thread
     // (its subagents' reports) waits for its next turn instead of starting one.
-    const stoppedSettle = event.type === 'status' && event.status === 'idle' && this.stopping.has(sessionId)
+    // The driver's own `watching` settle (a task or cron still alive) ends a stopped turn the same way (R2-S3).
+    const stoppedSettle = event.type === 'status' && (event.status === 'idle' || event.status === 'watching') && this.stopping.has(sessionId)
+    // A master he stopped holds its report wakes from here until his next send takes them (R2-S3).
+    if (stoppedSettle && this.isMaster(sessionId)) this.heldByStop.add(sessionId)
     // Stamped on the row, as the error row of a Stop is: every fold reads it, live or rebuilt from the rows after a
     // restart (the expected times write no finish for it, whatever the harness reported of the turn).
     if (stoppedSettle && event.type === 'status') event = { ...event, stopped: true }
@@ -11080,7 +11090,10 @@ export class SessionRegistry {
     if (report.held) return true
     const status = this.store.getSession(sessionId)?.status
     if ((status === 'idle' || status === 'watching') && !this.isTreePaused(sessionId)) {
-      this.drainSettled(sessionId)
+      // A master he stopped: the report waits for his next send, which carries it (R2-S3).
+      if (this.heldByStop.has(sessionId)) {
+        if ((this.queues.get(sessionId)?.length ?? 0) > 0) this.drainQueue(sessionId)
+      } else this.drainSettled(sessionId)
     }
     return true
   }
@@ -11248,6 +11261,8 @@ export class SessionRegistry {
     if (this.closed) return false
     if (this.isTreePaused(sessionId)) return false
     if (this.capHolds.has(sessionId)) return false
+    // A master he stopped takes its reports with his next send alone (R2-S3).
+    if (this.heldByStop.has(sessionId)) return false
     if (this.draining.has(sessionId)) return false
     if (!this.reportsDue(sessionId) && !opts.wake && !opts.line) return false
     // A thread the host is about to resume takes them in that one send; one whose night is spent, in the person's own message.

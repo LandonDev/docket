@@ -314,6 +314,61 @@ describe('the watching master', () => {
     expect(parked().length).toBeGreaterThan(0)
   })
 
+  it('after his Stop, a later report wakes nothing; his own message carries every parked report (R2-S3)', async () => {
+    const { projectId, master } = await pinnedMaster()
+    const a = await child(projectId, master, 'A')
+    const b = await child(projectId, master, 'B')
+    finish(a)
+    await settle(50)
+    await registry.stopRun(master, { person: true })
+    idle(master)
+    await settle(80)
+    const before = sends.get(master)?.length ?? 0
+    // B settles after the Stop: its report parks beside A's, and no turn starts.
+    finish(b)
+    await settle(80)
+    expect(sends.get(master)?.length ?? 0).toBe(before)
+    expect(status(master)).not.toBe('running')
+    // His own message goes, carrying both reports.
+    await registry.send(master, 'what happened?')
+    await settle(80)
+    const sent = sends.get(master)!.slice(before).join('\n')
+    expect(sends.get(master)!.length).toBe(before + 1)
+    expect(sent).toContain('what happened?')
+    expect(sent.match(/<subagent-report/g)?.length ?? 0).toBeGreaterThanOrEqual(2)
+  })
+
+  it('his message after a Stop with only the first report parked carries it (R2-S3)', async () => {
+    const { projectId, master } = await pinnedMaster()
+    const a = await child(projectId, master, 'A')
+    await child(projectId, master, 'B')
+    finish(a)
+    await settle(50)
+    await registry.stopRun(master, { person: true })
+    idle(master)
+    await settle(80)
+    const before = sends.get(master)?.length ?? 0
+    await registry.send(master, 'go on')
+    await settle(80)
+    expect(sends.get(master)!.length).toBe(before + 1)
+    expect(sends.get(master)!.at(-1)).toContain('<subagent-report')
+  })
+
+  it("a driver that settles a stopped master as watching itself (a task still alive) starts no turn with the parked report (R2-S3)", async () => {
+    const { projectId, master } = await pinnedMaster()
+    const a = await child(projectId, master, 'A')
+    await child(projectId, master, 'B')
+    finish(a)
+    await settle(50)
+    await registry.stopRun(master, { person: true })
+    const before = sends.get(master)?.length ?? 0
+    emit(master, { type: 'status', status: 'watching' })
+    await settle(80)
+    expect(sends.get(master)?.length ?? 0).toBe(before)
+    const parked = (registry as unknown as { pendingReports: Map<string, unknown[]> }).pendingReports.get(master) ?? []
+    expect(parked.length).toBeGreaterThan(0)
+  })
+
   it("a person's message to a watching master starts a turn at once", async () => {
     const { projectId, master } = await pinnedMaster()
     await child(projectId, master, 'A')

@@ -1179,8 +1179,10 @@ this is the short one.
   starts none of it; the master is paused with it when its batch has
   queued work, even while it only watches, and his Resume gives each back
   to the scheduler once (R1-O2). His Stop on a running master settles it
-  idle, stamped stopped: a report parked during the turn waits for its
-  next permitted send and starts no turn of its own (R1-O1). The paused
+  idle, stamped stopped (a driver that settles it as watching by itself
+  is read the same way): a report parked during the turn, or by a child
+  that settles after, starts no turn of its own; his next message carries
+  every one of them (R1-O1, R2-S3). The paused
   banner folds those children under the master as "and N batch
   threads with it", and the master's own strip says the same when it is
   on screen. A board view (master, plan, implementation, research) whose
