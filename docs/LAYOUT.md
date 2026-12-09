@@ -1610,10 +1610,10 @@ title and the state line each cut to an ellipsis at the header's width (in
 a state, its word holds and its detail cuts); the title and the state line never leave a narrow header; the
 actions never cut; in a header under 22rem (a board dragged to its least
 beside the chat) Start build and the header's Back are their glyphs alone,
-named still and on hover, and while a prototype's Send notes is in the
-header its Compare and Prototypes leave (they come back once the notes are
-sent or the board is wider; with no notes waiting both stay), so the
-title, a state's word, Send notes and the conversation toggle keep the room. Under the narrow fold the open chat lies under the header
+named still and on hover, and so is a prototype's Send notes (its count
+in its name); while Send notes is there the Prototypes shortcut leaves
+(the thread's menu has it). Compare never leaves: it is the one way into
+the comparison. So the title, a state's word and the conversation toggle keep the room. Under the narrow fold the open chat lies under the header
 it has, 52px or 36px down. While the chat is folded and the thread is paused, the
 board draws the paused row of the slot above the composer under its header
 (`held`, `heldRowOf` in chatSlots.tsx: Stop, Continue, a master's "and 3

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { unsentNotes, type Look, type LookPick } from "@shared/looks";
-import { Columns2, GalleryHorizontal } from "../../chrome/icons";
+import { ArrowUp, Columns2, GalleryHorizontal } from "../../chrome/icons";
 import { HeldTip } from "../../components/heldTip";
 import { Tip } from "../../components/tip";
 import { BusyLabel, Button } from "../../components/ui/button";
@@ -163,15 +163,23 @@ export function PrototypeView(props: ThreadViewProps) {
     </div>
   );
 
-  // Send notes is in the header: under 22rem it and the conversation toggle leave no room for the other two controls.
+  // Send notes is in the header: under 22rem the Prototypes shortcut gives its room up (the thread's menu has it too).
   const crowded = unsent > 0 && mayNote;
   const header = (
     <>
       {crowded ? (
         <HeldTip held={held}>
-          <Button size="sm" disabled={!!held} aria-busy={sending || undefined} onClick={send}>
-            <BusyLabel busy={sending} label={sendNotesWords(unsent)} busyLabel="Sending…" />
-          </Button>
+          {/* Under 22rem (the chat open beside a narrow board) the send glyph alone, in the controls' 28px square,
+              named still and on hover with its count: Compare, the one way into the comparison, keeps its place
+              beside it while notes are saved look by look. Held, the link's words are the one tooltip. */}
+          <Tip label={sending ? "Sending…" : sendNotesWords(unsent)} disabled={!!held}>
+            <Button size="sm" className="@max-[22rem]/header:size-7 @max-[22rem]/header:px-0" disabled={!!held} aria-busy={sending || undefined} onClick={send}>
+              <ArrowUp className="hidden @max-[22rem]/header:block" />
+              <span className="@max-[22rem]/header:sr-only">
+                <BusyLabel busy={sending} label={sendNotesWords(unsent)} busyLabel="Sending…" />
+              </span>
+            </Button>
+          </Tip>
         </HeldTip>
       ) : null}
       {session.projectId ? (
@@ -182,13 +190,10 @@ export function PrototypeView(props: ThreadViewProps) {
         </Tip>
       ) : null}
       {looks.length > 1 ? (
-        // In a narrow header the toggle is its glyph alone, named on hover, so the title keeps its words. Under 22rem
-        // (the board dragged to its least beside the chat) it and Prototypes leave only while Send notes is in the
-        // header with them: then the title, the state, Send notes and the conversation toggle are what must stay in
-        // reach, and both come back once the notes are sent or the board is wider. With no notes waiting there is
-        // room, and Compare stays: it is the one way into the comparison.
+        // In a narrow header the toggle is its glyph alone, named on hover, so the title keeps its words. It never
+        // leaves: it is the one way into the comparison.
         <Tip label="Compare">
-          <Toggle size="sm" aria-label="Compare" className={cn("px-2 @max-[30rem]/header:px-1.5", crowded && "@max-[22rem]/header:hidden")} pressed={comparing} onPressedChange={toggleCompare}>
+          <Toggle size="sm" aria-label="Compare" className="px-2 @max-[30rem]/header:px-1.5" pressed={comparing} onPressedChange={toggleCompare}>
             <Columns2 />
             <span className="@max-[30rem]/header:hidden">Compare</span>
           </Toggle>

@@ -1412,9 +1412,10 @@ describe("his notes", () => {
     view();
     // The state line keeps its place under the title: the header is the same height with a note waiting as without, so the looks do not move for a note.
     expect(document.querySelector("[data-detail]")!.textContent).toBe("Showing you 3 looks");
-    // With Send notes in the header, a header under 22rem has no room for the other two: Compare leaves until the
-    // notes are sent or the board is wider.
-    expect(screen.getByRole("button", { name: "Compare" }).className).toContain("@max-[22rem]/header:hidden");
+    // Compare never leaves the header, with notes waiting or not: he saves notes look by look and compares between.
+    // Under 22rem Send notes is the controls' 28px square, its words its name still.
+    expect(screen.getByRole("button", { name: "Compare" }).className).not.toContain("hidden");
+    expect(screen.getByRole("button", { name: "Send 3 notes" }).className.split(/\s+/)).toEqual(expect.arrayContaining(["@max-[22rem]/header:size-7", "@max-[22rem]/header:px-0"]));
     const send = screen.getByRole("button", { name: "Send 3 notes" });
     fireEvent.click(send);
     expect(store.send).toHaveBeenCalledWith("box", "p1");
@@ -1438,8 +1439,7 @@ describe("his notes", () => {
     view();
     expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();
     expect(document.querySelector("[data-detail]")!.textContent).toBe("Showing you 3 looks");
-    // With no notes waiting there is room at every width: Compare, the one way into the comparison, never leaves.
-    expect(screen.getByRole("button", { name: "Compare" }).className).not.toContain("@max-[22rem]/header:hidden");
+    expect(screen.getByRole("button", { name: "Compare" }).className).not.toContain("hidden");
     cleanup();
     store.doc = { sessionId: "p1", looks: PINNED, picks: [], notes: NOTES };
     store.mayNote = false;
