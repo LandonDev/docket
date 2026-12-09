@@ -407,7 +407,9 @@ export async function guestOutcomes(op: string, count: number): Promise<{ fates:
   const values: (unknown | undefined)[] = []
   for (let i = 0; i < count; i++) {
     try {
-      const got = (await vmCall('files.outcome', { op: guestOp(op, i) }, { wake: false })) as { state: string; value?: unknown }
+      // Asked at his Undo (tools.ts, and a far host's `outcome` for it): a sleeping VM is woken for the read, once, so his
+      // press is settled now rather than when some other call wakes the guest (E R17-O5).
+      const got = (await vmCall('files.outcome', { op: guestOp(op, i) }, { wake: true })) as { state: string; value?: unknown }
       fates.push(got.state === 'done' ? 'done' : got.state === 'failed' ? 'failed' : got.state === 'running' ? 'running' : got.state === 'unknown' ? 'none' : 'unread')
       values.push(got.state === 'done' ? got.value : undefined)
     } catch {

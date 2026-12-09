@@ -26,7 +26,7 @@ import { closeFilesState } from './handle'
 import { files } from './index'
 import { forgetVmLists } from './places/teams'
 import { makeBytes } from './verbs'
-import { writerOutcome } from './vmVerbs'
+import { guestOutcomes, writerOutcome } from './vmVerbs'
 import { changeDigest, setThreadsMayWrite } from './policy'
 import { settleTrash } from './trash'
 import { carryPut } from './carry'
@@ -407,6 +407,16 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       expect(Object.keys(done.ids ?? {})).toHaveLength(1)
       setVmCall((verb, args) => guest(verb, (args ?? {}) as Record<string, unknown>))
       expect(await writerOutcome(rig.db, id, 2)).toMatchObject({ journal: 'done', guest: ['done', 'done'] })
+    })
+
+    it("Undo's journal read may wake a sleeping VM, once, for his press (E R17-O5)", async () => {
+      const asked: unknown[] = []
+      setVmCall(async (verb, _args, opts) => {
+        if (verb === 'files.outcome') asked.push(opts)
+        return { state: 'unknown' }
+      })
+      expect(await guestOutcomes('op-undo', 1)).toEqual({ fates: ['none'], values: [undefined] })
+      expect(asked).toEqual([expect.objectContaining({ wake: true })])
     })
 
     it("a rename whose new name sync empties, or fills with another folder, before the read-back answers the moved folder's own receipt, unlisted (Sol R6-S4)", async () => {
