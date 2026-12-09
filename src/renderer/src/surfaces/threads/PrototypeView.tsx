@@ -173,17 +173,22 @@ export function PrototypeView(props: ThreadViewProps) {
       ) : null}
       {session.projectId ? (
         <Tip label="Every prototype in this project">
-          <Button variant="ghost" size="icon-sm" aria-label="Prototypes" className="text-muted-foreground hover:text-foreground" onClick={() => shell.openPrototypes({ projectId: session.projectId!, environmentId })}>
+          <Button variant="ghost" size="icon-sm" aria-label="Prototypes" className="text-muted-foreground hover:text-foreground @max-[22rem]/header:hidden" onClick={() => shell.openPrototypes({ projectId: session.projectId!, environmentId })}>
             <GalleryHorizontal />
           </Button>
         </Tip>
       ) : null}
       {looks.length > 1 ? (
-        // In a narrow header the toggle is its glyph alone (its name stays its label), so the title keeps its words.
-        <Toggle size="sm" aria-label="Compare" className="px-2 @max-[30rem]/header:px-1.5" pressed={comparing} onPressedChange={toggleCompare}>
-          <Columns2 />
-          <span className="@max-[30rem]/header:hidden">Compare</span>
-        </Toggle>
+        // In a narrow header the toggle is its glyph alone, named on hover, so the title keeps its words. Under 22rem
+        // (the board dragged to its least beside the chat) it and Prototypes leave: the title, the state, Send notes
+        // and the conversation toggle are what must stay in reach, and both come back with the width (Prototypes is
+        // in the thread's menu too).
+        <Tip label="Compare">
+          <Toggle size="sm" aria-label="Compare" className="px-2 @max-[30rem]/header:px-1.5 @max-[22rem]/header:hidden" pressed={comparing} onPressedChange={toggleCompare}>
+            <Columns2 />
+            <span className="@max-[30rem]/header:hidden">Compare</span>
+          </Toggle>
+        </Tip>
       ) : null}
     </>
   );

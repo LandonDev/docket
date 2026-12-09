@@ -216,20 +216,19 @@ function Glyph({ state, still, className }: { state: ThreadState; still?: boolea
 }
 
 /**
- * A mark with no list edge to keep: the word at its own width and its detail 4px after it, as any two words of one
- * line stand. For one sentence said alone (the transcript's "Running the commit-tier gate"), a mark in a tooltip, a
- * mark that ends a row, and a line under a row's title in a list whose other lines carry no word (a board row's
- * "Paused" among lines that say only what they do): there a column would give that one line an edge nothing shares.
+ * The word's column, for a LIST of marks where every row says a word and a detail (Connections, Add-ons, the strip
+ * above the composer): the word stands in a column 76px wide (the widest of the vocabulary's own words, "Plan
+ * ready", with room to spare) and the detail 8px after it, so every detail down the list starts on one edge
+ * (docs/DESIGN.md "Grounded text": columns repeat). The column is a floor, never a cut: a longer word keeps its
+ * width, and a list whose own words run longer sets `--status-word` on itself (Add-ons, for "Not connected").
+ * A mark that stands alone (a header's state, a row's one line, a sentence, a tooltip) has no edge to share and
+ * does not take this: its detail follows its word 4px on, as two words of any line do.
  */
-export const STATUS_OWN_WIDTH = "[--status-word:0px] [&>[data-slot=status-word]+[data-slot=status-detail]]:-ms-1";
+export const STATUS_COLUMN = "[&>[data-slot=status-word]]:min-w-[var(--status-word,4.75rem)] [&>[data-slot=status-detail]]:ms-0";
 
 /** A StatusMark inside a tooltip, which is inverted (background on
- *  foreground): the word in the tooltip's ink, the detail its muted step.
- *  A tip is one mark on its own, with no list to share an edge with. */
-export const STATUS_ON_TIP = cn("text-background **:data-[slot=status-detail]:text-background/70", STATUS_OWN_WIDTH);
-
-/** A mark that ends a row on the row's right edge ("Paused 6m"): its edge is the row's end. */
-export const STATUS_AT_END = cn("shrink-0", STATUS_OWN_WIDTH);
+ *  foreground): the word in the tooltip's ink, the detail its muted step. */
+export const STATUS_ON_TIP = "text-background **:data-[slot=status-detail]:text-background/70";
 
 /**
  * The 14px glyph box, one element for the mark's life. A change of state
@@ -270,23 +269,11 @@ function GlyphBox({ state, still }: { state: ThreadState; still?: boolean }) {
 }
 
 /**
- * The word's column before a detail: 76px, the widest of the vocabulary's own
- * words ("Plan ready") with room to spare, so the word never cuts and every
- * detail down a list starts on one edge. A list whose words run longer (a
- * link's "Did not answer") sets `--status-word` on the list, and every mark
- * in it takes that width; a word longer than its column keeps its own width.
- * A mark with no list edge to keep takes `STATUS_OWN_WIDTH`. `text-start`:
- * inside a button, whose text centres, the word still stands on the
- * column's left edge, 8px from its glyph.
- */
-const STATUS_WORD_COLUMN = "min-w-[var(--status-word,4.75rem)] shrink-0 text-start";
-
-/**
  * A state drawn as two spans (docs/DESIGN.md "Status vocabulary"): the
  * glyph, the word in medium weight and its tone, then what the state is
- * about in regular weight and muted, each in a column of its own (the glyph
- * sits 8px from the word, the detail 8px after the word's 76px column:
- * grounded text, two weights never side by side on a gap alone). The glyph alone
+ * about in regular weight and muted, 4px after it (the glyph sits 8px from
+ * the word). In a list of marks the list sets the word in a column
+ * (`STATUS_COLUMN`), so every detail starts on one edge. The glyph alone
  * (`word={false}`), glyph and the state's word, or glyph and a given word
  * (a link's); `glyph={false}` draws the word without its glyph. A line that
  * depends on a row's own mark (a subagent's under its thread) passes
@@ -336,15 +323,15 @@ export function StatusMark({
       {/* One 14px box for every state, so a change of state never moves the word. */}
       {glyph ? <GlyphBox state={state} still={still} /> : null}
       {text !== null ? (
-        <span data-slot="status-word" className={cn("font-medium", wrap ? "min-w-0 text-pretty" : hasDetail ? STATUS_WORD_COLUMN : "min-w-0 truncate", wordClassName)}>
+        <span data-slot="status-word" className={cn("font-medium", wrap ? "min-w-0 text-pretty" : hasDetail ? "shrink-0 text-start" : "min-w-0 truncate", wordClassName)}>
           {text}
         </span>
       ) : null}
       {hasDetail ? (
-        // In its own column, 8px after the word's: every detail down a list
-        // starts on one edge. With no word before it, it keeps the glyph's
-        // 8px, or starts at the row's own edge with neither.
-        <span data-slot="status-detail" className="min-w-0 truncate font-normal text-muted-foreground tabular-nums">
+        // 4px after the word (a list's column sets it 8px after the column,
+        // `STATUS_COLUMN`); a detail with no word before it keeps the
+        // glyph's 8px, or starts at the row's own edge with neither.
+        <span data-slot="status-detail" className={cn("min-w-0 truncate font-normal text-muted-foreground tabular-nums", text !== null && "-ms-1")}>
           {about}
         </span>
       ) : null}

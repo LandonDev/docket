@@ -722,13 +722,14 @@ tone, or at the end of the row in `tabular-nums` when it is a count or a
 time. Groups are 16px apart; a group that needs a name gets a short
 `font-medium` heading in 12px `muted-foreground`, never a label with a
 colon. Two facts on one line differ in weight and colour, never only in
-the space between them, and each stands in a column of its own: a state's
-word in medium weight and its tone in a 76px column, then its detail in
-regular weight and `muted-foreground` in the next, 8px on (two spans,
-`StatusMark`; down a list every detail starts on one edge). Every line
-keeps one spacing rule: a glyph sits 8px
+the space between them: a state's word in medium weight and its tone, then
+its detail in regular weight and `muted-foreground`, 4px after it (two
+spans, `StatusMark`). In a list of marks, where every row says a word and
+a detail, the list sets the word in a 76px column, so every detail down
+the list starts on one edge (`STATUS_COLUMN`). Every line keeps one
+spacing rule: a glyph sits 8px
 from the first word; each word, detail, count or time sits 4px from the
-next, about a space (a status word's column aside: its detail starts 8px after the column); a chevron or the hover actions sit 8px after the last
+next, about a space; a chevron or the hover actions sit 8px after the last
 value. Two texts of different sizes on one line share a baseline: a row
 that pairs them aligns on baselines (`items-baseline`), or puts both on one
 line height, and a clipped inline-block (`WorkingText`) aligns to the
@@ -823,29 +824,26 @@ dot in the working tone, never a still arc: a frozen arc reads as a spinner
 that hung.
 
 The word may be followed by what the state is about, drawn as a second
-span in regular weight and muted, in a column of its own: the word's
-column is 76px (the vocabulary's widest word, "Plan ready", fits with room
-over), the detail starts 8px after it, so down a list of marks every
-detail stands on one edge: Working then "Editing Rail.tsx", Needs you then
-"Approve Bash", Failed then "Usage cap". The column is a floor and never
-cuts a word: a longer word of a caller's own ("Did not answer") keeps its
-width (a list of such words sets `--status-word` on itself to move the
-edge for all its rows: the Add-ons list, for "Not connected"). A word with no detail has no
-column. A mark with no list edge to keep takes `STATUS_OWN_WIDTH`: the
-word at its own width and its detail 4px after it, as any two words of a
-line stand. Those are: one sentence said alone (the transcript's busy
-line, "Running the commit-tier gate", which the board and the Agents
-panel say as one phrase too; research's report line; a save failure's
-line in a file's header and in Notes; a held row of the strip above the
-composer in a strip under 26rem, where the word's room goes to why it
-stopped and a cut reason is whole on hover); a mark alone in a tooltip
-(`STATUS_ON_TIP`); a mark that ends a row on the row's right edge
-(`STATUS_AT_END`: the rail's "Paused 6m", the inbox's "Failed checks", a
-research angle's "Working Searching"); and a line under a row's title in
-a list whose other lines carry no word (a board row's "Paused", a failed
-agent's "Failed", a subagent's "Needs you", a failed step's, an
-account's "Limited"): there a column would give that one line an edge
-nothing above or below it shares. The host sends the detail on its own
+span in regular weight and muted, 4px after the word: Working then
+"Editing Rail.tsx", Needs you then "Approve Bash", Failed then "Usage
+cap". A mark that stands alone (a header's state, a row's one line, one
+sentence such as the transcript's "Running the commit-tier gate", a
+tooltip, a mark that ends a row) is that and no more. A LIST of marks,
+where every row says a word and a detail, sets the word in a column
+(`STATUS_COLUMN`, components/ui/status.tsx): 76px, the vocabulary's widest
+word ("Plan ready") with room over, the detail 8px after it, so every
+detail down the list stands on one edge (grounded text: columns repeat).
+The column is a floor and never cuts a word; a list whose own words run
+longer sets `--status-word` on itself. The lists that take it:
+Connections' rows, Add-ons' rows (5.5rem, for "Not connected"), and the
+strip above the composer from 26rem (so a held row's detail and a working
+row's finish keep one edge as the strip changes state; narrower, the room
+goes to why it stopped, and a cut reason is whole on hover). The column
+was tried as the default for every mark (2026-12-09) and taken back after
+four review rounds: where nothing shares the edge it only parts a word
+from its own detail, cuts the detail sooner, and gives one worded line in
+a list of unworded ones an edge of its own.
+The host sends the detail on its own
 (`SessionMeta.statusDetail`); `activity` keeps a legacy two-space string
 for old readers and is read only when the detail is absent.
 
@@ -897,7 +895,8 @@ open turn's time starts on that same column, 36px in, so a pause or a
 continue never moves it, and is a column itself, 108px with the word
 column's 36px, wide enough for "59m 59s" in tabular figures, so the
 thread's finish after it starts on one edge whatever the time reads, the
-edge a held row's detail keeps after its word's 76px column; in
+edge a held row's detail keeps after its word's 76px column (the strip is
+a list of one row over time, and takes `STATUS_COLUMN` from 26rem); in
 a strip too narrow for the time, the finish and Stop, the finish is what
 cuts, at its end), and its
 detail, the tally and the frozen time one comma run ("Stopped The harness

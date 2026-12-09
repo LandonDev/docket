@@ -4,7 +4,8 @@ import { RowsMenu } from "../../../chrome/menuRows";
 import { PageRow } from "../../../components/page";
 import { SettingSwitch } from "../../../components/setting-switch";
 import { Button } from "../../../components/ui/button";
-import { StatusMark } from "../../../components/ui/status";
+import { STATUS_COLUMN, StatusMark } from "../../../components/ui/status";
+import { cn } from "../../../lib/cn";
 import { Facts } from "../hosts/Facts";
 import { addonFacts, addonMark, addonMenuRows, type AddonMenuPick, type GrantKnown } from "./addonWords";
 
@@ -62,7 +63,7 @@ export function AddonRowView({
                 state={mark.state}
                 word={mark.word}
                 detail={mark.detail}
-                className="min-w-0 **:data-[slot=status-detail]:break-words **:data-[slot=status-detail]:whitespace-normal"
+                className={cn("min-w-0 **:data-[slot=status-detail]:break-words **:data-[slot=status-detail]:whitespace-normal", STATUS_COLUMN)}
               />
             </span>
           )}

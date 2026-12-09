@@ -28,7 +28,7 @@ import { BusyLabel, Button } from "../components/ui/button";
 import { GroupInput, InputGroup } from "../components/ui/input";
 import { ItemButton } from "../components/ui/item";
 import { Region } from "../components/bones";
-import { STATUS_AT_END, StatusMark } from "../components/ui/status";
+import { StatusMark } from "../components/ui/status";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
@@ -816,7 +816,7 @@ export function InboxRow({
         />
         <HostGlyph environmentId={environmentId} />
         {row.status ? (
-          <StatusMark state={row.status.state} detail={row.status.detail} className={cn("ms-auto", STATUS_AT_END)} />
+          <StatusMark state={row.status.state} detail={row.status.detail} className="ms-auto shrink-0" />
         ) : null}
       </span>
     </ItemButton>
@@ -1098,7 +1098,7 @@ function InboxDetail({
             <InboxProviderMark provider={item.provider} className="size-3.5 shrink-0" />
             <Facts parts={[inboxItemRef(item), ...stateWords, source]} className="[&>span]:min-w-0 [&>span]:truncate" />
           </span>
-          {checksFailed(item) ? <StatusMark state="failed" detail="checks" className={cn("ms-auto", STATUS_AT_END)} /> : null}
+          {checksFailed(item) ? <StatusMark state="failed" detail="checks" className="ms-auto shrink-0" /> : null}
         </div>
         <h1 className="mt-2 text-base font-semibold leading-6 tracking-[-0.01em] text-balance text-foreground">
           {item.title}

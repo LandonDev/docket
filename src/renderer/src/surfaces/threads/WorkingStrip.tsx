@@ -207,8 +207,9 @@ export const WorkingStrip = memo(function WorkingStrip({
       // A frozen time with no words before it is never cut ("Paused 4m 12s"): the actions are the row's to give.
       <StatusMark
         state={status.state}
-        // Under 26rem the word keeps its own width: the column's room goes to why it stopped ("The harness is gone").
-        className={cn(ON_PLUS_AXIS, NARROW_OWN_WIDTH, !status.detail && !status.tally && "[&>[data-slot=status-detail]]:shrink-0")}
+        // From 26rem the word stands in the strip's column, so a held row's detail and a working row's finish keep one
+        // edge as the strip changes state; narrower, the room goes to why it stopped ("The harness is gone").
+        className={cn(ON_PLUS_AXIS, WIDE_COLUMN, !status.detail && !status.tally && "[&>[data-slot=status-detail]]:shrink-0")}
         detail={heldDetail(status, elapsed)}
       />
     );
@@ -312,7 +313,13 @@ function useBatchPaused(masterId: string, on: boolean): number {
 export function heldDetail(status: Pick<RowView["status"], "detail" | "tally">, elapsed: number): ReactNode {
   const facts = [status.detail, status.tally].filter((f): f is string => !!f);
   const time = elapsed > 0 ? duration(elapsed) : null;
-  if (!time) return facts.length ? facts.join(", ") : null;
+  // Cut in a narrow strip, the reason is whole on hover, with a frozen time after it or with none.
+  if (!time)
+    return facts.length ? (
+      <TruncateTip text={facts.join(", ")}>
+        <span data-held-detail className="block max-w-full min-w-0 truncate">{facts.join(", ")}</span>
+      </TruncateTip>
+    ) : null;
   if (facts.length === 0) return time;
   return (
     <span data-held-detail className="inline-flex max-w-full min-w-0 align-bottom">
@@ -330,8 +337,8 @@ export function heldDetail(status: Pick<RowView["status"], "detail" | "tally">, 
 const ON_PLUS_AXIS = "*:data-[slot=status-glyph]:w-7";
 /** Where a held row's word starts: past the 28px glyph box and the mark's 8px. */
 const HELD_WORD = "pl-9";
-/** A held row in a strip under 26rem: the word at its own width and its detail 4px after it (`STATUS_OWN_WIDTH`'s two rules, under the strip's container). */
-const NARROW_OWN_WIDTH = "@max-[26rem]/working:[--status-word:0px] @max-[26rem]/working:[&>[data-slot=status-word]+[data-slot=status-detail]]:-ms-1";
+/** A held row in a strip of 26rem or more: the status word in its 76px column and the detail 8px after it (`STATUS_COLUMN`'s two rules, under the strip's container). */
+const WIDE_COLUMN = "@min-[26rem]/working:[&>[data-slot=status-word]]:min-w-[4.75rem] @min-[26rem]/working:[&>[data-slot=status-detail]]:ms-0";
 /** The turn's time as a column: the word column's 36px and 72px, room for the longest time it reads short of a day ("59m 59s", "23h 59m"), so the finish after it stands on one edge in every strip, and on the edge a held row's detail keeps after its word's column (28px glyph box, 8px, the 76px word column, 8px). A longer one grows it. */
 const TIME_COLUMN = "min-w-[6.75rem]";
 /** The turn's time in the strip: muted tabular figures on the word column, in its own column. */

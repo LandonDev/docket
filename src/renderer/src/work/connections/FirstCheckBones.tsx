@@ -7,7 +7,7 @@ import { StatusMark } from "../../components/ui/status";
  * The glyph keeps the word's first 16px line (1px over its 14px), never the middle of a wrapped block. Here, so the
  * bones draw the line the page's rows do without loading the page.
  */
-export const STATE_LINE = "flex [&>[data-slot=status-detail]]:whitespace-normal [&>[data-slot=status-glyph]]:mt-px [&>[data-slot=status-glyph]]:self-start";
+export const STATE_LINE = "flex [&>[data-slot=status-word]]:min-w-[var(--status-word,4.75rem)] [&>[data-slot=status-detail]]:ms-0 [&>[data-slot=status-detail]]:whitespace-normal [&>[data-slot=status-glyph]]:mt-px [&>[data-slot=status-glyph]]:self-start";
 
 /** Six connections of one section, in the shape the page's rows take: a title, then its state and its line. Only their
  *  lengths count, so no word here is a state line's (lib/stateLinesGuard.test.ts). */

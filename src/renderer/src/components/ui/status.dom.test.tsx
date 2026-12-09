@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
-import { STATUS_AT_END, STATUS_ON_TIP, STATUS_OWN_WIDTH, StatusMark, type ThreadState } from "./status";
+import { STATUS_COLUMN, STATUS_ON_TIP, StatusMark, type ThreadState } from "./status";
 
 // jsdom has no Web Animations; each turn is a cancellable handle.
 const animate = vi.fn(() => ({ cancel: vi.fn() }) as unknown as Animation);
@@ -59,26 +59,15 @@ describe("StatusMark", () => {
     }
   });
 
-  it("sets the word in a 76px column before a detail, so every detail down a list starts on one edge", () => {
+  it("sets the detail 4px after its word, and pulls only a detail that follows a word", () => {
     const detail = (el: HTMLElement) => el.querySelector("[data-slot=status-detail]")!.className;
     const word = (el: HTMLElement) => el.querySelector("[data-slot=status-word]")!.className.split(/\s+/);
     const both = render(<StatusMark state="waiting" detail="Approve Bash" />);
-    // The column is a floor, never a cut: a word longer than it keeps its own width.
-    expect(word(both.container)).toEqual(expect.arrayContaining(["min-w-[var(--status-word,4.75rem)]", "shrink-0"]));
+    // The mark's 8px less 4: word then detail, as two words of any line stand. The word is never cut, and stands
+    // at its start even inside a button, whose text centres.
+    expect(detail(both.container)).toContain("-ms-1");
+    expect(word(both.container)).toEqual(expect.arrayContaining(["shrink-0", "text-start"]));
     expect(word(both.container)).not.toContain("truncate");
-    expect(detail(both.container)).not.toContain("-ms-1");
-    // The word stands on its column's left edge even inside a button, whose text centres (the transcript's busy line).
-    expect(word(both.container)).toContain("text-start");
-    cleanup();
-    // A mark with no list edge to keep (one sentence said alone, a tooltip, a row's end, a lone worded line in a list
-    // of unworded ones): the column is 0 and the detail 4px after the word, as two words of any line stand; a detail
-    // with no word before it is not pulled.
-    for (const own of [STATUS_OWN_WIDTH, STATUS_ON_TIP, STATUS_AT_END]) {
-      expect(own.split(/\s+/)).toEqual(expect.arrayContaining(["[--status-word:0px]", "[&>[data-slot=status-word]+[data-slot=status-detail]]:-ms-1"]));
-    }
-    // A word with no detail has no column to keep: it takes its own width and cuts with its row.
-    const alone = render(<StatusMark state="waiting" />);
-    expect(word(alone.container)).not.toContain("min-w-[var(--status-word,4.75rem)]");
     cleanup();
     // Glyph then detail: the glyph's own 8px, as before a word.
     const glyphOnly = render(<StatusMark state="waiting" word={false} detail="Approve Bash" />);
@@ -87,6 +76,16 @@ describe("StatusMark", () => {
     // A board row's line: the detail alone starts at the row's edge.
     const bare = render(<StatusMark state="waiting" glyph={false} word={false} detail="Approve Bash" />);
     expect(detail(bare.container)).not.toContain("-ms-1");
+  });
+
+  it("a list of marks sets the word in a column, so every detail down the list starts on one edge", () => {
+    // The list's own class on each mark: the word's column a floor of 76px (a longer word keeps its width; the list
+    // may widen it with --status-word), and the detail's 4px pull undone, so it starts 8px after the column.
+    expect(STATUS_COLUMN.split(/\s+/)).toEqual(["[&>[data-slot=status-word]]:min-w-[var(--status-word,4.75rem)]", "[&>[data-slot=status-detail]]:ms-0"]);
+    const { container } = render(<StatusMark state="done" word="Ready" detail="Synced 3 min ago" className={STATUS_COLUMN} />);
+    expect(container.querySelector("[data-slot=status-mark]")!.className).toContain(STATUS_COLUMN);
+    // A mark in a tooltip stands alone: no column.
+    expect(STATUS_ON_TIP).not.toContain("status-word");
   });
 });
 
@@ -98,7 +97,7 @@ describe("StatusMark's wrap", () => {
     expect(wordOf(cut)).toBe("font-medium min-w-0 truncate");
     cut.unmount();
     const kept = render(<StatusMark state="failed" word="LifeOS did not answer" detail="As of 3:04 PM" />);
-    expect(wordOf(kept)).toBe("font-medium min-w-[var(--status-word,4.75rem)] shrink-0 text-start");
+    expect(wordOf(kept)).toBe("font-medium shrink-0 text-start");
     kept.unmount();
     const wrapped = render(<StatusMark state="failed" wrap word="Purdue Esports Office MacBook Pro did not answer" />);
     expect(wordOf(wrapped)).toBe("font-medium min-w-0 text-pretty");

@@ -9,7 +9,7 @@ import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
 import { Item } from "../../../components/ui/item";
 import { ROW_PRESS } from "../../../components/ui/press";
 import { reveal, yields } from "../../../components/ui/reveal";
-import { STATUS_OWN_WIDTH, StatusMark } from "../../../components/ui/status";
+import { StatusMark } from "../../../components/ui/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { cn } from "../../../lib/cn";
 import { tallyRender } from "../../../lib/devRenders";
@@ -155,7 +155,7 @@ export const StepRow = memo(function StepRow({ step, rules, onStop, onRerun, hel
       </span>
       <span className="flex h-4 min-w-0 items-center gap-2" data-step-detail>
         <CutTip text={words}>
-          <StatusMark state={stepState(step.status)} glyph={false} word={failed && !SAYS_FAILED.test(words) ? "Failed" : false} detail={words || undefined} className={cn("min-w-0 flex-1", STATUS_OWN_WIDTH, failed && TONED)} />
+          <StatusMark state={stepState(step.status)} glyph={false} word={failed && !SAYS_FAILED.test(words) ? "Failed" : false} detail={words || undefined} className={cn("min-w-0 flex-1", failed && TONED)} />
         </CutTip>
         {running && stops ? (
           // The word alone, as every Stop; the spinner joins it in its reserved slot while the stop runs.

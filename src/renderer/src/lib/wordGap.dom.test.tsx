@@ -47,14 +47,11 @@ function space(a: Element, b: Element): number {
 const text = (words: string) => screen.getByText(words, { exact: true });
 
 describe("a line's words sit 4px apart, its glyph and chevron 8px", () => {
-  it("StatusMark: the glyph 8px from the word, the detail in a column of its own 8px after the word's", () => {
+  it("StatusMark: the glyph 8px from the word, the detail 4px after it", () => {
     const { container } = render(<StatusMark state="working" detail="Editing Rail.tsx" />);
     const glyph = container.querySelector("[data-slot=status-glyph]")!;
     expect(space(glyph, text("Working"))).toBe(8);
-    // Grounded text: two weights share a line only in columns. The word's column is 76px wide, so the detail
-    // of every mark down a list starts on one edge, a column gap after it.
-    expect(space(text("Working"), text("Editing Rail.tsx"))).toBe(8);
-    expect(classes(text("Working"))).toContain("min-w-[var(--status-word,4.75rem)]");
+    expect(space(text("Working"), text("Editing Rail.tsx"))).toBe(4);
   });
 
   it("the line of a busy, settled thread: what it is about 4px after its lead, the age 4px after the subject", () => {
@@ -63,10 +60,7 @@ describe("a line's words sit 4px apart, its glyph and chevron 8px", () => {
     render(<WatchingLine since={Date.now() - 5 * 60_000} line="Waiting on 3 subagents" onOpen={() => {}} />);
     act(() => vi.advanceTimersByTime(1_000));
     const age = text("5m");
-    // One sentence said alone: the lead at its own width, its subject 4px after it (the mark's 8px less the pull
-    // `STATUS_OWN_WIDTH` gives a detail that follows a word).
-    const mark = text("Waiting on").parentElement!;
-    expect(classes(mark)).toEqual(expect.arrayContaining(["gap-2", "[--status-word:0px]", "[&>[data-slot=status-word]+[data-slot=status-detail]]:-ms-1"]));
+    expect(space(text("Waiting on"), text("3 subagents"))).toBe(4);
     expect(space(text("3 subagents"), age)).toBe(4);
   });
 

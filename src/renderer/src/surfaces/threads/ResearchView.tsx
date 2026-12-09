@@ -4,7 +4,7 @@ import type { OpenFileFn } from "../../lib/search";
 import { FileText, Search } from "../../chrome/icons";
 import { Button } from "../../components/ui/button";
 import { Item, ItemButton, ItemContent, ItemTitle } from "../../components/ui/item";
-import { STATUS_AT_END, STATUS_OWN_WIDTH, StatusMark, threadStateOf } from "../../components/ui/status";
+import { StatusMark, threadStateOf } from "../../components/ui/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { usePlanFile } from "../../hooks/usePlanFile";
 import type { Block, Session } from "../../lib/session";
@@ -27,7 +27,6 @@ import { heldRowOf } from "./chatSlots";
 import { SplitShell } from "./SplitShell";
 import type { ThreadViewProps } from "./ThreadView";
 import { useChatFold } from "../../lib/chatFold";
-import { cn } from "../../lib/cn";
 
 /**
  * Research thread: the SOURCES are the view. It opens as a normal chat;
@@ -283,7 +282,7 @@ function ReportPane({
       {!complete ? (
         <>
           {state !== "idle" && state !== "done" ? (
-            <StatusMark className={cn("mt-2", STATUS_OWN_WIDTH)} state={state} detail={state === "working" ? "Writing" : undefined} />
+            <StatusMark className={"mt-2"} state={state} detail={state === "working" ? "Writing" : undefined} />
           ) : null}
           {report.summary ? <p className="mt-2 text-[13px] text-muted-foreground">{report.summary}</p> : null}
         </>
@@ -291,7 +290,7 @@ function ReportPane({
         <>
           {liveAngles > 0 ? (
             <StatusMark
-              className={cn("mt-2", STATUS_OWN_WIDTH)}
+              className={"mt-2"}
               state="working"
               detail={`${liveAngles} angle${liveAngles === 1 ? "" : "s"} still running`}
             />
@@ -351,7 +350,7 @@ function AngleGroup({
         <ItemTitle>{label}</ItemTitle>
       </ItemContent>
       {/* Any state but finished says itself through the one mark: Queued, Paused, Needs you, Failed. */}
-      {live ? <StatusMark state="working" detail={angleStatus(agent.blocks)} className={STATUS_AT_END} /> : quietState(agent.status) ? null : <StatusMark state={threadStateOf(agent.status)} />}
+      {live ? <StatusMark state="working" detail={angleStatus(agent.blocks)} className="shrink-0" /> : quietState(agent.status) ? null : <StatusMark state={threadStateOf(agent.status)} />}
     </>
   );
   return (

@@ -4,7 +4,7 @@ import { Check, Copy, FilePlusCorner } from "../../chrome/icons";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { HandoffButton, SecondOpinionButton } from "../../chrome/SecondOpinionButton";
 import { Collapsible, CollapsibleContent } from "../../components/ui/collapsible";
-import { STATUS_OWN_WIDTH, STATUS_WORD, StatusMark, statusToneClass } from "../../components/ui/status";
+import { STATUS_WORD, StatusMark, statusToneClass } from "../../components/ui/status";
 import { reveal } from "../../components/ui/reveal";
 import { MorphText } from "../../motion/MorphText";
 import { cn } from "../../lib/cn";
@@ -273,7 +273,7 @@ export function WatchingLine({
         detail={head}
         wordClassName={notStarted ? "text-warning" : undefined}
         // One sentence said alone, as the board and the Agents panel say it: no column parts its lead from what it runs.
-        className={cn("min-w-0 text-[13px]", STATUS_OWN_WIDTH, onOpen && WATCH_LIFT, aged && !more && "[&_[data-slot=status-detail]]:after:content-[',']")}
+        className={cn("min-w-0 text-[13px]", onOpen && WATCH_LIFT, aged && !more && "[&_[data-slot=status-detail]]:after:content-[',']")}
       />
       {more ? (
         <span data-slot="status-more" className={cn("shrink-0", aged && "after:content-[',']")}>
