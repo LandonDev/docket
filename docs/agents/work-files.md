@@ -1993,13 +1993,13 @@ contract-work-files.ts; pillar `files`). Verbs `make`, `rename`, `move`,
   to a caller that asked for it — `takesLost`, Sol R16-O2; an older caller
   gets the error it always got), never a sentence; a peer from before it
   sends the VM carrier's fixed sentences, which the catch reads as a loss
-  (`LOST_WORDS`). An answer is lost only after the change was sent (Sol
-  R16-O5, R16-S1, R17-S1): `OpLost`, or a peer call that went out and lost
-  its answer on either route — its deadline (`PeerAnswerLost`) or its socket
+  (`LOST_WORDS`). Across a peer, an answer is lost only after the change was
+  sent (Sol R16-O5, R16-S1, R17-S1): a peer call that went out and lost its
+  answer on either route — its deadline (`PeerAnswerLost`) or its socket
   closing with the call out (`PeerCallDropped`, still a `PeerOfflineError`
   for its other readers; `answerLost`, kept through `HostLinks`); a pre-write
   unreachable — a mapped share's away words, a peer with no link — sent
-  nothing and refuses. The VM's carrier does not yet tell "could not send"
+  nothing and refuses. The VM is the exception (R2-S9): its carrier does not yet tell "could not send"
   from "sent, no answer": a guest helper that cannot be opened on both
   attempts (`VmUnreachable` before the verb left) still reads as a loss
   (`guestChange`'s `OpLost`), so such a change may say it may or may not have
