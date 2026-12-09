@@ -311,6 +311,31 @@ describe("the bar's presses and the host's link and key (D5)", () => {
     expect(names()).toEqual(["Take over", "Stop File the March expense report"]);
   });
 
+  it("offers Use Faster to no key that may not change the VM's screen, and holds it with the link's words while the host is away", async () => {
+    const poor = { delayMs: 212, fps: 22, link: "poor" as const };
+    const open = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Link poor, details" }));
+      await screen.findByText("The link is slow");
+    };
+    // an operate key may drive the VM but not set its Detail: the delay says why it is slow and offers nothing
+    vi.spyOn(registry, "statusOf").mockReturnValue(keyed(["read", "operate"]));
+    render(<ComputerBar tile={vmTile({ driving: true, idle: false })} vm={awake} reading={poor} onFaster={() => undefined} />);
+    await open();
+    expect(screen.queryByRole("button", { name: "Use Faster" })).toBeNull();
+    expect(screen.queryByText(/Faster reduces/)).toBeNull();
+    cleanup();
+    // an admin key with the host away: Use Faster in its place, disabled, the link's words its tip
+    vi.spyOn(registry, "statusOf").mockReturnValue(keyed(["admin"]));
+    const faster = vi.fn();
+    render(<ComputerBar tile={vmTile({ driving: true, idle: false })} vm={awake} reading={poor} onFaster={faster} held="Reconnecting to the box…" />);
+    await open();
+    const use = screen.getByRole("button", { name: "Use Faster" });
+    expect(use.hasAttribute("disabled")).toBe(true);
+    expect(use.closest("[data-held]")).not.toBeNull();
+    fireEvent.click(use);
+    expect(faster).not.toHaveBeenCalled();
+  });
+
   it("holds Take over, Stop, Keys, the VM menu and Wake in place while the link is down, the link's words their tip, and keeps every press through the grace", async () => {
     vi.useFakeTimers();
     try {

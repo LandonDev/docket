@@ -456,6 +456,44 @@ describe("the Windows VM in every state", () => {
     expect(tries).toBe(2);
   });
 
+  it("asks no wake for a key that may not wake the VM, and holds a failed wake's Retry while the host is away", async () => {
+    const calls: string[] = [];
+    const room = { stage: true, room: { width: 800, height: 500 } };
+    // a key that may only read: the host could only refuse a wake, so none is asked and the VM reads asleep
+    vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "open", lastHello: { environmentId: "box", contract: 3, caps: ["read"], key: { id: "k", name: "A paired laptop" } } } as never);
+    render(<RestingVmPicture host="box" vm={{ state: "asleep", cannot: null, error: null }} place={room} wake={async () => void calls.push("wake")} />);
+    await act(async () => {});
+    expect(calls).toEqual([]);
+    expect(screen.getByRole("status").textContent).toBe("Asleep");
+    cleanup();
+    vi.restoreAllMocks();
+    // a wake that failed, then the host's link drops past its grace: Retry stays, held with the link's words
+    vi.useFakeTimers();
+    try {
+      const status = vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "open", lastHello: null } as never);
+      vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([{ id: "box", name: "The box", routes: [], credentialRef: null }] as never);
+      const failing = async (): Promise<void> => {
+        calls.push("wake");
+        throw new Error("no door");
+      };
+      const vm = { state: "asleep" as const, cannot: null, error: null };
+      const shown = render(<RestingVmPicture host="box" vm={vm} place={room} wake={failing} />);
+      await act(async () => {});
+      expect(calls).toEqual(["wake"]);
+      status.mockReturnValue({ transport: "reconnecting", lastHello: null } as never);
+      shown.rerender(<RestingVmPicture host="box" vm={vm} place={room} wake={failing} />);
+      await act(async () => {
+        vi.advanceTimersByTime(1600);
+      });
+      const retry = screen.getByRole("button", { name: "Retry" });
+      expect(retry.hasAttribute("disabled")).toBe(true);
+      expect(retry.closest("[data-held]")).not.toBeNull();
+      expect(calls).toEqual(["wake"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("on a build with no helper, asks no wake on the stage and says the cause once, with no press (the page looped on 2026-11-25)", async () => {
     const calls: string[] = [];
     const blocked = "This update left out the Windows VM's helper. Redeploy the box from master.";

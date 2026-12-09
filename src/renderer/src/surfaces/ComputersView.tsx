@@ -11,6 +11,8 @@ import { cn } from "../lib/cn";
 import { driveName, handBack, tileKey, useComputers, viewKey, type ComputerTile } from "../lib/computers";
 import { registry } from "../lib/connection/registry";
 import { useHostHeld } from "../lib/connection/degraded";
+import { useLinkMay } from "../lib/linkMayCore";
+import { HeldTip } from "@renderer/components/heldTip";
 import { useDriveHold } from "../lib/driveHold";
 import { computerSessionsStore, previewContext, startComputerSessions } from "../lib/computerSessions";
 import { useEnvironments } from "../lib/connection/status";
@@ -185,12 +187,14 @@ function useHostLink(host: string): { held: string | null; attempts: number } {
   return { held, attempts };
 }
 
-/** Retry on a plate: secondary, small. */
-function RetryButton({ onRetry }: { onRetry: () => void }) {
+/** Retry on a plate: secondary, small. `held`: it asks the host, whose link is down past its grace, so it stays disabled with the link's words. */
+function RetryButton({ onRetry, held = null }: { onRetry: () => void; held?: string | null }) {
   return (
-    <Button variant="secondary" size="sm" onClick={onRetry}>
-      Retry
-    </Button>
+    <HeldTip held={held}>
+      <Button variant="secondary" size="sm" disabled={!!held} onClick={onRetry}>
+        Retry
+      </Button>
+    </HeldTip>
   );
 }
 
@@ -226,15 +230,19 @@ const VM_SIZE = { width: 1280, height: 800 };
  * The Windows VM while it has no live picture: the desk it last slept on, washed back, with one plate of words
  * (`vmPlate`). On the stage a VM asleep or going to sleep wakes by itself, unless his own Sleep put it there (then it
  * waits for Wake, in the bar), and its plate counts the wake against the usual one; in the strip it waits for his
- * press. Not set up, the plate stands on the bare box and the bar's one press goes to Settings.
+ * press. Not set up, the plate stands on the bare box and the bar's one press goes to Settings. A key that may not wake
+ * it asks for no wake (the host could only refuse it) and sees it asleep; while the host's link is down past its grace
+ * no wake is asked either, and a failed wake's Retry is held with the link's words until it is back.
  */
 export function RestingVmPicture({ host, vm, place, wake = wakeVm }: { host: string; vm: VmState; place: Place; wake?: (host: string) => Promise<void> }) {
   const rest = restingVm(vm);
   const stage = place.stage;
+  const mayWake = useLinkMay(host, "work.winvm.wake");
+  const held = useHostHeld(host);
   const [failed, setFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [since, setSince] = useState<number | undefined>(undefined);
-  const wakes = stage && rest.wakes && !vm.heldAsleep;
+  const wakes = stage && rest.wakes && !vm.heldAsleep && mayWake && !held;
   useEffect(() => {
     if (!wakes) return;
     let live = true;
@@ -257,7 +265,7 @@ export function RestingVmPicture({ host, vm, place, wake = wakeVm }: { host: str
       frame={frame}
       kind="screen"
       label="Windows VM"
-      plate={{ title: words.title, detail: words.detail, spin: words.spin, still: words.bare ? null : still?.src, action: words.retry ? <RetryButton onRetry={() => setAttempt((n) => n + 1)} /> : undefined }}
+      plate={{ title: words.title, detail: words.detail, spin: words.spin, still: words.bare ? null : still?.src, action: words.retry ? <RetryButton held={held} onRetry={() => setAttempt((n) => n + 1)} /> : undefined }}
     />
   );
 }

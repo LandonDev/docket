@@ -255,9 +255,11 @@ export const delayWords = (reading: BarReading): string => (reading.link === "po
 
 /**
  * The delay: a quiet number that opens to what it is made of. Drawn only once the stream has a number; on a poor link
- * the number gives way to "Link poor", and opened it says why and offers Faster where the computer has it.
+ * the number gives way to "Link poor", and opened it says why and offers Faster where the computer has it and this
+ * window's key may change it (the bar gives `onFaster` only then). `held`: the host's link is down past its grace, so
+ * Use Faster stays, disabled, the link's words its tip.
  */
-export function DelayButton({ reading, onFaster, onOpenChange }: { reading: BarReading; onFaster?: () => void; onOpenChange?: (open: boolean) => void }) {
+export function DelayButton({ reading, onFaster, held = null, onOpenChange }: { reading: BarReading; onFaster?: () => void; held?: string | null; onOpenChange?: (open: boolean) => void }) {
   const [open, setOpen] = useState(false);
   if (reading.delayMs === undefined) return null;
   const poor = reading.link === "poor";
@@ -296,17 +298,20 @@ export function DelayButton({ reading, onFaster, onOpenChange }: { reading: BarR
         ))}
       </dl>
       {poor && onFaster ? (
-        <Button
-          variant="secondary"
-          size="sm"
-          className="mt-2 w-full"
-          onClick={() => {
-            onFaster();
-            setOpen(false);
-          }}
-        >
-          Use Faster
-        </Button>
+        <HeldTip held={held} className="mt-2 w-full">
+          <Button
+            variant="secondary"
+            size="sm"
+            className={held ? "w-full" : "mt-2 w-full"}
+            disabled={!!held}
+            onClick={() => {
+              onFaster();
+              setOpen(false);
+            }}
+          >
+            Use Faster
+          </Button>
+        </HeldTip>
       ) : null}
     </LazyPopover>
   );
@@ -519,6 +524,8 @@ export interface ComputerBarProps {
 export function ComputerBar({ tile, held: given, name, onOpenSession, onTookOver, where, reading, onFaster, vm, screen = null, action, views, onMenuOpen, small = false, fold = true, className }: ComputerBarProps) {
   const linkHeld = useHostHeld(tile?.entry.host);
   const held = given === undefined ? linkHeld : given;
+  // Use Faster sets the VM's Detail (`work.winvm.settings`, admin), as the VM menu's Size and Detail do
+  const mayResize = useLinkMay(tile?.entry.host ?? "", "work.winvm.settings");
   const line = tile ? tileLine(tile) : null;
   const asking = !!tile?.entry.row.asking && !tile.driving;
   const thread = tile && !tile.entry.row.threadId.startsWith("vm:") ? tile.entry.row.threadId : null;
@@ -546,7 +553,7 @@ export function ComputerBar({ tile, held: given, name, onOpenSession, onTookOver
         </div>
       </div>
       <span data-slot="computer-reads" className="flex shrink-0 items-center gap-0.5">
-        {reading ? <DelayButton reading={reading} onFaster={held ? undefined : onFaster} onOpenChange={onMenuOpen} /> : null}
+        {reading ? <DelayButton reading={reading} onFaster={mayResize ? onFaster : undefined} held={held} onOpenChange={onMenuOpen} /> : null}
         {tile?.driving && vmHere ? <KeysMenu tile={tile} held={held} onOpenChange={onMenuOpen} /> : null}
         {vm && tile && state && state !== "none" && state !== "setting-up" && !small ? (
           <VmMenu host={tile.entry.host} state={state} held={!!thread && !tile.driving} screen={screen} linkHeld={held} onOpenChange={onMenuOpen} />

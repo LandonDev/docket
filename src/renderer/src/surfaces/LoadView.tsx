@@ -373,7 +373,6 @@ export function useHostLoads(): LoadHost[] {
     // the clock for "Did not answer" starts again when he comes back: a reading kept while the window was hidden is not
     // a computer that stopped answering
     setShownAt(performance.now());
-    setShownAt(performance.now());
     const settle = (id: string, mine: number, reading: Omit<Reading, "at">): void => {
       if (pending.get(id) !== mine) return;
       pending.delete(id);

@@ -403,6 +403,14 @@ export const DOCKET_ASKS: readonly DocketAsk[] = [
     readKey: ["surfaces/threads/computer/ComputerBar.dom.test.tsx", "Size and Detail are off with their reason as the row's line: while a thread drives it, or where Windows cannot take a new size"],
     linkDown: ["surfaces/threads/computer/ComputerBar.dom.test.tsx", "holds Take over, Stop, Keys, the VM menu and Wake in place while the link is down, the link's words their tip, and keeps every press through the grace"],
   },
+  {
+    method: "work.winvm.settings",
+    need: "admin",
+    control: "the delay's Use Faster on a poor link, on the bar",
+    file: "surfaces/threads/computer/ComputerBar.tsx",
+    readKey: ["surfaces/threads/computer/ComputerBar.dom.test.tsx", "offers Use Faster to no key that may not change the VM's screen, and holds it with the link's words while the host is away"],
+    linkDown: ["surfaces/threads/computer/ComputerBar.dom.test.tsx", "offers Use Faster to no key that may not change the VM's screen, and holds it with the link's words while the host is away"],
+  },
 ];
 
 const RENDERER = resolve(import.meta.dirname, "..");

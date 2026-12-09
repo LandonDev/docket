@@ -1458,7 +1458,9 @@ Every computer being driven now, on every connected host, in one place
     stream has a number. Opened, a popover lists Delay, Frames, Picture
     and Link. On a poor link the number gives way to "Link poor", in
     foreground; opened, it says "The link is slow", why, and offers Use
-    Faster where Windows takes it now. Poor is one rule
+    Faster where Windows takes it now and this window's key may change the
+    VM's screen (`work.winvm.settings`, admin; held with the link's words
+    while the host is away). Poor is one rule
     (lib/video/linkHealth.ts): frames 120 ms late at the 95th centile
     over 3 s, or two `slow` closes within a minute; it clears after 5 s
     clean. Nothing here moves or takes a colour at rest.
@@ -1568,7 +1570,8 @@ Every computer being driven now, on every connected host, in one place
   thread holds it, so the tile stays one element as the holder changes and
   as it sleeps and wakes. On the stage a VM asleep or going to sleep wakes
   by itself, unless his own Sleep put it there: then it waits for Wake in
-  the bar. In the strip it waits for his press, which puts it on the
+  the bar. A key that may not wake it asks no wake and sees it asleep; past
+  the link's grace no wake is asked, and a failed wake's Retry is held. In the strip it waits for his press, which puts it on the
   stage. Take over on a VM that is not awake wakes it and then takes over:
   one press. It has no Pop out or Full screen until it has a picture.
 - **Nothing driven** is the one `EmptyState`: "Nothing is being driven",
