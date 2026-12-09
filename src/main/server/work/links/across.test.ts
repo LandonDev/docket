@@ -699,6 +699,11 @@ describe('the name is a word too (A R9-S4)', () => {
     dropLink(db, { workHost: HERE, workWorkspaceId: job.id, codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null })
     const state = await orchCheckAgent(mine, build)
     expect(JSON.parse(state).title).toBe('A fenced thread')
+    // A wait on it says why it gives no reply, never "(no reply yet)" (A R10-O2).
+    const { orchWaitForAgent, REACH_WITHHELD } = await import('../../orchestration')
+    const waited = JSON.parse(await orchWaitForAgent(mine, { agentId: build, timeoutSeconds: 1 })) as { reply: string; withheld?: string }
+    expect(waited.reply).toBe('')
+    expect(waited.withheld).toBe(REACH_WITHHELD)
     for (const word of ['Acme', '40k', '99k']) expect(state).not.toContain(word)
     const listed = JSON.parse(await orchListAgents(mine)) as { agentId: string; title: string }[]
     expect(listed.find((r) => r.agentId === build)?.title).toBe('A fenced thread')

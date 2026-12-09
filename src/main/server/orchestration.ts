@@ -777,6 +777,8 @@ const readerReach = (parent: SessionMeta, child: SessionMeta): Promise<Reach> =>
   // A grant for a job on another host is confirmed with that host (A R9-S2, SessionRegistry.reachOf).
   return typeof registry!.reachOf === 'function' ? registry!.reachOf(reader, child) : Promise.resolve(reach(scopeFactsOf(registry!), { session: reader }, child))
 }
+/** Why a settled wait gives no reply: the reach rule gives this reader the thread's state alone. */
+export const REACH_WITHHELD = "its words are a Work job's, and no link grants them to this thread's workspace now; its state alone"
 /** A thread's title as a read gives it: its state alone names it by its id alone, never its title (A R9-S4). */
 const titleByReach = (reached: Reach, title: string): string => (reached === 'state' ? FENCED_TITLE : title)
 /** A read's text by its reach: as it is, under the job's line, or nothing (its state alone). */
@@ -797,7 +799,9 @@ const settledReport = async (parent: SessionMeta, id: string, meta: SessionMeta)
   return {
     agentId: id,
     status: meta.status,
-    reply: underReach(reached, turnText(turn).slice(-8000)) || '(no reply yet)',
+    // Its state alone: no reply, and why, never "(no reply yet)", which would keep the reader waiting for one (A R10-O2).
+    reply: reached === 'state' ? '' : underReach(reached, turnText(turn).slice(-8000)) || '(no reply yet)',
+    ...(reached === 'state' ? { withheld: REACH_WITHHELD } : {}),
     ...(pending ? { pending: reached === 'state' ? { kind: pending.kind, requestId: pending.requestId } : pending } : {}),
     // Its state alone names nothing of its work: no task's label (A R7-S3).
     ...(meta.status === 'watching'
