@@ -172,7 +172,7 @@ export function fileMenuEnd(o: { download: boolean; exports: boolean; formats?: 
     ...(saves.length ? ([{ kind: "sep" }, ...saves] satisfies MenuRow[]) : []),
     { kind: "sep" },
     { kind: "item", id: "full", label: o.full ? "Leave Full Window" : "Full Window", icon: o.full ? Minimize2 : Maximize2 },
-    { kind: "item", id: "close", label: "Close Tab", icon: X, shortcut: shortcutFor("Files (Work)", "Close Tab") },
+    { kind: "item", id: "close", label: "Close Tab", icon: X, shortcut: shortcutFor("Files (Work)", "Close tab") },
   ];
 }
 
@@ -296,7 +296,7 @@ export function FileHeader({
           }
         />
         {leave ? (
-          <Tip label="Leave Full Window" shortcut={shortcutFor("Files (Work)", "Leave Full Window")}>
+          <Tip label="Leave Full Window" shortcut={shortcutFor("Files (Work)", "Leave full window")}>
             <Button variant="ghost" size="icon-sm" aria-label="Leave Full Window" className="shrink-0 text-muted-foreground" onClick={leave}>
               <Minimize2 />
             </Button>

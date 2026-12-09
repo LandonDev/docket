@@ -599,7 +599,7 @@ export function DiscardButton({ busy, disabled, open, instant = false, onOpenCha
   };
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <Tip label={label} shortcut={shortcutFor("Work", "Discard Held Item")}>
+      <Tip label={label} shortcut={shortcutFor("Work", "Discard held item")}>
         <PopoverTrigger render={<Button variant="ghost" size="sm" disabled={disabled} />}>
           <BusyLabel busy={busy} label={label} align="start" />
         </PopoverTrigger>
@@ -1063,7 +1063,7 @@ export function HeldDetail({
             <>
               {/* The fix is the primary press; Send again sits in its menu, one click away, so the bar fits a narrow window. */}
               {fix === "thread" && editable ? (
-                <Tip label="Edit" shortcut={shortcutFor("Work", "Edit Held Item")}>
+                <Tip label="Edit" shortcut={shortcutFor("Work", "Edit held item")}>
                   <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => setEditing(true)}>
                     Edit
                   </Button>
@@ -1081,7 +1081,7 @@ export function HeldDetail({
             </>
           ) : null}
           {!stuck && editable ? (
-            <Tip label="Edit" shortcut={shortcutFor("Work", "Edit Held Item")}>
+            <Tip label="Edit" shortcut={shortcutFor("Work", "Edit held item")}>
               <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => setEditing(true)}>
                 Edit
               </Button>

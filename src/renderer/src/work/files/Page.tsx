@@ -775,7 +775,7 @@ function NewMenu({ acts, name, onMade }: { acts: PageActs; name: string; onMade(
         ? [{ kind: "item", id: `form:${forms[0]}`, label: "Form", icon: ListChecks }]
         : [];
   const rows: MenuRow[] = [
-    ...makes.map((kind): MenuRow => ({ kind: "item", id: `make:${kind}`, label: MAKE_WORDS[kind], icon: MAKE_GLYPH[kind], ...(kind === "folder" ? { shortcut: shortcutFor("Files (Work)", "New Folder") } : {}) })),
+    ...makes.map((kind): MenuRow => ({ kind: "item", id: `make:${kind}`, label: MAKE_WORDS[kind], icon: MAKE_GLYPH[kind], ...(kind === "folder" ? { shortcut: shortcutFor("Files (Work)", "New folder") } : {}) })),
     ...formRow,
     ...(acts.fromTemplate || acts.addFromDrive || upload ? ([{ kind: "sep" }] satisfies MenuRow[]) : []),
     ...(acts.fromTemplate ? ([{ kind: "item", id: "template", label: "From a Template…", icon: Layers }] satisfies MenuRow[]) : []),

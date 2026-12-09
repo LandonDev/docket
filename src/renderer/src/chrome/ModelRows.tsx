@@ -139,16 +139,16 @@ export function ModelRows({
                     className="group/model py-0 data-disabled:pointer-events-auto data-disabled:text-muted-foreground data-disabled:opacity-60"
                   >
                     {/* No row draws a glyph, so every label starts on one edge; a maker's mark is its group heading's. */}
-                    <span className="flex min-w-0 flex-1 items-baseline gap-1">
-                      <span className="min-w-0 truncate">{item.name}</span>
-                      {/* Out of its tab (search, favorites) a row names its harness: one model is offered under several. */}
-                      {grouped ? null : (
-                        <span data-model-harness className="shrink-0 text-xs text-muted-foreground">
-                          {harnessTitle(item.harness)}
-                        </span>
-                      )}
-                    </span>
-                    {selected ? <Check className="size-3.5 shrink-0" /> : null}
+                    <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                    {/* Out of its tab (search, favorites) a row names its harness: one model is offered under several.
+                        A column of its own, never trailing the name: every row's harness ends on one edge, so the
+                        check's and the shortcut's places are kept on a row without them. */}
+                    {grouped ? null : (
+                      <span data-model-harness className="shrink-0 text-xs text-muted-foreground">
+                        {harnessTitle(item.harness)}
+                      </span>
+                    )}
+                    {selected ? <Check className="size-3.5 shrink-0" /> : grouped ? null : <span aria-hidden data-model-slot="check" className="size-3.5 shrink-0" />}
                     {/* A favourite's star stays; any other row's waits on the shared hover reveal. */}
                     <span className={cn("flex", !favorited && reveal("model"))}>
                       <Button
@@ -169,7 +169,12 @@ export function ModelRows({
                       <Kbd size="sm" className="border-transparent bg-transparent text-muted-foreground">
                         {shortcut}
                       </Kbd>
-                    ) : null}
+                    ) : grouped ? null : (
+                      // A shortcut's room, unseen, on a row past the ninth or one its host cannot run.
+                      <Kbd size="sm" aria-hidden data-model-slot="shortcut" className="invisible border-transparent bg-transparent">
+                        {keyHint("mod+9")}
+                      </Kbd>
+                    )}
                   </ComboboxItem>
                 );
                 if (!disabled) return row;

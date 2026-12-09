@@ -16,6 +16,7 @@ import { computerInLine } from "../../../lib/settings/computerName";
 import { SaveMark } from "../parts/SaveMark";
 import { SettingSection } from "../parts/SettingRow";
 import { useSaved } from "../parts/useSaved";
+import { ValueWords } from "../parts/ValueWords";
 import type { Host } from "../parts/hostRpc";
 import { SectionRead, lacksMethod, useComputerRead } from "./read";
 
@@ -133,7 +134,7 @@ function ServerRow({
     <PageRow data-user-server={server.name} title={server.name} description={appsWords(server.apps)} error={saved.error}>
       {server.missing ? (
         // Its program is a file this computer lacks: no thread here can start it, so there is nothing to choose.
-        <span className="text-sm text-muted-foreground">Not on {computerInLine(host.name)}</span>
+        <ValueWords>Not on {computerInLine(host.name)}</ValueWords>
       ) : manage ? (
         <>
           <SaveMark state={saved.state} />
@@ -164,7 +165,7 @@ function ServerRow({
           </DropdownMenu>
         </>
       ) : (
-        <span className="text-sm text-muted-foreground">{words}</span>
+        <ValueWords>{words}</ValueWords>
       )}
     </PageRow>
   );

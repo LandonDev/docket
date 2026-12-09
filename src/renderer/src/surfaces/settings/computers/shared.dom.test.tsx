@@ -227,6 +227,32 @@ describe("Threads on a computer", () => {
     expect(container.querySelector("[data-setting='pc.resume']")).not.toBeNull();
   });
 
+  it("ends the three number fields on one right edge: each has a 24px unit column after it, Threads at once's empty", async () => {
+    answers = { "admission.get": admission(), "remote.status": status(), "attachment.settings": { maxBytes: 200 * 1024 * 1024 } };
+    render(<ThreadsRows host={hostOf("env_box", "The box")} rows="pc" />);
+    await flush();
+    for (const label of ["Threads at once", "Minutes before a thread is stuck", "Largest attachment in MB"]) {
+      const after = screen.getByLabelText(label).nextElementSibling as HTMLElement;
+      expect(after.hasAttribute("data-unit"), label).toBe(true);
+      expect(after.className.split(" "), label).toEqual(expect.arrayContaining(["w-6", "shrink-0"]));
+    }
+    expect(screen.getByLabelText("Threads at once").nextElementSibling!.textContent).toBe("");
+    expect(screen.getByLabelText("Minutes before a thread is stuck").nextElementSibling!.textContent).toBe("min");
+  });
+
+  it("says a read-only key's values in the one 12px form, numbers in tabular figures", async () => {
+    answers = { "admission.get": admission({ running: 2, cap: 6, queued: 0 }), "attachment.settings": { maxBytes: 200 * 1024 * 1024 }, "limits.settings": { resume: true, fableFallback: false } };
+    const { container } = render(<ThreadsRows host={hostOf("env_pc", "PURDUE-LT", false)} rows="pc" />);
+    await flush();
+    const words = [...container.querySelectorAll<HTMLElement>("[data-value-words]")];
+    // Each ends on the column's edge: a number's unit is in its words, with no empty unit column after it.
+    expect(words.map((w) => w.textContent)).toEqual(["6", "200 MB", "On", "Off"]);
+    expect(container.querySelector("[data-unit]")).toBeNull();
+    for (const w of words) expect(w.className).toContain("text-xs");
+    expect(container.querySelector("[data-slot=item-actions] span.text-sm")).toBeNull();
+    expect(words[0].className).toContain("tabular-nums");
+  });
+
   it("is this Mac's page's first section under no heading", async () => {
     answers = { "admission.get": admission({ running: 2, cap: 8, queued: 0 }), "remote.status": status(), "attachment.settings": { maxBytes: 1 } };
     const { container } = render(<ThreadsRows host={hostOf("local", "MacBook Pro")} rows="here" />);
@@ -300,6 +326,8 @@ describe("His own MCP servers", () => {
     expect(convex.querySelector("button")?.textContent).toBe("Off");
     const absent = container.querySelector("[data-user-server=node_repl]")!;
     expect(absent.textContent).toContain("Not on the box");
+    // In the one 12px form every value said as words takes, under the row's 13px name.
+    expect(absent.querySelector("[data-value-words]")?.className).toContain("text-xs");
     expect(absent.querySelector("button")).toBeNull();
     fireEvent.click(convex.querySelector("button")!);
     await flush();
@@ -429,6 +457,7 @@ describe("His own MCP servers", () => {
     await flush();
     expect(container.querySelector("[data-user-server=convex]")?.textContent).toContain("2 workspaces");
     expect(container.querySelector("[data-user-server=convex] button")).toBeNull();
+    expect(container.querySelector("[data-user-server=convex] [data-value-words]")?.textContent).toBe("2 workspaces");
     cleanup();
     answers = { "userServers.get": () => Promise.reject(new Error("unknown method: userServers.get")) };
     const old = render(<UserServers host={hostOf("env_box", "The box")} rows="pc" />);

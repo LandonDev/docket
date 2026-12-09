@@ -98,6 +98,23 @@ describe("PageRow", () => {
     }
   });
 
+  it("sets a glyph 8px from its words: the item's 12px gap less 4px, on a plain row, a row that opens and a loading row", () => {
+    render(
+      <>
+        <PageRow title="Main" media={<span data-testid="dot" />} />
+        <PageRow title="Agent apps" media={<span data-testid="mark" />} onOpen={() => {}} openLabel="Agent apps" />
+        <PageRowsSkeleton rows={[{ media: true, control: "none" }]} />
+      </>,
+    );
+    for (const id of ["dot", "mark"]) {
+      const media = screen.getByTestId(id).closest<HTMLElement>("[data-slot=item-media]")!;
+      expect(media.parentElement!.className).toContain("gap-3");
+      expect(media.className.split(" ")).toContain("-me-1");
+    }
+    const bone = document.querySelector<HTMLElement>("[data-slot=page-row-skeleton] .size-4")!;
+    expect(bone.className.split(" ")).toContain("-me-1");
+  });
+
   it("shows an error under the description, unclamped", () => {
     render(<PageRow title="Linear" description="Not connected" error="That key was refused." />);
     const error = screen.getByText("That key was refused.");

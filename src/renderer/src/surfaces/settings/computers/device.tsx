@@ -277,7 +277,7 @@ function LinkShown({ made, computer, inLine, onClose, onChanged }: { made: MadeL
         <div className="flex items-center gap-4">
           {made.qr ? <img src={made.qr} alt="Sign-in QR code" className="size-32 shrink-0 rounded-lg outline outline-1 -outline-offset-1 outline-image-outline" /> : null}
           <div className="flex min-w-0 flex-1 flex-col items-start">
-            <code data-pairing-code className="font-mono text-lg tabular-nums text-foreground">
+            <code data-pairing-code className="font-mono text-base tabular-nums text-foreground">
               {made.code}
             </code>
             {/* The whole link rides the attribute for scripts (J54); the line shows its address. */}

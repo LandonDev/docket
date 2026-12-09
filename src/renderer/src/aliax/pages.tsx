@@ -42,7 +42,6 @@ export function AccountsPage(): React.JSX.Element {
   const { views, error, usage, layout, headroom, refresh, snapshot } = useAliax();
   const [busy, setBusy] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [retrying, setRetrying] = useState(false);
   const [login, setLogin] = useState<Login | null>(null);
   /** The key service whose Add key… dialog is open. */
   const [keyFor, setKeyFor] = useState<ServiceId | null>(null);
@@ -219,23 +218,10 @@ export function AccountsPage(): React.JSX.Element {
           onDone={() => setFreshing(false)}
         />
       ) : null}
-      {/* A failed read is one red line with Retry: in the bones' place before any list, over the rows it keeps after. */}
+      {/* A failed read is one red line: in the bones' place before any list, over the rows it keeps after. Refresh, on
+          the title line, is the page's one verb for the read, so the line offers no second one (as Stats' Reindex). */}
       {error !== null ? (
-        <PageError
-          action={
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={retrying}
-              onClick={() => {
-                setRetrying(true);
-                void refresh(true).finally(() => setRetrying(false));
-              }}
-            >
-              <BusyLabel busy={retrying} label="Retry" />
-            </Button>
-          }
-        >
+        <PageError>
           <Tip label={<span className="min-w-0 break-words">{error}</span>}>
             <span>Couldn't load accounts</span>
           </Tip>

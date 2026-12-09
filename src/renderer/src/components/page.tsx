@@ -174,7 +174,8 @@ function PageRow({
           ) : (
             open
           )}
-          {media ? <ItemMedia className={ROW_SHOWS}>{media}</ItemMedia> : null}
+          {/* The item's 12px gap less 4px: a glyph sits 8px from its words (DESIGN "Typography"). */}
+          {media ? <ItemMedia className={cn("-me-1", ROW_SHOWS)}>{media}</ItemMedia> : null}
           <ItemContent className={cn("min-w-0", ROW_SHOWS)}>
             <ItemTitle className="max-w-full">{title}</ItemTitle>
             {description ? <ItemDescription className="line-clamp-none">{description}</ItemDescription> : null}
@@ -194,7 +195,7 @@ function PageRow({
         className,
       )}
     >
-      {media ? <ItemMedia>{media}</ItemMedia> : null}
+      {media ? <ItemMedia className="-me-1">{media}</ItemMedia> : null}
       <ItemContent className="min-w-0">
         <ItemTitle className="max-w-full">{title}</ItemTitle>
         {description ? <ItemDescription className="line-clamp-none">{description}</ItemDescription> : null}
@@ -307,7 +308,7 @@ function PageRowsSkeleton({
                 shape.wide ? "@max-[30rem]/page:flex-wrap @max-[30rem]/page:gap-y-2" : null,
               )}
             >
-              {(shape.media ?? media) ? <Bone className="size-4 rounded-sm" /> : null}
+              {(shape.media ?? media) ? <Bone className="-me-1 size-4 rounded-sm" /> : null}
               <ItemContent className={cn("min-w-0", shape.wide ? "@max-[30rem]/page:basis-full" : null)}>
                 {/* One line, cut where the row is narrow (a phone's page): a wrapped sample would be a bar a line. */}
                 <ItemTitle className="max-w-full">

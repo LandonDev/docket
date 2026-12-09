@@ -538,10 +538,10 @@ export function Results({
     const row = options.find((option) => option.id === id);
     if (!row || row.type !== "hit") return null;
     return [
-      { kind: "item", id: "open", label: "Open", shortcut: shortcutFor("Work", "Open Result") },
+      { kind: "item", id: "open", label: "Open", shortcut: shortcutFor("Work", "Open result") },
       // Into one of the job's chats (work/beside): a file, a LifeOS document or a form, of a job.
       ...(startable && besideOf(row.hit) ? [{ kind: "item" as const, id: "beside", label: "Open beside a chat…" }] : []),
-      ...(startable && canStartAbout(row.hit) ? [{ kind: "item" as const, id: "thread", label: "New thread about this", shortcut: shortcutFor("Work", "New Thread About Result") }] : []),
+      ...(startable && canStartAbout(row.hit) ? [{ kind: "item" as const, id: "thread", label: "New thread about this", shortcut: shortcutFor("Work", "New thread about result") }] : []),
     ];
   };
 

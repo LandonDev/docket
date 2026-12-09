@@ -161,7 +161,7 @@ export function DockBar({ terminals, active, dev, onSelect, onSelectDev, onClose
               <PanelBottomClose />
             </TooltipTrigger>
             <TooltipContent>
-              Hide dock <Kbd>{shortcutFor("Terminal", "Show or Hide")}</Kbd>
+              Hide dock <Kbd>{shortcutFor("Terminal", "Show or hide")}</Kbd>
             </TooltipContent>
           </Tooltip>
         </div>

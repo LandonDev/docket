@@ -357,12 +357,12 @@ function TitleBarComponent({
             </IconButton>
           ) : null}
           {showFind ? (
-            <IconButton label="Go to file" shortcut={shortcutFor("App", "Go to File")} onClick={onGoToFile}>
+            <IconButton label="Go to file" shortcut={shortcutFor("App", "Go to file")} onClick={onGoToFile}>
               <Search className="size-3.5" />
             </IconButton>
           ) : null}
           {showNew ? (
-            <IconButton label="New thread" shortcut={shortcutFor("Tabs", "New Thread")} onClick={onNew}>
+            <IconButton label="New thread" shortcut={shortcutFor("Tabs", "New thread")} onClick={onNew}>
               <Plus className="size-3.5" />
             </IconButton>
           ) : null}

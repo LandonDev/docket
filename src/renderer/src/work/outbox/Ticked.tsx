@@ -146,7 +146,7 @@ export function TickedDetail({
           <SummaryList head={resultsHead([...batch.results.values()], batch.did) || "Working"} rows={batchRows(batch).map((item) => ({ item, on: true, result: batch.results.get(itemKey(item)), ...(batch.did !== "discard" && item.deletes ? { deletes: item.deletes } : {}) }))} host={host} />
         </DetailColumn>
         <VerbBar>
-          <Tip label="Clear" shortcut={shortcutFor("Work", "Clear Ticks")}>
+          <Tip label="Clear" shortcut={shortcutFor("Work", "Clear ticks")}>
             <Button variant="ghost" size="sm" disabled={busy} onClick={onClear}>
               Clear
             </Button>
@@ -186,7 +186,7 @@ export function TickedDetail({
         />
       </DetailColumn>
       <VerbBar>
-        <Tip label="Clear" shortcut={shortcutFor("Work", "Clear Ticks")}>
+        <Tip label="Clear" shortcut={shortcutFor("Work", "Clear ticks")}>
           <Button variant="ghost" size="sm" onClick={onClear}>
             Clear
           </Button>

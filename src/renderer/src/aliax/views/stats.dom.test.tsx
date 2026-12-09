@@ -30,6 +30,10 @@ describe("Stats", () => {
     const words = screen.getByText(paceLine(STATS.pace[1]).text);
     expect(words.className).toContain("text-warning");
     expect(pace.textContent).not.toContain("·");
+    // The pace's line stacks under the series' name on the same left edge, never trailing it on the line.
+    const headline = series[0].querySelector<HTMLElement>("[data-slot=pace-headline]")!;
+    expect(headline.className.split(" ")).toEqual(expect.arrayContaining(["flex-col", "gap-0.5"]));
+    expect(headline.className).not.toContain("flex-wrap");
   });
 
   it("keeps the empty pace inside the same section", () => {
@@ -73,11 +77,11 @@ describe("Stats", () => {
     expect(cache.querySelector("[data-slot=page-empty]")!.textContent).toBe("Nothing in the last 30 days");
   });
 
-  it("says a pace headline as two facts, the title medium, 4px apart", () => {
+  it("says a pace headline as two facts, the title medium, the pace's line 2px under it", () => {
     render(<StatsView data={STATS} status={null} />);
     const headline = screen.getByRole("region", { name: "Pace" }).querySelector("[data-slot=pace-series] p")!;
     expect(headline.className).toContain("text-xs");
-    expect(headline.className).toContain("gap-x-1");
+    expect(headline.className).toContain("gap-0.5");
     expect(headline.firstElementChild!.className).toContain("font-medium");
   });
 
@@ -103,7 +107,8 @@ describe("Stats", () => {
     // A chart's 200px plot, with its legend's 24px where it draws one and the pace headline's above that.
     // Pace: its one legend, then two series (a fresh window's guess), each its headline and plot, 16px apart.
     expect(height("Pace")).toBe(`${paceHeight(2)}px`);
-    expect(paceHeight(2)).toBe(24 + 2 * (24 + 200) + 16);
+    // A headline is two stacked 16px lines 2px apart, 8px over its plot.
+    expect(paceHeight(2)).toBe(24 + 2 * (42 + 200) + 16);
     expect(height("Daily output")).toBe("224px");
     expect(height("Model mix")).toBe("224px");
     expect(height("Cache hit rate")).toBe("200px");

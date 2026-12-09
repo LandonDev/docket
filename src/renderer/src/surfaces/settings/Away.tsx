@@ -18,7 +18,7 @@ import { dialogErrorWords } from "../../lib/dialogErrorWords";
 import { isWebMode } from "../../lib/nativeWeb";
 import { ReadFailure } from "./parts/ReadFailure";
 import { awayKinds, awayStore, startAway, useAway, type HostAway } from "../../lib/away";
-import { clockTime, dayTime } from "../../lib/duration";
+import { dayTime } from "../../lib/duration";
 import { useWorkOn } from "../../lib/workSwitch";
 import { SettingRow } from "./parts/SettingRow";
 import { useSaved } from "./parts/useSaved";
@@ -55,7 +55,8 @@ export function AwayPage({ onOpenSession }: { onOpenSession?: (sessionId: string
     );
   }
   const { code, work, at } = answered;
-  const since = at > 0 ? `On since ${clockTime(at)}` : undefined;
+  // Away is mostly overnight: a start that was another day names its day ("On since Tue 10:12 PM"), as Ended does below.
+  const since = at > 0 ? `On since ${dayTime(at)}` : undefined;
   // The page sends the flip itself, so a refusal's reason is the row's red line (the rail keeps the store's toast).
   const flip = (kind: "code" | "work") => (on: boolean) => saved[kind].run(() => flipAway(environmentId, { [kind]: on }, computer.own ? thisDesktopName() : computer.name));
   const control = (kind: "code" | "work", on: boolean, label: string) =>

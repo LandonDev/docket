@@ -193,7 +193,7 @@ function explorerItems(
     { kind: "item", id: "delete", label: "Delete", icon: Trash2, shortcut: shortcutFor("Files", "Delete"), disabled: target.isRoot, danger: true },
     { kind: "sep" },
   ];
-  if (editorLabel && !target.isDir) rows.push({ kind: "item", id: "open-editor", label: editorLabel, icon: ExternalLink, shortcut: shortcutFor("Files", "Open in Editor") });
+  if (editorLabel && !target.isDir) rows.push({ kind: "item", id: "open-editor", label: editorLabel, icon: ExternalLink, shortcut: shortcutFor("Files", "Open in editor") });
   if (canOpenTerminal) rows.push({ kind: "item", id: "open-terminal", label: "Open in terminal", icon: Terminal });
   if (!isWebMode()) rows.push({ kind: "item", id: "reveal", label: REVEAL_LABEL, icon: FolderOpen });
   // A key that may only read (D5, rightpanel-03): no verb that changes the host's files.

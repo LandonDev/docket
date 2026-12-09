@@ -11,6 +11,7 @@ const PAGES = [
   // The box's page as /ui draws it: a browser, so before the Mac windows.
   "computer-box-web",
   "away",
+  "away-on",
   "defaults",
   "defaults-offline",
   "appearance",
@@ -64,6 +65,7 @@ const PAGES = [
   "computer-pc",
   "sync-memory",
   "sync",
+  "sync-conflicts",
   "publish",
   "publish-running",
   "job",
@@ -92,7 +94,7 @@ const PAGES = [
 const READS = new Set<string>(["here", "sharing", "sync", "publish", "winvm", "computer-box", "general", "updates", "appshots", "defaults", "editor", "addons", "skills", "orchestration", "reviews", "workspace", "computer", "job", "project", "archive", "work", "digest", "files"]);
 const only = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.SETTINGS_PREVIEW?.split(",");
 // A fixture with a dialog open covers the window: it is drawn only when named.
-const OPEN = new Set<string>(["defaults-places", "orchestration-models", "orchestration-models-failed", "orchestration-rule", "addons-add", "addons-edit", "skills-edit"]);
+const OPEN = new Set<string>(["sync-conflicts", "defaults-places", "orchestration-models", "orchestration-models-failed", "orchestration-rule", "addons-add", "addons-edit", "skills-edit"]);
 const shown = PAGES.filter((page) => (only ? only.includes(page) : !OPEN.has(page)));
 
 export default shown.flatMap((page) => [

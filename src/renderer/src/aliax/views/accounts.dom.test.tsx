@@ -349,7 +349,8 @@ describe("AccountsView", () => {
       // The row's place for its bars is the region its report waits in.
       const box = row.querySelector('[data-region]') as HTMLElement;
       expect(box.className).toContain("basis-full");
-      expect(box.className).toContain("ps-5");
+      // Stacked, the bars start on the name's edge: the 8px dot and the 8px from it to the name.
+      expect(box.className).toContain("ps-4");
       // Wide: back in the line, each column 8.5rem.
       expect(box.className).toContain("@3xl/accounts:basis-auto");
       const cells = box.querySelector('[data-slot="usage-cells"]') as HTMLElement;
@@ -558,6 +559,15 @@ describe("a row's bars while its report loads", () => {
     const cells = [...drawingOf(rowOf("one@x.com")).querySelectorAll<HTMLElement>("[data-slot=usage-cell]")];
     expect(cells.filter((c) => c.children.length > 0)).toHaveLength(1);
     expect(cells.at(-1)!.className).toContain("@max-3xl/accounts:hidden");
+  });
+
+  it("keep a limit and the plan the last report said through a Refresh: the facts line neither goes nor moves", () => {
+    const DAY = 24 * HOUR;
+    const limited: UsageReport = { ...report, rateLimit: { provider: "claude" }, plan: { name: "Max 20x", monthlyUsd: 200, renewsAt: NOW + 7 * DAY } };
+    render(<AccountsView {...props} usage={{}} layout={{ "claude-code": [limited] }} />);
+    const main = screen.getByText("Main").closest('[data-slot="page-row"]') as HTMLElement;
+    expect(within(main).getByText("Limited")).toBeTruthy();
+    expect(main.querySelector("[data-slot=plan-line]")!.textContent).toMatch(/^Max 20x \$200\/mo, renews /);
   });
 
   it("is one 16px line over the window columns for a key, the shape its words land in", () => {

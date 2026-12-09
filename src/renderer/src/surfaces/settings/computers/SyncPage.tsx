@@ -5,7 +5,6 @@ import { Loaded, Region } from "../../../components/bones";
 import { PageEmpty, PageRow, PageRowsSkeleton, PageSection } from "../../../components/page";
 import { SettingSwitch } from "../../../components/setting-switch";
 import { BusyLabel, Button } from "../../../components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { confirmAction } from "../../../chrome/ConfirmDialog";
 import { Modal, ModalBody } from "../../../chrome/Modal";
 import { LOCAL_ENVIRONMENT_ID, registry } from "../../../lib/connection";
@@ -320,17 +319,20 @@ function LastSynced({
   );
 }
 
-/** The conflict copies the memory sync kept on this Mac, newest first, each with Reveal. */
+/** A note as he knows it: its file's name without the folder or `.md` ("box-dev-loop"), never its path. */
+export const noteName = (of: string): string => (of.split(/[\\/]/).pop() ?? of).replace(/\.md$/i, "");
+
+/** The conflict copies the memory sync kept on this Mac, newest first, each named as a note, with Reveal: the file
+ *  manager shows where it is, since a path is never on screen (DESIGN "Typography"). */
 function ConflictsDialog({ memory, onClose }: { memory: MemorySyncStatus; onClose: () => void }) {
   return (
     <Modal onClose={onClose} title="Conflict copies" description="Each was kept beside the note it differs from." size="sm">
       <ModalBody>
         {memory.conflicts.map((c) => (
-          <PageRow key={c.path} title={<span className="block truncate font-mono text-xs font-normal">{c.of}</span>} description={`${c.host}'s copy, ${ago(c.at)}`}>
-            <Tooltip>
-              <TooltipTrigger render={<Button variant="ghost" size="sm" onClick={() => void revealPath(c.path)} />}>Reveal</TooltipTrigger>
-              <TooltipContent className="font-mono">{c.path}</TooltipContent>
-            </Tooltip>
+          <PageRow key={c.path} title={<span className="block truncate">{noteName(c.of)}</span>} description={`${c.host}'s copy, ${ago(c.at)}`}>
+            <Button variant="ghost" size="sm" onClick={() => void revealPath(c.path)}>
+              Reveal
+            </Button>
           </PageRow>
         ))}
       </ModalBody>

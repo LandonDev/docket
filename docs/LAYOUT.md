@@ -46,7 +46,10 @@ component builds each surface, and how**. Nothing here is built yet.
 
 A new install opens the ordinary window, with no welcome screen or wizard:
 the home's draft, set to Claude: the composer alone, under a title bar that
-holds only its end group (the home has no strip). It starts empty wherever the app was launched from: no folder is
+holds only its end group (the home has no strip). A fresh install (no saved
+computers, workspaces or accounts) shows Use a setup link once, over the
+window, with Skip; a setup under way opens on its steps at each launch until
+done (surfaces/setup/SetupFirstRun.tsx; docs/agents/pc-setup.md). It starts empty wherever the app was launched from: no folder is
 adopted as a workspace, in a dev, preview or packaged build alike. The rail
 has its usual shape (the navigation group on top, Accounts and Stats in
 it, then the Workspaces list; Check for updates and Settings in the foot) and adds two
@@ -432,7 +435,8 @@ section per provider, its heading with Add account (or Add key…) and the
 section's ⋯ (a section with no menu keeps the ⋯'s 28px, so every add
 button ends on one line); one `PageRow` per account, no cards. The title stands alone,
 with no line under it, and Refresh on its line (as Stats' Reindex, the verb alone).
-A list that fails to read is one red line, "Couldn't load accounts" with Retry:
+A list that fails to read is one red line, "Couldn't load accounts", with no
+Retry of its own (Refresh on the title line is the read's one verb):
 in the bones' place before any list, over the rows it keeps after. Its toasts are the page's own words, never
 main's notes or errors: "One-year token saved for Main", "Couldn't make a one-year token for Main", "Couldn't
 switch to Main", a convert-all's tally as one comma sentence ("2 of 3 converted, 1 needs a sign-in"); a sign-in
@@ -468,7 +472,8 @@ each column is its skeleton, and through a Refresh the columns stay those
 of the last reports (`useAliax`'s `layout`) and each row waits in the shape
 its own last report landed in (its windows' cells, or the one 16px line of
 "No usage yet" or a key's words, its Rate bar still drawn, since a refresh
-never masks headroom), so nothing moves when they land; a key's row waits as
+never masks headroom; its line, "Limited" and the plan's facts as that report
+said them), so nothing moves when they land; a key's row waits as
 one 16px line over the window columns, where its words land. Stacked, a
 row's trailing empty columns hide, so a row with fewer cells never opens an
 empty grid line, and the tracks are filled, not fitted, so its cells keep
@@ -502,7 +507,8 @@ section with nothing to draw is one `PageEmpty` line ("Nothing yet" where
 its description names the window, "Nothing in the last 30 days"
 elsewhere, Cache hit rate included while it has no rate to describe).
 Pace says the share used, as Accounts says what is left: "Ends near 72%
-used at this pace, resets in 3 hours". The page's line says "12K turns in the last 30 days, updated
+used at this pace, resets in 3 hours", 2px under its series' name on the
+same edge, never after it on the line. The page's line says "12K turns in the last 30 days, updated
 5:30 PM" (`dayTime`: a weekday only for an earlier day); with no turns in
 the 30 days but older logs indexed, the body is one `Empty`, "Nothing in the
 last 30 days", unless Busiest hours has turns in its 60 days: then the page
@@ -1220,9 +1226,10 @@ concentric with the 12px panel's 4px inset), and the group heading, the no-match
 line and the setting rows share their 12px inset. In the Claude and Codex tabs a maker's models (Meta's, the
 catalog's `vendor` rows) follow the harness's own under the maker's name in
 12px muted medium, its 12px mark 8px before it, and no row draws a glyph, so every
-label starts on one edge; out of a tab (search, favorites) each row ends
-its name with its harness in 12px muted, 4px after it, since one model is
-offered under several; Effort lists that row's ladder
+label starts on one edge; out of a tab (search, favorites) each row names
+its harness in 12px muted in a column of its own before the check, the
+check's and the shortcut's places kept on a row without them, so every
+harness ends on one edge (one model is offered under several); Effort lists that row's ladder
 (Minimal only on the Codex Meta rows) and a vendor row has no Context. At
 the right the context meter and the permission mode as a
 quiet select (none for fx). They are ghost controls in 12px

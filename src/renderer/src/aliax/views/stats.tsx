@@ -162,8 +162,8 @@ function RankedBars({ label, data, unit }: { label: string; data: { name: string
 
 /** A legend's line: 16px of 12px text and its 8px to the plot. */
 const LEGEND_PX = 24;
-/** A pace series' headline above its plot, the same 16px line and 8px. */
-const HEADLINE_PX = 24;
+/** A pace series' headline above its plot: its name's 16px line, 2px, the pace's 16px line under it, then 8px. */
+const HEADLINE_PX = 42;
 /** Between two pace series (`gap-4`). */
 const PACE_GAP_PX = 16;
 
@@ -205,10 +205,11 @@ export const SECTION_SKELETON: Record<Heading, { height: number; description?: b
   "Tools used": { height: rankedHeight(RANKED_ROWS) },
 };
 
-/** A pace series' headline over its plot: its name, then the line its pace reads. */
+/** A pace series' headline over its plot: its name, and under it on the same edge the line its pace reads (DESIGN
+ *  "Grounded text": the lighter fact stacks under its primary, never trails it). */
 function PaceHeadline({ title, line }: { title: string; line: { text: string; warning: boolean } }) {
   return (
-    <p className="mb-2 flex flex-wrap gap-x-1 text-xs">
+    <p data-slot="pace-headline" className="mb-2 flex flex-col gap-0.5 text-xs">
       <span className="font-medium text-foreground">{title}</span>
       <span className={line.warning ? "text-warning" : "text-muted-foreground"}>{line.text}</span>
     </p>

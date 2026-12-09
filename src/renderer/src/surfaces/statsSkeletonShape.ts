@@ -6,7 +6,7 @@
  * holds them to the page's `SECTION_SKELETON` (aliax/views/stats.tsx).
  */
 export const STATS_SECTIONS: readonly { title: string; height: number; description?: true }[] = [
-  { title: "Pace", height: 488 },
+  { title: "Pace", height: 524 },
   { title: "Daily output", height: 224, description: true },
   { title: "Model mix", height: 224, description: true },
   { title: "Top projects", height: 232 },

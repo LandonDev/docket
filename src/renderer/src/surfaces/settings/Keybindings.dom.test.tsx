@@ -39,7 +39,7 @@ describe("Shortcuts", () => {
     render(<KeybindingsPage />);
     expect(headings()).toEqual(["From any app", "App", "Tabs", "Computers", "Panes", "Terminal", "Files", "Editor"]);
     expect(row("Search")?.querySelectorAll("kbd[data-slot=kbd]")).toHaveLength(2);
-    expect(row("Next Computer")).toBeTruthy();
+    expect(row("Next computer")).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/\bHosts?\b/);
   });
 
@@ -122,14 +122,14 @@ describe("Shortcuts", () => {
 
   it("puts or between alternatives", () => {
     render(<KeybindingsPage />);
-    const goToFile = row("Go to File");
+    const goToFile = row("Go to file");
     expect(goToFile?.querySelectorAll("[data-slot=kbd-group]")).toHaveLength(2);
     expect(goToFile?.textContent).toContain("or");
   });
 
   it("says where a scoped binding holds", () => {
     render(<KeybindingsPage />);
-    expect(row("Split Right")?.textContent).toContain("Outside the editor");
+    expect(row("Split right")?.textContent).toContain("Outside the editor");
   });
 
   it("finds a shortcut across every group, From any app too, and says so when nothing matches", () => {

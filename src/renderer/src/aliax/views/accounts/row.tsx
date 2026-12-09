@@ -43,13 +43,15 @@ export const unnamedKey = (profile: ProfileView): boolean => !profile.nickname &
 export function AccountRow({ serviceId, profile, report, last, headroom, columns, now, owner, mint, billingUrl, switching, onUse, onAction, onSetupToken, onRemove, onEdited }: AccountRowProps) {
   const [editing, setEditing] = useState(false);
   const name = displayName(profile);
-  const line = rowLine(profile, report, owner, mint, now, limitOf(report, headroom, now));
+  // Through a Refresh the row keeps what its last report said (a limit, the plan), so nothing moves when it lands.
+  const shown = report ?? last;
+  const line = rowLine(profile, shown, owner, mint, now, limitOf(shown, headroom, now));
   const keyed = profile.kind === "key";
   // A key shows as `LLM_1607…`, built from the account id the main process adds; the key never reaches the page.
   const accountId = (profile as KeyProfileView).accountId;
   // Under a name he gave it; an unnamed key's own name ("Meta key …9QzT") is the one it goes by, never said twice.
   const mask = keyed && accountId && !unnamedKey(profile) ? maskedKey(accountId) : null;
-  const plan = planFacts(report?.plan, report?.banked);
+  const plan = planFacts(shown?.plan, shown?.banked);
   return (
     <PageRow
       // From 48rem of page the row is a table line: the name takes what the
@@ -59,7 +61,7 @@ export function AccountRow({ serviceId, profile, report, last, headroom, columns
       className="@max-3xl/accounts:gap-y-2 @max-3xl/accounts:[&>[data-slot=item-actions]]:contents [&>[data-slot=item-actions]]:gap-3"
       media={<span aria-hidden className="size-2 rounded-full" style={{ backgroundColor: profile.color ?? DEFAULT_COLOR }} />}
       title={<span className={cn("truncate", profile.active ? null : "font-normal text-muted-foreground")}>{name}</span>}
-      description={plan.name || plan.detail.length || line || mask ? <RowFacts line={line} plan={plan} mask={mask} now={now} shownResets={barResets(report, columns, now)} onAction={onAction} /> : undefined}
+      description={plan.name || plan.detail.length || line || mask ? <RowFacts line={line} plan={plan} mask={mask} now={now} shownResets={barResets(shown, columns, now)} onAction={onAction} /> : undefined}
     >
       <UsageBars
         name={name}
@@ -69,7 +71,7 @@ export function AccountRow({ serviceId, profile, report, last, headroom, columns
         columns={columns}
         now={now}
         keyed={keyed}
-        className="order-last basis-full ps-5 @3xl/accounts:order-none @3xl/accounts:basis-auto @3xl/accounts:ps-0"
+        className="order-last basis-full ps-4 @3xl/accounts:order-none @3xl/accounts:basis-auto @3xl/accounts:ps-0"
       />
       <span data-slot="account-controls" className="flex items-center gap-2">
         {/* A key is not switched to: routing picks among the keys per thread; its place stays, so the columns line up. */}

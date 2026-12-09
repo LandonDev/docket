@@ -205,9 +205,17 @@ describe("keybindings", () => {
     expect(JSON.stringify(KEYBINDING_GROUPS)).not.toMatch(/editorFocus|deckLayout|Always/);
   });
 
+  it("names every row in sentence case, as the page's other words are; Work and Quick Look keep their capitals", () => {
+    const proper = new Set(["Work", "Look"]);
+    for (const binding of all) {
+      const rest = binding.name.split(" ").slice(1).filter((word) => !proper.has(word));
+      expect(rest.filter((word) => /^[A-Z][a-z]/.test(word)), binding.name).toEqual([]);
+    }
+  });
+
   it("filters by name, by group and by keys", () => {
     expect(filterKeybindings(KEYBINDING_GROUPS, "symbol").flatMap((g) => g.bindings.map((b) => b.name))).toEqual([
-      "Go to Symbol",
+      "Go to symbol",
     ]);
     expect(filterKeybindings(KEYBINDING_GROUPS, "terminal").map((g) => g.title)).toEqual(["Terminal"]);
     const byKeys = filterKeybindings(KEYBINDING_GROUPS, "ctrl k").flatMap((g) => g.bindings.map((b) => b.name));
@@ -222,7 +230,7 @@ describe("keybindings", () => {
     expect(titles(true)).toContain("Files (Work)");
     expect(titles(true)).toContain("Files");
     const files = KEYBINDING_GROUPS.find((group) => group.title === "Files (Work)");
-    expect(files?.bindings.map((binding) => binding.name)).toEqual(["New Tab", "Close Tab", "Reopen Closed Tab", "Next Tab", "Previous Tab", "Back", "Forward", "Go to", "Search", "Open", "Quick Look", "Parent Folder", "New Folder", "Rename", "Delete", "Select All", "Leave Full Window"]);
+    expect(files?.bindings.map((binding) => binding.name)).toEqual(["New tab", "Close tab", "Reopen closed tab", "Next tab", "Previous tab", "Back", "Forward", "Go to", "Search", "Open", "Quick Look", "Parent folder", "New folder", "Rename", "Delete", "Select all", "Leave full window"]);
   });
 });
 

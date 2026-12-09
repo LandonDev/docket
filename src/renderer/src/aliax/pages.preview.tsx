@@ -26,7 +26,7 @@ function With({ listServices, children }: { listServices: () => Promise<unknown>
   return ready ? <>{children}</> : null;
 }
 
-/** The first read of the accounts refused: one red line with Retry, no bones. */
+/** The first read of the accounts refused: one red line under the title's Refresh, no bones. */
 export function AccountsPageFailed() {
   return (
     <With listServices={() => Promise.reject(new Error("vault: EACCES"))}>

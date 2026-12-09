@@ -99,6 +99,19 @@ describe("Away", () => {
     expect(screen.getByRole("switch", { name: "Code threads" }).getAttribute("aria-checked")).toBe("false");
     expect((document.querySelector("[data-setting='away.code']") as HTMLElement).textContent).toContain("This computer's key may not do that on this Mac.");
   });
+
+  it("says when it went on, naming the day when that was not today", () => {
+    const today = new Date().setHours(0, 5, 0, 0);
+    const lastNight = new Date(today - 24 * 3_600_000).setHours(22, 12, 0, 0);
+    const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(lastNight);
+    awayStore.setState({ hosts: { local: { state: awayStateOf({ code: true, work: false }, lastNight, "mac"), decided: { since: lastNight, threads: [] } } } });
+    const { unmount } = render(<AwayPage />);
+    expect((document.querySelector("[data-setting='away.code']") as HTMLElement).textContent).toMatch(new RegExp(`On since ${weekday} 10:12\\s?PM`));
+    unmount();
+    awayStore.setState({ hosts: { local: { state: awayStateOf({ code: true, work: false }, today, "mac"), decided: { since: today, threads: [] } } } });
+    render(<AwayPage />);
+    expect((document.querySelector("[data-setting='away.code']") as HTMLElement).textContent).toMatch(/On since 12:05\s?AM/);
+  });
 });
 
 describe("Last time away", () => {

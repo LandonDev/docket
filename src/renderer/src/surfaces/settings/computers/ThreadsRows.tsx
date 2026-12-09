@@ -14,14 +14,20 @@ import { CommitField } from "../hosts/CommitField";
 import { ManagedLine } from "../parts/ManagedLine";
 import { SettingRow, SettingSection } from "../parts/SettingRow";
 import { useSaved } from "../parts/useSaved";
+import { ValueWords } from "../parts/ValueWords";
 import type { Host } from "../parts/hostRpc";
 import { HIDES_EMPTY, SectionRead, lacksMethod, useComputerRead } from "./read";
 import { budgetWords, runningWords } from "./words";
 
 const MB = 1024 * 1024;
 
-/** A number's unit after its field, in the row's muted 12px. */
-const Unit = ({ children }: { children: string }) => <span className="text-xs text-muted-foreground">{children}</span>;
+/**
+ * A number's unit after its field, in the row's muted 12px, in a column of its own 24px wide: every field of the
+ * section ends on one right edge, and a field with no unit keeps the column empty (`NoUnit`). A key that may only
+ * read sees the value and its unit as one phrase of words ("200 MB"), on the column's edge as On and Off are.
+ */
+const Unit = ({ children }: { children: string }) => <span data-unit="" className="w-6 shrink-0 text-xs text-muted-foreground">{children}</span>;
+const NoUnit = () => <span data-unit="" aria-hidden className="w-6 shrink-0" />;
 
 /**
  * Threads at once, Tell me a thread is stuck after, Largest attachment and the two rows of what a thread does at a
@@ -95,8 +101,9 @@ function AtOnceRow({ host, id, state, onState, manage }: { host: Host; id: strin
           />
         </>
       ) : (
-        <span className="text-sm tabular-nums text-muted-foreground">{state.cap}</span>
+        <ValueWords className="tabular-nums">{state.cap}</ValueWords>
       )}
+      {manage ? <NoUnit /> : null}
     </SettingRow>
   );
 }
@@ -156,9 +163,10 @@ function AttachmentRow({
           }
         />
       ) : (
-        <span className="text-sm tabular-nums text-muted-foreground">{value}</span>
+        // Read only, the value is words with its unit, on the column's edge as every other value said as words.
+        <ValueWords className="tabular-nums">{`${value} MB`}</ValueWords>
       )}
-      <Unit>MB</Unit>
+      {manage ? <Unit>MB</Unit> : null}
     </SettingRow>
   );
 }
@@ -217,8 +225,7 @@ function LimitRow({
       {manage ? (
         <SettingSwitch label={label} on={on} onChange={(next) => saved.run(async () => onSettings(await host.request<LimitSettings>("limits.settings.set", { [field]: next })))} />
       ) : (
-        // The section's read-only values are 14px: the same for a switch said as a word.
-        <span className="text-sm text-muted-foreground">{on ? "On" : "Off"}</span>
+        <ValueWords>{on ? "On" : "Off"}</ValueWords>
       )}
     </SettingRow>
   );

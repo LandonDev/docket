@@ -145,7 +145,9 @@ back on a refusal, its reason under the row.
 - **Shortcuts** (`Keybindings.tsx`, page `keybindings`). Find a shortcut narrows every group. From any app: Open
   capture (`CaptureKeyRow`, work/capture/, on a desktop with Work on for this computer; `<userData>/capture.json`)
   and Appshot, the double ⌘ (a Mac's alone), "Turned on in Appshots". Then `KEYBINDING_GROUPS` (lib/settings.ts),
-  with Find a setting under App and the old Hosts group named Computers.
+  with Find a setting under App and the old Hosts group named Computers. Every row's name is in sentence case ("Go to
+  file", "New thread about result"; Work and Quick Look keep their capitals); the menu bar keeps its own words
+  (src/shared/menuTree.ts), and `shortcutFor(group, name)` reads a row by this name.
 - **Updates** (`Updates.tsx`, page `updates`, desktop only). Docket and its version with the updater's one button;
   Release notes; Quick updates from (`code.settings.*`, docs/agents/code-only-updates.md). Other computers: one open
   row per linked computer with its version and how far behind master (`useDeployDrift`), opening its page at

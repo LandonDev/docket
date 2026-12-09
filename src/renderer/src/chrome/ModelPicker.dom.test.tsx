@@ -448,14 +448,21 @@ describe("ModelPicker: Meta's models", () => {
     // Meta's four rows under claude and codex, plus Muse Code's own three static rows.
     const options = within(menu).getAllByRole("option");
     expect(options).toHaveLength(7);
-    // One model under two harnesses: each row ends its name with its harness, 12px muted, 4px after it.
+    // One model under two harnesses: each row names its harness in a 12px muted column of its own, never trailing the name.
     const wonder = options.filter((o) => o.textContent?.startsWith("Muse Wonder 1.0"));
     const harnesses = wonder.map((o) => o.querySelector<HTMLElement>("[data-model-harness]")!.textContent);
     expect(new Set(harnesses).size).toBe(harnesses.length);
     expect(harnesses).toEqual(expect.arrayContaining(["Claude Code", "Codex"]));
     const tag = wonder[0].querySelector<HTMLElement>("[data-model-harness]")!;
     expect(tag.className.split(" ")).toEqual(expect.arrayContaining(["text-xs", "text-muted-foreground"]));
-    expect(tag.parentElement!.className.split(" ")).toEqual(expect.arrayContaining(["gap-1", "items-baseline"]));
+    expect(tag.parentElement!.getAttribute("role")).toBe("option");
+    expect(tag.previousElementSibling!.className.split(" ")).toEqual(expect.arrayContaining(["flex-1", "truncate"]));
+    // The check's and the shortcut's places are kept where a row has none, so every harness ends on one edge.
+    for (const option of options) {
+      const after = option.querySelector<HTMLElement>("[data-model-harness]")!.nextElementSibling!;
+      expect(after.getAttribute("class")).toContain("size-3.5");
+      expect(option.querySelector("[data-slot=kbd]")).not.toBeNull();
+    }
   });
   it("one trigger recipe in every placement: the logo 6px from the name, the effort 4px after it, the chevron 8px after", () => {
     for (const quiet of [true, false]) {

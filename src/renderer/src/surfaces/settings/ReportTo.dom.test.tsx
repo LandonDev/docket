@@ -11,11 +11,14 @@ const h = vi.hoisted(() => ({
   reportTo: undefined as { environmentId: string; sessionId: string } | undefined,
   loaded: true,
   may: true,
+  home: undefined as { name: string; online: boolean } | undefined,
+  stale: null as { error: string; retry: () => void } | null,
   metas: [] as unknown[],
   asks: [] as unknown[],
 }));
 vi.mock("../../lib/tcserver/workspaces", () => ({
-  useThreadDefaults: () => (h.loaded ? { defaults: { provider: "claude", model: "", reasoning: "medium", permission: "edits", ...(h.reportTo ? { reportTo: h.reportTo } : {}) }, overridden: true } : undefined),
+  useThreadDefaults: () => (h.loaded ? { defaults: { provider: "claude", model: "", reasoning: "medium", permission: "edits", ...(h.reportTo ? { reportTo: h.reportTo } : {}) }, overridden: true, home: h.home } : undefined),
+  useThreadDefaultsStale: () => h.stale,
 }));
 vi.mock("../../lib/linkMay", () => ({ useLinkMay: () => h.may }));
 vi.mock("../../lib/tcserver/metaSelect", () => ({ useSessionMetasDerived: (derive: (metas: unknown[]) => unknown) => derive(h.metas) }));
@@ -28,7 +31,7 @@ const meta = (id: string, extra: Partial<SessionMeta> = {}) => ({ id, title: id,
 const row = () => document.querySelector<HTMLElement>('[data-setting="defaults.reportTo"]')!;
 
 beforeEach(() => {
-  Object.assign(h, { reportTo: undefined, loaded: true, may: true, metas: [meta("TempCode Core", { environmentId: "env_box" }), meta("Old", { archived: true }), meta("Unpinned", { isMaster: false })], asks: [] });
+  Object.assign(h, { reportTo: undefined, loaded: true, may: true, home: undefined, stale: null, metas: [meta("TempCode Core", { environmentId: "env_box" }), meta("Old", { archived: true }), meta("Unpinned", { isMaster: false })], asks: [] });
 });
 afterEach(cleanup);
 
@@ -51,6 +54,21 @@ describe("Report to Docket's master", () => {
       expect(screen.getByRole("button", { name: "Choose…" })).toBeTruthy();
       unmount();
     }
+  });
+
+  it("holds Choose… as every control above it while the box is offline or the set is as last read", () => {
+    for (const hold of [{ home: { name: "box", online: false }, stale: null }, { home: undefined, stale: { error: "timeout", retry: () => {} } }]) {
+      Object.assign(h, hold);
+      const { unmount } = render(<ReportToSection environmentId="local" />);
+      const choose = screen.getByRole("button", { name: "Choose…" }) as HTMLButtonElement;
+      expect(choose.disabled).toBe(true);
+      fireEvent.click(choose);
+      expect(h.asks).toEqual([]);
+      unmount();
+    }
+    Object.assign(h, { home: { name: "box", online: true }, stale: null });
+    render(<ReportToSection environmentId="local" />);
+    expect((screen.getByRole("button", { name: "Choose…" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("a key that may not change the set reads the name alone; nothing is drawn before the set is read", () => {

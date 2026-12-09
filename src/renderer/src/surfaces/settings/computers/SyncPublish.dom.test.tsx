@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { PublishStatus } from "@server/shared/contract-host";
 import { registry, type Link } from "../../../lib/connection";
 
@@ -20,7 +20,7 @@ vi.mock("../../../chrome/ConfirmDialog", async (original) => ({
   },
 }));
 
-const { SyncLine, SyncPage, conflictWords, memoryWords, namesWords, syncedWords } = await import("./SyncPage");
+const { SyncLine, SyncPage, conflictWords, memoryWords, namesWords, noteName, syncedWords } = await import("./SyncPage");
 let stops = 0;
 vi.mock("../../../lib/hostJobs", async (original) => ({
   ...(await original<typeof import("../../../lib/hostJobs")>()),
@@ -125,6 +125,26 @@ describe("Sync", () => {
     await act(async () => {});
     await act(async () => {});
     expect(document.querySelector("[data-setting='sync.memory']")).toBeNull();
+  });
+
+  it("names each conflict copy as its note, in the row's face, with a plain Reveal and no path anywhere", async () => {
+    const of = ".claude/projects/-srv-agents-work-temp-code/memory/box-dev-loop.md";
+    answers["memory.status"] = {
+      enabled: true,
+      skipped: 0,
+      environments: [{ ...env("env_box", "The box"), conflicts: 1 }],
+      conflicts: [{ path: `/Users/landon/${of}.box-conflict`, of, host: "The box", at: Date.now() - 60_000 }],
+    };
+    render(<SyncPage />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Conflict copies" }));
+    const dialog = await screen.findByRole("dialog", { name: "Conflict copies" });
+    const title = within(dialog).getByText("box-dev-loop");
+    expect(title.className).not.toContain("font-mono");
+    expect(dialog.textContent).not.toContain(".claude");
+    expect(dialog.querySelector(".font-mono")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Reveal" })).toBeTruthy();
+    expect(noteName("notes\\Plan.MD")).toBe("Plan");
   });
 
   it("hides Agents' memory only for an unknown method: a bad request is said with Retry", async () => {

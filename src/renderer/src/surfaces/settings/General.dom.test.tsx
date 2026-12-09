@@ -337,6 +337,30 @@ describe("General", () => {
       expect(screen.getByRole("dialog", { name: "Connect Linear" })).toBeTruthy();
     });
 
+    it("says a refused connect or disconnect in plain words, never the host's own text", async () => {
+      linear.save.mockRejectedValue(new Error("linear.setToken: no answer in 15s"));
+      page();
+      await flush();
+      fireEvent.click(screen.getByRole("button", { name: "Connect…" }));
+      fireEvent.change(await screen.findByLabelText("API key"), { target: { value: "lin_api_x" } });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Connect" })));
+      const dialog = screen.getByRole("dialog", { name: "Connect Linear" });
+      expect(dialog.textContent).toContain("This Mac did not answer. Try again.");
+      expect(dialog.textContent).not.toContain("linear.setToken");
+      cleanup();
+      linear.connected = true;
+      linear.disconnect.mockRejectedValueOnce(new Error("forbidden: linear.disconnect needs admin"));
+      page();
+      await flush();
+      fireEvent.click(screen.getByRole("button", { name: "Disconnect…" }));
+      const confirm = await screen.findByRole("alertdialog");
+      await act(async () => fireEvent.click(within(confirm).getByRole("button", { name: "Disconnect" })));
+      await flush();
+      const row = document.querySelector('[data-setting="general.linear"]') as HTMLElement;
+      expect(row.textContent).toContain("This computer's key may not do that on this Mac.");
+      expect(row.textContent).not.toContain("linear.disconnect");
+    });
+
     it("names its computer once connected, and Disconnect… asks first with what stops working", async () => {
       linear.save.mockResolvedValue(undefined);
       page();

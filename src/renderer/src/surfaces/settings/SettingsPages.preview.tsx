@@ -626,6 +626,16 @@ function BackFromAway({ children }: { children: ReactNode }) {
   return children;
 }
 
+/** Away on since last night: the row names the day it went on ("On since Tue 10:12 PM"), as Ended does. */
+function AwaySinceLastNight({ children }: { children: ReactNode }) {
+  useState(() => {
+    const at = new Date(Date.now() - 86_400_000).setHours(22, 12, 0, 0);
+    const on = { enabled: true, code: true, work: true, at, by: "mac" };
+    awayStore.setState({ hosts: { local: { state: on, decided: { since: at, threads: [] } } }, pending: null });
+  });
+  return children;
+}
+
 /** The page with one of its dialogs or sheets open: presses the control named `press` once the page has drawn. Shoot
  *  such a fixture alone (SETTINGS_PREVIEW=<name>): the dialog covers the window. */
 function Pressing({ press, children }: { press: string; children: ReactNode }) {
@@ -1019,6 +1029,8 @@ const PAGES: Record<
     answers: { "limits.settings": { resume: true, fableFallback: true, agySwitch: false } },
   },
   sync: { title: "Sync", description: <SyncLine />, environments: THREE_COMPUTERS, body: () => <AsMac><SyncPage /></AsMac> },
+  // The conflict copies' dialog open over the page: each named as its note, with Reveal.
+  "sync-conflicts": { title: "Sync", description: <SyncLine />, environments: THREE_COMPUTERS, body: () => <AsMac><Pressing press="Conflict copies"><SyncPage /></Pressing></AsMac> },
   // The agent settings answered, the agents' memory's own read did not: its row stays, saying so with Retry.
   "sync-memory": {
     title: "Sync",
@@ -1163,6 +1175,7 @@ const PAGES: Record<
     body: () => <AsMac><WithVersion><UpdatesPage onOpenWhatsNew={() => {}} /></WithVersion></AsMac>,
   },
   away: { title: "Away", description: settingsSectionDescription("away"), body: () => <WithWorkOn><BackFromAway><AwayPage /></BackFromAway></WithWorkOn> },
+  "away-on": { title: "Away", description: settingsSectionDescription("away"), body: () => <WithWorkOn><AwaySinceLastNight><AwayPage /></AwaySinceLastNight></WithWorkOn> },
   defaults: {
     title: "New threads",
     description: <HomeLine page="defaults" />,
@@ -1507,6 +1520,8 @@ export function SettingsPagePreview({ page, host }: { page: keyof typeof PAGES; 
     // page would read as the box's web page (isWebMode), naming no computer as this Mac.
     const api = (window as unknown as { api?: Record<string, unknown> }).api;
     if (!api && !PAGES[page].web) (window as unknown as { api: unknown }).api = { platform: "darwin" };
+    // /ui has no bridge: an earlier fixture's own must not make the box's web page draw a desktop's.
+    if (PAGES[page].web) delete (window as { api?: unknown }).api;
     const linked = PAGES[page].environments;
     Object.assign(registry, { environmentsSnapshot: linked ? () => linked : page === "defaults" || page === "defaults-places" || page === "updates" ? () => TWO_HOSTS : page === "job" ? () => JOB_HOSTS : page === "archive" ? () => ONE_HOST : ownEnvironments });
     statuses = PAGES[page].statuses ?? {};

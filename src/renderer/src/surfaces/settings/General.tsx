@@ -11,6 +11,7 @@ import { SettingSwitch } from "../../components/setting-switch";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
+import { dialogErrorWords } from "../../lib/dialogErrorWords";
 import { loadTranscriptAnchor, saveTranscriptAnchor, TRANSCRIPT_ANCHOR_CHANGE_EVENT } from "../../lib/appearance";
 import { registry } from "../../lib/connection";
 import { useHostRead } from "../../lib/connection/hostRead";
@@ -235,7 +236,8 @@ function LinearSection() {
       clearInboxCache();
       notifyLinearChange();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      // The host's refusal in plain words, never its raw text (a method's name, a timeout's).
+      setError(dialogErrorWords(err, computer));
     }
   };
 
@@ -282,7 +284,7 @@ function LinearSection() {
       ) : teams.length > 0 ? (
         <SettingRow id="general.linearTeams" description={`${shown} of ${teams.length} shown`} onOpen={() => setTeamsOpen(true)} openLabel="Linear teams in the inbox" />
       ) : null}
-      <ConnectLinearDialog open={connecting} onClose={() => setConnecting(false)} onConnect={onConnect} />
+      <ConnectLinearDialog open={connecting} computer={computer} onClose={() => setConnecting(false)} onConnect={onConnect} />
       {teamsOpen ? (
         <SwitchListDialog
           title="Linear teams in the inbox"
@@ -297,7 +299,7 @@ function LinearSection() {
 
 /** The key field behind Linear's Connect…: Enter or Connect checks it with the computer; a refusal stays here as the
  *  red line, success closes it. */
-function ConnectLinearDialog({ open, onClose, onConnect }: { open: boolean; onClose: () => void; onConnect: (token: string) => Promise<void> }) {
+function ConnectLinearDialog({ open, computer, onClose, onConnect }: { open: boolean; computer: string; onClose: () => void; onConnect: (token: string) => Promise<void> }) {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -314,7 +316,7 @@ function ConnectLinearDialog({ open, onClose, onConnect }: { open: boolean; onCl
     try {
       await onConnect(token.trim());
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(dialogErrorWords(err, computer));
     } finally {
       setBusy(false);
     }

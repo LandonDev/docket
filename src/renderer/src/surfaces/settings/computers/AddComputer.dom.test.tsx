@@ -188,7 +188,10 @@ describe("signing a device in", () => {
     expect(screen.getByRole("button", { name: "Make the link" }).hasAttribute("disabled")).toBe(true);
     name("iPhone");
     await press("Make the link");
-    expect(await screen.findByText("ABCDE-12345")).toBeTruthy();
+    const code = await screen.findByText("ABCDE-12345");
+    // The code is mono at the dialog title's 16px: no third size in the dialog.
+    expect(code.className.split(" ")).toEqual(expect.arrayContaining(["font-mono", "text-base"]));
+    expect(code.className).not.toContain("text-lg");
     expect(screen.getByAltText("Sign-in QR code")).toBeTruthy();
     expect(screen.getByText("box.example.com/pair").getAttribute("data-sign-in-link")).toBe("https://box.example.com/pair#ABCDE-12345");
     expect(dialog().querySelector("[data-link-ends]")!.textContent).toBe("One use. Ends in 10 minutes.");

@@ -151,11 +151,11 @@ export function TabRow({
         lazyMount
         rowsFor={(id) => {
           const at = id === null ? -1 : ids.indexOf(id);
-          if (at < 0) return onReopen ? [{ kind: "item", id: "reopen", label: "Reopen Closed Tab", shortcut: shortcutFor("Files (Work)", "Reopen Closed Tab") }] : null;
+          if (at < 0) return onReopen ? [{ kind: "item", id: "reopen", label: "Reopen Closed Tab", shortcut: shortcutFor("Files (Work)", "Reopen closed tab") }] : null;
           const into = id === null ? null : (side?.into(id) ?? null);
           return [
             ...(into ? ([{ kind: "item", id: "side", label: "Open to the Side", description: `Beside ${into.name || "the file shown"}` }, { kind: "sep" }] satisfies MenuRow[]) : []),
-            { kind: "item", id: "close", label: "Close Tab", shortcut: shortcutFor("Files (Work)", "Close Tab") },
+            { kind: "item", id: "close", label: "Close Tab", shortcut: shortcutFor("Files (Work)", "Close tab") },
             ...(onCloseMany
               ? ([
                   { kind: "item", id: "others", label: "Close Other Tabs", disabled: ids.length < 2 },
@@ -163,7 +163,7 @@ export function TabRow({
                 ] satisfies MenuRow[])
               : []),
             { kind: "sep" },
-            { kind: "item", id: "reopen", label: "Reopen Closed Tab", shortcut: shortcutFor("Files (Work)", "Reopen Closed Tab"), disabled: !onReopen },
+            { kind: "item", id: "reopen", label: "Reopen Closed Tab", shortcut: shortcutFor("Files (Work)", "Reopen closed tab"), disabled: !onReopen },
           ];
         }}
         onPick={(pick, id) => {
@@ -264,7 +264,7 @@ export function TabRow({
         })}
       </div>
       </RowsContextMenu>
-      <Tip label="New Tab" shortcut={shortcutFor("Files (Work)", "New Tab")}>
+      <Tip label="New Tab" shortcut={shortcutFor("Files (Work)", "New tab")}>
         <Button variant="ghost" size="icon-sm" aria-label="New Tab" className="shrink-0 text-muted-foreground" onClick={onNew}>
           <Plus />
         </Button>
