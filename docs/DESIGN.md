@@ -1931,7 +1931,9 @@ The kinds, each a hand-made body built from components/ui:
   Once notes exist, a Notes and Transcript switch leads the body. Find
   sits after the mode, and the mode is the fixed text "Agent writes".
   An unnamed speaker's first turn says "Sounds like <name>" when a kept
-  voice matches; naming a speaker offers Use and Forget this voice.
+  voice matches, as a 12px muted line under the name on its edge (the name
+  and the minute stay one line; a turn with no guess has no such line);
+  naming a speaker offers Use and Forget this voice.
 - **Live browser.** The Computer section's viewport rules in the body:
   the page as video, as wide as the body and no wider than its own pixels
   (the box's page, 2560 by 1600 pixels, is 1280 points wide on a 2× screen), on the

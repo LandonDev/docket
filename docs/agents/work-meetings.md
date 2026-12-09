@@ -342,7 +342,8 @@ claimed by no kind, unless either is opened as a meeting (`meeting_open`).
 - **Turns:** the name (a link that opens the naming popover) on the head's left
   edge and the minute on its right, tabular, over the words; a click seeks, unless it ended a selection; the turn
   playing sits on `muted`. A speaker with an offered name says "Sounds like
-  Dana Lee" at its first turn; the popover offers Use, and Forget this voice
+  Dana Lee" at its first turn, a 12px muted line under the name on its edge
+  (`data-turn-hint`), never after it on the name's line; the popover offers Use, and Forget this voice
   once a voice is kept under the name.
 - **Tasks** sit under their turn on `--add-bg` with the add-task glyph
   (`TaskAdd`) until accepted, then show LifeOS's mark (`Lifeos`) untinted. The pane's stepper steps through those waiting (the

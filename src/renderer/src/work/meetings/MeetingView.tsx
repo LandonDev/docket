@@ -244,9 +244,8 @@ function Turn({ seg, meeting, current, sel, hits, hit, onSeek, nameNode, hint, c
     >
       {/* The speaker on the left edge, the minute on the right, tabular (DESIGN "Grounded text"), as a row's time is. */}
       <div className="flex min-w-0 items-baseline justify-between gap-3 text-[13px] leading-5">
-        <span data-turn-who="" className="flex min-w-0 items-baseline gap-2">
+        <span data-turn-who="" className="flex min-w-0 items-baseline">
           {nameNode}
-          {hint ? <span className="min-w-0 truncate text-xs text-muted-foreground">{hint}</span> : null}
         </span>
         <Button
           variant="link"
@@ -262,6 +261,13 @@ function Turn({ seg, meeting, current, sel, hits, hit, onSeek, nameNode, hint, c
           <time>{timeOf(seg.start, meeting)}</time>
         </Button>
       </div>
+      {/* The name a kept voice offers stacks under the name, on its edge; the name's popover takes it (Use). A turn
+          with no guess draws nothing here, so it keeps its height. */}
+      {hint ? (
+        <p data-turn-hint="" className="truncate text-xs leading-4 text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
       <p className="mt-0.5 text-sm leading-[22px] text-pretty select-text">
         {markRuns(seg.text, hits, hit).map((run, i) =>
           run.hit === "none" ? (

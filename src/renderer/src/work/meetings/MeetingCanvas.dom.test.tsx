@@ -509,7 +509,23 @@ describe("the meeting canvas", () => {
   it("an unnamed speaker whose voice is near a kept one shows the name offered at its first turn, never applied", async () => {
     const { container } = await seat(sampleMeeting());
     await waitFor(() => expect(container.querySelector('[data-turn="s10"]')).toBeTruthy());
-    expect(container.querySelector('[data-turn="s10"]')!.textContent).toContain("Speaker 4Sounds like Coach Reyes16:03");
+    const turn = container.querySelector<HTMLElement>('[data-turn="s10"]')!;
+    // Round 2 of area P (R2-O1): the guess stacks under the name on its edge; the name and the minute stay one line.
+    const head = turn.querySelector("[data-turn-who]")!.parentElement!;
+    expect(head.textContent).toBe("Speaker 416:03");
+    const hint = turn.querySelector<HTMLElement>("[data-turn-hint]")!;
+    expect(hint.textContent).toBe("Sounds like Coach Reyes");
+    expect(hint.previousElementSibling).toBe(head);
+    expect(hint.className).toContain("text-xs");
+    expect(hint.className).toContain("text-muted-foreground");
+    // The guess is taken where it always was: the name's press opens the popover that offers Use.
+    fireEvent.click(within(head).getByRole("button", { name: "Speaker 4" }));
+    expect(await screen.findByRole("button", { name: "Use" })).toBeTruthy();
+    // A turn with no guess draws nothing between its head and its words, so it keeps its height.
+    const plain = container.querySelector<HTMLElement>('[data-turn="s7"]')!;
+    expect(plain.querySelector("[data-turn-hint]")).toBeNull();
+    expect(plain.querySelector("[data-turn-who]")!.parentElement!.nextElementSibling!.tagName).toBe("P");
+    expect(plain.querySelector("[data-turn-who]")!.parentElement!.nextElementSibling!.className).toContain("leading-[22px]");
   });
 
   it("a host that does not answer says so as the centred failure with Retry, never as an empty meeting", async () => {
