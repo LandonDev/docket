@@ -732,7 +732,6 @@ function catalogOf(reg: Pick<SessionRegistry, 'getProject' | 'listWorkspaces'>) 
   return { getProject, listWorkspaces: () => (workspaces ??= reg.listWorkspaces()), cwdOf }
 }
 
-/** A checkout the boot pass is clearing, or failed to clear: a code harness waits on it (`fencedClearOf`). */
 /** A checkout the boot pass is clearing, or failed to clear: a code harness waits on it (`fencedClearOf`). One clearing
  *  in flight at a time, shared by every start that waits on it. */
 type Clearing = { flight: Promise<string | null> | null; why: string | null; gone: number; run: () => Promise<{ gone: number; why: string | null }> }
