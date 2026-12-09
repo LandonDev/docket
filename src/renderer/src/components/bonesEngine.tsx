@@ -24,9 +24,10 @@ import { bridgeBones, endSweeps } from "./bonesBridge";
  *    drawn from a sample rarely have the content's very rows.
  * 3. The content's own fills come in under its pieces (`BONES.surfaces`),
  *    where Skullet stands them at once.
- * 4. A region's first bones wait 150 ms before they show, and are measured
+ * 4. A region's bones wait 150 ms before they show, and are measured
  *    only then: most reads here answer sooner, and such a read costs the
- *    sample's layout and nothing more.
+ *    sample's layout and nothing more. A later wait holds the same way,
+ *    counted from its own start.
  * 5. Bones unmounted whole still give way (bonesBridge.ts), no bone
  *    outlives its text (`sweepBones`), and no sweep outlives its bar
  *    (`endSweeps`, `watchRemoved`).
@@ -545,8 +546,19 @@ function useStood(root: { current: HTMLElement | null }, loading: boolean) {
 /** The region itself (components/bones.tsx `Region` says what it is for). */
 export function Region({ loading, bones, children, id, label = "Loading", hold = BONES.holdMs, snap = false, fill, inline, on, className }: RegionProps) {
   const Box = inline ? "span" : "div";
-  const [left] = useState(() => (loading ? holdLeft(hold) : 0));
+  const [left, setLeft] = useState(() => (loading ? holdLeft(hold) : 0));
   const [shown, setShown] = useState(left === 0);
+  // A wait after the first (content on screen, then `loading` again) holds as the first does, counted from its own
+  // start: a read that answers inside the hold shows no bones, the content it replaces gone as the wait begins.
+  const [was, setWas] = useState(loading);
+  if (loading !== was) {
+    setWas(loading);
+    if (loading) {
+      const next = holdLeft(hold);
+      setLeft(next);
+      setShown(next === 0);
+    }
+  }
   // Content that mounts where bones still stand (a surface whose read beat its chunk's fallback): it has no bones of
   // its own to follow, so it arrives over the ones that are leaving (`bridgeBones`), not whole.
   const [arrives] = useState(() => !loading && bonesFollow());

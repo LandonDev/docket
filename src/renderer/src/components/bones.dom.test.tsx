@@ -160,6 +160,46 @@ describe("a region", () => {
     parked.unmount();
   });
 
+  it("holds a second wait as it held the first: a read that answers inside it shows no bones (R1-O2)", async () => {
+    const view = (loading: boolean, name: string) => (
+      <Region loading={loading} bones={<Row name="Sample" />}>
+        {loading ? null : <Row name={name} />}
+      </Region>
+    );
+    const { container, rerender } = render(view(false, "Monday"));
+    rerender(view(true, ""));
+    expect(region(container).dataset.bones).toBe("held");
+    expect(region(container).hasAttribute("data-bones-waited")).toBe(true);
+    expect(screen.getByRole("status").textContent).toBe("");
+    act(() => void vi.advanceTimersByTime(BONES.holdMs - 1));
+    expect(region(container).dataset.bones).toBe("held");
+    rerender(view(false, "Tuesday"));
+    expect(region(container).dataset.bones).toBeUndefined();
+    expect(screen.getByText("Tuesday")).toBeTruthy();
+    // The unseen bones go with the next turn of the loop, on no fade and no frame.
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+    expect(container.querySelector("[skullet-loading]")).toBeNull();
+    expect(screen.queryByText("Monday")).toBeNull();
+  });
+
+  it("shows a second wait's bones once its own hold is over, as the first wait's", () => {
+    const view = (loading: boolean) => (
+      <Region loading={loading} bones={<Row name="Sample" />} label="Loading the day">
+        {loading ? null : <Row name="Monday" />}
+      </Region>
+    );
+    const { container, rerender } = render(view(false));
+    act(() => void vi.advanceTimersByTime(BONES.followsMs + 1));
+    rerender(view(true));
+    act(() => void vi.advanceTimersByTime(BONES.holdMs - 1));
+    expect(region(container).dataset.bones).toBe("held");
+    act(() => void vi.advanceTimersByTime(1));
+    expect(region(container).dataset.bones).toBe("shown");
+    expect(region(container).hasAttribute("data-bones-waited")).toBe(true);
+    expect(container.querySelector("[skullet-loading] [data-row]")!.textContent).toBe("Sample");
+    expect(screen.getByRole("status").textContent).toBe("Loading the day");
+  });
+
   it("takes `hold={0}` as bones that show at once", () => {
     const { container } = render(<Region loading hold={0} bones={<Row name="Sample" />} />);
     expect(region(container).dataset.bones).toBe("shown");
