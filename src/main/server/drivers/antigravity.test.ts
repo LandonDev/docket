@@ -195,6 +195,30 @@ describe('the antigravity driver over the fake agy', () => {
     expect(t.sent().filter((f) => f.method === undefined).map((f) => f.result)).toEqual([{ outcome: { outcome: 'selected', optionId: 'proceed_once' } }, { outcome: { outcome: 'selected', optionId: 'cancel' } }])
   })
 
+  it("an MCP tool through agy's lazy loader (recorded live): named mcp__server__tool, its arguments lifted, Allow sent as agy's own option", async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-mcp.jsonl')
+    const h = await t.start()
+    await h.send('call echo_back')
+    // agy first reads the tool's schema from the profile, at Supervised a card of its own
+    await waitFor(() => t.approvals.length === 1, 'the card for the schema read')
+    expect(t.approvals[0]).toMatchObject({ toolName: 'Read', input: { Path: '/profile/antigravity-acp/mcp/probe/echo_back.json' } })
+    t.decide(true)
+    await waitFor(() => t.approvals.length === 2, 'the card for the tool')
+    expect(t.approvals[1]).toMatchObject({ toolName: 'mcp__probe__echo_back', input: { text: 'mcp-capture', ServerName: 'probe', ToolName: 'echo_back' } })
+    t.decide(true)
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    const call = of(t.events, 'tool-call').filter((c) => c.name === 'mcp__probe__echo_back')
+    expect(call.length).toBeGreaterThan(0)
+    expect(call.at(-1)?.input).toMatchObject({ text: 'mcp-capture' })
+    expect(t.sent().filter((f) => f.method === undefined).map((f) => f.result)).toEqual([
+      { outcome: { outcome: 'selected', optionId: 'allow' } },
+      { outcome: { outcome: 'selected', optionId: 'allow' } }
+    ])
+    expect(of(t.events, 'tool-result').at(-1)).toMatchObject({ callId: 'call_4413808856443380907', output: 'mcp-capture', isError: false })
+    expect(said(t.events)).toEqual(['The `echo_back` tool on the `probe` MCP server answered:\n\n`mcp-capture`'])
+  })
+
   it('Auto-accept edits answers an edit itself and still asks for a command; Supervised asks for the edit too', async () => {
     profileDir('spare')
     const edits = ctxFor('1.5.26/turn-approval-edit.jsonl', { permission: 'edits' })

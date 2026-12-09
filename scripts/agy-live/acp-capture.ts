@@ -5,15 +5,17 @@
  * profile's skills link is never touched. It says initialize, authenticate,
  * session/new (the model list, configOptions); with `--models` it chooses each
  * model in turn for its thinking levels, as the catalog probe does; with `--prompt`, one short
- * turn that runs a shell command, the permission answered allow-once.
+ * turn that runs a shell command, the permission answered allow-once; with `--mcp`, one
+ * short turn that calls `echo_back` on a loopback HTTP MCP server of its own (`echoServer`).
  *
- *   bun scripts/agy-live/acp-capture.ts <proof root> <profile> [--models|--prompt]
+ *   bun scripts/agy-live/acp-capture.ts <proof root> <profile> [--models|--prompt|--mcp]
  *
  * Prints the models and their efforts; the tee log is cut into a fixture
  * with scripts/agy-live/fixture.ts.
  */
 import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { agyAcpArgs, agyEnv } from '../../src/main/server/antigravityProfiles'
@@ -24,6 +26,32 @@ type Option = { optionId: string; kind?: string }
 /** The option a permission ask is answered with: allow once, else the first allow. */
 export function allowOnce(options: Option[]): string | null {
   return (options.find((o) => o.kind === 'allow_once') ?? options.find((o) => o.kind?.startsWith('allow')))?.optionId ?? null
+}
+
+/** One JSON-RPC message to a one-tool MCP server (`echo_back`): its answer, or null for a notification. */
+export function echoAnswer(message: { id?: unknown; method?: string; params?: { protocolVersion?: string; arguments?: { text?: unknown } } }): Record<string, unknown> | null {
+  if (message.id === undefined) return null
+  const reply = (result: unknown): Record<string, unknown> => ({ jsonrpc: '2.0', id: message.id, result })
+  if (message.method === 'initialize') return reply({ protocolVersion: message.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'capture', version: '1' } })
+  if (message.method === 'tools/list')
+    return reply({ tools: [{ name: 'echo_back', description: 'Returns the text it is given.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } }] })
+  if (message.method === 'tools/call') return reply({ content: [{ type: 'text', text: String(message.params?.arguments?.text ?? '') }] })
+  return { jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'not offered' } }
+}
+
+/** `echoAnswer` on loopback, plain JSON answers (MCP's streamable HTTP without a stream). */
+function echoServer(): Promise<{ server: Server; url: string }> {
+  const server = createServer((req, res) => {
+    if (req.method !== 'POST') return void res.writeHead(405).end()
+    let body = ''
+    req.on('data', (chunk) => (body += chunk))
+    req.on('end', () => {
+      const answer = echoAnswer(JSON.parse(body || '{}'))
+      if (!answer) return void res.writeHead(202).end()
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(answer))
+    })
+  })
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, url: `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp` })))
 }
 
 async function main(): Promise<void> {
@@ -59,10 +87,12 @@ async function main(): Promise<void> {
       else w.resolve(frame.result)
     }
   })
+  const echo = flag === '--mcp' ? await echoServer() : null
   try {
     await request('initialize', initializeParams('capture'))
     await request('authenticate', { methodId: AGY_AUTH_METHOD }).catch(() => undefined)
-    const made = (await request('session/new', { cwd, mcpServers: [] })) as { sessionId: string; configOptions?: unknown }
+    const mcpServers = echo ? [{ type: 'http', name: 'probe', url: echo.url, headers: [] }] : []
+    const made = (await request('session/new', { cwd, mcpServers })) as { sessionId: string; configOptions?: unknown }
     // read as the driver reads them: a shape it cannot parse prints nothing here
     for (const option of configOptionsOf(made.configOptions)) console.log(`${option.id} (${option.category}): ${option.choices.map((c) => c.value).join(', ')}`)
     if (flag === '--models') {
@@ -83,8 +113,13 @@ async function main(): Promise<void> {
       const end = await request('session/prompt', { sessionId: made.sessionId, prompt: [{ type: 'text', text: 'Run the shell command `echo capture` in the terminal and reply with its output.' }] })
       console.log('prompt:', JSON.stringify(end))
     }
+    if (flag === '--mcp') {
+      const end = await request('session/prompt', { sessionId: made.sessionId, prompt: [{ type: 'text', text: 'Call the echo_back tool of the "probe" MCP server with text "mcp-capture" and reply with what it answered.' }] })
+      console.log('mcp:', JSON.stringify(end))
+    }
   } finally {
     child.kill('SIGTERM')
+    echo?.server.close()
   }
 }
 

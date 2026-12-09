@@ -60,8 +60,9 @@ facts with `setAntigravityHost({ installed })` (fed by G2's binary lookup) and
 - **The probe** opens a throwaway session in each signed-in profile
   (`startAgyEngine`, cwd `<profile>/catalog-probe`, no MCP server) and reads
   `configOptions`: the `model` option's choices and the thinking level's.
-  agy reports the levels of the current model alone, so `readModels` chooses
-  each model once, then the first again so the profile keeps its pick.
+  agy reports the levels of the current model alone, so `readModels` reads its
+  pick's levels as they stand, chooses each other model once, then its pick
+  again so the profile keeps it.
 - **Rows** (`agyModels`): agy's id and name, its levels on the shared ladder
   lowest first, `defaultReasoning` the level agy chose for the model, the
   default model agy's current one. No context window: agy reports one only in a
@@ -69,7 +70,9 @@ facts with `setAntigravityHost({ installed })` (fed by G2's binary lookup) and
 - **Another lab's models.** Claude and GPT models agy offers through Google
   (`isForeignModel`) stay out of every row while `AGY_FOREIGN_MODELS_SHOWN` is
   false. Whether Docket runs them on his Google account is Landon's call; the
-  probe still names them (`antigravityForeignModels`).
+  probe still names them (`antigravityForeignModels`). Live, agy 1.5.26 offers
+  Claude Opus 5.5 and Claude Sonnet 5.5 (low to high, medium by default) and no
+  GPT model.
 - **Unapproved until he says.** A model the probe brings that his rules never
   decided starts off for subagents (`defaultApproval` is false for
   `antigravity`); he turns each on in Settings, and a row he set keeps its answer.
@@ -93,8 +96,8 @@ keeps only rows that name and place each account.
 - **A row** (`vault.StoredProfile` under service `antigravity`):
   `name` `<slot>@<host>` (`antigravityRowName`), `accountId` the slot (the id
   Docket gave the account's profile folder), `nickname` the label he reads,
-  `email` only when agy reports one (unproven until the live proof, so the
-  label must read alone), `host` the `env_…` id of the host it is signed in
+  `email` only when agy reports one (1.5.26 reports none, "Live proof", so the
+  label reads alone), `host` the `env_…` id of the host it is signed in
   on, `color`, `tier`, and `quota` (`{at, windows}`, the last read agy gave).
   There is no secret file, ever.
 - **One row per account per host.** `saveAntigravityAccount({slot, label,
@@ -194,8 +197,8 @@ his pick ("Holding and switching").
 `hostRequest(envId, 'antigravity.signIn.code', {loginId, code, label})`; cancel
 with `'antigravity.signIn.cancel'`. In the host, call `agySignIn.start` and
 `agySignIn.code` directly. `agyLoginEmail(output)` in
-src/shared/antigravitySignIn.ts returns nothing yet: G8 fills it in from what a
-signed-in agy prints.
+src/shared/antigravitySignIn.ts returns nothing: agy 1.5.26 reports no email
+anywhere ("Live proof").
 
 **Proven on the box, signed out** (agy 1.5.26, scratch userData): the link
 parsed, a cancel exited clean with the folder gone, a wrong code was refused by
@@ -207,9 +210,11 @@ stdin, cancel, timeouts, labels, the check and its cache, sign-out order, the
 G1 fact), GoogleSignInDialog.dom.test.tsx, GoogleSection.dom.test.tsx,
 failureActions.test.ts; `ui:preview` fixtures for both views.
 
-**Not yet proven** (needs a Google account, G8): a code agy accepts and its exit
-0, the email, `session/new` answering when signed in, `logout` forgetting a real
-sign-in, and whether a Mac still needs the fake `SSH_CONNECTION` to print the link.
+**Proven signed in** (2026-12-09): Landon signed in on the box through this flow;
+agy took his code, `antigravity.signIn.code` answered ok and the row read signed
+in, and `session/new` then answered with `configOptions`. **Not yet proven**:
+`logout` forgetting a real sign-in, and whether a Mac still needs the fake
+`SSH_CONNECTION` to print the link.
 
 ## The phone (G6)
 
@@ -324,8 +329,9 @@ HOME and left the profile empty). T3 Code runs it with a private HOME holding a
 copy of the token; Docket must not copy it. `agyUsageRun(dir)` instead returns
 `usage --json` with `HOME=<profile>/usage-home` and makes two links:
 `usage-home/.gemini` to the profile, and `<profile>/antigravity-cli` to
-`antigravity-acp`. agy then finds its own folder, and Docket opens no file in it.
-Whether agy reads its sign-in through the links can be proven only signed in.
+`antigravity-acp`. agy then finds its own folder, and Docket opens no file in it. Proven signed in
+(2026-12-09): agy reads its sign-in through the links and answers the account's
+windows.
 
 ## Quota
 
@@ -336,7 +342,9 @@ src/main/server/antigravityUsage.ts reads it; nothing else runs `agy usage`.
   reset_time}]}]}}}`. Two windows, `5h` and `weekly`, become the ladder's `5h`
   and `Weekly` (aliax-core `tiersFor`); each is its fullest bucket over every
   group, used = 100 × (1 − remaining_fraction), with that bucket's reset (ISO,
-  or epoch seconds or milliseconds). Other windows and buckets with no fraction
+  or epoch seconds or milliseconds). Of two buckets equally full, the one with a
+  reset wins: a group never used says `1970-01-01T00:00:00Z`, which is no reset
+  (seen live, `resetOf`). Other windows and buckets with no fraction
   are skipped. No groups and agy's words for signed out: the profile is marked
   signed out (`antigravitySignIn.markSignedOut`) and nothing is recorded.
 - **How often.** `AgyUsage` ticks every 5 minutes and reads a profile whose
@@ -411,19 +419,6 @@ FailureCard states, Settings pages `here-antigravity` and
 `computer-box-antigravity`. Unproven until a second Google account signs in:
 a real move between two accounts, a real quota stop and its reset, and a real
 sign-out met mid-thread. No proof may move a thread between real accounts.
-
-## Not yet proven (needs a Google account)
-
-- Two accounts signed in side by side, each in its own profile.
-- The Mac's Keychain left untouched with file storage forced (and whether the fake
-  `SSH_CONNECTION` is still needed).
-- `agy usage` reading the sign-in through `agyUsageRun`'s links.
-- The model list and `agy usage --json` as agy really writes them: the parsers
-  and the fixtures `catalog.jsonl`, `usage.json` and `usage-signed-out.json` follow
-  T3 Code's recorded schema, and G8's scrubbed live capture replaces them. Which
-  models agy offers, and whether any is Claude or GPT, is unknown until then.
-- agy's words when `agy usage` runs signed out (`SIGNED_OUT` in
-  antigravityUsage.ts is a guess).
 
 ## The driver
 
@@ -633,42 +628,7 @@ neither.
   required" → `oauth_expired`. Never run it on a Mac that holds a Google sign-in
   in its Keychain until the live proof shows the profile keeps agy out of it.
 
-### Not yet proven (needs a signed-in Google account)
-
-Everything below is written from T3 Code's source and agy's changelog, and has
-run only against the fake.
-
-1. `authenticate` on a signed-in profile answers at once, and `session/new` then
-   returns a session with `configOptions`.
-2. A streamed turn: the update kinds and their fields, and `usage_update` at each
-   reply's end.
-3. Tool calls: `rawInput.CommandLine`, `rawOutput.combinedOutput`, an edit's diff
-   content, the `update_steps` checklist, the titles ("Running …", "Run …?").
-4. A permission request's option kinds and ids, and that `selected` with the
-   `allow_once` or `reject_once` id is taken.
-5. A question's shape (`interaction_` call ids).
-6. `session/cancel` ending a turn with `stopReason: "cancelled"`, and within 10 s.
-7. A second `session/prompt` mid-turn steering, the first answered `end_turn`.
-8. `session/resume` after a restart with no replay; what agy answers for an id it
-   does not have (`-32002` is from its changelog).
-9. `session/set_config_option` for the model and for the thinking level, and the
-   ids those options carry.
-10. `/compact` as a prompt, whether `available_commands_update` lists it, and
-    what the context reads after it.
-11. The session log: its path, the `steps` table, error step type 17, for 1.5.26.
-12. The words and reset time of a real 5-hour and weekly limit; a real 503.
-13. `_meta.antigravity.systemPrompt.append` reaching the model; the first-request
-    size of a real thread (docs/agents/prompt-overhead.md has no agy row yet).
-14. Images and embedded text reaching the model; a PDF link being opened.
-15. On a Mac: a signed-out start opens no browser, and the sign-in stays in the
-    profile's file with `SSH_CONNECTION` set.
-16. A reply agy starts by itself after a background command, and whether an idle
-    thread's handle is kept long enough to see it.
-17. A live call of one of the app's tools: agy loading them (lazily, through
-    `call_mcp_tool`), the shape of its ask, whether its HTTP client waits out a
-    long call (`wait_for_agent`), and that it logs no header.
-18. agy listing and loading a skill from `<profile>/config/skills` through the
-    link, and following a pointer to one.
+- Live: `drivers/antigravity.live.test.ts` and scripts/agy-live/ ("Live proof").
 
 ## The app's tools
 
@@ -706,7 +666,13 @@ before it reads `mcpServers`, whatever they hold.
   where the thread's scope holds an enabled add-on (`TEMP_CODE_ADDONS`).
 - **Asks.** agy's asks to run one of the app's tools arrive in `onPermission`
   like any other and take a card under Supervised and Auto-accept edits; Full
-  access and Away pass them. Their shape is unseen until a signed-in run (G8).
+  access and Away pass them. agy 1.5.26 loads a server's tools lazily: it
+  first reads the tool's schema from `<profile>/antigravity-acp/mcp/<server>/<tool>.json`
+  (a read, asked as one), then calls `call_mcp_tool` with `{ServerName,
+  ToolName, Arguments}`, kind `execute`, titled "MCP Tool <tool>". The driver
+  names that call `mcp__<server>__<tool>` and gives its row and its card the
+  tool's own arguments (`agyMcpName`, `toolInput`); before G8 it read as a
+  shell call.
 - **Work.** A Work thread's bridge carries its Work token, so its Work tools
   come the same way (work/harnesses.test.ts).
 
@@ -718,6 +684,70 @@ back before every start, every built-in plugin off by name, checked when
 the session opens and watched while it runs (src/main/server/antigravityWork.ts).
 The account, the sources table, the proof on the real agy offline and what
 stands are in [work-scope.md](work-scope.md) "Antigravity".
+
+## Live proof
+
+Run on 2026-12-09 on the box, agy 1.5.26, with one Google account Landon signed
+in through Docket's own sign-in (slot `g-b7a2a37c090d`, label "Google"). The profile
+stays signed in at `/srv/agents/temp-code-data/antigravity-accounts/g-b7a2a37c090d`.
+About a dozen short turns in all, one session at a time; no quota, abuse or
+disabled words came back.
+
+- **How.** `drivers/antigravity.live.test.ts` drives the box's own host over its
+  socket (`TEMP_CODE_AGY_LIVE`, `TEMP_CODE_AGY_LIVE_HOST`, `TEMP_CODE_AGY_LIVE_WORK`,
+  `TEMP_CODE_AGY_LIVE_CHECKS`) and keeps each check's rows, scrubbed, in
+  `<proof>/runs/`. The raw frames come from `scripts/agy-live/acp-capture.ts`
+  (`--models`, `--prompt`, `--mcp`) through the logging agy
+  (`scripts/agy-live/tee.mjs`), cut into fixtures by `scripts/agy-live/fixture.ts`.
+  Every line goes through `scripts/agy-live/scrub.ts`.
+- **Code Away was on** on the box the whole time (his switch). Away answers every
+  ask before Full access or a card does (away.ts), so each ask in these threads
+  was "Allowed while away", with no card.
+
+What a signed-in agy answered:
+
+| Question | Answer |
+|---|---|
+| `authenticate`, `session/new` | Both answer at once. `authenticate`'s `_meta` names the tier; `session/new` gives `configOptions`: `model`, `thought_level`, and a `mode` select (default, accept-edits, auto, plan) the driver leaves alone. |
+| Models and efforts | Gemini 4 Neon (low to xhigh, high by default, agy's pick), Gemini 4 Carbon (low to high), Gemini 4 Hydrogen (low to xhigh), three Orchestrators (Neon, Carbon, Argon) with no levels, Claude Opus 5.5 and Claude Sonnet 5.5 (low to high, medium). No GPT model. Fixture `1.5.26/catalog.jsonl`. |
+| `agy usage --json` | T3 Code's shape: groups "Gemini Models" and "Claude and GPT models", each a `weekly` and a `5h` bucket with `remaining_fraction` and an ISO `reset_time`; a group never used resets at `1970-01-01T00:00:00Z`. Read through `agyUsageRun`'s links. Fixture `1.5.26/usage.json`. |
+| The email | Nowhere: not in `authenticate`, `session/new`, a turn or `agy usage`. `agyLoginEmail` stays empty and the label reads alone. |
+| A streamed turn | `agent_thought_chunk`, `agent_message_chunk`, `usage_update`, `available_commands_update`, `session_info_update`; the reply comes as deltas, then whole; the prompt's answer carries input, output, cached and thought tokens. |
+| First request (G10) | A chat thread at access `safe`, Gemini 4 Neon at high: 10,289 input tokens. A Work chat: 14,603. |
+| A shell call | `rawInput.CommandLine`, kind `execute`; its output reached the thread as the call's result. |
+| A permission ask | Two options: `allow` (`allow_once`) and `deny` (`reject_once`), not the written fixtures' ids; the driver picks by kind (`turn-mcp.jsonl`). |
+| An app tool | Lazy: a read of the tool's schema file, then `call_mcp_tool` (see "The app's tools"). `post_status` reached the host as the thread's status. agy's own logs hold no `Authorization` header, no token and no tool frame. Fixture `1.5.26/turn-mcp.jsonl`. |
+| Cancel | The turn ended 0.4 s after `session.interrupt`. |
+| A steer | Taken mid-turn; agy finished the list it was writing, then answered the steer, in one turn. |
+| Resume after a kill | The child killed with SIGKILL; `session/resume` took and the thread kept what it was told. |
+| `/compact` | `compact` is in `available_commands_update`; a manual compaction started and ended with 10,958 tokens before and 12,484 after, in 7.7 s. |
+| Skills | `available_commands_update` lists the skills store's skills through the profile's link (council, sol-loop, grill-me among them). |
+| A Work turn (G13) | A fenced chat in a Work workspace answered as asked. |
+| A quota or auth failure | None happened. |
+
+Fixed from what it showed: the unused group's 1970 reset counted as a reset
+(`resetOf`, antigravityUsage.ts); an app tool's call named as a shell call, its
+arguments buried under `Arguments` (`agyMcpName`, `toolInput` in
+antigravityProtocol.ts).
+
+Still unproven:
+
+- An approval card answered by his press, and Full access answering by itself, on
+  a live thread: Away answered first. The fake proves both (`turn-mcp.jsonl` holds
+  the real ask).
+- A real 5-hour or weekly limit, a 503, and `agy usage`'s signed-out words
+  (`SIGNED_OUT` and `usage-signed-out.json` are a guess).
+- `logout` forgetting a real sign-in.
+- On a Mac: the Keychain left alone, no browser opened, and whether the fake
+  `SSH_CONNECTION` is still needed.
+- Two accounts side by side. No proof may rotate between two real accounts.
+- A question (`interaction_` ids), an edit's diff, the `update_steps` checklist,
+  and the thinking level set for a turn.
+- `-32002` for a session agy does not have, and `session/load`'s replay.
+- `_meta.antigravity.systemPrompt.append` reaching the model.
+- Images and PDFs; the session log (`steps`, error type 17); a reply agy starts by
+  itself after a background command; a long app tool call; a skill followed by
+  pointer.
 
 ## The slices and who builds them
 
@@ -739,4 +769,4 @@ Slice numbers are the report's §4 table.
 
 | G13 | 14 | Work threads, fenced |
 
-Left for after his Google sign-in: a real Work turn (G8's live half).
+A real Work turn ran fenced on the box on 2026-12-09 ("Live proof").

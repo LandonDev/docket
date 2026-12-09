@@ -22,6 +22,8 @@ export interface ToolFace {
   title?: string
   kind?: string
   preview?: ToolPreview
+  /** The call's input, when the engine sent one: a `toolName` may name the call from it. */
+  input?: unknown
 }
 
 export interface TranslatorOptions {
@@ -142,12 +144,13 @@ export function createTranslator(ctx: DriverCtx, opts: TranslatorOptions = {}): 
     const face: ToolFace = {
       title: ev.title ?? prev?.title,
       kind: ev.kind ?? prev?.kind,
-      preview: ev.preview ?? prev?.preview
+      preview: ev.preview ?? prev?.preview,
+      input: ev.input ?? prev?.input
     }
     const rec: ToolRec = {
       ...face,
       name: nameFor(face),
-      input: ev.input ?? prev?.input ?? opts.toolInput?.(face) ?? {},
+      input: face.input ?? opts.toolInput?.(face) ?? {},
       done: prev?.done ?? false
     }
     tools.set(ev.callId, rec)
@@ -201,12 +204,12 @@ export function createTranslator(ctx: DriverCtx, opts: TranslatorOptions = {}): 
         const requestId = `${scope}-${++approvalSeq}`
         approvals.set(requestId, ev.requestId)
         approvalIds.set(ev.requestId, requestId)
-        const face: ToolFace = { title: ev.title, kind: ev.kind, preview: ev.preview }
+        const face: ToolFace = { title: ev.title, kind: ev.kind, preview: ev.preview, input: tools.get(ev.callId ?? '')?.input }
         emit({
           type: 'approval-request',
           requestId,
           toolName: nameFor(face),
-          input: tools.get(ev.callId ?? '')?.input ?? opts.toolInput?.(face) ?? ev.preview ?? {},
+          input: face.input ?? opts.toolInput?.(face) ?? ev.preview ?? {},
           title: ev.title,
           callId: ev.callId
         })

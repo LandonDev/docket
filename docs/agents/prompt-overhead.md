@@ -26,9 +26,11 @@ Antigravity (`agy acp`) takes no gateway lane either. Its standing
 instructions go in agy's system prompt (`_meta.antigravity.systemPrompt.append`,
 docs/agents/antigravity.md), held by the `antigravity.*` and
 `firstMessage.antigravity.implementation` rows of src/shared/promptBudget.ts
-(about 2.2 KB for an implementation thread, 5.4 KB for a master). What a
-signed-in agy's first request weighs is not measured yet: that row waits for a
-live account on the proof profile.
+(about 2.2 KB for an implementation thread, 5.4 KB for a master). A
+signed-in agy's first request, as its own answer reports it (measured on the box
+on 2026-12-09, agy 1.5.26, Gemini 4 Neon at high, "Live proof" in
+docs/agents/antigravity.md): 10,289 input tokens for a chat thread, 14,603 for a
+Work chat.
 
 What the isolated instance leaves out: its skills store is empty, so neither the
 skill listing nor a `/skill` expansion shows (the sighting's listing was about

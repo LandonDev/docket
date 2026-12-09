@@ -374,10 +374,16 @@ function toolEvents(kind: string, update: Record<string, unknown>, state: AgyUpd
   ]
 }
 
-/** agy's `rawInput`, with its shell fields under the names the rows read (`command`, `cwd`). */
+/**
+ * agy's `rawInput`, with its shell fields under the names the rows read (`command`, `cwd`).
+ * An MCP call through agy's lazy loader comes as `{ServerName, ToolName, Arguments}`
+ * (1.5.26, live): its arguments are lifted beside the two names, so a row reads them
+ * as it reads any MCP call's.
+ */
 function toolInput(raw: unknown): Record<string, unknown> | undefined {
   const rec = asRecord(raw)
   if (!rec) return undefined
+  if (agyMcpName(rec)) return { ...asRecord(rec.Arguments), ServerName: rec.ServerName, ToolName: rec.ToolName }
   const command = stringOf(rec.command) ?? stringOf(rec.CommandLine) ?? stringOf(rec.commandLine) ?? stringOf(rec.command_line)
   const cwd = stringOf(rec.cwd) ?? stringOf(rec.Cwd) ?? stringOf(rec.WorkingDirectory) ?? stringOf(rec.workingDir) ?? stringOf(rec.working_dir)
   return { ...rec, ...(command ? { command } : {}), ...(cwd ? { cwd } : {}) }
@@ -424,13 +430,25 @@ function contentText(content: unknown): string {
  * A tool's name for its row, from the little agy says. ACP gives a kind and a
  * title, never a name: a shell call is `execute`, the rest read "Run <tool>"
  * or "Running <tool>", an MCP call "Run mcp_<server>_<tool>" (1.5.8+) or,
- * through agy's lazy loader, "MCP Tool <tool>". Undefined leaves the kind's
- * own name (Bash, Read, Edit…).
+ * through agy's lazy loader, "MCP Tool <tool>". A call whose input names its
+ * server and tool (agy 1.5.26's lazy loader, under kind `execute`) is
+ * `mcp__<server>__<tool>`, as every other harness names one. Undefined leaves
+ * the kind's own name (Bash, Read, Edit…).
  */
-export function agyToolName(tool: { title?: string; kind?: string }): string | undefined {
+export function agyToolName(tool: { title?: string; kind?: string; input?: unknown }): string | undefined {
+  const mcp = agyMcpName(tool.input)
+  if (mcp) return mcp
   if (tool.kind && tool.kind !== 'other') return undefined
   const title = tool.title?.trim() ?? ''
   return /^Run(?:ning)? ([A-Za-z0-9_.-]+)\??$/.exec(title)?.[1] ?? /^MCP Tool ([A-Za-z0-9_.-]+)\??$/.exec(title)?.[1]
+}
+
+/** `mcp__<server>__<tool>` for an input that names both (`ServerName`, `ToolName`); else undefined. */
+function agyMcpName(input: unknown): string | undefined {
+  const rec = asRecord(input)
+  const server = stringOf(rec?.ServerName)
+  const tool = stringOf(rec?.ToolName)
+  return server && tool ? `mcp__${server}__${tool}` : undefined
 }
 
 // ── session/request_permission ──────────────────────────────────────

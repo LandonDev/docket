@@ -47,8 +47,9 @@ export function agyLoginRefusal(output: string): string {
 
 /**
  * The account's email as agy reports it when a sign-in ends, or undefined.
- * agy 1.5.26 prints none on a signed-out run, so this reads nothing yet; G8
- * fills it from a real signed-in run (the line agy prints, or ACP's answer).
+ * agy 1.5.26 gives none: not on a signed-out run, not in a signed-in
+ * `authenticate` (its `_meta` names the tier alone), not in `agy usage --json`
+ * (G8's live proof, 2026-12-09). The row's label reads alone.
  */
 export function agyLoginEmail(_output: string): string | undefined {
   return undefined

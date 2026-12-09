@@ -17,7 +17,11 @@ Each `.jsonl` is one transcript, a line per step:
 not expect ends the play, so a transcript is also a statement of what the driver
 sends and in what order.
 
-No account was signed in for any of this, and no file here holds a credential.
+Most files were written or recorded signed out. Three were recorded signed in, on
+2026-12-09, on the profile Landon signed in on the box (G8, "Recorded signed in"
+below). No file here holds a credential, an email or an account id: each live line
+went through scripts/agy-live/scrub.ts (tokens, bearer headers, emails, account
+ids), and the box's profile and work paths read `/profile` and `/work`.
 
 ## 1.5.26 (ACP protocol 1)
 
@@ -47,7 +51,20 @@ goes on in the shapes T3 Code's adapter reads from a signed-in agy
 reply's end, `session/request_permission` with `allow_once`, `allow_always` and
 `reject_once` options, a question as a permission whose call id starts
 `interaction_`, `stopReason` `end_turn`, `cancelled` and `refusal`. The live proof
-(G8) should record each of these from a signed-in agy and replace the written file.
+(G8) checked the shapes it met against a signed-in agy; "Recorded signed in" says
+which, and docs/agents/antigravity.md "Live proof" what each answered.
+
+**Recorded signed in**, 2026-12-09, through scripts/agy-live/acp-capture.ts and the
+logging agy (scripts/agy-live/tee.mjs), cut by scripts/agy-live/fixture.ts:
+
+- `catalog.jsonl`: the model probe (`--models`), whole.
+- `usage.json`: `agy usage --json`'s stdout.
+- `turn-mcp.jsonl` (`--mcp`): one turn calling `echo_back` on a loopback MCP server
+  of the capture's own: agy reads the tool's schema from
+  `/profile/antigravity-acp/mcp/probe/echo_back.json`, then calls `call_mcp_tool`
+  with `{ServerName, ToolName, Arguments}`; each is asked for with options `allow`
+  (`allow_once`) and `deny` (`reject_once`). Played after `open.jsonl`, the session
+  id is `open.jsonl`'s.
 
 | file | what it holds |
 |---|---|
@@ -61,7 +78,8 @@ reply's end, `session/request_permission` with `allow_once`, `allow_always` and
 | `turn-steer.jsonl` | a second `session/prompt` mid-turn: the first is answered `end_turn`, the turn goes on under the second |
 | `turn-quota.jsonl` | "5-hour usage limit reached. Resets in 4h12m3s." and `stopReason: refusal` |
 | `turn-select.jsonl` | `session/set_config_option` for the model, then the thinking level |
-| `catalog.jsonl` | the model probe (`antigravityCatalog.ts`): each model chosen once for its thinking levels, then the first again |
+| `catalog.jsonl` | recorded: the model probe (`antigravityCatalog.ts`): each model but agy's pick chosen once for its thinking levels, then the pick again |
+| `turn-mcp.jsonl` | recorded: an MCP tool through agy's lazy loader, both asks allowed |
 | `turn-compact.jsonl` | a turn, then `/compact` as a prompt with the context reading before and after |
 | `turn-die.jsonl` | the process dying mid-turn with a line on stderr |
 | `turn-own-reply.jsonl` | a command left running when its turn ends; later it ends and agy replies with no prompt open |
@@ -71,7 +89,7 @@ reply's end, `session/request_permission` with `allow_once`, `allow_always` and
 | `resume-refused.jsonl` | resume and load both refused in other words |
 | `resume-signed-out.jsonl` | the recorded `authenticate` refusal, then `session/resume` refused `-32000` |
 | `sign-in-link.jsonl` | a sign-in link on stdout in place of an answer |
-| `usage.json` | `agy usage --json` signed in: two groups, each a `5h` and a `weekly` bucket (`antigravityUsage.ts`); not a transcript |
+| `usage.json` | recorded: `agy usage --json` signed in: two groups, each a `weekly` and a `5h` bucket, the unused group's reset `1970-01-01T00:00:00Z` (`antigravityUsage.ts`); not a transcript |
 | `usage-signed-out.json` | `agy usage --json` with no sign-in, in words assumed from ACP's refusal; not a transcript |
 
 ## 1.1.1 (ACP protocol 2)

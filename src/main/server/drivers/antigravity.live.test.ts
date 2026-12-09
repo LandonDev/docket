@@ -100,7 +100,8 @@ afterAll(async () => {
 async function thread(title: string, permission: 'safe' | 'edits' | 'auto' = 'safe', workspace?: { id: string; path: string }): Promise<string> {
   const cwd = workspace?.path ?? join(LIVE, 'work')
   mkdirSync(cwd, { recursive: true })
-  const at = workspace ? { workspaceId: workspace.id } : {}
+  // a Work thread must say its type (work/scope.ts); a chat is the lightest
+  const at = workspace ? { workspaceId: workspace.id, threadType: 'chat' } : {}
   const { id } = (await ok('session.create', { provider: 'antigravity', model: '', cwd, title: `AG proof: ${title}`, permission, ...at })) as { id: string }
   made.push(id)
   return id
@@ -132,7 +133,8 @@ const saidSomething = (seen: Row[]): boolean => seen.some((r) => r.event.type ==
 const types = (seen: Row[]): string[] => seen.map((r) => r.event.type)
 const text = (seen: Row[]): string =>
   seen
-    .filter((r) => r.event.type === 'assistant-text')
+    // agy streams deltas, then the block whole (delta false): the whole ones are the reply
+    .filter((r) => r.event.type === 'assistant-text' && r.event.delta !== true)
     .map((r) => String(r.event.text ?? ''))
     .join('')
 
@@ -211,9 +213,13 @@ describe.skipIf(!LIVE || CHECKS.size === 0)('Antigravity live, against Google', 
     const asked = await until(id, (s) => s.some((r) => r.event.type === 'approval-request') || ended(s))
     const card = asked.find((r) => r.event.type === 'approval-request')
     if (card) await ok('session.approve', { sessionId: id, requestId: card.event.requestId, allow: true })
-    const rest = await until(id, ended, 180_000, asked.at(-1)?.seq ?? 0)
-    keep('approval', [...asked, ...rest], { reply: text(rest) })
-    expect(card).toBeTruthy()
+    const rest = card ? await until(id, ended, 180_000, asked.at(-1)?.seq ?? 0) : []
+    const seen = [...asked, ...rest]
+    keep('approval', seen, { reply: text(seen) })
+    // with his Code Away on, Away answers the ask and no card is drawn (away.ts decideAsk)
+    const away = (await ok('away.get')) as { code?: boolean }
+    if (away.code) expect(seen.some((r) => r.event.type === 'notice' && r.event.kind === 'away')).toBe(true)
+    else expect(card).toBeTruthy()
   }, 300_000)
 
   it.skipIf(!want('cancel'))('cancel mid-turn', async () => {
