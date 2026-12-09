@@ -104,6 +104,11 @@ describe("the meeting canvas", () => {
     expect(container.querySelectorAll("[data-meeting-wave] > span[class*='flex-1']")).toHaveLength(100);
     const turn = container.querySelector('[data-turn="s7"]') as HTMLElement;
     expect(turn.textContent).toContain("Landon15:02The contract lists a 200 amp drop");
+    // The name on the head's left edge, its minute on the right, never trailing the name (round 1 of area P, R1-O4).
+    const head = turn.querySelector("[data-turn-who]")!.parentElement!;
+    expect(head.className).toContain("justify-between");
+    expect(head.lastElementChild!.textContent).toBe("15:02");
+    expect(head.lastElementChild!.className).toContain("shrink-0");
     fireEvent.click(turn);
     expect(time(container)).toBe("15:02 / 42:10");
     expect(screen.getByRole("slider", { name: "Position" }).getAttribute("aria-valuenow")).toBe("902");
@@ -504,7 +509,7 @@ describe("the meeting canvas", () => {
   it("an unnamed speaker whose voice is near a kept one shows the name offered at its first turn, never applied", async () => {
     const { container } = await seat(sampleMeeting());
     await waitFor(() => expect(container.querySelector('[data-turn="s10"]')).toBeTruthy());
-    expect(container.querySelector('[data-turn="s10"]')!.textContent).toContain("Speaker 416:03Sounds like Coach Reyes");
+    expect(container.querySelector('[data-turn="s10"]')!.textContent).toContain("Speaker 4Sounds like Coach Reyes16:03");
   });
 
   it("a host that does not answer says so as the centred failure with Retry, never as an empty meeting", async () => {

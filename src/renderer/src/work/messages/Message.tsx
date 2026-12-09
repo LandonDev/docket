@@ -8,7 +8,7 @@ import { Tip } from "../../components/tip";
 import { Bone, Region } from "../../components/bones";
 import { Spinner } from "../../components/ui/spinner";
 import { Doc, File as FileGlyph, Media, Pdf, Slides, Table } from "../icons";
-import { reveal } from "../../components/ui/reveal";
+import { reveal, yields } from "../../components/ui/reveal";
 import { cn } from "../../lib/cn";
 import { clockTime } from "../../lib/duration";
 import { openUrl } from "../../lib/native";
@@ -67,9 +67,11 @@ export const MessageBlock = memo(function MessageBlock({
           {head ? (
             <>
               <Face name={message.who.name} picture={message.who.picture} size="head" className="row-span-2 self-start" />
-              <div className="flex h-5 min-w-0 items-baseline gap-2">
-                <span className="truncate text-[13px] leading-5 font-semibold text-foreground">{message.who.name}</span>
-                <time className="shrink-0 text-xs text-muted-foreground tabular-nums">{clockTime(message.sentAt)}</time>
+              {/* The name on the left edge, the time on the right, tabular (DESIGN "Grounded text"); the time gives way to
+                  the message's ⋯ on hover as a row's time does. */}
+              <div data-message-head="" className="flex h-5 min-w-0 items-baseline justify-between gap-3">
+                <span className="min-w-0 truncate text-[13px] leading-5 font-semibold text-foreground">{message.who.name}</span>
+                <time className={cn("shrink-0 text-xs text-muted-foreground tabular-nums", onMore && yields("message"))}>{clockTime(message.sentAt)}</time>
               </div>
             </>
           ) : null}

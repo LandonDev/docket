@@ -670,8 +670,8 @@ html.theme-light {
    (reveal.dom.test.tsx holds the two to the same names). */
 @source inline("group-hover{,/body,/code,/details,/dock-tab,/html-render,/hunk,/item,/message,/model,/notice,/output,/q,/row,/steps,/turnend}:{opacity-100,delay-(--delay-hover)}");
 @source inline("group-{focus-visible,has-focus-visible}{,/dock-tab,/hunk,/item,/row,/steps}:{opacity-100,delay-(--dur-instant)}");
-@source inline("group-hover{,/item,/row}:{pointer-events-auto,opacity-0}");
-@source inline("group-{focus-visible,has-focus-visible,has-[[data-popup-open]]}{,/item,/row}:{opacity-0,delay-(--dur-instant)}");
+@source inline("group-hover{,/item,/message,/row}:{pointer-events-auto,opacity-0}");
+@source inline("group-{focus-visible,has-focus-visible,has-[[data-popup-open]]}{,/item,/message,/row}:{opacity-0,delay-(--dur-instant)}");
 
 /* The raised button (default, secondary, destructive; Kobra's t-raise on our
    tokens). The element paints nothing; its fill and shadow are a layer behind

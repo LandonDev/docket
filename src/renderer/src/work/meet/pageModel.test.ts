@@ -99,15 +99,15 @@ describe("what the page maker saves", () => {
 describe("a length's name in Share", () => {
   const at = (minutes: number, where: "meet" | "place" | "later" = "meet", placeText = "") => ({ ...newLength(minutes, [], ["meet"]), where, placeText });
   it.each([
-    ["minutes alone while no two share them", [at(15), at(30), at(60)], ["15 min", "30 min", "1 hour"]],
-    ["the longest and shortest the tools take", [at(5), at(480)], ["5 min", "8 hours"]],
-    ["a length not a whole hour", [at(30), at(60), at(90)], ["30 min", "1 hour", "1 h 30 min"]],
+    ["minutes alone while no two share them", [at(15), at(30), at(60)], ["15 min", "30 min", "1 hr"]],
+    ["the longest and shortest the tools take", [at(5), at(480)], ["5 min", "8 hr"]],
+    ["a length not a whole hour", [at(30), at(60), at(90)], ["30 min", "1 hr", "1 hr 30 min"]],
     ["two of one length by their places", [at(30, "meet"), at(30, "place", "Room 204")], ["30 min, Google Meet", "30 min, Room 204"]],
     ["two alike by their number in the maker's order", [at(30), at(30, "place", "Room 204"), at(30)], ["30 min, Google Meet (1)", "30 min, Room 204", "30 min, Google Meet (2)"]],
     [
       "a place that ends in a number, by every length's own number",
       [at(30, "place", "Room 204"), at(30, "place", "Room 204"), at(30, "place", "Room 204 (1)"), at(60)],
-      ["30 min (1), Room 204", "30 min (2), Room 204", "30 min (3), Room 204 (1)", "1 hour"],
+      ["30 min (1), Room 204", "30 min (2), Room 204", "30 min (3), Room 204 (1)", "1 hr"],
     ],
     ["a place left empty as the maker says it", [at(45, "place", ""), at(45, "later")], ["45 min, In person", "45 min, Place to follow"]],
   ])("names %s", (_, lengths, names) => {
@@ -119,11 +119,11 @@ describe("a length's name in Share", () => {
   it.each([
     ["5 min", true],
     ["45 min", true],
-    ["1 hour", true],
-    ["2 hours", true],
-    ["8 hours", true],
-    ["1 h 30 min", false],
-    ["2 h 5 min", false],
+    ["1 hr", true],
+    ["2 hr", true],
+    ["8 hr", true],
+    ["1 hr 30 min", false],
+    ["2 hr 5 min", false],
     ["30 min, Google Meet", false],
   ])("fits the name column: %s %s", (name, fits) => {
     expect(nameFitsColumn(name)).toBe(fits);

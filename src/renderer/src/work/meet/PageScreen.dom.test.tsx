@@ -254,7 +254,7 @@ describe("sharing a booking page", () => {
     render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
     await waitFor(() => expect(addresses()).toHaveLength(5));
     const rows = [...document.querySelectorAll<HTMLElement>("[data-meet-address]")].slice(1);
-    const names = ["30 min, Google Meet (1)", "30 min, Room 204", "30 min, Google Meet (2)", "1 hour"];
+    const names = ["30 min, Google Meet (1)", "30 min, Room 204", "30 min, Google Meet (2)", "1 hr"];
     expect(rows.map((r) => r.getAttribute("data-meet-address"))).toEqual(names);
     // The longer names put every row's address under its name, so no name squeezes a column.
     for (const row of rows) expect(row.className).toContain("flex-wrap");
@@ -270,7 +270,7 @@ describe("sharing a booking page", () => {
     const { lifeos } = stand({ "meet:page": PAGE });
     render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
     await waitFor(() => expect(addresses()).toHaveLength(4));
-    expect(screen.getAllByRole("button", { name: /^Cop(y|ied) / }).map((b) => b.getAttribute("aria-label"))).toEqual(["Copy the page's address", "Copy the address for 15 min", "Copy the address for 30 min", "Copy the address for 1 hour"]);
+    expect(screen.getAllByRole("button", { name: /^Cop(y|ied) / }).map((b) => b.getAttribute("aria-label"))).toEqual(["Copy the page's address", "Copy the address for 15 min", "Copy the address for 30 min", "Copy the address for 1 hr"]);
     fireEvent.click(screen.getByRole("button", { name: "Copy the page's address" }));
     expect(await screen.findByRole("button", { name: "Copied the page's address" })).toBeTruthy();
   });
@@ -289,8 +289,8 @@ describe("sharing a booking page", () => {
     render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
     await waitFor(() => expect(addresses()).toHaveLength(4));
     const rows = [...document.querySelectorAll<HTMLElement>("[data-meet-address]")].slice(1);
-    expect(rows.map((r) => r.getAttribute("data-meet-address"))).toEqual(["30 min", "1 hour", "1 h 30 min"]);
-    // "1 h 30 min" never wraps in a 48px column: no row keeps one, all three alike.
+    expect(rows.map((r) => r.getAttribute("data-meet-address"))).toEqual(["30 min", "1 hr", "1 hr 30 min"]);
+    // "1 hr 30 min" never wraps in a 48px column: no row keeps one, all three alike.
     for (const row of rows) {
       expect(row.className).toMatch(/(^| )flex-wrap( |$)/);
       expect(row.querySelector("span.text-xs")!.className).not.toContain("w-12");
@@ -302,8 +302,8 @@ describe("sharing a booking page", () => {
     render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
     await waitFor(() => expect(addresses()).toHaveLength(4));
     const rows = [...document.querySelectorAll<HTMLElement>("[data-meet-address]")].slice(1);
-    expect(rows.map((r) => r.getAttribute("data-meet-address"))).toEqual(["15 min", "30 min", "1 hour"]);
-    expect(screen.getAllByRole("button", { name: /^Copy the address for / }).map((b) => b.getAttribute("aria-label"))).toEqual(["Copy the address for 15 min", "Copy the address for 30 min", "Copy the address for 1 hour"]);
+    expect(rows.map((r) => r.getAttribute("data-meet-address"))).toEqual(["15 min", "30 min", "1 hr"]);
+    expect(screen.getAllByRole("button", { name: /^Copy the address for / }).map((b) => b.getAttribute("aria-label"))).toEqual(["Copy the address for 15 min", "Copy the address for 30 min", "Copy the address for 1 hr"]);
     for (const row of rows) expect(row.className).not.toMatch(/(^| )flex-wrap/);
   });
 

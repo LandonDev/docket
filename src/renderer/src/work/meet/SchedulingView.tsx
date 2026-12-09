@@ -1,5 +1,4 @@
 import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { formatStamp } from "work-kit/views/lib/format";
 import { pageLine, pageMark, pollLine, pollMark, type MeetList, type PageRow, type PollRow } from "@shared/work/meet";
 import { ChevronDown, MoreHorizontal, Plus, Users } from "../../chrome/icons";
 import { Link } from "../icons";
@@ -9,7 +8,7 @@ import { Region } from "../../components/bones";
 import { Button } from "../../components/ui/button";
 import { ItemButton } from "../../components/ui/item";
 import { ROW_HOLDS, ROW_OPEN, ROW_SHOWS } from "../../components/ui/press";
-import { reveal, yields } from "../../components/ui/reveal";
+import { reveal } from "../../components/ui/reveal";
 import { Tip } from "../../components/tip";
 import { StatusMark } from "../../components/ui/status";
 import { cn } from "../../lib/cn";
@@ -250,7 +249,7 @@ export function ListRows({ env, workspaceId, lifeos, list, now }: ListProps) {
             </h2>
             <div role="list">
               {list.pages.map((row) => (
-                <PageRowView key={row._id} workspaceId={workspaceId} row={row} now={at} held={held === menuId("page", row._id)} onMore={more} />
+                <PageRowView key={row._id} workspaceId={workspaceId} row={row} held={held === menuId("page", row._id)} onMore={more} />
               ))}
             </div>
           </section>
@@ -282,8 +281,6 @@ function MeetRow({ id, name, word, held, onOpen, onMore, children }: { id: strin
 }
 
 type More = (id: string, button: HTMLElement) => void;
-/** The time gives way to the ⋯ on hover and keyboard focus, and while the row's menu is open. */
-const WHEN = yields("row");
 
 const PollRowView = memo(function PollRowView({ workspaceId, row, now, held, onMore }: { workspaceId: string; row: PollRow; now: number; held: boolean; onMore: More }) {
   const mark = pollMark(row);
@@ -301,8 +298,6 @@ const PollRowView = memo(function PollRowView({ workspaceId, row, now, held, onM
         mark={<StatusMark state={mark.state} word={false} aria-hidden />}
         title={title || <span className="text-muted-foreground">Untitled poll</span>}
         line={pollLine(row, now, ZONE)}
-        when={formatStamp(row.updatedAt, now)}
-        whenClass={held ? "opacity-0" : WHEN}
         tone={row.needsHim ? "warning" : undefined}
       />
     </MeetRow>
@@ -310,7 +305,7 @@ const PollRowView = memo(function PollRowView({ workspaceId, row, now, held, onM
 });
 
 /** A booking page's row: a draft opens its maker, any other its own screen. */
-const PageRowView = memo(function PageRowView({ workspaceId, row, now, held, onMore }: { workspaceId: string; row: PageRow; now: number; held: boolean; onMore: More }) {
+const PageRowView = memo(function PageRowView({ workspaceId, row, held, onMore }: { workspaceId: string; row: PageRow; held: boolean; onMore: More }) {
   const mark = pageMark(row);
   return (
     <MeetRow
@@ -321,7 +316,7 @@ const PageRowView = memo(function PageRowView({ workspaceId, row, now, held, onM
       onMore={onMore}
       onOpen={() => (row.state === "draft" ? openPageMaker(workspaceId, row._id) : setPlace(workspaceId, { page: row._id, poll: null, booking: null }))}
     >
-      <RowWords mark={<StatusMark state={mark.state} word={false} aria-hidden />} title={row.title} line={pageLine(row)} when={formatStamp(row.updatedAt, now)} whenClass={held ? "opacity-0" : WHEN} tone={row.needsHim ? "warning" : undefined} />
+      <RowWords mark={<StatusMark state={mark.state} word={false} aria-hidden />} title={row.title} line={pageLine(row)} tone={row.needsHim ? "warning" : undefined} />
     </MeetRow>
   );
 });

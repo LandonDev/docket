@@ -475,10 +475,10 @@ describe("the header", () => {
     expect(workViewNow()).toEqual({ workspaceId: "ws", view: "agenda" });
   });
 
-  it("keeps New thread about this and Add people in More", async () => {
+  it("keeps Start thread and Add people in More", async () => {
     await mount();
     await act(async () => fireEvent.click(within(screen.getByTestId("head")).getByRole("button", { name: "More" })));
-    await act(async () => fireEvent.click(await screen.findByRole("menuitem", { name: "New thread about this" })));
+    await act(async () => fireEvent.click(await screen.findByRole("menuitem", { name: "Start thread" })));
     expect(started).toEqual([{ kind: "event", label: "Staff sync", ref: { at: "lifeos", table: "events", id: "ev1" } }]);
     await act(async () => fireEvent.click(within(screen.getByTestId("head")).getByRole("button", { name: "More" })));
     await act(async () => fireEvent.click(await screen.findByRole("menuitem", { name: "Add people…" })));
@@ -791,7 +791,7 @@ describe("Brief me", () => {
     // once briefed the header holds no verb; More holds Prepare again and Open thread
     await act(async () => openWorkView({ workspaceId: "ws", view: "prep", event: "ev1" }));
     expect(head().getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["More"]);
-    expect(await moreRows()).toEqual(["Open thread", "Prepare again", "Add people…", "Add notes…", "New thread about this", "Prepare meetings each morning"]);
+    expect(await moreRows()).toEqual(["Open thread", "Prepare again", "Add people…", "Add notes…", "Start thread", "Prepare meetings each morning"]);
     cleanup();
     resetPrep();
     await mount();
@@ -950,7 +950,7 @@ describe("after the meeting", () => {
     await mount();
     expect(head().getByRole("button", { name: "Add notes" })).toBeTruthy();
     // the header holds it, so More does not say it twice
-    expect(await moreRows()).toEqual(["Add people…", "New thread about this", "Prepare meetings each morning"]);
+    expect(await moreRows()).toEqual(["Add people…", "Start thread", "Prepare meetings each morning"]);
     await act(async () => fireEvent.click(head().getByRole("button", { name: "Add notes" })));
     const dialog = within(await screen.findByRole("dialog", { name: "Notes" }));
     expect((dialog.getByRole("button", { name: "Follow up" }) as HTMLButtonElement).disabled).toBe(true);
@@ -964,7 +964,7 @@ describe("after the meeting", () => {
     const opened: string[] = [];
     workOpenPort.set((id) => void opened.push(id));
     await mount();
-    expect(await moreRows()).toEqual(["Add people…", "New thread about this", "Make a follow-up survey", "Prepare meetings each morning"]);
+    expect(await moreRows()).toEqual(["Add people…", "Start thread", "Make a follow-up survey", "Prepare meetings each morning"]);
     await more("Make a follow-up survey");
     expect(host.surveys).toEqual([{ workspaceId: "ws", event: "ev1" }]);
     expect(opened).toEqual(["t-survey"]);

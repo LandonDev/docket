@@ -12,6 +12,7 @@ import { StatusMark } from "../../components/ui/status";
 import { registry, useEnvironments } from "../../lib/connection";
 import { dayTime } from "../../lib/duration";
 import { hostKind, platformOf } from "../../lib/hostPlatform";
+import { nameInLine } from "../../lib/hostWords";
 import { headAsk } from "../../lib/headAsk";
 import { managedElsewhere, useLinkMay } from "../../lib/linkMay";
 import { workErrorWords } from "../../lib/workErrorWords";
@@ -270,7 +271,8 @@ function Detail({ env, row, play, tick, narrowShown, onBack, onEdit }: { env: st
   // Retry on the runs spins in place, the failure kept, until they answer.
   const [runsAgain, setRunsAgain] = useState(false);
   const [busy, setBusy] = useState<"pause" | "run" | "drop" | null>(null);
-  const hostName = useEnvironments().find((e) => e.id === env)?.name ?? "this host";
+  // A computer by its own name (DESIGN "One name a thing"); one the window has no name for yet is "This computer".
+  const hostName = useEnvironments().find((e) => e.id === env)?.name ?? "This computer";
   const maySave = useLinkMay(env, "work.routines.save");
   const mayOperate = useLinkMay(env, "work.routines.runNow");
   const mac = hostKind(platformOf(env)) === "mac";
@@ -357,7 +359,7 @@ function Detail({ env, row, play, tick, narrowShown, onBack, onEdit }: { env: st
           </div>
         </div>
         {row.job ? (
-          <p className={cn("text-sm leading-[22px]", row.jobName ? "text-foreground" : "text-muted-foreground")}>{row.jobName ?? "Its job is not on this host"}</p>
+          <p className={cn("text-sm leading-[22px]", row.jobName ? "text-foreground" : "text-muted-foreground")}>{row.jobName ?? `Its job is not on ${nameInLine(hostName)}`}</p>
         ) : row.prompt ? (
           <p className="text-sm leading-[22px] whitespace-pre-wrap text-foreground">{row.prompt}</p>
         ) : null}

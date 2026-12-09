@@ -1,5 +1,5 @@
 import type { Gate, GateEmail, Invitee, PollDoc, PollInput, PollMode, PollSlot, Target } from "@shared/work/meet";
-import { addDate, dateIn, dateWords, datesSummary, daysBetween, minuteWords, spanOf, weekdayOf, weekdaysSummary } from "@shared/work/meet";
+import { addDate, dateIn, dateWords, datesSummary, daysBetween, minutesWords, minuteWords, spanOf, weekdayOf, weekdaysSummary } from "@shared/work/meet";
 import type { Calendar } from "./data";
 
 /**
@@ -52,10 +52,11 @@ export interface MakerForm {
 export const SLOTS: readonly { value: `${PollSlot}`; label: string }[] = [
   { value: "15", label: "15 min" },
   { value: "30", label: "30 min" },
-  { value: "60", label: "1 hour" },
+  { value: "60", label: minutesWords(60) },
 ];
 export const LENGTHS: readonly number[] = [15, 30, 45, 60, 90, 120];
-export const lengthWords = (minutes: number): string => (minutes < 60 ? `${minutes} min` : minutes % 60 === 0 ? `${minutes / 60} hour${minutes === 60 ? "" : "s"}` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`);
+/** A poll's meeting length as Scheduling says every length (`minutesWords`: "45 min", "1 hr 30 min"). */
+export const lengthWords = (minutes: number): string => minutesWords(minutes);
 export const KEEP_DAYS: readonly number[] = [7, 14, 30, 60, 90];
 /** At most this many days in one poll, and this many cells (LifeOS's own caps: MAX_POLL_DATES, MAX_CELLS). */
 export const MAX_DATES = 60;

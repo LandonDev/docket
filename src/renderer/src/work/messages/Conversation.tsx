@@ -175,7 +175,7 @@ function FileWatch({ workspaceId, chatId, want }: { workspaceId: string; chatId:
 // ── The toolbar ──
 
 /** The conversation's name in the toolbar. */
-const NAME = "min-w-0 truncate text-[13px] leading-5 font-semibold text-foreground";
+const NAME = "max-w-full min-w-0 truncate text-[13px] leading-5 font-semibold text-foreground";
 
 function Toolbar({
   workspaceId,
@@ -271,21 +271,22 @@ function Toolbar({
             </Button>
           </Tip>
         ) : null}
-        {/* Under 640px the name starts at 44px, where the line under it starts. */}
-        <div className={cn("flex min-w-0 flex-1 items-baseline gap-2", narrow ? "ps-1.5" : "ps-2")}>
+        {/* Under 640px the name starts at 44px, where the line under it starts. Its fact stacks under it on the name's
+            edge (DESIGN "Grounded text"), 20 + 16 inside the 44px bar. */}
+        <div data-chat-head="" className={cn("flex min-w-0 flex-1 flex-col items-start", narrow ? "ps-1.5" : "ps-2")}>
           {!chat ? (
-            <Region loading={!name && loading} label="" className="min-w-0" bones={<h2 className={NAME}>{SAMPLE_CHATS[0]!.name}</h2>}>
+            <Region loading={!name && loading} label="" className="max-w-full min-w-0" bones={<h2 className={NAME}>{SAMPLE_CHATS[0]!.name}</h2>}>
               {name ? <h2 className={NAME}>{name}</h2> : null}
             </Region>
           ) : person ? (
             // Its press reaches 2px past the 20px line each way, a 24px target, and the name does not move.
-            <Button variant="link" className="h-auto min-w-0 shrink p-0 text-[13px] leading-5 font-semibold text-foreground after:absolute after:inset-x-0 after:-inset-y-0.5" onClick={() => openWorkView({ workspaceId, view: "people", person })}>
+            <Button variant="link" className="h-auto max-w-full min-w-0 shrink p-0 text-[13px] leading-5 font-semibold text-foreground after:absolute after:inset-x-0 after:-inset-y-0.5" onClick={() => openWorkView({ workspaceId, view: "people", person })}>
               <span className="truncate">{chat.name}</span>
             </Button>
           ) : (
             <h2 className={NAME}>{chat.name}</h2>
           )}
-          {chat ? <span className="min-w-0 shrink-[2] truncate text-xs text-muted-foreground">{chatFact(chat)}</span> : null}
+          {chat ? <span className="max-w-full min-w-0 truncate text-xs leading-4 text-muted-foreground">{chatFact(chat)}</span> : null}
         </div>
         {start && chat ? (
           <Tip label="Start thread">

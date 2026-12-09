@@ -61,8 +61,8 @@ describe("a new poll", () => {
   it("takes his last choices for the job over the defaults", () => {
     keepPlace("ws", "meet-maker", { slot: 60, length: 60, onlyFree: false, closeDays: 3, where: "later" });
     maker();
-    expect(screen.getByRole("combobox", { name: "Each slot" }).textContent).toBe("1 hour");
-    expect(screen.getByRole("combobox", { name: "Length" }).textContent).toBe("1 hour");
+    expect(screen.getByRole("combobox", { name: "Each slot" }).textContent).toBe("1 hr");
+    expect(screen.getByRole("combobox", { name: "Length" }).textContent).toBe("1 hr");
     expect(screen.getByRole("switch", { name: "Only offer times I am free" }).getAttribute("aria-checked")).toBe("false");
     expect(screen.getByRole("combobox", { name: "Where" }).textContent).toBe("I will say later");
     expect(screen.getByRole("button", { name: /Closes/ }).textContent).toContain("Dec 9");

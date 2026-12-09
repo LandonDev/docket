@@ -36,7 +36,7 @@ export type RevealGroup = "" | "body" | "code" | "details" | "dock-tab" | "html-
 /** The groups whose rows take focus (index.css lists their `row` variants). */
 export type RevealRowGroup = "" | "dock-tab" | "hunk" | "item" | "row" | "steps";
 /** The groups whose controls lie over something (`overlay`) and what yields to them. */
-export type YieldGroup = "" | "item" | "row";
+export type YieldGroup = "" | "item" | "message" | "row";
 
 const BASE =
   "hover-reveal opacity-0 duration-(--dur-fast) ease-(--ease-out) starting:opacity-0 has-focus-visible:opacity-100 has-focus-visible:delay-(--dur-instant) has-[[data-popup-open]]:opacity-100 has-[[data-popup-open]]:delay-(--dur-instant)";

@@ -242,8 +242,12 @@ function Turn({ seg, meeting, current, sel, hits, hit, onSeek, nameNode, hint, c
       }}
       className="relative rounded-lg px-3 py-2 [content-visibility:auto] [contain-intrinsic-size:auto_64px] transition-[background-color] duration-(--dur-hover) ease-(--ease-out) hover:bg-foreground/4 aria-current:bg-muted data-sel:rounded-none data-sel:bg-(--sel-bg) data-[sel=first]:rounded-t-lg data-[sel=last]:-mt-0.5 data-[sel=last]:rounded-b-lg data-[sel=mid]:-mt-0.5 data-[sel=only]:rounded-lg motion-reduce:transition-none"
     >
-      <div className="flex min-w-0 items-baseline gap-2 text-[13px] leading-5">
-        {nameNode}
+      {/* The speaker on the left edge, the minute on the right, tabular (DESIGN "Grounded text"), as a row's time is. */}
+      <div className="flex min-w-0 items-baseline justify-between gap-3 text-[13px] leading-5">
+        <span data-turn-who="" className="flex min-w-0 items-baseline gap-2">
+          {nameNode}
+          {hint ? <span className="min-w-0 truncate text-xs text-muted-foreground">{hint}</span> : null}
+        </span>
         <Button
           variant="link"
           size="xs"
@@ -253,11 +257,10 @@ function Turn({ seg, meeting, current, sel, hits, hit, onSeek, nameNode, hint, c
             onSeek(seg.start);
           }}
           // Its press reaches 2px past the 20px line each way, a 24px target, and the minute does not move.
-          className="h-auto p-0 text-xs leading-5 font-normal text-muted-foreground tabular-nums underline-offset-3 after:absolute after:inset-x-0 after:-inset-y-0.5"
+          className="h-auto shrink-0 p-0 text-xs leading-5 font-normal text-muted-foreground tabular-nums underline-offset-3 after:absolute after:inset-x-0 after:-inset-y-0.5"
         >
           <time>{timeOf(seg.start, meeting)}</time>
         </Button>
-        {hint ? <span className="min-w-0 truncate text-xs text-muted-foreground">{hint}</span> : null}
       </div>
       <p className="mt-0.5 text-sm leading-[22px] text-pretty select-text">
         {markRuns(seg.text, hits, hit).map((run, i) =>

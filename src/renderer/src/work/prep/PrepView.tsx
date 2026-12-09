@@ -263,7 +263,7 @@ export function PageVerbs(p: PageVerbsProps) {
     // The header already holds Add notes once the meeting is over.
     ...(p.verb === "addNotes" || !opens ? [] : [{ kind: "item" as const, id: "notes", label: p.notes ? "Edit notes…" : "Add notes…" }]),
     ...(p.rest > 0 ? [{ kind: "item" as const, id: "rest", disabled: p.hostHeld, label: "Dismiss the rest" }] : []),
-    { kind: "item", id: "thread", label: "New thread about this" },
+    { kind: "item", id: "thread", label: "Start thread" },
     ...(p.survey ? [{ kind: "item" as const, id: "survey", disabled: p.hostHeld, label: "Make a follow-up survey" }] : []),
     ...(p.ahead === null ? [] : [{ kind: "sep" as const }, { kind: "item" as const, id: "ahead", disabled: p.hostHeld, label: AHEAD_LABEL, checked: p.ahead }]),
   ];

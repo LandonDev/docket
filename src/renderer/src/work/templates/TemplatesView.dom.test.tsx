@@ -144,6 +144,9 @@ describe("the Templates view", () => {
     expect(within(line as HTMLElement).getByRole("button", { name: "Retry" }).querySelector("[data-busy]")).not.toBeNull();
     await act(async () => answer());
     expect(screen.getByRole("button", { name: "Add…" }).hasAttribute("disabled")).toBe(false);
+    // Round 1 of area P (R1-O13): led by its + as every header's adding verb is.
+    expect(screen.getByRole("button", { name: "Add…" }).firstElementChild?.tagName.toLowerCase()).toBe("svg");
+    expect(screen.getByRole("button", { name: "Add…" }).querySelector('[data-slot="busy-label"] > span')!.className).toContain("justify-start");
   });
 
   it("is No templates, saying what he hid, with Show hidden said once and no second Add…", async () => {

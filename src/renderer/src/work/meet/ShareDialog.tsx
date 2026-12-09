@@ -270,7 +270,7 @@ function AddressRow({ label, what, address, stacked = false }: { label?: string;
  */
 function LengthRows({ origin, doc }: { origin: string; doc: PageDoc }) {
   const names = lengthNames(doc.types.map(lengthFormOf));
-  // Side by side only while every name fits the name column; one longer ("1 h 30 min", a place) stacks every row alike.
+  // Side by side only while every name fits the name column; one longer ("1 hr 30 min", a place) stacks every row alike.
   const stacked = !names.every(nameFitsColumn);
   return doc.types.map((t, i) => <AddressRow key={t.id} label={names[i]} stacked={stacked} address={pageAddress(origin, doc.slug, t.id)} />);
 }

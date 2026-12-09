@@ -544,14 +544,14 @@ describe('the held card in words', () => {
   // rule of none left out rather than said.
   it.each([
     [{ before: 0, after: 0, notice: 0, horizonDays: 30, perDay: 0 }, 'up to 30 days ahead, Central Time'],
-    [{ before: 15, after: 15, notice: 240, horizonDays: 30, perDay: 4 }, '15 min free before and after, at least 4 hours ahead, up to 30 days ahead, at most 4 a day, Central Time'],
-    [{ before: 10, after: 0, notice: 60, horizonDays: 7, perDay: 0 }, '10 min free before, at least 1 hour ahead, up to 7 days ahead, Central Time'],
-    [{ before: 0, after: 5, notice: 120, horizonDays: 14, perDay: 1 }, '5 min free after, at least 2 hours ahead, up to 14 days ahead, at most 1 a day, Central Time'],
-    [{ before: 60, after: 30, notice: 720, horizonDays: 60, perDay: 8 }, '1 hour free before and 30 min after, at least 12 hours ahead, up to 60 days ahead, at most 8 a day, Central Time'],
+    [{ before: 15, after: 15, notice: 240, horizonDays: 30, perDay: 4 }, '15 min free before and after, at least 4 hr ahead, up to 30 days ahead, at most 4 a day, Central Time'],
+    [{ before: 10, after: 0, notice: 60, horizonDays: 7, perDay: 0 }, '10 min free before, at least 1 hr ahead, up to 7 days ahead, Central Time'],
+    [{ before: 0, after: 5, notice: 120, horizonDays: 14, perDay: 1 }, '5 min free after, at least 2 hr ahead, up to 14 days ahead, at most 1 a day, Central Time'],
+    [{ before: 60, after: 30, notice: 720, horizonDays: 60, perDay: 8 }, '1 hr free before and 30 min after, at least 12 hr ahead, up to 60 days ahead, at most 8 a day, Central Time'],
     [{ before: 45, after: 45, notice: 1440, horizonDays: 90, perDay: 0 }, '45 min free before and after, at least 1 day ahead, up to 90 days ahead, Central Time'],
     [{ before: 0, after: 0, notice: 2880, horizonDays: 1, perDay: 0 }, 'at least 2 days ahead, up to 1 day ahead, Central Time'],
     [{ before: 0, after: 0, notice: 10080, horizonDays: 30, perDay: 0 }, 'at least 7 days ahead, up to 30 days ahead, Central Time'],
-    [{ before: 0, after: 0, notice: 90, horizonDays: 30, perDay: 0 }, 'at least 1 h 30 min ahead, up to 30 days ahead, Central Time'],
+    [{ before: 0, after: 0, notice: 90, horizonDays: 30, perDay: 0 }, 'at least 1 hr 30 min ahead, up to 30 days ahead, Central Time'],
   ])('words the rules %j as "%s"', (rules, words) => {
     expect(rulesWords(rules, ZONE)).toBe(words)
   })
@@ -559,11 +559,11 @@ describe('the held card in words', () => {
   it('words changes, a reminder, an end and kept answers in the maker\'s units, one or many, none left out', () => {
     const line = (lines: string[], name: string) => lines.find((l) => l.startsWith(`${name}: `))
     for (const [until, words] of [
-      [60, 'Changes: they may move or cancel until 1 hour before.'],
-      [240, 'Changes: they may move or cancel until 4 hours before.'],
+      [60, 'Changes: they may move or cancel until 1 hr before.'],
+      [240, 'Changes: they may move or cancel until 4 hr before.'],
       [1440, 'Changes: they may move or cancel until 1 day before.'],
       [2880, 'Changes: they may move or cancel until 2 days before.'],
-      [90, 'Changes: they may move or cancel until 1 h 30 min before.'],
+      [90, 'Changes: they may move or cancel until 1 hr 30 min before.'],
       [0, 'Changes: they may move or cancel until it starts.'],
     ] as const)
       expect(line(pageWords(page({ change: { allowed: true, untilMinutes: until } })), 'Changes')).toBe(words)
@@ -571,11 +571,11 @@ describe('the held card in words', () => {
     expect(line(pageWords(page({ limits: { maxBookings: 1 } })), 'Ends')).toBe('Ends: after 1 booking.')
     expect(line(pageWords(page({ limits: { maxBookings: 10_000 } })), 'Ends')).toBe('Ends: after 10,000 bookings.')
     expect(line(pageWords(page({ limits: { endsAt: Date.parse('2027-06-30T23:59:00-05:00'), maxBookings: 2 } })), 'Ends')).toBe('Ends: on Wed, Jun 30 or after 2 bookings.')
-    expect(line(pageWords(page({ types: [{ id: '90', minutes: 90, place: { kind: 'later' }, questions: [] }] })), 'Length')).toBe('Length: 1 h 30 min, to be said later.')
+    expect(line(pageWords(page({ types: [{ id: '90', minutes: 90, place: { kind: 'later' }, questions: [] }] })), 'Length')).toBe('Length: 1 hr 30 min, to be said later.')
     expect(line(pollWords(poll({ keepDays: 1 })), 'Closes')).toMatch(/; answers kept 1 day after\.$/)
     expect(line(pollWords(poll({ keepDays: 365 })), 'Closes')).toMatch(/; answers kept 365 days after\.$/)
     expect(line(pollWords(poll({ length: 1440 })), 'Meeting')).toBe('Meeting: 1 day, to be said later.')
-    expect(line(pollWords(poll({ slot: 60 })), 'When')).toBe('When: Jan 12, 10:00 to 11:00 AM, 1 hour slots, Central Time.')
+    expect(line(pollWords(poll({ slot: 60 })), 'When')).toBe('When: Jan 12, 10:00 to 11:00 AM, 1 hr slots, Central Time.')
   })
 
   it('says When in each mode: dated hours with the zone, whole days, and a weekday\'s standing time with the zone', () => {
@@ -601,8 +601,8 @@ describe('the held card in words', () => {
     const mail = (over: Partial<PageDoc>) => pageWords(page(over)).find((l) => l.startsWith('Mail: '))
     expect(mail({})).toBe('Mail: a confirmation code. Your calendar sends invites, updates and cancellations.')
     expect(mail({ confirmEmail: false })).toBe('Mail: none of its own. Your calendar sends invites, updates and cancellations.')
-    expect(mail({ confirmEmail: false, remind: 60 })).toBe('Mail: a reminder 1 hour before. Your calendar sends invites, updates and cancellations.')
-    expect(mail({ remind: 60 })).toBe('Mail: a confirmation code, and a reminder 1 hour before. Your calendar sends invites, updates and cancellations.')
+    expect(mail({ confirmEmail: false, remind: 60 })).toBe('Mail: a reminder 1 hr before. Your calendar sends invites, updates and cancellations.')
+    expect(mail({ remind: 60 })).toBe('Mail: a confirmation code, and a reminder 1 hr before. Your calendar sends invites, updates and cancellations.')
   })
 
   it("lists each length's own questions under it, in the gate's form: its words, kind, required or not, and choices", () => {
@@ -618,7 +618,7 @@ describe('the held card in words', () => {
       'Length: 30 min, a Teams link made with the meeting.',
       '  1. Which team are you with? (Choice, required: Red / Blue)',
       '  2. Anything else? (Long answer, optional)',
-      'Length: 1 hour, to be said later.'
+      'Length: 1 hr, to be said later.'
     ])
     // The code is said once, on the mail line; the gate says the address is confirmed.
     expect(lines.find((l) => l.startsWith('Before they book: '))).toBe('Before they book: name, email required, address confirmed.')

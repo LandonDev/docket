@@ -111,7 +111,7 @@ describe("the best times", () => {
   it.each([
     [15, "Central Time, 15 min slots"],
     [30, "Central Time, 30 min slots"],
-    [60, "Central Time, 1 hour slots"],
+    [60, "Central Time, 1 hr slots"],
   ] as const)("says a %i-minute grid's slots as the maker does: \"%s\"", (slot, words) => {
     body({ ...REPORT, poll: { ...POLL, slot } });
     expect(document.querySelector("[data-grid-heading]")!.nextElementSibling!.textContent).toBe(words);

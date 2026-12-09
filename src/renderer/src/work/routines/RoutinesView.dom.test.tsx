@@ -391,6 +391,16 @@ describe("the Routines view", () => {
       expect(screen.getAllByText("Starts").length).toBeGreaterThan(0);
     });
 
+    // Round 1 of area P (R1-O10): the detail said "host"; a computer is named as every Work view names it.
+    it("names the computer its job is missing from, never a host", async () => {
+      host.list = async () => ({ routines: [{ ...job(), jobName: undefined }] });
+      render(<View {...props} />);
+      await settle();
+      const detail = document.querySelector("[data-routine-detail]") as HTMLElement;
+      expect(detail.textContent).toContain("Its job is not on the box");
+      expect(detail.textContent).not.toMatch(/\bhost\b/);
+    });
+
     it("a run with a page to open calls the port; with no port it opens a page above the workspaces of that name, and with nothing to open it is plain text", async () => {
       host.list = async () => ({ routines: [job()] });
       host.runs = async () => ({

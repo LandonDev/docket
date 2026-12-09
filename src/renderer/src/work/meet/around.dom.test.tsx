@@ -38,44 +38,60 @@ const held = (payload: unknown): HeldItem =>
   ({ ref: { at: "host", id: "h1" }, kind: "meet.publish", workspaceId: "ws", sessionId: "s1", sector: "purdue", summary: "Publish the booking page Intro call", verb: "Publish", account: null, state: "waiting", payload, createdAt: 1, decidedBy: null, decidedAt: null }) as unknown as HeldItem;
 
 describe("the held publish", () => {
-  it("shows the poll or page in the host's words, whole, a line each", () => {
-    const content = ["Length: 30 minutes, a Google Meet link made with the meeting.", "Before they book: name, email required, address confirmed.", "  1. Which team are you with? (Short answer, required)", "Booking: guests book right away. Docket sends the booking to your calendar.", "Address: meet.example.com/b/intro-call"];
+  it("shows the poll or page in the host's words, whole, as a grid of names and words with no colon", () => {
+    const content = [
+      "Length: 30 minutes, a Google Meet link made with the meeting.",
+      "Length: 1 hr, in person at Room 204.",
+      "Before they book: name, email required, address confirmed.",
+      "  1. Which team are you with? (Short answer, required)",
+      "Booking: guests book right away. Docket sends the booking to your calendar.",
+      "Address: meet.example.com/b/intro-call",
+    ];
     const { container } = render(<View item={held({ kind: "page", id: "page_1", sector: "purdue", rev: 2, title: "Intro call", content })} env="box" />);
-    const shown = [...container.querySelectorAll('[data-slot="act-payload"] p')];
-    expect(shown.map((p) => plain(p.textContent))).toEqual(content.map((l) => l.trim()));
-    // A line's own name is muted before its words; a question sits under the gate.
-    expect(shown[0]!.querySelector(".text-muted-foreground")!.textContent).toBe("Length:");
-    expect(shown[4]!.querySelector(".text-muted-foreground")!.textContent).toBe("Address:");
-    // Hung 16px under its line, its wrap under its words, not under its number.
-    expect(shown[2]!.className).toContain("ps-8 -indent-4");
+    const grid = container.querySelector('[data-slot="act-payload"]')!;
+    expect(grid.tagName).toBe("DL");
+    // The name muted in its column, never a label with a colon; a second Length leaves its name cell empty.
+    expect([...grid.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual(["Length", "", "Before they book", "Booking", "Address"]);
+    for (const dt of grid.querySelectorAll("dt")) expect(dt.className).toContain("text-muted-foreground");
+    const words = [...grid.querySelectorAll("dd")].map((dd) => [...dd.querySelectorAll("p")].map((p) => plain(p.textContent)));
+    expect(words).toEqual([
+      ["30 minutes, a Google Meet link made with the meeting."],
+      ["1 hr, in person at Room 204."],
+      // The question sits under its line's words, in the same cell.
+      ["Name, email required, address confirmed.", "1. Which team are you with? (Short answer, required)"],
+      // Words on their own edge start as a sentence does; an address stays as written.
+      ["Guests book right away. Docket sends the booking to your calendar."],
+      ["meet.example.com/b/intro-call"],
+    ]);
+    // Hung on the words' edge, its wrap under its own words, not under its number.
+    expect(grid.querySelectorAll("dd")[2]!.querySelectorAll("p")[1]!.className).toContain("ps-4 -indent-4");
     // Each line wraps evenly, never one word alone on its last line.
-    for (const p of shown) expect(p.className).toContain("text-pretty");
+    for (const p of grid.querySelectorAll("p")) expect(p.className).toContain("text-pretty");
   });
 
   it("keeps every time whole with its unit, a clock with its AM or PM, a month with its day and a count with its noun, and leaves the address as written", () => {
     const content = [
       "When: Dec 14 to 16, 9:00 AM to 5:00 PM, 30 min slots, Central Time.",
-      "Length: 1 h 30 min, to be said later.",
+      "Length: 1 hr 30 min, to be said later.",
       "Rules: 15 min free before and after, at least 1 day ahead, up to 30 days ahead, at most 4 a day, Central Time.",
-      "Changes: they may move or cancel until 12 hours before.",
+      "Changes: they may move or cancel until 12 hr before.",
       "Closes: Fri, Dec 18, 5:00 PM; answers kept 30 days after.",
       "Ends: on Wed, Jun 30 or after 10,000 bookings.",
       "Address: meet.example.com/b/check-in-30-min",
     ];
     const { container } = render(<View item={held({ kind: "poll", id: "poll_1", sector: "purdue", rev: 1, title: "Kickoff", content })} env="box" />);
-    const shown = [...container.querySelectorAll('[data-slot="act-payload"] p')].map((p) => p.textContent);
+    const shown = [...container.querySelectorAll('[data-slot="act-payload"] dd p')].map((p) => p.textContent);
     const N = "\u00a0";
     expect(shown).toEqual([
-      `When: Dec${N}14 to 16, 9:00${N}AM to 5:00${N}PM, 30${N}min slots, Central Time.`,
-      `Length: 1${N}h${N}30${N}min, to be said later.`,
-      `Rules: 15${N}min free before and after, at least 1${N}day ahead, up to 30${N}days ahead, at most 4${N}a${N}day, Central Time.`,
-      `Changes: they may move or cancel until 12${N}hours before.`,
-      `Closes: Fri, Dec${N}18, 5:00${N}PM; answers kept 30${N}days after.`,
-      `Ends: on Wed, Jun${N}30 or after 10,000${N}bookings.`,
-      "Address: meet.example.com/b/check-in-30-min",
+      `Dec${N}14 to 16, 9:00${N}AM to 5:00${N}PM, 30${N}min slots, Central Time.`,
+      `1${N}hr${N}30${N}min, to be said later.`,
+      `15${N}min free before and after, at least 1${N}day ahead, up to 30${N}days ahead, at most 4${N}a${N}day, Central Time.`,
+      `They may move or cancel until 12${N}hr before.`,
+      `Fri, Dec${N}18, 5:00${N}PM; answers kept 30${N}days after.`,
+      `On Wed, Jun${N}30 or after 10,000${N}bookings.`,
+      "meet.example.com/b/check-in-30-min",
     ]);
   });
-
 
   it("draws the whole held item as the Outbox does: what Publish does, then the words that say who may answer and whether a booking waits", async () => {
     const { ItemInPlace } = await import("../outbox/HeldDetail");
@@ -94,7 +110,9 @@ describe("the held publish", () => {
       const paragraphs = [...container.querySelectorAll("p")].map((p) => plain(p.textContent));
       // The sentence first, saying only that the link opens; then the words, whole, which say the rest.
       expect(paragraphs[0]).toBe(publishEffect(kind));
-      expect(paragraphs.slice(-content.length)).toEqual(content);
+      const facts = [...container.querySelectorAll('[data-slot="act-payload"] > div')].map((d) => plain(`${d.querySelector("dt")!.textContent}: ${d.querySelector("dd")!.textContent}`));
+      // The host's words whole, each opening as a sentence on its own edge.
+      expect(facts).toEqual(content.map((line) => line.replace(/: ([a-z])/, (_, c: string) => `: ${c.toUpperCase()}`)));
       expect(container.textContent).not.toMatch(/anyone with the link may answer|no further press|mails confirmation codes by itself/);
       unmount();
     }
@@ -102,9 +120,9 @@ describe("the held publish", () => {
 
   it("keeps a note's line breaks, under its name", () => {
     const { container } = render(<View item={held({ kind: "page", id: "page_1", sector: "purdue", rev: 1, title: "Intro call", content: ["Note: Bring your team's roster.\nParking is in Lot B."] })} env="box" />);
-    const note = container.querySelector('[data-slot="act-payload"] p')!;
-    expect(note.querySelector(".text-muted-foreground")!.textContent).toBe("Note:");
-    expect(note.textContent).toBe("Note: Bring your team's roster.\nParking is in Lot B.");
+    expect(container.querySelector('[data-slot="act-payload"] dt')!.textContent).toBe("Note");
+    const note = container.querySelector('[data-slot="act-payload"] dd p')!;
+    expect(note.textContent).toBe("Bring your team's roster.\nParking is in Lot B.");
     expect(note.className).toContain("whitespace-pre-line");
   });
 

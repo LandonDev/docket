@@ -33,6 +33,8 @@ vi.mock("convex/react", async () => {
   };
   return { useConvex: () => client };
 });
+const toasts = vi.hoisted(() => ({ error: vi.fn() }));
+vi.mock("../../components/ui/toaster", async (original) => ({ ...(await original<object>()), loadToast: async () => ({ error: toasts.error }) }));
 vi.mock("work-kit/mail", async (original) => ({ ...(await original<object>()), useMailKit: () => ({ originLabel: () => ({ label: "Drafted in", name: "Status mail" }) }) }));
 
 const { DraftRounds } = await import("./DraftRounds");
@@ -71,14 +73,37 @@ describe("a draft's rounds menu", () => {
     render(<DraftRounds id="d1" />);
     expect(screen.getByRole("button", { name: /Round 3/ })).toBeTruthy();
     const items = await openMenu();
-    expect(items.map((i) => i.textContent?.replace(/\d+:\d+.*$/, "").trim())).toEqual(["Round 3 · Status mail", "Round 2 · Status mail", "Round 1 · Status mail", "Compare with the first draft"]);
+    expect(items.map((i) => i.textContent?.replace(/\d+:\d+.*$/, "").trim())).toEqual(["Round 3, Status mail", "Round 2, Status mail", "Round 1, Status mail", "Compare with the first draft"]);
     fireEvent.click(items[1]!);
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("Round 2");
+    // Its author and time as one comma sentence under the title, never a middle dot.
+    expect(dialog.textContent).toMatch(/Status mail, \d+:\d+/);
+    expect(dialog.textContent).not.toContain("·");
     expect(dialog.querySelector(".line-through")?.textContent).toContain("Two");
     expect(lifeos.mutation).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Restore this round" }));
     await waitFor(() => expect(lifeos.mutation).toHaveBeenCalledWith(expect.anything(), { id: "d1", n: 2 }));
+  });
+
+  it("words a failed restore once: LifeOS's own refusal is said, a raw one is not", async () => {
+    lifeos.rounds = [round(2, "Three tables will do."), round(1, "Two tables will do.")];
+    lifeos.doc = live("Three tables will do.");
+    for (const [message, said] of [
+      ["[CONVEX M(compose:restoreRound)] Uncaught ConvexError: That round is gone", "That round is gone"],
+      ["[CONVEX M(compose:restoreRound)] Server Error\n    at restore (/srv/lifeos/convex/compose.ts:40:3)", undefined],
+    ] as const) {
+      toasts.error.mockClear();
+      lifeos.mutation.mockImplementationOnce(async () => {
+        throw new Error(message);
+      });
+      render(<DraftRounds id="d1" />);
+      fireEvent.click((await openMenu())[1]!);
+      await screen.findByRole("dialog");
+      fireEvent.click(screen.getByRole("button", { name: "Restore this round" }));
+      await waitFor(() => expect(toasts.error).toHaveBeenCalledWith("The round could not be restored", { description: said }));
+      cleanup();
+    }
   });
 
   it("offers no Restore on the round the draft already says, and compares the first draft with the draft as it is now", async () => {
@@ -104,7 +129,7 @@ describe("a draft's rounds menu", () => {
     lifeos.doc = { ...live("Three tables will do."), bcc: [{ address: "books@x.test" }], attachments: [plan] };
     render(<DraftRounds id="d1" />);
     const items = await openMenu();
-    expect(items[1]!.textContent).toContain("Round 2 · You");
+    expect(items[1]!.textContent).toContain("Round 2, You");
     expect(document.body.textContent).not.toMatch(/Waiting for you/);
     fireEvent.click(items[0]!);
     const dialog = await screen.findByRole("dialog");

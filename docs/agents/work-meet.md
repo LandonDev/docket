@@ -232,9 +232,10 @@ when the gate asks for an address and confirms it (`mailsCode`), the rule the
 makers' Mails lines read, and a reminder only when the page sets one. Every
 line of words ends with a stop; the address is given without its scheme, as
 Share draws it, and a person asked as "Dana Lee (dana.lee@example.com, must
-attend)". Every length of time is said as the makers' choices say it
+attend)". Every length of time is said in Work's one form
 (`minutesWords`, src/shared/work/meet.ts, the same function the maker and
-Share read: "30 min", "1 hour", "1 h 30 min", "1 day", "7 days"), every count
+Share read: `durationOf`'s "30 min", "1 hr", "1 hr 30 min", and whole days
+as "1 day", "7 days"), every count
 with its noun one or many (`countWords`: "1 booking", "10,000 bookings"), and
 a rule of none is left out rather than said ("Rules: up to 30 days ahead,
 Central Time." for a page with no buffer and no notice; `rulesWords`). A page
@@ -284,9 +285,10 @@ schema.
   his press, with no Outbox row.
 - **The card** (`work/meet/act.ts`, `MeetActView.tsx`, the chunk
   `work-meet-act`): `content` whole and in the host's order, a fact a line,
-  a line's own name ("Length:", "Asked:") muted before its words and a
-  gate's question indented under it (`publishLines`); a payload with no
-  words takes the generic view.
+  as a definition grid (`entriesOf`): a line's own name ("Length", "Asked")
+  muted in its column with no colon, its words on their own edge, a gate's
+  question under its line's words (`publishLines`), a repeated name's cell
+  left empty; a payload with no words takes the generic view.
 
 ## Methods
 
@@ -374,7 +376,7 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
 - **Scheduling** (`view.ts`, the view `scheduling`, the lazy chunk
   `work-scheduling-view`, `inside: 'agenda'`). Polls, then Booking pages, one
   row each: the state's mark, the title over one line of state
-  (`pollLine`, `pageLine`), the time last; ↑ ↓ between rows. A draft opens the
+  (`pollLine`, `pageLine`), no date of its last change; ↑ ↓ between rows. A draft opens the
   maker; any other poll opens its report, a place within the same view
   (`place.ts` `setPlace`, kept in the workspace's record), so the header's way
   back walks report, list, Agenda. A booking page's row opens its maker while

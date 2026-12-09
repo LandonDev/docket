@@ -256,22 +256,26 @@ function Row({ task, event, at, keep }: { task?: TaskOffer; event?: EventOffer; 
   return (
     <div data-mail-offer={task ? "task" : "event"} className={`${CARD} flex h-11 items-center gap-2.5 px-3`}>
       <Glyph className="size-3.5 shrink-0 text-muted-foreground" />
-      <div className="flex min-w-0 flex-1 items-baseline gap-2">
-        {/* A title the row cuts (when and the press take their room first) says the whole of itself on its hover, and on the
+      {/* The title over its line (when it is due or where), or the red refusal, on the title's edge (DESIGN "Grounded
+          text"): 20 + 16 in the 44px row, so the title has the row's width back. */}
+      <div data-add-words="" className="flex min-w-0 flex-1 flex-col">
+        {/* A title the row cuts (the press takes its room first) says the whole of itself on its hover, and on the
             row's press's focus, so the keyboard reads it too. */}
         <WholeTitle title={title} cut={cut}>
-          <span ref={cutRef} data-add-title className="min-w-0 truncate text-[13px] font-medium text-foreground">
+          <span ref={cutRef} data-add-title className="min-w-0 truncate text-[13px] leading-5 font-medium text-foreground">
             {title}
           </span>
         </WholeTitle>
         {refused ? (
           <TruncateTip text={refused}>
-            <span data-add-refused role="alert" className="min-w-0 truncate text-xs text-destructive">
+            <span data-add-refused role="alert" className="min-w-0 truncate text-xs leading-4 text-destructive">
               {refused}
             </span>
           </TruncateTip>
         ) : line ? (
-          <span className="shrink-0 truncate text-xs text-muted-foreground">{line}</span>
+          <span data-add-line="" className="min-w-0 truncate text-xs leading-4 text-muted-foreground">
+            {line}
+          </span>
         ) : null}
       </div>
       {added ? (

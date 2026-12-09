@@ -134,7 +134,7 @@ export function markOf(state: HealthState): { state: ThreadState; word: string }
     case "needs-you":
       return { state: "waiting", word: "Needs you" };
     case "broken":
-      return { state: "failed", word: "Broken" };
+      return { state: "failed", word: "Failed" };
   }
 }
 

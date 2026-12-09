@@ -242,8 +242,8 @@ export function lengthNames(lengths: readonly LengthForm[]): string[] {
   return lengths.map((l, i) => (tied.has(l.minutes) ? `${minutesWords(l.minutes)} (${lengths.slice(0, i + 1).filter((o) => o.minutes === l.minutes).length}), ${whereWords(l)}` : numbered[i]!));
 }
 
-/** Whether a length's name fits Share's 48px name column at 12px: "45 min", "1 hour", "8 hours"; "1 h 30 min" and a name with its place do not. */
-export const nameFitsColumn = (name: string): boolean => name.length <= 7 && /^\d+ (min|hours?)$/.test(name);
+/** Whether a length's name fits Share's 48px name column at 12px: "45 min", "1 hr", "8 hr"; "1 hr 30 min" and a name with its place do not. */
+export const nameFitsColumn = (name: string): boolean => name.length <= 7 && /^\d+ (min|hr)$/.test(name);
 
 /** The sectors as LifeOS names them, for "Busy when". */
 export const SECTORS: readonly MeetSector[] = ["cosmic", "hypixel", "purdue", "ref", "unify", "life"];

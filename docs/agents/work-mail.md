@@ -346,7 +346,9 @@ thread by its title, else LifeOS) and time, then "Compare with the first
 draft". A pick opens the round's dialog: what it changed against the round
 before (words struck and washed in the body, the subject when it changed,
 who To and Cc gained and lost), or the first round against the draft now.
-Reading changes nothing; closing it is the way back to the live draft.
+Reading changes nothing; closing it is the way back to the live draft. A
+failed restore's toast says LifeOS's refusal through `workErrorWords`, and
+nothing more when the refusal is raw.
 "Restore this round" (`compose:restoreRound`) is his press alone, puts the
 round's subject, To, Cc, Bcc and words back and is a round by him. The
 dialog names Bcc and files where a round changed them (rounds keep both
@@ -1039,7 +1041,9 @@ docs/DESIGN.md "The Mail view"):
   job's mail does not hold has no tick; a row still reading is the row itself drawn from a sample (a tick, a subject, a sender, a date) in its own region,
   and the press waits with no count until every row has answered), a task (New task filled in, filed by Mail's Make task
   when it names a mail) and an event (New event filled in,
-  `NewEventDialog.initial`); the open form and what his Add came to are kept
+  `NewEventDialog.initial`), each a 44px row whose title stands over its line
+  (when it is due, or when and where, or the red refusal) on the title's edge;
+  the open form and what his Add came to are kept
   above the card's session gate (`AddKeeper`, AddRow.tsx), so a drop swaps
   the card for its line but keeps the open form with what he typed, its
   `DownLine` and Add held, and it files through the new client once the

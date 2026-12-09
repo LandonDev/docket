@@ -8,6 +8,7 @@ import { Button } from "../../components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../components/ui/dropdown-menu";
 import { loadToast } from "../../components/ui/toaster";
 import { dayTime } from "../../lib/duration";
+import { workErrorWords } from "../../lib/workErrorWords";
 import { useMailKit } from "work-kit/mail";
 import { Runs } from "./runs";
 import { roundAuthor, roundChanges, showsRounds, sidesOf, type Pick, type Round, type RoundChanges, type RoundWords } from "./rounds";
@@ -92,10 +93,8 @@ function RoundsMenu({ id }: { id: string }) {
         <DropdownMenuContent align="end" className="w-max max-w-80 min-w-56">
           {rounds.map((round) => (
             <DropdownMenuItem key={round.n} onClick={() => setPick({ round: round.n })}>
-              <span className="min-w-0 flex-1 truncate">
-                Round {round.n}
-                <span className="text-muted-foreground"> · {roundAuthor(round.by, threadName)}</span>
-              </span>
+              {/* One comma sentence in one ink (DESIGN "Typography"); the time in its own right-hand column. */}
+              <span className="min-w-0 flex-1 truncate">{`Round ${round.n}, ${roundAuthor(round.by, threadName)}`}</span>
               <span className="shrink-0 ps-3 text-xs text-muted-foreground tabular-nums">{dayTime(round.at)}</span>
             </DropdownMenuItem>
           ))}
@@ -118,7 +117,7 @@ function RoundDialog({ id, pick, rounds, live, onClose }: { id: string; pick: Pi
   const changes = roundChanges(before, after);
   const nothing = !!before && !Object.values(changes).some(Boolean);
   const title = round ? `Round ${round.n}` : "Since the first draft";
-  const line = round ? `${roundAuthor(round.by, threadName)} · ${dayTime(round.at)}` : `Round ${rounds.at(-1)?.n ?? 1} to the draft as it is now`;
+  const line = round ? `${roundAuthor(round.by, threadName)}, ${dayTime(round.at)}` : `Round ${rounds.at(-1)?.n ?? 1} to the draft as it is now`;
   // Restore puts a round back; one the draft already says needs none.
   const restorable = !!round && !roundIsLive(round, live);
   const restore = async (n: number): Promise<void> => {
@@ -129,7 +128,9 @@ function RoundDialog({ id, pick, rounds, live, onClose }: { id: string; pick: Pi
     } catch (error) {
       setBusy(false);
       const toast = await loadToast();
-      toast.error("The round could not be restored", { description: error instanceof Error ? error.message.replace(/^.*ConvexError:\s*/s, "") : undefined });
+      // LifeOS's own refusal, past Convex's wrapping, worded once as every Work error is; a raw one says nothing more.
+      const said = error instanceof Error ? error.message.replace(/^.*ConvexError:\s*/s, "") : error;
+      toast.error("The round could not be restored", { description: workErrorWords(said) || undefined });
     }
   };
   return (

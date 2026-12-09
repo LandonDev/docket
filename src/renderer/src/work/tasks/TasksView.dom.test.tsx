@@ -538,6 +538,32 @@ describe("the Tasks view", () => {
     }
   });
 
+  it("says no due word under Today that the heading says: a day alone keeps none, a time keeps its time", () => {
+    const today: Task[] = [
+      ...rows,
+      { _id: "t4", title: "Walk the venue", sector: "purdue", status: "todo", dueAt: due(0, 9, 0) },
+      { _id: "t5", title: "Call the caterer", sector: "purdue", status: "todo", dueAt: due(0, 15, 30), dueTimed: true },
+    ];
+    render(<Tasks client={fakeTasksClient(today)} startThread={() => {}} />);
+    const group = screen.getByRole("region", { name: "Today" });
+    // The heading alone says the day.
+    expect(within(group).getAllByText("Today").map((t) => t.tagName)).toEqual(["H2"]);
+    expect(within(group).getByText(/^3:30\sPM$/)).toBeTruthy();
+  });
+
+  it("moves a task's sheet past midnight on the window's minute clock: Today becomes the day gone", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ now });
+    const { TaskSheet } = await import("./TaskSheet");
+    const task: Task = { _id: "t6", title: "Print the brackets", sector: "purdue", status: "todo", dueAt: due(0, 9, 0) };
+    render(<TaskSheet open={{ id: task._id, row: task }} projectOf={() => undefined} onClose={() => {}} onStart={() => {}} onDone={() => {}} onCode={() => {}} />);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Today")).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(24 * 60 * 60_000));
+    expect(within(dialog).queryByText("Today")).toBeNull();
+    expect(within(dialog).getByText(formatDue(due(0, 9, 0), Date.now()))).toBeTruthy();
+  });
+
   it("says when nothing is open", () => {
     render(<Tasks client={fakeTasksClient([])} startThread={() => {}} />);
     expect(screen.getByText("Nothing open")).toBeTruthy();

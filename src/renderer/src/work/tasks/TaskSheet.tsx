@@ -9,6 +9,7 @@ import { openUrl } from "../../lib/native";
 import { formatDue, formatTaskDue } from "work-kit/views/lib/format";
 import type { Task } from "./client";
 import { openTaskThread, useLiveLink } from "./links";
+import { useMinute } from "./minute";
 
 /**
  * A task's Open: the task in full in a sheet over the view, as LifeOS reads
@@ -84,11 +85,13 @@ type Full = NonNullable<Detail>["task"];
 
 /** The sheet once the task is known: its facts, the words it came from, its notes, and its presses or its state. */
 function TaskBody({ full, detail, threadId, projectOf, onClose, onStart, onDone, heldWords, onCode }: Omit<Props, "useThread"> & { full: Full; detail: Detail | undefined; threadId: string | null | undefined; heldWords: string | null }) {
-  const closed = closedWords(full.status, detail?.task.completedAt);
+  // The window's one minute clock, as the list reads it: a sheet open past midnight stops saying "Today".
+  const now = useMinute();
+  const closed = closedWords(full.status, detail?.task.completedAt, now);
   const project = projectOf(full);
   const source = detail?.task.source;
   const rows: { label: string; value: string }[] = [];
-  if (full.dueAt !== undefined) rows.push({ label: "Due", value: formatTaskDue(full.dueAt, full.dueTimed) });
+  if (full.dueAt !== undefined) rows.push({ label: "Due", value: formatTaskDue(full.dueAt, full.dueTimed, now) });
   if (project) rows.push({ label: "Project", value: project });
   if (full.waitingOn) rows.push({ label: "Waiting on", value: full.waitingOn });
   if (source?.sender) rows.push({ label: "From", value: source.channel?.startsWith("#") ? `${source.sender} in ${source.channel}` : source.sender });

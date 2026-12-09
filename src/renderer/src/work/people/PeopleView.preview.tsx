@@ -33,6 +33,8 @@ const PEOPLE: DirectoryPerson[] = [
   { _id: "p4", name: "Priya Raman", emails: ["praman@school.edu"], lastAt: NOW - 12 * DAY },
   { _id: "p5", name: "Front desk", emails: ["frontdesk@school.edu"], lastAt: NOW - 40 * DAY },
   { _id: "p6", name: "Tom Beck", emails: [] },
+  // A long name: at 400px it is cut before the date, never over it.
+  { _id: "p7", name: "Alexandra Montgomery-Whitfield, Facilities and Event Services", emails: ["amw@school.edu"], lastAt: NOW - 60 * DAY },
 ];
 
 const PAGE: PersonPage = {

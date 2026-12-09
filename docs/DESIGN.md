@@ -505,9 +505,9 @@ right-aligned and tabular, the formula bar 13px with a 12px reference box,
 sheet tabs 12px in a 28px row. A presence label is 11px medium. A
 dashboard's figure takes the title recipe (16/24 semibold, -0.01em,
 tabular) and is never bigger; its label is 12px muted, a section heading
-13 semibold, a question 14 medium. A meeting's turn is a 13/20 medium name,
-its minute 12px muted tabular 8px after it on one baseline, its words
-14/22. A media list row's time is 12/20 tabular, the transport's 13/20
+13 semibold, a question 14 medium. A meeting's turn is a 13/20 medium name
+on the head's left edge, its minute 12px muted tabular on the head's right
+edge, its words 14/22. A media list row's time is 12/20 tabular, the transport's 13/20
 tabular. Strip, tile and thumbnail numbers are 11 or 12px tabular muted.
 A recording's times read m:ss under an hour and h:mm:ss from an hour up.
 Shared LifeOS screens take this scale: a mail's subject and the lead task
@@ -2893,9 +2893,10 @@ Around the canvas:
   thread's name in medium, then quiet xs buttons: "Round 3" with its
   chevron (once there is something to compare), Show in Mail beside a
   chat, Open thread. The rounds menu is the app's 28px rows, newest first,
-  the writer muted after the round and the time 12px tabular at the end,
-  then under a hairline "Compare with the first draft". A round opens in
-  the md dialog: its writer and time as the one-line subtitle ("You" for
+  the round and its writer one comma sentence ("Round 3, Status mail") and
+  the time 12px tabular at the end, then under a hairline "Compare with the
+  first draft". A round opens in the md dialog: its writer and time as the
+  one-line subtitle, one comma sentence ("Status mail, 2:02 PM"; "You" for
   his own words kept before an agent's edit and his restores), To, Cc, Bcc
   and Files only where they changed (12px, what joined washed, what left
   struck), the subject in 14 semibold when it changed, the words 14/22 with
@@ -3018,12 +3019,13 @@ Around the canvas:
   Nov 3" at the name's own left edge.
   The conversation's toolbar is 44px over a hairline: the name 13px
   semibold (a direct chat's opens the person in People when LifeOS knows
-  an address), one muted 12px fact ("Slack, CosmicGames") 8px after it on
-  its baseline, and at the end two quiet 28px buttons, Start thread and
+  an address) over one muted 12px fact ("Slack, CosmicGames") on its edge,
+  20 + 16 inside the bar, and at the end two quiet 28px buttons, Start thread and
   More. Under it the column fades over 12px, the app's edge fade, so no
   sliver of a cut line sits at the seam. The messages are rows, not bubbles,
   in a 680px column stacked from its foot: a run of one writer inside five
-  minutes shares one head (28px face, name 600, time 12px muted), the words
+  minutes shares one head (28px face, name 600 on the left edge, time 12px
+  muted tabular on the right edge, giving way to the message's ⋯ on hover), the words
   14/22 with their line breaks and http, https and mailto links in `link`;
   runs are 16px apart, messages in a run 4px. A day opens with its date,
   12px muted, centred on a hairline; "New" sits at the end of the hairline
@@ -3096,11 +3098,11 @@ Around the canvas:
   `--dur-fast`; nothing else moves.
 - **People** (the People view, work/people/; docs/agents/work-people.md).
   The list is a 720px column, one 32px row a
-  person, the 24px face, the name in `foreground`, the first address 4px
-  after it in 12px `muted-foreground` on one baseline, when they were
-  last heard from at the end, tabular. A person's page takes the Projects
+  person, the 24px face, the name in `foreground` (cut first, so it never
+  runs over the date), when they were last heard from at the end, tabular;
+  no address (the page leads with every one). A person's page takes the Projects
   way back in the 40px header (the arrow, "People", their name muted) and
-  its two quiet verbs, Write and New thread. The body leads with the 40px
+  its two quiet verbs, Write and Start thread. The body leads with the 40px
   face beside the name (the 16px title recipe) and their addresses and
   numbers as one comma line in 12px muted, then the notes at 14/22; then
   each section that has something, 24px apart, under a 12px medium muted
@@ -5346,15 +5348,15 @@ of each).
   empty. The body is People's 720px column:
   Polls, then Booking pages, each under the 12px medium muted heading, one row
   each, 44px: the 14px state mark on the title's line, the title in 13px
-  `foreground` with the time of its last change at that line's end, tabular,
+  `foreground` (no date of its last change, which read as the meeting's day),
   over one 12px line of state the row's whole width, wrapping rather than cut
   (in `warning` when it needs him, one comma sentence with no stop: "Everyone
   has answered, pick a time"; a picked poll "Set for Tue, Dec 8, 2:00 PM"). A
   draft opens its maker; any other poll its report, any other page its screen,
   in place, the header then walking back to the list under the open poll's or
   page's own name. A row's menu (a right-press, its 24px ghost ⋯ on the
-  title's line at the row's end, shown on hover or keyboard focus with the
-  time giving way under it, or the menu key) holds a draft's Edit…,
+  title's line at the row's end, shown on hover or keyboard focus, the title
+  kept 24px clear of it, or the menu key) holds a draft's Edit…,
   Duplicate, Delete… and any other's Open, Share…, Duplicate, Delete…; while
   it is open the row keeps its wash and its ⋯. Empty is one `Empty` with its two verbs.
 - **The maker** is the 480px side sheet: one column, groups 28px apart, each
@@ -5405,7 +5407,7 @@ of each).
   place when two share the minutes ("30 min, Google Meet") and its number in
   the maker's order when the place is the same too ("30 min, Google Meet
   (2)"). Once any name is wider than the 48px name column (a place, or a
-  length not a whole hour, "1 h 30 min"), or in a dialog under 20rem wide,
+  length not a whole hour, "1 hr 30 min"), or in a dialog under 20rem wide,
   every length's address goes under its name, the row's whole width, with Copy
   at the name's end, so no name ever wraps in the column. The one-person
   link's picker shows its bones while the people are read, LifeOS's reason
@@ -5490,7 +5492,7 @@ of each).
   page by week: the page follows the best time chosen, and turning it leaves a
   pressed cell behind. A best time's count reads "All 4 answers free", "3 of 4
   answers free", "No one free", or with a single answer "The one answer is
-  free"; the grid's slots are said as the maker says them ("1 hour slots").
+  free"; the grid's slots are said as the maker says them ("1 hr slots").
 - **Pick** is the small dialog titled with the meeting's time, its one line
   saying what goes and its button saying the same, both from the people it
   invites (none ticked: "Adds the meeting to your calendar" and Add to
@@ -5595,15 +5597,19 @@ of each).
   14px on 22px lines, a fact a line 6px apart, in the host's order, speaking
   to him ("only times you are free"), never naming the thing again under its
   heading and never promising a calendar write done, nor a mail that will not
-  go: each line's own name muted before its words ("Length:", "Address:"),
-  every line of words ending in a stop, a length a line, a question indented
-  16px under the gate's or the length's line that asks it, its wrap hung under
-  its words, and saying required or optional, the address without its scheme,
+  go: the definition grid the task sheet and Routines use, each line's own
+  name muted in its column with no colon ("Length", "Address"), its words on
+  their own edge 16px on and opening as a sentence ("Guests book right
+  away."), an address or a calendar's mail as written, a second line of the same name (two lengths) with
+  its name cell empty and a sentence with none,
+  every line of words ending in a stop, a length a line, a question under
+  the gate's or the length's words that ask it, its number on their edge
+  and its wrap hung 16px in, and saying required or optional, the address without its scheme,
   as Share draws it, the calendar as saved ("Calendar: esports@example.com", or
   "Calendar: none chosen. A booking makes no meeting.", and then no line
   promises a calendar's write or its mail), each line wrapping evenly (`text-pretty`) and anywhere
   when it must, a note's line breaks kept, a number's "-minute" with a
-  non-breaking hyphen and a time on one line with its unit ("12 hours", "1 h 30 min"), every time in the makers' words.
+  non-breaking hyphen and a time on one line with its unit ("12 hr", "1 hr 30 min"), every length in Work's one form (`durationOf`).
   Above it the Outbox draws the kind's one sentence, which says only what
   Publish does ("Opens the poll's link to visitors.", `publishEffect`): who
   may answer, what mail goes and whether a booking waits for him are the

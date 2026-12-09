@@ -449,6 +449,18 @@ describe("an event's Added", () => {
     }
   });
 
+  // Round 1 of area P (R1-O5): the line trailed the title in a smaller face, and took the title's room.
+  it("stacks the event's when and where under its title, on the title's edge, the title keeping the width", () => {
+    draw({ event: { title: "Walk the venue with Dana before the doors open", start: "2026-12-04T12:30:00", end: "2026-12-04T13:30:00", where: "Harry's" } });
+    const words = document.querySelector<HTMLElement>("[data-add-words]")!;
+    expect(words.className).toContain("flex-col");
+    expect(words.firstElementChild!.hasAttribute("data-add-title")).toBe(true);
+    const line = words.querySelector<HTMLElement>("[data-add-line]")!;
+    expect(line.textContent).toContain("Harry's");
+    expect(line.className).not.toContain("shrink-0");
+    expect(line.className).toContain("truncate");
+  });
+
   it("is told by its toast when Agenda's own New event made it, with no card to say it", async () => {
     convex.sources = [{ _id: "cal1", kind: "gcal", account: "me@example.com", sector: "life", enabled: true }];
     render(<NewEventDialog sector="life" startsAt={null} initial={{ title: "Staff sync", day: "2026-12-04", from: "09:00", to: "09:30" }} onClose={() => undefined} />);

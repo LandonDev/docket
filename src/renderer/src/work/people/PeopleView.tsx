@@ -113,7 +113,7 @@ export function Title(props: WorkViewProps) {
   return <BackTitle back="People" name={name} onBack={() => setPlace(props.workspace.id, { person: null })} />;
 }
 
-/** The list's search; on a page, Write (when they have an address) and New thread. */
+/** The list's search; on a page, Write (when they have an address) and Start thread. */
 export function Head(props: WorkViewProps) {
   const { person } = usePlace(props.workspace.id);
   const directory = useDirectory(props.lifeos, props.sector);
@@ -137,7 +137,7 @@ export function Head(props: WorkViewProps) {
   );
 }
 
-/** A page's two verbs: Write (a new mail to them, in Mail's own composer) when they have an address, and New thread about them. */
+/** A page's two verbs: Write (a new mail to them, in Mail's own composer) when they have an address, and Start thread about them. */
 export function PageVerbs({ canWrite, onWrite, onThread }: { canWrite: boolean; onWrite: () => void; onThread: () => void }) {
   return (
     <div className="flex items-center gap-1">
@@ -147,7 +147,7 @@ export function PageVerbs({ canWrite, onWrite, onThread }: { canWrite: boolean; 
         </Button>
       ) : null}
       <Button variant="ghost" size="sm" onClick={onThread}>
-        New thread
+        Start thread
       </Button>
     </div>
   );
@@ -335,8 +335,8 @@ const idOfPerson = (p: DirectoryPerson): string => p._id;
 
 /** One person's row, drawn again only when what it shows changed: the minute's tick hands it the same stamp words. */
 const PersonRow = memo(function PersonRow({ workspaceId, person: p, picture, stamp, place }: { workspaceId: string; person: DirectoryPerson; picture: string | undefined; stamp: string | null; place: RowPlace }) {
-  // A name or address the row cuts is said whole on its hover and focus, only while one is cut (Today's rule).
-  const { ref: cutRef, cut } = useTruncated(`${p.name}\n${p.emails[0] ?? ""}`);
+  // A name the row cuts is said whole on its hover and focus, only while it is cut (Today's rule).
+  const { ref: cutRef, cut } = useTruncated(p.name);
   return (
     <div role="listitem" {...place}>
       <Tooltip disabled={!cut}>
@@ -344,9 +344,9 @@ const PersonRow = memo(function PersonRow({ workspaceId, person: p, picture, sta
           render={
             <ItemButton data-person-row={p._id} size="xs" onClick={() => setPlace(workspaceId, { person: p._id })} className={cn("-mx-2 h-8 w-[calc(100%+16px)] min-w-0 flex-nowrap gap-2 rounded-md text-[13px]", ROW_PRESS)}>
               <Face name={p.name} picture={picture} address={p.emails[0]} size="row" />
-              <span ref={cutRef} className="flex min-w-0 flex-1 items-baseline gap-1">
-                <span className="shrink-0 truncate text-foreground">{p.name}</span>
-                {p.emails[0] ? <span className="min-w-0 truncate text-xs text-muted-foreground">{p.emails[0]}</span> : null}
+              {/* The face and the name pick the person (the page leads with every address); a long name yields to the date. */}
+              <span ref={cutRef} data-person-name className="min-w-0 flex-1 truncate text-foreground">
+                {p.name}
               </span>
               {stamp ? <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{stamp}</span> : null}
             </ItemButton>
@@ -354,7 +354,6 @@ const PersonRow = memo(function PersonRow({ workspaceId, person: p, picture, sta
         />
         <TooltipContent side="top" align="start">
           {p.name}
-          {p.emails[0] ? <span className="block">{p.emails[0]}</span> : null}
         </TooltipContent>
       </Tooltip>
     </div>

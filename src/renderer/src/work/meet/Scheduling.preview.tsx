@@ -21,7 +21,7 @@
 // calendar: Pick again), `report-gone-open` (the same of a poll open again); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
 // `length` (Add a length), `mails` (Mails this page sends), `page` (a page's screen), `page-paused`, `page-draft`,
 // `share-page`, `share-page-long` (a 24-character slug, one length's Copy pressed), `share-page-alike` (three 30-minute
-// lengths, two of them alike, named apart), `share-page-90` (30, 60 and 90 minutes: "1 h 30 min" stacks every row), `personal-link`, and a booking's sheet: `booking`, `booking-asked`, `booking-unconfirmed`,
+// lengths, two of them alike, named apart), `share-page-90` (30, 60 and 90 minutes: "1 hr 30 min" stacks every row), `personal-link`, and a booking's sheet: `booking`, `booking-asked`, `booking-unconfirmed`,
 // `booking-pending`, `booking-failed`, `booking-clash`, `booking-cancelled`; `booking-cancel` (Cancel booking's
 // confirm), `booking-cancel-held` (its confirm for a booking that never reached the calendar), `move` (Move over the page's open times), `move-taken` and `move-wait` (its two refusals), `move-none`
 // (nothing open), and `page-maker-outlook` (a job whose calendar is Outlook's: Teams links alone). Rendered by

@@ -275,6 +275,7 @@ export function Tasks({
               sizeKey="work-tasks-list"
               render={(index, place) => {
                 const task = rows[index]!;
+                const said = task.dueAt === undefined ? undefined : formatTaskDue(task.dueAt, task.dueTimed, now);
                 return (
                   <TaskRow
                   doneHeld={doneHeld}
@@ -282,7 +283,8 @@ export function Tasks({
                     key={task._id}
                     task={task}
                     meta={meta(task, g === "waiting")}
-                    due={task.dueAt === undefined ? undefined : formatTaskDue(task.dueAt, task.dueTimed, now)}
+                    // Under Today the heading says the day: a row keeps only a time ("3:30 PM"); a late one keeps its red day.
+                    due={g === "today" && said === "Today" ? undefined : said}
                     overdue={task.dueAt !== undefined && isOverdue(task.dueAt, task.dueTimed, now)}
                     actions={actions}
                     onStart={start}

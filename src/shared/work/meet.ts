@@ -5,6 +5,8 @@
  * No zod and no node import: a window, a host and a test read it alike.
  */
 
+import { durationOf } from './duration'
+
 export type MeetSector = 'cosmic' | 'hypixel' | 'purdue' | 'ref' | 'unify' | 'life'
 
 // ── the shared shapes (CONTRACT.md §1) ─────────────────────────────────
@@ -372,16 +374,14 @@ export function instantIn(date: string, minute: number, zone: string): number {
 }
 
 /**
- * A length of time as the makers' choices say it, and so everywhere it is said (Share's names, the report, the held
- * card): "45 min", "1 hour", "2 hours", "1 h 30 min", "1 day", "7 days". Zero is "None", a choice's word; a sentence
- * leaves out a clause whose value is none rather than say it.
+ * A length of time as Scheduling says it everywhere (the makers' choices, Share's names, the report, the held card):
+ * Work's one form, `durationOf` ("45 min", "1 hr", "1 hr 30 min"), and whole days as days ("1 day", "7 days"). Zero
+ * is "None", a choice's word; a sentence leaves out a clause whose value is none rather than say it.
  */
 export function minutesWords(m: number): string {
   if (m === 0) return 'None'
-  if (m < 60) return `${m} min`
   if (m % 1440 === 0) return `${m / 1440} day${m === 1440 ? '' : 's'}`
-  if (m % 60 === 0) return `${m / 60} hour${m === 60 ? '' : 's'}`
-  return `${Math.floor(m / 60)} h ${m % 60} min`
+  return durationOf(m)
 }
 
 /** "1 booking", "3 bookings", "10,000 bookings": a count with its noun, one or many, its thousands grouped. */

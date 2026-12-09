@@ -55,9 +55,9 @@ describe("a new booking page", () => {
     expect(document.querySelector("[data-hours-line]")!.textContent).toBe("Mon to Thu 9:00 AM to 5:00 PM, Fri 9:00 AM to 12:00 PM");
     // A run of days stays whole; the space after its comma, outside it, is where the line may break.
     expect([...document.querySelectorAll("[data-hours-line] > span")].map((r) => r.textContent)).toEqual(["Mon to Thu 9:00 AM to 5:00 PM,", "Fri 9:00 AM to 12:00 PM"]);
-    expect([combo("Free before"), combo("Free after"), combo("Starts every"), combo("Notice"), combo("Open ahead"), combo("Bookings a day")]).toEqual(["15 min", "15 min", "30 min", "4 hours", "30 days", "4"]);
+    expect([combo("Free before"), combo("Free after"), combo("Starts every"), combo("Notice"), combo("Open ahead"), combo("Bookings a day")]).toEqual(["15 min", "15 min", "30 min", "4 hr", "30 days", "4"]);
     expect(screen.getByRole("button", { name: "Books at once" }).getAttribute("aria-pressed")).toBe("true");
-    expect(combo("They may change or cancel")).toBe("12 hours before");
+    expect(combo("They may change or cancel")).toBe("12 hr before");
     expect(combo("Remind them")).toBe("No reminder");
     expect(combo("Bookings in all")).toBe("No limit");
     expect(screen.getByRole("switch", { name: "Any job's calendar has an event" }).getAttribute("aria-checked")).toBe("true");
@@ -118,7 +118,7 @@ describe("a new booking page", () => {
     maker();
     fireEvent.click(screen.getByRole("button", { name: "Add a length" }));
     const dialog = await screen.findByRole("dialog", { name: "Add a length" });
-    await choose(within(dialog).getByRole("combobox", { name: "Length" }), "1 hour");
+    await choose(within(dialog).getByRole("combobox", { name: "Length" }), "1 hr");
     await choose(within(dialog).getByRole("combobox", { name: "Where" }), "In person");
     expect(within(dialog).getByRole("switch", { name: "Leave time to drive" }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
@@ -126,7 +126,7 @@ describe("a new booking page", () => {
     fireEvent.change(within(dialog).getByLabelText("Place"), { target: { value: "Room 204" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
     await waitFor(() => expect([...document.querySelectorAll("[data-length]")].map((r) => r.getAttribute("data-length"))).toEqual(["30-min", "60-min"]));
-    expect(document.querySelector('[data-length="60-min"]')!.textContent).toContain("1 hour, Room 204");
+    expect(document.querySelector('[data-length="60-min"]')!.textContent).toContain("1 hr, Room 204");
   });
 
   it("reads Mails this page sends: the code's fixed words, the reminder when set, and that the calendar tells the rest", async () => {
@@ -168,7 +168,7 @@ describe("a new booking page", () => {
     // Fixed once out: the address reads as words, never a field he might take for one.
     expect(screen.queryByLabelText("Address")).toBeNull();
     expect(document.querySelector("[data-address-fixed]")!.textContent).toMatch(/\/b\/intro-call$/);
-    expect([...document.querySelectorAll("[data-length]")].map((r) => r.textContent!.split("Edit")[0])).toEqual(["15 min, Google Meet", "30 min, Google Meet1 question", "1 hour, Room 204, Esports Center"]);
+    expect([...document.querySelectorAll("[data-length]")].map((r) => r.textContent!.split("Edit")[0])).toEqual(["15 min, Google Meet", "30 min, Google Meet1 question", "1 hr, Room 204, Esports Center"]);
     convex.onWrite("meet:savePage", () => ({ id: "page_intro", rev: 3 }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());

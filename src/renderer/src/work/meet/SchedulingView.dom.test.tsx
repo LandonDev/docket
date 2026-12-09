@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Scheduling: a job's polls, then its booking pages, one row each with its mark, its line of state and its time;
+ * Scheduling: a job's polls, then its booking pages, one row each with its mark and its line of state;
  * ↑ ↓ between rows; a draft opens the maker and any other poll its report; an empty list is one Empty with its
  * verb. LifeOS is a FakeConvex behind the real seam.
  */
@@ -34,7 +34,7 @@ const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>("[d
 const opens = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>("[data-meet-row]")];
 
 describe("Scheduling", () => {
-  it("lists polls, then booking pages, each row its title over one line of state and its time last", () => {
+  it("lists polls, then booking pages, each row its title over one line of state, and no date of its last change", () => {
     const { lifeos } = stand({ "meet:list": FULL_LIST });
     render(<View {...viewProps(lifeos)} />);
     const headings = screen.getAllByRole("heading").map((h) => h.textContent);
@@ -56,6 +56,9 @@ describe("Scheduling", () => {
     expect(rows()[0]!.querySelector('[data-slot="status-mark"]')?.getAttribute("data-state")).toBe("waiting");
     expect(rows()[1]!.querySelector('[data-row-line="warning"]')).toBeNull();
     expect(opens()[0]!.getAttribute("aria-label")).toBe("Captains check-in, Needs you");
+    // Round 1 of area P (R1-O9): a bare date at a row's end read as when the meeting is; the line says what matters.
+    for (const row of rows()) expect(row.querySelector(".tabular-nums")).toBeNull();
+    expect(rows()[0]!.querySelector(".truncate")!.className).toContain("pe-6");
   });
 
   it("moves between rows with ↑ and ↓, across both sections", () => {

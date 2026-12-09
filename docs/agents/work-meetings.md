@@ -339,8 +339,8 @@ claimed by no kind, unless either is opened as a meeting (`meeting_open`).
   the speed (1×, 1.25×, 1.5×, 2×). On the first play it reads the copy in
   2 MB ranges with `attachment.readRange` into one Blob. A seek before that
   (a click on a turn, a decision's minute) lands where the play starts.
-- **Turns:** the name (a link that opens the naming popover) and the minute
-  over the words; a click seeks, unless it ended a selection; the turn
+- **Turns:** the name (a link that opens the naming popover) on the head's left
+  edge and the minute on its right, tabular, over the words; a click seeks, unless it ended a selection; the turn
   playing sits on `muted`. A speaker with an offered name says "Sounds like
   Dana Lee" at its first turn; the popover offers Use, and Forget this voice
   once a voice is kept under the name.

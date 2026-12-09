@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } fro
 import type { CanvasSource } from "@shared/work/canvas";
 import type { Template } from "@shared/work/templates";
 import { HostLinkLine, useHostLinkDown } from "../shell/hostLinkDown";
-import { Briefcase, Copy, Eye, FilePlus, Globe, Minus, MoreHorizontal, Pencil, TextCursor, Trash2 } from "../../chrome/icons";
+import { Briefcase, Copy, Eye, FilePlus, Globe, Minus, MoreHorizontal, Pencil, Plus, TextCursor, Trash2 } from "../../chrome/icons";
 import { ConfirmDialog } from "../../chrome/ConfirmDialog";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { Region } from "../../components/bones";
@@ -138,13 +138,17 @@ export function Head({ env, workspace }: WorkViewProps) {
         <Tip label={far}>
           <span data-templates-add-far="" tabIndex={0} className="focus-ring inline-flex rounded-lg">
             <Button variant="ghost" size="sm" disabled>
+              <Plus />
               Add…
             </Button>
           </span>
         </Tip>
       ) : (
+        // Led by its + as every header's adding verb is (New task, New routine, Money's Add).
         <Button variant="ghost" size="sm" disabled={adding || down || !!linkDown} onClick={() => void pickAndAdd(env, workspace.id)}>
-          <BusyLabel busy={adding} label="Add…" />
+          <Plus />
+          {/* On the start edge, so the + sits as close to its word as New routine's does; the spinner's room is kept after it. */}
+          <BusyLabel busy={adding} label="Add…" align="start" />
         </Button>
       )}
     </span>

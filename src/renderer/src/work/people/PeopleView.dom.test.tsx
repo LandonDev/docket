@@ -152,14 +152,14 @@ describe("while People reads", () => {
 });
 
 describe("the list", () => {
-  it("lists the sector's people in LifeOS's order with their address, and searches them", async () => {
+  it("lists the sector's people in LifeOS's order, and searches them", async () => {
     mount();
     expect(lifeos.asked).toContainEqual({ name: "people:directory", args: { sector: "purdue" } });
     const rows = screen.getAllByRole("listitem");
-    // Each row: the face (initials here), the name, the address, and when they were last heard from.
-    expect(rows.map((r) => r.textContent)).toEqual([expect.stringMatching(/^MCMaya Chenmaya@school.edu(\d|Yesterday)/), "TBTom Becktom@school.edu"]);
+    // Each row: the face (initials here), the name, and when they were last heard from; the page leads with the addresses.
+    expect(rows.map((r) => r.textContent)).toEqual([expect.stringMatching(/^MCMaya Chen(\d|Yesterday)/), "TBTom Beck"]);
     fireEvent.change(screen.getByLabelText("Search people"), { target: { value: "tom" } });
-    expect(screen.getAllByRole("listitem").map((r) => r.textContent)).toEqual(["TBTom Becktom@school.edu"]);
+    expect(screen.getAllByRole("listitem").map((r) => r.textContent)).toEqual(["TBTom Beck"]);
     fireEvent.change(screen.getByLabelText("Search people"), { target: { value: "nobody" } });
     expect(screen.getByText("No matches")).toBeTruthy();
     // The empty state's Clear search, beside the field's own ×.
@@ -167,24 +167,27 @@ describe("the list", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
   });
 
-  // Council round 1 (R1-B30): an address the row cuts is said whole on the row's focus, only while it is cut.
-  it("says a cut address whole in the row's tip", async () => {
+  // Round 1 of area P (R1-O6): a long name never held its width, so at 400px it ran over the date.
+  it("lets a long name yield to the date, and says a cut name whole in the row's tip", async () => {
     const { tooltipChunk, warmTooltips } = await import("../../components/ui/tooltip");
     await act(async () => {
       await tooltipChunk.load();
       warmTooltips();
     });
     const wide = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
-      return this.textContent === "maya@school.edu" && this.classList.contains("truncate") ? 300 : 100;
+      return this.textContent === "Maya Chen" && this.classList.contains("truncate") ? 300 : 100;
     });
     const box = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
     try {
       const { container } = mount();
+      const name = container.querySelector<HTMLElement>('[data-person-row="p_maya"] [data-person-name]')!;
+      expect(name.classList.contains("min-w-0")).toBe(true);
+      expect(name.classList.contains("shrink-0")).toBe(false);
       await act(async () => {
         container.querySelector<HTMLElement>('[data-person-row="p_maya"]')!.focus();
         await new Promise((r) => setTimeout(r, 50));
       });
-      expect(document.querySelector('[data-slot="tooltip-content"]')?.textContent).toBe("Maya Chenmaya@school.edu");
+      expect(document.querySelector('[data-slot="tooltip-content"]')?.textContent).toBe("Maya Chen");
     } finally {
       wide.mockRestore();
       box.mockRestore();
@@ -287,7 +290,7 @@ describe("a person's page", () => {
     expect(screen.getByText(/^Can comment until/)).toBeTruthy();
     // The header: the way back with whose page it is, the page's two verbs, and More.
     expect(screen.getByTestId("title").textContent).toBe("PeopleMaya Chen");
-    expect([...screen.getByTestId("head").querySelectorAll("button")].map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["Write", "New thread", "More"]);
+    expect([...screen.getByTestId("head").querySelectorAll("button")].map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["Write", "Start thread", "More"]);
     fireEvent.click(screen.getByRole("button", { name: "Back to People" }));
     expect(placeOf("ws").person).toBeNull();
   });
@@ -463,14 +466,14 @@ describe("a person's page", () => {
     expect(started).toEqual([{ kind: "selection", label: "Budget", ref: { at: "lifeos", table: "sheets", id: "s1" } }]);
   });
 
-  it("Write opens Mail with a new mail to them; New thread starts one about them; nothing is sent", async () => {
+  it("Write opens Mail with a new mail to them; Start thread starts one about them; nothing is sent", async () => {
     setPlace("ws", { person: "p_maya" });
     mount();
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Write" }));
     expect(mail.drafts).toEqual([{ to: ["maya@school.edu"], cc: [], bcc: [], subject: "", body: "" }]);
     expect(workViewNow()).toEqual({ workspaceId: "ws", view: "mail" });
-    fireEvent.click(screen.getByRole("button", { name: "New thread" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start thread" }));
     expect(started).toEqual([{ kind: "person", label: "Maya Chen", ref: { at: "lifeos", table: "people", id: "p_maya" } }]);
   });
 

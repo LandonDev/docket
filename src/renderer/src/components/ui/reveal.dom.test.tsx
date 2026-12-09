@@ -55,8 +55,8 @@ describe("the hover reveal recipe", () => {
     const row = lists.find((l) => l.includes("{focus-visible,has-focus-visible}"))!;
     for (const group of ["dock-tab", "hunk", "item", "row", "steps"]) expect(row).toMatch(new RegExp(`/${group}[,}]`));
     const yieldList = lists.find((l) => l.includes("has-[[data-popup-open]]}"))!;
-    expect(yieldList).toContain("{,/item,/row}:{opacity-0,delay-(--dur-instant)}");
-    expect(lists.some((l) => l.includes("group-hover{,/item,/row}:{pointer-events-auto,opacity-0}"))).toBe(true);
+    expect(yieldList).toContain("{,/item,/message,/row}:{opacity-0,delay-(--dur-instant)}");
+    expect(lists.some((l) => l.includes("group-hover{,/item,/message,/row}:{pointer-events-auto,opacity-0}"))).toBe(true);
   });
 
   it("a row reveal also answers keyboard focus on the row or anywhere in it", () => {
@@ -85,7 +85,8 @@ describe("the hover reveal recipe", () => {
   });
 
   it("what yields crosses over on the reveal's own timing", () => {
-    for (const group of ["", "item", "row"] as const) {
+    // A message's time gives way to its ⋯ (work/messages/Message.tsx).
+    for (const group of ["", "item", "message", "row"] as const) {
       const cls = yields(group);
       expect(cls).toContain(`${v("group-hover", group)}:opacity-0`);
       expect(cls).toContain(`${v("group-hover", group)}:delay-(--delay-hover)`);
