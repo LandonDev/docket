@@ -334,6 +334,23 @@ describe('the fence a marked code thread runs inside', () => {
     expect(registry.list()).toHaveLength(before)
   })
 
+  it("two jobs linked to one code workspace: each job's marked thread lists and sees in its project context its own job's alone (R1-O4)", async () => {
+    const { code, project, workThread } = await setup()
+    const cosmic = await registry.createWorkspace(folder('Work/cosmic'), 'Cosmic', { kind: 'work', sector: 'cosmic' })
+    addLink(db, { workHost: HERE, workWorkspaceId: cosmic.id, workName: cosmic.name, workSector: 'cosmic', codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null, codeName: code.name })
+    const cosmicThread = await registry.startWith({ threadType: 'chat', workspaceId: cosmic.id }, 'mind cosmic')
+    const purdue = (await start(workThread.id, { workspaceId: code.id, projectId: project.id, title: 'Purdue roster export' })) as { threadId: string }
+    const purdueToo = (await start(workThread.id, { workspaceId: code.id, projectId: project.id, title: 'Purdue second' })) as { threadId: string }
+    const theirs = (await start(cosmicThread.id, { workspaceId: code.id, projectId: project.id, title: 'Cosmic payouts' })) as { threadId: string }
+    const listed = appListThreads(registry, registry.get(theirs.threadId)!, true).map((t) => t.threadId)
+    expect(listed).not.toContain(purdue.threadId)
+    expect(appListThreads(registry, registry.get(purdue.threadId)!, true).map((t) => t.threadId)).toEqual(expect.arrayContaining([purdueToo.threadId]))
+    expect(appListThreads(registry, registry.get(purdue.threadId)!, true).map((t) => t.threadId)).not.toContain(theirs.threadId)
+    // The project context of the Cosmic build names no Purdue thread; the second Purdue build's names its sibling.
+    expect(sent.get(theirs.threadId)?.[0]).not.toContain('Purdue roster export')
+    expect(sent.get(purdueToo.threadId)?.[0]).toContain('Purdue roster export')
+  })
+
   it("its worktree is cut from the project branch, never from the work branch his checkout has out", async () => {
     const { project, workThread } = await setup()
     const git = (...args: string[]) => execFileSync('git', ['-C', project.cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' }).trim()

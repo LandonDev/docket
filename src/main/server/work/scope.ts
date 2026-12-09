@@ -59,6 +59,11 @@ export const fenced = (session: Pick<SessionMeta, 'scope' | 'linkFrom'> | null |
 export const marked = (session: Pick<SessionMeta, 'scope' | 'linkFrom'> | null | undefined): boolean =>
   !!session && sessionScopeOf(session as SessionMeta) !== 'work' && session.linkFrom?.by === 'thread'
 
+/** Whether a reader shares its fence with `other` as far as jobs go: a marked thread reaches only its own job's marked
+ *  threads (the same link host and job workspace), never another job's linked to the same code (R1-O4). */
+export const oneJob = (reader: Pick<SessionMeta, 'scope' | 'linkFrom'>, other: Pick<SessionMeta, 'scope' | 'linkFrom'>): boolean =>
+  !marked(reader) || !marked(other) || (reader.linkFrom!.host === other.linkFrom!.host && reader.linkFrom!.workspaceId === other.linkFrom!.workspaceId)
+
 /** A workspace as a link names it, on this host. */
 export const sideOf = (facts: ScopeFacts, workspace: WorkspaceMeta): LinkSide => ({ host: hostOf(facts), workspaceId: workspace.id, linkId: workspace.linkId ?? null })
 
@@ -265,14 +270,14 @@ export function acrossLink(facts: ScopeFacts, caller: SessionMeta, other: Sessio
 
 /**
  * Whether `other` is inside `caller`'s fence: a Work thread reaches the threads of its own scope and, across a
- * link, a linked code workspace's (`acrossLink`); a marked code thread reaches the other marked threads and the
+ * link, a linked code workspace's (`acrossLink`); a marked code thread reaches the other marked threads of its job and the
  * Work threads of its linked jobs, and writes into no unmarked thread; any other code thread reaches every code
  * thread and, of Work, only a linked job's threads.
  */
 export function withinFence(facts: ScopeFacts, caller: SessionMeta, other: SessionMeta, verb: ReachVerb = 'read'): boolean {
   if (sessionScopeOf(caller) === 'work') return sameScope(facts, caller, other) || acrossLink(facts, caller, other, verb)
   if (sessionScopeOf(other) === 'work') return acrossLink(facts, caller, other, verb)
-  return marked(caller) ? marked(other) : true
+  return marked(caller) ? marked(other) && oneJob(caller, other) : true
 }
 
 /** What a reader's model may have of a thread (`reach`): its words, its words under the line naming its job

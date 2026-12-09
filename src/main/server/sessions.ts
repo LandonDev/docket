@@ -229,7 +229,7 @@ import { composePreambled, decidePreamble, normalizePreamble } from './projectPr
 import { MasterRules } from './masterRules'
 import { fencedSession, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
-import { batchMayHold, checkLinked, hostOf, linkedWorkspaceName, marked, reachConfirmed, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
+import { batchMayHold, checkLinked, hostOf, linkedWorkspaceName, marked, oneJob, reachConfirmed, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -5338,7 +5338,7 @@ export class SessionRegistry {
             this.sharedReportsRootFor(meta),
             (id) => {
               const s = this.store.getSession(id)
-              return !!s && fencedSession(s)
+              return !!s && fencedSession(s) && !(fencedSession(meta) && oneJob(meta, s))
             }
           )
           out = `${ctx}\n\n${out}`

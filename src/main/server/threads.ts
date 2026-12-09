@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { notesMechanicsFor, QUESTION_RULE, STEER_MECHANICS } from './notesPrompts'
 import { fencedSession, sessionScopeOf } from '@shared/work/ids'
+import { oneJob } from './work/scope'
 import { join } from 'node:path'
 import type { SessionMeta } from '@shared/events'
 import type { ProjectMeta } from '@shared/domain'
@@ -391,14 +392,15 @@ export function projectContext(
   siblings: SessionMeta[],
   /** where reports live for this session (the workspace root); defaults to the cwd */
   reportsRoot: string = session.cwd,
-  /** whether a report's thread is inside the Work fence, by its id */
+  /** whether a report's thread is out of this reader's reach, by its id: inside the Work fence for a reader outside
+   *  it, another job's marked thread for a marked reader (R1-O4) */
   fencedReport: (sessionId: string) => boolean = () => false
 ): string {
   // A sibling inside the Work fence (a marked build) has no transcript here, and a thread outside the fence hears
   // nothing of it from this block (A R8-S1): its words reach a reader only through `reach`.
   const roots = siblings
     .filter((s) => !s.parentId && s.id !== session.id)
-    .filter((s) => !fencedSession(s) || fencedSession(session))
+    .filter((s) => !fencedSession(s) || (fencedSession(session) && oneJob(session, s)))
     .sort((a, b) => b.updatedAt - a.updatedAt)
   const listed = roots.slice(0, CONTEXT_INDEX_MAX)
   const threadLines = listed.map(
@@ -413,7 +415,7 @@ export function projectContext(
     ? `Most recent threads:\n${threadLines.join('\n')}${overflow}`
     : 'No other threads yet.'
   // A fenced thread's report, one an older version wrote into the shared folder, is no reader's outside the fence (A R9-S5).
-  const reports = reportLines(reportsRoot, fencedSession(session) ? undefined : fencedReport)
+  const reports = reportLines(reportsRoot, fencedReport)
   // a Work thread hears of no branch, plan files or merges: a job's work is its mail, files and documents
   const work = sessionScopeOf(session) === 'work'
   const where = [

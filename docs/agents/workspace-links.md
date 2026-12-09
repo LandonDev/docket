@@ -217,7 +217,9 @@ supervising tool (orchestration.ts `supervisedBy`); what a read gives is the one
 - A Work thread writes only into the marked code threads of its own link: "refused: "Site fix" loads his own
   servers; a Work thread writes only to the code threads it started. Ask him to send it."
 - An answer stays the starter's alone.
-- A marked thread reads the other marked threads and its linked jobs' threads, and writes into no unmarked thread.
+- A marked thread reads the other marked threads of its own job (the same link host and job workspace, `oneJob`) and
+  its linked jobs' threads, and writes into no unmarked thread. Two jobs linked to one code workspace never list or
+  read each other's marked threads, there or in a `<project-context>` (R1-O4).
 - A code thread reads no Work thread of a job it is not linked to.
 - A batch holds one scope, or a Work master's marked threads of its own link, or a code master's Work threads of a
   linked job (`batchMayHold`).
