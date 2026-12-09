@@ -260,9 +260,12 @@ export function NotesView({
               <span className="flex min-w-0 items-center gap-2" data-save-failed>
                 <StatusMark state="failed" word="Save failed" className="shrink-0 text-xs" />
                 {onRetry ? (
-                  <Button variant="ghost" size="xs" className="shrink-0" disabled={retrying} onClick={onRetry}>
-                    <BusyLabel busy={retrying} label="Retry" />
-                  </Button>
+                  // The host away: a Retry could only fail again, so it is held with the link's words, as Edit is.
+                  <HeldTip held={held}>
+                    <Button variant="ghost" size="xs" className="shrink-0" disabled={retrying || !!held} onClick={onRetry}>
+                      <BusyLabel busy={retrying} label="Retry" />
+                    </Button>
+                  </HeldTip>
                 ) : null}
               </span>
             ) : (

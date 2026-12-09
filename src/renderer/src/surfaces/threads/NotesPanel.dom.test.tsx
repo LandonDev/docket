@@ -242,6 +242,19 @@ describe("NotesBody", () => {
     expect((screen.getByRole("button", { name: "Start the notes" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  // Round 4: with the link down a failed save's Retry could only fail again; it waits with the link's words, as Edit does.
+  it("holds a failed save's Retry while the host is away", () => {
+    const view = (held: string | null) =>
+      render(<NotesView loading={false} text="# Plan" updatedAt={null} saving="failed" why={null} editing draft="# Plan\n\nx" remoteChanged={false} title="T" onRetry={() => {}} held={held} onDone={() => {}} onChange={() => {}} onLoadTheirs={() => {}} />);
+    view("The box is offline");
+    const retry = screen.getByRole("button", { name: "Retry" }) as HTMLButtonElement;
+    expect(retry.disabled).toBe(true);
+    expect(retry.closest("[data-held]")).not.toBeNull();
+    cleanup();
+    view(null);
+    expect((screen.getByRole("button", { name: "Retry" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("loading draws the notes' bones from sample words on the markdown's 22px pitch, with no Edit", () => {
     request.mockImplementationOnce(() => new Promise(() => {}));
     render(<NotesBody session={session} />);
