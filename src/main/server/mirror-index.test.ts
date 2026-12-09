@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
-import { backfillMirrors, cancelMirrors, clearFencedMirrors, DIGEST_TAIL_PAGE, fencedClearOf, THREADS_INDEX_SLICE, mirrorName, mirrorSession, removeMirror, scheduleMirror, stopMirrors, renderMirror, renderMirrorOffLoop, threadDigestTail, writeThreadsIndex } from './mirror'
+import { backfillMirrors, cancelMirrors, clearFencedMirrors, DIGEST_TAIL_PAGE, fencedClearOf, inlineSeedDigest, INLINE_DIGEST_MAX_CHARS, THREADS_INDEX_SLICE, mirrorName, mirrorSession, removeMirror, scheduleMirror, stopMirrors, renderMirror, renderMirrorOffLoop, threadDigestTail, writeThreadsIndex } from './mirror'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 
 vi.mock('node:fs/promises', async (original) => {
@@ -359,6 +359,23 @@ describe('stopMirrors', () => {
     await expect(mirrorSession(reg as never, 'm')).resolves.toBeUndefined()
     expect(reg.readLogRows).not.toHaveBeenCalled()
     expect(rename).not.toHaveBeenCalled()
+  })
+})
+
+describe('inlineSeedDigest (R1-S9)', () => {
+  it("a notes-heavy source whose newest page holds no dialogue keeps its notes' start, and never passes the cap", () => {
+    const notes = `## Decisions\n\n- FIRST DECISION: ship the export as CSV\n\n${'a line the thread kept in its notes\n'.repeat(500)}`
+    const rows = Array.from({ length: 40 }, (_, i) => ({ sessionId: 's', seq: i + 1, ts: i, event: { type: 'status', status: i % 2 ? 'idle' : 'running' } })) as never[]
+    const reg = { getProject: () => null, notes: { textFor: () => notes }, lastEvents: (_id: string, limit: number) => rows.slice(-limit) }
+    const meta = { id: 's', title: 'Long notes', projectId: null, createdAt: 0, updatedAt: 0, status: 'idle', threadType: 'chat', provider: 'claude', model: 'm', cwd: '/x' } as unknown as SessionMeta
+    const digest = inlineSeedDigest(reg as never, meta)
+    expect(digest).toContain('FIRST DECISION: ship the export as CSV')
+    expect(digest.length).toBeLessThanOrEqual(INLINE_DIGEST_MAX_CHARS)
+    // An outcome past a third of the cap: cut, its ellipsis counted in the cap.
+    const long = { ...reg, lastEvents: () => [{ sessionId: 's', seq: 1, ts: 1, event: { type: 'assistant-text', text: 'z'.repeat(9_000), delta: false } }] as never[] }
+    const cut = inlineSeedDigest(long as never, meta)
+    expect(cut).toContain('FIRST DECISION')
+    expect(cut.length).toBeLessThanOrEqual(INLINE_DIGEST_MAX_CHARS)
   })
 })
 

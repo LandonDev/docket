@@ -220,6 +220,12 @@ export class MirrorRenderer {
     /** The thread's working notes (threadNotes.ts), verbatim ahead of the dialogue. */
     notes?: string | null
   ): string {
+    const { head, body } = this.parts(meta, projectName, notes)
+    return `${head}\n\n${body}\n`
+  }
+
+  /** The mirror's two parts by its own bounds: the head (frontmatter, notes, outcome) and the dialogue after it. */
+  parts(meta: SessionMeta, projectName?: string | null, notes?: string | null): { head: string; body: string } {
     this.flush()
     const files = [...new Set([...this.writes, ...this.reads])].slice(0, FILES_MAX)
     const front = [
@@ -248,7 +254,7 @@ export class MirrorRenderer {
     if (body.length > MIRROR_MAX_CHARS) {
       body = `_[earlier turns trimmed]_\n\n…${body.slice(-MIRROR_MAX_CHARS)}`
     }
-    return `${head}\n\n${body}\n`
+    return { head, body }
   }
 }
 
@@ -933,35 +939,51 @@ export const DIGEST_TAIL_PAGE = 400
  * the whole log. The caller trims the text to the cap as before.
  */
 export function threadDigestTail(reg: Pick<SessionRegistry, 'getProject' | 'notes' | 'lastEvents'>, refMeta: SessionMeta, maxChars: number): string {
+  const { head, body } = digestTailParts(reg, refMeta, maxChars)
+  return `${head}\n\n${body}\n`
+}
+
+/** threadDigestTail's text in the renderer's own two parts (MirrorRenderer.parts). */
+function digestTailParts(reg: Pick<SessionRegistry, 'getProject' | 'notes' | 'lastEvents'>, refMeta: SessionMeta, maxChars: number): { head: string; body: string } {
   const projectName = refMeta.projectId ? (reg.getProject(refMeta.projectId)?.name ?? null) : null
   const notes = reg.notes.textFor(refMeta.id)
   let limit = DIGEST_TAIL_PAGE
   for (;;) {
     const rows = reg.lastEvents(refMeta.id, limit)
-    const text = renderMirror(refMeta, rows, projectName, notes)
+    const r = new MirrorRenderer(refMeta.cwd)
+    for (const row of rows) r.push(row)
+    const parts = r.parts(refMeta, projectName, notes)
     // Enough text, or the whole log: stop. Else read a longer tail.
-    if (text.length >= maxChars || rows.length < limit) return text
+    if (parts.head.length + parts.body.length + 3 >= maxChars || rows.length < limit) return parts
     limit *= 2
   }
 }
 
 /** A seed's digest inline, with no file to point at (A R11-S6): read from the log's end, cut as the file was, the head
- *  (frontmatter, notes, outcome) whole and as much of the newest dialogue as the cap leaves. */
+ *  (frontmatter, notes, outcome) whole and as much of the newest dialogue as the cap leaves. The cut follows the
+ *  renderer's own bounds, never a heading found in the text: a tail with no dialogue heading keeps its notes' start
+ *  (R1-S9). */
 export function inlineSeedDigest(reg: Pick<SessionRegistry, 'getProject' | 'notes' | 'lastEvents'>, refMeta: SessionMeta): string {
-  const text = capDigest(threadDigestTail(reg, refMeta, INLINE_DIGEST_MAX_CHARS), '')
-  return text.length <= INLINE_DIGEST_MAX_CHARS ? text : trimHead(text)
+  const { head, body } = digestTailParts(reg, refMeta, INLINE_DIGEST_MAX_CHARS)
+  const whole = `${head}\n\n${body}\n`
+  if (whole.length <= INLINE_DIGEST_MAX_CHARS) return whole
+  const marker = '\n\n_[earlier turns trimmed]_\n\n…'
+  const room = INLINE_DIGEST_MAX_CHARS - head.length - marker.length
+  if (room >= 1_000) return `${head}${marker}${body.slice(-room)}`
+  return head.length + marker.length <= INLINE_DIGEST_MAX_CHARS ? `${head}${marker}` : trimHead(head)
 }
 
-/** An inline seed is forced into a first message, so it never passes the cap (A R12-S1): when the head alone is over it
- *  (a master's notes run to hundreds of KB), the notes are cut from their end, so the frontmatter, the notes' start
- *  (Goal, Decisions) and the outcome stay. */
-function trimHead(text: string): string {
+/** An inline seed is forced into a first message, so it never passes the cap (A R12-S1), its markers counted (R1-S9):
+ *  when the head alone is over it (a master's notes run to hundreds of KB), the notes are cut from their end, so the
+ *  frontmatter, the notes' start (Goal, Decisions) and the outcome stay. */
+function trimHead(head: string): string {
   const marker = '\n\n_[notes trimmed]_\n'
-  const outcomeAt = text.indexOf('\n## Outcome\n')
-  const tail = outcomeAt > 0 ? text.slice(outcomeAt) : ''
-  const keep = INLINE_DIGEST_MAX_CHARS - marker.length - Math.min(tail.length, INLINE_DIGEST_MAX_CHARS / 3)
-  const outcome = tail.length > INLINE_DIGEST_MAX_CHARS / 3 ? `${tail.slice(0, INLINE_DIGEST_MAX_CHARS / 3)}…` : tail
-  return `${text.slice(0, Math.max(keep, 0)).trimEnd()}${marker}${outcome}`
+  const outcomeAt = head.indexOf('\n## Outcome\n')
+  const tail = outcomeAt > 0 ? head.slice(outcomeAt) : ''
+  const third = INLINE_DIGEST_MAX_CHARS / 3
+  const outcome = tail.length > third ? `${tail.slice(0, third - 1)}…` : tail
+  const keep = INLINE_DIGEST_MAX_CHARS - marker.length - outcome.length
+  return `${head.slice(0, Math.max(Math.min(keep, outcomeAt > 0 ? outcomeAt : keep), 0)).trimEnd()}${marker}${outcome}`
 }
 
 /** How many transcript rows before a message, and how many log rows after it, an around-digest reads. */
