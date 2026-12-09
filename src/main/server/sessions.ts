@@ -3576,7 +3576,9 @@ export class SessionRegistry {
   private releaseOwedPasses(rootId: string): void {
     if (this.closed || this.isTreePaused(rootId)) return
     for (const { id } of this.sessionTree(rootId)) {
-      if (this.row(id)?.status !== 'idle' || (this.queues.get(id)?.length ?? 0) > 0 || this.passActive.has(id)) continue
+      // A row whose queued message the release above is already sending (`handing`, `draining`) runs its pass at that
+      // turn's settle, never beside it (R3-O3).
+      if (this.row(id)?.status !== 'idle' || (this.queues.get(id)?.length ?? 0) > 0 || this.passActive.has(id) || this.handing.has(id) || this.draining.has(id)) continue
       const pass = this.passPending.get(id)
       if (pass) {
         this.passPending.delete(id)

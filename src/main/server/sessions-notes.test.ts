@@ -226,6 +226,37 @@ describe('the reminder after a commit', () => {
     expect(sends[1]).toContain('<turn-pass>')
   })
 
+  it('an owed pass and a message queued while paused: his Resume sends his message alone, and the pass waits for its settle (R3-O3)', async () => {
+    registry.setTurnPass('ws1', { verify: true, build: false, commit: 'off' })
+    const id = await startThread()
+    let go!: () => void
+    dispatchGate = new Promise<void>((r) => (go = r))
+    running()
+    emit!({ type: 'tool-call', callId: 'e1', name: 'Edit', input: { file_path: 'a.ts' } } as AgentEvent)
+    emit!({ type: 'tool-result', callId: 'e1', output: 'ok' } as AgentEvent)
+    settle()
+    await flush()
+    // His Pause lands while the pass prepares, and pauses the root uncut (a nudge on its way stands for its tree).
+    const nudging = (registry as unknown as { nudging: Map<string, Promise<void>> }).nudging
+    nudging.set(id, Promise.resolve())
+    await registry.pauseRun(id)
+    nudging.delete(id)
+    go()
+    await flush()
+    expect(sends.length).toBe(1)
+    expect(store.getSession(id)?.status).toBe('paused')
+    // He types while paused: it queues.
+    await registry.send(id, 'also rename the helper')
+    await flush()
+    expect(sends.length).toBe(1)
+    await registry.resumePausedRun(id)
+    await flush()
+    expect(sends.length).toBe(2)
+    expect(sends[1]).toContain('also rename the helper')
+    expect(sends[1]).not.toContain('<turn-pass>')
+    expect(registry.eventsAfter(id, 0).some((r) => r.event.type === 'turn-pass')).toBe(false)
+  })
+
   it('a turn that committed AND called update_notes owes nothing', async () => {
     await startThread()
     running()
