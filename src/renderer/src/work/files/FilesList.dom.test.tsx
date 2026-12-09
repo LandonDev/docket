@@ -235,12 +235,39 @@ describe("a list of files from many places", () => {
 });
 
 describe("a row's name and its state", () => {
-  it("share one wrapping 20px line, so a state that does not fit beside the name goes whole, never a stub", () => {
-    draw();
+  /** Round 2 R1-O1: "Sponsor list 2026.xlsx 3 suggestions" set the 12px state after the 13px name on its line. */
+  it("stacks a state in words under the name on its edge, 20px over 16px; a state's glyph stays beside the name", () => {
+    const entries = [{ ...file("Budget.xlsx"), state: { is: "suggestions" as const, count: 3 } }, { ...file("Roster.xlsx"), state: { is: "cloud" as const } }];
+    draw({ listing: listing({ entries }) });
     const name = row("Budget.xlsx").querySelector<HTMLElement>("[data-files-name]")!;
-    const line = name.closest("span.flex-wrap") as HTMLElement;
-    expect(line).not.toBeNull();
-    expect(line.className.split(" ")).toEqual(expect.arrayContaining(["h-5", "overflow-hidden", "flex-1", "items-baseline"]));
+    const nameLine = name.parentElement!;
+    expect(nameLine.className.split(" ")).toEqual(expect.arrayContaining(["h-5", "leading-5"]));
+    expect(nameLine.className).not.toContain("flex-wrap");
+    // The words are not on the name's line: they stand on their own line under it, in the same column.
+    expect(nameLine.textContent).toBe("Budget.xlsx");
+    const under = row("Budget.xlsx").querySelector<HTMLElement>("[data-files-state]")!;
+    expect(under.parentElement).toBe(nameLine.parentElement);
+    expect(nameLine.parentElement!.className.split(" ")).toEqual(expect.arrayContaining(["flex-col", "justify-center"]));
+    expect(under.className.split(" ")).toEqual(expect.arrayContaining(["h-4", "leading-4", "@[360px]/files-list:flex"]));
+    expect(under.textContent).toBe("3 suggestions");
+    // A glyph keeps the name's line, and no line is drawn under it.
+    expect(row("Roster.xlsx").querySelector("[data-files-name]")!.parentElement!.querySelector('[aria-label="In the cloud"]')).not.toBeNull();
+    expect(row("Roster.xlsx").querySelector("[data-files-state]")).toBeNull();
+  });
+
+  it("in a compact row keeps the words out of sight, read out and in the name's tooltip", async () => {
+    await act(async () => {
+      warmTooltips();
+      await tooltipChunk.load();
+    });
+    keepPageLook(PAGE.at, { compact: true });
+    draw({ listing: listing({ entries: [{ ...file("Budget.xlsx"), state: { is: "present" as const, who: "Dana" } }] }) });
+    const under = row("Budget.xlsx").querySelector<HTMLElement>("[data-files-state]")!;
+    expect(under.className.split(" ")).toContain("sr-only");
+    expect(under.className).not.toContain("not-sr-only");
+    expect(under.textContent).toBe("Dana is in it");
+    // The name is a tooltip's trigger though it is not cut: its tooltip says the words under the name.
+    expect(row("Budget.xlsx").querySelector("[data-files-name]")!.getAttribute("data-slot")).toBe("tooltip-trigger");
   });
 });
 
@@ -386,24 +413,21 @@ describe("Home", () => {
     expect(busy.querySelector('[data-slot="spinner"]')).not.toBeNull();
     expect(busy.className).toContain("shrink-[999]");
     expect(busy.className).not.toContain("shrink-0");
-    // The name and its state share one wrapping 20px line, which takes the row's room: a state that does not fit goes
-    // to its hidden second line whole, never a stub.
-    expect(opening.querySelector("span.truncate")!.parentElement!.className.split(" ")).toEqual(expect.arrayContaining(["flex-wrap", "h-5", "overflow-hidden", "flex-auto"]));
-    const heldWords = [...document.querySelector(`[data-files-home-row="${held.key}"]`)!.querySelectorAll("span")].find((el) => el.textContent === "Rename waits for you")!;
-    expect(heldWords.closest(".shrink-\\[999\\]")).not.toBeNull();
-    // A row that says a state gives its date up first in a narrow page (under 400px of Home); every row's date goes
-    // whole under 360px, as Changed does in the folder's list (council round 8, both seats, Files 1).
-    const date = (row: Element): string[] => [...row.querySelectorAll("span")].at(-1)!.className.split(" ");
+    // The name over its state, both on one left edge (round 2 R1-O1): the state is not on the name's line.
+    const name = opening.querySelector("span.truncate")!;
+    expect(name.parentElement!.className.split(" ")).toEqual(expect.arrayContaining(["h-5", "leading-5"]));
+    expect(name.parentElement!.textContent).toBe("Budget.xlsx");
+    expect(name.parentElement!.parentElement!.className.split(" ")).toEqual(expect.arrayContaining(["flex-col", "justify-center"]));
     const heldRow = document.querySelector(`[data-files-home-row="${held.key}"]`)!;
     const plainRow = document.querySelector(`[data-files-home-row="${starred.key}"]`)!;
-    expect(date(opening)).toEqual(expect.arrayContaining(["hidden", "@[400px]/files-home:block"]));
-    expect(date(heldRow)).toEqual(expect.arrayContaining(["hidden", "@[400px]/files-home:block"]));
-    expect(date(plainRow)).toEqual(expect.arrayContaining(["hidden", "@[360px]/files-home:block"]));
-    expect(date(plainRow)).not.toContain("@[400px]/files-home:block");
+    expect(heldRow.querySelector("[data-files-state]")!.textContent).toBe("Rename waits for you");
+    // Every row's date goes whole under 360px, as Changed does in the folder's list.
+    const date = (row: Element): string[] => [...row.querySelectorAll("span")].at(-1)!.className.split(" ");
+    for (const row of [opening, heldRow, plainRow]) expect(date(row)).toEqual(expect.arrayContaining(["hidden", "@[360px]/files-home:block"]));
     // Under 360px of Home a state's words go whole, no stub; they stay in the row's text (Files 2).
-    for (const [row, words] of [[opening, "Opening…"], [heldRow, "Rename waits for you"]] as const) {
-      const cut = [...row.querySelectorAll("[data-row-words]")].find((el) => el.textContent === words)!;
-      expect(cut.className.split(" ")).toEqual(expect.arrayContaining(["max-w-0", "@[360px]/files-home:max-w-40"]));
+    for (const row of [opening, heldRow]) {
+      const under = row.querySelector<HTMLElement>("[data-files-state]")!;
+      expect(under.className.split(" ")).toEqual(expect.arrayContaining(["sr-only", "@[360px]/files-home:not-sr-only", "@[360px]/files-home:flex"]));
     }
   });
 });
@@ -435,13 +459,14 @@ describe("Home, where a file lives", () => {
 });
 
 describe("Home, a row's state", () => {
-  it("goes from sight whole under 360px of Home, as the folder's list does its progress", async () => {
+  it("goes from sight whole under 360px of Home, as the folder's list does its own", async () => {
     const { HomePage } = await import("./Home");
     const suggested = { ...file("Budget.xlsx"), state: { is: "suggestions" as const, count: 3 } };
     render(<HomePage panelId="p1" home={{ waiting: [], starred: [], recent: [suggested] }} error={null} busy={null} bar={null} onRetry={() => undefined} onOpen={() => undefined} />);
     const row = document.querySelector(`[data-files-home-row="${suggested.key}"]`)!;
-    const words = [...row.querySelectorAll("[data-row-words]")].find((el) => el.textContent === "3 suggestions")!;
-    expect(words.className.split(" ")).toEqual(expect.arrayContaining(["max-w-0", "@[360px]/files-home:max-w-40"]));
+    const under = row.querySelector<HTMLElement>("[data-files-state]")!;
+    expect(under.textContent).toBe("3 suggestions");
+    expect(under.className.split(" ")).toEqual(expect.arrayContaining(["sr-only", "@[360px]/files-home:not-sr-only"]));
   });
 });
 

@@ -80,10 +80,6 @@ export function QuickLook({
     target.focus({ preventScroll: true });
     target.dispatchEvent(new globalThis.KeyboardEvent("keydown", { key: event.key, shiftKey: event.shiftKey, bubbles: true, cancelable: true }));
   };
-  // Where the place is kept: cut only at a word, so a narrow layer shows its first word whole or none of it.
-  const space = where.indexOf(" ");
-  const first = space < 0 ? where : where.slice(0, space);
-  const rest = space < 0 ? "" : where.slice(space);
   return (
     <div data-files-quicklook className="fixed inset-0 z-(--layer-dialog) grid place-items-center p-12" onMouseDown={(event) => (event.target === event.currentTarget ? onClose() : undefined)}>
       <div
@@ -95,20 +91,17 @@ export function QuickLook({
       >
         <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border ps-3 pe-2">
           <KindGlyph kind={entry.kind} />
-          <TruncateTip text={shownName(entry.name)}>
-            <span data-files-quicklook-name className="min-w-0 truncate text-sm leading-5 font-semibold text-foreground">{shownName(entry.name)}</span>
-          </TruncateTip>
-          {/* One line tall: the first word goes to a hidden second line when it does not fit beside the name. */}
-          <span data-files-quicklook-where className="flex h-4 min-w-0 flex-1 flex-wrap overflow-hidden text-xs leading-4 text-muted-foreground">
-            <span className="sr-only">{where}</span>
-            <span aria-hidden className="h-4 w-0" />
-            <span aria-hidden className="shrink-0 whitespace-pre">{first}</span>
-            {rest ? (
-              <span aria-hidden className="min-w-0 grow basis-0 truncate whitespace-pre">
-                {rest}
-              </span>
+          {/* The name over where it is kept, both on one left edge, as a file's own header (docs/DESIGN.md "Grounded text"). */}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <TruncateTip text={shownName(entry.name)}>
+              <span data-files-quicklook-name className="min-w-0 truncate text-sm leading-5 font-semibold text-foreground">{shownName(entry.name)}</span>
+            </TruncateTip>
+            {where ? (
+              <TruncateTip text={where}>
+                <span data-files-quicklook-where className="min-w-0 truncate text-xs leading-4 text-muted-foreground">{where}</span>
+              </TruncateTip>
             ) : null}
-          </span>
+          </div>
           {/* The list keeps the keyboard, so these never take focus on a press: Return still opens what the arrows rest on. */}
           <Button variant="secondary" size="sm" data-files-quicklook-open className="shrink-0" onMouseDown={(event) => event.preventDefault()} onClick={() => onOpen(entry)}>
             {entry.folder ? "Open Folder" : "Open"}

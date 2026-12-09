@@ -495,7 +495,7 @@ describe("a deck's slides and a table's values", () => {
     });
     await show(f);
     expect(head()).toBe("Drawing the slides");
-    const bones = [...document.querySelectorAll<HTMLElement>("[aria-busy=true] .bg-card")];
+    const bones = [...document.querySelectorAll<HTMLElement>("[aria-busy=true] [data-paged-bones-sheet]")];
     expect(bones.length).toBeGreaterThan(0);
     for (const bone of bones) {
       expect(bone.className).toContain("aspect-video");

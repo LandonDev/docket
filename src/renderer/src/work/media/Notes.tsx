@@ -51,8 +51,13 @@ export function Notes({
             {timed ? <time className={`text-xs leading-5 tabular-nums ${on ? "text-foreground" : "text-muted-foreground"}`}>{at(n)}</time> : null}
             {/* A chapter has no author: its title takes the author's column too, so it starts 8px after its time. */}
             {n.kind === "chapter" ? null : <Author note={n} />}
-            <span className={`min-w-0 text-pretty ${n.kind === "chapter" ? "col-span-2" : ""} ${n.resolved ? "text-muted-foreground line-through decoration-muted-foreground/60" : ""}`}>
-              {n.kind === "chapter" ? <span className="font-medium">{n.body}</span> : who.agent ? n.body : <><b className="font-medium text-muted-foreground">{who.name}</b> {n.body}</>}
+            {/* A person's name stands on a line of its own over the words, so every comment's words start on the column's
+                edge (docs/DESIGN.md "Grounded text"); an agent's note and a chapter are one line. */}
+            <span className={`min-w-0 text-pretty ${n.kind === "chapter" ? "col-span-2" : ""}`}>
+              {n.kind === "chapter" || who.agent ? null : <span data-note-author className="block font-medium text-muted-foreground">{who.name}</span>}
+              <span data-note-body className={`block ${n.kind === "chapter" ? "font-medium" : ""} ${n.resolved ? "text-muted-foreground line-through decoration-muted-foreground/60" : ""}`}>
+                {n.body}
+              </span>
             </span>
           </button>
         );
@@ -62,7 +67,7 @@ export function Notes({
 }
 
 /** A row that keeps its own fill (waiting, or the one playing): no hover wash over it, and the same step on a press. */
-const STEP_PRESS = "transition-[background-color] duration-(--dur-hover) ease-(--ease-out) active:bg-foreground/12 active:transition-none motion-reduce:transition-none";
+const STEP_PRESS = "transition-[background-color] duration-(--dur-hover) ease-(--ease-out) active:bg-foreground/12 active:transition-none";
 
 const SAMPLE_TABLE: FrameTable = { kind: "cfr", start: 0, rate: { num: 30, den: 1 }, count: 9000 };
 const sampleNote = (id: string, frame: number, body: string): MediaNote => ({

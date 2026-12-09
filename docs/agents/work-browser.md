@@ -102,8 +102,10 @@ against a live Teams.
 The approved page is `.temp-code/prototypes/work-workspaces-2/browser.html`,
 "Watch, and take over"; docs/DESIGN.md "Live browser" is the rule.
 
-- **The tab row**: the page's title, then where it runs once (`shell.detail`:
-  the Mac a box thread drives, else the thread's host by name).
+- **The tab row**: the page's title alone. Where it runs (`shell.detail`: the
+  Mac a box thread drives, else the thread's host by name) is the title's
+  tooltip, under the name, and part of what a reader hears, never a smaller
+  word after the title (DESIGN.md "Grounded text").
 - **The bar** (`barFaceOf` in portal.ts decides it): the site's host with a
   lock glyph, never a field; then one of: "The agent is driving" and Take
   over (secondary); the page's need in amber and Take over (primary); "You

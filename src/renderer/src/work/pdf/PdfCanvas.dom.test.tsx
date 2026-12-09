@@ -769,4 +769,26 @@ describe("the PDF's loading bones", () => {
     expect(bones.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "px-6", `@max-[${NARROW}px]:px-3`]));
     expect([sideInset(NARROW), sideInset(NARROW - 1)]).toEqual([24, 12]);
   });
+
+  /** Round 2 R1-O5: in dark the page waited as a dark card, then turned white as it landed. */
+  it("wait on paper from the first frame, in both themes, with the paper's own bones; a paged preview's too", async () => {
+    const { PageSkeleton } = await import("./PdfCanvas");
+    const { PagedSkeleton } = await import("../formats/PagedView");
+    const { container } = render(
+      <>
+        <PageSkeleton progress={<span data-progress-here className="text-muted-foreground">1.2 of 3.4 MB</span>} />
+        <PagedSkeleton width={760} pages={2} />
+      </>,
+    );
+    const sheets = [...container.querySelectorAll<HTMLElement>("[data-pdf-bones-sheet], [data-paged-bones-sheet]")];
+    expect(sheets).toHaveLength(3);
+    for (const sheet of sheets) {
+      expect(sheet.className.split(" ")).toContain("bg-(--paper)");
+      expect(sheet.className).not.toContain("bg-card");
+      expect(sheet.querySelector('[data-bones-on="paper"]')).not.toBeNull();
+    }
+    // The fetch's progress keeps the first line's place, in the paper's second ink.
+    const progress = container.querySelector("[data-progress-here]")!.parentElement!;
+    expect(progress.className.split(" ")).toEqual(expect.arrayContaining(["text-(--paper-ink-2)", "[&_.text-muted-foreground]:text-(--paper-ink-2)"]));
+  });
 });

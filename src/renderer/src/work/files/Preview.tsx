@@ -6,7 +6,10 @@ import { BusyLabel, Button } from "../../components/ui/button";
 import { Bone, Bones, Region } from "../../components/bones";
 import { formatBytes } from "../../lib/attachmentUpload";
 import { dayTime } from "../../lib/duration";
+import { registry } from "../../lib/connection/registry";
+import { hostName } from "../../lib/threadResources";
 import { workErrorWords } from "../../lib/workErrorWords";
+import { PaperBones } from "../pdf/PaperBones";
 import { filesLink } from "./farLink";
 import { bytesOfBase64 } from "./fileText";
 import { KindGlyph } from "./KindGlyph";
@@ -66,12 +69,18 @@ function Page({ from, entry, page, width, picture, onPages }: { from: PictureFro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pages]);
   if (view.is === "none") return page === 1 ? <Plain entry={entry} why={view.why} /> : null;
-  // The page has no words to measure: one bone in its shape while it is drawn, and the picture comes in over it.
+  // A picture has no words to measure: one bone in its shape while it is drawn, and the picture comes in over it. A
+  // page waits on paper from the first frame, in both themes, with the paper's bones, at the page's own width, so it
+  // never turns from a dark block to a white page as it lands (docs/DESIGN.md "Loading and empty states").
   if (view.is === "loading")
-    return (
+    return picture ? (
       <Bones label="Loading the page" className="w-full max-w-xl">
-        <Bone className={picture ? "aspect-[4/3] w-full rounded-md" : "aspect-[17/22] w-full rounded-sm"} />
+        <Bone className="aspect-[4/3] w-full rounded-md" />
       </Bones>
+    ) : (
+      <div data-files-page-bones className="relative aspect-[17/22] w-full max-w-3xl rounded-sm bg-(--paper) outline-1 -outline-offset-1 outline-(--image-outline)">
+        <PaperBones shape="page" label="Loading the page" />
+      </div>
     );
   return (
     <img
@@ -206,6 +215,16 @@ export async function readWhole(from: PictureFrom, entry: FileEntry, signal: { s
 }
 
 /**
+ * Why a sound or a video did not play, in his words, naming the computer it comes from where this window knows it
+ * (`workErrorWords`); with no reason of its own, that computer's silence: "The box did not answer. …".
+ */
+export function playFailedWords(err: unknown, from: PictureFrom): string {
+  const host = from.copy.place.vm ? "the Windows VM" : registry.environment(from.copy.link) ? hostName(from.copy.link) : null;
+  const context = host ? { host } : {};
+  return workErrorWords(err, context) || (host ? workErrorWords("The host did not answer.", context) : "That computer did not answer.");
+}
+
+/**
  * A sound or a video played here: nothing is read until he presses Play, then its bytes come into the window
  * and the system's own controls play them. The address is let go when the file leaves the pane.
  */
@@ -226,7 +245,7 @@ export function MediaPlay({ from, entry, itemId, still, read = readWhole }: { fr
     setState({ is: "reading", read: 0 });
     void read(from, entry, stop.current, (n) => setState({ is: "reading", read: n }), itemId).then(
       (blob) => blob && setState({ is: "playing", url: URL.createObjectURL(blob) }),
-      (err: unknown) => setState({ is: "failed", why: workErrorWords(err) || "The host did not answer." }),
+      (err: unknown) => setState({ is: "failed", why: playFailedWords(err, from) }),
     );
   };
   if (state.is === "playing")

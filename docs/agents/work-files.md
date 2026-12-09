@@ -223,11 +223,12 @@ the first paint.
   (`usePeekClose`, files/sidebarPeek.ts; Escape from inside it gives the toggle the focus). An open place's fold
   chevron is quiet, never a pressed square. The selected tab keeps its close's room; another spends that room on
   its name, and its close lies over the name's end on hover, on the tab's own fill (`CLOSE_OVER`, TabRow.tsx), so
-  nothing moves under the pointer. A row's name and its state share one wrapping line (`NAME_LINE`, rowParts.tsx):
-  a state that does not fit beside the name goes whole to the hidden second line, never a stub, and the name keeps
-  the line. Last change by folds under 640px of list, so a 1,024px window keeps names whole; Where, in a search, a
+  nothing moves under the pointer. A row's name has its 20px line (`NAME_LINE`, rowParts.tsx) with a state's glyph
+  beside it (`RowMark`); a state in words stands under it on its edge, 16px (`StateLine`, `stateWords`), in the list
+  and in Home (DESIGN.md "Grounded text"). A compact row's words are the name's tooltip (`RowName`'s `tip`) and are
+  read out; under 360px of list or Home they go from sight whole. Last change by folds under 640px of list, so a 1,024px window keeps names whole; Where, in a search, a
   lens or Trash, is the list's second fact there and stays to 480px of list, 128px wide under 640px, since two results of one name differ only by it (`data-files-where`). Home's "where" is one
-  160px column, folded under 640px of Home as By is, before a state would go. A file's header keeps the name and its line 16rem where the line has presses: past
+  160px column, folded under 640px of Home as By is. A file's header keeps the name and its line 16rem where the line has presses: past
   that the presses, ⋯ and Ask take a second row at the end (`data-files-head-presses`), so neither is cut to a stub.
   The name, where a press renames it, takes 24px over its 20px line; it cuts in its own span, so the heading clips
   no part of the press.
@@ -236,9 +237,10 @@ the first paint.
   `offlineNamed` in fileText.ts); a download says "Downloading… 2.1 of 8.4 MB" in the header as in the row.
   The header's name row is the trail to the file: `Trail` (Page.tsx) with `file`, the folders from `fileTrail`
   (model.ts: the place, a team's name over a library, each folder down to the file's, from the place's root and
-  the file's path, no host asked), the name its last step (`data-trail-step="file"`, `nav` named File). Under
-  520px of room (the column is `@container/files-bar`) the folder that holds it stays (`data-trail-step="holder"`)
-  and the steps above give way. A step's press is FilesView's `onShowFolder`: a tab showing the folder comes
+  the file's path, no host asked), the name its last step (`data-trail-step="file"`, `nav` named File). A step that
+  cannot stand whole folds, whole, into the ⋯ at the trail's start (`data-trail-step="folded"`, a menu of the folded
+  steps, each a press to its folder), from the top: `trailFold` (Page.tsx) reads the widths off an unseen copy of the
+  trail beside it. Only the last step (the folder, or the file's name) is ever cut. A step's press is FilesView's `onShowFolder`: a tab showing the folder comes
   forward (the opener first), else the opener goes there by `goTo`, else a new tab. With a trail the save line
   names no folder. Where no trail is known the folder the line names ("Saved 1:52 PM in Events", or "In Events"
   with no save line) is one press, `FolderLink` in SaveLine.tsx, 24px to hit over its 16px line. A copy's line sets the window's own computer
@@ -325,8 +327,8 @@ list under it keeps the keyboard, so the arrows walk and the layer follows.
 Space, Escape or a press outside closes it; Open opens the file as the
 list would. Tab stays on the layer's own controls, an arrow on one of them
 walks the list as from the list, and closing it gives the list its focus
-back. The place in its head is cut only at a word (the first word goes
-whole or not at all). `FilePreviewPane` draws the file read only: its pages
+back. Its head is the file header's recipe: the name 14/20 semibold over
+where it is kept 12/16 muted, both on one left edge. `FilePreviewPane` draws the file read only: its pages
 down the pane (the first two at once, two more as he nears the end, or at
 once where the pages drawn already end in sight, 20 at most), a picture
 fitted, a text file's first lines, a video's frame with Play under it, a

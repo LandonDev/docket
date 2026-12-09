@@ -283,27 +283,81 @@ describe("an open file's trail", () => {
     expect(document.querySelector("[data-files-save-line]")!.textContent).not.toContain("Events");
   });
 
-  it("never wraps: under 520px of room the folder that holds the file stays beside it, the steps above it give way", () => {
+  it("never wraps, and draws every step whole: with room for all, no ⋯", () => {
     drawTrail(() => undefined);
     const nav = screen.getByRole("navigation", { name: "File" });
     expect(nav.querySelector("ol")!.className.split(" ")).toContain("flex-nowrap");
     const [above, holder, file] = [...nav.querySelectorAll<HTMLElement>("[data-trail-step]")];
-    expect(above!.getAttribute("data-trail-step")).toBe("above");
-    expect(above!.className.split(" ")).toEqual(expect.arrayContaining(["hidden", "@[520px]/files-bar:flex"]));
-    expect(holder!.getAttribute("data-trail-step")).toBe("holder");
-    expect(holder!.className.split(" ")).not.toContain("hidden");
-    expect(holder!.className.split(" ")).toEqual(expect.arrayContaining(["overflow-hidden", "min-w-9"]));
-    // The file's name never shrinks; it leaves the folder that holds it its least room at any width.
-    expect(file!.className.split(" ")).toEqual(expect.arrayContaining(["shrink-0", "max-w-[calc(100%-var(--trail-holder))]"]));
-    expect(file!.style.getPropertyValue("--trail-holder")).toBe("38px");
-    // The chevron before the name always shows; the holder's own shows only once a step stands before it.
-    expect(file!.querySelector("[data-slot=breadcrumb-separator]")!.className.split(" ")).not.toContain("hidden");
-    expect(holder!.querySelector("[data-slot=breadcrumb-separator]")!.className.split(" ")).toContain("hidden");
+    expect([above, holder].map((step) => step!.getAttribute("data-trail-step"))).toEqual(["above", "above"]);
+    // A step above never shrinks to a stub; the file's name is the one that may be cut, where it alone is too wide.
+    for (const step of [above, holder]) expect(step!.className.split(" ")).toContain("shrink-0");
+    expect(file!.className.split(" ")).toContain("min-w-0");
+    expect(file!.className.split(" ")).not.toContain("shrink-0");
+    expect(nav.querySelector("[data-trail-step=folded]")).toBeNull();
+  });
+
+  /** Round 2 R1-O6a: "Esport… › Events" cut a step to a stub the sidebar named whole. */
+  it("folds the steps that cannot stand whole, from the top, into a ⋯ menu that goes to them", async () => {
+    const onGo = vi.fn();
+    // Each item is as wide as its words at 8px a letter; the trail has 260px.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const width = this.matches("nav") ? 260 : (this.textContent?.length ?? 0) * 8 + 24;
+      return { width, height: 20, top: 0, left: 0, right: width, bottom: 20, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    drawTrail(onGo);
+    const nav = screen.getByRole("navigation", { name: "File" });
+    // "Run of show.docx" (152) and "Events" (72) fit with the ⋯ (24); "Dummy Esports" (128) does not.
+    expect([...nav.querySelectorAll("[data-trail-step]")].map((step) => step.getAttribute("data-trail-step"))).toEqual(["folded", "above", "file"]);
+    expect(within(nav).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["", "Events", "Run of show.docx"]);
+    fireEvent.click(within(nav).getByRole("button", { name: "Folders above" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Dummy Esports" }));
+    expect(onGo).toHaveBeenCalledWith({ at: steps[0]!.at, name: "Dummy Esports" });
+    vi.restoreAllMocks();
   });
 
   it("keeps the line's folder where no trail is known", () => {
     render(<FileHeader name="Notes.md" line={null} where="Events" trail={{ steps: [], onGo: () => undefined }} running={null} onRun={() => undefined} rows={[]} onPick={() => undefined} ask={{ disabled: false, pressed: false, run: () => undefined }} />);
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(screen.getByText("In Events")).toBeTruthy();
+  });
+});
+
+describe("trailFold", () => {
+  it("folds the fewest steps from the top that lets the rest stand whole, and none before the trail is laid out", async () => {
+    const { trailFold } = await import("./Page");
+    // ⋯ 24, steps 100, 80, 60 (each with its chevron), the folder 120; 2px between items.
+    expect(trailFold([100, 80, 60], 120, 24, 400)).toBe(0);
+    expect(trailFold([100, 80, 60], 120, 24, 300)).toBe(1);
+    expect(trailFold([100, 80, 60], 120, 24, 210)).toBe(2);
+    expect(trailFold([100, 80, 60], 120, 24, 200)).toBe(3);
+    expect(trailFold([100, 80, 60], 120, 24, 100)).toBe(3);
+    expect(trailFold([100, 80, 60], 120, 24, 0)).toBe(0);
+    expect(trailFold([], 120, 24, 50)).toBe(0);
+  });
+});
+
+/** Round 2 R1-O6b: a narrow header read "Saved Nov 23, 1:52 PM in …", the folder cut to a stub. */
+describe("a save line's folder in a narrow header", () => {
+  it("goes whole to a second line out of sight before the time is cut, and the line's tooltip then says it all", () => {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-files-save-line") ? 50 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-files-save-line") ? 16 : 0;
+    });
+    render(<SaveLine line={{ state: "saved", at: Date.now() }} where="Events" />);
+    const line = document.querySelector<HTMLElement>("[data-files-save-line]")!;
+    const where = line.querySelector<HTMLElement>("[data-files-save-where]")!;
+    expect(where.textContent).toBe(" in Events");
+    // The folder is one piece that never shrinks; the time before it is the part that may be cut, and only once the
+    // folder has gone to the hidden line.
+    expect(where.className.split(" ")).toEqual(expect.arrayContaining(["shrink-0", "whitespace-pre"]));
+    expect(where.parentElement!.className.split(" ")).toEqual(expect.arrayContaining(["flex", "h-4", "flex-wrap", "gap-y-4"]));
+    expect(where.previousElementSibling!.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
+    expect(line.className.split(" ")).toContain("overflow-hidden");
+    // Gone from sight, the folder is in the tooltip, and the line is a Tab stop.
+    expect(line.getAttribute("data-slot")).toBe("tooltip-trigger");
+    expect(line.getAttribute("tabindex")).toBe("0");
+    vi.restoreAllMocks();
   });
 });

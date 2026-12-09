@@ -200,7 +200,7 @@ export const Strip = memo(function Strip({
                 ) : null}
                 <span className={`w-5 shrink-0 pt-1 text-end text-xs leading-4 tabular-nums ${on ? NUMBER_PICKED : "text-muted-foreground"}`}>{slide.number ?? ""}</span>
                 <span
-                  className={`block rounded-md p-[3px] transition-[background-color] duration-(--dur-hover) ease-(--ease-out) motion-reduce:transition-none ${
+                  className={`block rounded-md p-[3px] transition-[background-color] duration-(--dur-hover) ease-(--ease-out) ${
                     slide.tint === "add"
                       ? FRAME_TINT.add
                       : slide.tint === "del"

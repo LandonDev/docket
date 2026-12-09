@@ -226,14 +226,20 @@ describe("a Work thread's canvas", () => {
     await waitFor(() => expect(container.querySelector("[data-canvas-pane]")?.getAttribute("data-kind")).toBe("sheet"));
   });
 
-  it("names one item alone as a title, with the kind's one fact after it", async () => {
+  /** Round 2 R1-O3: "Report: Columbus trip  the box" set a 12px computer after the 14px title on one line. */
+  it("names one item alone as a title, and says the kind's one fact in its tooltip and to a reader, never after it", async () => {
     let shell: CanvasShell | null = null;
     const { container } = await seat([DOC], drivenKinds((s) => (shell = s)));
     await waitFor(() => expect(shell).not.toBeNull());
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(container.querySelector("[data-view-title]")?.textContent).toBe("Run of show");
     act(() => shell!.detail("Landon's MacBook"));
-    expect(container.querySelector("[data-view-detail]")?.textContent).toBe("Landon's MacBook");
+    const title = container.querySelector<HTMLElement>("[data-view-title]")!;
+    // Not drawn beside the title: in its tooltip (the title is a trigger though it is not cut) and in what a reader hears.
+    expect(container.querySelector("[data-view-detail]")).toBeNull();
+    expect(title.hasAttribute("data-tip-id")).toBe(true);
+    expect(title.querySelector(".sr-only")?.textContent).toBe(", Landon's MacBook");
+    expect(title.parentElement!.children).toHaveLength(1);
   });
 
   it("folds the thread away and brings it back, and remembers the fold", async () => {

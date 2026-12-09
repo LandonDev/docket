@@ -430,8 +430,10 @@ How it works:
   claims the key, so a full-window tab stays full window. The transcript's markdown
   keeps a `#pdf:` href as a link (pdf.test.ts checks it through the real
   pipeline).
-- **States.** Loading is a page drawn as bones from sample words
-  (`PageSkeleton`, `SamplePage` in pdf/PaperBones.tsx). A page not yet drawn
+- **States.** Loading is a sheet of paper from the first wait, in both
+  themes, with the paper's bones on it (`PageSkeleton` in pdf/PaperBones.tsx,
+  and a paged preview's `PagedSkeleton`), so it never turns from a dark card
+  to a white page as the page lands. A page not yet drawn
   (after a jump or a fast scroll) is its paper with the page's bones on the
   `paper` ground (`PaperBones`: the sample set in `cqw`, so any size of sheet
   wraps it the same; `on="paper"`, the paper's ink at a low mix), never a

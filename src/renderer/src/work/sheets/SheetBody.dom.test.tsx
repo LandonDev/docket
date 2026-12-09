@@ -1330,6 +1330,11 @@ describe("the sheet kind", () => {
     await gridUp();
     const bar = await waitFor(() => document.querySelector("[data-canvas-bar]")!);
     expect(bar.querySelector("[data-sheet-waits]")?.textContent).toBe("2 pivot tables and macros open in Excel");
+    // Round 2 R1-O6c: never cut to a stub ("A pivot table opens…"): whole, or gone whole where the bar cannot hold it.
+    const waits = bar.querySelector<HTMLElement>("[data-sheet-waits]")!;
+    expect(waits.hasAttribute("data-narrow-hide")).toBe(true);
+    expect(waits.className.split(" ")).toEqual(expect.arrayContaining(["shrink-0", "whitespace-nowrap"]));
+    expect(waits.className).not.toContain("truncate");
     expect(screen.getByRole("tablist", { name: "Open in" })).toBeTruthy();
     cleanup();
     resetSheetSyncs();

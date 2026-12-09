@@ -1,5 +1,4 @@
 import type { SheetReach, SheetStoreKind } from "@shared/contract-work-sheets";
-import { TruncateTip } from "../../components/tip";
 import { registry } from "../../lib/connection";
 import { reachHere } from "./fullHere";
 
@@ -29,18 +28,17 @@ export function waitsWords(reach: SheetReach | undefined, store: SheetStoreKind 
 
 /**
  * The bar's line, at the end of the kind's tools: under the switch it explains, and apart from the mode's word at
- * the bar's start, which is the same muted text. It gives way through its words: cut at the bar's room, whole in
- * the tip while it is cut.
+ * the bar's start, which is the same muted text. It never shrinks to a stub: where the bar cannot hold it whole it goes
+ * whole (`data-narrow-hide`: the narrow bar, or a slot too tight for its tools, KindBar.tsx `useTight`), and the switch
+ * beside it keeps its tip (docs/DESIGN.md "Spacing").
  */
 export function ExcelWaits({ reach, store, env }: { reach: SheetReach | undefined; store: SheetStoreKind | undefined; env: string }) {
   const words = waitsWords(reach, store, reachHere(reach, env) ? null : (registry.environment(env)?.name ?? "its host"));
   if (!words) return null;
   // 16px at least from the mode's word (the bar's 8px gap and 8 more), so the two never read as one phrase.
   return (
-    <TruncateTip text={words}>
-      <span data-sheet-waits className="ms-auto min-w-0 truncate ps-2">
-        {words}
-      </span>
-    </TruncateTip>
+    <span data-sheet-waits data-narrow-hide className="ms-auto shrink-0 ps-2 whitespace-nowrap">
+      {words}
+    </span>
   );
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { DeckSkeleton } from "./bones";
 import { useFollowedPlace } from "../watch/live";
-import { renderDetail } from "./renderWords";
+import { renderReason } from "./renderWords";
 import type { Bbox } from "@shared/contract-work-pdf";
 import type { DeckShape, DeckSlide, DeckView, SlideChange } from "@shared/contract-work-slides";
 import { KEYNOTE_EXPORT } from "@shared/work/slideFormats";
@@ -21,7 +21,7 @@ import { itemJournal } from "../canvas/drafts";
 import { registerFlush } from "../canvas/flush";
 import { useSaving } from "../canvas/useCalm";
 import type { CanvasBodyProps, CanvasShell, ReviewAdapter } from "../canvas/kind";
-import { OpenFailed, progressWords } from "../canvas/FetchState";
+import { OpenFailed, progressWords, useFailedWords } from "../canvas/FetchState";
 import { BAR_NARROW } from "../canvas/KindBar";
 import { pdfjsEngine, type PdfDoc, type PdfEngine } from "../pdf/engine";
 import { boxStyle } from "../pdf/layout";
@@ -641,6 +641,8 @@ function useFeeds(
 
   // His own edit that did not go in comes before a picture that could not be drawn: his words wait in the box.
   const failure = hand.failure;
+  // Why the deck has no picture, naming the computer that draws it ("The box is missing the tools…"), as the sheet does.
+  const renderSaid = useFailedWords(renderError ? renderReason(renderError) : null);
   useEffect(() => {
     shell.statusLine(
       // A deck that did not open says so in the body (`OpenFailed`), not on the line.
@@ -653,11 +655,11 @@ function useFeeds(
           : failure
             ? { tone: "failed", word: "Couldn't save your words", detail: failure.message, action: { label: "Retry", run: () => session.commit() }, saving: true }
             : renderError
-              ? { tone: "failed", word: "Can't draw the slides", detail: renderDetail(renderError), wrap: true, action: retryRender ? { label: "Retry", run: retryRender } : undefined }
+              ? { tone: "failed", word: "Can't draw the slides", detail: renderSaid, wrap: true, action: retryRender ? { label: "Retry", run: retryRender } : undefined }
               : null,
     );
     return () => shell.statusLine(null);
-  }, [shell, error, renderError, retryRender, failure, reload, copyDraft, session]);
+  }, [shell, error, renderError, renderSaid, retryRender, failure, reload, copyDraft, session]);
 
   // What saved means for the file, where he can edit it by hand (FILES-SEAM.md "Save state").
   const editable = !!view?.hand && !inPowerPoint;

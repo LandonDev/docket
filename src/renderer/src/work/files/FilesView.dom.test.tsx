@@ -499,16 +499,13 @@ describe("a page", () => {
     // Past what fits a tab keeps a few letters of its name, never its glyph alone (canvas/tabShrink.ts `tabMin`).
     expect(document.querySelector<HTMLElement>("[data-files-tabrow] .group\\/dock-tab")!.style.minWidth).toBe("min(8rem, 6ch + 3.625rem)");
     await waitFor(() => expect(trail()).toBe("Dummy EsportsEvents"));
-    // The steps above give way first, each to a letter or two and its ellipsis; the folder's own name is cut last.
+    // A step above never shrinks to a stub: it folds whole into the trail's ⋯ when there is no room (trailFold); the
+    // folder is the one step that may be cut, where it alone is wider than the bar.
     const [above, folder] = [...document.querySelectorAll<HTMLElement>("[data-trail-step]")];
     expect(above!.getAttribute("data-trail-step")).toBe("above");
-    expect(above!.className.split(" ")).toEqual(expect.arrayContaining(["overflow-hidden", "min-w-9"]));
-    expect(within(above!).getByRole("button").className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "shrink"]));
-    expect(within(above!).getByRole("button").className.split(" ")).not.toContain("shrink-0");
-    // The folder never shrinks; it may take all the bar but the room the one step above keeps at its least.
+    expect(above!.className.split(" ")).toContain("shrink-0");
     expect(folder!.getAttribute("data-trail-step")).toBe("folder");
-    expect(folder!.className.split(" ")).toEqual(expect.arrayContaining(["shrink-0", "@[520px]/files-bar:max-w-[calc(100%-var(--trail-above))]"]));
-    expect(folder!.style.getPropertyValue("--trail-above")).toBe("38px");
+    expect(folder!.className.split(" ")).toContain("min-w-0");
     expect(calls(host, "work.files.tabSet")).toMatchObject([{ params: { page: { at: { at: "file", path: "/w/Events" }, name: "Events" } } }]);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await waitFor(() => expect(rows()).toContain("Budget.xlsx"));

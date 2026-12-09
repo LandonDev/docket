@@ -203,7 +203,7 @@ export function Sorter({
                   className="group/gi relative flex min-w-0 flex-col gap-1.5 rounded-md text-start"
                 >
                   <span
-                    className={`block rounded-md p-[3px] transition-[background-color] duration-(--dur-hover) ease-(--ease-out) motion-reduce:transition-none ${
+                    className={`block rounded-md p-[3px] transition-[background-color] duration-(--dur-hover) ease-(--ease-out) ${
                       hole
                         ? "outline-1 -outline-offset-1 outline-(--border-strong) outline-dashed"
                         : slide.tint === "add"

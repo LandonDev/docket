@@ -134,7 +134,7 @@ export function LayoutGrid({ view, options, value, doc, onPick }: { view: DeckVi
             onClick={() => onPick(layout.name)}
             className="group/lo flex flex-col gap-1 rounded-md text-start"
           >
-            <span className={`block rounded-md p-[3px] transition-[background-color] duration-(--dur-hover) ease-(--ease-out) motion-reduce:transition-none ${on ? "bg-muted" : "group-hover/lo:bg-foreground/5 group-active/lo:bg-foreground/12 group-active/lo:transition-none"}`}>
+            <span className={`block rounded-md p-[3px] transition-[background-color] duration-(--dur-hover) ease-(--ease-out) ${on ? "bg-muted" : "group-hover/lo:bg-foreground/5 group-active/lo:bg-foreground/12 group-active/lo:transition-none"}`}>
               <Picture doc={doc} page={pageOf(layout.name)} width={TILE} title="" thumb />
             </span>
             <span className={`px-[3px] text-xs leading-4 text-balance ${on ? "text-foreground" : "text-muted-foreground"}`}>{layout.name}</span>

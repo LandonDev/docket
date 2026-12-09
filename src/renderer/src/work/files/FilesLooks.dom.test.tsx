@@ -715,16 +715,20 @@ describe("after the council's first round", () => {
     expect(document.activeElement).toBe(list());
   });
 
-  it("cuts the place in Quick Look's head only at a word", () => {
+  /** Round 2 R1-O2: "Ballroom contract.pdf Events" set a 12px place after the 14px name on one line. */
+  it("stacks where the file is kept under its name in Quick Look's head, on the name's edge", () => {
     draw({ page: { at: at("/w"), name: "Esports Staff, General" } });
     fireEvent.click(row("Plan.pdf"));
     fireEvent.keyDown(list(), { key: " " });
+    const name = document.querySelector<HTMLElement>("[data-files-quicklook-name]")!;
     const where = document.querySelector<HTMLElement>("[data-files-quicklook-where]")!;
-    expect(where.className).toContain("flex-wrap");
-    expect(where.className).toContain("overflow-hidden");
-    const parts = [...where.querySelectorAll("[aria-hidden]")].map((el) => el.textContent);
-    expect(parts).toEqual(["", "Esports", " Staff, General"]);
-    expect(where.querySelector(".sr-only")!.textContent).toBe("Esports Staff, General");
+    expect(where.textContent).toBe("Esports Staff, General");
+    // One column: the name's line, then the place's, so both start on one left edge.
+    const column = name.parentElement!;
+    expect(column.className.split(" ")).toEqual(expect.arrayContaining(["flex", "flex-col", "min-w-0"]));
+    expect(column.contains(where)).toBe(true);
+    expect(where.className.split(" ")).toEqual(expect.arrayContaining(["text-xs", "leading-4", "truncate"]));
+    expect(where.className).not.toContain("flex-wrap");
   });
 
   /** Polish 2 council round 1 (R1-C13): "Ballroom contrac…" had no way to read the rest before opening it. */

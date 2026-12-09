@@ -209,7 +209,7 @@ function Picker({ state, doc, ratio, dispatch }: { state: ShowState; doc: PdfDoc
             aria-label={`Slide ${slide.number}: ${slide.title || "Untitled"}`}
             tabIndex={current ? 0 : -1}
             onClick={() => dispatch({ t: "goto", number: slide.number })}
-            className={`rounded-md p-[3px] text-start transition-[background-color] duration-(--dur-hover) ease-(--ease-out) active:bg-foreground/12 active:transition-none motion-reduce:transition-none ${current ? "bg-muted" : "hover:bg-foreground/7"}`}
+            className={`rounded-md p-[3px] text-start transition-[background-color] duration-(--dur-hover) ease-(--ease-out) active:bg-foreground/12 active:transition-none ${current ? "bg-muted" : "hover:bg-foreground/7"}`}
           >
             <Thumb doc={doc} page={slide.page} width={58} ratio={ratio} title={slide.title} />
           </button>

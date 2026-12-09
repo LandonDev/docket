@@ -1,8 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BusyLabel, Button } from "../../components/ui/button";
-import { Bones } from "../../components/bones";
 import { CSS_PER_POINT, pdfjsEngine, type PdfDoc, type PdfEngine } from "../pdf/engine";
-import { SamplePage } from "../pdf/PaperBones";
+import { PaperBones } from "../pdf/PaperBones";
 import { COLUMN_TOP, currentPage, layOut, NARROW, PAGE_GAP, scaleFor, scrollTarget, visibleRange, type PageSlot } from "../pdf/layout";
 import type { PreviewBytes } from "./preview";
 
@@ -113,7 +112,7 @@ export function PagedView(props: PagedViewProps) {
   return <Pages {...props} doc={opened.doc} onPage={onPage} />;
 }
 
-/** The pages' place while the render opens: paper's shape on the card step, still. */
+/** The pages' place while the render opens: paper's shape on paper, with the paper's bones. */
 export function PagedSkeleton({ head, side, wide, aspect, pages = 2, width }: { head?: ReactNode; side?: ReactNode; wide?: boolean | undefined; aspect?: number; pages?: number; width?: number | undefined }) {
   const [ref, box] = useBox(width, undefined);
   const narrow = box.width > 0 && box.width < FOLD;
@@ -124,16 +123,15 @@ export function PagedSkeleton({ head, side, wide, aspect, pages = 2, width }: { 
         <div className="flex max-w-[1020px] min-w-0 flex-1 flex-col gap-3">
           {head ? <div style={{ marginBottom: HEAD_GAP - PAGE_GAP }}>{head}</div> : null}
           {/* The pages alone are bones: the head (its "Drawing…" line) and the settings beside them are live. */}
-          <Bones label="Loading">
-            <div className="flex flex-col gap-3">
-              {Array.from({ length: pages }, (_, i) => (
-                // The paper's own shape where the kind knows it, so nothing moves when the pages land; Letter (or 16:9) where it does not.
-                <div key={i} className={`flex w-full flex-col gap-3 bg-card px-12 py-11 outline-1 outline-border ${aspect ? "" : wide ? "aspect-video" : "aspect-[440/569]"}`} style={aspect ? { aspectRatio: String(aspect) } : undefined}>
-                  <SamplePage wide={!!wide} />
-                </div>
-              ))}
-            </div>
-          </Bones>
+          <div className="flex flex-col gap-3">
+            {Array.from({ length: pages }, (_, i) => (
+              // The paper's own shape where the kind knows it, so nothing moves when the pages land; Letter (or 16:9)
+              // where it does not. Paper from the first wait, in both themes (`PaperBones`), as the pages that land on it.
+              <div key={i} data-paged-bones-sheet className={`relative w-full bg-(--paper) outline-1 outline-(--image-outline) ${aspect ? "" : wide ? "aspect-video" : "aspect-[440/569]"}`} style={aspect ? { aspectRatio: String(aspect) } : undefined}>
+                <PaperBones shape={wide ? "slide" : "page"} {...(wide && aspect ? { aspect } : {})} label={i === 0 ? "Loading" : ""} />
+              </div>
+            ))}
+          </div>
         </div>
         {side && !narrow ? <div className="w-[232px] shrink-0 pt-0.5">{side}</div> : null}
       </div>
@@ -296,7 +294,7 @@ function Pages({ doc, zoom, label, onPage, head, side, dim, width, height }: Pag
             <div
               ref={stack}
               data-paged-sheets
-              className="relative transition-opacity duration-(--dur-base) ease-(--ease-out) motion-reduce:transition-none"
+              className="relative transition-opacity duration-(--dur-base) ease-(--ease-out)"
               style={{ height: stackHeight, width: paperWidth, opacity: dim ? 0.55 : 1 }}
             >
               {sheets}

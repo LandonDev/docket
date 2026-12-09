@@ -411,7 +411,7 @@ function Strip({ state, doc, loading, ratio, dispatch, surface }: { state: ShowS
           >
             <span className={`min-w-4 shrink-0 pt-1 text-end text-xs leading-4 tabular-nums ${on ? NUMBER_PICKED : "text-muted-foreground"}`}>{slide.number}</span>
             <span
-              className={`block rounded-md p-[3px] transition-[background-color] duration-(--dur-hover) ease-(--ease-out) motion-reduce:transition-none ${
+              className={`block rounded-md p-[3px] transition-[background-color] duration-(--dur-hover) ease-(--ease-out) ${
                 on ? SLIDE_PICKED : "group-hover/th:bg-foreground/5 group-active/th:bg-foreground/12 group-active/th:transition-none"
               } ${slide.hidden ? "opacity-45" : ""}`}
             >

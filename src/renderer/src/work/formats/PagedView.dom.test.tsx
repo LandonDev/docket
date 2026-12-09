@@ -140,7 +140,8 @@ describe("the pages", () => {
     view.rerender(<PagedView bytes={bytes()} zoom="width" label="Plan as Word" engine={fakeEngine(fakeDoc(pagesOf(1)))} width={900} height={700} dim />);
     await waitFor(() => expect(stack().style.opacity).toBe("0.55"));
     expect(stack().className).toContain("duration-(--dur-base)");
-    expect(stack().className).toContain("motion-reduce:transition-none");
+    // A fade stays under reduced motion (docs/DESIGN.md "Reduced motion"; round 2 R1-O9).
+    expect(stack().className).not.toContain("motion-reduce:transition-none");
   });
 
   it("opens a render once, and a new rev as a new file", async () => {

@@ -167,6 +167,12 @@ describe("the Save As… sheet", () => {
     expect(within(dialog).queryByText("There is no preview here.")).toBeNull();
     // The line of where it lands takes the free room beside Cancel and Save, and is cut there: the verbs stay on one line.
     expect(dialog.querySelector<HTMLElement>("[data-footer-start]")!.className.split(" ")).toEqual(expect.arrayContaining(["flex-1", "basis-0", "min-w-0"]));
+    // Round 2 R1-O10: the line stands at the footer's end on its own right edge, 16px before Cancel, never straight
+    // after "Just a copy" as if it were the checkbox's label.
+    const end = dialog.querySelector<HTMLElement>("[data-save-as-end]")!;
+    expect(end.className.split(" ")).toEqual(expect.arrayContaining(["ms-auto", "me-2", "justify-end", "text-end"]));
+    expect(end.contains(within(dialog).getByText("Pick a folder"))).toBe(true);
+    expect(dialog.querySelector("[data-footer-note]")).toBeNull();
   });
 
   it("saves and links the document in the folder he walked into, and says so in one line before he presses", async () => {

@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { FileCrumb, FilePage, FileTab } from "@shared/contract-work-files";
 import { matchesName, nameWords } from "@shared/work/fileSearch";
 import { canDo, DEFAULT_SORT, MAKE_WORDS, refusal, type FileEntry, type FilePlace, type FileSort, type FileSortBy, type FolderRef, type MakeKind } from "@shared/work/files";
@@ -70,7 +70,7 @@ import {
   type PlaceCopy,
 } from "./model";
 import { busyOf, type Busy, type RowBusy } from "./busy";
-import { draggableRow, dragging, dragProps, dropVerb, formOnly, heldRow, howOf, NAME_LINE, NameField, onNameOf, ROWS_MIME, RowState, RowWords, setDragging, setDragLabel, stepHow, whenDragEnds, WhereWords, type RowDrag, type ShapeProps } from "./rowParts";
+import { draggableRow, dragging, dragProps, dropVerb, formOnly, heldRow, howOf, NAME_LINE, NameField, onNameOf, RowMark, RowName, ROWS_MIME, RowWords, StateLine, stateWords, setDragging, setDragLabel, stepHow, whenDragEnds, WhereWords, type RowDrag, type ShapeProps } from "./rowParts";
 import type { PictureFrom } from "./previews";
 import { QuickLook } from "./QuickLook";
 import { FileColumns, FileGrid, GridBones } from "./Shapes";
@@ -221,66 +221,135 @@ export function PageBones() {
   );
 }
 
+/** The space between two of the trail's items (`BreadcrumbList`'s `gap-0.5`). */
+const TRAIL_GAP = 2;
+
+/**
+ * How many of the steps above the last a trail folds into its ⋯ menu, from the top, so every step it draws stands
+ * whole (docs/DESIGN.md "Spacing": the least fact gives way first, and whole). `above` is each step's width with the
+ * chevron before it (the first has none), `last` the folder's or the file's, `ellipsis` the ⋯ press's. With no room
+ * measured (a trail not laid out) nothing folds; where the last step alone is wider than the room every step folds and
+ * the last is cut, its whole name on hover.
+ */
+export function trailFold(above: readonly number[], last: number, ellipsis: number, room: number): number {
+  if (room <= 0) return 0;
+  for (let fold = 0; fold <= above.length; fold++) {
+    const kept = above.slice(fold).reduce((sum, width) => sum + width + TRAIL_GAP, 0);
+    if ((fold ? ellipsis + TRAIL_GAP : 0) + kept + last <= room) return fold;
+  }
+  return above.length;
+}
+
 /**
  * The trail over a folder (the shared Breadcrumb, at the bar's 13px and 14px chevrons): each step above it a press,
  * the folder itself the medium last step. Over an open file (`file`, its header's name) the file is the last step and
- * the folders it lies in are the presses: the folder that holds it is named at every width, so the way back stays.
+ * the folders it lies in are the presses. A step that cannot stand whole goes, whole, into the ⋯ press at the trail's
+ * start (a menu of the folded steps, top first), the steps nearest the folder staying longest; the last step is never
+ * folded. The widths are read off an unseen copy of the trail beside it.
  */
 export function Trail({ trail, name, file, onGo, onEmpty }: { trail: readonly FileCrumb[]; name: string; file?: ReactNode; onGo(page: FilePage): void; onEmpty?(): void }) {
   const steps = file ? [...trail, { name, at: null as FolderRef | null }] : trail.length ? trail : [{ name, at: null as FolderRef | null }];
-  // The folder never shrinks (an ellipsis shows at any part of a pixel lost): it may take all the bar but the room
-  // the steps above keep at their least, a letter or two and an ellipsis each, with their chevrons and gaps.
   const above = steps.length - 1;
-  const aboveLeast = above ? 36 + 52 * (above - 1) + 2 * above : 0;
-  // Over a file, under 520px of bar the step that holds it stays, as the first named: its letter or two and the gap.
-  const holder = file && above ? above - 1 : -1;
-  const holderLeast = holder >= 0 ? 38 : 0;
+  const [fold, setFold] = useState(0);
+  const nav = useRef<HTMLElement | null>(null);
+  const ruler = useRef<HTMLOListElement | null>(null);
+  const names = steps.map((crumb) => crumb.name).join("\n");
+  useLayoutEffect(() => {
+    const room = nav.current;
+    const items = ruler.current;
+    if (!room || !items) return;
+    const read = (): void => {
+      // The ruler holds the ⋯ press, every step above, then the last step.
+      const widths = [...items.children].map((item) => item.getBoundingClientRect().width);
+      setFold(trailFold(widths.slice(1, 1 + above), widths[1 + above] ?? 0, widths[0] ?? 0, room.getBoundingClientRect().width));
+    };
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(read);
+    observer.observe(room);
+    return () => observer.disconnect();
+  }, [names, above, !!file]);
+  const folded = steps.slice(0, fold);
+  const lastWords = file ? <span className="ps-2 text-sm leading-5 font-semibold whitespace-nowrap">{shownName(name)}</span> : <span className="px-2 font-medium whitespace-nowrap">{steps[above]!.name}</span>;
   return (
-    <Breadcrumb
-      aria-label={file ? "File" : "Folder"}
-      className="flex h-full flex-1 items-center overflow-hidden"
-      // A press on the trail's empty part turns it into Go to's field.
-      onClick={(event) => {
-        if (!(event.target as Element).closest("li")) onEmpty?.();
-      }}
-    >
-      <BreadcrumbList className="h-full flex-1 flex-nowrap">
-        {steps.map((crumb, i) => {
-          const folder = i === steps.length - 1;
-          return (
-            // The steps above the folder give way first, each to a letter or two and its ellipsis, before the folder's
-            // own name is cut; under 520px of bar the folder alone is named, cut only where it alone is wider than the bar.
-            <BreadcrumbItem
-              key={i}
-              data-trail-step={folder ? (file ? "file" : "folder") : i === holder ? "holder" : "above"}
-              className={
-                folder
-                  ? "max-w-[calc(100%-var(--trail-holder))] shrink-0 @[520px]/files-bar:max-w-[calc(100%-var(--trail-above))]"
-                  : i === holder
-                    ? `flex overflow-hidden min-w-9 ${i > 0 ? "@[520px]/files-bar:min-w-13" : ""}`
-                    : `hidden overflow-hidden @[520px]/files-bar:flex ${i > 0 ? "min-w-13" : "min-w-9"}`
-              }
-              style={folder ? ({ "--trail-above": `${aboveLeast}px`, "--trail-holder": `${holderLeast}px` } as CSSProperties) : undefined}
-            >
-              {i > 0 ? <BreadcrumbSeparator className={`[&_svg]:size-3.5 ${(folder && holder < 0) || i === holder ? "hidden @[520px]/files-bar:flex" : ""}`} /> : null}
-              {folder && file ? (
-                // The file's name stands 8px off its chevron, as the place he is in does (BreadcrumbPage's own room).
-                <span className="flex min-w-0 ps-2">{file}</span>
-              ) : folder ? (
-                // Cut in a narrow bar, the folder's whole name is in its tooltip.
-                <TruncateTip text={crumb.name}>
-                  <BreadcrumbPage className="max-w-none font-medium">{crumb.name}</BreadcrumbPage>
-                </TruncateTip>
-              ) : (
-                <BreadcrumbLink className="max-w-none font-medium" onClick={() => onGo({ at: crumb.at!, name: crumb.name })}>
-                  {crumb.name}
-                </BreadcrumbLink>
-              )}
+    <>
+      <Breadcrumb
+        ref={nav}
+        aria-label={file ? "File" : "Folder"}
+        className="flex h-full flex-1 items-center overflow-hidden"
+        // A press on the trail's empty part turns it into Go to's field.
+        onClick={(event) => {
+          if (!(event.target as Element).closest("li")) onEmpty?.();
+        }}
+      >
+        <BreadcrumbList className="h-full flex-1 flex-nowrap">
+          {fold ? (
+            <BreadcrumbItem data-trail-step="folded" className="shrink-0">
+              <RowsMenu
+                label="Folders above"
+                align="start"
+                rows={folded.map((crumb, i) => ({ kind: "item", id: String(i), label: crumb.name }))}
+                onPick={(id) => {
+                  const crumb = folded[Number(id)];
+                  if (crumb?.at) onGo({ at: crumb.at, name: crumb.name });
+                }}
+                tip={{ label: "Folders above" }}
+                trigger={
+                  <Button variant="ghost" size="icon-xs" aria-label="Folders above" className="text-muted-foreground">
+                    <MoreHorizontal />
+                  </Button>
+                }
+              />
             </BreadcrumbItem>
-          );
-        })}
-      </BreadcrumbList>
-    </Breadcrumb>
+          ) : null}
+          {steps.map((crumb, i) => {
+            if (i < fold) return null;
+            const last = i === above;
+            return (
+              <BreadcrumbItem key={i} data-trail-step={last ? (file ? "file" : "folder") : "above"} className={last ? "min-w-0" : "shrink-0"}>
+                {i > 0 ? <BreadcrumbSeparator className="[&_svg]:size-3.5" /> : null}
+                {last && file ? (
+                  // The file's name stands 8px off its chevron, as the place he is in does (BreadcrumbPage's own room).
+                  <span className="flex min-w-0 ps-2">{file}</span>
+                ) : last ? (
+                  // Cut where it alone is wider than the bar, the folder's whole name is in its tooltip.
+                  <TruncateTip text={crumb.name}>
+                    <BreadcrumbPage className="max-w-none font-medium">{crumb.name}</BreadcrumbPage>
+                  </TruncateTip>
+                ) : (
+                  <BreadcrumbLink className="max-w-none font-medium" onClick={() => onGo({ at: crumb.at!, name: crumb.name })}>
+                    {crumb.name}
+                  </BreadcrumbLink>
+                )}
+              </BreadcrumbItem>
+            );
+          })}
+        </BreadcrumbList>
+      </Breadcrumb>
+      {/* The trail at its own width, unseen and out of the flow (in a box of no size, so it widens no scroller), for
+          `trailFold` to measure. */}
+      <div aria-hidden className="pointer-events-none invisible absolute top-0 left-0 size-0 overflow-hidden">
+        <ol ref={ruler} data-trail-ruler className="flex w-max items-center gap-0.5 text-[13px]">
+          <li className="flex items-center">
+            <Button variant="ghost" size="icon-xs" tabIndex={-1}>
+              <MoreHorizontal />
+            </Button>
+          </li>
+          {steps.slice(0, above).map((crumb, i) => (
+            <li key={i} className="flex items-center gap-0.5">
+              {i > 0 ? <BreadcrumbSeparator className="[&_svg]:size-3.5" /> : null}
+              <BreadcrumbLink tabIndex={-1} className="max-w-none font-medium">
+                {crumb.name}
+              </BreadcrumbLink>
+            </li>
+          ))}
+          <li className="flex items-center gap-0.5">
+            {above ? <BreadcrumbSeparator className="[&_svg]:size-3.5" /> : null}
+            {lastWords}
+          </li>
+        </ol>
+      </div>
+    </>
   );
 }
 
@@ -360,6 +429,7 @@ const FileRow = memo(function FileRow({
   dragFrom,
   shut,
   live,
+  compact,
 }: {
   entry: FileEntry;
   index: number;
@@ -376,7 +446,10 @@ const FileRow = memo(function FileRow({
   /** whether rows may be dragged now: only so the row draws again when it changes */
   dragFrom: boolean;
   live: RefObject<RowLive>;
+  /** a 28px row: no room for a second line */
+  compact: boolean;
 }) {
+  const said = stateWords(entry);
   const line = (
     <div
       key={entry.key}
@@ -397,27 +470,31 @@ const FileRow = memo(function FileRow({
       {...(drag ? { draggable: dragFrom && draggableRow(entry) } : {})}
     >
       <KindGlyph kind={entry.kind} />
-      {/* The state is a detail of the name: 4px after it, on its baseline (a glyph keeps the centre line); where it does
-          not fit beside the name it goes whole (`NAME_LINE`). */}
-      <span className={`${renaming ? "flex" : NAME_LINE} min-w-0 flex-1 items-baseline gap-x-1`}>
-        {renaming ? (
-          <NameField name={entry.name} folder={!!entry.folder} onDone={(next) => live.current.onRenamed(entry, next)} />
-        ) : (
-          <TruncateTip text={busy?.name ?? shownName(entry.name)}>
-            <span data-files-name className={`min-w-0 truncate text-foreground ${entry.fresh ? "font-semibold" : ""}`}>
-              {busy?.name ?? shownName(entry.name)}
+      {/* The name on its 20px line with a state's glyph beside it; a state in words stacks under the name on its edge
+          (docs/DESIGN.md "Grounded text"). A compact row has no room under: its words are the name's tip. */}
+      <span className="flex min-w-0 flex-1 flex-col justify-center">
+        {/* The field typed in place is 24px: its line takes that height while he types. */}
+        <span className={renaming ? "flex min-w-0 items-center" : NAME_LINE}>
+          {renaming ? (
+            <NameField name={entry.name} folder={!!entry.folder} onDone={(next) => live.current.onRenamed(entry, next)} />
+          ) : (
+            <RowName name={busy?.name ?? shownName(entry.name)} fresh={!!entry.fresh} tip={compact && busy === null ? said?.words : undefined} />
+          )}
+          {busy !== null ? (
+            // Under 360px of list, where neither column shows, the spinner stays by the name and the words go from sight
+            // (still read out): the name has first claim on the row.
+            <span data-files-busy-narrow="" className="flex min-w-0 shrink-[999] @[360px]/files-list:hidden">
+              <RowWords busy words={busy.word} cut="max-w-0" />
             </span>
-          </TruncateTip>
-        )}
-        {busy !== null ? (
-          // Under 360px of list, where neither column shows, the spinner stays by the name and the words go from sight
-          // (still read out): the name has first claim on the row.
-          <span data-files-busy-narrow="" className="flex min-w-0 shrink-[999] @[360px]/files-list:hidden">
-            <RowWords busy words={busy.word} cut="max-w-0" />
-          </span>
-        ) : (
-          <RowState entry={entry} />
-        )}
+          ) : (
+            <RowMark entry={entry} />
+          )}
+        </span>
+        {said && busy === null && !renaming ? (
+          // Under 360px of list, and in a compact row, the words go from sight whole: still read out, and a compact
+          // row's name says them on hover.
+          <StateLine words={said.words} tone={said.tone} className={compact ? "sr-only" : "sr-only @[360px]/files-list:not-sr-only @[360px]/files-list:flex"} />
+        ) : null}
       </span>
       {busy !== null ? (
         // His act's words stand where who and when stand (both and the gap between, 296px; 264px from 480px, where By has gone), so
@@ -533,6 +610,7 @@ export function FileList({
         on={picked.keys.has(entry.key)}
         over={drag?.over === entry.key}
         height={height}
+        compact={compact}
         busy={busyOf(busy, entry.key)}
         renaming={renaming === entry.key}
         head={heads?.get(index)}
@@ -1486,7 +1564,7 @@ export function PageView({
           </Region>
           {filesOver ? (
             // The document surface's wash (formats/Import.tsx, canvas/fileDrop.tsx): 12px inside, a hairline, one line.
-            <div data-files-drop aria-live="polite" className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-lg border border-border bg-muted/70 px-6 transition-opacity duration-(--dur-fast) ease-(--ease-out) starting:opacity-0 motion-reduce:transition-none">
+            <div data-files-drop aria-live="polite" className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-lg border border-border bg-muted/70 px-6 transition-opacity duration-(--dur-fast) ease-(--ease-out) starting:opacity-0">
               <span className="max-w-96 text-center text-[13px] text-muted-foreground">{dropWords}</span>
             </div>
           ) : null}

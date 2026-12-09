@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useCallback, useLayoutEffect, useState, type ReactNode } from "react";
 import type { MenuRow } from "../../chrome/menuRows";
 import { useTruncated } from "../../components/tip";
 import { BusyLabel, Button } from "../../components/ui/button";
@@ -17,26 +17,50 @@ export function SaveLine({ line, where, onShowFolder }: { line: HeaderLine; wher
   const words = line.words ?? savedWords(line, where);
   const place = line.state === "saved" && line.words === undefined ? (line.where ?? where) : null;
   const needs = !!line.needs || savedNeedsHim(line);
+  // "in Events" is the least fact: in a narrow header it goes whole, to a second line out of sight, before the time is
+  // cut (docs/DESIGN.md "Spacing"). The time is never cut to a stub while the folder stands.
+  const tail = place && words.endsWith(` in ${place}`) ? words.length - place.length - 4 : -1;
+  const placeWords = place && onShowFolder ? <FolderLink place={place} onShow={onShowFolder} /> : place;
   let text: ReactNode = words;
-  if (place && onShowFolder && words.endsWith(place)) {
+  if (tail >= 0) {
+    text = (
+      <span className="flex h-4 min-w-0 flex-wrap gap-y-4">
+        <span className="min-w-0 truncate">{words.slice(0, tail)}</span>
+        <span data-files-save-where className="shrink-0 whitespace-pre">
+          {" in "}
+          {placeWords}
+        </span>
+      </span>
+    );
+  } else if (place && onShowFolder && words.endsWith(place)) {
     text = (
       <>
         {words.slice(0, -place.length)}
-        <FolderLink place={place} onShow={onShowFolder} />
+        {placeWords}
       </>
     );
   }
-  const { ref, cut } = useTruncated(words);
+  const { ref, cut: truncated } = useTruncated(words);
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const lineRef = useCallback(
+    (node: HTMLElement | null) => {
+      ref(node);
+      setEl(node);
+    },
+    [ref],
+  );
+  const wrapped = useWrapped(tail >= 0 ? el : null, words);
+  const cut = truncated || wrapped;
   // Cut in a narrow header, the whole line is in its tooltip: the line that needs him is never lost to an ellipsis.
   // Cut, it is a Tab stop too (the canvas's `CutDetail`), unless its folder is a press: that stays the line's one stop.
-  const own = text === words;
+  const own = !(place && onShowFolder && words.endsWith(place));
   const p = (
     <p
-      ref={ref}
+      ref={lineRef}
       data-files-save-line={line.state}
       {...(needs ? { role: "status" } : {})}
       tabIndex={cut && own ? 0 : undefined}
-      className={`focus-ring min-w-0 truncate rounded-sm text-xs leading-4 ${own ? "" : LINK_ROOM} ${needs ? "text-foreground" : "text-muted-foreground"}`}
+      className={`focus-ring min-w-0 rounded-sm text-xs leading-4 ${tail >= 0 ? "overflow-hidden" : "truncate"} ${own ? "" : LINK_ROOM} ${needs ? "text-foreground" : "text-muted-foreground"}`}
     >
       {text}
     </p>
@@ -50,6 +74,24 @@ export function SaveLine({ line, where, onShowFolder }: { line: HeaderLine; wher
       </TooltipContent>
     </Tooltip>
   );
+}
+
+/** Whether a line's last part went to its second line, out of sight: measured on mount, on new words and on resize. */
+function useWrapped(el: HTMLElement | null, words: string): boolean {
+  const [wrapped, setWrapped] = useState(false);
+  useLayoutEffect(() => {
+    if (!el) {
+      setWrapped(false);
+      return;
+    }
+    const measure = (): void => setWrapped(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el, words]);
+  return wrapped;
 }
 
 /** Room inside a line's clip for its folder press's 24px: 2px over the line and 6px under it, taken back so nothing moves. */

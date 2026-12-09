@@ -117,9 +117,15 @@ export function offlineNamed<L extends SavedLine & { words?: string }>(line: L |
  */
 export const linkDropped = (why: string): boolean => /^not connected\.?$|is not connected|connection closed|socket closed|^closed\.?$|no answer in \d|timed out|^timeout\b|did not answer/i.test(why.trim());
 
-/** A save that did not land, in one line: "Not saved." and the reason as its own sentence. */
+/**
+ * A save that did not land, in one line: "Not saved." and the reason as its own sentence. A host's own lead that says
+ * the same ("the document was not stored: the disk is full") goes, so it is not said twice: "Not saved. The disk is full."
+ */
 export function notSavedWords(why?: string | null): string {
-  const said = why?.trim().replace(/\.$/, "");
+  const said = why
+    ?.trim()
+    .replace(/^the (document|file|sheet|deck) was not (stored|saved):\s*/i, "")
+    .replace(/\.$/, "");
   return said ? `Not saved. ${said[0]!.toUpperCase()}${said.slice(1)}.` : "Not saved.";
 }
 

@@ -17,7 +17,7 @@ import { KindGlyph } from "./KindGlyph";
 import { readsSession } from "./lifeosPlace";
 import { homeLists, shownName, type Sidebar } from "./model";
 import { busyOf, type Busy } from "./busy";
-import { NAME_LINE, RowState, RowWords, WhereWords } from "./rowParts";
+import { NAME_LINE, RowMark, StateLine, stateWords, WhereWords } from "./rowParts";
 import { SAMPLE_HOME } from "./samples";
 
 /**
@@ -28,8 +28,8 @@ import { SAMPLE_HOME } from "./samples";
 
 /** A held file act's verb, as its row says it. */
 const HELD_WORDS: Record<string, string> = { make: "New", rename: "Rename", move: "Move", copy: "Copy", trash: "Delete" };
-/** Under 360px of Home a state's words go from sight whole (still in the tip and read out), as the folder's list does its progress. */
-const CUT = "max-w-0 @[360px]/files-home:max-w-40";
+/** Under 360px of Home a state's words go from sight whole (still read out), as the folder's list does its own. */
+const UNDER = "sr-only @[360px]/files-home:not-sr-only @[360px]/files-home:flex";
 
 function HomeList({ title, entries, busy, held, onOpen }: { title: string; entries: readonly FileEntry[]; busy: Busy; held: boolean; onOpen(entry: FileEntry): void }) {
   if (!entries.length) return null;
@@ -39,36 +39,38 @@ function HomeList({ title, entries, busy, held, onOpen }: { title: string; entri
       <h2 className="ps-8 pe-2 pb-1 text-xs font-medium text-muted-foreground">{title}</h2>
       {entries.map((entry) => {
         const opening = busyOf(busy, entry.key);
-        // Every row's date goes under 360px of Home, as Changed does in the folder's list; a row that says a state
-        // gives it up first, under 400px, so the name keeps its room.
-        const stated = !!opening || !!entry.held || !!entry.unsent || !!entry.state;
+        // A change a thread holds for his press says its verb (the row opens the held item, not the file); a closed copy
+        // whose changes its file did not take says Not saved (the row opens it again, with its own presses).
+        const said = opening
+          ? { words: opening.word, tone: "muted" as const }
+          : entry.held
+            ? { words: `${HELD_WORDS[entry.held.verb] ?? "A change"} waits for you`, tone: "warning" as const }
+            : entry.unsent
+              ? { words: "Not saved", tone: "warning" as const }
+              : stateWords(entry);
         return (
           <Button key={entry.key} variant="ghost" data-files-home-row={entry.key} disabled={!!opening || (held && readsSession(entry))} className="h-9 w-full min-w-0 justify-start gap-2 rounded-md px-2 text-[13px] font-normal" onClick={() => onOpen(entry)}>
             <KindGlyph kind={entry.kind} />
-            {/* The name and its state on one wrapping line (`NAME_LINE`): a state that does not fit goes whole, the name
-                keeping the line, as in the folder's list. */}
-            <span className={`${NAME_LINE} flex-auto items-center gap-x-2`}>
-              <span className="min-w-0 truncate text-start text-foreground">{shownName(entry.name)}</span>
-              {/* A change a thread holds for his press says its verb; the row opens the held item, not the file. */}
-              {opening ? (
-                <RowWords data-files-busy="" busy words={opening.word} cut={CUT} />
-              ) : entry.held ? (
-                <RowWords tone="warning" words={`${HELD_WORDS[entry.held.verb] ?? "A change"} waits for you`} cut={CUT} />
-              ) : entry.unsent ? (
-                // A closed copy whose changes its file did not take: the row opens it again, with its own presses.
-                <RowWords tone="warning" words="Not saved" cut={CUT} />
-              ) : (
-                <RowState entry={entry} cut={CUT} />
-              )}
+            {/* The name over its state in words, both on one left edge, as in the folder's list (docs/DESIGN.md
+                "Grounded text"); a state's glyph stays beside the name. */}
+            <span className="flex min-w-0 flex-auto flex-col justify-center text-start">
+              <span className={NAME_LINE}>
+                <span className="min-w-0 truncate text-foreground">{shownName(entry.name)}</span>
+                <RowMark entry={entry} />
+              </span>
+              {said ? (
+                // Under 360px of Home the words go from sight whole (still read out; an opening row is held besides).
+                <StateLine words={said.words} tone={said.tone} busy={!!opening} className={UNDER} {...(opening ? { "data-files-busy": "" } : {})} />
+              ) : null}
             </span>
             {entry.where ? (
               // One column on every row, as the folder list's By: 160px, so each row's place starts at one x. It folds
-              // under 640px of Home, as By does, before a state beside a name would.
+              // under 640px of Home, as By does.
               <span data-files-home-where className="hidden w-40 shrink-0 truncate text-start text-xs text-muted-foreground @[640px]/files-home:block">
                 <WhereWords where={entry.where} />
               </span>
             ) : null}
-            {entry.changed ? <span className={`w-28 shrink-0 text-end text-xs text-muted-foreground tabular-nums hidden ${stated ? "@[400px]/files-home:block" : "@[360px]/files-home:block"}`}>{dayTime(entry.changed)}</span> : null}
+            {entry.changed ? <span className="hidden w-28 shrink-0 text-end text-xs text-muted-foreground tabular-nums @[360px]/files-home:block">{dayTime(entry.changed)}</span> : null}
           </Button>
         );
       })}

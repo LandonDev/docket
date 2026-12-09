@@ -146,7 +146,7 @@ function DropWash({ rect }: { rect: DOMRect }) {
       data-file-wash
       aria-live="polite"
       style={{ left: rect.x + 12, top: rect.y + 12, width: Math.max(0, rect.width - 24), height: Math.max(0, rect.height - 24) }}
-      className="pointer-events-none fixed z-(--layer-dialog) grid place-items-center rounded-lg border border-border bg-muted/70 transition-opacity duration-(--dur-fast) ease-(--ease-out) starting:opacity-0 motion-reduce:transition-none"
+      className="pointer-events-none fixed z-(--layer-dialog) grid place-items-center rounded-lg border border-border bg-muted/70 transition-opacity duration-(--dur-fast) ease-(--ease-out) starting:opacity-0"
     >
       <span className="text-[13px] text-muted-foreground">Drop to open</span>
     </div>

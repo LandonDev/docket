@@ -60,6 +60,45 @@ const STILLED: Record<string, string> = {
   'thead tr.stream-rise': "a table's header row born mid-stream: its card fades in instead",
 };
 
+/** The properties a fade or a colour change moves: reduced motion keeps them (docs/DESIGN.md "Reduced motion"). */
+const QUIET = /^(opacity|colors|color|background-color|border-color|outline-color|fill|stroke|text-decoration-color)$/;
+
+/** What each `transition…` utility on a line of classes moves: `transition` alone is all, `-[a,b]` its list. */
+function transitionsOf(line: string): string[] {
+  return [...line.matchAll(/(?<![\w:-])transition(?:-(\[[^\]]*\]|[a-z]+))?(?![\w-])/g)].flatMap((m) => (m[1] ? (m[1].startsWith("[") ? m[1].slice(1, -1).split(",") : [m[1]]) : ["all"]));
+}
+
+/** A line of classes that stops a fade or a colour change under reduced motion, and nothing that moves. */
+const stopsQuiet = (line: string): boolean => {
+  if (!line.includes("motion-reduce:transition-none")) return false;
+  const moves = transitionsOf(line);
+  return moves.length > 0 && moves.every((move) => QUIET.test(move));
+};
+
+/**
+ * The files that still stop a fade or a colour change with Tailwind's `motion-reduce:transition-none`, as they stood
+ * when this rule was taught the form (Dec 9 2026, the files-and-editors round): each comes off as its own lane takes
+ * the class out. The list only shrinks.
+ */
+const QUIET_STOPPED_STILL = new Set([
+  "src/chrome/Composer.tsx",
+  "src/chrome/composerRow.ts",
+  "src/components/ui/button.tsx",
+  "src/components/ui/press.ts",
+  "src/surfaces/paneChrome.tsx",
+  "src/surfaces/threads/SplitShell.tsx",
+  "src/surfaces/threads/ThreadFinish.tsx",
+  "src/surfaces/threads/WorkingStrip.tsx",
+  "src/work/capture/CaptureView.tsx",
+  "src/work/docs/writtenTint.tsx",
+  "src/work/mail/chat/MailDock.tsx",
+  "src/work/meetings/MeetingView.tsx",
+  "src/work/messages/Message.tsx",
+  "src/work/templates/TemplateDialog.tsx",
+  "src/work/templates/TemplatesView.tsx",
+  "src/work/today/TodayRow.tsx",
+]);
+
 describe("the reduced-motion rule", () => {
   it("reads the system's setting in lib/motion.ts alone", () => {
     const readers = files.filter((file) => file.path !== "src/lib/motion.ts" && /prefers-reduced-motion/.test(file.text));
@@ -88,6 +127,19 @@ describe("the reduced-motion rule", () => {
       }
     expect(found).toEqual([]);
     expect(files.filter((file) => /motion-reduce:animate-none/.test(file.text)).map((file) => file.path)).toEqual([]);
+  });
+
+  /** Round 2 R1-O9: a drop's wash and a hover's fill went still under reduced motion in 13 places of files and editors. */
+  it("keeps a fade or a colour change under reduced motion, in Tailwind's form too", () => {
+    const stopping = files.filter((file) => file.path.match(/\.tsx?$/) && file.text.split("\n").some(stopsQuiet)).map((file) => file.path);
+    expect(stopping.filter((path) => !QUIET_STOPPED_STILL.has(path))).toEqual([]);
+    // The list only shrinks: a file that no longer stops one comes off it.
+    expect([...QUIET_STOPPED_STILL].filter((path) => !stopping.includes(path))).toEqual([]);
+    expect(stopsQuiet('"transition-opacity duration-(--dur-fast) starting:opacity-0 motion-reduce:transition-none"')).toBe(true);
+    expect(stopsQuiet('"transition-[background-color] duration-(--dur-hover) active:transition-none motion-reduce:transition-none"')).toBe(true);
+    expect(stopsQuiet('"transition-[background-color,scale] active:scale-[0.96] motion-reduce:transition-none"')).toBe(false);
+    expect(stopsQuiet('"transition-transform duration-(--dur-base) motion-reduce:transition-none"')).toBe(false);
+    expect(stopsQuiet('"transition-opacity duration-(--dur-fast)"')).toBe(false);
   });
 
   it("leaves the marks of work moving whatever the setting", () => {

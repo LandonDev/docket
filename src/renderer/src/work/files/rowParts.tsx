@@ -4,6 +4,7 @@ import { confirmChoice } from "../../chrome/ConfirmDialog";
 import { Tip, TruncateTip } from "../../components/tip";
 import { Input } from "../../components/ui/input";
 import { Spinner } from "../../components/ui/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { modOrCtrl } from "../../lib/keys";
 import { Cloud } from "../icons";
 import { MiddleCut } from "../canvas/TabName";
@@ -51,12 +52,10 @@ export const onNameOf = (event: Pick<MouseEvent, "target">): boolean => (event.t
 export const stepHow = (event: Pick<KeyboardEvent, "shiftKey">): PickHow => (event.shiftKey ? "range" : "one");
 
 /**
- * A row's state in words, beside its name (opening from another computer, suggestions waiting, someone in it, a held
- * change): the name has first claim on the row, so the words give way first (`shrink-[999]`), with the whole of them on
- * hover and in the row's text for a reader. Beside a name they give way whole, never a stub: the name and its state
- * share one wrapping line (`NAME_LINE`), so state words that do not fit go to its hidden second line. `busy` leads them
- * with the 12px spinner, which stays when the words have no room; `cut` narrows the words further where a list says how
- * (Page.tsx and Home.tsx, by their width).
+ * A row's state in words (opening from another computer, suggestions waiting, someone in it, a held change), on its
+ * own 16px line under the name, on the name's edge (`StateLine`): the whole of them on hover and in the row's text for
+ * a reader. `busy` leads them with the 12px spinner, which stays when the words have no room; `cut` narrows the words
+ * further where a list says how.
  */
 export function RowWords({ words, tone = "muted", busy = false, cut, ...data }: { words: string; tone?: "muted" | "warning"; busy?: boolean; cut?: string; [data: `data-${string}`]: string | undefined }) {
   return (
@@ -73,20 +72,69 @@ export function RowWords({ words, tone = "muted", busy = false, cut, ...data }: 
 }
 
 /**
- * A row's name and its one state on one 20px line that wraps (QuickLook's "where" does the same): a state that does not
- * fit beside the name goes to the hidden second line whole, never cut to a stub, and the name keeps the line, cut only
- * where it is itself too long. The row's tooltip and its text for a reader keep the words.
+ * A row's name and what stands beside it on its 20px line: a glyph of its state (a cloud, a thread's spinner), never
+ * words (docs/DESIGN.md "Grounded text": a smaller fact stacks under its primary, never trails it).
  */
-export const NAME_LINE = "flex h-5 min-w-0 flex-wrap overflow-hidden leading-5";
+export const NAME_LINE = "flex h-5 min-w-0 items-center gap-x-1 leading-5";
 
-/** The one state a row shows, at most: a cloud mark, suggestions waiting, someone in it, a thread writing it. `cut` as `RowWords`'. */
-export function RowState({ entry, cut }: { entry: FileEntry; cut?: string }) {
+/**
+ * A row's name, cut where it must with the whole of it on hover. `tip`: a state's words that have no line of their own
+ * (a compact row), said under the name in its tooltip, so the tooltip shows whether or not the name is cut.
+ */
+export function RowName({ name, fresh = false, tip }: { name: string; fresh?: boolean; tip?: string | undefined }) {
+  const span = (
+    <span data-files-name className={`min-w-0 truncate text-foreground ${fresh ? "font-semibold" : ""}`}>
+      {name}
+    </span>
+  );
+  if (!tip) return <TruncateTip text={name}>{span}</TruncateTip>;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={span} />
+      <TooltipContent className="flex-col items-start gap-0.5 text-left">
+        <span>{name}</span>
+        <span data-files-name-tip className="text-background/70">
+          {tip}
+        </span>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** The words of a row's one state, where it has words: what stacks under the name (`StateLine`). */
+export function stateWords(entry: FileEntry): { words: string; tone: "muted" | "warning" } | null {
   const state = entry.state;
-  if (!state) return null;
-  if (state.is === "cloud") return <Cloud aria-label="In the cloud" className="size-3 shrink-0 self-center text-muted-foreground" />;
-  if (state.is === "suggestions") return <RowWords tone="warning" words={state.count === 1 ? "1 suggestion" : `${state.count} suggestions`} cut={cut} />;
-  if (state.is === "present") return <RowWords words={`${state.who} is in it`} cut={cut} />;
-  return <Spinner aria-label="A thread is writing in it" className="size-3 shrink-0 self-center" />;
+  if (state?.is === "suggestions") return { words: state.count === 1 ? "1 suggestion" : `${state.count} suggestions`, tone: "warning" };
+  if (state?.is === "present") return { words: `${state.who} is in it`, tone: "muted" };
+  return null;
+}
+
+/** A row's state as a glyph on the name's line: in the cloud, or a thread writing it. Words stack under (`StateLine`). */
+export function RowMark({ entry }: { entry: FileEntry }) {
+  const state = entry.state;
+  if (state?.is === "cloud") return <Cloud aria-label="In the cloud" className="size-3 shrink-0 text-muted-foreground" />;
+  if (state?.is === "writing") return <Spinner aria-label="A thread is writing in it" className="size-3 shrink-0" />;
+  return null;
+}
+
+/**
+ * A row's state in words on its own 16px line under the name, on the name's left edge: the name 13/20 over the words
+ * 12/16 fill a 36px row. `className` says where the line goes from sight (a list too narrow, a compact row): it goes
+ * whole, never a stub, and stays in the row's text for a reader (`sr-only`).
+ */
+export function StateLine({ words, tone, busy = false, className, ...data }: { words: string; tone: "muted" | "warning"; busy?: boolean; className: string; [data: `data-${string}`]: string | undefined }) {
+  return (
+    <span data-files-state="" className={`h-4 min-w-0 items-center leading-4 ${className}`}>
+      <RowWords words={words} tone={tone} busy={busy} {...data} />
+    </span>
+  );
+}
+
+/** The one state a row shows, at most, where it already stands under the name (Beside's second line): a cloud mark, suggestions waiting, someone in it, a thread writing it. */
+export function RowState({ entry, cut }: { entry: FileEntry; cut?: string }) {
+  const said = stateWords(entry);
+  if (said) return <RowWords tone={said.tone} words={said.words} cut={cut} />;
+  return <RowMark entry={entry} />;
 }
 
 /**

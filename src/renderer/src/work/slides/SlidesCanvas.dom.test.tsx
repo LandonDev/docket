@@ -947,6 +947,10 @@ describe("the slides kind", () => {
     expect(renderDetail("There is no picture of the slides: LibreOffice is not installed on this host or on one it reaches.")).toBe(
       "The computer that draws this file is missing the tools for it. Install them under Settings, Connections, Conversion tools.",
     );
+    // Round 2 R1-O7: the canvas knows the computer that draws the deck (`useFailedWords`), and names it.
+    expect(renderDetail("There is no picture of the slides: LibreOffice is not installed on this host or on one it reaches.", "the box")).toBe(
+      "The box is missing the tools that draw and read this file. Install them under Settings, Connections, Conversion tools.",
+    );
   });
 
   it("holds the bar's bone and the deck's shape while it loads, the strip under the stage in a narrow canvas", async () => {

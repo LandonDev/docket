@@ -100,7 +100,7 @@ export function Dock({
         <div
           data-rows-wash
           aria-live="polite"
-          className="pointer-events-none absolute inset-3 grid place-items-center rounded-lg border border-border bg-muted/70 transition-opacity duration-(--dur-fast) ease-(--ease-out) starting:opacity-0 motion-reduce:transition-none"
+          className="pointer-events-none absolute inset-3 grid place-items-center rounded-lg border border-border bg-muted/70 transition-opacity duration-(--dur-fast) ease-(--ease-out) starting:opacity-0"
         >
           <span className="text-[13px] text-muted-foreground">Drop to add to the message</span>
         </div>

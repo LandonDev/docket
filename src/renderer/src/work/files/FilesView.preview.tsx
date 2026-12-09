@@ -26,7 +26,7 @@ import { MoveDialog } from "./MoveDialog";
 import { sidebarOf, type FilesNote, type HostRead, type Sidebar } from "./model";
 import { NoteEmpty, PageBones, PageBar, PageView, type NoteFixes, type PageActs, type PageFind } from "./Page";
 import { previewSeams } from "./previews";
-import { listingSeams, type Listing } from "./store";
+import { keepPageLook, listingSeams, type Listing } from "./store";
 import { TabRow } from "./TabRow";
 import { registry } from "../../lib/connection";
 import { setLifeosStatus, setLifeosUnanswered } from "../shell/lifeos";
@@ -150,6 +150,21 @@ export function FilesBrowse() {
         <PageView {...common} listing={listing()} />
       </Window>
       <Window width={420} sidebarOpen={false} height={380}>
+        <PageView {...common} listing={listing()} />
+      </Window>
+    </div>
+  );
+}
+
+/**
+ * Comfortable rows over compact ones: a state in words stands under its name on the name's edge ("3 suggestions",
+ * "Dana is in it"); a compact row has no room under, so its words are the name's tooltip, and a glyph stays by the name.
+ */
+export function FilesCompact() {
+  keepPageLook(page.at, { compact: true });
+  return (
+    <div className="flex flex-col gap-8 p-6">
+      <Window width={800}>
         <PageView {...common} listing={listing()} />
       </Window>
     </div>

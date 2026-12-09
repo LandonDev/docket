@@ -11,7 +11,6 @@ import { Tip } from "../../components/tip";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { GroupInput, InputGroup } from "../../components/ui/input";
-import { Bone, Bones } from "../../components/bones";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { loadToast } from "../../components/ui/toaster";
 import { registry } from "../../lib/connection";
@@ -20,6 +19,7 @@ import { workErrorWords } from "../../lib/workErrorWords";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { makeIn } from "./acts";
 import { linkDropped } from "./fileText";
+import { PaperBones } from "../pdf/PaperBones";
 import { KindGlyph } from "./KindGlyph";
 import type { Sidebar } from "./model";
 import { Folders, keepRecentFolder, placeItems, Places, recentFolders, ROW, type MoveTarget } from "./MoveDialog";
@@ -209,16 +209,22 @@ export function SaveAsDialog({ workspace, source, title, itemId, format: asked }
         busyLabel="Saving…"
         pending={pending}
         disabled={!at || !stem.trim()}
+        // Just a copy at the start; where the file will live at the end, on its own right edge 16px before Cancel, so it
+        // never reads as the checkbox's label (docs/DESIGN.md "Grounded text"). Two lines at most, within the buttons'
+        // height: read whole, not cut mid-word.
         start={
-          linkable ? (
-            <label className="flex shrink-0 items-center gap-2 text-[13px]">
-              <Checkbox checked={copyOnly} onCheckedChange={(on) => setCopyOnly(on === true)} />
-              Just a copy
-            </label>
-          ) : null
+          <>
+            {linkable ? (
+              <label className="flex shrink-0 items-center gap-2 text-[13px]">
+                <Checkbox checked={copyOnly} onCheckedChange={(on) => setCopyOnly(on === true)} />
+                Just a copy
+              </label>
+            ) : null}
+            <span data-save-as-end className="ms-auto me-2 flex min-w-0 justify-end text-end">
+              <Outcome words={saveAsOutcome({ name, place: at?.folder.name ?? null, link })} />
+            </span>
+          </>
         }
-        // Two lines at most, within the buttons' height: where the file will live is read whole, not cut mid-word.
-        note={<Outcome words={saveAsOutcome({ name, place: at?.folder.name ?? null, link })} />}
         onConfirm={() => void save()}
       />
     </Modal>
@@ -258,7 +264,7 @@ export function Outcome({ words }: { words: string }) {
 }
 
 /** The document's first page as the chosen format draws it: its Word file drawn on the host (LibreOffice), small. */
-function FirstPage({ workspace, source, format }: { workspace: WorkspaceMeta; source: CanvasSource; format: SaveAsFormat }) {
+export function FirstPage({ workspace, source, format }: { workspace: WorkspaceMeta; source: CanvasSource; format: SaveAsFormat }) {
   // One look per sheet: the page is drawn once from the live text as the sheet opens.
   const [opened] = useState(() => Date.now());
   const paged = format !== "md";
@@ -272,10 +278,11 @@ function FirstPage({ workspace, source, format }: { workspace: WorkspaceMeta; so
         ) : page.is === "page" ? (
           <img alt="" src={page.url} className="w-[168px] bg-(--paper) outline-1 outline-(--image-outline)" />
         ) : page.is === "loading" ? (
-          // The page has no words to measure: one bone on the stage in its shape while the host draws it.
-          <Bones label="" on="stage">
-            <Bone className="aspect-[8.5/11] w-[168px] rounded-none" />
-          </Bones>
+          // Paper from the first frame, in both themes, with the paper's bones, so it never turns from a dark block to a
+          // white page as the host's picture lands (docs/DESIGN.md "Loading and empty states").
+          <div data-save-as-page-bones className="relative aspect-[8.5/11] w-[168px] bg-(--paper) outline-1 outline-(--image-outline)">
+            <PaperBones shape="page" />
+          </div>
         ) : (
           // A page that could not be drawn is the format's glyph: the picture is a glance, not a state to read.
           <KindGlyph kind={format === "pdf" ? "pdf" : "document"} className="size-8 shrink-0" />

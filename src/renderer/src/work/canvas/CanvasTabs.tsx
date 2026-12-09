@@ -5,6 +5,7 @@ import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { Tip, TruncateTip, useTruncated } from "../../components/tip";
 import { Button } from "../../components/ui/button";
 import { StatusMark } from "../../components/ui/status";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { reveal } from "../../components/ui/reveal";
 import { shortcutFor } from "../../lib/settings";
 import { OVERFLOW_FADE, useOverflowEdges } from "../../hooks/useOverflowEdges";
@@ -58,6 +59,33 @@ export const canvasPanelId = (itemId: string): string => `canvas-panel-${itemId}
 function wheelToX(event: WheelEvent<HTMLDivElement>): void {
   if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) event.currentTarget.scrollLeft += event.deltaY;
 }
+/**
+ * A lone item's name as the strip's title. Its one fact (`detail`) is never drawn after it in a smaller face
+ * (docs/DESIGN.md "Grounded text"): the strip is one line, so the fact is the title's tooltip, under the name, and part
+ * of what a reader hears.
+ */
+function LoneTitle({ name, busy, detail }: { name: string; busy: boolean; detail: string | null }) {
+  const title = (
+    <span data-view-title className="min-w-0 truncate text-sm font-semibold text-foreground">
+      {name}
+      {busy ? BUSY_WORDS : null}
+      {detail ? <span className="sr-only">, {detail}</span> : null}
+    </span>
+  );
+  if (!detail) return <TruncateTip text={name}>{title}</TruncateTip>;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={title} />
+      <TooltipContent className="flex-col items-start gap-0.5 text-left">
+        <span>{name}</span>
+        <span data-view-detail className="text-background/70">
+          {detail}
+        </span>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function CanvasTabs({
   items,
   selected,
@@ -70,7 +98,7 @@ export function CanvasTabs({
 }: {
   items: readonly CanvasTab[];
   selected: string | null;
-  /** One muted fact after a lone item's name. */
+  /** One fact of a lone item (the computer a page runs on): the title's tooltip says it under the name, never the strip. */
   detail?: string | null;
   onSelect(itemId: string): void;
   /** Absent in a subagent's view: no ×, no middle click. */
@@ -124,18 +152,8 @@ export function CanvasTabs({
         <span className="flex shrink-0 text-muted-foreground">
           <TabGlyph busy={!!busy?.has(item.id)} Glyph={Glyph} />
         </span>
-        <div className="flex min-w-0 items-baseline gap-2">
-          <TruncateTip text={names[0]!}>
-            <span data-view-title className="min-w-0 truncate text-sm font-semibold text-foreground">
-              {names[0]!}
-              {busy?.has(item.id) ? BUSY_WORDS : null}
-            </span>
-          </TruncateTip>
-          {detail ? (
-            <span data-view-detail className="min-w-0 truncate text-xs text-muted-foreground">
-              {detail}
-            </span>
-          ) : null}
+        <div className="flex min-w-0">
+          <LoneTitle name={names[0]!} busy={!!busy?.has(item.id)} detail={detail ?? null} />
         </div>
         {onClose ? <CloseButton title={names[0]!} tabbable onClose={() => closeFrom(item.id)} /> : <span aria-hidden className="size-6 shrink-0" />}
       </div>

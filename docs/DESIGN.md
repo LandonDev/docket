@@ -1878,9 +1878,10 @@ The kinds, each a hand-made body built from components/ui:
   holds what only Excel does says so at the end of the kind's own tools
   in the bar, under the switch it explains and apart from the mode's
   word, in the bar's own 12px muted text with no glyph and no chip: "2
-  pivot tables and macros open in Excel". The line gives way through its
-  words before any control does (it truncates, with the whole of it in a
-  `TruncateTip`).
+  pivot tables and macros open in Excel". The line is never cut to a stub:
+  where the bar cannot hold it whole it goes whole before any control
+  does (`data-narrow-hide`: the narrow bar, or a slot too tight for its
+  tools), and the switch keeps its tip.
 - **Document.** The shared block editor in a 672px measure, a 52px
   leading gutter for the block handle, a 24px glyph rail in the trailing
   gutter when 24px is free, and a margin column (24px gap, 272px card)
@@ -1913,7 +1914,9 @@ The kinds, each a hand-made body built from components/ui:
 - **Images and video.** The frame at radius 8 on `stage` with a 12px
   inset; the scrubber a 24px hit row with a 4px `track`, a 12px head and
   2 by 6 ticks in `success`; the transport 32px; list rows 32px or more on
-  a 36/20/1fr grid; a side list 240px, under the body below a 600px body.
+  a 36/20/1fr grid, a person's name (13/20 medium muted) on its own line
+  over the comment's words in the 1fr column, so every comment's words
+  start on one edge; a side list 240px, under the body below a 600px body.
   Ask on a stretch or a region chips "start to end, file" or "Region of
   file". The transport has a Comment button that notes the frame shown,
   with no selection; an image region's selection bar has Comment, not
@@ -1950,8 +1953,9 @@ The kinds, each a hand-made body built from components/ui:
   Its bar holds the host (12px foreground, a lock glyph, never a
   field), who drives (12px muted, foreground while the person drives) and
   one verb, in place of the mode. In a narrow bar the host and a held
-  act's site give way whole; the act's verb stays. Where it runs is said once, after the
-  page title in the tab row ("Landon's MacBook"). A held submit ends the
+  act's site give way whole; the act's verb stays. Where it runs is said once, in the
+  page title's tooltip under its name ("Landon's MacBook"), never a smaller
+  word after the title. A held submit ends the
   bar in the one primary named for the act ("Submit in Arbiter") with
   Discard as a ghost, and never counts down. The agent never types a
   password.
@@ -2408,8 +2412,10 @@ Around the canvas:
   glyphs), then the trail, each step above the folder a ghost press in
   `muted-foreground` and the folder itself in medium `foreground` (its
   whole name in a tooltip where the bar cuts it), 14px chevrons between;
-  the steps above give way first, each down to a letter and its ellipsis,
-  before the folder's own name is cut; then Go to and Search (28px ghost glyphs), the view
+  a step above that cannot stand whole goes, whole, into a ⋯ press at the
+  trail's start (a menu of the folded steps, top first, each a press to its
+  folder), from the top, so the steps nearest the folder stay longest;
+  only the folder's own name is ever cut (`trailFold`); then Go to and Search (28px ghost glyphs), the view
   switch, the page's options (⋯) and the one primary button, New. A press
   on the trail's empty part, or ⌘P (the focus in the list, the sidebar,
   the bar, or on nothing at all; inside an editor it is Print), turns the trail into **Go to**'s
@@ -2442,8 +2448,8 @@ Around the canvas:
   end; a saved search is a row under Starred. The Docs view folded in here:
   LifeOS is a place, its filters are this bar's and its saved views are
   saved searches.
-  As the bar narrows the trail gives way first (under 520px of bar it
-  names the folder alone), then the view switch (under 600px of page its
+  As the bar narrows the trail gives way first (its steps into the ⋯ until
+  the folder stands alone), then the view switch (under 600px of page its
   five shapes are rows of View options instead); Back, Forward, Go to,
   Search, View options and New never leave. New is left out only where
   it could make nothing: a folder whose read failed with nothing listed,
@@ -2462,12 +2468,13 @@ Around the canvas:
   sorts, a second turns it round, a 12px chevron says which way) and 36px
   rows at radius 6 (28px compact), only the rows on screen mounted past
   80: the kind's 16px glyph in its tint ("File kind tints"), the 13px name
-  (semibold while a thread made it and he has not opened it), then one
-  state at most, 4px after the name on its baseline (where it does not fit
-  beside the name it goes whole to a hidden second line, never a stub, and
-  the name keeps the line: a 12px cloud mark, an
-  amber count of suggestions, "Dana is in it", a spinner while a thread
-  writes; a glyph keeps the centre line; while his own act changes a row,
+  (semibold while a thread made it and he has not opened it), and one
+  state at most: a glyph 4px after the name on its line (a 12px cloud
+  mark, a spinner while a thread writes), or words on a 16px line of their
+  own under the name, on its left edge, the name 13/20 over the words 12/16
+  ("Grounded text": an amber count of suggestions, "Dana is in it"); a
+  compact row has no room under, so its words are the name's tooltip (and
+  read out), and under 360px of list they go from sight whole; while his own act changes a row,
   the list's spinner and its verb until the host answers, each row its
   own: "Opening… 1.2 of 3.4 MB", "Renaming…" with the name he typed in
   the name's place, "Moving…", "Copying…", "Deleting…", "Downloading…
@@ -2520,8 +2527,9 @@ Around the canvas:
   `foreground` 5%. Shift takes the run, ⌘ adds or takes one, ⌘A all. The
   arrows walk, Return opens, Space is **Quick Look**: a layer over the
   page (the popover's depth, radius 12, at most 1000 by 760px) with a
-  44px head (the glyph, the name, where it is kept, cut only at a word,
-  Open, Close) and the
+  44px head (the glyph; the name, 14/20 semibold, over where it is kept,
+  12/16 muted, both on one left edge as a file's header sets them; Open,
+  Close) and the
   file read only under it: its pages down the pane, its picture fitted,
   a text file's first lines in the mono face, a video's frame with Play
   under it, a sound's Play, a zip's listing, else its facts in one comma
@@ -2637,10 +2645,10 @@ Around the canvas:
   press; a file shows once, in the first list it belongs to, and a list
   with nothing in it is left out. Where a row's file lives is one 160px
   column, so every row's place starts at one x; it folds under 640px of
-  Home, as a folder's Who does, before a state would go. A row being opened shows the list's
-  spinner and word; a row that says a state gives its date up first in a
-  narrow page (under 400px), and under 360px every row's date goes and a
-  state's words go with it, whole, as in a folder's list.
+  Home, as a folder's Who does. A row's state in words (a row being opened,
+  with the list's spinner; a change that waits for him; Not saved) stands
+  under its name on the name's edge, as in a folder's list; under 360px
+  every row's date goes and a state's words go with it, whole.
   While the host's LifeOS is down or on its way, Home, Recent, Starred
   and Made by threads say so in one line over the list, and a row only
   that session opens (a LifeOS document, a mail's file) is greyed and
@@ -2659,14 +2667,17 @@ Around the canvas:
   place this window knows) it says where it is kept ("In Events", a press
   as the folder's is) or whose copy it is ("A copy from
   MacBook. Changes stay here", with Open on MacBook) or, for a kind that
-  saves, where saving stands ("Saved 1:52 PM in Events": the last save the
+  saves, where saving stands ("Saved 1:52 PM in Events", whose "in Events"
+  goes whole, out of sight, before the time is cut in a narrow header, the
+  line's tooltip then saying it all: the last save the
   host answered, kept while his edits wait in the editor's own short pause;
   "Saving…" only once a send has been out 600 ms or edits waited past that
   pause, so a cell or a word never blinks it; a failure at once; no motion
   on the swap; it takes
   `foreground` only when it needs him, with at most two presses beside
   it: Retry where a save was refused or did not land ("Not saved." and its
-  reason), else Reload and Keep Both, the one conflict press everywhere; a file moved or deleted under it reads "This file was
+  reason, less a host's own lead that says the same: "Not saved. The disk
+  is full."), else Reload and Keep Both, the one conflict press everywhere; a file moved or deleted under it reads "This file was
   moved or deleted" with Keep Both, which puts what the tab holds back where the file was, a sheet's too). Edits a crash left unsent come back in the same
   foreground line as the file opens, the editor read only until he answers: "Edits from 2:14 PM were not saved" (a deck names the place, "Words on slide 3 …", "Notes on slide 5 …") with
   Restore and Discard, or over a file that changed since, "… The file changed since" with Keep Both (a text file), Copy
@@ -4715,14 +4726,17 @@ of bar, Save As… is in More alone and Share stays in the bar.
 - **The page** is the document's first page as the host draws its file, 168px
   wide on `paper` with the image outline, centred on `stage` at the 8px
   radius with 16px inside; "Page 1 of 4" under it in 12px muted, nothing for a
-  one-page file. While it is drawn, a skeleton in the paper's shape; no page
+  one-page file. While it is drawn, the paper itself with the paper's bones
+  (`PaperBones`), so it never turns from a dark block to white; no page
   for Markdown, its kind glyph at 32px in its place, and the same glyph (the
   document's, or PDF's) where the host could not draw the page: the picture
   is a glance, never a sentence. Under 620px the column
   goes and the form takes the width.
 - **The footer** is the dialog's: Just a copy (a checkbox and its 13px word)
-  at the start, then one 12px muted line of what Save does, taking the free
-  room and truncating there, so Cancel and Save never drop under it
+  at the start, then at the footer's end, on its own right edge 16px before
+  Cancel (never straight after the checkbox's word, where it would read as
+  its label), one 12px muted line of what Save does, taking the free
+  room and cut there, so Cancel and Save never drop under it
   (`DialogFooter fill`): "Saves Plan.docx in General, kept up to date", "Saves
   a copy of Plan.docx in General", "Pick a folder" while none is (a LifeOS or
   Google document, which no link could keep up to date, has no Just a copy and
