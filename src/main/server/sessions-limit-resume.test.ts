@@ -230,9 +230,10 @@ describe('a usage limit with no room anywhere', () => {
   })
 
   it("his Stop on a master resting on a usage limit is kept on disk: across a restart the host resumes nothing and a child's report wakes nothing (R4 walk)", async () => {
-    const id = await stopped(LIMIT)
+    // Resting on the limit as a master with an open batch rests: watching. His press reaches it through Stop.
+    const id = await stopped(LIMIT, {}, 'watching')
     registry.setMaster(id, true)
-    await registry.interrupt(id, { person: true })
+    await registry.stopRun(id, { person: true })
     expect(registry.stopMarked(id)).toBe(true)
     await registry.close()
     db.close()
