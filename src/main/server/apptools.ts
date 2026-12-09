@@ -476,7 +476,9 @@ const providerIds = (): [ProviderId, ...ProviderId[]] => offeredProviders() as [
  *  is a word too: a reader the reach rule gives its state alone has it by its id (A R9-S4). */
 const threadRow = (s: SessionMeta, reader: SessionMeta, facts: ReturnType<typeof scopeFactsOf>): Record<string, unknown> => ({
   threadId: s.id,
-  title: reach(facts, { session: reader }, s) === 'state' ? FENCED_TITLE : s.title,
+  // A grant this host reads from its copy of another host's link is unconfirmed, and a list cannot wait on a pull: the
+  // fenced label then too (A R10-O3); app_read_thread confirms before it gives the words.
+  title: ((r) => r === 'state' || (typeof r === 'object' && marked(s) && s.linkFrom!.host !== hostOf(facts)))(reach(facts, { session: reader }, s)) ? FENCED_TITLE : s.title,
   threadType: s.threadType,
   status: s.status,
   model: `${s.provider} · ${s.model}`,

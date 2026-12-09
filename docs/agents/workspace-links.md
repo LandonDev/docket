@@ -270,7 +270,9 @@ supervising tool (orchestration.ts `supervisedBy`); what a read gives is the one
     `FENCED_TITLE` ("A fenced thread", src/shared/work/ids.ts) and its id, never its title: `statusOnlyReport`, a
     state-only news line (a landing, failure and limit too, batchTimeline.ts `newsLine`), an `<eta-moved>` line
     (eta/host.ts), app_list_threads and list_agents rows and a check or wait the rule gives as state (a far one by
-    `titleFor`, crossHostAgents.ts). A read the rule grants keeps the title; his screens always do.
+    `titleFor`, crossHostAgents.ts). A read the rule grants keeps the title; his screens always do. An app_list_threads
+    row whose grant rests on this host's copy of another host's link (a far job's marked thread) has the label too:
+    the list cannot wait on the pull that confirms it (A R10-O3); app_read_thread confirms and then gives the title.
   - A group wait (`wait_for_agent` mode all) holds a far result's settle, not its words: as the group returns, each far
     settled result is asked again from its host (`settledNow`), and the same settle gives its words as the rule stands
     then; access that ended, a newer settle, or no answer gives the held state, and its push stays the reader's.

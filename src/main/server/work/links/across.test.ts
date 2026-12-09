@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ThreadStartArgsSchema } from '@shared/contract-crosshost'
 import type { AgentEvent } from '@shared/events'
 import { WORK_SETTING_KEY } from '@shared/work'
+import { FENCED_TITLE } from '@shared/work/ids'
 import { appListThreads, appStartThread, setAppCrossHost, setAppToolsRegistry } from '../../apptools'
 import { openDb, Store } from '../../db'
 import type { DriverCtx, DriverHandle } from '../../drivers/types'
@@ -162,6 +163,13 @@ describe("a marked thread's start for a job of another host (Sol R3-S2)", () => 
     const marked = await registry.startWith({ threadType: 'chat', workspaceId: code.id }, 'over to you', { linkFrom: { host: 'box', workspaceId: 'job', by: 'thread' } })
     return { project, pair, marked }
   }
+
+  it("app_list_threads names a far job's marked thread by the fenced label: the grant is this host's unconfirmed copy (A R10-O3)", async () => {
+    const { project, marked } = await farJob()
+    const mine = await registry.startWith({ threadType: 'chat', projectId: project.id }, 'his own')
+    const row = appListThreads(registry, mine, true).find((r) => r.threadId === marked.id)
+    expect(row?.title).toBe(FENCED_TITLE)
+  })
 
   it("is refused once the job's host says the link is gone, though this host's copy still has it", async () => {
     const { project, pair, marked } = await farJob()
