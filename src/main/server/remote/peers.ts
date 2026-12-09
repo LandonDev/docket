@@ -312,7 +312,9 @@ export class PeerLink {
     this.connected = false
     this.route = null
     ws?.close(1000, 'bye')
-    this.failPending(new Error('link closed'))
+    // Each request still out was sent: closing the link here (a route or key change replaces it) loses its answer, as
+    // the peer's own close does; a caller keeps its receipt (R1-S7).
+    this.failPending(new PeerCallDropped(this.env.id, `${this.env.name} went offline: the link was closed with the call out`))
   }
 }
 

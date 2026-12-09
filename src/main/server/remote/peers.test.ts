@@ -182,6 +182,23 @@ describe('PeerLink', () => {
     expect(answerLost(late)).toBe(true)
   })
 
+  it('a link closed here with a call out (a route or key change replaces it) loses the answer too, never a refusal (R1-S7)', async () => {
+    const host = await fakeHost('env_a', (method) => method !== 'work.files.rename')
+    cleanup.push(host.close)
+    const env = { id: 'env_a', name: 'A', routes: [{ url: `ws://127.0.0.1:${host.port}/ws`, kind: 'loopback' as const }], addedAt: 1, caps: ['admin' as const], keyName: 'k' }
+    const store = storeWith({ [`${ENVIRONMENTS_PREFIX}env_a`]: JSON.stringify({ ...env, key: 'tc_x.secret' }) })
+    const link = new PeerLink(env, { store, environmentId: 'env_me', fetch: ticketFetch as unknown as typeof globalThis.fetch }, {})
+    await link.connect()
+    const out = link.request('work.files.rename').catch((e: unknown) => e)
+    await new Promise((r) => setTimeout(r, 20))
+    link.close()
+    const dropped = await out
+    expect(answerLost(dropped)).toBe(true)
+    expect((dropped as Error).name).toBe('PeerOfflineError')
+    // A call asked after the close was never sent.
+    expect(answerLost(await link.request('work.files.rename').catch((e: unknown) => e))).toBe(false)
+  })
+
   it('shares one workspace list per hello and refreshes it after a catalog push', async () => {
     const methods: string[] = []
     const host = await fakeHost('env_a', (method) => { methods.push(method) })
