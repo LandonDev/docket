@@ -159,8 +159,9 @@ export const StepRow = memo(function StepRow({ step, rules, onStop, onRerun, hel
         <StatusMark state={stepState(step.status)} word={false} aria-hidden />
       </span>
       <span className={cn("flex min-w-0 gap-2", failed ? "min-h-4 items-start" : "h-4 items-center")} data-step-detail>
-        <CutTip text={words}>
-          <StatusMark state={stepState(step.status)} glyph={false} word={failed && !SAYS_FAILED.test(words) ? "Failed" : false} detail={words || undefined} className={cn("min-w-0 flex-1", failed && cn(TONED, FAILED_WRAP))} />
+        {/* A failure cut at its clamp is a tab stop: focus opens the whole of it, as hover does. */}
+        <CutTip text={words} focusable={failed}>
+          <StatusMark state={stepState(step.status)} glyph={false} word={failed && !SAYS_FAILED.test(words) ? "Failed" : false} detail={words || undefined} className={cn("min-w-0 flex-1", failed && cn(TONED, FAILED_WRAP, "focus-ring rounded-sm"))} />
         </CutTip>
         {running && stops ? (
           // The word alone, as every Stop; the spinner joins it in its reserved slot while the stop runs.

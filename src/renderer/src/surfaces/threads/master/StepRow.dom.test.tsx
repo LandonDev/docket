@@ -259,6 +259,17 @@ describe("a failed step", () => {
     // One sentence on the word's own edge: the word and the detail flow inline and the mark clamps at four lines.
     expect(mark.className.split(/\s+/)).toEqual(expect.arrayContaining(["line-clamp-4", "whitespace-normal", "[&>[data-slot]]:inline", "[&>[data-slot=status-detail]]:whitespace-normal"]));
     expect(line.textContent).toContain("the notary step never ran");
+    // Round 7: not cut, it is no tab stop. Cut at its clamp, Tab reaches it and focus opens the whole reason.
+    expect(mark.getAttribute("tabindex")).toBeNull();
+    cleanup();
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(96);
+    const shown = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(64);
+    draw(<StepRow step={failedGate({ kind: "shell", detail: long, log: [] })} rules={RULES} clock={NOW} onRerun={noop} />);
+    const cut = row().querySelector<HTMLElement>('[data-step-detail] [data-slot="status-mark"]')!;
+    expect(cut.getAttribute("tabindex")).toBe("0");
+    expect(cut.className).toContain("focus-ring");
+    tall.mockRestore();
+    shown.mockRestore();
     cleanup();
     // A running step keeps its one 16px line.
     draw(<StepRow step={runningGate()} rules={RULES} clock={NOW} />);

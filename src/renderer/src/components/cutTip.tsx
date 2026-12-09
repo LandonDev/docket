@@ -46,7 +46,17 @@ function watch(el: HTMLElement, read: () => void): () => void {
   };
 }
 
-export function CutTip({ text, children }: { text: string; children: ReactElement<{ ref?: Ref<HTMLElement> }> }) {
+export function CutTip({
+  text,
+  focusable = false,
+  children,
+}: {
+  text: string;
+  /** While it is cut the line is a tab stop, and focus opens the tooltip: for words that are a row's only
+   *  explanation (a failed step with no log), which a keyboard must be able to read whole. */
+  focusable?: boolean;
+  children: ReactElement<{ ref?: Ref<HTMLElement>; tabIndex?: number }>;
+}) {
   const [el, ref] = useState<HTMLElement | null>(null);
   const [cut, setCut] = useState(false);
   useEffect(() => (el ? watch(el, () => setCut(isCut(el))) : undefined), [el]);
@@ -59,7 +69,7 @@ export function CutTip({ text, children }: { text: string; children: ReactElemen
   }, [el, text]);
   return (
     <Tooltip disabled={!cut}>
-      <TooltipTrigger render={cloneElement(children, { ref })} />
+      <TooltipTrigger render={cloneElement(children, focusable && cut ? { ref, tabIndex: 0 } : { ref })} />
       {/* The whole text may hold a word longer than the tip is wide (a link): it breaks inside the tip, never out of it. */}
       <TooltipContent className="max-w-sm">
         <span className="min-w-0 break-words">{text}</span>
