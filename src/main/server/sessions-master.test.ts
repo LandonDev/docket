@@ -369,6 +369,34 @@ describe('the watching master', () => {
     expect(parked.length).toBeGreaterThan(0)
   })
 
+  it('his Stop holds across a restart: a report delivered to the master by the next run wakes nothing, and his message carries it (R3-O1)', async () => {
+    const { projectId, master } = await pinnedMaster()
+    const a = await child(projectId, master, 'A')
+    await child(projectId, master, 'B')
+    await registry.stopRun(master, { person: true })
+    idle(master)
+    await settle(80)
+    expect(registry.lastTurnStopped(master)).toBe(true)
+    // The app restarts: a fresh registry on the same database.
+    cancelMirrors()
+    setBatches(null)
+    batches.dispose()
+    await registry.close()
+    registry = new SessionRegistry(store)
+    setOrchestrationRegistry(registry)
+    batches = new Batches({ registry, store, runGate: async () => ({ ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master' })
+    batches.attach()
+    setBatches(batches)
+    const before = sends.get(master)?.length ?? 0
+    registry.deliverAgentReport(master, { agentId: a, title: 'A', status: 'idle', settle: true, text: '<subagent-report>\nA settled.\n</subagent-report>' })
+    await settle(80)
+    expect(sends.get(master)?.length ?? 0).toBe(before)
+    await registry.send(master, 'and now?')
+    await settle(80)
+    expect(sends.get(master)!.length).toBe(before + 1)
+    expect(sends.get(master)!.at(-1)).toContain('A settled.')
+  })
+
   it("a person's message to a watching master starts a turn at once", async () => {
     const { projectId, master } = await pinnedMaster()
     await child(projectId, master, 'A')

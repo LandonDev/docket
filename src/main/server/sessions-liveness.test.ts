@@ -132,7 +132,7 @@ async function child(masterId: string, title: string, threadType?: 'implementati
 }
 
 describe('the watching master', () => {
-  it('P1 Stop idles a watching master for real: no slot, and a later report wakes it, after which it watches again', async () => {
+  it('P1 Stop idles a watching master for real: no slot, a later report wakes nothing, and his message carries it (R3-O1)', async () => {
     const { master } = await pinnedMaster()
     const a = await child(master, 'A')
     idle(master)
@@ -143,14 +143,19 @@ describe('the watching master', () => {
     await settle()
     expect(status(master)).toBe('idle')
     expect(registry.liveIds().has(master)).toBe(false)
-    // The child's settle wakes it: a turn, then watching again (the batch is still open: A reported but the engine's end is not run yet).
+    // The Stop is on disk: the child's settle parks its report and wakes nothing.
+    expect(registry.lastTurnStopped(master)).toBe(true)
     const before = sent(master)
     finish(a)
     await settle(150)
-    expect(sent(master)).toBeGreaterThan(before)
-    expect(sends.get(master)?.some((t, i) => i >= before && t.includes('<subagent-report>'))).toBe(true)
-    // Awake, it holds a slot again; its next settle with the batch open watches.
-    expect(registry.liveIds().has(master)).toBe(true)
+    expect(sent(master)).toBe(before)
+    expect(registry.liveIds().has(master)).toBe(false)
+    // His message takes it: one turn, carrying the report.
+    await registry.send(master, 'what did A do?')
+    await settle(150)
+    expect(sent(master)).toBe(before + 1)
+    expect(sends.get(master)?.at(-1)).toContain('<subagent-report>')
+    expect(sends.get(master)?.at(-1)).toContain('what did A do?')
   })
 
   it('P2 the sweep flips a watching master with a dead harness to stopped; the child report parks; Resume delivers it', async () => {

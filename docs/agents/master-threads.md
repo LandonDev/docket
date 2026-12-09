@@ -956,7 +956,9 @@ this is the short one.
   its settle), a thread watching its own background work settles idle, a
   report to a dead watching master boots a fresh harness (`drainReports`); Stop and
   Stop background tasks on a watching master idle it for real (a one-shot
-  `stopWatching`), unpinning idles it, and `liveIds` counts handles and
+  `stopWatching`), and Stop writes the stopped row, so a child's report
+  then waits for his next message, as after a Stop on a running master
+  (below, R3-O1); unpinning idles it, and `liveIds` counts handles and
   boots only. `decorate` gives a watching master its batch's reason ahead
   of the watch line ("Blocked: A errored", "Blocked: A ended its turn
   without completing": `blockedWords` in src/shared/batchWords.ts, which the
@@ -1180,11 +1182,14 @@ this is the short one.
   booting harness starts none of it; the master is paused with it when its
   batch has queued work, here or on another host, even while it only
   watches (R2-S7), and his Resume gives each back
-  to the scheduler once (R1-O2). His Stop on a running master settles it
-  idle, stamped stopped (a driver that settles it as watching by itself
-  is read the same way): a report parked during the turn, or by a child
-  that settles after, starts no turn of its own; his next message carries
-  every one of them (R1-O1, R2-S3). The paused
+  to the scheduler once (R1-O2). His Stop on a master, running or
+  watching, ends with the stopped row on disk (the stop mark,
+  `lastTurnStopped`; a driver that wrote none gets the host's, and one
+  that settles the stopped master as watching by itself has its harness
+  put down and the row idles). While that mark stands (his next message
+  clears it), a report parked during the turn, or by a child that settles
+  after, starts no turn of its own, across a restart too; his next
+  message carries every one of them (R1-O1, R2-S3, R3-O1). The paused
   banner folds those children under the master as "and N batch
   threads with it", and the master's own strip says the same when it is
   on screen. A board view (master, plan, implementation, research) whose
