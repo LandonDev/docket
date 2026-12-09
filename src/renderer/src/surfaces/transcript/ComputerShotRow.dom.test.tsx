@@ -181,6 +181,27 @@ describe("ComputerShotRow", () => {
     }
   });
 
+  // Round 5 (R5-S1): one Retry held both answers until the slower came, so a picture that was ready stayed hidden.
+  it("a Retry for several pictures draws each as its own answer lands, and spins until the last", async () => {
+    fileMedia.mockRejectedValue(new Error("the host is out of reach"));
+    const { container } = render(<ComputerShotRow block={block([shot(1), shot(2)])} host="local" />);
+    await flush();
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't load these pictures");
+    const answers = new Map<string, () => void>();
+    fileMedia.mockImplementation((_host: string, path: string) => new Promise((resolve) => answers.set(path, () => resolve(media(path)))));
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await flush();
+    // The first answers; the second is still out.
+    await act(async () => answers.get(shot(1).path)!());
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't load this picture");
+    const retry = container.querySelector<HTMLElement>('[data-slot="computer-shot-failed"] button')!;
+    expect(retry.getAttribute("aria-busy")).toBe("true");
+    await act(async () => answers.get(shot(2).path)!());
+    expect(container.querySelectorAll("img")).toHaveLength(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("keeps the pictures that loaded, and says the one that failed in the singular", async () => {
     fileMedia.mockImplementation(async (_host: string, path: string) => {
       if (path === shot(2).path) throw new Error("dropped");

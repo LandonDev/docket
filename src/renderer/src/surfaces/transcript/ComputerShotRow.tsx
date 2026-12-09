@@ -72,8 +72,9 @@ function readShot(host: string, path: string): Promise<ShotRead> {
 
 /**
  * Each picture of a line as its host answers, read once a picture; `retry` asks every failed one again. A failed
- * picture stays failed while it is asked again (`retrying`), so its line and the Retry that spins stay until the
- * answers land; the pictures that did load stay as they are.
+ * picture stays failed while it is asked again (`retrying`), and each lands as its own answer comes: a picture that
+ * is ready is drawn at once, beside the line for those still out, whose one Retry spins until the last answers. The
+ * pictures that did load stay as they are.
  */
 export function useShotsMedia(
   host: string,
@@ -125,10 +126,16 @@ export function useShotsMedia(
     if (asked.length === 0) return;
     const mine = round.current;
     setAsking(true);
-    void Promise.all(asked.map((path) => readShot(host, path).then((read) => [path, read] as const))).then((answers) => {
-      if (mine !== round.current) return;
-      setReads((was) => ({ ...was, ...Object.fromEntries(answers) }));
-      setAsking(false);
+    // Each answer is published as it lands (a region lands as soon as its own read answers); a picture that fails
+    // again changes nothing until the last is in, so the line and its spinning Retry stay put.
+    void Promise.all(
+      asked.map((path) =>
+        readShot(host, path).then((read) => {
+          if (mine === round.current && read.status !== "failed") setReads((was) => ({ ...was, [path]: read }));
+        }),
+      ),
+    ).then(() => {
+      if (mine === round.current) setAsking(false);
     });
   };
   const media = (path: string): ShotMedia => {
