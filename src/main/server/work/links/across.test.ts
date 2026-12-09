@@ -12,7 +12,7 @@ import { openDb, Store } from '../../db'
 import type { DriverCtx, DriverHandle } from '../../drivers/types'
 import { cancelMirrors } from '../../mirror'
 import { orchSpawnAgent, setCrossHostAgents, setOrchestrationRegistry } from '../../orchestration'
-import { SessionRegistry } from '../../sessions'
+import { LEGACY_SHARED_MARKED, SessionRegistry } from '../../sessions'
 import { fenced, marked, setLinkSource } from '../scope'
 import { notLinkedWords } from './rule'
 import { addLink, allLinks, dropLink, ensureLinksRows } from './store'
@@ -367,6 +367,23 @@ describe('the fence a marked code thread runs inside', () => {
     const refused = await start(codeThread.id, { master: true, from: into.threadId })
     expect(refused).toMatch(/^refused: "A fenced thread"/)
     expect(refused).not.toContain('Acme payroll')
+  })
+
+  it('a marked thread an older version left in the shared checkout takes no further turn there, in one plain line (R2-S4)', async () => {
+    const { job, code, workThread } = await setup()
+    // As a version before d3b4da747 made it: marked, no project, its folder the workspace's own checkout.
+    const old = await registry.startWith({ threadType: 'research', workspaceId: code.id }, 'look into the export')
+    db.prepare(`UPDATE sessions SET link_from = ?, started_by = ? WHERE id = ?`).run(JSON.stringify({ host: HERE, workspaceId: job.id, by: 'thread' }), workThread.id, old.id)
+    store.updateSession(old.id, { title: 'Acme export research' })
+    expect(registry.get(old.id)).toMatchObject({ cwd: code.path, linkFrom: { by: 'thread' } })
+    const before = sent.get(old.id)?.length ?? 0
+    // Into its live turn and at rest alike.
+    await expect(registry.send(old.id, 'carry on', { by: { kind: 'thread', sessionId: workThread.id } })).rejects.toThrow(LEGACY_SHARED_MARKED)
+    emits.get(old.id)?.({ type: 'status', status: 'idle' })
+    await new Promise((r) => setTimeout(r, 20))
+    await expect(registry.send(old.id, 'carry on')).rejects.toThrow(LEGACY_SHARED_MARKED)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(sent.get(old.id)?.length ?? 0).toBe(before)
   })
 
   it("its worktree is cut from the project branch, never from the work branch his checkout has out", async () => {

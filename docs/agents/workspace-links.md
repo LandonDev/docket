@@ -105,7 +105,9 @@ thread inside the fence asks it:
   out, so his unpushed commits on a branch of his never ride its landing; a project that is not a git checkout, or
   has no project branch, is refused. With no project it runs in its own worktree all the same, cut from the
   workspace checkout's default branch; a workspace that is not a git checkout is refused (R1-O5). It never works in
-  his shared checkout, so its CLAUDE.md, reports and plans stay out of it;
+  his shared checkout, so its CLAUDE.md, reports and plans stay out of it. A marked root an older version made there
+  (before d3b4da747) is never moved while it lives: it takes no further turn, and each try says "This thread ran in a
+  folder code threads share. Start a new one from the job." (`LEGACY_SHARED_MARKED`, sessions.ts handleFor; R2-S4);
 - it starts nothing on another host but a Work thread of a linked job, spawns no subagent there and never moves host;
 - its first message opens with `linkPreambleHead` (work/preamble.ts), which tells it to land with `merge_branch`
   and never to push by hand.

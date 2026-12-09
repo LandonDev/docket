@@ -521,6 +521,9 @@ function inlineReference(text: string, tokens: string[], title: string, digest: 
   return `${out}\n\n<thread-reference title=${JSON.stringify(title)}${hostAttr}>\n${maskGuestAddresses(digest)}\n</thread-reference>`
 }
 
+/** Why a marked thread left in a shared checkout by an older version takes no turn (R2-S4). */
+export const LEGACY_SHARED_MARKED = 'This thread ran in a folder code threads share. Start a new one from the job.'
+
 /**
  * A reference to a thread on another host: its digest (read there) lands in
  * the same `.temp-code/refs/<id>.md` a local reference gets, or inline for a
@@ -1969,6 +1972,9 @@ export class SessionRegistry {
     // start, never reviving a removed one.
     const refused = this.turnRefusalOf?.(sessionId)
     if (refused) throw new Error(refused)
+    // A marked root made before every marked root had its own worktree (d3b4da747) still works in a folder his code
+    // threads share: it takes no further turn there, and is never moved while it lives (R2-S4).
+    if (this.legacySharedMarked(sessionId)) throw new WorkRefused(LEGACY_SHARED_MARKED)
     const meta = this.store.getSession(sessionId)
     const fence = meta ? this.runSettingsRefusal(meta, opts ?? {}) : null
     if (fence) throw new WorkRefused(fence)
@@ -4870,6 +4876,8 @@ export class SessionRegistry {
    *  the Compact press and the queue do: one sent while another boots, runs or waits is that one, never a second. A
    *  claim the send did not use (it queued, or nothing went) is let go; one the queue released is its own. */
   async send(sessionId: string, text: string, opts?: SendArgs): Promise<SendOutcome> {
+    // A marked root an older version left in a shared checkout takes nothing more, a steer into its live turn neither (R2-S4).
+    if (this.legacySharedMarked(sessionId)) throw new WorkRefused(LEGACY_SHARED_MARKED)
     // A /compact while the start owed is a compaction is that one.
     if (!opts?.still && !opts?.forward && isCompactCommand(text) && this.owesCompaction(sessionId)) return 'queued'
     // Input behind a start the scheduler owes waits behind it, a /compact too, before any compaction is claimed.
@@ -8206,6 +8214,13 @@ export class SessionRegistry {
       }
     }
     throw new Error(`this thread's folder no longer exists: ${meta.cwd}`)
+  }
+
+  /** A marked root thread whose folder is a checkout his code threads share (a workspace's or a project's own). */
+  private legacySharedMarked(sessionId: string): boolean {
+    const meta = this.store.getSession(sessionId)
+    if (!meta || meta.parentId || !marked(meta)) return false
+    return this.store.listWorkspaces().some((w) => w.path === meta.cwd) || this.store.listProjects().some((p) => p.cwd === meta.cwd)
   }
 
   /** What some pillar denies this thread's harness (a mail chat's narrowing), as one key; set by Work (work/threads.ts). */
