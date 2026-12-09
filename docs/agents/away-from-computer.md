@@ -80,7 +80,10 @@
   the model flagged `pay` or `subscribe` (`awayVerdict`,
   `AWAY_DENIED_KINDS` in src/shared/away.ts, read off the call's own
   `confirm`, never a card's input; computer/run.ts raises that card with
-  `ApprovalRequest.awayDenies`), with `AWAY_APPROVAL_REPLY`. An allow
+  `ApprovalRequest.awayDenies`), with `AWAY_APPROVAL_REPLY`. One card is
+  never answered: a sign-in code's (`computer_act` with `code: true`, CU B8;
+  computer/codeAsk.ts), which waits for him or lapses when the field goes,
+  and `AWAY_ON` tells the thread to finish around it. An allow
   remembers nothing (no bridge rule, no Skip). The request's row, its
   `waiting` and its resolved row are never written, so nothing reads Needs
   you and the notifier stays quiet; a driver with no resolver yet gets the

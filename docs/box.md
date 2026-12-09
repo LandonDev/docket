@@ -2326,8 +2326,9 @@ The card. In safe and edits each acting call asks on the Mac: "box wants to
 use TextEdit on this Mac", its steps in words, Allow or Deny, nothing
 remembered. A bridged call runs on the Mac's own computer host, through the
 same check as a Mac thread's (src/main/server/computer/run.ts), so full
-access asks too for an act the model flagged (`confirm: { kind, what }`) and
-before text goes into a password field; any other act in full access runs
+access asks only for an act the model flagged `pay` or `subscribe`
+(`confirm: { kind, what }`) and, in a Work thread, for text into a password
+field (`decideAsk`, src/shared/away.ts); any other act in full access runs
 without a card. A step that needs the session tier follows the Mac's tier
 scheduling (docs/computer-protocol.md §20): it runs only while the person is
 away from the Mac, and a held step asks Run now or Skip there. While a card

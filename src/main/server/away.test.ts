@@ -367,9 +367,11 @@ describe('away capabilities', () => {
 })
 
 describe('what the thread hears', () => {
-  it('says approvals are allowed while away and names pay and subscribe as the one denial', () => {
+  it('says approvals are allowed while away, names pay and subscribe as the one denial and the code card as the one wait', () => {
     expect(AWAY_ON).toContain('is allowed, and each one is recorded')
     expect(AWAY_ON).toContain('a computer act flagged pay or subscribe is denied')
+    // Away never answers a sign-in code's card (computer/codeAsk.ts): the thread is told to finish around it
+    expect(AWAY_ON).toContain('a sign-in code asked on a card (computer_act with code) waits for them')
     expect(AWAY_ON).not.toContain('are denied while they are away')
     expect(AWAY_APPROVAL_REPLY).toContain('spends money')
   })

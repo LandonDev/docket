@@ -61,7 +61,8 @@ const RULES: Rule[] = [
   [/^bad request\b|^\[\s*\{\s*"(code|expected|origin|path)"/i, (c) => `${c.Host} could not read this request. Open this view again and retry; if it still fails, update the app on both computers.`],
   // Unnamed, the host's own line stands: it is plain already, and "that computer" would say less.
   [/work is off on this host/i, (c, m) => (c.named ? `Work is off on ${c.host}. Turn it on in Settings, Work.` : m.input)],
-  // A live screen's act a restart took (outbox/store.ts LIVE_LOST): the step is gone, and its thread does it again.
+  // A live screen's act a restart took, in a row an older host wrote (outbox/store.ts's LIVE_LOST, gone since 753082206:
+  // a held step now survives a restart and reads the window again on his press). Kept for the rows that still carry it.
   [/^the app restarted, so the screen this act was read from is gone/i, (c) => `${c.Host} restarted, so this step was lost. Ask the thread again.`],
   // An answer that never came (files/store.ts, connection/transport.ts).
   [/^no answer in \d+ ?s\b|timed out after \d|\btimed out\b|^timeout\b/i, lost],

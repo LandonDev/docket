@@ -127,6 +127,10 @@ Every method's params and result are a zod schema in `COMPUTER_METHODS` (`protoc
 | `clipboard.state` | `{}` | `{ changeCount: number, foreignChangeAt: number \| null, watchingSince: number }` (epoch ms): when the pasteboard last changed by anyone but this service, from the change count alone (§16.4) |
 | `clipboard.read` | `{}` | `{ text: string \| null, truncated: boolean }`: the clipboard's text, cut at 1 MB of UTF-8 (`truncated`), null when it holds none. The Windows service's alone (§29.8) |
 | `clipboard.write` | `{ text: string \| null }` (at most 1 MB of UTF-8) | `{}`: the clipboard holds this text alone, or nothing for null. The Windows service's alone (§29.8) |
+| `capture.video.start` | `Target & { maxEdge, fps?, bitrate?, mode }` | `{ stream: number, width, height }`: H.264 on the bytes pipe, behind the `video` feature (§30) |
+| `capture.video.stop` | `{ stream: number }` | `{}` (§30) |
+| `display.get` | `{}` | `{ width, height, scale, adapter }`: the Windows service's, for the VM (§29.9) |
+| `display.set` | `{ width, height, scale }` | `{ width, height, scale, adapter, taken }`: needs viogpudo (§29.9) |
 
 Notifications from the host: `$/cancel { id }`, `capture.stream.ack { stream, seq }`.
 
@@ -738,7 +742,7 @@ path on a line a person reads at a glance.
 #### The banner
 
 On a Mac with a display, the main process owns one passive banner, created
-hidden on first use: “TempCode is using your Mac”, followed by “Esc to stop”
+hidden on first use: “Docket is using your Mac”, followed by “Esc to stop”
 only while the watch works. It sits eight pixels under the menu bar at the
 top centre of the pointer's display. It spans Spaces and full-screen apps,
 ignores mouse events, and shows inactive so it never takes focus. Its
@@ -799,7 +803,7 @@ Mac (482) and three review rounds.
   attachments: `serverMediaRoots`). The Mac's banner while the session tier
   holds the session (`computer/hold.ts` `SessionHolds`, the main process's
   `src/main/computerBanner.ts` through `computerBannerHooks`, never Electron
-  in server code): "TempCode is using your Mac", with "Esc to stop" only
+  in server code): "Docket is using your Mac", with "Esc to stop" only
   once `escape.watch` (P1) answered; `escape/pressed` stops computer use for
   the turn. The scheduler's slot is not wired yet: `slot.onHolder(holds.holder)`
   goes where index.ts says once it lands; until then only
@@ -1595,7 +1599,7 @@ A box thread whose `macBridge.thread.<sessionId>` names a Mac drives that Mac's 
 
 #### What the bridge costs
 
-The bridge already costs about one round trip a call, so it is measured and held to a number rather than rebuilt (plan `.temp-code/plan-PeQFb2Er6Be7.md`; the measurements of 2026-11-10 are `.temp-code/findings/computer-bridge-measure-2026-11-10.md`).
+The bridge's path is one round trip a call, so it is measured and held to a number rather than rebuilt; its added cost is held only on loopback (the gate's `--gate` run), and over the real link it was last measured on 2026-11-10 (plan `.temp-code/plan-PeQFb2Er6Be7.md`; the measurements of 2026-11-10 are `.temp-code/findings/computer-bridge-measure-2026-11-10.md`).
 
 - **What was measured.** The field test's own times, the same model on the same tasks, box thread against Mac thread, medians: observe 524 against 512 ms (+12), observe with a picture 616 against 602 (+14), `key` 1002 against 977 (+26), `set_value` 941 against 903 (+38), `screenshot` 309 against 291 (+18). These are field runs, not controlled pairs, so the numbers stand only while the proof's timing leg below stays inside its bound. The link from the Mac to the box: 43 ms ICMP, 60 ms for a request through the Cloudflare tunnel on a held connection (p90 109), an upload of 5 to 16 Mbit/s, so a 300 KB picture spends 150 to 480 ms on the wire. That cost is real and stays.
 - **The path is one round trip.** `computer/bridge.ts` sends one `mac.computer` call; checks, pause, the guard and the card each run on one side; `computer_batch` runs whole on the Mac with one reply; the Mac keeps the session, its bound window, the element book and the guard slot between calls; the smart wait runs on the Mac only; rows and pushes are throttled timers off the answer's path; `mac.computerReader` goes only for a call held past 20 s.
@@ -1628,7 +1632,7 @@ under `attempt2-4b6e6a4a7/`, `attempt5-614aee7ce/final-watcher/`,
 `attempt8-bf2be9dc3/` / `attempt9-bf2be9dc3/` (screen skip and true-lock
 reads; all 60 checks unrun).
 
-- **Ruled out.** A direct path between the Mac and the box: the tunnel costs about 16 ms a round trip over ICMP, and a direct route needs a key without a passphrase or a port open to a home address. Binary frames for pictures: permessage-deflate on base64 of a JPEG brings the bytes back to about the JPEG's size, and the connect line is what would reopen this. Smaller pictures: Claude 5 models read up to 2576 px with coordinates 1:1, so a smaller shot loses detail the model uses. A step line streamed before the picture: the model reads the tool result whole.
+- **Ruled out.** A direct path between the Mac and the box: the tunnel added about 16 ms a round trip over the 43 ms ICMP time (measured once, 2026-11-10), and a direct route needs a key without a passphrase or a port open to a home address. Binary frames for pictures: permessage-deflate on base64 of a JPEG brings the bytes back to about the JPEG's size, and the connect line is what would reopen this. Smaller pictures: Claude 5 models read up to 2576 px with coordinates 1:1, so a smaller shot loses detail the model uses. A step line streamed before the picture: the model reads the tool result whole.
 
 #### The code, by name
 
@@ -1677,7 +1681,7 @@ Each text exists in two shapes with the same facts: `anthropic`, in Anthropic's 
 
 ### 19.3 The confirmations policy
 
-The model flags; the host asks. `computer_act`, `computer_batch` and every per-verb tool that sends input take `confirm: { kind, what }` (`ConfirmSchema`, `src/shared/computer/policy.ts`). With it the host shows one card in safe and edits and acts only on Allow; Away allows it, and Full access allows it unasked, unless its kind is `pay` or `subscribe` (`awayVerdict`, `decideAsk`, read off the call's own flag, never the card's). An act without the flag runs, and the prompt says a missed flag is the model's error.
+The model flags; the host asks. `computer_act`, `computer_batch` and every per-verb tool that sends input take `confirm: { kind, what }` (`ConfirmSchema`, `src/shared/computer/policy.ts`). With it the host shows one card in safe and edits and acts only on Allow; Away allows it, and Full access allows it unasked, unless its kind is `pay` or `subscribe` (`awayVerdict`, `decideAsk`, read off the call's own flag, never the card's). Without the flag, every act that sends input still asks a card in safe and edits (`needsApproval`, src/shared/computer/words.ts); Away allows that card and Full access runs the act unasked, and the prompt says a missed flag is the model's error.
 
 | `kind` | Card label | The person's words may pre-approve it |
 |---|---|---|
@@ -2143,7 +2147,7 @@ The plan is `.temp-code/plan-CAMMKRiJRhhu.md`; the field test that called for it
 
 26.4 **The restore.** At the end of every hold: `GiveFront` (§14.5: `NSRunningApplication.activate`, `AXFrontmost` only if that did not take; `AXFrontmost` alone leaves Finder with no window behind) on the app that was in front when the hold began, polled every 10 ms for at most `FRONT.restoreMaxMs` (400 ms); `AXRaise` and `AXMain` on that app's recorded focused window if focus moved within it. The pointer is not touched (nothing moved it; a moved pointer is the person's). The person activating a third app during the hold ends the restore and keeps their choice. `step.front` (`FrontHoldSchema`) = `{ heldMs, activateMs, restoreMs, restored: 'restored' | 'person-moved' | 'app-gone' | 'failed', person?, armedAt?, idleAtArmMs?, lastInputAt? }`; the span is §14.5's, so the host's PersonIdle takes the hold's own posted events out of the person's idle time (schedule.ts `afterCall`), and a failed step inside a hold carries it on its error as `error.front`.
 
-26.5 **The person.** As a hold is about to start, the service waits until the person's last key down is `FRONT.quietMs` (800 ms) old and no key or modifier is held, at most `FRONT.quietMaxMs` (5 s). The facts come from a listen-only key monitor (`KeyMonitor`: an NSEvent global monitor of `keyDown`, `keyUp` and `flagsChanged`) that runs while any computer session is open (`InputPerforming.watchKeys`, from `session.open` and the last `session.close`), its held set seeded from `CGEventSource.keyState` and `flagsState` when it starts, kept by the pure `KeyQuietState`, which skips every event carrying `TC_EVENT_MARK`, so the service's own posts never count and a person's key right after one always does. With no session open (a hold has none to wait for then) the session's event state answers instead (`SessionKeyboardState`). A hold arms the person guard (§14.9) on a tap of its own (`InputEngine`'s `frontTap`, a second `LivePersonTap`, enabled only for the hold): the person's keys, clicks and wheel are dropped and do not stop it, and their Escape, which the tap reports through `PersonTapping.enableReportingEscape`, stops it (`interrupted`) and restores at once. Nothing a hold dropped is replayed. When the system refuses the tap, `HoldWatch` (a listen-only monitor of key downs, button downs and the wheel) stops the step at the first key, click or wheel the same way; pointer moves never stop it. No banner: "TempCode is using your Mac" (§8) belongs to the session tier; the window coming over the person's for under a second, and the step's tier word "in front" in the Computer section, say what happened.
+26.5 **The person.** As a hold is about to start, the service waits until the person's last key down is `FRONT.quietMs` (800 ms) old and no key or modifier is held, at most `FRONT.quietMaxMs` (5 s). The facts come from a listen-only key monitor (`KeyMonitor`: an NSEvent global monitor of `keyDown`, `keyUp` and `flagsChanged`) that runs while any computer session is open (`InputPerforming.watchKeys`, from `session.open` and the last `session.close`), its held set seeded from `CGEventSource.keyState` and `flagsState` when it starts, kept by the pure `KeyQuietState`, which skips every event carrying `TC_EVENT_MARK`, so the service's own posts never count and a person's key right after one always does. With no session open (a hold has none to wait for then) the session's event state answers instead (`SessionKeyboardState`). A hold arms the person guard (§14.9) on a tap of its own (`InputEngine`'s `frontTap`, a second `LivePersonTap`, enabled only for the hold): the person's keys, clicks and wheel are dropped and do not stop it, and their Escape, which the tap reports through `PersonTapping.enableReportingEscape`, stops it (`interrupted`) and restores at once. Nothing a hold dropped is replayed. When the system refuses the tap, `HoldWatch` (a listen-only monitor of key downs, button downs and the wheel) stops the step at the first key, click or wheel the same way; pointer moves never stop it. No banner: "Docket is using your Mac" (§8) belongs to the session tier; the window coming over the person's for under a second, and the step's tier word "in front" in the Computer section, say what happened.
 
 26.6 **When the host allows it.** The setting `computer.activeApp` (`ACTIVE_APP_SETTING`; `activeApp(raw)`, anything but `away` reads `brief`): `brief`, the default, admits `front` whenever the screen is unlocked and the Mac awake (the keyboard-quiet wait of 26.5 runs as a hold starts); `away` admits it only when §20.1 would admit `session`. With the Away switch on it is admitted at once. The rule is `frontFreedom` in scheduleRules.ts; `SessionTierGate.frontAdmitted` reads it before each call (schedule.ts), and `request({ needed: 'front' })` admits at once under `brief` or waits as the session tier does under `away`, its card "Bring TextEdit forward for a moment to press super+s, window "Total.txt"". With no scheduler (`REFUSE_SESSION_TIER`) neither tier runs. The call's own card in `safe` and `edits` ends `, bringing TextEdit forward for a moment` when a step's class verdict is `front` or a key or paste meets an app whose background windows were seen not key; Allow covers the hold. Settings → Computer use sets it ("When a step needs the app in front": Bring it forward for a moment, or Wait until I'm away; `computer.settings.set { activeApp }`).
 

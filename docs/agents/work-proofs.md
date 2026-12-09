@@ -582,11 +582,11 @@ marks a step only he can take; the rest a later thread can run.
   Excel for the web on a scratch OneDrive workbook, pair with the code from
   Settings → Connections (the Office add-in's Pair…), `office_range_read`/`write` from a box Work thread, time
   a change by range, then Excel on the Mac through `wef/`.
-- **Outlook on the web from the box** (milestone 38). Why: no agent may
-  sign in as him. Steps (owner): landed/M38.md section 7 — export his
-  Outlook cookies with `exportLogins.ts` (or sign in through the box
-  browser over `chrome://inspect`), then `office_mail_list` on Sent, one
-  formatted held send to himself, one calendar accept.
+- **Outlook on the web from the box: writes** (milestone 38). Reads were
+  proven live on 2026-11-20 with his own sign-in (work-office.md "Outlook on
+  the web"); a send and an accept were not. Why: no agent may sign in as
+  him. Steps (owner): landed/M38.md section 7, then one formatted held send
+  to himself and one calendar accept.
 - **Google files** (milestone 30) and **Google calendar writes**
   (milestone 24). Why: needs his consent on his Google accounts, and two
   test Google accounts made with his phone. Steps (owner): landed/M30.md
@@ -613,12 +613,15 @@ marks a step only he can take; the rest a later thread can run.
   Work thread `sheet_create` (a LifeOS sheet), Share → a guest link to
   himself opened in a private window, an edit there seen in TempCode.
 - **Real model turns in Work threads** (milestones 6, 7, 14, 20, 23, 32,
-  36, 39). No model has yet called a Work tool or a LifeOS tool in a real
-  turn: every proof drove the thread's tools with its own tokens. Why: the
-  Claude accounts are at their weekly cap, and copying the box's sign-in
-  into a dev instance could rotate its refresh token. Steps (a later
-  thread, when usage allows, or the owner once Work is on): in a Life Work
-  thread, "Draft a mail to me with the subject Test and the body Hello":
+  36, 39). Real turns have used Work's computer tools: from 2026-12-03 to
+  12-06 one Opus 5.5 Work thread rebuilt a Discord server in the Windows VM
+  in 1,254 `windows_*` calls, of about 1,390 computer calls across eight
+  Work threads, and the hold kept 179 acts, 168 of them pressed by hand
+  (CU 5, `.temp-code/reports/iv4Qs1poEmgD.md`).
+  What no proof has seen is a model calling a LifeOS tool, or a routine,
+  in a real turn: those proofs drove the tools with their own tokens.
+  Steps (a later thread, or the owner): in a Life Work thread, "Draft a
+  mail to me with the subject Test and the body Hello":
   the draft is held in the Outbox with the thread's origin; a routine whose
   prompt drafts the same settles "Held 1".
 - **Computer use on the Mac, live** (milestones 37, 10): portals, Teams

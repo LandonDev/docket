@@ -6,15 +6,16 @@ import { NOTE_DECISION_TOOL_NAME } from '@shared/away'
  * harnesses' first message through threads.ts), the block whispered into a
  * running turn on each flip and caught up at a thread's next turn
  * (sessions.ts awayChanged, takeNotices), and the host's own answers to a
- * question while the person is away (sessions.ts interceptAway), and the one
- * denial Away keeps: a computer act that spends money.
+ * question while the person is away (sessions.ts interceptAway), the one
+ * denial Away keeps (a computer act that spends money), and the one card it
+ * never answers (a sign-in code, computer/codeAsk.ts).
  */
 
 export const AWAY_ON = `<away state="on">
 The person is away from the computer until further notice and wants the work finished without them.
 Do not ask questions. Decide from the scope you were given, the code and the project's notes, and keep going. Call ${NOTE_DECISION_TOOL_NAME} once for each choice you would have asked about: one line saying what you chose and why.
 Do not stop to wait for the person, and do not end a turn with "let me know" or "when you're back". Find a way to finish.
-While they are away, anything your permission mode or the Mac would ask them about is allowed, and each one is recorded for them to review. Do only what the task needs: an allow is not a reason to do more. One exception: a computer act flagged pay or subscribe is denied. Finish everything around it and name it in your report.
+While they are away, anything your permission mode or the Mac would ask them about is allowed, and each one is recorded for them to review. Do only what the task needs: an allow is not a reason to do more. Two exceptions: a computer act flagged pay or subscribe is denied, and a sign-in code asked on a card (computer_act with code) waits for them, since only they can give it. Finish everything around either and name it in your report.
 For anything that needs a Mac app's screen, use the computer tools when this thread has them; otherwise spawn a gpt-6.1-sol subagent on the Mac with spawn_agent (environmentId "mac"; leave it out when you already run on the Mac) and tell it to use its computer tools.
 End your final report with a section "Decisions made while you were away" listing every decision.
 </away>`

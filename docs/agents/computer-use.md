@@ -6,7 +6,7 @@ why and the measured headline.
 
 **On the box** there is no tc-computer: a box thread's computer tools cross the Mac bridge. A Work thread on the box also has the box's own Chromium through the `box_browser_*` tools, a Linux service that answers the same wire over DevTools ([computer-protocol.md](../computer-protocol.md) §28, [work-browser.md](work-browser.md) "The box's browser"); run.ts's hold applies to it unchanged.
 
-**On Windows** the service is `tc-computer.exe`, Rust over UI Automation in native/tc-computer-win ([computer-protocol.md](../computer-protocol.md) §29): apps by exe name, reads in the same grammar, the `ax` tier through UI Automation patterns, the `process` and `front` tiers as posted window messages, the `session` tier by `SendInput` with the person watched by low-level hooks, capture by `PrintWindow` and WIC, the preview stream, paste under the clipboard lock, and `apps.launch`. `bun scripts/build-tc-computer-win.ts` cross-builds it on the box; `bun scripts/gen-rust-computer.ts` writes its wire types from the zod; `bun scripts/e2e-computer-win.ts` proves it in the rig and `TC_WIN_RIG=1` runs `computer/winRig.hold.test.ts`, the hold on a Windows host. The tool words, error lines and COMPUTER_MECHANICS say PC, taskbar and desktops where the tools act on a Windows PC (`hostWords`), and a Windows desktop draws its own sessions' live window.
+**On Windows** the service is `tc-computer.exe`, Rust over UI Automation in native/tc-computer-win ([computer-protocol.md](../computer-protocol.md) §29): apps by exe name, reads in the same grammar, the `ax` tier through UI Automation patterns, the `process` and `front` tiers as posted window messages, the `session` tier by `SendInput` with the person watched by low-level hooks, capture by `PrintWindow` and WIC, the preview stream, paste under the clipboard lock, and `apps.launch`. `bun scripts/build-tc-computer-win.ts` cross-builds it on the box; `bun scripts/gen-rust-computer.ts` writes its wire types from the zod; `bun scripts/e2e-computer-win.ts` proves it in the rig and `TC_WIN_RIG=1` runs `computer/winRig.hold.test.ts`, the hold on a Windows host; the gate's `computer-win` commit row runs its cargo tests when the service changed (scripts/computer-win-test.sh). A `mouse_move` with the left button held travels in paced moves, so a drag made of steps drops where an app drags by its own pointer events (§29.4.3). The tool words, error lines and COMPUTER_MECHANICS say PC, taskbar and desktops where the tools act on a Windows PC (`hostWords`), and a Windows desktop draws its own sessions' live window.
 
 The Windows service also answers `display.get` and `display.set` for the VM host
 ([computer-protocol.md](../computer-protocol.md) §29.9). The write requires viogpudo.
@@ -219,12 +219,12 @@ The service uses physical pixels for window geometry and input at every Windows 
   `pay` or `subscribe` act's (`confirm: { kind, what }`), which it denies;
   Full access allows the same cards unasked and asks him the money act
   (`decideAsk`, docs/agents/new-thread-access.md). Every call's app is pinned to a pid
-  first (`TargetResolver`), and TempCode itself and the system's password
+  first (`TargetResolver`), and Docket itself and the system's password
   and Touch ID prompts are refused (`refused_app`); for a Work thread, so
   is a screen of another machine or a phone (iPhone Mirroring, Simulator,
   Screen Sharing, the listed remote desktops and viewers: `MIRROR_BUNDLES`,
   `MIRROR_EXES`, `MIRROR_WORDS`, Chrome Remote Desktop's page), which
-  may show a TempCode client whose presses are his. Service errors read
+  may show a Docket client whose presses are his. Service errors read
   through `errorLine` (src/shared/computer/errorWords.ts).
 - **Docket's own pages.** No call is refused for the page a browser
   shows. The host never asks a service for a tab's address and sends it
@@ -253,13 +253,25 @@ The service uses physical pixels for window geometry and input at every Windows 
   Typing, paste, setting a field's value and editing keys are held in
   Google Docs, Sheets and Slides, SharePoint, OneDrive and the listed
   Office web hosts, as well as Word, Excel and PowerPoint on Mac and
-  Windows. The host reads the browser's address again before an edit.
+  Windows. The host reads the browser's address again before an edit. The
+  read before a step is made once more 300 ms later when it fails, a bound
+  window gone falls back to the app's main window, and when both reads
+  fail the refusal ends with the service's reason (run.ts `fresh`).
   Reads, caret clicks, selection, navigation keys, Copy and Find can run.
-  No grant covers an edit. The Office tools check each file's sharing and
-  hold changes to shared files. The model reads `Held as item N …`. The
+  No grant covers an edit or a console step (`grantable: false`). The
+  Office tools check each file's sharing and hold changes to shared files.
+  The model reads `Held as item N …`, and is told to hold every like act
+  the job still has at once and ask for them on one card (`LIKE_ACTS`). The
   press runs the call through the thread's own queue (`ctx.rerun`,
   `ctx.pressed`) once a fresh read shows the window as he was shown it,
-  else it is stale. A code thread is untouched. A box thread's act is
+  else it is stale, and a stale computer act puts itself away and tells its
+  thread to read and hold it again (`STALE_PUTS_ITSELF_AWAY`). A click and
+  the one confirm dialog it opens are one act (`confirmOf`, run.ts
+  `confirmOpened`). Three presses of the same control in the same window of
+  one thread offer a grant on the card he pressed, for that thread alone,
+  never for money (`EARN_AT_COMPUTER`, outbox/computerGrant.ts;
+  [work-outbox.md](work-outbox.md) "A computer act"). A code thread is
+  untouched. A box thread's act is
   judged on the Mac (`hold.work` on `mac.computer`) and answers
   `HELD_UNAVAILABLE` when outward; the box sends such an act only to a Mac
   that offers `computer-hold`.
@@ -311,7 +323,7 @@ The service uses physical pixels for window geometry and input at every Windows 
   shortcuts failed blaming his setting); a short step that saw no change at
   `ax` or `process`, nothing after it run, runs once more at `front` alone;
   the service gives drags and page scrolls a `front` route (TierPlan.swift).
-  `away` runs none of it. The step line names the hold's length
+  Under `away` it runs only once he is away (`admitted.front`). The step line names the hold's length
   (`front 240 ms`) and the journal keeps `frontMs`. The refusal words blame
   the setting only for a Skip.
   The service's hold (native/tc-computer Input/FrontTier.swift) waits for
@@ -384,7 +396,7 @@ The service uses physical pixels for window geometry and input at every Windows 
   (src/renderer/src/lib/computerSessions.ts). Also: a picture the
   model asked for as its own transcript row
   (src/renderer/src/surfaces/transcript/ComputerShotRow.tsx); and, while
-  the session tier holds the Mac, the banner "TempCode is using your Mac"
+  the session tier holds the Mac, the banner "Docket is using your Mac"
   (computer/hold.ts `SessionHolds`, src/main/computerBanner.ts), with "Esc
   to stop" once `escape.watch` answered. Claude and Muse get a call's
   pictures as image parts, codex too (`codexComputerImages()` in
@@ -397,7 +409,9 @@ The service uses physical pixels for window geometry and input at every Windows 
   `macBridge.maxComputer.<envId>` (2) live sessions. A call the Mac holds
   (`running.held` on its row) is the box thread's tool hold, so its status
   says the Mac's line ("Waiting for the Mac, load 12.3 of 8, 3rd in line").
-  The bridge costs about one round trip a call and is held there: the Mac
+  The bridge's path is one round trip a call, and its added cost is held on
+  loopback by the gate's bridge row (over the real link it was last measured
+  on 2026-11-10, §18): the Mac
   sends its legs with each answer (`timing`, src/shared/computer/
   bridgeTiming.ts), the box joins them with its own into one
   `[computer-bridge] thread=<id> timing total=… queue=… box=… transit=…
@@ -443,7 +457,8 @@ The service uses physical pixels for window geometry and input at every Windows 
   `node:sqlite` whatever `bun` an ancestor node_modules/.bin offers;
   `TC_PROOF_LEGS=<leg>` runs some of e2e-tc-computer's legs by hand. Last
   green of all four: 2026-11-23; the bridge and preview again on 1.0.457
-  (2026-12-07). The cover check (scripts/lib/windowCover.ts `noCover`)
+  (2026-12-07). The night runs (CU B2) have not run yet: no release that
+  carries them had reached the Mac by 2026-12-08. The cover check (scripts/lib/windowCover.ts `noCover`)
   ignores the Dock and NotificationCenter's desktop widget layer, a window
   the size of the display that failed the bridge and preview as "covered,
   100%" for 1.0.437 to 446; its banners still cover. The web leg's browser draws and builds its page while covered

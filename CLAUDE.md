@@ -267,11 +267,15 @@ Read the file a task touches before changing that subject.
 - **Computer use** — the `tc-computer` Swift service (on Windows the Rust `tc-computer.exe`: UI Automation, posted messages and SendInput, PrintWindow capture; native/tc-computer-win, §29; the rig proofs `e2e-computer-win.ts` and `TC_WIN_RIG=1` winRig.hold.test.ts), the `computer_*` tools,
   confirmations, the session tier and the Mac bridge gate (src/main/server/computer/,
   docs/computer-protocol.md §17.8, §18; bridge timing, held calls and proof wrapper ordering);
-  the journal of each call's steps and pictures (computer/history.ts, §17.9) behind the
+  the journal of each call's steps and pictures (computer/history.ts, §17.9, kept 90 days) behind the
   right panel's Computer section. Work holds edits in desktop Office and on listed
   co-authoring hosts (`coauthorRead`, src/shared/computer/outward.ts), with a fresh
   browser read and no grant. A slow app is asked once more with a longer wait (`slowAt`, `axTimeoutMs`), and a lost
-  element, window or name is found again (§31). [docs/agents/computer-use.md](docs/agents/computer-use.md)
+  element, window or name is found again (§31). No browser page is refused (the check came out 2026-12-08, §25.12).
+  A one-time code is his on a card, a box thread's on the Mac, never in a record (`code: true`, §17.6); `wait`
+  takes `until` (§7.1); under `brief` a step that cannot work in the background takes the front for a moment
+  (frontFall.ts, §26.17). The screen proofs run at night under Away, never in a publish (release-gate.md);
+  the chore bench is `script:e2e-computer-chores` (§21.8). [docs/agents/computer-use.md](docs/agents/computer-use.md)
 - **Live video** — the computer an agent drives as H.264 video on screen-relay's NSL1 wire
   (src/shared/video/nsl1.ts): `video.open`, `.close`, `.paste`, `.copy`, `.size` (shared/video/guestSize.ts), a ticket per stream, the
   `/video/<stream>` socket and `VideoRelay` (src/main/server/video/), who may watch (`mayWatch`); the
