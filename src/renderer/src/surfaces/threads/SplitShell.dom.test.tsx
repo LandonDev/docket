@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { animate } from "motion/react";
 import { tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
+import { glyphAlone } from "./headerTip";
 import { NARROW_FOLD, SplitShell, useSplit } from "./SplitShell";
 
 // A settle lands at once, so a test reads where it ends; the call is kept to read its spring.
@@ -356,6 +357,16 @@ describe("SplitShell's narrow fold", () => {
     expect(header.closest("[inert]")).toBeNull();
     expect(screen.getByRole("button", { name: "Start build" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Conversation" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("a header control is named on hover only where it stands as its glyph: its words would say it twice at a wider header", () => {
+    // Start build and Send notes lose their words under 22rem (352px), Compare under 30rem (480px).
+    expect(glyphAlone(351, 352)).toBe(true);
+    expect(glyphAlone(352, 352)).toBe(false);
+    expect(glyphAlone(400, 480)).toBe(true);
+    expect(glyphAlone(864, 480)).toBe(false);
+    // Not measured yet: no tooltip rather than a guess.
+    expect(glyphAlone(0, 352)).toBe(false);
   });
 
   it("a view with a state line stands two lines tall, 52px; one with none keeps the 36px line", () => {

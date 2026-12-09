@@ -5,6 +5,7 @@ import type { EnvironmentStatus } from '../../lib/connection/types'
 import { newSession, type Block, type Session } from '../../lib/session'
 import { emptyThread } from '../../lib/tcserver/todos'
 import { mountProbe, Probe } from '../../test/renderProbe'
+import { tooltipChunk, warmTooltips } from '../../components/ui/tooltip'
 import { STOP_DEADLINE_MS, WorkingStrip } from './WorkingStrip'
 
 const session = (over: Partial<Session>): Session => ({
@@ -243,6 +244,27 @@ describe('WorkingStrip: the held rows', () => {
     expect(onResume).toHaveBeenCalledTimes(1)
     expect(onStop).not.toHaveBeenCalled()
     probe.unmount()
+  })
+
+  it('a held reason with no time is one cut line, whole on hover where the strip cuts it', async () => {
+    const whole = mount(session({ status: 'stopped' }))
+    const held = row(whole).querySelector<HTMLElement>('[data-held-detail]')!
+    expect(held.textContent).toBe('The harness is gone')
+    expect(held.className.split(' ')).toEqual(expect.arrayContaining(['min-w-0', 'truncate']))
+    // Not cut: no tooltip.
+    expect(held.getAttribute('data-slot')).toBeNull()
+    whole.unmount()
+    // Cut (the strip beside a narrow board): the reason is its own tooltip's trigger.
+    const width = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(300)
+    const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(80)
+    warmTooltips()
+    await tooltipChunk.load()
+    const cut = mount(session({ status: 'stopped' }))
+    await cut.act(async () => {})
+    expect(row(cut).querySelector('[data-held-detail]')!.getAttribute('data-slot')).toBe('tooltip-trigger')
+    width.mockRestore()
+    client.mockRestore()
+    cut.unmount()
   })
 
   it('a queued thread says Queued with no clock, and no button without a starter', () => {

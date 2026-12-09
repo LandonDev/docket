@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { refreshToastAnchor } from "../../lib/toastAnchor";
 import { Toggle } from "../../components/ui/toggle";
 import { TruncateTip } from "../../components/tip";
+import { HeaderWidth } from "./headerTip";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../components/ui/tooltip";
 import { MessageSquare } from "../../chrome/icons";
 import { BackButton, useViewBack } from "./viewBack";
@@ -249,6 +250,19 @@ export function ChatToggle({ open, onToggle, words }: { open: boolean; onToggle:
   );
 }
 
+/** The header's content width, the size its container queries read. */
+function useHeaderWidth(ref: React.RefObject<HTMLDivElement | null>): number {
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([entry]) => setWidth(entry ? entry.contentRect.width : 0));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return width;
+}
+
 /** The header's state line, under the title on the title's edge (grounded text: the status under the title, never
  *  beside it in a smaller face). One line that ends in an ellipsis at the header's width; a StatusMark in it is laid
  *  out as a row, so its detail is what cuts and its word keeps its column. */
@@ -277,6 +291,8 @@ function ViewHeader({
 }) {
   const heading = <span data-view-title className="min-w-0 truncate text-sm leading-5 font-semibold text-foreground">{title}</span>;
   const stacked = stackedHeader(lead, detail);
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const width = useHeaderWidth(headerRef);
   // Opened from a master's board, the header leads with Back (viewBack.tsx)
   // and the child pane draws no bar of its own.
   const back = useViewBack();
@@ -286,6 +302,7 @@ function ViewHeader({
   // squares 2px apart, the last ending on the rows' 12px right edge.
   return (
     <div
+      ref={headerRef}
       data-view-header
       data-stacked={stacked || undefined}
       className={`@container/header flex shrink-0 items-center border-b border-border ${stacked ? "h-13" : "h-9"} ${
@@ -310,7 +327,7 @@ function ViewHeader({
       )}
       <div data-view-actions className="flex shrink-0 items-center gap-0.5">
         <TooltipProvider>
-          {actions}
+          <HeaderWidth.Provider value={width}>{actions}</HeaderWidth.Provider>
           <ChatToggle open={chatOpen} onToggle={onToggleChat} words={chatToggle} />
         </TooltipProvider>
       </div>

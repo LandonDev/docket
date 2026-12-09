@@ -1610,8 +1610,9 @@ title and the state line each cut to an ellipsis at the header's width (in
 a state, its word holds and its detail cuts); the title and the state line never leave a narrow header; the
 actions never cut; in a header under 22rem (a board dragged to its least
 beside the chat) Start build and the header's Back are their glyphs alone,
-named still and on hover, and so is a prototype's Send notes (its count
-in its name); while Send notes is there the Prototypes shortcut leaves
+named still and, only there, on hover (wider, the words are on the
+button), and so is a prototype's Send notes (its count in its name, its
+glyph the spinner while the notes go); while Send notes is there the Prototypes shortcut leaves
 (the thread's menu has it). Compare never leaves: it is the one way into
 the comparison. So the title, a state's word and the conversation toggle keep the room. Under the narrow fold the open chat lies under the header
 it has, 52px or 36px down. While the chat is folded and the thread is paused, the
@@ -1903,7 +1904,7 @@ stands under the title at the header's whole width, and stays while notes
 wait to be sent: the header keeps its height, so the looks never move for
 a note. Its actions, in order: Send notes (`default`, `sm`; "Send note", "Send 3 notes"; only
 while notes of his wait to be sent and his key may send them; "Sending…"
-with its spinner while they go), Prototypes (a 28px ghost glyph, the
+with its spinner while they go, the spinner alone where the button is its glyph), Prototypes (a 28px ghost glyph, the
 gallery; opens the project's Prototypes page; absent for a thread with no
 project), Compare (a `Toggle`, the two-column glyph and the word; only
 with two looks or more), then the conversation toggle. The chat is open by

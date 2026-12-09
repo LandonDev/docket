@@ -3,7 +3,6 @@ import { Play } from "../../chrome/icons";
 import { useLinkMay } from "../../lib/linkMayCore";
 import { useHostHeld } from "../../lib/connection/degraded";
 import { HeldTip } from "../../components/heldTip";
-import { Tip } from "../../components/tip";
 import { Button } from "../../components/ui/button";
 import { JumpList, type JumpHow } from "../../chrome/JumpList";
 import { StatusMark, threadStateOf } from "../../components/ui/status";
@@ -20,6 +19,7 @@ import { AgentMarkdown } from "../AgentMarkdown";
 import { THREAD_LABELS } from "./threadTypes";
 import { TypeGlyph } from "./TypeGlyph";
 import { heldRowOf } from "./chatSlots";
+import { HeaderTip } from "./headerTip";
 import { SplitShell } from "./SplitShell";
 import { StartBuildDialog } from "./StartBuildDialog";
 import type { ThreadViewProps } from "./ThreadView";
@@ -190,14 +190,14 @@ export function PlanView(props: ThreadViewProps) {
     // The build is a new thread on the plan's host: held while it is away, rather than a dialog whose start can only fail.
     <HeldTip held={startHeld}>
       {/* In a header under 22rem (a board dragged to its least beside the chat) the glyph alone, in the controls' 28px
-          square, named still and on hover: the title and "Plan ready" under it keep the room. Held, the link's words
-          are the one tooltip. */}
-      <Tip label="Start build" disabled={!!startHeld}>
+          square, named still and, there alone, on hover: the title and "Plan ready" under it keep the room. Held, the
+          link's words are the one tooltip. */}
+      <HeaderTip label="Start build" below={352} disabled={!!startHeld}>
         <Button size="sm" className="@max-[22rem]/header:size-7 @max-[22rem]/header:px-0" disabled={!!startHeld} onClick={() => setStarting(true)}>
           <Play />
           <span className="@max-[22rem]/header:sr-only">Start build</span>
         </Button>
-      </Tip>
+      </HeaderTip>
     </HeldTip>
   ) : null;
 

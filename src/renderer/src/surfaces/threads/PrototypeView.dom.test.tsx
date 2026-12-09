@@ -1420,10 +1420,16 @@ describe("his notes", () => {
     fireEvent.click(send);
     expect(store.send).toHaveBeenCalledWith("box", "p1");
     expect(send.getAttribute("aria-busy")).toBe("true");
+    // Under 22rem the glyph is all he sees of the button: while the notes go it is the spinner, never the still arrow.
+    const glyph = send.querySelector("[data-send-glyph]")!;
+    expect(glyph.className.split(/\s+/)).toEqual(expect.arrayContaining(["hidden", "@max-[22rem]/header:inline-flex"]));
+    expect(glyph.querySelector('[data-slot="spinner"]')).not.toBeNull();
     fireEvent.click(send);
     expect(store.send).toHaveBeenCalledTimes(1);
     await act(async () => void settle());
     expect(send.getAttribute("aria-busy")).toBeNull();
+    expect(send.querySelector("[data-send-glyph] [data-slot=spinner]")).toBeNull();
+    expect(send.querySelector("[data-send-glyph] svg")).not.toBeNull();
     store.send.mockRejectedValueOnce(new Error("the box is away"));
     fireEvent.click(send);
     await flush();

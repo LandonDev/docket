@@ -113,6 +113,8 @@ describe("Connections", () => {
     await settle();
     expect(linkOf).not.toHaveBeenCalledWith("mac");
     expect(screen.getByText("Offline")).toBeTruthy();
+    // A computer out of reach takes the list's word column too: "Checked when it is back" starts on the other rows' detail edge.
+    expect(screen.getByText("Offline").closest('[data-slot="status-mark"]')!.className).toContain("[&>[data-slot=status-word]]:min-w-[var(--status-word,4.75rem)]");
     expect(screen.getByText("Broken")).toBeTruthy();
     expect(screen.getByText("LifeOS is still connecting")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Sign out…" }));

@@ -20,6 +20,7 @@ import { boardLine, compareStart } from "./prototype/prototypeBoard";
 import { RoundsGrid } from "./prototype/RoundsGrid";
 import { GRID, liveMode, sendNotesWords, stepLook, type BoardMode } from "./prototype/stageModel";
 import { takeLookStage, useLookStageRequests } from "./prototype/stageRequest";
+import { HeaderTip } from "./headerTip";
 import { NARROW_FOLD, SplitShell } from "./SplitShell";
 import type { ThreadViewProps } from "./ThreadView";
 import { cn } from "../../lib/cn";
@@ -170,16 +171,19 @@ export function PrototypeView(props: ThreadViewProps) {
       {crowded ? (
         <HeldTip held={held}>
           {/* Under 22rem (the chat open beside a narrow board) the send glyph alone, in the controls' 28px square,
-              named still and on hover with its count: Compare, the one way into the comparison, keeps its place
-              beside it while notes are saved look by look. Held, the link's words are the one tooltip. */}
-          <Tip label={sending ? "Sending…" : sendNotesWords(unsent)} disabled={!!held}>
+              named still and, there alone, on hover with its count: Compare, the one way into the comparison, keeps
+              its place beside it while notes are saved look by look. While the notes go the glyph is the spinner.
+              Held, the link's words are the one tooltip. */}
+          <HeaderTip label={sending ? "Sending…" : sendNotesWords(unsent)} below={352} disabled={!!held}>
             <Button size="sm" className="@max-[22rem]/header:size-7 @max-[22rem]/header:px-0" disabled={!!held} aria-busy={sending || undefined} onClick={send}>
-              <ArrowUp className="hidden @max-[22rem]/header:block" />
+              <span data-send-glyph aria-hidden className="hidden @max-[22rem]/header:inline-flex">
+                {sending ? <BusyLabel busy label="" /> : <ArrowUp />}
+              </span>
               <span className="@max-[22rem]/header:sr-only">
                 <BusyLabel busy={sending} label={sendNotesWords(unsent)} busyLabel="Sending…" />
               </span>
             </Button>
-          </Tip>
+          </HeaderTip>
         </HeldTip>
       ) : null}
       {session.projectId ? (
@@ -190,14 +194,14 @@ export function PrototypeView(props: ThreadViewProps) {
         </Tip>
       ) : null}
       {looks.length > 1 ? (
-        // In a narrow header the toggle is its glyph alone, named on hover, so the title keeps its words. It never
-        // leaves: it is the one way into the comparison.
-        <Tip label="Compare">
+        // In a narrow header the toggle is its glyph alone, named on hover there, so the title keeps its words. It
+        // never leaves: it is the one way into the comparison.
+        <HeaderTip label="Compare" below={480}>
           <Toggle size="sm" aria-label="Compare" className="px-2 @max-[30rem]/header:px-1.5" pressed={comparing} onPressedChange={toggleCompare}>
             <Columns2 />
             <span className="@max-[30rem]/header:hidden">Compare</span>
           </Toggle>
-        </Tip>
+        </HeaderTip>
       ) : null}
     </>
   );
