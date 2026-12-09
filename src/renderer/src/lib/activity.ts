@@ -56,7 +56,7 @@ export interface ActivityRow {
   life?: RunLife;
   /** `log` rows: where the output is read from, by name, the first the one to open ("suite10.log", "Output"). */
   sources?: string[];
-  /** The index in `sources` to open first, when not the first (the host's: a log not there yet, or another run's now). */
+  /** The index in `sources` to open first, when not the first (the host's: a log not there yet, or one it cannot read). */
   opens?: number;
   /** A command the open turn waits on: it has no Stop of its own (the turn's Stop ends it). */
   foreground?: boolean;
@@ -283,8 +283,8 @@ export function rowFact(row: ActivityRow, now: number): RowFact | null {
 }
 
 /** Which of a row's sources a console reads: the index the reader chose, else the one the host says to open first
- *  (the log its command names, where the output is; its own output while that log is not there or is another
- *  run's); the last source is the item's own output, which the host reads with no index. */
+ *  (the log its command names, where the output is; its own output while that log is not there or cannot be
+ *  read); the last source is the item's own output, which the host reads with no index. */
 export function sourceOf(row: Pick<ActivityRow, "sources" | "opens">, chosen: number | undefined): { index: number; own: boolean } {
   const count = row.sources?.length ?? 1;
   const first = row.opens !== undefined && row.opens < count ? row.opens : 0;
@@ -298,7 +298,7 @@ export const FELL_RETRY_MS = 5_000;
 type ReadLog = (sessionId: string, taskId: string, from?: number, source?: number) => Promise<TaskLog>;
 
 /** The retry read in flight, by reader, then by thread, item and source: kept outside any one effect, so a pane hidden
- *  and shown again waits on the read it started rather than sending another. True when the log read as the run's. */
+ *  and shown again waits on the read it started rather than sending another. True when the log answered (it is there and may be read). */
 const retrying = new WeakMap<ReadLog, Map<string, Promise<boolean>>>();
 
 /**
@@ -346,7 +346,7 @@ export function useLogFallback({
     const again = (): void => {
       if (alive) timer = setTimeout(retry, FELL_RETRY_MS);
     };
-    // The first read that is the run's again spends the fallback, and the log opens in a console of its own.
+    // The first read of the log that answers spends the fallback, and the log opens in a console of its own.
     const heard = (back: Promise<boolean>): void => {
       void back.then((good) => {
         if (!alive) return;

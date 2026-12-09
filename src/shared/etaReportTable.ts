@@ -93,7 +93,7 @@ function restateGroups(reports: EtaReport[]): ReportGroup[] {
         who: { name: modelWords(first), harness: first.harness, note: '' },
         rows: kept([
           across(per, 'Times asked about its minutes', (o) => `${o.asked}`),
-          across(per, 'Said its minutes again when asked', (o) => (o.asked ? `${o.answered} of ${o.asked}` : null)),
+          across(per, 'Answered with minutes', (o) => (o.asked ? `${o.answered} of ${o.asked}` : null)),
           across(per, 'Builds that restated', (o) => (o.builds ? `${o.restated} of ${o.builds}` : null)),
           across(per, "The host's reckoning from the end before a restatement", (o) => (judged(o) ? minutes(o.before!) : null)),
           across(per, "The host's reckoning from the end after one", (o) => (judged(o) ? minutes(o.after!) : null)),

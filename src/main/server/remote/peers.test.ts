@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { ENVIRONMENTS_PREFIX } from './environments'
-import { replyOverLink } from './peerCalls'
+import { answerLost, replyOverLink } from './peerCalls'
 import { PeerLink, Peers, connectedLine, type PeerEvents } from './peers'
 
 /** A host: hello first, then every request echoed back as its result, plus whatever the test pushes. */
@@ -147,11 +147,14 @@ describe('PeerLink', () => {
     await link.connect()
     await registered
     const reregistered = new Promise<void>((resolve) => { markRegistered = resolve })
-    const call = expect(link.request('work.outbox.send')).rejects.toThrow('closed the socket')
+    const out = link.request('work.outbox.send').catch((e: unknown) => e)
     await held
     host.dropAll()
     await down
-    await call
+    // The call was out when the socket closed: an answer lost, not a refusal (Sol R17-S1).
+    const dropped = await out
+    expect((dropped as Error).message).toContain('closed the socket')
+    expect(answerLost(dropped)).toBe(true)
     await vi.advanceTimersByTimeAsync(3_000)
     stamp('carrier restored')
     expect(fetch).toHaveBeenCalledTimes(3)
@@ -162,6 +165,21 @@ describe('PeerLink', () => {
       'ticket start', 'ticket start', 'carrier restored', 'ticket start', 'ticket end', 'hello', 'registered'
     ])
     expect(methods).toEqual(['peer.register', 'work.outbox.send', 'peer.register'])
+  })
+
+  it('a request past its deadline is an answer lost; one asked of a link that is not connected was never sent (Sol R17-S1)', async () => {
+    const host = await fakeHost('env_a', (method) => method !== 'work.files.move')
+    cleanup.push(host.close)
+    const env = { id: 'env_a', name: 'A', routes: [{ url: `ws://127.0.0.1:${host.port}/ws`, kind: 'loopback' as const }], addedAt: 1, caps: ['admin' as const], keyName: 'k' }
+    const store = storeWith({ [`${ENVIRONMENTS_PREFIX}env_a`]: JSON.stringify({ ...env, key: 'tc_x.secret' }) })
+    const link = new PeerLink(env, { store, environmentId: 'env_me', fetch: ticketFetch as unknown as typeof globalThis.fetch }, {})
+    cleanup.push(async () => link.close())
+    const before = await link.request('work.files.move').catch((e: unknown) => e)
+    expect(answerLost(before)).toBe(false)
+    await link.connect()
+    const late = await link.request('work.files.move', {}, { timeoutMs: 50 }).catch((e: unknown) => e)
+    expect((late as Error).message).toContain('timed out')
+    expect(answerLost(late)).toBe(true)
   })
 
   it('shares one workspace list per hello and refreshes it after a catalog push', async () => {

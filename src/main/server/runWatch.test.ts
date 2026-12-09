@@ -13,6 +13,7 @@ function rig(items: WatchedItem[], over: Partial<RunWatchDeps> = {}) {
     items: () => items,
     ownFile: (item) => `/tmp/claude/tasks/${item.id}.output`,
     cwdOf: () => '/repo',
+    dirOf: () => '/repo',
     started: () => undefined,
     stat: async (path) => files.get(path) ?? null,
     tail: async (path) => files.get(path)?.text ?? '',
@@ -102,6 +103,23 @@ describe('RunWatch', () => {
     expect(r.watch.lifeOf(item)?.quietSince).toBe(5 * MIN)
   })
 
+  it('says when the file a wait joins was last written, though that was before the wait began, and holds Quiet its usual delay', async () => {
+    // A check writes its first lines at 9:00 (0) and goes silent; the wait on it starts at 9:08.
+    const item = shell({ label: 'Waiting for check.log', command: 'until /usr/bin/grep -q "^exit:" /tmp/check.log 2>/dev/null; do sleep 10; done', startedAt: 8 * MIN })
+    const empty = shell({ id: 't2', label: 'Waiting for ready', command: 'until test -s /tmp/ready; do sleep 10; done', startedAt: 8 * MIN })
+    const r = rig([item, empty])
+    r.write('/tmp/check.log', 'checking 3 projects\n')
+    r.files.set('/tmp/ready', { size: 0, mtimeMs: MIN })
+    await r.at(8 * MIN + 5_000)
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 0, watches: 'check.log' })
+    expect(r.watch.lifeOf(empty)).toEqual({ lastOutputAt: MIN, watches: 'ready' })
+    // Quiet waits its delay from the wait's own start, then says the file's real age.
+    await r.at(17 * MIN)
+    expect(r.watch.lifeOf(item)?.quietSince).toBeUndefined()
+    await r.at(38 * MIN)
+    expect(r.watch.lifeOf(item)?.quietSince).toBe(0)
+  })
+
   it('never calls a wait loop with no file quiet, nor a monitor, nor a server', async () => {
     const loop = shell({ id: 'a', label: 'Wait for the sessions build', command: 'until git fetch -q origin; do sleep 120; done' })
     const monitor = shell({ id: 'b', kind: 'monitor', label: 'count monitor' })
@@ -134,20 +152,23 @@ describe('RunWatch', () => {
     }
   })
 
-  it('takes the readable log as the life of a command whose output goes to it after a cd, and its own output as none', async () => {
-    const command = 'cd .claude/worktrees/x && bun run build > build.log 2>&1'
-    const item = shell({ command })
+  it('names no log for a line it does not read whole, and never calls it quiet when that line sends output away', async () => {
+    // A directory change: the host cannot say which build.log the redirect means, so it shows Output and, since
+    // the output goes somewhere it did not read, it never judges the run quiet.
+    const item = shell({ command: 'cd .claude/worktrees/x && bun run build > build.log 2>&1' })
     const r = rig([item])
-    expect(r.watch.sourcesOf(item).map((src) => src.path)).toEqual(['/repo/.claude/worktrees/x/build.log'])
-    r.clock.now = 1_000
-    r.write('/repo/.claude/worktrees/x/build.log')
+    expect(r.watch.sourcesOf(item)).toEqual([])
+    r.files.set(OWN, { size: 0, mtimeMs: 0 })
     await r.at(5_000)
-    // The build keeps printing into its log for 40 minutes: never quiet, though its own output never grew.
-    for (let t = 5 * MIN; t <= 40 * MIN; t += 5 * MIN) {
-      r.clock.now = t - 1_000
-      r.write('/repo/.claude/worktrees/x/build.log')
-      await r.at(t)
-    }
+    await r.at(45 * MIN)
+    expect(r.watch.lifeOf(item)?.quietSince).toBeUndefined()
+  })
+
+  it('never calls a build quiet whose stderr goes to a path the host cannot name, though its stdout file is readable and empty', async () => {
+    const item = shell({ command: 'cargo build > out/build.out 2> "$CARGO_LOG"' })
+    const r = rig([item], { stat: async (path) => (path === '/repo/out/build.out' || path === OWN ? { size: 0, mtimeMs: 0 } : null) })
+    await r.at(5_000)
+    await r.at(45 * MIN)
     expect(r.watch.lifeOf(item)?.quietSince).toBeUndefined()
   })
 
@@ -174,6 +195,15 @@ describe('RunWatch', () => {
   it('never calls a command quiet whose stdout goes to a path the host cannot name, though its readable stderr file stays empty', async () => {
     const item = shell({ command: 'bun run build > "$BUILD_LOG" 2> out/build.err' })
     const r = rig([item], { stat: async (path) => (path === '/repo/out/build.err' || path === OWN ? { size: 0, mtimeMs: 0 } : null) })
+    await r.at(5_000)
+    await r.at(45 * MIN)
+    expect(r.watch.lifeOf(item)?.quietSince).toBeUndefined()
+  })
+
+  it('never calls a wait on two logs quiet from the one gone still: it names neither and shows its Output', async () => {
+    const item = shell({ label: 'Wait for both builds', command: 'until grep -q READY linux.log mac.log; do sleep 5; done' })
+    const r = rig([item], { stat: async (path) => (path === '/repo/linux.log' ? { size: 10, mtimeMs: 0 } : null) })
+    expect(r.watch.sourcesOf(item)).toEqual([])
     await r.at(5_000)
     await r.at(45 * MIN)
     expect(r.watch.lifeOf(item)?.quietSince).toBeUndefined()
@@ -360,7 +390,7 @@ describe('a log a command names', () => {
   })
 
   it('is found by either spelling of a linked folder: the thread\'s own, or its real path', () => {
-    const r = rig([], { cwdOf: () => '/home/me/repo', realOf: (path) => (path === '/home/me/repo' ? '/mnt/disk/repo' : path) })
+    const r = rig([], { cwdOf: () => '/home/me/repo', dirOf: () => '/home/me/repo', realOf: (path) => (path === '/home/me/repo' ? '/mnt/disk/repo' : path) })
     const names = (command: string): string[] => r.watch.sourcesOf(shell({ id: command, command })).map((src) => src.path)
     expect(names('bun test > out/test.log 2>&1')).toEqual(['/home/me/repo/out/test.log'])
     expect(names('bun test > /mnt/disk/repo/out/test.log 2>&1')).toEqual(['/mnt/disk/repo/out/test.log'])

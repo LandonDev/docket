@@ -21,8 +21,9 @@ export interface KnownWaits {
   /** it has not started: when it should (outlook.ts), and why it waits */
   start?: { at: number; wait: EtaWait } | null
   /** the merge queue as it stands, for a thread that has yet to call to land: how much longer its landing will
-   *  wait there than landings like it usually take (host.ts `lineWait`), and how many runs are on the queue now */
-  line?: { ms: number; ahead: number } | null
+   *  wait there than landings like it usually take (host.ts `lineWait`), and how many runs are on the queue now;
+   *  `step`: the place in its list of the task that names the landing, which ends that much later, as do those after it */
+  line?: { ms: number; ahead: number; step?: number } | null
 }
 
 export interface ThreadNow {
@@ -68,15 +69,26 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
   const line = isWorking(t.status) && !floor && t.waits?.line && t.waits.line.ms >= MIN ? t.waits.line : null
   if (line) waits.push({ kind: 'gate-queue', ms: Math.round(line.ms), ahead: line.ahead })
   const queue = line?.ms ?? 0
-  const left = Math.max(work.left, floor) + queue
-  const at = minute(base + left)
   const open = t.steps.map((s, index) => ({ s, index })).filter(({ s }) => s.status !== 'completed')
   const untilOf = new Map(work.steps.map((s) => [s.index, s.until]))
+  // On the queue, the floor is met at the first open task that names the landing: that task cannot end before its
+  // own check has run, and whatever it adds there carries to the tasks after it and to the result. With no such task,
+  // the floor holds the result and the last task alone, as before.
+  const landing = floor ? open.findIndex(({ s }) => s.kind === 'land') : -1
+  const untilLand = landing >= 0 ? untilOf.get(open[landing].index) : undefined
+  const delay = untilLand !== undefined ? Math.max(floor - untilLand, 0) : 0
+  // With tasks after it, they carry the delay to the result; with none, the result rides with the landing's answer.
+  const followed = untilLand !== undefined && landing < open.length - 1
+  const left = (followed ? work.left + delay : Math.max(work.left, floor)) + queue
+  const at = minute(base + left)
   // A step's time never passes the result's, and the last step with a wait under it ends with the wait.
   const steps = open.slice(0, ETA_STEPS_MAX).map(({ s, index }, i) => {
     const until = untilOf.get(index)
     const last = i === open.length - 1
-    const end = until === undefined ? undefined : Math.min(minute(base + (last ? Math.max(until, floor) : until)), at)
+    // The line at the queue is met at the landing its list names: that task and those after it end later by it.
+    const met = line?.step !== undefined && index >= line.step ? queue : 0
+    const ends = (u: number): number => (untilLand !== undefined ? (i >= landing ? u + delay : u) : last ? Math.max(u, floor) : u)
+    const end = until === undefined ? undefined : Math.min(minute(base + ends(until) + met), at)
     return {
       name: s.name,
       status: s.status === 'in_progress' ? ('in_progress' as const) : ('pending' as const),
@@ -207,7 +219,9 @@ export function settle<E extends Eta>(prev: Shown<E> | undefined, next: E | null
     const held = steps.map((s) => {
       const was = before.find((b) => b.name === s.name)
       if (s.at === undefined) return s
-      const kept = Math.min(was?.at !== undefined ? hold(was.at, s.at, now) : s.at, at)
+      // A held time stands no sooner than the waits allow (`floor`): one the queue now puts later gives way to it.
+      const near = was?.at !== undefined ? hold(was.at, s.at, now) : s.at
+      const kept = Math.min(opts.floor !== undefined && near < opts.floor && s.at >= opts.floor ? s.at : near, at)
       floor = kept >= floor ? kept : Math.min(Math.max(s.at, floor), at)
       return { ...s, at: floor }
     })
@@ -253,7 +267,10 @@ export function moved(told: Told | undefined, eta: Pick<Eta, 'at' | 'slip'>): bo
 /** What the host can tell changed between two looks at a thread, for the line's cause. */
 export interface Glance {
   limited: boolean
-  heldLandings: number
+  /** landings its gate refused, as the merge service marked them (a red gate; a review hold is none) */
+  redGates: number
+  /** the newest red gate has had no landing go through since: a landing in the run clears it as a cause */
+  redOpen: boolean
   reviewRound: number
   steps: number
   estimatedAt: number
@@ -267,7 +284,7 @@ export interface Glance {
 export function whyMoved(before: Glance | undefined, after: Glance, later: boolean): { why: EtaMoveWhy; text?: string } {
   if (!before) return { why: 'other' }
   if (after.limited && !before.limited) return { why: 'limit' }
-  if (after.heldLandings > before.heldLandings) return { why: 'gate-failed' }
+  if (after.redGates > before.redGates && after.redOpen) return { why: 'gate-failed' }
   if (after.reviewRound > before.reviewRound && later) return { why: 'review-round' }
   if (after.estimatedAt > before.estimatedAt) return { why: 'estimate' }
   if (after.steps > before.steps && later) return { why: 'more-work' }

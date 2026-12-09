@@ -180,11 +180,25 @@ export function parseEnviron(text: string): { threadId: string | null; claudePid
   return { threadId, claudePid }
 }
 
-/** Files a shell call names as its output: Claude's background task file, and absolute redirect targets in the command. */
-export function outputPaths(text: string): string[] {
+/** The most of a call's text or result the sweep reads for paths: a receipt names its file on its first line, and a
+ *  command its redirects at its head. It runs in the event path, on the host's one thread. */
+const OUTPUT_PATHS_READ_MAX = 16_384
+
+/** Files a shell call names as its output: Claude's background task file, and absolute redirect targets in the command.
+ *  Linear in what it reads: a task file is found token by token (on 2026-12-08 one pattern over a Codex item's 160 KB
+ *  result, a token full of slashes, held the loop 5 s, every start of a path backtracking over the whole token). */
+export function outputPaths(raw: string): string[] {
+  const text = raw.length > OUTPUT_PATHS_READ_MAX ? raw.slice(0, OUTPUT_PATHS_READ_MAX) : raw
   const out = new Set<string>()
   for (const m of text.matchAll(/(?:^|[\s;&|(])(?:\d?>>?|&>>?)\s*(\/[^\s;&|<>()'"`]+)/g)) if (!m[1].startsWith('/dev/')) out.add(m[1])
-  for (const m of text.matchAll(/(\/[^\s'"`]+\/tasks\/[^\s'"`/]+\.output)\b/g)) out.add(m[1])
+  for (const token of text.split(/[\s'"`]+/)) {
+    const at = token.indexOf('/')
+    const tasks = token.lastIndexOf('/tasks/')
+    if (at < 0 || tasks <= at) continue
+    // The file after the last "/tasks/": a name with no slash, ending ".output" where a word ends.
+    const name = /^[^/]+?\.output(?![A-Za-z0-9_])/.exec(token.slice(tasks + 7))
+    if (name) out.add(token.slice(at, tasks + 7) + name[0])
+  }
   return [...out]
 }
 

@@ -37,7 +37,7 @@ describe("the list", () => {
     const items = [...container.querySelectorAll('[role="listitem"]')];
     expect(items.map((item) => [...item.children].map((cell) => cell.textContent))).toEqual([
       ["1:10 AM", "First said about 2:10 AM"],
-      ["2:05 AM", "Moved to about 3:00 AM: the tests failed once and ran again"],
+      ["2:05 AM", "Moved to about 3:00 AM: a check failed before merge"],
       ["3:34 AM", "Finished 1 hr 25 min later than first said, 34 min later than last said"],
     ]);
     for (const item of items) expect(item.children[0].className).toContain("tabular-nums");

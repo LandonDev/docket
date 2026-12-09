@@ -17,6 +17,7 @@ import { ensureOutboxTables, HeldStore } from '../outbox/store'
 import { fileActKind, filesTools } from './tools'
 import { fenceRequest, FenceError } from '../../remote/fence'
 import { setVmCall, VmUnreachable } from '../office/vm/link'
+import { PeerAnswerLost, PeerCallDropped } from '../../remote/peerCalls'
 import { OfficeError } from '../office/carrier'
 import { setVmState } from '../office/vm/office'
 import { setCopyAllowed } from '../office/files/library'
@@ -1577,6 +1578,116 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       expect(row.summary).not.toContain('not done')
     })
 
+    it("a peer that took the call and never answered is a loss: the record stays, and the writer's journal puts the file back (Sol R16-S1)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Drafts`, true)
+      const ctx = await wire()
+      const place = await vmPlace()
+      // The writer journals the rename and replies after the caller's deadline: the answer, not the write, is lost.
+      let timedOut = 0
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        if (verb === 'files.rename' && !(a.op as string).includes(':undo:') && timedOut < 1) {
+          timedOut++
+          await guest(verb, a)
+          throw new PeerAnswerLost('the Mac did not answer thread.start within 120 s')
+        }
+        return guest(verb, a)
+      })
+      const done = await tool('files_move', { place, paths: ['Drafts'], name: 'Archive' }, ctx)
+      expect(done.isError, done.text).toBeFalsy()
+      expect(done.text).toContain('May or may not have been renamed')
+      // This rig is both hosts at once: the writer's own row stands as a lost answer leaves it there, its guest
+      // journal keeping the receipt.
+      const result = results.list({ sessionId: 't1' })[0]!
+      rig.db.prepare(`UPDATE work_files_ops SET state = 'lost' WHERE state = 'failed'`).run()
+      const undone = await pressUndo(result.id)
+      expect(undone.undoneAt).toBeTruthy()
+      expect(disk.has(`${GENERAL}\\Drafts`.toLowerCase())).toBe(true)
+      expect(disk.has(`${GENERAL}\\Archive`.toLowerCase())).toBe(false)
+    })
+
+    it("a link that drops after the change went out is a loss on either route: the op id is kept, and Results puts it back from the writer's journal (Sol R17-S1)", async () => {
+      saysCreated = true
+      // The registered Mac's socket closing with the call out, and the outgoing link's own deadline. Each reaches the
+      // act's catch whole, as the peer call's error does (a multi-file move's VM step catches per file, so a
+      // one-thing rename stands in for the dispatched change: the catch reads no verb).
+      const cuts: [string, () => Error][] = [
+        ['dropped', () => new PeerCallDropped('env_mac', 'Mac offline: env_mac closed the socket with the call out')],
+        ['timed', () => new PeerAnswerLost('thread.start on box timed out')]
+      ]
+      for (const [label] of cuts) put(`${GENERAL}\\Drafts-${label}`, true)
+      const ctx = await wire()
+      const place = await vmPlace()
+      for (const [label, cut] of cuts) {
+        let lost = 0
+        // The writer renames the folder and journals it; the link drops before its reply reaches the caller.
+        setVmCall(async (verb, args) => {
+          const a = (args ?? {}) as Record<string, unknown>
+          if (verb === 'files.rename' && !(a.op as string).includes(':undo:') && lost < 1) {
+            lost++
+            await guest(verb, a)
+            throw cut()
+          }
+          return guest(verb, a)
+        })
+        const done = await tool('files_move', { place, paths: [`Drafts-${label}`], name: `Archive-${label}` }, ctx)
+        expect(done.isError, `${label}: ${done.text}`).toBeFalsy()
+        expect(done.text, label).toContain('May or may not have been renamed')
+        expect(disk.has(`${GENERAL}\\Archive-${label}`.toLowerCase()), label).toBe(true)
+        // The link is back: the writer's own row stands as a lost answer leaves it, its journal holding the receipt.
+        const result = results.list({ sessionId: 't1' })[0]!
+        rig.db.prepare(`UPDATE work_files_ops SET state = 'lost' WHERE state = 'failed'`).run()
+        const undone = await pressUndo(result.id)
+        expect(undone.undoneAt, label).toBeTruthy()
+        expect(disk.has(`${GENERAL}\\Drafts-${label}`.toLowerCase()), label).toBe(true)
+        expect(disk.has(`${GENERAL}\\Archive-${label}`.toLowerCase()), label).toBe(false)
+      }
+    })
+
+    it("a pre-write unreachable is a refusal, never a loss: nothing was sent, so nothing may have moved (Sol R16-O5)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Plans`, true)
+      const ctx = await wire()
+      const place = await vmPlace()
+      const rows = results.list({ sessionId: 't1' }).length
+      // The share goes away before the write can be sent: the writer's own away words, nothing dispatched.
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        if (verb === 'files.rename') throw new OfficeError('Plans is not reachable now: the share is away.', 'failed')
+        return guest(verb, a)
+      })
+      const done = await tool('files_move', { place, paths: ['Plans'], name: 'Archive' }, ctx)
+      expect(done.isError).toBe(true)
+      expect(done.text).toContain('not reachable now')
+      expect(done.text).not.toContain('May or may not')
+      expect(results.list({ sessionId: 't1' }).length).toBe(rows)
+    })
+
+    it("a batch with only unknown writes leads with the unknown act and its files (Sol R16-O7)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\One`, true)
+      put(`${GENERAL}\\Two`, true)
+      const ctx = await wire()
+      const place = await vmPlace()
+      // Two renames, both answers lost (each write and its same-id retry).
+      let lost = 0
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        if (verb === 'files.rename' && !(a.op as string).includes(':undo:') && lost < 4) {
+          lost++
+          throw new VmUnreachable('the link dropped')
+        }
+        return guest(verb, a)
+      })
+      expect((await tool('files_move', { place, paths: ['One'], name: 'One B' }, ctx)).isError).toBeFalsy()
+      expect((await tool('files_move', { place, paths: ['Two'], name: 'Two B' }, ctx)).isError).toBeFalsy()
+      const row = results.list({ sessionId: 't1' })[0]!
+      expect(row.summary.startsWith('May or may not have moved: '), row.summary).toBe(true)
+      expect(row.summary).toContain('One')
+      expect(row.summary).toContain('Two')
+    })
+
     it("a writer's refusal is an answer, not a loss: the thread hears the reason and no Results row is made (Opus R13-S1)", async () => {
       saysCreated = true
       put(`${GENERAL}\\Drafts`, true)
@@ -1622,7 +1733,8 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
         const renames = calls.filter((c) => c.verb === 'files.rename' && (c.args.op as string).includes(':undo:')).length
         const undone = await pressUndo(result.id)
         expect(undone.undoneAt, says).toBeTruthy()
-        expect(undone.summary, says).toContain('Nothing had moved, so nothing needed undoing.')
+        // The note names the file (Sol R16-O3): it never reads over the row's other acts or an earlier press's moves.
+        expect(undone.summary, says).toContain(`Drafts-${says} had not moved, so it needed no undoing.`)
         expect(calls.filter((c) => c.verb === 'files.rename' && (c.args.op as string).includes(':undo:')).length, says).toBe(renames)
         expect(disk.has(`${GENERAL}\\Drafts-${says}`.toLowerCase()), says).toBe(true)
       }

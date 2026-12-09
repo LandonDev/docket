@@ -626,8 +626,9 @@ export class CrossHostThreads {
             answer = { work: { result: await this.workCalls(ctx.from, start.work) } }
           } catch (err) {
             // A writer's unknown outcome crosses as the reply's own member (Sol R14-S1), never a sentence to match:
-            // the caller keeps its forward record under the op id it sent.
-            if (!(err as { unknownOutcome?: boolean }).unknownOutcome) throw err
+            // the caller keeps its forward record under the op id it sent. Only a caller that asked for the member
+            // gets it (Sol R16-O2): an older one gets the error it always got, and reads the fixed sentences.
+            if (!(err as { unknownOutcome?: boolean }).unknownOutcome || !start.work.takesLost) throw err
             answer = { work: { result: null, lost: err instanceof Error ? err.message : String(err) } }
           }
           line(`work call ${start.work.module}.${start.work.verb}`)
@@ -1507,6 +1508,8 @@ export class CrossHostThreads {
       threadType: m.threadType,
       status: m.status,
       cwd: m.cwd,
+      // As stamped here: its owner confirms a record that holds none (one registered by an older host).
+      scope: sessionScopeOf(m),
       idleForSeconds: Math.max(0, Math.round((Date.now() - this.deps.registry.lastActivityAt(m.id)) / 1000)),
       parentSessionId: m.parentId,
       at: Date.now(),
@@ -1675,7 +1678,9 @@ export class CrossHostThreads {
             provider: meta.provider,
             model: meta.model,
             agentType: meta.agentType,
-            threadType: meta.threadType ?? null
+            threadType: meta.threadType ?? null,
+            // Its scope travels with it: the owner never guesses it (a Work planner's build is Work).
+            scope: sessionScopeOf(meta)
           })
           // Its owner holds no batch it could join (the batch is gone): the build is this host's own, as any thread
           // started here is, and its reports and landing stay here. Its membership goes with the owner mark: a

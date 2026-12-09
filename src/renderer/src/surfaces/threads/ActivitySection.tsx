@@ -81,6 +81,7 @@ type ConsoleProps = {
   source: RunConsoleSource;
   active: boolean;
   onOwn?: () => void;
+  dated?: number;
   lead?: ReactNode;
   trailing?: ReactNode;
   read?: (sessionId: string, taskId: string, from?: number, source?: number) => Promise<TaskLog>;
@@ -183,6 +184,9 @@ export const ActivityRows = memo(function ActivityRows({
         // The host read its own output in place of the log asked for: "Output" stands in for that log, shown as
         // chosen, and the reader's own pick stays his.
         onOwn={fall}
+        // What its row and the thread's line say of its last output, while it runs: the console dates the log only
+        // where that is another time.
+        dated={chosen.ended ? undefined : chosen.life?.lastOutputAt}
         trailing={alone ? <StopButton row={chosen} held={held} /> : null}
         lead={
           alone && !several ? (

@@ -278,6 +278,20 @@ export function openDb(path: string): DatabaseSync {
       session_id TEXT PRIMARY KEY,
       reports    TEXT NOT NULL
     );
+    -- A thread's newest posted status and newest state, kept as its rows are
+    -- written (flushEvents), so the stale-status watch reads two small facts
+    -- and never a transcript (boardDigest.ts tellStale). whole = 1 once they
+    -- are known complete: written from the log's first row, or filled from
+    -- the stored rows on the reader worker (backfillStatusFacts).
+    CREATE TABLE IF NOT EXISTS status_facts (
+      session_id   TEXT PRIMARY KEY,
+      post_line    TEXT,
+      post_at      INTEGER,
+      post_summary INTEGER NOT NULL DEFAULT 0,
+      state        TEXT,
+      state_at     INTEGER,
+      whole        INTEGER NOT NULL DEFAULT 0
+    );
     -- Given computers on the box (devices/binding.ts, mailbox.ts, farewell.ts;
     -- docs/agents/pc-setup.md): one binding per computer, the queue of letters
     -- to it, the newest verified letter (never swept), and the removals,
@@ -551,6 +565,13 @@ export const COLD_TIDY_PREFIX = 'cold.tidy:'
  *  list() never reads events. `foldedSeq` is the highest event folded in;
  *  a row behind MAX(seq) or FOLD_VERSION is stale and gets re-swept. A
  *  missing row means "never folded"; `tasks: null` means "no task list". */
+/** A thread's newest posted status and newest state (`status_facts`); `whole` once nothing older is unknown. */
+export interface StatusFacts {
+  post: { line: string; at: number; summary?: true } | null
+  state: { status: string; at: number } | null
+  whole: boolean
+}
+
 export interface FoldRow {
   sessionId: string
   foldedSeq: number
@@ -1282,6 +1303,7 @@ export class Store {
     const delNotes = this.stmt(`DELETE FROM session_notes WHERE session_id = ?`)
     const delTimeline = this.stmt(`DELETE FROM batch_timeline WHERE master_id = ?`)
     const delParked = this.stmt(`DELETE FROM parked_reports WHERE session_id = ?`)
+    const delFacts = this.stmt(`DELETE FROM status_facts WHERE session_id = ?`)
     const delStop = this.stmt(`DELETE FROM limit_stops WHERE session_id = ?`)
     const delHeard = this.stmt(`DELETE FROM limit_heard WHERE session_id = ?`)
     const delPause = this.stmt(`DELETE FROM pause_records WHERE session_id = ?`)
@@ -1297,6 +1319,7 @@ export class Store {
       delNotes.run(sid)
       delTimeline.run(sid)
       delParked.run(sid)
+      delFacts.run(sid)
       delStop.run(sid)
       delHeard.run(sid)
       del.run(sid)
@@ -1862,6 +1885,87 @@ export class Store {
     }
   }
 
+  /** Merge one thread's status facts: each fact is kept only when newer than the stored one; `whole` only rises. */
+  private mergeStatusFacts(sessionId: string, facts: { post?: StatusFacts['post']; state?: StatusFacts['state']; whole: boolean }): void {
+    const post = facts.post ?? null
+    const state = facts.state ?? null
+    this.stmt(`INSERT INTO status_facts (session_id, post_line, post_at, post_summary, state, state_at, whole) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(session_id) DO UPDATE SET
+        post_summary = CASE WHEN excluded.post_at IS NOT NULL AND (post_at IS NULL OR excluded.post_at >= post_at) THEN excluded.post_summary ELSE post_summary END,
+        post_line = CASE WHEN excluded.post_at IS NOT NULL AND (post_at IS NULL OR excluded.post_at >= post_at) THEN excluded.post_line ELSE post_line END,
+        post_at = CASE WHEN excluded.post_at IS NOT NULL AND (post_at IS NULL OR excluded.post_at >= post_at) THEN excluded.post_at ELSE post_at END,
+        state = CASE WHEN excluded.state_at IS NOT NULL AND (state_at IS NULL OR excluded.state_at >= state_at) THEN excluded.state ELSE state END,
+        state_at = CASE WHEN excluded.state_at IS NOT NULL AND (state_at IS NULL OR excluded.state_at >= state_at) THEN excluded.state_at ELSE state_at END,
+        whole = MAX(whole, excluded.whole)`)
+      .run(sessionId, post?.line ?? null, post?.at ?? null, post?.summary ? 1 : 0, state?.status ?? null, state?.at ?? null, facts.whole ? 1 : 0)
+  }
+
+  /** The status facts of the rows landing in one flush (flushEvents' transaction): only `status-update` and a
+   *  thread's own `status` rows are parsed; a flush holding a log's first row makes its facts whole. */
+  private keepStatusFacts(rows: readonly { sessionId: string; seq: number; ts: number; payload: string; type: string }[]): void {
+    const kept = new Map<string, { post?: StatusFacts['post']; state?: StatusFacts['state']; whole: boolean }>()
+    for (const row of rows) {
+      if (row.type !== 'status-update' && row.type !== 'status' && row.seq !== 1) continue
+      const facts = kept.get(row.sessionId) ?? { whole: false }
+      if (row.seq === 1) facts.whole = true
+      if (row.type === 'status-update' || row.type === 'status') {
+        const event = JSON.parse(row.payload) as AgentEvent
+        if (event.type === 'status-update') facts.post = { line: event.line, at: row.ts, ...(event.summary ? { summary: true as const } : {}) }
+        else if (event.type === 'status' && !('parentCallId' in event && event.parentCallId)) facts.state = { status: event.status, at: row.ts }
+      }
+      kept.set(row.sessionId, facts)
+    }
+    for (const [sessionId, facts] of kept) this.mergeStatusFacts(sessionId, facts)
+  }
+
+  /** A thread's newest posted status and newest state as kept (`status_facts`); null when nothing is kept yet.
+   *  One indexed row: the stale-status watch's read (boardDigest.ts tellStale). */
+  statusFacts(sessionId: string): StatusFacts | null {
+    const row = this.stmt(`SELECT post_line, post_at, post_summary, state, state_at, whole FROM status_facts WHERE session_id = ?`).get(sessionId) as
+      | { post_line: string | null; post_at: number | null; post_summary: number; state: string | null; state_at: number | null; whole: number }
+      | undefined
+    if (!row) return null
+    return {
+      post: row.post_at === null ? null : { line: row.post_line ?? '', at: row.post_at, ...(row.post_summary ? { summary: true as const } : {}) },
+      state: row.state_at === null || row.state === null ? null : { status: row.state, at: row.state_at },
+      whole: row.whole === 1
+    }
+  }
+
+  /**
+   * Fill a thread's status facts from its stored rows, on the reader worker alone: answers false, writing nothing,
+   * while the worker is down or the thread's rows move between files, so the caller asks again later and never
+   * keeps "none" it did not read. Nothing here runs on the writer but the one small merge.
+   */
+  async backfillStatusFacts(sessionId: string): Promise<boolean> {
+    if (this.statusFacts(sessionId)?.whole) return true
+    const reader = this.reader
+    if (!reader?.available) return false
+    const table = this.eventsTable(sessionId)
+    const newest = (where: string): string => `SELECT ts, payload FROM ${table} WHERE session_id = ? AND ${where} ORDER BY seq DESC LIMIT 1`
+    type Raw = { ts: number; payload: string }
+    let post: Raw[]
+    let state: Raw[]
+    try {
+      ;[post, state] = await Promise.all([
+        reader.query<Raw>(newest(`json_extract(payload, '$.type') = 'status-update'`), [sessionId]),
+        reader.query<Raw>(newest(`json_extract(payload, '$.type') = 'status' AND json_extract(payload, '$.parentCallId') IS NULL`), [sessionId])
+      ])
+    } catch {
+      return false
+    }
+    // A move between the files landed while the worker read: asked again at a later tick.
+    if (this.moving === sessionId || (this.coldIds.has(sessionId) ? 'cold.events' : 'events') !== table) return false
+    const postEvent = post[0] ? (JSON.parse(post[0].payload) as AgentEvent) : null
+    const stateEvent = state[0] ? (JSON.parse(state[0].payload) as AgentEvent) : null
+    this.mergeStatusFacts(sessionId, {
+      post: postEvent?.type === 'status-update' ? { line: postEvent.line, at: post[0]!.ts, ...(postEvent.summary ? { summary: true as const } : {}) } : null,
+      state: stateEvent?.type === 'status' ? { status: stateEvent.status, at: state[0]!.ts } : null,
+      whole: true
+    })
+    return true
+  }
+
   /**
    * Every master that was here when the host first kept a mark of what he has seen starts seen up to that moment
    * (batchTimeline.ts `FEED_SEEN_FLOOR`). A status posted after it must be later than it, or it would be born seen:
@@ -2011,6 +2115,7 @@ export class Store {
             flag.whole ? 1 : 0, flag.whole ? 1 : 0
           )
       }
+      this.keepStatusFacts(rows)
       this.turnIndex.insertLanded(rows)
       within?.()
       commitAt = performance.now()

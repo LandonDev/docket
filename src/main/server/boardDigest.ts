@@ -3,7 +3,7 @@ import type { BatchEta, EtaPast, ThreadEta } from '@shared/contract-eta'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { digestLooks, type LooksDoc, type ThreadLooks } from '@shared/looks'
 import { stateLine } from '@shared/notes'
-import type { Store } from './db'
+import type { StatusFacts, Store } from './db'
 import type { SessionRegistry } from './sessions'
 
 /**
@@ -66,6 +66,10 @@ export interface BoardDigestsDeps {
   onNotes?(listener: (sessionId: string, text: string) => void): () => void
   /** The newest `status-update` row of a thread, read once per master and per child off the loop; null when it wrote none. */
   readLastStatus?(sessionId: string): Promise<EventRow | null>
+  /** A thread's newest post and state as kept when written (db.ts `statusFacts`): the stale watch reads these alone. */
+  statusFacts?(sessionId: string): StatusFacts | null
+  /** Fill a thread's facts from its stored rows on the reader worker (db.ts `backfillStatusFacts`); false when it could not now. */
+  backfillStatusFacts?(sessionId: string): Promise<boolean>
   /** When the notes mirror last changed: a master's status time before it had a `status-update` row. */
   notesAt?(sessionId: string): number | null
   /** Whether a queued thread's `after` sibling is done (scheduler.ts `afterState`): then it waits for a slot. */
@@ -145,6 +149,9 @@ export function foldLines(lines: Lines, event: AgentEvent, seq: number, ts = 0):
 
 /** The failures that stop a thread on a usage limit (failureKind.ts). */
 const LIMITS = new Set(['rate_limited', 'quota'])
+
+/** How many threads' status facts the stale watch fills from their stored rows in one tick, at most. */
+export const STALE_BACKFILL_PER_TICK = 8
 
 /** The statuses whose time in state starts at `busySince` when the rows read did not reach the change. */
 const WORKING = new Set<SessionMeta['status']>(['running', 'starting'])
@@ -307,18 +314,66 @@ export class BoardDigests {
 
   /** Every master here whose status went stale since it was last told, each
    *  once per status (the caller whispers to it: a line read at its next
-   *  wake, never a turn). The children's rows are read first, so a batch
-   *  nobody opened since the boot is judged on its real moves. */
+   *  wake, never a turn). Judged from the threads' status facts alone (when
+   *  the master last posted, when each child took its state: `statusFacts`),
+   *  never their rows. A batch with a thread whose facts are not yet whole
+   *  is filled on the reader worker, a few threads a tick, and judged at a
+   *  later tick; while the worker is down nothing is filled, read or kept,
+   *  so no thread is taken for one that never posted. */
   async tellStale(masterIds: readonly string[], now = this.now()): Promise<string[]> {
     const told: string[] = []
+    let budget = STALE_BACKFILL_PER_TICK
     for (const masterId of masterIds) {
-      await Promise.all([this.ensureMaster(masterId), ...this.deps.children(masterId).map((c) => this.ensureLines(c.id))])
-      const status = this.statusNow(masterId, now)
+      if (!(await this.factsReady([masterId, ...this.deps.children(masterId).map((c) => c.id)], budget, (n) => (budget -= n)))) continue
+      const status = this.staleNow(masterId, now)
       if (!status?.stale || this.toldStale.get(masterId) === status.at) continue
       this.toldStale.set(masterId, status.at)
       told.push(masterId)
     }
     return told
+  }
+
+  /** When the master last posted, from its status facts (the fresh-status wake's read, statusWake.ts): undefined while
+   *  its facts are not whole and could not be filled now (the wake asks again at its next tick), null with no line. */
+  async postedAt(masterId: string): Promise<number | null | undefined> {
+    if (!(await this.factsReady([masterId], 1, () => {}))) return undefined
+    return this.postOf(masterId)?.at ?? null
+  }
+
+  /** Whether every one of these threads' facts is whole, filling up to `budget` of the rest on the reader worker. */
+  private async factsReady(ids: readonly string[], budget: number, spend: (n: number) => void): Promise<boolean> {
+    const facts = this.deps.statusFacts
+    if (!facts) return false
+    const missing = ids.filter((id) => !facts(id)?.whole)
+    if (missing.length === 0) return true
+    const fill = missing.slice(0, Math.max(0, budget))
+    spend(fill.length)
+    const filled = await Promise.all(fill.map((id) => this.deps.backfillStatusFacts?.(id).catch(() => false) ?? Promise.resolve(false)))
+    return fill.length === missing.length && filled.every(Boolean)
+  }
+
+  /** The master's line and its time from its facts: its newest post, else its notes' line at the notes' time. */
+  private postOf(masterId: string): { line: string; at: number } | null {
+    const post = this.deps.statusFacts?.(masterId)?.post
+    const line = fitLine(post?.line ?? this.stateOf(masterId) ?? '', STATUS_MAX_CHARS)
+    const at = post?.at ?? this.deps.notesAt?.(masterId) ?? null
+    return line && at !== null ? { line, at } : null
+  }
+
+  /** Whether the master's status is stale, from the facts alone (`statusNow`'s rule over the children's kept states). */
+  private staleNow(masterId: string, now: number): { at: number; stale: boolean } | null {
+    const own = this.postOf(masterId)
+    if (!own) return null
+    let movedAt: number | null = null
+    const later = (t: number | null | undefined): void => {
+      if (t && (movedAt === null || t > movedAt)) movedAt = t
+    }
+    for (const child of this.deps.children(masterId)) {
+      const state = this.deps.statusFacts?.(child.id)?.state
+      later(state?.status === child.status ? state.at : Math.max(state?.at ?? 0, (WORKING.has(child.status) ? child.busySince : child.status === 'paused' ? child.pausedAt : null) ?? 0))
+    }
+    for (const step of this.deps.steps?.(masterId) ?? []) later(step.at)
+    return { at: own.at, stale: statusStale(own.at, movedAt, now) }
   }
 
   /** One child's digest as the board shows it now. */
@@ -561,7 +616,7 @@ export class BoardDigests {
  *  wires them (the proof scripts use the same). Call `attach()` to follow. */
 export function hostBoardDigests(
   registry: Pick<SessionRegistry, 'batchChildren' | 'get' | 'masterOf' | 'todoListOf' | 'onEvent' | 'onMeta' | 'notes' | 'scheduler'>,
-  store: Pick<Store, 'getSessionNotes' | 'readRows' | 'lastSeq'> & Partial<Pick<Store, 'settleStatusTimes'>>,
+  store: Pick<Store, 'getSessionNotes' | 'readRows' | 'lastSeq'> & Partial<Pick<Store, 'settleStatusTimes' | 'statusFacts' | 'backfillStatusFacts'>>,
   watched: (masterId: string) => boolean,
   steps?: (masterId: string) => readonly BatchStep[],
   gateAhead?: (sessionId: string) => number | null,
@@ -587,6 +642,8 @@ export function hostBoardDigests(
       return (await store.readRows(sessionId, { afterSeq: 0, limit: 1, newest: true, whereSql: `json_extract(payload, '$.type') = 'status-update'` }))[0] ?? null
     },
     notesAt: (sessionId) => store.getSessionNotes(sessionId)?.updatedAt ?? null,
+    statusFacts: store.statusFacts ? (sessionId) => store.statusFacts!(sessionId) : undefined,
+    backfillStatusFacts: store.backfillStatusFacts ? (sessionId) => store.backfillStatusFacts!(sessionId) : undefined,
     steps,
     gateAhead,
     gateBehind,

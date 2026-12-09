@@ -441,11 +441,14 @@ export const AgentEventSchema = z.discriminatedUnion('type', [
     claim: z.string().optional()
   }),
 
-  // Session lifecycle.
+  // Session lifecycle. `stopped`: the registry's word that this settle ended
+  // a turn on his Stop, whatever the harness reported of it (Codex reports a
+  // stopped turn complete): every fold of the rows reads it, live or rebuilt.
   z.object({
     type: z.literal('status'),
     status: SessionStatusSchema,
-    detail: z.string().optional()
+    detail: z.string().optional(),
+    stopped: z.boolean().optional()
   }),
 
   // End-of-turn pass (the workspace "completed turn" setting): the server

@@ -1,7 +1,7 @@
 // A9 (closing lines): a turn's closing row.
 import type { HandoffHandler, SecondOpinionHandler } from "./types";
 import { Check, Copy, FilePlusCorner } from "../../chrome/icons";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { HandoffButton, SecondOpinionButton } from "../../chrome/SecondOpinionButton";
 import { Collapsible, CollapsibleContent } from "../../components/ui/collapsible";
 import { STATUS_WORD, StatusMark, statusToneClass } from "../../components/ui/status";
@@ -20,7 +20,7 @@ import { Button } from "../../components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../components/ui/tooltip";
 import { isTurnHeld, isTurnPaused, turnElapsed, useClock } from "../../lib/turnClock";
 import { duration, minuteAge, sinceWords } from "../../lib/duration";
-import { threadStatus } from "../../lib/threadStripModel";
+import { threadStatus, withoutHostClock } from "../../lib/threadStripModel";
 import { useTurnState, type TurnSession } from "../turnState";
 import { usePaneVisible } from "../../hooks/paneVisibility";
 import { storeTitleOf, threadMentionsToTitles, useTitlesOf } from "../../lib/threadMentions";
@@ -210,8 +210,11 @@ function KeptFold({ open, children }: { open: boolean; children: ReactNode }) {
  *  subagents still work, and against an older host, the same words made here with the titles this window knows. */
 function WatchingTail({ session, active, onOpen }: { session: TurnSession; active: boolean; onOpen?: () => void }) {
   const titleOf = useTitlesOf(session.background?.agents ?? NO_AGENTS);
-  const busy = (session.status === "watching" ? session.busyWith : null) ?? busyLine(session.background, titleOf);
-  const since = active ? (busy.since ?? session.background?.watchingSince ?? null) : null;
+  const host = session.status === "watching" ? session.busyWith : null;
+  // A host one version back said its step's start as a clock in its own zone: its words alone. A start is the line's
+  // own instant or none, never the wider watch's (a step's line is not the watch's), so no fallback to watchingSince.
+  const busy = host ? { ...host, line: withoutHostClock(host.line) } : busyLine(session.background, titleOf);
+  const since = active ? (busy.since ?? null) : null;
   const to = lineOpens(session);
   const opens = to.pick ? "its output" : to.section === "agents" ? "its subagents" : "Activity";
   return <WatchingLine line={busy.line} since={since} life={active ? busy : undefined} notStarted={active && busy.notStarted} onOpen={onOpen} opens={opens} />;
@@ -254,8 +257,13 @@ export function WatchingLine({
   const now = useClock(since != null && shown);
   const aged = since != null && now > 0;
   const fact = aged ? lineFact(life, now) : null;
+  // The start on his clock: the line's tooltip and its accessible description, on the button where the line is one,
+  // so a key and a screen reader reach it as the pointer does.
+  const started = aged ? sinceWords(since, now) : null;
+  const startedId = useId();
   // The count of the rest never shrinks: a long line cuts what it names first, so "and 2 more" is never "and …".
   const { head, more } = splitMore(line);
+  const age = aged ? (now - since < 60_000 ? duration(Math.max(0, now - since)) : minuteAge(now - since)) : null;
   const body = (
     <>
       {/* The line and the age are two facts of one style: a comma parts them, as Facts does
@@ -274,33 +282,52 @@ export function WatchingLine({
       {aged ? (
         <span aria-hidden className="shrink-0">
           {/* Seconds for the first minute, whole minutes after: a second hand on a long wait is motion that says
-              nothing, and it ticks whether or not the work is alive. Its hover says the start on his clock. */}
-          <Tooltip>
-            <TooltipTrigger render={<span data-slot="line-age" />}>{now - since < 60_000 ? duration(Math.max(0, now - since)) : minuteAge(now - since)}</TooltipTrigger>
-            <TooltipContent>{sinceWords(since, now)}</TooltipContent>
-          </Tooltip>
+              nothing, and it ticks whether or not the work is alive. With no button its hover says the start. */}
+          {onOpen ? (
+            <span data-slot="line-age">{age}</span>
+          ) : (
+            <Tooltip>
+              <TooltipTrigger render={<span data-slot="line-age" />}>{age}</TooltipTrigger>
+              <TooltipContent>{started}</TooltipContent>
+            </Tooltip>
+          )}
           {fact ? <span data-slot={fact.warn ? "quiet-fact" : "life-fact"} className={fact.warn ? "text-warning" : undefined}>, {fact.text}</span> : null}
         </span>
       ) : null}
     </>
   );
   const said = fact ? `${line}, ${fact.text}` : line;
+  const describedBy = started ? startedId : undefined;
   return (
-    <div role="status" aria-label={said} className={LINE}>
-      {onOpen ? (
-        <Button
-          variant="ghost"
-          size="xs"
-          onClick={onOpen}
-          aria-label={`${said}, open ${opens}`}
-          className="-ml-2 min-w-0 shrink gap-1 text-[13px] font-normal text-muted-foreground transition-none hover:bg-transparent hover:text-foreground focus-visible:text-foreground active:bg-transparent"
-        >
-          {body}
-        </Button>
-      ) : (
-        body
-      )}
-    </div>
+    <>
+      <div role="status" aria-label={said} aria-describedby={onOpen ? undefined : describedBy} className={LINE}>
+        {onOpen ? (
+          // One trigger whether or not a start is known yet, so the button is never remounted under the keyboard.
+          <Tooltip disabled={!started}>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={onOpen}
+                  aria-label={`${said}, open ${opens}`}
+                  aria-describedby={describedBy}
+                  className="-ml-2 min-w-0 shrink gap-1 text-[13px] font-normal text-muted-foreground transition-none hover:bg-transparent hover:text-foreground focus-visible:text-foreground active:bg-transparent"
+                />
+              }
+            >
+              {body}
+            </TooltipTrigger>
+            <TooltipContent>{started}</TooltipContent>
+          </Tooltip>
+        ) : (
+          body
+        )}
+      </div>
+      {/* Hidden and outside the live region, so it is never read out at a tick; a description by reference is read all
+          the same. */}
+      {started ? <span id={startedId} hidden>{started}</span> : null}
+    </>
   );
 }
 

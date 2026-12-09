@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { estimateIn, kindOf, familyOf, minutesIn, stripEstimate, tierOf, whoOf } from './kinds'
-import { foldReviewer, foldTrack, landedOk, newTrack, reviewAsk, reviewRound, sawWork, STALE_MS, workedAt, type Track, type TrackFact } from './track'
+import { foldRefusal, foldReviewer, foldTrack, landedOk, newTrack, reviewAsk, reviewRound, sawWork, STALE_MS, workedAt, type Track, type TrackFact } from './track'
 
 const MIN = 60_000
 const T0 = 1_000_000_000_000
@@ -398,10 +398,49 @@ describe('the track', () => {
     expect(q.t.steps[0]).toMatchObject({ name: 'Parsing', est: { minutes: 10 } })
   })
 
-  it('notes the worked clock at a refused call to land', () => {
+  it('ends no turn at a settle the registry says was his Stop, though the harness reported the turn complete (R1-S5)', () => {
+    const p = threeSteps()
+    for (const [i, id] of ['1', '2', '3'].entries()) {
+      p.at(2 + i, update(`s${id}`, id, 'in_progress'))
+      p.at(3 + i, update(`d${id}`, id, 'completed'))
+    }
+    // Codex: a stopped turn/completed with no error writes turn-complete before idle.
+    p.at(9, { type: 'turn-complete' })
+    const run = p.at(9, { ...status('idle'), stopped: true }).find((f) => f.fact === 'run')!
+    expect(run).toMatchObject({ turned: false, clean: true })
+    expect(p.t.rest?.turned).toBe(false)
+    expect(p.t.ended).toBeUndefined()
+  })
+
+  it('ends a call to land with its turn: one with no answer in the rows is out no more once the turn settles or the next begins (R3-S2)', () => {
     const p = threeSteps()
     p.at(5, { type: 'tool-call', callId: 'm1', name: 'mcp__app__merge_branch', input: {} })
-    p.at(9, { type: 'tool-result', callId: 'm1', output: 'HELD: typecheck failed on x' })
+    p.at(6, { type: 'turn-complete' })
+    p.at(6, status('idle'))
+    expect(p.t.landing).toBeNull()
+    // No settle kept (the host went down): the next turn's message ends it.
+    const q = threeSteps()
+    q.at(5, { type: 'tool-call', callId: 'm1', name: 'mcp__app__merge_branch', input: {} })
+    q.at(6, { type: 'turn-complete' })
+    q.at(20, { type: 'user-text', text: 'Fix it.' })
+    expect(q.t.landing).toBeNull()
+    // A message into the turn the call waits in (a steer) leaves it out.
+    const s = threeSteps()
+    s.at(5, { type: 'tool-call', callId: 'm1', name: 'mcp__app__merge_branch', input: {} })
+    s.at(6, { type: 'user-text', text: 'How is it going?' })
+    expect(s.t.landing?.callId).toBe('m1')
+  })
+
+  it('notes the worked clock at a refused landing, by the merge service word and never by the reply text', () => {
+    const p = threeSteps()
+    p.at(5, { type: 'tool-call', callId: 'm1', name: 'mcp__app__merge_branch', input: {} })
+    // A steer let the call go: the landing runs on, and nothing was refused.
+    p.at(7, { type: 'tool-result', callId: 'm1', output: 'NOT LANDED YET. The landing of x into master is still running: running typecheck.' })
+    expect(p.t.landing).toBeNull()
+    expect(p.t.run).toMatchObject({ heldLandings: 0 })
+    expect(p.t.run?.heldAt).toBeUndefined()
+    // The merge service says it ended refused.
+    foldRefusal(p.t, T0 + 9 * MIN)
     expect(p.t.run).toMatchObject({ heldLandings: 1, heldAt: 9 * MIN })
   })
 
@@ -455,7 +494,8 @@ describe('the track', () => {
     p.at(5, { type: 'tool-call', callId: 'm1', name: 'mcp__app__merge_branch', input: {} })
     expect(p.t.landing).toEqual({ callId: 'm1', since: T0 + 5 * MIN, worked: 5 * MIN })
     expect(p.at(9, { type: 'tool-result', callId: 'm1', output: 'HELD: typecheck failed on x' })).toEqual([{ fact: 'landing', took: 4 * MIN, at: T0 + 9 * MIN, ok: false }])
-    expect(p.t.run?.heldLandings).toBe(1)
+    // Counted held by the merge service's word (`foldRefusal`), not the answer's.
+    expect(p.t.run?.heldLandings).toBe(0)
     p.at(12, { type: 'tool-call', callId: 'm2', name: 'mcp__app__merge_branch', input: {} })
     expect(p.at(15, { type: 'tool-result', callId: 'm2', output: 'merged x into master' })[0]).toMatchObject({ fact: 'landing', ok: true })
     expect(p.t.landing).toBeNull()

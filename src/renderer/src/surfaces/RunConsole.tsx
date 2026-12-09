@@ -7,6 +7,8 @@ import { Button } from "../components/ui/button";
 import { GroupInput, InputGroup } from "../components/ui/input";
 import { SCHEME_CHANGE_EVENT } from "../lib/appearance";
 import { COPIED_MS, copyText } from "../lib/clipboard";
+import { dayTime } from "../lib/duration";
+import { FRESH_MS } from "@server/shared/runWords";
 import { keyHint, modOrCtrl } from "../lib/keys";
 import { cellAt, consoleText, findCount, findHits, stepHit, type ConsoleCell, type ConsoleLine, type FindHit } from "../lib/runConsole";
 import { taskLog } from "../lib/tcserver/commands";
@@ -55,6 +57,8 @@ export function RunConsole({
   trailing,
   read = taskLog,
   onOwn,
+  dated,
+  named = false,
 }: {
   source: RunConsoleSource;
   /** On screen: the output is read only then. */
@@ -62,9 +66,15 @@ export function RunConsole({
   lead?: ReactNode;
   trailing?: ReactNode;
   read?: (sessionId: string, taskId: string, from?: number, source?: number) => Promise<TaskLog>;
-  /** The host read the item's own output in place of the source asked for (that log is gone, or another run's now):
+  /** The host read the item's own output in place of the source asked for (that log is gone, or cannot be read):
    *  the caller shows "Output" as the place read. */
   onOwn?: () => void;
+  /** The last output a line near the console already says for this item (its life's `lastOutputAt`, on its row or
+   *  the thread's line); absent once it has ended. A named log's last write is said beside its tab unless it is that
+   *  same time: an older write (a retry that has not printed yet, the quieter of two streams) is said. */
+  dated?: number;
+  /** No tab names the log here (the console under the thread's line): the console says its name. */
+  named?: boolean;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -74,6 +84,9 @@ export function RunConsole({
   /** A read came back with nothing to show: the console says so until the first output. Before any read has come
    *  back it says nothing, which is no fact yet. */
   const [empty, setEmpty] = useState(false);
+  /** The named log on screen as itself: its name where no tab says it, and when it was last written unless a nearby
+   *  line says that time already. Set only when it changes, so a log that grows re-renders nothing. */
+  const [stamp, setStamp] = useState<{ name: string | null; at: number | null }>({ name: null, at: null });
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState("");
   const [hit, setHit] = useState<{ at: number; count: number }>({ at: -1, count: 0 });
@@ -83,9 +96,11 @@ export function RunConsole({
 
   const { sessionId, taskId, source: index, command } = source;
   const ownRef = useRef(onOwn);
+  const datedRef = useRef(dated);
   useEffect(() => {
     ownRef.current = onOwn;
-  }, [onOwn]);
+    datedRef.current = dated;
+  }, [onOwn, dated]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -245,6 +260,12 @@ export function RunConsole({
         head();
       }
       if (log.data) term.write(log.data);
+      if (index !== undefined && log.source === "file") {
+        const said = datedRef.current;
+        const at = log.lastAt !== undefined && (said === undefined || Math.abs(log.lastAt - said) >= FRESH_MS) ? log.lastAt : null;
+        const name = named ? (log.name ?? null) : null;
+        setStamp((prev) => (prev.at === at && prev.name === name ? prev : { name, at }));
+      }
       const blank = state.blank !== false && !log.data;
       if (blank !== state.blank) {
         state.blank = blank;
@@ -272,7 +293,7 @@ export function RunConsole({
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [active, sessionId, taskId, index, command, read]);
+  }, [active, sessionId, taskId, index, command, read, named]);
 
   useEffect(() => {
     if (active) fitRef.current();
@@ -414,7 +435,18 @@ export function RunConsole({
           </InputGroup>
         ) : (
           <>
-            <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">{lead}</div>
+            <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+              {lead}
+              {stamp.name !== null || stamp.at !== null ? (
+                <span className="min-w-0 truncate tabular-nums">
+                  {stamp.name !== null
+                    ? stamp.at !== null
+                      ? `${stamp.name}, written ${dayTime(stamp.at)}`
+                      : stamp.name
+                    : `Written ${dayTime(stamp.at as number)}`}
+                </span>
+              ) : null}
+            </div>
             <Tip label="Find" shortcut={keyHint("mod+f")}>
               <Button
                 variant="ghost"

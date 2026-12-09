@@ -290,7 +290,11 @@ this is the short one.
   is someone else, so a plan's build started by the plan reports to the
   master and to the plan; `notifyParentOfSettle` writes the
   `<subagent-report>`, a waiting one with its question for `answer_agent`;
-  a `wait_for_agent` in flight takes the settle instead; a plan child's
+  a `wait_for_agent` in flight takes the settle instead (a far child's
+  settle that comes while the wait is open is parked as any other, and
+  only the wait's answer, when it comes back with it, spends it: a lost
+  answer, or a stop that carries no give-up's reason, leaves it for the
+  turn's end); a plan child's
   plan-complete report is its one report; two threads naming each other as
   master wake neither. A thread a master (or a batch root) starts on
   another host is a batch member there and counted here: the asking side
@@ -1200,7 +1204,16 @@ this is the short one.
   `statusStale` and `STATUS_STALE_MS` (10 min) are the rule, and a stale
   master hears `STATUS_STALE_LINE` once at its next wake
   (`BoardDigests.tellStale`): post if something he should know happened,
-  else nothing. A watching master whose status has stood `STATUS_FRESH_MS`
+  else nothing. The watch reads facts, never transcripts: each thread's
+  newest post and newest state are kept as their rows are written
+  (`status_facts`, db.ts `keepStatusFacts` in the flush), and a thread
+  whose facts are not whole (older than the table) is filled from its
+  stored rows on the reader worker alone (`backfillStatusFacts`,
+  `STALE_BACKFILL_PER_TICK` threads a tick). While the worker is down
+  nothing is filled, read or kept: that batch is judged at a later tick,
+  never taken for one whose master never posted, and the fresh-status wake
+  skips it too (`postedAt` answers undefined). No timestamp repair runs on
+  the timer. A watching master whose status has stood `STATUS_FRESH_MS`
   (15 min) over news it has not read is woken once for a fresh one, with
   that news and `statusFreshLine` (statusWake.ts; never in a turn, held,
   stopped by him, a sub-master, or with a message of his queued; nothing

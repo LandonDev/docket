@@ -422,7 +422,7 @@ private func line(_ kind: TimelineEntry.Kind, title: String? = nil, text: String
         let of = { (sessionId: String?, title: String?, eta: Int?, was: Int?, why: TimelineEntry.Why?, text: String?) -> BoardAccount.Said? in
             BoardAccount.said(TimelineEntry(kind: .eta, at: moved, text: text, sessionId: sessionId, title: title, eta: eta, was: was, why: why), now: moved + 30 * HOUR, moveWords: moveWords)
         }
-        let thread = of("o", "Outbox", moved + HOUR, moved + HOUR / 2, .gateFailed, "the tests failed once and are running again")!
+        let thread = of("o", "Outbox", moved + HOUR, moved + HOUR / 2, .gateFailed, "a check failed before merge")!
         #expect(thread.who == "Outbox")
         #expect(thread.text == "Now MARK@\(moved)")
         #expect(thread.mark == nil)

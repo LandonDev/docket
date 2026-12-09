@@ -229,10 +229,12 @@ public struct ResearchSourceEvent: Codable, Hashable, Sendable {
 public struct StatusEvent: Codable, Hashable, Sendable {
     public let status: SessionStatus
     public let detail: String?
+    public let stopped: Bool?
 
-    public init(status: SessionStatus, detail: String? = nil) {
+    public init(status: SessionStatus, detail: String? = nil, stopped: Bool? = nil) {
         self.status = status
         self.detail = detail
+        self.stopped = stopped
     }
 }
 

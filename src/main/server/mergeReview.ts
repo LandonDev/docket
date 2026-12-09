@@ -165,8 +165,10 @@ export interface MergeReviewDeps {
   linked?: (session: SessionMeta) => Promise<string | null>
   /** Whether `hold` pushes this thread's branch before it asks, whatever `push` says: a thread of another host's batch (remote/crossHostThreads.ts `landingHold`). */
   pushesFirst?: (session: SessionMeta) => boolean
-  /** a thread's landing is over, however it ended: `landing(id)` now answers null (the batch looks at the child again) */
-  onFlightEnd?: (session: SessionMeta) => void
+  /** a thread's landing is over, however it ended: `landing(id)` now answers null (the batch looks at the child again).
+   *  `refused`: it ended refused, its last word (a red gate, a held review, a refusal), never a call let go by a steer,
+   *  a cancel, a Stop or a branch held for the batch's end. The expected times read a refusal from here alone. */
+  onFlightEnd?: (session: SessionMeta, end?: { refused: boolean; /** it was refused by a red gate (the tests failed), not a review or anything else */ gate?: boolean; /** when its first call began */ askedAt?: number }) => void
   /** how long after boot the landings a restart cut off are reported (LOST_REPORT_DELAY_MS) */
   lostReportDelayMs?: number
   /** where the app's own checkouts go (the gate's tree per repo, a tree per review): this app's alone, so another
@@ -210,7 +212,13 @@ interface Outcome {
   stopped?: true
   /** it ended with nothing merged and no gate or review row to say so: what its `landing` notice says when no call answered it */
   ended?: Pick<LandingNotice, 'outcome' | 'detail'>
+  /** a batch that lands all at once holds the branch for its end: nothing was refused */
+  batchHeld?: true
+  /** its gate ran red: the one refusal an Update may say the tests failed for */
+  redGate?: true
 }
+/** Whether a landing's outcome is a refusal, its last word: nothing merged, and not because it was stopped, cancelled or held for the batch. */
+const refusal = (outcome: Outcome, aborted: boolean): boolean => outcome.head === 'NOT LANDED' && !outcome.stopped && !aborted && outcome.ended?.outcome !== 'cancelled' && !outcome.batchHeld
 const landedAs = (text: string): Outcome => ({ head: 'LANDED', text })
 const notLanded = (text: string): Outcome => ({ head: 'NOT LANDED', text })
 /** One sentence of a longer answer, for a row. */
@@ -811,7 +819,8 @@ export class MergeReviews {
         this.sayLanding(session.id, null)
         const tree = flight.reviewTree
         if (tree) void this.oneAtATime(tree.trees, () => this.git.dropTree(tree.cwd, tree.dir)).catch(() => {})
-        this.deps.onFlightEnd?.(this.deps.registry.get(session.id) ?? session)
+        const refused = refusal(outcome, flight.cancel.signal.aborted)
+        this.deps.onFlightEnd?.(this.deps.registry.get(session.id) ?? session, { refused, ...(refused && outcome.redGate ? { gate: true } : {}), askedAt: flight.startedAt })
         if (flight.waiters > 0) {
           // A call still waits and answers it; nothing more is owed.
           this.unpromise(flight)
@@ -879,7 +888,8 @@ export class MergeReviews {
         if (asked && asked !== flight.branch) {
           return `refused: the landing this call joined was not of ${asked} and has ended (${flight.outcome.text}) Nothing was started for ${asked}: call ${MERGE_BRANCH_TOOL_NAME} for it again.`
         }
-        return joined ? `${this.joinedLine(flight)} ${flight.outcome.text}` : flight.outcome.text
+        // A call that joined answers the outcome first, as one that waited from the start does: its opening words are the landing's.
+        return joined ? `${flight.outcome.text} ${this.joinedLine(flight)}` : flight.outcome.text
       }
       this.promise(flight)
       return this.letGo(flight, first?.message ?? '', first?.ask)
@@ -1713,13 +1723,13 @@ ${bundle.diff}
       : `HELD: ${gate.line.toLowerCase()} in ${fmtMs(gate.ms)}${waited}; the merge did not run.\n\n${logTail(gate.log, GATE_TEXT_TAIL)}\n\nIt ran on commit ${run.head.slice(0, 10)} in a clean checkout, not in your worktree: a file you have not committed is not in it. Fix it on ${run.branch}, commit, and call ${MERGE_BRANCH_TOOL_NAME} again.`
     if (landing.kind === 'gate') {
       if (run.state === 'done') this.forget(run)
-      return notLanded(gateText)
+      return { ...notLanded(gateText), redGate: true }
     }
     if (landing.kind === 'held') {
       // A batch that lands all at once: the branch is recorded, the merge waits for the end.
       this.forget(run)
       this.row(session.id, run, outcome, false, false, reason)
-      return notLanded(`${landing.text} ${gateText}`)
+      return { ...notLanded(`${landing.text} ${gateText}`), batchHeld: true }
     }
     const result = landing.result
     this.forget(run)

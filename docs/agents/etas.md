@@ -31,6 +31,12 @@ a clock time he can read off the board. Read this before changing
   message's text cut to its length). It holds the steps (each task with its
   kind, when it began, what it took, the thread's estimate), how long the
   thread has worked, its run, its landing in flight and its review round.
+  A call to land is out until its answer, and no longer than its turn:
+  the turn's settle, or the message that begins the next turn, ends it
+  (an answer past the stored rows' cut, or one never written before a
+  restart, leaves no call out in later turns; within the turn the
+  call was out, after a restart, it stands until that turn settles); a landing that runs on
+  after its call is the merge service's to say (`landingLive`).
   Time is kept twice: the wall clock, and the **worked clock**, which stands
   still while the thread does (idle, stopped on a limit, paused, queued,
   waiting on his answer; `isWorking`: running, starting, watching). A step's
@@ -39,7 +45,13 @@ a clock time he can read off the board. Read this before changing
   thread coming to rest; a message to a thread with steps left open goes on
   with the same run (a resume after a limit). A status no row carries (a
   pause and its resume write their own) reaches the track from the meta
-  (`Etas.onMeta`), so the worked clock stops with the thread. The task tools
+  (`Etas.onMeta`), so the worked clock stops with the thread, at the time
+  the meta came. It is taken once that turn of events is over
+  (`pendingStatus`, a microtask): the registry tells a settle's meta
+  before its row, and the row is the owner's word (it carries his Stop,
+  `stopped`), so a status row that comes first takes the meta's place.
+  Folded from the meta at once, a stopped Codex turn's idle once wrote a
+  finish and scored its percents before the stamped row came. The task tools
   name a task by its number, so there a step is its place in the list
   whatever its name becomes; a list written whole (TodoWrite, update_plan)
   may reorder, so there a step is its name, and a name not seen before is a
@@ -360,8 +372,14 @@ a clock time he can read off the board. Read this before changing
   unreviewed run read as always reviewed, for 122 rounds). **A reviewer
   spawned while the thread's call to land is out** is the landing's own
   second read (review before merge): part of the landing, no round and
-  no start of a review (`foldReviewer`). **A call that was refused**
-  leaves the run in its landing part with no call out (`phase.tried`):
+  no start of a review (`foldReviewer`). **A landing that was refused**,
+  by the merge service's word and never by a reply's text (mergeReview's
+  `onFlightEnd` with `refused`: a red gate, a held review, a refusal; a
+  call a steer let go with "NOT LANDED YET", a cancel, a Stop and a branch
+  held for the batch's end are none; `Etas.refused`, track.ts
+  `foldRefusal`; a refusal of a landing asked for before the run began,
+  by the flight's own start, `askedAt`, is an earlier run's and charges
+  this one nothing), leaves the run in its landing part with no call out (`phase.tried`):
   the hover says Landing is still to come, not under way, no review is
   said to be under way, and the line at the queue counts again. `capped` is whether the run's messages name a round
   limit (`reviewAsk`'s `capped`): the cap its brief names, as far as the
@@ -397,12 +415,16 @@ a clock time he can read off the board. Read this before changing
   much longer its landing will wait than landings usually take at that
   hour (`landing/u0|u6|u12|u18`: a landing's call to answer by the
   quarter of the day, UTC; `landingKey`). Two readings of the line now,
-  the longer taken: the middle of what the newest landings here took
-  (three or more inside an hour and a half: the line as landings have
-  met it, the second read before a merge and a refused call with it;
-  each known from the landing itself, `Etas.landed` from mergeReview's
-  `onLanded`, the call's start to the merge, whatever the call answered,
-  and read back at boot from the kept samples), and the runs on the
+  the longer taken: the middle of what the newest landings of the
+  thread's own repo took (three or more inside an hour and a half: the
+  line as landings have met it, the second read before a merge and a
+  refused call with it; each known from the landing itself,
+  `Etas.landed` from mergeReview's `onLanded`, the call's start to the
+  merge, whatever the call answered, kept by the queue's line it took,
+  `EtasDeps.repoOf`, the `lineName` `gateLine` reads, in `eta_line`, and
+  read back at boot from there: three Sky landings of forty minutes are
+  no wait of Docket's, before a restart or after; the samples kept with
+  no repo, `landing/u…`, seed no line), and the runs on the
   queue now, each priced by its kind (`gateAheadMs`), less what will
   have run by the time the thread gets there, and then its own check (a
   call's whole length, as the usual one is). When it gets there is the
@@ -411,8 +433,15 @@ a clock time he can read off the board. Read this before changing
   on top of the work, since the work left has a usual landing in it, and
   named as a wait (`gate-queue`, with how many runs stand on the queue),
   so the hover says "40 min in the test queue behind 6" and a move it
-  causes is told as the queue's. The far end of the range moves with it;
-  the near end does not (a line may be gone by then). **A held time
+  causes is told as the queue's. Where its own list names the landing,
+  that task and those after it end that much later too
+  (`KnownWaits.line.step`), so a listed landing is never due before its
+  own queue lets it finish; the tasks before it are where they were.
+  While its landing is in flight by the merge service's word
+  (`EtasDeps.landingLive`; a steer lets the call go and the landing runs
+  on) no line is counted: the queue's floor is the landing's. The far end
+  of the range moves with it; the near end does not (a line may be gone
+  by then). **A held time
   says the waits it was worked out with**: a line that came, went or
   changed by less than a move worth showing is in neither the time nor
   its words (`lineShown`), so a hover never names minutes the time
@@ -420,7 +449,14 @@ a clock time he can read off the board. Read this before changing
   queue's floor counts that one ("The clock") and this is not counted.
   **A landing's answer** is read as a landing where it begins with the
   review's line ("Reviewed by …: no blocking findings", `landedOk`): a
-  reviewed merge was once counted as a refusal by the track.
+  reviewed merge was once counted as a refusal by the track. A call that
+  joined a landing under way answers its outcome first, then "This is the
+  landing already under way" (mergeReview's `attend`), so its first words
+  are the landing's. That reading teaches the history's landing length
+  alone (the replay); live, what a landing takes is the merge service's
+  own call to merge (`Etas.landed` keeps the `landing/u…` sample), never a
+  call's reply: a call that joined a landing under way waited a part of
+  it. A refusal is the merge service's word too (above).
   **The start table** takes a run whose messages name a round limit as
   a level of its own (`start/<type>/<batch>/<first>/capped`; one that
   names none stays with its class, so a thread reads the same class
@@ -527,40 +563,52 @@ a clock time he can read off the board. Read this before changing
   minutes over at least, once for each estimate of each step (by the
   step's name and when the estimate was said, so a list written whole
   that moves the task asks nothing twice); a call of its to land was
-  refused since it last said, once for each refusal; its minutes are
+  refused since it last said, once for each refusal (by the merge
+  service's word: a call a steer let go is none); its minutes are
   45 minutes of work old and the work has moved (a step ended, a review
   began), no more often than every 45 minutes; its list carries no
   minutes at all, after five minutes of work, once. Never inside twenty
   minutes of the last ask, never inside ten of the thread giving or
   changing minutes, never a master, a subagent, a thread at rest, one
-  whose call to land is out, or one this host did not ask for minutes;
+  whose call to land is out or whose landing is in flight by the merge
+  service's word (`EtasDeps.landingLive`: a steer lets the call go while
+  the landing runs on), or one this host did not ask for minutes;
   past its first call to land only a refusal and a step run over are
   asked about. The line (`askLine`,
   `<estimate-check>`) goes into the thread's live turn at its next tool
   result and starts none (`EtasDeps.ask`, the registry's
-  `whisperBound`: a line its harness does not take, as agy takes none, is not counted, and
-  the next look tries again; a line the turn ends without reading is
-  thrown away and uncounted, where any other host line is held for the
-  next message, since it speaks of a task of that turn; and an answer
-  from the harness that comes after the thread has begun another run,
-  or is gone, records nothing). It says why, asks for the task in hand and those after
+  `whisperLive(…, true)`). **The driver owns the line's life**
+  (`untilRead`): the ask answers true once the line is handed to the
+  model (Claude Code: at the hook's hand-over), false when the harness
+  does not take it (agy takes none) or the turn ends before it is read
+  (claude.ts `returnWhispers` answers it unread and keeps it out of the
+  lines held for the next message, since it speaks of a task of that
+  turn). One ask a thread is out until then, and only a line handed over
+  counts: the cooldown runs, and `eta_asks` is written, from the moment
+  it was read. A long tool wait past the ask gap, then his Stop, leaves
+  no ask on record and none in his next message. An answer that comes
+  after the thread has begun another run, or is gone, records nothing. It says why, asks for the task in hand and those after
   it to be renamed with the minutes left now, and says to change nothing
   where the minutes still hold: nothing is rewritten to look fresh.
   **The record**: `eta_asks` (each ask: why, the model, the harness, the
   words, and when a restatement answered it, inside a quarter of an
-  hour) and `eta_restates` (each restatement: whether it answered an
+  hour; an ask for minutes a list carried none of is answered by the
+  first minutes it gives, which are no restatement) and `eta_restates` (each restatement: whether it answered an
   ask, and when the host reckoned the work would end just before and
   just after, read with `leftNow`, which settles nothing: the work left
   alone, no wait and nothing held, so not the time a board showed).
   **The report** (`EtaReport.restate`: rows of the table on a computer's
   page in Settings, `reportTable`, and a line the command prints,
   `reportWords`): "Minutes kept true, the last 7 days: Opus on Claude
-  Code, asked 14 times, it said its minutes again after 9. 6 of 9 builds
+  Code, asked 14 times, it answered with minutes after 9. 6 of 9 builds
   restated. The host's reckoning was 12 min from the end after a
   restatement, 31 min before (17 restatements)." Builds and
   restatements are those of runs that ended in the window, whenever in
-  the run the restatement was made. A model asked that never says its
-  minutes again reads "it never said its minutes again", as one that
+  the run the restatement was made. An answer is minutes given after an
+  ask, first minutes for a list that carried none as well as minutes
+  said again, so the table's row is "Answered with minutes" and the
+  line "it answered with minutes after 9". A model asked that never says its
+  minutes again reads "it never answered with minutes", as one that
   gives none is named. A host from before the record says nothing.
   **The review** (GPT-6.2 Sol, one read: 5, four blockers and five
   more, the cap): the same number newly said to be left was ignored; a
@@ -639,7 +687,12 @@ a clock time he can read off the board. Read this before changing
     of, each run is priced as the thread's own. (The newest five of every kind mixed a
     landing's one-minute check with a commit tier's 3.4 and a release's 8:
     operations.md §3.2, §5.8.) Once its own runs, what is left of it
-    (`GateQueue.runningFor`); the landing cannot answer sooner;
+    (`GateQueue.runningFor`); the landing cannot answer sooner. Where its
+    list names the landing, that floor is met at the first open task
+    that names it: the task ends no sooner, what it adds there carries to
+    the tasks after it and to the result, and a time held from an
+    earlier look gives way to it (`settle`'s `floor`); with no task after
+    the landing, the result rides with the landing's answer as before;
   - a usage limit: the work starts at the reset (`failure.limit.resetsAt`);
     with room already back, now; a reset the host does not know, or a stop
     the host resumes no more, has no time;
@@ -1082,8 +1135,7 @@ a clock time he can read off the board. Read this before changing
   thread nothing was kept for says when it came to rest, from its rows).
   `moves` are the newest four, `more` counts the rest. No new call.
   **The words** are etaWords.ts `pastLines` (a list: "1:10 AM, First said
-  about 2:10 AM"; "2:05 AM, Moved to about 3:00 AM: the tests failed once
-  and ran again"; "3:34 AM, Finished 1 hr 25 min later than first said,
+  about 2:10 AM"; "2:05 AM, Moved to about 3:00 AM: a check failed before merge"; "3:34 AM, Finished 1 hr 25 min later than first said,
   35 min later than last said"), `pastFinish` (one line) and
   `pastSentence` (one sentence for a reader with no pointer). A time is
   rounded as it was said then; a line before the finish says its day only
@@ -1120,8 +1172,12 @@ a clock time he can read off the board. Read this before changing
   them; all are fixed with tests (host.test.ts "the read of the history",
   "the narrow read of those fixes"; etaWords.test.ts), the second read's
   fixes unread.
-  Left: a turn he stopped that its harness reports complete with no error
-  (Codex does) reads as finished at the stop; a thread stopped on a usage
+  A turn he stopped that its harness reports complete with no error
+  (Codex does) is no finish: the registry stamps the settle row of his
+  Stop `stopped: true` (sessions.ts, beside the stopped error row), and
+  every fold reads it from the row (track.ts), live and in a track
+  rebuilt from the rows after a restart.
+  Left: a thread stopped on a usage
   limit on another host has the time its own host gave as its first,
   though the master's host withheld it from the batch's finish; a finish
   and the row's clock are read from two places and may fall a minute
@@ -1501,8 +1557,7 @@ a clock time he can read off the board. Read this before changing
   the host's steps are the tasks not done, in order; a name that no longer
   matches says nothing), and task names show without their minutes
   (`stripEstimate`, src/shared/estimate.ts). A moved time is a thread line
-  in Updates, shown with the thread lines: "Now about 4:10 PM: the tests
-  failed once and are running again", said as it stood when it moved; the
+  in Updates, shown with the thread lines: "Now about 4:10 PM: a check failed before merge", said as it stood when it moved; the
   batch's own as "The batch is now due about …" (`saidOf`). Nothing is
   drawn at the end of an old update: a finish printed beside a past update
   would age into a wrong time. A thread's own strip above its composer:
@@ -1562,10 +1617,19 @@ a clock time he can read off the board. Read this before changing
   host reads what is left again at each look (a step past its usual
   length is expected to run on), so the percent climbs slowly; a reader
   between looks stays at 99.
-  **The slipping rule** (`heldProgress`): the percent may fall only when
-  the time moved by a move worth telling since the percent last rose
-  (`moved`: a quarter of what was left and ten minutes at least, or gone
-  late: the threshold that writes a moved-time line). Short of that it
+  **The slipping rule** (`heldProgress`): the percent may fall only on a
+  move worth telling (`moved`: a quarter of what was left and ten minutes
+  at least, or gone late: the threshold that writes a moved-time line),
+  judged against the very plan that line is judged against: a batch
+  thread's time as last told (its history's `plan`, `planOf`), the
+  batch's its own told finish. So the percent falls on the move that
+  writes its Update and on no other, and only once that Update is
+  written (the plan told since it was held, `toldAt`): a restatement
+  that lifts it and a slip back short of a told move leave it held, and
+  a move that undoes itself before the half-minute tick tells it leaves
+  no fall behind. The move's row in the kept history carries the percent that
+  move releases (its floor off), the one a reader sees next. A thread with no plan (no
+  master, nothing said yet) is judged against the time it last rose with. Short of that it
   holds where a reader has it now (what was last sent, counted on to
   this instant: `floor`) until the work catches up. So he does
   not watch 80 become 76 for a time that crept, and is not told 80 when
@@ -1626,17 +1690,15 @@ a clock time he can read off the board. Read this before changing
   percent a muted clause after the time, as a slip is said, counted on
   by the strip's own one-second clock; `ThreadFinish.tsx`). The board draws it by the status
   lane's ruling (t2-notes.md "For S1"); the phone by its twin ("For P2").
-  Not built: the percent a time was said with in the kept history, and a
-  line in the report of how true the percent has been on live threads
-  (the table above is that measure on history).
+  The kept history and the report carry the percent too: "The percent
+  scored on live threads", next.
 
 - **The percent scored on live threads** (2026-12-08; so drift shows
   without a study). **Kept with each time said**: a thread's history
   row carries the percent done its time was said with (`eta_history.pct`,
   a column a table from before gains at boot; `EtaPast.first.percent`,
   `EtaPastMove.percent`), and `pastLines` says it ("First said about
-  2:10 AM, 8% done"; "Moved to about 3:00 AM, 41% done: the tests failed
-  once and ran again"), so a Landed row's list shows what the thread
+  2:10 AM, 8% done"; "Moved to about 3:00 AM, 41% done: a check failed before merge"), so a Landed row's list shows what the thread
   looked like each time it gave a time. **Scored at each run's end**
   (`Etas.scorePercent`, table `eta_percent`): each answer the host keeps
   along a run (`shoot`: each a fifth again as far in as the last, 48 at
@@ -1645,7 +1707,9 @@ a clock time he can read off the board. Read this before changing
   out again from the time, it once read 80 where a reader ten seconds
   from a held finish read 96). At the end of a run of five minutes or
   more that truly ended (every task done, its turn over, no failure: a
-  stop after the last task closed is no finish) each is set beside the
+  stop after the last task closed is no finish, by the registry's word
+  stamped on the settle row, `stopped`, whatever the harness said of the
+  turn: Codex reports a stopped turn complete) each is set beside the
   truth, the work behind it over what the run took. Only answers that
   said a percent count: none is said for a thread with no task list, nor
   for a master's own turn. A run's looks go down in one statement, so a
@@ -2019,3 +2083,62 @@ a clock time he can read off the board. Read this before changing
   has no row on the desktop; a landing saved before this build has no
   turn, so its checks show with no time until that thread's turn ends.
 
+
+- **The council's area K, round 1** (2026-12-08, GPT-6.2 Sol: 6, two
+  blockers and four more). Two floor rules: live facts come from their
+  owner, and the driver owns an ask's life. Fixed, each with a test: a
+  landing in flight and how it ended are the merge service's word
+  (`landingLive`, `onFlightEnd`'s `refused`), so a steer's "NOT LANDED
+  YET" is no refusal, and a call that joined a landing answers its
+  outcome first; the host's asks go `untilRead`, one out a thread until
+  it is read or thrown away, counted from the hand-over; the newest
+  landings are kept and read by their repo's line, at boot too; the
+  percent falls on the move that writes its Update and on no other; a
+  stop the registry saw is no finished run, whatever the harness said;
+  a listed landing task ends after the line its queue adds. Left: a
+  rename of a task's active form alone (`TaskUpdate { activeForm }`)
+  moves the host's name and not the desktop's or the phone's, which name
+  a task by its subject; the three folds would need one rule for which
+  name a task shows, a change of what the transcript draws.
+
+- **The council's area K, round 2** (2026-12-09, Opus 5.5: 8.5, one
+  should and four nits). His Stop is the settle row's own word
+  (`stopped: true` on the status row, the Swift contract regenerated):
+  a track rebuilt from a stopped Codex run's rows after a restart writes
+  no finish, and the live dependency that only the live fold read is
+  gone. A landing's live length is the merge service's call to merge,
+  not a joined call's reply. The percent falls only once its Update is
+  written. One `whisperLive` serves both the master's lines and the
+  estimator's asks (`running` for the asks).
+
+- **The council's area K, round 3** (2026-12-09, GPT-6.2 Sol: 7.5, four
+  shoulds and three nits). A status from the meta waits for the turn's
+  rows, so his Stop's stamped row is what the live fold reads (proved
+  with the registry and the host wired as index.ts wires them: a stopped
+  Codex settle writes no finish and scores nothing, one that ends by
+  itself writes both). A call to land ends with its turn. On the merge
+  queue the floor holds the listed landing task and those after it. An
+  Update says the tests failed only for a red gate the merge service
+  marked (`onFlightEnd`'s `gate`, `TrackRun.redGates`, `Glance.redGates`);
+  a review hold falls through to the other causes. A refusal is charged
+  to the run its landing was asked in, and a first set of minutes
+  answers an ask for them. **Measured**: a call that ends with its turn
+  moves the replay, since a call with no answer in the history no
+  longer reads as a landing under way in later turns. No cell of the six
+  is worse: three quarters of every run 23.6% to 23.5%, of runs an hour
+  or more 10.6% to 10.5%, the rest and the start as they were. Beside
+  them the batch's last row went 58.8% to 59.1% (four threads or more
+  59.4% to 60.0%), and the range at three quarters of every run holds
+  83% where it held 84%.
+
+- **The council's area K, round 5** (2026-12-09, GPT-6.2 Sol: 8.5, one
+  should and three nits). A red gate reads as what the merge service
+  knows, "a check failed before merge" (the cause code stays
+  `gate-failed`; the host's Update, the history's words and the phone's
+  fallback, `EtaWords.swift`, say it alike), never that tests ran or ran
+  again: the check that failed may be a typecheck, and no second one has
+  begun. A landing of the run that goes through clears a red gate it
+  followed as a cause (`TrackRun.redOpen`, `Glance.redOpen`); a red gate
+  after it counts again. The report says "Answered with minutes". A
+  call to land ends with its turn in later turns; within the turn it was
+  out, after a restart, it stands until that turn settles.

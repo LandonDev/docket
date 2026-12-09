@@ -47,10 +47,10 @@ const server: LiveServer = {
 };
 
 /** The console's stand-in: what it was asked to read, and the row it was given. */
-const consoles: { taskId: string; source?: number; command?: string | null; active: boolean }[] = [];
+const consoles: { taskId: string; source?: number; command?: string | null; active: boolean; dated?: number }[] = [];
 const consoleOwn: ((() => void) | undefined)[] = [];
-function Console({ source, active, lead, trailing, onOwn }: { source: { sessionId: string; taskId: string; source?: number; command?: string | null }; active: boolean; lead?: ReactNode; trailing?: ReactNode; onOwn?: () => void }) {
-  consoles.push({ taskId: source.taskId, source: source.source, command: source.command, active });
+function Console({ source, active, lead, trailing, onOwn, dated }: { source: { sessionId: string; taskId: string; source?: number; command?: string | null }; active: boolean; lead?: ReactNode; trailing?: ReactNode; onOwn?: () => void; dated?: number }) {
+  consoles.push({ taskId: source.taskId, source: source.source, command: source.command, active, dated });
   consoleOwn.push(onOwn);
   return (
     <div data-slot="run-console" data-task={source.taskId} data-source={source.source ?? "own"}>
@@ -287,6 +287,15 @@ describe("several things running", () => {
     expect(consoleEl()?.dataset.source).toBe("own");
     view.rerender(<ActivityRows threadId="s1" rows={activityRows({ meta: ready, devServers: [], macCalls: [] })} meta={ready} at={now} Console={Console} />);
     expect(consoleEl()?.dataset.source).toBe("0");
+  });
+
+  it("tells the console the last output its row and line say, so the quieter of two logs is dated by its own write", () => {
+    // `cargo build > build.out 2> build.err`: build.err printed just now, build.out has sat for minutes.
+    const task = { id: "b1", label: "Build", kind: "shell" as const, startedAt: now - 9 * MIN, sources: ["build.out", "build.err", "Output"], life: { lastOutputAt: now - 5_000 } };
+    const meta: Meta = { id: "s1", status: "watching", background: bg({ tasks: [task] }), busyWith: { line: "Building", item: "b1" } };
+    mount(meta);
+    expect(consoleEl()?.dataset.source).toBe("0");
+    expect(consoles.at(-1)?.dated).toBe(now - 5_000);
   });
 
   it("moves back to the log from Output on the first read of it that succeeds, with nothing else changed; his own Output stays", async () => {

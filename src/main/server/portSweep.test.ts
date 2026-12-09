@@ -156,6 +156,14 @@ describe('the parsers', () => {
     expect(outputPaths('bun run dev > web.log &')).toEqual([])
   })
 
+  it('reads a long result in linear time, never holding the host on a token full of slashes', () => {
+    const hostile = '/a'.repeat(500_000)
+    const started = performance.now()
+    expect(outputPaths(hostile)).toEqual([])
+    expect(outputPaths(`Output is being written to: /tmp/claude-999/-srv-x/abc/tasks/b1.output\n${hostile}`)).toEqual(['/tmp/claude-999/-srv-x/abc/tasks/b1.output'])
+    expect(performance.now() - started).toBeLessThan(200)
+  })
+
   it('parseEtime and parseStarts read ps start times', () => {
     expect(parseEtime('06:17')).toBe(377_000)
     expect(parseEtime('1:02:03')).toBe(3_723_000)

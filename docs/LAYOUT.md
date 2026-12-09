@@ -2985,8 +2985,12 @@ switch in the head; the diagram below still shows that head.)
   refusal (the master is stopped, paused or waiting on a question; there
   is nothing to sum up) and a master that did not answer in the host's
   three minutes are said in the app's failure toast, "Couldn't
-  summarize", with the reason, and nothing is archived. The press is
-  offered only to a key that may write to the master, on a host that
+  summarize", with the reason, and nothing is archived. An answer lost
+  after the order left is no failure, as on the phone: the master may
+  have it, so no toast shows and the press stays busy until a timeline
+  read (at once, and when the link opens again) says where Summarize
+  stands; a summary there folds the updates as above, and else the press
+  is free again with nothing said. The press is offered only to a key that may write to the master, on a host that
   knows the order (`TimelineState.summary` is not null).
   **Seen and unseen.** An update he has not seen is medium weight in the
   foreground; one he has seen is regular and muted, as a Landed row he has
@@ -3034,8 +3038,7 @@ switch in the head; the diagram below still shows that head.)
   step beginning and Away are never lines. A line about a thread the
   board still lists opens that thread. A moved time is a line too, said
   on this device's clock with why it moved, as it stood when it moved
-  ("Search offline  Now about 4:10 PM: the tests failed once and are
-  running again"; the batch's own as a sentence, "The batch is now due
+  ("Search offline  Now about 4:10 PM: a check failed before merge"; the batch's own as a sentence, "The batch is now due
   about 9:45 AM: …"; `etaMoveWords`). A kind this code does not know reads
   by its title and text. Turned on while
   every line is behind a fold, the switch opens the fold that holds the

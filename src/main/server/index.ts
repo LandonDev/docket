@@ -2362,7 +2362,8 @@ export async function startServer(
   const onMac = isMacHost() && !isHeadless()
   const needsNotifier: { current: Notifier | null } = { current: null }
   // A master's timeline: its status rows and his messages, with the batch's facts between them (batchTimeline.ts).
-  const batchTimeline = hostBatchTimeline(registry, store)
+  // A far thread's words reach a master as its record's scope says, never a guess (crossHostAgents.ts `scopeOf`).
+  const batchTimeline = hostBatchTimeline(registry, store, (masterId, sessionId) => crossHostAgents.scopeOf(masterId, sessionId))
   batchTimeline.attach()
   // A master reads what its threads said and did since its last wake, as one block at its next; it starts no turn but the fresh-status wake (statusWake.ts).
   registry.setBatchNews((id) => batchTimeline.news(id))
@@ -2518,7 +2519,14 @@ export async function startServer(
     landable: (thread) => canLand({ threadType: (thread.threadType ?? null) as SessionMeta['threadType'], scope: (thread.scope ?? undefined) as SessionMeta['scope'] }),
     fact: (masterId, entry) => batchTimeline.eta(masterId, entry),
     whisper: (masterId, line) => registry.whisper(masterId, line),
-    ask: (sessionId, line, dropped) => registry.whisperBound(sessionId, line, dropped),
+    ask: (sessionId, line) => registry.whisperLive(sessionId, line, true),
+    // The merge service's word on a landing in flight: a steer lets the call go and the landing runs on.
+    landingLive: (sessionId) => (mergeReviews()?.landing(sessionId) ?? null) !== null,
+    // The repo's line a landing joins, as `gateLine` reads it: its newest landings are kept and read by it.
+    repoOf: (sessionId) => {
+      const cwd = registry.get(sessionId)?.cwd
+      return cwd ? lineName(cwd) : null
+    },
     zone: () => hisZone(store, () => workDeskZone(db)),
     stall: (line) => recordEtaLine(line),
     // A batch's threads on other hosts: known from this host's own record, each timed by its own host over the
@@ -2638,7 +2646,8 @@ export async function startServer(
   const statusWake = new StatusWake({
     openMasters: () => batchRuns.openMasters(),
     meta: (id) => registry.get(id),
-    statusAt: async (id) => (await boardDigests.lineOf(id))?.at ?? null,
+    // From the master's status facts, never its rows: undefined while they are not whole and the reader is down.
+    statusAt: (id) => boardDigests.postedAt(id),
     lastTurnAt: (id) => registry.lastActivityAt(id),
     unreadNews: (id) => batchTimeline.unreadNews(id) || registry.holdsNotice(id, (line) => line.startsWith('<eta-moved>')),
     wake: (id, text, drop) => registry.wakeSettled(id, text, drop)
@@ -2665,7 +2674,9 @@ export async function startServer(
       },
       hold: (s, l, signal) => (crossHostThreads.batchOwnerOf(s) ? crossHostThreads.landingHold(s, l, signal) : batchRuns.hold(s, l)),
       // The batch counted the child as still landing (`landing` above): it looks again now.
-      onFlightEnd: (s) => {
+      onFlightEnd: (s, end) => {
+        // Refused, its last word: the expected times may ask the thread for its minutes again.
+        if (end?.refused) etasNow()?.refused(s.id, { gate: end.gate, askedAt: end.askedAt })
         if (s.masterId && !s.parentId) batchRuns.schedule(s.masterId)
       },
       // A marked thread lands only while its code workspace is linked to the job that started it.

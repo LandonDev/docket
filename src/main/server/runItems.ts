@@ -49,24 +49,31 @@ export class RunsInFlight {
   /** Threads whose turn waits on the person: the commands that came in since have not started. */
   private readonly held = new Set<string>()
 
+  /** Each open card's held calls, by thread and request: a call is released only by its own card. */
+  private readonly cards = new Map<string, string[]>()
+
   /** A thread's event: a top-level shell call opens once its input is whole, its result closes it, a settle closes all.
-   *  A call that came in while the turn waited on an approval starts its clock when the turn runs again; a command
-   *  already running beside it keeps its own. Returns whether the set changed. */
+   *  A held call starts its clock only at its own release: its own card answered allow, or the harness's word that it
+   *  started (`started`). The turn running again after another card says nothing of it; a command already running
+   *  beside it keeps its own clock. Returns whether the set changed. */
   observe(threadId: string, event: AgentEvent, now: number): boolean {
     if (event.type === 'status' && event.status === 'waiting') this.held.add(threadId)
-    else if (event.type === 'status' && this.held.delete(threadId) && event.status === 'running') {
-      for (const run of this.open.get(threadId)?.values() ?? [])
-        if (run.held) {
-          run.startedAt = now
-          delete run.held
-        }
+    else if (event.type === 'status') this.held.delete(threadId)
+    if (event.type === 'approval-resolved') {
+      const key = `${threadId}\n${event.requestId}`
+      const calls = this.cards.get(key) ?? []
+      this.cards.delete(key)
+      return event.allow ? calls.map((callId) => this.release(threadId, callId, now)).some(Boolean) : false
     }
     // The call an approval card stands for has not started. A card that names no call stands for the newest open one
     // only when it asks about a shell tool: an approval for another tool is no command's.
     if (event.type === 'approval-request') {
       const runs = this.open.get(threadId)
       const run = event.callId ? runs?.get(event.callId) : SHELL_TOOL.test(event.toolName) ? [...(runs?.values() ?? [])].at(-1) : undefined
-      if (!run || run.held) return false
+      if (!run) return false
+      this.cards.set(`${threadId}\n${event.requestId}`, [run.callId])
+      while (this.cards.size > 256) this.cards.delete(this.cards.keys().next().value as string)
+      if (run.held) return false
       run.held = true
       return true
     }
@@ -83,6 +90,19 @@ export class RunsInFlight {
     if (event.type === 'tool-result') return this.open.get(threadId)?.delete(event.callId) ?? false
     if (event.type === 'status' && event.status !== 'running' && event.status !== 'waiting' && event.status !== 'starting') return this.open.delete(threadId)
     return false
+  }
+
+  /** The harness says it started a call's process (DriverCtx.observeRun's task): a held call is released. */
+  started(threadId: string, callId: string, now: number): boolean {
+    return this.release(threadId, callId, now)
+  }
+
+  private release(threadId: string, callId: string, now: number): boolean {
+    const run = this.open.get(threadId)?.get(callId)
+    if (!run?.held) return false
+    run.startedAt = now
+    delete run.held
+    return true
   }
 
   /** The rows this event takes away, each with how its command ended: the result of a command old enough to be a

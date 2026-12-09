@@ -57,6 +57,12 @@ export class ConnectionLostError extends Error {
   }
 }
 
+/** The request left this window and its answer never came: a closed socket after the send, or the deadline. A socket
+ *  that was down before the send ("not connected") sent nothing. The host may have done it, so the press is not
+ *  refused (the phone's `TransportError.mayHaveReached`). */
+export const mayHaveReached = (error: unknown): boolean =>
+  error instanceof TimeoutError || (error instanceof ConnectionLostError && error.message === "connection closed");
+
 /** The deadline of a read or a send; only these requests' answers can mark a host slow. */
 export const READ_TIMEOUT_MS = 30_000;
 const LONG_TIMEOUT_MS = 120_000;

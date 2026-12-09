@@ -97,7 +97,7 @@ describe('the report as a table', () => {
     expect(rows([{ ...week, restate }], 'restate')).toEqual([
       'Opus on Claude Code (claude)',
       'Times asked about its minutes: 3',
-      'Said its minutes again when asked: 2 of 3',
+      'Answered with minutes: 2 of 3',
       'Builds that restated: 2 of 5',
       "The host's reckoning from the end before a restatement: 12 min",
       "The host's reckoning from the end after one: 5 min",

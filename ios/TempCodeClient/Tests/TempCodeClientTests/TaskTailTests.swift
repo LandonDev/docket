@@ -3,8 +3,8 @@ import Testing
 import TempCodeContract
 @testable import TempCodeClient
 
-private func log(_ data: String, next: Int, source: Methods.SessionTaskLog.Output.Source = .file, file: String? = "f1", lastAt: Int? = nil, own: Bool? = nil, mark: String? = nil, seam: String? = nil) -> Methods.SessionTaskLog.Output {
-    Methods.SessionTaskLog.Output(source: source, data: data, next: next, lastAt: lastAt, own: own, file: file, mark: mark, seam: seam)
+private func log(_ data: String, next: Int, source: Methods.SessionTaskLog.Output.Source = .file, file: String? = "f1", lastAt: Int? = nil, name: String? = nil, own: Bool? = nil, mark: String? = nil, seam: String? = nil) -> Methods.SessionTaskLog.Output {
+    Methods.SessionTaskLog.Output(source: source, data: data, next: next, lastAt: lastAt, name: name, own: own, file: file, mark: mark, seam: seam)
 }
 
 @Suite("TaskTail")
@@ -23,6 +23,29 @@ struct TaskTailTests {
         tail.take(log("", next: 14))
         #expect(tail.text == "one\ntwo\nthree\n")
         #expect(tail.lastAt == 200)
+    }
+
+    @Test func `a named log is shown as itself, by its name and its last write; its own output by neither`() {
+        let now = 1_765_000_000_000
+        var tail = TaskTail()
+        tail.take(log("error: the retry's failure\n", next: 27, lastAt: now - 300_000, name: "gate.log"))
+        #expect(tail.sourceLine(now: now) == "gate.log, written \(EtaWords.clockWords(now - 300_000, now: now))")
+        var own = TaskTail()
+        own.take(log("EXIT 1\n", next: 7, lastAt: now - 300_000))
+        #expect(own.sourceLine(now: now) == nil)
+    }
+
+    @Test func `the sheet keeps a quiet item's amber over the log's name, and names the log over a plain fact`() {
+        // The amber keeps the name of the text it is over.
+        let warn = TaskTail.sheetLine(host: nil, name: "gate.log", source: "gate.log, written 3:28 PM", fact: ("no output for 11m", true))
+        #expect(warn?.text == "gate.log, no output for 11m")
+        #expect(warn?.warn == true)
+        #expect(TaskTail.sheetLine(host: nil, name: nil, source: nil, fact: ("no output for 11m", true))?.text == "No output for 11m")
+        let plain = TaskTail.sheetLine(host: nil, name: "gate.log", source: "gate.log, written 3:28 PM", fact: ("last output 4m ago", false))
+        #expect(plain?.text == "gate.log, written 3:28 PM")
+        #expect(plain?.warn == false)
+        #expect(TaskTail.sheetLine(host: "The box isn't answering", name: "gate.log", source: "gate.log", fact: ("no output for 11m", true))?.text == "The box isn't answering")
+        #expect(TaskTail.sheetLine(host: nil, name: nil, source: nil, fact: ("last output 4m ago", false))?.text == "Last output 4m ago")
     }
 
     @Test func `a file written over in place and grown past the place read starts over, and an older host's answers join as before`() {
@@ -84,13 +107,16 @@ struct TaskTailTests {
 
     @Test func `a file that became another, or an offset that went back, starts over and is read again from its start`() {
         var tail = TaskTail()
-        tail.take(log("old run\n", next: 8))
+        tail.take(log("old run\n", next: 8, lastAt: 100, name: "gate.log"))
         // The answer came from the old file's offset into the new file: it may be the new one's tail alone.
-        tail.take(log("tail of the new\n", next: 40, file: "f2"))
+        tail.take(log("tail of the new\n", next: 40, file: "f2", lastAt: 900, name: "gate.log"))
         #expect(tail.text == "old run\n")
         #expect(tail.next == nil)
-        tail.take(log("new run\ntail of the new\n", next: 40, file: "f2"))
+        // The old text keeps its own write time until the new file's answer replaces it.
+        #expect(tail.lastAt == 100)
+        tail.take(log("new run\ntail of the new\n", next: 40, file: "f2", lastAt: 900, name: "gate.log"))
         #expect(tail.text == "new run\ntail of the new\n")
+        #expect(tail.lastAt == 900)
         #expect(tail.next == 40)
         // The same file cut short.
         tail.take(log("again\n", next: 6, file: "f2"))

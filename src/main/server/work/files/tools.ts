@@ -22,6 +22,7 @@ import { formIn } from './make'
 import { admitWrite, ASK_FIRST, changeDigest, locate, NEEDS_PRESS, pressesFor, workspaceHere } from './policy'
 import { guestIdOf, vmReadVersioned, writerOutcome, type WriterOutcome } from './vmVerbs'
 import { VmUnreachable } from '../office/vm/link'
+import { answerLost } from '../../remote/peerCalls'
 import { IN_PLACE_ONLY, OpLost, UNCHECKABLE } from './write'
 import { BYTES_MAX } from '../office/files/library'
 import { bytesSink, copyIn, farBytes, type FarPiece } from '../office/files/handle'
@@ -484,15 +485,20 @@ export const fileActKind: ActKindDef<FileAct, never> = {
       const pressOnly = needsPress(errorText(err))
       if (pressOnly) throw new ActNotSent(pressOnly)
       // THE RECORD EXISTS FROM THE WRITE'S OP ID (Sol R12-S1), and A WRITER'S REFUSAL IS AN ANSWER, NOT A LOSS (Opus
-      // R13-S1): a card-less move or rename is never judged from what lies at the paths. An answer that was LOST —
-      // `OpLost`, the VM unreachable, a far host out of reach — leaves every thing an unresolved forward record under
-      // the op id the writer was sent: the act reaches Results saying it may or may not have gone, and the receipt
-      // comes from that writer's journal at his Undo (a journal that holds no row for a thing, while rows are kept,
-      // says it never began). An error the writer ANSWERED with (a sharing violation, EPERM, a Drive refusal, "a
-      // thread is writing") is the act's refusal, said with its reason, and no row is made.
+      // R13-S1): a card-less move or rename is never judged from what lies at the paths. An answer is LOST only after
+      // the change was sent (Sol R16-O5): `OpLost` (the write and its same-id retry), or a peer that took the call
+      // and never answered — its deadline (`PeerAnswerLost`, Sol R16-S1) or its socket closing with the call out on
+      // either route (`PeerCallDropped`, Sol R17-S1; `answerLost`) — every thing then keeps an unresolved
+      // forward record under the op id the writer was sent, the act reaches Results saying it may or may not have
+      // gone, and the receipt comes from that writer's journal at his Undo (a journal that holds no row for a thing,
+      // while rows are kept, says it never began). A pre-write unreachable — the VM class, a mapped share's away
+      // words, a peer with no link — sent nothing, so it is the act's refusal, as is any error the writer ANSWERED
+      // with (a sharing violation, EPERM, a Drive refusal, "a thread is writing"): said with its reason, no row. The
+      // carrier's fixed sentences stand in for a peer from before the typed reply (`LOST_WORDS`), never for the
+      // local class.
       if ((p.verb === 'move' || p.verb === 'rename') && via === 'asked') {
         const text = carryAway?.(err) ?? errorText(err)
-        if (err instanceof OpLost || err instanceof VmUnreachable || AWAY_WORDS.test(text) || LOST_WORDS.test(text)) return pressed(act, p, item.sessionId, { entries: [], refused: p.things.map((t, i) => ({ name: t.name, text, unknown: true, i })), op: pressOp(p.op, attempt) }, via)
+        if (err instanceof OpLost || answerLost(err) || (!(err instanceof VmUnreachable) && LOST_WORDS.test(text))) return pressed(act, p, item.sessionId, { entries: [], refused: p.things.map((t, i) => ({ name: t.name, text, unknown: true, i })), op: pressOp(p.op, attempt) }, via)
         throw new ActNotSent(notSent(text))
       }
       // Before the row is marked, the things are looked at: all as they were is not sent, the change there to see is
@@ -1728,8 +1734,11 @@ export function batchOf(acts: readonly { id: string; payload: FileAct; result: {
   const places = new Set(acts.map((a) => (a.payload.into ?? a.payload.from).name))
   const notDone = missed.length ? `; not done: ${missed.slice(0, 8).join(', ')}${missed.length > 8 ? ` and ${missed.length - 8} more` : ''}` : ''
   const notFound = lost.length ? `; not found where ${lost.length === 1 ? 'it' : 'they'} went: ${lost.slice(0, 8).join(', ')}${lost.length > 8 ? ` and ${lost.length - 8} more` : ''}` : ''
-  const unsure = maybes.length ? `; may or may not have moved: ${maybes.slice(0, 8).join(', ')}${maybes.length > 8 ? ` and ${maybes.length - 8} more` : ''}` : ''
-  return { summary: `${said.charAt(0).toUpperCase()}${said.slice(1)}${places.size === 1 ? ` in ${[...places][0]}` : ''}${moved ? `; each moved thing takes ${MOVED_TAKES}` : ''}${unsure}${notDone}${notFound}`, undo }
+  const unsureList = maybes.length ? `${maybes.slice(0, 8).join(', ')}${maybes.length > 8 ? ` and ${maybes.length - 8} more` : ''}` : ''
+  // A batch with nothing confirmed leads with the unknown act and its files, never a bare clause (Sol R16-O7).
+  const lead = said ? `${said.charAt(0).toUpperCase()}${said.slice(1)}${places.size === 1 ? ` in ${[...places][0]}` : ''}${moved ? `; each moved thing takes ${MOVED_TAKES}` : ''}` : unsureList ? `May or may not have moved: ${unsureList}` : ''
+  const unsure = said && unsureList ? `; may or may not have moved: ${unsureList}` : ''
+  return { summary: `${lead}${unsure}${notDone}${notFound}`, undo }
 }
 
 /** A writer's refusal of his Undo's way back it could not prove (write.ts `NOT_ITS_FOLDER`, `NOT_ITS_THING`, `UNCHECKABLE`). */
@@ -1876,10 +1885,10 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
       if (forward.size) {
         // Every record settled `not` (refused by its writer, or never begun while its journal keeps rows): the act
         // did nothing, so the row completes in plain words (Opus R13-S1) — a note on the row, never an error that
-        // keeps the button. A row of several acts names the files, so the note never reads over another act's moves
-        // (Sol R14-O1).
+        // keeps the button. The note always names the files (Sol R16-O3), so it never reads over this row's other
+        // acts or an earlier press's moves.
         const fnames = [...forward].filter(([ti]) => !wentBack.get(id)?.has(ti)).map(([, f]) => f.name)
-        if (!unsettled) unchecked.push(ids.length > 1 && fnames.length ? `${names(fnames)} had not moved, so ${fnames.length === 1 ? 'it' : 'they'} needed no undoing.` : 'Nothing had moved, so nothing needed undoing.')
+        if (!unsettled) unchecked.push(fnames.length ? `${names(fnames)} had not moved, so ${fnames.length === 1 ? 'it' : 'they'} needed no undoing.` : 'Nothing had moved, so nothing needed undoing.')
         return
       }
       left.push(`A change in ${p.from.name} could not be checked, so it stays as it is.`)

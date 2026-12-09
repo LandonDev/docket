@@ -705,6 +705,7 @@ export const TaskLogSchema = z.object({
   data: z.string(),
   next: z.number().int(),
   lastAt: z.number().int().optional(),
+  name: z.string().optional(),
   own: z.boolean().optional(),
   file: z.string().optional(),
   mark: z.string().optional(),

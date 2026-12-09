@@ -123,7 +123,9 @@ export interface RemoteChildRecord {
   masterId?: string
   /** A code thread a Work thread here started across a workspace link: its reply reaches that thread as material. */
   linkCode?: boolean
-  /** A Work thread started there (a Work start, or a code thread's start into a linked job): it lands no branch. */
+  /** Its scope as known here: true a Work thread (a Work start, a code thread's start into a linked job, a Work
+   *  planner's build): it lands no branch; false a code thread; absent not known (a child an older host registered),
+   *  and its words reach no master that loads his own servers until its host's read says (`touch`). Never coerced. */
   work?: boolean
   /** A prototype's looks as its host last told them: its pins, whether it still works, how many it shows him. */
   prototype?: Omit<FarPrototype, 'builds'>
@@ -276,7 +278,7 @@ export interface CrossHostAgentsDeps {
   /** A batch child on another host changed state: the engine reviews the batch (batch.ts schedule). */
   batchChanged?: (masterId: string) => void
   /** A batch child on another host said where it stands, or noted a decision: one entry of its master's timeline (batchTimeline.ts `said`). */
-  said?: (masterId: string, entry: { kind: 'thread-status' | 'decision'; at: number; sessionId: string; title: string; text: string; seq?: number; work: boolean }) => void
+  said?: (masterId: string, entry: { kind: 'thread-status' | 'decision'; at: number; sessionId: string; title: string; text: string; seq?: number; work?: boolean }) => void
   /**
    * A Work thread's workspace as another host can match it (work/scope.ts
    * workHomeOf), or 'orphan' when it has none here. Unset, a Work thread
@@ -328,9 +330,6 @@ const legacyStart = (r: Pick<RemoteChildRecord, 'pending' | 'startOnce' | 'unsen
 
 export class CrossHostAgents {
   private readonly log: (line: string) => void
-  /** Encoded ids a wait_for_agent currently covers: their settle report is that call's result, not a wake. */
-  private readonly awaited = new Map<string, number>()
-
   constructor(private readonly deps: CrossHostAgentsDeps) {
     this.log = deps.log ?? ((line) => console.log(`[cross-host] ${line}`))
   }
@@ -442,7 +441,7 @@ export class CrossHostAgents {
    * landing: one the engine has not counted is a `landed` report lost on the way, and is counted here, once.
    * False when the state was dropped as older than the one kept: whoever heard it tells nobody of it either.
    */
-  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing' | 'archivedByHand'>): boolean {
+  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing' | 'archivedByHand' | 'scope'>): boolean {
     const list = this.children(parentId)
     const i = list.findIndex((r) => r.environmentId === envId && r.sessionId === state.sessionId)
     if (i < 0) return true
@@ -488,6 +487,8 @@ export class CrossHostAgents {
       ...(proto ? { prototype: proto } : {}),
       seenAt: this.now(),
       ...(state.at !== undefined ? { hostAt: state.at } : {}),
+      // Its scope as its host says it on a full read: a record that held none (an older host's registration) is confirmed.
+      ...(full && state.scope ? { work: state.scope === 'work' } : {}),
       ...(read ? { landing: !!state.landing, resumes: !!state.resumes, kickoff: !!state.kickoff, briefIn: !!state.briefIn, handoff: !!state.handoff, failed: !!state.failed, stopped: !!state.stopped, ...(state.stop !== undefined ? { stop: state.stop } : {}) } : {}),
       // Any read says what its host knows: an older host's says nothing, which is 0.
       ...('parentSessionId' in state ? { hostProtocol: state.protocol ?? 0 } : {}),
@@ -517,7 +518,7 @@ export class CrossHostAgents {
    * One far thread started from a thread held here, recorded once under that thread's holder in its master's batch,
    * with the holder kept by its id for the reports that name its starter there; whether it is new.
    */
-  private recordBuild(parentId: string, envId: string, masterId: string, b: Pick<CrossHostThreadState, 'sessionId' | 'title' | 'cwd' | 'provider' | 'model' | 'agentType' | 'threadType'> & { status: string }): boolean {
+  private recordBuild(parentId: string, envId: string, masterId: string, b: Pick<CrossHostThreadState, 'sessionId' | 'title' | 'cwd' | 'provider' | 'model' | 'agentType' | 'threadType' | 'scope'> & { status: string }): boolean {
     // A RECORDED REMOVAL BINDS (I R6-S1): a thread the master took out of the batch (`leftBatch`) is not written a
     // member or a holder by any implicit path — a far read's recovery (`joinBuilds`) or a repeated registration.
     // Only an explicit readoption, a new pick's build or a start or adoption naming the batch, adds one again.
@@ -536,6 +537,8 @@ export class CrossHostAgents {
       agentType: b.agentType,
       threadType: b.threadType,
       masterId,
+      // As its host registered it (scope carried, never guessed); a registration from an older host says none.
+      ...(b.scope ? { work: b.scope === 'work' } : {}),
       seenAt: this.now()
     })
     return true
@@ -898,6 +901,8 @@ export class CrossHostAgents {
           agentType: r.agentType,
           threadType: r.threadType,
           masterId: master.id,
+          // A host adopts no Work thread into a batch on another (thread.adopt): code, as its answer says when it says.
+          work: r.scope === 'work',
           seenAt: this.now(),
           ...(r.at !== undefined ? { hostAt: r.at } : {}),
           hostProtocol: r.protocol ?? 0,
@@ -1169,7 +1174,8 @@ export class CrossHostAgents {
         threadType: args.threadType,
         ...('masterId' in membership ? { masterId: membership.masterId } : {}),
         ...(args.link?.kind === 'code' ? { linkCode: true } : {}),
-        ...(args.work ? { work: true } : {}),
+        // Known at the start: a Work start is Work, any other is code.
+        work: !!args.work,
         seenAt: this.now(),
         landedSha: null,
         ...(pending ? { pending, resend: wire, ...(startOnce !== undefined ? { startOnce } : { unsent: true as const }) } : {})
@@ -1283,6 +1289,8 @@ export class CrossHostAgents {
         model: r.model,
         reasoning: r.reasoning,
         agentType: r.agentType,
+        // A Work thread's subagent there is a Work thread of that host's workspace for the job; any other is code.
+        work: !!home,
         seenAt: this.now()
       })
       // The parent's own log says it spawned, with the host, so its fleet
@@ -1416,26 +1424,21 @@ export class CrossHostAgents {
     const rec = this.childOf(session, agentId)
     if (!rec) return this.notChild(agentId)
     const end = timeoutMs > 0 ? this.now() + timeoutMs : Infinity
-    this.hold(agentId)
-    try {
-      for (;;) {
-        if (stop?.stopped) return { agentId, status: rec.status, reply: '', title: rec.title, note: 'another agent settled first' }
-        const window = Math.max(0, Math.min(CROSS_HOST_WAIT_WINDOW_MS, end - this.now()))
-        let r: ThreadWaitResult
-        try {
-          r = await this.call<ThreadWaitResult>(rec.environmentId, session, 'thread.wait', { sessionId: rec.sessionId, deadlineMs: window }, window + CROSS_HOST_CALL_SLACK_MS)
-        } catch (err) {
-          const latest = this.childOf(session, agentId) ?? rec
-          // Its host answered (a refusal): the link is up, and the answer is what is said.
-          if (err instanceof PeerRefusal) return { agentId, status: latest.status, reply: '', title: latest.title, note: err.message }
-          return { agentId, status: latest.status, reply: '', title: latest.title, linkDown: true, note: this.offlineText(err, rec) }
-        }
-        this.touch(rec.owner, rec.environmentId, r)
-        if (r.settled) return { agentId, status: r.status, reply: r.reply || '(no reply yet)', ...(r.pending ? { pending: r.pending } : {}), title: r.title, settled: true, ...(r.at !== undefined ? { at: r.at } : {}) }
-        if (this.now() >= end) return { agentId, status: r.status, reply: '', title: r.title, note: r.placing ? this.keptWords(rec.environmentId) : 'timeout — still running; check_agent shows progress' }
+    for (;;) {
+      if (stop?.stopped) return { agentId, status: rec.status, reply: '', title: rec.title, note: 'another agent settled first' }
+      const window = Math.max(0, Math.min(CROSS_HOST_WAIT_WINDOW_MS, end - this.now()))
+      let r: ThreadWaitResult
+      try {
+        r = await this.call<ThreadWaitResult>(rec.environmentId, session, 'thread.wait', { sessionId: rec.sessionId, deadlineMs: window }, window + CROSS_HOST_CALL_SLACK_MS)
+      } catch (err) {
+        const latest = this.childOf(session, agentId) ?? rec
+        // Its host answered (a refusal): the link is up, and the answer is what is said.
+        if (err instanceof PeerRefusal) return { agentId, status: latest.status, reply: '', title: latest.title, note: err.message }
+        return { agentId, status: latest.status, reply: '', title: latest.title, linkDown: true, note: this.offlineText(err, rec) }
       }
-    } finally {
-      this.release(agentId)
+      this.touch(rec.owner, rec.environmentId, r)
+      if (r.settled) return { agentId, status: r.status, reply: r.reply || '(no reply yet)', ...(r.pending ? { pending: r.pending } : {}), title: r.title, settled: true, ...(r.at !== undefined ? { at: r.at } : {}) }
+      if (this.now() >= end) return { agentId, status: r.status, reply: '', title: r.title, note: r.placing ? this.keptWords(rec.environmentId) : 'timeout — still running; check_agent shows progress' }
     }
   }
 
@@ -1506,15 +1509,6 @@ export class CrossHostAgents {
 
   // ── reports a host sends back ──────────────────────────────────────
 
-  private hold(agentId: string): void {
-    this.awaited.set(agentId, (this.awaited.get(agentId) ?? 0) + 1)
-  }
-  private release(agentId: string): void {
-    const n = (this.awaited.get(agentId) ?? 1) - 1
-    if (n <= 0) this.awaited.delete(agentId)
-    else this.awaited.set(agentId, n)
-  }
-
   /** The parent that holds the record of a thread on a host: the thread that spawned it, else any thread of a batch that started it. */
   private parentOf(from: string, sessionId: string, hint?: string | null): string | null {
     if (hint && this.children(hint).some((r) => r.environmentId === from && r.sessionId === sessionId)) return hint
@@ -1548,7 +1542,7 @@ export class CrossHostAgents {
     return { ok: true, known: true }
   }
 
-  /** crossHost.settled from a host: the parent here learns of it as it would of a local child, unless a wait already covers it. */
+  /** crossHost.settled from a host: the parent here learns of it as it would of a local child; a wait open for it spends it only by returning it. */
   settled(from: string, params: CrossHostSettled): { ok: true } {
     if (params.from !== from) throw new Error('the report names another host')
     const agentId = encodeAgentId(from, params.sessionId)
@@ -1569,7 +1563,10 @@ export class CrossHostAgents {
       if (!touched && now?.stop !== undefined && now.stop !== params.gaveUp.stop) return { ok: true }
       this.deps.store.setSetting(key, params.gaveUp.stop)
     } else if (!touched) return { ok: true }
-    if (this.awaited.has(agentId)) return { ok: true }
+    // A SETTLE IS PARKED UNTIL A READ RETURNS IT (A R3-S2): one that comes while a wait for the thread is open is
+    // parked like any other, and only that wait's answer, when it comes back with it, spends it (orchestration.ts
+    // `collectedFar`). A wait whose answer is lost, or that returns a stop without the give-up's reason, leaves it
+    // for the parent's next turn.
     const parent = this.deps.sessions.get(parentId)
     if (!parent || parent.archived) return { ok: true }
     // Its host gave up resuming it after a usage limit or a cut turn: what stopped it and what was tried, so the parent
@@ -1581,7 +1578,7 @@ export class CrossHostAgents {
     // a settle here is (wordsReach; the record keeps whether its host started it as a Work thread).
     // When its host read this settle, and whether it carries a give-up: a read of the agent holds only what it read.
     const which = { ...(params.at !== undefined ? { settledAt: params.at } : {}), ...(params.gaveUp ? { gaveUp: true } : {}) }
-    if (!wordsReach(parent, rec ? !!rec.work : undefined)) {
+    if (!wordsReach(parent, rec?.work)) {
       this.deps.sessions.deliverAgentReport(parentId, { agentId, title: params.title, status: params.status, settle: true, ...which, text: statusOnlyReport({ id: agentId, title: params.title, status: params.status }) })
       return { ok: true }
     }
@@ -1626,8 +1623,24 @@ export class CrossHostAgents {
     }
     // `seq` is the receipt: the timeline keeps one fact per row of the thread (Store.addBatchFact), in the write itself.
     // Never later than now here: the two hosts' clocks may differ, and an entry in the future would sit above every update.
-    this.deps.said?.(params.masterId, { kind: params.kind, at: Math.min(params.at, Date.now()), sessionId: encodeAgentId(from, params.sessionId), title: params.title, text: params.text, ...(params.seq !== undefined ? { seq: params.seq } : {}), work: !!rec.work })
+    this.deps.said?.(params.masterId, { kind: params.kind, at: Math.min(params.at, Date.now()), sessionId: encodeAgentId(from, params.sessionId), title: params.title, text: params.text, ...(params.seq !== undefined ? { seq: params.seq } : {}), ...(rec.work !== undefined ? { work: rec.work } : {}) })
     return { ok: true }
+  }
+
+  /**
+   * A far batch thread's scope as its record holds it now (batchTimeline.ts `sourceWork`): true Work, false code,
+   * undefined not known or no record of it here. Null for an id that names no thread on another host. A fact a
+   * record with no scope once wrote as code never outweighs what the record says since.
+   */
+  scopeOf(masterId: string, agentId: string): boolean | undefined | null {
+    let decoded: ReturnType<typeof decodeAgentId>
+    try {
+      decoded = decodeAgentId(agentId)
+    } catch {
+      return null
+    }
+    if (!decoded) return null
+    return this.batchChildren(masterId).find((r) => r.environmentId === decoded.environmentId && r.sessionId === decoded.sessionId)?.work
   }
   /** Far threads whose lines this host dropped, each logged once since this boot. */
   private readonly droppedSaid = new Set<string>()

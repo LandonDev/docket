@@ -1630,8 +1630,11 @@ export interface TaskLog {
   next: number
   /** When that source last grew (epoch ms): a file's last write, the keep's last piece. Absent for the transcript and none. */
   lastAt?: number
-  /** The item's own output was read in place of the source asked for (that log is not there, cannot be read, or is
-   *  another run's now): the reader shows it as "Output". */
+  /** A named log's file name (the last part of its path): a reader shows it, and `lastAt`, with the text, so bytes a
+   *  later run wrote there read as that file at that time. Absent for the item's own output. */
+  name?: string
+  /** The item's own output was read in place of the source asked for (that log is not there or cannot be read): the
+   *  reader shows it as "Output". */
   own?: boolean
   /** A file source's own identity: it changes when the path holds another file (a log removed and made again), and a
    *  reader that held an offset into the old one starts over. */

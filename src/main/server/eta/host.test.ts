@@ -331,14 +331,17 @@ describe('a thread time on the host', () => {
     expect(r.etas.metaEta('a')).toMatchObject({ slip: late.slip, step: 'Build the estimator' })
   })
 
-  it('stops the worked clock at a pause that no row carried, and starts it at the resume', () => {
+  it('stops the worked clock at a pause that no row carried, and starts it at the resume', async () => {
     const r = rig()
     started(r, 'a')
     r.clock.now = T0 + 5 * MIN
     r.set('a', { status: 'paused' })
+    // Taken once the turn's rows are in, at the time the meta came: a row would have been the owner's word.
+    await flushed()
     // An hour paused, then on again: the registry writes these statuses itself, outside the feed of rows.
     r.clock.now = T0 + 65 * MIN
     r.set('a', { status: 'running' })
+    await flushed()
     r.clock.now = T0 + 70 * MIN
     expect(r.etas.workedOf('a')).toBe(10 * MIN)
   })
@@ -405,9 +408,10 @@ describe('a thread time on the host', () => {
     r.set('a', { status: 'paused', pausedAt: T0 + 5 * MIN } as Partial<SessionMeta>)
     release()
     await reading
-    // An hour paused, then on again.
+    // An hour paused, then on again (a meta's status is taken once the turn's rows are in).
     r.clock.now = T0 + 65 * MIN
     r.set('a', { status: 'running' })
+    await flushed()
     r.clock.now = T0 + 70 * MIN
     expect(r.etas.workedOf('a')).toBe(10 * MIN)
   })
@@ -810,6 +814,51 @@ describe('a batch on the host', () => {
     // Looked at again with nothing changed: nothing more is said.
     r.etas.tick()
     expect(r.whispers).toHaveLength(1)
+  })
+
+  it('blames failed tests only for a red gate the merge service marked: a review hold with a new estimate is the estimate (R3-S4)', () => {
+    for (const gate of [false, true]) {
+      const r = rig()
+      batch(r)
+      estimate(r, 'a', [20, 10, 10])
+      r.etas.tick()
+      r.clock.now += MIN
+      // A landing ends refused: held by its review, or red at its gate. Then the thread says the repair is long.
+      r.etas.refused('a', { gate, askedAt: T0 })
+      estimate(r, 'a', [240, 10, 10])
+      r.etas.tick()
+      const fact = r.facts.find((f) => f.entry.sessionId === 'a')!
+      expect(fact.entry.why, gate ? 'a red gate' : 'a review hold').toBe(gate ? 'gate-failed' : 'estimate')
+      // A failed typecheck says what is known, a check failed before merge: no tests, no retry (R5-S1).
+      if (gate) {
+        expect(fact.entry.text).toBe('a check failed before merge')
+        expect(r.whispers.at(-1)!.line).toContain(': a check failed before merge (was ')
+      }
+    }
+  })
+
+  it('lets a landing that went through clear a red gate it has not told of: a later slip is its own cause, a later red gate counts (R5-O2)', () => {
+    const r = rig()
+    batch(r)
+    estimate(r, 'a', [20, 10, 10])
+    r.etas.tick()
+    r.clock.now += MIN
+    // A red gate, then the retry lands before the time moved enough to tell.
+    r.etas.refused('a', { gate: true, askedAt: T0 })
+    r.clock.now += MIN
+    r.etas.landed('a', r.clock.now - MIN)
+    // Later in the same run the next slice runs long: no check failed for it.
+    estimate(r, 'a', [240, 10, 10])
+    r.etas.tick()
+    const facts = (): Record<string, unknown>[] => r.facts.filter((f) => f.entry.sessionId === 'a').map((f) => f.entry)
+    expect(facts().at(-1)!.why).toBe('estimate')
+    // A red gate after that landing is a cause again.
+    r.clock.now += MIN
+    r.etas.refused('a', { gate: true, askedAt: r.clock.now })
+    estimate(r, 'a', [900, 10, 10])
+    r.etas.tick()
+    expect(facts()).toHaveLength(2)
+    expect(facts().at(-1)!.why).toBe('gate-failed')
   })
 
   it('starts a planned thread when the threads it waits for are at rest, their lists finished or not', () => {
@@ -3257,6 +3306,52 @@ describe('the percent done', () => {
     expect(percentOf(moved.progress!, moved.asOf, r.clock.now)).toBeLessThan(stood - 10)
   })
 
+  it('falls on the move that writes its Update and on no other: a restatement lifts it, a slip short of a told move leaves it held (R1-S4)', () => {
+    const r = rig()
+    r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+    const meta = started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
+    estimate(r, 'a', [30, 20, 10], 1)
+    const at = (): number => Math.round((r.etas.eta(meta)!.at - T0) / MIN)
+    const pct = (): number => {
+      const e = r.etas.eta(meta)!
+      return percentOf(e.progress!, e.asOf, r.clock.now)
+    }
+    const rename = (minute: number, left: number): void => {
+      r.row('a', minute, { type: 'tool-call', callId: `l${minute}`, name: 'TaskUpdate', input: { taskId: '1', subject: `Build the estimator (${left}m left)` } })
+      r.clock.now += 2_000
+    }
+    const updates = (): number => r.facts.filter((f) => f.entry.sessionId === 'a').length
+    r.clock.now = T0 + 2 * MIN
+    r.etas.tick()
+    rename(10, 20)
+    r.etas.tick()
+    // Told: its plan as of minute 10 (a move from the first time said, so a line in the timeline).
+    const plan = at()
+    const told = updates()
+    // A restatement brings it earlier, short of a move worth telling (ten minutes here): the percent rises.
+    rename(11, 6)
+    const early = at()
+    expect(plan - early).toBeGreaterThanOrEqual(4)
+    expect(plan - early).toBeLessThan(10)
+    const risen = pct()
+    // A failed test moves it ten minutes or more past where it rose, and less than ten past the plan told: no Update,
+    // so no fall.
+    rename(11.5, 32)
+    expect(at() - early).toBeGreaterThanOrEqual(10)
+    expect(at() - plan).toBeLessThan(10)
+    expect(pct()).toBeGreaterThanOrEqual(risen)
+    r.etas.tick()
+    expect(updates()).toBe(told)
+    // Out past the plan by a move the timeline tells: held until the line is written (R2-O3), then it falls.
+    rename(12, 45)
+    expect(at() - plan).toBeGreaterThanOrEqual(10)
+    expect(pct()).toBeGreaterThanOrEqual(risen)
+    r.etas.tick()
+    expect(updates()).toBe(told + 1)
+    r.clock.now += 2_000
+    expect(pct()).toBeLessThan(risen)
+  })
+
   it('never falls below what a reader has counted on to since the last look, for a time that crept', () => {
     const r = rig()
     const meta = started(r, 'a')
@@ -4014,7 +4109,46 @@ describe('the line at the merge queue, for a landing still to come', () => {
     expect(queueWait(r.etas.eta(meta))!.ms).toBeGreaterThan(30 * MIN)
     // And a restart on a slow night does not forget the night: the newest are read back from what was kept.
     const again = rig({ gateLine: () => [], now: () => r.clock.now }, r.db)
-    expect((again.etas as unknown as { landings: unknown[] }).landings).toHaveLength(3)
+    expect((again.etas as unknown as { landings: Map<string, unknown[]> }).landings.get('')).toHaveLength(3)
+  })
+
+  it('reads the newest landings of the thread own repo alone, before and after a restart (R1-S3)', () => {
+    // A multi-repo night: three Sky landings of forty minutes, and Docket's queue clear.
+    const repos = new Map<string, string>([['x', 'sky'], ['y', 'sky'], ['z', 'sky'], ['s', 'sky'], ['a', 'docket']])
+    const deps = { gateLine: () => [], repoOf: (id: string) => repos.get(id) ?? null }
+    const r = rig(deps)
+    batch(r)
+    const docket = started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
+    estimate(r, 'a', [90, 30])
+    const sky = started(r, 's', { masterId: 'm' } as Partial<SessionMeta>)
+    estimate(r, 's', [90, 30])
+    for (const id of ['x', 'y', 'z']) landed(r, id, 42, 40)
+    r.clock.now += 2_000
+    expect(queueWait(r.etas.eta(docket))).toBeUndefined()
+    expect(queueWait(r.etas.eta(sky))!.ms).toBeGreaterThan(30 * MIN)
+    // After a restart the night is read back by its repo: Sky's still, Docket's clear.
+    const again = rig({ ...deps, now: () => r.clock.now }, r.db)
+    const kept = (again.etas as unknown as { landings: Map<string, unknown[]> }).landings
+    expect(kept.get('sky')).toHaveLength(3)
+    expect(kept.get('docket')).toBeUndefined()
+    // Samples kept with no repo (a landing's call to answer) seed no line: a restart with only those reads none.
+    r.db.prepare(`INSERT INTO eta_samples (at, key, value) VALUES (?, 'landing/u18', ?)`).run(r.clock.now, 40 * MIN)
+    r.db.prepare(`DELETE FROM eta_line`).run()
+    expect((rig({ ...deps, now: () => r.clock.now }, r.db).etas as unknown as { landings: Map<string, unknown[]> }).landings.size).toBe(0)
+  })
+
+  it('teaches a landing length from the landing itself, never from a joined call that waited a part of it (R2-O1)', () => {
+    const r = rig({ gateLine: () => [] })
+    batch(r)
+    started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
+    // It calls to land at 5; a message lets the call go at 7; it calls again at 10 and the joined call answers at 15.
+    r.row('a', 5, { type: 'tool-call', callId: 'mb1', name: 'mcp__app__merge_branch', input: {} })
+    r.row('a', 7, { type: 'tool-result', callId: 'mb1', output: 'NOT LANDED YET. The landing of feature into master is still running: running typecheck.' })
+    r.row('a', 10, { type: 'tool-call', callId: 'mb2', name: 'mcp__app__merge_branch', input: {} })
+    r.row('a', 15, { type: 'tool-result', callId: 'mb2', output: 'Merged feature into master. master is at 1286be6c51. This is the landing already under way (begun 10m ago); no second one was started.' })
+    r.etas.landed('a', T0 + 5 * MIN)
+    // One sample, the landing's own ten minutes from its first call: never the joined call's five.
+    expect(r.db.prepare(`SELECT value FROM eta_samples WHERE key LIKE 'landing/u%'`).all()).toEqual([{ value: 10 * MIN }])
   })
 
   it('counts the runs standing on the queue now, less what will have run by the time the thread gets there, and then its own check', () => {
@@ -4050,18 +4184,50 @@ describe('the line at the merge queue, for a landing still to come', () => {
   it('reads when the thread will call from its own list where the list names the landing: a queue still ahead then is counted', () => {
     // Ten minutes of work, then "Land with merge_branch" of forty by its own word: the call is ten minutes off, not
     // fifty, so a thirty-minute queue is still twenty minutes deep when it gets there.
-    const line = [{ label: 'land', owner: 'x' }, { label: 'land', owner: 'y' }, { label: 'land', owner: 'z' }]
+    const line: { label: string; owner: string }[] = []
     const r = rig({ gateLine: () => line })
     batch(r)
     for (let i = 0; i < 5; i++) r.etas.gateRan(10 * MIN, { label: 'land', owner: 'a' })
     const meta = started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
     estimate(r, 'a', [5, 5, 40])
-    const wait = queueWait(r.etas.eta(meta))!
+    const plain = r.etas.eta(meta)!
+    line.push({ label: 'land', owner: 'x' }, { label: 'land', owner: 'y' }, { label: 'land', owner: 'z' })
+    r.clock.now += 2_000
+    const eta = r.etas.eta(meta)!
+    const wait = queueWait(eta)!
     expect(wait.ahead).toBe(3)
     // Thirty minutes ahead less about ten of work, and its own check of ten: near thirty, never the nothing that
     // counting from the result gave.
     expect(wait.ms).toBeGreaterThan(20 * MIN)
     expect(wait.ms).toBeLessThan(36 * MIN)
+    // The listed landing itself ends that much later, never before its own queue lets it (R1-S6); the tasks before it
+    // are where they were.
+    const due = (e: ThreadEta, name: string): number => e.steps!.find((s) => s.name === name)!.at!
+    expect(due(eta, 'Land with merge_branch')).toBeGreaterThanOrEqual(due(plain, 'Land with merge_branch') + wait.ms - 2 * MIN)
+    expect(due(eta, 'Build the estimator')).toBe(due(plain, 'Build the estimator'))
+    expect(due(eta, 'Prove it against history')).toBe(due(plain, 'Prove it against history'))
+  })
+
+  it('holds the listed landing, and the tasks after it, behind its own queue once it has joined it (R3-S3)', () => {
+    const r = rig({ gateLine: () => [] })
+    batch(r)
+    for (let i = 0; i < 5; i++) r.etas.gateRan(10 * MIN, { label: 'land', owner: 'a' })
+    const meta = started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
+    r.row('a', 1, { type: 'tool-call', callId: 'c3', name: 'TaskCreate', input: { subject: 'Verify the deployed commit (5m)' } })
+    r.row('a', 1, { type: 'tool-result', callId: 'c3', output: 'Task #4 created' })
+    estimate(r, 'a', [5, 5, 5])
+    // Its work done, it calls to land and stands behind three checks of ten minutes, its own to follow.
+    for (const id of ['1', '2']) r.row('a', 10, { type: 'tool-call', callId: `d${id}`, name: 'TaskUpdate', input: { taskId: id, status: 'completed' } })
+    r.row('a', 10, { type: 'tool-call', callId: 'n3', name: 'TaskUpdate', input: { taskId: '3', status: 'in_progress' } })
+    r.row('a', 10, { type: 'tool-call', callId: 'mb', name: 'mcp__app__merge_branch', input: {} })
+    r.gate.set('a', 3)
+    r.clock.now += 2_000
+    const eta = r.etas.eta(meta)!
+    const due = (name: string): number => eta.steps!.find((s) => s.name === name)!.at!
+    // Its own check cannot run before the three ahead: the landing is due no sooner than forty minutes on.
+    expect(due('Land with merge_branch')).toBeGreaterThanOrEqual(r.clock.now + 39 * MIN)
+    expect(due('Verify the deployed commit')).toBeGreaterThanOrEqual(due('Land with merge_branch'))
+    expect(eta.at).toBeGreaterThanOrEqual(due('Verify the deployed commit'))
   })
 
   it('never names in its words a wait the time shown leaves out: a small line under a held time is in neither', () => {
@@ -4171,28 +4337,87 @@ describe('minutes kept true on the host', () => {
     expect(asks(r)).toHaveLength(1)
   })
 
-  it('uncounts an ask its turn ended without reading: the record and the cooldown go back as they were', async () => {
-    const drops: (() => void)[] = []
-    const tried: string[] = []
-    const r = rig({ ask: async (id, _line, dropped) => (tried.push(id), drops.push(dropped), true) })
+  it('counts an ask from its hand-over to the model: one out a thread until then, the record and the cooldown from that moment (R1-S2)', async () => {
+    const reads: ((read: boolean) => void)[] = []
+    const r = rig({ ask: () => new Promise<boolean>((resolve) => void reads.push(resolve)) })
     build(r, 'a')
     r.clock.now = T0 + 13 * MIN
     r.etas.tick()
     await flush()
-    expect(asks(r)).toHaveLength(1)
-    // The turn ended first: the line was thrown away, so the thread was not asked.
-    drops[0]()
+    expect(reads).toHaveLength(1)
+    // Waiting for the turn's next tool result: nothing is counted yet, and no second ask leaves meanwhile.
     expect(asks(r)).toEqual([])
-    // It may be asked again at the next look, with no twenty-minute wait for an ask it never read.
+    r.clock.now = T0 + 40 * MIN
+    r.etas.tick()
+    await flush()
+    expect(reads).toHaveLength(1)
+    // Handed over at minute 41: the record and the cooldown run from then, not from when it left.
+    r.clock.now = T0 + 41 * MIN
+    reads[0](true)
+    await flush()
+    expect(r.db.prepare(`SELECT at FROM eta_asks`).all()).toEqual([{ at: T0 + 41 * MIN }])
+    expect((r.etas as unknown as { askedOf: Map<string, { at: number }> }).askedOf.get('a')?.at).toBe(T0 + 41 * MIN)
+  })
+
+  it('counts nothing of an ask its turn ended without reading, and may ask again at the next look (R1-S2)', async () => {
+    const reads: ((read: boolean) => void)[] = []
+    const r = rig({ ask: () => new Promise<boolean>((resolve) => void reads.push(resolve)) })
+    build(r, 'a')
+    r.clock.now = T0 + 13 * MIN
+    r.etas.tick()
+    await flush()
+    // A long tool wait, then his Stop: the turn ended before the line was read, so the thread was not asked.
+    r.clock.now = T0 + 40 * MIN
+    reads[0](false)
+    await flush()
+    expect(asks(r)).toEqual([])
+    expect((r.etas as unknown as { askedOf: Map<string, unknown> }).askedOf.has('a')).toBe(false)
+    // At work again, the next look may ask with no twenty-minute wait for an ask it never read.
     r.clock.now += 30_000
     r.etas.tick()
     await flush()
-    expect(tried).toEqual(['a', 'a'])
-    expect(asks(r)).toHaveLength(1)
-    // An ask that was answered is not taken back by a late word that it was dropped.
+    expect(reads).toHaveLength(2)
+  })
+
+  it('asks nothing while its landing runs though a steer let the call go, nor after it lands; a refusal the merge service reports is asked about (R1-S1)', async () => {
+    const said: string[] = []
+    let live = false
+    const r = rig({ ask: async (_id, line) => (said.push(line), true), landingLive: () => live })
+    build(r, 'a')
+    r.clock.now = T0 + 13 * MIN
+    r.etas.tick()
+    await flush()
+    expect(said).toHaveLength(1)
     r.row('a', 15, { type: 'tool-call', callId: 'r1', name: 'TaskUpdate', input: { taskId: '2', subject: 'Prove it against history (90m left)' } })
-    drops[1]()
-    expect(asks(r)).toEqual([expect.objectContaining({ answered: 1 })])
+    // It calls to land; he asks a question, and the call lets go while the landing runs on.
+    r.row('a', 20, { type: 'tool-call', callId: 'mb1', name: 'mcp__app__merge_branch', input: {} })
+    live = true
+    r.row('a', 21, { type: 'tool-result', callId: 'mb1', output: 'NOT LANDED YET. The landing of feature into master is still running: running typecheck, 1m so far.' })
+    r.clock.now = T0 + 45 * MIN
+    r.etas.tick()
+    await flush()
+    expect(said).toHaveLength(1)
+    // The landing goes through; a call that joined it answers the outcome. Nothing was refused.
+    r.clock.now = T0 + 46 * MIN
+    live = false
+    r.etas.landed('a', T0 + 20 * MIN)
+    r.row('a', 46, { type: 'tool-call', callId: 'mb2', name: 'mcp__app__merge_branch', input: {} })
+    r.row('a', 46, { type: 'tool-result', callId: 'mb2', output: 'Merged feature into master. master is at 1286be6c51. This is the landing already under way (begun 26m ago); no second one was started.' })
+    r.clock.now = T0 + 47 * MIN
+    r.etas.tick()
+    await flush()
+    expect(said).toHaveLength(1)
+    // A later landing the merge service says ended refused is work it did not count: asked about, once.
+    r.clock.now = T0 + 70 * MIN
+    r.etas.refused('a')
+    r.etas.tick()
+    await flush()
+    expect(said).toHaveLength(2)
+    expect(said[1]).toContain('Your landing was refused.')
+    r.clock.now = T0 + 95 * MIN
+    r.etas.tick()
+    await flush()
+    expect(said).toHaveLength(2)
   })
 
   it('charges no ask to a run that began after it was sent, or to a thread that is gone', async () => {
@@ -4219,6 +4444,74 @@ describe('minutes kept true on the host', () => {
     await flush()
     expect(asks(r)).toEqual([])
     expect((r.etas as unknown as { askedOf: Map<string, unknown> }).askedOf.has('b')).toBe(false)
+  })
+
+  it('asks in a later turn whose rows hold an old call to land with no answer: the call ended with its turn (R3-S2)', async () => {
+    const r = rig()
+    const meta = started(r, 'a')
+    r.etas.likeLine(meta)
+    estimate(r, 'a', [5, 5, 5], 1)
+    for (const id of ['1', '2', '3']) r.row('a', 8, { type: 'tool-call', callId: `d${id}`, name: 'TaskUpdate', input: { taskId: id, status: id === '3' ? 'in_progress' : 'completed' } })
+    // A red gate with a long log: its answer is past the stored rows' cut, so a read after a restart keeps the call alone.
+    const kept = [...r.stored.get('a')!]
+    const tail: Record<string, unknown>[] = [
+      { type: 'tool-call', callId: 'mb', name: 'mcp__app__merge_branch', input: {} },
+      { type: 'tool-call', callId: 'e3', name: 'TaskUpdate', input: { taskId: '3', status: 'completed' } },
+      { type: 'turn-complete' },
+      { type: 'status', status: 'idle' },
+      // The next turn: a fix, with a list that carries no minutes.
+      { type: 'user-text', text: 'Fix the typecheck.' },
+      { type: 'status', status: 'running' },
+      { type: 'tool-call', callId: 'f1', name: 'TaskCreate', input: { subject: 'Fix the typecheck' } },
+      { type: 'tool-result', callId: 'f1', output: 'Task #4 created' }
+    ]
+    tail.forEach((event, i) => kept.push({ sessionId: 'a', seq: kept.length + 1, ts: T0 + (i < 4 ? 9 : 20) * MIN, event: event as AgentEvent }))
+    const tried: string[] = []
+    const again = rig({ ask: async (id) => (tried.push(id), true), now: () => T0 + 27 * MIN }, r.db)
+    again.stored.set('a', kept)
+    const live = again.meta('a')
+    again.etas.likeLine(live)
+    await again.etas.ensure('a')
+    // No landing is in flight: the merge service says none, and the rows' old call ended with its turn.
+    again.etas.tick()
+    for (let i = 0; i < 4; i++) await Promise.resolve()
+    expect(tried).toEqual(['a'])
+  })
+
+  it('charges a refusal to the run its landing was asked in, never to a later one (R3-O1)', async () => {
+    const said: string[] = []
+    const r = rig({ ask: async (_id, line) => (said.push(line), true) })
+    build(r, 'a')
+    r.clock.now = T0 + 13 * MIN
+    r.etas.tick()
+    await flush()
+    // Its list done, its turn ends; a fresh task begins a new run while the old landing still runs detached.
+    for (const id of ['2', '3']) r.row('a', 14, { type: 'tool-call', callId: `d${id}`, name: 'TaskUpdate', input: { taskId: id, status: 'completed' } })
+    r.row('a', 14, { type: 'turn-complete' })
+    r.row('a', 14, { type: 'status', status: 'idle' })
+    r.row('a', 15, { type: 'user-text', text: 'One more thing.' })
+    r.row('a', 15, { type: 'status', status: 'running' })
+    r.row('a', 15, { type: 'tool-call', callId: 'n1', name: 'TaskCreate', input: { subject: 'One more thing (20m)' } })
+    r.row('a', 15, { type: 'tool-result', callId: 'n1', output: 'Task #4 created' })
+    // The old landing, asked at minute 12, ends refused at 40.
+    r.clock.now = T0 + 40 * MIN
+    r.etas.refused('a', { askedAt: T0 + 12 * MIN })
+    r.etas.tick()
+    await flush()
+    expect(said.filter((l) => l.includes('Your landing was refused'))).toEqual([])
+  })
+
+  it('credits an ask for missing minutes with the first minutes the thread gives, and judges them as no restatement (R3-O2)', async () => {
+    const r = rig({ ask: async () => true })
+    const meta = started(r, 'a')
+    r.etas.likeLine(meta)
+    r.clock.now = T0 + 6 * MIN
+    r.etas.tick()
+    await flush()
+    expect(asks(r)).toEqual([expect.objectContaining({ why: 'none', answered: 0 })])
+    estimate(r, 'a', [20, 10, 10], 7)
+    expect(asks(r)).toEqual([expect.objectContaining({ why: 'none', answered: 1 })])
+    expect(restates(r)).toEqual([])
   })
 
   it('asks only a root build at work that was asked for its minutes: never a master, a subagent, a thread at rest or one given no such words', async () => {
@@ -4328,6 +4621,47 @@ describe('the percent scored on live threads', () => {
     }
   })
 
+  it('scores no run the registry says he stopped, though its harness reported the turn complete (R1-S5)', () => {
+    const r = rig()
+    const meta = started(r, 'a')
+    estimate(r, 'a', [30, 20, 10])
+    for (const minute of [2, 5, 10]) {
+      r.clock.now = T0 + minute * MIN
+      r.etas.eta(meta)
+    }
+    for (const id of ['1', '2', '3']) r.row('a', 11, { type: 'tool-call', callId: `done${id}`, name: 'TaskUpdate', input: { taskId: id, status: 'completed' } })
+    // Codex reports a stopped turn complete, then idle; the registry's verdict is a stop.
+    r.row('a', 12, { type: 'turn-complete' })
+    r.row('a', 12, { type: 'status', status: 'idle', stopped: true })
+    expect(pairs(r)).toEqual([])
+  })
+
+  it('writes no finish for a stopped run whose track is rebuilt from its rows after a restart (R2-S1)', async () => {
+    const r = rig()
+    r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+    const meta = started(r, 'a', { masterId: 'm', provider: 'codex', model: 'gpt-6.2-sol' } as Partial<SessionMeta>)
+    estimate(r, 'a', [30, 20, 10])
+    r.clock.now = T0 + 5 * MIN
+    r.etas.board('m')
+    expect(r.etas.past({ ...meta, status: 'idle' })).toMatchObject({ kept: true })
+    // The host goes down; Codex's stopped turn is written meanwhile: complete, then the stamped settle.
+    const rows = [...r.stored.get('a')!]
+    const tail = [
+      ...['1', '2', '3'].map((id) => ({ type: 'tool-call', callId: `done${id}`, name: 'TaskUpdate', input: { taskId: id, status: 'completed' } })),
+      { type: 'turn-complete' },
+      { type: 'status', status: 'idle', stopped: true }
+    ]
+    tail.forEach((event, i) => rows.push({ sessionId: 'a', seq: rows.length + 1, ts: T0 + (8 + i * 0.1) * MIN, event: event as AgentEvent }))
+    // After the restart, a board reads the thread at rest: its track is rebuilt from those rows.
+    const again = rig({ now: () => T0 + 20 * MIN }, r.db)
+    again.stored.set('a', rows)
+    again.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+    const idle = again.meta('a', { masterId: 'm', status: 'idle', provider: 'codex', model: 'gpt-6.2-sol' } as Partial<SessionMeta>)
+    const past = await again.etas.pastOf(idle)
+    expect(past?.finish).toBeUndefined()
+    expect((r.db.prepare(`SELECT count(*) AS n FROM eta_history WHERE session_id = 'a' AND kind = 'finish'`).get() as { n: number }).n).toBe(0)
+  })
+
   it('scores nothing of a master own turn, which is said no percent', () => {
     const r = rig()
     const meta = started(r, 'a', { isMaster: true } as Partial<SessionMeta>)
@@ -4356,4 +4690,5 @@ describe('the percent scored on live threads', () => {
     expect(pairs(r)).toEqual([])
   })
 })
+
 

@@ -173,7 +173,7 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
       return answer.work.result as T
     },
     async read<T>(host: string, module: PillarId, verb: string, args: unknown): Promise<T> {
-      const answer = await ask<WorkCallResult>(host, { environmentId: deps.environmentId, sessionId: 'work', title: 'Work', permission: 'safe' }, { kind: 'call', module, verb, args })
+      const answer = await ask<WorkCallResult>(host, { environmentId: deps.environmentId, sessionId: 'work', title: 'Work', permission: 'safe' }, { kind: 'call', module, verb, args, takesLost: true })
       if (!answer || typeof answer !== 'object' || !('work' in answer)) throw new Error('that host runs a build from before Work')
       if (answer.work.lost !== undefined) throw new OpLost(answer.work.lost)
       return answer.work.result as T
@@ -220,7 +220,7 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
           if (signal?.aborted) throw new Error('cancelled')
           const cancelled = new Promise<never>((_, reject) => signal?.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }))
           const caller: CrossHostCaller = session ? callerOf(session) : { environmentId: deps.environmentId, sessionId: scope.sessionId, title: 'Files', permission: 'safe' }
-          const answer = await Promise.race([ask<WorkCallResult>(host, caller, { kind: 'call', module, verb, args }), cancelled])
+          const answer = await Promise.race([ask<WorkCallResult>(host, caller, { kind: 'call', module, verb, args, takesLost: true }), cancelled])
           if (!answer || typeof answer !== 'object' || !('work' in answer)) throw new Error('that host runs a build from before Work')
           // The far writer's unknown outcome arrives as its own kind (Sol R14-S1): the caller's catch keeps the record.
           if (answer.work.lost !== undefined) throw new OpLost(answer.work.lost)

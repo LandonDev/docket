@@ -7,10 +7,11 @@ import TempCodeContract
 /// the host's `session.taskLog` read from the offset its last answer gave,
 /// every two seconds while the sheet is up, in mono on the console's ground.
 /// It follows the tail while he is at the bottom and stops once he scrolls
-/// up; a line arriving never animates. Under the title, the one fact of the
-/// line that opened it ("last output 4m ago", amber "no output for 11m"), or,
-/// while the host does not answer, a quiet line that says so over the text it
-/// has. Read only: nothing here stops or steers the command.
+/// up; a line arriving never animates. Under the title, the log it read and
+/// when that file was last written ("gate.log, written 3:40 PM"), else the one
+/// fact of the line that opened it ("last output 4m ago", amber "no output for
+/// 11m"), or, while the host does not answer, a quiet line that says so over
+/// the text it has. Read only: nothing here stops or steers the command.
 struct TaskOutputSheet: View {
     let client: EnvironmentClient
     let sessionId: String
@@ -72,20 +73,21 @@ struct TaskOutputSheet: View {
     /// The host is heard: its link is up and the last read got an answer.
     private var heard: Bool { client.status.transport == .open && !unanswered }
 
-    /// The line's one fact, from the thread's own busy words while they still name this item; while the host does
-    /// not answer, or refused the read, a quiet line that says so, over the text read before.
+    /// The line's one fact (`TaskTail.sheetLine`): the host's state while it does not answer, the busy line's amber
+    /// while it warns of this item (after the log's name), the named log read and its last write, else the busy
+    /// line's own fact.
     @ViewBuilder
     private func fact(now: Int) -> some View {
         let busy = client.session(sessionId)?.busyWith
-        if !tail.text.isEmpty, let line = TaskTail.hostLine(heard: heard, refusal: refusal, host: client.environment.name) {
-            Text(line)
-                .textStep(.meta)
-                .lineLimit(1)
-                .padding(.horizontal, Layout.textEdge)
-                .padding(.bottom, Layout.rowVertical)
-        } else if busy?.item == taskId, let fact = RunWords.lineFact(busy, now: now, heard: heard) {
-            Text(fact.text.prefix(1).uppercased() + fact.text.dropFirst())
-                .textStep(.meta, tint: fact.warn ? Tint.warningText : nil)
+        let held = !tail.text.isEmpty
+        if let line = TaskTail.sheetLine(
+            host: held ? TaskTail.hostLine(heard: heard, refusal: refusal, host: client.environment.name) : nil,
+            name: held ? tail.name : nil,
+            source: held ? tail.sourceLine(now: now) : nil,
+            fact: busy?.item == taskId ? RunWords.lineFact(busy, now: now, heard: heard).map { (text: $0.text, warn: $0.warn) } : nil
+        ) {
+            Text(line.text)
+                .textStep(.meta, tint: line.warn ? Tint.warningText : nil)
                 .lineLimit(1)
                 .padding(.horizontal, Layout.textEdge)
                 .padding(.bottom, Layout.rowVertical)

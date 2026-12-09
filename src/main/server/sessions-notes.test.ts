@@ -35,6 +35,8 @@ const whispers: string[] = []
 let whisperTaken = true
 let emit: ((e: AgentEvent) => void) | null = null
 let returnWhispers: ((texts: string[]) => void) | null = null
+/** The lines sent until read, each answered by the test as the driver would: read at the hand-over, or not. */
+const reads: ((read: boolean) => void)[] = []
 vi.mock('./drivers', () => ({
   BUILT_IN_DRIVERS: {
     claude: {
@@ -46,9 +48,11 @@ vi.mock('./drivers', () => ({
           send: async (text: string) => {
             sends.push(text)
           },
-          whisper: async (text: string) => {
+          whisper: async (text: string, opts?: { untilRead?: boolean }) => {
             if (!whisperTaken) return false
             whispers.push(text)
+            // Sent until read: answered at the hook's hand-over, or unread when the turn ends first (claude.ts).
+            if (opts?.untilRead) return new Promise<boolean>((read) => void reads.push(read))
             return true
           },
           interrupt: () => {},
@@ -67,6 +71,7 @@ let registry: SessionRegistry
 beforeEach(async () => {
   sends.length = 0
   whispers.length = 0
+  reads.length = 0
   whisperTaken = true
   emit = null
   returnWhispers = null
@@ -343,28 +348,35 @@ describe('a host line never starts a turn', () => {
     expect(sends.length).toBe(1)
   })
 
-  it('a line bound to its turn is thrown away when the turn ends without reading it, never held for the next message', async () => {
+  it('a line bound to its turn is answered at its hand-over to the model, and unread when the turn ends first, never held for the next message (R1-S2)', async () => {
     const id = await startThread()
     running()
-    let dropped = 0
-    // The harness takes the line (Claude Code hands it over at the next tool result), and the turn ends first.
-    expect(await registry.whisperBound(id, '<estimate-check>\nfirst\n</estimate-check>', () => void dropped++)).toBe(true)
+    let answer: boolean | undefined
+    void registry.whisperLive(id, '<estimate-check>\nfirst\n</estimate-check>', true).then((v) => (answer = v))
+    await flush()
+    // Taken into the turn and not read yet (Claude Code hands it over at the next tool result): no answer.
     expect(whispers).toEqual(['<estimate-check>\nfirst\n</estimate-check>'])
-    returnWhispers!(['<estimate-check>\nfirst\n</estimate-check>', 'another line'])
-    expect(dropped).toBe(1)
-    // Any other line handed back is held as before.
-    expect(registry.heldNotices(id)).toEqual(['another line'])
-    // One the harness refuses is not taken, and nothing is held for it.
-    whisperTaken = false
-    expect(await registry.whisperBound(id, 'refused', () => void dropped++)).toBe(false)
-    expect(registry.heldNotices(id)).toEqual(['another line'])
-    // With no turn open nothing is sent at all.
+    expect(answer).toBeUndefined()
+    reads[0](true)
+    await flush()
+    expect(answer).toBe(true)
+    // A long tool wait, then his Stop: the turn ends before the next line is read. It is answered unread and is the
+    // sender's: the driver hands back the other lines alone, which are held as before.
+    void registry.whisperLive(id, '<estimate-check>\nsecond\n</estimate-check>', true).then((v) => (answer = v))
+    await flush()
+    reads[1](false)
+    returnWhispers!(['another line'])
     settle()
     await flush()
-    whisperTaken = true
-    expect(await registry.whisperBound(id, 'late', () => void dropped++)).toBe(false)
-    expect(whispers).toEqual(['<estimate-check>\nfirst\n</estimate-check>'])
-    expect(dropped).toBe(1)
+    expect(answer).toBe(false)
+    expect(registry.heldNotices(id)).toEqual(['another line'])
+    // His next message carries no ask from the turn before.
+    await registry.send(id, 'next')
+    await flush()
+    expect(sends.at(-1)).not.toContain('estimate-check')
+    // One the harness refuses, or with no turn open, is not taken.
+    whisperTaken = false
+    expect(await registry.whisperLive(id, 'refused', true)).toBe(false)
   })
 
   it('a thread with no live turn holds the line without asking the driver', async () => {

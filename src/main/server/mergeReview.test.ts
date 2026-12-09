@@ -1019,7 +1019,8 @@ describe('a landing gives way to a message', () => {
     expect(await reviews.mergeBranch(impl, { branch: 'other' })).toMatch(/^refused: this thread's landing of feature into master is still running \(running typecheck, .*Nothing was started for other\./)
     running.open()
     const text = await second
-    expect(text).toMatch(/^This is the landing already under way \(begun \d+s ago\); no second one was started\. Merged feature into master\./)
+    // The outcome opens the answer, as it does a call that waited from the start: its first words are what it says.
+    expect(text).toMatch(/^Merged feature into master\..* This is the landing already under way \(begun \d+s ago\); no second one was started\.$/s)
     expect(calls).toEqual(['merge feature->master@/repo push'])
     expect(gateRuns).toEqual(['feature'])
     expect(reg.reports).toEqual([])
@@ -1623,6 +1624,43 @@ describe('what the second round of review added', () => {
     const red = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: fakeGate(() => ({ ok: false, log: 'Found 1 error.', exitCode: 1 })).runGate, queue: new GateQueue(), onFlightEnd: () => seen.push('over') })
     await red.mergeBranch(impl, {})
     expect(seen.at(-1)).toBe('over')
+  })
+
+  it('says with the end of a landing whether it was refused: a red gate is, a landing, a steer and a cancel are not', async () => {
+    const { git } = fakeGit()
+    const ends: boolean[] = []
+    const marks: { gate?: boolean; askedAt?: number }[] = []
+    const onFlightEnd = (_s: SessionMeta, end?: { refused: boolean; gate?: boolean; askedAt?: number }): void => {
+      ends.push(!!end?.refused)
+      marks.push({ gate: end?.gate, askedAt: end?.askedAt })
+    }
+    const red = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: fakeGate(() => ({ ok: false, log: 'Found 1 error.', exitCode: 1 })).runGate, queue: new GateQueue(), onFlightEnd })
+    const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
+    await red.mergeBranch(impl, {})
+    expect(ends).toEqual([true])
+    // A red gate is marked as one (only it makes an Update say the tests failed, R3-S4), with when its call began (R3-O1).
+    expect(marks[0]).toEqual({ gate: true, askedAt: expect.any(Number) })
+    // A steer lets the call go; the landing goes on and lands: no refusal at its end, though the call said NOT LANDED YET.
+    const running = gate()
+    const slow = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: async () => (await running.closed, { ok: true, log: '', ms: 1200, exitCode: 0 }), queue: new GateQueue(), onFlightEnd })
+    const call = slow.mergeBranch(impl, {})
+    await tick()
+    reg.steer(impl.id, 'status?')
+    expect(await call).toMatch(/^NOT LANDED YET/)
+    running.open()
+    await ticks()
+    expect(ends).toEqual([true, false])
+    expect(marks[1].gate).toBeFalsy()
+    // Cancelled by its own thread: nothing was refused.
+    const held = gate()
+    const cancel = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: async () => (await held.closed, { ok: true, log: '', ms: 1200, exitCode: 0 }), queue: new GateQueue(), onFlightEnd })
+    const waiting = cancel.mergeBranch(impl, {})
+    await tick()
+    const cancelled = cancel.mergeBranch(impl, { cancel: true })
+    held.open()
+    await Promise.all([cancelled, waiting])
+    await ticks()
+    expect(ends).toEqual([true, false, false])
   })
 
   it('a steer while the batch is asked says so, not that the gate still runs', async () => {

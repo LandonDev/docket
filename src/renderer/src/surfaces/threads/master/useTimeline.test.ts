@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BatchTimeline, FeedSummary, TimelineEntry } from "@server/shared/contract-batch";
+import { ConnectionLostError, TimeoutError } from "../../../lib/connection/transport";
 import { TIMELINE_FILL, TIMELINE_FILL_PAGES, TIMELINE_REACH_PAGES } from "./timelineModel";
 import { EARLIER_LINES, TimelineStore } from "./useTimeline";
 
@@ -850,6 +851,57 @@ describe("Summarize", () => {
       await store.head();
       said.summary = { through: sec(0) };
       await store.head();
+      expect(outcome).not.toHaveBeenCalled();
+    });
+
+    // The phone's rule (BatchClientTests "a reply lost after the order left"): the order may be with the master.
+    it("a reply lost after the order left is no refusal: the press holds, a second sends no order, and the read once the link is back that shows the summary is his success", async () => {
+      const { store, said, ask } = await holding({ through: sec(100) });
+      const up = ask.getMockImplementation()!;
+      // The link is down: every read fails until it is back.
+      ask.mockImplementation(() => Promise.reject(new ConnectionLostError("not connected")));
+      const order = vi.fn(() => Promise.reject(new ConnectionLostError("connection closed")));
+      const outcome = vi.fn();
+      let settled: string | null = null;
+      const pressed = store.summarize(order, outcome).then(
+        () => (settled = "resolved"),
+        (err: unknown) => (settled = `rejected: ${String(err)}`),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBeNull();
+      void store.summarize(order, vi.fn());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(order).toHaveBeenCalledTimes(1);
+      expect(outcome).not.toHaveBeenCalled();
+      // The link is back, and the master wrote the summary: the reread shows the edge moved.
+      ask.mockImplementation(up);
+      said.summary = { through: sec(1) };
+      await store.head();
+      await pressed;
+      expect(settled).toBe("resolved");
+      expect(outcome.mock.calls).toEqual([[true]]);
+    });
+
+    it("a lost reply whose reread says nothing is asked and the edge stands frees the press, with nothing said; a wait the reread shows that ends with none says nothing either", async () => {
+      const { store, said } = await holding({ through: sec(100) });
+      const outcome = vi.fn();
+      // The deadline passed with the link up: the store reads the head at once, and that read settles the press.
+      await store.summarize(() => Promise.reject(new TimeoutError("batch.summarize", 30_000)), outcome);
+      expect(outcome).not.toHaveBeenCalled();
+      // The host was still asking when the reread came: the press is the host's word now, and its end says nothing.
+      said.summary = { through: sec(100), asking: asking() };
+      const later = vi.fn();
+      await store.summarize(() => Promise.reject(new TimeoutError("batch.summarize", 30_000)), later);
+      expect(store.get().summary?.asking).toEqual(asking());
+      said.summary = { through: sec(100) };
+      await store.head();
+      expect(later).not.toHaveBeenCalled();
+    });
+
+    it("a socket down before the send sent nothing: that press is refused at once, as the host's refusal is", async () => {
+      const { store } = await holding({ through: sec(100) });
+      const outcome = vi.fn();
+      await expect(store.summarize(() => Promise.reject(new ConnectionLostError("not connected")), outcome)).rejects.toThrow("not connected");
       expect(outcome).not.toHaveBeenCalled();
     });
 

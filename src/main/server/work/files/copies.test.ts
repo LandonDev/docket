@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameS
 import { basename, dirname, join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PeerCallDropped } from '../../remote/peerCalls'
 import { ClientRequestSchema, type ClientRequest } from '@shared/contract'
 import type { CopyBack, FilesOpened, FilesTabs } from '@shared/contract-work-files'
 import { canvasSourcePath, filesPaneOf } from '@shared/work'
@@ -53,7 +54,7 @@ let hold: Promise<void> | null
 /** each read of the Mac's file waits on this first, when set */
 let readGate: (() => Promise<void>) | null
 /** the next writeBack lands on the Mac and its answer is lost on the way back */
-let loseReply: boolean
+let loseReply: boolean | 'dropped'
 /** the Mac answers its file's reads with no version, as a build before versions did */
 let noVersion: boolean
 /** the Mac is online and answers each writeBack with this sentence, as its door says it over the link */
@@ -92,7 +93,10 @@ beforeEach(() => {
           const out = module === 'office' ? await officeHandle(req, mac.ctx, AS_PEER, () => null) : await filesHandle(req, mac.ctx, AS_PEER)
           if (!out.handled) throw new Error(`${req.method} is not answered there`)
           if (loseReply && verb === 'writeBack') {
+            const how = loseReply
             loseReply = false
+            // The outgoing link closing with the call out (E R18-S1), or the deadline.
+            if (how === 'dropped') throw new PeerCallDropped(MAC, 'Mac went offline: it closed the socket with the call out')
             throw new Error('No answer: timed out')
           }
           if (noVersion && verb === 'filesRead') {
@@ -1943,6 +1947,17 @@ describe('each copy its own file', () => {
     await settled()
     await call('work.files.copyKeep', { tabId })
     expect(readdirSync(dirname(path)).filter((name) => name.includes('(mine')).sort()).toEqual(['Roster (mine) (mine).xlsx', 'Roster (mine).xlsx'])
+  })
+
+  it('the outgoing link dropping after Keep Both made the file is a lost answer too: the next press makes no second file (E R18-S1)', async () => {
+    const { path, tabId, copy } = await openFar('Roster.xlsx', 'original')
+    writeFileSync(path, 'colleague')
+    await editorSaves(copy, 'my edits')
+    await settled()
+    loseReply = 'dropped'
+    await expect(call('work.files.copyKeep', { tabId })).rejects.toThrow()
+    await call<FilesTabs>('work.files.copyKeep', { tabId })
+    expect(readdirSync(dirname(path)).filter((name) => name.includes('(mine)'))).toEqual(['Roster (mine).xlsx'])
   })
 
   it('Reload puts the file in the copy whole: a reader that had the copy open reads its old bytes, never part of the new', async () => {

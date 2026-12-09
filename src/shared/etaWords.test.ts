@@ -347,7 +347,7 @@ describe('etaWords', () => {
   })
 
   it('says a moved time in one plain line with its cause', () => {
-    expect(etaMoveWords({ eta: NOW + 70 * MIN, was: NOW + 20 * MIN, why: 'gate-failed' }, NOW, CT)).toBe('Now about 4:10 PM: the tests failed once and are running again')
+    expect(etaMoveWords({ eta: NOW + 70 * MIN, was: NOW + 20 * MIN, why: 'gate-failed' }, NOW, CT)).toBe('Now about 4:10 PM: a check failed before merge')
     // The host writes the cause with no time in it; the reader adds the time in its own zone.
     expect(moveCause('step-late', 'Review')).toBe('"Review" is taking longer than expected')
     expect(moveCause('gate-failed')).not.toMatch(/\d/)
@@ -440,7 +440,7 @@ describe("a finished thread's times, said afterwards", () => {
   it('lists what was said and when, each move with its cause in the past, then the end with how far off the first and the last were', () => {
     expect(pastLines(moved, at(9, 0), CT)).toEqual([
       { when: '1:10 AM', text: 'First said about 2:10 AM' },
-      { when: '2:05 AM', text: 'Moved to about 3:00 AM: the tests failed once and ran again' },
+      { when: '2:05 AM', text: 'Moved to about 3:00 AM: a check failed before merge' },
       { when: '2:50 AM', text: 'Moved to about 3:30 AM: "Large files" took longer than expected' },
       { when: '3:20 AM', text: 'Moved to about 3:40 AM' },
       { when: '3:34 AM', text: 'Finished 1 hr 25 min later than first said, 6 min sooner than last said', end: true }
@@ -449,7 +449,7 @@ describe("a finished thread's times, said afterwards", () => {
 
   it('says the percent done each time was said with, where the host kept one', () => {
     const lines = pastLines({ ...moved, first: { ...moved.first!, percent: 8 }, moves: [{ ...moved.moves[0], percent: 41 }, moved.moves[1]] }, at(9, 0), CT)
-    expect(lines.slice(0, 3).map((l) => l.text)).toEqual(['First said about 2:10 AM, 8% done', 'Moved to about 3:00 AM, 41% done: the tests failed once and ran again', 'Moved to about 3:30 AM: "Large files" took longer than expected'])
+    expect(lines.slice(0, 3).map((l) => l.text)).toEqual(['First said about 2:10 AM, 8% done', 'Moved to about 3:00 AM, 41% done: a check failed before merge', 'Moved to about 3:30 AM: "Large files" took longer than expected'])
   })
 
   it('says the times in the reader zone, never the host own', () => {
@@ -501,7 +501,7 @@ describe("a finished thread's times, said afterwards", () => {
   })
 
   it('counts the moves a history left out, after the first time said', () => {
-    expect(pastLines({ ...moved, more: 3 }, at(9, 0), CT).slice(0, 3).map((l) => l.text)).toEqual(['First said about 2:10 AM', '3 more moves', 'Moved to about 3:00 AM: the tests failed once and ran again'])
+    expect(pastLines({ ...moved, more: 3 }, at(9, 0), CT).slice(0, 3).map((l) => l.text)).toEqual(['First said about 2:10 AM', '3 more moves', 'Moved to about 3:00 AM: a check failed before merge'])
     expect(pastLines({ ...moved, more: 1 }, at(9, 0), CT)[1]).toEqual({ when: '', text: '1 more move' })
   })
 

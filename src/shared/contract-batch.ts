@@ -501,8 +501,10 @@ export const TimelineEntrySchema = z.object({
   /** the row the entry was read from, which a press scrolls a transcript to: a `message`'s and a `status`'s on the
    *  master's log, a `thread-status`'s and a `decision`'s on that thread's own log; absent on a fact with no row */
   seq: z.number().int().optional(),
-  /** a `thread-status`'s and a `decision`'s source: a Work thread (true) or a code thread (false), as its host kept it
-   *  when the fact was recorded; absent on an older fact, whose scope is not known (`wordsReach`) */
+  /** a `thread-status`'s, a `decision`'s, an `errored`'s and a `limited`'s source: a Work thread (true) or a code
+   *  thread (false), as its host kept it when the fact was recorded; absent where its scope is not known (an older
+   *  fact, a far thread its host registered with none: `wordsReach`). A far thread's record, once its host says its
+   *  scope, outweighs what a fact says (batchTimeline.ts `sourceWork`). */
   work: z.boolean().optional(),
   /** a `status` the master wrote as a summary at his press: it stands for its `count` updates up to `through` */
   summary: z.object({ through: z.number().int(), count: z.number().int() }).optional(),

@@ -2728,16 +2728,18 @@ public enum Methods {
             public let data: String
             public let next: Int
             public let lastAt: Int?
+            public let name: String?
             public let own: Bool?
             public let file: String?
             public let mark: String?
             public let seam: String?
 
-            public init(source: Source, data: String, next: Int, lastAt: Int? = nil, own: Bool? = nil, file: String? = nil, mark: String? = nil, seam: String? = nil) {
+            public init(source: Source, data: String, next: Int, lastAt: Int? = nil, name: String? = nil, own: Bool? = nil, file: String? = nil, mark: String? = nil, seam: String? = nil) {
                 self.source = source
                 self.data = data
                 self.next = next
                 self.lastAt = lastAt
+                self.name = name
                 self.own = own
                 self.file = file
                 self.mark = mark

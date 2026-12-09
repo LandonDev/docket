@@ -20,6 +20,7 @@ import { usePaneVisible } from "../../hooks/paneVisibility";
 import { useSlowClock } from "../../lib/turnClock";
 import type { Block } from "../../lib/session";
 import { useLiveEdits, useSessionMetaValue } from "../../lib/tcserver/store";
+import type { SessionMeta } from "../../lib/tcserver/types";
 import { sourceOf, useLogFallback } from "../../lib/activity";
 import type { TitleOf } from "../../lib/threadMentions";
 import { MorphText } from "../../motion/MorphText";
@@ -290,22 +291,28 @@ const RunConsole = terminalChunk.surface("RunConsole", <SurfaceSkeleton kind="te
 function LiveOutput({ sessionId, taskId, callId }: { sessionId: string; taskId: string; callId?: string }) {
   const shown = usePaneVisible();
   // The place Activity would open first (`sourceOf` on the host's `opens`): the log the command writes to while it
-  // is there and the run's, else its own output, read with no index.
-  const opens = useSessionMetaValue(sessionId, (meta) => {
+  // is there and may be read, else its own output, read with no index.
+  const taskOf = (meta: SessionMeta) => {
     const tasks = meta.background?.tasks ?? [];
-    const task = tasks.find((t) => t.id === taskId) ?? (callId ? tasks.find((t) => t.callId === callId) : undefined);
+    return tasks.find((t) => t.id === taskId) ?? (callId ? tasks.find((t) => t.callId === callId) : undefined);
+  };
+  const opens = useSessionMetaValue(sessionId, (meta) => {
+    const task = taskOf(meta);
     const place = task ? sourceOf(task, undefined) : null;
     return place && !place.own ? place.index : null;
   });
+  // The line above says this last output already; the console dates the log only where that is another time.
+  const dated = useSessionMetaValue(sessionId, (meta) => taskOf(meta)?.life?.lastOutputAt ?? null) ?? undefined;
   // The host read its own output in place of that log: its own output stands in until the host's word moves or a
-  // read of the log is the run's again, as in Activity.
+  // read of the log answers again, as in Activity.
   const index = opens ?? undefined;
   const { standIn, fall } = useLogFallback({ sessionId, taskId, item: taskId, opens: opens ?? null, index, active: shown });
   const source = standIn ? undefined : index;
   return (
     <div data-slot="live-output" className="-mx-3 mt-3 -mb-3 flex h-60 min-w-0 flex-col border-t border-border">
       {/* One console per place: another starts clean. */}
-      <RunConsole key={source ?? "own"} source={{ sessionId, taskId, ...(source === undefined ? {} : { source }) }} active={shown} onOwn={fall} />
+      {/* No tab here: the console names the log it reads. */}
+      <RunConsole key={source ?? "own"} source={{ sessionId, taskId, ...(source === undefined ? {} : { source }) }} active={shown} onOwn={fall} named dated={dated} />
     </div>
   );
 }

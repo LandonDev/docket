@@ -335,7 +335,7 @@ export function threadStatus(input: ThreadStatusInput): ThreadStatus {
     case "watching": {
       // The host's line whole ("Running the whole suite", "Waiting on Review the perf pass"). A settled parent whose
       // subagents still work has none (its row is idle on the host), and an older host sends only what it waits on.
-      const line = detailText(input.busyWith?.line);
+      const line = detailText(withoutHostClock(input.busyWith?.line));
       if (line && own === "watching") return { state, detail: line, tally: null, ...timesOf(input.busyWith) };
       if (own !== "watching") return { state, detail: busyLine(input.background).line, tally: null };
       // An older host: a master whose batch cannot end says why first ("Blocked, A errored"), a step that runs says
@@ -343,10 +343,11 @@ export function threadStatus(input: ThreadStatusInput): ThreadStatus {
       const blocked = detailText(leadDetail(input.activity, "Blocked:"));
       const bg = input.background;
       const has = !!bg && (bg.tasks.length > 0 || bg.agents.length > 0 || !!bg.batch);
-      const sentence = blocked ? `Blocked, ${blocked}` : host && olderWatchLine(host) === host ? host : null;
+      const said = detailText(withoutHostClock(host));
+      const sentence = blocked ? `Blocked, ${blocked}` : said && olderWatchLine(said) === said ? said : null;
       return {
         state,
-        detail: sentence ?? (has ? busyLine(bg).line : olderWatchLine(host || legacyDetail(input.activity, "Waiting on"))),
+        detail: sentence ?? (has ? busyLine(bg).line : olderWatchLine(said || legacyDetail(input.activity, "Waiting on"))),
         tally: null,
       };
     }
@@ -359,6 +360,13 @@ export function threadStatus(input: ThreadStatusInput): ThreadStatus {
     default:
       return none;
   }
+}
+
+/** A busy line from a host one version back, without the clock it said its step's start in ("Gate running since
+ *  14:02"): that clock is in the host's zone, which no reader can tell from his own, so the words stand alone and a
+ *  start is said only from the step's own instant (`busyWith.since`). */
+export function withoutHostClock(line: string | null | undefined): string {
+  return (line ?? "").replace(/\s+since \d{1,2}:\d{2}\s*$/, "");
 }
 
 /** The times of a host's busy line, for a row that says an age or a quiet fact. */

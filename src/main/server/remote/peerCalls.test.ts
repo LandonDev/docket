@@ -5,7 +5,9 @@ import {
   PEER_CHUNK_WINDOW,
   PeerCalls,
   PeerOfflineError,
+  answerLost,
   handlePeerRequest,
+  PeerAnswerLost,
   replyOverLink,
   servePeerCall,
   type LinkRequest,
@@ -282,7 +284,11 @@ describe('PeerCalls', () => {
     const long = calls.call('env_mac', 'mac.run', params, 600_000)
     const shortCaught = short.catch((e: Error) => e)
     vi.advanceTimersByTime(1_001)
-    expect(((await shortCaught) as Error).message).toMatch(/did not answer mac.readFile within 1 s/)
+    // The call was sent and no answer came: its own kind, never a plain refusal — a dispatched Work file change
+    // keeps its record under the op id it sent (Sol R16-S1).
+    const timedOut = (await shortCaught) as Error
+    expect(timedOut).toBeInstanceOf(PeerAnswerLost)
+    expect(timedOut.message).toMatch(/did not answer mac.readFile within 1 s/)
     expect(calls.pendingCount()).toBe(1)
     const [first, second] = frames as Call[]
     await expect(
@@ -321,7 +327,13 @@ describe('PeerCalls', () => {
     const { calls: c2 } = link(async () => null, { serve: false, connection: 7 })
     const pending = c2.call('env_mac', 'mac.listDir', params, 60_000)
     c2.drop(7)
-    await expect(pending).rejects.toThrow(/Mac offline/)
+    // The call was out when the socket closed: still the host gone offline for its old readers, and an answer
+    // lost for a Work file change (Sol R17-S1). The host with no socket at dispatch is offline, never lost.
+    const dropped = await pending.catch((e: unknown) => e)
+    expect(dropped).toBeInstanceOf(PeerOfflineError)
+    expect((dropped as Error).message).toMatch(/Mac offline/)
+    expect(answerLost(dropped)).toBe(true)
+    expect(answerLost(await calls.call('env_nobody', 'mac.listDir', params, 5_000).catch((e: unknown) => e))).toBe(false)
     expect(c2.online('env_mac')).toBe(false)
   })
 

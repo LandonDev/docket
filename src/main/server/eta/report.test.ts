@@ -160,8 +160,20 @@ describe('minutes kept true, in the report', () => {
     ])
     expect(etaReport(d, NOW, 30).restate![0]).toMatchObject({ asked: 4, answered: 3 })
     const lines = reportWords(week)
-    expect(lines).toContain("Minutes kept true, the last 7 days: Opus on Claude Code, asked 3 times, it said its minutes again after 2. 2 of 3 builds restated. The host's reckoning was 15 min from the end after a restatement, 40 min before (3 restatements).")
-    expect(lines).toContain('Minutes kept true, the last 7 days: GPT on Codex, asked 3 times, it never said its minutes again.')
+    expect(lines).toContain("Minutes kept true, the last 7 days: Opus on Claude Code, asked 3 times, it answered with minutes after 2. 2 of 3 builds restated. The host's reckoning was 15 min from the end after a restatement, 40 min before (3 restatements).")
+    expect(lines).toContain('Minutes kept true, the last 7 days: GPT on Codex, asked 3 times, it never answered with minutes.')
+  })
+
+  it('calls a first set of minutes an answer, never a restatement (R5-O1)', () => {
+    const d = kept()
+    run(d, { id: 'f', daysAgo: 1, worked: 60, said: 60, words: 3 })
+    // Asked for the minutes its list carried none of, it gave them: one answer, and nothing said again.
+    ask(d, 'f', 1, true)
+    const week = etaReport(d, NOW, 7)
+    expect(week.restate).toEqual([expect.objectContaining({ asked: 1, answered: 1, restated: 0 })])
+    const line = reportWords(week).find((l) => l.startsWith('Minutes kept true'))!
+    expect(line).toContain('asked 1 time, it answered with minutes after 1.')
+    expect(line).not.toContain('said its minutes again')
   })
 
   it('counts a build that restated before the window and ended in it, and never a restatement set beside an end that came before it or after now', () => {

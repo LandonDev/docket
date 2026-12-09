@@ -22,6 +22,8 @@ public struct TaskTail: Hashable, Sendable {
     public private(set) var next: Int?
     /// When the source last grew, as the host said; nil where it says none.
     public private(set) var lastAt: Int?
+    /// The named log the text was read from, by its name, as the host said; nil for the item's own output.
+    public private(set) var name: String?
     /// An answer to draw is in: false before the first, and again once the text starts over, while the read of the
     /// new source from its start is due, so the page says it is reading rather than that there is no output.
     public private(set) var read = false
@@ -74,7 +76,6 @@ public struct TaskTail: Hashable, Sendable {
         none = false
         source = log.source
         file = log.file
-        if let at = log.lastAt { lastAt = at }
         if moved {
             next = nil
             mark = nil
@@ -82,6 +83,10 @@ public struct TaskTail: Hashable, Sendable {
             stale = true
             return
         }
+        // The name and the write time go with the text they date: the old text keeps its own until the new source's
+        // read from its start answers and replaces it.
+        name = log.name
+        if let at = log.lastAt { lastAt = at }
         mark = log.source == .file ? log.mark : nil
         if fell || stale {
             own = own || fell
@@ -105,6 +110,26 @@ public struct TaskTail: Hashable, Sendable {
         if !heard { return "\(host) isn't answering" }
         return refusal
     }
+
+    /// A named log shown as itself, over its text: "gate.log, written 3:40 PM" (a later run may have written it since
+    /// the item ran); nil for the item's own output.
+    public func sourceLine(now: Int) -> String? {
+        guard let name else { return nil }
+        guard let lastAt else { return name }
+        return "\(name), written \(EtaWords.clockWords(lastAt, now: now))"
+    }
+
+    /// The one line under the sheet's title: the host's state first (`hostLine`); then the busy line's fact when it
+    /// warns, in amber, after the name of the log on screen ("gate.log, no output for 11m"); then the named log read
+    /// (`sourceLine`); else the busy line's fact. Its first letter is a capital.
+    public static func sheetLine(host: String?, name: String?, source: String?, fact: (text: String, warn: Bool)?) -> (text: String, warn: Bool)? {
+        if let host { return (host, false) }
+        if let fact, fact.warn { return (name.map { "\($0), \(fact.text)" } ?? capital(fact.text), true) }
+        if let source { return (source, false) }
+        return fact.map { (capital($0.text), false) }
+    }
+
+    private static func capital(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
 
     /// What an empty console says: the host's state first (`hostLine`), so an outage is never "No output yet"; else
     /// that it is being read (the first read, or the read again from the start), or, after a good empty read with the

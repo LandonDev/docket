@@ -39,50 +39,105 @@ describe('commandShape', () => {
     expect(shape.watches).toEqual([])
   })
 
-  it('reads a follower and its file', () => {
-    const shape = commandShape('tail -n0 -f /tmp/p11-8/local.log | grep -E --line-buffered "milestone|FAIL"')
-    expect(shape.follower).toBe(true)
-    expect(shape.waiter).toBe(false)
-    expect(shape.watches).toEqual(['/tmp/p11-8/local.log'])
+  // The rule itself (docs/agents/background-work-and-watching.md "Accepted forms"): a named file only when the WHOLE
+  // line is one of the forms the host reads end to end; anything else names none, and with a redirect or a pipe it
+  // is blind (never judged quiet from files).
+  type Row = [line: string, files: Partial<{ writes: string[]; stdout: string[]; stderr: string[]; watches: string[] }> | null, blind?: boolean]
+  const rows: Row[] = [
+    // Writers: one simple command, redirects to literal paths in any spelling, an optional tee of every file.
+    ['bun run gate > /tmp/p11-8/gate.log 2>&1', { writes: ['/tmp/p11-8/gate.log'], stdout: ['/tmp/p11-8/gate.log'], stderr: ['/tmp/p11-8/gate.log'] }],
+    ['bun run smoke>/tmp/check.log', { writes: ['/tmp/check.log'], stdout: ['/tmp/check.log'] }],
+    ['NODE_ENV=test timeout 3000 bunx vitest run >> out/suite.log 2>&1', { writes: ['out/suite.log'] }],
+    ['bun test 2>&1 | tee /tmp/smoke.log /tmp/check.log', { writes: ['/tmp/smoke.log', '/tmp/check.log'], stdout: [] }],
+    ['bun test | tee -a out/run.log', { writes: ['out/run.log'], stdout: [] }],
+    ['bun run build > /dev/null 2>&1', { writes: [], stdout: ['/dev/null'], stderr: ['/dev/null'] }],
+    ['cargo build > build.out 2> build.err', { writes: ['build.out', 'build.err'], stdout: ['build.out'], stderr: ['build.err'] }],
+    ['bun test -t "the payment flow" > t.log', { writes: ['t.log'] }],
+    ['bun run typecheck', { writes: [], stdout: [] }],
+    // Follows and waits: the file each reads, only in a form whose every option is known.
+    ['tail -n +1 -F out/run.log', { watches: ['out/run.log'] }],
+    ["until grep -q '^exit' /tmp/s7r4/test.log; do sleep 5; done", { watches: ['/tmp/s7r4/test.log'] }],
+    ['until grep -q build.out gate.log; do sleep 5; done', { watches: ['gate.log'] }],
+    ["until grep -qE 'ready build.log|done' gate.log; do sleep 5; done", { watches: ['gate.log'] }],
+    ['until grep -m 1 -e done.txt out/run.log; do sleep 5; done', { watches: ['out/run.log'] }],
+    ['while ! test -s out/result.json; do sleep 10; done', { watches: ['out/result.json'] }],
+    ['until [ -f /tmp/build.done ]; do sleep 30; done', { watches: ['/tmp/build.done'] }],
+    ['while true; do grep -q DONE /tmp/a.status && break; sleep 60; done', { watches: ['/tmp/a.status'] }],
+    // Refused, no redirect or pipe: Output, judged from its own output as any command.
+    ['cd web && tail -F build.log', null, false],
+    ['until rg -q ready gate.log; do sleep 5; done', null, false],
+    ["until grep -q --include='*.log' ready.log gate.log; do sleep 5; done", null, false],
+    ['while true; do echo waiting for gate.log; sleep 5; done', null, false],
+    ['until grep -q READY linux.log mac.log; do sleep 5; done', null, false],
+    ['make && make install', { writes: [] }],
+    // Refused with a redirect or a pipe: Output, and blind.
+    // A relative cd names nothing; an absolute one is the folder the work's relative paths are under.
+    ['cd .claude/worktrees/x && bun run build > build.log 2>&1', null, true],
+    ['cd /srv/x/.claude/worktrees/x && bun run build > build.log 2>&1', { writes: ['/srv/x/.claude/worktrees/x/build.log'], stdout: ['/srv/x/.claude/worktrees/x/build.log'] }],
+    // The work is the first command; what follows it runs after and is read only for where its output goes.
+    ['bun run gate > /tmp/gate.log 2>&1; echo EXIT $?', { writes: ['/tmp/gate.log'], stdout: ['/tmp/gate.log'] }],
+    ['bun run gate > /tmp/gate.log 2>&1; cat /tmp/gate.log | tail -3', { writes: ['/tmp/gate.log'] }, true],
+    // A list's joiner moves no output: a failure handler that prints the log's end is named and visible.
+    ['bun run gate > /tmp/gate.log 2>&1 || tail -30 /tmp/gate.log', { writes: ['/tmp/gate.log'], stdout: ['/tmp/gate.log'] }],
+    ['bun run gate > /tmp/gate.log 2>&1 || tail -30 /tmp/gate.log | grep FAIL', { writes: ['/tmp/gate.log'] }, true],
+    // A wait's `done` closes its list; the word its condition searches for is no end.
+    ['until grep -q done /tmp/gate.log; do sleep 10; done', { watches: ['/tmp/gate.log'] }],
+    // His threads' own lines (2026-12-08 sample).
+    [
+      'cd /srv/agents/work/temp-code/.claude/worktrees/dp-r1-work8 && NODE_ENV=test /srv/agents/work/temp-code/.temp-code/bin/heavy bunx vitest run src/a.test.ts > /tmp/r8-first-run.log 2>&1; tail -5 /tmp/r8-first-run.log',
+      { writes: ['/tmp/r8-first-run.log'], stdout: ['/tmp/r8-first-run.log'], stderr: ['/tmp/r8-first-run.log'] }
+    ],
+    ['/srv/agents/work/temp-code/.temp-code/bin/heavy --tc bun run typecheck > /tmp/r9-tc.log 2>&1; echo "exit: $?" >> /tmp/r9-tc.log', { writes: ['/tmp/r9-tc.log'] }],
+    // What follows the work may add to the log the work names; to any other file it is blind.
+    ['bun run gate > /tmp/gate.log 2>&1; echo "exit:$?" >> /tmp/other.log', { writes: ['/tmp/gate.log'] }, true],
+    ['bun run gate > /tmp/gate.log 2>&1; echo done 2>&1 >> "/tmp/gate.log"', { writes: ['/tmp/gate.log'] }],
+    // Only a whole literal operand is the same file.
+    ['bun run gate > /tmp/gate.log 2>&1; bun run diagnostics >> /tmp/gate.log$SUFFIX', { writes: ['/tmp/gate.log'] }, true],
+    // Harmless steps before the work (2026-12-09 sample): an export, a cd joined by `;` or `&&`.
+    [
+      'export PATH="/srv/agents/home/.bun/bin:$PATH" && NODE_ENV=test /srv/agents/work/temp-code/.temp-code/bin/heavy bunx vitest run src/main/server/eta/ > /tmp/eta-r3-t1.log 2>&1; echo "exit $?" >> /tmp/eta-r3-t1.log',
+      { writes: ['/tmp/eta-r3-t1.log'], stdout: ['/tmp/eta-r3-t1.log'] }
+    ],
+    [
+      'cd /srv/agents/work/temp-code/.claude/worktrees/fix-the-phone-and-ipad; timeout 590 /srv/agents/work/temp-code/.temp-code/bin/heavy /tmp/j-checks.sh > /tmp/j-parse.log 2>&1; echo "exit $?" >> /tmp/j-parse.log',
+      { writes: ['/tmp/j-parse.log'] }
+    ],
+    ['export A=1 B=\'two words\'; export C=${A}x && cd /srv/x && bun run build > out/build.log 2>&1', { writes: ['/srv/x/out/build.log'] }],
+    // After `cd <absolute>;` the folder is not sure: a relative path names nothing.
+    ['cd /srv/x; bun run build > out/build.log 2>&1', null, true],
+    // Nor after a `;` that ends a chain with a cd in it: where the cd failed, what follows runs in the old folder.
+    ['cd /tmp/gate-worktree && export PATH="/bin:$PATH"; bun run typecheck > gate.log 2>&1', null, true],
+    ['cd /tmp/gate-worktree && export PATH="/bin:$PATH"; bun run typecheck > /tmp/gate.log 2>&1', { writes: ['/tmp/gate.log'] }],
+    ['cd /tmp/a && export X=1; cd /srv/x && bun run build > out/build.log 2>&1', { writes: ['/srv/x/out/build.log'] }],
+    // An export that runs something is no harmless step.
+    ['export X=$(cmd) && bun run gate > /tmp/gate.log 2>&1', null, true],
+    ['export X=`cmd` && bun run gate > /tmp/gate.log 2>&1', null, true],
+    ['until /usr/bin/grep -q "^exit:" /tmp/r12-tc1.log 2>/dev/null; do sleep 10; done; tail -3 /tmp/r12-tc1.log', { watches: ['/tmp/r12-tc1.log'] }],
+    ['bun run gate > "$LOG" 2>&1', null, true],
+    ['cargo build > build.out 2> "$CARGO_LOG"', null, true],
+    ['bun run gate > ~/gate.log', null, true],
+    ['tail -n0 -f /tmp/p11-8/local.log | grep -E --line-buffered "milestone|FAIL"', null, true],
+    ['bun test > out/*.log', null, true],
+    ['flock 3>/tmp/x.lock bun run gate', null, true],
+    ['bun test > "out/run.log', null, true],
+    ['echo $(date) > when.log', null, true]
+  ]
+  it.each(rows)('reads %s', (line, files, blind) => {
+    const shape = commandShape(line)
+    if (files) {
+      expect(shape.accepted).toBe(true)
+      // A named file is shown as itself; a redirect or a pipe after the work still makes the line blind.
+      expect(shape.blind).toBe(blind ?? false)
+      expect(shape).toMatchObject(files)
+    } else {
+      expect(shape).toMatchObject({ accepted: false, writes: [], stdout: [], stderr: [], watches: [] })
+      expect(shape.blind).toBe(blind)
+    }
   })
 
-  it('reads where work sends its output, never a device or a descriptor', () => {
-    const shape = commandShape('bun run gate --tier commit > /tmp/p11-8/gate.log 2>&1; echo EXIT $?')
-    expect(shape.waiter).toBe(false)
-    expect(shape.writes).toEqual(['/tmp/p11-8/gate.log'])
-    expect(shape.program).toBe('bun run gate')
-    expect(commandShape('make 2>/dev/null >/dev/null').writes).toEqual([])
-    expect(commandShape('bun test | tee -a out/run.log').writes).toEqual(['out/run.log'])
-  })
-
-  it('reads where its standard output goes, which logs it adds to, and a relative log under the folder it moved to', () => {
-    expect(commandShape('bun run gate > "$LOG" 2>&1').stdout).toEqual(['$LOG'])
-    expect(commandShape('bun run build > /dev/null 2>&1').stdout).toEqual(['/dev/null'])
-    expect(commandShape('make 2>/dev/null').stdout).toEqual([])
-    expect(commandShape('make >&2; make > /dev/stderr').stdout).toEqual([])
-    expect(commandShape('bun test 2>&1 | tee -a out/run.log')).toMatchObject({ stdout: [], writes: ['out/run.log'], appends: ['out/run.log'] })
-    expect(commandShape('cd .claude/worktrees/x && bun run build > build.log 2>&1').writes).toEqual(['.claude/worktrees/x/build.log'])
-    expect(commandShape('cd /srv/a && cd b && make >> out/m.log')).toMatchObject({ writes: ['/srv/a/b/out/m.log'], appends: ['/srv/a/b/out/m.log'] })
-    // A folder that cannot be told names no file.
-    expect(commandShape('cd $W && make > m.log').writes).toEqual(['$W/m.log'])
-    expect(commandShape('cd - && make > m.log').writes).toEqual(['$OLDPWD/m.log'])
-    // A log named before the move stays where it was.
-    expect(commandShape('make > a.log; cd sub').writes).toEqual(['a.log'])
-  })
-
-  it("watches only the files a wait reads as files, never a word of its search pattern", () => {
-    expect(commandShape('until grep -q build.out gate.log; do sleep 5; done').watches).toEqual(['gate.log'])
-    expect(commandShape('until grep -q "artifacts/app.zip uploaded" /tmp/deploy.log; do sleep 30; done').watches).toEqual(['/tmp/deploy.log'])
-    expect(commandShape('until grep -m 1 -e done.txt out/run.log; do sleep 5; done').watches).toEqual(['out/run.log'])
-    expect(commandShape('while ! test -s out/result.json; do sleep 10; done').watches).toEqual(['out/result.json'])
-    expect(commandShape('tail -n 50 -f build.log | grep --line-buffered error.log').watches).toEqual(['build.log'])
-    // A loop that names a file only inside what it prints reads none.
-    expect(commandShape('while true; do echo waiting for gate.log; sleep 5; done').watches).toEqual([])
-    // A search form with an option the host cannot tell from an operand names no file: the wait shows its Output.
-    expect(commandShape("until rg -q --glob '*.log' ready.log gate.log; do sleep 5; done").watches).toEqual([])
-    expect(commandShape("until grep -q --include='*.log' ready.log gate.log; do sleep 5; done").watches).toEqual([])
-    expect(commandShape('until grep -qE -m1 "ready" gate.log; do sleep 5; done').watches).toEqual(['gate.log'])
-    expect(commandShape('tail -n +1 -F out/run.log').watches).toEqual(['out/run.log'])
+  it('reads no file and gives no quiet from files for a line longer than the host reads', () => {
+    const long = `bun run gate > /tmp/early.log 2>&1 ${'x'.repeat(20_000)} > /tmp/late.log`
+    expect(commandShape(long)).toMatchObject({ accepted: false, blind: true, writes: [] })
   })
 
   it('names the program past a queue, a clock and an environment', () => {
@@ -107,7 +162,9 @@ describe('commandName', () => {
     expect(commandName("until grep -q '^exit' /tmp/s7r4/test.log; do sleep 5; done")).toBe('Waiting for test.log')
     expect(commandName('until git fetch -q origin; do sleep 120; done')).toBe('Waiting in a loop')
     expect(commandName('while true; do curl -s http://localhost:5173/health && break; sleep 5; done')).toBe('Waiting for localhost:5173')
-    expect(commandName('tail -n0 -f /tmp/p11-8/local.log | grep x')).toBe('Following local.log')
+    expect(commandName('tail -n0 -f /tmp/p11-8/local.log')).toBe('Following local.log')
+    // A follow the host does not read whole names no file.
+    expect(commandName('tail -n0 -f /tmp/p11-8/local.log | grep x')).toBe('Following a log')
     expect(commandName('sleep 45')).toBe('Waiting 45s')
   })
 
@@ -425,6 +482,8 @@ describe('a long command or label', () => {
     expect(commandShape('cat a | tail -n 50 -f run.log').follower).toBe(true)
     expect(commandShape('tail -n 5 run.log; ls -f').follower).toBe(false)
     expect(commandShape('tail tail -F x.log').follower).toBe(true)
+    // An accepted first command's kind is the line's: a build then a follow of its log is the build.
+    expect(commandShape('bun run build > /tmp/build.log 2>&1; tail -F /tmp/build.log')).toMatchObject({ follower: false, waiter: false, program: 'bun run build', writes: ['/tmp/build.log'] })
     expect(runPhrase('Run the gate (background)')).toEqual(runPhrase('Run the gate'))
     expect(runLabel('Watch the build, in the background  ', 'x')).toBe('Watch the build')
   })

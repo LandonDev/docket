@@ -7402,7 +7402,6 @@ export class SessionRegistry {
       this.toolHolds.delete(id)
       this.forgetRuns(id)
       this.notices.delete(id)
-      this.boundLines.delete(id)
       this.notesReminded.delete(id)
       this.turnCommitted.delete(id)
       this.turnNoted.delete(id)
@@ -8273,16 +8272,7 @@ export class SessionRegistry {
           toolResultTail: (callId, output) => this.toolResultTail?.(sessionId, callId, output) ?? Promise.resolve(null),
           returnWhispers: (texts) => {
             if (this.closed) return
-            for (const text of texts) {
-              // A line bound to the turn it was sent into is thrown away with that turn, never held for the next message.
-              const bound = this.boundLines.get(sessionId)
-              if (bound?.text === text) {
-                this.boundLines.delete(sessionId)
-                bound.dropped()
-                continue
-              }
-              this.holdNotice(sessionId, text)
-            }
+            for (const text of texts) this.holdNotice(sessionId, text)
           },
           setNativeId: (nativeId) => {
             if (this.closed) return
@@ -8492,6 +8482,9 @@ export class SessionRegistry {
     // The settle that ends a stopped turn: what is parked for the thread
     // (its subagents' reports) waits for its next turn instead of starting one.
     const stoppedSettle = event.type === 'status' && event.status === 'idle' && this.stopping.has(sessionId)
+    // Stamped on the row, as the error row of a Stop is: every fold reads it, live or rebuilt from the rows after a
+    // restart (the expected times write no finish for it, whatever the harness reported of the turn).
+    if (stoppedSettle && event.type === 'status') event = { ...event, stopped: true }
     // The ending turn's own record, taken here, before anything below can release the next turn (a queued send clears
     // the error mark as it starts): whether it called plan_complete, and whether it went through.
     const turnEnds =
@@ -9124,33 +9117,20 @@ export class SessionRegistry {
    *  next real message. It never starts a turn of its own: a line sent as a
    *  message raced the turn's end, ran as a turn, and kept a thread looping
    *  on update_notes (docs/box.md "Thread notes"). */
-  /** A host line into a live turn alone: whether the model read it (Claude's: at its hook's hand-over). Nothing is held for one it did not (masterRules.ts keeps what is owed). */
-  whisperLive(sessionId: string, text: string): Promise<boolean> {
+  /**
+   * A host line into a live turn alone, and the driver owns its life (`untilRead`): true once it is handed to the
+   * model (Claude Code: at the turn's next tool result), false when the harness does not take it or the turn ends
+   * before it is read. Nothing is held for one it did not take: it is the sender's (masterRules.ts keeps what is
+   * owed; the estimator's ask about a task's minutes, eta/restate.ts, speaks of a task of the turn that ended).
+   * `running`: only a turn under way, not one still starting (the estimator's asks).
+   */
+  whisperLive(sessionId: string, text: string, running = false): Promise<boolean> {
     const handle = this.handles.get(sessionId)
-    if (!handle?.whisper || !isWorking(this.store.getSession(sessionId)?.status)) return Promise.resolve(false)
+    const status = this.store.getSession(sessionId)?.status
+    if (!handle?.whisper || !(running ? status === 'running' : isWorking(status))) return Promise.resolve(false)
     this.lastActivity.set(sessionId, Date.now())
     return handle.whisper(text, { untilRead: true }).catch(() => false)
   }
-
-  /**
-   * A host line for the thread's open turn and no other (the estimator's ask about a task's minutes, eta/restate.ts):
-   * whether its harness took it. A harness may take a line and its turn end before the model reads it (Claude Code
-   * hands a line over at the next tool result); such a line is thrown away as the turn ends, and `dropped` says
-   * so, where any other line is held ahead of the next message. One a thread at a time: the newest.
-   */
-  whisperBound(sessionId: string, text: string, dropped: () => void): Promise<boolean> {
-    const handle = this.handles.get(sessionId)
-    if (!handle?.whisper || this.store.getSession(sessionId)?.status !== 'running') return Promise.resolve(false)
-    this.boundLines.set(sessionId, { text, dropped })
-    const refused = (): boolean => {
-      if (this.boundLines.get(sessionId)?.text === text) this.boundLines.delete(sessionId)
-      return false
-    }
-    return handle.whisper(text).then((taken) => taken || refused(), refused)
-  }
-
-  /** The line each thread's open turn was last given for that turn alone (`whisperBound`). */
-  private readonly boundLines = new Map<string, { text: string; dropped: () => void }>()
 
   whisper(sessionId: string, text: string, stillTrue: () => boolean = () => true): void {
     const status = this.store.getSession(sessionId)?.status
@@ -9795,6 +9775,8 @@ export class SessionRegistry {
       calls.set(signal.callId, signal.taskId)
       this.callTasksSeen = true
       if (calls.size > 64) calls.delete(calls.keys().next().value as string)
+      // The harness started the call's process: a command held for his approval runs from now.
+      if (this.runsInFlight.started(sessionId, signal.callId, Date.now())) this.runsMoved?.()
     } else this.runOutput?.(sessionId, signal.callId, signal.output)
   }
 

@@ -29,7 +29,7 @@ export function GateLine({ line = "Gate running", agoMs = 22 * 60_000, hovered =
     <TooltipProvider>
       <div className="pt-10">
         {hovered ? (
-          // The age's hover held open for the picture: the same tooltip and words a pointer on the age brings.
+          // The line's hover held open for the picture: the same tooltip and words a pointer or a key on it brings.
           <Tooltip open>
             <TooltipTrigger render={<div className="w-fit" />}>
               <WatchingLine line={line} since={since} onOpen={() => {}} />

@@ -6,6 +6,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TaskLog } from "@server/shared/contract";
+import { dayTime } from "../lib/duration";
 
 const h = vi.hoisted(() => ({ term: null as { text: string } | null }));
 
@@ -83,6 +84,44 @@ afterEach(() => {
 });
 
 describe("RunConsole's read loop", () => {
+  it("dates the named log unless a nearby line says that same time; never its own output", async () => {
+    const at = Date.now() - 7 * 60_000;
+    // Its row and the thread's line say this last output already: the console says it no second time.
+    const same = host(file("FAIL a.test.ts\n", 15, { name: "gate.log", lastAt: at }));
+    const dated = render(<RunConsole source={log} active dated={at + 20_000} read={same.read} lead={<span>gate.log</span>} />);
+    await tick();
+    expect(screen.queryByText(/Written/)).toBeNull();
+    dated.unmount();
+    // The other stream printed just now, or the retry has printed nothing: the log's older write is said.
+    const { read } = host(file("FAIL a.test.ts\n", 15, { name: "gate.log", lastAt: at }));
+    const older = render(<RunConsole source={log} active dated={Date.now() - 5_000} read={read} lead={<span>gate.log</span>} />);
+    await tick();
+    expect(older.getByText(`Written ${dayTime(at)}`)).not.toBeNull();
+    older.unmount();
+    const ended = host(file("FAIL a.test.ts\n", 15, { name: "gate.log", lastAt: at }));
+    const settled = render(<RunConsole source={log} active read={ended.read} lead={<span>gate.log</span>} />);
+    await tick();
+    expect(settled.getByText(`Written ${dayTime(at)}`)).not.toBeNull();
+    settled.unmount();
+    const own = host(file("EXIT 1\n", 7, { lastAt: at }));
+    render(<RunConsole source={{ sessionId: "s1", taskId: "b1" }} active read={own.read} />);
+    await tick();
+    expect(screen.queryByText(/Written/)).toBeNull();
+  });
+
+  it("names the log where no tab does, with its write time only where no nearby line says it", async () => {
+    const at = Date.now() - 7 * 60_000;
+    const { read } = host(file("FAIL a.test.ts\n", 15, { name: "gate.log", lastAt: at }));
+    const view = render(<RunConsole source={log} active named dated={Date.now() - 5_000} read={read} />);
+    await tick();
+    expect(view.getByText(`gate.log, written ${dayTime(at)}`)).not.toBeNull();
+    view.unmount();
+    const same = host(file("FAIL a.test.ts\n", 15, { name: "gate.log", lastAt: at }));
+    render(<RunConsole source={log} active named dated={at} read={same.read} />);
+    await tick();
+    expect(screen.getByText("gate.log")).not.toBeNull();
+  });
+
   it("says No output yet only once a read came back with nothing, and not after output came", async () => {
     let answer: (log: TaskLog) => void = () => {};
     const answers = [new Promise<TaskLog>((r) => (answer = r))];

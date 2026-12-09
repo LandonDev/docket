@@ -509,9 +509,9 @@ describe("a line under the updates", () => {
       const s = saidOf({ kind: "eta", at: moved, ...e } as TimelineEntry, moved + 30 * HOUR);
       return s ? [s.who, s.text, s.mark, s.sessionId] : null;
     };
-    const thread = of({ sessionId: "o", title: "Outbox", eta: moved + HOUR, was: moved + HOUR / 2, why: "gate-failed", text: "the tests failed once and are running again" })!;
+    const thread = of({ sessionId: "o", title: "Outbox", eta: moved + HOUR, was: moved + HOUR / 2, why: "gate-failed", text: "a check failed before merge" })!;
     expect(thread[0]).toBe("Outbox");
-    expect(thread[1]).toMatch(/^Now about \d{1,2}:\d\d [AP]M: the tests failed once and are running again$/);
+    expect(thread[1]).toMatch(/^Now about \d{1,2}:\d\d [AP]M: a check failed before merge$/);
     expect(thread.slice(2)).toEqual([null, "o"]);
     // The batch's own names no thread; with no known cause the time before is said.
     expect(of({ eta: moved + HOUR, was: moved + HOUR / 2 })![1]).toMatch(/^The batch is now due about \d{1,2}:\d\d [AP]M \(was \d{1,2}:\d\d [AP]M\)$/);

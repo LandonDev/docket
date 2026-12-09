@@ -7,7 +7,7 @@ import type { ServerFrame, ServerPush } from '@shared/contract'
 import type { SavedEnvironment } from '@shared/contract-remote'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { BuildFacts } from '@shared/deployDrift'
-import { PeerRefusal, type LinkRequestOptions } from './peerCalls'
+import { PeerAnswerLost, PeerCallDropped, PeerRefusal, type LinkRequestOptions } from './peerCalls'
 import { HostError, environmentKey, listEnvironments, mintTicket, rememberPlatform, type HostContext } from './environments'
 
 /**
@@ -200,7 +200,8 @@ export class PeerLink {
         this.ws = null
         this.connected = false
         this.route = null
-        this.failPending(new Error(`${this.env.name} closed the socket`))
+        // Each request still out was sent: an answer lost, not a refusal (Sol R17-S1).
+        this.failPending(new PeerCallDropped(this.env.id, `${this.env.name} went offline: it closed the socket with the call out`))
         this.log(`${this.env.name}: closed (${code})`)
         this.events.onClose?.(this.env.id, code)
         if (code === KEY_REVOKED) this.lastError = 'key revoked'
@@ -251,7 +252,8 @@ export class PeerLink {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
-        reject(new Error(`${method} on ${this.env.name} timed out`))
+        // Sent, and no answer in time: the outcome there is unknown (Sol R17-S1).
+        reject(new PeerAnswerLost(`${method} on ${this.env.name} timed out`))
       }, opts.timeoutMs ?? PEER_REQUEST_TIMEOUT_MS)
       timer.unref()
       this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer })

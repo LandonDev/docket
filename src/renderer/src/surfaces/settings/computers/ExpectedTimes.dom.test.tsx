@@ -103,7 +103,7 @@ describe("Expected times", () => {
     const table = drawn();
     expect(Object.keys(table)).toEqual(["own", "board", "restate", "percent", "host"]);
     expect(table.own).toContain("Builds that gave minutes | None | 0 of 9");
-    expect(table.restate).toContain("Said its minutes again when asked | 2 of 3 | 2 of 3");
+    expect(table.restate).toContain("Answered with minutes | 2 of 3 | 2 of 3");
     expect(table.restate).toContain("Times asked about its minutes | None | 4");
     expect(table.percent).toContain("Said near 50%, truly through in the middle | None | 55%");
     expect(table.percent).toContain("Said near 50%, 8 looks in 10 between | None | 25% to 85%");

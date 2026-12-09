@@ -100,8 +100,8 @@ describe("a master's timeline", () => {
       { kind: 'step', at: 43, stepId: 'gate', title: 'Gate', stepStatus: 'failed', text: 'vitest' },
       { kind: 'step', at: 42, stepId: 'gate', title: 'Gate', stepStatus: 'running' },
       { kind: 'landed', at: 40, sessionId: 'b', title: 'T b' },
-      { kind: 'limited', at: 30, sessionId: 'b', title: 'T b', text: 'Limit until 3 PM' },
-      { kind: 'errored', at: 20, sessionId: 'a', title: 'T a', text: 'Crashed' },
+      { kind: 'limited', at: 30, sessionId: 'b', title: 'T b', text: 'Limit until 3 PM', work: false },
+      { kind: 'errored', at: 20, sessionId: 'a', title: 'T a', text: 'Crashed', work: false },
       { kind: 'started', at: 6, sessionId: 'b', title: 'T b' },
       { kind: 'started', at: 5, sessionId: 'a', title: 'T a' }
     ])
@@ -302,5 +302,23 @@ describe('Summarize in the timeline', () => {
     const before = t.seenOf('m').lookedAt
     now = 2_000
     expect(t.markSeen('m', 500, [], false)).toEqual({ at: 500, lookedAt: before })
+  })
+})
+
+describe("a batch thread's failure in its master's news (A R3-S4)", () => {
+  it("a Work thread's limit or failure reaches a code master as its state alone; a code thread's keeps its reason", () => {
+    const master = meta('m', { isMaster: true })
+    const work = meta('w', { masterId: 'm', status: 'running', scope: 'work', title: 'Budget' })
+    const code = meta('c', { masterId: 'm', status: 'running', title: 'Parser' })
+    const { t } = timeline([master, work, code])
+    expect(t.news('m')).toBeNull()
+    t.child(work)
+    t.child(code)
+    t.child({ ...work, status: 'idle', failure: { kind: 'quota', summary: 'purdue-landon@purdue.edu is out of usage' } } as unknown as SessionMeta)
+    t.child({ ...code, status: 'error', failure: { kind: 'other', summary: 'the harness exited' } } as unknown as SessionMeta)
+    const text = t.news('m')!.text
+    expect(text).toContain('Budget stopped on a usage limit')
+    expect(text).not.toContain('purdue')
+    expect(text).toContain('Parser failed, just now: the harness exited')
   })
 })

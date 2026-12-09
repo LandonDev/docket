@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TaskLog } from "@server/shared/contract";
 import { TranscriptSessionContext } from "../transcriptSession";
+import { dayTime } from "../../lib/duration";
 import { TaskStepRow } from "./ActivityRow";
 
 // jsdom has no Web Animations; Base UI's collapsible asks the panel for its running ones.
@@ -45,6 +46,25 @@ describe("a settled background task's row", () => {
       fireEvent.click(view.getAllByRole("button")[0]);
     });
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the log it read and when that file was last written, so a retry's bytes there read as that file then", async () => {
+    // The first gate failed; a retry wrote its own failure to the same log after this task settled.
+    const written = Date.now() - 5 * 60_000;
+    const read = vi.fn(() => Promise.resolve(log({ data: "error: the retry's failure\n", name: "gate.log", lastAt: written })));
+    const view = row({ id: "t1", label: "Run the gate", status: "failed", ranMs: 3 * 60_000 }, read);
+    await act(async () => {
+      fireEvent.click(view.getByRole("button"));
+    });
+    const source = view.container.querySelector("[data-slot=task-source]");
+    expect(source?.textContent).toBe(`gate.log, written ${dayTime(written)}`);
+    // Its own output has no file to name.
+    view.unmount();
+    const own = row({ id: "t1", label: "Run the gate", status: "failed" }, vi.fn(() => Promise.resolve(log({ data: "EXIT 1\n", lastAt: written }))));
+    await act(async () => {
+      fireEvent.click(own.getByRole("button"));
+    });
+    expect(own.container.querySelector("[data-slot=task-source]")).toBeNull();
   });
 
   it("says so when the output is gone or cannot be read, and paints a failure's output muted", async () => {

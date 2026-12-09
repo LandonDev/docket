@@ -16,6 +16,7 @@ import {
   runningRoots,
   pausableRoots,
   splitThreads,
+  withoutHostClock,
   type StripThread,
 } from "./threadStripModel";
 
@@ -202,6 +203,17 @@ describe("threadStatus", () => {
     });
     // A master's reason is a sentence of its own, said whole.
     expect(threadStatus({ status: "watching", busyWith: { line: "Blocked, A errored" } })).toEqual({ state: "watching", detail: "Blocked, A errored", tally: null });
+  });
+
+  it("drops the clock a host one version back said its step's start in, keeping the words and no start", () => {
+    // That host wrote "since 14:02" in its own zone and sent no instant: no reader can tell the zone from his own.
+    expect(threadStatus({ status: "watching", busyWith: { line: "Gate running since 14:02" } })).toEqual({ state: "watching", detail: "Gate running", tally: null });
+    // Older still, with no busy line: its detail and activity said the same.
+    const batch = bg({ batch: { out: 0, total: 3 } } as Partial<BackgroundWork>);
+    expect(threadStatus({ status: "watching", background: batch, statusDetail: "Gate running since 14:02", activity: "Gate running since 14:02" }).detail).toBe("Gate running");
+    expect(withoutHostClock("Release running since 9:05")).toBe("Release running");
+    // Words that only mention a time are kept whole.
+    expect(withoutHostClock("Waiting on the 14:02 train")).toBe("Waiting on the 14:02 train");
   });
 
   it("makes the same words itself against an older host, which sends only what the thread waits on", () => {

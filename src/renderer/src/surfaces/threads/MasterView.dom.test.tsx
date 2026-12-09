@@ -310,6 +310,7 @@ vi.mock("./SplitShell", async (original) => ({
 }));
 
 import * as commands from "../../lib/tcserver/commands";
+import { ConnectionLostError } from "../../lib/connection/transport";
 import { sessionStore } from "../../lib/tcserver/store";
 import { resetNotesStore } from "../../lib/threadNotes";
 import { resetChatFolds } from "../../lib/chatFold";
@@ -4766,6 +4767,45 @@ describe("the board's head, its timeline, its fold and what the master raises", 
       fireEvent.click(press()!);
       await flush();
       expect(summarizeCalls()).toHaveLength(2);
+    });
+
+    it("a reply lost after the order left says no failure and holds the press; the timeline read when the link is back shows the summary, and the press goes as on success", async () => {
+      seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+      const { shown, entries } = threeUnseen();
+      await open();
+      // The host takes the order and the link drops before its answer: until it is back every read fails unsent.
+      let down = false;
+      const request = link.request.bind(link);
+      const spy = vi.spyOn(link, "request").mockImplementation(((method: string, params?: unknown) => {
+        if (method === "batch.summarize") {
+          down = true;
+          return request(method, params).then(() => Promise.reject(new ConnectionLostError("connection closed")));
+        }
+        return down ? Promise.reject(new ConnectionLostError("not connected")) : request(method, params);
+      }) as typeof link.request);
+      onTestFinished(() => spy.mockRestore());
+      fireEvent.click(press()!);
+      await flush();
+      await flush();
+      expect(toasts).toEqual([]);
+      expect(press()!.getAttribute("aria-busy")).toBe("true");
+      fireEvent.click(press()!);
+      await flush();
+      expect(summarizeCalls()).toHaveLength(1);
+      // The master wrote the summary meanwhile; the link opens a new session, and the timeline is read again at once.
+      const written = { line: "Search and Inbox landed; Home is half done.", at: Date.now(), movedAt: null, stale: false, summary: true };
+      link.status = written;
+      link.timeline.set("head", { entries: [{ kind: "status", at: written.at, text: written.line, seq: 90, summary: { through: shown.at, count: 3 } }, ...entries], before: null, summary: { through: shown.at } });
+      const reads = timelineReads().length;
+      down = false;
+      act(() => link.reopen());
+      await flush();
+      await flush();
+      expect(timelineReads().length).toBeGreaterThan(reads);
+      expect(head().querySelector("[data-status-words]")?.textContent).toBe(written.line);
+      expect(accountKinds()).toEqual(["rule", "earlier"]);
+      expect(press()).toBeNull();
+      expect(toasts).toEqual([]);
     });
 
     it("a wait that ends with no summary says nothing was archived, and the press is pressable again", async () => {

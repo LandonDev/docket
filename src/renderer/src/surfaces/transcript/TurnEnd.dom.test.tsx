@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const copyText = vi.fn((_: string) => Promise.resolve());
@@ -9,6 +9,7 @@ vi.mock("../../lib/sounds", () => ({ playCue: () => {} }));
 import { TurnDuration, TurnEnd, WatchingLine } from "./TurnEnd";
 import { TooltipProvider, tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
 import { minuteAge, sinceWords } from "../../lib/duration";
+import { computeAccessibleDescription } from "dom-accessibility-api";
 import { PaneVisibilityContext } from "../../hooks/paneVisibility";
 import { TurnStateContext, type TurnSession } from "../turnState";
 import type { Block } from "../../lib/session";
@@ -332,6 +333,18 @@ describe("TurnEnd of a watching thread", () => {
     expect(end(silent, false).container.querySelector('[data-slot="quiet-fact"]')?.textContent).toBe(", no output in 31m");
   });
 
+  it("says a host one version back's step line without its clock, and no start it cannot place", () => {
+    // That host wrote the step's start in its own zone and sent no instant; the watch's own start is not the step's.
+    const older = { ...watching, busyWith: { line: "Gate running since 14:02" } } as TurnSession;
+    const { container } = end(older, false, () => {});
+    const row = container.querySelector('[role="status"]')!;
+    expect(row.getAttribute("aria-label")).toBe("Gate running");
+    expect(row.textContent).toBe("Gate running");
+    expect(container.querySelector('[data-slot="line-age"]')).toBeNull();
+    expect(row.querySelector("button")!.hasAttribute("aria-describedby")).toBe(false);
+    expect(container.textContent).not.toContain("14:02");
+  });
+
   it("draws none for an idle settled turn", () => {
     const idle = { status: "idle", busy: false, blocks: [user, reply] } as unknown as TurnSession;
     const { container } = end(idle);
@@ -339,6 +352,17 @@ describe("TurnEnd of a watching thread", () => {
     expect(container.textContent).toBe("Worked for 2s");
   });
 });
+
+/** The open tooltip's words, once it opens (the line's hidden description says the same, so never by text). */
+const tipText = () =>
+  waitFor(
+    () => {
+      const tip = document.querySelector('[data-slot="tooltip-content"]');
+      expect(tip).not.toBeNull();
+      return tip!.textContent;
+    },
+    { timeout: 1500 },
+  );
 
 describe("the Watching line's start, on hover", () => {
   afterEach(cleanup);
@@ -356,8 +380,41 @@ describe("the Watching line's start, on hover", () => {
     fireEvent.pointerEnter(age, { pointerType: "mouse" });
     fireEvent.mouseEnter(age);
     fireEvent.mouseMove(age);
-    const tip = await screen.findByText(/^Since /, {}, { timeout: 1500 });
-    expect(tip.textContent).toBe(sinceWords(since, Date.now()));
+    expect(await tipText()).toBe(sinceWords(since, Date.now()));
+  });
+});
+
+describe("the Watching line's start, by keyboard and screen reader", () => {
+  afterEach(cleanup);
+  const since = Date.now() - 80 * 60_000;
+  const draw = (onOpen?: () => void) =>
+    render(
+      <TooltipProvider>
+        <WatchingLine since={since} line="Gate running" onOpen={onOpen} />
+      </TooltipProvider>,
+    );
+
+  it("as a button: keyboard focus on the line shows the start, and the start is its accessible description", async () => {
+    await tooltipChunk.load();
+    warmTooltips();
+    const { container } = draw(() => {});
+    const button = container.querySelector<HTMLElement>('[role="status"] button')!;
+    expect(button.getAttribute("aria-label")).toBe("Gate running, open Activity");
+    expect(computeAccessibleDescription(button)).toBe(sinceWords(since, Date.now()));
+    await act(async () => {
+      button.focus();
+      fireEvent.focus(button);
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(await tipText()).toBe(sinceWords(since, Date.now()));
+  });
+
+  it("plain: the status line carries the same description, never read out inside the live region", () => {
+    const { container } = draw();
+    const row = container.querySelector<HTMLElement>('[role="status"]')!;
+    expect(row.querySelector("button")).toBeNull();
+    expect(computeAccessibleDescription(row)).toBe(sinceWords(since, Date.now()));
+    expect(row.textContent).not.toContain("Since");
   });
 });
 

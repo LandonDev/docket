@@ -26,7 +26,7 @@ import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, t
 import { factsOf, learn, REPLAY_MIN_MS } from './replay'
 import { askLine, askNow, askedNow, type Asked } from './restate'
 import { EtaHistory } from './history'
-import { ESTIMATE_WORDS_VERSION, WORK_ROWS, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
+import { ESTIMATE_WORDS_VERSION, WORK_ROWS, foldRefusal, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
 import { calibKey, calibrate, landingKey, ownLevel, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
 import seed from './seed.json'
 
@@ -81,10 +81,11 @@ export const TRACK_PAYLOAD_SQL = `CASE json_extract(payload, '$.type')
 export const TRACK_ROWS_MAX = 50_000
 /** The newest gate runs kept for "how long a check has been taking tonight". */
 const GATE_RUNS_KEPT = 5
-/** The percent done a thread's time is said with at this instant, where it carries one (`ThreadEta.progress`). */
-function saidPercent(eta: Pick<Eta, 'at'>, now: number): number | undefined {
+/** The percent done a thread's time is said with at this instant, where it carries one (`ThreadEta.progress`).
+ *  `released`: as the told move releases it (its floor off): a move's own line is what lets the percent fall. */
+function saidPercent(eta: Pick<Eta, 'at'>, now: number, released = false): number | undefined {
   const t = eta as Partial<Pick<ThreadEta, 'progress' | 'asOf'>>
-  return t.progress && t.asOf !== undefined ? percentOf(t.progress, t.asOf, now) : undefined
+  return t.progress && t.asOf !== undefined ? percentOf(released ? { ...t.progress, floor: undefined } : t.progress, t.asOf, now) : undefined
 }
 
 /** The calls that write a thread's task list: a restatement comes by one of them. */
@@ -170,10 +171,16 @@ export interface EtasDeps {
   fact?(masterId: string, entry: { at: number; sessionId?: string; title?: string; eta: number; was?: number; why?: EtaMoveWhy; text?: string }): void
   /** A line the master reads at its next wake, never a turn (registry.whisper). */
   whisper?(masterId: string, line: string): void
-  /** A host line for a thread's open turn and no other (registry.whisperBound): whether its harness took it.
-   *  Nothing is held for one that did not, and a line the turn ended without reading is thrown away, never kept
-   *  for the next message: `dropped` is then called. */
-  ask?(sessionId: string, line: string, dropped: () => void): Promise<boolean>
+  /** A host line for a thread's open turn and no other (registry.whisperLive, `running`): true once it is handed to the model
+   *  (Claude Code: at the turn's next tool result, `untilRead`), false when its harness did not take it or the turn
+   *  ended before it was read. Nothing is held for either: a line about a task of that turn is never read in the next. */
+  ask?(sessionId: string, line: string): Promise<boolean>
+  /** Whether the thread's landing is in flight, by the merge service's word (mergeReview.ts `landing`): a call a steer
+   *  let go leaves it running. Absent: the track's call out is all that is known. */
+  landingLive?(sessionId: string): boolean
+  /** The merge queue's line a thread's landing joins (gateQueue.ts `lineName` of its checkout): the newest landings
+   *  are kept and read by it, so a slow repo's night says nothing of another's. Absent: one line for all. */
+  repoOf?(sessionId: string): string | null
   /** The batch's threads on other hosts as this host last recorded them: `id` is `<environmentId>:<sessionId>`.
    *  `down`: its host is out of reach now, so what it last said is no word on where it stands. */
   farKnown?(masterId: string): { id: string; title: string; status: string; down?: boolean; /** it works toward a branch the batch lands (`landable`) */ lander?: boolean; /** as `lands` answers for a thread here: when it last landed, 0 for not yet, null or absent when its result is no landing that owes checks */ landed?: number | null }[]
@@ -258,7 +265,7 @@ export class Etas {
   /** by thread: what its percent is made of as last worked out, sent or not (a batch's percent reads it), with the instant it is as of */
   private readonly progress = new Map<string, { progress: EtaProgress; asOf: number }>()
   /** by thread, and by `batch:<master>`: the percent as it last rose, and the time it stood with (`heldProgress`) */
-  private readonly percents = new Map<string, { run: number; at: number; asOf: number; late: boolean; sent: EtaProgress; sentAsOf: number }>()
+  private readonly percents = new Map<string, { run: number; at: number; asOf: number; late: boolean; sent: EtaProgress; sentAsOf: number; /** when the plan it is judged against was last told (`plan.asOf`) */ toldAt?: number }>()
   /** by thread with its result: how long it worked (`doneWork`) */
   private readonly doneWorked = new Map<string, number>()
   /** by master: which of its batches its percent is of. A batch with no finish ends one, so a batch opened again holds nothing from the last */
@@ -287,9 +294,10 @@ export class Etas {
   /** What each thread was last asked about its minutes (restate.ts), the asks on their way to a harness, and the kept row of each thread's newest ask until it is answered. */
   private readonly askedOf = new Map<string, Asked>()
   private readonly asking = new Set<string>()
-  private readonly askRow = new Map<string, { row: number; at: number; run: number }>()
-  /** The newest landings that went through on this host: when each merged and how long it took from its call. */
-  private landings: { at: number; took: number }[] = []
+  private readonly askRow = new Map<string, { row: number; at: number; run: number; why: string }>()
+  /** The newest landings that went through on this host, by the merge queue's line they took (`repoOf`): when each
+   *  merged and how long it took from its call. */
+  private readonly landings = new Map<string, { at: number; took: number }[]>()
   /** The threads whose time shown counts a line at the merge queue for a landing still to come. */
   private readonly lineShown = new Set<string>()
   private readonly threadListeners = new Set<(sessionIds: string[], together?: boolean, forecast?: { masterId: string; rev: number }) => void>()
@@ -386,12 +394,13 @@ export class Etas {
       CREATE INDEX IF NOT EXISTS eta_restates_at ON eta_restates(at);
       CREATE TABLE IF NOT EXISTS eta_percent (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, said INTEGER NOT NULL, truth INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS eta_percent_at ON eta_percent(ended_at);
+      CREATE TABLE IF NOT EXISTS eta_line (at INTEGER NOT NULL, repo TEXT NOT NULL, took INTEGER NOT NULL);
     `)
-    // The newest landings, as far as the kept samples know them (a landing's call to answer, where the call's
-    // answer said it landed): the line's reading starts from them after a restart.
+    // The newest landings by their line, as the landing itself reported them (`landed`): the line's reading starts from
+    // them after a restart. Samples kept with no line (`landing/u…`) say nothing of which repo's queue was slow.
     try {
-      const kept = deps.db.prepare(`SELECT at, value FROM eta_samples WHERE key LIKE 'landing/u%' AND at >= ? ORDER BY at DESC LIMIT ?`).all(this.now() - LINE_RECENT_MS, LINE_RECENT_KEPT) as unknown as { at: number; value: number }[]
-      this.landings = kept.reverse().map((r) => ({ at: r.at, took: r.value }))
+      const kept = deps.db.prepare(`SELECT at, repo, took FROM eta_line WHERE at >= ? ORDER BY at`).all(this.now() - LINE_RECENT_MS) as unknown as { at: number; repo: string; took: number }[]
+      for (const r of kept) this.keepLanding(r.repo, { at: r.at, took: r.took })
     } catch {
       // None read: the reading begins with the next landings.
     }
@@ -481,12 +490,18 @@ export class Etas {
       if (was !== ARCHIVED && (was !== undefined || meta.masterId)) this.lookAround(meta)
       return
     }
-    // A status no row of the feed carried (a pause and its resume write their own): the track takes it now, so
-    // the worked clock stops and starts with the thread.
+    // A status no row of the feed carried: the track takes it, at the time the meta came, so the worked clock stops
+    // and starts with the thread. Not at once: the registry tells a settle's meta before its row, and the row is the
+    // owner's word (it carries his Stop, which the meta cannot). So the meta's status waits until this turn's rows
+    // are in, and a status row that comes first takes its place (`pendingStatus`, `onRow`).
     const track = this.tracks.get(meta.id)
-    if (track && track.status !== meta.status && !this.loading.has(meta.id)) {
-      const facts = foldTrack(track, { type: 'status', status: meta.status }, Math.max(this.now(), track.at))
-      if (facts.length) this.learned(meta.id, facts)
+    if (track && !this.loading.has(meta.id)) {
+      const pending = this.pendingStatus.get(meta.id)
+      const last = pending?.[pending.length - 1]?.status ?? track.status
+      if (last !== meta.status) {
+        this.pendingStatus.set(meta.id, [...(pending ?? []), { status: meta.status, at: Math.max(this.now(), track.at) }])
+        if (!pending) queueMicrotask(() => this.statusFromMeta(meta.id, track))
+      }
     }
     // A thread that joined a batch under a planned title takes the entry's place.
     if (meta.masterId) this.bind(meta.masterId, meta.id, meta.title)
@@ -498,6 +513,26 @@ export class Etas {
     const was = this.heard.get(meta.id)
     this.heard.set(meta.id, state)
     if (was !== state) this.lookAround(meta)
+  }
+
+  /** The statuses a thread's meta told that no row has carried yet, each with when it came (`onMeta`). */
+  private readonly pendingStatus = new Map<string, { status: string; at: number }[]>()
+
+  /** The meta's statuses that no row carried by the end of their turn of events: the track takes them, in order. */
+  private statusFromMeta(sessionId: string, track: Track): void {
+    const pending = this.pendingStatus.get(sessionId)
+    this.pendingStatus.delete(sessionId)
+    if (!pending || this.closed || this.tracks.get(sessionId) !== track || this.loading.has(sessionId)) return
+    try {
+      for (const p of pending) {
+        if (track.status === p.status) continue
+        const facts = foldTrack(track, { type: 'status', status: p.status }, Math.max(p.at, track.at))
+        if (facts.length) this.learned(sessionId, facts)
+      }
+      this.touch([sessionId])
+    } catch (err) {
+      this.failed(err)
+    }
   }
 
   /** The batches a thread's change may move, each looked at now: its own, and every open one with a thread still to start or a thread its master will start, which may wait for this one or for the slot it holds. */
@@ -658,6 +693,7 @@ export class Etas {
       this.askedOf.delete(id)
       this.asking.delete(id)
       this.askRow.delete(id)
+      this.pendingStatus.delete(id)
       this.progress.delete(id)
       this.percents.delete(id)
       this.percents.delete(`batch:${id}`)
@@ -761,6 +797,8 @@ export class Etas {
     // The stream's own rows never move a track: out before anything is looked up.
     if (e.type === 'thinking' || (e.type === 'assistant-text' && e.delta) || (e.type === 'tool-call' && e.partial)) return
     if (e.type === 'tool-call' || e.type === 'tool-result' || e.type === 'background-task') this.command(row)
+    // A status row is the owner's word on the status: a meta's that waits (`onMeta`) was its echo, or is older.
+    if (e.type === 'status' && this.pendingStatus.delete(row.sessionId)) this.pendingStatus.set(row.sessionId, [])
     if (!TRACKED.has(e.type)) return
     if (!this.isRoot(row.sessionId)) return
     const reading = this.loading.get(row.sessionId)
@@ -791,22 +829,29 @@ export class Etas {
     }
     const run = track.run?.startedAt
     const restates = track.run?.restates ?? 0
+    const estimated = track.estimatedAt
     // What was left by the host's reckoning just before a task-list call, for the record of a restatement.
     const before = live && run !== undefined && e.type === 'tool-call' && !e.partial && TASK_TOOLS.has(e.name) ? this.leftNow(sessionId, track, row.ts) : null
+    // A settle the registry stamped as his Stop (`stopped` on the row) ends no run, live or rebuilt (track.ts).
     const facts = foldTrack(track, e, row.ts)
     // It changed minutes it had given: said again what is left (the same run, one more restatement than before).
     if (live && track.run && track.run.startedAt === run && (track.run.restates ?? 0) > restates) this.restated(sessionId, track, row.ts, before)
-    if (live && facts.length) this.learned(sessionId, facts)
+    // It gave minutes for the first time: the answer to an ask for minutes it had none of, and no restatement.
+    else if (live && track.run && track.run.startedAt === run && track.estimatedAt !== estimated) this.firstMinutes(sessionId, track, row.ts)
+    // A landing's length is the merge service's to say (`landed`): what a call's reply tells of it is the history's alone.
+    const taught = live ? facts.filter((f) => f.fact !== 'landing') : []
+    if (taught.length) this.learned(sessionId, taught)
   }
 
   // ── minutes kept true (restate.ts) ──────────────────────────────────
 
   /**
    * The threads asked about their minutes where they have gone quiet on them (restate.ts `askNow`): a root build
-   * at work that this host asked for its minutes, never a master (its run is its batch's wakes), one thread once
-   * at a time. The line goes into its open turn alone and starts none (`EtasDeps.ask`); one its harness did not
-   * take is not counted as asked, and the next half-minute look tries again; one its turn ended without reading
-   * is thrown away and uncounted (`dropped`), never read in a later run about a task of an earlier one.
+   * at work that this host asked for its minutes, never a master (its run is its batch's wakes), and never one whose
+   * landing is in flight by the merge service's word (a steer lets the call go while the landing runs on). The line
+   * goes into its open turn alone and starts none (`EtasDeps.ask`). The harness owns the line's life: one ask a thread
+   * is out until it is handed to the model or thrown away with a turn that ended first, and only a line handed over
+   * counts: the cooldown runs, and the record is written, from that moment. One never read is never asked.
    */
   private checkMinutes(now: number): void {
     const send = this.deps.ask
@@ -815,45 +860,29 @@ export class Etas {
       if (this.asking.has(id) || !this.wordsOf.has(id)) continue
       const meta = this.deps.meta(id)
       if (!meta || meta.parentId || meta.isMaster || meta.archived || meta.status !== 'running') continue
-      const before = this.askedOf.get(id)
-      const ask = askNow(track, now, before)
+      if (this.deps.landingLive?.(id)) continue
+      const ask = askNow(track, now, this.askedOf.get(id))
       const run = track.run?.startedAt
       if (!ask || run === undefined) continue
-      // What the ask is of, as it stands when it leaves: its answer may come after the thread has moved on.
+      // What the ask is of, as it stands when it leaves: it may be read after the thread has moved on.
       const who = whoOf(meta)
       const words = track.words
-      const next = askedNow(track, now, before, ask)
       this.asking.add(id)
       // Still the thread and the run it was sent to: not removed, not read again from its rows, not in a later run.
       const current = (): boolean => !this.closed && this.tracks.get(id) === track && track.run?.startedAt === run
-      let row: number | undefined
-      const done = (taken: boolean): void => {
+      const settled = (read: boolean): void => {
         this.asking.delete(id)
-        if (!taken || !current()) return
-        this.askedOf.set(id, next)
+        if (!read || !current()) return
+        const at = this.now()
+        this.askedOf.set(id, askedNow(track, at, this.askedOf.get(id), ask))
         try {
-          row = Number(this.deps.db.prepare(`INSERT INTO eta_asks (session_id, run_started, at, why, family, harness, words) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(id, run, now, ask.why, who.family, who.harness ?? null, words).lastInsertRowid)
-          this.askRow.set(id, { row, at: now, run })
+          const row = Number(this.deps.db.prepare(`INSERT INTO eta_asks (session_id, run_started, at, why, family, harness, words) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(id, run, at, ask.why, who.family, who.harness ?? null, words).lastInsertRowid)
+          this.askRow.set(id, { row, at, run, why: ask.why })
         } catch (err) {
           this.failed(err)
         }
       }
-      // Its turn ended before it read the line: it was not asked. The record and the cooldown go back as they were.
-      const dropped = (): void => {
-        if (row === undefined) return
-        try {
-          this.deps.db.prepare(`DELETE FROM eta_asks WHERE id = ? AND answered_at IS NULL`).run(row)
-        } catch (err) {
-          this.failed(err)
-        }
-        if (this.askRow.get(id)?.row === row) this.askRow.delete(id)
-        if (this.askedOf.get(id) === next) {
-          if (before) this.askedOf.set(id, before)
-          else this.askedOf.delete(id)
-        }
-        row = undefined
-      }
-      void send(id, askLine(ask), dropped).then(done, () => done(false))
+      void send(id, askLine(ask)).then(settled, () => settled(false))
     }
   }
 
@@ -891,6 +920,18 @@ export class Etas {
         this.deps.db.prepare(`UPDATE eta_asks SET answered_at = ? WHERE id = ? AND answered_at IS NULL`).run(at, ask!.row)
         this.askRow.delete(sessionId)
       }
+    } catch (err) {
+      this.failed(err)
+    }
+  }
+
+  /** A thread asked for the minutes its list carried none of gave them (no restatement: nothing was there to say again). */
+  private firstMinutes(sessionId: string, track: Track, at: number): void {
+    const ask = this.askRow.get(sessionId)
+    if (!ask || ask.why !== 'none' || ask.run !== track.run?.startedAt || at - ask.at > ASK_ANSWER_MS) return
+    try {
+      this.deps.db.prepare(`UPDATE eta_asks SET answered_at = ? WHERE id = ? AND answered_at IS NULL`).run(at, ask.row)
+      this.askRow.delete(sessionId)
     } catch (err) {
       this.failed(err)
     }
@@ -1029,6 +1070,7 @@ export class Etas {
       DELETE FROM eta_asks WHERE id NOT IN (SELECT id FROM eta_asks ORDER BY at DESC, id DESC LIMIT ${RUNS_KEPT});
       DELETE FROM eta_restates WHERE id NOT IN (SELECT id FROM eta_restates ORDER BY at DESC, id DESC LIMIT ${RUNS_KEPT});
       DELETE FROM eta_percent WHERE id NOT IN (SELECT id FROM eta_percent ORDER BY ended_at DESC, id DESC LIMIT ${PERCENTS_KEPT});
+      DELETE FROM eta_line WHERE at < ${this.now() - LINE_RECENT_MS};
       DELETE FROM eta_samples WHERE key NOT LIKE 'cmd/%' AND rowid NOT IN (SELECT rowid FROM eta_samples WHERE key NOT LIKE 'cmd/%' ORDER BY at DESC LIMIT ${SAMPLES_KEPT});
       DELETE FROM eta_samples WHERE key LIKE 'cmd/%' AND rowid NOT IN (
         SELECT rowid FROM (SELECT rowid, row_number() OVER (PARTITION BY key ORDER BY at DESC) AS place FROM eta_samples WHERE key LIKE 'cmd/%') WHERE place <= ${COMMAND_SAMPLES_KEPT});
@@ -1102,11 +1144,14 @@ export class Etas {
    * priced by its kind (those runs are ahead of it whatever came before). Null with nothing over the usual, for a
    * thread that will not land, and once its own landing is out (the queue's floor counts that one). A landing
    * that went through is known from the landing itself (`landed`, mergeReview's `onLanded`: the call's start to
-   * the merge, whatever the call's answer said and whoever pressed it), and the newest are read back at boot
-   * from the kept samples, so a restart on a slow night does not forget the night.
+   * the merge, whatever the call's answer said and whoever pressed it), kept by the queue's line it took
+   * (`repoOf`, `eta_line`) and read back at boot from there, so a restart on a slow night does not forget the
+   * night, and one repo's night is no wait of another's.
    */
   private lineWait(meta: SessionMeta, facts: WorkFacts, work: ReturnType<typeof workLeft>, now: number): KnownWaits['line'] {
     if (!work || facts.landing || facts.phase?.land !== undefined) return null
+    // Its landing is in flight though no call waits on it (a steer let the call go): the queue's floor is the landing's.
+    if (this.deps.landingLive?.(meta.id)) return null
     const listed = facts.steps.findIndex((s) => s.kind === 'land' && s.status !== 'completed')
     const lands = facts.lands ?? (!!work.tail?.land || listed >= 0)
     if (!lands) return null
@@ -1122,11 +1167,26 @@ export class Etas {
     const ahead = this.gateAheadMs(line)
     // What still stands ahead when it gets there, and then its own check: a call's whole length, as the usual one is.
     const standing = ahead > until ? ahead - until + this.gateEach(this.gateKindOf({ label: 'land', owner: meta.id })) : 0
-    const recent = this.landings.filter((l) => now - l.at <= LINE_RECENT_MS && l.at <= now)
+    // The newest landings of its own line alone: another repo's slow night is no wait of this one's.
+    const repo = this.lineKey(meta.id)
+    const recent = (repo === null ? [] : (this.landings.get(repo) ?? [])).filter((l) => now - l.at <= LINE_RECENT_MS && l.at <= now)
     const met = recent.length >= LINE_RECENT_MIN ? middle(recent.map((l) => l.took)) : 0
     const usual = this.model.read(landingKey(now + until))?.median ?? 0
     const over = Math.max(standing, met) - usual
-    return over >= MIN && Number.isFinite(over) ? { ms: Math.round(over), ahead: line.length } : null
+    // Where its own list names the landing, that task and those after it end that much later too.
+    return over >= MIN && Number.isFinite(over) ? { ms: Math.round(over), ahead: line.length, ...(listed >= 0 ? { step: listed } : {}) } : null
+  }
+
+  /** The line a thread's landings are kept and read under: its repo's, else one for all where the host gives none. */
+  private lineKey(sessionId: string): string | null {
+    return this.deps.repoOf ? this.deps.repoOf(sessionId) : ''
+  }
+
+  private keepLanding(repo: string, landing: { at: number; took: number }): void {
+    const kept = this.landings.get(repo) ?? []
+    kept.push(landing)
+    if (kept.length > LINE_RECENT_KEPT) kept.shift()
+    this.landings.set(repo, kept)
   }
 
   /** The length a thread like this runs before it has begun: finished threads of its type and model with a brief of its size. */
@@ -1211,10 +1271,23 @@ export class Etas {
   landed(sessionId: string, askedAt?: number): void {
     // The newest landings that went through, each from its call to its merge: the line as landings have met it (`lineWait`).
     const now = this.now()
-    if (askedAt !== undefined && askedAt <= now) {
-      this.landings.push({ at: now, took: Math.max(now - askedAt, 1_000) })
-      if (this.landings.length > LINE_RECENT_KEPT) this.landings.shift()
+    const repo = this.lineKey(sessionId)
+    const took = askedAt !== undefined && askedAt <= now ? Math.max(now - askedAt, 1_000) : null
+    // What a landing takes, call to merge, is taught from here: the merge service's own timing, never a call's reply,
+    // which a call that joined a landing under way answers having waited a part of it.
+    if (took !== null) this.sample(landingKey(now), took)
+    if (took !== null && repo !== null) {
+      this.keepLanding(repo, { at: now, took })
+      // Kept by its line, so a restart reads the night back for the repo it was.
+      try {
+        this.deps.db.prepare(`INSERT INTO eta_line (at, repo, took) VALUES (?, ?, ?)`).run(now, repo, took)
+      } catch {
+        // Kept in memory: a restart reads the line from the next landings.
+      }
     }
+    // A landing of this run went through: a red gate before it is no cause of a later move (one after it is).
+    const run = this.tracks.get(sessionId)?.run
+    if (run && (askedAt === undefined || askedAt >= run.startedAt)) delete run.redOpen
     this.noteLanding(sessionId, askedAt)
     // Its rows were not read yet: noted as not known now, and again when they are.
     if (!this.tracks.has(sessionId)) void this.ensure(sessionId).then(() => this.renoteLanding(sessionId))
@@ -1243,6 +1316,19 @@ export class Etas {
   private renoteLanding(sessionId: string): void {
     const askedAt = this.landedAsked.get(sessionId)
     if (askedAt !== undefined && this.tracks.has(sessionId)) this.noteLanding(sessionId, askedAt)
+  }
+
+  /**
+   * A landing of the thread ended refused, by the merge service's word (mergeReview's `onFlightEnd`): the run has work
+   * it did not count, and may be asked for its minutes again. A call a steer let go is no refusal, whatever it answered.
+   */
+  refused(sessionId: string, end: { gate?: boolean; askedAt?: number } = {}): void {
+    const track = this.tracks.get(sessionId)
+    if (!track) return
+    // A landing asked for before this run began is an earlier run's: its refusal says nothing of these minutes.
+    if (end.askedAt !== undefined && track.run && track.run.startedAt > end.askedAt) return
+    foldRefusal(track, this.now(), !!end.gate)
+    this.touch([sessionId])
   }
 
   /** Where each thread of a batch stands on this host, for the host that runs the batch (`eta.board`'s `states`). */
@@ -1377,7 +1463,7 @@ export class Etas {
     // behind it exactly, whatever the clock did since then (a stop and a start under a held time: the figure may
     // then be below zero, which a reader with an older clock reads as 0).
     const base = { worked: Math.round(facts.worked - rate * Math.max(now - eta.asOf, 0)), total: Math.round(total), rate }
-    const progress = this.heldProgress(meta.id, track.run?.startedAt ?? 0, base, eta.asOf, eta, now)
+    const progress = this.heldProgress(meta.id, track.run?.startedAt ?? 0, base, eta.asOf, eta, now, this.planOf(meta))
     this.progress.set(meta.id, { progress, asOf: eta.asOf })
     return track.steps.length ? { ...eta, progress } : eta
   }
@@ -1388,24 +1474,37 @@ export class Etas {
    * that writes a moved-time line). Short of that it holds where it stood (`floor`) until the work catches up: he
    * does not watch 80 become 76 for a time that crept, and is not told 80 when the time moved an hour.
    */
-  private heldProgress(key: string, run: number, base: EtaProgress, asOf: number, eta: Pick<Eta, 'at' | 'slip'>, now: number): EtaProgress {
+  private heldProgress(key: string, run: number, base: EtaProgress, asOf: number, eta: Pick<Eta, 'at' | 'slip'>, now: number, plan?: Told | null): EtaProgress {
     const pct = percentOf(base, asOf, now)
     const was = this.percents.get(key)
     // What a reader shows at this instant from what was last sent: it has counted on since.
     const shown = was && was.run === run ? percentOf(was.sent, was.sentAsOf, now) : -1
-    if (!was || was.run !== run || pct > shown || moved({ at: was.at, asOf: was.asOf, late: was.late }, eta)) {
-      this.percents.set(key, { run, at: eta.at, asOf: now, late: !!eta.slip, sent: base, sentAsOf: asOf })
+    // A row with an Update to write falls once that Update is written (`tell` moved the plan: its `asOf` is later than
+    // the one this percent was held under), never before it and never on a move the line is silent on: a move that
+    // undoes itself before the line is written leaves no fall behind. One with no plan (no master, nothing said yet)
+    // is judged against the time it last rose with.
+    const toldAt = plan?.asOf
+    const released = plan ? was?.toldAt !== undefined && plan.asOf > was.toldAt : !!was && moved({ at: was.at, asOf: was.asOf, late: was.late }, eta)
+    if (!was || was.run !== run || pct > shown || released) {
+      this.percents.set(key, { run, at: eta.at, asOf: now, late: !!eta.slip, sent: base, sentAsOf: asOf, ...(toldAt !== undefined ? { toldAt } : {}) })
       return base
     }
+    // A plan first said since it was held (the first time said is no move): it is judged against that plan from now.
+    const kept = was.toldAt ?? toldAt
     // The same percent: sent as it is, and the time a move is judged against stays where it was.
     if (pct === shown) {
-      this.percents.set(key, { ...was, sent: base, sentAsOf: asOf })
+      this.percents.set(key, { ...was, sent: base, sentAsOf: asOf, ...(kept !== undefined ? { toldAt: kept } : {}) })
       return base
     }
     // Held: the time it stood with stays the one a move is judged against, until the percent rises again.
     const held = { ...base, floor: shown }
-    this.percents.set(key, { ...was, sent: held, sentAsOf: asOf })
+    this.percents.set(key, { ...was, sent: held, sentAsOf: asOf, ...(kept !== undefined ? { toldAt: kept } : {}) })
     return held
+  }
+
+  /** The plan a batch thread's moves are told against (its history's: the time as last told), null for any other. */
+  private planOf(meta: Pick<SessionMeta, 'id' | 'masterId' | 'parentId'>): Told | null {
+    return meta.masterId && !meta.parentId ? this.history.plan(meta.id) : null
   }
 
   /** How long a thread that has its result worked: every run of it as kept (`eta_runs`), else, with none kept, its newest run as its track has it; 0 with neither. */
@@ -1487,7 +1586,7 @@ export class Etas {
     for (const c of batch.coming) if (c.eta && c.startAt !== undefined && !running.has(c.id)) total += Math.max(c.eta.at - c.startAt, 0)
     if (!(total > 0)) return null
     const base = { worked: Math.round(behind - rate * Math.max(now - asOf, 0)), total: Math.round(total), rate }
-    return this.heldProgress(`batch:${masterId}`, this.batchRun.get(masterId) ?? 0, base, asOf, batch.finish, now)
+    return this.heldProgress(`batch:${masterId}`, this.batchRun.get(masterId) ?? 0, base, asOf, batch.finish, now, this.told.get(`${masterId}:`)?.told ?? null)
   }
 
   /** The thread's time, short, for its own header and a master's brief. */
@@ -1982,7 +2081,7 @@ export class Etas {
       const worked = track?.run ? track.worked : 0
       const whole = { worked, total: worked + Math.max(q.eta.at - q.startAt, 1_000), rate: 0 }
       // One that worked before and waits to go on holds its percent by the same rule as when it works.
-      const progress = track?.run && worked > 0 ? this.heldProgress(c.id, track.run.startedAt, whole, q.eta.asOf, q.eta, now) : whole
+      const progress = track?.run && worked > 0 ? this.heldProgress(c.id, track.run.startedAt, whole, q.eta.asOf, q.eta, now, this.planOf(c)) : whole
       this.progress.set(c.id, { progress, asOf: q.eta.asOf })
       look.times.set(c.id, { ...q.eta, startAt: q.startAt, ...(worked === 0 || track?.steps.length ? { progress } : {}) })
     }
@@ -2282,7 +2381,7 @@ export class Etas {
       if (line) lines.push(line)
     }
     if (batch.finish) {
-      const line = this.tell(masterId, '', '', batch.finish, { limited: false, heldLandings: 0, reviewRound: 0, steps: look.children.length + batch.coming.length, estimatedAt: 0, gateAhead: 0, late: !!batch.finish.slip }, now, zone)
+      const line = this.tell(masterId, '', '', batch.finish, { limited: false, redGates: 0, redOpen: false, reviewRound: 0, steps: look.children.length + batch.coming.length, estimatedAt: 0, gateAhead: 0, late: !!batch.finish.slip }, now, zone)
       if (line) lines.push(line)
     }
     if (lines.length) this.deps.whisper?.(masterId, `<eta-moved>\n${lines.join('\n')}\n</eta-moved>`)
@@ -2411,7 +2510,8 @@ export class Etas {
     const track = this.tracks.get(meta.id)
     return {
       limited: !!meta.failure && LIMITS.has(meta.failure.kind),
-      heldLandings: track?.run?.heldLandings ?? 0,
+      redGates: track?.run?.redGates ?? 0,
+      redOpen: !!track?.run?.redOpen,
       reviewRound: Math.max(track?.review?.round ?? 0, track?.run?.rounds ?? 0),
       steps: track?.steps.length ?? 0,
       estimatedAt: track?.estimatedAt ?? 0,
@@ -2442,7 +2542,7 @@ export class Etas {
     if (!moved(plan, eta)) return null
     const { why, text: step } = sessionId ? whyMoved(held?.glance, glance, eta.at > plan.at) : { why: (eta.slip && !plan.late ? 'late' : 'other') as EtaMoveWhy, text: undefined }
     this.told.set(key, { told: { at: eta.at, asOf: now, late }, glance })
-    if (sessionId) this.history.move(sessionId, now, plan.at, eta.at, why, late, step, glance.step, saidPercent(eta, now))
+    if (sessionId) this.history.move(sessionId, now, plan.at, eta.at, why, late, step, glance.step, saidPercent(eta, now, true))
     if (quiet) return null
     // The entry's text is the cause alone: a clock time written here would be in this host's zone, not his screen's.
     const text = moveCause(why, step)

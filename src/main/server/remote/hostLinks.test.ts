@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ServerFrame } from '@shared/contract'
 import type { MacBridgePush } from '@shared/contract-macbridge'
 import { HostLinks } from './hostLinks'
-import { PeerCalls, PeerOfflineError, handlePeerRequest, type LinkRequest } from './peerCalls'
+import { PeerAnswerLost, PeerCallDropped, PeerCalls, PeerOfflineError, answerLost, handlePeerRequest, type LinkRequest } from './peerCalls'
 
 const MAC = `env_${'m'.repeat(22)}`
 const BOX = `env_${'b'.repeat(22)}`
@@ -65,6 +65,31 @@ describe('HostLinks', () => {
     expect(hosts.refusal(BOX)).toContain('no live link')
     await expect(hosts.call(BOX, 'thread.check', {}, 1_000)).rejects.toBeInstanceOf(PeerOfflineError)
     await expect(hosts.call(MAC, 'thread.check', {}, 1_000)).rejects.toBeInstanceOf(PeerOfflineError)
+  })
+  it("a call that went out and lost its answer stays lost through HostLinks, on both routes; offline before the call is not lost (Sol R17-S1)", async () => {
+    const links: Record<string, LinkRequest | null> = {}
+    const calls = new PeerCalls(BOX, () => {})
+    const h = new HostLinks({ calls, offer: 'threads', link: (id) => links[id] ?? null, linkIds: () => Object.keys(links) })
+    // The outgoing link: its deadline, and its socket closing under the request (the link gone with it).
+    links[BOX] = async () => {
+      throw new PeerAnswerLost('thread.start on box timed out')
+    }
+    expect(answerLost(await h.call(BOX, 'thread.start', {}, 1_000).catch((e: unknown) => e))).toBe(true)
+    links[BOX] = async () => {
+      links[BOX] = null
+      throw new PeerCallDropped(BOX, 'box closed the socket')
+    }
+    const closed = await h.call(BOX, 'thread.start', {}, 1_000).catch((e: unknown) => e)
+    expect(closed).toBeInstanceOf(PeerOfflineError)
+    expect(answerLost(closed)).toBe(true)
+    // The registered route: the Mac's socket closes with the call out.
+    const socket = { connection: 9, keyId: 'k', remote: true, send: () => {} }
+    handlePeerRequest(calls, socket, { method: 'peer.register', params: { from: MAC, offers: ['threads'] } })
+    const out = h.call(MAC, 'thread.start', {}, 60_000).catch((e: unknown) => e)
+    calls.drop(9)
+    expect(answerLost(await out)).toBe(true)
+    // Offline before the call went out: the host out of reach, never lost.
+    expect(answerLost(await h.call(MAC, 'thread.start', {}, 1_000).catch((e: unknown) => e))).toBe(false)
   })
   it('a link that drops under a request reads as the host out of reach; another failure passes through', async () => {
     const { hosts } = setup()

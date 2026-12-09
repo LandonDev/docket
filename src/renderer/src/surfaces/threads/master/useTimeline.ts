@@ -2,6 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { BatchTimeline, FeedSummary } from "@server/shared/contract-batch";
 import { usePaneVisible } from "../../../hooks/paneVisibility";
 import { registry } from "../../../lib/connection";
+import { mayHaveReached } from "../../../lib/connection/transport";
 import { NO_PAGES, accountLines, wantsMore, wantsReach, withHead, withOlder, type TimelinePages } from "./timelineModel";
 import { BOARD_RENEW_MS, type BatchHolder } from "./useMasterModel";
 
@@ -59,6 +60,10 @@ export class TimelineStore {
   private askTimer: ReturnType<typeof setTimeout> | undefined;
   /** How many presses on Summarize the host has answered: a read sent before one is stale after it. */
   private presses = 0;
+  /** His press on Summarize, from the click until the host has taken it or said where it stands: a second joins it. */
+  private pressing: Promise<void> | null = null;
+  /** A press whose answer was lost after the order left waits on this: the host's next word on Summarize. */
+  private heard: (() => void) | null = null;
   /** The account lists his own messages: hidden, they fill no page (a first read and Older go on past them). */
   private messages = true;
   /** The newest update the timeline has confirmed: the head's time as it stood when the last read that answered was asked. */
@@ -115,7 +120,9 @@ export class TimelineStore {
     this.seen.take(page.seen);
     // A read that was out when he pressed says what stood before the press: it may move the edge on, and must not
     // say that nothing is asked.
-    this.took(page.summary, pressed !== this.presses);
+    const stale = pressed !== this.presses;
+    this.took(page.summary, stale);
+    if (page.summary && !stale) this.heard?.();
     return page;
   }
 
@@ -146,13 +153,41 @@ export class TimelineStore {
   /**
    * His press on Summarize. Settles when the host has taken the order (it rejects with the host's words when it
    * refused); `outcome` is called once after that: true when the summary has landed (the archive's edge moved),
-   * false when the host's wait ended with none, so the caller can say that nothing was archived.
+   * false when the host's wait ended with none, so the caller can say that nothing was archived. A press while one
+   * is out joins it and sends nothing.
+   *
+   * An order whose answer was lost after it left may be with the master (the phone's rule, BoardTimelineReader):
+   * no refusal. The press holds until a read asked after the loss gives the host's word, the next read at once and
+   * every new session of the link (`useTimeline`); then a landing is his success, and anything else says nothing.
    */
-  async summarize(order: () => Promise<FeedSummary>, outcome: (written: boolean) => void): Promise<void> {
+  summarize(order: () => Promise<FeedSummary>, outcome: (written: boolean) => void): Promise<void> {
+    this.pressing ??= this.press(order, outcome).finally(() => (this.pressing = null));
+    return this.pressing;
+  }
+
+  private async press(order: () => Promise<FeedSummary>, outcome: (written: boolean) => void): Promise<void> {
     const was = this.state.summary?.through ?? 0;
-    const answer = await order();
+    let answer: FeedSummary;
+    try {
+      answer = await order();
+    } catch (err) {
+      if (!mayHaveReached(err)) throw err;
+      // A read out now says what stood before the order: only one asked after it settles the press.
+      this.presses++;
+      const word = new Promise<void>((resolve) => (this.heard = resolve));
+      if (!this.resting) void this.head();
+      await word;
+      this.heard = null;
+      this.watch(was, (written) => written && outcome(true));
+      return;
+    }
     this.presses++;
     this.took(answer);
+    this.watch(was, outcome);
+  }
+
+  /** Calls `outcome` once the press is decided against the edge `was` it was made at. */
+  private watch(was: number, outcome: (written: boolean) => void): void {
     const settle = (): boolean => {
       const now = this.state.summary;
       if ((now?.through ?? 0) > was) outcome(true);
@@ -278,8 +313,8 @@ export function timelineOf(holder: BatchHolder, masterId: string, environmentId:
 /**
  * The timeline's store for one master, read while `active` (the board's
  * Updates show and nothing covers them) and on screen: at once, then
- * whenever the batch moves, and every BOARD_RENEW_MS. A log line moves
- * nothing here (`movedSig`).
+ * whenever the batch moves, on each new session of the link, and every
+ * BOARD_RENEW_MS. A log line moves nothing here (`movedSig`).
  */
 export function useTimeline(holder: BatchHolder, masterId: string, environmentId: string, active: boolean): { store: TimelineStore; state: TimelineState } {
   const store = useMemo(() => timelineOf(holder, masterId, environmentId), [holder, masterId, environmentId]);
@@ -300,14 +335,18 @@ export function useTimeline(holder: BatchHolder, masterId: string, environmentId
     };
     const offState = holder.subscribe(moved);
     const offStatus = holder.subscribeStatus(moved);
+    // A new session of the link: what moved while it was down came in no push, and a Summarize whose answer it lost
+    // waits on this read.
+    const offOpen = registry.link(environmentId)?.onOpen(() => void store.head());
     const renew = window.setInterval(() => void store.head(), BOARD_RENEW_MS);
     return () => {
       offState();
       offStatus();
+      offOpen?.();
       window.clearTimeout(timer);
       window.clearInterval(renew);
       store.rest();
     };
-  }, [on, store, holder]);
+  }, [on, store, holder, environmentId]);
   return { store, state };
 }

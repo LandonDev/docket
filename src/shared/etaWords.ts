@@ -274,7 +274,7 @@ const WHY_WORDS: Record<EtaMoveWhy, (step?: string) => string> = {
   'step-early': (t) => (t ? `"${t}" finished sooner than expected` : 'a step finished sooner than expected'),
   'more-work': () => 'work was added',
   'less-work': () => 'there is less left than there was',
-  'gate-failed': () => 'the tests failed once and are running again',
+  'gate-failed': () => 'a check failed before merge',
   'review-round': () => 'the review asked for another round',
   limit: () => 'it is stopped on a usage limit',
   queue: () => 'the test queue is longer',
@@ -289,7 +289,7 @@ export const moveCause = (why: EtaMoveWhy, step?: string): string => WHY_WORDS[w
 
 /**
  * A moved time as the timeline says it, in the reader's zone: "Now about
- * 4:10 PM: the tests failed once and are running again". `text` is the
+ * 4:10 PM: a check failed before merge". `text` is the
  * cause the host wrote (`moveCause`); with no known cause the old time is
  * said in its place.
  */
@@ -310,7 +310,7 @@ const WHY_PAST: Record<EtaMoveWhy, (step?: string) => string> = {
   'step-early': (t) => (t ? `"${t}" finished sooner than expected` : 'a step finished sooner than expected'),
   'more-work': () => 'work was added',
   'less-work': () => 'there was less left than there had been',
-  'gate-failed': () => 'the tests failed once and ran again',
+  'gate-failed': () => 'a check failed before merge',
   'review-round': () => 'the review asked for another round',
   limit: () => 'it stopped on a usage limit',
   queue: () => 'the test queue grew',
@@ -352,7 +352,7 @@ export interface PastLine {
 /**
  * A finished thread's expected times beside the truth, as a short list in time order (a Landed row's hover, the
  * thread's own strip): "7:10 AM · First said about 7:40 AM", each told move with its cause ("7:35 AM · Moved to
- * about 8:05 AM: the tests failed once and ran again"), then its end with how far off the first time said and the
+ * about 8:05 AM: a check failed before merge"), then its end with how far off the first time said and the
  * last were ("8:12 AM · Finished 32 min later than first said, 7 min later than last said"). Moves left out are
  * counted in a line after the first. A time before the finish says its day only where that is another day than
  * the finish's; the finish says its own against today. Empty with no time said or no end.

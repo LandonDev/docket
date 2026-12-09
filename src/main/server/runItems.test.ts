@@ -44,14 +44,29 @@ describe('RunsInFlight', () => {
     expect(runs.items('t', 0, 0)).toEqual([])
   })
 
-  it('shows nothing of a call waiting on the person, and starts its clock when the turn runs again', () => {
+  it('shows nothing of a call waiting on the person, and starts its clock when its own card is allowed', () => {
     const runs = new RunsInFlight()
     runs.observe('t', call('c1', { command: 'a' }), 0)
     runs.observe('t', { type: 'approval-request', requestId: 'r1', toolName: 'Bash', input: {}, callId: 'c1' } as AgentEvent, 1)
     runs.observe('t', status('waiting'), 1)
     expect(runs.items('t', 60_000, 0)).toEqual([])
+    runs.observe('t', { type: 'approval-resolved', requestId: 'r1', allow: true } as AgentEvent, 90_000)
     runs.observe('t', status('running'), 90_000)
     expect(runs.items('t', 90_000, 0)[0].startedAt).toBe(90_000)
+  })
+
+  it("keeps a call held while another tool's card is answered and the turn runs on: its own card, or the harness's start, releases it", () => {
+    const runs = new RunsInFlight()
+    runs.observe('t', call('s1', { command: 'bun test >> out/run.log' }), 0)
+    runs.observe('t', { type: 'approval-request', requestId: 'q-s', toolName: 'Bash', input: {}, callId: 's1' } as AgentEvent, 0)
+    runs.observe('t', { type: 'approval-request', requestId: 'q-m', toolName: 'mcp__app__merge_branch', input: {}, callId: 'm1' } as AgentEvent, 0)
+    runs.observe('t', status('waiting'), 0)
+    runs.observe('t', { type: 'approval-resolved', requestId: 'q-m', allow: true } as AgentEvent, 60_000)
+    runs.observe('t', status('running'), 60_000)
+    expect(runs.items('t', 5 * 60_000, 0)).toEqual([])
+    // The harness says it started the call's process: from then it runs.
+    expect(runs.started('t', 's1', 6 * 60_000)).toBe(true)
+    expect(runs.items('t', 6 * 60_000, 0).map((r) => [r.callId, r.startedAt])).toEqual([['s1', 6 * 60_000]])
   })
 
   it('keeps a command already running listed, with its own start, while another call waits on an approval', () => {
@@ -63,6 +78,7 @@ describe('RunsInFlight', () => {
     expect(runs.items('t', 6 * 60_000).map((r) => [r.callId, r.startedAt])).toEqual([['c1', 0]])
     // The gate ends while the card waits: it was a row, and says so.
     expect(runs.closed('t', result('c1'), 6 * 60_000).map((c) => c.item.callId)).toEqual(['c1'])
+    runs.observe('t', { type: 'approval-resolved', requestId: 'r1', allow: true } as AgentEvent, 7 * 60_000)
     runs.observe('t', status('running'), 7 * 60_000)
     expect(runs.items('t', 7 * 60_000, 0).map((r) => [r.callId, r.startedAt])).toEqual([['c1', 0], ['c2', 7 * 60_000]])
   })

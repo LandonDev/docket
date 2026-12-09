@@ -102,6 +102,32 @@ export class PeerOfflineError extends Error {
   }
 }
 
+/** The call was sent and no answer came within its deadline: the outcome there is unknown, not refused — a dispatched Work file change keeps its record under the op id it sent (Sol R16-S1). */
+export class PeerAnswerLost extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'PeerAnswerLost'
+  }
+}
+
+/**
+ * The socket closed with the call already out (Sol R17-S1): still the host gone offline for every reader of
+ * `PeerOfflineError` (the relay, the bridge, archive), and also an answer lost — the far side may have done the work.
+ * A host that was offline before the call goes out stays a plain `PeerOfflineError`.
+ */
+export class PeerCallDropped extends PeerOfflineError {
+  readonly answerLost = true
+  constructor(envId: string, message?: string) {
+    super(envId)
+    if (message) this.message = message
+    // Its name and its "offline" words stay the offline error's: readers that match either (copies.ts's save retry
+    // and Keep Both) still see a drop; only a reader that asks `answerLost` learns the call was out (E R18-S1).
+  }
+}
+
+/** Whether a peer call's error means it went out and no answer came: the deadline, or the socket closing under it. */
+export const answerLost = (err: unknown): boolean => err instanceof PeerAnswerLost || err instanceof PeerCallDropped
+
 export class PeerCalls {
   private readonly registered = new Map<string, Registration>()
   private readonly calls = new Map<string, PendingCall>()
@@ -190,7 +216,8 @@ export class PeerCalls {
     }
     for (const [callId, call] of this.calls) {
       if (call.connection !== connection) continue
-      this.settle(callId, call, new PeerOfflineError(call.envId))
+      // The call was out: the host gone offline for every old reader, and an answer lost (Sol R17-S1).
+      this.settle(callId, call, new PeerCallDropped(call.envId))
     }
   }
 
@@ -273,7 +300,7 @@ export class PeerCalls {
           this.settle(
             callId,
             call,
-            new Error(`the Mac did not answer ${method} within ${Math.round(deadlineMs / 1000)} s`)
+            new PeerAnswerLost(`the Mac did not answer ${method} within ${Math.round(deadlineMs / 1000)} s`)
           )
       }, deadlineMs)
       timer.unref()

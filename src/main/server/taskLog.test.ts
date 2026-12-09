@@ -1,12 +1,11 @@
 import { execFileSync } from 'node:child_process'
-import { chmod, appendFile, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, appendFile, mkdir, mkdtemp, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { BackgroundTask } from '@shared/events'
 import { createHash } from 'node:crypto'
-import { handles, lsofName, readTailChecked, readTaskLog, type TaskLogDeps } from './taskLog'
-import { utimesSync, writeFileSync } from 'node:fs'
+import { handles, lsofName, readTaskLog, type TaskLogDeps } from './taskLog'
 
 let dir: string
 beforeEach(async () => {
@@ -70,7 +69,10 @@ readsIt('reads a log its command names by its place in the sources, and its own 
   await writeFile(log, 'ok a.test.ts\n')
   await writeFile(own, 'EXIT 0\n')
   const d = deps({ logs: () => [log], ownFile: () => own })
-  expect(await readTaskLog(d, 's1', 't1', undefined, 0)).toMatchObject({ source: 'file', data: 'ok a.test.ts\n' })
+  // A named log comes with its name and its own last write; its own output with no name.
+  const named = await readTaskLog(d, 's1', 't1', undefined, 0)
+  expect(named).toMatchObject({ source: 'file', data: 'ok a.test.ts\n', name: 'suite.log', lastAt: Math.round((await stat(log)).mtimeMs) })
+  expect((await readTaskLog(d, 's1', 't1', undefined, 1)).name).toBeUndefined()
   // The index after the logs (the wire's last source, "Output") and no index at all: its own output.
   expect(await readTaskLog(d, 's1', 't1', undefined, 1)).toMatchObject({ source: 'file', data: 'EXIT 0\n' })
   expect(await readTaskLog(d, 's1', 't1', undefined)).toMatchObject({ source: 'file', data: 'EXIT 0\n' })
@@ -78,31 +80,24 @@ readsIt('reads a log its command names by its place in the sources, and its own 
   expect(await readTaskLog(d, 's1', 't1', undefined, 2)).toEqual({ source: 'none', data: '', next: 0 })
 })
 
-readsIt("reads the item's own output, said as such, in place of a named log that is not there or is not this run's; none when it has none", async () => {
+readsIt("reads the item's own output, said as such, in place of a named log that is not there or cannot be read; none when it has none", async () => {
   const d = deps({ logs: () => [join(dir, 'later.log')], ownFile: () => join(dir, 'missing.output'), callOutput: () => 'started' })
   // The reader asked for the log at an offset into it: its own output is read from its start, and marked.
   expect(await readTaskLog(d, 's1', 't1', 4_000, 0)).toEqual({ source: 'transcript', data: 'started', next: 7, own: true })
   const there = join(dir, 'suite.log')
   await writeFile(there, 'another run\n')
-  // Not one of the item's, and one the check refuses on the file as opened (another run wrote it): both read its own.
-  const other = deps({ logs: () => [there], verify: () => null, callOutput: () => 'mine' })
-  expect(await readTaskLog(other, 's1', 't1', undefined, 0)).toEqual({ source: 'transcript', data: 'mine', next: 4, own: true })
-  const seen: number[] = []
-  const rewritten = deps({ logs: () => [there], verify: () => (st) => (seen.push(st.size), null), callOutput: () => 'mine' })
-  expect(await readTaskLog(rewritten, 's1', 't1', undefined, 0)).toMatchObject({ source: 'transcript', own: true })
-  expect(seen).toEqual(['another run\n'.length])
   // A log that cannot be opened is no log: its own output, never an error.
   const locked = join(dir, 'locked.log')
   await writeFile(locked, 'x\n')
   await chmod(locked, 0o000)
   if (process.getuid?.() !== 0) expect(await readTaskLog(deps({ logs: () => [locked], callOutput: () => 'mine' }), 's1', 't1', undefined, 0)).toMatchObject({ source: 'transcript', own: true })
   await chmod(locked, 0o600)
-  // 'first' is the source the host itself opens first: here the second log, the first not being this run's.
+  // 'first' is the source the host itself opens first: here the second log.
   const second = join(dir, 'second.log')
   await writeFile(second, 'the real output\n')
   const two = deps({ logs: () => [there, second], opens: () => 1 })
   expect(await readTaskLog(two, 's1', 't1', undefined, 'first')).toMatchObject({ source: 'file', data: 'the real output\n' })
-  // 'first' goes on past a log that passes for this run's and then cannot be opened, to the next that can; a
+  // 'first' goes on past a log that cannot be opened, to the next that can; a
   // reader's own pick of that log does not.
   await chmod(locked, 0o000)
   const past = deps({ logs: () => [locked, second], opens: () => 0, callOutput: () => 'mine' })
@@ -218,23 +213,6 @@ readsIt('marks the bytes either side of the place read, so a log written over in
   expect(over.seam).not.toBe(on.mark)
 })
 
-readsIt("marks nothing below the run's first byte: a change to an earlier run's text changes none of this run's marks", async () => {
-  const log = join(dir, 'append.log')
-  const before = 'the last run: 3 failed in the payment suite\n'
-  await writeFile(log, before + 'ok\n')
-  // The run adds to the log from where it stood when it began.
-  const d = deps({ logs: () => [log], verify: () => () => before.length })
-  const first = await readTaskLog(d, 's1', 't1', undefined, 0)
-  expect(first.data).toBe('ok\n')
-  // At the run's first byte there is nothing of its own to mark.
-  expect((await readTaskLog(d, 's1', 't1', before.length, 0)).seam).toBeUndefined()
-  // An earlier run's text rewritten in place, the run's bytes untouched: its marks do not move.
-  await writeFile(log, 'X'.repeat(before.length - 1) + '\n' + 'ok\n')
-  const again = await readTaskLog(d, 's1', 't1', undefined, 0)
-  expect(again.mark).toBe(first.mark)
-  expect((await readTaskLog(d, 's1', 't1', first.next, 0)).seam).toBe(first.mark)
-})
-
 it("reads no file at all where the system cannot say where an open file is: the call's own result stands in", async () => {
   const log = join(dir, 'suite.log')
   const own = join(dir, 't1.output')
@@ -251,49 +229,6 @@ it("reads no file at all where the system cannot say where an open file is: the 
   }
   expect(lsofName('p123\nf7\nn/private/tmp/claude-501/x/tasks/b1.output\n')).toBe('/private/tmp/claude-501/x/tasks/b1.output')
   expect(lsofName('')).toBeNull()
-})
-
-readsIt('gives up bytes a retry wrote over the same file while they were read, and reads the run\'s own output', async () => {
-  const log = join(dir, 'gate.log')
-  await writeFile(log, 'gate: 2 failed\n')
-  const own = join(dir, 't1.output')
-  await writeFile(own, 'EXIT 1\n')
-  // The ended run's check passes on the file as opened; in that moment a retry truncates and rewrites the same file.
-  let seen: { size: number; mtimeMs: number } | null = null
-  const check = (st: { size: number; mtimeMs: number }): number | null => {
-    if (!seen) {
-      seen = { size: st.size, mtimeMs: st.mtimeMs }
-      writeFileSync(log, 'retry: all passed, every suite\n')
-      const later = new Date(Date.now() + 2_000)
-      utimesSync(log, later, later)
-      return 0
-    }
-    return st.size === seen.size && st.mtimeMs === seen.mtimeMs ? 0 : null
-  }
-  const d = deps({ logs: () => [log], ownFile: () => own, verify: () => check })
-  const read = await readTaskLog(d, 's1', 't1', undefined, 0)
-  expect(read.data).not.toContain('retry')
-  expect(read).toMatchObject({ data: 'EXIT 1\n', own: true })
-})
-
-readsIt("takes the watch's count from bytes that were the run's for the whole read, or from none", async () => {
-  const log = join(dir, 'suite.log')
-  await writeFile(log, 'A: test 3 of 9\n')
-  // The run's check passes on the file as opened; in that moment another run writes the log over with its own count.
-  let first: { size: number; mtimeMs: number } | null = null
-  const check = (st: { size: number; mtimeMs: number }): number | null => {
-    if (!first) {
-      first = { size: st.size, mtimeMs: st.mtimeMs }
-      writeFileSync(log, 'B: test 8 of 9 ok\n')
-      const later = new Date(Date.now() + 2_000)
-      utimesSync(log, later, later)
-      return 0
-    }
-    return st.size === first.size && st.mtimeMs === first.mtimeMs ? 0 : null
-  }
-  expect(await readTailChecked(log, () => true, check, 2_048)).toBe('')
-  // Untouched, the same read gives the run's tail.
-  expect(await readTailChecked(log, () => true, () => 0, 2_048)).toBe('B: test 8 of 9 ok\n')
 })
 
 readsIt('marks the end of a read from the very bytes it returns, and the seam from the bytes just before its place', async () => {

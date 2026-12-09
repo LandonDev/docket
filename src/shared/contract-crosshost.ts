@@ -174,7 +174,9 @@ export const ThreadWorkSchema = z.discriminatedUnion('kind', [
     /** The pillar, and the verb of its method `work.<module>.<verb>`. */
     module: z.string().min(1).max(40),
     verb: z.string().min(1).max(80),
-    args: z.unknown()
+    args: z.unknown(),
+    /** The caller reads the reply's `lost` member (Sol R16-O2): a writer's unknown outcome crosses as itself only to a caller that asked; an older caller gets the error it always got. */
+    takesLost: z.literal(true).optional()
   })
 ])
 export type ThreadWork = z.infer<typeof ThreadWorkSchema>
@@ -526,6 +528,9 @@ export interface CrossHostThreadState {
   refused?: string
   /** What this host knows (CROSS_HOST_PROTOCOL); absent from an older host. */
   protocol?: number
+  /** Its scope as this host stamped it: its owner's record takes it from a read, which confirms a child registered with
+   *  none. Absent from an older host, which says nothing either way. */
+  scope?: 'code' | 'work'
   /** A root prototype's looks as its own host reads them (looks.ts): absent from a host that holds none, or an older one. */
   prototype?: FarPrototype
 }
@@ -709,7 +714,11 @@ export const CrossHostChildSchema = z.object({
   provider: z.string().max(100),
   model: z.string().max(200),
   agentType: z.string().max(100),
-  threadType: z.string().max(100).nullable()
+  threadType: z.string().max(100).nullable(),
+  /** Its scope as its host stamped it (a Work planner's build is Work): the owner keeps it with the record, so what
+   *  the build says reaches a code master as words only when it is code. Absent from an older host: unknown, and its
+   *  words reach no master that loads his own servers until a read says (`CrossHostThreadState.scope`). */
+  scope: z.enum(['code', 'work']).optional()
 })
 export type CrossHostChild = z.infer<typeof CrossHostChildSchema>
 

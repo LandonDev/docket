@@ -62,8 +62,9 @@ export interface StatusWakeDeps {
   /** The masters whose batch is open (batch.ts `openMasters`). */
   openMasters(): string[]
   meta(sessionId: string): SessionMeta | null
-  /** The master's status time from what the board holds (boardDigest.ts `status`); null with none. */
-  statusAt(masterId: string): Promise<number | null>
+  /** When the master posted, from its status facts (boardDigest.ts `postedAt`); null with none, undefined when it
+   *  cannot be known now (the reader is down): that master is looked at again at the next pass. */
+  statusAt(masterId: string): Promise<number | null | undefined>
   lastTurnAt(masterId: string): number
   /** Whether the batch holds news the master has not read (batchTimeline.ts `unreadNews`), or a moved finish is held for it (eta/host.ts). */
   unreadNews(masterId: string): boolean
@@ -87,6 +88,7 @@ export class StatusWake {
     for (const id of [...this.wokenAt.keys()]) if (!open.has(id)) this.wokenAt.delete(id)
     for (const masterId of open) {
       const statusAt = await this.deps.statusAt(masterId)
+      if (statusAt === undefined) continue
       const now = this.now()
       const facts: StatusWakeFacts = { master: this.deps.meta(masterId), statusAt, lastTurnAt: this.deps.lastTurnAt(masterId), lastWokenAt: this.wokenAt.get(masterId) ?? 0 }
       if (!statusWakeDue(facts, now)) continue

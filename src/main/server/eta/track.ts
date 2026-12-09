@@ -63,6 +63,10 @@ export interface TrackRun {
   restates?: number
   /** the worked clock when a call of its to land was last refused */
   heldAt?: number
+  /** refusals the merge service marked as a red gate (a check failed before merge): the one cause an Update may name so */
+  redGates?: number
+  /** the newest red gate has had no landing go through after it: a cause still to tell (a landing clears it, `Etas.landed`) */
+  redOpen?: true
 }
 
 export interface Track {
@@ -275,7 +279,7 @@ function syncSteps(t: Track, ts: number, facts: TrackFact[], whole: boolean): vo
   if (t.run) t.run.peak = Math.max(t.run.peak, next.length)
 }
 
-function endRun(t: Track, ts: number, facts: TrackFact[]): void {
+function endRun(t: Track, ts: number, facts: TrackFact[], cut = false): void {
   const run = t.run
   if (!run) return
   const open = t.steps.some((s) => s.status !== 'completed')
@@ -291,7 +295,7 @@ function endRun(t: Track, ts: number, facts: TrackFact[]): void {
     took: t.worked,
     wall: ts - run.startedAt,
     at: ts,
-    turned: t.turns > t.turn,
+    turned: !cut && t.turns > t.turn,
     tasks: run.peak,
     brief: run.brief,
     steers: run.steers,
@@ -320,6 +324,9 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
   const event = e as AgentEvent
   switch (event.type) {
     case 'user-text': {
+      // A message that begins a turn: a call to land from the turn before is out no more (its answer may be past the
+      // stored rows' cut, or never written); a landing that runs on is the merge service's to say (host.ts `landingLive`).
+      if (t.turn !== t.turns) t.landing = null
       if (t.turn !== t.turns || !t.starts.length) {
         t.starts.push({ turn: t.turns, at: ts })
         if (t.starts.length > TURN_STARTS_KEPT) t.starts.shift()
@@ -351,9 +358,14 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
     case 'status': {
       const was = t.status
       t.status = event.status
+      // A settle the registry stamped as his Stop (`stopped` on the row, sessions.ts) ends no turn, whatever the harness
+      // reported of it (Codex reports a stopped turn complete): live, and in a track rebuilt from the rows.
+      const cut = event.stopped === true
+      // The turn is over: so is any call of its to land, answered in the rows or not.
+      if (event.status === 'idle' || event.status === 'done' || event.status === 'error' || event.status === 'stopped') t.landing = null
       if (event.status === 'idle' || event.status === 'done') {
-        if (was !== 'idle' && was !== 'done') t.rest = { at: ts, turned: t.turns > t.turn }
-        if (isWorking(was) && t.turns > t.turn) t.ended = ts
+        if (was !== 'idle' && was !== 'done') t.rest = { at: ts, turned: !cut && t.turns > t.turn }
+        if (isWorking(was) && !cut && t.turns > t.turn) t.ended = ts
       }
       else if (isWorking(event.status)) delete t.rest
       // The turn to working is the stretch's first sign of life.
@@ -361,7 +373,7 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
       foldTodo(t.todo, event, ts)
       // A run ends when the thread comes to rest after a turn. An error or a stop leaves it open: a resume goes on.
       if ((event.status === 'idle' || event.status === 'done') && isWorking(was) && t.run) {
-        endRun(t, ts, facts)
+        endRun(t, ts, facts, cut)
         if (!t.steps.some((s) => s.status !== 'completed')) t.run = null
       }
       break
@@ -373,12 +385,10 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
     case 'tool-result': {
       foldTodo(t.todo, event, ts)
       if (t.landing && event.callId === t.landing.callId) {
-        const ok = landedOk(String(event.output ?? ''))
-        facts.push({ fact: 'landing', took: ts - t.landing.since, at: ts, ok })
-        if (!ok && t.run) {
-          t.run.heldLandings++
-          t.run.heldAt = t.worked
-        }
+        // The call's wait is over (its answer, or a steer that let it go while the landing runs on). Its first words
+        // teach the history's landing length; whether the landing was refused is the merge service's word, not this
+        // text's (`foldRefusal`): "NOT LANDED YET" is a call let go, and the landing it left may still go through.
+        facts.push({ fact: 'landing', took: ts - t.landing.since, at: ts, ok: landedOk(String(event.output ?? '')) })
         t.landing = null
       }
       break
@@ -441,6 +451,21 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
  * characters of it (scripts/eta-history.ts).
  */
 export const landedOk = (output: string): boolean => /^\s*(merged|landed|fast-forward)|^\s*reviewed by [^:]{1,60}: no blocking|merged without it/i.test(output)
+
+/**
+ * A landing of the thread ended refused (mergeReview's `onFlightEnd`: a red gate, a held review, a refusal, its last
+ * word): the run has work it did not count, and the host may ask for its minutes again (restate.ts `held`). A call a
+ * steer let go, a cancel, a Stop and a branch held for the batch's end are none: the merge service says which.
+ */
+export function foldRefusal(t: Track, ts: number, gate = false): void {
+  if (!t.run) return
+  t.run.heldLandings++
+  if (gate) {
+    t.run.redGates = (t.run.redGates ?? 0) + 1
+    t.run.redOpen = true
+  }
+  t.run.heldAt = workedAt(t, ts)
+}
 
 /**
  * A reviewer was spawned under the thread (the registry says which children are reviewers): a burst is one

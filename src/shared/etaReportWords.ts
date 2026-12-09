@@ -44,7 +44,7 @@ export function reportWords(r: EtaReport): string[] {
   // never said its minutes again is named, as one that gives none is.
   for (const o of r.restate ?? []) {
     const who = `${FAMILY[o.family] ?? o.family}${o.harness ? ` on ${HARNESS[o.harness] ?? o.harness}` : ''}`
-    const asked = o.asked ? (o.answered ? `asked ${o.asked} time${o.asked === 1 ? '' : 's'}, it said its minutes again after ${o.answered}` : `asked ${o.asked} time${o.asked === 1 ? '' : 's'}, it never said its minutes again`) : 'never asked'
+    const asked = o.asked ? (o.answered ? `asked ${o.asked} time${o.asked === 1 ? '' : 's'}, it answered with minutes after ${o.answered}` : `asked ${o.asked} time${o.asked === 1 ? '' : 's'}, it never answered with minutes`) : 'never asked'
     const builds = o.builds ? ` ${o.restated} of ${o.builds} builds restated.` : ''
     const truer = o.judged && o.before !== null && o.after !== null ? ` The host's reckoning was ${minutes(o.after)} from the end after a restatement, ${minutes(o.before)} before (${o.judged} restatement${o.judged === 1 ? '' : 's'}).` : ''
     lines.push(`Minutes kept true, ${span}: ${who}, ${asked}.${builds}${truer}`)

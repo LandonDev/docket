@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { STATUS_STALE_MS, statusStale, type BatchState, type BatchStep, type MasterStatus } from '@shared/contract-batch'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
-import { BoardDigests, type BoardStatusPush } from './boardDigest'
+import { BoardDigests, STALE_BACKFILL_PER_TICK, type BoardStatusPush } from './boardDigest'
+import type { StatusFacts } from './db'
 
 const meta = (id: string, patch: Partial<SessionMeta> = {}): SessionMeta =>
   ({ id, parentId: null, archived: false, createdAt: 1, status: 'idle', title: `T ${id}`, projectId: 'p1', threadType: 'implementation', ...patch }) as SessionMeta
@@ -9,7 +10,7 @@ const meta = (id: string, patch: Partial<SessionMeta> = {}): SessionMeta =>
 const MIN = 60_000
 
 /** A master `m` with two children; rows, notes and the clock in hand. */
-function world(opts: { lastStatus?: EventRow | null; tails?: Record<string, EventRow[]> } = {}) {
+function world(opts: { lastStatus?: EventRow | null; tails?: Record<string, EventRow[]>; cold?: boolean } = {}) {
   let now = 100 * MIN
   const sessions = new Map<string, SessionMeta>([
     ['m', meta('m', { isMaster: true, status: 'watching' })],
@@ -22,6 +23,16 @@ function world(opts: { lastStatus?: EventRow | null; tails?: Record<string, Even
   const metaListeners = new Set<(m: SessionMeta) => void>()
   const noteListeners = new Set<(id: string, text: string) => void>()
   const lastStatusReads: string[] = []
+  const tailReads: string[] = []
+  // The store's status facts (db.ts status_facts), filled as rows are written; a cold world's are not whole until
+  // filled from the stored rows, which only the reader worker does (down: nothing is filled or kept).
+  const facts = new Map<string, StatusFacts>()
+  const factOf = (id: string): StatusFacts => facts.get(id) ?? { post: null, state: null, whole: !opts.cold }
+  if (opts.lastStatus?.event.type === 'status-update') facts.set('m', { ...factOf('m'), post: { line: opts.lastStatus.event.line, at: opts.lastStatus.ts } })
+  for (const [id, rows] of Object.entries(opts.tails ?? {}))
+    for (const row of rows) if (row.event.type === 'status') facts.set(id, { ...factOf(id), state: { status: row.event.status, at: row.ts } })
+  const backfills: string[] = []
+  let readerUp = true
   let watched = true
   const digests = new BoardDigests({
     children: (masterId) => [...sessions.values()].filter((s) => s.masterId === masterId),
@@ -30,7 +41,17 @@ function world(opts: { lastStatus?: EventRow | null; tails?: Record<string, Even
     todos: () => null,
     notesText: (id) => notes.get(id)?.text ?? null,
     notesAt: (id) => notes.get(id)?.at ?? null,
-    readTail: async (id) => opts.tails?.[id] ?? [],
+    readTail: async (id) => {
+      tailReads.push(id)
+      return opts.tails?.[id] ?? []
+    },
+    statusFacts: (id) => (facts.has(id) || !opts.cold ? factOf(id) : null),
+    backfillStatusFacts: async (id) => {
+      backfills.push(id)
+      if (!readerUp) return false
+      facts.set(id, { ...factOf(id), whole: true })
+      return true
+    },
     readLastStatus: async (id) => {
       lastStatusReads.push(id)
       return opts.lastStatus ?? null
@@ -56,6 +77,8 @@ function world(opts: { lastStatus?: EventRow | null; tails?: Record<string, Even
   digests.onStatus((p) => pushes.push(p))
   let seq = 100
   const append = (sessionId: string, event: AgentEvent, ts = now): void => {
+    if (event.type === 'status-update') facts.set(sessionId, { ...factOf(sessionId), post: { line: event.line, at: ts } })
+    if (event.type === 'status') facts.set(sessionId, { ...factOf(sessionId), state: { status: event.status, at: ts } })
     for (const l of rowListeners) l({ sessionId, seq: ++seq, ts, event })
   }
   return {
@@ -65,6 +88,9 @@ function world(opts: { lastStatus?: EventRow | null; tails?: Record<string, Even
     digests,
     pushes,
     lastStatusReads,
+    tailReads,
+    backfills,
+    readerDown: (down: boolean) => (readerUp = !down),
     append,
     writeNotes: (id: string, text: string) => {
       notes.set(id, { text, at: now })
@@ -144,6 +170,44 @@ describe("a master's status on its board", () => {
     w.tick(11 * MIN)
     w.append('b', { type: 'status', status: 'running' })
     expect(await w.digests.tellStale(['m'])).toEqual(['m'])
+  })
+
+  it('judges staleness from the status facts alone: no transcript or status row is read', async () => {
+    const w = world({ lastStatus: { sessionId: 'm', seq: 9, ts: 100 * MIN, event: { type: 'status-update', line: 'First.' } } })
+    // No board open: the watch alone looks at the batch.
+    w.unwatch()
+    w.tick(30 * MIN)
+    w.append('a', { type: 'status', status: 'idle' })
+    expect(await w.digests.tellStale(['m'])).toEqual(['m'])
+    expect(w.tailReads).toEqual([])
+    expect(w.lastStatusReads).toEqual([])
+  })
+
+  it('a cold open batch with the reader down: nothing is scanned, no miss is kept, and the next tick judges it', async () => {
+    const w = world({ cold: true, lastStatus: { sessionId: 'm', seq: 9, ts: 100 * MIN, event: { type: 'status-update', line: 'First.' } }, tails: { a: [{ sessionId: 'a', seq: 4, ts: 120 * MIN, event: { type: 'status', status: 'idle' } }] } })
+    w.sessions.set('a', meta('a', { masterId: 'm', status: 'idle' }))
+    w.unwatch()
+    w.tick(30 * MIN)
+    w.readerDown(true)
+    // The batch waits for a later tick: neither told nor taken for a master that never posted.
+    expect(await w.digests.tellStale(['m'])).toEqual([])
+    expect(await w.digests.postedAt('m')).toBeUndefined()
+    expect(w.tailReads).toEqual([])
+    expect(w.lastStatusReads).toEqual([])
+    w.readerDown(false)
+    expect(await w.digests.postedAt('m')).toBe(100 * MIN)
+    expect(await w.digests.tellStale(['m'])).toEqual(['m'])
+    expect(w.tailReads).toEqual([])
+    expect(w.lastStatusReads).toEqual([])
+  })
+
+  it('fills at most a few threads a tick from their stored rows', async () => {
+    const w = world({ cold: true })
+    for (let i = 0; i < STALE_BACKFILL_PER_TICK + 4; i++) w.sessions.set(`c${i}`, meta(`c${i}`, { masterId: 'm' }))
+    expect(await w.digests.tellStale(['m'])).toEqual([])
+    expect(w.backfills).toHaveLength(STALE_BACKFILL_PER_TICK)
+    await w.digests.tellStale(['m'])
+    expect(new Set(w.backfills).size).toBe(STALE_BACKFILL_PER_TICK + 4 + 3)
   })
 
   it('pushes the status to its watchers when it moves, once per change', async () => {

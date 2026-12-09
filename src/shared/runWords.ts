@@ -16,15 +16,19 @@ export interface CommandShape {
   waiter: boolean
   /** It follows a file as it grows (`tail -f`). */
   follower: boolean
-  /** Files it sends its output to (redirects, `tee`), as written; a relative one after a `cd` or `pushd` is written
-   *  under that folder ("$OLDPWD/x.log" where the folder cannot be told, which names no file). */
+  /** The whole line is one of the forms the host recognises end to end (`acceptedForm`): only then are the files
+   *  below filled, and only then may a named file be shown, timed or judged quiet for it. */
+  accepted: boolean
+  /** Not accepted, yet it sends output somewhere (a redirect or a pipe the host did not read): where its work prints
+   *  cannot be seen, so it is never judged quiet from files. */
+  blind: boolean
+  /** Files it sends its output to (redirects, every file of a `tee`), as written. */
   writes: string[]
-  /** Of those, the ones it adds to rather than writes over (`>>`, `tee -a`): what was in them before is not its own. */
-  appends: string[]
-  /** Where its standard output is sent away from its own output (`>`, `1>`, `&>`), devices too ("/dev/null"), in
-   *  the same form: its own output says nothing of its work when the host cannot read any of these. */
+  /** Where its standard output ends up away from its own output (a file, or a sink such as /dev/null), as written. */
   stdout: string[]
-  /** Files it reads to decide or to show (a waiter's `grep`, a follower's `tail`), as written. */
+  /** Where its standard error ends up away from its own output, as written. */
+  stderr: string[]
+  /** The file a wait or a follow reads, as written. */
   watches: string[]
   /** A bare `sleep`: its seconds. */
   sleeps?: number
@@ -32,13 +36,6 @@ export interface CommandShape {
   program?: string
 }
 
-const PATH_WORD = `(?:"[^"\\n]+"|'[^'\\n]+'|[^\\s;&|<>()"'\`]+)`
-const REDIRECT = new RegExp(`(?:^|[\\s;&|(])([12]?>>?|&>>?)\\s*(${PATH_WORD})`, 'g')
-const TEE = new RegExp(`\\btee\\s+(-a\\s+)?(${PATH_WORD})`, 'g')
-/** A change of folder that later relative paths are under: `cd x`, `pushd x`, a bare `cd` (home). */
-const CD = new RegExp(`(?:^|[\\s;&|(])(?:cd|pushd)(?:[ \\t]+(${PATH_WORD}))?(?=[ \\t]*(?:&&|\\|\\||;|\\n|$))`, 'g')
-/** A word that reads as a file a wait could watch: a path, or a name with a log-like ending. */
-const FILE_WORD = /^(?:~|\.{1,2})?(?:\/[\w.@%+$-]+)+$|^[\w.@%+$/-]+\.(?:log|txt|out|err|md|json|jsonl|status|done|lock|pid|output)$/
 const BARE_SLEEP = /^\s*sleep\s+(\d+(?:\.\d+)?)([smh]?)\s*$/
 /** Words in front of a program that are not the program: a queue, a clock, a priority, an environment. */
 const WRAPPER = /^(?:time|nohup|exec|env|nice|ionice|command|sudo)$|\/heavy$|^heavy$/
@@ -85,23 +82,6 @@ export function plainCommand(raw: string): string {
   return wrapped ? wrapped[2].trim() : command
 }
 
-function bare(word: string): string {
-  return word.replace(/^(["'])(.*)\1$/, '$2')
-}
-
-/** Whether a redirect target is a file a person could read: not a device, not a descriptor copy. */
-function isFileTarget(path: string): boolean {
-  return !!path && !path.startsWith('/dev/') && !path.startsWith('&') && !/^\d+$/.test(path)
-}
-
-/** Whether a stdout target takes the output away from the command's own: a file or a sink, not another descriptor. */
-function sendsAway(path: string): boolean {
-  return !!path && !path.startsWith('&') && !/^\d+$/.test(path) && !/^\/dev\/(?:stdout|stderr|fd\/[12])$/.test(path)
-}
-
-function unique(list: string[]): string[] {
-  return [...new Set(list)]
-}
 
 /** The program a command runs, cut at its first option, redirect or joiner: "bunx vitest run"; undefined when it has none to name. */
 function programOf(command: string): string | undefined {
@@ -128,100 +108,380 @@ function programOf(command: string): string | undefined {
   return out.length ? out.join(' ') : undefined
 }
 
-const WORD = new RegExp(PATH_WORD, 'g')
-/** Words in front of a command in a loop or a condition: not the program. */
-const LEAD_WORD = /^(?:until|while|if|then|do|else|elif|!|\[\[|time)$/
-/** The search and read forms whose every option the host can tell from an operand: a known flag, or a known option
- *  with its value. Any other option (`--glob '*.log'`, `--include`, a program not listed) makes the part name no file:
- *  the wait shows its own Output rather than a guess. */
-const SEARCHES = /^(?:grep|egrep|fgrep)$/
-const SEARCH_FLAGS = /^-[qsiEFHhlLnvwxcrIaoz]+$|^--(?:quiet|silent|ignore-case|fixed-strings|extended-regexp|line-buffered|count|invert-match|word-regexp|line-regexp)$/
-const SEARCH_VALUE = /^-m$|^--max-count$/
-const SEARCH_JOINED = /^-m\d+$|^--max-count=\d+$/
-const SEARCH_PATTERN = /^-e$|^--regexp$/
-const READERS = /^(?:tail|head|cat)$/
-const READER_FLAGS = /^-[fFq]+$|^--(?:follow|retry|quiet)$|^--follow=(?:name|descriptor)$|^-[nc]\+?\d+$|^--(?:lines|bytes)=\+?\d+$/
-const READER_VALUE = /^-[nc]$|^--(?:lines|bytes)$/
-
-/** The words a command reads as files: a search's files after its pattern, a test's operand (`[ -f F ]`), a reader's
- *  files (`tail -f F`, `cat F`), each only in a form whose every option is known. One pass over its parts. */
-function fileOperands(command: string): string[] {
-  const out: string[] = []
-  for (const part of command.split(/[;|&\n()]/)) {
-    const words = [...part.matchAll(WORD)].map((m) => bare(m[0]))
-    let i = 0
-    while (i < words.length && LEAD_WORD.test(words[i])) i++
-    const program = words[i]?.split('/').pop() ?? ''
-    const args = words.slice(i + 1)
-    const found: string[] = []
-    let known = true
-    if (program === '[' || program === 'test') {
-      for (let k = 0; k < args.length - 1; k++) if (/^-[efsrdwxLh]$/.test(args[k])) found.push(args[k + 1])
-    } else if (SEARCHES.test(program)) {
-      let pattern = false
-      for (let k = 0; k < args.length && known; k++) {
-        const a = args[k]
-        if (SEARCH_PATTERN.test(a)) {
-          pattern = true
-          k++
-        } else if (SEARCH_VALUE.test(a)) k++
-        else if (SEARCH_FLAGS.test(a) || SEARCH_JOINED.test(a)) continue
-        else if (a.startsWith('-')) known = false
-        else if (!pattern) pattern = true
-        else found.push(a)
-      }
-    } else if (READERS.test(program)) {
-      for (let k = 0; k < args.length && known; k++) {
-        const a = args[k]
-        if (READER_VALUE.test(a)) k++
-        else if (READER_FLAGS.test(a)) continue
-        else if (a.startsWith('-')) known = false
-        else found.push(a)
-      }
-    }
-    if (known) out.push(...found)
+/** A shell line read strictly: words (complete quotes taken off) and operators. Null where any part of it is
+ *  uncertain: a variable, a substitution, a glob, a home, an escape, a group, a comment, an unclosed quote. */
+type Token = { word: string } | { op: string }
+export function shellTokens(line: string): Token[] | null {
+  const out: Token[] = []
+  let word: string | null = null
+  const end = (): void => {
+    if (word !== null) out.push({ word })
+    word = null
   }
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]
+    if (c === ' ' || c === '\t') {
+      end()
+      continue
+    }
+    if (c === "'" || c === '"') {
+      const close = line.indexOf(c, i + 1)
+      if (close < 0) return null
+      const inner = line.slice(i + 1, close)
+      if (c === '"' && /[$`\\]/.test(inner)) return null
+      word = (word ?? '') + inner
+      i = close
+      continue
+    }
+    if (/[$`\\*?(){}#]/.test(c) || (c === '~' && word === null)) return null
+    if (c === '[' || c === ']') {
+      // Only the test brackets, standing alone: anywhere else a bracket is a glob.
+      const alone = word === null && (i + 1 === line.length || /[ \t;]/.test(line[i + 1]))
+      if (!alone) return null
+      out.push({ word: c })
+      continue
+    }
+    if (c === '\n' || c === ';') {
+      end()
+      out.push({ op: ';' })
+      continue
+    }
+    if (c === '|' || c === '&' || c === '<' || c === '>') {
+      // A descriptor in front of a redirect is the redirect's: `2>`, `1>>`, `2>&1`.
+      let op = ''
+      if (c === '>' && (word === '1' || word === '2')) {
+        op = word
+        word = null
+      }
+      // Another descriptor redirected (`3>/tmp/x.lock`) is not the command's output: a form the host does not read.
+      if (c === '>' && word !== null && /^\d+$/.test(word)) return null
+      end()
+      let j = i
+      while (j < line.length && /[|&<>]/.test(line[j]) && op.length < 4) op += line[j++]
+      if (op.endsWith('&') && /\d/.test(line[j] ?? '')) op += line[j++]
+      out.push({ op })
+      i = j - 1
+      continue
+    }
+    word = (word ?? '') + c
+  }
+  end()
+  while (out.length && 'op' in out[out.length - 1] && (out[out.length - 1] as { op: string }).op === ';') out.pop()
   return out
 }
 
+const isWord = (t: Token | undefined): t is { word: string } => !!t && 'word' in t
+const isOp = (t: Token | undefined, op: string): boolean => !!t && 'op' in t && t.op === op
+/** The word at a place, null where there is an operator or nothing. */
+const wordAt = (tokens: Token[], at: number): string | null => {
+  const t = tokens[at]
+  return isWord(t) ? t.word : null
+}
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
+const GREPS = /^(?:grep|egrep|fgrep)$/
+const GREP_FLAGS = /^-[qsiEFHhlLnvwxcrIaoz]+$|^--(?:quiet|silent|ignore-case|fixed-strings|extended-regexp|line-buffered|count|invert-match|word-regexp|line-regexp)$|^-m\d+$|^--max-count=\d+$/
+const TAIL_FLAGS = /^-[fFq]+$|^--(?:follow|retry|quiet)$|^--follow=(?:name|descriptor)$|^-[nc]\+?\d+$|^--(?:lines|bytes)=\+?\d+$/
+const TEST_FLAG = /^-[efsrdwxLh]$/
+const SLEEP_SPAN = /^\d+(?:\.\d+)?[smh]?$/
+/** Programs that change where a later path resolves, or replace the shell: never part of an accepted form. */
+const NOT_A_FORM = /^(?:cd|pushd|popd|eval|source|\.|exec|bash|sh|zsh)$/
+
+type Form = { writes: string[]; stdout: string[]; stderr: string[]; watches: string[] }
+
+/** A grep the host can read end to end: known flags (`-m` with its count, `-e` with its pattern), one pattern, then
+ *  its files. The files, or null for any other form. */
+function grepFiles(args: string[]): string[] | null {
+  let pattern = false
+  const files: string[] = []
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k]
+    if (a === '-e' || a === '--regexp') {
+      if (pattern || k + 1 >= args.length) return null
+      pattern = true
+      k++
+    } else if (a === '-m' || a === '--max-count') {
+      if (!/^\d+$/.test(args[k + 1] ?? '')) return null
+      k++
+    } else if (GREP_FLAGS.test(a)) continue
+    else if (a.startsWith('-')) return null
+    else if (!pattern) pattern = true
+    else files.push(a)
+  }
+  return pattern && files.length ? files : null
+}
+
+/** A condition a wait tests, read end to end: a grep of its files, or a test of one file. The files, or null. */
+function conditionFiles(words: string[]): string[] | null {
+  const [program, ...args] = words
+  if (program && GREPS.test(program.split('/').pop() ?? '')) return grepFiles(args)
+  if (program === 'test' && args.length === 2 && TEST_FLAG.test(args[0])) return [args[1]]
+  if (program === '[' && args.length === 3 && TEST_FLAG.test(args[0]) && args[2] === ']') return [args[1]]
+  return null
+}
+
+/** The words up to the next operator, and where that is. */
+function wordsFrom(tokens: Token[], at: number): { words: string[]; next: number } {
+  const words: string[] = []
+  let i = at
+  for (; i < tokens.length && isWord(tokens[i]); i++) words.push((tokens[i] as { word: string }).word)
+  return { words, next: i }
+}
+
+/** A wait's condition: its words, and a `2>/dev/null` after them (the condition's own complaints, sent nowhere). */
+function quietCondition(tokens: Token[], at: number): { words: string[]; next: number } {
+  const cond = wordsFrom(tokens, at)
+  return isOp(tokens[cond.next], '2>') && wordAt(tokens, cond.next + 1) === '/dev/null' ? { words: cond.words, next: cond.next + 2 } : cond
+}
+
+/** A wait, end to end: `until COND; do sleep N; done`, `while ! COND; do sleep N; done`, or
+ *  `while true; do COND && break; sleep N; done`. */
+function waitForm(tokens: Token[]): Form | null {
+  const first = tokens[0]
+  if (!isWord(first) || (first.word !== 'until' && first.word !== 'while')) return null
+  let i = 1
+  let files: string[] | null
+  if (first.word === 'while' && isWord(tokens[1]) && tokens[1].word === 'true') {
+    if (!isOp(tokens[2], ';') || wordAt(tokens, 3) !== 'do') return null
+    const cond = quietCondition(tokens, 4)
+    files = conditionFiles(cond.words)
+    if (!isOp(tokens[cond.next], '&&') || wordAt(tokens, cond.next + 1) !== 'break' || !isOp(tokens[cond.next + 2], ';')) return null
+    i = cond.next + 3
+  } else {
+    if (first.word === 'while') {
+      if (wordAt(tokens, 1) !== '!') return null
+      i = 2
+    }
+    const cond = quietCondition(tokens, i)
+    files = conditionFiles(cond.words)
+    if (!isOp(tokens[cond.next], ';') || wordAt(tokens, cond.next + 1) !== 'do') return null
+    i = cond.next + 2
+  }
+  const sleep = wordsFrom(tokens, i)
+  if (sleep.words.length !== 2 || sleep.words[0] !== 'sleep' || !SLEEP_SPAN.test(sleep.words[1])) return null
+  if (!isOp(tokens[sleep.next], ';') || wordAt(tokens, sleep.next + 1) !== 'done' || sleep.next + 2 !== tokens.length) return null
+  // A wait names one file: on two (`grep -q READY linux.log mac.log`) either may end it, and the one gone still says
+  // nothing of the other, so it shows its own Output.
+  return files?.length === 1 ? { writes: [], stdout: [], stderr: [], watches: files } : null
+}
+
+/** A follow, end to end: `tail` with known flags, `-f` or `-F` among them, and one file. */
+function followForm(tokens: Token[]): Form | null {
+  if (!tokens.every(isWord)) return null
+  const [program, ...args] = tokens.map((t) => (t as { word: string }).word)
+  if (program !== 'tail') return null
+  const files: string[] = []
+  let follows = false
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k]
+    if (a === '-n' || a === '-c') {
+      if (!/^\+?\d+$/.test(args[k + 1] ?? '')) return null
+      k++
+    } else if (TAIL_FLAGS.test(a)) follows ||= /^-[fFq]*[fF]|^--follow/.test(a)
+    else if (a.startsWith('-')) return null
+    else files.push(a)
+  }
+  return follows && files.length === 1 ? { writes: [], stdout: [], stderr: [], watches: files } : null
+}
+
+/** A writer, end to end: one simple command (environment assignments in front allowed) with redirects to literal
+ *  paths in any order, optionally piped into `tee [-a]` and its files. */
+function writerForm(tokens: Token[]): Form | null {
+  const pipe = tokens.findIndex((t) => isOp(t, '|'))
+  const head = pipe < 0 ? tokens : tokens.slice(0, pipe)
+  const words: string[] = []
+  const writes: string[] = []
+  // Where each descriptor ends up: its own output, or a file as written.
+  let out: string | null = null
+  let err: string | null = null
+  for (let i = 0; i < head.length; i++) {
+    const t = head[i]
+    if (isWord(t)) {
+      words.push(t.word)
+      continue
+    }
+    const op = (t as { op: string }).op
+    if (op === '2>&1') {
+      err = out
+      continue
+    }
+    if (op === '>&2' || op === '1>&2') {
+      out = err
+      continue
+    }
+    const redirect = /^(1|2|&)?(>>?)$/.exec(op)
+    const target = head[i + 1]
+    if (!redirect || !isWord(target)) return null
+    i++
+    const path = target.word
+    if (!path.startsWith('/dev/')) writes.push(path)
+    if (redirect[1] !== '2') out = path
+    if (redirect[1] === '2' || redirect[1] === '&') err = path
+  }
+  const program = words.find((w) => !ASSIGNMENT.test(w))
+  if (!program || NOT_A_FORM.test(program)) return null
+  if (pipe >= 0) {
+    // Its output goes down the pipe, not to its own output or a file of its own.
+    if (out !== null) return null
+    const tee = tokens.slice(pipe + 1)
+    if (!tee.every(isWord)) return null
+    const [name, ...args] = tee.map((x) => (x as { word: string }).word)
+    const add = args[0] === '-a'
+    const files = add ? args.slice(1) : args
+    if (name !== 'tee' || !files.length || files.some((f) => f.startsWith('-'))) return null
+    writes.push(...files)
+  }
+  const uniq = (list: string[]): string[] => [...new Set(list)]
+  return { writes: uniq(writes), stdout: out ? [out] : [], stderr: err ? [err] : [], watches: [] }
+}
+
+/**
+ * The forms the host recognises end to end (docs/agents/background-work-and-watching.md "Accepted forms"): the whole
+ * line must be one of them, read strictly, or it names no file at all and the run's own Output stands. Strict to
+ * accept, lenient to refuse: no parser of shell text is complete, so anything it cannot read whole is refused.
+ */
+export function acceptedForm(command: string): Form | null {
+  return readWork(command)?.form ?? null
+}
+
+/** Where a top-level joiner (`;`, `&&`, `||`, a background `&`, a newline) ends the text from `from`, quotes kept
+ *  whole; the text's length where there is none. One pass. */
+function joinerAt(text: string, from: number): { at: number; width: number } {
+  let quote: string | null = null
+  for (let i = from; i < text.length; i++) {
+    const c = text[i]
+    if (quote) {
+      if (c === quote) quote = null
+      continue
+    }
+    if (c === "'" || c === '"') quote = c
+    else if (c === ';' || c === '\n') return { at: i, width: 1 }
+    else if ((c === '&' && text[i + 1] === '&') || (c === '|' && text[i + 1] === '|')) return { at: i, width: 2 }
+    else if (c === '&' && text[i - 1] !== '>' && text[i + 1] !== '>') return { at: i, width: 1 }
+  }
+  return { at: text.length, width: 0 }
+}
+
+/** Where a wait's own text ends: just after its top-level `done` that closes a command list (after a `;` or a
+ *  newline), never a `done` the condition searches for (`grep -q done log`). */
+function doneAt(text: string): number | null {
+  let quote: string | null = null
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quote) {
+      if (c === quote) quote = null
+      continue
+    }
+    if (c === "'" || c === '"') quote = c
+    else if (text.startsWith('done', i) && /[;\n][ \t]*$/.test(text.slice(0, i)) && (i + 4 === text.length || /[\s;&|)]/.test(text[i + 4]))) return i + 4
+  }
+  return null
+}
+
+/** A shell variable's value as a prelude's `export` may hold it: `$NAME` or `${NAME}`, never a substitution. */
+const VAR = String.raw`\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})`
+/** `export NAME=value…`, ending where the prelude's `&&` or `;` comes: a value is one plain word, a single-quoted
+ *  one, or a double-quoted one, any of which may hold `$NAME`, never `$(`, a backtick or an escape. It moves no
+ *  output and names no file (`export PATH="/srv/agents/home/.bun/bin:$PATH" &&`). */
+const EXPORT = new RegExp(
+  String.raw`^export(?:[ \t]+[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"(?:[^"\\$\`]|${VAR})*"|(?:[^\s;&|<>()$\`'"\\]|${VAR})+)?)+[ \t]*(&&|;)`
+)
+
+/** A redirect in what follows the work, and where it goes: `>&N` (a descriptor) goes nowhere new. */
+const AFTER_REDIRECT = /\d*&?>>?[ \t]*(&\d+|"[^"$`\\]*"|'[^']*'|[^\s;&|<>()'"`$\\]*)/g
+
+/**
+ * A line as the host reads it: a prelude of harmless steps, each closed by `&&` or `;` (`cd <absolute word>`, the
+ * folder later relative paths are under when it is joined by `&&`; `export NAME=value`), then the work, its first
+ * command, read strictly (a writer, a follow, or a wait through its `done`). After `cd <absolute> ;` the folder is
+ * not sure (a failed cd leaves the shell where it was), so a relative path names nothing; a relative cd refuses the
+ * line. What follows the work runs once it ended and cannot move its output: it is scanned only for blindness (a
+ * pipe, or a redirect to a file the work does not name, means output goes where the host did not read). Null where
+ * the line names no file.
+ */
+function readWork(command: string): { form: Form; kind: 'wait' | 'follow' | 'write'; blind: boolean } | null {
+  let text = command.trim()
+  let dir: string | null = null
+  let sure = true
+  for (;;) {
+    const exported = EXPORT.exec(text)
+    if (exported) {
+      // A `;` after a chain that changed folder runs what follows even where that cd failed: the folder is not sure.
+      if (exported[1] === ';' && dir !== null) sure = false
+      text = text.slice(exported[0].length).trim()
+      continue
+    }
+    if (!/^cd[ \t]/.test(text)) break
+    const end = joinerAt(text, 0)
+    const joiner = text.slice(end.at, end.at + end.width)
+    if (joiner !== '&&' && joiner !== ';') return null
+    const words = shellTokens(text.slice(0, end.at).trim())
+    const to = words?.length === 2 && isWord(words[1]) ? words[1].word : null
+    if (!to || !to.startsWith('/')) return null
+    dir = to
+    sure = joiner === '&&'
+    text = text.slice(end.at + end.width).trim()
+  }
+  const isWait = /^(?:until|while)\b/.test(text)
+  const end = isWait ? doneAt(text) : joinerAt(text, 0).at
+  if (end === null) return null
+  const tokens = shellTokens(text.slice(0, end).trim())
+  if (!tokens?.length) return null
+  const wait = waitForm(tokens)
+  const follow = wait ? null : followForm(tokens)
+  const form = wait ?? follow ?? writerForm(tokens)
+  if (!form) return null
+  const all = [...form.writes, ...form.stdout, ...form.stderr, ...form.watches]
+  if (!sure && all.some((path) => !path.startsWith('/'))) return null
+  const under = (path: string): string => (dir && sure && !path.startsWith('/') ? `${dir.replace(/\/+$/, '')}/${path}` : path)
+  const placed: Form = {
+    writes: form.writes.map(under),
+    stdout: form.stdout.map(under),
+    stderr: form.stderr.map(under),
+    watches: form.watches.map(under)
+  }
+  // A list's joiners (`;`, `&&`, `||`, `&`) move no output; a pipe after the work does, and so does a redirect to any
+  // file but one the work names (`; echo "exit: $?" >> its.log` adds to the log the host already reads).
+  const after = text.slice(end)
+  const own = new Set(placed.writes)
+  const elsewhere = [...after.matchAll(AFTER_REDIRECT)].some((m) => {
+    const to = m[1]
+    if (to.startsWith('&')) return false
+    // Only a whole literal operand: `>> /tmp/gate.log$SUFFIX` is another file, whatever it starts with.
+    const next = after[(m.index ?? 0) + m[0].length]
+    if (next !== undefined && !/[\s;&|<>()]/.test(next)) return true
+    const path = to.replace(/^(["'])(.*)\1$/, '$2')
+    return !path || !own.has(under(path))
+  })
+  const kind = wait ? 'wait' : follow ? 'follow' : 'write'
+  return { form: placed, kind, blind: elsewhere || /(?<!\|)\|(?!\|)/.test(after) }
+}
 /** Read a command's shape. A heuristic: it never fails, and what it cannot read is plain work with no files. */
 export function commandShape(raw: string): CommandShape {
   const command = plainCommand(raw)
+  const none = { writes: [], stdout: [], stderr: [], watches: [] }
   const sleep = BARE_SLEEP.exec(command)
   if (sleep) {
     const unit = sleep[2] === 'h' ? 3600 : sleep[2] === 'm' ? 60 : 1
-    return { waiter: true, follower: false, writes: [], appends: [], stdout: [], watches: [], sleeps: Number(sleep[1]) * unit }
+    return { waiter: true, follower: false, accepted: true, blind: false, ...none, sleeps: Number(sleep[1]) * unit }
   }
-  // Each redirect's target, under the folder the command moved to before it (one pass, the cds in order).
-  const cds = [...command.matchAll(CD)].map((m) => ({ at: m.index ?? 0, to: m[1] === undefined ? '~' : bare(m[1]) }))
-  let dir = ''
-  let next = 0
-  const under = (at: number, target: string): string => {
-    for (; next < cds.length && cds[next].at < at; next++) {
-      const to = cds[next].to === '-' ? '$OLDPWD' : cds[next].to
-      dir = !dir || /^[/~$]/.test(to) ? to : `${dir}/${to}`
-    }
-    return !dir || /^[/~$&]/.test(target) || /^\d+$/.test(target) ? target : `${dir.replace(/\/+$/, '')}/${target}`
-  }
-  const targets = [
-    ...[...command.matchAll(REDIRECT)].map((m) => ({ at: m.index ?? 0, op: m[1], path: bare(m[2]) })),
-    ...[...command.matchAll(TEE)].map((m) => ({ at: m.index ?? 0, op: m[1] ? 'tee -a' : 'tee', path: bare(m[2]) }))
-  ]
-    .sort((a, b) => a.at - b.at)
-    .map((t) => ({ ...t, path: under(t.at, t.path) }))
-  const writes = unique(targets.map((t) => t.path).filter(isFileTarget))
-  const appends = unique(targets.filter((t) => t.op.endsWith('>>') || t.op === 'tee -a').map((t) => t.path).filter(isFileTarget))
-  const stdout = unique(targets.filter((t) => !t.op.startsWith('2') && !t.op.startsWith('tee') && sendsAway(t.path)).map((t) => t.path))
-  const follower = follows(command)
-  const waiter = !follower && loopsWithSleep(command)
-  // Only a file the command reads as a file (a grep's files, a test's operand, a tail's file): a word of a search
-  // pattern that looks like a file name is no file it watches.
-  const watches =
-    waiter || follower
-      ? unique(fileOperands(command).filter((w) => FILE_WORD.test(w) && !writes.includes(w) && !/^(?:\/usr|\/bin|\/opt|\/dev)\//.test(w) && !/\/(?:bin|sbin)\/[^/]+$/.test(w)))
-      : []
+  // Which files are its: read strictly, the whole line one of the forms the host knows, or none. A line longer than
+  // the host reads is never whole: what lies past the cut may send its output anywhere.
+  const clipped = raw.length > COMMAND_READ_MAX
+  const read = clipped ? null : readWork(command)
+  // What kind of work it is, for its words: the kind of an accepted form that names a file (a build then `tail -F`
+  // of its log is the build), else read leniently (a wrong guess costs a word, never a file).
+  const kind = read && (read.form.writes.length || read.form.watches.length) ? read.kind : null
+  const follower = kind ? kind === 'follow' : follows(command)
+  const waiter = kind ? kind === 'wait' : !follower && loopsWithSleep(command)
   const program = waiter || follower ? undefined : programOf(command)
-  return { waiter, follower, writes, appends, stdout, watches, ...(program ? { program } : {}) }
+  return {
+    waiter,
+    follower,
+    accepted: !!read,
+    blind: clipped || (read ? read.blind : /[>|]/.test(command)),
+    ...(read?.form ?? none),
+    ...(program ? { program } : {})
+  }
 }
 
 /** A file's name as a row says it: the last part of its path. */
@@ -515,7 +775,8 @@ export function quietSince(seen: RunSeen, now: number): number | null {
   if (seen.waiterAlone || !seen.hasFile) return null
   if (seen.lastGrowthAt === undefined) return now - seen.startedAt >= QUIET_NEVER_MS ? seen.startedAt : null
   const allowed = Math.min(QUIET_CEILING_MS, Math.max(QUIET_FLOOR_MS, QUIET_GAP_FACTOR * seen.longestGapMs))
-  return now - seen.lastGrowthAt >= allowed ? seen.lastGrowthAt : null
+  // A wait's file may have been written last before the wait began: Quiet still waits its delay from the start.
+  return now - Math.max(seen.lastGrowthAt, seen.startedAt) >= allowed ? seen.lastGrowthAt : null
 }
 
 /** Whole minutes, as an Activity row counts ("<1m", "4m", "2h 5m"). */

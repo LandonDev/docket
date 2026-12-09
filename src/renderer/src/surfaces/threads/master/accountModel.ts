@@ -77,8 +77,7 @@ const after = (title: string, text: string | undefined, join = ": "): string => 
  * sentence that names the thread ("Outbox is done and merged", "Tests
  * failed in typecheck"). Null for what the account leaves out: a thread starting,
  * a step beginning, Away. A moved time (`eta`) is said on this device's
- * clock, with why it moved ("Now about 4:10 PM: the tests failed once and
- * are running again"); the batch's own, which names no thread, as a
+ * clock, with why it moved ("Now about 4:10 PM: a check failed before merge"); the batch's own, which names no thread, as a
  * sentence. A kind this file does not know reads by its title and its text.
  */
 export function saidOf(e: TimelineEntry, now: number = Date.now()): Omit<Extract<AccountItem, { kind: "said" }>, "kind" | "key" | "at"> | null {

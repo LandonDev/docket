@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, openSync, readlinkSync, realpathSync, 
 import { open, readlink, realpath, type FileHandle } from 'node:fs/promises'
 import type { TaskLog } from '@shared/contract'
 import type { BackgroundTask, EndedTask } from '@shared/events'
+import { fileName } from '@shared/runWords'
 import { createHash } from 'node:crypto'
 import { FIRST_BYTES, readRangeOf } from './portLog'
 
@@ -29,11 +30,7 @@ export interface TaskLogDeps {
   pastTask?: (sessionId: string, taskId: string) => EndedTask | null
   /** The files besides its own the item's output is read from, in the wire's `sources` order. */
   logs: (sessionId: string, task: BackgroundTask | EndedTask) => string[]
-  /** The check one of those files must pass to be read as THIS run's output, made on the file as opened (runWiring.ts
-   *  `owns`): the first byte that is the run's, or null when the file is not its output. Null in place of the check
-   *  when the path is not one of the item's. Absent, every one is read whole. */
-  verify?: (sessionId: string, task: BackgroundTask | EndedTask, path: string) => ((st: FileLook) => number | null) | null
-  /** The index of the source a reader opens first (the wire's `opens`): the first log that is this run's, else its
+  /** The index of the source a reader opens first (the wire's `opens`): the first log that is there and may be read, else its
    *  own output (the count of logs). Absent, the first. */
   opens?: (sessionId: string, task: BackgroundTask | EndedTask) => number
   /** The file the harness writes the item's own output to, when the host can tell. */
@@ -156,35 +153,25 @@ export function lookChecked(path: string, allowed: (realPath: string) => boolean
   }
 }
 
-/** A file's text from `from` on (or its last `tail` bytes), through `openChecked`, in ONE read that also takes the
- *  bytes either side of the reader's place for the marks. `check` judges the file as opened (the run's ownership,
- *  runWiring.ts `owns`: the first byte that is the run's), and after the last byte is read the file is judged again:
- *  another file, one shorter than what was read, one the check no longer passes or gives another first byte for, or
- *  other bytes now where they were read (written over in place meanwhile), and the answer is given up. Null for a
- *  file that cannot be opened, fails the check, moved under the read or cannot be read. */
-async function readFile(
-  path: string,
-  from: number | undefined,
-  allowed: (realPath: string) => boolean | Promise<boolean>,
-  check?: (st: FileLook) => number | null,
-  tail?: number
-): Promise<TaskLog | null> {
+/** A file's text from `from` on (or its last `tail` bytes), shown as itself, through `openChecked`, in ONE read that
+ *  also takes the bytes just before the reader's place for the marks. After the last byte is read the file is looked
+ *  at again: another file, one shorter than what was read, or other bytes now where they were read (written over in
+ *  place meanwhile), and the answer is given up. Null for a file that cannot be opened, moved under the read or cannot
+ *  be read. */
+async function readFile(path: string, from: number | undefined, allowed: (realPath: string) => boolean | Promise<boolean>, tail?: number): Promise<TaskLog | null> {
   const opened = await openChecked(path, allowed)
   if (!opened) return null
   const { fh, st } = opened
   try {
-    const look = (s: Stats): FileLook => ({ ino: s.ino, size: s.size, mtimeMs: s.mtimeMs, dev: s.dev })
-    const floor = check ? check(look(st)) : 0
-    if (floor === null) return null
     const asked = tail !== undefined ? Math.max(0, st.size - tail) : from
-    const start = Math.max(floor, asked === undefined || asked > st.size ? st.size - FIRST_BYTES : asked)
-    // The bytes just before the place come in the same read, never below the run's first byte: the seam, and the
-    // mark of the end where what was read is short.
-    const lead = Math.min(MARK_BYTES, start - floor)
-    const { bytes } = await readRangeOf(fh, st.size, start - lead, floor)
+    const start = Math.max(0, asked === undefined || asked > st.size ? st.size - FIRST_BYTES : asked)
+    // The bytes just before the place come in the same read: the seam, and the mark of the end where what was read
+    // is short.
+    const lead = Math.min(MARK_BYTES, start)
+    const { bytes } = await readRangeOf(fh, st.size, start - lead)
     const after = await fh.stat()
     const next = start - lead + bytes.length
-    if (after.ino !== st.ino || after.size < next || (check && check(look(after)) !== floor)) return null
+    if (after.ino !== st.ino || after.size < next) return null
     if (!(await same(fh, bytes, start - lead))) return null
     const data = bytes.subarray(lead)
     const seam = from !== undefined && from === start && lead > 0 ? markOf(bytes.subarray(0, lead)) : undefined
@@ -206,15 +193,9 @@ async function readFile(
   }
 }
 
-/** The last `bytes` of a run's file as text, by the same one read and the same checks: the watch's count comes from
- *  bytes that were the run's for the whole of the read, or from none. */
-export async function readTailChecked(
-  path: string,
-  allowed: (realPath: string) => boolean | Promise<boolean>,
-  check: ((st: FileLook) => number | null) | undefined,
-  bytes: number
-): Promise<string> {
-  return (await readFile(path, undefined, allowed, check, bytes))?.data ?? ''
+/** The last `bytes` of a file as text, by the same one read and the same checks: the watch's count. */
+export async function readTailChecked(path: string, allowed: (realPath: string) => boolean | Promise<boolean>, bytes: number): Promise<string> {
+  return (await readFile(path, undefined, allowed, bytes))?.data ?? ''
 }
 
 /** Whether the bytes read still stand where they were read, at their start and their end: a file written over in
@@ -255,13 +236,13 @@ export async function readTaskLog(
   if (source !== undefined && source > logs.length) return NONE
   let fell = false
   if (task && source !== undefined && source < logs.length) {
-    // A reader's own pick is that log or nothing of the logs; 'first' goes on to the next log that is this run's.
+    // A reader's own pick is that log or nothing of the logs; 'first' goes on to the next log that can be read.
     for (const log of asked === 'first' ? logs.slice(source) : [logs[source]]) {
-      const check = deps.verify ? deps.verify(sessionId, task, log) : undefined
-      const named = check === null ? null : await readFile(log, from, (real) => deps.readable(sessionId, real), check)
-      if (named) return named
+      const named = await readFile(log, from, (real) => deps.readable(sessionId, real))
+      // Shown as itself: by its name, beside when it was last written.
+      if (named) return { ...named, name: fileName(log) }
     }
-    // No such log is there, can be read, or is still this run's: the item's own output, from its start, said as such.
+    // No such log is there or can be read: the item's own output, from its start, said as such.
     fell = true
     from = undefined
   }

@@ -334,7 +334,7 @@ public enum BoardAccount {
     /// failed in typecheck"). Nil for what the account leaves out: a thread
     /// starting, a step beginning, Away. A moved time (`eta`) is said by
     /// `moveWords` as it stood when it moved, with why it moved ("Now about
-    /// 4:10 PM: the tests failed once and are running again"); the batch's
+    /// 4:10 PM: a check failed before merge"); the batch's
     /// own, which names no thread, as a sentence. A kind this file does not
     /// know reads by its title and its text.
     public static func said(_ e: TimelineEntry, now: Int, moveWords: (TimelineEntry, Int) -> String) -> Said? {

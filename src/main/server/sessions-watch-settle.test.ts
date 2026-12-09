@@ -475,6 +475,20 @@ describe("a far agent's settle the reader holds", () => {
     expect(heard(parent)[1]).toContain('Far: B, the follow-up.')
   })
 
+  it('stays parked when the wait open for it comes back without it: a lost answer or a timeout (A R3-S2)', async () => {
+    const lost = await busyParentWithFarSettle({ wait: { status: 'running', linkDown: true } })
+    await orchWaitForAgent(registry.get(lost)!, { agentId: FAR })
+    to(lost, 'idle')
+    await settle()
+    expect(heard(lost)).toHaveLength(2)
+    expect(heard(lost)[1]).toContain('Far: the cap is read twice.')
+    const gaveUp = await busyParentWithFarSettle({ wait: { status: 'watching', reply: '', settled: true, at: 200 }, gaveUp: true })
+    await orchWaitForAgent(registry.get(gaveUp)!, { agentId: FAR })
+    to(gaveUp, 'idle')
+    await settle()
+    expect(heard(gaveUp)).toHaveLength(2)
+  })
+
   it("keeps a give-up report a live check read, and a settle an older host's answer names no time for", async () => {
     const gaveUp = await busyParentWithFarSettle({ check: 'stopped', wait: {}, gaveUp: true })
     await orchCheckAgent(registry.get(gaveUp)!, FAR)

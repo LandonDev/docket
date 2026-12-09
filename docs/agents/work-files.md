@@ -1989,9 +1989,17 @@ contract-work-files.ts; pillar `files`). Verbs `make`, `rename`, `move`,
   refusal, "a thread is writing") is the act's refusal, said with its
   reason, and no row is made. The split holds across a peer (Sol R14-S1): a
   far writer's unknown outcome crosses the Work reply as its own member
-  (`WorkCallResult.work.lost`, re-thrown as the loss on the caller), never a
-  sentence; a peer from before it sends the VM carrier's fixed sentences,
-  which the catch reads as a loss (`LOST_WORDS`). And the writer's answer is
+  (`WorkCallResult.work.lost`, re-thrown as the loss on the caller, and only
+  to a caller that asked for it — `takesLost`, Sol R16-O2; an older caller
+  gets the error it always got), never a sentence; a peer from before it
+  sends the VM carrier's fixed sentences, which the catch reads as a loss
+  (`LOST_WORDS`). An answer is lost only after the change was sent (Sol
+  R16-O5, R16-S1, R17-S1): `OpLost`, or a peer call that went out and lost
+  its answer on either route — its deadline (`PeerAnswerLost`) or its socket
+  closing with the call out (`PeerCallDropped`, still a `PeerOfflineError`
+  for its other readers; `answerLost`, kept through `HostLinks`); a pre-write
+  unreachable — the VM class, a mapped share's away words, a peer with no
+  link — sent nothing and refuses. And the writer's answer is
   the outcome for Drive and LifeOS too (Sol R14-S2): the receipt stands on
   Google's own PATCH reply with the sharing read before the write, and on
   LifeOS's reply — a read that fails after the write is a display gap, never

@@ -413,15 +413,26 @@ public enum WatchWords {
     /// The busy line under a thread's last turn, and since when (the desktop's TurnEnd.tsx `WatchingTail`): the host's
     /// `busyWith` while the thread watches; against an older host that sends none, its words after "Waiting on"
     /// (`RunWords.olderWatchLine`); for a settled parent whose subagents still work, which the host gives no line, what
-    /// it waits on by the titles the phone knows ("Waiting on Review the payment flow"). Never "Watching".
+    /// it waits on by the titles the phone knows ("Waiting on Review the payment flow"). Never "Watching". A start is
+    /// the line's own instant: never the wider watch's for a host's line, and none for a clock a host wrote.
     public static func busyLine(_ meta: SessionMeta, titleOf: (String) -> String? = { _ in nil }) -> (line: String, since: Int?, busy: SessionMeta.BusyWith?) {
         let since = meta.background?.watchingSince
         if meta.status == .watching {
-            if let busy = meta.busyWith { return (busy.line, busy.since ?? since, busy) }
-            return (RunWords.olderWatchLine(StatusDetail.of(meta)), since, nil)
+            if let busy = meta.busyWith { return (withoutHostClock(busy.line), busy.since, busy) }
+            let detail = StatusDetail.of(meta)
+            let words = detail.map(withoutHostClock)
+            // A step's line from an older host is not the watch's, so the watch's start is not its start.
+            return (RunWords.olderWatchLine(words), words == detail ? since : nil, nil)
         }
         let phrase = watchPhrase(meta.background, titleOf: titleOf)
         return (RunWords.olderWatchLine(phrase), since, nil)
+    }
+
+    /// A busy line from a host one version back, without the clock it said its step's start in ("Gate running since
+    /// 14:02"): that clock is in the host's zone, which the phone cannot tell from his own, so the words stand alone
+    /// (the desktop's threadStripModel.ts `withoutHostClock`).
+    public static func withoutHostClock(_ line: String) -> String {
+        line.replacing(/\s+since \d{1,2}:\d{2}\s*$/, with: "")
     }
 
     /// The thread watches: its status says so, or it settled while its

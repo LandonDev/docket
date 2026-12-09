@@ -18,7 +18,7 @@ import { ApprovalCard } from "./ApprovalCard";
 import { ActionRow, BODY_FRAME } from "./ActionRow";
 import { useState } from "react";
 import { Collapsible, CollapsibleContent } from "../../components/ui/collapsible";
-import { minuteAge } from "../../lib/duration";
+import { dayTime, minuteAge } from "../../lib/duration";
 import type { TaskLog } from "@server/shared/contract";
 import { taskLog } from "../../lib/tcserver/commands";
 import { ToolOutputLines } from "../ToolDetails";
@@ -128,7 +128,8 @@ const TASK_OUTPUT_KEEP = 64 * 1024;
  * command wrote to, else the file the CLI kept of it, both of which outlive
  * the task; when the log is gone or empty, its own output): the record of
  * the run is one press away for as long as a file is there, and "Its output
- * is gone" after. A read that failed says so and is tried again at the next
+ * is gone" after. A log is shown as itself: its name and when it was last
+ * written stand over its text, since a later run may have written it since. A read that failed says so and is tried again at the next
  * press. The output is muted whatever the end: the mark already says a
  * failure, and a page of red says nothing more.
  */
@@ -138,7 +139,7 @@ export function TaskStepRow({ task, read = taskLog }: { task: NonNullable<Block[
   const [open, setOpen] = useState(false);
   // undefined: not asked yet; null: asked, and there is nothing to show; false: the read failed, and the next
   // press asks again.
-  const [output, setOutput] = useState<string | null | false | undefined>(undefined);
+  const [output, setOutput] = useState<{ text: string; name?: string; at?: number } | null | false | undefined>(undefined);
   // A read that takes long enough to notice says so in plain words; a quick one (a local file) shows nothing first.
   const [slow, setSlow] = useState(false);
   const ran = task.ranMs !== undefined && task.ranMs >= 60_000 ? minuteAge(task.ranMs) : undefined;
@@ -155,7 +156,7 @@ export function TaskStepRow({ task, read = taskLog }: { task: NonNullable<Block[
     read(sessionId, task.id, undefined, "first")
       .then((log) => (said(log) ? log : read(sessionId, task.id)))
       .then(
-        (log) => setOutput(said(log) ? log.data.slice(-TASK_OUTPUT_KEEP) : null),
+        (log) => setOutput(said(log) ? { text: log.data.slice(-TASK_OUTPUT_KEEP), name: log.name, at: log.lastAt } : null),
         () => setOutput(false),
       )
       .finally(() => window.clearTimeout(waited));
@@ -188,9 +189,16 @@ export function TaskStepRow({ task, read = taskLog }: { task: NonNullable<Block[
                 ) : output === null ? (
                   <p className="text-xs text-muted-foreground">Its output is gone</p>
                 ) : (
-                  <div className="-mt-2">
-                    <ToolOutputLines text={output} error={false} />
-                  </div>
+                  <>
+                    {output.name ? (
+                      <p data-slot="task-source" className="truncate text-xs text-muted-foreground">
+                        {output.at !== undefined ? `${output.name}, written ${dayTime(output.at)}` : output.name}
+                      </p>
+                    ) : null}
+                    <div className={output.name ? undefined : "-mt-2"}>
+                      <ToolOutputLines text={output.text} error={false} />
+                    </div>
+                  </>
                 )}
               </div>
             </div>

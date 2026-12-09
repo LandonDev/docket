@@ -71,16 +71,15 @@ export async function readTail(path: string, from: number | undefined): Promise<
 }
 
 /** The same read from a file already open, whose size the caller took from that handle: what is read is the file
- *  that was checked, whatever the path holds a moment later. Nothing before `floor` is read (a log's bytes from
- *  before the run that adds to it). */
-export async function readTailOf(fh: FileHandle, size: number, from: number | undefined, floor = 0): Promise<{ data: string; next: number }> {
-  const { bytes, start } = await readRangeOf(fh, size, from, floor)
+ *  that was checked, whatever the path holds a moment later.. */
+export async function readTailOf(fh: FileHandle, size: number, from: number | undefined): Promise<{ data: string; next: number }> {
+  const { bytes, start } = await readRangeOf(fh, size, from)
   return { data: bytes.toString('utf8'), next: start + bytes.length }
 }
 
 /** The bytes that read takes, and where they start. */
-export async function readRangeOf(fh: FileHandle, size: number, from: number | undefined, floor = 0): Promise<{ bytes: Buffer; start: number }> {
-  const start = Math.max(floor, from === undefined || from > size ? size - FIRST_BYTES : from)
+export async function readRangeOf(fh: FileHandle, size: number, from: number | undefined): Promise<{ bytes: Buffer; start: number }> {
+  const start = Math.max(0, from === undefined || from > size ? size - FIRST_BYTES : from)
   const end = Math.min(size, start + READ_BYTES)
   if (end <= start) return { bytes: Buffer.alloc(0), start }
   const buf = Buffer.alloc(end - start)

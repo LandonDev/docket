@@ -1,7 +1,7 @@
 // Send to thread… and Report to Docket: who a message may go to, the send, and the master that takes reports (rides talkChunk).
 import type { ForwardResult } from "@shared/contract";
 import { registry } from "./connection";
-import { ConnectionLostError, TimeoutError } from "./connection/transport";
+import { mayHaveReached } from "./connection/transport";
 import { openSendToThread, type ForwardSource } from "./sendToThreadPort";
 import { nameInLine } from "./hostWords";
 import { queuedWords, steerFailureWords } from "./steerWords";
@@ -123,11 +123,6 @@ export async function forwardMessage(targetId: string, source: ForwardSource, wo
     return { ok: false, words: steerFailureWords(error, false) };
   }
 }
-
-/** The request left this window and its answer never came: a closed socket after the send, or the deadline. A socket
- *  that was down before the send ("not connected") sent nothing. */
-const mayHaveReached = (error: unknown): boolean =>
-  error instanceof TimeoutError || (error instanceof ConnectionLostError && error.message === "connection closed");
 
 /** "Sent to TempCode Core", "Reported to TempCode Core"; where the host queued it (a paused thread, a compaction
  *  ahead of it), where it waits. */

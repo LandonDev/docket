@@ -261,6 +261,20 @@ const startArgs = { threadType: 'chat' as const, provider: 'claude' as const, fi
 afterEach(() => vi.useRealTimers())
 
 describe('CrossHostThreads', () => {
+  it("a lost Work reply goes only to a caller that asks for it: an older caller gets the error it always got (Sol R16-O2)", async () => {
+    const { svc } = service()
+    svc.serveWork(async () => {
+      throw Object.assign(new Error('The Windows VM is unreachable: the link dropped'), { unknownOutcome: true })
+    })
+    const call = { kind: 'call' as const, module: 'office', verb: 'rangeWrite', args: {} }
+    const ask = { ...startArgs, firstMessage: '', cwd: '/' }
+    // A current caller asked for the member and gets the loss as data (Sol R14-S1).
+    const got = (await svc.handle('thread.start', { caller, args: { ...ask, work: { ...call, takesLost: true as const } } }, ctx)) as { work: { result: unknown; lost?: string } }
+    expect(got.work.lost).toContain('The Windows VM is unreachable')
+    // An older caller sent no `takesLost`: the error it always got, whose fixed sentence its own catch reads.
+    await expect(svc.handle('thread.start', { caller, args: { ...ask, work: call } }, ctx)).rejects.toThrow('The Windows VM is unreachable')
+  })
+
   it('thread.start runs the thread in the mapped checkout, under the project there, with the caller permission', async () => {
     const { svc, registry, settings } = service()
     const r = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string; cwd: string; projectId: string | null; cwdNote?: string }
@@ -2915,6 +2929,33 @@ describe('CrossHostThreads: the builds a host owes its owner word of', () => {
     await svc.tellChildren()
     expect(told).toEqual([first, second])
     expect(settings.get('crossHost.childrenOwed') ?? null).toBeNull()
+  })
+
+  it("a Work planner's build registers with its scope, a code build with its own, and every full read says it (A R3-S1)", async () => {
+    const sent: Record<string, unknown>[] = []
+    const { svc, registry, settings } = service({ link: async (method, p) => (method === 'crossHost.child' ? (sent.push(p as Record<string, unknown>), { known: true }) : { ok: true }) })
+    const planner = await registry.create({ threadType: 'planning', provider: 'claude', cwd: '/Users/landon/Work/Purdue', title: 'Plan the budget' })
+    registry.sessions.set(planner.id, { ...registry.get(planner.id)!, masterId: 'm', scope: 'work' })
+    settings.set(`${OWNER_PREFIX}${planner.id}`, BOX)
+    const made = async (title: string, scope: 'work' | 'code') => {
+      const m = await registry.create({ threadType: 'implementation', provider: 'claude', cwd: '/Users/landon/Work/Purdue', title })
+      registry.sessions.set(m.id, { ...registry.get(m.id)!, masterId: 'm', scope })
+      // As sessions.ts create joins it: through its planner, the starter its owner holds.
+      svc.joinFarMaster(registry.get(m.id)!, [planner.id])
+      return m.id
+    }
+    const work = await made('Build the budget', 'work')
+    const code = await made('Build the parser', 'code')
+    await svc.tellChildren()
+    expect(sent.map((p) => [p.sessionId, p.starterId, p.scope])).toEqual([
+      [work, planner.id, 'work'],
+      [code, planner.id, 'code']
+    ])
+    const read = (await svc.handle('thread.list', { caller: { ...caller, sessionId: 'm' }, args: { sessionIds: [work, code] } }, ctx)) as { sessionId: string; scope?: string }[]
+    expect(read.map((r) => [r.sessionId, r.scope])).toEqual([
+      [work, 'work'],
+      [code, 'code']
+    ])
   })
 
   /** A disk whose next write (or clearing) of `stopAt` never lands: the host stops there. */

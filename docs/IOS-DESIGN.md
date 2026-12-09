@@ -2827,7 +2827,7 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   muted check, a clock for a limit or the red failed glyph ("Outbox is
   done and merged", "Inbox failed: …", "Tests passed 4m 12s", "Tests
   failed in typecheck"), and a moved time on this phone's clock ("Now
-  about 4:10 PM: the tests failed once and are running again"). A line
+  about 4:10 PM: a check failed before merge"). A line
   about a thread the board still lists opens it. Turned on while every
   line is behind a fold, the press opens the fold that holds the newest
   one too. The first read is bones; a read that never answered is

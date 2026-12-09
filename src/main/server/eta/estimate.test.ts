@@ -304,9 +304,9 @@ describe('a move worth a line', () => {
   })
 
   it('names its cause from what changed', () => {
-    const g = (over: Partial<Glance> = {}): Glance => ({ limited: false, heldLandings: 0, reviewRound: 0, steps: 6, estimatedAt: 0, gateAhead: 0, late: false, step: 'Build', ...over })
+    const g = (over: Partial<Glance> = {}): Glance => ({ limited: false, redGates: 0, redOpen: false, reviewRound: 0, steps: 6, estimatedAt: 0, gateAhead: 0, late: false, step: 'Build', ...over })
     expect(whyMoved(g(), g({ limited: true }), true)).toEqual({ why: 'limit' })
-    expect(whyMoved(g(), g({ heldLandings: 1 }), true)).toEqual({ why: 'gate-failed' })
+    expect(whyMoved(g(), g({ redGates: 1, redOpen: true }), true)).toEqual({ why: 'gate-failed' })
     expect(whyMoved(g({ reviewRound: 1 }), g({ reviewRound: 2 }), true)).toEqual({ why: 'review-round' })
     expect(whyMoved(g(), g({ estimatedAt: 5 }), false)).toEqual({ why: 'estimate' })
     expect(whyMoved(g(), g({ steps: 9 }), true)).toEqual({ why: 'more-work' })

@@ -387,7 +387,7 @@ private func held(_ title: String, _ more: Int, _ why: BatchEta.HeldBy.Why) -> B
     }
 
     @Test("says a moved time in one plain line with its cause") func moved() {
-        #expect(EtaWords.etaMoveWords(eta: NOW + 70 * MIN, was: NOW + 20 * MIN, why: .gateFailed, now: NOW, zone: CT) == "Now about 4:10 PM: the tests failed once and are running again")
+        #expect(EtaWords.etaMoveWords(eta: NOW + 70 * MIN, was: NOW + 20 * MIN, why: .gateFailed, now: NOW, zone: CT) == "Now about 4:10 PM: a check failed before merge")
         // The host writes the cause with no time in it; the reader adds the time in its own zone.
         #expect(EtaWords.moveCause(.stepLate, step: "Review") == "\"Review\" is taking longer than expected")
         #expect(EtaWords.moveCause(.gateFailed).allSatisfy { !$0.isNumber })

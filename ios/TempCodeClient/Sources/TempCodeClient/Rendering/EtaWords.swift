@@ -328,7 +328,7 @@ public enum EtaWords {
         case .stepEarly: step.map { "\"\($0)\" finished sooner than expected" } ?? "a step finished sooner than expected"
         case .moreWork: "work was added"
         case .lessWork: "there is less left than there was"
-        case .gateFailed: "the tests failed once and are running again"
+        case .gateFailed: "a check failed before merge"
         case .reviewRound: "the review asked for another round"
         case .limit: "it is stopped on a usage limit"
         case .queue: "the test queue is longer"
@@ -340,8 +340,7 @@ public enum EtaWords {
     }
 
     /**
-     A moved time as the timeline says it, in the reader's zone: "Now about 4:10 PM: the tests failed once and
-     are running again". `text` is the cause the host wrote (`moveCause`); with no known cause the old time is
+     A moved time as the timeline says it, in the reader's zone: "Now about 4:10 PM: a check failed before merge". `text` is the cause the host wrote (`moveCause`); with no known cause the old time is
      said in its place, "Now about 4:10 PM (was 3:20 PM)".
      */
     public static func etaMoveWords(eta: Int, was: Int? = nil, why: TimelineEntry.Why? = nil, text: String? = nil, now: Int, zone: TimeZone = .autoupdatingCurrent) -> String {

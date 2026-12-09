@@ -6,7 +6,9 @@ import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { cancelMirrors } from './mirror'
 import type { DriverCtx, DriverHandle } from './drivers/types'
-import type { AgentEvent } from '../../shared/events'
+import type { AgentEvent, SessionMeta } from '../../shared/events'
+import { DatabaseSync } from 'node:sqlite'
+import { Etas } from './eta/host'
 
 /**
  * Stop with a steer waiting (lane B2): the harness drops the steer with the
@@ -103,6 +105,83 @@ function stoppedSettle(id: string): void {
   emit(id, { type: 'error', message: 'turn ended: error_during_execution' })
   emit(id, { type: 'status', status: 'idle' })
 }
+
+describe('a stopped settle, as the registry says it', () => {
+  it('stamps the settle row of his Stop, whatever the harness reported of the turn: Codex says complete, then idle (R1-S5, R2-S1)', async () => {
+    const id = await busy()
+    await registry.interrupt(id, PERSON)
+    emit(id, { type: 'turn-complete' })
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    // The row says it, so every fold reads it: live, and rebuilt from the rows after a restart.
+    const idles = (): unknown[] => registry.eventsAfter(id, 0).flatMap((r) => (r.event.type === 'status' && r.event.status === 'idle' ? [(r.event as { stopped?: boolean }).stopped ?? false] : []))
+    expect(idles()).toEqual([true])
+    // A turn that ends by itself is no stop.
+    await registry.send(id, 'again')
+    await settle()
+    emit(id, { type: 'turn-complete' })
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    expect(idles()).toEqual([true, false])
+  })
+})
+
+describe('the expected times, told in the registry order (R3-S1)', () => {
+  afterEach(() => vi.useRealTimers())
+
+  /** A batch build with one task of twenty minutes, looked at along an eight-minute run, then settled: by his Stop
+   *  (Codex: complete, then idle) or by itself. The host hears the registry as index.ts wires it: the meta first. */
+  async function settled(stop: boolean): Promise<{ finishes: number; scored: number }> {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    let clock = Date.UTC(2026, 11, 8, 15, 0)
+    vi.setSystemTime(clock)
+    const step = (minutes: number): void => {
+      vi.setSystemTime((clock += minutes * 60_000))
+    }
+    const etaDb = new DatabaseSync(':memory:')
+    const batch = (m: SessionMeta | null): SessionMeta | null => (m ? { ...m, masterId: 'm' } : null)
+    const etas = new Etas({
+      db: etaDb,
+      meta: (id) => batch(registry.get(id)),
+      children: (masterId) => (masterId === 'm' ? registry.list().flatMap((m) => (m.parentId ? [] : [batch(m)!])) : []),
+      readRows: async (id) => registry.eventsAfter(id, 0),
+      onEvent: (l) => registry.onEvent(l),
+      onMeta: (l) => registry.onMeta((m) => l(m)),
+      now: () => Date.now()
+    })
+    etas.attach()
+    const id = await busy()
+    emit(id, { type: 'tool-call', callId: 'c1', name: 'TaskCreate', input: { subject: 'Build it (20m)' } })
+    emit(id, { type: 'tool-result', callId: 'c1', output: 'Task #1 created successfully', isError: false })
+    emit(id, { type: 'tool-call', callId: 'u1', name: 'TaskUpdate', input: { taskId: '1', status: 'in_progress' } })
+    await etas.ensure(id)
+    for (let i = 0; i < 4; i++) {
+      step(2)
+      etas.eta(batch(registry.get(id))!)
+    }
+    emit(id, { type: 'tool-call', callId: 'd1', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } })
+    step(0.5)
+    if (stop) await registry.interrupt(id, PERSON)
+    emit(id, { type: 'turn-complete' })
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    const count = (sql: string): number => (etaDb.prepare(sql).get() as { n: number }).n
+    const out = { finishes: count(`SELECT count(*) AS n FROM eta_history WHERE kind = 'finish'`), scored: count(`SELECT count(*) AS n FROM eta_percent`) }
+    etas.dispose()
+    etaDb.close()
+    return out
+  }
+
+  it('writes no finish and scores no percent for a run he stopped, though Codex reports its turn complete', async () => {
+    expect(await settled(true)).toEqual({ finishes: 0, scored: 0 })
+  })
+
+  it('writes the finish and scores the percents of a run that ends by itself', async () => {
+    const run = await settled(false)
+    expect(run.finishes).toBe(1)
+    expect(run.scored).toBeGreaterThan(0)
+  })
+})
 
 describe('Stop with a steer waiting', () => {
   it('cancels the steer in the harness and sends it once as a fresh turn, no second user row', async () => {

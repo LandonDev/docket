@@ -239,9 +239,9 @@ const lookedWords = (item: Extract<AccountItem, { kind: "rule" }>): string =>
 function Rule({ item, onMarkSeen, onSummarize, ruleRef, held = null }: { item: Extract<AccountItem, { kind: "rule" }>; onMarkSeen: AccountPresses["onMarkSeen"]; onSummarize: AccountPresses["onSummarize"]; ruleRef: AccountPresses["ruleRef"]; held?: string | null }) {
   const sight = useCallback((el: HTMLDivElement | null) => (el && ruleRef ? ruleRef(el) : undefined), [ruleRef]);
   const words = lookedWords(item);
-  // Summarize is his order to the master: busy from the press until the host has taken it, then for as long as the
-  // master writes (`summarizing`, the host's word, so a second window and a relaunch show it too). It cannot be
-  // pressed twice, and a refusal leaves it to press again.
+  // Summarize is his order to the master: busy from the press until the host has taken it (an answer lost on the way,
+  // until the host next says where it stands), then for as long as the master writes (`summarizing`, the host's word,
+  // so a second window and a relaunch show it too). It cannot be pressed twice, and a refusal leaves it to press again.
   const [asking, setAsking] = useState(false);
   const summing = asking || !!item.summarizing;
   const summarize = () => {

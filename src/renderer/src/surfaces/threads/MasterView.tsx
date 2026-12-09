@@ -1548,6 +1548,7 @@ function MasterBoardView(props: ThreadViewProps) {
                 // gives the master, he is told, and everything stands as it was.
                 (written) => (written ? handOn() : actionFailed("summarize", batchTitle, new Error("The master did not answer in time. Nothing was archived"))),
               )
+              // The host's refusal; an answer lost after the order left is none, and holds the press instead.
               .catch((err: unknown) => {
                 actionFailed("summarize", batchTitle, err);
                 throw err;

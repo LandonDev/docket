@@ -1,6 +1,6 @@
 import type { MacBridgePush } from '@shared/contract-macbridge'
 import type { MacPeerMethod } from '@shared/contract-macjobs'
-import { PeerOfflineError, type LinkRequest, type PeerCalls } from './peerCalls'
+import { PeerOfflineError, answerLost, type LinkRequest, type PeerCalls } from './peerCalls'
 
 /**
  * One way to call another host's main process, whichever way the socket
@@ -80,7 +80,9 @@ export class HostLinks implements HostTransport {
     try {
       return (await request(method, params, { timeoutMs: deadlineMs })) as T
     } catch (err) {
-      // The link dropped under the call: the callers read that as the host out of reach.
+      // A call that went out and lost its answer stays so (Sol R17-S1): the link's own deadline, or its socket
+      // closing under the call. Any other failure with the link gone reads as the host out of reach.
+      if (answerLost(err)) throw err
       if (!this.deps.link(id)) throw new PeerOfflineError(id)
       throw err
     }

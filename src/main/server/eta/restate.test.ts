@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ASK_GAP_MS, askLine, askNow, askedNow, type Asked } from './restate'
-import { foldReviewer, foldTrack, newTrack, type Track } from './track'
+import { foldRefusal, foldReviewer, foldTrack, newTrack, type Track } from './track'
 
 const MIN = 60_000
 const T0 = 1_000_000_000_000
@@ -122,6 +122,7 @@ describe('asking a thread about its minutes', () => {
     // While the call is out, nothing.
     expect(askNow(b.t, b.now(31), undefined)).toBeNull()
     b.at(34, { type: 'tool-result', callId: 'm1', output: 'HELD: typecheck failed on x' })
+    foldRefusal(b.t, b.now(34))
     const ask = askNow(b.t, b.now(35), undefined)!
     expect(ask).toMatchObject({ why: 'held', heldAt: 34 * MIN })
     expect(askLine(ask)).toContain('Your landing was refused. If what is left has changed')
@@ -132,6 +133,7 @@ describe('asking a thread about its minutes', () => {
     b.at(91, { type: 'tool-call', callId: 'r', name: 'TaskUpdate', input: { taskId: '2', subject: 'Build the thing (15m left)' } })
     b.at(110, { type: 'tool-call', callId: 'm2', name: 'mcp__app__merge_branch', input: {} })
     b.at(112, { type: 'tool-result', callId: 'm2', output: 'refused: rebasing onto master failed' })
+    foldRefusal(b.t, b.now(112))
     expect(askNow(b.t, b.now(113), asked)).toMatchObject({ why: 'held', heldAt: 112 * MIN })
   })
 
