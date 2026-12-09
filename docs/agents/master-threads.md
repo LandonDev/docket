@@ -956,9 +956,10 @@ this is the short one.
   its settle), a thread watching its own background work settles idle, a
   report to a dead watching master boots a fresh harness (`drainReports`); Stop and
   Stop background tasks on a watching master idle it for real (a one-shot
-  `stopWatching`), and Stop writes the stopped row, so a child's report
-  then waits for his next message, as after a Stop on a running master
-  (below, R3-O1); unpinning idles it, and `liveIds` counts handles and
+  `stopWatching`), and Stop writes the stopped row and his Stop's mark,
+  so a child's report then waits for his next message and a restart
+  before the harness is down nudges nothing, as after a Stop on a running
+  master (below, R3-O1, R4-S2); unpinning idles it, and `liveIds` counts handles and
   boots only. `decorate` gives a watching master its batch's reason ahead
   of the watch line ("Blocked: A errored", "Blocked: A ended its turn
   without completing": `blockedWords` in src/shared/batchWords.ts, which the
@@ -1182,14 +1183,22 @@ this is the short one.
   booting harness starts none of it; the master is paused with it when its
   batch has queued work, here or on another host, even while it only
   watches (R2-S7), and his Resume gives each back
-  to the scheduler once (R1-O2). His Stop on a master, running or
-  watching, ends with the stopped row on disk (the stop mark,
-  `lastTurnStopped`; a driver that wrote none gets the host's, and one
-  that settles the stopped master as watching by itself has its harness
-  put down and the row idles). While that mark stands (his next message
-  clears it), a report parked during the turn, or by a child that settles
-  after, starts no turn of its own, across a restart too; his next
-  message carries every one of them (R1-O1, R2-S3, R3-O1). The paused
+  to the scheduler once (R1-O2). His Stop is one durable decision for the
+  turn: a mark on disk (sessions.ts `recordStop`, `stopMarked`) written the
+  moment the host commits to the interrupt, before any wait, on every Stop
+  path (running, watching, paused, booting, resting on a usage limit), and
+  cleared only by a turn he permits (his message, a steer of his sent
+  again, his Continue or Resume). While it stands: a report parked during
+  the turn, or by a child that settles after, starts no turn of its own,
+  and his next message carries every one of them; the settle idles the
+  master (never watching) and runs no turn pass or notes reminder, which
+  stay owed for his next turn (a Codex turn completes even when stopped);
+  the boot's resume, a lost watch included, nudges nothing and settles
+  the row idle, though the restart came before the driver's settle or the
+  harness's teardown; the limit resumer takes nothing up. A master the
+  driver settles watching by itself under his Stop idles, and its harness
+  goes only once a steer's cancel receipt has had its bounded wait, so a
+  steer it cancelled is sent again once (R1-O1, R2-S3, R3-O1, R4-S1..S3). The paused
   banner folds those children under the master as "and N batch
   threads with it", and the master's own strip says the same when it is
   on screen. A board view (master, plan, implementation, research) whose
