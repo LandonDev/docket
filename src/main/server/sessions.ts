@@ -6303,9 +6303,11 @@ export class SessionRegistry {
     // Marked as a pause's: his Resume of the tree gives each such stop back to the resumer (`resumeTree`).
     this.resumer.halted(tree.map((session) => session.id), { pause: true })
     // A member whose owed start a pick holds before its dispatch is paused as a queued row, whatever its status says
-    // (queued still, or starting): its start never reached the harness, so no turn is cut. A member still waiting in
-    // the queue (the running cap, `after`) is paused the same way, or the scheduler would start it under his Pause.
-    const picked = tree.filter((session) => session.status === 'queued' || this.store.owedStart(session.id)?.state === 'picked')
+    // (queued still, or starting): its start never reached the harness, so no turn is cut. A root still waiting in the
+    // queue (a batch thread at the running cap or behind `after`) is paused the same way, or the scheduler would start
+    // it under his Pause (R1-O2).
+    // A queued member deeper in the tree is held by the tree's own pause (the scheduler's `heldBack`) and stays queued.
+    const picked = tree.filter((session) => (session.status === 'queued' && session.id === rootId) || this.store.owedStart(session.id)?.state === 'picked')
     // A member whose only work is a queue release still in preparation (starting, its item not handed over): no turn
     // is open, so the pause is uncut; the release stands down to the head, and his Resume releases it.
     const releasing = tree.filter((session) => session.status === 'starting' && this.handing.get(session.id)?.handed === false && !picked.includes(session))

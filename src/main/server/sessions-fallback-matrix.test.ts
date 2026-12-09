@@ -871,7 +871,8 @@ const CELLS: Cell[] = [
     await sleep(50)
     expect(registry.get(b)?.status).toBe('queued')
     await Promise.race([registry.batch('pause', [master]), sleep(1_000)])
-    expect([registry.get(master)?.status, registry.get(a)?.status, registry.get(b)?.status]).toEqual(['paused', 'paused', 'queued'])
+    // A batch thread waiting to start pauses as a queued row (R1-O2); his Resume gives it back to the scheduler.
+    expect([registry.get(master)?.status, registry.get(a)?.status, registry.get(b)?.status]).toEqual(['paused', 'paused', 'paused'])
     await registry.resumeAllPaused()
     await sleep(100)
     expect([registry.get(b)?.status, sentText(b, 'do it')]).toEqual(['queued', 0])
