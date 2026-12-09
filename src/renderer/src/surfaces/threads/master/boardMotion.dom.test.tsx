@@ -3,7 +3,7 @@ import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_LIVE, DUR, WRITTEN } from "../../../lib/ease";
 import type { BoardDigest } from "@server/shared/contract-batch";
-import { TooltipProvider } from "../../../components/ui/tooltip";
+import { tooltipChunk, TooltipProvider, warmTooltips } from "../../../components/ui/tooltip";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { wireMeta } from "../../../test/fakeMetaLink";
 import { MasterRowView } from "./MasterRow";
@@ -264,12 +264,27 @@ describe("a line that changes in place", () => {
       expect(said.textContent).toBe("The list is wired");
       expect(faded()).toContain(said);
       // Only the status's words and when they were said: never the title, the clock, the percent or the row.
-      for (const el of faded()) expect(el.matches("[data-row-said], [data-slot=status-mark], [data-line-age]")).toBe(true);
+      for (const el of faded()) expect(el.matches("[data-row-said], [data-row-status], [data-line-age]")).toBe(true);
       for (const part of ["[data-row-title]", "[data-clock]", "[data-percent]", "[data-board-key], [data-menu-id]"]) {
         const el = document.querySelector(part);
         if (el) expect(faded()).not.toContain(el);
       }
       expect(document.querySelector("[data-bar-aside]")).toBeNull();
+    });
+
+    // Once tooltips wake, a worded mark is its cut line's tooltip trigger and its slot becomes the trigger's: the
+    // fade finds it by an attribute of its own (`[data-row-status]`), in every session.
+    it("keeps the worded status findable after the tooltips woke", async () => {
+      board();
+      await act(async () => {
+        warmTooltips();
+        await tooltipChunk.load();
+      });
+      render(<Row m={meta({ status: "error", activity: undefined, error: "The harness is gone" } as Partial<SessionMeta>)} digest={{}} />);
+      const mark = document.querySelector<HTMLElement>("[data-row-status]");
+      expect(mark).not.toBeNull();
+      // As a trigger it no longer answers to the mark's slot, which the fade once looked for.
+      expect(mark!.getAttribute("data-slot")).not.toBe("status-mark");
     });
 
     it("fades the status's age with its sentence: its place in the lead column, and the one under the sentence for a narrow pane", () => {

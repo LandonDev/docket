@@ -401,7 +401,7 @@ export function MasterRowView({
   // A status that changes while he looks, and a finish that moves, fade their new words in, in place: no row moves
   // for them, and a tick of an age or of an elapsed clock is no change (boardMotion.ts). Only the words that changed
   // fade: the status and its age, never the count or the fact beside them.
-  const statusLine = useLiveFade(ownStatus ? detail : "", "[data-line-age], [data-row-said], [data-slot=status-mark]");
+  const statusLine = useLiveFade(ownStatus ? detail : "", "[data-line-age], [data-row-said], [data-row-status]");
   // When it was said changes with the words: its place in the lead column fades with them.
   const ageLine = useLiveFade(ownStatus ? detail : "", "[data-line-age]");
   const finishClock = useLiveFade(due ? clock : "");
@@ -652,7 +652,8 @@ export function MasterRowView({
     </CutTip>
   ) : (
     <CutTip text={detail}>
-      <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} className={cn("min-w-0 flex-1", toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
+      {/* Found by an attribute of its own: as a tooltip's trigger the mark's slot becomes the trigger's once tooltips wake. */}
+      <StatusMark data-row-status="" state={state} glyph={false} word={line.word} detail={detail || undefined} className={cn("min-w-0 flex-1", toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
     </CutTip>
   );
   return (
