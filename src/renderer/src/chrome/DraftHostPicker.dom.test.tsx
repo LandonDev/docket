@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * The composer's draft host picker: shown for an unsent draft of a linked
- * project, it lists every connected host; a host with a copy retargets the
+ * project, it lists every host, one that cannot take the thread disabled with
+ * its state under its name; a host with a copy retargets the
  * draft at once, one without is asked with a dry run and gets its copy made
  * on pick, and one with no checkout is disabled with the host's note
  * under its name.
@@ -26,6 +27,15 @@ vi.mock("../lib/connection/status", () => ({
   useEnvironments: () => h.environments,
   useEnvironmentStatuses: () => h.statuses,
 }));
+// Each host's one state (lib/hostState.ts), folded from the same statuses.
+vi.mock("../lib/hostState", async () => {
+  const { hostState } = await import("@shared/hostState");
+  return {
+    useHostLabel: () => null,
+    useHostStates: () =>
+      h.environments.map((e) => hostState({ id: e.id, name: e.name, own: e.id === "local", link: { transport: (h.statuses.get(e.id)?.transport ?? "offline") as never } })),
+  };
+});
 vi.mock("../lib/tcserver/store", () => ({
   useSessionChrome: (id: string) => h.sessions.find((s) => s.id === id),
   useSessionMeta: () => h.meta,
@@ -124,15 +134,15 @@ describe("DraftHostPicker", () => {
     expect(trigger.getAttribute("aria-label")).toMatch(/^Start on /);
   });
 
-  it("a chat outside every workspace starts on any connected host, at its home and outside every workspace there", async () => {
+  it("a chat outside every workspace starts on any host that can take it, at its home and outside every workspace there", async () => {
     h.sessions = [{ id: "d", environmentId: "local", projectId: null, workspaceId: null, cwd: "~", blocks: [] }];
     h.statuses.set("mini", { transport: "offline" });
     render(<DraftHostPicker sessionId="d" />);
     fireEvent.click(screen.getByRole("button", { name: "Start on This Mac" }));
     await flush();
-    expect(options().map((o) => o.getAttribute("data-draft-host-option"))).toEqual(["local", "box"]);
-    expect(options().some(disabled)).toBe(false);
-    expect(document.querySelector("[data-draft-host-note]")).toBeNull();
+    expect(options().map((o) => o.getAttribute("data-draft-host-option"))).toEqual(["local", "box", "mini"]);
+    expect(options().map(disabled)).toEqual([false, false, true]);
+    expect([...document.querySelectorAll("[data-draft-host-note]")].map((n) => n.textContent)).toEqual(["Offline"]);
     expect(h.ensure).not.toHaveBeenCalled();
     fireEvent.click(option("box"));
     expect(h.sessions[0]).toMatchObject({ environmentId: "box", projectId: null, workspaceId: null, cwd: "~" });
@@ -145,15 +155,17 @@ describe("DraftHostPicker", () => {
     expect(h.sessions[0]).toMatchObject({ environmentId: "local", projectId: null, workspaceId: null, cwd: "~" });
   });
 
-  it("lists every connected host, the draft's checked; a host with a copy takes the draft", async () => {
+  it("lists every host, the draft's checked, one that cannot take it disabled with its state; a host with a copy takes the draft", async () => {
     h.ensure.mockResolvedValue({ cwd: null, exists: false, project: null, note: "no checkout of temp-code" });
-    h.statuses.set("mini", { transport: "offline" });
+    h.statuses.set("mini", { transport: "unauthorized" });
     render(<DraftHostPicker sessionId="d" />);
     fireEvent.click(screen.getByRole("button", { name: "Start on This Mac" }));
     await flush();
-    expect(options().map((o) => o.getAttribute("data-draft-host-option"))).toEqual(["local", "box"]);
+    expect(options().map((o) => o.getAttribute("data-draft-host-option"))).toEqual(["local", "box", "mini"]);
     expect(option("local").getAttribute("aria-checked")).toBe("true");
-    // The box has a copy: no dry run asked of it.
+    expect(disabled(option("mini"))).toBe(true);
+    expect(option("mini").querySelector("[data-draft-host-note]")?.textContent).toBe("Signed out");
+    // The box has a copy, and the signed-out Mini is never asked: no dry run.
     expect(h.ensure).not.toHaveBeenCalled();
     fireEvent.click(option("box"));
     expect(h.sessions[0]).toMatchObject({ environmentId: "box", projectId: "p-box", workspaceId: "w-box", cwd: "/srv/agents/work/temp-code" });

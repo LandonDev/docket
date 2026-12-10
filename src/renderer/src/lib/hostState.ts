@@ -3,7 +3,7 @@ import { useStore } from "zustand";
 import { hostState, hostWords, type HostState } from "@shared/hostState";
 import type { HostEntry, HostFacts } from "@shared/hostFacts";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
-import { degradedNow, downSinceOf, ownLinkOf, useEnvironmentDegraded, useGraceEnd } from "./connection/degraded";
+import { degradedNow, downSinceOf, ownLinkOf, useEnvironmentDegraded, useGraceEnd, type Degraded } from "./connection/degraded";
 import { useEnvironmentStatuses, useEnvironments } from "./connection/status";
 import { ensureHostFeed, hostFactsStore } from "./hostFacts";
 import { platformOf, useHostPlatform } from "./hostPlatform";
@@ -45,17 +45,22 @@ function fold(id: string, name: string, platform: string | undefined, own: Retur
 
 /** One computer's state, live. Null for a computer this window does not hold. */
 export function useHostState(id: string | null | undefined): HostState | null {
+  return useHostStateWith(id, useEnvironmentDegraded(id ?? ""));
+}
+
+/** `useHostState` for a reader that already holds the link's grace-held state (the line over the composer): one
+ *  subscription to the link, not two. */
+export function useHostStateWith(id: string | null | undefined, degraded: Degraded | null): HostState | null {
   useEffect(ensureHostFeed, []);
   const key = id ?? "";
   const environment = useEnvironments().find((e) => e.id === key);
   const platform = useHostPlatform(key || undefined);
-  const degraded = useEnvironmentDegraded(key);
   const entry = useStore(hostFactsStore, (s) => presenceOf(s, key));
   const facts = useStore(hostFactsStore, (s) => factsOf(s, key));
   const since = degraded ? downSinceOf(key) : null;
   return useMemo(
     () => (environment ? fold(key, environment.name, platform, ownLinkOf(degraded, since), entry, facts) : null),
-    [key, environment, platform, degraded?.kind, degraded?.status, since, entry, facts],
+    [key, environment, platform, degraded, since, entry, facts],
   );
 }
 

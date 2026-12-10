@@ -12,6 +12,13 @@ vi.mock("../lib/connection", async (original) => ({
   registry: { retry: (id: string) => retry(id) },
 }));
 
+// What the box says of the computer (lib/hostState.ts), null while the window holds no state for it.
+let boxSays: import("@shared/hostState").HostState["link"] | null = null;
+vi.mock("../lib/hostState", async (original) => ({
+  ...(await original<typeof import("../lib/hostState")>()),
+  useHostStateWith: () => (boxSays ? { id: "env_mini", name: "Mac mini", own: false, link: boxSays } : null),
+}));
+
 import { shell } from "../stores/shell";
 import { ConnectionLine, useEnvironmentBlock } from "./ConnectionLine";
 
@@ -21,9 +28,18 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   retry.mockReset();
+  boxSays = null;
 });
 
 describe("ConnectionLine", () => {
+  it("says the computer's one state where the box knows more than the link: asleep, not reconnecting", () => {
+    degraded = { kind: "reconnecting", status };
+    boxSays = { is: "asleep" };
+    render(<ConnectionLine environmentId="env_mini" />);
+    expect(document.querySelector("[data-connection-words]")!.textContent).toBe("Mac mini is asleep");
+    expect(screen.getByRole("status").textContent).toBe("Mac mini is asleep");
+  });
+
   it.each([
     ["env_box", "computer:env_box"],
     ["local", "sharing"],

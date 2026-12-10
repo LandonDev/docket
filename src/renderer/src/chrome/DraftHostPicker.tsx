@@ -12,7 +12,9 @@ import { ChevronDown } from "./icons";
 import { ROW_CONTROL } from "./composerRow";
 import { cn } from "../lib/cn";
 import { HostGlyph } from "./HostGlyph";
-import { useEnvironmentStatuses, useEnvironments } from "../lib/connection/status";
+import { useEnvironments } from "../lib/connection/status";
+import { hostWords, takesWork } from "@shared/hostState";
+import { useHostStates } from "../lib/hostState";
 import { copiesOf, ensureLinkedArgs, ensureLinkedOn, probeOf, type CopyProbe } from "../lib/projectHostChoice";
 import { sessionStore, useSessionChrome, useSessionMeta } from "../lib/tcserver/store";
 import type { ProjectMeta } from "../lib/tcserver/types";
@@ -21,8 +23,9 @@ import { useWorkspaceCatalog } from "../lib/tcserver/workspaces";
 /**
  * Where an unsent draft of a linked project, or a chat outside every
  * workspace, starts (CLAUDE.md "One project across hosts"): the composer's
- * host button, the host's glyph and name, and a menu of every connected
- * host. A chat outside every workspace moves to the picked host's home and
+ * host button, the host's glyph and name, and a menu of every host, one
+ * that cannot take a thread now (its one state, lib/hostState.ts: offline,
+ * asleep, reconnecting, signed out) disabled with its state under its name. A chat outside every workspace moves to the picked host's home and
  * stays outside every workspace there. For a project, a host with a copy
  * takes the draft at once; one without asks `project.ensureLinked` first (a
  * dry run when the menu opens, so a host with no checkout is disabled with
@@ -38,7 +41,9 @@ export function DraftHostPicker({ sessionId, onClose }: { sessionId: string; onC
   const meta = useSessionMeta(sessionId);
   const { projects, workspaces } = useWorkspaceCatalog();
   const environments = useEnvironments();
-  const statuses = useEnvironmentStatuses();
+  const states = useHostStates();
+  // "since 9:14 AM" needs only the day it is now, not a ticking clock.
+  const [now] = useState(Date.now);
   const [open, setOpen] = useState(false);
   const [probes, setProbes] = useState<ReadonlyMap<string, CopyProbe>>(new Map());
   const [making, setMaking] = useState<string | null>(null);
@@ -48,8 +53,9 @@ export function DraftHostPicker({ sessionId, onClose }: { sessionId: string; onC
   const loose = !!session && !session.projectId && !session.workspaceId;
   const copies = project?.linkId ? copiesOf(projects, project.linkId) : project ? [project] : [];
   const args = project ? ensureLinkedArgs(project, workspaces.find((w) => w.id === project.workspaceId && w.environmentId === project.environmentId)) : null;
-  const hosts = environments.filter((e) => e.id === session?.environmentId || statuses.get(e.id)?.transport === "open");
-  const missing = loose ? [] : hosts.filter((h) => !copies.some((c) => c.environmentId === h.id)).map((h) => h.id);
+  const hosts = environments;
+  const away = new Map(states.filter((h) => h.id !== session?.environmentId && !takesWork(h.link)).map((h) => [h.id, hostWords(h, now)]));
+  const missing = loose ? [] : hosts.filter((h) => !away.has(h.id) && !copies.some((c) => c.environmentId === h.id)).map((h) => h.id);
   const missingKey = missing.join(",");
 
   // Each host without a copy is asked once per opening whether it can take one.
@@ -130,15 +136,18 @@ export function DraftHostPicker({ sessionId, onClose }: { sessionId: string; onC
       <DropdownMenuContent side="top" align="start" finalFocus={onClose ? false : undefined} className="w-64" aria-label="Start this thread on">
         <DropdownMenuRadioGroup value={current.id}>
           {hosts.map((env) => {
+            const state = away.get(env.id);
             const has = loose || copies.some((c) => c.environmentId === env.id);
-            const probe = has ? undefined : (probes.get(env.id) ?? (args ? { state: "checking" as const } : { state: "none" as const, note: project?.linkNote ?? "Not linked yet" }));
-            const disabled = making !== null || (!has && probe?.state !== "ready");
-            const note = making === env.id ? "Making a copy…" : probe?.state === "none" ? probe.note : !has && probe?.state === "ready" ? "New copy" : null;
+            const probe = has || state ? undefined : (probes.get(env.id) ?? (args ? { state: "checking" as const } : { state: "none" as const, note: project?.linkNote ?? "Not linked yet" }));
+            const disabled = making !== null || !!state || (!has && probe?.state !== "ready");
+            // A computer that cannot take the thread says its state ("Offline since 9:14 AM", "Asleep"), as Move to… does.
+            const note = state ? (state.detail ?? state.word) : making === env.id ? "Making a copy…" : probe?.state === "none" ? probe.note : !has && probe?.state === "ready" ? "New copy" : null;
             return (
               <DropdownMenuRadioItem
                 key={env.id}
                 value={env.id}
                 disabled={disabled}
+                {...(state ? { "data-host-away": "" } : {})}
                 closeOnClick={false}
                 data-draft-host-option={env.id}
                 onClick={() => void pick(env.id)}

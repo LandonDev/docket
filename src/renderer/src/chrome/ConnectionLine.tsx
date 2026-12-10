@@ -5,10 +5,13 @@ import { BusyLabel, Button } from "../components/ui/button";
 import { shell } from "../stores/shell";
 import { computerPageOf } from "../lib/computerPage";
 import { settingsChunk } from "../surfaces/chunks";
+import { hostWords } from "@shared/hostState";
+import { useHostStateWith } from "../lib/hostState";
 
 /**
  * One thin line above a thread's composer while the thread's host is not
- * reachable: what is wrong, the next retry, and the one action that helps.
+ * reachable: what is wrong in the computer's one state's words (lib/hostState.ts: "Mac mini is asleep" where the box
+ * says so), the next retry, and the one action that helps.
  * The rows above stay as they were; only sending waits. Nothing shows for
  * a drop that comes back inside the grace period (lib/connection/degraded).
  */
@@ -21,7 +24,8 @@ import { settingsChunk } from "../surfaces/chunks";
 export function useEnvironmentBlock(environmentId: string): { degraded: Degraded | null; name: string; text: string | null } {
   const degraded = useEnvironmentDegraded(environmentId);
   const name = useEnvironmentName(environmentId);
-  return { degraded, name, text: degraded ? linkWords(name, degraded) : null };
+  const state = useHostStateWith(environmentId, degraded);
+  return { degraded, name, text: degraded ? (state ? hostWords(state).sentence : linkWords(name, degraded)) : null };
 }
 
 /** The line's one action: a ghost button in the line's own 12px muted type,
@@ -31,6 +35,7 @@ const ACTION = "h-5 px-1.5 text-xs font-normal text-muted-foreground after:absol
 export function ConnectionLine({ environmentId }: { environmentId: string }) {
   const degraded = useEnvironmentDegraded(environmentId);
   const name = useEnvironmentName(environmentId);
+  const state = useHostStateWith(environmentId, degraded);
   const counting = degraded?.kind === "reconnecting" && degraded.status.nextRetryAt !== null;
   const [now, setNow] = useState(Date.now());
   // A press of Retry spins until the link's state moves on.
@@ -46,7 +51,7 @@ export function ConnectionLine({ environmentId }: { environmentId: string }) {
     setPressed(degraded.status);
     registry.retry(environmentId);
   };
-  return <ConnectionLineView kind={degraded.kind} pair={identityChanged(degraded.status)} text={linkWords(name, degraded, now)} said={linkWords(name, degraded)} retrying={pressed === degraded.status} onRetry={retry} onPair={() => shell.openSettings(computerPageOf(environmentId))} />;
+  return <ConnectionLineView kind={degraded.kind} pair={identityChanged(degraded.status)} text={state ? hostWords(state, now).sentence : linkWords(name, degraded, now)} said={state ? hostWords(state).sentence : linkWords(name, degraded)} retrying={pressed === degraded.status} onRetry={retry} onPair={() => shell.openSettings(computerPageOf(environmentId))} />;
 }
 
 /** `text` is what the line shows (a countdown ticks in it); `said` the steady words announced once a state
