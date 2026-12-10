@@ -208,8 +208,9 @@ Read the file a task touches before changing that subject.
   `peers.hardware.<envId>`): reported; refused only behind the box setting `peers.identity.enforce`, off as landed, with the
   calls made as a computer on a link not registered as it (`BOUND_PEER_METHODS`, remote/peerBound.ts: a new peer method adds a
   line; `tc-local identity.check`, `.enforce`, `.clear`). A copied Mac is never opened: `scripts/mac/start-fresh.sh` first.
-  `mac` names the thread's own Mac, else the default Mac, never a PC (`defaultMac`, src/shared/hostOrder.ts;
-  remote/macChoice.ts); his order of computers and the Mac releases run on are `hosts.order`, `hosts.releaseMac`,
+  `mac` names the thread's own Mac, else the Mac placement picks, never a PC; placement (`pickHost`,
+  server/placement.ts) takes his own computers by `needs`, his order and a free slot, never a given or managed one, and
+  says why (`placed`; `list_hosts`; a box thread's computer call with no Mac, computer/chooseMac.ts); his order of computers and the Mac releases run on are `hosts.order`, `hosts.releaseMac`,
   kept on the box (rulesSync kind `hosts`; remote/hostComputers.ts; "his own" is `ownComputer`). One name per computer, kept on it: `host.name`, else the Computer Name, else the hostname
   (src/main/hostLabel.ts, `host.name.set`); rows fold by stamp, never by name (`pastIdentities`). Between Macs the box relays a workspace preamble (none to a managed computer), memory nudges and
   a Mac's publish (`release.announce`); backups carry `mac-<short id>` (`shortEnvId`). A computer's kind (giver, own, given,

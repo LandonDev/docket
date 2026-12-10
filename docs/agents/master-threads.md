@@ -493,7 +493,11 @@ this is the short one.
   refused, the thread waits in line there with "Waiting for a free slot"
   (the board's "Waiting for a free slot on <host>", batchWords.ts) and
   starts when one of that caller's threads there ends. Its slot in the
-  batch is held while it waits, as any queued member's is. The
+  batch is held while it waits, as any queued member's is. A start with
+  `environmentId: "mac"` or `needs` is placed first (placement.ts: his own
+  Macs by need, his order, a free slot, else the shortest line), its answer's
+  `placed` says where and why, and `list_hosts` shows each computer as
+  placement sees it (docs/agents/several-computers.md "Placement"). The
   fleet's Stop and Archive done take a queued root as "remove from the
   queue" and archive it.
 - **The batch's rules are a steps list the master writes, and the engine

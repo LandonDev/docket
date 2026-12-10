@@ -2918,14 +2918,18 @@ for a Work thread (docs/agents/work-scope.md "Across hosts").
 
 The app tools. `app_start_thread` and `spawn_agent` take `environmentId`:
 `mac` for the thread's own Mac (its Mac bridge peer, `macBridge.thread.
-<id>`, an ancestor's counts) when that peer is a Mac, else the default Mac
-among the hosts registered here with the `threads` offer, never a PC
-(`MacChoice`, remote/macChoice.ts, over `defaultMac` in
-src/shared/hostOrder.ts: the first of his order online, an order that stays
-empty until he can set one, else the Mac registered under the giver's key,
-else the Mac whose id sorts first). A host is a Mac by the `build` it
-registered with; one that never said counts as a Mac. `hostsOnline` gives
-the alias `mac` to that one host. A PC is reached by its id; `box` for the only saved host this process holds a link
+<id>`, an ancestor's counts) when that peer is a Mac, else the Mac placement
+picks among the hosts registered here with the `threads` offer, never a PC
+(placement.ts `pickHost`: his own Macs by need, his order and a free slot;
+docs/agents/several-computers.md "Placement"). Without facts it is the
+default Mac (`MacChoice`, remote/macChoice.ts, over `defaultMac` in
+src/shared/hostOrder.ts: the first of his order online, else the Mac
+registered under the giver's key, else the Mac whose id sorts first). A host
+is a Mac by the `build` it registered with; one that never said counts as a
+Mac. `hostsOnline` gives the alias `mac` to that one host. Both tools also
+take `needs` (`xcode`, `simulator`, `signing`, `screen`; with nothing named,
+a Mac is picked), and the answer's `placed` says where and why; `list_hosts`
+shows what placement reads. A PC is reached by its id; `box` for the only saved host this process holds a link
 to; or a host's environment id, reached either way. Nothing named is the
 bridge peer, else the only host reachable at all; several hosts and no name
 is a refusal that lists them. The tool description ends with the hosts
