@@ -35,7 +35,7 @@ export function heldLine(held: MacBridgeHeld): string {
 /** The held row's lead. */
 export const HELD_LEAD = 'Waiting for the Mac'
 /** A load hold's lead: a busy Mac, worded as a step held behind another (statusWords `toolHoldWords`); the load's
- *  figure is the Load page's, never a bare "12.3 of 8" here. */
+ *  figure is its computer's Load section's, never a bare "12.3 of 8" here. */
 export const HELD_FREE = 'Waiting for the Mac to be free'
 
 /** The held row as facts for a line that sets them apart by margin: the lead, why, the place in line. */

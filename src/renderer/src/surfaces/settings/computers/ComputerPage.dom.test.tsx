@@ -147,7 +147,8 @@ describe("another computer's page", () => {
     expect(container.querySelector("[data-setting='pc.signIns']")?.textContent).toContain("Listed on a computer that manages the box");
     expect(screen.queryByText("Add…")).toBeNull();
     // The window's one host feed (lib/hostFacts.ts) asks hosts.facts once a link, for the line's one state: not the page's.
-    expect(requests.filter((r) => r.env === "env_box" && r.method !== "hosts.facts").map((r) => r.method).sort()).toEqual(["admission.get", "admission.get", "antigravity.path", "attachment.settings", "doctor.get", "doctor.get", "eta.report", "limits.settings", "userServers.get", "work.get"].sort());
+    // Its Load section reads its load, a read any key may make.
+    expect(requests.filter((r) => r.env === "env_box" && r.method !== "hosts.facts").map((r) => r.method).sort()).toEqual(["admission.get", "admission.get", "antigravity.path", "attachment.settings", "doctor.get", "doctor.get", "eta.report", "limits.settings", "load.get", "userServers.get", "work.get"].sort());
   });
 
   it("leads to the Work page's switch, and forgets the box after asking, on this Mac alone", async () => {

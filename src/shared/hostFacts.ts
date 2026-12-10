@@ -131,7 +131,7 @@ export const HostFactsRequestSchemas = [
   request('hosts.facts', z.object({}).optional())
 ] as const
 
-/** The quiet line under a computer's name on the Load page: "3 of 8 threads running, 2 waiting". */
+/** What a computer runs, a fact of its sentence on Overview: "3 of 8 threads running, 2 waiting". */
 export function threadsWords(t: Pick<ThreadsFact, 'running' | 'waiting' | 'cap'>): string {
   const head = t.running === 0 && t.waiting === 0 ? 'No threads running' : `${t.running} of ${t.cap} threads running`
   return t.waiting > 0 ? `${head}, ${t.waiting} waiting` : head

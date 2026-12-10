@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
 
 /**
- * How the Load page asks (LoadView.tsx `useHostLoads`): one read out per computer at a time, the newest answer kept,
+ * How Overview and a computer's Load section ask (hostLoads.tsx `useHostLoads`): one read out per computer at a time, the newest answer kept,
  * a reading that has gone quiet shown as "Did not answer", and a computer out of reach dropping its reading.
  */
 
@@ -12,23 +12,23 @@ const asked: Waiter[] = [];
 let transport = "open";
 const link = { request: vi.fn(() => new Promise((resolve, reject) => asked.push({ resolve, reject }))) };
 
-vi.mock("../lib/connection/registry", () => ({
+vi.mock("../../lib/connection/registry", () => ({
   registry: { link: () => link, statusOf: () => ({ transport }), onLink: () => () => {} },
 }));
-vi.mock("../lib/connection/status", () => ({
+vi.mock("../../lib/connection/status", () => ({
   useEnvironments: () => ENVIRONMENTS,
   useEnvironmentStatuses: () => new Map([["env_box", { transport }]]),
 }));
-vi.mock("../lib/settings/computerName", async (original) => ({
-  ...(await original<typeof import("../lib/settings/computerName")>()),
+vi.mock("../../lib/settings/computerName", async (original) => ({
+  ...(await original<typeof import("../../lib/settings/computerName")>()),
   useComputerNames: () => () => ({ name: "The box", own: false }),
 }));
 let visible = true;
-vi.mock("../hooks/paneVisibility", () => ({ useDocumentVisible: () => visible }));
+vi.mock("../../hooks/paneVisibility", () => ({ useDocumentVisible: () => visible }));
 
 const ENVIRONMENTS = [{ id: "env_box", name: "The box", routes: [] }];
-const { useHostLoads, LOAD_POLL_MS, LOAD_STALE_MS } = await import("./LoadView");
-const { BOX_CALM, BOX_TIGHT } = await import("./LoadView.fixtures");
+const { useHostLoads, LOAD_POLL_MS, LOAD_STALE_MS } = await import("./hostLoads");
+const { BOX_CALM, BOX_TIGHT } = await import("./LoadSection.fixtures");
 
 let clock = 0;
 beforeEach(() => {
@@ -58,7 +58,7 @@ const answer = async (i: number, value: unknown): Promise<void> => {
   });
 };
 
-describe("the Load page's reads", () => {
+describe("the reads", () => {
   it("waits for a slow computer's answer before it asks again", async () => {
     const { result } = renderHook(() => useHostLoads());
     expect(result.current[0].state).toBe("waiting");
@@ -116,5 +116,16 @@ describe("the Load page's reads", () => {
       asked[0].reject(new Error("unknown method: load.get"));
     });
     expect(result.current[0].state).toBe("old");
+  });
+
+  it("reads one computer alone for its own page, and asks no other", async () => {
+    const { result } = renderHook(() => useHostLoads("env_box"));
+    expect(result.current.map((h) => h.id)).toEqual(["env_box"]);
+    expect(link.request).toHaveBeenCalledTimes(1);
+    cleanup();
+    link.request.mockClear();
+    const other = renderHook(() => useHostLoads("env_mini"));
+    expect(other.result.current).toEqual([]);
+    expect(link.request).not.toHaveBeenCalled();
   });
 });

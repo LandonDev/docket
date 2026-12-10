@@ -1,9 +1,8 @@
 import { keyHint } from "../lib/keys";
-import { registry, useEnvironments } from "../lib/connection";
+import { registry } from "../lib/connection";
 import { linkMay } from "../lib/linkMayCore";
 import { environmentOfCwd, renameWorkspace } from "../lib/tcserver/projects";
 import { aliasKeys, mergeRailSections, splitWorkRows, type RailItem } from "../lib/linkedRail";
-import { HostsRow } from "./HostRows";
 import { AwayRow } from "./AwayRow";
 import { heldRows, hostsHeld, useHostsOffline } from "./hostOffline";
 import {
@@ -30,7 +29,6 @@ import {
   StickyNote,
   Trash2,
   Desktop,
-  Activity,
 } from "./icons";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useDragResize } from "../hooks/useDragResize";
@@ -115,7 +113,7 @@ import { useDownBox } from "../lib/hostState";
 import { useMastersMark } from "../lib/masters";
 import { CUSTOMIZE, groupMenuRows } from "./TabGroupMenu";
 import { RowsContextMenu, tidy, type MenuOpen, type MenuRow } from "./menuRows";
-import { aliaxChunk, computersChunk, dialogsChunk, inboxChunk, loadChunk, mastersChunk, notesChunk, searchChunk, settingsChunk, customizeChunk, workOutboxChunk, workSearchChunk, workShellChunk } from "../surfaces/chunks";
+import { aliaxChunk, computersChunk, dialogsChunk, inboxChunk, mastersChunk, notesChunk, searchChunk, settingsChunk, customizeChunk, workOutboxChunk, workSearchChunk, workShellChunk } from "../surfaces/chunks";
 import { openWorkSearch } from "../lib/workSearchPort";
 import { shortcutFor } from "../lib/settings";
 
@@ -270,7 +268,6 @@ export function ProjectRail({
   const inboxActive = useShell((s) => s.inboxViewOpen);
   const outboxActive = useShell((s) => s.outboxViewOpen);
   const computersActive = useShell((s) => s.computersViewOpen);
-  const loadActive = useShell((s) => s.loadViewOpen);
   const mastersActive = useShell((s) => s.mastersViewOpen);
   /** The page above the Work workspaces that is open (lib/workPlaces.ts): its row is the selected one. */
   const workPlace = useShell((s) => s.workPlace);
@@ -279,7 +276,7 @@ export function ProjectRail({
   const settingsOpen = useShell((s) => s.settingsOpen);
   const settingsSection = useShell((s) => s.settingsSection);
   /** A full-window view covers the list: no workspace row is selected. */
-  const overlayOpen = searchActive || inboxActive || outboxActive || computersActive || mastersActive || loadActive || !!workPlace || notesActive || !!accountsPage;
+  const overlayOpen = searchActive || inboxActive || outboxActive || computersActive || mastersActive || !!workPlace || notesActive || !!accountsPage;
   const resize = useDragResize({
     min: PROJECT_RAIL_WIDTH_MIN,
     max: () =>
@@ -359,8 +356,8 @@ export function ProjectRail({
     [pinnedPaths, railOrder, recents],
   );
   // One list for every host: a workspace linked across hosts is one row
-  // with every copy's threads (lib/linkedRail.ts); each host's status sits
-  // in its own row at the foot (HostRows).
+  // with every copy's threads (lib/linkedRail.ts); each host's status is the
+  // Computers place's (surfaces/computers/Overview.tsx).
   // A Work workspace lists under the Work heading, and only while Work is on.
   const workOn = useWorkOn();
   const allRows = useMemo(() => mergeRailSections(sections, workspaces), [sections, workspaces]);
@@ -687,9 +684,6 @@ export function ProjectRail({
             intent={computersChunk.intent}
           />
         );
-      case "load":
-        // Each computer's CPU and memory and Docket's part (docs/agents/host-load.md): no mark, the page says what is tight.
-        return <RailRow key={id} icon={Activity} label="Load" selected={loadActive} onClick={shell.openLoad} intent={loadChunk.intent} />;
       case "workChats":
         return workChatsRow();
       case "read":
@@ -879,7 +873,6 @@ export function ProjectRail({
             openPath={cwd}
             onSelectThread={onSelectAgent}
             onOpenWhatsNew={onOpenWhatsNew}
-            onAddWorkspace={(environmentId) => onOpenProject(environmentId, ADD_WORKSPACE)}
           />
         </>
       )}
@@ -1274,7 +1267,7 @@ function MastersRailRow({ selected }: { selected: boolean }) {
   );
 }
 
-export type RailTopRowId = "search" | "inbox" | "outbox" | "masters" | "computers" | "load" | "read" | "notes" | "chats" | "workChats" | "accounts" | "stats";
+export type RailTopRowId = "search" | "inbox" | "outbox" | "masters" | "computers" | "read" | "notes" | "chats" | "workChats" | "accounts" | "stats";
 
 /** The rail's one navigation group, first in its list and with no heading:
  *  Search, Inbox, Mark all read, Notes (where the view can open), Chats
@@ -1288,8 +1281,6 @@ export function railTopRows(facts: { chats: boolean; notes: boolean; aliax: bool
   if (facts.masters) rows.push("masters");
   // Computers is app-wide and always there: whatever an agent drives is reached from any workspace.
   rows.push("computers");
-  // Load, beside the computers it measures: every host's CPU and memory, from any workspace.
-  rows.push("load");
   rows.push("read");
   if (facts.notes) rows.push("notes");
   if (facts.chats) rows.push("chats");
@@ -1298,18 +1289,18 @@ export function railTopRows(facts: { chats: boolean; notes: boolean; aliax: bool
   return rows;
 }
 
-export type RailFootRowId = "watched" | "signIn" | "update" | "hosts" | "away" | "settings";
+export type RailFootRowId = "watched" | "signIn" | "update" | "away" | "settings";
 
 /** The foot's rows, in order: the sign-in while this machine has no account,
- *  the update when there is one to act on, the hosts with two or more, the
- *  Away switch, then Settings. */
-export function railFootRows(facts: { watched?: boolean; signIn: boolean; update: boolean; hosts: number }): RailFootRowId[] {
+ *  the update when there is one to act on, the Away switch, then Settings.
+ *  The computers and their states are the Computers place's (docs/DESIGN.md
+ *  "Computers"); the line over the composer says the one a thread is on. */
+export function railFootRows(facts: { watched?: boolean; signIn: boolean; update: boolean }): RailFootRowId[] {
   const rows: RailFootRowId[] = [];
   // the sign that this computer is watched from elsewhere leads, with his Stop (WatchedLine.tsx)
   if (facts.watched) rows.push("watched");
   if (facts.signIn) rows.push("signIn");
   if (facts.update) rows.push("update");
-  if (facts.hosts >= 2) rows.push("hosts");
   rows.push("away", "settings");
   return rows;
 }
@@ -1326,7 +1317,6 @@ export function RailFoot({
   openPath,
   onSelectThread,
   onOpenWhatsNew,
-  onAddWorkspace,
 }: {
   activeSessionId?: string;
   /** Draw the Working section above the rows. */
@@ -1335,9 +1325,7 @@ export function RailFoot({
   openPath?: string;
   onSelectThread?: (sessionId: string) => void;
   onOpenWhatsNew?: (version: string, markdown?: string) => void;
-  onAddWorkspace: (environmentId: string) => void;
 }) {
-  const environments = useEnvironments();
   const update = useUpdateRowState();
   const signIn = useSignInTarget();
   // Its cut edges fade over 24px once it scrolls (DESIGN "Shadow"): on a Mac the scrollbar hides, and the fade is
@@ -1349,7 +1337,6 @@ export function RailFoot({
     watched,
     signIn: signIn !== null,
     update: update !== null,
-    hosts: environments.length,
   });
   const row = (id: RailFootRowId) => {
     switch (id) {
@@ -1359,8 +1346,6 @@ export function RailFoot({
         return signIn ? <SignInRow key={id} provider={signIn} /> : null;
       case "update":
         return <UpdateRow key={id} state={update} onOpenWhatsNew={onOpenWhatsNew} />;
-      case "hosts":
-        return <HostsRow key={id} onAddWorkspace={onAddWorkspace} />;
       case "away":
         return <AwayRow key={id} />;
       case "settings":

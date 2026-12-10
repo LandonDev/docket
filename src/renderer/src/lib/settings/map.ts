@@ -137,6 +137,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("here.readyAll", "here", "Ready for work", "{n} checks ready", "here", "none", [], "open"),
   e("here.agyPath", "here", "Agent apps", "Path to agy", "here", "host", []),
   e("here.servers", "here", "Your MCP servers", "Your MCP servers", "here", "host", [], "list"),
+  e("here.load", "here", "Load", "Load", "here", "none", ["Load › {mac}"], "list"),
   e("here.devices", "here", "Simulators and phones", "Simulators and phones", "here", "none", ["Hosts › Devices"], "list"),
 
   e("sharing.signIns", "sharing", "Who can sign in to {mac}", "Who can sign in to {mac}", "here", "host", ["Hosts › Clients"], "list"),
@@ -240,6 +241,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("pc.setupOpen", "computer:*", "Set up from {mac}", "Starts threads on {mac}", "computer", "box", []),
   e("pc.setupRemove", "computer:*", "Set up from {mac}", "{mac}'s setup of it", "computer", "box", ["Hosts › Computers › Remove"], "act"),
   e("pc.times", "computer:*", "Expected times", "Expected times", "computer", "host", [], "list"),
+  e("pc.load", "computer:*", "Load", "Load", "computer", "none", ["Load › {computer}"], "list"),
   e("pc.reach", "computer:*", "Advanced", "Let other devices reach {computer}", "computer", "host", ["Hosts › {computer} › Remote access"]),
   e("pc.port", "computer:*", "Advanced", "Port", "computer", "host", ["Hosts › {computer} › Port"]),
   e("pc.address", "computer:*", "Advanced", "Web address", "computer", "host", ["Hosts › {computer} › Public origin"]),

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import {
@@ -16,8 +17,9 @@ import { isWebMode } from "./nativeWeb";
  * says what it runs in its hello (`build`: release number, version, commit,
  * platform); this machine's main process reads master's release.json from
  * GitHub every ten minutes (src/main/deployDrift.ts) and tells the local
- * socket the number with `deploy-master`. The mark (chrome/DeployDrift.tsx)
- * is the difference, and the Deploy button beside it reads the same hook.
+ * socket the number with `deploy-master`. Overview's "2 releases behind"
+ * (surfaces/computers/Overview.tsx) and Settings → Updates' rows read it;
+ * either starts the listener (`useDeployMaster`).
  */
 export interface DeployDrift {
   /** Releases behind master; 0 when current; null until both numbers are known. */
@@ -85,9 +87,15 @@ export function startDeployDrift(): void {
     });
 }
 
+/** Master's release, live: a reader starts the listener, so whatever shows a drift keeps it current. */
+export function useDeployMaster(): MasterRelease | null {
+  useEffect(() => startDeployDrift(), []);
+  return useStore(deployDriftStore, (s) => s.master);
+}
+
 /** The drift of one environment, live: its hello's build against the cached master number. */
 export function useDeployDrift(environmentId: string): DeployDrift {
-  const master = useStore(deployDriftStore, (s) => s.master);
+  const master = useDeployMaster();
   const status = useEnvironmentStatus(environmentId);
   return driftOf(status.lastHello?.build, master);
 }

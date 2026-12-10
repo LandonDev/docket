@@ -2,9 +2,11 @@
 
 Pause all, Resume all, Stop all and Archive done sit beside Mark all read in
 a project's menu (rail row and project header; on a project linked across
-hosts they act on every copy, one `session.batch` per host), a host's
-submenu in the rail's Hosts row (`HostsRow` in chrome/HostRows.tsx, with two
-or more hosts), and the Threads menu for everything; a project card in the
+hosts they act on every copy, one `session.batch` per host), a computer's
+menu on the Computers place's Overview (surfaces/computers/ComputerMenu.tsx:
+that computer's threads, and with two or more computers an "Every computer"
+submenu over all of them, the `all` scope), and the Threads menu for
+everything; a project card in the
 workspace column offers Pause all, Resume all and Stop all over the project
 and its linked copies (the `projects` scope, `ids` of every copy), its
 archiving staying Archive dormant. A master's board selection, on the

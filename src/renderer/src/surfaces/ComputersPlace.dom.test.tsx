@@ -29,7 +29,7 @@ afterEach(cleanup);
 
 const draw = () => {
   const onClose = vi.fn();
-  render(<ComputersPlace onClose={onClose} onToggleSidebar={() => {}} onOpenSession={() => {}} />);
+  render(<ComputersPlace onClose={onClose} onToggleSidebar={() => {}} onOpenSession={() => {}} onAddWorkspace={() => {}} />);
   return { onClose };
 };
 
@@ -51,6 +51,26 @@ describe("the Computers place", () => {
     expect(screens.querySelector('[aria-label="View"]')).not.toBeNull();
     act(() => shell.showComputersView("overview"));
     expect(screen.queryByTestId("screens")).toBeNull();
+  });
+
+  it("opens this computer's line on Threads on this Mac, where its Load section is, and another's on its own page", () => {
+    const open = vi.spyOn(shell, "openSettings").mockImplementation(() => {});
+    HOSTS.push({ id: "env_box", name: "The box", platform: "linux", state: "out", facts: [] });
+    try {
+      draw();
+      fireEvent.click(screen.getByRole("button", { name: /MacBook/ }));
+      expect(open).toHaveBeenLastCalledWith("here");
+      fireEvent.click(screen.getByRole("button", { name: /The box/ }));
+      expect(open).toHaveBeenLastCalledWith("computer:env_box");
+    } finally {
+      HOSTS.pop();
+      open.mockRestore();
+    }
+  });
+
+  it("gives each computer's block its menu", () => {
+    draw();
+    expect(screen.getByRole("region", { name: "MacBook" }).getAttribute("data-menu-id")).toBe("local");
   });
 
   it("adds no computer from the browser's /ui", () => {

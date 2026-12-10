@@ -48,6 +48,7 @@ import { behindWords, useComputerUpdate } from "./update";
 
 export { behindWords };
 import { SectionRead, useComputerRead, lacksMethod } from "./read";
+import { LoadSection } from "../../computers/LoadSection";
 
 /** How each computer's page's first read stands: out, failed, or answered. While it is out the title line and the
  *  version are bones; failed, they claim nothing (round 2, rules 1 and 4). A computer with no page open is absent. */
@@ -281,6 +282,7 @@ function InReach({ host, web, advancedOpen }: { host: Host; web: boolean; advanc
       <WorkRow environmentId={environmentId} />
       {web ? null : <SetUpHere environmentId={environmentId} />}
       <ExpectedTimes host={host} />
+      <LoadSection environmentId={environmentId} of="pc.load" />
       <Advanced host={host} rows="pc" saysWhoCan={false} open={advancedOpen} />
       {web ? null : <OnThisMac host={host} />}
     </>

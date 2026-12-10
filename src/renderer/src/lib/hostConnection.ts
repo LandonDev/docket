@@ -1,11 +1,9 @@
 import type { Capability } from "@server/shared/capabilities";
 import type { RouteKind } from "@server/shared/contract-remote";
-import { linkFact } from "./connection/degraded";
-import type { EnvironmentStatus } from "./connection/types";
 
 /**
- * The words for a host's link and key (Settings → Hosts, the rail's host
- * rows, the connection indicator): pure, so every state is testable.
+ * The words for a host's link and key (Settings → Hosts, the connection
+ * indicator): pure, so every state is testable.
  */
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -31,15 +29,6 @@ export function hostErrorText(err: unknown): string {
   const m = /^(unauthorized|unavailable|self|unknown-environment|unknown-route|bad-url|contract|bad-link): (.*)$/s.exec(text);
   if (!m) return text;
   return m[1] === "self" ? "That is this machine." : m[2];
-}
-
-/**
- * A host's state as the trailing fact of its row in the Hosts menu: an open link's own words, else `linkFact`
- * (`linkWords` without the name the row already shows). `slow`: the host's answers are late (lib/connection/link.ts health).
- */
-export function statusText(status: EnvironmentStatus, slow = false, online?: boolean): string {
-  if (status.transport === "open") return slow ? "Slow to answer" : status.fresh ? "Connected" : "Catching up";
-  return linkFact({ kind: status.transport, status }, online);
 }
 
 const PRIVATE_HOST = /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[?::1\]?$|localhost$|.*\.local$)/i;

@@ -129,13 +129,11 @@ names the far child).
   dormant takes each master it archives with its settled batch
   (lib/archiveDormant.ts, loaded by `archiveDormantThreads` when the row
   is picked); docs/box.md "the card and the strip list the same threads".
-  Host status is one Hosts
-  row at the rail's foot (`HostsRow` in chrome/HostRows.tsx, two or more
-  hosts only): a connection dot per host, coloured only in trouble, and a
-  menu with a submenu per
-  host (its state, the deploy drift, Switch to, Add workspace here, Mark
-  all read, the fleet switches, Settings: that computer's own page); a boot resume is a
-  toast.
+  Host status is the Computers place's Overview (docs/DESIGN.md
+  "Computers"): each computer's state and drift in its sentence, and its
+  menu (surfaces/computers/ComputerMenu.tsx: Switch to, Add workspace
+  here, Mark all read, the fleet switches, Settings: that computer's own
+  page); a boot resume is a toast (chrome/bootResumeToasts.ts).
   `chrome/HostGlyph.tsx` (12 px, laptop for darwin, server otherwise, the
   name on hover, platform from the hello, remembered on the saved host row
   by `rememberPlatform`, preload for this machine; `lib/hostPlatform.ts`)
@@ -210,7 +208,7 @@ names the far child).
   server projectLinks.test.ts, crossHostThreads, crossHostAgents, apptools,
   projectSettingsSync, projectPreamble, sessions-mentions, threadMentions,
   mentionAttachments, agents; the renderer's linkedRail, MergedProjectRail,
-  HostRows, BatchMenus, HostGlyph, HostGlyphRows, projectHostChoice,
+  ComputerMenu, BatchMenus, HostGlyph, HostGlyphRows, projectHostChoice,
   DraftHostPicker, AddThreadDialog, ProjectDialogs, projectHome,
   projectPairs; the phone's ProjectPairsTests,
   ProjectLinksTests, EnvironmentStoreTests, FixtureTests.

@@ -43,8 +43,8 @@ const wordsOf = (name: string, degraded: Degraded, online: boolean, now?: number
   hostWords(hostState({ id: "", name, link: ownLinkOf(degraded), online }), now);
 
 /**
- * The one wording of a host's link that is not open (src/shared/hostState.ts `hostWords`): the connection line, the
- * tooltip of every control held while the host is away and the Hosts row read it. `now` adds the retry countdown to
+ * The one wording of a host's link that is not open (src/shared/hostState.ts `hostWords`), read by the connection line
+ * and by the tooltip of every control held while the host is away. `now` adds the retry countdown to
  * the line; without it the words hold still (a tooltip, the composer's field). The transport's own text never shows.
  */
 export function linkWords(name: string, degraded: Degraded, now?: number, online = !computerOffline()): string {
@@ -52,7 +52,7 @@ export function linkWords(name: string, degraded: Degraded, now?: number, online
 }
 
 /**
- * `linkWords` as a row's trailing fact, where the row already names the host (the Hosts menu): the state's one word
+ * `linkWords` as a row's trailing fact, where the row already names the host (a settings row's end): the state's one word
  * ("Offline", "Signed out"), the host's name left out. No countdown: only the line over the composer ticks.
  */
 export function linkFact(degraded: Degraded, online = !computerOffline()): string {

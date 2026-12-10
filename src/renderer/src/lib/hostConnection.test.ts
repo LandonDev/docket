@@ -1,27 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { IDLE_STATUS, type EnvironmentStatus } from "./connection/types";
-import { capsText, hostErrorText, kindOf, originText, statusText } from "./hostConnection";
-
-const at = (transport: EnvironmentStatus["transport"], extra: Partial<EnvironmentStatus> = {}): EnvironmentStatus => ({ ...IDLE_STATUS, transport, ...extra });
+import { capsText, hostErrorText, kindOf, originText } from "./hostConnection";
 
 describe("host connection words", () => {
-  it("words each state as `linkWords` does, without the host's name and with no countdown", () => {
-    const now = Date.now();
-    expect(statusText(at("open", { fresh: true }))).toBe("Connected");
-    expect(statusText(at("open"))).toBe("Catching up");
-    expect(statusText(at("connecting"))).toBe("Connecting…");
-    expect(statusText(at("reconnecting", { nextRetryAt: now + 4200 }))).toBe("Reconnecting…");
-    expect(statusText(at("offline"), false, true)).toBe("Offline");
-    expect(statusText(at("offline"), false, false)).toBe("Offline");
-    expect(statusText(at("offline", { lastError: "host identity changed: x" }), false, true)).toBe("Offline");
-    expect(statusText(at("unauthorized"))).toBe("Signed out");
-  });
-  it("says a connected host is slow to answer, and leaves the other states as they were", () => {
-    expect(statusText(at("open", { fresh: true }), true)).toBe("Slow to answer");
-    expect(statusText(at("open"), true)).toBe("Slow to answer");
-    expect(statusText(at("reconnecting"), true)).toBe("Reconnecting…");
-    expect(statusText(at("offline"), true, true)).toBe("Offline");
-  });
   it("names what a key may do beyond reading", () => {
     expect(capsText(["read"])).toBe("read only");
     expect(capsText(["read", "operate", "approve"])).toBe("operate, approve");

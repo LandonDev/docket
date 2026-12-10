@@ -10,7 +10,7 @@ import { resetThreadBatchForTests, useBatchPending } from "../lib/threadBatch";
 import { batchMenuRows } from "../lib/threadBatchMenu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
 import { MenuRows } from "./menuBody";
-import { HostsRow } from "./HostRows";
+import { ComputerMenu } from "../surfaces/computers/ComputerMenu";
 import { ProjectRail, projectMenuExtraItems } from "./ProjectRail";
 import { groupMenuRows } from "./TabGroupMenu";
 
@@ -157,25 +157,35 @@ describe("the fleet switches as mounted", () => {
     expect(pending).toMatchObject({ action: "pause", scope: { kind: "project", path: MAC, paths: [MAC, BOX], name: "app" } });
   });
 
-  it("a host's submenu in the Hosts row runs them on that host alone", async () => {
-    await mountTwoHosts(<HostsRow onAddWorkspace={noop} />);
-    fireEvent.click(screen.getByRole("button", { name: /^Hosts:/ }));
+  /** A computer's block on Overview, its menu over it (surfaces/computers/ComputerMenu.tsx). */
+  const block = (
+    <ComputerMenu onAddWorkspace={noop}>
+      <div>
+        <section data-menu-id="env_box" aria-label="box" tabIndex={0} />
+      </div>
+    </ComputerMenu>
+  );
+  const openBlock = async () => {
+    fireEvent.contextMenu(screen.getByRole("region", { name: "box" }), { clientX: 10, clientY: 10 });
     await act(() => new Promise((r) => setTimeout(r, 0)));
-    fireEvent.click(await screen.findByRole("menuitem", { name: /^box/ }));
-    await act(() => new Promise((r) => setTimeout(r, 0)));
+  };
+
+  it("a computer's menu on Overview runs them on that computer alone", async () => {
+    await mountTwoHosts(block);
+    await openBlock();
     fireEvent.click(await screen.findByRole("menuitem", { name: "Pause all…" }));
     const pending = JSON.parse(screen.getByTestId("pending").textContent ?? "null");
     expect(pending).toEqual({ action: "pause", scope: { kind: "host", environmentId: "env_box", name: "box" } });
   });
 
   // D5: with a host's link down its verbs are held, the link's words their reason; nothing is asked of it.
-  it("holds a down host's verbs with the link's words", async () => {
-    await mountTwoHosts(<HostsRow onAddWorkspace={noop} />, ["env_box"]);
-    fireEvent.click(screen.getByRole("button", { name: /^Hosts:/ }));
-    await act(() => new Promise((r) => setTimeout(r, 0)));
-    const box = await screen.findByRole("menuitem", { name: /^box/ });
-    expect(box.getAttribute("aria-disabled")).toBe("true");
-    expect(box.getAttribute("aria-description")).toBe("Box is offline");
+  it("holds a down computer's verbs with the link's words", async () => {
+    await mountTwoHosts(block, ["env_box"]);
+    await openBlock();
+    const pause = await screen.findByRole("menuitem", { name: "Pause all…" });
+    expect(pause.getAttribute("aria-disabled")).toBe("true");
+    expect(pause.getAttribute("aria-description")).toBe("Box is offline");
+    fireEvent.click(pause);
     expect(screen.getByTestId("pending").textContent).toBe("");
   });
 

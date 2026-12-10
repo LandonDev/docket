@@ -888,7 +888,7 @@ export class MacBridge {
       this.emit({ push: 'macBridge.request', request: p.request })
     }
     this.standingListeners.get(id)?.(gate.held)
-    // the log keeps the load's figure, which the row's words leave to the Load page
+    // the log keeps the load's figure, which the row's words leave to its computer's Load section
     line(`held (${[gate.held.reason === 'load' ? `load ${gate.held.load.toFixed(1)} of ${trimNumber(gate.held.limit)}` : null, ...heldFacts(gate.held)].filter(Boolean).join(', ')})`)
     const end: HoldEnd = await gate.done
     if (end === 'admitted') {

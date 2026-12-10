@@ -10,7 +10,7 @@ import { useComputerNames, type ComputerName as Name } from "../../lib/settings/
 import { lacksMethod } from "../settings/computers/read";
 
 /**
- * A computer's load as the Computers place and the Load page draw it (docs/agents/host-load.md "The page"): each
+ * A computer's load as Overview and a computer's Load section draw it (docs/agents/host-load.md "The page"): each
  * computer read with `load.get` every few seconds while a page that shows it is on screen, and its two meters, CPU and
  * memory, Docket's part marked inside what is in use.
  */
@@ -158,8 +158,10 @@ type Reading = { state: LoadHost["state"]; load?: HostLoad; at: number };
  * LOAD_STALE_MS, counted from when the window last came into view if that is later, is shown as "Did not answer", and a computer out of reach drops its reading, so an old picture of a
  * machine never stands as a current one.
  */
-export function useHostLoads(): LoadHost[] {
-  const environments = useEnvironments();
+export function useHostLoads(only?: string): LoadHost[] {
+  const all = useEnvironments();
+  // One computer's page reads that computer alone.
+  const environments = only === undefined ? all : all.filter((environment) => environment.id === only);
   const statuses = useEnvironmentStatuses();
   const nameOf = useComputerNames();
   const visible = useDocumentVisible();

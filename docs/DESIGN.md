@@ -1480,13 +1480,15 @@ place, opened by a key many times a day: no motion on open or close.
   A computer is three things on one left edge; its glyph hangs in the
   gutter, 8px before the name, as Load's key dot does:
   1. its name, 13px semibold, the whole line a press to its page (for now
-     its page in Settings; this computer's is Settings itself), with
+     its page in Settings; this computer's is Threads on {mac}, where its
+     Load section is: `computerLoadPage`), with
      "Update ready" in muted 12px at the line's end only while one waits
      on this computer. Nothing when all is well.
   2. one 12px muted sentence whose facts drop whole from the end when
      they do not fit (`overviewFacts`): "This Mac" on his own, its one
      state when not plain online ("Offline since 9:14 AM", "Asleep",
-     "Signed out"), "In use" when he is at another computer, what it runs
+     "Signed out"), "Slow to answer" while its answers come late (the
+     retired Hosts row's amber dot), "In use" when he is at another computer, what it runs
      ("3 of 8 threads running, 2 waiting"), on the box how far it is behind
      master ("2 releases behind"), and "Did not answer" when a read failed
      on an open link.
@@ -1497,6 +1499,20 @@ place, opened by a key many times a day: no motion on open or close.
   The Windows VM sits under the box that holds it, in by its glyph's width,
   its name a press to Settings' Windows VM page, its sentence its state
   ("Asleep"), with no meters of its own (the box's already count it).
+  A right-click on a computer (or the keyboard's menu key on its line) opens
+  its menu (`surfaces/computers/ComputerMenu.tsx`, the rail's retired Hosts
+  row's submenu): Switch to <name> (not for the computer on screen), Add
+  workspace here…, Mark all read and the fleet switches over its threads,
+  then with two or more computers "Every computer", a submenu of the same
+  switches over all of them, and last Settings, the page its name opens. A key that may only read gets Switch to and Settings;
+  a computer away past its link's grace holds its own rows, its state their
+  reason. The VM's line has no menu; `/ui` offers none.
+- **A computer's Load section** (`surfaces/computers/LoadSection.tsx`) is
+  where the Load page's lists went: on its page, under the heading "Load",
+  the two meters, then 24px under them the choice Costs, Threads, Batches
+  (kept in `docket.load.show`) and the list (docs/agents/host-load.md "The
+  page"). The rail has no Load row and no Hosts row: Overview says each
+  computer's state, and the line over the composer the one a thread is on.
 - **Screens** is the page every computer being driven now has always had
   (`surfaces/ComputersView.tsx`, `lib/computers.ts`): the stage and the
   strip, below. Its 40px header is the bar of the computer on the stage;
@@ -6220,7 +6236,7 @@ read key and for a link that is down. A link's state is worded once,
 "Connecting to the box…", "The box is offline", "This computer is offline",
 "The box is not the host this computer paired with" (with Pair again), "The
 box no longer accepts this key"; never the transport's own text. A row that
-already names the host (the Hosts menu) ends in the same words without the
+already names the host (a settings row's end) ends in the same words without the
 name (`linkFact`: "No longer accepts this key", "Reconnecting…", "Offline"). The line sits
 on the box row's 6px inset, its glyph on `+`'s 28px axis and its words on the
 field's, wraps rather than cuts, and its Retry spins from the press until the

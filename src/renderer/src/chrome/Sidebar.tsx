@@ -33,13 +33,13 @@ import WorkspaceSessions from "./WorkspaceSessions";
 import { sidebarVisible as asideVisible } from "./sidebarVisibility";
 import { WorkspaceMenu } from "./WorkspaceMenu";
 import { openOrchestrationSettings } from "../lib/tcserver/rules";
-import { useBootResumeToasts } from "./HostRows";
+import { useBootResumeToasts } from "./bootResumeToasts";
 import { useProjectSignals } from "../hooks/useProjectSignals";
 import { useDragResize } from "../hooks/useDragResize";
 import { useSashKeys } from "../hooks/useSashKeys";
 import { useLockOverscroll } from "../hooks/useLockOverscroll";
 import { looksLikeProject } from "../lib/recents";
-import { ADD_WORKSPACE, ProjectRail, RailFoot } from "./ProjectRail";
+import { ProjectRail, RailFoot } from "./ProjectRail";
 import {
   useProject,
   useProjectCwds,
@@ -372,7 +372,6 @@ function SidebarComponent({
         <RailFoot
           activeSessionId={activeSessionId}
           onOpenWhatsNew={onOpenWhatsNew}
-          onAddWorkspace={(environmentId) => onOpenProject(environmentId, ADD_WORKSPACE)}
         />
       ) : null}
       {preambleOpen && workspace ? (

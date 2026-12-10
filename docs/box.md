@@ -832,7 +832,7 @@ each one by hand. Now:
 - **The toast.** When a boot resumed anything, every socket gets one
   `boot-resume` push (count, the boot's time) and the rail says "7 threads
   resumed after restart" as a sonner toast, with the host's name under it
-  when two or more are paired (`useBootResumeToasts`, chrome/HostRows.tsx),
+  when two or more are paired (`useBootResumeToasts`, chrome/bootResumeToasts.ts),
   once per boot (the renderer keeps the boot time per host in localStorage).
 
 Proof: `bun scripts/e2e-survive-restart.ts` on a host with a Claude account:
@@ -2535,8 +2535,9 @@ costs" says why.
 Fifteen threads need one click, not fifteen. Every scope has the same five
 rows, Mark all read first: a project's menu (the rail's row and the project
 header; for a workspace linked across hosts the row's menu acts on every
-copy, one `session.batch` per host), a host's submenu (in the rail's Hosts
-row when more than one host is paired, `HostsRow` in chrome/HostRows.tsx), and the
+copy, one `session.batch` per host), a computer's menu on the Computers
+place's Overview (surfaces/computers/ComputerMenu.tsx, with Every computer
+beside it when more than one is paired), and the
 Threads menu for every host at once (Pause All…, Resume All, Stop All…,
 Archive Done). No shortcuts: menu rows only. A row with nothing to act on is
 disabled, not hidden, in the native menu too (the window's `menu:state`). The phone has the same four
@@ -5232,14 +5233,11 @@ no git, and a failed fetch keeps the last number); the local socket gets
 the number with `deploy.master` and the `deploy-master` push, and the
 main process's peer links keep each host's `build` on their state. The
 renderer's `useDeployDrift(environmentId)` (`lib/deployDrift.ts`) yields
-`{ behind, deployedVersion, masterVersion }` and `chrome/DeployDrift.tsx`
-draws a muted tabular `+3` at the trailing edge of the host's row in the
-rail's host rows (Settings says it in words on Updates and on the computer's page),
-with the tooltip
-"3 releases behind master (runs v1.0.270, master is v1.0.273). Deploy
-with: ssh box 'box-update master'" (a Mac host says "Publish with: bun run
-release:publish"). Current, ahead, or unknown on either side draws nothing.
-A headless host never fetches master; the box's own `/ui` shows no mark.
+`{ behind, deployedVersion, masterVersion }`, its first reader starting the
+listener (`useDeployMaster`). Overview, in the Computers place, says it in
+the box's sentence ("3 releases behind"), and Settings says it in words on
+Updates and on the computer's page. Current, ahead, or unknown on either
+side says nothing. A headless host never fetches master; the box's own `/ui` says none.
 
 ### Live resize and a rollback
 
@@ -5349,7 +5347,7 @@ The phone reads the same release.json itself (`MasterReleaseWatcher` in
 the iOS client package: every ten minutes while a drift mark or a host
 detail is on screen, and on foreground after fifteen idle minutes; a
 failure keeps the last value), because `deploy.master` is local-only. It
-shows the `+N` on the Hosts row and Home's host header and status row, and
+shows "N releases behind" in Overview's sentence on the desktop and the `+N` on Home's host header and status row, and
 the host detail's Build section names both versions with Deploy Master for
 an admin key (`host.deploy`, the same trigger, its log in a sheet that
 follows the tail through the box's restart).

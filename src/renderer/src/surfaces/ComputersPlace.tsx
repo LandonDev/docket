@@ -2,11 +2,10 @@ import { useState, type ReactNode } from "react";
 import { ChoiceToggle } from "../components/choice-toggle";
 import { Button } from "../components/ui/button";
 import { COMPUTERS_VIEWS, type ComputersViewId } from "../lib/computersPlace";
-import { LOCAL_ENVIRONMENT_ID } from "../lib/connection/registry";
 import { isWebMode } from "../lib/nativeWeb";
 import { usePageEscape } from "../lib/pageEscape";
 import { tellAddComputerChanged } from "../lib/settings/addComputer";
-import { computerSettingsSection } from "../lib/settings";
+import { computerLoadPage } from "../lib/computerPage";
 import { shell, useShell } from "../stores/shell";
 import { ComputersHeader, ComputersView } from "./ComputersView";
 import { OverviewPage, useOverview, type OverviewHost } from "./computers/Overview";
@@ -24,6 +23,8 @@ type Props = {
   onClose: () => void;
   onToggleSidebar: () => void;
   onOpenSession: (threadId: string, host: string) => void;
+  /** Add workspace here… on a computer's menu: the folder picker on that computer. */
+  onAddWorkspace: (environmentId: string) => void;
 };
 
 /** The view choice, the same control on every view. */
@@ -32,12 +33,12 @@ export function ViewChoice({ value, onChange }: { value: ComputersViewId; onChan
 }
 
 /** A computer's line: its page in Settings until the place has its own (plan-CX-KHTVYn5-u J1c); this window's own
- *  computer is Settings itself. */
+ *  computer's is Threads on {mac}, where its Load section is (`computerLoadPage`). */
 function openComputer(host: OverviewHost): void {
-  shell.openSettings(host.id === LOCAL_ENVIRONMENT_ID ? undefined : computerSettingsSection(host.id));
+  shell.openSettings(computerLoadPage(host.id));
 }
 
-function Overview({ besideRail, onClose, onToggleSidebar, lead }: Omit<Props, "onOpenSession"> & { lead: ReactNode }) {
+function Overview({ besideRail, onClose, onToggleSidebar, onAddWorkspace, lead }: Omit<Props, "onOpenSession"> & { lead: ReactNode }) {
   const hosts = useOverview();
   const [adding, setAdding] = useState(0);
   usePageEscape(onClose, { fields: "blur" });
@@ -57,15 +58,15 @@ function Overview({ besideRail, onClose, onToggleSidebar, lead }: Omit<Props, "o
           )
         }
       />
-      <OverviewPage hosts={hosts} onOpen={openComputer} onOpenVm={() => shell.openSettings("winvm")} />
+      <OverviewPage hosts={hosts} onOpen={openComputer} onOpenVm={() => shell.openSettings("winvm")} onAddWorkspace={onAddWorkspace} />
       {adding ? <AddComputerDialog key={adding} onClose={() => setAdding(0)} onChanged={tellAddComputerChanged} /> : null}
     </div>
   );
 }
 
-export function ComputersPlace({ besideRail = false, onClose, onToggleSidebar, onOpenSession }: Props) {
+export function ComputersPlace({ besideRail = false, onClose, onToggleSidebar, onOpenSession, onAddWorkspace }: Props) {
   const view = useShell((s) => s.computersView);
   const lead = <ViewChoice value={view} onChange={shell.showComputersView} />;
   if (view === "screens") return <ComputersView besideRail={besideRail} onClose={onClose} onToggleSidebar={onToggleSidebar} onOpenSession={onOpenSession} lead={lead} />;
-  return <Overview besideRail={besideRail} onClose={onClose} onToggleSidebar={onToggleSidebar} lead={lead} />;
+  return <Overview besideRail={besideRail} onClose={onClose} onToggleSidebar={onToggleSidebar} onAddWorkspace={onAddWorkspace} lead={lead} />;
 }

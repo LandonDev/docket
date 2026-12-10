@@ -1,7 +1,7 @@
 // A preview page for `bun run ui:preview
 // src/renderer/src/surfaces/ComputersPlace.preview.tsx#OverviewStates --shot`: the Computers place's header and its
 // Overview, each state in a frame of its own width. Made-up computers; rendered by nothing in the app.
-import { BOX_CALM, BOX_TIGHT, MAC_CALM, PC } from "./LoadView.fixtures";
+import { BOX_CALM, BOX_TIGHT, MAC_CALM, PC } from "./computers/LoadSection.fixtures";
 import { ComputersHeader } from "./ComputersView";
 import { ViewChoice } from "./ComputersPlace";
 import { OverviewPage, type OverviewHost } from "./computers/Overview";

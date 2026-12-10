@@ -9,3 +9,11 @@ import { computerSettingsSection, type SettingsSectionId } from "./settings";
 export function computerPageOf(environmentId: string, web = isWebMode()): SettingsSectionId {
   return !web && environmentId === LOCAL_ENVIRONMENT_ID ? "sharing" : computerSettingsSection(environmentId);
 }
+
+/**
+ * The page that holds a computer's Load section (surfaces/computers/LoadSection.tsx), which Overview's line opens:
+ * Threads on {mac} for this computer in the desktop app, else its own page.
+ */
+export function computerLoadPage(environmentId: string, web = isWebMode()): SettingsSectionId {
+  return !web && environmentId === LOCAL_ENVIRONMENT_ID ? "here" : computerSettingsSection(environmentId);
+}

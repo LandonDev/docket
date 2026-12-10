@@ -88,6 +88,7 @@ import type { ComputerServiceState, ComputerSettings } from "@shared/contract-co
 import type { AddonGrantView } from "@shared/contract-addonGrants";
 import type { AddonRow, AddonStatus } from "@shared/contract-addons";
 import type { SkillMeta } from "@shared/contract-skills";
+import { MAC_CALM } from "../computers/LoadSection.fixtures";
 
 /**
  * Every Settings page over one fixed host, for `bun run ui:preview
@@ -120,6 +121,8 @@ const DESIGN_SYSTEM = {
 };
 
 const ANSWERS: Record<string, unknown> = {
+  // A computer's Load section (computers/LoadSection.tsx): a calm Mac.
+  "load.get": MAC_CALM,
   "doctor.get": {
     claude: { found: true, version: "2.1.263 (Claude Code)" },
     codex: { found: true, version: "codex-cli 0.162.1", error: "Login expired" },
@@ -1135,10 +1138,13 @@ const PAGES: Record<
     body: () => <AsMac><OtherComputerPage environmentId="env_pc" /></AsMac>,
   },
   general: { title: "General", body: () => <AsMac><GeneralPage /></AsMac> },
-  here: { title: "Threads on this Mac", body: () => <AsMac><ThreadsPage /></AsMac> },
+  // This Mac's link open, so its Load section reads it.
+  here: { title: "Threads on this Mac", environments: THREE_COMPUTERS, statuses: { local: {} }, body: () => <AsMac><ThreadsPage /></AsMac> },
   // agy installed and signed in here: the Google switch joins the limit rows, off as it ships.
   "here-antigravity": {
     title: "Threads on this Mac",
+    environments: THREE_COMPUTERS,
+    statuses: { local: {} },
     body: () => <AsMac><WithGemini><ThreadsPage /></WithGemini></AsMac>,
     answers: { "limits.settings": { resume: true, fableFallback: true, agySwitch: false } },
   },

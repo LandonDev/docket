@@ -205,8 +205,6 @@ export const MENU_TREE: MenuSection[] = [
       // driven now, keeps the key the page always had.
       cmd('open_computers', 'Computers'),
       cmd('open_screens', 'Screens', 'CmdOrCtrl+Shift+L'),
-      // Load: each computer's CPU and memory and Docket's part (docs/agents/host-load.md).
-      cmd('open_load', 'Load'),
       cmd('open_notes', 'Notes'),
       cmd('open_digest', 'Digest')
     ]

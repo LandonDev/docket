@@ -494,7 +494,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // His own MCP servers (userServers.ts): which workspaces' threads start each, on Settings → Threads.
   'userServers.get': 'read',
   'userServers.set': 'admin',
-  // A computer's CPU and memory and Docket's part of it (hostLoad.ts): the Load page reads it while it shows.
+  // A computer's CPU and memory and Docket's part of it (hostLoad.ts): Overview and a computer's Load section read it while they show.
   'load.get': 'read',
   // Every computer this host knows with its presence and facts (remote/hostsTable.ts).
   'hosts.facts': 'read',

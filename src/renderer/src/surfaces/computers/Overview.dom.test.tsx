@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { BOX_CALM, MAC_CALM } from "../LoadView.fixtures";
+import { BOX_CALM, MAC_CALM } from "./LoadSection.fixtures";
 import { OverviewPage, overviewFacts, vmFacts, type OverviewHost } from "./Overview";
 
 /**
@@ -25,6 +25,9 @@ describe("the sentence under a computer's name", () => {
     expect(overviewFacts({ own: true, platform: "win32", state: state({ own: true }), load: "ok" })).toEqual(["This PC"]);
     // he is at another computer
     expect(overviewFacts({ own: false, state: state({ at: true }), load: "ok" })).toEqual(["In use"]);
+    // a link whose answers are late says so, as the retired Hosts row did; never past a state that is not online
+    expect(overviewFacts({ own: false, state: state({ at: true }), load: "ok", slow: true })).toEqual(["Slow to answer", "In use"]);
+    expect(overviewFacts({ own: false, state: state({ link: { is: "asleep" } }), load: "out", slow: true })).toEqual(["Asleep"]);
     // not plain online: the one state's words, since when where known
     expect(overviewFacts({ own: false, state: state({ link: { is: "offline", since: 1 } }), load: "out", time })).toEqual(["Offline since 9:14 AM"]);
     expect(overviewFacts({ own: false, state: state({ link: { is: "asleep" } }), load: "out" })).toEqual(["Asleep"]);

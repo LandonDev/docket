@@ -149,7 +149,7 @@ export function useHostWord(id: string | null | undefined, time?: (at: number) =
   return useSyncExternalStore(subscribeAll, () => (id ? hostWord(id, time) : null));
 }
 
-/** A computer's word where its row already names it and only trouble is said (a settings row's end, the Hosts menu):
+/** A computer's word where its row already names it and only trouble is said (a settings row's end):
  *  its one state's word while it cannot take work ("Offline", "Asleep", "Reconnecting…", "Signed out"); null while it
  *  can, a locked computer too. */
 export function awayWordOf(id: string): string | null {

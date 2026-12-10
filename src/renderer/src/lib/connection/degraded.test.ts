@@ -14,7 +14,7 @@ describe("degraded", () => {
     expect(degradedFor(at("offline"), 0)?.kind).toBe("offline");
   });
 
-  // The one table of a link's words: the line, every held control's tooltip and the Hosts row read it.
+  // The one table of a link's words: the line, every held control's tooltip read it.
   it("words each state once, with the countdown only when asked and never the transport's text", () => {
     const now = 1_000_000;
     const words = (kind: EnvironmentStatus["transport"], extra: Partial<EnvironmentStatus> = {}, when?: number, online = true) =>

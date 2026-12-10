@@ -5,7 +5,7 @@ easy to see the current memory and CPU usage across hosts and what is
 attributed to docket". The night he asked, the box stood at load 60 to 95 on
 32 cores with its slice at 84 of 90 GiB, and the answer took an hour of `ps`:
 two Windows VMs 24 GB, another batch's Java builds 16 GB, MCP servers 14 GB,
-33 agent apps 9.5 GB, typechecks 8.6 GB. The Load page says that in one look.
+33 agent apps 9.5 GB, typechecks 8.6 GB. The Computers place says that in one look.
 
 ## The read
 
@@ -125,17 +125,22 @@ in the unit's CPU clock, so in Docket's total, and in no part.
 
 ## The page
 
-src/renderer/src/surfaces/LoadView.tsx; the rail's Load row and View →
-Load (`open_load`), on the desktop and at `/ui`. One page over the thread
-area, like Masters. Its home is here and nowhere else: a computer's Settings
-page is where he changes that computer, and the Computers place's Screens
-are the screens agents drive. Its meters and its read (`Meters`,
-`useHostLoads`) live in surfaces/computers/hostLoads.tsx, which the Computers
-place's Overview draws too (docs/DESIGN.md "Computers"); lane J1b retires
-this page into Overview and a computer's page.
+The Load page is gone (plan-CX-KHTVYn5-u, lane J1b): its meters are
+Overview's in the Computers place (docs/DESIGN.md "Computers"), and its
+lists are the Load section of each computer's own page
+(src/renderer/src/surfaces/computers/LoadSection.tsx), for now in Settings:
+Threads on {mac} for this computer (`here.load`), another computer's page
+for the rest (`pc.load`), until J1c moves those pages into the place. A
+press on a computer's name in Overview opens that page
+(`computerLoadPage`, lib/computerPage.ts). Its command, `open_load`, stays
+for a stored key or a script and opens Overview; the menu has no Load row.
+The meters and the read (`Meters`, `useHostLoads`) live in
+surfaces/computers/hostLoads.tsx.
 
-Every computer the window is linked to stands in one column, 40px of air
-between two. Under a computer's name: what is tight, in warning ink, a line
+Overview stands every computer the window is linked to in one column, 40px
+of air between two, each with its name, its one sentence and its meters. The
+section shows one computer's meters and its list, under the heading "Load".
+A computer's load: what is tight, in warning ink, a line
 each; then two meters side by side, CPU and Memory, each one stack on its
 own left edge (what it measures, the figure "84 of 90 GB", a 6px bar,
 "Docket 79 GB" under the bar beside a dot of the bar's own ink). The bar has
@@ -144,35 +149,36 @@ slid by a transform (`indicatorShift`). The key's dot hangs in the gutter so
 the words stand on the meter's edge, and is gone when there is no Docket
 fill to name. A tight meter's fills are warning ink. Under a limit the
 memory meter is "Memory limit"; the figure's hover says the load average, or
-the limit with the whole machine's figure and the process slots. The heading
-is the computer's own name alone.
+the limit with the whole machine's figure and the process slots.
 
 Under the meters, a list on three columns that repeat under two quiet
 headings: the name with whose it is under it, CPU, Memory, the figures
 right-aligned in tabular numerals. Costs, Threads or Batches by the one
-choice at the page's head (kept in `docket.load.show`); five rows, then
+choice over the list, 24px under the meters (kept in `docket.load.show`, so
+the next computer's page opens on the same list); five rows, then
 "Show all" (six show whole), folded again when the choice changes. A row
 that is a thread's is one button, named by its own words and figures with
-"Open" before them for a reader: it opens the thread on its host and leaves
-the page. A cost with no cores to say reads an en dash. With no table read,
+"Open" before them for a reader: it closes Settings and opens the thread on
+its host (lib/hostThreadOpen.ts, App's `onOpenHostThread`, as the Masters
+page and the menu bar open one). A cost with no cores to say reads an en dash. With no table read,
 the list's place says "Could not read what is running here"; where Docket's
 part could not be read either, that one line is the cause, and the meters
 add no key line of their own (a computer that lists its processes but not
 Docket's cores, Windows, keeps "Docket's CPU not measured here"). A cost row's
 cores are tenths in their right-aligned column: an idle row reads "0.0",
-never a bare "0" under the others' tenths. At its least the page keeps 16px
-from the window's edge, so a meter key's dot, hung 12px into the gutter,
-never meets it.
+never a bare "0" under the others' tenths.
 
-Under a computer with no reading, one line: with its link down, its one
-state's word (`useHostWord`, several-computers.md "One state for a
-computer": "Offline since 9:14 AM", "Asleep", "Signed out",
-"Reconnecting…"), else "Update Docket here to see its load" or "Did not
-answer". Before any has answered the page
-is Skullet's bones of a sample computer.
+A computer with no reading says so in one line. With its link down,
+Overview's sentence and the page's own line say its one state
+(several-computers.md "One state for a computer": "Offline since 9:14 AM",
+"Asleep", "Signed out", "Reconnecting…") and the section is absent, asking
+nothing. With its link open, the section says "Update Docket here to see
+its load" or "Did not answer". Before it has answered, each waits in
+Skullet's bones of a sample computer, in its own place.
 
-`useHostLoads` asks each linked computer every `LOAD_POLL_MS` (5 s) while
-the page is on screen and the window is in view, and never otherwise; one
+`useHostLoads` asks each linked computer (one alone, given its id, for a
+computer's page) every `LOAD_POLL_MS` (5 s) while a page that shows it is
+on screen and the window is in view, and never otherwise; one
 read is out per computer at a time, so a slow machine gets no queue, and
 only the newest read's answer is kept. A reading older than `LOAD_STALE_MS`
 (15 s) shows as "Did not answer", the 15 s counted from when the window last
@@ -180,10 +186,11 @@ came into view if that is later: a window hidden for a minute does not call
 every computer silent while its fresh answers come in; and a computer out of reach drops its
 reading, so a reconnect waits for a fresh one.
 
-Fixtures and pictures: LoadView.fixtures.tsx (a calm computer, a tight one,
-one out of reach, three computers, by thread and by batch, the window at its
-least), `bun run ui:preview
-src/renderer/src/surfaces/LoadView.preview.tsx#LoadStates --shot`.
+Fixtures and pictures: surfaces/computers/LoadSection.fixtures.tsx (a calm
+computer, a tight one, by thread and by batch, the window at its least, one
+that could not read its processes, one out of reach, one too old, one
+silent), `bun run ui:preview
+src/renderer/src/surfaces/computers/LoadSection.preview.tsx#LoadStates --shot`.
 
 ## Host facts
 
@@ -251,10 +258,9 @@ the answer in place of what it kept, then merges the pushes: no poll. It
 keeps every computer each link lists, which the one state reads
 (several-computers.md "One state for a computer").
 
-The Load page reads it (lib/hostFacts.ts): under each computer's name one
-quiet line, "3 of 8 threads running, 2 waiting" (`threadsWords`), from that
-computer's own `threads` part, built in `HostBlock` and re-rendered alone
-when it moves; none for a computer out of reach or one too old to say. The
+Overview reads it (lib/hostFacts.ts): in each computer's sentence, "3 of 8
+threads running, 2 waiting" (`threadsWords`), from that computer's own
+`threads` part; none for a computer out of reach or one too old to say. The
 computers stand in his order (`inHisOrder`: those he placed first, the
 rest after, as they came), as the linked computer first by link id gives
 it (the box keeps his settings), else this one's own: the order does not
@@ -268,16 +274,18 @@ names, the thread and batch sums, CPU from two looks), load/look.test.ts
 look), load/sampler.test.ts (two looks on a first read, a shared read, a
 young answer given again, an environment read once, nothing between reads,
 the tight words), src/shared/hostLoad.test.ts (the figures in words),
-LoadView.dom.test.tsx (the page's states and a press on a thread),
-LoadView.poll.dom.test.tsx (one read out per computer, a quiet reading
-expiring, a dropped link). Host facts: src/shared/hostFacts.test.ts (what
+computers/LoadSection.dom.test.tsx (the section's states, the list's
+choice kept, a press on a thread), computers/hostLoads.poll.dom.test.tsx
+(one read out per computer, a quiet reading expiring, a dropped link, one
+computer alone), lib/settingsMapGuard.dom.test.tsx (`here.load` and
+`pc.load` drawn). Host facts: src/shared/hostFacts.test.ts (what
 moved, the merge, the words, the order), server/hostFacts.test.ts (quiet
 within a step, the free slots per caller, here, focus),
 remote/hostsTable.test.ts (the answer, the pushes), relayServe.test.ts
 (every part with register, the moved ones with presence, all again after a
 drop), peerCalls.test.ts (both schemas carry facts and keep an unknown
-part), admission.test.ts (`onRead`), and LoadView.dom.test.tsx (the line, none
-out of reach, his order).
+part), admission.test.ts (`onRead`), computers/Overview.dom.test.tsx (the
+sentence) and computers/LoadSection.dom.test.tsx (his order).
 
 Live, on the box, 2026-12-08, the real sampler beside the cgroup's files
 and `ps` over the unit's pids: the slice 59 of 90 GB and 6,760 of 16,000

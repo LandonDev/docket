@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { useStore } from "zustand";
 import { threadsWords } from "@shared/hostFacts";
 import { tightFacts, type HostLoad } from "@shared/hostLoad";
 import { hostWords, ownWord, type HostState } from "@shared/hostState";
@@ -7,8 +6,8 @@ import type { WinvmStateName } from "@shared/contract-work-winvm";
 import { CloudServer, Desktop, Laptop } from "../../chrome/icons";
 import { Region } from "../../components/bones";
 import { cn } from "../../lib/cn";
-import { useEnvironmentStatuses } from "../../lib/connection/status";
-import { deployDriftStore, driftOf } from "../../lib/deployDrift";
+import { useEnvironmentStatuses, useSlowEnvironments } from "../../lib/connection/status";
+import { driftOf, useDeployMaster } from "../../lib/deployDrift";
 import { clockTime } from "../../lib/duration";
 import { useHostFactsFeed, useInHisOrder } from "../../lib/hostFacts";
 import { hostKind } from "../../lib/hostPlatform";
@@ -17,6 +16,7 @@ import { isWebMode } from "../../lib/nativeWeb";
 import { useUpdateSnapshot } from "../../lib/updateStore";
 import { useVmStates, type VmState } from "../../lib/winvmWake";
 import { BarSentence } from "../threads/computer/ComputerBar";
+import { ComputerMenu } from "./ComputerMenu";
 import { Meters, SAMPLE_LOAD, useHostLoads, type LoadHost } from "./hostLoads";
 
 /**
@@ -24,7 +24,8 @@ import { Meters, SAMPLE_LOAD, useHostLoads, type LoadHost } from "./hostLoads";
  * order with this one first, 40px apart in one 720px column. A computer is three lines on one left edge: its glyph and
  * name, the whole line a press to its page, with "Update ready" at the line's end only when one is; one 12px sentence of
  * facts that drop whole from its end when they do not fit; and Load's two meters while it answers. An offline computer
- * keeps its name and its sentence and draws no meters: nothing stands in as a value. The Windows VM sits under the
+ * keeps its name and its sentence and draws no meters: nothing stands in as a value. A right-click on a computer opens its
+ * menu (ComputerMenu.tsx). The Windows VM sits under the
  * box that holds it, in by its glyph's width, with no meters of its own (the box's already count it).
  */
 
@@ -54,7 +55,7 @@ const behindWords = (n: number): string => `${n} ${n === 1 ? "release" : "releas
 
 /**
  * The sentence under a computer's name, its facts in the order they matter: whose it is ("This Mac"), its state when
- * it is not plain online ("Offline since 9:14 AM", "Asleep") or "In use" when he is at another computer, what it runs,
+ * it is not plain online ("Offline since 9:14 AM", "Asleep", "Slow to answer") or "In use" when he is at another computer, what it runs,
  * how far it is behind master, and why its load is missing while its link is up.
  */
 export function overviewFacts(input: {
@@ -63,6 +64,8 @@ export function overviewFacts(input: {
   state: Pick<HostState, "name" | "own" | "platform" | "link" | "at" | "threads"> | null;
   load: LoadHost["state"];
   behind?: number | null;
+  /** Its link is open but its answers are late (lib/connection/link.ts health), as this window sees it. */
+  slow?: boolean;
   time?: (at: number) => string;
 }): string[] {
   const { state } = input;
@@ -72,7 +75,10 @@ export function overviewFacts(input: {
     const words = hostWords(state, undefined, input.time);
     if (words.detail ?? words.word) facts.push((words.detail ?? words.word)!);
   } else if (!state && input.load === "out") facts.push("Offline");
-  else if (state?.at && !input.own) facts.push("In use");
+  else {
+    if (input.slow) facts.push("Slow to answer");
+    if (state?.at && !input.own) facts.push("In use");
+  }
   if (state?.threads) facts.push(threadsWords(state.threads));
   if (input.behind && input.behind > 0) facts.push(behindWords(input.behind));
   if (input.load === "silent") facts.push("Did not answer");
@@ -126,7 +132,7 @@ function HostBlock({ host, onOpen }: { host: OverviewHost; onOpen?: (host: Overv
   const tight = load ? tightFacts(load) : [];
   const blind = !!load && !load.breakdown && load.docket.cpu === null && load.docket.memory === null;
   return (
-    <section data-overview-host={host.id} aria-label={host.name} className="flex flex-col">
+    <section data-overview-host={host.id} data-menu-id={host.id} aria-label={host.name} className="flex flex-col">
       <NameLine glyph={GLYPHS[hostKind(host.platform)]} name={host.name} end={host.end} onOpen={onOpen ? () => onOpen(host) : undefined} />
       <Sentence facts={host.facts} />
       {load ? <Meters load={load} tight={tight} blind={blind} className="mt-4" /> : null}
@@ -152,13 +158,14 @@ export interface OverviewPageProps {
   onOpen?: (host: OverviewHost) => void;
   /** The Windows VM's line: its page. */
   onOpenVm?: (hostId: string) => void;
+  /** Set: each computer's block has its menu (ComputerMenu.tsx), whose Add workspace here… calls this. */
+  onAddWorkspace?: (environmentId: string) => void;
 }
 
 /** The view's body: every computer over 40px of air, each waiting in its own place from the first frame. */
-export function OverviewPage({ hosts, onOpen, onOpenVm }: OverviewPageProps) {
-  return (
-    <div data-computers-overview className={cn("flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]", COLUMN)}>
-      <div className={cn("flex flex-col gap-10 py-6", INSET)}>
+export function OverviewPage({ hosts, onOpen, onOpenVm, onAddWorkspace }: OverviewPageProps) {
+  const column = (
+    <div className={cn("flex flex-col gap-10 py-6", INSET)}>
         {hosts.map((host) => (
           <div key={host.id} className="flex flex-col gap-6">
             <Region loading={host.state === "waiting"} label={`Loading ${host.name}`} bones={() => <HostBlock host={{ ...SAMPLE, id: host.id, name: host.name, platform: host.platform }} />}>
@@ -167,7 +174,11 @@ export function OverviewPage({ hosts, onOpen, onOpenVm }: OverviewPageProps) {
             {host.vm ? <VmBlock host={host} vm={host.vm} onOpenVm={onOpenVm} /> : null}
           </div>
         ))}
-      </div>
+    </div>
+  );
+  return (
+    <div data-computers-overview className={cn("flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]", COLUMN)}>
+      {onAddWorkspace ? <ComputerMenu onAddWorkspace={onAddWorkspace}>{column}</ComputerMenu> : column}
     </div>
   );
 }
@@ -178,7 +189,8 @@ export function useOverview(): OverviewHost[] {
   const loads = useInHisOrder(useHostLoads());
   const states = useHostStates();
   const statuses = useEnvironmentStatuses();
-  const master = useStore(deployDriftStore, (s) => s.master);
+  const slow = useSlowEnvironments();
+  const master = useDeployMaster();
   const update = useUpdateSnapshot();
   const vms = useVmStates();
   const web = isWebMode();
@@ -197,10 +209,10 @@ export function useOverview(): OverviewHost[] {
         ...(state?.platform ? { platform: state.platform } : {}),
         state: host.state,
         ...(host.load ? { load: host.load } : {}),
-        facts: overviewFacts({ own: host.name.own, platform: state?.platform, state, load: host.state, behind: drift.kind === "box" ? drift.behind : null, time: clockTime }),
+        facts: overviewFacts({ own: host.name.own, platform: state?.platform, state, load: host.state, behind: drift.kind === "box" ? drift.behind : null, slow: slow.has(host.id), time: clockTime }),
         end: ready ? "Update ready" : null,
         ...(vm ? { vm: { facts: vmFacts(vm) } } : {}),
       };
     });
-  }, [loads, states, statuses, master, update.phase, vms, web]);
+  }, [loads, states, statuses, slow, master, update.phase, vms, web]);
 }

@@ -48,7 +48,7 @@ on intent so the skeleton is rarely seen.
 | select | Base UI's select and every picker on it (`components/select-body.ts`): `ChoiceSelect` for the dialogs and settings, and the composer's permission mode (`AccessPickerSelect`), thread type (`ThreadTypeSelect`) and the model menu's setting rows (`SettingSelect`, chrome/composerSelects.tsx) | choice-select.tsx; AccessPicker.tsx, ThreadTypeChip.tsx and ModelSettings.tsx through `components/lazy-select.tsx` | the pointer entering a cold picker; the first thread on screen, after idle |
 | review | a review's notice (`ReviewCard`): its line, or the held review's card; a gate's notice (`GateCard`, re-exported from ReviewCard.tsx) | transcript/NoticeRow.tsx, with a 28px skeleton line in the notice's shape | the first thread on screen, after idle |
 | awayReturn | the return from Away (`chrome/AwayReturn.tsx`): the listener on every host's `away` push, its toast and the Review list's mount | App.tsx, at boot with nothing to draw until it loads | its own mount, after the first paint |
-| menus | Base UI's menu, context menu and popover with their floating stack (`chrome/menuBody.tsx`): the `MenuRow` renderer behind `RowsMenu`, `RowsContextMenu` and `LazyPopover` (chrome/menuRows.tsx), and the primitives behind `components/ui/lazy-menus.tsx` (`DropdownParts`, `PopoverParts`) | menuRows.tsx; lazy-menus.tsx: the composer's add menu, model picker and host picker, the queue's model, the rail's Hosts row, usage meters and workspace marks, the strip's New thread and the plan chip | the pointer entering any menu trigger; a click on a cold one loads it and opens |
+| menus | Base UI's menu, context menu and popover with their floating stack (`chrome/menuBody.tsx`): the `MenuRow` renderer behind `RowsMenu`, `RowsContextMenu` and `LazyPopover` (chrome/menuRows.tsx), and the primitives behind `components/ui/lazy-menus.tsx` (`DropdownParts`, `PopoverParts`) | menuRows.tsx; lazy-menus.tsx: the composer's add menu, model picker and host picker, the queue's model, usage meters and workspace marks, the strip's New thread and the plan chip | the pointer entering any menu trigger; a click on a cold one loads it and opens |
 | virtual | `@tanstack/react-virtual` and the rail's virtual rows (`chrome/railVirtualRows.tsx`); until it lands the rail lists its cards plainly (`chrome/railRows.tsx`) | WorkspaceSessions.tsx | an idle slot, or at once past 200 rows |
 | messageList | the transcript's message list rows (`surfaces/TranscriptOutlineList.tsx`, `chrome/JumpList.tsx`); the first paint draws the chevron alone, and a list folded from launch loads nothing | TranscriptOutline.tsx | the first thread's idle slot, or the chevron's hover |
 
@@ -87,7 +87,7 @@ entry, 78.6 kB with the pickers' bodies.
 
 The first paint still drew ten menus and popovers by their parts (the
 composer's add menu, model picker and host picker, the queue's model, the
-rail's Hosts row, usage meters and workspace marks, the strip's New thread,
+rail's Hosts row (gone since J1b), usage meters and workspace marks, the strip's New thread,
 the plan chip), and their imports of `ui/dropdown-menu.tsx` and
 `ui/popover.tsx` kept Base UI's menu, popover and most of floating-ui in the
 entry. They import the same parts from `components/ui/lazy-menus.tsx` now,

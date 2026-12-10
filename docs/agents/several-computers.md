@@ -399,7 +399,7 @@ The same section's "Releases run on" names the Mac a release builds on
   name.
 - A save that moves the order is pushed whole to every window that asked
   `hosts.facts` (`hosts-order`, `HostsTable.orderMoved`, called on the
-  registry's workspaces notice), so the Load page and every list in his
+  registry's workspaces notice), so Overview and every list in his
   order follow at once; a save that kept it says nothing.
 
 ## Kinds of computer
@@ -581,8 +581,8 @@ the slots free to the computer it tells), whether he is at it, what it has, its 
 ride a presence; peer.register carries them all and replaces what the box kept. The box keeps the newest of each
 part per computer, only the slow ones while a link is down, and answers
 `hosts.facts`: every computer with its presence (link, since, screen, power) and facts, its own first, and his order
-(`hosts.order`). A `hosts` push says when one moved, a `hosts-order` push when his order did. The Load page's
-threads line reads it. A computer's free slots are worked out per link, so when its caps on a Mac move
+(`hosts.order`). A `hosts` push says when one moved, a `hosts-order` push when his order did. Overview's
+sentence reads it. A computer's free slots are worked out per link, so when its caps on a Mac move
 (`macBridge.limits.set`) that link alone hears the facts again at once (relayServe.ts `limitsMoved`). The whole
 account: [host-load.md "Host facts"](host-load.md#host-facts).
 
@@ -608,9 +608,9 @@ chip's host line, Move to… and its reasons (lib/threadMove.ts `moveTargets` ta
 picker (every computer, one that cannot take the thread disabled with its word), and the line over the composer.
 Lane H1b moved the rest of the desktop: the master board's rows, held presses and link waits (`rowHost`, `hostSaid`,
 `causeWords`), the Masters page, search's footer and its empty line (`awaySentence`, beside `hostWords`: several
-computers away in one sentence), Load, the Computers page's empty state, Settings → Updates' rows (`awayWord`), the
-line under a computer's page title ("Offline since 9:14 AM", "Signed out"), the settings list's row ends and the
-rail's Hosts menu (`awayWordOf`). The right panel's subagent rows, the Inbox, dev servers, the Away review and Work's
+computers away in one sentence), Overview and a computer's Load section, the Computers page's empty state, Settings → Updates' rows (`awayWord`), the
+line under a computer's page title ("Offline since 9:14 AM", "Signed out") and the settings list's row ends
+(`awayWordOf`). The right panel's subagent rows, the Inbox, dev servers, the Away review and Work's
 links and column draw `HostGlyph`, whose label is the one state's. Readers that fold states themselves re-read on
 `useHostStatesKey`, which moves only when a computer's state does, never on its load; `useHostWord(id)` is the word a
 row that names the computer says. `linkMarkOf`, a second wording no surface read, is gone, and
@@ -631,7 +631,7 @@ item's line for a host whose link is down is its sentence (mastersWatch.ts `away
 (one computer's push re-renders its rows alone; the feed; `hostWord`, `hostStatesKey`, `awayWordOf`),
 lib/hostWordsGuard.test.ts (the whole renderer and ios/), HostStateTests.swift (the phone's fold and words),
 mastersMenu.test.ts and mastersWatch.test.ts (the tray's lines), useMasterModel.test.ts, boardModel.test.ts and rowBody.test.ts (a
-row's host), lib/crossHostSearch.test.ts, and the dom tests of MasterView, MastersView, LoadView, ComputersView,
+row's host), lib/crossHostSearch.test.ts, and the dom tests of MasterView, MastersView, LoadSection, Overview, ComputersView,
 Updates and ComputerPage, the dom tests of HostGlyph,
 DraftHostPicker and ConnectionLine, lib/threadMove.test.ts, chrome/hostOffline.test.ts; on the host,
 remote/hostsTable.test.ts (`orderMoved`), remote/relayServe.test.ts (`limitsMoved`), remote/macBridge.test.ts

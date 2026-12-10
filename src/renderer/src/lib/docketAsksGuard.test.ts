@@ -189,10 +189,10 @@ export const DOCKET_ASKS: readonly DocketAsk[] = [
   {
     method: "session.batch",
     need: "operate",
-    control: "the Hosts menu's fleet switches",
-    file: "chrome/HostRows.tsx",
-    readKey: ["lib/threadMenu.test.ts", "draws only this window's own rows for a read key"],
-    linkDown: ["chrome/HostRows.dom.test.tsx", "holds a host's submenu while the host is away, its state the reason, once the link's grace from the drop ends"],
+    control: "a computer's menu's fleet switches (Overview)",
+    file: "surfaces/computers/ComputerMenu.tsx",
+    readKey: ["surfaces/computers/ComputerMenu.dom.test.tsx", "offers a read key's computer Switch to and its Settings page alone"],
+    linkDown: ["surfaces/computers/ComputerMenu.dom.test.tsx", "holds a computer's own rows while it is away, its state the reason, once the link's grace from the drop ends"],
   },
   {
     method: "session.batch",

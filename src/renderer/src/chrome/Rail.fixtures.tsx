@@ -6,12 +6,11 @@ import type { ReactNode } from "react";
 import type { UsageMeter } from "@server/shared/usageMeter";
 import { StatusMark, UnreadMark } from "../components/ui/status";
 import { registry, type Environment } from "../lib/connection";
-import { cn } from "../lib/cn";
 import type { WorkingRow } from "../lib/railWorking";
 import type { GroupMark } from "../lib/sidebarRows";
 import type { SessionMeta, ThreadType } from "../lib/tcserver/types";
 import type { ThreadRow } from "../lib/workspaceSessions";
-import { ChartBar, FolderPlus, Inbox, ListChecks, MessageSquare, MoreHorizontal, Pin, PinOff, Plus, Search, Server, Settings, StickyNote, Users } from "./icons";
+import { ChartBar, FolderPlus, Inbox, ListChecks, MessageSquare, MoreHorizontal, Pin, PinOff, Plus, Search, Settings, StickyNote, Users } from "./icons";
 import { RailHeading, RailRow } from "./RailRow";
 import { RailWorkingView } from "./RailWorking";
 import { SignInRowView } from "./SignInRow";
@@ -138,23 +137,6 @@ function Section({ label, add = false, children }: { label: string; add?: boolea
   );
 }
 
-/** The hosts row's dots, as `toneOf` colours them. */
-function HostsRow({ tones }: { tones: string[] }) {
-  return (
-    <RailRow
-      icon={Server}
-      label="Hosts"
-      trailing={
-        <span className="flex items-center gap-1">
-          {tones.map((tone, i) => (
-            <span key={i} className={cn("size-1.5 rounded-full", tone)} />
-          ))}
-        </span>
-      }
-    />
-  );
-}
-
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
 
@@ -231,7 +213,6 @@ export function RailSketch({ width = 260, working = false }: { width?: number; w
           rows={
             <>
               <UpdateRow state={{ kind: "ready" }} onInstall={noop} onDismiss={noop} />
-              <HostsRow tones={["bg-muted-foreground", "bg-warning"]} />
               <RailRow icon={Settings} label="Settings" />
             </>
           }
@@ -286,7 +267,6 @@ export function RailRealistic({ width = 200 }: { width?: number }) {
           rows={
             <>
               <UpdateRow state={{ kind: "check", version: "1.0.308" }} onCheck={noop} />
-              <HostsRow tones={["bg-muted-foreground", "bg-muted-foreground/30"]} />
               <RailRow icon={Settings} label="Settings" />
             </>
           }

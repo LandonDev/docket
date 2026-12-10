@@ -1,9 +1,11 @@
-// The Load page's states, for `bun run ui:preview
-// src/renderer/src/surfaces/LoadView.preview.tsx#LoadStates` and the dom test:
-// made-up computers, with the box as it stood on the night this page was
-// asked for. Every thread's name here is invented.
+// A computer's Load section in its states, for `bun run ui:preview
+// src/renderer/src/surfaces/computers/LoadSection.preview.tsx#LoadStates`, the
+// dom tests and Overview's preview: made-up computers, with the box as it
+// stood on the night the Load page was asked for. Every thread's name here is
+// invented.
 import { costWeight, memoryWhole, type HostLoad } from "@shared/hostLoad";
-import type { LoadHost, LoadPageProps } from "./LoadView";
+import type { LoadHost } from "./hostLoads";
+import type { LoadShow } from "./LoadSection";
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -115,51 +117,23 @@ export const PC: HostLoad = sent({
 
 const MAC: LoadHost["name"] = { name: "MacBook Pro", own: true };
 const BOX: LoadHost["name"] = { name: "The box", own: false };
-const noop = (): void => {};
-const page = (hosts: LoadHost[], show: LoadPageProps["show"] = "costs"): LoadPageProps => ({ hosts, show, onShow: noop, onOpenThread: noop });
 
-export type LoadFixture = { name: string; width: number; height: number; props: LoadPageProps };
+export type LoadFixture = { name: string; width: number; host: LoadHost; show?: LoadShow };
 
 const fixtures: LoadFixture[] = [
-  { name: "A calm computer", width: 864, height: 520, props: page([{ id: "local", name: MAC, state: "ok", load: MAC_CALM }]) },
-  { name: "A tight computer: memory nearly full and the CPU overloaded", width: 864, height: 620, props: page([{ id: "box", name: BOX, state: "ok", load: BOX_TIGHT }]) },
+  { name: "A calm computer", width: 672, host: { id: "local", name: MAC, state: "ok", load: MAC_CALM } },
+  { name: "A tight computer: memory nearly full and the CPU overloaded", width: 672, host: { id: "box", name: BOX, state: "ok", load: BOX_TIGHT } },
+  { name: "A computer by thread", width: 672, host: { id: "pc", name: { name: "PURDUE-LT", own: false }, state: "ok", load: PC }, show: "threads" },
+  { name: "The tight computer, by batch", width: 672, host: { id: "box", name: BOX, state: "ok", load: BOX_TIGHT }, show: "batches" },
+  { name: "The tight computer in the window at its least", width: 360, host: { id: "box", name: BOX, state: "ok", load: BOX_TIGHT } },
   {
-    name: "Three computers, one out of reach",
-    width: 864,
-    height: 1280,
-    props: page([
-      { id: "local", name: MAC, state: "ok", load: MAC_CALM },
-      { id: "box", name: BOX, state: "ok", load: BOX_CALM },
-      { id: "pc", name: { name: "PURDUE-LT", own: false }, state: "out" },
-    ]),
+    name: "A computer whose processes could not be read",
+    width: 672,
+    host: { id: "local", name: MAC, state: "ok", load: { ...MAC_CALM, docket: { cpu: null, memory: null }, breakdown: false, costs: [], threads: [] } },
   },
-  {
-    name: "Three computers, by thread",
-    width: 864,
-    height: 1100,
-    props: page(
-      [
-        { id: "local", name: MAC, state: "ok", load: MAC_CALM },
-        { id: "box", name: BOX, state: "ok", load: BOX_TIGHT },
-        { id: "pc", name: { name: "PURDUE-LT", own: false }, state: "ok", load: PC },
-      ],
-      "threads",
-    ),
-  },
-  { name: "The tight computer, by batch", width: 864, height: 420, props: page([{ id: "box", name: BOX, state: "ok", load: BOX_TIGHT }], "batches") },
-  { name: "The tight computer in the window at its least", width: 400, height: 760, props: page([{ id: "box", name: BOX, state: "ok", load: BOX_TIGHT }]) },
-  {
-    name: "A computer whose processes could not be read, one on an older Docket, and one that did not answer",
-    width: 864,
-    height: 460,
-    props: page([
-      { id: "local", name: MAC, state: "ok", load: { ...MAC_CALM, docket: { cpu: null, memory: null }, breakdown: false, costs: [], threads: [] } },
-      { id: "box", name: BOX, state: "old" },
-      { id: "pc", name: { name: "PURDUE-LT", own: false }, state: "silent" },
-    ]),
-  },
-  { name: "Before any computer has answered", width: 864, height: 420, props: page([{ id: "local", name: MAC, state: "waiting" }, { id: "box", name: BOX, state: "waiting" }]) },
-  { name: "One computer answered, the other still on its way, each in its own place", width: 864, height: 760, props: page([{ id: "local", name: MAC, state: "ok", load: MAC_CALM }, { id: "box", name: BOX, state: "waiting" }]) },
+  { name: "A computer out of reach", width: 672, host: { id: "pc", name: { name: "PURDUE-LT", own: false }, state: "out" } },
+  { name: "A computer on an older Docket", width: 672, host: { id: "box", name: BOX, state: "old" } },
+  { name: "A computer that did not answer", width: 672, host: { id: "pc", name: { name: "PURDUE-LT", own: false }, state: "silent" } },
 ];
 
 export default fixtures;

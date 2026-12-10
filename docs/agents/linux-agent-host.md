@@ -59,10 +59,9 @@
   failure keeps the last value; `deploy.master` RPC + `deploy-master` push,
   local only; headless hosts never fetch). `useDeployDrift(environmentId)`
   in the renderer's lib/deployDrift.ts gives `{behind, deployedVersion,
-  masterVersion}`; chrome/DeployDrift.tsx is the muted tabular `+N` at the
-  end of the host's submenu trigger in the rail's Hosts row, with a
-  tooltip naming both versions and the deploy (box) or publish (Mac)
-  command; nothing when current or unknown. Settings says the same in
+  masterVersion}`, and its first reader starts the listener
+  (`useDeployMaster`); the Computers place's Overview says "2 releases
+  behind" in the box's sentence; nothing when current or unknown. Settings says the same in
   words on Updates' row for each computer and on the computer's own page
   beside Update…. docs/box.md "Knowing the box
   is behind". Every "ask the login shell" call goes
@@ -472,7 +471,7 @@
   where you left off." nudge, four at a time, children first, paused ones
   left paused, and pushes one `boot-resume` (count, boot time) that the rail
   says once per boot as a sonner toast, "N threads resumed after restart"
-  (`useBootResumeToasts`, chrome/HostRows.tsx). A running row
+  (`useBootResumeToasts`, chrome/bootResumeToasts.ts). A running row
   with no live harness for 20 s flips to the `stopped` status (liveness sweep
   `sweepLiveness`, `DriverHandle.alive`); the held row above the composer says
   "Stopped  the harness is gone" with Resume, and `session.resume` on it calls

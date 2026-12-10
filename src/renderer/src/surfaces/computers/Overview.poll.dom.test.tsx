@@ -5,7 +5,7 @@ import type { HostState } from "@shared/hostState";
 import type { LoadHost } from "./hostLoads";
 
 /**
- * What Overview reads (Overview.tsx `useOverview`): Load's reads of every computer (their poll is LoadView.poll's),
+ * What Overview reads (Overview.tsx `useOverview`): Load's reads of every computer (their poll is hostLoads.poll's),
  * this computer first, each one's state and drift folded into its sentence, the VM under the box that holds it, and
  * "Update ready" on this computer alone, never in the browser's /ui.
  */

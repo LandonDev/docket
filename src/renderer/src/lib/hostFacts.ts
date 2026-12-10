@@ -63,7 +63,7 @@ export function takeAnswer(linkId: string, answer: HostsAnswer): void {
   takeOrder(linkId, answer.order);
 }
 
-/** A link that closed: what it said of other computers is no longer known (its own facts stay, as on the Load page). */
+/** A link that closed: what it said of other computers is no longer known (its own facts stay, as on Overview). */
 export function dropRows(linkId: string): void {
   if (!hostFactsStore.getState().rows[linkId]) return;
   hostFactsStore.setState((s) => {
@@ -111,7 +111,7 @@ export function ensureHostFeed(): void {
   each();
 }
 
-/** The Load page reads the facts: the window's one feed is on. */
+/** Overview reads the facts: the window's one feed is on. */
 export function useHostFactsFeed(): void {
   useEffect(ensureHostFeed, []);
 }

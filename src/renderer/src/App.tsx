@@ -19,6 +19,7 @@ import {
 import { draftKeyForSource, type DraftSource } from "./lib/sourceDraft";
 import { invoke, listen, getCurrentWindow, isWebMode, listenForReveal, message, tray } from "./lib/native";
 import { openFromTray } from "./lib/trayOpen";
+import { setHostThreadOpener } from "./lib/hostThreadOpen";
 import { messageListFold } from "./lib/messageListFold";
 import { TooltipHost } from "./components/ui/tooltip";
 import {
@@ -30,6 +31,7 @@ import {
   useState,
 } from "react";
 import { Sidebar } from "./chrome/Sidebar";
+import { ADD_WORKSPACE } from "./chrome/ProjectRail";
 import { confirmAction } from "./chrome/confirmQueue";
 import { deleteThreadWords } from "./chrome/deleteThreadWords";
 import { actionFailed } from "./lib/threadActionToast";
@@ -318,7 +320,7 @@ import {
 import { PaneTree } from "./surfaces/PaneTree";
 import { SessionActionsContext, type SessionActions } from "./surfaces/threadChat";
 import { ProjectTerminalDock } from "./surfaces/ProjectTerminalDock";
-import { aliaxChunk, awayReturnChunk, computersChunk, mastersChunk, loadChunk, prototypesChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, besideChunk, workPlacesChunk, workShellChunk, workClashChunk, talkChunk } from "./surfaces/chunks";
+import { aliaxChunk, awayReturnChunk, computersChunk, mastersChunk, prototypesChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, besideChunk, workPlacesChunk, workShellChunk, workClashChunk, talkChunk } from "./surfaces/chunks";
 import { beginRevealNavigation, cancelRevealReads, prepareRevealReads } from "./lib/revealRead";
 import { OnceOnSlot } from "./chrome/OnceOnSlot";
 import { planSuccessorDraft, successorDraftKey, successorDraftPort, successorPlace } from "./lib/successorDraft";
@@ -358,7 +360,6 @@ const SetupHost = setupHostChunk.surface("SetupHost");
 const ThreadBanners = threadBannersChunk.surface("ThreadBanners");
 const ComputersPlace = computersChunk.surface("ComputersPlace", <SurfaceSkeleton kind="page" label="Loading Computers" />);
 const MastersView = mastersChunk.surface("MastersView", <SurfaceSkeleton kind="page" label="Loading Masters" />);
-const LoadView = loadChunk.surface("LoadView", <SurfaceSkeleton kind="page" label="Loading Load" />);
 const PrototypesView = prototypesChunk.surface("PrototypesView", <SurfaceSkeleton kind="page" label="Loading Prototypes" />);
 const FullWindow = fullWindowChunk.surface("FullWindow");
 const PopOut = popOutChunk.surface("PopOut");
@@ -508,7 +509,6 @@ export default function App() {
   const outboxViewOpen = useShell((s) => s.outboxViewOpen);
   const computersViewOpen = useShell((s) => s.computersViewOpen);
   const mastersViewOpen = useShell((s) => s.mastersViewOpen);
-  const loadViewOpen = useShell((s) => s.loadViewOpen);
   const prototypesView = useShell((s) => s.prototypesView);
   const fullWindowOpen = useFullWindow() !== null;
   const popOutOpen = usePopOut() !== null;
@@ -626,7 +626,7 @@ export default function App() {
   const titleProjectId = titleSession && !titleDock ? titleSession.projectId : selectedProjectId;
   const titleProject = (titleProjectId && projects.find((project) => project.id === titleProjectId)?.name) || null;
   const titleText = windowTitle({
-    page: settingsOpen ? "settings" : accountsPage ?? (notesViewOpen ? "notes" : inboxViewOpen ? "inbox" : outboxViewOpen ? "outbox" : computersViewOpen ? "computers" : mastersViewOpen ? "masters" : loadViewOpen ? "load" : prototypesView ? "prototypes" : searchViewOpen ? "search" : null),
+    page: settingsOpen ? "settings" : accountsPage ?? (notesViewOpen ? "notes" : inboxViewOpen ? "inbox" : outboxViewOpen ? "outbox" : computersViewOpen ? "computers" : mastersViewOpen ? "masters" : prototypesView ? "prototypes" : searchViewOpen ? "search" : null),
     place: workPlace && workOn ? workPlaceLabel(workPlace) : null,
     pane:
       titleDock || titleFile?.terminal
@@ -1930,6 +1930,11 @@ export default function App() {
     [],
   );
   useEffect(() => tray.onOpen(onOpenHostThread), [onOpenHostThread]);
+  // A computer's Load section in Settings opens its rows' threads the same way (lib/hostThreadOpen.ts).
+  useEffect(() => {
+    setHostThreadOpener(onOpenHostThread);
+    return () => setHostThreadOpener(null);
+  }, [onOpenHostThread]);
 
   const onRenameHistorySession = useCallback(
     async (sessionId: string, displayTitle: string) => {
@@ -2408,6 +2413,8 @@ export default function App() {
     (environmentId?: string, title?: string) => void chooseFolder(environmentId, adoptFolder, title),
     [adoptFolder, chooseFolder],
   );
+  /** Add workspace here… on a computer's menu in the Computers place: the rail's own "Add workspace" on that computer. */
+  const onAddWorkspaceOn = useCallback((environmentId: string) => pickProject(environmentId, ADD_WORKSPACE), [pickProject]);
   /** A draft's "Choose folder…": the picked folder becomes its project, as a recent one would. */
   const onChooseFolder = useCallback(
     (sessionId: string) =>
@@ -3497,7 +3504,8 @@ export default function App() {
         // Go → Computers opens Overview; Go → Screens (⌘⇧L) the driven screens (docs/DESIGN.md "Computers").
         case "open_computers": return go(() => shell.openComputers("overview"));
         case "open_screens": return go(() => shell.openComputers("screens"));
-        case "open_load": return go(shell.openLoad);
+        // The Load page went into the Computers place (plan-CX-KHTVYn5-u J1b): its command opens Overview.
+        case "open_load": return go(() => shell.openComputers("overview"));
         // The key opens the page and closes it when it is the page on screen: it is pressed many times a day.
         case "open_masters": return go(() => void (isWebMode() || shell.toggleMasters()));
         // Today (work/today): Work's page, so the key and the menu row do nothing while Work is off.
@@ -3660,7 +3668,7 @@ export default function App() {
   }, [visibleDock, devPaneOpen, devPaneSize]);
   // A page over the board parks it, as a tab behind another or under a Work view is parked (lib/parked.ts): focus
   // inside what was just parked lets go, in the commit that parked it.
-  const boardParked = searchViewOpen || settingsOpen || inboxViewOpen || outboxViewOpen || computersViewOpen || mastersViewOpen || loadViewOpen || !!prototypesView || !!workPlace || notesViewOpen || !!accountsPage;
+  const boardParked = searchViewOpen || settingsOpen || inboxViewOpen || outboxViewOpen || computersViewOpen || mastersViewOpen || !!prototypesView || !!workPlace || notesViewOpen || !!accountsPage;
   useLayoutEffect(leaveParked, [boardParked, shownTabId, workViewShown]);
   // A page over the board (or a Work view over the panes) parks the focused footer: the toast stack asks again
   // and takes the window's corner, and finds the footer once the page closes (lib/toastAnchor.ts).
@@ -3919,10 +3927,9 @@ export default function App() {
           <WorkPlacePage place={workPlace} besideRail={projectRailOpen} onClose={closeWorkPlace} onToggleSidebar={onToggleSidebar} />
         ) : null}
         {computersViewOpen ? (
-          <ComputersPlace besideRail={projectRailOpen} onClose={shell.closeComputers} onToggleSidebar={onToggleSidebar} onOpenSession={onOpenApprovalSession} />
+          <ComputersPlace besideRail={projectRailOpen} onClose={shell.closeComputers} onToggleSidebar={onToggleSidebar} onOpenSession={onOpenApprovalSession} onAddWorkspace={onAddWorkspaceOn} />
         ) : null}
         {mastersViewOpen ? <MastersView besideRail={projectRailOpen} onClose={shell.closeMasters} onToggleSidebar={onToggleSidebar} onOpenThread={onOpenHostThread} /> : null}
-        {loadViewOpen ? <LoadView besideRail={projectRailOpen} onClose={shell.closeLoad} onToggleSidebar={onToggleSidebar} onOpenThread={onOpenHostThread} /> : null}
         {prototypesView ? <PrototypesView place={prototypesView} besideRail={projectRailOpen} onClose={shell.closePrototypes} onToggleSidebar={onToggleSidebar} onOpenSession={onOpenApprovalSession} /> : null}
         {fullWindowOpen ? <FullWindow onOpenSession={onOpenApprovalSession} /> : null}
         {popOutOpen ? (
