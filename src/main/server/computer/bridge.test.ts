@@ -19,7 +19,7 @@ import { MAC_AWAY_REFUSAL, MAC_AWAY_REFUSAL_LEGACY } from '../awayPrompts'
 import { AWAY_PASSWORD, configureComputerHold, configureOwnerDrives } from './run'
 import { CANCELLED_PAUSED, MacPause } from '../macPause'
 import { PeerCalls, handlePeerRequest } from '../remote/peerCalls'
-import { COMPUTER_SPAN_MS, ComputerBridge, MAC_SILENT_CANCEL, STOP_REPLY_MS } from './bridge'
+import { COMPUTER_SPAN_MS, ComputerBridge, MAC_SILENT_CANCEL, STOP_REPLY_MS, type ComputerBridgeDeps } from './bridge'
 import { parseTimingLine } from '@shared/computer/bridgeTiming'
 import type { CallReader } from './pending'
 import { renderText } from './result'
@@ -47,7 +47,7 @@ afterEach(() => {
   for (const b of bridges.splice(0)) b.close()
 })
 
-function box(opts: { bridged?: string[]; offers?: string[]; trace?: boolean } = {}) {
+function box(opts: { bridged?: string[]; offers?: string[]; trace?: boolean; chooseMac?: (bridged: Set<string>) => ComputerBridgeDeps['chooseMac'] } = {}) {
   const sessions = new Map<string, SessionMeta>([
     ['t1', meta('t1')],
     ['t2', meta('t2')],
@@ -108,7 +108,8 @@ function box(opts: { bridged?: string[]; offers?: string[]; trace?: boolean } = 
     log: (line) => void logs.push(line),
     trace: opts.trace,
     span: (line) => void spans.push(line),
-    lag: () => 7
+    lag: () => 7,
+    ...(opts.chooseMac ? { chooseMac: opts.chooseMac(bridged) } : {})
   })
   bridges.push(bridge)
   bridge.onRows((rows) => pushed.push(rows))
@@ -483,6 +484,30 @@ describe('ComputerBridge: pause, Stop, Away, offline', () => {
     b.calls.drop(1)
     expect((await p).body).toBe(COMPUTER_MAC_WENT_OFFLINE)
     expect((await b.run('computer_observe', observe)).body).toMatch(/^computer use is off on this host: Mac offline: env_mac/)
+  })
+  it('a thread with no Mac chosen gets one at its first call, kept for the next; a refused pick says why and reaches no Mac (E2)', async () => {
+    const asked: string[] = []
+    const b = box({
+      chooseMac: (bridged) => async (id) => {
+        asked.push(id)
+        if (id === 't2') return 'computer use needs a Mac, and Studio was not allowed for this thread'
+        bridged.add(id)
+        return null
+      }
+    })
+    b.bridged.delete('t2')
+    const p = b.run('computer_observe', observe, 'plain')
+    await b.until(() => b.out.length === 1, 'out')
+    expect(b.out[0].params).toMatchObject({ thread: { id: 'plain' } })
+    b.reply(b.out[0].callId, { text: 'ok' })
+    await p
+    const q = b.run('computer_observe', observe, 'plain')
+    await b.until(() => b.out.length === 2, 'second')
+    b.reply(b.out[1].callId, { text: 'ok' })
+    await q
+    expect(asked).toEqual(['plain'])
+    expect((await b.run('computer_observe', observe, 't2')).body).toBe('computer use needs a Mac, and Studio was not allowed for this thread')
+    expect(b.out).toHaveLength(2)
   })
 })
 

@@ -124,7 +124,7 @@ import { handlePeerPull, macWriteStages } from './macWriteStage'
 import { MacBridge, handleMacBridge } from './remote/macBridge'
 import { CrossHostThreads, crossHostOffers } from './remote/crossHostThreads'
 import { HostLinks } from './remote/hostLinks'
-import { CROSS_HOST_OFFER } from '@shared/contract-crosshost'
+import { CROSS_HOST_OFFER, MAC_HOST_ALIAS } from '@shared/contract-crosshost'
 import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, hostDevicesOffers, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
@@ -158,6 +158,7 @@ import { SessionScheduler } from './computer/schedule'
 import { setSessionTierGate } from './computer/tierGate'
 import { pruneStaleShots } from './computer/shots'
 import { ComputerBridge, computerBridgeHooks } from './computer/bridge'
+import { chooseMac } from './computer/chooseMac'
 import { computerPinFromEnv } from './computer/pin'
 import { bridgedLanding } from './remote/macComputer'
 import { macComputerKey, parseMacComputerKey } from '@shared/contract-maccomputer'
@@ -2321,6 +2322,14 @@ export async function startServer(
       reboot: (id) => void registry.rebootAtNextTurn(id),
       awayNoticed: (id, kind, what) => registry.awayNotice(id, kind, what),
       held: (id, line) => computerRpc.toolHold(id, line),
+      // A call with no Mac chosen: placement picks one for screen work and the thread keeps it (computer/chooseMac.ts).
+      chooseMac: chooseMac({
+        place: (id) => crossHostAgents.place(id, MAC_HOST_ALIAS, ['screen']),
+        name: (id) => hostNameOf(id) ?? id,
+        work: (id) => registry.get(id)?.scope === 'work',
+        approve: (id, req) => registry.requestApproval(id, req),
+        keep: (id, mac) => void macTools.setThread(id, mac)
+      }),
       trace: process.env.TEMP_CODE_COMPUTER_TRACE === '1'
     })
     peerCalls.onOffers((id, offers) => bridge.offersChanged(id, offers))

@@ -113,6 +113,12 @@ export interface ComputerBridgeDeps {
   log?: (line: string) => void
   /** TEMP_CODE_COMPUTER_TRACE=1: one `timing` line per call */
   trace?: boolean
+  /**
+   * A thread with no Mac chosen (its bridge turned off, or its Mac gone) at its first call: placement picks a Mac
+   * for screen work and keeps it for the thread, at once at full access, else after one card (index.ts). Null once
+   * one is kept; else the refusal's words. Unset, such a call is refused COMPUTER_NO_MAC.
+   */
+  chooseMac?: (sessionId: string, ask: { callId?: string; signal?: AbortSignal }) => Promise<string | null>
   /** where a slow call's line goes; default stalls.log */
   span?: (line: string) => void
   /** the main loop's lag now, in ms; default the stall monitor's mean */
@@ -229,6 +235,15 @@ export class ComputerBridge {
     const startedAt = this.clock.now()
     const checked = checkComputerCall(tool, args)
     if (!checked.ok) return Promise.resolve(refusal(checked.line))
+    const choose = this.deps.chooseMac
+    if (choose && !this.deps.macPeerOf(ctx.threadId) && !abortedLine(ctx.signal))
+      return choose(ctx.threadId, { ...(ctx.callId ? { callId: ctx.callId } : {}), ...(ctx.signal ? { signal: ctx.signal } : {}) }).then((line) =>
+        line ? refusal(line) : this.runChecked(ctx, checked, startedAt)
+      )
+    return this.runChecked(ctx, checked, startedAt)
+  }
+
+  private runChecked(ctx: BridgedCallContext, checked: Extract<ReturnType<typeof checkComputerCall>, { ok: true }>, startedAt: number): Promise<ComputerToolOutcome> {
     const id = ctx.threadId
     const early = this.refusalFor(id, ctx.signal)
     if (early) return Promise.resolve(refusal(early))
