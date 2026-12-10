@@ -15,6 +15,15 @@ export function isFreshInstall(p: { savedHosts: number | null; workspaces: numbe
   return p.savedHosts === 0 && p.workspaces === 0 && p.accounts === 0;
 }
 
+/**
+ * Whether the first screen opens: on a fresh install, and always on the launch a copied install was made its own
+ * (doctor.get's `startFresh`, src/main/freshMove.ts), whatever the counts say: an isolated instance on a shared vault
+ * still lists accounts. Null while a count is not yet read and the launch was not a fresh start.
+ */
+export function setupWanted(p: { startedFresh: boolean; savedHosts: number | null; workspaces: number | null; accounts: number | null }): boolean {
+  return p.startedFresh || isFreshInstall(p);
+}
+
 /** "docket.landonhale.com" from the box's origin, as the confirm names it. */
 export function hostOf(origin: string): string {
   try {

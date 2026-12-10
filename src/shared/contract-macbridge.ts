@@ -623,6 +623,20 @@ export const MacBridgeRequestSchemas = [
   request('identity.enforce', z.object({ on: z.boolean(), models: z.record(envId, z.string().min(1).max(120)).optional(), except: z.array(envId).max(64).optional() })),
   /** Forget the stamp held for an id, so the next computer to register under it holds it → { cleared, was }. */
   request('identity.clear', z.object({ environmentId: envId })),
+  /** Make this host's data this machine's: environment.json takes the stamp just read (a headless host's copy) → { was, now } or null. */
+  request('identity.own', z.object({}).optional()),
+  // ── a copy's ask to replace the computer that holds an id (src/main/copyChoice.ts); his Allow or Decline ──────
+  /** A copy files its ask, on a short link of its own before any of it runs → { state }. */
+  request(
+    'identity.replace.request',
+    z.object({ environmentId: envId, hardware: z.string().regex(/^[0-9a-f]{64}$/), model: z.string().max(120).optional(), name: z.string().max(120).optional() })
+  ),
+  /** Where a copy's ask stands → { state: none | waiting | allowed | declined }. */
+  request('identity.replace.state', z.object({ environmentId: envId, hardware: z.string().regex(/^[0-9a-f]{64}$/) })),
+  /** His Allow, on the holder's Settings page or the phone: the asking machine holds the id from now on → { identity }. */
+  request('identity.replace.allow', z.object({ environmentId: envId })),
+  /** His Decline → { identity }. */
+  request('identity.replace.decline', z.object({ environmentId: envId })),
   request(
     'peer.reply',
     z.object({

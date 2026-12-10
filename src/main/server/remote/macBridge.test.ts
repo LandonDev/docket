@@ -433,11 +433,12 @@ describe('MacBridge policy', () => {
       },
       home,
       registration: () => ({ name: 'Studio', presence: { screen: 'unlocked' as const, power: 'awake' as const, at: 5 } }),
-      registerFailed: (id) => failed.push(id),
+      registerFailed: (id, why) => failed.push(`${id}: ${why}`),
       log: () => {}
     })
     await mb.linkUp('env_box')
-    expect(failed).toEqual(['env_box'])
+    // The host's words ride along, so a computer turned away as another's can ask its own choice (copyChoice.ts).
+    expect(failed).toEqual(['env_box: unknown method'])
   })
 
   it('linkUp says whether the host took the registration, and nothing syncs after a refusal', async () => {

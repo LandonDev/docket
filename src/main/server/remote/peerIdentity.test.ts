@@ -358,3 +358,62 @@ describe('identity.check: whether the switch may go on', () => {
     expect(identityCheck({ ...input, now: now + 200_000 }).safe).toBe(true)
   })
 })
+
+describe('a copy’s ask to replace the holder', () => {
+  const held = () => {
+    const box = identities()
+    box.ids.seen(MAC, { hardware: A, model: 'Mac17,11', name: '14-inch', bundle: '1.0.509' }, T0)
+    return box
+  }
+
+  it('is kept beside the holder until he answers, and outlives the holder registering again', () => {
+    const { ids, lines } = held()
+    expect(ids.replaceState(MAC, B)).toBe('none')
+    expect(ids.request(MAC, { hardware: B, model: 'Mac16,5', name: '16-inch' }, T0 + 1)).toBe('waiting')
+    ids.seen(MAC, { hardware: A, model: 'Mac17,11', name: '14-inch' }, T0 + 2)
+    ids.seen(MAC, { hardware: C, model: 'Mac16,5', name: 'other' }, T0 + 3)
+    expect(ids.of(MAC)?.request).toEqual({ stamp: B, name: '16-inch', model: 'Mac16,5', at: T0 + 1 })
+    expect(ids.replaceState(MAC, B)).toBe('waiting')
+    expect(ids.replaceState(MAC, C)).toBe('none')
+    expect(lines.some((line) => line.includes('asks to replace'))).toBe(true)
+  })
+
+  it('his Allow moves the id to the asking machine and keeps the old holder among the others', () => {
+    const { ids } = held()
+    ids.request(MAC, { hardware: B, model: 'Mac16,5', name: '16-inch' }, T0 + 1)
+    const now = ids.allowReplace(MAC, A, T0 + 2)
+    expect(now.holder).toMatchObject({ stamp: B, name: '16-inch', model: 'Mac16,5' })
+    expect(now.others.map((m) => m.stamp)).toEqual([A])
+    expect(now.request).toBeUndefined()
+    expect(ids.replaceState(MAC, B)).toBe('allowed')
+    // With the refusals on, the old holder is now the one turned away.
+    ids.setEnforcing(true)
+    expect(ids.refusal(MAC, { hardware: A })).toMatch(/^identity-held/)
+    expect(ids.refusal(MAC, { hardware: B })).toBeNull()
+  })
+
+  it('a copy never allows its own ask', () => {
+    const { ids } = held()
+    ids.request(MAC, { hardware: B }, T0 + 1)
+    expect(() => ids.allowReplace(MAC, B)).toThrow(/cannot allow its own request/)
+    expect(ids.of(MAC)?.holder.stamp).toBe(A)
+  })
+
+  it('his Decline is heard by the copy, and a new ask replaces it', () => {
+    const { ids } = held()
+    ids.request(MAC, { hardware: B }, T0 + 1)
+    ids.declineReplace(MAC, T0 + 2)
+    expect(ids.replaceState(MAC, B)).toBe('declined')
+    expect(() => ids.allowReplace(MAC, A)).toThrow(/No request/)
+    ids.request(MAC, { hardware: B }, T0 + 3)
+    expect(ids.replaceState(MAC, B)).toBe('waiting')
+  })
+
+  it('an id the box holds no computer for has nothing to replace, and the holder asking is already allowed', () => {
+    const { ids } = identities()
+    expect(() => ids.request(MAC, { hardware: B })).toThrow(/holds no computer/)
+    const box = held()
+    expect(box.ids.request(MAC, { hardware: A })).toBe('allowed')
+  })
+})
+

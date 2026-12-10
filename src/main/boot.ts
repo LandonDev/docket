@@ -32,6 +32,7 @@ import { join } from 'node:path'
 import { BUNDLE_CODE_FLAG, bakedUserData, pickCode, sameProgramAlive, type CodeBoot } from './codeChoice'
 import { compileCacheDir, compileCacheLine, compileCacheWanted } from './compileCache'
 import { OLD_DB, moveData, type DataMove } from './dataMove'
+import { realFreshDeps, startFreshAtBoot, type FreshOutcome } from './freshMove'
 
 // Packaged, named, or the box's service (compileCacheWanted); never a plain dev run. A speedup, never a gate.
 if (compileCacheWanted(process.env, app.isPackaged)) {
@@ -56,6 +57,8 @@ const bundleRoot = app.getAppPath()
 const override = process.env.TEMP_CODE_USER_DATA || bakedUserData(bundleRoot) || null
 const move = movedData(override)
 ;(globalThis as { __tempcodeDataMove?: DataMove }).__tempcodeDataMove = move
+// A copy made its own (startFresh.ts asked and started again): everything copied moves aside before anything opens it.
+;(globalThis as { __tempcodeStartFresh?: FreshOutcome | null }).__tempcodeStartFresh = freshStart(override)
 const code = pickCode({
   packaged: app.isPackaged,
   platform: process.platform,
@@ -88,6 +91,23 @@ if (code.boot.running) {
 } else {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   require(join(__dirname, 'index.js'))
+}
+
+/** freshMove.ts with this launch's places: an isolated instance moves only what is its own. */
+function freshStart(override: string | null): FreshOutcome | null {
+  // A folder the caller named (TEMP_CODE_USER_DATA, a harness bundle's baked one) is an isolated instance.
+  const isolated = !!override
+  const ownVault = isolated ? process.env.TEMP_CODE_ALIAX_DATA_DIR || null : join(app.getPath('appData'), 'aliax')
+  return startFreshAtBoot(
+    realFreshDeps({
+      platform: process.platform,
+      userData: move.userData,
+      ownFolder: !override,
+      vault: ownVault,
+      home: isolated ? process.env.TEMP_CODE_FRESH_HOME || null : homedir(),
+      system: !isolated && app.isPackaged
+    })
+  )
 }
 
 /** The move to Docket's names, run once and never in the way: whatever goes wrong, the app starts on the old names. */

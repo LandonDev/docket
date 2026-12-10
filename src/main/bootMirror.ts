@@ -55,7 +55,7 @@ export function readBootMirror(dbPath: string, open: (path: string) => DatabaseS
 const openReadOnly = (path: string): DatabaseSync => new DatabaseSync(path, { readOnly: true })
 
 /** The settings table as the environments reader asks it; nothing is written through a read-only connection. */
-function settingsOf(db: DatabaseSync): EnvironmentsStore {
+export function settingsOf(db: DatabaseSync): EnvironmentsStore {
   return {
     getSetting: (key) => (db.prepare(`SELECT value FROM settings WHERE key = ?`).get(key) as { value: string } | undefined)?.value ?? null,
     settingsWithPrefix: (prefix) =>

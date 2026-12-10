@@ -7,7 +7,8 @@ import { useWorkspaceCatalog } from "../../lib/tcserver/workspaces";
 import { useAccounts } from "../../stores/accounts";
 import { setupChunk } from "../chunks";
 import { allDone } from "../settings/hosts/computersText";
-import { isFreshInstall, SETUP_OFFERED_KEY } from "./setupFlow";
+import { probeDoctor } from "../../lib/tcserver/catalog";
+import { setupWanted, SETUP_OFFERED_KEY } from "./setupFlow";
 
 const UseSetupLinkDialog = setupChunk.surface("UseSetupLinkDialog");
 
@@ -29,6 +30,8 @@ export function SetupFirstRun() {
   const catalog = useWorkspaceCatalog();
   const accounts = useAccounts(LOCAL_ENVIRONMENT_ID);
   const [saved, setSaved] = useState<number | null>(null);
+  // This launch made a copied install its own (doctor.get's `startFresh`): the setup screen opens whatever the counts say.
+  const [startedFresh, setStartedFresh] = useState(false);
   const [under, setUnder] = useState<SetupState | null | undefined>(undefined);
   const [open, setOpen] = useState<null | { steps: SetupState | null }>(null);
   const decided = useRef(false);
@@ -42,6 +45,10 @@ export function SetupFirstRun() {
       .then((list) => setSaved(list.length), () => setSaved(null));
     // A host from before the setup link answers an error: no setup is under way there.
     void readSetupState().then(setUnder, () => setUnder(null));
+    void probeDoctor(LOCAL_ENVIRONMENT_ID).then(
+      (doctor) => setStartedFresh(!!(doctor as { startFresh?: unknown }).startFresh),
+      () => {},
+    );
   }, [web]);
 
   const profiles = accounts.loaded ? Object.values(accounts.snapshot.providers).reduce((n, p) => n + p.profiles.length, 0) : null;
@@ -56,11 +63,11 @@ export function SetupFirstRun() {
       decided.current = true;
       return;
     }
-    if (isFreshInstall({ savedHosts: saved, workspaces: catalog.loaded ? catalog.workspaces.length : null, accounts: profiles })) {
+    if (setupWanted({ startedFresh, savedHosts: saved, workspaces: catalog.loaded ? catalog.workspaces.length : null, accounts: profiles })) {
       decided.current = true;
       setOpen({ steps: null });
     }
-  }, [web, under, saved, catalog.loaded, catalog.workspaces.length, profiles]);
+  }, [web, under, saved, startedFresh, catalog.loaded, catalog.workspaces.length, profiles]);
 
   if (!open) return null;
   return (

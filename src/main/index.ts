@@ -17,8 +17,9 @@ import { appRoot } from './server/appRoot'
 import { SOAK_SWITCHES, soakWindow } from './soakWindow'
 import { ALIAX_DATA_DIR, SHARED_ALIAX_DATA_DIR, configureAliax, upstream } from './aliax'
 import { borrowsVault } from './server/addons/addonGrants'
-import { loadEnvironment } from './server/remote/environment'
+import { loadEnvironment, takeIdentity } from './server/remote/environment'
 import { readHardware } from './hardwareId'
+import { copyChoiceAtBoot, identityHeldWhileRunning } from './copyChoiceBoot'
 import type { HardwareRead, HardwareSaid } from '../shared/hardware'
 import { aliaxCallCounts, registerAliaxHandlers, registerAliaxPages, vaultStartFreshHooks } from './aliaxPages'
 import { givenComputerHooks } from './server/devices/given'
@@ -220,6 +221,8 @@ void bootDesktop<RunningServer>({
   ready: async () => {
     await app.whenReady()
     hardware = await hardwareRead
+    // A copied install's choice (copyChoice.ts), before the vault, the server or any window opens its data.
+    if ((await copyChoiceAtBoot({ headless, hardware, dbPath: dbPath() })) === 'leaving') await new Promise<never>(() => {})
   },
   prepare,
   // Before the first window reads localStorage on the app scheme: the
@@ -286,6 +289,14 @@ void bootDesktop<RunningServer>({
       revealWindow,
       personIdle: personIdle ?? undefined,
       machine,
+      // A host turned this computer away as another's: start again into the copy's choice.
+      identityHeld: (host, words) => identityHeldWhileRunning({ headless, host, words }),
+      // `tc-local identity.own`: this data becomes this machine's (a headless host's copy keeps running as it is).
+      ownIdentity: () => {
+        const took = takeIdentity(app.getPath('userData'), hardware)
+        if (took && machine) machine.copied = false
+        return took
+      },
       tell: (words) => {
         if (Notification.isSupported()) new Notification({ title: APP_NAME, body: words }).show()
       },

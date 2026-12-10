@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hostOf, isFreshInstall } from "./setupFlow";
+import { hostOf, isFreshInstall, setupWanted } from "./setupFlow";
 import { allDone, givesText, holdsParts, isGiverHere, landStep, computerParts } from "../settings/hosts/computersText";
 
 describe("the setup's rules", () => {
@@ -9,6 +9,12 @@ describe("the setup's rules", () => {
     expect(isFreshInstall({ savedHosts: 1, workspaces: 0, accounts: 0 })).toBe(false);
     expect(isFreshInstall({ savedHosts: 0, workspaces: 2, accounts: 0 })).toBe(false);
     expect(isFreshInstall({ savedHosts: 0, workspaces: 0, accounts: 1 })).toBe(false);
+  });
+
+  it("opens it on the launch a copy was made its own, whatever the counts say", () => {
+    expect(setupWanted({ startedFresh: true, savedHosts: null, workspaces: 0, accounts: 3 })).toBe(true);
+    expect(setupWanted({ startedFresh: false, savedHosts: 0, workspaces: 0, accounts: 0 })).toBe(true);
+    expect(setupWanted({ startedFresh: false, savedHosts: 0, workspaces: 0, accounts: 3 })).toBe(false);
   });
 
   it("names the box by its host, and what a link gives in order", () => {

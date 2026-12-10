@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ENVIRONMENT_FILE, ENVIRONMENT_ID, loadEnvironment, loadEnvironmentId } from './environment'
+import { ENVIRONMENT_FILE, ENVIRONMENT_ID, loadEnvironment, loadEnvironmentId, takeIdentity } from './environment'
 
 let dirs: string[] = []
 const scratch = (): string => {
@@ -66,11 +66,11 @@ describe('loadEnvironmentId', () => {
   })
 })
 
-describe('loadEnvironment', () => {
-  const A = 'a'.repeat(64)
-  const B = 'b'.repeat(64)
-  const record = (dir: string): Record<string, unknown> => JSON.parse(readFileSync(join(dir, ENVIRONMENT_FILE), 'utf8'))
+const A = 'a'.repeat(64)
+const B = 'b'.repeat(64)
+const record = (dir: string): Record<string, unknown> => JSON.parse(readFileSync(join(dir, ENVIRONMENT_FILE), 'utf8'))
 
+describe('loadEnvironment', () => {
   it('writes the stamp into a record that has none, and says it', () => {
     const dir = scratch()
     const id = loadEnvironmentId(dir)
@@ -112,6 +112,25 @@ describe('loadEnvironment', () => {
     writeFileSync(join(dir, ENVIRONMENT_FILE), JSON.stringify({ id, createdAt: 1, hardware: 'nope' }))
     expect(loadEnvironment(dir, { stamp: null, model: null }).said).toBeNull()
     expect(loadEnvironment(dir, { stamp: A, model: null })).toEqual({ id, said: { hardware: A }, copied: false })
+    expect(record(dir).hardware).toBe(A)
+  })
+})
+
+describe('takeIdentity', () => {
+  it('makes a copied record this machine’s, keeping its id, and only when he says so', () => {
+    const dir = scratch()
+    const id = loadEnvironmentId(dir)
+    loadEnvironment(dir, { stamp: A, model: 'Mac16,5' })
+    expect(loadEnvironment(dir, { stamp: B, model: 'Mac17,11' }).copied).toBe(true)
+    expect(takeIdentity(dir, { stamp: B, model: 'Mac17,11' })).toEqual({ was: A, now: B })
+    expect(record(dir)).toMatchObject({ id, hardware: B, model: 'Mac17,11' })
+    expect(loadEnvironment(dir, { stamp: B, model: 'Mac17,11' }).copied).toBe(false)
+  })
+  it('changes nothing with no read, or when the stamp is already this machine’s', () => {
+    const dir = scratch()
+    loadEnvironment(dir, { stamp: A, model: null })
+    expect(takeIdentity(dir, { stamp: null, model: null })).toBeNull()
+    expect(takeIdentity(dir, { stamp: A, model: null })).toBeNull()
     expect(record(dir).hardware).toBe(A)
   })
 })

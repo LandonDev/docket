@@ -267,6 +267,13 @@ listens on nothing.
   save that fails fails the apply, which runs again.
 - A new generation drops every row the old one gave and every deny marker.
 
+**A copied computer.** A computer whose data folder came from another machine (a disk image, Migration Assistant, a
+restored backup) is asked at its first launch, before its vault or server opens: Make This Its Own Computer sets
+everything copied aside and opens the setup screen, so it joins by its own setup link; or Quit. A given or managed
+computer's box key is sealed in its vault and cannot be read on the copy, so it is offered nothing else, and a
+managed computer Purdue reimaged reads as a new machine and is set up again. The account is
+docs/agents/several-computers.md "The copy's choice".
+
 ## The setup link (M4)
 
 - **The link** is `<box origin>/setup#v1.<code>.<secret>` (shared/devices/setupLink.ts):

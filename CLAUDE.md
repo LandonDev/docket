@@ -207,7 +207,8 @@ Read the file a task touches before changing that subject.
 - **Several computers** — the box, his Macs and PCs as hosts. The hardware stamp (src/main/hardwareId.ts, `peer.register`,
   `peers.hardware.<envId>`): reported; refused only behind the box setting `peers.identity.enforce`, off as landed, with the
   calls made as a computer on a link not registered as it (`BOUND_PEER_METHODS`, remote/peerBound.ts: a new peer method adds a
-  line; `tc-local identity.check`, `.enforce`, `.clear`). A copied Mac is never opened: `scripts/mac/start-fresh.sh` first.
+  line; `tc-local identity.check`, `.enforce`, `.clear`). A copied Mac is never opened: `scripts/mac/start-fresh.sh` first. A copy asks before its data opens: made its own
+  (everything copied set aside at boot, freshMove.ts) or Quit; a replace ask only his Allow moves (copyChoice.ts).
   `mac` names the thread's own Mac, else the Mac placement picks, never a PC; placement (`pickHost`,
   server/placement.ts) takes his own computers by `needs`, his order and a free slot, never a given or managed one, and
   says why (`placed`; `list_hosts`; a box thread's computer call with no Mac, computer/chooseMac.ts); his order of computers and the Mac releases run on are `hosts.order`, `hosts.releaseMac`,

@@ -185,7 +185,7 @@ export interface MacBridgeDeps {
   /** The host details sent with peer.register: RelayServer.registration, and the machine this install runs on (peerIdentity.ts `machineSaid`). */
   registration?: (envId: string) => import('./relayServe').RelayRegistration & import('./peerIdentity').MachineSaid
   /** peer.register to `envId` failed: what `registration` gave was not taken (RelayServer.registerFailed). */
-  registerFailed?: (envId: string) => void
+  registerFailed?: (envId: string, why?: string) => void
   /** What a host answered of this computer's id in peer.register: another machine under it, or nothing (peerIdentity.ts IdentityNotice). */
   onIdentity?: (envId: string, identity: unknown) => void
   onBrowserEndpoints?: (id: string, endpoints: BrowserEndpoints) => void
@@ -693,10 +693,9 @@ export class MacBridge {
     } catch (err) {
       // Refused (another computer holds this id there, remote/peerIdentity.ts), unanswered, or a host too old to have
       // peer.register: no bridge there, and nothing syncs with it (remote/linkStart.ts).
-      this.deps.registerFailed?.(envId)
-      this.log(
-        `${this.nameOf(envId)}: not registered (${err instanceof Error ? err.message : String(err)})`
-      )
+      const why = err instanceof Error ? err.message : String(err)
+      this.deps.registerFailed?.(envId, why)
+      this.log(`${this.nameOf(envId)}: not registered (${why})`)
       return false
     }
   }

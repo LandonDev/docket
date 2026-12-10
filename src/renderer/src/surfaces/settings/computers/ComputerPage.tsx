@@ -20,7 +20,8 @@ import { openAddComputer } from "../../../lib/settings/addComputer";
 import { computerInLine } from "../../../lib/settings/computerName";
 import { useKindLine } from "../../../lib/settings/computerKind";
 import { useIdentityShared } from "../../../lib/settings/identityShared";
-import { IDENTITY_SHARED_WORDS } from "@server/shared/hardware";
+import { replaceAskWords, useReplaceAsk, type ReplaceAsk } from "../../../lib/settings/replaceRequest";
+import { IDENTITY_SHARED_WORDS, machineWords } from "@server/shared/hardware";
 import { openMaySheet } from "../../../lib/settings/maySheet";
 import { refusalWords } from "../../../lib/settingsHome";
 import { loadSavedEnvironments } from "../../../lib/tcserver/link";
@@ -114,6 +115,58 @@ export const IdentityLine = () => (
 );
 
 /**
+ * Under a computer's title, in the same amber: a copy asks to take this computer's identity (src/main/copyChoice.ts),
+ * as the host that holds it keeps it. Allow asks once more, then moves the identity to the copy on that host; Decline
+ * tells the copy at its next start. A key that may not answer there reads the line alone.
+ */
+export function ReplaceAskLine({ found, reread }: { found: ReplaceAsk | null; reread: () => void }) {
+  const holder = useHost(found?.host ?? LOCAL_ENVIRONMENT_ID);
+  const [busy, setBusy] = useState<"allow" | "decline" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (!found) return null;
+  const answer = async (press: "allow" | "decline"): Promise<void> => {
+    if (
+      press === "allow" &&
+      !(await confirmAction({
+        title: "Let the other computer take this identity?",
+        body: `Docket treats ${machineWords(found.request)} as this computer from now on. This computer then needs an identity of its own.`,
+        action: "Allow",
+        danger: true,
+      }))
+    )
+      return;
+    setBusy(press);
+    setError(null);
+    const failed = await holder.request(press === "allow" ? "identity.replace.allow" : "identity.replace.decline", { environmentId: found.environmentId }).then(
+      () => null,
+      (err: unknown) => (err instanceof Error ? err.message : String(err)),
+    );
+    setBusy(null);
+    if (failed) setError(failed);
+    else reread();
+  };
+  const may = holder.connected && holder.may("identity.replace.allow", {});
+  return (
+    <>
+      <span data-replace-ask="" className="block text-warning">
+        {replaceAskWords(found.request)}
+      </span>
+      {error ? <span className="block text-destructive">{error}</span> : null}
+      {may ? (
+        <PageActions>
+          <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void answer("decline")}>
+            <BusyLabel busy={busy === "decline"} label="Decline" />
+          </Button>
+          <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void answer("allow")}>
+            <BusyLabel busy={busy === "allow"} label="Allow…" />
+          </Button>
+        </PageActions>
+      ) : null}
+    </>
+  );
+}
+
+/**
  * The line under a computer's page title and its one press (SettingsView draws the title): connected, where; offline,
  * when it was last seen, with Retry; a key it no longer takes, Sign in again…; and `IdentityLine` under it.
  */
@@ -128,6 +181,8 @@ export function ComputerLine({ environmentId }: { environmentId: string }) {
   const waiting = reach === "waiting" && status.transport === "open";
   // Asked of the computer itself once it has answered its page's first read; at /ui that is this window's own server.
   const shared = useIdentityShared(environmentId, (web || status.transport === "open") && !silent && !waiting);
+  // A copy's ask to take this computer's identity, as the hosts this window reaches hold it.
+  const replace = useReplaceAsk(environmentId);
   const words = computerLineWords({ transport: status.transport, url, lastSeen, name: host.name.name, web });
   // A key that may not change it: the page's values are words, and who can is said once, here, as a sentence.
   const managed = status.transport === "open" && !silent && !host.may("remote.settings.set", {});
@@ -141,6 +196,7 @@ export function ComputerLine({ environmentId }: { environmentId: string }) {
         </span>
         {managed && !waiting ? <span data-managed="">{` Its settings are changed from a computer that manages ${computerInLine(host.name)}.`}</span> : null}
         {shared ? <IdentityLine /> : null}
+        <ReplaceAskLine found={replace.ask} reread={replace.reread} />
         {web ? null : status.transport === "offline" || status.transport === "reconnecting" ? (
           <PageActions>
             <Button variant="ghost" size="sm" onClick={() => registry.retry(environmentId)}>

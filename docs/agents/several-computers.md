@@ -7,7 +7,8 @@ after its first setup.
 
 That is 23 lanes of work in six phases, planned on 2026-12-10 (plan-t4GVIlDpPqu2). This file is the one account of
 it. Each lane adds its section here as it lands; what has no section is not built. Built so far: the hardware stamp
-and `scripts/mac/start-fresh.sh` (lane A1a), the box's refusal of a second machine, landed off (lane A1b), which Mac
+and `scripts/mac/start-fresh.sh` (lane A1a), the box's refusal of a second machine, landed off (lane A1b), the copy's
+choice in the app (lane A2), which Mac
 `mac` names (lane A4a), one name per computer (lane A3), kinds of computer with `mayAct` (lane G1 of plan two,
 plan-CX-KHTVYn5-u), host facts with `hosts.facts` (lane B2), and one state for a computer (lane H1a).
 
@@ -179,7 +180,73 @@ A twin does its harm at its first launch, before any check on the box could turn
 sign-ins as its own and may refresh them, and where a provider treats a reused refresh token as theft the other Mac
 is signed out. It also starts the copied threads and queued sends again.
 
-So the copy is never opened with its copied data. `scripts/mac/start-fresh.sh` moves that data aside first.
+So the copy is never opened with its copied data. Docket itself asks before anything opens it (lane A2, "The copy's
+choice" below), and `scripts/mac/start-fresh.sh` does the same from Terminal for a Mac that must not be opened at all.
+
+### The copy's choice
+
+At every launch, after Electron's ready and the single-instance lock and before the vault, the server or any window
+opens, the app asks when (src/main/copyChoice.ts, wired in copyChoiceBoot.ts):
+
+- `environment.json` holds another machine's stamp (`loadEnvironment`'s `copied`), or
+- a host turned this running computer away as another's (`identity-held`, with the refusals on): the link's
+  registration failure carries the host's words (`MacBridge.registerFailed`), the app writes `copy-choice.json` into
+  its data folder and starts again into the dialog (`identityHeldWhileRunning`). The mark asks once, or
+- the last Make This Its Own Computer stopped part way (`startFresh.held`).
+
+A native dialog says the data came from another computer, or gives the host's words, and offers:
+
+- **Make This Its Own Computer** (the default). The app writes `start-fresh.json` into its data folder and starts
+  again (src/main/startFresh.ts). boot.ts reads the mark before Electron opens anything, beside the move to Docket's
+  names, and moves everything copied aside (src/main/freshMove.ts) into `~/Docket-set-aside-<date>/` (a `-2` beside it
+  for a second run that day), in this order: the Aliax vault, the CLI sign-in files, the backup job (macOS), Claude
+  Code's sign-ins in the Keychain (macOS: each written aside, then removed), the data folder's old names, and the data
+  folder itself last. So a step that fails leaves `environment.json` where it was and the dialog comes back with the
+  reason. It waits up to 15 s for the launch that asked to quit, and refuses, moving nothing, while Aliax holds the
+  vault (`vault.key.lock` with a live pid; the dialog checks the same before it starts again). It sends nothing and
+  signs nothing out. The app then comes up as a fresh install: `doctor.get` answers `startFresh` (`aside`, and the
+  Keychain sign-ins `left`) for that launch, and the window opens the setup screen whatever the counts say
+  (`setupWanted`, surfaces/setup/setupFlow.ts). He joins it by setup link. What stays, as with the script: folders and
+  checkouts, `~/.docket`, the CLIs' settings, rules and skills. On Windows the data folder is
+  `%LOCALAPPDATA%\Docket` and the vault `%APPDATA%\aliax`; the Keychain and the backup job are macOS only.
+- **Quit.** The keeper's marker goes too, so the login agent does not open it again (keeper.ts).
+- **Ask to Replace the Other Computer**, only where the copied data holds a host's own plain key (the giver's data).
+  The copy reads its saved hosts from the database without opening it for writing (src/main/identityReplace.ts
+  `hostRoads`) and files `identity.replace.request` on a short socket of its own. The host keeps the ask beside the
+  holder (`PeerIdentity.request`, remote/peerIdentity.ts). The dialog then says where to allow it, and the copy quits
+  or is made its own as he likes. At each later launch it asks `identity.replace.state`: once allowed, its
+  `environment.json` takes this machine's stamp (`takeIdentity`, remote/environment.ts) and it starts as that
+  computer with no dialog; declined, the dialog says so. A given or managed computer's key is sealed in its vault,
+  which a copy cannot open, so it is offered only Make This Its Own Computer and Quit.
+
+**His answer to an ask.** The computer whose identity is asked for shows one amber line under its title in Settings,
+`"16-inch" (Mac16,5) asks to take this computer's identity.`, on its own page from any window and on the Mac's own
+page (`ReplaceAskLine` in surfaces/settings/computers/ComputerPage.tsx; `useReplaceAsk`, lib/settings/replaceRequest.ts,
+reads `doctor.get`'s `identity.peers` of every host the window reaches). Allow… asks once more, then
+`identity.replace.allow` on the host that holds the ask: the asking machine holds the id from then on and the old
+holder joins the others, so with the refusals on the old holder is the one turned away and asks its own choice.
+Decline is `identity.replace.decline`. Both need `admin`; a given computer's device key reaches none of the four
+`identity.replace.*` verbs, and a link registered as the asking machine is refused, so a copy never allows its own
+ask. The phone can call the same verbs; it has no screen for them yet.
+
+**A headless host** is never asked: it keeps its data and logs that the data was made on another computer.
+`tc-local identity.own` there makes it this machine's (`environment.json` takes the stamp just read) and answers
+`{was, now}`, or null when there was nothing to change.
+
+**For a proof**, in an isolated instance only (one with `TEMP_CODE_USER_DATA`): `TEMP_CODE_COPY_CHOICE`
+(`own`, `quit`, `replace`) answers the dialog once; the vault moves only when it is the instance's own
+(`TEMP_CODE_ALIAX_DATA_DIR`), the home's sign-in files only under a scratch home it names (`TEMP_CODE_FRESH_HOME`),
+and never the Keychain or a login agent. `bun scripts/e2e-copied-install.ts` (needs `out/`) runs it on the box under
+Xvfb: an instance under `TEMP_CODE_HARDWARE_ID=machine-one` makes its data and a thread, the folders are copied, the
+copy boots under `machine-two` and is made its own; it must come up with an id of its own and its own stamp, no
+copied thread, `startFresh` and the setup screen, with everything copied in the set-aside folder and the first
+computer's files unchanged. Joining the copy by setup link is the setup link's own proof (`e2e-given-computer.ts`).
+
+Tests: freshMove.test.ts (what moves, what stays, the order, Aliax holding the vault, an isolated instance),
+copyChoice.test.ts (scripted presses, headless, the marks, the replace ask), identityReplace.test.ts,
+environment.test.ts (`takeIdentity`), peerIdentity.test.ts (the ask, Allow, Decline, a copy's own Allow refused),
+macBridge.test.ts (the refusal's words), ComputerPage.dom.test.tsx, setupFlow.test.ts, codePaths.test.ts (only boot.ts
+loads freshMove.ts; every relaunch names its arguments).
 
 ### The 16-inch, once
 

@@ -246,7 +246,63 @@ describe("a computer whose id another machine registers under", () => {
     const { container } = render(<ComputerLine environmentId="env_box" />);
     await flush();
     expect(container.querySelector("[data-identity-shared]")).toBeNull();
-    expect(requests.some((r) => r.method === "doctor.get")).toBe(false);
+    expect(requests.some((r) => r.env === "env_box" && r.method === "doctor.get")).toBe(false);
+  });
+});
+
+describe("a copy's ask to take a computer's identity", () => {
+  const was = ANSWERS.env_box["doctor.get"];
+  const peer = (request: object) => ({
+    ...(was as object),
+    identity: { hardware: null, model: null, unverified: false, copied: false, shared: null, peers: [{ environmentId: "env_pc", holder: { stamp: "a".repeat(64), name: "PURDUE-LT", model: "Mac17,11", bundle: null, firstAt: 1, lastAt: 2 }, others: [], request }] },
+  });
+  const ask = { stamp: "b".repeat(64), name: "Sixteen", model: "Mac16,5", at: 5 };
+  afterEach(() => {
+    ANSWERS.env_box["doctor.get"] = was;
+    delete ANSWERS.env_box["identity.replace.allow"];
+    delete ANSWERS.env_box["identity.replace.decline"];
+  });
+
+  it("says who asks under that computer's title, and Allow asks once more before the host moves the identity", async () => {
+    ANSWERS.env_box["doctor.get"] = peer(ask);
+    ANSWERS.env_box["identity.replace.allow"] = { identity: {} };
+    hello = { caps: ["admin"] };
+    const { container } = render(<Page title="PURDUE-LT" description={<ComputerLine environmentId="env_pc" />}>{null}</Page>);
+    await flush();
+    const line = container.querySelector("[data-replace-ask]");
+    expect(line?.textContent).toBe('"Sixteen" (Mac16,5) asks to take this computer’s identity.');
+    expect(line?.className).toBe("block text-warning");
+    fireEvent.click(screen.getByRole("button", { name: "Allow…" }));
+    await flush();
+    expect(confirms.at(-1)?.title).toBe("Let the other computer take this identity?");
+    expect(requests.filter((r) => r.method.startsWith("identity.replace"))).toEqual([{ env: "env_box", method: "identity.replace.allow", params: { environmentId: "env_pc" } }]);
+  });
+
+  it("Decline answers on the host that holds the ask, with no question", async () => {
+    ANSWERS.env_box["doctor.get"] = peer(ask);
+    ANSWERS.env_box["identity.replace.decline"] = { identity: {} };
+    hello = { caps: ["admin"] };
+    render(<Page title="PURDUE-LT" description={<ComputerLine environmentId="env_pc" />}>{null}</Page>);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    await flush();
+    expect(confirms).toEqual([]);
+    expect(requests.filter((r) => r.method.startsWith("identity.replace"))).toEqual([{ env: "env_box", method: "identity.replace.decline", params: { environmentId: "env_pc" } }]);
+  });
+
+  it("draws no press for a key that may not answer there, and nothing for a declined ask", async () => {
+    ANSWERS.env_box["doctor.get"] = peer(ask);
+    hello = { caps: ["read"], key: { id: "k" } };
+    const { container, unmount } = render(<Page title="PURDUE-LT" description={<ComputerLine environmentId="env_pc" />}>{null}</Page>);
+    await flush();
+    expect(container.querySelector("[data-replace-ask]")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Allow…" })).toBeNull();
+    unmount();
+    resetCatalogProbes();
+    ANSWERS.env_box["doctor.get"] = peer({ ...ask, declinedAt: 9 });
+    const again = render(<ComputerLine environmentId="env_pc" />);
+    await flush();
+    expect(again.container.querySelector("[data-replace-ask]")).toBeNull();
   });
 });
 

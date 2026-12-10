@@ -107,6 +107,19 @@ export function loadEnvironment(userData: string, read: HardwareRead | null = nu
   }
 }
 
+/**
+ * Make this data this machine's: the record takes the stamp just read, in place of another machine's. Only on his say
+ * (a replace he allowed, src/main/copyChoice.ts; `tc-local identity.own` on a headless host). Answers the stamp it
+ * held before, or null when there was nothing to change (no read, or the stamp is already this machine's).
+ */
+export function takeIdentity(userData: string, read: HardwareRead | null): { was: string | null; now: string } | null {
+  if (!read?.stamp) return null
+  const record = loadRecord(userData)
+  if (record.hardware === read.stamp) return null
+  keepStamp(join(userData, ENVIRONMENT_FILE), { ...record, hardware: read.stamp, ...(read.model ? { model: read.model } : {}) })
+  return { was: record.hardware ?? null, now: read.stamp }
+}
+
 /** Write the stamp into a record that had none: whole, through a temp file, so a reader never sees half of it. */
 function keepStamp(path: string, record: EnvironmentRecord): void {
   const tmp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`

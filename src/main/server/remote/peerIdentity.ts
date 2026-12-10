@@ -1,4 +1,4 @@
-import { HARDWARE_STAMP, IDENTITY_SHARED_MS, identitySharedFrom, machineWords, type DoctorIdentity, type HardwareSaid, type IdentityBoundMiss, type IdentityCheck, type IdentityComputer, type IdentityShared, type PeerIdentity, type PeerMachine } from '@shared/hardware'
+import { HARDWARE_STAMP, IDENTITY_SHARED_MS, identitySharedFrom, machineWords, type DoctorIdentity, type HardwareSaid, type IdentityBoundMiss, type IdentityCheck, type IdentityComputer, type IdentityShared, type PeerIdentity, type PeerMachine, type ReplaceRequest, type ReplaceState } from '@shared/hardware'
 
 /**
  * Which machine registers under an environment id (docs/agents/several-computers.md "The hardware stamp"). The host
@@ -68,6 +68,19 @@ export function machineSaid(machine: { said: HardwareSaid | null; bundle?: strin
   return { ...(machine.said ?? {}), ...(machine.bundle ? { bundle: machine.bundle } : {}) }
 }
 
+const requestFrom = (value: unknown): ReplaceRequest | null => {
+  if (!value || typeof value !== 'object') return null
+  const v = value as Partial<ReplaceRequest>
+  if (typeof v.stamp !== 'string' || !HARDWARE_STAMP.test(v.stamp)) return null
+  return {
+    stamp: v.stamp,
+    name: typeof v.name === 'string' ? v.name : null,
+    model: typeof v.model === 'string' ? v.model : null,
+    at: typeof v.at === 'number' ? v.at : 0,
+    ...(typeof v.declinedAt === 'number' ? { declinedAt: v.declinedAt } : {})
+  }
+}
+
 export class PeerIdentities {
   private readonly log: (line: string) => void
 
@@ -101,13 +114,13 @@ export class PeerIdentities {
     })
     if (!held || held.holder.stamp === said.hardware) {
       const machine = fresh(held?.holder)
-      this.keep({ environmentId, holder: machine, others: held?.others ?? [] })
+      this.keep({ environmentId, holder: machine, others: held?.others ?? [], ...(held?.request ? { request: held.request } : {}) })
       return { kind: 'holder', machine, first: !held }
     }
     const prior = held.others.find((other) => other.stamp === said.hardware)
     const machine = fresh(prior)
     const others = [machine, ...held.others.filter((other) => other.stamp !== said.hardware)].slice(0, OTHERS_KEPT)
-    this.keep({ environmentId, holder: held.holder, others })
+    this.keep({ ...held, others })
     if (!prior) this.log(`two computers register as ${environmentId}: ${machineWords(held.holder)} holds it, ${machineWords(machine)} registered too`)
     return { kind: 'other', machine, holder: held.holder, first: !prior }
   }
@@ -146,6 +159,58 @@ export class PeerIdentities {
     return held
   }
 
+  /**
+   * A copy asks to replace the computer that holds `environmentId` (src/main/copyChoice.ts): kept beside the holder,
+   * newest ask wins, until he allows or declines it on the holder's page or the phone. Throws with words when the id
+   * holds no computer to replace.
+   */
+  request(environmentId: string, said: { hardware: string; model?: string; name?: string }, now: number = Date.now()): ReplaceState {
+    const held = this.of(environmentId)
+    if (!held) throw new Error('The box holds no computer under this identity yet.')
+    if (held.holder.stamp === said.hardware) return 'allowed'
+    const request: ReplaceRequest = { stamp: said.hardware, name: said.name ?? null, model: said.model ?? null, at: now }
+    this.keep({ ...held, request })
+    this.log(`${machineWords(request)} asks to replace ${machineWords(held.holder)} as ${environmentId}`)
+    return 'waiting'
+  }
+
+  /** Where a copy's ask stands, for the copy's next launch. */
+  replaceState(environmentId: string, stamp: string): ReplaceState {
+    const held = this.of(environmentId)
+    if (!held) return 'none'
+    if (held.holder.stamp === stamp) return 'allowed'
+    if (held.request?.stamp !== stamp) return 'none'
+    return held.request.declinedAt ? 'declined' : 'waiting'
+  }
+
+  /**
+   * His Allow: the copy holds the id from now on and the old holder becomes one of the others, so with the refusals on
+   * it is turned away and asks its own choice. Refused on a link registered as the asking machine itself: a copy never
+   * allows its own ask. Answers what is held now.
+   */
+  allowReplace(environmentId: string, callerStamp: string | null, now: number = Date.now()): PeerIdentity {
+    const held = this.of(environmentId)
+    const ask = held?.request
+    if (!held || !ask || ask.declinedAt) throw new Error('No request to replace this computer is waiting.')
+    if (callerStamp === ask.stamp) throw new Error('The computer that asked cannot allow its own request.')
+    const holder: PeerMachine = { stamp: ask.stamp, name: ask.name, model: ask.model, bundle: null, firstAt: now, lastAt: now }
+    const others = [held.holder, ...held.others.filter((other) => other.stamp !== ask.stamp)].slice(0, OTHERS_KEPT)
+    const next: PeerIdentity = { environmentId, holder, others }
+    this.keep(next)
+    this.log(`${machineWords(holder)} now holds ${environmentId}, in place of ${machineWords(held.holder)}: he allowed it`)
+    return next
+  }
+
+  /** His Decline: the ask stays, marked, so the copy hears so; a new ask from it replaces the mark. */
+  declineReplace(environmentId: string, now: number = Date.now()): PeerIdentity {
+    const held = this.of(environmentId)
+    if (!held?.request || held.request.declinedAt) throw new Error('No request to replace this computer is waiting.')
+    const next: PeerIdentity = { ...held, request: { ...held.request, declinedAt: now } }
+    this.keep(next)
+    this.log(`he declined ${machineWords(held.request)}'s ask to replace ${machineWords(held.holder)} as ${environmentId}`)
+    return next
+  }
+
   /** What to tell the machine with `stamp` under `environmentId`: the other computer, while one registered within the week. */
   sharedFor(environmentId: string, stamp: string | undefined, now: number = Date.now()): IdentityShared | null {
     const held = this.of(environmentId)
@@ -164,14 +229,18 @@ export class PeerIdentities {
       const holder = machineFrom(parsed.holder)
       if (!holder) return null
       const others = Array.isArray(parsed.others) ? parsed.others.map(machineFrom).filter((m): m is PeerMachine => m !== null) : []
-      return { environmentId, holder, others }
+      const request = requestFrom((parsed as { request?: unknown }).request)
+      return { environmentId, holder, others, ...(request ? { request } : {}) }
     } catch {
       return null
     }
   }
 
   private keep(identity: PeerIdentity): void {
-    this.deps.setSetting(peerHardwareKey(identity.environmentId), JSON.stringify({ holder: identity.holder, others: identity.others }))
+    this.deps.setSetting(
+      peerHardwareKey(identity.environmentId),
+      JSON.stringify({ holder: identity.holder, others: identity.others, ...(identity.request ? { request: identity.request } : {}) })
+    )
   }
 }
 

@@ -519,6 +519,13 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'identity.check': 'local',
   'identity.enforce': 'local',
   'identity.clear': 'local',
+  'identity.own': 'local',
+  // A copy's ask to replace the computer holding an id, filed with the key its data holds; his Allow or Decline from
+  // a window or the phone. A given computer's device key reaches none of them.
+  'identity.replace.request': 'admin',
+  'identity.replace.state': 'admin',
+  'identity.replace.allow': 'admin',
+  'identity.replace.decline': 'admin',
   'peer.reply': 'admin',
   'peer.chunk': 'admin',
   'peer.progress': 'admin',

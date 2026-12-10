@@ -1743,6 +1743,8 @@ export type DoctorGetResult = Record<z.infer<typeof providerEnum>, DoctorReport>
   appBridge?: DoctorReport
   /** The move to Docket's names at this launch (src/main/dataMove.ts): the folder and database it runs on, what it changed, and what stays on the old names and why. */
   dataMove?: { userData: string; db: string; did: string[]; held: string[] }
+  /** A copy made its own at this launch (src/main/freshMove.ts): where everything copied went, and the Keychain sign-ins left. The window opens the setup screen. */
+  startFresh?: { aside: string; left: string[] }
   /** Which machine this host runs on, whether another registers under its id, and what it holds for its peers (remote/peerIdentity.ts). */
   identity?: import('./hardware').DoctorIdentity
 }

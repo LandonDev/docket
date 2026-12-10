@@ -45,6 +45,7 @@ import { handleRemote, type RemoteContext } from './remote/handlers'
 import { buildFacts, hostPlatform } from '../buildInfo'
 import { HOST_NAME_KEY, hostLabel, loadSystemName, onHostLabel, setChosenHostName } from '../hostLabel'
 import { doctorDataMove } from '../dataMoveBoot'
+import { doctorStartFresh } from '../startFresh'
 import { shortHostName } from '@shared/hostNames'
 import type { BuildFacts } from '@shared/deployDrift'
 import type { MediaRange } from '@shared/contract-fsgit'
@@ -653,6 +654,10 @@ export async function startServer(
     workAfter?: Promise<void>
     /** The machine this install runs on, read at launch (src/main/hardwareId.ts, remote/environment.ts `loadEnvironment`), and the signed bundle's version; absent (a test, an in-process proof), peer.register says none. */
     machine?: { said: HardwareSaid | null; copied: boolean; bundle?: string }
+    /** A host refused this computer's registration as another computer's (`identity-held`): the app asks the copy's choice (src/main/copyChoice.ts). */
+    identityHeld?: (host: string, words: string) => void
+    /** `tc-local identity.own`: environment.json takes this machine's stamp (remote/environment.ts `takeIdentity`). */
+    ownIdentity?: () => { was: string | null; now: string } | null
   } = {}
 ): Promise<RunningServer> {
   bootMark('server-start')
@@ -1480,7 +1485,10 @@ export async function startServer(
     liveThreads: (envId) => crossHostThreads.liveThreadsOf(envId),
     // The relay's host row on the carrier: this host's name, presence and build.
     registration: (envId) => ({ ...relayServer.registration(envId), ...machineSaid(options.machine) }),
-    registerFailed: (envId) => relayServer.registerFailed(envId),
+    registerFailed: (envId, why) => {
+      relayServer.registerFailed(envId)
+      if (why?.includes(`${IDENTITY_HELD}:`)) options.identityHeld?.(envId, why.slice(why.indexOf(IDENTITY_HELD)))
+    },
     onBrowserEndpoints: (id, endpoints) => peerBrowserEndpoints.receive('outbound', id, endpoints),
     onIdentity: (id, identity) => identityNotice.told(id, identity),
     // A given computer's box link: peer.register carries the device key's proof (devices/given.ts).
@@ -4071,6 +4079,26 @@ export async function startServer(
           const was = peerIdentities.clear(req.params.environmentId)
           return sendFrame({ id: req.id, ok: true, result: { cleared: was !== null, was } })
         }
+        if (req.method === 'identity.own') {
+          const took = options.ownIdentity?.() ?? null
+          if (took) console.log(`[identity] environment.json now holds this machine's stamp (was ${took.was ?? 'none'})`)
+          return sendFrame({ id: req.id, ok: true, result: took })
+        }
+        // A copy's ask to replace the computer that holds an id (remote/peerIdentity.ts), and his answer to it.
+        if (req.method === 'identity.replace.request') {
+          const state = peerIdentities.request(req.params.environmentId, req.params)
+          return sendFrame({ id: req.id, ok: true, result: { state } })
+        }
+        if (req.method === 'identity.replace.state') return sendFrame({ id: req.id, ok: true, result: { state: peerIdentities.replaceState(req.params.environmentId, req.params.hardware) } })
+        if (req.method === 'identity.replace.allow' || req.method === 'identity.replace.decline') {
+          const caller = peerCalls.environmentOf(connection)
+          const identity =
+            req.method === 'identity.replace.allow'
+              ? peerIdentities.allowReplace(req.params.environmentId, caller ? (peerCalls.hardwareOf(caller) ?? null) : null)
+              : peerIdentities.declineReplace(req.params.environmentId)
+          hostRelay.broadcast()
+          return sendFrame({ id: req.id, ok: true, result: { identity } })
+        }
         if (req.method === 'devices.setGiver') return sendFrame({ id: req.id, ok: true, result: { giver: givers.set(req.params.keyId, undefined, req.params.name) } })
         // Given computers (devices/binding.ts, mailbox.ts, farewell.ts): the giver binds, posts and removes; a computer's proved socket reads and acks its own.
         if (req.method === 'devices.challenge') return sendFrame({ id: req.id, ok: true, result: deviceBindings.challenge(connection, principal) })
@@ -4216,6 +4244,7 @@ export async function startServer(
                 ...(folderReaderNow() ? { folderReader: folderReaderNow()! } : {}),
                 appBridge: appBridgeDoctor(),
                 ...doctorDataMove(),
+                ...doctorStartFresh(),
                 // What it holds for its peers is for a key that manages this host; a given computer reads only its own machine.
                 identity: doctorIdentity(options.machine ?? null, identityNotice.current(), principal.kind === 'local' || (principal.caps.includes('admin') && !principal.caps.includes('device')) ? peerIdentities.all() : [])
               } satisfies DoctorGetResult

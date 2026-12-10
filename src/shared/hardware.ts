@@ -50,7 +50,22 @@ export interface PeerIdentity {
   environmentId: string
   holder: PeerMachine
   others: PeerMachine[]
+  /** A copy asked to replace the holder (src/main/copyChoice.ts); only a press on the holder's page or the phone allows it. */
+  request?: ReplaceRequest
 }
+
+/** A copy's ask to take an id from the computer that holds it. */
+export interface ReplaceRequest {
+  stamp: string
+  name: string | null
+  model: string | null
+  at: number
+  /** Set when he declined it; the copy hears so at its next launch. */
+  declinedAt?: number
+}
+
+/** Where a copy's replace request stands, as `identity.replace.state` answers it. */
+export type ReplaceState = 'none' | 'waiting' | 'allowed' | 'declined'
 
 /** doctor.get's `identity`. */
 export interface DoctorIdentity {
