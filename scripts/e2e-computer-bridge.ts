@@ -47,7 +47,7 @@ import { spawn, type ChildProcess, execFileSync } from 'node:child_process'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { hostname, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 
@@ -55,7 +55,6 @@ import { proofDescendants } from './lib/proofProcesses'
 import { cleanupProbeApp } from './lib/tcProbeApp'
 import { COMPUTER_PROOF_ENV, sweepComputerProofProcesses } from './lib/computerProofProcesses'
 import { bridgeCancelledProbeRead, bridgeHasOneRemoteNote, bridgeHeldId, bridgeProbeEnvironment, bridgeProbePing, bridgeRepeatPingRan, waitForBridgeProofCall } from './lib/computerBridgeProof'
-import { shortHostName } from '../src/shared/hostNames'
 import { BRIDGE_TIMING_RULE, judgeBridgeTiming, median, timingTable, type TimingKind, type TimingSample } from './lib/computerBridgeTiming'
 import { parseTimingLine } from '../src/shared/computer/bridgeTiming'
 import { proofElectron } from './lib/proofElectron'
@@ -676,8 +675,9 @@ async function orchestrator(): Promise<void> {
   })
   if (!(await until(120_000, () => existsSync(join(mac.data, 'server.json'))))) await stop(`the Mac instance did not start; log ${mac.log}`)
   const macId = (await rpc<{ environmentId: string }>(mac, 'remote.status')).environmentId
-  // The host announces its short name; the pairing key's label is not its name.
-  const macName = shortHostName(hostname())
+  // The host announces its one name (his choice, else the Computer Name, else the short hostname); the pairing key's
+  // label is not its name. Ask the instance, as the box hears it.
+  const macName = (await rpc<{ name: string }>(mac, 'host.name.get')).name
   await rpc(mac, 'remote.environments.add', { url: `http://127.0.0.1:${tunnel}`, key, name: 'box' })
   const registered = await until(60_000, async () => (await rpc<{ registered: boolean }[]>(mac, 'macBridge.policy.get'))[0]?.registered === true)
   if (!check('the Mac registered on the box over the tunnel', registered)) await stop('no registration')
