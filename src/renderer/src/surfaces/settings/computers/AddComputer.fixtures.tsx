@@ -49,7 +49,7 @@ const fixtures: { name: string; props: AddComputerProps }[] = [
       onClose: close,
       ask: { way: "setup" },
       preview: {
-        stage: 300,
+        stage: 400,
         setup: { workspaces, lifeosSignedIn: true, made: { link: "https://docket.landonhale.com/setup#v1.KDRT4-82139.q8Zr", expiresAt: Date.now() + 14 * 60_000 + 52_000, pairingId: "pairing-2" } },
       },
     },

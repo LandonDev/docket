@@ -154,6 +154,7 @@ The files:
 | `temp-code-1.0.N-setup.exe.blockmap` | its block map, for differential downloads |
 | `Docket-1.0.N-win-x64.zip` (`TempCode-…` before the rename) | the app unpacked, for a PC that refuses the installer; a copy made this way does not update itself |
 | `latest.yml` | the feed file a Windows install reads, beside the Mac's `latest-mac.yml` |
+| `install.ps1` | from nothing: `irm …/releases/latest/download/install.ps1 \| iex` checks the installer named by `latest.yml` against its sha512, runs it with `/S` and opens Docket with the setup link (docs/agents/pc-setup.md "From nothing"); uploaded with the Mac's release |
 
 A release with no `latest.yml` (every one before 1.0.367, or one whose pass failed) leaves a Windows install's
 check failing quietly until the next one that has it.

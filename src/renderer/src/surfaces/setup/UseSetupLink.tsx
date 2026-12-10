@@ -24,7 +24,8 @@ import { hostOf } from "./setupFlow";
  */
 
 /** `readFailed`: the last read of the steps did not answer (the setup still runs on its host); a Retry asks again. */
-type Phase = { at: "paste" } | { at: "confirm"; link: string; peek: SetupPeek } | { at: "steps"; state: SetupState; readFailed?: boolean };
+/** `paste` may open filled: a link Docket was opened with goes on to its peek at once; a refusal stands as the field's error. */
+type Phase = { at: "paste"; link?: string; error?: string } | { at: "confirm"; link: string; peek: SetupPeek } | { at: "steps"; state: SetupState; readFailed?: boolean };
 
 export interface UseSetupLinkProps {
   onClose: () => void;
@@ -89,6 +90,7 @@ export function useSetupLink({ onClose, first = false, phase: initial }: UseSetu
     phase.at === "paste" ? (
       <Paste
         first={first}
+        initial={phase}
         onClose={onClose}
         pending={pending}
         setPending={setPending}
@@ -117,36 +119,45 @@ export function useSetupLink({ onClose, first = false, phase: initial }: UseSetu
 
 function Paste({
   first,
+  initial,
   onClose,
   pending,
   setPending,
   onPeek,
 }: {
   first: boolean;
+  initial: { link?: string; error?: string };
   onClose: () => void;
   pending: boolean;
   setPending: (on: boolean) => void;
   onPeek: (link: string, peek: SetupPeek) => void;
 }) {
   const close = useModalClose();
-  const [link, setLink] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const go = async (): Promise<void> => {
+  const [link, setLink] = useState(initial.link ?? "");
+  const [error, setError] = useState<string | null>(initial.error ?? null);
+  const go = async (text: string): Promise<void> => {
     setPending(true);
     setError(null);
     try {
-      onPeek(link.trim(), await peekSetupLink(link.trim()));
+      onPeek(text.trim(), await peekSetupLink(text.trim()));
     } catch (err) {
       setError(dialogErrorWords(err));
     } finally {
       setPending(false);
     }
   };
+  // Opened with a link (the installer's, a docket://setup press): straight on to who gives what from where.
+  const opened = initial.link && !initial.error ? initial.link : null;
+  useEffect(() => {
+    if (opened) void go(opened);
+    // Once, for the link it opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened]);
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (link.trim() && !pending) void go();
+        if (link.trim() && !pending) void go(link);
       }}
     >
       <ModalBody>

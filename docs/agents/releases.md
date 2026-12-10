@@ -183,7 +183,9 @@ for an older release shows “No release notes for this version”.
    the same `out/`, package.json with `tempcodeBuild.sha`, release.json,
    bun.lock, scripts/box, scripts/app-mcp-bridge.mjs, a build-manifest.json) is packed from `out/` the
    moment the build is done and uploaded to the draft while the app is
-   still being signed. The zip, its blockmap and latest-mac.yml go up to
+   still being signed. The zip, its blockmap, latest-mac.yml and the installers from nothing
+   (`install.sh` stamped with the signing team in place of `@DOCKET_TEAM@`, and `install.ps1`;
+   scripts/install/, docs/agents/pc-setup.md "From nothing") go up to
    the draft while the zip is checked the way Squirrel's ShipIt will
    (the `check` phase; against /Applications/Docket.app, else TempCode.app, when one is there
    and never on a dry run; scripts/sqrlcheck.swift compiled once per version

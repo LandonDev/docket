@@ -56,6 +56,14 @@ describe('release-publish.sh', () => {
     expect(code).toContain('for pid in $GATE_PID $PACK_PID $UPLOAD_PID; do')
   })
 
+  it('uploads the installers from nothing with the release, install.sh stamped with the signing team', () => {
+    const upload = at('bg_phase upload')
+    const stamp = at('sed "s/@DOCKET_TEAM@/$TEAM/" scripts/install/install.sh >dist/install.sh')
+    expect(stamp).toBeLessThan(upload)
+    expect(at('set -- "$@" dist/install.sh dist/install.ps1')).toBeLessThan(upload)
+    expect(readFileSync(resolve(__dirname, 'install/install.sh'), 'utf8')).toContain("STAMPED_TEAM='@DOCKET_TEAM@'")
+  })
+
   it('reads /Applications only in a real publish', () => {
     const reads = code.split('\n').filter((line) => line.includes('/Applications'))
     expect(reads).toEqual(['  for installed in /Applications/Docket.app /Applications/TempCode.app; do'])

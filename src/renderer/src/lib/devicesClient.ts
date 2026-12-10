@@ -32,6 +32,9 @@ export const setComputerOpen = (envId: string, on: boolean): Promise<{ ok: boole
 export const readOffered = (): Promise<OfferedSignIn[]> => readComputers().then((a) => a.offers ?? []);
 export const answerOffer = (offer: Pick<OfferedSignIn, "envId" | "id">, add: boolean): Promise<{ ok: true } | { ok: false; reason: string }> =>
   call("devices.computer", { envId: offer.envId, action: add ? "add" : "decline", offer: offer.id });
+/** Setup over SSH: this computer's ssh installs Docket on `target` and opens it with the link (devices/setup/overSsh.ts). */
+export type OverSshAnswer = { ok: true; lines: string[] } | { ok: false; reason: string; lines: string[] };
+export const installOverSsh = (target: string, link: string): Promise<OverSshAnswer> => call("devices.setup.ssh", { target, link });
 export const cancelSetupLink = (pairingId: string): Promise<unknown> => call("devices.setup.cancel", { pairingId });
 export const allowComputer = (pairingId: string): Promise<unknown> => call("devices.setup.allow", { pairingId });
 export const denyComputer = (pairingId: string): Promise<unknown> => call("devices.setup.deny", { pairingId });
@@ -48,6 +51,8 @@ export const giveSetupFolders = (paths: string[]): Promise<unknown> => call("dev
 // One checklist (src/shared/setupRun.ts): a computer's record on the box, read and left from the giver; left here on the computer.
 export const readSetupRun = (envId: string): Promise<{ run: SetupRun | null }> => call("devices.setup.run", { op: "read", envId });
 export const readSetupRuns = (): Promise<{ runs: SetupRun[] }> => call("devices.setup.run", { op: "list" });
+/** The setup link Docket was opened with (`--setup-link`, `docket://setup`), once; or why this computer refuses it. */
+export const takeLaunchLink = (): Promise<{ launch: { link: string } | { refused: string } | null }> => call("devices.setup.run", { op: "launch" });
 /** Leave the checklist, or pick it up (`left: false`): with `envId` the giver's of that computer, without it this computer's own. */
 export const leaveSetup = (left: boolean, envId?: string): Promise<unknown> => call("devices.setup.run", envId ? { op: "leave", envId, left } : { op: "leave", left });
 
@@ -65,6 +70,8 @@ export function onDevicesPush(handlers: {
   run?: (envId: string) => void;
   /** One of his own computers offered this Mac a sign-in. */
   offer?: () => void;
+  /** Docket was opened with a setup link: take it with takeLaunchLink. */
+  launch?: () => void;
 }): () => void {
   return devicesLink.get().onPush((push) => {
     if (push.push === "device-acked" || push.push === "device-joined" || push.push === "device-gone") handlers.computers?.();
@@ -74,5 +81,6 @@ export function onDevicesPush(handlers: {
     else if (push.push === "device-setup")
       handlers.step?.({ step: push.step, state: push.state, ...(push.reason ? { reason: push.reason } : {}), ...(push.words ? { words: push.words } : {}) });
     else if (push.push === "device-setup-run") handlers.run?.(push.envId);
+    else if (push.push === "device-setup-launch") handlers.launch?.();
   });
 }

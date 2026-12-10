@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SetupState } from "@server/shared/contract-devices";
 import { registry, LOCAL_ENVIRONMENT_ID } from "../../lib/connection";
-import { readSetupState } from "../../lib/devicesClient";
+import { onDevicesPush, readSetupState, takeLaunchLink } from "../../lib/devicesClient";
 import { isWebMode } from "../../lib/nativeWeb";
 import { useWorkspaceCatalog } from "../../lib/tcserver/workspaces";
 import { useAccounts } from "../../stores/accounts";
@@ -33,7 +33,7 @@ export function SetupFirstRun() {
   // This launch made a copied install its own (doctor.get's `startFresh`): the setup screen opens whatever the counts say.
   const [startedFresh, setStartedFresh] = useState(false);
   const [under, setUnder] = useState<SetupState | null | undefined>(undefined);
-  const [open, setOpen] = useState<null | { steps: SetupState | null }>(null);
+  const [open, setOpen] = useState<null | { steps: SetupState | null; paste?: { link?: string; error?: string } }>(null);
   const decided = useRef(false);
   const web = isWebMode();
 
@@ -51,9 +51,26 @@ export function SetupFirstRun() {
     );
   }, [web]);
 
+  // Docket opened with a setup link (the installers' --setup-link, a docket://setup press): the dialog opens on it,
+  // at launch and whenever another arrives; a linked computer's refusal stands as the field's error.
+  useEffect(() => {
+    if (web) return;
+    const take = (): void =>
+      void takeLaunchLink().then(
+        ({ launch }) => {
+          if (!launch) return;
+          decided.current = true;
+          setOpen({ steps: null, paste: "link" in launch ? { link: launch.link } : { error: launch.refused } });
+        },
+        () => {},
+      );
+    take();
+    return onDevicesPush({ launch: take });
+  }, [web]);
+
   const profiles = accounts.loaded ? Object.values(accounts.snapshot.providers).reduce((n, p) => n + p.profiles.length, 0) : null;
   useEffect(() => {
-    if (web || decided.current || under === undefined) return;
+    if (web || decided.current || open || under === undefined) return;
     // Under way and not left: past the link the checklist runs on to Ready for work, so its rows count too.
     if (under && !under.leftAt && !under.done && !(allDone(under.steps) && !under.rows)) {
       decided.current = true;
@@ -68,13 +85,15 @@ export function SetupFirstRun() {
       decided.current = true;
       setOpen({ steps: null });
     }
-  }, [web, under, saved, startedFresh, catalog.loaded, catalog.workspaces.length, profiles]);
+  }, [web, open, under, saved, startedFresh, catalog.loaded, catalog.workspaces.length, profiles]);
 
   if (!open) return null;
   return (
     <UseSetupLinkDialog
+      // A second link remounts the dialog on it.
+      key={open.paste?.link ?? open.paste?.error ?? "first"}
       first={!open.steps}
-      phase={open.steps ? { at: "steps", state: open.steps } : undefined}
+      phase={open.steps ? { at: "steps", state: open.steps } : { at: "paste", ...open.paste }}
       onClose={() => {
         try {
           localStorage.setItem(SETUP_OFFERED_KEY, "1");

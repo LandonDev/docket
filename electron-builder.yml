@@ -49,6 +49,12 @@ asar: false
 electronFuses:
   runAsNode: false
 npmRebuild: false
+# docket://setup?link=… opens the setup dialog with that link (src/main/server/devices/setup/launchLink.ts): the
+# bundle's CFBundleURLTypes on a Mac, the per-user registry keys on Windows.
+protocols:
+  - name: Docket
+    schemes:
+      - docket
 mac:
   icon: build/icon.icns
   category: public.app-category.developer-tools

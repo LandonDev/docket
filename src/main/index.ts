@@ -27,6 +27,7 @@ import { registerDialogs } from './dialogs'
 import { activateWindows, hasQuitSubscriber, isQuitting, openSavedWindows, registerDock, registerWindows, requestQuit } from './windows'
 import { installWarningLog } from './warningLog'
 import { queueWorkHandoff, registerWorkHandoff } from './workHandoff'
+import { holdSetupLink, SETUP_SCHEME, setupLinkOfArgv, setupLinkOfUrl } from './server/devices/setup/launchLink'
 import { APP_USER_MODEL_ID, localUserData } from './windowFrame'
 import { APP_NAME } from '../shared/appName'
 import { readLaunchSnapshot } from './launchSnapshot'
@@ -107,6 +108,27 @@ const handoff = queueWorkHandoff(async (params) => {
   await server.revealLocal(params)
 }, refuseHandoff)
 if (process.platform === 'darwin' && !headless) registerWorkHandoff(app, handoff.receive, refuseHandoff)
+// A setup link Docket was opened with (devices/setup/launchLink.ts, docs/agents/pc-setup.md "From nothing"): the
+// installers' --setup-link argument, a second launch's (it hands its argv here and quits), or docket://setup from
+// macOS. Held until the window takes it; never logged.
+holdSetupLink(setupLinkOfArgv(process.argv))
+if (!headless) {
+  app.on('second-instance', (_e, argv) => {
+    const link = setupLinkOfArgv(argv)
+    if (!link) return
+    holdSetupLink(link)
+    windowsGate.run(activateWindows)
+  })
+  app.on('open-url', (e, url) => {
+    const link = setupLinkOfUrl(url)
+    if (!link) return
+    e.preventDefault()
+    holdSetupLink(link)
+    windowsGate.run(activateWindows)
+  })
+  // The installed app answers docket:// (electron-builder.yml `protocols` names it in the bundle); a test copy never claims it.
+  if (app.isPackaged && !process.env.TEMP_CODE_USER_DATA) app.setAsDefaultProtocolClient(SETUP_SCHEME)
+}
 /** Set once openSavedWindows has run: before that, a hidden helper's going is not a quit. */
 let userWindowsOpened = false
 if (headless) {

@@ -182,4 +182,22 @@ describe("UseSetupLinkDialog", () => {
       link.restore();
     }
   });
+
+  it("opened with a link, goes straight on to who gives what from where; a refusal stands as the field's error", async () => {
+    const link = fakeDevicesLink((method) => (method === "devices.setup.peek" ? peek : { ok: true }));
+    try {
+      render(<UseSetupLinkDialog first onClose={() => {}} phase={{ at: "paste", link: LINK }} />);
+      const gives = await screen.findByText((_, el) => el?.hasAttribute("data-setup-gives") ?? false);
+      expect(gives.textContent).toContain("at box.example.com");
+      expect(link.calls).toEqual([expect.objectContaining({ method: "devices.setup.peek", params: { link: LINK } })]);
+      cleanup();
+
+      render(<UseSetupLinkDialog first onClose={() => {}} phase={{ at: "paste", link: LINK, error: "This computer is linked already." }} />);
+      expect(await screen.findByText("This computer is linked already.")).toBeTruthy();
+      expect((screen.getByLabelText("Paste the setup link") as HTMLInputElement).value).toBe(LINK);
+      expect(link.calls).toHaveLength(1);
+    } finally {
+      link.restore();
+    }
+  });
 });

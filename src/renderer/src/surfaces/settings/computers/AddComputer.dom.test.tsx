@@ -341,6 +341,23 @@ describe("setting up a new computer", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 
+  it("installs over SSH with the link: the address and Install, the installer's answer, a refusal in red", async () => {
+    let answer: unknown = { ok: false, reason: "SSH refused the key. Add this Mac’s key to that computer first (ssh-copy-id).", lines: [] };
+    answers["devices.setup.ssh"] = () => answer;
+    render(<AddComputerDialog ask={{ way: "setup" }} onClose={() => {}} preview={{ setup: { workspaces: [], lifeosSignedIn: false, made: { link: LINK, expiresAt: Date.now() + 600_000, pairingId: "p1" } } }} />);
+    const install = screen.getByRole("button", { name: "Install" }) as HTMLButtonElement;
+    expect(install.disabled).toBe(true);
+    const field = screen.getByLabelText("Install over SSH");
+    fireEvent.change(field, { target: { value: " landon@mini.local " } });
+    await press("Install");
+    expect(made("devices.setup.ssh")).toEqual([{ on: "local", method: "devices.setup.ssh", params: { target: "landon@mini.local", link: LINK } }]);
+    expect(await screen.findByText(/SSH refused the key/)).toBeTruthy();
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    answer = { ok: true, lines: ["Installed Docket 1.0.9."] };
+    await press("Install");
+    expect(await screen.findByText("Installed. Docket opens there with the link.")).toBeTruthy();
+  });
+
   it("makes one of his own computers, or a managed one only with who manages it and its job", async () => {
     workspaces.list = [
       { id: "w1", name: "Purdue", kind: "work", sector: "purdue" },

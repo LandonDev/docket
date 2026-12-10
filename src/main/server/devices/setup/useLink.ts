@@ -217,6 +217,11 @@ export class SetupThisPc {
     }
   }
 
+  /** Linked already: a giver's pins, a setup under way, or any host saved. A launch link is refused then (launchLink.ts). */
+  linked(): boolean {
+    return !!this.deps.given.pins() || !!this.saved() || this.deps.savedHosts().length > 0
+  }
+
   async peek(link: string): Promise<SetupPeek> {
     const o = await this.open(link)
     return { origin: o.origin, giver: o.bundle.giver.name, items: o.bundle.items, expiresAt: o.expiresAt }

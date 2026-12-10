@@ -637,12 +637,59 @@ CX-KHTVYn5-u, "One-stop setup").
   (`read`, `list`, `leave`).
 - **Not yet.** The link carries the kind and the accounts tick; agent apps and tools
   installed as steps are lanes K2 and M3, the GitHub sign-in by a code on the adder is
-  M3, the installers and setup over SSH are M2. A press on the giver that fixes a row
+  M3; the installers and setup over SSH are below ("From nothing"). A press on the giver that fixes a row
   on the computer waits for D1b's manage table (Ready for work's `READY_FIX_METHODS`
   is the seam).
 - **Tests:** shared/setupRun.test.ts, devices/setup/run.test.ts (its own id only;
   dropped at Remove; picked up after a restart), devices/setup/useLink.test.ts,
   SetupRun.dom.test.tsx, UseSetupLink.dom.test.tsx, the Overview tests.
+
+## From nothing (plan two, M2)
+
+A computer with no Docket gets it, and opens on its setup link, in one step (plan CX-KHTVYn5-u, "One-stop setup").
+
+- **The installers** (`scripts/install/`), release assets that `release-publish.sh` uploads with each release:
+  - `install.sh`, a Mac or Linux: `curl -fsSL https://github.com/LandonDev/docket/releases/latest/download/install.sh | sh`.
+    On a Mac (Apple silicon) it takes the zip latest-mac.yml names, checks its sha512 against the feed, checks the app
+    is signed by our Developer ID team (`codesign -R`; the copy on the release is stamped with the team by the
+    publish, `@DOCKET_TEAM@`) and says Gatekeeper's verdict (releases are not notarized unless `--notarize`), and
+    copies it into `~/Applications`. On Linux (x64, arm64) it takes the box's `temp-code-out-1.0.N.tar.gz`, checks it
+    with its `.sha256`, installs the app's dependencies with bun (bun installed for the user when missing; scripts
+    off), lays in Electron at the locked version from Electron's release, checked by its SHASUMS256.txt, builds
+    node-pty for it with `@electron/rebuild` (python3, make and g++ are needed; it names them and the apt line, never
+    runs sudo), and writes `~/.local/bin/docket`. With no display (an SSH session with nobody at the screen) it
+    installs and says to open Docket there.
+  - `install.ps1`, Windows: `irm https://github.com/LandonDev/docket/releases/latest/download/install.ps1 | iex`.
+    It takes the installer latest.yml names, checks its sha512 against the feed, runs it with `/S` (per user, no admin,
+    `%LOCALAPPDATA%\Programs\Docket`), and fails by `throw`, never `exit`, so `iex` never closes his window.
+  - Both use an install already there as it is, take the link from a file named by `DOCKET_SETUP_LINK_FILE` (read,
+    then deleted), else `DOCKET_SETUP_LINK`, else a prompt that does not echo; none means install only. They never
+    print the link and pass it to Docket alone, as `--setup-link=<link>`. `DOCKET_RELEASE_URL` (a proof's feed) and
+    `DOCKET_NO_OPEN=1` are for proofs.
+- **The app** (src/main/server/devices/setup/launchLink.ts): `--setup-link=<link>` (or `--setup-link <link>`) at
+  launch, from a second launch (`second-instance`), and `docket://setup?link=<encoded link>` (macOS's `open-url`;
+  Windows and Linux pass the address in argv). electron-builder.yml's `protocols` names `docket` in the bundle, and
+  the installed app claims it (`setAsDefaultProtocolClient`, never in a test copy). Main holds the newest link; the
+  server pushes `device-setup-launch` (never the link) and the window takes it once with `devices.setup.run` op
+  `launch`. On an install linked already (a giver's pins, a setup under way, or any saved host: `SetupThisPc.linked`)
+  the answer is a refusal in words that never hold the link. The first screen (`SetupFirstRun`) opens the setup
+  dialog on the link and goes straight to its peek, so the dialog says "From <giver> at <box>" before Set up; a
+  refusal stands as the paste field's error with the link in it.
+- **Over SSH** (src/main/server/devices/setup/overSsh.ts, `devices.setup.ssh {target, link}`, local): on the made
+  link, Set up a new computer has a row "Install over SSH" (user@host, Install). This computer's own `ssh` runs
+  `curl … install.sh | sh` there with `BatchMode=yes` (its keys and agent; no password asked or kept),
+  `ConnectTimeout=15` and `StrictHostKeyChecking=accept-new`. The link goes on ssh's stdin into a `mktemp` file under
+  `umask 077`, which install.sh reads and deletes: it is in no command line, environment or log on either side. The
+  target is `host` or `user@host` and nothing that could be an option. The answer is the installer's last lines
+  (anything shaped like a setup link blanked) or a refusal in his words: the key refused, no such name, Remote Login
+  off, a changed host key, the installer's own "Docket was not installed: …", or 15 minutes passed.
+- **Tests:** scripts/install/install.test.ts (install.sh run for real against a feed in a folder, with stand-ins for
+  the Mac's tools: checksum, team, install, open with the link, the link file deleted, nothing echoed; the Linux
+  tarball's check; install.ps1 parsed where pwsh is, and its rules), launchLink.test.ts, useLink.test.ts ("a launch
+  link on a linked computer"), overSsh.test.ts (a fake ssh), UseSetupLink.dom.test.tsx, AddComputer.dom.test.tsx,
+  releasePublish.test.ts.
+- **Proofs:** install.ps1 in a scratch rig (docs/agents/windows-vm.md), install.sh's Linux half in a scratch home on
+  the box. Neither runs on any of his machines. The Mac half runs only in a scratch macOS user, by a Mac child.
 
 ## The proof (M3)
 

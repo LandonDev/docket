@@ -139,3 +139,27 @@ describe('the one checklist on the computer', () => {
     expect(w.pc.state()).toBeNull()
   })
 })
+
+describe('a launch link on a linked computer', () => {
+  const bare = (over: Partial<UseLinkDeps>) => {
+    const settings = new Map<string, string>()
+    const deps = {
+      given: { pins: () => null },
+      savedHosts: () => [],
+      store: { getSetting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: string | null) => void (v === null ? settings.delete(k) : settings.set(k, v)) },
+      ...over
+    } as unknown as UseLinkDeps
+    const pc = new SetupThisPc(deps)
+    made.push(pc)
+    return { pc, settings }
+  }
+
+  it('is linked with a giver, a setup under way or any saved host, and not on a fresh install', () => {
+    expect(bare({}).pc.linked()).toBe(false)
+    expect(bare({ savedHosts: () => [{ id: 'env_box' }] }).pc.linked()).toBe(true)
+    expect(bare({ given: { pins: () => ({}) } as unknown as UseLinkDeps['given'] }).pc.linked()).toBe(true)
+    const under = bare({})
+    under.settings.set(SETUP_STATE, JSON.stringify({ steps: [] }))
+    expect(under.pc.linked()).toBe(true)
+  })
+})

@@ -8,7 +8,7 @@ import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { CheckRow, Field } from "../../../chrome/DialogField";
 import { ModalBody, useModalClose } from "../../../chrome/Modal";
 import { LOCAL_ENVIRONMENT_ID } from "../../../lib/connection";
-import { cancelSetupLink, makeSetupLink, type MadeLink } from "../../../lib/devicesClient";
+import { cancelSetupLink, installOverSsh, makeSetupLink, type MadeLink, type OverSshAnswer } from "../../../lib/devicesClient";
 import { thisDesktopInLine } from "../../../lib/native";
 import { useWorkspaces } from "../../../lib/tcserver/workspaces";
 import { hostRequest } from "../parts/hostRpc";
@@ -88,6 +88,7 @@ function LinkMade({ made, onClose, onChanged }: { made: MadeLink; onClose: () =>
     <>
       <ModalBody>
         <Secret label="Link" value={made.link} />
+        <OverSsh link={made.link} />
         <ErrorLine error={error} />
       </ModalBody>
       <DialogFooter busy={cancelling} confirmLabel="Done" closeOnConfirm onConfirm={onClose}>
@@ -96,6 +97,81 @@ function LinkMade({ made, onClose, onChanged }: { made: MadeLink; onClose: () =>
         </Button>
       </DialogFooter>
     </>
+  );
+}
+
+/**
+ * Install over SSH (devices/setup/overSsh.ts): this Mac's own ssh installs Docket on a Mac or Linux computer with
+ * Remote Login on and opens it with the link. No password is asked; the answer is the installer's last word.
+ */
+function OverSsh({ link }: { link: string }) {
+  const [target, setTarget] = useState("");
+  const [running, setRunning] = useState(false);
+  const [answer, setAnswer] = useState<OverSshAnswer | null>(null);
+  const install = async (): Promise<void> => {
+    setRunning(true);
+    setAnswer(null);
+    try {
+      setAnswer(await installOverSsh(target.trim(), link));
+    } catch (err) {
+      setAnswer({ ok: false, reason: addErrorWords(err, thisDesktopInLine()), lines: [] });
+    } finally {
+      setRunning(false);
+    }
+  };
+  return (
+    <Field
+      label="Install over SSH"
+      hint={answer?.ok ? "Installed. Docket opens there with the link." : "A Mac or Linux computer with Remote Login on"}
+      error={answer && !answer.ok ? answer.reason : undefined}
+    >
+      <SshRow target={target} running={running} onTarget={(next) => { setTarget(next); setAnswer(null); }} onInstall={() => void install()} />
+    </Field>
+  );
+}
+
+/** The field's control: the address and Install, wired by the Field around it. */
+function SshRow({
+  target,
+  running,
+  onTarget,
+  onInstall,
+  id,
+  "aria-describedby": describedBy,
+  "aria-invalid": invalid,
+}: {
+  target: string;
+  running: boolean;
+  onTarget: (next: string) => void;
+  onInstall: () => void;
+  id?: string;
+  "aria-describedby"?: string;
+  "aria-invalid"?: boolean;
+}) {
+  return (
+    <div data-setup-ssh className="flex items-center gap-1">
+      <Input
+        id={id}
+        aria-describedby={describedBy}
+        aria-invalid={invalid}
+        value={target}
+        disabled={running}
+        placeholder="user@host"
+        spellCheck={false}
+        autoComplete="off"
+        onChange={(e) => onTarget(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && target.trim() && !running) {
+            e.preventDefault();
+            onInstall();
+          }
+        }}
+        className="flex-1 font-mono text-xs"
+      />
+      <Button variant="secondary" disabled={!target.trim() || running} onClick={onInstall}>
+        <BusyLabel busy={running} label="Install" />
+      </Button>
+    </div>
   );
 }
 

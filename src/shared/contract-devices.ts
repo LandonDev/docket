@@ -229,10 +229,13 @@ export const DevicesRequestSchemas = [
   /**
    * The checklists, by `op`: `read` → { run: SetupRun | null }, `envId`'s as the box keeps it; `list` → { runs }, every
    * computer's on the box (Overview's "Setting up, 7 of 12"); `leave` → { ok }, left or picked up (`left: false`): with
-   * `envId` the giver's of that computer, through the box, without it this computer's own.
+   * `envId` the giver's of that computer, through the box, without it this computer's own; `launch` → { launch }, the
+   * setup link Docket was opened with (`--setup-link`, `docket://setup`; devices/setup/launchLink.ts), taken once.
    */
-  request('devices.setup.run', z.object({ op: z.enum(['read', 'list', 'leave']), envId: z.string().min(1).max(64).optional(), left: z.boolean().optional() })),
+  request('devices.setup.run', z.object({ op: z.enum(['read', 'list', 'leave', 'launch']), envId: z.string().min(1).max(64).optional(), left: z.boolean().optional() })),
   request('devices.setup.folders', z.object({ paths: z.array(z.string().min(1).max(1000)).min(1).max(50) })),
+  /** → OverSshAnswer: the adder's own ssh runs install.sh on `target` (host or user@host) with the link (devices/setup/overSsh.ts). */
+  request('devices.setup.ssh', z.object({ link: z.string().min(1).max(600), target: z.string().min(1).max(320) })),
   /**
    * A proof's seam (isolated instances with TEMP_CODE_E2E_DEVICES=1 only; scripts/e2e-given-computer.ts),
    * until the setup link (M4) does the same: `identity` this host's env id and public identity; on the giver
@@ -381,6 +384,7 @@ export const DEVICES_CAPS = {
   'devices.setup.state': 'local',
   'devices.setup.retry': 'local',
   'devices.setup.folders': 'local',
+  'devices.setup.ssh': 'local',
   'devices.setup.run': 'local',
   'devices.proof': 'local'
 } as const satisfies Record<string, MethodCapability>
@@ -403,6 +407,8 @@ export type DevicesPush =
   | { push: 'device-setup'; step: SetupStep; state: SetupStepRow['state']; reason?: string; words?: string[] }
   /** A computer's setup record moved on the box (devices/setup/run.ts): to the giver's sockets, and from there its windows. */
   | { push: 'device-setup-run'; envId: string }
+  /** This computer's window (local): Docket was opened with a setup link; take it with devices.setup.run op `launch`. Never the link itself. */
+  | { push: 'device-setup-launch' }
 
 /**
  * A device key's proof in peer.register (`proof`, contract-macbridge.ts; devices/given.ts makes it,

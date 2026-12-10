@@ -330,6 +330,11 @@ end
 # nobody's feed, so the files go up while the zip is checked; a refusal
 # deletes the draft with them.
 set -- "$ZIP" dist/latest-mac.yml
+# The installers from nothing (scripts/install/, docs/agents/pc-setup.md "From nothing"): install.sh stamped
+# with the team that signed this app, which it checks before it installs; install.ps1 as it is.
+sed "s/@DOCKET_TEAM@/$TEAM/" scripts/install/install.sh >dist/install.sh
+cp scripts/install/install.ps1 dist/install.ps1
+set -- "$@" dist/install.sh dist/install.ps1
 [ -f "$ZIP.blockmap" ] && set -- "$@" "$ZIP.blockmap"
 if [ "$DMG" = 1 ]; then
   cp "dist/$PRODUCT-$VERSION-arm64.dmg" "dist/$PRODUCT-arm64.dmg"

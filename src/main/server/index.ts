@@ -472,6 +472,7 @@ import { SyncBook } from './remote/syncBook'
 import { SyncPolicyBook, SyncPolicyHere, callerOf as policyCallerOf, forwardRefusal } from './remote/syncPolicy'
 import { hereRefusal, type SyncPolicyKind } from '@shared/syncPolicy'
 import { SetupRuns } from './devices/setup/run'
+import { launchAnswer, onSetupLink, takeSetupLink } from './devices/setup/launchLink'
 import type { SetupRun } from '@shared/setupRun'
 import { bulkKey, CANCEL_REFUSED, LaneCancelled, LaneGate, laneOf, type Lane } from './lane'
 import { withRequestSignal } from './requestSignal'
@@ -2371,6 +2372,8 @@ export async function startServer(
     for (const l of setupListeners) l(push)
   }
   toSetupWindowsRef = toSetupWindows
+  // A setup link Docket was opened with (launchLink.ts): the windows take it, once.
+  onSetupLink(() => toSetupWindows({ push: 'device-setup-launch' }))
   /** A bare secret in this host's vault (addon/<name>), never a profile row. */
   const vaultSecret = (name: string) => ({
     read: () => vault.readSecret(ADDON_SERVICE, name),
@@ -4808,9 +4811,16 @@ export async function startServer(
                 return setupThisPc.retry(req.params.step)
               case 'devices.setup.folders':
                 return setupThisPc.folders(req.params.paths)
+              // Setup over SSH: this computer's own ssh, its keys alone (overSsh.ts). The link rides this request only.
+              case 'devices.setup.ssh':
+                return (await import('./devices/setup/overSsh')).installOverSsh(req.params.target, req.params.link)
               // One checklist (devices/setup/run.ts): the giver reads a computer's record on the box, and leaves or picks it up there.
               case 'devices.setup.run': {
                 const { op, envId } = req.params
+                if (op === 'launch') {
+                  const held = takeSetupLink()
+                  return { launch: held ? launchAnswer(held, setupThisPc.linked()) : null }
+                }
                 if (op === 'leave' && !envId) return setupThisPc.leave(req.params.left === true)
                 const link = boxLink()
                 if (op === 'list') return link ? link.request<{ runs: SetupRun[] }>('devices.run', { op: 'get' }) : { runs: [] }
