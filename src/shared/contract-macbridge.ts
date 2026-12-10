@@ -108,7 +108,8 @@ export const MAC_TOOL_PARAMS = {
   text: "The file's contents as a UTF-8 string (at most 8 MiB once encoded). Give this or dataBase64, not both.",
   mode: 'create (default: fails if the file exists), overwrite, or append.',
   fileMode:
-    'Unix permission bits as a decimal number, e.g. 420 for 0644 (default: 0644 for a new file, unchanged for an existing one).'
+    'Unix permission bits as a decimal number, e.g. 420 for 0644 (default: 0644 for a new file, unchanged for an existing one).',
+  host: "Which of his computers to reach: its name or environment id. Leave it out for this thread's own Mac; another computer answers only once he lets this one in there."
 } as const
 
 /** A Mac's home as `peer.register` carries it: absolute (a Windows host's is a drive path), one line. */
@@ -599,6 +600,8 @@ export const MacFarDecideArgsSchema = z.object({
 export type MacFarDecideArgs = z.infer<typeof MacFarDecideArgsSchema>
 /** mac.run only: the thread's tool-call row the live output belongs to, when the caller knows it. */
 const macRunCallRef = { callId: z.string().min(1).max(200).optional() }
+/** The computer a call goes to (lane N3, macTools.ts `targetOf`): absent, the thread's own Mac. */
+const toolHost = { host: z.string().min(1).max(200).optional() }
 
 export const MacBridgeRequestSchemas = [
   // ── the Mac's main process → the box, over the peer link (admin) ──────
@@ -701,11 +704,11 @@ export const MacBridgeRequestSchemas = [
     })
   ),
   // ── a box thread's tools (local; the token is the thread's own) ──────
-  request('mac.readFile', MacReadFileArgsSchema.extend(threadAuth)),
-  request('mac.listDir', MacListDirArgsSchema.extend(threadAuth)),
-  request('mac.fetchFile', MacFetchFileArgsSchema.extend(threadAuth)),
-  request('mac.run', MacRunArgsSchema.extend(threadAuth).extend(macRunCallRef).extend(MAC_RUN_BACKGROUND)),
-  request('mac.writeFile', oneContent(MacWriteFileArgsBase.extend(threadAuth))),
+  request('mac.readFile', MacReadFileArgsSchema.extend(threadAuth).extend(toolHost)),
+  request('mac.listDir', MacListDirArgsSchema.extend(threadAuth).extend(toolHost)),
+  request('mac.fetchFile', MacFetchFileArgsSchema.extend(threadAuth).extend(toolHost)),
+  request('mac.run', MacRunArgsSchema.extend(threadAuth).extend(macRunCallRef).extend(MAC_RUN_BACKGROUND).extend(toolHost)),
+  request('mac.writeFile', oneContent(MacWriteFileArgsBase.extend(threadAuth).extend(toolHost))),
   // ── a box thread's switch ────────────────────────────────────────────
   /** → MacBridgeThreadState. */
   request('macBridge.thread.get', z.object({ sessionId: z.string().min(1).max(200) })),

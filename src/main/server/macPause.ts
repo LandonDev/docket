@@ -3,6 +3,7 @@ import type { MacPeerMethod } from '@shared/contract-macjobs'
 import type { SessionMeta } from '@shared/events'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
 import { PeerCalls } from './remote/peerCalls'
+import type { MacCalls } from './remote/bridgeForward'
 
 /**
  * Pause reaches the Mac (docs/box.md "The Mac bridge", "Pause and Stop").
@@ -46,7 +47,7 @@ export const isMacRead = (method: string): boolean => READS.has(method)
 
 export interface MacPauseDeps {
   sessions: { get(id: string): SessionMeta | null | undefined }
-  calls: PeerCalls
+  calls: MacCalls
   /** Threads with an interactive job on a Mac (macTools.ts jobThreads): their jobs end with the cancel. */
   jobThreads?: () => Iterable<[sessionId: string, macPeer: string]>
   /** The count a thread's tree holds changed (0 when none): the box's clients hear it as `macBridge.held`. */

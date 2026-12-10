@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { openLinkDefaults } from './linkDefaults'
 import { LinkStart } from './linkStart'
 import { tmpdir } from 'node:os'
@@ -13,7 +13,9 @@ import type {
   MacRunResult,
   MacFetchFileWire
 } from '@shared/contract-macbridge'
+import { BRIDGE_FORWARD_FETCH_MAX_BYTES, BRIDGE_FORWARD_OFFER, forwardTerms } from '@shared/forwarding'
 import {
+  CARRIED_NO_APPS,
   FULL_DENY_DIRS,
   FULL_DENY_FILES,
   MacBridge,
@@ -171,7 +173,7 @@ describe('asText', () => {
   })
 })
 
-function bridge(opts: { managed?: string[]; load?: { load: number; cores: number }; away?: { on: boolean; kinds?: { code: boolean; work: boolean } }; run?: ConstructorParameters<typeof MacBridge>[0]['run']; onLimits?: (envId: string) => void } = {}) {
+function bridge(opts: { managed?: string[]; load?: { load: number; cores: number }; away?: { on: boolean; kinds?: { code: boolean; work: boolean } }; run?: ConstructorParameters<typeof MacBridge>[0]['run']; onLimits?: (envId: string) => void; forwarded?: ConstructorParameters<typeof MacBridge>[0]['forwarded'] } = {}) {
   const settings = new Map<string, string>()
   const pushes: MacBridgePush[] = []
   const lines: string[] = []
@@ -192,7 +194,8 @@ function bridge(opts: { managed?: string[]; load?: { load: number; cores: number
     load: { sample: () => ({ ...sample }), intervalMs: 0 },
     ...(opts.away ? { away: (kind: 'code' | 'work') => (opts.away!.kinds ? opts.away!.kinds[kind] : opts.away!.on) } : {}),
     ...(opts.run ? { run: opts.run } : {}),
-    ...(opts.onLimits ? { onLimits: opts.onLimits } : {})
+    ...(opts.onLimits ? { onLimits: opts.onLimits } : {}),
+    ...(opts.forwarded ? { forwarded: opts.forwarded } : {})
   })
   mb.subscribe((p) => pushes.push(p))
   const requests = (): MacBridgeRequest[] =>
@@ -1644,5 +1647,207 @@ describe('MacBridge: computer use for a host', () => {
     expect(Object.keys(a.hosts[0]!)).not.toContain('maxComputer')
     expect(mb.hosts()[0]).toMatchObject({ computerLive: 1 })
     mb.close()
+  })
+})
+
+describe('MacBridge: a call the box carried from another of his computers (lane N3)', () => {
+  const MINI = 'env_mini'
+  const asker = (kind: 'own' | 'giver' | 'given' | 'managed' | 'admin' = 'own') => ({ environmentId: MINI, kind })
+  /** This computer's terms as index.ts wires them: `forwardTerms` for its kind and the giver's switch. */
+  function carried(o: { self?: 'giver' | 'own' | 'given'; turnedOn?: boolean; carrier?: boolean } = {}) {
+    const b = bridge({
+      forwarded: {
+        carrier: (from) => (o.carrier ?? true) && from === 'env_box',
+        terms: (a, policy, permission) => forwardTerms({ asker: a, self: o.self ?? 'own', turnedOn: o.turnedOn ?? false, policy, permission, what: 'commands' }),
+        askers: () => [{ id: MINI, name: 'Mac mini', up: true }],
+        selfName: () => 'Gaming PC'
+      }
+    })
+    const send = <T>(method: Parameters<MacBridge['handle']>[0], args: MacCallParams['args'], extra: { kind?: Parameters<typeof asker>[0]; permission?: string; scope?: 'work'; callId?: string; askerId?: string } = {}) =>
+      b.mb.handle(
+        method,
+        { thread: { id: 't1', title: 'mini thread', ...(extra.permission ? { permission: extra.permission } : {}), ...(extra.scope ? { scope: extra.scope } : {}) }, args, forwarded: { ...asker(extra.kind), ...(extra.askerId ? { environmentId: extra.askerId } : {}) } } as MacCallParams,
+        { from: 'env_box', deadlineAt: Date.now() + 15 * 60_000, ...(extra.callId ? { callId: extra.callId } : {}) }
+      ) as Promise<T>
+    return { ...b, send }
+  }
+
+  it('judges by the policy it gives the asker, off until he sets it here, never the box\'s', async () => {
+    const b = carried()
+    b.mb.setPolicy('env_box', 'full')
+    await expect(b.send('mac.readFile', { path: join(shared, 'notes.md') })).rejects.toThrow('Gaming PC takes no commands from Mac mini: he allows them on Gaming PC, in Settings → Computers → Mac mini')
+    // A write too, though the box may write anywhere here.
+    await expect(b.send('mac.writeFile', { path: join(shared, 'new.txt'), mode: 'create', size: 1, sha256: 'x', dataBase64: 'eA==' } as MacCallParams['args'])).rejects.toThrow(/takes no commands from Mac mini/)
+    b.mb.setPolicy(MINI, 'read')
+    b.mb.setShared(MINI, [shared])
+    const read = await b.send<MacReadFileResult>('mac.readFile', { path: join(shared, 'notes.md') })
+    expect(read.content).toBe('shared notes')
+    // The box's own folders are not the asker's.
+    b.mb.setShared('env_box', [elsewhere])
+    const asked = b.send('mac.readFile', { path: join(elsewhere, 'secret.txt') })
+    const req = await b.nextRequest()
+    expect(req).toMatchObject({ environmentId: MINI, hostName: 'Mac mini', sessionId: 't1', kind: 'read' })
+    b.mb.decide(req.id, false)
+    await expect(asked).rejects.toThrow(/denied/)
+    await expect(b.send('mac.run', { argv: ['true'] })).rejects.toThrow(/not run commands/)
+    b.mb.setPolicy(MINI, 'off')
+    await expect(b.send('mac.listDir', { path: shared })).rejects.toThrow('takes no commands from Mac mini')
+    b.mb.close()
+  })
+
+  it('cuts the thread to what the policy allows: a full-access thread asks under read+run, goes quiet only under full', async () => {
+    const b = carried()
+    b.mb.setPolicy(MINI, 'read+run')
+    const run = b.send<MacRunResult>('mac.run', { argv: ['true'] }, { permission: 'auto' })
+    const req = await b.nextRequest()
+    expect(req).toMatchObject({ environmentId: MINI, kind: 'run' })
+    b.mb.decide(req.id, true)
+    expect((await run).exitCode).toBe(0)
+    b.mb.setPolicy(MINI, 'full')
+    const quiet = await b.send<MacReadFileResult>('mac.readFile', { path: join(elsewhere, 'secret.txt') }, { permission: 'auto' })
+    expect(quiet.content).toBe('private')
+    b.mb.close()
+  })
+
+  it('takes one only from the box it links to, never for computer use or a Work thread', async () => {
+    const off = carried({ carrier: false })
+    off.mb.setPolicy(MINI, 'full')
+    await expect(off.send('mac.listDir', { path: shared })).rejects.toThrow(/only from the box it links to/)
+    off.mb.close()
+    const b = carried()
+    b.mb.setPolicy(MINI, 'full')
+    await expect(b.send('mac.listDir', { path: shared }, { scope: 'work' })).rejects.toThrow(/Work thread reaches no other computer/)
+    await expect(b.send('mac.computer', {} as MacCallParams['args'])).rejects.toThrow(/apps only go to a computer linked here/)
+    b.mb.close()
+  })
+
+  it('a given or managed asker is refused, and a given or managed computer takes none', async () => {
+    const b = carried()
+    b.mb.setPolicy(MINI, 'full')
+    for (const kind of ['given', 'managed', 'admin'] as const)
+      await expect(b.send('mac.listDir', { path: shared }, { kind })).rejects.toThrow(/only his own computers run commands here/)
+    b.mb.close()
+    const given = carried({ self: 'given' })
+    given.mb.setPolicy(MINI, 'full')
+    await expect(given.send('mac.listDir', { path: shared })).rejects.toThrow(/takes no commands from his other computers/)
+    given.mb.close()
+  })
+
+  it('the giver takes none until he turns that computer on there', async () => {
+    const closed = carried({ self: 'giver' })
+    closed.mb.setPolicy(MINI, 'full')
+    await expect(closed.send('mac.listDir', { path: shared })).rejects.toThrow(/only once he turns that computer on here/)
+    closed.mb.close()
+    const open = carried({ self: 'giver', turnedOn: true })
+    open.mb.setPolicy(MINI, 'full')
+    await expect(open.send('mac.listDir', { path: shared })).resolves.toBeTruthy()
+    open.mb.close()
+  })
+
+  it('lists each computer that may ask beside the hosts it links to, without apps, and offers the forward', async () => {
+    const b = carried()
+    const rows = b.mb.hosts()
+    expect(rows.map((r) => r.environmentId)).toEqual(['env_box', MINI])
+    expect(rows[1]).toMatchObject({ name: 'Mac mini', policy: 'off', registered: true, computer: false, computerUnavailable: CARRIED_NO_APPS })
+    expect(b.mb.setPolicy(MINI, 'read').find((r) => r.environmentId === MINI)?.policy).toBe('read')
+    const sent: { method: string; params: unknown }[] = []
+    const linked = new MacBridge({
+      environmentId: 'env_mac',
+      store: { getSetting: () => null, setSetting: () => {} },
+      managedRoots: () => [],
+      environments: () => [{ id: 'env_box', name: 'box' }],
+      link: () => async (method, params) => (sent.push({ method, params }), {}),
+      home,
+      load: { intervalMs: 0 },
+      forwarded: { carrier: () => true, terms: () => ({ ok: false, reason: 'x' }), askers: () => [] }
+    })
+    await linked.linkUp('env_box')
+    expect((sent[0].params as { offers: string[] }).offers).toContain(BRIDGE_FORWARD_OFFER)
+    linked.close()
+    b.mb.close()
+  })
+})
+
+describe('MacBridge: what a carried call may not do, and what it may always end (lane N3)', () => {
+  const MINI = 'env_mini'
+  function carried() {
+    const b = bridge({
+      forwarded: {
+        carrier: (from) => from === 'env_box',
+        terms: (a, policy, permission) => forwardTerms({ asker: a, self: 'own', turnedOn: false, policy, permission, what: 'commands' }),
+        askers: () => [{ id: MINI, name: 'Mac mini', up: true }]
+      }
+    })
+    const send = <T>(method: string, args: unknown, o: { callId?: string; askerId?: string } = {}) =>
+      b.mb.handle(
+        method as Parameters<MacBridge['handle']>[0],
+        { thread: { id: 't1', title: 'mini thread' }, args, forwarded: { environmentId: o.askerId ?? MINI, kind: 'own' } } as MacCallParams,
+        { from: 'env_box', deadlineAt: Date.now() + 15 * 60_000, ...(o.callId ? { callId: o.callId } : {}) }
+      ) as Promise<T>
+    return { ...b, send }
+  }
+
+  it('refuses the box or itself as the asker, a method the box does not carry and a staged write', async () => {
+    const b = carried()
+    b.mb.setPolicy(MINI, 'full')
+    b.mb.setPolicy('env_box', 'full')
+    await expect(b.send('mac.listDir', { path: shared }, { askerId: 'env_box' })).rejects.toThrow(/not through the box/)
+    await expect(b.send('mac.listDir', { path: shared }, { askerId: 'env_mac' })).rejects.toThrow(/not through the box/)
+    await expect(b.send('mac.somethingNew', {})).rejects.toThrow(/mac.somethingNew is not carried through the box/)
+    await expect(b.send('mac.writeFile', { path: join(shared, 'big.bin'), mode: 'create', size: 9, sha256: 'x', staged: { id: 's', chunks: 2 } })).rejects.toThrow(/in one piece/)
+    b.mb.close()
+  })
+
+  it('brings back a file no larger than one frame on the asker\'s link', async () => {
+    const b = carried()
+    b.mb.setPolicy(MINI, 'full')
+    const big = join(shared, 'big.dat')
+    writeFileSync(big, '')
+    truncateSync(big, BRIDGE_FORWARD_FETCH_MAX_BYTES + 1)
+    try {
+      await expect(b.send('mac.fetchFile', { path: big })).rejects.toThrow(`the limit is ${BRIDGE_FORWARD_FETCH_MAX_BYTES}`)
+    } finally {
+      rmSync(big)
+    }
+    b.mb.close()
+  })
+
+  it('a cancel stops the asker\'s waiting card even after he turned it off; never the box\'s card of the same id', async () => {
+    const b = carried()
+    b.mb.setPolicy(MINI, 'read')
+    b.mb.setPolicy('env_box', 'read')
+    const boxRead = b.mb.handle('mac.readFile', { thread: { id: 't1', title: 'box thread' }, args: { path: join(elsewhere, 'secret.txt') } }, { from: 'env_box', deadlineAt: Date.now() + 15 * 60_000, callId: 'c1' })
+    const miniRead = b.send('mac.readFile', { path: join(elsewhere, 'secret.txt') }, { callId: 'c1' })
+    await b.nextRequest(1)
+    b.mb.setPolicy(MINI, 'off')
+    await expect(b.send('mac.cancel', { callIds: ['c1'], reason: 'stopped' })).resolves.toMatchObject({ cancelled: 1 })
+    await expect(miniRead).rejects.toThrow(/denied/)
+    expect(b.mb.pending().map((r) => r.environmentId)).toEqual(['env_box'])
+    b.mb.decide(b.mb.pending()[0].id, false)
+    await expect(boxRead).rejects.toThrow(/denied/)
+    b.mb.close()
+  })
+
+  it('a carried asker\'s paused rows are its own and go when the box\'s link drops', async () => {
+    const b = carried()
+    b.mb.setPolicy(MINI, 'read+run')
+    await b.send('mac.held', { held: [{ id: 'h1', method: 'mac.run', argv: ['ls'], since: 1 }] })
+    expect(b.mb.pending()).toMatchObject([{ id: 'mb_held_h1', environmentId: MINI, status: 'paused' }])
+    // Turned off: a new paused row is refused, and the list that clears still goes through.
+    b.mb.setPolicy(MINI, 'off')
+    await expect(b.send('mac.held', { held: [{ id: 'h2', method: 'mac.run', argv: ['ls'], since: 2 }] })).rejects.toThrow(/takes no commands from Mac mini/)
+    await b.send('mac.held', { held: [] })
+    expect(b.mb.pending()).toEqual([])
+    b.mb.setPolicy(MINI, 'read+run')
+    await b.send('mac.held', { held: [{ id: 'h3', method: 'mac.run', argv: ['ls'], since: 3 }] })
+    b.mb.linkDown('env_box')
+    expect(b.mb.pending()).toEqual([])
+    b.mb.close()
+  })
+
+  it('gives no apps to a computer that reaches it through the box', () => {
+    const b = carried()
+    expect(() => b.mb.setComputer(MINI, true)).toThrow(/apps only go to a computer linked here/)
+    b.mb.close()
   })
 })

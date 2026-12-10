@@ -704,7 +704,8 @@ const MAC_TOOL_PARAMS = {
   dataBase64: "The file's bytes, base64-encoded (at most 8 MiB decoded). Give this or text, not both.",
   text: "The file's contents as a UTF-8 string (at most 8 MiB once encoded). Give this or dataBase64, not both.",
   mode: 'create (default: fails if the file exists), overwrite, or append.',
-  fileMode: 'Unix permission bits as a decimal number, e.g. 420 for 0644 (default: 0644 for a new file, unchanged for an existing one).'
+  fileMode: 'Unix permission bits as a decimal number, e.g. 420 for 0644 (default: 0644 for a new file, unchanged for an existing one).',
+  host: "Which of his computers to reach: its name or environment id. Leave it out for this thread's own Mac; another computer answers only once he lets this one in there."
 }
 /** The descriptions for one thread: the Mac's home named when the box knows it (TEMP_CODE_MAC_HOME). */
 export function macToolDescriptions(home) {
@@ -716,6 +717,7 @@ export function macToolDescriptions(home) {
   return Object.fromEntries(Object.entries(MAC_TOOL_DESCRIPTIONS).map(([k, v]) => [k, v + note]))
 }
 const macPath = { type: 'string', description: MAC_TOOL_PARAMS.path }
+const macHost = { type: 'string', description: MAC_TOOL_PARAMS.host }
 /** The four tools as this thread lists them. */
 export function macTools(home = MAC_HOME) {
   const d = macToolDescriptions(home)
@@ -725,12 +727,12 @@ export function macTools(home = MAC_HOME) {
       description: d.mac_read_file,
       inputSchema: {
         type: 'object',
-        properties: { path: macPath, maxBytes: { type: 'integer', minimum: 1, maximum: 8388608, description: MAC_TOOL_PARAMS.maxBytes } },
+        properties: { path: macPath, maxBytes: { type: 'integer', minimum: 1, maximum: 8388608, description: MAC_TOOL_PARAMS.maxBytes }, host: macHost },
         required: ['path']
       }
     },
-    { name: 'mac_list_dir', description: d.mac_list_dir, inputSchema: { type: 'object', properties: { path: macPath }, required: ['path'] } },
-    { name: 'mac_fetch_file', description: d.mac_fetch_file, inputSchema: { type: 'object', properties: { path: macPath }, required: ['path'] } },
+    { name: 'mac_list_dir', description: d.mac_list_dir, inputSchema: { type: 'object', properties: { path: macPath, host: macHost }, required: ['path'] } },
+    { name: 'mac_fetch_file', description: d.mac_fetch_file, inputSchema: { type: 'object', properties: { path: macPath, host: macHost }, required: ['path'] } },
     {
       name: 'mac_run',
       description: d.mac_run,
@@ -741,7 +743,8 @@ export function macTools(home = MAC_HOME) {
           argv: { type: 'array', items: { type: 'string' }, minItems: 1, description: MAC_TOOL_PARAMS.argv },
           command: { type: 'string', description: MAC_TOOL_PARAMS.command },
           cwd: { type: 'string', description: MAC_TOOL_PARAMS.cwd },
-          timeoutMs: { type: 'integer', minimum: 1000, maximum: 1800000, description: MAC_TOOL_PARAMS.timeoutMs }
+          timeoutMs: { type: 'integer', minimum: 1000, maximum: 1800000, description: MAC_TOOL_PARAMS.timeoutMs },
+          host: macHost
         }
       }
     },
@@ -755,7 +758,8 @@ export function macTools(home = MAC_HOME) {
           dataBase64: { type: 'string', description: MAC_TOOL_PARAMS.dataBase64 },
           text: { type: 'string', description: MAC_TOOL_PARAMS.text },
           mode: { type: 'string', enum: ['create', 'overwrite', 'append'], description: MAC_TOOL_PARAMS.mode },
-          fileMode: { type: 'integer', minimum: 0, maximum: 511, description: MAC_TOOL_PARAMS.fileMode }
+          fileMode: { type: 'integer', minimum: 0, maximum: 511, description: MAC_TOOL_PARAMS.fileMode },
+          host: macHost
         },
         required: ['path']
       }

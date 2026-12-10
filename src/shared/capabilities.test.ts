@@ -240,6 +240,8 @@ describe('METHOD_CAPABILITY', () => {
         'sync.now',
         // A row of sync options (shared/syncPolicy.ts): what a computer takes of the box's.
         'sync.policy.set',
+        // A Mac bridge call one of his computers sends another through the box (lane N3, remote/bridgeForward.ts).
+        'bridge.forward',
         'skills.remove',
         // Add-on grants (contract-addonGrants.ts): values, a removal and the owner's refresh.
         'addons.grant.setFields',

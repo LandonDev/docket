@@ -55,3 +55,15 @@ describe('the asker record', () => {
     expect(() => ForwardAskerSchema.parse({ environmentId: 'env_a', kind: 'box' })).toThrow()
   })
 })
+
+describe('the words for a carried command (lane N3)', () => {
+  const base = { asker: 'env_mini', target: 'env_pc', box: 'env_box', verb: 'command' as const, what: 'commands' as const }
+  it('say commands where a thread forward says threads', () => {
+    expect(forwardRefusal({ ...base, askerKind: 'given', targetKind: 'own' })).toBe('only his own computers run commands on another computer')
+    expect(forwardRefusal({ ...base, askerKind: 'own', targetKind: 'managed' })).toBe('a managed computer takes no commands from his other computers')
+    expect(forwardRefusal({ ...base, target: 'env_mini', askerKind: 'own', targetKind: 'own' })).toBe('a computer runs its own commands itself, not through the box')
+    expect(forwardRefusal({ ...base, asker: 'env_box', askerKind: 'giver', targetKind: 'own' })).toBe('the box reaches each computer on its own link, not through itself')
+    const terms = forwardTerms({ asker: { environmentId: 'env_mini', kind: 'own' }, self: 'giver', turnedOn: false, policy: 'full', permission: 'auto', what: 'commands' })
+    expect(terms).toEqual({ ok: false, reason: 'this Mac takes commands from another of his computers only once he turns that computer on here (Settings → Computers)' })
+  })
+})

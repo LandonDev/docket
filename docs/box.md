@@ -2363,6 +2363,70 @@ request waits for a decision on the Mac"). Deciding, remembering and every
 setting stay the Mac's own. The phone shows them on a box's host detail
 under "On <Mac>" (docs/IOS-DESIGN.md "Host activity").
 
+#### Between his own computers: the bridge through the box
+
+Lane N3 (src/main/server/remote/bridgeForward.ts). A thread on the giver or
+one of his own computers reaches another of his own computers' files and
+commands with the same tools, through the box: Macs never link to each
+other. While the box this computer links to names the `bridge.forward`
+feature and lists another of his computers up (kind `own` or `giver`) that
+names it too, every Code thread started here gets the bridge tools (a
+thread that started before keeps its tools until its harness comes back),
+each with a `host` argument: that computer's name or environment id. A call with no
+`host` goes to the thread's own Mac (its `macBridge.thread` setting, the
+box's way); with neither, the call says which computers it may name. A Work
+thread, or a code thread a job started (fenced), reaches only its own Mac. A
+job's reads, writes and signals go to the computer it started on.
+`BridgeReach` is what MacTools calls
+through: a host registered here directly is a `peer.call` as before, a
+carried one is `bridge.forward {target, method, params, deadlineMs, callId}`
+on this computer's own link to the box, answered `{result, away?}`.
+
+The box (`BridgeForwardRelay`) takes the asker to be the computer its
+socket registered as and judges the call by kind (`forwardRefusal`,
+`mayAct`'s `command` row): only the giver or an `own` computer asks, never
+to itself, the box, a given or a managed computer. It carries the reads,
+listings, fetches, commands, single-frame writes, jobs, `mac.cancel` and
+`mac.held`, one hop, never from or to itself, and calls the target with the
+asker named (`forwarded`,
+`ForwardAsker`), only a target whose `peer.register` offered
+`mac-bridge.forward`: an older app would judge it as the box's own call. A
+cancel's call ids and a held list's ids are the asker's own; the box carries
+them under names of its own (`carriedCallId`), so an asker reaches and
+shadows only its own calls and paused rows.
+
+The target (`MacBridge.handle`) takes a carried call only from the one box
+its own bridge calls go through, judges the carried method set and the
+one-piece write itself, and judges the asker by its terms (`forwardTerms`):
+`mayAct` for the asker's kind and its own, so a given or managed computer
+neither sends nor takes one; on the giver, nothing until he turns that
+computer on (Settings → Computers, B1's switch). Then the call is judged as
+one from a host this Mac links to, with the asker in the host's place: the
+policy it gives that computer (`macBridge.policy.<asker>`, off until he sets
+it there: "<this computer> takes no commands from <asker>: he allows them
+on <this computer>, in Settings → Computers → <asker>"), its shared folders, caps, remembered
+answers and Away. A cancel, and a held list that clears, go through whatever
+the policy says now, so Off never strands a card (the kinds and the giver's
+switch still rule them). A carried asker's paused
+rows go when the box's link drops. The
+thread's permission is cut to what the policy allows (`read` → `safe`,
+`read+run` → `edits`), so only `full` lets a full-access thread there go
+without asking. The always-ask floor asks at that computer's screen, as for
+the box. Each computer that may ask shows on that computer's page, in "What
+<computer> may do on this Mac" (`MacBridge.hosts`, from the box's list),
+with no apps: computer use, a Work thread and a staged write are not
+carried. That row is the same one lane E4's thread starts from that computer
+read (above): there "not set" leaves the asker's own access while commands
+stay off, Off refuses both, and Read or Read and run also cut the threads it
+starts to `safe` or `edits`.
+
+What the box does not carry: a command's live output (its result comes
+whole), a write over one frame (about 1.5 MiB; `peer.pull` reaches only the
+box's stages), and a fetch over 32 MiB (`BRIDGE_FORWARD_FETCH_MAX_BYTES`, one
+frame on the asker's link). Tests: remote/bridgeForward.test.ts,
+remote/macBridge.test.ts and macTools.test.ts ("lane N3"),
+shared/forwarding.test.ts.
+
 ### Computer use: the Mac's apps from any thread
 
 A thread uses the Mac's apps through four `computer_*` tools whose verbs are
@@ -3196,7 +3260,8 @@ asker, the sender named in it. A settle for an asker out of reach waits on
 the box (`crossHost.forwardOwed.<asker>`, the newest per thread) and goes
 when that computer registers again; another report fails and its sender's
 own retry holds it. Plan two's `bridge.forward` (N3) and move (N5) reuse the
-asker and the record.
+asker and the record (N3 is "Between his own computers: the bridge through
+the box", above).
 
 The target (`CrossHostThreads.handle`) takes a forwarded call only from the
 box it links to, and judges it again (`forwardTerms`): `mayAct` for the

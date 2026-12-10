@@ -604,3 +604,101 @@ describe('the codex bridge keeps the Mac tools equal', async () => {
     )
   })
 })
+
+describe('MacTools: his other computers through the box (lane N3)', () => {
+  /** A computer's MacTools over a fake reach: one Mac registered here (env_mac), two of his computers carried. */
+  function carriedSetup(carried = [{ id: 'env_mini', name: 'Mac mini' }, { id: 'env_pc', name: 'Gaming PC' }]) {
+    const settings = new Map<string, string>()
+    const sessions = new Map<string, SessionMeta>([
+      ['code', meta('code')],
+      ['work', meta('work', { workspaceId: 'w1', scope: 'work' })],
+      ['linked', meta('linked', { linkFrom: { by: 'thread' } } as Partial<SessionMeta>)]
+    ])
+    const sent: { host: string; method: string; args: Record<string, unknown> }[] = []
+    let job = 0
+    const calls = {
+      online: (id: string) => id === 'env_mac' || carried.some((h) => h.id === id),
+      homeOf: () => null,
+      registeredIds: () => ['env_mac'],
+      connectionOf: () => null,
+      cancel: () => false,
+      call: (async (host: string, method: string, params: MacCallParams) => {
+        sent.push({ host, method, args: params.args as Record<string, unknown> })
+        return method === 'mac.jobStart' ? { jobId: `j${++job}` } : { ok: true }
+      }) as unknown as PeerCalls['call']
+    }
+    const tokens = new MacThreadTokens('cd'.repeat(16))
+    const tools = new MacTools({
+      store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)) },
+      sessions: { get: (id) => sessions.get(id) ?? null },
+      landing: { getProject: () => null, getWorkspace: () => null },
+      dataDir: join(dir, 'data-n3'),
+      calls,
+      carried: () => carried,
+      tokens,
+      log: () => {}
+    })
+    const call = (sid: string, method: Parameters<MacTools['call']>[2], args: Record<string, unknown>) => tools.call(sid, tokens.tokenFor(sid), method, args)
+    const job$ = (sid: string, method: Parameters<MacTools['callJob']>[2], args: Record<string, unknown>) => tools.callJob(sid, tokens.tokenFor(sid), method, args)
+    return { tools, settings, sent, call, job: job$ }
+  }
+
+  it('a Code thread gets the tools while the box lists one of his computers; a Work thread does not', () => {
+    const t = carriedSetup()
+    expect(t.tools.enabled('code')).toBe(true)
+    expect(t.tools.enabled('work')).toBe(false)
+    // A code thread a job started is fenced as a Work thread is.
+    expect(t.tools.enabled('linked')).toBe(false)
+    expect(carriedSetup([]).tools.enabled('code')).toBe(false)
+  })
+
+  it('a call goes to the computer it names, by name or id, and never carries `host` there', async () => {
+    const t = carriedSetup()
+    await t.call('code', 'mac.listDir', { path: '/', host: 'mac MINI' })
+    await t.call('code', 'mac.run', { argv: ['ls'], host: 'env_pc' })
+    expect(t.sent).toEqual([
+      { host: 'env_mini', method: 'mac.listDir', args: { path: '/' } },
+      { host: 'env_pc', method: 'mac.run', args: { argv: ['ls'] } }
+    ])
+  })
+
+  it('with no host it goes to the thread\'s own Mac, else asks which; a computer it does not reach is refused', async () => {
+    const t = carriedSetup()
+    await expect(t.call('code', 'mac.listDir', { path: '/' })).rejects.toThrow('name the computer: host is one of Mac mini (env_mini), Gaming PC (env_pc)')
+    await expect(t.call('code', 'mac.listDir', { path: '/', host: 'env_purdue' })).rejects.toThrow(/env_purdue is not a computer this thread reaches/)
+    t.settings.set('macBridge.thread.code', 'env_mac')
+    await t.call('code', 'mac.listDir', { path: '/' })
+    expect(t.sent.at(-1)?.host).toBe('env_mac')
+    // A Work thread reaches only its own Mac.
+    t.settings.set('macBridge.thread.work', 'env_mac')
+    farDesktop.allow = true
+    try {
+      await expect(t.call('work', 'mac.listDir', { path: '/', host: 'env_mini' })).rejects.toThrow(/not a computer this thread reaches/)
+    } finally {
+      farDesktop.allow = false
+    }
+  })
+
+  it('a job\'s reads, writes and signals go to the computer it started on, and its end reaches each one', async () => {
+    const t = carriedSetup()
+    const a = (await t.call('code', 'mac.run', { argv: ['top'], background: true, host: 'env_mini' })) as { jobId: string }
+    const b = (await t.call('code', 'mac.run', { argv: ['top'], background: true, host: 'env_pc' })) as { jobId: string }
+    await t.job('code', 'mac.jobRead', { jobId: a.jobId })
+    await t.job('code', 'mac.jobSignal', { jobId: b.jobId, signal: 'INT' })
+    expect(t.sent.slice(2).map((s) => `${s.host} ${s.method}`)).toEqual(['env_mini mac.jobRead', 'env_pc mac.jobSignal'])
+    t.tools.threadsEnded(['code'])
+    await Promise.resolve()
+    expect(t.sent.slice(4).map((s) => `${s.host} ${s.method}`).sort()).toEqual(['env_mini mac.jobsEnd', 'env_pc mac.jobsEnd'])
+  })
+
+  it('a job it never saw start is refused in words, not sent to a guess', async () => {
+    const t = carriedSetup()
+    await expect(t.job('code', 'mac.jobRead', { jobId: 'j_lost' })).rejects.toThrow('unknown job j_lost: which computer it runs on is not known here (perhaps a restart since it started)')
+    expect(t.sent).toEqual([])
+  })
+
+  it('a write through the box goes in one piece', async () => {
+    const t = carriedSetup()
+    await expect(t.call('code', 'mac.writeFile', { path: '/x', text: 'x'.repeat(1_600_000), host: 'env_mini' })).rejects.toThrow(/too large to send through the box/)
+  })
+})

@@ -134,7 +134,8 @@ import { MacBridge, handleMacBridge } from './remote/macBridge'
 import { CrossHostThreads, crossHostOffers } from './remote/crossHostThreads'
 import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { ThreadForwardRelay } from './remote/threadForward'
-import { FORWARD_FEATURE, forwardTerms } from '@shared/forwarding'
+import { BridgeForwardRelay, BridgeReach } from './remote/bridgeForward'
+import { BRIDGE_FORWARD_FEATURE, FORWARD_FEATURE, forwardTerms } from '@shared/forwarding'
 import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, FLEET_HITS_MAX, MAC_HOST_ALIAS } from '@shared/contract-crosshost'
 import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, holdsBridgeCap, hostDevicesOffers, isMacHost } from './devices/hostDevices'
@@ -1593,6 +1594,25 @@ export async function startServer(
   // The box carries a call one of his computers makes to another (lane E4); a settle kept for one away goes as it registers.
   const threadForward = new ThreadForwardRelay({ environmentId, store, kindOf: (id) => kindOfRef?.(id) ?? null, links: hostLinks })
   peerCalls.onRegister((id) => void threadForward.registered(id))
+  // The box carries a Mac bridge call one of his computers makes for another (lane N3, remote/bridgeForward.ts).
+  const bridgeForward = new BridgeForwardRelay({ environmentId, kindOf: (id) => kindOfRef?.(id) ?? null, calls: peerCalls })
+  // This computer's side of N3: the box that carries bridge calls, the computers it lists, and the way MacTools reaches
+  // a bridge host, registered here or through the box. Only the giver and his own computers send or take one.
+  const selfKind = (): 'giver' | 'own' | 'given' => (givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver')
+  const bridgeBox = (): { id: string; request: LinkRequest } | null => {
+    for (const e of listEnvironments(store)) {
+      const request = peerRequest(e.id)
+      if (request && peers.get(e.id)?.features?.includes(BRIDGE_FORWARD_FEATURE)) return { id: e.id, request }
+    }
+    return null
+  }
+  const bridgeReach = new BridgeReach({
+    peer: peerCalls,
+    self: environmentId,
+    maySend: () => selfKind() !== 'given',
+    box: bridgeBox,
+    listed: (box) => relayRoster.rows(box)
+  })
   // The hosts this one knows: the ones it saved (and dials), and the ones
   // that dialed it and registered (the Mac on the box), named by their key.
   const knownHosts = (): { id: string; name: string }[] => {
@@ -1628,6 +1648,15 @@ export async function startServer(
     onIdentity: (id, identity) => identityNotice.told(id, identity),
     // A given computer's box link: peer.register carries the device key's proof (devices/given.ts).
     proof: (envId, request) => (given?.isBox(envId) ? given.proofFor(envId, request) : null),
+    // A bridge call the box carried from another of his computers (lane N3): this computer's terms for that asker.
+    forwarded: {
+      // Only the one box this computer's bridge calls go through, never another linked host that names the feature.
+      carrier: (from) => bridgeReach.carrier() === from,
+      terms: (asker, policy, permission) =>
+        forwardTerms({ asker, self: selfKind(), turnedOn: fenceOpen.of(asker.environmentId), policy, permission, what: 'commands' }),
+      askers: () => bridgeReach.askers(),
+      selfName: () => hostLabel()
+    },
     // Computer use for a box thread (remote/macComputer.ts): this Mac's host, built below.
     computerHost: () => computerHooks.current,
     computerUnavailable: () => computerUnavailable(),
@@ -1737,7 +1766,7 @@ export async function startServer(
       terms: (asker, permission) =>
         forwardTerms({
           asker,
-          self: givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver',
+          self: selfKind(),
           turnedOn: fenceOpen.of(asker.environmentId),
           policy: macBridge.policySet(asker.environmentId),
           permission
@@ -2112,7 +2141,9 @@ export async function startServer(
     sessions: registry,
     landing: { getProject: (id) => registry.getProject(id), getWorkspace: (id) => registry.listWorkspaces().find((w) => w.id === id) },
     dataDir: options.dataDir ?? dirname(dbPath),
-    calls: peerCalls,
+    // A bridge host registered here, or one of his computers the box lists, reached through it (lane N3).
+    calls: bridgeReach,
+    carried: () => bridgeReach.hosts(),
     resources,
     tokens: macTokens,
     reboot: (id) => rebootWhenSettled(registry, id, (status) => LIVE_STATUSES.has(status)),
@@ -4584,6 +4615,13 @@ export async function startServer(
           const asker = peerCalls.environmentOf(connection)
           if (!asker) throw new Error('thread.forward needs a registered peer: send peer.register on this socket first')
           return sendFrame({ id: req.id, ok: true, result: await threadForward.forward(asker, req.params) })
+        }
+        // A Mac bridge call for another of his computers: the box carries it (lane N3, remote/bridgeForward.ts).
+        if (req.method === 'bridge.forward') {
+          if (principal.kind !== 'remote') throw new Error('forbidden: bridge.forward is for another host\'s main process')
+          const asker = peerCalls.environmentOf(connection)
+          if (!asker) throw new Error('bridge.forward needs a registered peer: send peer.register on this socket first')
+          return sendFrame({ id: req.id, ok: true, result: await bridgeForward.forward(asker, req.params) })
         }
         // Another host asking for a thread here (the Mac → the box): the thread.* methods as requests, the caller the socket's registration.
         if (req.method.startsWith('thread.')) {

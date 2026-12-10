@@ -508,6 +508,17 @@ code never leaves its computer. The words of each refusal are in `farAnswerRefus
 **Tests.** `src/shared/farAsks.test.ts`, `remote/farAskBook.test.ts`, `remote/macBridge.far.test.ts`,
 `chrome/MacBridgeCards.far.dom.test.tsx`, `FarAskWordsTests.swift`.
 
+## Commands between his own computers
+
+Lane N3. A thread on the giver or one of his own computers reaches another's files and commands with the Mac bridge's
+tools, naming it with `host`, through the box: `bridge.forward` (remote/bridgeForward.ts). The box asks `mayAct`'s
+`command` row (`forwardRefusal`), carries one hop to a target that offers `mac-bridge.forward`, and names the asker;
+the target judges it again (`forwardTerms`: its kind, the giver's switch) and then by the Mac bridge policy it gives
+that asker, off until he sets it there, on that computer's "What <computer> may do on this Mac". That one row also
+cuts the threads E4 starts from the asker; "not set" leaves those at the asker's access. A given or managed computer
+neither sends nor takes one. The account: docs/box.md "Between his own computers: the bridge through the
+box". Tests: `remote/bridgeForward.test.ts`, `remote/macBridge.test.ts` and `macTools.test.ts` ("lane N3").
+
 ## One of his own computers
 
 B1 turns `own` on: the giver picks it in the setup link's dialog, or with Change… on the computer's page, and the box

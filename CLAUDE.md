@@ -203,7 +203,7 @@ Read the file a task touches before changing that subject.
   (the copy set aside, freshMove.ts) or Quit; a replace waits for his Allow (copyChoice.ts).
   `mac` is the thread's own Mac, else placement's pick, never a PC; placement (`pickHost`,
   server/placement.ts) takes his own computers by `needs` (`mac`, `windows`, `linux`), his order and a free slot, `any` this host too, never a given or managed one, and
-  says why (`placed`, `list_hosts`; computer/chooseMac.ts for a box thread with no Mac); a thread on one of his computers starts threads on another via the box (`thread.forward`, remote/threadForward.ts, shared/forwarding.ts); his order of computers and release Mac
+  says why (`placed`, `list_hosts`; computer/chooseMac.ts for a box thread with no Mac); a thread on one of his computers starts threads on another via the box (`thread.forward`, remote/threadForward.ts, shared/forwarding.ts) and runs commands there (`bridge.forward`, remote/bridgeForward.ts; the target's policy for the asker); his order of computers and release Mac
   (`hosts.order`, `hosts.releaseMac`, on the box: rulesSync kind `hosts`; remote/hostComputers.ts; "his own" is `ownComputer`). One name a computer, kept on it: `host.name`, else its Computer Name or hostname
   (src/main/hostLabel.ts, `host.name.set`); rows fold by stamp, never by name (`pastIdentities`). Between Macs the box relays a workspace preamble (never to a managed one), memory nudges, harness
   config newest file wins (harnessSync.ts, the giver's Take; a home each, peerHomes.ts) and a Mac's publish (`release.announce`); backups carry `mac-<short id>` (`shortEnvId`). A computer's kind (giver, own, given,

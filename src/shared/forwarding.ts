@@ -16,6 +16,44 @@ import type { PermissionPolicy } from './events'
 /** A host that takes forwarded calls, and a box that carries them: named in its hello's features and its presence. */
 export const FORWARD_FEATURE = 'threads.forward'
 
+/**
+ * Lane N3: a box that carries the Mac bridge's calls between his computers (`bridge.forward`), and a computer whose
+ * threads may send them, named in its hello's features and its presence. The target says it judges a forwarded bridge
+ * call by its asker in its peer.register offers (`BRIDGE_FORWARD_OFFER`): the box carries one only to a computer that
+ * says so, since an older one would judge it as the box's own.
+ */
+export const BRIDGE_FORWARD_FEATURE = 'bridge.forward'
+export const BRIDGE_FORWARD_OFFER = 'mac-bridge.forward'
+
+/** The bridge calls the box carries between his computers: no computer use, no staged write (`peer.pull`). */
+export const BRIDGE_FORWARDED_METHODS: ReadonlySet<string> = new Set([
+  'mac.readFile',
+  'mac.listDir',
+  'mac.fetchFile',
+  'mac.run',
+  'mac.writeFile',
+  'mac.jobStart',
+  'mac.jobWrite',
+  'mac.jobRead',
+  'mac.jobSignal',
+  'mac.jobClose',
+  'mac.jobsEnd',
+  'mac.cancel',
+  'mac.held'
+])
+
+/** The longest a carried bridge call may run on the box: a command's approval wait and its longest run, and more. */
+export const BRIDGE_FORWARD_MAX_MS = 45 * 60_000
+
+/** The largest file `mac.fetchFile` brings back through the box: its answer is one frame on the asker's link. */
+export const BRIDGE_FORWARD_FETCH_MAX_BYTES = 32 * 1024 * 1024
+
+/** What `bridge.forward` answers: the target's result, and whether it allowed the call because its person is away. */
+export interface BridgeForwardResult {
+  result: unknown
+  away?: true
+}
+
 /** Who asked, as the box vouches for it: the computer behind the socket that sent the forward, and its kind there. */
 export const ForwardAskerSchema = z.object({
   environmentId: z.string().min(1).max(200),
@@ -45,15 +83,20 @@ export function forwardRefusal(p: {
   targetKind: HostKind | null
   box: string
   verb: Verb
+  /** What is carried, for the words: threads (E4, the default) or commands (N3's bridge calls). */
+  what?: 'threads' | 'commands'
 }): string | null {
-  if (p.target === p.asker) return 'a computer runs its own threads itself, not through the box'
+  const what = p.what ?? 'threads'
+  if (p.target === p.asker) return `a computer runs its own ${what} itself, not through the box`
   if (p.target === p.box) return 'the box is reached on this computer\'s own link, not through itself'
+  if (p.asker === p.box) return 'the box reaches each computer on its own link, not through itself'
   if (!p.askerKind) return 'the box does not know this computer: it takes forwards only from his own computers'
   if (!p.targetKind) return `the box does not know ${p.target}`
   if (mayAct(p.askerKind, actingKind(p.targetKind), p.verb, { turnedOn: true })) return null
   const target = actingKind(p.targetKind)
-  if (actingKind(p.askerKind) === 'given' || p.askerKind === 'managed') return 'only his own computers start threads on another computer'
-  return target === 'managed' ? 'a managed computer takes no threads from his other computers' : 'a given computer takes no threads from his other computers'
+  if (actingKind(p.askerKind) === 'given' || p.askerKind === 'managed')
+    return what === 'threads' ? 'only his own computers start threads on another computer' : 'only his own computers run commands on another computer'
+  return `${target === 'managed' ? 'a managed' : 'a given'} computer takes no ${what} from his other computers`
 }
 
 const PERMISSION_ORDER: readonly PermissionPolicy[] = ['safe', 'edits', 'auto']
@@ -72,14 +115,17 @@ export function forwardTerms(p: {
   policy: MacBridgePolicy | null
   permission: PermissionPolicy
   verb?: Verb
+  /** What is carried, for the words: threads (E4, the default) or commands (N3's bridge calls). */
+  what?: 'threads' | 'commands'
 }): { ok: true; permission: PermissionPolicy } | { ok: false; reason: string } {
+  const what = p.what ?? 'threads'
   if (!mayAct(p.asker.kind, p.self, p.verb ?? 'command', { turnedOn: p.turnedOn })) {
     const reason =
       p.self === 'giver' && p.asker.kind === 'own'
-        ? 'this Mac takes threads from another of his computers only once he turns that computer on here (Settings → Computers)'
+        ? `this Mac takes ${what} from another of his computers only once he turns that computer on here (Settings → Computers)`
         : p.self === 'giver' || p.self === 'own'
-          ? 'only his own computers start threads here through the box'
-          : 'this computer takes no threads from his other computers'
+          ? `only his own computers ${what === 'threads' ? 'start threads' : 'run commands'} here through the box`
+          : `this computer takes no ${what} from his other computers`
     return { ok: false, reason }
   }
   if (p.policy === 'off') return { ok: false, reason: `this computer's Mac bridge policy for ${p.asker.environmentId} is off` }

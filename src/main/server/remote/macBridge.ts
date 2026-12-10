@@ -76,6 +76,8 @@ import {
   isMacComputerPeerMethod
 } from '@shared/contract-maccomputer'
 import { MacComputer, type MacComputerHost, type ComputerRequestShape } from './macComputer'
+import { BRIDGE_FORWARD_FETCH_MAX_BYTES, BRIDGE_FORWARD_OFFER, BRIDGE_FORWARDED_METHODS, ForwardAskerSchema, type ForwardAsker } from '@shared/forwarding'
+import { PermissionPolicySchema, type PermissionPolicy } from '@shared/events'
 
 /**
  * The Mac side of the Mac bridge (docs/box.md "The Mac bridge: what a box
@@ -146,6 +148,8 @@ import { MacComputer, type MacComputerHost, type ComputerRequestShape } from './
  */
 
 export const POLICY_PREFIX = 'macBridge.policy.'
+/** Why a computer that reaches this Mac through the box gets no computer use here (lane N3): the policy row's words. */
+export const CARRIED_NO_APPS = 'it reaches this Mac through the box, and apps only go to a computer linked here'
 export const SHARED_PREFIX = 'macBridge.shared.'
 /** 'on' | 'off', or unset for the policy's default (off under full, on otherwise). */
 export const SHOW_RUNNING_PREFIX = 'macBridge.showRunning.'
@@ -201,6 +205,19 @@ export interface MacBridgeDeps {
   proof?: (envId: string, request: <T>(method: string, params?: unknown) => Promise<T>) => Promise<string | null> | null
   /** This computer's kind, as a far answer's second check reads it (devices/hostRules.ts givenHost); the giver where unset. */
   selfKind?: () => Target
+  /**
+   * Bridge calls the box carries from another of his computers (lane N3, remote/bridgeForward.ts): whether a host is
+   * the box that carries them to this one, this computer's terms for the asker (its kind, the giver's switch, the
+   * policy it gives the asker; shared/forwarding.ts `forwardTerms`), and the computers that may ask, as the box lists
+   * them, so Settings shows a policy row for each. Absent: none is taken.
+   */
+  forwarded?: {
+    carrier: (from: string) => boolean
+    terms: (asker: ForwardAsker, policy: MacBridgePolicy | null, permission: PermissionPolicy) => { ok: true; permission: PermissionPolicy } | { ok: false; reason: string }
+    askers: () => { id: string; name: string; up: boolean }[]
+    /** This computer's own name, for a refusal the asker's thread reads (hostLabel.ts). */
+    selfName?: () => string
+  }
   /** This Mac's computer host (computer/mcp.ts computerHooks), or null where computer use is unavailable. */
   computerHost?: () => MacComputerHost | null
   /** Why computer use is unavailable here (computer/binary.ts computerUnavailable), or null; absent means it never is available. */
@@ -421,6 +438,8 @@ export class MacBridge {
   private readonly givenCodes = new Map<string, string>()
   /** Calls paused box threads hold (mac.held), as `paused` rows, by row id. */
   private readonly heldRows = new Map<string, MacBridgeRequest>()
+  /** The box a carried asker's paused row came through (lane N3), when it is not the row's host. */
+  private readonly heldVia = new Map<string, string>()
   private readonly listeners = new Set<(push: MacBridgePush) => void>()
   /** Remembered approvals per (host, thread), in memory only (macBridgeRules.ts). */
   readonly rules: MacBridgeRuleBook
@@ -494,6 +513,7 @@ export class MacBridge {
   /** The switch; off ends the host's live sessions. A change of the offer registers again on a live link, so the host hears it now. */
   setComputer(envId: string, on: boolean): MacBridgeHostPolicy[] {
     this.knownHost(envId)
+    if (!this.deps.environments().some((e) => e.id === envId)) throw new Error(`refused: ${CARRIED_NO_APPS}`)
     const offered = this.computerOffered(envId)
     this.deps.store.setSetting(`${COMPUTER_SWITCH_PREFIX}${envId}`, on ? 'on' : 'off')
     if (!on) this.computerInstance?.endHost(envId)
@@ -652,7 +672,7 @@ export class MacBridge {
 
   hosts(): MacBridgeHostPolicy[] {
     const unavailable = this.computerUnavailable()
-    return this.deps.environments().map((e) => ({
+    const rows: MacBridgeHostPolicy[] = this.deps.environments().map((e) => ({
       environmentId: e.id,
       name: e.name,
       policy: this.policyOf(e.id),
@@ -669,15 +689,85 @@ export class MacBridge {
       maxComputer: this.maxComputerOf(e.id),
       computerLive: this.guard.computerCount(e.id)
     }))
+    // His computers that reach this one through the box (lane N3): the same row, keyed by the asker; no apps.
+    const saved = new Set(this.deps.environments().map((e) => e.id))
+    const askers = this.askers().filter((a) => !saved.has(a.id))
+    return [
+      ...rows,
+      ...askers.map((a) => ({
+        environmentId: a.id,
+        name: a.name,
+        policy: this.policyOf(a.id),
+        shared: this.sharedOf(a.id),
+        showRunning: this.showRunningOf(a.id),
+        registered: a.up,
+        maxRunning: this.maxRunningOf(a.id),
+        maxThreads: this.maxThreadsOf(a.id),
+        running: this.guard.runningCount(a.id),
+        held: this.guard.heldCount(a.id),
+        threads: this.deps.liveThreads?.(a.id) ?? 0,
+        computer: false,
+        computerUnavailable: CARRIED_NO_APPS,
+        maxComputer: this.maxComputerOf(a.id),
+        computerLive: 0
+      }))
+    ]
+  }
+
+  /** His computers the box lists that may send this one bridge calls (lane N3); none where nothing is carried. */
+  private askers(): { id: string; name: string; up: boolean }[] {
+    return this.deps.forwarded?.askers() ?? []
   }
 
   private nameOf(envId: string): string {
-    return this.deps.environments().find((e) => e.id === envId)?.name ?? envId
+    return this.deps.environments().find((e) => e.id === envId)?.name ?? this.askers().find((a) => a.id === envId)?.name ?? envId
   }
 
   private knownHost(envId: string): void {
-    if (!this.deps.environments().some((e) => e.id === envId))
+    if (!this.deps.environments().some((e) => e.id === envId) && !this.askers().some((a) => a.id === envId))
       throw new Error(`unknown host: ${envId}`)
+  }
+
+  /**
+   * A bridge call the box carried from another of his computers (lane N3): only from the box this Mac links to, only
+   * on this computer's terms for the asker, never for computer use or a Work thread. It is then judged exactly as a
+   * call from a host this Mac links to, with the asker in the host's place: its policy (off until he sets it here),
+   * shared folders, caps and remembered answers. The thread's permission is cut to what that policy allows
+   * (`forwardTerms`), so only `full` lets a full-access thread there go without asking.
+   */
+  private forwardedFrom(
+    from: string,
+    raw: unknown,
+    method: MacPeerMethod,
+    params: MacCallParams
+  ): { env: { id: string; name: string }; thread: MacCallThread } {
+    const forward = this.deps.forwarded
+    if (!forward?.carrier(from)) throw new Error('this Mac takes a forwarded call only from the box it links to')
+    const asker = ForwardAskerSchema.parse(raw)
+    const { thread } = params
+    if (asker.environmentId === this.deps.environmentId || asker.environmentId === from)
+      throw new Error('forbidden: a computer reaches itself and the box on its own link, not through the box')
+    if (isMacComputerPeerMethod(method)) throw new Error(`forbidden: ${CARRIED_NO_APPS}`)
+    // What the box carries is judged here too, not left to the box alone.
+    if (!BRIDGE_FORWARDED_METHODS.has(method)) throw new Error(`forbidden: ${method} is not carried through the box`)
+    if (method === 'mac.writeFile' && (params.args as { staged?: unknown })?.staged !== undefined)
+      throw new Error('a write through the box goes in one piece: this one is too large')
+    if (thread.scope === 'work') throw new Error('forbidden: a Work thread reaches no other computer through the box')
+    const name = this.nameOf(asker.environmentId)
+    // A cancel ends what the asker already has here, whatever the policy says now; the kinds and his switch still rule.
+    const ends = method === 'mac.cancel' || (method === 'mac.held' && !(params.args as MacHeldArgs)?.held?.length)
+    const permission = PermissionPolicySchema.safeParse(thread.permission)
+    // Off is refused below in words that name the asker; here the policy only cuts the thread's permission.
+    const set = ends ? null : this.policySet(asker.environmentId)
+    const terms = forward.terms(asker, set === 'off' ? null : set, permission.success ? permission.data : 'safe')
+    if (!terms.ok) throw new Error(`forbidden: ${terms.reason}`)
+    // Not set reads as off here: commands wait for his word on this computer.
+    if (!ends && this.policyOf(asker.environmentId) === 'off')
+      throw new Error(`${forward.selfName?.() ?? this.deps.environmentId} takes no commands from ${name}: he allows them on ${forward.selfName?.() ?? 'that computer'}, in Settings → Computers → ${name}`)
+    return {
+      env: { id: asker.environmentId, name },
+      thread: permission.success ? { ...thread, permission: terms.permission } : thread
+    }
   }
 
   // ── the link ───────────────────────────────────────────────────────
@@ -695,6 +785,8 @@ export class MacBridge {
         from: this.deps.environmentId,
         offers: [
           MAC_BRIDGE_OFFER,
+          // It judges a bridge call the box carries from another of his computers by that computer (lane N3).
+          ...(this.deps.forwarded ? [BRIDGE_FORWARD_OFFER] : []),
           ...(this.computerOffered(envId) ? [MAC_COMPUTER_OFFER, MAC_COMPUTER_HOLD_OFFER, MAC_COMPUTER_CODE_OFFER] : []),
           ...(this.deps.offers?.() ?? [])
         ],
@@ -725,7 +817,7 @@ export class MacBridge {
     this.computerInstance?.linkDown(envId)
     // What that box held is its own to list again when the link is back.
     for (const [id, row] of [...this.heldRows])
-      if (row.environmentId === envId) this.dropHeldRow(id)
+      if (row.environmentId === envId || this.heldVia.get(id) === envId) this.dropHeldRow(id)
   }
 
   /** A push from a host: a peer.call is served and answered on the same link. */
@@ -1119,7 +1211,9 @@ export class MacBridge {
     env: { id: string; name: string },
     thread: MacCallThread,
     args: MacHeldArgs,
-    line: (decision: string) => void
+    line: (decision: string) => void,
+    /** The link the call came on: a carried asker's rows go when the box's link drops (lane N3). */
+    via: string = env.id
   ): { listed: number } {
     const list = Array.isArray(args.held) ? args.held : []
     const keep = new Set(list.map((h) => `${HELD_ROW_PREFIX}${h.id}`))
@@ -1148,6 +1242,7 @@ export class MacBridge {
         status: 'paused'
       }
       this.heldRows.set(id, row)
+      if (via !== env.id) this.heldVia.set(id, via)
       this.emit({ push: 'macBridge.request', request: row })
     }
     line(`${list.length} held`)
@@ -1155,6 +1250,7 @@ export class MacBridge {
   }
 
   private dropHeldRow(id: string): void {
+    this.heldVia.delete(id)
     if (!this.heldRows.delete(id)) return
     this.emit({ push: 'macBridge.resolved', id, outcome: 'done' })
   }
@@ -1177,19 +1273,21 @@ export class MacBridge {
     // Other offers route before the bridge. Refuse them here if their handler is absent.
     if (isCrossHostPeerMethod(method) || isHostDevicesPeerMethod(method) || isPublishPeerMethod(method) || isRelayPeerMethod(method) || isVideoPeerMethod(method) || isAddonSignInPeerMethod(method))
       throw new Error(`${method} is not a Mac bridge call`)
-    const params = wire as MacCallParams
-    const env = this.deps.environments().find((e) => e.id === ctx.from)
-    const thread = params?.thread
+    const params = wire as MacCallParams & { forwarded?: unknown }
+    let env = this.deps.environments().find((e) => e.id === ctx.from)
+    let thread = params?.thread
     if (!env) throw new Error('this Mac does not know that host')
     if (isMacFarPeerMethod(method)) return this.farDecide(env, (wire as { args?: unknown } | null)?.args)
     if (!thread || typeof thread.id !== 'string') throw new Error('the call names no thread')
+    // A call the box carried from another of his computers runs as that computer's, on this computer's terms for it.
+    if (params.forwarded !== undefined) ({ env, thread } = this.forwardedFrom(ctx.from, params.forwarded, method, { ...params, thread }))
     const line = (decision: string): void =>
       this.log(`${env.name} (${env.id}) thread=${thread.id} ${method} → ${decision}`)
     const markAway = ctx.markAway ?? (() => {})
     if (isMacPausePeerMethod(method))
       return method === 'mac.cancel'
         ? this.cancel(env, thread, params.args as MacCancelArgs, line)
-        : this.held(env, thread, params.args as MacHeldArgs, line)
+        : this.held(env, thread, params.args as MacHeldArgs, line, ctx.from)
     // Computer use decides its own policy, switch and card (macComputer.ts).
     if (isMacComputerPeerMethod(method))
       return this.computer.handle(env, thread, method, params.args, {
@@ -1293,7 +1391,8 @@ export class MacBridge {
     }
     if (method === 'mac.listDir') return listDir(real)
     if (method === 'mac.readFile') return readMacFile(real, args.maxBytes ?? MAC_READ_DEFAULT_BYTES)
-    return fetchMacFile(real)
+    // Through the box the file comes back in one frame on the asker's link: a smaller cap.
+    return fetchMacFile(real, params.forwarded !== undefined ? BRIDGE_FORWARD_FETCH_MAX_BYTES : MAC_FETCH_MAX_BYTES)
   }
 
   private async run(
@@ -1528,6 +1627,7 @@ export class MacBridge {
     this.jobsInstance?.closeAll()
     this.guard.close()
     this.heldRows.clear()
+    this.heldVia.clear()
     for (const [id, p] of this.pendingById) {
       p.stop?.()
       p.decide(false, false)
@@ -1628,11 +1728,10 @@ async function readMacFile(real: string, maxBytes: number): Promise<MacReadFileR
   }
 }
 
-async function fetchMacFile(real: string): Promise<MacFetchFileWire> {
+async function fetchMacFile(real: string, max: number): Promise<MacFetchFileWire> {
   const st = await stat(real)
   if (!st.isFile()) throw new Error(`not a file: ${real}`)
-  if (st.size > MAC_FETCH_MAX_BYTES)
-    throw new Error(`too large to fetch: ${st.size} bytes (the limit is ${MAC_FETCH_MAX_BYTES})`)
+  if (st.size > max) throw new Error(`too large to fetch: ${st.size} bytes (the limit is ${max})`)
   const data = await readFile(real)
   return {
     name: basename(real),

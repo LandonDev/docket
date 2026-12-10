@@ -42,8 +42,9 @@ import { macBridgeLandingDir, type LandingLookup } from './macBridgeLanding'
 import { MacPause, isMacRead } from './macPause'
 import type { MacRunLive } from './macRunLive'
 import { callMacWrite, macWriteStages, type MacWriteStages } from './macWriteStage'
-import type { PeerCalls } from './remote/peerCalls'
+import type { BridgeHost, MacCalls } from './remote/bridgeForward'
 import { mayUseFarDesktop } from './work/scope'
+import { fencedSession } from '@shared/work/ids'
 
 /**
  * The box side of the Mac bridge (docs/box.md "The Mac bridge"). A thread
@@ -105,7 +106,13 @@ export interface MacToolsDeps {
   sessions: { get(id: string): SessionMeta | null | undefined }
   landing: LandingLookup
   dataDir: string
-  calls: PeerCalls
+  /** How a bridge host is reached: registered here, or through the box (remote/bridgeForward.ts BridgeReach). */
+  calls: MacCalls
+  /**
+   * His computers a thread here reaches through the box (lane N3), named by `host`: on the giver or one of his own,
+   * every Code thread gets the tools while there is one. Absent or empty: only a thread's own Mac, as before.
+   */
+  carried?: () => BridgeHost[]
   tokens: MacThreadTokens
   /** The thread's tool set changed: its harness should come back with (or without) the mac tools. */
   reboot?: (sessionId: string) => void
@@ -155,7 +162,8 @@ export class MacTools {
     this.pause = new MacPause({
       sessions: deps.sessions,
       calls: deps.calls,
-      jobThreads: () => this.jobThreads,
+      // One pair per host a thread holds jobs on.
+      jobThreads: () => [...this.jobThreads].flatMap(([sid, hosts]) => [...hosts].map((h): [string, string] => [sid, h])),
       ...(deps.heldChanged ? { heldChanged: deps.heldChanged } : {}),
       log: (line) => this.log(line)
     })
@@ -172,8 +180,37 @@ export class MacTools {
     return { macPeer: null, inherited: false }
   }
 
+  /** Whether a thread gets the tools: its own Mac, or (not a fenced thread) a computer it reaches through the box. */
   enabled(sessionId: string): boolean {
-    return this.macPeerOf(sessionId).macPeer !== null
+    if (this.macPeerOf(sessionId).macPeer !== null) return true
+    const session = this.deps.sessions.get(sessionId)
+    return !!session && !fencedSession(session) && this.carried().length > 0
+  }
+
+  private carried(): BridgeHost[] {
+    return this.deps.carried?.() ?? []
+  }
+
+  /**
+   * The host a call goes to: the one it names (`host`, an environment id or a name the box lists), else the thread's
+   * own Mac. A computer reached through the box judges the call by its own policy for this one (lane N3); a Work
+   * thread reaches only its own Mac.
+   */
+  targetOf(session: SessionMeta, host: unknown): string {
+    const { macPeer } = this.macPeerOf(session.id)
+    // A Work thread, and a code thread a job started (fenced), reach only their own Mac.
+    const carried = fencedSession(session) ? [] : this.carried()
+    const choices = carried.map((h) => `${h.name} (${h.id})`).join(', ')
+    if (host === undefined || host === null || host === '') {
+      if (macPeer) return macPeer
+      throw new Error(choices ? `name the computer: host is one of ${choices}` : 'the Mac bridge is off for this thread (turn it on from the thread menu)')
+    }
+    if (typeof host !== 'string') throw new Error('host names a computer: its name or environment id')
+    if (host === macPeer) return macPeer
+    const want = host.trim().toLowerCase()
+    const hit = carried.find((h) => h.id === host || h.name.trim().toLowerCase() === want)
+    if (hit) return hit.id
+    throw new Error(`${host} is not a computer this thread reaches${choices ? `: host is one of ${choices}` : macPeer ? `: its Mac is ${macPeer}` : ''}`)
   }
 
   threadState(sessionId: string): MacBridgeThreadState {
@@ -217,6 +254,12 @@ export class MacTools {
     }
     const kept = MacHomeSchema.safeParse(this.deps.store.getSetting(key))
     return kept.success ? kept.data : null
+  }
+
+  /** The home of the host a call went to: the thread's own Mac's as kept, else what that host named, else `/`. */
+  private homeFor(sessionId: string, macPeer: string): string {
+    const own = this.macPeerOf(sessionId).macPeer === macPeer ? this.macHomeOf(sessionId) : null
+    return own ?? this.deps.calls.homeOf(macPeer) ?? '/'
   }
 
   /** What the codex bridge's environment carries for a thread: the token (and the Mac's home), only while the bridge is on. */
@@ -276,9 +319,9 @@ export class MacTools {
       throw new Error(`refused: ${method} needs this thread's own token`)
     const session = this.deps.sessions.get(sessionId)
     if (!session) throw new Error(`unknown session: ${sessionId}`)
-    const { macPeer } = this.macPeerOf(sessionId)
-    if (!macPeer)
-      throw new Error('the Mac bridge is off for this thread (turn it on from the thread menu)')
+    const { host, ...rest } = args
+    args = rest
+    const macPeer = this.targetOf(session, host)
     // A Work thread reaches a Mac only while its workspace may use it: asked at every call, whichever harness makes it.
     if (!mayUseFarDesktop(session, macPeer)) throw new Error(MAC_NOT_FOR_WORKSPACE)
     if (!this.deps.calls.online(macPeer, MAC_BRIDGE_OFFER))
@@ -314,7 +357,8 @@ export class MacTools {
             thread,
             args,
             callId,
-            opts.onAway
+            opts.onAway,
+            this.carried().some((h) => h.id === macPeer)
           )
       )
     const deadlineMs = MAC_APPROVAL_WAIT_MS + timeoutMs + DEADLINE_SLACK_MS
@@ -348,7 +392,7 @@ export class MacTools {
         macPeer,
         args as { argv?: string[]; command?: string; cwd?: string },
         result as MacRunResult,
-        this.macHomeOf(session.id) ?? this.deps.calls.homeOf(macPeer) ?? '/'
+        this.homeFor(session.id, macPeer)
       )
     if (method !== 'mac.fetchFile') return result
     return this.land(session, result as MacFetchFileWire)
@@ -407,8 +451,10 @@ export class MacTools {
 
   // ── interactive jobs (contract-macjobs.ts; the Mac's remote/macJobs.ts) ──
 
-  /** Threads that started a job on a Mac: told to that Mac when the thread ends. */
-  private readonly jobThreads = new Map<string, string>()
+  /** Threads that started a job on a host: told to each such host when the thread ends. */
+  private readonly jobThreads = new Map<string, Set<string>>()
+  /** Which host each job runs on, and the thread that started it: its reads, writes and signals go there. */
+  private readonly jobHosts = new Map<string, { sessionId: string; host: string }>()
 
   /** One job call from a thread: the same gate as call(), then the Mac answers for its own job. */
   callJob(sessionId: string, token: unknown, method: Exclude<MacJobPeerMethod, 'mac.jobsEnd'>, args: MacArgs): Promise<unknown> {
@@ -426,9 +472,15 @@ export class MacTools {
       throw new Error(`refused: ${method} needs this thread's own token`)
     const session = this.deps.sessions.get(sessionId)
     if (!session) throw new Error(`unknown session: ${sessionId}`)
-    const { macPeer } = this.macPeerOf(sessionId)
-    if (!macPeer)
-      throw new Error('the Mac bridge is off for this thread (turn it on from the thread menu)')
+    const { host, ...rest } = args
+    args = rest
+    // A job's calls go where it started; a start goes to the host it names, else the thread's own.
+    const jobId = method !== 'mac.jobStart' && typeof args.jobId === 'string' ? args.jobId : null
+    const started = jobId ? this.jobHosts.get(jobId) : undefined
+    // A job this process never saw start (a restart since) goes to the thread's own Mac, if it has one.
+    if (jobId && started?.sessionId !== sessionId && !this.macPeerOf(sessionId).macPeer && this.carried().length)
+      throw new Error(`unknown job ${jobId}: which computer it runs on is not known here (perhaps a restart since it started)`)
+    const macPeer = started?.sessionId === sessionId ? started.host : this.targetOf(session, host)
     // A Work thread reaches a Mac only while its workspace may use it: asked at every call, whichever harness makes it.
     if (!mayUseFarDesktop(session, macPeer)) throw new Error(MAC_NOT_FOR_WORKSPACE)
     if (!this.deps.calls.online(macPeer, MAC_BRIDGE_OFFER))
@@ -462,9 +514,13 @@ export class MacTools {
           { callId, ...(onAway ? { onAway } : {}) }
         )
     )
-    if (method === 'mac.jobStart') this.jobThreads.set(sessionId, macPeer)
+    if (method === 'mac.jobStart') {
+      this.jobThreads.set(sessionId, new Set([...(this.jobThreads.get(sessionId) ?? []), macPeer]))
+      const jobId = (result as { jobId?: unknown } | null)?.jobId
+      if (typeof jobId === 'string') this.jobHosts.set(jobId, { sessionId, host: macPeer })
+    }
     if (this.deps.resources && result && typeof result === 'object') {
-      const home = this.macHomeOf(session.id) ?? this.deps.calls.homeOf(macPeer) ?? '/'
+      const home = this.homeFor(session.id, macPeer)
       if (method === 'mac.jobStart')
         this.deps.resources.observeJobStart(session.id, macPeer, String((result as { jobId: string }).jobId), args as { argv?: string[]; command?: string; cwd?: string }, home)
       else if (method === 'mac.jobRead') this.deps.resources.observeJobRead(String((result as { jobId: string }).jobId), result as MacJobReadResult)
@@ -480,7 +536,7 @@ export class MacTools {
     this.pause.ended(ids)
     if (!this.jobThreads.size) return
     const gone = new Set(ids)
-    for (const [sid, macPeer] of [...this.jobThreads]) {
+    for (const [sid, hosts] of [...this.jobThreads]) {
       let hit = gone.has(sid)
       for (
         let id = this.deps.sessions.get(sid)?.parentId ?? null, d = 0;
@@ -492,22 +548,19 @@ export class MacTools {
       }
       if (!hit) continue
       this.jobThreads.delete(sid)
-      if (!this.deps.calls.online(macPeer, MAC_BRIDGE_OFFER)) continue
-      this.deps.calls
-        .call(
-          macPeer,
-          'mac.jobsEnd',
-          { thread: { id: sid, title: '' }, args: {} },
-          DEADLINE_SLACK_MS
-        )
-        .then(
-          () => this.log(`thread=${sid}: its jobs on ${macPeer} ended`),
-          (err: unknown) =>
-            this.log(
-              `thread=${sid}: ending its jobs on ${macPeer} failed (${err instanceof Error ? err.message : String(err)})`
-            )
-        )
+      for (const [jobId, job] of [...this.jobHosts]) if (job.sessionId === sid) this.jobHosts.delete(jobId)
+      for (const macPeer of hosts) this.endJobs(sid, macPeer)
     }
+  }
+
+  private endJobs(sid: string, macPeer: string): void {
+    if (!this.deps.calls.online(macPeer, MAC_BRIDGE_OFFER)) return
+    this.deps.calls
+      .call(macPeer, 'mac.jobsEnd', { thread: { id: sid, title: '' }, args: {} }, DEADLINE_SLACK_MS)
+      .then(
+        () => this.log(`thread=${sid}: its jobs on ${macPeer} ended`),
+        (err: unknown) => this.log(`thread=${sid}: ending its jobs on ${macPeer} failed (${err instanceof Error ? err.message : String(err)})`)
+      )
   }
 }
 
@@ -597,20 +650,21 @@ export function macToolsMcp(
         d.mac_read_file,
         {
           path: z.string().describe(p.path),
-          maxBytes: z.number().int().min(1).max(MAC_READ_MAX_BYTES).optional().describe(p.maxBytes)
+          maxBytes: z.number().int().min(1).max(MAC_READ_MAX_BYTES).optional().describe(p.maxBytes),
+          host: z.string().optional().describe(p.host)
         },
         callTool(session, 'mac.readFile')
       ),
       tool(
         'mac_list_dir',
         d.mac_list_dir,
-        { path: z.string().describe(p.path) },
+        { path: z.string().describe(p.path), host: z.string().optional().describe(p.host) },
         callTool(session, 'mac.listDir')
       ),
       tool(
         'mac_fetch_file',
         d.mac_fetch_file,
-        { path: z.string().describe(p.path) },
+        { path: z.string().describe(p.path), host: z.string().optional().describe(p.host) },
         callTool(session, 'mac.fetchFile')
       ),
       tool(
@@ -627,7 +681,8 @@ export function macToolsMcp(
             .min(1_000)
             .max(MAC_RUN_MAX_TIMEOUT_MS)
             .optional()
-            .describe(p.timeoutMs)
+            .describe(p.timeoutMs),
+          host: z.string().optional().describe(p.host)
         },
         callTool(session, 'mac.run')
       ),
@@ -639,7 +694,8 @@ export function macToolsMcp(
           dataBase64: z.string().max(MAC_WRITE_MAX_BASE64).optional().describe(p.dataBase64),
           text: z.string().max(MAC_WRITE_MAX_BYTES).optional().describe(p.text),
           mode: MacWriteModeSchema.optional().describe(p.mode),
-          fileMode: z.number().int().min(0).max(0o777).optional().describe(p.fileMode)
+          fileMode: z.number().int().min(0).max(0o777).optional().describe(p.fileMode),
+          host: z.string().optional().describe(p.host)
         },
         callTool(session, 'mac.writeFile')
       )

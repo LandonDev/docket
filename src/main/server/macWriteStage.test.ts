@@ -108,6 +108,10 @@ describe('MacWriteStages', () => {
     expect(() => prepareMacWrite({ path: '/x', dataBase64: body }, null, stages, 100)).toThrow(
       /Mac offline/
     )
+    // Lane N3: a host reached through the box takes a write in one piece.
+    expect(() => prepareMacWrite({ path: '/x', dataBase64: body }, null, stages, 100, true)).toThrow(
+      /too large to send through the box/
+    )
     expect(() => prepareMacWrite({ path: '/x', dataBase64: 'aGk' }, 1, stages)).toThrow(/base64/)
     expect(() =>
       prepareMacWrite({ path: '/x', dataBase64: 'aGk=', fileMode: 0o4755 }, 1, stages)

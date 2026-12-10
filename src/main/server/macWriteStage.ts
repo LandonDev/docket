@@ -9,7 +9,7 @@ import {
   type MacWriteFileResult,
   type MacWriteFileWire
 } from '@shared/contract-macbridge'
-import type { PeerCalls } from './remote/peerCalls'
+import type { MacCalls } from './remote/bridgeForward'
 
 /**
  * The box side of mac.writeFile (docs/box.md "The Mac bridge"). A thread's
@@ -90,7 +90,9 @@ export function prepareMacWrite(
   raw: Record<string, unknown>,
   connection: number | null,
   stages: MacWriteStages,
-  chunkChars: number = PEER_CHUNK_CHARS
+  chunkChars: number = PEER_CHUNK_CHARS,
+  /** The host is reached through the box (lane N3), where a write goes in one frame. */
+  carried = false
 ): { wire: MacWriteFileWire; release: () => void } {
   const args = MacWriteFileArgsSchema.parse(raw)
   // text is encoded here, before staging: the Mac only ever sees base64 of the bytes.
@@ -111,6 +113,9 @@ export function prepareMacWrite(
     sha256: createHash('sha256').update(data).digest('hex')
   } as const
   if (b64.length <= chunkChars) return { wire: { ...base, dataBase64: b64 }, release: () => {} }
+  // A host reached through the box has no socket here to stage on (lane N3): there a write goes in one frame.
+  if (carried)
+    throw new Error(`too large to send through the box: a write there goes in one piece of at most ${Math.floor((chunkChars * 3) / 4 / 1024)} KiB`)
   if (connection === null) throw new Error('Mac offline: no live link to stage the write on')
   const staged = stages.stage(connection, b64, chunkChars)
   return { wire: { ...base, staged }, release: () => stages.drop(staged.id) }
@@ -118,7 +123,7 @@ export function prepareMacWrite(
 
 /** One mac.writeFile from a thread, after MacTools.call checked its token, switch and link. */
 export async function callMacWrite(
-  calls: PeerCalls,
+  calls: MacCalls,
   stages: MacWriteStages,
   macPeer: string,
   thread: MacCallThread,
@@ -126,9 +131,11 @@ export async function callMacWrite(
   /** The peer call's id, named ahead so a pause can cancel it on the Mac (macPause.ts). */
   callId?: string,
   /** The Mac's reply said it allowed this write because the person is away. */
-  onAway?: () => void
+  onAway?: () => void,
+  /** The host is reached through the box (lane N3). */
+  carried = false
 ): Promise<MacWriteFileResult> {
-  const { wire, release } = prepareMacWrite(args, calls.connectionOf(macPeer), stages)
+  const { wire, release } = prepareMacWrite(args, calls.connectionOf(macPeer), stages, PEER_CHUNK_CHARS, carried)
   try {
     return await calls.call<MacWriteFileResult>(
       macPeer,

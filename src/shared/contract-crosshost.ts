@@ -4,7 +4,7 @@ import { AGENT_TYPES, REASONING_LEVELS } from './catalog'
 import { ThreadTypeSchema } from './domain'
 import { PermissionPolicySchema, type SessionStatus } from './events'
 import { EffectiveRulesSchema } from './rules'
-import { FORWARD_MAX_MS, type ForwardAsker } from './forwarding'
+import { BRIDGE_FORWARD_MAX_MS, FORWARD_MAX_MS, type ForwardAsker } from './forwarding'
 
 // Threads on another host (docs/box.md "Threads across hosts"). A thread
 // on either host starts a thread, or spawns a subagent, on the other and
@@ -589,6 +589,20 @@ export const ThreadForwardSchema = z.object({
 })
 export type ThreadForward = z.infer<typeof ThreadForwardSchema>
 
+/**
+ * `bridge.forward` (lane N3): a Mac bridge call (`mac.*`) for another of his computers, sent to the box on the asker's
+ * own link. `callId` is the asker's own id for the call: the box carries it under a name of its own, and a `mac.cancel`
+ * naming it reaches the same call (remote/bridgeForward.ts).
+ */
+export const BridgeForwardSchema = z.object({
+  target: z.string().min(1).max(200),
+  method: z.string().min(1).max(100),
+  params: z.unknown(),
+  deadlineMs: z.number().int().positive().max(BRIDGE_FORWARD_MAX_MS).optional(),
+  callId: z.string().min(1).max(100).optional()
+})
+export type BridgeForward = z.infer<typeof BridgeForwardSchema>
+
 // ── what the Mac answers ─────────────────────────────────────────────
 
 /** What a host's reads say it knows (`CrossHostThreadState.protocol`). 1: thread.archive with `atRest` archives only
@@ -994,7 +1008,9 @@ export const CrossHostRequestSchemas = [
   // A call for a computer this one has no link to, carried by the box (shared/forwarding.ts).
   req('thread.forward', ThreadForwardSchema),
   req('thread.fleet', z.object({ caller: CrossHostCallerSchema, args: FleetArgsSchema })),
-  req('thread.claim', z.object({ caller: CrossHostCallerSchema, args: ClaimArgsSchema }))
+  req('thread.claim', z.object({ caller: CrossHostCallerSchema, args: ClaimArgsSchema })),
+  // A Mac bridge call for another of his computers, carried by the box (lane N3, remote/bridgeForward.ts).
+  req('bridge.forward', BridgeForwardSchema)
 ] as const
 
 /** What thread.adopt answers: the thread as it stands there, for the caller's record. */

@@ -61,8 +61,10 @@ export const CONTRACT_VERSION = 1
  *  `threads.reach`: it asks the one reach rule at every far read and applies a source's fence to what it is told
  *  automatically (contract-crosshost.ts `CROSS_HOST_REACH`). `threads.forward`: it carries (the box) or takes (a target) a
  *  call one of his computers makes to another through the box (shared/forwarding.ts `FORWARD_FEATURE`).
- *  `threads.startAgain`: it starts a thread from another's work kept on the box (contract-crosshost.ts `START_AGAIN`). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain'] as const
+ *  `threads.startAgain`: it starts a thread from another's work kept on the box (contract-crosshost.ts `START_AGAIN`).
+ *  `bridge.forward`: it carries (the box) or sends (an asker) a Mac bridge call between his computers (lane N3,
+ *  `BRIDGE_FORWARD_FEATURE`). */
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain', 'bridge.forward'] as const
 export type HostFeature = (typeof HOST_FEATURES)[number]
 
 /** Every contract method and the capability it needs. A new method without
@@ -563,6 +565,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'thread.start': 'admin',
   // His computer's call for another, carried by the box (shared/forwarding.ts): judged by kind there and on the target.
   'thread.forward': 'admin',
+  // A Mac bridge call for another of his computers (lane N3): judged by kind on the box, by the asker's policy there.
+  'bridge.forward': 'admin',
   'thread.spawn': 'admin',
   'thread.send': 'admin',
   'thread.list': 'admin',
