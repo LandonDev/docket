@@ -7,8 +7,9 @@ after its first setup.
 
 That is 23 lanes of work in six phases, planned on 2026-12-10 (plan-t4GVIlDpPqu2). This file is the one account of
 it. Each lane adds its section here as it lands; what has no section is not built. Built so far: the hardware stamp
-and `scripts/mac/start-fresh.sh` (lane A1a), which Mac `mac` names (lane A4a), one name per computer (lane A3),
-kinds of computer with `mayAct` (lane G1 of plan two, plan-CX-KHTVYn5-u), and host facts with `hosts.facts` (lane B2).
+and `scripts/mac/start-fresh.sh` (lane A1a), the box's refusal of a second machine, landed off (lane A1b), which Mac
+`mac` names (lane A4a), one name per computer (lane A3), kinds of computer with `mayAct` (lane G1 of plan two,
+plan-CX-KHTVYn5-u), and host facts with `hosts.facts` (lane B2).
 
 ## The shape
 
@@ -51,8 +52,8 @@ version, which a code-only update does not change; `build` is the code that runs
 since, the eight newest, each with its name, model, bundle and when it was first and last seen. A registration with
 no stamp, or with an unverified one, proves no machine and changes nothing.
 
-**It refuses nothing.** The newest socket under an id still wins, as before. Refusing is lane A1b, switched on only
-once the box holds the 14-inch's stamp and the 14-inch's signed bundle carries this build.
+**By itself it refuses nothing.** The newest socket under an id still wins, as before. The refusals are a box
+setting that is off: "The box refuses a second machine" below.
 
 **What it says** when a second machine registers under an id:
 
@@ -73,6 +74,102 @@ once the box holds the 14-inch's stamp and the 14-inch's signed bundle carries t
 
 The word is said for seven days after the other machine last registered (`IDENTITY_SHARED_MS`), then stops by
 itself. The box's record of both machines stays.
+
+## The box refuses a second machine
+
+One box setting, `peers.identity.enforce`, **off as landed** (2026-12-10). `on` is the only value that enforces.
+Off, a registration behaves as it did before the lane: the last socket under an id wins, nothing is pinged and
+nothing is closed. On, the box does three things.
+
+**It refuses a registration from another machine** (`PeerIdentities.refusal`, remote/peerIdentity.ts; `register`
+in remote/peerCalls.ts). Once an id holds a stamp:
+
+- another stamp is refused with `identity-held`, the holder's name and model, and "This computer needs an identity
+  of its own." The words say "computer", never "Mac";
+- no stamp is refused with `identity-held` and "Update Docket on this computer", since a build that sends none
+  cannot be told from a copy;
+- a stamp marked `hardwareUnverified` is taken as the holder's when it equals the holder's, and refused when it
+  does not.
+
+An id that holds no stamp yet refuses nobody: the first stamp to register holds it.
+
+**The same machine on a new socket still wins.** A Mac that wakes leaves a dead socket behind, so the box pings
+the old socket for 2 s (`TWIN_PING_MS`, `socketAnswers` in remote/socketAlive.ts). No pong: the new socket takes
+the id and the old one is closed. A pong means two live links from one machine: the new one is refused with
+`identity-twin` and the box logs `refused on a second link … its first link still answers`. Frames that arrive on
+a socket behind its `peer.register` wait for the answer. When the holder registers, a socket another machine
+registered before the switch went on is closed.
+
+**It refuses a call made as a computer on a link that is not that computer's** (remote/peerBound.ts). The methods
+one main process sends another as itself are one list, `BOUND_PEER_METHODS`: the account calls (`accounts.pull`,
+`.push`, `.confirm`, `.released`, `.removed`, `.headroom`), `harness.*`, `memory.*`, `catalog.link`,
+`catalog.exchange`, `code.latest`, `code.chunk`, `devices.claimGiver`, `devices.post`, `session.import.*`,
+`session.export.*`, `away.apply` and `wip.put`. **A lane that adds a peer method adds one line to that list.** The
+rule (`boundMiss`): a call that names `from` needs the socket that id registered on; one that names none needs a
+socket registered as some computer; a mismatch is refused, never rewritten to fit. The box's own local socket is
+exempt, and a window's link and the phone call none of these. `server/index.ts` judges it in the socket's message
+handler, after the path fence and before the lane gate. `ports.*`, `relay.*` and `wip.put`
+also keep the rule in their own handlers, where it refuses whatever the switch says.
+
+**Why the binding waits for the switch too.** The build his computers ran when this landed (1.0.505) starts every
+sync leg when its link opens, whether or not the box took its registration, and a second machine under one id keeps
+syncing after it loses the registration to the first. A binding that refused from the night of the deploy would
+have cut that computer's accounts, sync and code-only updates until he updated it by hand, and code-only updates
+are how the update reaches it. So off, a miss **runs as before** and is counted (`BoundWatch`): the box logs
+`[peers] <method> would be refused (<computer>, key "<name>"): … it ran, since peers.identity.enforce is off (N so
+far)`, at most once every 10 minutes for each method, computer and key, and `identity.check` lists each in
+`bound.misses`. The count starts again when the box's service restarts.
+
+**A given computer's link** was already refused everything but `devices.challenge` and `peer.register` until its
+socket proved its device key (`socketRefusal`, devices/binding.ts), and the proof rides `peer.register`, so that
+link was never able to call before it registered. A refused registration there loses the proof with it.
+
+**The computer's side** (remote/linkStart.ts `LinkStart`, wired in `server/index.ts`). A link that opens sends
+`peer.register` first (`MacBridge.linkUp`, which now answers whether the host took it), and only a registration
+the host took starts the legs that act as this computer: the giver's claim, accounts, headroom, harness, memory,
+the catalog, project links and settings, rules, the store, Away, code offers. A registration that was not taken
+(refused, unanswered, or a host too old to have `peer.register`) starts none of them, logs `[peers] <host>: not
+registered there, so nothing syncs with it; asking again in N s`, and is asked again after 30 s, 2 minutes, then
+every 10 minutes while the link stays open. So a computer let back in on the box syncs again without a restart.
+
+**The way out.** `tc-local identity.clear <envId>` on the box forgets the stamp held for an id, so the next
+computer to register under it holds it; it answers `{cleared, was}`. Remove's retire clears the stamp too
+(`BindingDeps.retired`), so a removed computer set up again on other hardware is not refused. And
+`tc-local identity.enforce '{"on":false}'` puts every refusal back to off at once.
+
+### Before the switch goes on
+
+`tc-local identity.check` on the box answers `IdentityCheck` (src/shared/hardware.ts; `identityCheck` in
+remote/peerIdentity.ts): `enforce` as it stands, `safe`, `why` (one line per reason), `computers` (every computer
+the box lists or holds a stamp for, with the holder's model and bundle, whether it is registered now, and why it is
+not safe) and `bound` (the misses). A computer is safe when:
+
+- the box holds a stamp for its id;
+- its signed bundle is 1.0.503 or newer (`STAMP_FIRST_RELEASE`: the first release that sends a stamp), so a
+  fallback from a code pack to the bundle's own code still sends one;
+- the holder is the model named for it in `models`, when one is named; an id two machines registered under is not
+  safe until a model is named for it;
+- its live registration, when it has one, is the holder's stamp.
+
+A bound miss of the last 24 hours is a reason too. `except` names computers he lets be refused. The three verbs
+(`identity.check`, `identity.enforce`, `identity.clear`) answer only on the box's own socket.
+
+To switch on, on the box, once the 14-inch runs a signed release at or past 1.0.503 and has registered:
+
+```
+tc-local identity.check '{"models":{"env_1gP-MhkVVRaMwHbVCysYow":"Mac17,11"}}'
+tc-local identity.enforce '{"on":true,"models":{"env_1gP-MhkVVRaMwHbVCysYow":"Mac17,11"}}'
+```
+
+`identity.enforce` with `on: true` runs the same check and refuses while it is not safe, saying why. When the
+check says the stamp held is the 16-inch's, clear it (`tc-local identity.clear env_1gP-MhkVVRaMwHbVCysYow`) and
+let the 14-inch register first. To back out: `tc-local identity.enforce '{"on":false}'`, and
+`tc-local identity.clear <envId>` for a computer the box holds the wrong stamp for.
+
+Tests: peerCalls.test.ts (each refusal, a wake with the old socket dead, a live twin, an unverified stamp, the
+clear), peerBound.test.ts (every bound method on an unregistered and a registered socket), peerBound.server.test.ts
+(a real server, the admin key link and the device key link, off and on), linkStart.test.ts, peerIdentity.test.ts
+(the check), macBridge.test.ts, devices/binding.test.ts and giver.test.ts.
 
 ## A copied install
 

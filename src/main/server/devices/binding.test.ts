@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { generateDeviceKeys, signBytes } from '@shared/devices/keys'
 import { capabilityRefusal } from '@shared/capabilities'
 import { PeerCalls, PeerOfflineError } from '../remote/peerCalls'
+import { PeerIdentities } from '../remote/peerIdentity'
 import { WorkSettingsStore } from '../work/settings'
 import { ownerDesktops } from '../work/scope'
 import { reachableHosts } from '../work/office/files/tools'
@@ -158,6 +159,33 @@ describe('liveBinding and every route', () => {
 })
 
 describe('a removed computer set up again', () => {
+  it("a retire tells the box once, so the machine's stamp goes with the binding and the next machine under the id is not refused", async () => {
+    const box = await makeBox()
+    const pc = await box.computer('env_pc')
+    const settings = new Map<string, string>()
+    const identities = new PeerIdentities({
+      getSetting: (k) => settings.get(k) ?? null,
+      setSetting: (k, v) => void settings.set(k, v),
+      settingsWithPrefix: (prefix) => new Map([...settings].filter(([k]) => k.startsWith(prefix)))
+    })
+    identities.setEnforcing(true)
+    identities.seen('env_pc', { hardware: 'a'.repeat(64), name: 'PC', model: 'B650', bundle: '1.0.510' }, box.clock.now)
+    const other = { hardware: 'b'.repeat(64) }
+    expect(identities.refusal('env_pc', other)).toContain('identity-held')
+
+    const { removalId } = box.farewell.remove('env_pc')
+    // Marked for removal is not retired yet: the stamp stays while the old machine may still answer.
+    expect(box.retired).toEqual([])
+    box.farewell.handle(box.principalOf(pc), { op: 'receipt', removalId, signature: box.receipt(pc, removalId) })
+    expect(box.retired).toEqual(['env_pc'])
+    for (const envId of box.retired) identities.clear(envId)
+    expect(identities.refusal('env_pc', other)).toBeNull()
+    // Retired already: a second retire changes no row and says nothing.
+    box.bindings.retire('env_pc')
+    box.bindings.retire('env_nobody')
+    expect(box.retired).toEqual(['env_pc'])
+  })
+
   it('comes back only under a new identity at a higher generation, never on its env id alone', async () => {
     const box = await makeBox()
     const pc = await box.computer('env_pc')

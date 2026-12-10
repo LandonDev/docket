@@ -15,6 +15,8 @@ import {
   type PeerCallHandler,
   type PeerSocket
 } from './peerCalls'
+import { PEER_IDENTITY_PUSH } from './peerCalls'
+import { PeerIdentities } from './peerIdentity'
 
 /** Let queued promise callbacks run. */
 const settle = (): Promise<void> => new Promise((ok) => setTimeout(ok, 0))
@@ -520,5 +522,193 @@ describe('host facts on the wire (hostFacts.ts)', () => {
       params: { from: 'env_mac', presence: { screen: 'unlocked', power: 'awake', at: 1 }, facts: { kind: facts.kind } }
     })
     expect(presence.params).toMatchObject({ facts: { kind: facts.kind } })
+  })
+})
+
+describe('peer.register and a second machine (peers.identity.enforce)', () => {
+  const A = 'a'.repeat(64)
+  const B = 'b'.repeat(64)
+  const MAC = 'env_mac'
+
+  function box(enforce: boolean) {
+    const settings = new Map<string, string>()
+    const lines: string[] = []
+    const ids = new PeerIdentities({
+      getSetting: (key) => settings.get(key) ?? null,
+      setSetting: (key, value) => void settings.set(key, value),
+      settingsWithPrefix: (prefix) => new Map([...settings].filter(([key]) => key.startsWith(prefix))),
+      log: (line) => lines.push(line)
+    })
+    if (enforce) ids.setEnforcing(true)
+    const calls = new PeerCalls('env_box', (line) => lines.push(line))
+    calls.setIdentities(ids)
+    const socket = (connection: number, alive: boolean | null = null) => {
+      const frames: ServerFrame[] = []
+      const state = { closed: 0, pinged: 0 }
+      const s: PeerSocket = {
+        connection,
+        keyId: 'k1',
+        keyName: 'Landon Mac',
+        send: (frame) => void frames.push(frame),
+        ...(alive === null ? {} : { alive: async () => (state.pinged++, alive) }),
+        close: () => void state.closed++
+      }
+      return { s, frames, state }
+    }
+    return { calls, ids, lines, socket, settings }
+  }
+  const says = (hardware: string | undefined, more: Record<string, unknown> = {}) => ({ from: MAC, offers: ['mac-bridge'], ...(hardware ? { hardware } : {}), model: 'Mac17,11', bundle: '1.0.506', ...more })
+
+  it('off, it lands off: a second machine, a build with no stamp and a second socket all register, at once, and nothing is pinged or closed', () => {
+    const { calls, ids, socket } = box(false)
+    expect(ids.enforcing()).toBe(false)
+    const one = socket(1, true)
+    const two = socket(2, true)
+    const three = socket(3, true)
+    const four = socket(4, true)
+    expect(calls.register(one.s, says(A))).toEqual({ environmentId: 'env_box' })
+    // another machine: registered, told of the first, as on master
+    expect(calls.register(two.s, says(B, { model: 'Mac16,5' }))).toMatchObject({ environmentId: 'env_box', identity: { model: 'Mac17,11' } })
+    expect(calls.connectionOf(MAC)).toBe(2)
+    // a build that sends no stamp
+    expect(calls.register(three.s, says(undefined))).toEqual({ environmentId: 'env_box' })
+    expect(calls.connectionOf(MAC)).toBe(3)
+    // the same machine on a second socket while the first still answers
+    calls.register(one.s, says(A))
+    expect(calls.register(four.s, says(A))).toMatchObject({ environmentId: 'env_box' })
+    expect(calls.connectionOf(MAC)).toBe(4)
+    for (const s of [one, two, three, four]) expect(s.state).toEqual({ closed: 0, pinged: 0 })
+  })
+
+  it('on: another machine under a held id is refused with identity-held and the holder\'s name and model; the holder keeps the id and hears of it', () => {
+    const { calls, lines, socket } = box(true)
+    const one = socket(1, true)
+    const two = socket(2, true)
+    calls.register(one.s, says(A, { name: 'Fourteen' }))
+    expect(() => calls.register(two.s, says(B, { name: 'Sixteen', model: 'Mac16,5' }))).toThrow(
+      'identity-held: env_mac is the identity of another computer, "Fourteen" (Mac17,11). This computer needs an identity of its own.'
+    )
+    expect(calls.connectionOf(MAC)).toBe(1)
+    expect(calls.environmentOf(2)).toBeNull()
+    expect(one.frames).toEqual([{ push: PEER_IDENTITY_PUSH, from: 'env_box', shared: { name: 'Sixteen', model: 'Mac16,5', at: expect.any(Number) } }])
+    expect(one.state.closed).toBe(0)
+    expect(lines.some((line) => line.includes('env_mac refused') && line.includes('identity-held'))).toBe(true)
+    // the words never say "Mac"
+    expect(lines.join('\n')).not.toMatch(/\bMac\b(?!1)/)
+  })
+
+  it('on: a registration with no stamp is refused once the id holds one, and is taken while it holds none', () => {
+    const { calls, socket } = box(true)
+    const old = socket(1)
+    expect(calls.register(old.s, says(undefined))).toEqual({ environmentId: 'env_box' })
+    const one = socket(2)
+    calls.register(one.s, says(A, { name: 'Fourteen' }))
+    expect(() => calls.register(socket(3).s, says(undefined))).toThrow(/^identity-held: env_mac is the identity of "Fourteen" \(Mac17,11\), and this computer sent no hardware stamp/)
+    expect(calls.connectionOf(MAC)).toBe(2)
+  })
+
+  it('on: a stamp marked unverified is taken as the holder\'s when it is the holder\'s, and refused when it is another\'s', () => {
+    const { calls, ids, socket } = box(true)
+    calls.register(socket(1).s, says(A))
+    calls.drop(1)
+    expect(calls.register(socket(2).s, says(A, { hardwareUnverified: true }))).toEqual({ environmentId: 'env_box' })
+    expect(calls.connectionOf(MAC)).toBe(2)
+    expect(() => calls.register(socket(3).s, says(B, { hardwareUnverified: true }))).toThrow(/^identity-held/)
+    // an unverified stamp is never kept as a machine
+    expect(ids.of(MAC)).toMatchObject({ holder: { stamp: A }, others: [] })
+  })
+
+  it('on: a computer that wakes registers on a new socket; its old one, which answers no ping, is closed', async () => {
+    const { calls, socket } = box(true)
+    const dead = socket(1, false)
+    const woke = socket(2, true)
+    calls.register(dead.s, says(A))
+    const answer = calls.register(woke.s, says(A))
+    expect(answer).toBeInstanceOf(Promise)
+    // judged only once the ping is answered or not: the old socket holds the id until then
+    expect(calls.connectionOf(MAC)).toBe(1)
+    await expect(answer).resolves.toEqual({ environmentId: 'env_box' })
+    expect(dead.state).toEqual({ closed: 1, pinged: 1 })
+    expect(calls.connectionOf(MAC)).toBe(2)
+  })
+
+  it('on: an old socket that still answers makes the new one a twin, logged and refused; the first keeps the id', async () => {
+    const { calls, lines, socket } = box(true)
+    const first = socket(1, true)
+    const twin = socket(2, true)
+    calls.register(first.s, says(A))
+    await expect(calls.register(twin.s, says(A))).rejects.toThrow(/^identity-twin: this computer is already linked as env_mac/)
+    expect(calls.connectionOf(MAC)).toBe(1)
+    expect(first.state.closed).toBe(0)
+    expect(lines).toContain('env_mac refused on a second link (key k1): its first link still answers')
+    // the first one gone, the twin is let in
+    calls.drop(1)
+    expect(calls.register(twin.s, says(A))).toEqual({ environmentId: 'env_box' })
+  })
+
+  it('on: the same socket registering again (its offers moved) is never judged, and a socket with no ping to ask counts as dead', async () => {
+    const { calls, socket } = box(true)
+    const one = socket(1, true)
+    calls.register(one.s, says(A))
+    expect(calls.register(one.s, says(A, { offers: ['mac-bridge', 'computer'] }))).toEqual({ environmentId: 'env_box' })
+    expect(one.state).toEqual({ closed: 0, pinged: 0 })
+    const two = socket(2)
+    const mute = socket(3)
+    calls.drop(1)
+    calls.register(mute.s, says(A))
+    await expect(calls.register(two.s, says(A))).resolves.toEqual({ environmentId: 'env_box' })
+    expect(mute.state.closed).toBe(1)
+  })
+
+  it('on: a second registration sent while the first is judged waits for it, and a socket that closed under the ping registers nothing', async () => {
+    const { calls, socket } = box(true)
+    let answerPing: (alive: boolean) => void = () => {}
+    const old = socket(1)
+    old.s.alive = () => new Promise<boolean>((done) => (answerPing = done))
+    calls.register(old.s, says(A))
+    const fresh = socket(2)
+    const first = calls.register(fresh.s, says(A))
+    const second = calls.register(fresh.s, says(A, { offers: [] }))
+    answerPing(false)
+    await expect(first).resolves.toEqual({ environmentId: 'env_box' })
+    await expect(second).resolves.toEqual({ environmentId: 'env_box' })
+    expect(calls.offersOf(MAC)?.size).toBe(0)
+
+    const gone = socket(3)
+    fresh.s.alive = () => new Promise<boolean>((done) => (answerPing = done))
+    const late = calls.register(gone.s, says(A))
+    calls.drop(3)
+    answerPing(false)
+    await expect(late).rejects.toThrow('the link closed before it registered')
+    expect(calls.connectionOf(MAC)).toBe(2)
+  })
+
+  it('on: the socket of another machine that registered before the switch is closed when the holder registers', () => {
+    const { calls, ids, socket } = box(false)
+    const holder = socket(1, true)
+    const copy = socket(2, true)
+    calls.register(holder.s, says(A))
+    calls.register(copy.s, says(B))
+    ids.setEnforcing(true)
+    expect(calls.register(holder.s, says(A))).toMatchObject({ environmentId: 'env_box' })
+    expect(copy.state.closed).toBe(1)
+    expect(calls.connectionOf(MAC)).toBe(1)
+  })
+
+  it('identity.clear is the way out: a build with no stamp is refused, and let back in once the stamp is cleared', () => {
+    const { calls, ids, lines, socket } = box(true)
+    calls.register(socket(1).s, says(A, { name: 'Fourteen' }))
+    calls.drop(1)
+    const fallback = socket(2)
+    expect(() => calls.register(fallback.s, says(undefined))).toThrow(/^identity-held/)
+    expect(ids.clear(MAC)).toMatchObject({ environmentId: MAC, holder: { stamp: A } })
+    expect(ids.of(MAC)).toBeNull()
+    expect(lines).toContain('the stamp held for env_mac is cleared (was "Fourteen" (Mac17,11))')
+    expect(calls.register(fallback.s, says(undefined))).toEqual({ environmentId: 'env_box' })
+    // nothing held: clearing again says so
+    expect(ids.clear(MAC)).toBeNull()
+    // and the next machine with a stamp holds the id
+    calls.register(socket(3).s, says(B, { name: 'Sixteen', model: 'Mac16,5' }))
+    expect(ids.of(MAC)?.holder).toMatchObject({ stamp: B })
   })
 })

@@ -666,6 +666,13 @@ export const MacBridgeRequestSchemas = [
       facts: HostFactsSchema.optional()
     })
   ),
+  // ── whose id a registration is (remote/peerIdentity.ts); the box's own socket alone (`tc-local`) ──────
+  /** → IdentityCheck (src/shared/hardware.ts): whether `peers.identity.enforce` may go on, and each computer that says no. `models` names the model that must hold an id; `except` the computers the caller lets be refused. */
+  request('identity.check', z.object({ models: z.record(envId, z.string().min(1).max(120)).optional(), except: z.array(envId).max(64).optional() }).optional()),
+  /** Turn the refusals on or off → { enforce, check }. On is refused while `identity.check` (same params) is not safe. */
+  request('identity.enforce', z.object({ on: z.boolean(), models: z.record(envId, z.string().min(1).max(120)).optional(), except: z.array(envId).max(64).optional() })),
+  /** Forget the stamp held for an id, so the next computer to register under it holds it → { cleared, was }. */
+  request('identity.clear', z.object({ environmentId: envId })),
   request(
     'peer.reply',
     z.object({

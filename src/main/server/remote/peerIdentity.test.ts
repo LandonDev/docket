@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ServerFrame } from '@shared/contract'
 import { IDENTITY_SHARED_MS, type HardwareSaid } from '@shared/hardware'
 import { PEER_IDENTITY_PUSH, PeerCalls, type PeerSocket } from './peerCalls'
-import { IdentityNotice, PeerIdentities, doctorIdentity, machineSaid, peerHardwareKey } from './peerIdentity'
+import { BOUND_MISS_FRESH_MS, IDENTITY_ENFORCE_KEY, IdentityNotice, PeerIdentities, STAMP_FIRST_RELEASE, doctorIdentity, identityCheck, machineSaid, peerHardwareKey } from './peerIdentity'
 
 const A = 'a'.repeat(64)
 const B = 'b'.repeat(64)
@@ -203,5 +203,158 @@ describe('what a host says of its own machine', () => {
     })
     expect(doctorIdentity(null, null, [])).toEqual({ hardware: null, model: null, unverified: false, copied: false, shared: null, peers: [] })
     expect(doctorIdentity({ said: { hardware: A, hardwareUnverified: true }, copied: false }, null, []).unverified).toBe(true)
+  })
+})
+
+describe('the switch, the refusals and the way out', () => {
+  it('lands off: nothing is refused until peers.identity.enforce is on, and the setting says which', () => {
+    const { ids, settings, lines } = identities()
+    ids.seen(MAC, { hardware: A, model: 'Mac17,11', name: 'Fourteen' }, T0)
+    expect(ids.enforcing()).toBe(false)
+    expect(ids.refusal(MAC, { hardware: B })).toBeNull()
+    expect(ids.refusal(MAC, {})).toBeNull()
+    ids.setEnforcing(true)
+    expect(settings.get(IDENTITY_ENFORCE_KEY)).toBe('on')
+    expect(ids.enforcing()).toBe(true)
+    ids.setEnforcing(false)
+    expect(settings.get(IDENTITY_ENFORCE_KEY)).toBe('off')
+    expect(ids.refusal(MAC, { hardware: B })).toBeNull()
+    expect(lines).toEqual(['peers.identity.enforce is on', 'peers.identity.enforce is off'])
+  })
+
+  it('on: another stamp and no stamp are refused once the id holds one; the holder\'s stamp, fresh or unverified, never is', () => {
+    const { ids } = identities()
+    ids.setEnforcing(true)
+    // nothing held: anything registers
+    expect(ids.refusal(MAC, {})).toBeNull()
+    expect(ids.refusal(MAC, { hardware: B })).toBeNull()
+    ids.seen(MAC, { hardware: A, model: 'Mac17,11', name: 'Fourteen' }, T0)
+    expect(ids.refusal(MAC, { hardware: A })).toBeNull()
+    expect(ids.refusal(MAC, { hardware: A, hardwareUnverified: true })).toBeNull()
+    expect(ids.refusal(MAC, { hardware: B })).toBe('identity-held: env_mac is the identity of another computer, "Fourteen" (Mac17,11). This computer needs an identity of its own.')
+    expect(ids.refusal(MAC, { hardware: B, hardwareUnverified: true })).toMatch(/^identity-held: /)
+    expect(ids.refusal(MAC, {})).toBe('identity-held: env_mac is the identity of "Fourteen" (Mac17,11), and this computer sent no hardware stamp, so it cannot be told from a copy. Update Docket on this computer.')
+    expect(ids.refusal(MAC, { hardware: 'nope' })).toMatch(/sent no hardware stamp/)
+    // another id is its own matter
+    expect(ids.refusal('env_pc', { hardware: B })).toBeNull()
+  })
+
+  it('clear forgets an id, so the next stamp to register holds it', () => {
+    const { ids, lines } = identities()
+    ids.setEnforcing(true)
+    ids.seen(MAC, { hardware: A, model: 'Mac16,5', name: 'Sixteen' }, T0)
+    expect(ids.clear(MAC)).toMatchObject({ environmentId: MAC, holder: { stamp: A } })
+    expect(ids.of(MAC)).toBeNull()
+    expect(ids.all()).toEqual([])
+    expect(ids.clear(MAC)).toBeNull()
+    expect(ids.refusal(MAC, { hardware: B })).toBeNull()
+    expect(ids.seen(MAC, { hardware: B, model: 'Mac17,11' }, T0 + 1)).toMatchObject({ kind: 'holder', first: true })
+    expect(lines).toContain('the stamp held for env_mac is cleared (was "Sixteen" (Mac16,5))')
+  })
+})
+
+describe('identity.check: whether the switch may go on', () => {
+  const PC = 'env_pc'
+  const machine = (stamp: string, more: Partial<{ name: string; model: string; bundle: string | null }> = {}) => ({ stamp, name: 'Fourteen', model: 'Mac17,11', bundle: '1.0.506', firstAt: T0, lastAt: T0, ...more })
+  const held = (environmentId: string, holder: ReturnType<typeof machine>, others: ReturnType<typeof machine>[] = []) => ({ environmentId, holder, others })
+  const whyOf = (check: ReturnType<typeof identityCheck>, id: string) => check.computers.find((computer) => computer.environmentId === id)?.why
+
+  it('is safe when every listed computer holds a stamp from a bundle that sends one, and says each computer', () => {
+    const check = identityCheck({
+      enforce: false,
+      computers: [
+        { environmentId: MAC, name: 'Landon Mac', registered: { hardware: A } },
+        { environmentId: PC, name: 'Purdue PC' }
+      ],
+      held: [held(MAC, machine(A)), held(PC, machine(B, { name: 'ESS-ICA28JSWTVQ', model: 'OptiPlex', bundle: `1.0.${STAMP_FIRST_RELEASE}` }))],
+      models: { [MAC]: 'Mac17,11' },
+      now: T0
+    })
+    expect(check).toEqual({
+      enforce: false,
+      safe: true,
+      why: [],
+      computers: [
+        { environmentId: MAC, name: 'Landon Mac', model: 'Mac17,11', bundle: '1.0.506', registered: true, safe: true, why: null },
+        { environmentId: PC, name: 'Purdue PC', model: 'OptiPlex', bundle: '1.0.503', registered: false, safe: true, why: null }
+      ],
+      bound: { since: T0, misses: [] }
+    })
+  })
+
+  it('says why not, a line per computer: no stamp, the wrong model, two machines and no model named, an old or unknown bundle, a live registration that would be refused', () => {
+    const check = identityCheck({
+      enforce: false,
+      computers: [
+        { environmentId: 'env_none', name: 'Gaming PC' },
+        { environmentId: 'env_model', name: 'Mac' },
+        { environmentId: 'env_two', name: null },
+        { environmentId: 'env_old', name: 'Old' },
+        { environmentId: 'env_unknown', name: 'Unknown' },
+        { environmentId: 'env_nostamp', name: 'No stamp', registered: { hardware: null } },
+        { environmentId: 'env_copy', name: 'Copy', registered: { hardware: C } }
+      ],
+      held: [
+        held('env_model', machine(A, { name: 'Sixteen', model: 'Mac16,5' })),
+        held('env_two', machine(A), [machine(B, { name: 'Sixteen', model: 'Mac16,5' })]),
+        held('env_old', machine(A, { bundle: '1.0.502' })),
+        held('env_unknown', machine(A, { bundle: null })),
+        held('env_nostamp', machine(A)),
+        held('env_copy', machine(A)),
+        // held, though the box no longer lists it: checked all the same
+        held('env_gone', machine(A, { name: 'Gone', bundle: 'dev' }))
+      ],
+      models: { env_model: 'Mac17,11' },
+      now: T0
+    })
+    expect(check.safe).toBe(false)
+    expect(whyOf(check, 'env_none')).toMatch(/^no stamp is held for it/)
+    expect(whyOf(check, 'env_model')).toBe('the stamp held is of "Sixteen" (Mac16,5), not of a Mac17,11: clear it (identity.clear) and let the right computer register first')
+    expect(whyOf(check, 'env_two')).toBe('another computer registered under this id too ("Sixteen" (Mac16,5)); "Fourteen" (Mac17,11) holds it: name the model that should (models)')
+    expect(whyOf(check, 'env_old')).toBe("its signed bundle is 1.0.502, older than 1.0.503, the first that sends a stamp: a fallback to the bundle's own code would be refused")
+    expect(whyOf(check, 'env_unknown')).toBe("its signed bundle's version is unknown (it said none), so its fallback code may send no stamp")
+    expect(whyOf(check, 'env_nostamp')).toBe('it is registered now from a build that sent no stamp')
+    expect(whyOf(check, 'env_copy')).toBe('it is registered now from another computer than the one that holds the id, "Fourteen" (Mac17,11)')
+    expect(whyOf(check, 'env_gone')).toMatch(/version is unknown \(dev\)/)
+    expect(check.why).toHaveLength(8)
+    expect(check.why[0]).toBe(`env_none (Gaming PC): ${whyOf(check, 'env_none')}`)
+    expect(check.why[2]).toMatch(/^env_two \(Fourteen\): /)
+  })
+
+  it('an id two machines registered under is safe once the model that should hold it is named and does', () => {
+    const two = held(MAC, machine(A), [machine(B, { name: 'Sixteen', model: 'Mac16,5' })])
+    expect(identityCheck({ enforce: false, computers: [], held: [two], now: T0 }).safe).toBe(false)
+    expect(identityCheck({ enforce: false, computers: [], held: [two], models: { [MAC]: 'Mac17,11' }, now: T0 }).safe).toBe(true)
+    expect(identityCheck({ enforce: false, computers: [], held: [two], models: { [MAC]: 'Mac16,5' }, now: T0 }).safe).toBe(false)
+  })
+
+  it('a computer excepted by name may stay unsafe: the check passes and still says it', () => {
+    const check = identityCheck({ enforce: true, computers: [{ environmentId: PC, name: 'Gaming PC' }], held: [], except: [PC], now: T0 })
+    expect(check).toMatchObject({ enforce: true, safe: true, why: [], computers: [{ environmentId: PC, safe: false }] })
+  })
+
+  it('a bound call of the last day on a link not registered as its computer is a reason, by computer and key; an older one, and an excepted computer\'s, is not', () => {
+    const miss = (method: string, from: string | null, key: string | null, lastAt: number, count = 1) => ({ method, from, key, count, firstAt: T0, lastAt, refused: false })
+    const now = T0 + BOUND_MISS_FRESH_MS
+    const input = {
+      enforce: false,
+      computers: [{ environmentId: MAC, name: 'Landon Mac' }],
+      held: [held(MAC, machine(A))],
+      bound: {
+        since: T0,
+        misses: [miss('accounts.pull', MAC, 'Landon Mac', T0 + 60_000, 3), miss('code.latest', MAC, 'Landon Mac', T0 + 120_000), miss('away.apply', null, null, T0 + 5), miss('harness.manifest', PC, 'Purdue PC', T0)]
+      },
+      now
+    }
+    const check = identityCheck(input)
+    expect(check.safe).toBe(false)
+    expect(check.why).toEqual([
+      `env_mac (key "Landon Mac"): 4 calls came on a link not registered as that computer (accounts.pull, code.latest), the last at ${new Date(T0 + 120_000).toISOString()}: the switch refuses them`,
+      `a link registered as no computer (key unnamed): 1 call came on a link not registered as that computer (away.apply), the last at ${new Date(T0 + 5).toISOString()}: the switch refuses them`
+    ])
+    // every miss is still listed, the stale one too
+    expect(check.bound).toEqual(input.bound)
+    expect(identityCheck({ ...input, except: [MAC] }).why).toHaveLength(1)
+    expect(identityCheck({ ...input, now: now + 200_000 }).safe).toBe(true)
   })
 })

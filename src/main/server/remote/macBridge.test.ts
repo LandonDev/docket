@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { openLinkDefaults } from './linkDefaults'
+import { LinkStart } from './linkStart'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -436,6 +437,51 @@ describe('MacBridge policy', () => {
     })
     await mb.linkUp('env_box')
     expect(failed).toEqual(['env_box'])
+  })
+
+  it('linkUp says whether the host took the registration, and nothing syncs after a refusal', async () => {
+    const lines: string[] = []
+    let answer: 'taken' | 'refused' | 'unlinked' = 'taken'
+    const mb = new MacBridge({
+      environmentId: 'env_mac',
+      store: { getSetting: () => null, setSetting: () => {} },
+      managedRoots: () => [],
+      environments: () => [{ id: 'env_box', name: 'box' }],
+      link: () =>
+        answer === 'unlinked'
+          ? null
+          : async () => {
+              if (answer === 'refused') throw new Error('identity-held: env_mac is the identity of another computer, "Sixteen" (Mac16,5). This computer needs an identity of its own.')
+              return { environmentId: 'env_box' }
+            },
+      home,
+      log: (line) => lines.push(line)
+    })
+    expect(await mb.linkUp('env_box')).toBe(true)
+    answer = 'unlinked'
+    expect(await mb.linkUp('env_box')).toBe(false)
+    answer = 'refused'
+    expect(await mb.linkUp('env_box')).toBe(false)
+    expect(lines.some((l) => l.includes('not registered') && l.includes('identity-held'))).toBe(true)
+
+    // The legs that act as this computer start from the registration's answer alone (remote/linkStart.ts).
+    const started: string[] = []
+    const eased: string[] = []
+    const start = new LinkStart<null>({
+      register: (id) => mb.linkUp(id),
+      start: (id) => void started.push(id),
+      unregistered: (id) => void eased.push(id),
+      linked: () => false,
+      log: () => {}
+    })
+    await start.opened('env_box', null)
+    expect(started).toEqual([])
+    expect(eased).toEqual(['env_box'])
+    start.closed('env_box')
+    answer = 'taken'
+    await start.opened('env_box', null)
+    expect(started).toEqual(['env_box'])
+    start.closed('env_box')
   })
 
   it('a path that does not exist is decided before anything is read: off refuses, read asks, a denial never says ENOENT', async () => {

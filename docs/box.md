@@ -1901,9 +1901,19 @@ key. On link-up the Mac sends `peer.register {from, offers: ['mac-bridge']}`
 and the box records that socket as the Mac's. The registration also names
 the machine it comes from: `hardware` (a stamp of the platform's own id),
 `model` and `bundle` (the signed bundle's version). The box keeps the first
-stamp it sees under an id and notes every other; it refuses none, and tells
-both computers when two machines register as one
-(docs/agents/several-computers.md "The hardware stamp"). The box asks with a push
+stamp it sees under an id and notes every other, and tells both computers
+when two machines register as one (docs/agents/several-computers.md "The
+hardware stamp"). Behind the box setting `peers.identity.enforce`, off as
+landed, it refuses a registration from another machine under a held id
+(`identity-held`) and every call made as a computer on a link that is not
+registered as that computer; off, such a call runs and the box logs
+`[peers] <method> would be refused …`. `tc-local identity.check` says
+whether the setting may go on, `tc-local identity.enforce '{"on":true}'`
+turns it on, and `tc-local identity.clear <envId>` forgets a stamp
+(several-computers.md "The box refuses a second machine"). A computer starts
+its sync legs only once the box took its registration, and asks again after
+30 s, 2 minutes, then every 10 minutes while the link stays open
+(remote/linkStart.ts). The box asks with a push
 `{push: 'peer.call', callId, method, params, deadlineMs}`; the Mac answers
 `peer.reply {callId, ok, result | error}`, taken only from the socket the call
 went out on. A reply over 2 MiB of JSON first crosses as `peer.chunk` frames,

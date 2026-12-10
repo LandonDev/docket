@@ -40,6 +40,8 @@ describe('METHOD_CAPABILITY', () => {
         'accounts.sync',
         // The giver moves only by the box's own say (contract-devices.ts).
         'devices.setGiver',
+        // Whose id a registration is, and the switch that refuses a second machine (contract-macbridge.ts).
+        ...methods.filter((m) => m.startsWith('identity.')),
         'devices.computers',
         'devices.computer',
         // The setup link's windows: the giver's dialog and notice, the new computer's steps (docs/agents/pc-setup.md).

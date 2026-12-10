@@ -4,6 +4,7 @@ import { capabilityRefusal } from '@shared/capabilities'
 import { generateDeviceKeys, signBytes } from '@shared/devices/keys'
 import { Givers, GIVER_SETTING, claimsGiver, giverMoveBytes } from './giver'
 import { DeviceIdentities, memoryIdentityStore } from './identity'
+import { boundMiss, isBound } from '../remote/peerBound'
 
 function rig(keys: Array<{ id: string; caps: Capability[]; createdAt: number; revokedAt?: number | null }>, openPairings = 2) {
   const settings = new Map<string, string>()
@@ -201,6 +202,33 @@ describe('a Mac one release behind (the legacy stretch)', () => {
     expect(r.givers.legacy()).toBe(false)
     expect(r.givers.withGive(principal('rig', ['admin', 'read']))).not.toContain('give')
     expect(r.givers.withGive(principal('mac', ['admin', 'read']))).not.toContain('give')
+  })
+})
+
+describe("the giver's claim and letters are its registered link's (remote/peerBound.ts)", () => {
+  // The giver's Mac registered on socket 7; socket 8 is another link under its key that registered as nothing.
+  const registered = new Map([['env_mac', 7]])
+  const judge = (method: string, connection: number, params: unknown = {}, local = false) =>
+    boundMiss({
+      method,
+      params,
+      local,
+      connection,
+      connectionOf: (id) => registered.get(id) ?? null,
+      environmentOf: (c) => [...registered].find(([, socket]) => socket === c)?.[0] ?? null
+    })
+
+  it('devices.claimGiver and devices.post are bound; what a window calls is not', () => {
+    for (const method of ['devices.claimGiver', 'devices.post']) expect(isBound(method)).toBe(true)
+    for (const method of ['devices.setGiver', 'devices.list', 'devices.remove', 'devices.challenge']) expect(isBound(method)).toBe(false)
+  })
+
+  it('a link that registered as no computer is a miss; the registered link and the local socket pass', () => {
+    for (const method of ['devices.claimGiver', 'devices.post']) {
+      expect(judge(method, 8)).toEqual({ method, from: null, words: `forbidden: ${method} is for a computer's registered link, and this link registered as none` })
+      expect(judge(method, 7)).toBeNull()
+      expect(judge(method, 8, {}, true)).toBeNull()
+    }
   })
 })
 

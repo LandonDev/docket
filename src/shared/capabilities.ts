@@ -508,6 +508,10 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // carry the thread's token); turning the bridge on for a thread lets it act without a box
   // prompt, so it needs approve; only the Mac's own renderer decides and sets the policy.
   'peer.register': 'admin',
+  // Whose id a registration is: the box's own say, from its own socket (tc-local).
+  'identity.check': 'local',
+  'identity.enforce': 'local',
+  'identity.clear': 'local',
   'peer.reply': 'admin',
   'peer.chunk': 'admin',
   'peer.progress': 'admin',

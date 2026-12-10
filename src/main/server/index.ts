@@ -113,8 +113,11 @@ import type { BrowserEndpoints } from '@shared/browserEndpoints'
 import { BROWSER_ENDPOINT_ACK_MS, OwnerBrowserEndpoints } from './remote/ownerBrowserEndpoints'
 import { PeerBrowserEndpoints } from './remote/peerBrowserEndpoints'
 import { PEER_IDENTITY_PUSH, PeerCalls, handlePeerRequest, type LinkRequest, type PeerRegisterResult } from './remote/peerCalls'
-import { IdentityNotice, PeerIdentities, doctorIdentity, machineSaid } from './remote/peerIdentity'
-import type { HardwareSaid } from '@shared/hardware'
+import { IDENTITY_HELD, IDENTITY_TWIN, IdentityNotice, PeerIdentities, doctorIdentity, identityCheck, machineSaid } from './remote/peerIdentity'
+import { socketAnswers } from './remote/socketAlive'
+import { BoundWatch, boundMiss, isBound } from './remote/peerBound'
+import { LinkStart } from './remote/linkStart'
+import type { HardwareSaid, IdentityCheck } from '@shared/hardware'
 import { handlePeerPull, macWriteStages } from './macWriteStage'
 import { MacBridge, handleMacBridge } from './remote/macBridge'
 import { CrossHostThreads, crossHostOffers } from './remote/crossHostThreads'
@@ -983,19 +986,9 @@ export async function startServer(
   const peers = new Peers(
     { store, environmentId },
     {
-      onOpen: (id, workspaces) => {
-        // A given computer's link to its box proves the device key in peer.register (macBridge's, with the proof) before
-        // anything else asks, since the box refuses every other call until then; then it reads its mail (devices/given.ts).
-        if (given?.isBox(id)) {
-          void macBridge
-            .linkUp(id)
-            .then(() => given?.linkUp(id))
-            .finally(() => linkOpened(id, false, workspaces))
-          return
-        }
-        linkOpened(id, true, workspaces)
-      },
+      onOpen: (id, workspaces) => void linkStart.opened(id, workspaces),
       onClose: (id, code) => {
+        linkStart.closed(id)
         relayServer.linkDown(id)
         macBridge.linkDown(id)
         macPorts.linkDown(id)
@@ -1041,9 +1034,28 @@ export async function startServer(
       }
     }
   )
-  // Everything a link coming up starts; `bridge`: the Mac bridge's peer.register too (a given computer's box link sent it first).
-  function linkOpened(id: string, bridge: boolean, workspaces: WorkspaceSnapshot): void {
-    if (bridge) void macBridge.linkUp(id)
+  // A link coming up registers this computer on it (the Mac bridge's peer.register), and only a registration the host
+  // took starts the rest (remote/linkStart.ts): a host that refused this computer would refuse each leg, and one not
+  // taken is asked again while the link stays open.
+  const linkStart = new LinkStart<WorkspaceSnapshot>({
+    register: async (id) => {
+      const registered = await macBridge.linkUp(id)
+      // A given computer's link to its box proved the device key in that peer.register, since the box refuses every
+      // other call until then; then it reads its mail (devices/given.ts).
+      if (given?.isBox(id)) await given.linkUp(id).catch((err) => console.log(`[devices] mail not read (${(err as Error).message})`))
+      return registered
+    },
+    start: linkOpened,
+    unregistered: () => {
+      registry.recheckWaiting()
+      etasNow()?.waitsChanged()
+      accounts.nudge()
+    },
+    linked: (id) => peers.get(id)?.state().connected === true,
+    log: (line) => console.log(`[peers] ${line}`)
+  })
+  // Everything a link starts once the host took this computer's registration.
+  function linkOpened(id: string, workspaces: WorkspaceSnapshot): void {
     // The Mac claims the giver before its first sync after the upgrade, so its pushes are the giver's (devices/giver.ts).
     void claimGiverOn(id).finally(() => void accountSync.syncWith(id))
     void accountSync.pushHeadroom(id)
@@ -1390,6 +1402,9 @@ export async function startServer(
   sessionMover.thawStale()
   const peerCalls = new PeerCalls(environmentId)
   peerCalls.setIdentities(peerIdentities)
+  // The calls that came as a computer on a link not registered as it (remote/peerBound.ts): refused while the box
+  // enforces identities, else counted and logged for `identity.check`.
+  const boundWatch = new BoundWatch(Date.now(), (line) => console.log(`[peers] ${line}`))
   // How another host's main process is reached, whichever way the socket runs
   // (remote/hostLinks.ts): a peer.call down a socket it registered here, or a
   // request on its listener over this host's own link to it.
@@ -2033,7 +2048,7 @@ export async function startServer(
   // letters the giver posts them, and Remove's farewell. `deviceSockets` is every remote socket by its
   // connection, for the device-mail push to a computer's proved sockets and the news to the giver's.
   const deviceSockets = new Map<number, { keyId: string; send: (push: DevicesPush) => void }>()
-  const deviceBindings = new DeviceBindings(db, { inFarewell: (keyId) => remoteAuth.inFarewell(keyId) })
+  const deviceBindings = new DeviceBindings(db, { inFarewell: (keyId) => remoteAuth.inFarewell(keyId), retired: (envId) => void peerIdentities.clear(envId) })
   deviceBindingsHook.current = deviceBindings
   const toGiver = (push: DevicesPush): void => {
     const keyId = givers.giver()?.keyId
@@ -3337,6 +3352,8 @@ export async function startServer(
     let backpressureLogged = false
     /** Closed: a bulk request of this socket still waiting in the lane gate is dropped. */
     let socketClosed = false
+    // This socket's peer.register still waiting on its answer: a call behind it is judged once it has one (peerBound.ts).
+    let registering: Promise<void> | null = null
     const dropped = new Set<string>()
     let socketBudget: SocketBudget | null = null
     // A remote window's big content answers go in parts behind every other frame, once it asks (wire.ts AnswerParts).
@@ -3565,11 +3582,40 @@ export async function startServer(
       let gateMs: number | null = null
       const requestKey = `${connection}:${req.id}`
       trackRequest(requestKey, req.method)
+      // Read and set before the first wait below, so frames keep the order they came in: a build that sends its sync
+      // calls right behind peer.register is judged as registered.
+      const registeringBefore = registering
+      let registered = (): void => {}
+      if (req.method === 'peer.register') {
+        const mine = new Promise<void>((done) => (registered = done))
+        registering = mine
+        void mine.then(() => {
+          if (registering === mine) registering = null
+        })
+      }
       try {
         // A remote key names paths only inside the app-managed roots; the
         // refusal is one typed error that never carries the path. Ahead of
         // the lane gate: a bulk request never joins one it may not make.
         await fenceCallerRequest(req)
+        // A call made as a computer answers only on that computer's registered socket (remote/peerBound.ts). The
+        // refusal waits for `peers.identity.enforce`; until then the call runs and the miss is counted for identity.check.
+        if (principal.kind !== 'local' && isBound(req.method)) {
+          if (registeringBefore) await registeringBefore
+          const miss = boundMiss({
+            method: req.method,
+            params: (req as { params?: unknown }).params,
+            local: false,
+            connection,
+            connectionOf: (id) => peerCalls.connectionOf(id),
+            environmentOf: (c) => peerCalls.environmentOf(c)
+          })
+          if (miss) {
+            const refuse = peerIdentities.enforcing()
+            boundWatch.note(miss, principal.name, refuse, Date.now())
+            if (refuse) throw new Error(miss.words)
+          }
+        }
         // A cancel names a bulk read of this socket's alone (lane.ts): the gate keys it by socket and id.
         if (req.method === 'request.cancel') {
           const cancelled = laneGate.cancel(`${connection}\0${req.params.id}`)
@@ -3603,6 +3649,7 @@ export async function startServer(
           error: err instanceof Error ? err.message : String(err)
         })
       } finally {
+        registered()
         // A request this slow held the main thread or waited behind
         // something that did; either way the boot log should say which.
         untrackRequest(requestKey)
@@ -3688,7 +3735,8 @@ export async function startServer(
           return sendFrame({ id: req.id, ok: true, result: range })
         }
         if (req.method === 'accounts.pull') {
-          // The puller is the host the socket registered as, when it did; else the one it names. An add-on grant goes only to its scope's home.
+          // The puller is the host the socket registered as, when it did; else the one it names, which only a box that
+          // does not enforce identities lets this far (remote/peerBound.ts). An add-on grant goes only to its scope's home.
           // A given computer pulls as the env id its socket proved, never one it names (devices/binding.ts).
           const device = principal.kind === 'remote' && principal.caps.includes('device')
           const puller = device ? deviceBindings.provedEnv(connection) : (peerCalls.environmentOf(connection) ?? req.params.from)
@@ -3705,8 +3753,18 @@ export async function startServer(
             const refused = deviceBindings.registerRefusal(connection, principal, req.params)
             if (refused) throw new Error(refused)
           }
-          const peerSocket = { connection, keyId: principal.kind === 'remote' ? principal.keyId : null, keyName: principal.kind === 'remote' ? principal.name : null, remote: principal.kind === 'remote', send: sendFrame, buffered: () => ws.bufferedAmount }
-          const result = handlePeerRequest(peerCalls, peerSocket, req)
+          const peerSocket = { connection, keyId: principal.kind === 'remote' ? principal.keyId : null, keyName: principal.kind === 'remote' ? principal.name : null, remote: principal.kind === 'remote', send: sendFrame, buffered: () => ws.bufferedAmount, alive: (withinMs: number) => socketAnswers(ws, withinMs), close: () => ws.terminate() }
+          let result: unknown
+          try {
+            // A promise only while a registration waits on the twin ping (peerCalls.ts `register`); every other answer is at hand.
+            const answer = handlePeerRequest(peerCalls, peerSocket, req)
+            result = answer instanceof Promise ? await answer : answer
+          } catch (err) {
+            // A given computer's socket proved itself just above; refused as a computer, it is unproved again.
+            const words = err instanceof Error ? err.message : ''
+            if (req.method === 'peer.register' && (words.startsWith(IDENTITY_HELD) || words.startsWith(IDENTITY_TWIN))) deviceBindings.dropConnection(connection)
+            throw err
+          }
           if (req.method === 'peer.register') {
             hostsTable.take(req.params.from, req.params.facts ?? {}, true)
             if (req.params.browserEndpoints) {
@@ -3894,6 +3952,29 @@ export async function startServer(
               return sendFrame({ id: req.id, ok: true, result: { pinned: pins ? { giver: pins.giver, box: pins.box, generation: pins.generation } : null, state: given!.state() } })
             }
           }
+        }
+        // Whose id a registration is (remote/peerIdentity.ts): the check ahead of `peers.identity.enforce`, the switch, and the way out.
+        if (req.method === 'identity.check' || req.method === 'identity.enforce') {
+          const check = (): IdentityCheck => {
+            const names = new Map(hostRelay.hosts().map((host) => [host.environmentId, host.name]))
+            const ids = [...new Set([...names.keys(), ...peerCalls.registeredIds()])]
+            const computers = ids.map((id) => {
+              const hardware = peerCalls.hardwareOf(id)
+              return { environmentId: id, name: names.get(id) ?? peerCalls.info(id)?.name ?? peerCalls.nameOf(id), ...(hardware === undefined ? {} : { registered: { hardware } }) }
+            })
+            return identityCheck({ enforce: peerIdentities.enforcing(), computers, held: peerIdentities.all(), models: req.params?.models, except: req.params?.except, bound: { since: boundWatch.since, misses: boundWatch.list() } })
+          }
+          if (req.method === 'identity.check') return sendFrame({ id: req.id, ok: true, result: check() })
+          if (req.params.on) {
+            const ready = check()
+            if (!ready.safe) throw new Error(`peers.identity.enforce stays off: ${ready.why.join('; ')}`)
+          }
+          peerIdentities.setEnforcing(req.params.on)
+          return sendFrame({ id: req.id, ok: true, result: { enforce: peerIdentities.enforcing(), check: check() } })
+        }
+        if (req.method === 'identity.clear') {
+          const was = peerIdentities.clear(req.params.environmentId)
+          return sendFrame({ id: req.id, ok: true, result: { cleared: was !== null, was } })
         }
         if (req.method === 'devices.setGiver') return sendFrame({ id: req.id, ok: true, result: { giver: givers.set(req.params.keyId, undefined, req.params.name) } })
         // Given computers (devices/binding.ts, mailbox.ts, farewell.ts): the giver binds, posts and removes; a computer's proved socket reads and acks its own.

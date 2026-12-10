@@ -1,14 +1,25 @@
-import { HARDWARE_STAMP, IDENTITY_SHARED_MS, identitySharedFrom, machineWords, type DoctorIdentity, type HardwareSaid, type IdentityShared, type PeerIdentity, type PeerMachine } from '@shared/hardware'
+import { HARDWARE_STAMP, IDENTITY_SHARED_MS, identitySharedFrom, machineWords, type DoctorIdentity, type HardwareSaid, type IdentityBoundMiss, type IdentityCheck, type IdentityComputer, type IdentityShared, type PeerIdentity, type PeerMachine } from '@shared/hardware'
 
 /**
  * Which machine registers under an environment id (docs/agents/several-computers.md "The hardware stamp"). The host
- * peers register with keeps the first stamp it sees for an id and notes every other; it refuses nothing, and says
- * what it sees: a log line, `doctor.get`, and a word to each of the two computers.
+ * peers register with keeps the first stamp it sees for an id and notes every other, and says what it sees: a log
+ * line, `doctor.get`, and a word to each of the two computers. It refuses only behind `peers.identity.enforce`
+ * ("The box refuses a second machine"), which is off until every computer it lists is ready for it.
  */
 
 /** The setting that holds one id's machines. */
 export const peerHardwareKey = (environmentId: string): string => `peers.hardware.${environmentId}`
 const PREFIX = 'peers.hardware.'
+
+/** The box setting behind the refusals: `on` refuses, anything else keeps and says only. */
+export const IDENTITY_ENFORCE_KEY = 'peers.identity.enforce'
+
+/** A refusal's first word, which a client matches: the id is another computer's, or this computer is already linked under it. */
+export const IDENTITY_HELD = 'identity-held'
+export const IDENTITY_TWIN = 'identity-twin'
+
+/** The first release whose signed bundle sends a stamp (lane A1a). An older bundle's own code sends none, so a fallback to it would be refused. */
+export const STAMP_FIRST_RELEASE = 503
 
 /** Other machines kept per id: the newest, so a stream of made-up stamps cannot grow the row. */
 const OTHERS_KEPT = 8
@@ -101,6 +112,40 @@ export class PeerIdentities {
     return { kind: 'other', machine, holder: held.holder, first: !prior }
   }
 
+  /** Whether the box refuses (the setting `peers.identity.enforce`). */
+  enforcing(): boolean {
+    return this.deps.getSetting(IDENTITY_ENFORCE_KEY) === 'on'
+  }
+
+  setEnforcing(on: boolean): void {
+    this.deps.setSetting(IDENTITY_ENFORCE_KEY, on ? 'on' : 'off')
+    this.log(`peers.identity.enforce is ${on ? 'on' : 'off'}`)
+  }
+
+  /**
+   * Why a registration under `environmentId` is refused, or null. Only while the box enforces, and only once the id
+   * holds a stamp: another stamp is another computer, and no stamp proves none. A stamp marked unverified (the
+   * platform id could not be read at that launch) is taken as the holder's when it is the holder's.
+   */
+  refusal(environmentId: string, said: MachineSaid): string | null {
+    if (!this.enforcing()) return null
+    const held = this.of(environmentId)
+    if (!held) return null
+    if (!said.hardware || !HARDWARE_STAMP.test(said.hardware))
+      return `${IDENTITY_HELD}: ${environmentId} is the identity of ${machineWords(held.holder)}, and this computer sent no hardware stamp, so it cannot be told from a copy. Update Docket on this computer.`
+    if (said.hardware === held.holder.stamp) return null
+    return `${IDENTITY_HELD}: ${environmentId} is the identity of another computer, ${machineWords(held.holder)}. This computer needs an identity of its own.`
+  }
+
+  /** Forget what is held for an id (`tc-local identity.clear`, and Remove's retire): the next stamp to register holds it. Answers what was held. */
+  clear(environmentId: string): PeerIdentity | null {
+    const held = this.of(environmentId)
+    if (!held) return null
+    this.deps.setSetting(peerHardwareKey(environmentId), '')
+    this.log(`the stamp held for ${environmentId} is cleared (was ${machineWords(held.holder)})`)
+    return held
+  }
+
   /** What to tell the machine with `stamp` under `environmentId`: the other computer, while one registered within the week. */
   sharedFor(environmentId: string, stamp: string | undefined, now: number = Date.now()): IdentityShared | null {
     const held = this.of(environmentId)
@@ -128,6 +173,76 @@ export class PeerIdentities {
   private keep(identity: PeerIdentity): void {
     this.deps.setSetting(peerHardwareKey(identity.environmentId), JSON.stringify({ holder: identity.holder, others: identity.others }))
   }
+}
+
+/** The release number in a bundle's version ("1.0.505"); null for any other shape. */
+const releaseOf = (bundle: string | null): number | null => {
+  const m = bundle ? /^\d+\.\d+\.(\d+)$/.exec(bundle) : null
+  return m ? Number(m[1]) : null
+}
+
+/** One computer as the box lists it, for the check: its name, and the stamp its live registration sent (absent while it has none). */
+export interface ListedComputer {
+  environmentId: string
+  name: string | null
+  /** Registered now: the stamp that registration sent, null when it sent none. */
+  registered?: { hardware: string | null }
+}
+
+/**
+ * Whether `peers.identity.enforce` may go on: every computer the box lists must be one the refusals would still let
+ * register, from its code pack and from its signed bundle alike. `models` names the model that must hold an id (an
+ * id two computers registered under is not safe until one is named); `except` names computers the caller lets be refused.
+ */
+export function identityCheck(input: { enforce: boolean; computers: ListedComputer[]; held: PeerIdentity[]; models?: Record<string, string>; except?: string[]; bound?: { since: number; misses: IdentityBoundMiss[] }; now?: number }): IdentityCheck {
+  const held = new Map(input.held.map((identity) => [identity.environmentId, identity]))
+  const listed = new Map(input.computers.map((computer) => [computer.environmentId, computer]))
+  for (const identity of input.held) if (!listed.has(identity.environmentId)) listed.set(identity.environmentId, { environmentId: identity.environmentId, name: identity.holder.name })
+  const except = new Set(input.except ?? [])
+  const reason = (computer: ListedComputer): string | null => {
+    const identity = held.get(computer.environmentId)
+    if (!identity) return 'no stamp is held for it: it has not registered from a build that sends one, and once one is held a build that sends none is refused'
+    const holder = identity.holder
+    const want = input.models?.[computer.environmentId]
+    if (want && holder.model !== want) return `the stamp held is of ${machineWords(holder)}, not of a ${want}: clear it (identity.clear) and let the right computer register first`
+    if (!want && identity.others.length > 0) return `${identity.others.length === 1 ? 'another computer' : `${identity.others.length} other computers`} registered under this id too (${identity.others.map(machineWords).join(', ')}); ${machineWords(holder)} holds it: name the model that should (models)`
+    const release = releaseOf(holder.bundle)
+    if (release === null) return `its signed bundle's version is unknown (${holder.bundle ?? 'it said none'}), so its fallback code may send no stamp`
+    if (release < STAMP_FIRST_RELEASE) return `its signed bundle is ${holder.bundle}, older than 1.0.${STAMP_FIRST_RELEASE}, the first that sends a stamp: a fallback to the bundle's own code would be refused`
+    if (computer.registered && !computer.registered.hardware) return 'it is registered now from a build that sent no stamp'
+    if (computer.registered && computer.registered.hardware !== holder.stamp) return `it is registered now from another computer than the one that holds the id, ${machineWords(holder)}`
+    return null
+  }
+  const computers: IdentityComputer[] = [...listed.values()].map((computer) => {
+    const holder = held.get(computer.environmentId)?.holder ?? null
+    const why = reason(computer)
+    return { environmentId: computer.environmentId, name: computer.name ?? holder?.name ?? null, model: holder?.model ?? null, bundle: holder?.bundle ?? null, registered: !!computer.registered, safe: why === null, why }
+  })
+  const why = computers.filter((computer) => !computer.safe && !except.has(computer.environmentId)).map((computer) => `${computer.environmentId} (${computer.name ?? 'no name'}): ${computer.why}`)
+  const bound = input.bound ?? { since: input.now ?? Date.now(), misses: [] }
+  why.push(...boundReasons(bound.misses, except, input.now ?? Date.now()))
+  return { enforce: input.enforce, safe: why.length === 0, why, computers, bound }
+}
+
+/** A miss this recent still counts against switching the refusals on. */
+export const BOUND_MISS_FRESH_MS = 24 * 60 * 60_000
+
+/** One line per computer and key whose calls the switch would refuse (remote/peerBound.ts): the misses of the last day. */
+function boundReasons(misses: IdentityBoundMiss[], except: Set<string>, now: number): string[] {
+  const callers = new Map<string, { who: string; count: number; methods: Set<string>; lastAt: number }>()
+  for (const miss of misses) {
+    if (now - miss.lastAt >= BOUND_MISS_FRESH_MS || (miss.from && except.has(miss.from))) continue
+    const who = `${miss.from ?? 'a link registered as no computer'} (key ${miss.key ? `"${miss.key}"` : 'unnamed'})`
+    const caller = callers.get(who) ?? { who, count: 0, methods: new Set<string>(), lastAt: 0 }
+    caller.count += miss.count
+    caller.methods.add(miss.method)
+    caller.lastAt = Math.max(caller.lastAt, miss.lastAt)
+    callers.set(who, caller)
+  }
+  return [...callers.values()].map(
+    (caller) =>
+      `${caller.who}: ${caller.count} ${caller.count === 1 ? 'call' : 'calls'} came on a link not registered as that computer (${[...caller.methods].join(', ')}), the last at ${new Date(caller.lastAt).toISOString()}: the switch refuses them`
+  )
 }
 
 /**

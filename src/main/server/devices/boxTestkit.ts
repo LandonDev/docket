@@ -28,7 +28,8 @@ export async function makeBox(start = 1_700_000_000_000) {
   const farewells: string[] = []
   const dropped: string[] = []
   auth.onFarewell((keyId) => farewells.push(keyId))
-  const bindings = new DeviceBindings(db, { now, log: () => {}, inFarewell: (k) => auth.inFarewell(k) })
+  const retired: string[] = []
+  const bindings = new DeviceBindings(db, { now, log: () => {}, inFarewell: (k) => auth.inFarewell(k), retired: (envId) => void retired.push(envId) })
   const mailbox = new DeviceMailbox(db, { bindings, giver: () => givers.giver(), auth, toComputer: (envId, push) => toComputer.push({ envId, push }), toGiver: (p) => toGiver.push(p), now, log: () => {} })
   const farewell = new Farewell(db, { bindings, mailbox, auth, dropCalls: (k) => dropped.push(k), toGiver: (p) => toGiver.push(p), now, log: () => {} })
   auth.setFarewellCheck((k) => farewell.inFarewell(k))
@@ -80,5 +81,5 @@ export async function makeBox(start = 1_700_000_000_000) {
 
   const principalOf = (c: Computer) => ({ kind: 'remote' as const, keyId: c.keyId, name: c.envId, audience: 'client' as const, caps: auth.getKey(c.keyId)!.caps })
 
-  return { db, auth, givers, giverKey, giverKeys, bindings, mailbox, farewell, clock, toComputer, toGiver, farewells, dropped, computer, letter, prove, ack, receipt, principalOf }
+  return { db, auth, givers, giverKey, giverKeys, bindings, mailbox, farewell, clock, toComputer, toGiver, farewells, dropped, retired, computer, letter, prove, ack, receipt, principalOf }
 }

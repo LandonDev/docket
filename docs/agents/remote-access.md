@@ -62,6 +62,17 @@
   it holds (LifeOS tokens, add-on grant writes, `linear.setToken`), and the
   rest follow its other caps (operate, approve), so its window still runs
   box threads. `peers.ts` opens a link for an admin or a device key.
+- **A key names no computer; a registered socket does.** The calls one main
+  process makes as itself (accounts, harness, memory, catalog, code, the
+  giver's claim and letters, a thread's move, Away, `wip.put`) are one list,
+  `BOUND_PEER_METHODS` (remote/peerBound.ts): each is for the socket its
+  computer registered on with `peer.register`, and an id written in `from`
+  proves nothing. The refusal waits for the box setting
+  `peers.identity.enforce`, off as landed; off, a miss runs, is logged and
+  is listed by `tc-local identity.check`. `ports.*` and `relay.*` hold the
+  rule always. `identity.check`, `.enforce` and `.clear` are `local` rows.
+  [several-computers.md](several-computers.md) "The box refuses a second
+  machine".
 - **Setup links** (docs/agents/pc-setup.md): `<box origin>/setup#v1.<code>.<secret>`. The box holds
   the pairing code, the link verifier's public key and the sealed bundle, never the secret; `/setup` is
   a static page with `script-src 'none'`; `/api/setup/peek`, `/challenge`, `/claim` are their own

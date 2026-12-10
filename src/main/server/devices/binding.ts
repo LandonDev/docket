@@ -90,6 +90,8 @@ export interface BindingDeps {
   log?: (line: string) => void
   /** Whether a key is in farewell (devices/farewell.ts): its sockets are refused everything. */
   inFarewell?: (keyId: string) => boolean
+  /** A binding retired: what else the box holds under that env id goes with it (the machine's stamp, remote/peerIdentity.ts). */
+  retired?: (envId: string) => void
 }
 
 export class DeviceBindings {
@@ -254,10 +256,13 @@ export class DeviceBindings {
 
   /** For good: the env id is never admitted again. With a removal id, only the binding that removal marked retires. */
   retire(envId: string, removalId?: string): void {
-    if (removalId) this.db.prepare(`UPDATE device_bindings SET state = 'retired', retired_at = ? WHERE env_id = ? AND state = 'removing' AND removal_id = ?`).run(this.now(), envId, removalId)
-    else this.db.prepare(`UPDATE device_bindings SET state = 'retired', retired_at = ? WHERE env_id = ? AND state != 'retired'`).run(this.now(), envId)
+    const changed = removalId
+      ? this.db.prepare(`UPDATE device_bindings SET state = 'retired', retired_at = ? WHERE env_id = ? AND state = 'removing' AND removal_id = ?`).run(this.now(), envId, removalId).changes
+      : this.db.prepare(`UPDATE device_bindings SET state = 'retired', retired_at = ? WHERE env_id = ? AND state != 'retired'`).run(this.now(), envId).changes
     for (const [connection, p] of this.proved) if (p.envId === envId) this.proved.delete(connection)
     this.log(`${envId} retired`)
+    // The same install set up again comes back under the same env id, perhaps on another machine: the stamp is not kept past the binding.
+    if (Number(changed) > 0) this.deps.retired?.(envId)
   }
 
   // ── sockets ─────────────────────────────────────────────────────────

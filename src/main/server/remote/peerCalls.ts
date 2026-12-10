@@ -6,7 +6,7 @@ import type { MacPresence } from '@shared/contract-relay'
 import type { BuildFacts } from '@shared/deployDrift'
 import type { IdentityShared } from '@shared/hardware'
 import type { HostFacts } from '@shared/hostFacts'
-import type { PeerIdentities } from './peerIdentity'
+import { IDENTITY_TWIN, type PeerIdentities, type Sighting } from './peerIdentity'
 import { ProgressOrder, progressSender, type ProgressFrame } from './peerStreams'
 
 /**
@@ -36,7 +36,14 @@ export interface PeerSocket {
   send: (frame: ServerFrame) => void
   /** The socket's unsent bytes (a forwarded port pauses its reads while they pile up). */
   buffered?: () => number
+  /** Whether the far end answers a ping within `withinMs`; absent, the socket counts as dead (register's twin check). */
+  alive?: (withinMs: number) => Promise<boolean>
+  /** Close the socket from this end (a registration the same machine replaced, while the box enforces identities). */
+  close?: () => void
 }
+
+/** How long a socket has to answer the ping that tells a live twin from the dead socket a wake leaves behind. */
+export const TWIN_PING_MS = 2_000
 
 interface Registration {
   socket: PeerSocket
@@ -162,6 +169,8 @@ export class PeerCalls {
   private routable: (envId: string) => boolean = () => true
   /** Which machine each id belongs to (remote/peerIdentity.ts); absent, nothing is kept or said. */
   private identities: PeerIdentities | null = null
+  /** Sockets whose registration waits on the twin ping; `gone` once the socket closed under it. */
+  private readonly judging = new Map<number, { gone: boolean; done: Promise<void> }>()
 
   constructor(
     readonly environmentId: string,
@@ -169,12 +178,57 @@ export class PeerCalls {
   ) {}
 
   /**
-   * peer.register: the latest socket under an environment id wins. The machine it names is kept and compared, never
-   * refused (remote/peerIdentity.ts): the caller hears of another machine under its id in the answer, and a socket
-   * this one replaces hears of it in a push.
+   * peer.register: the latest socket under an environment id wins. The machine it names is kept and compared
+   * (remote/peerIdentity.ts): the caller hears of another machine under its id in the answer, and a socket this one
+   * replaces hears of it in a push.
+   *
+   * While the box enforces identities (`peers.identity.enforce`; off, none of this runs and the answer is never a
+   * promise): another machine under a held id is refused, as is a registration with no stamp once the id holds one.
+   * The same machine on a new socket wins and its old socket is closed, since a computer that wakes leaves a dead
+   * one behind; only an old socket that still answers a ping makes the new one a twin, which is refused. That ping
+   * is the one wait here; the socket's later calls wait behind its registration in the server's own handler.
    */
-  register(socket: PeerSocket, params: PeerRegisterParams): PeerRegisterResult {
+  register(socket: PeerSocket, params: PeerRegisterParams): PeerRegisterResult | Promise<PeerRegisterResult> {
+    const waiting = this.judging.get(socket.connection)
+    if (waiting) return waiting.done.then(() => this.register(socket, params))
     const prior = this.registered.get(params.from)
+    const said = { ...params, name: params.name ?? socket.keyName ?? undefined }
+    const refusal = this.identities?.refusal(params.from, said) ?? null
+    if (refusal) {
+      // The computer turned away is still noted, and the holder's live socket still hears of it.
+      const now = Date.now()
+      this.tellPrior(prior, socket, this.identities?.seen(params.from, said, now), now)
+      this.log(`${params.from} refused (key ${socket.keyId ?? 'local'}): ${refusal}`)
+      throw new Error(refusal)
+    }
+    const enforcing = this.identities?.enforcing() === true
+    if (enforcing && prior && prior.socket.connection !== socket.connection && params.hardware && prior.hardware === params.hardware) {
+      const judging = { gone: false, done: Promise.resolve() }
+      const answer = this.twinOrAdmit(socket, params, prior, judging).finally(() => this.judging.delete(socket.connection))
+      judging.done = answer.then(
+        () => undefined,
+        () => undefined
+      )
+      this.judging.set(socket.connection, judging)
+      return answer
+    }
+    return this.admit(socket, params, prior, enforcing)
+  }
+
+  /** The same machine registers on a second socket: a twin when the first still answers, else the newest wins. */
+  private async twinOrAdmit(socket: PeerSocket, params: PeerRegisterParams, prior: Registration, judging: { gone: boolean }): Promise<PeerRegisterResult> {
+    const alive = await (prior.socket.alive?.(TWIN_PING_MS) ?? Promise.resolve(false)).catch(() => false)
+    if (judging.gone) throw new Error('the link closed before it registered')
+    const now = this.registered.get(params.from)
+    if (alive && now?.socket.connection === prior.socket.connection) {
+      this.log(`${params.from} refused on a second link (key ${socket.keyId ?? 'local'}): its first link still answers`)
+      throw new Error(`${IDENTITY_TWIN}: this computer is already linked as ${params.from}, on a link that still answers. Two copies of Docket on one computer cannot share an identity.`)
+    }
+    return this.admit(socket, params, now, true)
+  }
+
+  /** The socket becomes `params.from`'s. `closePrior`: the box enforces identities, so the socket it replaces is closed. */
+  private admit(socket: PeerSocket, params: PeerRegisterParams, prior: Registration | undefined, closePrior: boolean): PeerRegisterResult {
     const now = Date.now()
     this.registered.set(params.from, {
       socket,
@@ -189,14 +243,7 @@ export class PeerCalls {
     })
     const sighting = this.identities?.seen(params.from, { ...params, name: params.name ?? socket.keyName ?? undefined }, now)
     const identity = sighting && sighting.kind !== 'unknown' ? this.identities?.sharedFor(params.from, sighting.machine.stamp, now) : null
-    // The socket this one takes the id from belongs to another machine: it is told who took it.
-    if (sighting && sighting.kind !== 'unknown' && prior && prior.socket.connection !== socket.connection && prior.hardware && prior.hardware !== sighting.machine.stamp) {
-      try {
-        prior.socket.send({ push: PEER_IDENTITY_PUSH, from: this.environmentId, shared: { name: sighting.machine.name, model: sighting.machine.model, at: now } })
-      } catch {
-        /* a socket already gone hears it when it registers again */
-      }
-    }
+    this.tellPrior(prior, socket, sighting, now)
     if (prior?.socket.connection !== socket.connection) {
       this.log(
         `${params.from} registered (offers ${params.offers.join(',') || 'none'}, key ${socket.keyId ?? 'local'})`
@@ -206,7 +253,24 @@ export class PeerCalls {
     }
     const offers = new Set(params.offers)
     if (!sameSet(prior?.offers ?? new Set(), offers)) for (const l of this.offersListeners) l(params.from, offers)
+    if (closePrior && prior && prior.socket.connection !== socket.connection) {
+      try {
+        prior.socket.close?.()
+      } catch {
+        /* already closed */
+      }
+    }
     return { environmentId: this.environmentId, ...(identity ? { identity } : {}) }
+  }
+
+  /** The socket registered under the id belongs to another machine than the one registering now: it is told who that is. */
+  private tellPrior(prior: Registration | undefined, socket: PeerSocket, sighting: Sighting | undefined, now: number): void {
+    if (!sighting || sighting.kind === 'unknown' || !prior || prior.socket.connection === socket.connection || !prior.hardware || prior.hardware === sighting.machine.stamp) return
+    try {
+      prior.socket.send({ push: PEER_IDENTITY_PUSH, from: this.environmentId, shared: { name: sighting.machine.name, model: sighting.machine.model, at: now } })
+    } catch {
+      /* a socket already gone hears it when it registers again */
+    }
   }
 
   /** Where the machine behind each id is kept and compared (remote/peerIdentity.ts). */
@@ -254,6 +318,8 @@ export class PeerCalls {
 
   /** The socket closed: its registrations go, and every call still out on it fails now. */
   drop(connection: number): void {
+    const judging = this.judging.get(connection)
+    if (judging) judging.gone = true
     for (const [envId, reg] of this.registered) {
       if (reg.socket.connection !== connection) continue
       this.registered.delete(envId)
@@ -301,6 +367,12 @@ export class PeerCalls {
   registrantOf(envId: string): string | null | undefined {
     const reg = this.registered.get(envId)
     return reg ? reg.socket.keyId : undefined
+  }
+
+  /** The stamp an env id's live registration sent: undefined while it is not registered, null when it sent none. */
+  hardwareOf(envId: string): string | null | undefined {
+    const reg = this.registered.get(envId)
+    return reg ? (reg.hardware ?? null) : undefined
   }
 
   registeredIds(offer?: string): string[] {

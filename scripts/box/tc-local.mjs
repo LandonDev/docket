@@ -19,7 +19,8 @@ try {
   console.error(`tc-local: no running headless host under ${userData} (${err.message})`)
   process.exit(1)
 }
-const params = raw ? JSON.parse(raw) : {}
+// `tc-local identity.clear <envId>` takes its id as a bare word; every other call takes JSON.
+const params = !raw ? {} : method === 'identity.clear' && !raw.trimStart().startsWith('{') ? { environmentId: raw } : JSON.parse(raw)
 const timeoutMs = Number(process.env.TC_LOCAL_TIMEOUT_MS || 120_000)
 // Run from a thread's shell, the call names that thread: what it sends is stamped the thread's, not the owner's
 // (src/main/server/userTextBy.ts; a warm harness's `warm:…` mark is read as the thread that adopted it).

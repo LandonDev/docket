@@ -663,10 +663,10 @@ export class MacBridge {
 
   // ── the link ───────────────────────────────────────────────────────
 
-  /** The link to a host opened: offer the bridge on it. */
-  async linkUp(envId: string): Promise<void> {
+  /** The link to a host opened: offer the bridge on it. True once the host took the registration. */
+  async linkUp(envId: string): Promise<boolean> {
     const request = this.deps.link(envId)
-    if (!request) return
+    if (!request) return false
     try {
       // Null at once on every link but a given computer's to its box, so peer.register goes out as before there.
       const proving = this.deps.proof?.(envId, <T>(method: string, params?: unknown) => request(method, params) as Promise<T>) ?? null
@@ -686,12 +686,15 @@ export class MacBridge {
       if (endpoints) this.deps.onBrowserEndpoints?.(envId, endpoints)
       this.deps.onIdentity?.(envId, (reply as { identity?: unknown } | null)?.identity)
       this.registered.add(envId)
+      return true
     } catch (err) {
-      // An older host has no peer.register: no bridge there, nothing else changes.
+      // Refused (another computer holds this id there, remote/peerIdentity.ts), unanswered, or a host too old to have
+      // peer.register: no bridge there, and nothing syncs with it (remote/linkStart.ts).
       this.deps.registerFailed?.(envId)
       this.log(
         `${this.nameOf(envId)}: not registered (${err instanceof Error ? err.message : String(err)})`
       )
+      return false
     }
   }
 

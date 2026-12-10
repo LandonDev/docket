@@ -201,7 +201,9 @@ Read the file a task touches before changing that subject.
   [docs/agents/antigravity.md](docs/agents/antigravity.md)
 - **The giver** — `give`, `device` (devices/). [docs/agents/pc-setup.md](docs/agents/pc-setup.md)
 - **Several computers** — the box, his Macs and PCs as hosts. The hardware stamp (src/main/hardwareId.ts, `peer.register`,
-  `peers.hardware.<envId>`): reported, never refused. A copied Mac is never opened: `scripts/mac/start-fresh.sh` first.
+  `peers.hardware.<envId>`): reported; refused only behind the box setting `peers.identity.enforce`, off as landed, with the
+  calls made as a computer on a link not registered as it (`BOUND_PEER_METHODS`, remote/peerBound.ts: a new peer method adds a
+  line; `tc-local identity.check`, `.enforce`, `.clear`). A copied Mac is never opened: `scripts/mac/start-fresh.sh` first.
   `mac` names the thread's own Mac, else the default Mac, never a PC (`defaultMac`, src/shared/hostOrder.ts;
   remote/macChoice.ts); his order of computers and the Mac releases run on are `hosts.order`, `hosts.releaseMac`,
   kept on the box (rulesSync kind `hosts`; remote/hostComputers.ts; "his own" is `ownComputer`). One name per computer, kept on it: `host.name`, else the Computer Name, else the hostname

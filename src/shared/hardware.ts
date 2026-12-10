@@ -67,6 +67,46 @@ export interface DoctorIdentity {
   peers: PeerIdentity[]
 }
 
+/** One computer in `identity.check`'s answer: what the box holds for it, and whether it would still register with the refusals on. */
+export interface IdentityComputer {
+  environmentId: string
+  name: string | null
+  /** The model and signed bundle of the machine that holds the id; null while no stamp is held. */
+  model: string | null
+  bundle: string | null
+  /** It has a socket registered now. */
+  registered: boolean
+  safe: boolean
+  /** Why it is not safe; null when it is. */
+  why: string | null
+}
+
+/** One kind of call that came as a computer on a link not registered as it (remote/peerBound.ts). */
+export interface IdentityBoundMiss {
+  method: string
+  /** The computer the call named; null when it named none and its link registered as none. */
+  from: string | null
+  /** The name of the key the link signed in with. */
+  key: string | null
+  count: number
+  firstAt: number
+  lastAt: number
+  /** The last one was refused: the box enforced identities then. */
+  refused: boolean
+}
+
+/** `identity.check`: whether `peers.identity.enforce` may go on, and each computer that says no. */
+export interface IdentityCheck {
+  /** The setting as it stands. */
+  enforce: boolean
+  /** Every computer the box lists would still register and sync, but for the ones excepted by name. */
+  safe: boolean
+  why: string[]
+  computers: IdentityComputer[]
+  /** The calls the switch refuses: counted since `since`, when this process started. */
+  bound: { since: number; misses: IdentityBoundMiss[] }
+}
+
 /** The one line under a computer's title in Settings. */
 export const IDENTITY_SHARED_WORDS = "Another computer is using this computer's identity."
 
