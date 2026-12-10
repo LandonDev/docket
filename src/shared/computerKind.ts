@@ -139,13 +139,15 @@ export function mayAct(caller: Caller, target: Target, verb: Verb, opts: { turne
 
 /**
  * A host's kind as the box's host list says it: its binding's kind, else
- * `giver` for the giver's key, else `admin` for another full key. Null for one
- * not registered now with no binding, and for the box itself.
+ * `giver` for the giver's key, else `admin` for another full key (`admin` and
+ * not `device`). Null for one not registered now with no binding, for a key
+ * that is neither, and for the box itself.
  */
-export function hostKind(p: { bound: BoundKind | null; keyId: string | null | undefined; giverKeyId: string | null | undefined }): HostKind | null {
+export function hostKind(p: { bound: BoundKind | null; keyId: string | null | undefined; giverKeyId: string | null | undefined; fullKey: boolean }): HostKind | null {
   if (p.bound) return p.bound
   if (!p.keyId) return null
-  return p.keyId === p.giverKeyId ? 'giver' : 'admin'
+  if (p.keyId === p.giverKeyId) return 'giver'
+  return p.fullKey ? 'admin' : null
 }
 
 /** Each host's kind by envId, as a window keeps it from the box's host list; hosts with no kind are left out. */

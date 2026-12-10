@@ -1,3 +1,4 @@
+import type { HostKind } from '@shared/computerKind'
 import { ownComputer, type OrderComputer } from '@shared/hostOrder'
 import type { PeerCalls } from './peerCalls'
 
@@ -10,11 +11,9 @@ export interface HostComputersDeps {
   environmentId: string
   name: () => string
   platform: string
-  calls: Pick<PeerCalls, 'info' | 'registrantOf' | 'registeredIds'>
-  /** The giver's key (devices/giver.ts); null when no computer gives. */
-  giverKey: () => string | null
-  /** Whether a key holds `admin` (remote/auth.ts). */
-  isAdmin: (keyId: string) => boolean
+  calls: Pick<PeerCalls, 'info' | 'registeredIds'>
+  /** A registered computer's kind (computerKind.ts `hostKind`: its binding, else its key). */
+  kindOf: (envId: string) => HostKind | null
   order: () => readonly string[]
   store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
 }
@@ -26,12 +25,10 @@ export interface HostComputersDeps {
 export function hostComputers(deps: HostComputersDeps): OrderComputer[] {
   const seen = readSeen(deps.store)
   const out: OrderComputer[] = [{ id: deps.environmentId, name: deps.name(), platform: deps.platform, online: true }]
-  const giver = deps.giverKey()
   let changed = false
   for (const id of deps.calls.registeredIds()) {
     if (id === deps.environmentId) continue
-    const key = deps.calls.registrantOf(id)
-    if (!key || !ownComputer({ self: false, giver: key === giver, admin: deps.isAdmin(key) })) continue
+    if (!ownComputer(deps.kindOf(id))) continue
     const info = deps.calls.info(id)
     const said = { name: info?.name ?? seen[id]?.name ?? null, platform: info?.build?.platform ?? seen[id]?.platform ?? null }
     if (JSON.stringify(said) !== JSON.stringify(seen[id])) {

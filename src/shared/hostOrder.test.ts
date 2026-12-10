@@ -36,11 +36,13 @@ describe('registeredAsMac', () => {
 })
 
 describe('ownComputer', () => {
-  it('holds this host, the giver and a host with an admin key; never a given or managed computer', () => {
-    expect(ownComputer({ self: true, giver: false, admin: false })).toBe(true)
-    expect(ownComputer({ self: false, giver: true, admin: false })).toBe(true)
-    expect(ownComputer({ self: false, giver: false, admin: true })).toBe(true)
-    expect(ownComputer({ self: false, giver: false, admin: false })).toBe(false)
+  it('holds the giver, an own computer and an old full key; never a given or managed computer', () => {
+    expect(ownComputer('giver')).toBe(true)
+    expect(ownComputer('own')).toBe(true)
+    expect(ownComputer('admin')).toBe(true)
+    expect(ownComputer('given')).toBe(false)
+    expect(ownComputer('managed')).toBe(false)
+    expect(ownComputer(null)).toBe(false)
   })
 })
 

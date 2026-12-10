@@ -69,13 +69,15 @@ describe('computerKind', () => {
   })
 
   it("reads a host's kind from its binding, else its key", () => {
-    expect(hostKind({ bound: 'managed', keyId: 'K', giverKeyId: 'G' })).toBe('managed')
-    expect(hostKind({ bound: null, keyId: 'G', giverKeyId: 'G' })).toBe('giver')
-    expect(hostKind({ bound: null, keyId: 'K', giverKeyId: 'G' })).toBe('admin')
-    expect(hostKind({ bound: null, keyId: 'K', giverKeyId: null })).toBe('admin')
+    expect(hostKind({ bound: 'managed', keyId: 'K', giverKeyId: 'G', fullKey: true })).toBe('managed')
+    expect(hostKind({ bound: null, keyId: 'G', giverKeyId: 'G', fullKey: true })).toBe('giver')
+    expect(hostKind({ bound: null, keyId: 'K', giverKeyId: 'G', fullKey: true })).toBe('admin')
+    expect(hostKind({ bound: null, keyId: 'K', giverKeyId: null, fullKey: true })).toBe('admin')
+    // a device's key with no binding is no full key
+    expect(hostKind({ bound: null, keyId: 'K', giverKeyId: 'G', fullKey: false })).toBeNull()
     // the box's own socket, and a host not registered now
-    expect(hostKind({ bound: null, keyId: null, giverKeyId: 'G' })).toBeNull()
-    expect(hostKind({ bound: null, keyId: undefined, giverKeyId: 'G' })).toBeNull()
+    expect(hostKind({ bound: null, keyId: null, giverKeyId: 'G', fullKey: true })).toBeNull()
+    expect(hostKind({ bound: null, keyId: undefined, giverKeyId: 'G', fullKey: true })).toBeNull()
   })
 
   it("keeps each host's kind by id, and leaves out a host with none", () => {

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { HostKind } from './computerKind'
 
 /**
  * Which Mac `mac` names (docs/agents/several-computers.md): the thread's own
@@ -61,12 +62,12 @@ export type HostsState = {
 }
 
 /**
- * Whether a computer is his own, so it stands in the order: the box, the
- * giver, or one registered with an admin key. The one seam lane G1 replaces
- * with the kinds of computer (giver, own, given, managed).
+ * Whether another computer is his own, so it stands in the order, by its kind
+ * (computerKind.ts): the giver, an `own` computer, or one on an old full key
+ * (`admin`) until lane B1 makes him mark it `own`. Never a given or managed one.
  */
-export function ownComputer(c: { self: boolean; giver: boolean; admin: boolean }): boolean {
-  return c.self || c.giver || c.admin
+export function ownComputer(kind: HostKind | null): boolean {
+  return kind === 'giver' || kind === 'own' || kind === 'admin'
 }
 
 /** The computers in his order: those he placed first, as placed, then the rest by name. */

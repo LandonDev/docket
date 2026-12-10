@@ -22,7 +22,7 @@ import { HeadroomStore } from './headroom'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { createServer } from 'node:http'
 import { visibleCatalog } from '@shared/catalog'
-import { hostKind } from '@shared/computerKind'
+import { hostKind, type HostKind, type ManagedBy } from '@shared/computerKind'
 import { lifeosAddress } from '@shared/pagePolicy'
 import { networkRefusalOf, refusalCodeOf } from './failureKind'
 import { ClientRequestSchema, type ClientRequest, type CreateSessionReply, type ServerFrame, type ServerPush, type ServerResponse } from '@shared/contract'
@@ -2033,11 +2033,17 @@ export async function startServer(
   // A removed computer is off the bridge's routes (devices/binding.ts mayRoute).
   peerCalls.setRoutable((envId) => deviceBindings.mayRoute(envId))
   // Each host's kind in the host list, for words (computerKind.ts): the binding's, else the giver's key, else a full key.
-  hostRelay.setKindOf((envId) => {
+  const fullKey = (keyId: string): boolean => {
+    const caps = remoteAuth.getKey(keyId)?.caps ?? []
+    return caps.includes('admin') && !caps.includes('device')
+  }
+  const kindHere = (envId: string): { kind: HostKind; managed: ManagedBy | null } | null => {
     const bound = deviceBindings.kindOf(envId)
-    const kind = hostKind({ bound: bound?.kind ?? null, keyId: peerCalls.registrantOf(envId), giverKeyId: givers.giver()?.keyId })
+    const keyId = peerCalls.registrantOf(envId)
+    const kind = hostKind({ bound: bound?.kind ?? null, keyId, giverKeyId: givers.giver()?.keyId, fullKey: !!keyId && fullKey(keyId) })
     return kind ? { kind, managed: bound?.managed ?? null } : null
-  })
+  }
+  hostRelay.setKindOf(kindHere)
   const devicesSweep = setInterval(() => {
     farewell.sweep()
     deviceMailbox.sweepQueue()
@@ -2307,19 +2313,14 @@ export async function startServer(
     order: () => registry.getHostSettings()?.order ?? [],
     releaseMac: () => registry.getHostSettings()?.releaseMac ?? null
   })
-  // The computers he may order, as this host knows them when it is the home (remote/hostComputers.ts). Until G1,
-  // "his own" is the giver and any host that registered with an admin key that is not a device's.
+  // The computers he may order, as this host knows them when it is the home (remote/hostComputers.ts): his own by kind.
   const computersHere = (): OrderComputer[] =>
     hostComputers({
       environmentId,
       name: () => hostLabel(),
       platform: build.platform,
       calls: peerCalls,
-      giverKey: () => givers.giver()?.keyId ?? null,
-      isAdmin: (keyId) => {
-        const caps = remoteAuth.getKey(keyId)?.caps ?? []
-        return caps.includes('admin') && !caps.includes('device')
-      },
+      kindOf: (envId) => kindHere(envId)?.kind ?? null,
       order: () => registry.getHostSettings()?.order ?? [],
       store
     })

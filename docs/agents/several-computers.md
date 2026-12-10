@@ -226,9 +226,9 @@ The same section's "Releases run on" names the Mac a release builds on
   away now, offline, by the name and platform it last gave
   (remote/hostComputers.ts, kept in the setting `hosts.seen`). A follower asks
   its home and keeps the last answer for while the home is away.
-- "His own" until G1: the giver, the box, and a host registered with a key
-  that holds `admin` and not `device`. A given or managed computer is never in
-  the list. G1 replaces `ownComputer` alone.
+- "His own" is by kind ("Kinds of computer", `ownComputer(kind)`): the box,
+  the giver, an `own` computer, and one on an old full key (`admin`) until B1
+  makes him mark it `own`. A given or managed computer is never in the list.
 - `inOrder` lays the computers out: the placed in his order, the rest by
   name.
 
