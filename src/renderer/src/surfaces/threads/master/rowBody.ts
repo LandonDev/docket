@@ -147,7 +147,13 @@ export function pickWords(looks: Pick<DigestLooks, "count" | "thumbs">): string 
 /** What a board row's line says, as the row draws it: the glyph's state,
  *  the state's word where the group's heading does not say it, the detail,
  *  and whether the detail takes the state's tone (amber or red). */
-export type BoardLine = { state: ThreadState; word: string | false; detail: string; toned: boolean };
+/** `where`: the host the row says after its line and its fact ("on Mac mini"), or "" (`named` in `boardLine`). */
+export type BoardLine = { state: ThreadState; word: string | false; detail: string; toned: boolean; where: string };
+
+/** A row's words with its host after them: "Running the sign-in tests, on Mac mini". */
+export function withHost(text: string, where: string): string {
+  return text && where ? `${text}, ${where}` : text;
+}
 
 /**
  * A row's line by the group it sits in (boardModel.ts `boardGroupOf`).
@@ -163,17 +169,38 @@ export type BoardLine = { state: ThreadState; word: string | false; detail: stri
  * its summary, a thread whose branch the batch never landed "Not landed",
  * a prototype the look he picked, and a master its own status. A master's line is its own
  * status wherever it is not asking him something.
+ *
+ * `named`: the thread's host, given only when another linked host is of its kind (hostPlatform.ts `namedHost`). The
+ * row says it in the line it already has, never a line of its own: a slot wait ends "on Mac mini", a wait for the link
+ * already names its host, and any other plain line takes it after its words (`where`, joined by `withHost` after the
+ * row's fact). An amber or red line (a question, an approval, a failure, a pick) keeps its words alone, and a row with
+ * no line gets none.
  */
 export function boardLine(
   meta: Parameters<typeof rowStatus>[0] & Pick<SessionMeta, "isMaster"> & Partial<Pick<SessionMeta, "scope">>,
   digest: Parameters<typeof rowStatus>[1] & Pick<BoardDigest, "looks">,
-  at: { group: BoardGroupId; landed: boolean; blocked: string | null; wait: BoardWait | null; model: string; hostName?: string },
+  at: { group: BoardGroupId; landed: boolean; blocked: string | null; wait: BoardWait | null; model: string; hostName?: string; named?: string },
+): BoardLine {
+  const named = at.named?.trim() ?? "";
+  const line = lineOf(meta, digest, at, named);
+  // A slot wait says its host in its own words; a wait for the link names it already.
+  const said = at.group === "waiting" && (at.wait?.kind === "slot" || at.wait?.kind === "host-link");
+  return named && line.detail && !line.toned && !said ? { ...line, where: `on ${named}` } : line;
+}
+
+function lineOf(
+  meta: Parameters<typeof boardLine>[0],
+  digest: Parameters<typeof boardLine>[1],
+  at: Parameters<typeof boardLine>[2],
+  named: string,
 ): BoardLine {
   const status = rowStatus(meta, digest, at.landed, at.blocked);
   const own = meta.isMaster ? (detailText(summaryLine(digest)) ?? "") : "";
   if (at.group === "waiting") {
-    const cause = at.wait ? causeWords(at.wait, at.model, status.state === "queued" ? status.detail : "", at.hostName) : status.detail;
-    return { state: "queued", word: false, detail: cause, toned: false };
+    // A slot is the host's: "Waiting for a free slot on Mac mini".
+    const wait = at.wait?.kind === "slot" && named ? { ...at.wait, host: named } : at.wait;
+    const cause = wait ? causeWords(wait, at.model, status.state === "queued" ? status.detail : "", at.hostName) : status.detail;
+    return { state: "queued", word: false, detail: cause, toned: false, where: "" };
   }
   if (at.group === "landed") {
     // "Landed 9:31 PM" is the clock's to say; what is left is a summary, or nothing. The heading over the group says
@@ -182,25 +209,25 @@ export function boardLine(
     // A Work build is never landed (batch.ts `canLand`): it says it finished, never that a landing is missing (R1-S14).
     const unlanded = BAR_TYPES.has(meta.threadType ?? "") ? (meta.scope === "work" ? FINISHED : NOT_LANDED) : "";
     const detail = own || picked || (at.landed ? "" : status.detail || unlanded);
-    return { state: "done", word: false, detail, toned: false };
+    return { state: "done", word: false, detail, toned: false, where: "" };
   }
   if (at.group === "needs") {
     const { state } = status;
-    if (state === "waiting") return { state, word: false, detail: status.detail, toned: true };
-    if (state === "failed") return { state, word: STATUS_WORD.failed, detail: status.detail, toned: true };
-    if (state === "stopped" || state === "paused") return { state, word: STATUS_WORD[state], detail: status.detail, toned: false };
+    if (state === "waiting") return { state, word: false, detail: status.detail, toned: true, where: "" };
+    if (state === "failed") return { state, word: STATUS_WORD.failed, detail: status.detail, toned: true, where: "" };
+    if (state === "stopped" || state === "paused") return { state, word: STATUS_WORD[state], detail: status.detail, toned: false, where: "" };
     // A prototype showing looks: the pick is his. The pictures under the line say how many; the line asks (R1-S16).
-    if (digest.looks?.showing) return { state: "waiting", word: false, detail: pickWords(digest.looks), toned: true };
+    if (digest.looks?.showing) return { state: "waiting", word: false, detail: pickWords(digest.looks), toned: true, where: "" };
     // At its work while a subagent of it asks him (R1-O6): its own line stays plain, and the agent's line under it
     // carries the amber, so the ask is said once and where it is.
-    if (state === "working" || state === "watching") return { state, word: false, detail: own || status.detail, toned: false };
+    if (state === "working" || state === "watching") return { state, word: false, detail: own || status.detail, toned: false, where: "" };
     // Settled, yet the batch cannot end for it: his to move, so it reads as Needs you does.
-    return { state: "waiting", word: false, detail: status.detail, toned: true };
+    return { state: "waiting", word: false, detail: status.detail, toned: true, where: "" };
   }
   // A thread busy without talking is at its plain work: its line is whole ("Running …", "Waiting on …", or its own
   // status) and needs no word before it.
   const plain = status.state === "working" || status.state === "watching";
-  return { state: status.state, word: plain ? false : STATUS_WORD[status.state], detail: own || status.detail, toned: false };
+  return { state: status.state, word: plain ? false : STATUS_WORD[status.state], detail: own || status.detail, toned: false, where: "" };
 }
 
 /** Whether a Working row's line is the thread's own status (the digest's `state`), by where its words came from and

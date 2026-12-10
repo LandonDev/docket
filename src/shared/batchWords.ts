@@ -72,7 +72,8 @@ export function waitWords(wait: BoardWait, time: (ms: number) => string): string
     case 'sibling':
       return `Waiting for ${wait.title?.trim() || 'a sibling'}`
     case 'slot':
-      return 'Waiting for a free slot'
+      // `host` only where a second host of the same kind would leave the row's glyph ambiguous (rowBody.ts `boardLine`).
+      return `Waiting for a free slot${wait.host?.trim() ? ` on ${wait.host.trim()}` : ''}`
     case 'limit':
       return wait.until ? `Stopped on a usage limit until ${time(wait.until)}` : 'Stopped on a usage limit'
     case 'host-link':

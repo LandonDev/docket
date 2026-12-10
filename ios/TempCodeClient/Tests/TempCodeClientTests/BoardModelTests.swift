@@ -438,6 +438,34 @@ private let evening = 1_796_614_260_000
         }
     }
 
+    @Test("with another host of its kind linked, a row's line says its host after the line; a toned line keeps its words alone") func namedHost() {
+        let working = MasterBoard.line(one(thread("w", status: .running, activity: "Editing Rail.swift")), named: "Mac mini", time: clock)
+        #expect(working == MasterBoard.BoardLine(state: .working, word: nil, detail: "Editing Rail.swift", toned: false, place: "on Mac mini"))
+        #expect(MasterBoard.withHost(working.detail, working.place) == "Editing Rail.swift, on Mac mini")
+        // With one host of its kind, the board reads as it did.
+        #expect(MasterBoard.line(one(thread("w", status: .running, activity: "Editing Rail.swift")), time: clock).place == "")
+        // A slot wait says its host in its own words; a wait for the link names it already.
+        let slot = MasterBoard.line(one(thread("q", status: .queued)), named: "Mac mini", time: clock)
+        #expect(slot == MasterBoard.BoardLine(state: .queued, word: nil, detail: "Waiting for a free slot on Mac mini", toned: false))
+        // A question, and a line with no words, take no host.
+        let ask = MasterBoard.line(one(thread("a", status: .waiting), digest: BoardDigest(question: "Which scope?")), named: "Mac mini", time: clock)
+        #expect(ask.place == "" && ask.detail == "Which scope?")
+        #expect(MasterBoard.line(one(thread("s", status: .stopped)), named: "Mac mini", time: clock).place == "")
+        #expect(MasterBoard.withHost("", "on Mac mini") == "")
+    }
+
+    @Test("a host is named only where another linked host draws the same glyph") func hostNaming() {
+        let hosts = [(id: "studio", name: "Mac Studio"), (id: "mini", name: "Mac mini"), (id: "box", name: "box")]
+        let kind = { (id: String) in id == "box" ? HostKind.server : .mac }
+        #expect(MasterBoard.namedHost("mini", hosts: hosts, kindOf: kind) == "Mac mini")
+        #expect(MasterBoard.namedHost("studio", hosts: hosts, kindOf: kind) == "Mac Studio")
+        #expect(MasterBoard.namedHost("box", hosts: hosts, kindOf: kind) == "")
+        #expect(MasterBoard.namedHost("mini", hosts: [hosts[1], hosts[2]], kindOf: kind) == "")
+        #expect(MasterBoard.namedHost(nil, hosts: hosts, kindOf: kind) == "")
+        #expect(MasterBoard.waitWords(BoardWait(kind: .slot, host: " Mac mini "), time: clock) == "Waiting for a free slot on Mac mini")
+        #expect(MasterBoard.waitWords(BoardWait(kind: .slot), time: clock) == "Waiting for a free slot")
+    }
+
     @Test("under Needs you: the question in amber, the failure in red under its word, Stopped, and the thread that blocks the end") func needs() {
         let ask = MasterBoard.line(one(thread("a", status: .waiting, activity: "rm -rf build"), digest: BoardDigest(question: "Which scope?")), time: clock)
         #expect(ask == MasterBoard.BoardLine(state: .waiting, word: nil, detail: "Which scope?", toned: true))

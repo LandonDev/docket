@@ -1367,7 +1367,15 @@ this is the short one.
   status, `mergeBatchChildren`); a row on another host than the master's
   carries that host's glyph after its title, its name on hover
   (`rowHost`), and sits under the offline tint while that host's link is
-  not open. A child the store has no row for draws from a whole stand-in
+  not open. With two hosts of one kind linked (two Macs; the glyph alone
+  cannot tell them apart), a row's line ends with its host, the master's
+  own included: "Editing Rail.swift, on Mac mini", after any
+  run fact (`namedHost` in lib/hostPlatform.ts; `boardLine`'s `named` and
+  `where`, `withHost` in master/rowBody.ts). A slot wait says it in its
+  own words, "Waiting for a free slot on Mac mini" (`waitWords`'s `host`);
+  a wait for the link names its host already; a line in amber or red and
+  a row with no line take no host. With one host of each kind the line
+  reads as before. No chip, no column. A child the store has no row for draws from a whole stand-in
   meta (`standInMeta`: the list's provider, model and effort, the rest at
   rest; no model, no model mark). Each row sits in its own `RowBoundary`
   (master/RowBoundary.tsx, the ChunkBoundary pattern): a row that throws

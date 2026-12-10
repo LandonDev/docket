@@ -33,6 +33,8 @@ struct BoardThreadRow: View {
     /// The row's own host's client; nil for a remote row whose host is not paired.
     let client: EnvironmentClient?
     let hostName: String?
+    /// The row's host where another linked host draws the same glyph (`MasterBoard.namedHost`); empty otherwise.
+    var named = ""
     /// The thread's subagents that wait on him.
     let agents: [MasterBoard.AgentLine]
     let now: Int
@@ -54,7 +56,7 @@ struct BoardThreadRow: View {
 
     var body: some View {
         let row = placed.row
-        let line = MasterBoard.line(placed, hostName: hostName) { MasterBoard.clockTime($0) }
+        let line = MasterBoard.line(placed, hostName: hostName, named: named) { MasterBoard.clockTime($0) }
         let due = times ? MasterBoard.due(placed.digest?.eta?.at, now: now) : nil
         let clock = due ?? MasterBoard.clock(placed, now: now)
         // The quieter facts belong to the line of what it runs; a thread that posted a status has said where it stands.
@@ -69,7 +71,7 @@ struct BoardThreadRow: View {
         let tasks = dense ? [] : MasterBoard.taskLines(placed, now: times ? now : nil)
         let label = Group {
             if dense {
-                DenseRowLabel(row: row, group: placed.group, cause: line.detail, clock: clock, due: due != nil, dueAt: placed.digest?.eta?.at ?? 0, late: facts.late, quiet: facts.quiet, fresh: fresh)
+                DenseRowLabel(row: row, group: placed.group, cause: MasterBoard.withHost(line.detail, line.place), clock: clock, due: due != nil, dueAt: placed.digest?.eta?.at ?? 0, late: facts.late, quiet: facts.quiet, fresh: fresh)
             } else {
                 LiveRowLabel(
                     row: row,
@@ -560,8 +562,10 @@ private struct LiveRowLabel: View {
         let lead = Text(line.word ?? line.state.word).font(TextStep.title.font.weight(.medium)).foregroundStyle(line.state == .failed ? Tint.destructiveText : Ink.muted)
         let stated: Text = line.word != nil ? (line.detail.isEmpty ? lead : Text("\(lead) \(detail)")) : (line.detail.isEmpty ? lead : detail)
         // What it runs and its count are two facts of a kind: one sentence.
-        let sentence: Text = facts.run.isEmpty ? stated : Text("\(stated)\(Text(", \(facts.run)").font(TextStep.title.font).foregroundStyle(Ink.muted))")
-        let said = [line.detail.isEmpty ? (line.word ?? line.state.word) : line.plain, facts.run].filter { !$0.isEmpty }.joined(separator: ", ")
+        // The host, where its glyph alone is ambiguous, ends the sentence (`BoardLine.place`).
+        let after = [facts.run, line.place].filter { !$0.isEmpty }.joined(separator: ", ")
+        let sentence: Text = after.isEmpty ? stated : Text("\(stated)\(Text(", \(after)").font(TextStep.title.font).foregroundStyle(Ink.muted))")
+        let said = [line.detail.isEmpty ? (line.word ?? line.state.word) : line.plain, after].filter { !$0.isEmpty }.joined(separator: ", ")
         // A line that changed while he looks fades in place: its words alone.
         return sentence
             .opacity(opacity)

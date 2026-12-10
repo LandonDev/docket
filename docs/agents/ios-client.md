@@ -659,7 +659,9 @@
   needs, working, waiting, landed; `wait` and `group`; `place`, a row with
   its digest, its cause and when it settled; `limitRows`, `stepRows`,
   `openNeeds`; `waitingFold` and `landedFold`; `sections`, the list with
-  its folds; `line`, a row's words by its group; `tally`, `verb`, `clock`,
+  its folds; `line`, a row's words by its group, with `named` the row's host
+  where another linked host draws the same glyph (`namedHost`, by `HostKind`), said after
+  the run fact (`BoardLine.place`, `withHost`) as master-threads.md says; `tally`, `verb`, `clock`,
   `landedWhen`; the head's `isStale`, `updatedWords` and `ageWords`;
   `needRow`; `stepFailure` and
   `stepFailureLine` (no "Failed" before words that say it);

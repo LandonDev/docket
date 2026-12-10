@@ -94,7 +94,8 @@ extension MasterBoard {
             if let ahead = wait.ahead, ahead > (behind.isEmpty ? 0 : 1) { return "Waiting to merge\(behind), \(ahead) ahead" }
             return "Waiting to merge\(behind)"
         case .sibling: return "Waiting for \(named(wait.title) ?? "a sibling")"
-        case .slot: return "Waiting for a free slot"
+        // `host` only where a second host of its kind would leave the row's glyph ambiguous (`line`'s `named`).
+        case .slot: return "Waiting for a free slot\(named(wait.host).map { " on \($0)" } ?? "")"
         case .limit: return wait.until.map { "Stopped on a usage limit until \(time($0))" } ?? "Stopped on a usage limit"
         case .hostLink: return "Waiting on the link to \(named(wait.host) ?? "another host")"
         case .unknown: return "Waiting"
@@ -798,13 +799,17 @@ extension MasterBoard {
         /// A Working row's line is the thread's own status (its notes' State), not what it runs: it reads new while
         /// it was written after his last look, and the quieter facts of what it runs are left off it.
         public let own: Bool
+        /// "on Mac mini" where another host of the row's kind is linked, said after the line and its run fact
+        /// (`withHost`); empty otherwise.
+        public let place: String
 
-        public init(state: RowState, word: String?, detail: String, toned: Bool, own: Bool = false) {
+        public init(state: RowState, word: String?, detail: String, toned: Bool, own: Bool = false, place: String = "") {
             self.state = state
             self.word = word
             self.detail = detail
             self.toned = toned
             self.own = own
+            self.place = place
         }
 
         /// Whether the line would only say what the heading over its row already says ("Needs you" under Needs you):
@@ -836,12 +841,40 @@ extension MasterBoard {
     /// wherever it is not asking him something. A thread busy without
     /// talking is at its plain work: its line is whole ("Running …",
     /// "Waiting on …", or its own status) and needs no word before it.
-    public static func line(_ placed: Placed, hostName: String? = nil, time: (Int) -> String) -> BoardLine {
+    ///
+    /// `named` is the row's host where another linked host draws the same glyph (`namedHost`): a line with words
+    /// that is not toned says it after the run fact ("on Mac mini"), a slot wait in its own words, and a wait for
+    /// the link names it already. A question, an approval, a failure and a pick keep their words alone.
+    public static func line(_ placed: Placed, hostName: String? = nil, named: String = "", time: (Int) -> String) -> BoardLine {
+        let named = named.trimmingCharacters(in: .whitespacesAndNewlines)
+        let line = lineOf(placed, hostName: hostName, named: named, time: time)
+        let said = placed.group == .waiting && (placed.wait?.kind == .slot || placed.wait?.kind == .hostLink)
+        guard !named.isEmpty, !line.detail.isEmpty, !line.toned, !said else { return line }
+        return BoardLine(state: line.state, word: line.word, detail: line.detail, toned: line.toned, own: line.own, place: "on \(named)")
+    }
+
+    /// A line and the facts after it as one sentence, the host last (rowBody.ts `withHost`).
+    public static func withHost(_ text: String, _ place: String) -> String {
+        text.isEmpty || place.isEmpty ? text : "\(text), \(place)"
+    }
+
+    /// The host's name where another of `hosts` draws the same glyph, so the glyph alone would not tell them apart
+    /// (hostPlatform.ts `namedHost`); empty with one host of its kind or an unknown host.
+    public static func namedHost(_ environmentId: String?, hosts: [(id: String, name: String)], kindOf: (String) -> HostKind) -> String {
+        guard let environmentId, hosts.count > 1 else { return "" }
+        let kind = kindOf(environmentId)
+        guard hosts.contains(where: { $0.id != environmentId && kindOf($0.id) == kind }) else { return "" }
+        return hosts.first { $0.id == environmentId }?.name ?? ""
+    }
+
+    private static func lineOf(_ placed: Placed, hostName: String?, named: String, time: (Int) -> String) -> BoardLine {
         let status = rowStatus(placed, time: time)
         let own = placed.row.meta?.isMaster == true ? (summaryLine(placed.digest) ?? "") : ""
         switch placed.group {
         case .waiting:
-            let cause = placed.wait.map { causeWords($0, model: ModelName.short(placed.row.model), fallback: status.state == .queued ? status.detail : "", hostName: hostName ?? "", time: time) } ?? status.detail
+            // A slot wait names its host in its own words.
+            let wait = placed.wait.map { $0.kind == .slot && !named.isEmpty ? BoardWait(kind: .slot, host: named) : $0 }
+            let cause = wait.map { causeWords($0, model: ModelName.short(placed.row.model), fallback: status.state == .queued ? status.detail : "", hostName: hostName ?? "", time: time) } ?? status.detail
             return BoardLine(state: .queued, word: nil, detail: cause, toned: false)
         case .landed:
             // "Landed 9:31 PM" is the clock's to say; what is left is a summary, or nothing. The heading says only

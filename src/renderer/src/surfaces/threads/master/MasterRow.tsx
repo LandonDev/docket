@@ -16,6 +16,7 @@ import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { cn } from "../../../lib/cn";
 import { modKey } from "../../../lib/keys";
 import { useKept } from "../../../lib/keptValue";
+import { useNamedHost } from "../../../lib/hostPlatform";
 import * as commands from "../../../lib/tcserver/commands";
 import { useSessionMeta } from "../../../lib/tcserver/store";
 import type { BoardDigest } from "@server/shared/contract-batch";
@@ -29,7 +30,7 @@ import { tasksOf } from "../implementationBoard";
 import { LookStrip } from "../prototype/LookStrip";
 import { TypeGlyph } from "../TypeGlyph";
 import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agentSummary";
-import { barShape, boardLine, doneBand, ownStatusLine, rowClock, rowDue, rowFacts, rowPercent, statusWhen, tallyWords, taskDues, taskList } from "./rowBody";
+import { barShape, boardLine, doneBand, withHost, ownStatusLine, rowClock, rowDue, rowFacts, rowPercent, statusWhen, tallyWords, taskDues, taskList } from "./rowBody";
 import { useTaskFold } from "./taskFold";
 import { DONE_BY, waitOf, type BoardGroupId } from "./boardModel";
 import { useLiveFade } from "./boardMotion";
@@ -179,6 +180,7 @@ export const MasterRow = memo(function MasterRow({
   const [tasksOpen, setTasksOpen] = useTaskFold(masterId, rowRef.key);
   // The half-minute clock: a row's time in its state is whole minutes.
   const now = useSlowClock(usePaneVisible());
+  const named = useNamedHost(meta?.environmentId);
   if (!meta) return null;
   return (
     <ShownRow
@@ -191,6 +193,7 @@ export const MasterRow = memo(function MasterRow({
       blocked={blocked}
       host={host}
       hostGlyph={hostGlyph}
+      named={named}
       onOpen={onOpen}
       menu={menu}
       group={rowRef.group}
@@ -284,6 +287,7 @@ export function MasterRowView({
   blocked = null,
   host,
   hostGlyph,
+  named = "",
   onOpen,
   menu,
   group,
@@ -310,6 +314,8 @@ export function MasterRowView({
   blocked?: string | null;
   host: RowHost | null;
   hostGlyph: HostGlyphOf;
+  /** The thread's host's name, given only when another linked host is of its kind (hostPlatform.ts `namedHost`). */
+  named?: string;
   onOpen: (id: string, focus?: boolean) => void;
   menu: RowMenu;
   /** The group the board put the row in (boardModel.ts `boardGroupOf`). */
@@ -337,7 +343,7 @@ export function MasterRowView({
 }) {
   const title = planTitle || meta.title;
   const wait = waitOf(meta, digest.wait, linkDown);
-  const line = boardLine(meta, digest, { group, landed, blocked, wait, model: modelMarkName(meta.provider, meta.model), hostName: host?.name });
+  const line = boardLine(meta, digest, { group, landed, blocked, wait, model: modelMarkName(meta.provider, meta.model), hostName: host?.name, named });
   const { state, toned } = line;
   const tasks = taskList(digest);
   // The bar is a working row's: it keeps line two, and the row's line goes under it.
@@ -349,9 +355,11 @@ export function MasterRowView({
   // on (its own status is never among them, and stays).
   const said = (progress !== null && shape.said) || (state === "watching" && (agents?.lines.length ?? 0) > 0 && line.detail !== ownLine);
   const detail = said ? "" : line.detail;
+  // With a second host of its kind the row names its own after its words (", on Mac mini"): the glyph alone cannot.
+  const shown = withHost(detail, line.where);
   // The word the glyph stands for and the detail, as one name for readers.
   // A busy thread's line is whole, with no state word before it.
-  const lineSaid = line.word === false && state === "watching" ? statusText(state, detail) : plainStatus(line.word || STATUS_WORD[state], detail);
+  const lineSaid = line.word === false && state === "watching" ? statusText(state, shown) : plainStatus(line.word || STATUS_WORD[state], shown);
   // Whether the thread is alive, in one fact after the line: amber when what it runs has gone quiet too long; then
   // how far its finish has slipped. A Waiting row whose clock is its finish says the same two after its cause (a
   // thread waiting to merge may be late, or stuck); the command's count is a Working row's alone.
@@ -397,7 +405,7 @@ export function MasterRowView({
   ) : null;
   // The command's own count is part of the sentence of what the thread runs: one text, one size.
   // The count never breaks across lines ("14 of 40").
-  const said13 = facts.run && detail ? `${detail}, ${facts.run.replace(/ /g, "\u00a0")}` : detail;
+  const said13 = withHost(facts.run && detail ? `${detail}, ${facts.run.replace(/ /g, "\u00a0")}` : detail, line.where);
   // A status that changes while he looks, and a finish that moves, fade their new words in, in place: no row moves
   // for them, and a tick of an age or of an elapsed clock is no change (boardMotion.ts). Only the words that changed
   // fade: the status and its age, never the count or the fact beside them.
@@ -573,9 +581,9 @@ export function MasterRowView({
               {hostGlyph(meta.environmentId, host?.offline ? `${host.name} is offline` : undefined)}
             </span>
             {detail ? (
-              <CutTip text={detail}>
+              <CutTip text={shown}>
                 <span className={cn("min-w-0 truncate text-xs leading-4 text-muted-foreground", WHOLE_TEXT)} data-row-status aria-label={statusLabel}>
-                  {detail}
+                  {shown}
                 </span>
               </CutTip>
             ) : (
@@ -651,9 +659,9 @@ export function MasterRowView({
       </span>
     </CutTip>
   ) : (
-    <CutTip text={detail}>
+    <CutTip text={shown}>
       {/* Found by an attribute of its own: as a tooltip's trigger the mark's slot becomes the trigger's once tooltips wake. */}
-      <StatusMark data-row-status="" state={state} glyph={false} word={line.word} detail={detail || undefined} className={cn("min-w-0 flex-1", toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
+      <StatusMark data-row-status="" state={state} glyph={false} word={line.word} detail={shown || undefined} className={cn("min-w-0 flex-1", toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
     </CutTip>
   );
   return (

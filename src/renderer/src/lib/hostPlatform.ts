@@ -30,3 +30,19 @@ export type HostKind = "mac" | "pc" | "server";
 export function hostKind(platform: string | undefined): HostKind {
   return platform === "darwin" ? "mac" : platform === "win32" ? "pc" : "server";
 }
+
+/**
+ * A host's name where a line must say it: another known host draws the same glyph (a second Mac, a second server),
+ * so the glyph alone cannot tell the two apart. "" with one host, or when every other host is of another kind.
+ */
+export function namedHost(environmentId: string | undefined, environments: readonly { id: string; name: string }[], kindOf: (id: string) => HostKind): string {
+  if (!environmentId || environments.length < 2) return "";
+  const kind = kindOf(environmentId);
+  if (!environments.some((e) => e.id !== environmentId && kindOf(e.id) === kind)) return "";
+  return environments.find((e) => e.id === environmentId)?.name ?? "";
+}
+
+/** `namedHost` for one host, live off the registry. */
+export function useNamedHost(environmentId: string | undefined): string {
+  return useSyncExternalStore(subscribe, () => namedHost(environmentId, registry.environmentsSnapshot(), (id) => hostKind(platformOf(id))));
+}

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { TodoItem } from "../../../lib/tcserver/todos";
-import type { BoardDigest } from "@server/shared/contract-batch";
+import type { BoardDigest, BoardWait } from "@server/shared/contract-batch";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { clockTime } from "../../../lib/duration";
 import { PERCENT_CASES, percentOf } from "@shared/etaPercent";
 import { ETA_GRACE_MS, etaLive } from "@shared/etaWords";
-import { barShape, boardLine, doneBand, passLine, rowClock, rowDue, rowFact, rowFacts, rowPercent, rowStatus, statusWhen, summaryLine, tallyWords, taskDues, taskInHand, taskProgress, taskTally } from "./rowBody";
+import { barShape, boardLine, doneBand, passLine, rowClock, rowDue, rowFact, rowFacts, rowPercent, rowStatus, statusWhen, summaryLine, tallyWords, taskDues, taskInHand, taskProgress, taskTally, withHost } from "./rowBody";
 
 const todos: TodoItem[] = [
   { content: "Read the brief", status: "completed" },
@@ -332,9 +332,9 @@ describe("boardLine", () => {
   const at = (group: Parameters<typeof boardLine>[2]["group"], over: Partial<Parameters<typeof boardLine>[2]> = {}) => ({ group, landed: false, blocked: null, wait: null, model: "Opus 5.5", ...over });
 
   it("Needs you: a question in amber with no word, a failure in red after its word, a stopped thread under its word", () => {
-    expect(boardLine(m({ status: "waiting", activity: "Bash" }), {}, at("needs"))).toEqual({ state: "waiting", word: false, detail: "Approve Bash", toned: true });
-    expect(boardLine(m({ status: "error" }), { failure: "Usage cap" }, at("needs"))).toEqual({ state: "failed", word: "Failed", detail: "Usage cap", toned: true });
-    expect(boardLine(m({ status: "stopped" }), {}, at("needs"))).toEqual({ state: "stopped", word: "Stopped", detail: "", toned: false });
+    expect(boardLine(m({ status: "waiting", activity: "Bash" }), {}, at("needs"))).toEqual({ state: "waiting", word: false, detail: "Approve Bash", toned: true, where: "" });
+    expect(boardLine(m({ status: "error" }), { failure: "Usage cap" }, at("needs"))).toEqual({ state: "failed", word: "Failed", detail: "Usage cap", toned: true, where: "" });
+    expect(boardLine(m({ status: "stopped" }), {}, at("needs"))).toEqual({ state: "stopped", word: "Stopped", detail: "", toned: false, where: "" });
   });
 
   it("Needs you: the settled thread that blocks the batch's end reads as a thing he must act on", () => {
@@ -343,6 +343,7 @@ describe("boardLine", () => {
       word: false,
       detail: "Ended its turn without completing",
       toned: true,
+      where: "",
     });
   });
 
@@ -350,7 +351,7 @@ describe("boardLine", () => {
     const thumbs = ["a", "b", "c", "d"].map((id) => ({ id, title: id }));
     const looks = { count: 4, round: 1, showing: true, thumbs };
     const proto = (over: Partial<SessionMeta> = {}) => m({ threadType: "prototype", ...over });
-    expect(boardLine(proto(), { looks }, at("needs"))).toEqual({ state: "waiting", word: false, detail: "Pick a look", toned: true });
+    expect(boardLine(proto(), { looks }, at("needs"))).toEqual({ state: "waiting", word: false, detail: "Pick a look", toned: true, where: "" });
     // More looks than the strip draws: the line says the rest are in the thread.
     expect(boardLine(proto(), { looks: { ...looks, count: 7 } }, at("needs")).detail).toBe("Pick a look, 3 more in the thread");
     // Watching the preview it left running: the line is the looks, never the server's command.
@@ -366,10 +367,10 @@ describe("boardLine", () => {
   });
 
   it("Working: the line alone, busy or at plain work, with no word before it; Paused keeps its word", () => {
-    expect(boardLine(m({ status: "running" }), { todos }, at("working"))).toEqual({ state: "working", word: false, detail: "Write the view", toned: false });
-    expect(boardLine(m({ status: "paused", activity: "Running bun test" }), {}, at("working"))).toEqual({ state: "paused", word: "Paused", detail: "Running bun test", toned: false });
+    expect(boardLine(m({ status: "running" }), { todos }, at("working"))).toEqual({ state: "working", word: false, detail: "Write the view", toned: false, where: "" });
+    expect(boardLine(m({ status: "paused", activity: "Running bun test" }), {}, at("working"))).toEqual({ state: "paused", word: "Paused", detail: "Running bun test", toned: false, where: "" });
     // Watching is never a word on the board: the line is whole.
-    expect(boardLine(m({ status: "watching", statusDetail: "3 subagents" }), {}, at("working"))).toEqual({ state: "watching", word: false, detail: "Waiting on 3 subagents", toned: false });
+    expect(boardLine(m({ status: "watching", statusDetail: "3 subagents" }), {}, at("working"))).toEqual({ state: "watching", word: false, detail: "Waiting on 3 subagents", toned: false, where: "" });
     const busyWith = { line: "Running the whole suite", since: 0, item: "t1" } as SessionMeta["busyWith"];
     expect(boardLine(m({ status: "watching", busyWith }), {}, at("working"))).toMatchObject({ word: false, detail: "Running the whole suite" });
     // A master keeps its own status first.
@@ -386,7 +387,7 @@ describe("boardLine", () => {
   });
 
   it("Waiting: the cause alone, never the word, and a limit by its model", () => {
-    expect(boardLine(m({ status: "running" }), {}, at("waiting", { wait: { kind: "gate-queue", ahead: 2 } }))).toEqual({ state: "queued", word: false, detail: "Waiting to merge, 2 ahead", toned: false });
+    expect(boardLine(m({ status: "running" }), {}, at("waiting", { wait: { kind: "gate-queue", ahead: 2 } }))).toEqual({ state: "queued", word: false, detail: "Waiting to merge, 2 ahead", toned: false, where: "" });
     expect(boardLine(m({ status: "queued", statusDetail: "Waiting for Home" }), {}, at("waiting", { wait: { kind: "sibling", sessionId: "h" } })).detail).toBe("Waiting for Home");
     expect(boardLine(m({ status: "queued" }), {}, at("waiting", { wait: { kind: "slot" } })).detail).toBe("Waiting for a free slot");
     expect(boardLine(m({ status: "error", failure: { kind: "rate_limited", summary: "Personal hit its 5-hour limit" } as SessionMeta["failure"] }), {}, at("waiting", { wait: { kind: "limit" }, model: "Fable 5.2" })).detail).toBe(
@@ -395,8 +396,34 @@ describe("boardLine", () => {
     expect(boardLine(m({ status: "idle" }), {}, at("waiting", { wait: { kind: "host-link" }, hostName: "the Mac" })).detail).toBe("Waiting on the link to the Mac");
   });
 
+  it("names its host after its words only when it is given one, and never in an amber line or an empty one", () => {
+    const named = (group: Parameters<typeof boardLine>[2]["group"], over: Partial<Parameters<typeof boardLine>[2]> = {}) => at(group, { named: "Mac mini", ...over });
+    expect(boardLine(m({ status: "running" }), { todos }, at("working")).where).toBe("");
+    expect(boardLine(m({ status: "running" }), { todos }, named("working"))).toEqual({ state: "working", word: false, detail: "Write the view", toned: false, where: "on Mac mini" });
+    expect(boardLine(m({ status: "paused", activity: "Running bun test" }), {}, named("working")).where).toBe("on Mac mini");
+    // A question, an approval and a failure say their words alone; a stopped row with no line takes no host.
+    expect(boardLine(m({ status: "waiting", activity: "Bash" }), {}, named("needs")).where).toBe("");
+    expect(boardLine(m({ status: "error" }), { failure: "Usage cap" }, named("needs")).where).toBe("");
+    expect(boardLine(m({ status: "stopped" }), {}, named("needs")).where).toBe("");
+    expect(boardLine(m({ status: "idle" }), { todos }, named("landed", { landed: true })).where).toBe("");
+    expect(boardLine(m({ status: "idle", threadType: "research" }), { state: "Found three causes" }, named("landed")).where).toBe("on Mac mini");
+  });
+
+  it("Waiting: a slot is the host's own words, a link names its host already, any other cause takes it after", () => {
+    const named = (wait: BoardWait) => at("waiting", { wait, named: "Mac mini" });
+    expect(boardLine(m({ status: "queued" }), {}, named({ kind: "slot" }))).toEqual({ state: "queued", word: false, detail: "Waiting for a free slot on Mac mini", toned: false, where: "" });
+    expect(boardLine(m({ status: "idle" }), {}, at("waiting", { wait: { kind: "host-link" }, hostName: "Mac mini", named: "Mac mini" }))).toMatchObject({ detail: "Waiting on the link to Mac mini", where: "" });
+    expect(boardLine(m({ status: "running" }), {}, named({ kind: "gate-queue", ahead: 2 }))).toMatchObject({ detail: "Waiting to merge, 2 ahead", where: "on Mac mini" });
+  });
+
+  it("withHost joins the host after the row's words, and nothing to no words", () => {
+    expect(withHost("Running the sign-in tests, 14 of 40", "on Mac mini")).toBe("Running the sign-in tests, 14 of 40, on Mac mini");
+    expect(withHost("Running the sign-in tests", "")).toBe("Running the sign-in tests");
+    expect(withHost("", "on Mac mini")).toBe("");
+  });
+
   it("Landed: nothing, since the clock says when; a thread that never lands says its summary", () => {
-    expect(boardLine(m({ status: "idle" }), { todos }, at("landed", { landed: true }))).toEqual({ state: "done", word: false, detail: "", toned: false });
+    expect(boardLine(m({ status: "idle" }), { todos }, at("landed", { landed: true }))).toEqual({ state: "done", word: false, detail: "", toned: false, where: "" });
     expect(boardLine(m({ status: "idle", threadType: "research" }), { state: "Found three causes" }, at("landed")).detail).toBe("Found three causes");
     expect(boardLine(m({ status: "idle", threadType: "chat" }), { last: "x" }, at("landed")).detail).toBe("");
   });
@@ -420,7 +447,7 @@ describe("boardLine", () => {
     const own = { state: "Four of nine landed. Complications is in review round 2." };
     const line = "Four of nine landed. Complications is in review round 2";
     // Watching its batch is a master's plain work: the line stands alone, no word before it.
-    expect(boardLine(m({ status: "watching", isMaster: true, statusDetail: "its batch" }), own, at("working"))).toEqual({ state: "watching", word: false, detail: line, toned: false });
+    expect(boardLine(m({ status: "watching", isMaster: true, statusDetail: "its batch" }), own, at("working"))).toEqual({ state: "watching", word: false, detail: line, toned: false, where: "" });
     expect(boardLine(m({ status: "idle", isMaster: true }), own, at("landed", { landed: true })).detail).toBe(line);
     expect(boardLine(m({ status: "waiting", isMaster: true }), { ...own, question: "Ship it?" }, at("needs")).detail).toBe("Ship it?");
   });

@@ -666,6 +666,8 @@ struct MasterView: View {
                 fresh: fresh,
                 client: clientFor(placed.row),
                 hostName: placed.row.environmentId.flatMap { hostNames[$0] },
+                // A row with no host of its own runs on the master's.
+                named: MasterBoard.namedHost(placed.row.environmentId ?? client.environment.id, hosts: app.registry.ordered.map { (id: $0.environment.id, name: $0.environment.name) }) { HostKind(platform: app.registry.platform($0)) },
                 agents: agents[placed.row.key] ?? [],
                 now: now,
                 tick: selection.flatMap { MasterBoard.ticks(placed.row) ? $0.contains(placed.row.sessionId) : nil },

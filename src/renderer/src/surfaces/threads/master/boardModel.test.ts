@@ -107,6 +107,7 @@ describe("where a thread sits", () => {
   it("says a cause in one line, and a limit by its model alone", () => {
     expect(causeWords({ kind: "gate-queue", ahead: 2 }, "Opus 5.5")).toBe("Waiting to merge, 2 ahead");
     expect(causeWords({ kind: "slot" }, "Opus 5.5")).toBe("Waiting for a free slot");
+    expect(causeWords({ kind: "slot", host: "Mac mini" }, "Opus 5.5")).toBe("Waiting for a free slot on Mac mini");
     expect(causeWords({ kind: "sibling", title: "Design tokens" }, "Opus 5.5")).toBe("Waiting for Design tokens");
     expect(causeWords({ kind: "sibling", sessionId: "s1" }, "Opus 5.5", "Waiting for Home")).toBe("Waiting for Home");
     expect(causeWords({ kind: "host-link" }, "Opus 5.5", "", "the Mac")).toBe("Waiting on the link to the Mac");
