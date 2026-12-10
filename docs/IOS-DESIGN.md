@@ -1073,7 +1073,9 @@ only the mask, so the blur is never stacked or built again as a turn starts
 and ends.
 While the slot is empty one solid band of the column's ground (the same
 fade, solid) backs the box's lower half and the row under it, so with the
-keyboard up the row's words never sit over content.
+keyboard up the row's words never sit over content. The dock draws that
+fade once: what lies under the box, down to the screen's edge, is flat
+ground colour (`DockGround`), never a second material.
 The box and the slot above it share the transcript's column
 and edges (`ReadingMeasure.edge` from the screen, the column's width at
 most). The dock reads three fields of the thread's state and no more
@@ -1081,7 +1083,8 @@ most). The dock reads three fields of the thread's state and no more
 an open compaction), so a streamed word does not run the composer, its
 glass or its row again.
 
-The box is one glass shape at radius 12 in one `TCGlassContainer`: `+` at
+The box is one glass shape at radius 12, in no glass container (a
+container is for shapes that merge, and the box is one): `+` at
 the left, a bare 28 pt muted glyph (faint while off) with a 44 pt touch; the
 field in the prose type (15 on 22) with 3 pt above and below, so its first
 line centres on the controls' 28 pt line; the button at the right, a 28 pt
@@ -1099,6 +1102,27 @@ the bottom line, up to six lines (156 pt, under the 160 pt cap), then the
 field scrolls. A keystroke (Return included) and the clear after a send snap
 the height; a paste of more than one line eases it over `base` (0.18 s). A
 tap on the box's padding puts the caret in the field.
+
+A thread's field is a UIKit text view on TextKit 1 (`ComposerTextView`,
+Thread/ComposerTextView.swift), not SwiftUI's `TextField`. The text view
+keeps the words. The draft hears every change (`ComposerDraft.typeFromField`)
+and writes back only a named write (a send's clear, a refusal's restore, a
+seed, a mention's pick), which it counts in `ComposerDraft.revision`. A key
+runs no SwiftUI body; the first key and the last one deleted run the send
+button's own small view and one watcher (`ComposerSend`). The field tells
+the layout its height only when a line is added or taken (`FieldHeight`,
+`ComposerHeight.moved`: more than half a point), and scrolls past six lines,
+two at the accessibility text sizes (`ComposerHeight.fieldHeight`). The
+thread screen holds the field's focus as a plain `Bool` the text view follows
+and writes; a drag that starts in the focused field makes the back swipe
+wait. Return, ⇧Return and Escape on a hardware keyboard are the text view's
+own presses, by the same rule as before (`DeskKeys.returnAct`), and never
+during marked text. `ComposerBox` has two initializers: `focused:
+Binding<Bool>` draws the text view, and `focused: FocusState<Bool>.Binding`
+keeps the SwiftUI field, which the project draft and the chat reply still
+use. A master's copies to other masters go out in a task of their own and no
+longer hold the Send button, and the row under the box opens on the thread's
+own model with no spinner first.
 
 On a master the `+` is a menu: Add photos, then Also send to, a submenu of
 the other masters by name, each a tick that keeps the menu open, the
@@ -2370,6 +2394,28 @@ twin of src/shared/etaWords.ts, held to it by that file's own test cases
 in Swift), and a busy thread's words are the host's (`RunWords`,
 `SessionMeta.busyWith`): the phone composes neither.
 
+What runs it: while its page is off screen the board reads nothing of the
+host and stays as it was last drawn (`BoardGate`, a `BoardSnapshot` of
+what it shows), and a board not yet shown draws empty. On screen it is
+drawn again only when what it shows changed, and a row only when that row
+changed: `MasterView` and its rows are `Equatable`, and his presses reach
+the board as one reference (`BoardPresses`, a `BoardPress` each) where
+closures stood, as the screen's answers do (`MasterActions`). The
+archive's edge reaches the board together with the summary that moved it;
+for the one read between the two the head keeps the sentence it had,
+still and read as seen, and never shows bones in its place
+(`BoardTimeline.shownSummary`). The head keeps one height under his
+scroll: the "Show unseen" line is always laid out, and the two figures
+stand side by side or stacked by the text size alone. A row's trailing
+column keeps its width from tick to tick: a clock or a "no output for"
+fact that counts minutes is as wide as its widest minute. What a command
+last counted or printed stands on one quiet line under the row's
+sentence, where "when" stands for a posted status. Working is ordered
+again only once the list is at rest: not under his finger, and not during
+the glide after it. A row names its host ("on Mac mini") only when another
+linked host is known to be of the same kind (`MasterBoard.namedHost`); a
+host that has not yet said its platform is of no known kind.
+
 - **The head**, under the segment control with no rule under it. The
   master's **newest update** in its own words **leads the board**
   (Landon: the status line did "not look very good or commanding"): it is
@@ -3386,7 +3432,9 @@ never side by side on a phone. The model and its parsers are the client
 package's `Rendering/DiffDocument.swift` (`DiffLine`, `DiffHunk`,
 `DiffDocument`, and `DiffLayout` for the column's geometry), with their
 Swift Testing suite; `Thread/DiffStyles.swift` keeps the UIKit
-measurements (`DiffMetrics`) and the palette.
+measurements (`DiffMetrics`) and the palette. A line over 512 bytes draws
+only the columns in view (`LineWindow`, Rendering/ThreadFrame.swift), so a
+minified file scrolls as any other.
 
 - **Header**: the path at the bar's leading edge (a `topBarLeading` item,
   no glass behind, at most `Layout.barTitleMax`) on one line in two steps,
@@ -5314,7 +5362,7 @@ with a shadow; on the phone the floating layer is glass.
   and the navigation bar's buttons (the system's); on an iPad, the tabs' capsule
   in the sidebar's foot (`tcGlass(in: Capsule(), interactive: true)`,
   Desk/SidebarTabBar.swift, its chosen tab solid inside it); the composer's box (one
-  shape at radius 12 in one `TCGlassContainer`); every bottom dock and its
+  shape at radius 12); every bottom dock and its
   buttons; the buttons pinned at a sheet's or a page's foot; the slot's
   buttons above the composer; the segment switcher's track over a
   transcript; Jump to latest; a toast or an undo capsule; the mention panel;
@@ -5905,7 +5953,21 @@ How the code holds them (the types are in ios/TempCodeClient/README.md):
   the sources) that is not in view, on the pager's other page, draws the
   thread as it last read it and reads nothing (`HeroGate`,
   `ThreadPose.pageInView`): building a board walks the whole thread, and
-  it ran at every row beside a chat nobody could see it from. Sessions live
+  it ran at every row beside a chat nobody could see it from. Of the
+  session the screen reads `SessionFacts` alone (the kind, the scope, the
+  status, the plan's file), so a meta push runs the header
+  (`ThreadHeaderHost`), the menu, the hero page (`WithSession`) and the
+  dock's host (`DockHost`), and the screen only when a fact moves. The
+  pager's offset lives in `PagerProgress`, read by the segment bar's pill
+  and labels alone; the pages read `pagesInView` and `pageAtRest`, each
+  written only when it flips, so a swipe runs the pager's pass twice and
+  not once a frame. The dot under the bar is `ThreadScreenModel.dotSegment`,
+  written only when it changes, and what he has seen on each segment is
+  kept outside observation. A screen opened on a row chooses the row's
+  segment once (`LandingChoice`). The dock's top reaches the master's board
+  through `DockEdge`, a plain store the board samples, so a line wrap or a
+  keyboard frame runs neither the pager nor the board. An agent's detail
+  reads its thread's rows in leaf views, never in the screen's body. Sessions live
   in a `SessionStore` outside observation, a slot per id. The list screens
   read `listedSessions`, caught up at once while a list shows and four
   times a second otherwise. The shell and its strip read a `KeptScope`
@@ -6281,10 +6343,11 @@ from `jump-up`) and `jumps-warm-idle` (no warm jump in `scroll-idle`, from
   600 rows as on 12,000). The app's own share is the rebuild of the live
   turn, a quarter of it.
 - **A keystroke costs about 10 ms, not 3.** No body outside the field
-  runs. The time is the vertical `TextField` itself: about 2.7 ms in
+  runs. The time was the vertical `TextField` itself: about 2.7 ms in
   TextKit for the key, 3.2 ms for SwiftUI to measure the field again, 3.4 ms
-  for UIKit to lay the text view out and commit. A `UITextView` composer,
-  which the pass ruled out, is what this number asks for. The worst key
+  for UIKit to lay the text view out and commit. A thread's field is now a
+  `UITextView` (`ComposerTextView`), which SwiftUI measures only when a
+  line is added or taken; nobody has measured a key on a device since. The worst key
   of a run costs 83 ms, as it did before (89).
 - **Scrolling costs 11.2 ms an interval at p95, not 8.** The sample shows
   the main thread in Core Animation's commit (28%) and layout (24%, the

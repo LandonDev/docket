@@ -567,7 +567,7 @@
   the log).
 - Steering (L5): `ios/TempCode/Sources/Thread/Composer.swift` (the
   desktop's composer box on every segment, drawn as one Liquid Glass shape
-  at radius 12 in one `TCGlassContainer` floating over the transcript on
+  at radius 12 floating over the transcript on
   the transcript's column edges: `+` at the left (28 pt, 44 pt hit; Photos;
   it and the button grow with the type up to 44 pt, `ComposerHeight.control`), the
   field in the prose type, the one button at the right, a 28 pt circle on
@@ -990,9 +990,13 @@
   `resources` push, loaded whole at every open) through
   `Shell/FleetSwitches.swift` and `Thread/ResourcesSheet.swift`.
 - Accounts on the phone (iOS 24): a routed thread's header ends with
-  the account chip (`ios/TempCode/Sources/Thread/AccountChip.swift`; in a
-  project's shell, which has no subtitle, the menu's "Account…") and
-  its menu sheet (`AccountMenu.swift`): `accounts.list` once on open, then
+  the account chip (`AccountChipButton` in `AccountMenu.swift`, which hands
+  the tap up; in a project's shell, which has no subtitle, the menu's
+  "Account…") and its menu sheet (`AccountMenu.swift`), which hangs off
+  `ThreadHeader` outside the fitted subtitle, so the line fitting again
+  never closes it. A held (Antigravity) thread's rows take a pick only
+  between turns (`AccountPick`): while it works they are plain and the menu
+  reads "Pick once this turn ends". `accounts.list` once on open, then
   the `accounts` push into `EnvironmentClient.accounts` (`HostAccounts`);
   This thread reads the route and offers `session.reroute` (operate),
   Project and Workspace pin over `project.setAccounts` /
@@ -2178,8 +2182,9 @@ most easily breaks:
   run their reader at every write to the thread: only a view that is the
   thread's own page reads them (a board, the fleet, the sources), and only
   while it is in view (`HeroGate`). `ThreadScreen.body` reads `frame` and
-  `flags`; a fact it needs is added to `FrameFacts`, kept without walking
-  the thread. A view that draws rows never holds a `ThreadState`.
+  `flags`, and of the session `SessionFacts` alone; a fact it needs is
+  added to `FrameFacts`, kept without walking the thread, or to
+  `SessionFacts` (Rendering/ThreadFrame.swift), never read off the meta. A view that draws rows never holds a `ThreadState`.
 - **Sessions: pick the reader.** `client.session(id)` tracks that session
   alone. `listedSessions` is the list screens' copy, up to 250 ms old while
   no list shows. `currentSession(_:)` and `currentSessions` are the store as
