@@ -22,7 +22,10 @@
  *  5. a replayed older manifest, posted to X again or fed to C, is dropped
  *  6. a crash mid-apply (TEMP_CODE_E2E_APPLY_CRASH=deny ends C between the deny
  *     markers and the commit) resumes: the next start finishes the same letter
- *  7. Remove wipes C (no given rows, its tagged files, the box environment,
+ *  7. one of his own (D4): G makes C `own`; a static sign-in made on C is
+ *     offered to G sealed through X (X holds no part of the token), its
+ *     refreshing sign-in is not; G's press adds it to its own vault, and X takes it
+ *  8. Remove wipes C (no given rows, its tagged files, the box environment,
  *     the pins, its identity), X records the signed receipt and the key ends
  * Run: bun scripts/e2e-given-computer.ts   (build first: electron-vite build)
  * On Linux each instance runs under its own xvfb-run and dbus-run-session.
@@ -108,6 +111,8 @@ const S1 = { name: 'static-one@example.com', id: 'u-static-one', token: 'ST-ONE'
 const S2 = { name: 'static-two@example.com', id: 'u-static-two', token: 'ST-TWO' }
 const S3 = { name: 'static-three@example.com', id: 'u-static-three', token: 'ST-THREE' }
 const OWN = { name: 'own@example.com', id: 'u-own' }
+/** A one-year token signed in on C once it is one of his own (D4): offered to G, added on his press. */
+const S4 = { name: 'static-four@example.com', id: 'u-static-four', token: 'ST-FOUR' }
 const MUSE = { name: 'muse@example.com', id: 'muse-one' }
 const CODEX = { name: 'codex@example.com', id: 'acct-codex' }
 const jwt = (claims: Record<string, unknown>): string => `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`
@@ -563,7 +568,46 @@ try {
     check(c('own sign-in untouched through the crash'), names(s, 'claude').includes(OWN.name))
   })
 
-  await stage('7. Remove wipes the computer, the box records the receipt, the key ends', async () => {
+  await stage('7. a sign-in on one of his own computers reaches the giver on one press', async () => {
+    const said = await rpc<{ ok: boolean }>(G, 'devices.setKind', { envId: cEnv, kind: { kind: 'own' } })
+    check('G: C is one of his own', said.ok === true)
+    await until("C hears the giver's seal key in its manifest", 60_000, () => {
+      const st = JSON.parse(settingOn(C, 'devices.given') ?? '{}') as { kind?: string; offerTo?: string }
+      return st.kind === 'own' && typeof st.offerTo === 'string'
+    })
+    // He signs in on C: a one-year token lands in its vault, read at its next link up.
+    await stop(C)
+    addProfile(C, 'claude-code', row(S4, { static: true }), claudeStatic(S4.token, S4))
+    launch(C)
+    await up(C)
+    let offered: { id: string; envId: string; service: string; account: string; email: string | null }[] = []
+    await until('G reads the offer', 90_000, async () => {
+      offered = (await rpc<{ offers: typeof offered }>(G, 'devices.computers')).offers
+      return offered.some((o) => o.account === S4.id)
+    })
+    check(c('offered the new static sign-in, and never its refreshing one'), offered.every((o) => o.envId === cEnv) && !offered.some((o) => o.account === OWN.id), JSON.stringify(offered))
+    const held = (() => {
+      const db = new Database(join(X.data, 'temp-code.db'), { readonly: true })
+      try {
+        return (db.query('SELECT offer FROM device_offers').all() as { offer: string }[]).map((r) => r.offer).join('\n')
+      } finally {
+        db.close()
+      }
+    })()
+    check('X: keeps the offer sealed, with neither the token nor the account in it', held.length > 0 && !held.includes(S4.token) && !held.includes(S4.id) && !held.includes(S4.name))
+    check('G: nothing lands before his press', !profilesOn(G, 'claude-code').some((p) => p.accountId === S4.id))
+    const answered = await rpc<{ ok: boolean }>(G, 'devices.computer', { envId: cEnv, action: 'add', offer: offered.find((o) => o.account === S4.id)!.id })
+    check('G: Add answered', answered.ok === true, JSON.stringify(answered))
+    const added = profilesOn(G, 'claude-code').find((p) => p.accountId === S4.id)
+    check("G: the account is its own static row, the token C's", added?.static === true && !added.owner && JSON.parse(readBlob(G, fileOf('claude-code', added.name))?.keychain ?? '{}').claudeAiOauth?.accessToken === S4.token, JSON.stringify(added))
+    await until('the account reaches X as any of G\'s does', 90_000, () => profilesOn(X, 'claude-code').some((p) => p.accountId === S4.id))
+    check('X: holds it', true)
+    await until('a newer manifest names it', 60_000, () => JSON.stringify((newestLetter(cEnv)?.letter.header as { grants?: unknown[] })?.grants ?? []).includes(S4.id))
+    check(c('keeps its own row of it, never a given copy over it'), profilesOn(C, 'claude-code').filter((p) => p.accountId === S4.id).length === 1)
+    check('X: the offer is gone once answered', (await rpc<{ offers: unknown[] }>(G, 'devices.computers')).offers.length === 0)
+  })
+
+  await stage('8. Remove wipes the computer, the box records the receipt, the key ends', async () => {
     const tagged = join(C.data, 'muse-accounts', 'given', 'g1', museAccountDirName(MUSE.name), 'global', 'muse')
     mkdirSync(tagged, { recursive: true })
     writeFileSync(join(tagged, 'auth.json'), museAuth)
@@ -577,7 +621,7 @@ try {
     check('X: the signed receipt is recorded and the key revoked', removal?.receipt_at != null && removal?.revoked_at != null, JSON.stringify(removal))
     await until('C forgets the box', 60_000, async () => (await givenState()).pinned === null && (await givenState()).state === null)
     const s = await snapshot(C)
-    check(c('no given rows: only its own sign-in'), names(s, 'claude').join() === OWN.name && names(s, 'codex').length === 0 && names(s, 'muse').length === 0, JSON.stringify({ claude: names(s, 'claude'), codex: names(s, 'codex'), muse: names(s, 'muse') }))
+    check(c('no given rows: only its own sign-ins'), names(s, 'claude').filter((n) => n !== S4.name).join() === OWN.name && names(s, 'claude').includes(S4.name) && names(s, 'codex').length === 0 && names(s, 'muse').length === 0, JSON.stringify({ claude: names(s, 'claude'), codex: names(s, 'codex'), muse: names(s, 'muse') }))
     check(c('the given secrets are gone from the vault'), !hasSecret(C, fileOf('claude-code', S3.name)) && !hasSecret(C, fileOf('codex', CODEX.name)) && !hasSecret(C, fileOf('muse-code', MUSE.name)))
     check(c('its tagged files are gone'), !existsSync(join(C.data, 'muse-accounts', 'given')))
     const envs = await rpc<{ id: string }[]>(C, 'remote.environments.list')

@@ -338,6 +338,13 @@ export function openDb(path: string): DatabaseSync {
       letter TEXT NOT NULL,
       at     INTEGER NOT NULL
     );
+    -- A sign-in one of his own computers offers the giver (devices/offers.ts): sealed to the giver, kept until he takes or declines it.
+    CREATE TABLE IF NOT EXISTS device_offers (
+      id     TEXT PRIMARY KEY,
+      env_id TEXT NOT NULL,
+      offer  TEXT NOT NULL,
+      at     INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS device_removals (
       removal_id TEXT PRIMARY KEY,
       env_id     TEXT NOT NULL,

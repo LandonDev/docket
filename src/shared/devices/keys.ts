@@ -187,14 +187,18 @@ export function openWithKey(key: Buffer, sealed: string, aad?: Buffer): Buffer |
   }
 }
 
-function deviceLetterKey(shared: Buffer, ephemeral: Buffer, recipient: Buffer): Buffer {
-  return deriveKey(shared, Buffer.concat([ephemeral, recipient]), 'tempcode device letter v1')
+/** The key-derivation label: a letter's by default; an offer (offer.ts) passes its own. */
+export const LETTER_SEAL_LABEL = 'tempcode device letter v1'
+
+function deviceLetterKey(shared: Buffer, ephemeral: Buffer, recipient: Buffer, label: string): Buffer {
+  return deriveKey(shared, Buffer.concat([ephemeral, recipient]), label)
 }
 
 export function sealTo(
   sealPublic: string,
   plain: Buffer,
-  aad: Buffer
+  aad: Buffer,
+  label: string = LETTER_SEAL_LABEL
 ): {
   ephemeral: string
   sealed: string
@@ -209,7 +213,7 @@ export function sealTo(
   })
   return {
     ephemeral: ephemeral.toString('base64url'),
-    sealed: sealWithKey(deviceLetterKey(shared, ephemeral, recipient), plain, aad)
+    sealed: sealWithKey(deviceLetterKey(shared, ephemeral, recipient, label), plain, aad)
   }
 }
 
@@ -217,7 +221,8 @@ export function openSealed(
   sealPrivate: string,
   sealPublicOfMe: string,
   box: { ephemeral: string; sealed: string },
-  aad: Buffer
+  aad: Buffer,
+  label: string = LETTER_SEAL_LABEL
 ): Buffer | null {
   try {
     if (!Buffer.isBuffer(aad)) return null
@@ -227,7 +232,7 @@ export function openSealed(
       privateKey: importPrivate(sealPrivate, 'x25519'),
       publicKey: importPublic(ephemeral, X25519_SPKI)
     })
-    return openWithKey(deviceLetterKey(shared, ephemeral, recipient), box.sealed, aad)
+    return openWithKey(deviceLetterKey(shared, ephemeral, recipient, label), box.sealed, aad)
   } catch {
     return null
   }

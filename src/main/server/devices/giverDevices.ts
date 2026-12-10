@@ -286,11 +286,13 @@ export class GiverDevices {
     const box = this.deps.box()
     if (!box) return Promise.resolve(false)
     // Each manifest says the computer's kind too, so the computer knows it is one of his own on the giver's word;
-    // one of his own also takes what this Mac lets the box do (remote/linkDefaults.ts takeOwnBridge).
+    // one of his own also takes what this Mac lets the box do (remote/linkDefaults.ts takeOwnBridge), and the key
+    // it seals a sign-in of its own to when it offers one here (devices/given.ts offerOwn).
     return this.send(envId, 'manifest', (cur) => {
       const kind = cur.kind ?? 'given'
-      // A managed computer is told who administers it, which its Ready for work says (shared/readiness.ts managedRows).
-      const said = { kind, ...(kind === 'own' ? { bridge: bridgeOf(this.deps.store, box.envId) } : {}), ...(kind === 'managed' && cur.managed ? { managed: cur.managed } : {}) }
+      // A managed computer is told who administers it, which its Ready for work says (shared/readiness.ts managedRows); one of
+      // his own also takes the key it seals a sign-in of its own to when it offers one here (devices/given.ts offerOwn).
+      const said = { kind, ...(kind === 'own' ? { bridge: bridgeOf(this.deps.store, box.envId), offerTo: this.deps.keys().sealPublic } : {}), ...(kind === 'managed' && cur.managed ? { managed: cur.managed } : {}) }
       // A managed computer is given no account (several-computers.md "A managed computer").
       if (!cur.accounts || kind === 'managed') return { accounts: [], extra: { meta: {}, ...said } }
       const g = grantsFor(this.deps.source, box.envId, cur.picked)
@@ -413,7 +415,10 @@ export class GiverDevices {
     if (!box || !this.list().some((c) => c.envId === envId)) return false
     if (kind === 'managed' && !managed) throw new Error('a managed computer names who administers it')
     const { binding } = await box.request<{ binding: DeviceBinding }>('devices.kind', { envId, kind, ...(kind === 'managed' ? managed : {}) })
-    this.update(envId, { kind: binding.computerKind, managed: binding.managed, ...(binding.computerKind === 'own' ? {} : { open: false }) })
+    // His press is the record this Mac keeps (an offered sign-in is judged by it, giverOffers.ts): a box that answers
+    // another kind is refused, and the row keeps what it held.
+    if (binding.computerKind !== kind) throw new Error(`the box answered ${binding.computerKind} for ${kind}`)
+    this.update(envId, { kind, managed: kind === 'managed' ? (managed ?? null) : null, ...(kind === 'own' ? {} : { open: false }) })
     await this.manifest(envId)
     return true
   }
@@ -447,6 +452,18 @@ export class GiverDevices {
     this.log(`${c.name}: ${picked === null ? 'every account' : `${picked.length} picked accounts`}`)
     await this.manifest(envId)
     return true
+  }
+
+  /**
+   * An offered sign-in he added to all computers (giverOffers.ts): each computer with a pick takes it into the pick too,
+   * so "all" holds where he picked before. A computer with no pick takes it already; a managed one takes none.
+   */
+  pickEverywhere(service: string, account: string): void {
+    const id = pickId(service, account)
+    for (const c of this.list()) {
+      if (!c.picked || c.picked.includes(id) || ACCOUNT_PICK[c.kind ?? 'given'] !== 'pick') continue
+      void this.setPicked(c.envId, [...c.picked, id])
+    }
   }
 
   /** The LifeOS enrollments a Remove has yet to revoke. */

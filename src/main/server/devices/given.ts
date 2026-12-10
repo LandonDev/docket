@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto'
 import { accounts as coreAccounts, vault, type ServiceId } from 'aliax-core'
-import { ownsProfile } from 'aliax-core/sync'
+import { accessExpiry, hasRefresh, ownsProfile } from 'aliax-core/sync'
 import { ADDON_SERVICE } from '@shared/addonGrant'
 import { PROVIDER_OF, SERVICE_OF, type AccountProvider, type AccountsSnapshot } from '@shared/accounts'
 import { FAREWELL_CLOSE, farewellPayload, peerProofPayload, type DeviceAck } from '@shared/contract-devices'
 import type { ServerPush } from '@shared/contract'
 import { openLetter, type Grant, type Letter, type LetterAccount, type LetterHeader } from '@shared/devices/envelope'
 import { canonicalJson, signBytes } from '@shared/devices/keys'
+import { OFFER_SERVICES, offerId, sealOffer, type Offer, type OfferAccount } from '@shared/devices/offer'
 import type { DeviceIdentities } from './identity'
 import { givenHost } from './hostRules'
+import { givenBlob } from './giverDevices'
 import { BOUND_KINDS, type BoundKind, type ManagedBy } from '@shared/computerKind'
 
 /**
@@ -63,6 +65,11 @@ import { BOUND_KINDS, type BoundKind, type ManagedBy } from '@shared/computerKin
 export const GIVEN_SETTING = 'devices.given'
 export const DENY_PREFIX = 'devices.deny.'
 export const WIPE_SETTING = 'devices.wipe'
+/** The sign-ins this computer offered the giver (`service:account` → when): each is offered once. */
+export const OFFERED_SETTING = 'devices.offeredOut'
+/** Services whose every row is a static grant (aliax-core treats them so), as the giver reads them. */
+const ALWAYS_STATIC: ReadonlySet<string> = new Set(['meta', 'muse-code'])
+const OFFER_DELAY_MS = 3_000
 export const PINS_NAME = '~device-pins'
 /** What a given computer may hold, and the services whose every row is listed as its own when not given. */
 const ROW_SERVICES: readonly ServiceId[] = ['claude-code', 'codex', 'cursor', 'meta', 'muse-code']
@@ -105,6 +112,10 @@ export interface GivenState {
   kind?: BoundKind
   /** Who administers it, where that manifest made it managed. */
   managed?: ManagedBy
+  /** One of his own: the giver's seal key from its newest manifest, which a sign-in made here is offered to (`offerOwn`). */
+  offerTo?: string
+  /** Every account the newest manifest named (`service:account`), applied here or not: the giver has these already. */
+  named?: string[]
 }
 
 interface Wipe {
@@ -455,6 +466,150 @@ export class GivenComputer {
     if (!this.isBox(envId)) return
     await this.sendAck().catch((err) => this.log(`ack not sent (${(err as Error).message})`))
     await this.readMail(envId)
+    this.offerSoon()
+  }
+
+  // ── a sign-in offered to the giver ─────────────────────────────────────
+
+  private offerTimer: NodeJS.Timeout | null = null
+
+  /** The vault changed or the link came up: offer what is new, soon. */
+  offerSoon(delayMs = OFFER_DELAY_MS): void {
+    if (this.closed || !this.isOwn()) return
+    if (this.offerTimer) clearTimeout(this.offerTimer)
+    this.offerTimer = setTimeout(() => {
+      this.offerTimer = null
+      void this.offerOwn().catch((err) => this.log(`sign-ins not offered (${(err as Error).message})`))
+    }, delayMs)
+    this.offerTimer.unref?.()
+  }
+
+  private offeredRecord(): Record<string, number> {
+    try {
+      const raw = this.deps.store.getSetting(OFFERED_SETTING)
+      const parsed = raw ? (JSON.parse(raw) as unknown) : {}
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, number>) : {}
+    } catch {
+      return {}
+    }
+  }
+
+  /**
+   * What this computer would offer the giver now: each static sign-in of its own (a Claude one-year token,
+   * Muse's login, a Meta key) that the giver's newest manifest does not name and that was not offered
+   * before. A grant with a refresh token, a given row and an account the giver gives are never offered.
+   */
+  offerable(): OfferAccount[] {
+    const cur = this.current()
+    if (!cur || cur.state.kind !== 'own' || !cur.state.offerTo) return []
+    const named = new Set(cur.state.named ?? [])
+    const done = this.offeredRecord()
+    const out: OfferAccount[] = []
+    for (const service of OFFER_SERVICES) {
+      for (const p of safeProfiles(service as ServiceId)) {
+        const key = rowKey({ service, account: p.accountId })
+        if (named.has(key) || key in done || this.denied({ service, account: p.accountId })) continue
+        if (cur.state.rows.some((r) => r.service === service && r.name === p.name)) continue
+        if (!p.static && !ALWAYS_STATIC.has(service)) continue
+        let secret: string | null = null
+        try {
+          secret = vault.readSecret(service as ServiceId, p.name)
+        } catch {
+          secret = null
+        }
+        if (!secret || hasRefresh(service as ServiceId, secret)) continue
+        if (service === 'claude-code' && !namesItself(secret, p.accountId)) {
+          this.log(`${service} ${p.name}: a token that does not name its account is not offered`)
+          continue
+        }
+        const blob = givenBlob(service as ServiceId, secret)
+        out.push({
+          service,
+          mode: 'access',
+          profile: {
+            name: p.name,
+            accountId: p.accountId,
+            ...(p.email ? { email: p.email } : {}),
+            ...(p.nickname ? { nickname: p.nickname } : {}),
+            ...(p.color ? { color: p.color } : {}),
+            createdAt: p.createdAt,
+            static: true,
+            owner: null
+          },
+          blob,
+          expiresAt: accessExpiry(service as ServiceId, blob)
+        })
+      }
+    }
+    return out
+  }
+
+  private offering = false
+  /** A trigger while a round posts: one more round when it ends. */
+  private offerAgain = false
+
+  /**
+   * Seal each new sign-in of its own to the giver and post it to the box; answers how many went. The offers
+   * are sealed under the apply lock and posted outside it, so a slow box never holds a letter back; each is
+   * recorded only while the same giver and generation stand. A refused offer is passed over; a link that
+   * fails ends the round, tried again at the next trigger.
+   */
+  async offerOwn(): Promise<number> {
+    if (this.offering) {
+      this.offerAgain = true
+      return 0
+    }
+    this.offering = true
+    try {
+      const sealed = await this.locked(async () => {
+        const cur = this.current()
+        const toKey = cur?.state.offerTo
+        if (!cur || !toKey || this.closed) return null
+        const keys = this.deps.identity.keys()
+        const out: { key: string; service: string; offer: Offer }[] = []
+        for (const account of this.offerable()) {
+          const header = { v: 1 as const, id: offerId(this.deps.environmentId, account.service, account.profile.accountId), from: this.deps.environmentId, fromKey: keys.signPublic, toKey, issuedAt: this.now() }
+          try {
+            out.push({ key: rowKey({ service: account.service, account: account.profile.accountId }), service: account.service, offer: sealOffer(header, account, keys.signPrivate) })
+          } catch {
+            this.log(`${account.service}: a sign-in that cannot be offered (its row or token is out of bounds)`)
+          }
+        }
+        return { generation: cur.pins.generation, box: cur.pins.box.envId, out }
+      })
+      if (!sealed) return 0
+      const request = this.deps.link(sealed.box)
+      if (!request) return 0
+      let sent = 0
+      const standing = (): boolean => {
+        const now = this.current()
+        return !this.closed && now?.pins.generation === sealed.generation && now.pins.box.envId === sealed.box
+      }
+      for (const { key, service, offer } of sealed.out) {
+        if (!standing()) break
+        try {
+          await request('devices.offer', { offer })
+        } catch (err) {
+          const why = (err as Error).message
+          this.log(`${service}: sign-in not offered (${why})`)
+          if (why.startsWith('refused:')) continue
+          break
+        }
+        await this.locked(async () => {
+          if (!standing()) return
+          this.deps.store.setSetting(OFFERED_SETTING, JSON.stringify({ ...this.offeredRecord(), [key]: this.now() }))
+        })
+        this.log(`${service}: a sign-in of this computer's offered to the giver`)
+        sent++
+      }
+      return sent
+    } finally {
+      this.offering = false
+      if (this.offerAgain) {
+        this.offerAgain = false
+        this.offerSoon()
+      }
+    }
   }
 
   /** A `device-mail` push from the box: read the letter now. True when the push was this module's. */
@@ -585,7 +740,10 @@ export class GivenComputer {
       // A manifest says the computer's kind, signed by the giver: one of his own takes what an own computer takes here.
       const said = header.kind === 'manifest' ? kindOf(body.extra?.kind) : undefined
       const managed = said === 'managed' ? managedOf(body.extra?.managed) : undefined
-      this.saveState({ ...cur.state, lastSeq: header.seq, leaseUntil: header.leaseUntil, since: header.issuedAt, rows, grants, unacked: ackRef(header), ...(said ? { kind: said, managed } : {}) })
+      // On one of his own, the key a sign-in made here is sealed to, and what the giver already has (offerOwn).
+      const offerTo = said === 'own' && typeof body.extra?.offerTo === 'string' ? body.extra.offerTo : undefined
+      const named = header.kind === 'manifest' ? offered.map(rowKey) : cur.state.named
+      this.saveState({ ...cur.state, lastSeq: header.seq, leaseUntil: header.leaseUntil, since: header.issuedAt, rows, grants, unacked: ackRef(header), ...(said ? { kind: said, managed } : {}), offerTo, named })
       this.deps.crashAfter?.('commit')
       this.log(`letter ${seq}: ${header.kind} applied (${rows.length} held, ${dropped.length} dropped)`)
       this.armLease()
@@ -594,6 +752,7 @@ export class GivenComputer {
       // 4. The ack, then the copies the box owns.
       await this.sendAck().catch((err) => this.log(`ack not sent (${(err as Error).message}); sent at the next link up`))
       if (rows.some((r) => r.kind === 'access' && !cur.state.rows.some((o) => sameGrant(o, r) && o.kind === 'access'))) void this.deps.pull?.(cur.pins.box.envId)
+      if (offerTo) this.offerSoon()
       return true
     } catch (err) {
       if (err instanceof Superseded) {
@@ -903,6 +1062,7 @@ export class GivenComputer {
       // the same
     }
     for (const key of this.denyMarkers()) this.deps.store.setSetting(key, null)
+    this.deps.store.setSetting(OFFERED_SETTING, null)
     this.saveState(null)
     try {
       this.deps.forgetSetup?.()
@@ -938,7 +1098,8 @@ export class GivenComputer {
     this.closed = true
     if (this.leaseTimer) clearTimeout(this.leaseTimer)
     if (this.farewellRetry) clearTimeout(this.farewellRetry)
-    this.leaseTimer = this.farewellRetry = null
+    if (this.offerTimer) clearTimeout(this.offerTimer)
+    this.leaseTimer = this.farewellRetry = this.offerTimer = null
   }
 }
 
@@ -977,6 +1138,15 @@ const ackRef = (header: LetterHeader): { letterId: string; seq: number; digest: 
   seq: header.seq,
   digest: createHash('sha256').update(canonicalJson(header)).digest('hex')
 })
+
+/** A Claude token whose own account record (`oauthAccount`, giverOffers.ts tokenIdentity) names this account. */
+function namesItself(blob: string, accountId: string): boolean {
+  try {
+    return (JSON.parse(blob) as { oauthAccount?: { accountUuid?: unknown } }).oauthAccount?.accountUuid === accountId
+  } catch {
+    return false
+  }
+}
 
 function safeProfiles(service: ServiceId): ReturnType<typeof vault.profiles> {
   try {

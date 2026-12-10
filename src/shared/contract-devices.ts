@@ -40,6 +40,26 @@ export const LetterWireSchema = z.object({
   signature: z.string().max(200)
 })
 
+/** A sign-in offered to the giver as it crosses the wire (shared/devices/offer.ts `Offer`); the box and the giver check it whole. */
+export const OfferWireSchema = z.object({
+  header: z.record(z.string(), z.unknown()),
+  ephemeral: z.string().max(200),
+  sealed: z.string().max(70_000),
+  signature: z.string().max(200)
+})
+
+/** A sign-in one of his own computers offered, as the giver's window shows it (devices/giverOffers.ts): never the secret. */
+export interface OfferedSignIn {
+  id: string
+  /** The computer that offered it, and its name on the giver's list. */
+  envId: string
+  computer: string
+  service: string
+  account: string
+  email: string | null
+  at: number
+}
+
 /** A given computer's signed word that it applied a letter (devices/given.ts): what it holds now, by service and account id only. */
 export const DeviceAckSchema = z.object({
   envId: z.string().min(1).max(64),
@@ -123,6 +143,10 @@ export const DevicesRequestSchemas = [
   z.object({ id: z.string(), method: z.literal('devices.ticket'), params: z.object({}).optional() }),
   /** → { ok }: the calling computer's signed ack of a letter it applied. */
   request('devices.ack', z.object({ ack: DeviceAckSchema })),
+  /** → { ok }: one of his own computers offers the giver a sign-in of its own, sealed to it (its proved socket; the box refuses any other kind). */
+  request('devices.offer', z.object({ offer: OfferWireSchema })),
+  /** → { offers }: every sign-in offered and still waiting, after `done` (one the giver took or declined) goes (give). */
+  z.object({ id: z.string(), method: z.literal('devices.offers'), params: z.object({ done: z.string().min(1).max(64).optional() }).optional() }),
   /** → { bindings }: every computer the box binds, for the giver's Computers list (give; admin reads too). */
   z.object({ id: z.string(), method: z.literal('devices.list'), params: z.object({}).optional() }),
   /**
@@ -161,7 +185,11 @@ export const DevicesRequestSchemas = [
   /** → { computers: ComputerRow[], giver: GiverRecord | null }: what each computer holds and when it last synced. */
   z.object({ id: z.string(), method: z.literal('devices.computers'), params: z.object({}).optional() }),
   /** → { ok }: Stop, Start again, Remove, Retry on one computer's row. */
-  request('devices.computer', z.object({ envId: z.string().min(1).max(64), action: z.enum(['stop', 'start', 'remove', 'retry']) })),
+  /**
+   * With `offer`, his press on a sign-in that computer offered (devices/giverOffers.ts): `add` or `decline` → { ok, reason? }.
+   * The offers ride devices.computers' answer: a method of their own would push the request union past TypeScript's limit.
+   */
+  request('devices.computer', z.object({ envId: z.string().min(1).max(64), action: z.enum(['stop', 'start', 'remove', 'retry', 'add', 'decline']), offer: z.string().min(1).max(64).optional() })),
   /** → { ok }: his choice of a computer's kind on its page: the box's devices.kind, then a manifest tells the computer. */
   request('devices.setKind', z.object({ envId: z.string().min(1).max(64), kind: SetupKindSchema })),
   /** → { ok }: the giver's fence (devices/hostRules.ts): one of his own computers may start threads on this Mac. */
@@ -308,6 +336,8 @@ export interface ComputersAnswer {
   computers: ComputerRow[]
   giver: GiverRecord | null
   box?: BoxComputerRow | null
+  /** Sign-ins his own computers offered this Mac, opened here (devices/giverOffers.ts). */
+  offers?: OfferedSignIn[]
 }
 
 /** The close code a key in farewell gets: not 4001, so the computer retries, and from then reaches only /api/farewell. */
@@ -330,6 +360,8 @@ export const DEVICES_CAPS = {
   'devices.ack': 'admin',
   'devices.ticket': 'admin',
   'devices.list': 'admin',
+  'devices.offer': 'admin',
+  'devices.offers': 'give',
   'devices.remove': 'give',
   'devices.kind': 'give',
   'devices.setupProof': 'give',
@@ -359,6 +391,8 @@ export type DevicesPush =
   | { push: 'device-acked' | 'device-gone'; envId: string }
   /** The box changed a computer's kind (devices.kind): the giver keeps it and sends that computer its whole truth again. */
   | { push: 'device-kind'; envId: string; kind: import('./computerKind').BoundKind; managed: import('./computerKind').ManagedBy | null }
+  /** To the giver: one of his own computers offered a sign-in. */
+  | { push: 'device-offer'; envId: string }
   /** A computer bound, or (with `pairingId`) a setup link's claim made: the giver fetches devices.setupProof. */
   | { push: 'device-joined'; envId: string; pairingId?: string }
   /** The giver's window (local): a checked claim waits for Allow. */

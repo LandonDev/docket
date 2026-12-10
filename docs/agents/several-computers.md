@@ -934,7 +934,7 @@ nothing. Each row names the lane that changes it, where one still does.
 
 | Kind | Home | Any Mac to the others, today | State | Lane |
 |---|---|---|---|---|
-| Accounts | each row's owner; one giver | the giver's sign-ins reach all; a sign-in made elsewhere stays there | `accounts`: for a given computer, the box's letter seq against its signed ack and the giver's failed post; for a computer with an admin key, its last round with each host it links to (`accounts.sync.status`), behind while a withdrawal is owed there | D4 |
+| Accounts | each row's owner; one giver | the giver's sign-ins reach all; a static sign-in on an `own` computer is offered to the giver and reaches all on his press (pc-setup.md "A sign-in from one of his own computers"); one with a refresh token, or made on a given or managed computer, stays there | `accounts`: for a given computer, the box's letter seq against its signed ack and the giver's failed post; for a computer with an admin key, its last round with each host it links to (`accounts.sync.status`), behind while a withdrawal is owed there | |
 | Add-on rows, skills, rules, plans, reviews, project settings | the box | yes, from the giver and every `own` computer | `addons`, `skills`, `rules` (rules, defaults, global Plans and Reviews, his order of computers) and `projects`: each follower's last round with the home | |
 | Add-on grants | the box | yes; sign-in goes to the default Mac | | |
 | Thread defaults | the box | yes; `startOn: 'mac'` is the window's own Mac, else the default Mac | `rules` | |

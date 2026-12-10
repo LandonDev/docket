@@ -78,7 +78,7 @@ needs:
 - every row of `DEVICE_REFUSED` (LifeOS tokens, the Linear token, add-on
   grant writes, `accounts.refreshLocal`) and the sign-ins on the box
   (Antigravity's, Frame.io's): a sign-in made on his own computer is the
-  giver's to give (lane D4);
+  giver's to give ("A sign-in from one of his own computers" below);
 - every `remote.*` admin row: keys, pairings, sessions, the listener;
 - the box's deploy and its own machine: `host.deploy`, `host.log`, its name,
   switches and caps, its profiler, public origins and Windows VM (`mayAct`
@@ -163,7 +163,8 @@ one the fence's switch.
 can, plus write what every thread reads (skills, memory, rules, add-on rows),
 the giver's threads among them, and run threads on his other `own`
 computers. It cannot mint or revoke keys, take `give`, deploy the box, move
-its listener, read LifeOS tokens, sign anything in, or start anything on the
+its listener, read LifeOS tokens, sign anything in (it can offer the giver a
+sign-in, which lands only on his press there), or start anything on the
 giver he did not turn it on for, answer an ask there, or read the giver's
 files. Away is one state across his computers, so an `own` window can turn it
 on, and Away allows approvals on every computer, the giver's among them: a
@@ -178,6 +179,80 @@ remote/linkDefaults.test.ts, contract-relay.test.ts, the dialog's and page's
 dom tests; `bun run script:e2e-several-hosts` (scripts/e2e-several-hosts.ts,
 `--win` for a PC in the rig) joins a computer by the real link as `own` and
 checks every row, the fence and Remove.
+
+## A sign-in from one of his own computers (D4)
+
+A one-year Claude token, a Muse login or a Meta key he signs in on one of his
+own computers reaches every computer after one press on the giver. The giver
+stays the one computer that gives.
+
+- **The key.** Each manifest to an `own` computer carries the giver's seal key
+  (`extra.offerTo`, giverDevices.ts), signed with the manifest; the computer
+  keeps it and every account the manifest named (`GivenState.offerTo`,
+  `named`). A key from the box is never used, so a box that lies cannot
+  redirect an offer.
+- **The offer** (shared/devices/offer.ts). `GivenComputer.offerOwn` (given.ts),
+  on link up, after a manifest and on every vault write: each static row of
+  its own of `claude-code`, `meta` or `muse-code` that the newest manifest
+  does not name, that is no given row, and that it never offered (the setting
+  `devices.offeredOut`), is sealed to the giver (the account as aliax-core's
+  Transfer, Claude's blob cut to the given fields) under its own key label
+  (`tempcode device offer v1`) and signed by its device key. Its id is a hash
+  of the computer, service and account (`offerId`), so a post sent again is
+  the same offer. Offers are sealed under the apply lock and posted outside
+  it. A grant with a refresh token is never offered: two computers would
+  refresh one grant, or the one that made it would be signed out. An offer
+  the box refuses is passed over and a link that fails ends the round; both
+  are tried again at the next trigger. Each account is offered once: one he
+  declined, or one the box let go after 30 days, is not offered again. Remove
+  and Start fresh forget the record.
+- **The box** (devices/offers.ts, table `device_offers`). `devices.offer`
+  needs `own` at the gate (OWN_ALLOWED; not a DEVICE_METHODS row, so a given
+  or managed computer's key is refused there), a proved socket, and a live
+  binding of kind `own`: the store refuses any other kind too. It checks the
+  signature against the binding, that the offer names its own computer, was
+  issued in the last 30 days and is sealed to the giver on file, 64 KB, and
+  at most 8 waiting per computer; then the giver's sockets hear
+  `device-offer`. It never reads the account. Offers go after 30 days, and at
+  once when the computer stops being a live one of his own (`devices.kind`,
+  `devices.remove`, the hourly sweep). `devices.offers` (`give`) lists them, and
+  with `done` lets one go.
+- **The giver** (devices/giverOffers.ts). `devices.computers` (local) answers
+  the offers beside the computers, each opened with this Mac's seal key and
+  checked against this Mac's list of its computers (`setKind` refuses a box
+  that answers another kind than his press; the box's `device-kind` news, G2a,
+  updates it too):
+  set up from here, active, `own`, signed by its device key; the box's id is
+  the signed one; issued in the last 30 days; not answered before (the setting
+  `devices.offersAnswered`, kept 30 days); no refresh token; the token names
+  the account its label claims (`tokenIdentity`: a Meta key and a Muse login
+  name it in themselves, a Claude token by the account record it was minted
+  with); and no account or email of it on file. One that fails goes. Each
+  window holds a toast, "Add Mac mini's sign-in to all computers?", "Claude:
+  him@…", with Add and Decline (chrome/ComputerOfferToasts.tsx), read again
+  on `device-offer`, which this Mac sends its windows when the box tells it,
+  after an answer and when the box link comes up. Add (`devices.computer` with action `add` and the offer, or `decline`)
+  checks again, then saves the account as this Mac's own sign-in, a local
+  vault write of the given fields alone (`givenBlob`): the account sync
+  carries it to the box and the manifests to every computer, as any account;
+  a computer whose accounts he picked (L2) takes it into its pick
+  (`pickEverywhere`), so "all" holds there too.
+  It never lands over an account or email on file; a name taken gets " (2)".
+  The computer that made it keeps its own row (`ownMatch`).
+- **Two new request methods.** `devices.offer` and `devices.offers` are new;
+  the giver's read and press ride `devices.computers` and `devices.computer`.
+  The request union sits at TypeScript's size limit (TS2590), so a new method
+  is a cost.
+- **What a stolen `own` computer can do** here: offer up to eight sign-ins a
+  time. Nothing lands without his press on the giver, which names the
+  computer and the account. A Claude token's true owner shows only when it is
+  used, so a toast he did not expect is one to decline.
+- Tests: shared/devices/offer.test.ts, devices/offers.test.ts,
+  giverOffers.test.ts, given.test.ts ("a sign-in of its own offered"),
+  giverDevices.test.ts, shared/capabilities.test.ts,
+  ComputerOfferToasts.dom.test.tsx; the leg "a sign-in on one of his own
+  computers reaches the giver on one press" in scripts/e2e-given-computer.ts
+  (written, not yet run).
 
 ## Accounts on many computers (M2)
 

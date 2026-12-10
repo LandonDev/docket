@@ -1,4 +1,4 @@
-import type { ComputersAnswer, SetupItems, SetupKind, SetupLinkRow, SetupPeek, SetupState, SetupStep, SetupStepRow } from "@server/shared/contract-devices";
+import type { ComputersAnswer, OfferedSignIn, SetupItems, SetupKind, SetupLinkRow, SetupPeek, SetupState, SetupStep, SetupStepRow } from "@server/shared/contract-devices";
 import { registry } from "./connection";
 import type { SetupRun } from "@server/shared/setupRun";
 import type { ServerPush } from "./tcserver/types";
@@ -28,6 +28,10 @@ export const makeSetupLink = (params: { name: string; items: SetupItems; workspa
 /** The giver's own window: a computer's kind (the box's `devices.kind`, then a manifest tells it) and the fence here. */
 export const setComputerKind = (envId: string, kind: SetupKind): Promise<{ ok: boolean }> => call("devices.setKind", { envId, kind });
 export const setComputerOpen = (envId: string, on: boolean): Promise<{ ok: boolean }> => call("devices.setOpen", { envId, on });
+/** Sign-ins his own computers offered this Mac, and his press on one: Add to all computers (`add`) or Decline. */
+export const readOffered = (): Promise<OfferedSignIn[]> => readComputers().then((a) => a.offers ?? []);
+export const answerOffer = (offer: Pick<OfferedSignIn, "envId" | "id">, add: boolean): Promise<{ ok: true } | { ok: false; reason: string }> =>
+  call("devices.computer", { envId: offer.envId, action: add ? "add" : "decline", offer: offer.id });
 export const cancelSetupLink = (pairingId: string): Promise<unknown> => call("devices.setup.cancel", { pairingId });
 export const allowComputer = (pairingId: string): Promise<unknown> => call("devices.setup.allow", { pairingId });
 export const denyComputer = (pairingId: string): Promise<unknown> => call("devices.setup.deny", { pairingId });
@@ -59,9 +63,12 @@ export function onDevicesPush(handlers: {
   step?: (step: StepPush) => void;
   /** A computer's checklist moved (its record on the box, or this computer's own). */
   run?: (envId: string) => void;
+  /** One of his own computers offered this Mac a sign-in. */
+  offer?: () => void;
 }): () => void {
   return devicesLink.get().onPush((push) => {
     if (push.push === "device-acked" || push.push === "device-joined" || push.push === "device-gone") handlers.computers?.();
+    else if (push.push === "device-offer") handlers.offer?.();
     else if (push.push === "device-allow") handlers.allow?.({ pairingId: push.pairingId, name: push.name, words: push.words });
     else if (push.push === "device-link") handlers.link?.(push.link);
     else if (push.push === "device-setup")

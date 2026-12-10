@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ApprovalToasts } from "../../chrome/ApprovalToasts";
 import { BatchNoticesToasts } from "../../chrome/ThreadBatchToasts";
 import { AllowToasts } from "../../chrome/ComputerAllowToasts";
+import { OfferToasts } from "../../chrome/ComputerOfferToasts";
 import { AgentTranscript } from "../../surfaces/AgentTranscript";
 import { ChatFooter } from "../../surfaces/threads/chatSlots";
 import { COLUMN_MAX_CLASS } from "../../surfaces/transcriptOutlineModel";
@@ -63,6 +64,7 @@ export function ToastPreview({ state = "approval" }: { state?: string }) {
         ],
       }]} /> : null}
       {state === "approval" || state === "long title" || state === "host away" || state === "read key" || state === "waiting question" || state === "mention menu" ? <ApprovalToasts notices={[{ sessionId: "guide", title: state === "long title" ? "Check the bridge notes before the print run" : "Check the bridge", requestId: 1, tool: "Bash", label: "Run the route checks?", held: state === "host away" ? "The box is offline" : null, elsewhere: state === "read key" ? "Answer from a computer that manages the box" : null }]} onFocusSession={noop} onApproval={noop} /> : null}
+      {state === "offer" ? <OfferToasts offers={[{ id: "preview", envId: "env_preview", computer: "Field laptop", service: "claude-code", account: "guide", email: "guide@example.com", at: 0 }]} onAnswered={noop} /> : null}
       {state === "allow" ? <AllowToasts notices={[{ pairingId: "preview", name: "Field laptop", words: ["map", "river", "birch"] }]} onAnswered={noop} /> : null}
     </div>
   );

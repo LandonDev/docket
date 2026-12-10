@@ -174,6 +174,8 @@ describe('METHOD_CAPABILITY', () => {
         'devices.list',
         // A computer's setup record on the box (devices/setup/run.ts): its own socket writes its own.
         'devices.run',
+        // One of his own computers offers the giver a sign-in (its proved socket; the box refuses any other kind).
+        'devices.offer',
         // A peer asks this host to refresh its own accounts' usage, for the quota cooldowns across hosts.
         'accounts.refreshLocal',
         // The harness config crosses between hosts, and its status and settings are changed, only under an admin key.
@@ -369,7 +371,7 @@ describe('the giver and given computers (pc-setup.md)', () => {
   })
 
   it('introducing, handing off and withdrawing an account is the giver\'s alone', () => {
-    expect(withCap('give')).toEqual(['accounts.confirm', 'accounts.push', 'accounts.released', 'accounts.removed', 'devices.activate', 'devices.kind', 'devices.post', 'devices.remove', 'devices.setupProof'])
+    expect(withCap('give')).toEqual(['accounts.confirm', 'accounts.push', 'accounts.released', 'accounts.removed', 'devices.activate', 'devices.kind', 'devices.offers', 'devices.post', 'devices.remove', 'devices.setupProof'])
     for (const m of withCap('give')) {
       expect(capabilityRefusal([...ADMIN], req(m))).toMatch(/needs give/)
       expect(capabilityRefusal([...GIVER], req(m))).toBeNull()
@@ -392,6 +394,19 @@ describe('the giver and given computers (pc-setup.md)', () => {
     // the same refusals hold even for a device key that somehow also holds admin
     expect(capabilityRefusal(['device', 'admin', 'read'], req('remote.keys.create'))).not.toBeNull()
     expect(capabilityRefusal(['device', 'admin', 'approve', 'read'], req('work.lifeos.jwt'))).not.toBeNull()
+  })
+
+  it('a sign-in is offered by one of his own computers alone, and only the giver reads and ends offers', () => {
+    // A given or managed computer's key is refused at the gate; the box's kind check is the second wall (devices/offers.ts).
+    expect(capabilityRefusal([...DEVICE], req('devices.offer'))).not.toBeNull()
+    expect(capabilityRefusal(['own', ...DEVICE], req('devices.offer'))).toBeNull()
+    for (const m of ['devices.offers']) {
+      expect(capabilityRefusal(['own', ...DEVICE], req(m)), m).not.toBeNull()
+      expect(capabilityRefusal(['admin', 'approve', 'operate', 'read'], req(m)), m).not.toBeNull()
+      expect(capabilityRefusal(['admin', 'give', 'approve', 'operate', 'read'], req(m)), m).toBeNull()
+    }
+    // His press on one rides devices.computer, which no key reaches.
+    expect(capabilityRefusal(['admin', 'give', 'approve', 'operate', 'read'], req('devices.computer'))).not.toBeNull()
   })
 
   it('a device key keeps its peer link and the window\'s ordinary calls', () => {

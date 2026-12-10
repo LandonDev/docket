@@ -103,7 +103,7 @@ export const OWN_ALLOWED: ReadonlySet<string> = new Set([
   'accounts.headroom', 'accounts.pull', 'addons.remove', 'bridge.forward', 'addons.set', 'appearance.set', 'appshots.set', 'away.apply', 'build.set',
   'catalog.exchange', 'catalog.link', 'checkouts.pick.set', 'code.chunk', 'code.latest', 'crossHost.child', 'crossHost.landing',
   'crossHost.settled', 'crossHost.status', 'defaults.set', 'devices.ack', 'devices.challenge', 'devices.giver',
-  'devices.list', 'devices.mail', 'devices.run', 'devices.ticket', 'harness.commit', 'harness.file', 'harness.manifest', 'harness.pull',
+  'devices.list', 'devices.mail', 'devices.offer', 'devices.run', 'devices.ticket', 'harness.commit', 'harness.file', 'harness.manifest', 'harness.pull',
   'harness.pull.file', 'harness.status', 'harness.sync', 'harness.warm',
   'host.deployStatus', 'host.readiness', 'hosts.set', 'identity.replace.request', 'identity.replace.state', 'media.read', 'memory.exchange', 'memory.files', 'memory.status', 'memory.sync',
   'page.read', 'peer.chunk', 'peer.presence', 'peer.progress', 'peer.pull', 'peer.register', 'peer.reply',

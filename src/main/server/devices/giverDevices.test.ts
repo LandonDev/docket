@@ -67,6 +67,20 @@ describe('his pick of accounts per computer', () => {
     expect(r.devices.rows([]).find((c) => c.envId === 'env_pc')?.picked).toBeUndefined()
   })
 
+  it('an offered sign-in he added to all computers joins each pick, and a computer with no pick has it already', async () => {
+    const r = rig()
+    expect(await r.devices.setPicked('env_pc', ['codex:c1'])).toBe(true)
+    r.devices.pickEverywhere('claude-code', 'u1')
+    await new Promise((done) => setTimeout(done, 0))
+    expect(r.devices.rows([]).find((c) => c.envId === 'env_pc')?.picked).toEqual(['codex:c1', 'claude-code:u1'])
+    const sent = r.open(r.posted.at(-1)!, r.posted.length - 1)
+    expect(sent.ok && sent.body.accounts.map((a) => a.account)).toEqual(['u1', 'c1'])
+    // Again changes nothing.
+    const letters = r.posted.length
+    r.devices.pickEverywhere('claude-code', 'u1')
+    expect(r.posted.length).toBe(letters)
+  })
+
   it('an empty pick still sends the letter that takes every account off: a withdrawal is never held back', async () => {
     const r = rig()
     expect(await r.devices.setPicked('env_pc', [])).toBe(true)
@@ -126,6 +140,7 @@ function rig(opts: { failPosts?: { n: number }; bindings?: () => unknown[]; sett
   const posted: Letter[] = []
   const calls: string[] = []
   let removals = 0
+  let kindAnswer: string | null = null
   const box = {
     envId: 'env_box',
     request: async <T,>(method: string, params?: unknown): Promise<T> => {
@@ -139,7 +154,7 @@ function rig(opts: { failPosts?: { n: number }; bindings?: () => unknown[]; sett
       if (method === 'devices.remove') return { removalId: `rm${++removals}` } as T
       if (method === 'devices.kind') {
         const p = params as { kind: 'given' | 'own' | 'managed'; by?: string; sector?: string }
-        return { binding: { computerKind: p.kind, managed: p.kind === 'managed' ? { by: p.by, sector: p.sector } : null } } as T
+        return { binding: { computerKind: kindAnswer ?? p.kind, managed: p.kind === 'managed' ? { by: p.by, sector: p.sector } : null } } as T
       }
       return { ok: true } as T
     }
@@ -155,7 +170,7 @@ function rig(opts: { failPosts?: { n: number }; bindings?: () => unknown[]; sett
   devices.add({ envId: 'env_pc', name: 'Purdue laptop', identity: { signPublic: pc.signPublic, sealPublic: pc.sealPublic }, generation: 1, accounts: true })
   const open = (letter: Letter, lastSeq: number) =>
     openLetter(letter, { envId: 'env_pc', sealPublic: pc.sealPublic, sealPrivate: pc.sealPrivate, generation: 1, giver: giver.signPublic, lastSeq })
-  return { devices, posted, calls, open }
+  return { devices, posted, calls, open, giver, boxAnswersKind: (k: string | null) => void (kindAnswer = k) }
 }
 
 describe('GiverDevices', () => {
@@ -364,11 +379,14 @@ describe('one of his own computers', () => {
     const first = r.open(r.posted[0], 0)
     expect(first.ok && first.body.extra).toMatchObject({ kind: 'given' })
     expect(first.ok && first.body.extra?.bridge).toBeUndefined()
+    expect(first.ok && first.body.extra?.offerTo).toBeUndefined()
     expect(await r.devices.setKind('env_pc', 'own')).toBe(true)
     expect(r.calls).toContain('devices.kind')
     // setKind tells the computer at once.
     const told = r.open(r.posted[1], 1)
     expect(told.ok && told.body.extra).toMatchObject({ kind: 'own', bridge: { 'macBridge.policy.': 'full', 'macBridge.maxThreads.': '3' } })
+    // The key a sign-in made there is sealed to when it is offered here (D4): this Mac's own seal key, signed in the manifest.
+    expect(told.ok && told.body.extra?.offerTo).toBe(r.giver.sealPublic)
     // Shared folders are the giver's paths: never sent.
     expect(told.ok && JSON.stringify(told.body.extra)).not.toContain('/Users/landon')
   })
@@ -379,6 +397,16 @@ describe('one of his own computers', () => {
     const told = r.open(r.posted[0], 0)
     expect(told.ok && told.body.extra).toMatchObject({ kind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } })
     expect(told.ok && told.body.extra?.bridge).toBeUndefined()
+  })
+
+  it('keeps the kind he pressed, and refuses a box that answers another', async () => {
+    const r = rig()
+    r.boxAnswersKind('given')
+    await expect(r.devices.setKind('env_pc', 'own')).rejects.toThrow(/answered given/)
+    expect(r.devices.list().find((c) => c.envId === 'env_pc')?.kind).toBeUndefined()
+    r.boxAnswersKind(null)
+    await r.devices.setKind('env_pc', 'own')
+    expect(r.devices.list().find((c) => c.envId === 'env_pc')?.kind).toBe('own')
   })
 
   it("the giver's fence: closed by default, opened by his press, closed again when it is no longer own", async () => {

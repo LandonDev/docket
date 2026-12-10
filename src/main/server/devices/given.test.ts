@@ -12,7 +12,8 @@ import { admit } from './admission'
 import { letterFor, type GivenComputer as GiverRow } from './giverDevices'
 import { givenHost } from './hostRules'
 import { DeviceIdentities, memoryIdentityStore } from './identity'
-import { DENY_PREFIX, GIVEN_SETTING, GivenComputer, storedKind, storedManaged, PINS_NAME, WIPE_SETTING, type GivenDeps } from './given'
+import { DENY_PREFIX, GIVEN_SETTING, GivenComputer, OFFERED_SETTING, storedKind, storedManaged, PINS_NAME, WIPE_SETTING, type GivenDeps } from './given'
+import { offerId, openOffer, type Offer } from '@shared/devices/offer'
 import { AccountSync } from '../remote/accountSync'
 import { AccountsService } from '../accounts'
 import { environmentKey, listEnvironments, sealEnvironmentKey, sealedEnvironmentKeys, rememberName } from '../remote/environments'
@@ -736,5 +737,111 @@ describe('one of his own computers', () => {
     await pin(r)
     expect(await r.given.apply(letter(r, 1, 'manifest', [], { extra: { meta: {}, kind: 'own' }, giverKeys: generateDeviceKeys() }))).toBe(false)
     expect(r.given.isOwn()).toBe(false)
+  })
+})
+
+describe('a sign-in of its own offered to the giver (D4)', () => {
+  /** A rig whose box takes devices.offer and keeps what it got. */
+  function offering() {
+    const offers: Offer[] = []
+    let refuse: string | null | ((offer: Offer) => string | null) = null
+    const base = rig()
+    const request = async <T,>(method: string, params?: unknown): Promise<T> => {
+      if (method === 'devices.offer') {
+        const why = typeof refuse === 'function' ? refuse((params as { offer: Offer }).offer) : refuse
+        if (why) throw new Error(why)
+        offers.push((params as { offer: Offer }).offer)
+        return { ok: true } as T
+      }
+      return (base.deps.link(BOX) as <U>(m: string, p?: unknown) => Promise<U>)<T>(method, params)
+    }
+    const r = rig({ link: (id) => (id === BOX ? request : null) }, base)
+    return { r, offers, refuse: (why: typeof refuse) => void (refuse = why) }
+  }
+  const own = (r: Rig, seq: number, grants: Parameters<typeof letter>[3] = [], kind = 'own') =>
+    r.given.apply(letter(r, seq, 'manifest', grants, { extra: { meta: Object.assign({}, ...grants.map((g) => g.meta)), kind, offerTo: giver.sealPublic } }))
+
+  it('seals each new static sign-in to the giver once, and the giver opens it as this computer\'s', async () => {
+    const { r, offers } = offering()
+    await pin(r)
+    vault.upsertProfile('claude-code', { name: 'new@x', accountId: 'u-new', email: 'new@x', createdAt: 1, static: true })
+    vault.saveSecret('claude-code', 'new@x', staticBlob('u-new'), 'sync')
+    expect(await own(r, 1)).toBe(true)
+    expect(await r.given.offerOwn()).toBe(1)
+    const opened = openOffer(offers[0], giver, { envId: ME, signPublic: r.identity.publicIdentity().signPublic })
+    expect(opened.ok && opened.account).toMatchObject({ service: 'claude-code', profile: { accountId: 'u-new', email: 'new@x', static: true, owner: null } })
+    expect(opened.ok && JSON.parse(opened.account.blob)).toEqual(JSON.parse(staticBlob('u-new')))
+    expect(JSON.parse(r.store.getSetting(OFFERED_SETTING)!)).toHaveProperty(['claude-code:u-new'])
+    // One account's offer has one id: a post sent again is the same offer on the box.
+    expect(offers[0].header.id).toBe(offerId(ME, 'claude-code', 'u-new'))
+    // Offered once.
+    expect(await r.given.offerOwn()).toBe(0)
+    expect(offers).toHaveLength(1)
+  })
+
+  it('never offers a grant with a refresh token, a given row, an account the giver already gives, or a token that does not name its account', async () => {
+    const { r, offers } = offering()
+    await pin(r)
+    vault.upsertProfile('claude-code', { name: 'oauth@x', accountId: 'u-oauth', createdAt: 1 })
+    vault.saveSecret('claude-code', 'oauth@x', JSON.stringify({ keychain: JSON.stringify({ claudeAiOauth: { accessToken: 'fake-a', refreshToken: 'fake-r', expiresAt: T0 + 3_600_000 } }) }), 'sync')
+    vault.upsertProfile('claude-code', { name: 'liar@x', accountId: 'u-liar', createdAt: 1, static: true })
+    vault.saveSecret('claude-code', 'liar@x', JSON.stringify({ keychain: JSON.stringify({ claudeAiOauth: { accessToken: 'fake-b', refreshToken: 'fake-r2', expiresAt: T0 + 3_600_000 } }) }), 'sync')
+    vault.upsertProfile('claude-code', { name: 'both@x', accountId: 'u-both', createdAt: 1, static: true })
+    vault.saveSecret('claude-code', 'both@x', staticBlob('both'), 'sync')
+    vault.upsertProfile('codex', { name: 'mycodex', accountId: 'c-mine', createdAt: 1 })
+    // A one-year token that does not name its own account: the giver could not check whose it is.
+    vault.upsertProfile('claude-code', { name: 'nameless@x', accountId: 'u-nameless', createdAt: 1, static: true })
+    vault.saveSecret('claude-code', 'nameless@x', staticBlob('someone-else'), 'sync')
+    // u-both is already the giver's (its manifest names it); u-given arrives as a given row.
+    expect(await own(r, 1, [claude('u-both'), claude('u-given')])).toBe(true)
+    expect(r.given.offerable()).toEqual([])
+    expect(await r.given.offerOwn()).toBe(0)
+    expect(offers).toHaveLength(0)
+  })
+
+  it('offers nothing on a given computer, nor before the giver named its key', async () => {
+    const { r, offers } = offering()
+    await pin(r)
+    vault.upsertProfile('muse-code', { name: 'muse-1', accountId: 'm1', createdAt: 1 })
+    vault.saveSecret('muse-code', 'muse-1', JSON.stringify({ fake: 'muse' }), 'sync')
+    expect(await own(r, 1, [], 'given')).toBe(true)
+    expect(await r.given.offerOwn()).toBe(0)
+    expect(await r.given.apply(letter(r, 2, 'manifest', [], { extra: { meta: {}, kind: 'own' } }))).toBe(true)
+    expect(await r.given.offerOwn()).toBe(0)
+    expect(await own(r, 3)).toBe(true)
+    expect(await r.given.offerOwn()).toBe(1)
+    expect(offers).toHaveLength(1)
+  })
+
+  it('an offer the box refuses is tried again later, and Start fresh forgets what was offered', async () => {
+    const { r, offers, refuse } = offering()
+    await pin(r)
+    vault.upsertProfile('meta', { name: 'meta-1', accountId: 'k1', createdAt: 1 })
+    vault.saveSecret('meta', 'meta-1', JSON.stringify({ fake: 'key' }), 'sync')
+    expect(await own(r, 1)).toBe(true)
+    refuse('refused: link down')
+    expect(await r.given.offerOwn()).toBe(0)
+    expect(r.store.getSetting(OFFERED_SETTING)).toBeNull()
+    refuse(null)
+    expect(await r.given.offerOwn()).toBe(1)
+    expect(offers).toHaveLength(1)
+    r.given.startFresh()
+    expect(r.store.getSetting(OFFERED_SETTING)).toBeNull()
+  })
+  it('passes over an offer the box refuses, and ends the round when the link fails', async () => {
+    const { r, offers, refuse } = offering()
+    await pin(r)
+    for (const k of ['k1', 'k2']) {
+      vault.upsertProfile('meta', { name: `meta-${k}`, accountId: k, createdAt: 1 })
+      vault.saveSecret('meta', `meta-${k}`, JSON.stringify({ fake: k }), 'sync')
+    }
+    expect(await own(r, 1)).toBe(true)
+    refuse(() => 'socket closed')
+    expect(await r.given.offerOwn()).toBe(0)
+    const first = r.given.offerable()[0].profile.accountId
+    refuse((offer) => (offer.header.id === offerId(ME, 'meta', first) ? 'refused: 8 offers wait for the giver' : null))
+    expect(await r.given.offerOwn()).toBe(1)
+    expect(offers).toHaveLength(1)
+    expect(Object.keys(JSON.parse(r.store.getSetting(OFFERED_SETTING)!))).toEqual([`meta:${first === 'k1' ? 'k2' : 'k1'}`])
   })
 })

@@ -1,6 +1,6 @@
 import { homedir, hostname, loadavg } from 'node:os'
 import { dropAnswers, failAnswers, FAILED_ANSWER } from './answerSeams'
-import { antigravityRowName, vault } from 'aliax-core'
+import { antigravityRowName, vault, type ServiceId } from 'aliax-core'
 import { configureMuseDirs, configureMuseSkills, migrateMuseDirs, removeGivenMuseDirs } from './museConfigDirs'
 import { hubFromEnv, type HubClient } from './hub'
 import { existsSync, readFileSync } from 'node:fs'
@@ -69,6 +69,8 @@ import type { DeviceBinding, GiverRecord } from '@shared/contract-devices'
 import { DeviceBindings, deviceBindingsHook } from './devices/binding'
 import { ManagedHere, managedBound, managedCallRefusal, managedRequestRule, purgeManagedCopies } from './devices/managedFence'
 import { DeviceMailbox } from './devices/mailbox'
+import { DeviceOffers } from './devices/offers'
+import { GiverOffers, tokenIdentity } from './devices/giverOffers'
 import { Farewell } from './devices/farewell'
 import { SetupPairings } from './devices/setupPairings'
 import { SetupLinks, type LifeosGrant } from './devices/setup/makeLink'
@@ -1074,6 +1076,8 @@ export async function startServer(
         if (push.push === 'device-kind') void giverDevicesRef?.heardKind(push.envId, push.kind, push.managed)
         // A computer's setup checklist moved on the box: the giver's windows read it again.
         if (push.push === 'device-setup-run') return void toSetupWindowsRef?.(push)
+        // One of his own computers offered a sign-in: the Computers group reads it.
+        if (push.push === 'device-offer') return void giverOffersRef?.(push.envId)
         // The host it registers with saw another machine take this computer's id (remote/peerIdentity.ts).
         if (push.push === PEER_IDENTITY_PUSH) return identityNotice.told(from, push.shared)
         managedHere.onPeerPush(push)
@@ -1181,6 +1185,8 @@ export async function startServer(
   let addonGrantsRef: AddonGrants | null = null
   // The box's mailbox for given computers (devices/mailbox.ts), built with the giver below; the sync filters by it.
   let deviceMailboxRef: DeviceMailbox | null = null
+  // The giver's windows hear an offered sign-in (devices/giverOffers.ts) through this, once the listeners exist below.
+  let giverOffersRef: ((envId: string) => void) | null = null
   // Each registered computer's kind (computerKind.ts), set once the device bindings exist below.
   let kindOfRef: ((envId: string) => HostKind | null) | null = null
   let farAsksRef: FarAskBook | null = null
@@ -1199,7 +1205,11 @@ export async function startServer(
     // A Mac one release behind names no handoff id; the box takes that only until a giver claims (devices/giver.ts).
     handoffIdRequired: () => !givers.legacy(),
     omitHandoffIds: !!process.env.TEMP_CODE_USER_DATA && process.env.TEMP_CODE_E2E_OLD_WIRE === '1',
-    onVaultChanged: () => giverDevices.manifestAllSoon(),
+    // The giver tells its computers; one of his own offers the giver a sign-in made here (devices/given.ts offerOwn).
+    onVaultChanged: () => {
+      giverDevices.manifestAllSoon()
+      given?.offerSoon()
+    },
     environmentId,
     store,
     peers,
@@ -2277,6 +2287,37 @@ export async function startServer(
   })
   // The giver's fence (devices/hostRules.ts): one of his own computers starts threads here only once he turned it on.
   fenceOpen.of = (envId) => giverDevices.opened(envId)
+  // A sign-in one of his own computers offered this Mac (devices/giverOffers.ts): opened here, added on his press as this Mac's own.
+  const giverOffers = new GiverOffers({
+    store,
+    keys: () => deviceIdentity.keys(),
+    computers: () => giverDevices.list(),
+    box: () => boxLink(),
+    onFile: (service) => vault.profiles(service),
+    identify: tokenIdentity,
+    save: (a) => {
+      const service = a.service as ServiceId
+      const { name, accountId, email, nickname, color, createdAt } = a.profile
+      // A write of this Mac's own: the sync carries it to the box and the manifests to every computer. The secret
+      // first; a row that cannot be written takes its secret with it, so no row is left without one.
+      vault.saveSecret(service, name, a.blob, 'local')
+      try {
+        vault.upsertProfile(service, { name, accountId, ...(email ? { email } : {}), ...(nickname ? { nickname } : {}), ...(color ? { color } : {}), createdAt, static: true })
+      } catch (err) {
+        try {
+          vault.deleteProfile(service, name)
+        } catch {
+          // the row's own error is the one to tell
+        }
+        throw err
+      }
+      accounts.nudge()
+    },
+    changed: () => giverOffersRef?.(''),
+    pickEverywhere: (service, account) => giverDevices.pickEverywhere(service, account)
+  })
+  // A window hears an offer as it comes, and after his answer in any window, and reads the list again.
+  giverOffersRef = (envId) => toSetupWindows({ push: 'device-offer', envId })
   /** This host's Work LifeOS session (work/lifeos/ctx.ts), once Work has started; loaded on first need. */
   const lifeosHost = async () => {
     const { lifeosHostOf } = await import('./work/lifeos/ctx')
@@ -2378,6 +2419,8 @@ export async function startServer(
     toGiver
   })
   deviceMailboxRef = deviceMailbox
+  // A sign-in one of his own computers offers the giver (devices/offers.ts): kept sealed until his press there.
+  const deviceOffers = new DeviceOffers(db, { bindings: deviceBindings, giver: () => givers.giver(), toGiver })
   // A retired computer leaves this host's workspaces for good: set up again, it gets only what its new link names (F10).
   const dropHostReach = (envId: string): void => {
     const drop = (mounted: MountedWork): void => {
@@ -2576,6 +2619,7 @@ export async function startServer(
   const devicesSweep = setInterval(() => {
     farewell.sweep()
     deviceMailbox.sweepQueue()
+    deviceOffers.sweep()
   }, 60 * 60_000)
   devicesSweep.unref()
   given = new GivenComputer({
@@ -2757,6 +2801,8 @@ export async function startServer(
         giverDevices.startDaily()
         // An Allow a crash cut short finishes first (F11), then the whole truth.
         void setupLinks.resume().then(() => giverDevices.manifestAll())
+        // Offers that waited while the box was out of reach: the windows read them now.
+        giverOffersRef?.('')
       }
     } catch (err) {
       console.log(`[devices] ${link.env.name}: giver claim failed (${(err as Error).message})`)
@@ -4643,10 +4689,15 @@ export async function startServer(
           const giver = link ? await link.request<{ giver: GiverRecord | null }>('devices.giver').then((a) => a.giver, () => null) : null
           // The box's own row: what it holds of what this Mac gives (static grants, the ones it refreshes) and the last sync.
           const box = link ? { envId: link.id, name: link.env.name, holds: boxHolds(giverSource, link.id), syncedAt: link.lastSyncAt ?? null } : null
-          return sendFrame({ id: req.id, ok: true, result: { computers: giverDevices.rows(bindings), giver, box } })
+          return sendFrame({ id: req.id, ok: true, result: { computers: giverDevices.rows(bindings), giver, box, offers: await giverOffers.offered() } })
         }
         if (req.method === 'devices.computer') {
           const { envId, action } = req.params
+          // His press on an offered sign-in (devices/giverOffers.ts).
+          if (action === 'add' || action === 'decline') {
+            if (!req.params.offer) throw new Error('an answer names the offer')
+            return sendFrame({ id: req.id, ok: true, result: await giverOffers.answer(req.params.offer, action === 'add') })
+          }
           const done =
             action === 'stop' ? await giverDevices.stop(envId)
             : action === 'start' ? await giverDevices.start(envId)
@@ -4802,6 +4853,7 @@ export async function startServer(
         if (req.method === 'devices.remove') {
           const removed = farewell.remove(req.params.envId)
           setupRuns.drop(req.params.envId)
+          deviceOffers.sweep()
           return sendFrame({ id: req.id, ok: true, result: removed })
         }
         // A computer's setup record: a device socket speaks for the id it proved; the giver's key reads and leaves any; no other key.
@@ -4820,12 +4872,23 @@ export async function startServer(
           const runs = one ? [setupRuns.get(one)].filter((r) => r !== null) : setupRuns.list()
           return sendFrame({ id: req.id, ok: true, result: { runs } })
         }
+        if (req.method === 'devices.offers') {
+          if (req.params?.done) deviceOffers.done(req.params.done)
+          return sendFrame({ id: req.id, ok: true, result: deviceOffers.list() })
+        }
+        if (req.method === 'devices.offer') {
+          const envId = deviceBindings.provedEnv(connection)
+          if (!envId) throw new Error('forbidden: devices.offer is a given computer\'s proved socket\'s')
+          return sendFrame({ id: req.id, ok: true, result: deviceOffers.offer(envId, req.params.offer) })
+        }
         if (req.method === 'devices.kind') {
           const was = deviceBindings.get(req.params.envId)?.computerKind
           const set = deviceBindings.setKind(req.params)
           if (!set.ok) throw new Error(set.error)
           // `own` on or off: the computer's sockets open again and hold what the binding now says.
           if ((was === 'own') !== (set.binding.computerKind === 'own')) remoteAuth.capsChanged(set.binding.keyId)
+          // A computer no longer one of his own takes back what it offered.
+          deviceOffers.sweep()
           hostRelay.broadcast()
           // the dev servers it sees, and who sees its own, follow its new kind at once (lane N4)
           portHost.refresh()
