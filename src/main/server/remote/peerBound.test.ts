@@ -19,7 +19,7 @@ describe('the methods bound to a computer\'s registered socket', () => {
     expect(new Set(BOUND_PEER_METHODS).size).toBe(BOUND_PEER_METHODS.length)
     const unknown = BOUND_PEER_METHODS.filter((method) => !(method in METHOD_CAPABILITY))
     expect(unknown).toEqual([])
-    for (const method of ['accounts.pull', 'accounts.push', 'accounts.removed', 'accounts.headroom', 'harness.manifest', 'memory.exchange', 'catalog.link', 'catalog.exchange', 'code.latest', 'code.chunk', 'devices.claimGiver', 'devices.post', 'session.import.begin', 'session.export.begin', 'away.apply', 'wip.put'])
+    for (const method of ['accounts.pull', 'accounts.push', 'accounts.removed', 'accounts.headroom', 'harness.manifest', 'memory.exchange', 'catalog.link', 'catalog.exchange', 'code.latest', 'code.chunk', 'devices.claimGiver', 'devices.post', 'session.import.begin', 'session.export.begin', 'away.apply', 'wip.put', 'macBridge.asks.report'])
       expect(isBound(method)).toBe(true)
   })
 

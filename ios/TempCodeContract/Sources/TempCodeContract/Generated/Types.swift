@@ -5997,6 +5997,185 @@ public struct MacBridgeActivity: Codable, Hashable, Sendable {
     }
 }
 
+public struct FarAsk: Codable, Hashable, Sendable {
+    public enum Target: RawRepresentable, Codable, Hashable, Sendable {
+        case giver
+        case own
+        case given
+        case managed
+        case box
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "giver": self = .giver
+            case "own": self = .own
+            case "given": self = .given
+            case "managed": self = .managed
+            case "box": self = .box
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .giver: "giver"
+            case .own: "own"
+            case .given: "given"
+            case .managed: "managed"
+            case .box: "box"
+            case .unknown(let value): value
+            }
+        }
+    }
+    public struct Request: Codable, Hashable, Sendable {
+        public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+            case read
+            case run
+            case write
+            case computer
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "read": self = .read
+                case "run": self = .run
+                case "write": self = .write
+                case "computer": self = .computer
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .read: "read"
+                case .run: "run"
+                case .write: "write"
+                case .computer: "computer"
+                case .unknown(let value): value
+                }
+            }
+        }
+        public enum Method: RawRepresentable, Codable, Hashable, Sendable {
+            case macReadFile
+            case macListDir
+            case macFetchFile
+            case macRun
+            case macWriteFile
+            case macComputer
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "mac.readFile": self = .macReadFile
+                case "mac.listDir": self = .macListDir
+                case "mac.fetchFile": self = .macFetchFile
+                case "mac.run": self = .macRun
+                case "mac.writeFile": self = .macWriteFile
+                case "mac.computer": self = .macComputer
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .macReadFile: "mac.readFile"
+                case .macListDir: "mac.listDir"
+                case .macFetchFile: "mac.fetchFile"
+                case .macRun: "mac.run"
+                case .macWriteFile: "mac.writeFile"
+                case .macComputer: "mac.computer"
+                case .unknown(let value): value
+                }
+            }
+        }
+        public struct Computer: Codable, Hashable, Sendable {
+            public let app: String
+            public let window: String?
+            public let actions: [String]
+
+            public init(app: String, window: String?, actions: [String]) {
+                self.app = app
+                self.window = window
+                self.actions = actions
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case app, window, actions
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(app, forKey: .app)
+                try container.encode(window, forKey: .window)
+                try container.encode(actions, forKey: .actions)
+            }
+        }
+
+        public let id: String
+        public let environmentId: String
+        public let hostName: String
+        public let sessionId: String
+        public let threadTitle: String
+        public let kind: Kind
+        public let method: Method
+        public let command: String?
+        public let argv: [String]?
+        public let cwd: String?
+        public let path: String?
+        public let computer: Computer?
+        public let createdAt: Int
+        public let expiresAt: Int
+
+        public init(id: String, environmentId: String, hostName: String, sessionId: String, threadTitle: String, kind: Kind, method: Method, command: String? = nil, argv: [String]? = nil, cwd: String? = nil, path: String? = nil, computer: Computer? = nil, createdAt: Int, expiresAt: Int) {
+            self.id = id
+            self.environmentId = environmentId
+            self.hostName = hostName
+            self.sessionId = sessionId
+            self.threadTitle = threadTitle
+            self.kind = kind
+            self.method = method
+            self.command = command
+            self.argv = argv
+            self.cwd = cwd
+            self.path = path
+            self.computer = computer
+            self.createdAt = createdAt
+            self.expiresAt = expiresAt
+        }
+    }
+
+    public let computer: String
+    public let computerName: String
+    public let target: Target
+    public let floor: String?
+    public let request: Request
+
+    public init(computer: String, computerName: String, target: Target, floor: String?, request: Request) {
+        self.computer = computer
+        self.computerName = computerName
+        self.target = target
+        self.floor = floor
+        self.request = request
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case computer, computerName, target, floor, request
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(computer, forKey: .computer)
+        try container.encode(computerName, forKey: .computerName)
+        try container.encode(target, forKey: .target)
+        try container.encode(floor, forKey: .floor)
+        try container.encode(request, forKey: .request)
+    }
+}
+
 public struct Ok: Codable, Hashable, Sendable {
     public let ok: Bool
 

@@ -357,6 +357,8 @@ export const SUBSET: SubsetEntry[] = [
   type('MacBridgeCall', W.MacBridgeCallSchema),
   type('MacBridgeActivityHost', W.MacBridgeActivityHostSchema),
   type('MacBridgeActivity', W.MacBridgeActivitySchema),
+  // asks answered from afar (D1a, shared/farAsks.ts)
+  type('FarAsk', W.FarAskSchema),
   type('Ok', W.OkSchema),
   type('ComputerServiceState', ComputerServiceStateSchema),
   type('ComputerSessionRow', ComputerSessionRowSchema),
@@ -541,6 +543,8 @@ export const SUBSET: SubsetEntry[] = [
   method('memory.sync', W.MemorySyncStatusSchema),
   method('macBridge.activity', W.MacBridgeActivitySchema),
   method('macBridge.stop', W.OkSchema),
+  method('macBridge.far.list', z.array(W.FarAskSchema)),
+  method('macBridge.far.decide', W.OkSchema),
   // Work: the switch on a host (Settings → Work on the phone writes it to every host it is linked to)
   method('work.get', WorkSettingsSchema),
   method('work.set', WorkSettingsSchema),

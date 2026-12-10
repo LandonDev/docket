@@ -470,6 +470,43 @@ the giver's switch for that asker, the Mac bridge policy it gives the asker (nev
 "Through the box". Tests: `src/shared/forwarding.test.ts`, `remote/threadForward.test.ts`, `remote/hostLinks.test.ts`,
 `remote/crossHostThreads.test.ts` and `crossHostAgents.test.ts` ("lane E4", "E4").
 
+## Asks answered from afar
+
+Lane D1a of plan two (plan one's D1, split). The mini has nobody at its screen, so a Mac-bridge ask raised there must
+be answerable elsewhere. One far path, rows `answer` and `answerFloor` of `mayAct`, one rule
+(`farAnswerRefusal`, src/shared/farAsks.ts) asked on the box and again on the computer the ask waits on:
+
+| Who answers | A plain ask | The always-ask floor (`sudo`, `launchctl`, …, a credential path) |
+|---|---|---|
+| The giver's window | on any computer | on any computer |
+| His phone | on any computer | on any computer, after Face ID (`faceId`) |
+| An `own` computer's window | on another `own` computer | never |
+| A thread's tool, the box's own socket, an `mcp` key, a given or managed computer, an old full key | never | never |
+
+An ask raised on the giver is the giver's own card or the phone's, never an `own` window's. A code card's one-time
+code never leaves its computer. The words of each refusal are in `farAnswerRefusal`, and its tests name each one.
+
+- **The computer** (remote/macBridge.ts `farReport`, `farDecide`): after every card that comes or goes, and at each
+  registration, it sends its pending asks, whole, to each host it registered with (`macBridge.asks.report`, a bound
+  peer method), each marked `floor` with its reason (the run's `alwaysAsk`, or a read or write `macDenied` names).
+  `mac.farDecide` from the box takes `{id, allow, remember?, faceId?, caller, by}`, judges it again with this
+  computer's own kind (`selfKind`: the giver, `own` or given) and the card's own floor, then decides as the card
+  would.
+- **The box** (remote/farAskBook.ts `FarAskBook`): keeps each computer's list for its link's life, taking the
+  computer from the socket it registered on, never a named one, and its kind from the box's binding. A socket that
+  asks `macBridge.far.list` gets what its caller may answer, less its own computer's (its window shows those), and
+  the `macBridge.far` push at every change. The caller is its key: a computer's binding (its kind), the giver's key,
+  a key paired as a phone (`client: 'phone'`), else an old full key; the box's own socket reads as `box`, a thread's
+  as `thread`, an `mcp` key as `mcp`. `macBridge.far.decide {computer, id, allow, faceId?}` (approve) judges, then
+  carries the answer down with who gave it. One `[far-asks]` log line per answer.
+- **The desktop** (lib/farAsks.ts, `FarAskToasts` in chrome/MacBridgeCards.tsx): every remote link is asked once
+  open; each computer's oldest ask is one toast, "box wants to run on Mac mini", with the command, its facts, the
+  asking thread and "and N more", Allow and Deny.
+- **The phone**: the box's page leads with Waiting for you (IOS-DESIGN.md "Host activity").
+
+**Tests.** `src/shared/farAsks.test.ts`, `remote/farAskBook.test.ts`, `remote/macBridge.far.test.ts`,
+`chrome/MacBridgeCards.far.dom.test.tsx`, `FarAskWordsTests.swift`.
+
 ## One of his own computers
 
 B1 turns `own` on: the giver picks it in the setup link's dialog, or with Change… on the computer's page, and the box

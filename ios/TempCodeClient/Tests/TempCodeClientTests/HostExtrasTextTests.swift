@@ -282,8 +282,8 @@ struct MacBridgeWordsTests {
         #expect(MacBridgeWords.holdingLine(load) == nil)
         #expect(MacBridgeWords.holdingLine(hot) == "Holding new commands until under 24")
         #expect(MacBridgeWords.pendingFooter(pending: 0, macName: "Studio") == nil)
-        #expect(MacBridgeWords.pendingFooter(pending: 1, macName: "Studio") == "1 command waits for a decision on Studio; approve it there.")
-        #expect(MacBridgeWords.pendingFooter(pending: 2, macName: "Studio") == "2 commands wait for a decision on Studio; approve them there.")
+        #expect(MacBridgeWords.pendingFooter(pending: 1, macName: "Studio") == "1 command waits for a decision on Studio.")
+        #expect(MacBridgeWords.pendingFooter(pending: 2, macName: "Studio") == "2 commands wait for a decision on Studio.")
     }
 
     @Test func `sorted: running, held, paused, oldest first within a status`() {

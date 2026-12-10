@@ -26,6 +26,8 @@ public final class HostExtras {
         case macBridge
         /// `harness.status` and `memory.status`.
         case sync
+        /// `macBridge.far.list`: asks on his other computers this key may answer (a box's client; lane D1a).
+        case farAsks
     }
 
     public nonisolated static let deviceHostsEveryMs: Double = 15_000
@@ -36,6 +38,8 @@ public final class HostExtras {
     public nonisolated static let deployEveryMs: Double = 5_000
     public nonisolated static let macBridgeEveryMs: Double = 5_000
     public nonisolated static let syncEveryMs: Double = 15_000
+    /// The box pushes each change; the list is asked again this often in case a push was lost.
+    public nonisolated static let farAsksEveryMs: Double = 30_000
     /// While the socket is not open a loop looks again this often and sends nothing.
     public nonisolated static let waitForOpenMs: Double = 1_000
     /// The deploy log kept in memory; the sheet shows the last `LogTail.lines`.
@@ -97,6 +101,11 @@ public final class HostExtras {
     public private(set) var macBridge: MacBridgeActivity?
     public private(set) var macBridgeForbidden = false
     public private(set) var macBridgeError: String?
+    /// Asks waiting on his other computers that this key may answer, oldest first; nil before the first answer.
+    public private(set) var farAsks: [FarAsk]?
+    public private(set) var farAsksForbidden = false
+    /// The asks an answer is out for, by id.
+    public private(set) var answering: Set<String> = []
 
     @ObservationIgnored private let socket: TempCodeSocket
     @ObservationIgnored private let clock: any SocketClock
@@ -134,6 +143,8 @@ public final class HostExtras {
         switch push {
         case .hostDevices(let value):
             land(value.report)
+        case .macBridgeFar(let value):
+            farAsks = FarAskWords.sorted(value.asks)
         case .hostLog(let value):
             guard value.job == .deploy else { return }
             let text = LogTail.apply(log.text, append: value.append, reset: value.reset ?? false)
@@ -177,6 +188,7 @@ public final class HostExtras {
         case .deploy: deployEveryMs
         case .macBridge: macBridgeEveryMs
         case .sync: syncEveryMs
+        case .farAsks: farAsksEveryMs
         }
     }
 
@@ -206,6 +218,9 @@ public final class HostExtras {
         case .sync:
             await refreshSync()
             return !sync.forbidden
+        case .farAsks:
+            await refreshFarAsks()
+            return !farAsksForbidden
         }
     }
 
@@ -263,6 +278,26 @@ public final class HostExtras {
             if Task.isCancelled { return }
             if error.isForbidden { macBridgeForbidden = true } else { macBridgeError = error.message }
         }
+    }
+
+    /// `macBridge.far.list`; this socket hears `macBridge.far` from then on.
+    public func refreshFarAsks() async {
+        do {
+            farAsks = FarAskWords.sorted(try await call(Methods.MacBridgeFarList.self, .init()))
+        } catch {
+            if Task.isCancelled { return }
+            if error.isForbidden { farAsksForbidden = true }
+        }
+    }
+
+    /// `macBridge.far.decide`: his answer, carried by the box to the computer the ask waits on. `faceId`: an
+    /// always-ask was answered after Face ID (FarAskWords.needsFaceID); the box and the computer refuse it without.
+    public func answerFarAsk(_ ask: FarAsk, allow: Bool, faceId: Bool) async throws {
+        try gate(.farAnswer)
+        answering.insert(ask.request.id)
+        defer { answering.remove(ask.request.id) }
+        _ = try await call(Methods.MacBridgeFarDecide.self, .init(computer: ask.computer, id: ask.request.id, allow: allow, faceId: faceId ? true : nil))
+        farAsks?.removeAll { $0.computer == ask.computer && $0.request.id == ask.request.id }
     }
 
     public func refreshSync() async {

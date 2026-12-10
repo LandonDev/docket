@@ -4214,6 +4214,89 @@ public enum Methods {
         public typealias Output = Ok
     }
 
+    public enum MacBridgeFarList: ContractMethod {
+        public static let name = "macBridge.far.list"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public init() {}
+        }
+
+        public typealias Output = [FarAsk]
+    }
+
+    public enum MacBridgeFarDecide: ContractMethod {
+        public static let name = "macBridge.far.decide"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public enum RememberCase1: RawRepresentable, Codable, Hashable, Sendable {
+                case exact
+                case folder
+                case program
+                case thread
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "exact": self = .exact
+                    case "folder": self = .folder
+                    case "program": self = .program
+                    case "thread": self = .thread
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .exact: "exact"
+                    case .folder: "folder"
+                    case .program: "program"
+                    case .thread: "thread"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+            public enum Remember: Codable, Hashable, Sendable {
+                case bool(Bool)
+                case string(RememberCase1)
+                /// A shape this build does not know, untouched.
+                case unknown(JSONValue)
+
+                public init(from decoder: any Decoder) throws {
+                    let container = try decoder.singleValueContainer()
+                    if let value = try? container.decode(Bool.self) { self = .bool(value); return }
+                    if let value = try? container.decode(RememberCase1.self) { self = .string(value); return }
+                    self = .unknown(try container.decode(JSONValue.self))
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    switch self {
+                    case .bool(let value): try container.encode(value)
+                    case .string(let value): try container.encode(value)
+                    case .unknown(let value): try container.encode(value)
+                    }
+                }
+            }
+
+            public let computer: String
+            public let id: String
+            public let allow: Bool
+            public let remember: Remember?
+            public let faceId: Bool?
+
+            public init(computer: String, id: String, allow: Bool, remember: Remember? = nil, faceId: Bool? = nil) {
+                self.computer = computer
+                self.id = id
+                self.allow = allow
+                self.remember = remember
+                self.faceId = faceId
+            }
+        }
+
+        public typealias Output = Ok
+    }
+
     public enum WorkGet: ContractMethod {
         public static let name = "work.get"
 

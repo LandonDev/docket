@@ -1506,8 +1506,8 @@ public final class EnvironmentClient {
             accounts.apply(value.snapshot, now: Int(Date().timeIntervalSince1970 * 1000))
         case .liveEdits(let value):
             ingress.take(.liveEdits(value.items))
-        case .hostDevices, .hostLog:
-            extras.applyPush(push) // iOS 21: devices and the deploy log (Client/HostExtras.swift)
+        case .hostDevices, .hostLog, .macBridgeFar:
+            extras.applyPush(push) // iOS 21: devices and the deploy log; D1a: asks on his other computers (Client/HostExtras.swift)
         case .batch(let value):
             applyBatch(value.state) // iOS 16: a master's batch, coalesced (Client/Batches.swift)
         case .batchDelta(let value):

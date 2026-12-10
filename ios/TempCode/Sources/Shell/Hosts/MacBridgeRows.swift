@@ -6,7 +6,7 @@ import TempCodeContract
 /// from that Mac's `macBridge.activity`. The calls past the prompt (running
 /// first, then held with their standing, then paused on the box), Stop on a
 /// swipe and in the context menu, then the caps and the Mac's load. Deciding
-/// a waiting request stays on the Mac; the footer says how many wait there.
+/// a waiting request is the box's Waiting for you section (FarAskRows.swift); the footer says how many wait there.
 /// Absent when the Mac does not serve this box.
 struct MacBridgeSection: View {
     let box: EnvironmentClient
@@ -68,7 +68,7 @@ struct MacBridgeSection: View {
 
     private func footer(host: MacBridgeActivityHost, hasStoppable: Bool) -> [String] {
         var lines: [String?] = [
-            MacBridgeWords.pendingFooter(pending: host.pending, macName: mac.environment.name) ?? "Approving and remembering happen on the Mac."
+            MacBridgeWords.pendingFooter(pending: host.pending, macName: mac.environment.name) ?? "Remembering an approval happens on the Mac."
         ]
         if mac.status.transport != .open {
             lines.append("Mac not connected right now.")

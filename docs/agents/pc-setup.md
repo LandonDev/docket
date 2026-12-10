@@ -143,7 +143,9 @@ decision in his name, a full-access start). Another `own` computer takes all
 of them and reads; a given or managed one takes nothing, reads included; the
 giver reads and takes `command` only once he turned that computer on there ("Starts threads on this Mac" on its page,
 `devices.setOpen`, off by default, closed again when it stops being `own`),
-and never `answer`: his asks are answered on that Mac or his phone. An admin
+and never `answer`: his asks are answered on that Mac or his phone (and, for an
+ask of the Mac bridge, from another `own` computer's window only when raised on
+another `own` computer: several-computers.md "Asks answered from afar"). An admin
 row never reaches the giver from an `own` computer: there its lane is the
 device key it is, refused every admin row but `DEVICE_METHODS`, so `manage`
 on the giver waits for the manage lane (D1). The Mac

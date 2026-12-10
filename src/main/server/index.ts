@@ -60,6 +60,7 @@ import { Peers, type WorkspaceSnapshot } from './remote/peers'
 import { Givers, claimsGiver, giverMoveBytes } from './devices/giver'
 import { signBytes } from '@shared/devices/keys'
 import { fenceOpen, givenHost, givenHostRefusal, ownFenceRefusal, relayedRefusal, actsAsGiven } from './devices/hostRules'
+import { FarAskBook, type FarWho } from './remote/farAskBook'
 import { WORK_SETTING_KEY } from '@shared/work/scope'
 import { DeviceIdentities } from './devices/identity'
 import { GiverDevices, boxHolds, type ManifestSource } from './devices/giverDevices'
@@ -1180,6 +1181,8 @@ export async function startServer(
   let deviceMailboxRef: DeviceMailbox | null = null
   // Each registered computer's kind (computerKind.ts), set once the device bindings exist below.
   let kindOfRef: ((envId: string) => HostKind | null) | null = null
+  let farAsksRef: FarAskBook | null = null
+  let farWhoRef: ((principal: Principal) => FarWho) | null = null
   let syncBookRef: SyncBook | null = null
   let syncPolicyBookRef: SyncPolicyBook | null = null
   let policyCallerRef: ((principal: Principal, connection: number) => Caller) | null = null
@@ -1627,6 +1630,8 @@ export async function startServer(
     // Computer use for a box thread (remote/macComputer.ts): this Mac's host, built below.
     computerHost: () => computerHooks.current,
     computerUnavailable: () => computerUnavailable(),
+    // A far answer's second check reads this computer's own kind: one of his own, given (or managed), else the giver.
+    selfKind: () => (givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver'),
     computerLanding: (key) => bridgedLanding(join(options.dataDir ?? dirname(dbPath), 'computer'), key)
   })
   // Threads another host starts here (docs/box.md "Threads across hosts"):
@@ -2502,6 +2507,35 @@ export async function startServer(
   // The box's link to ask sync options of: the giver's, else a given or own computer's link to its box.
   const policyHome = () => boxLink() ?? peers.all().find((l) => l.connected && !!given?.isBox(l.id)) ?? null
   policyHomeRef = policyHome
+  // Asks answered from afar (D1a, remote/farAskBook.ts, shared/farAsks.ts): what waits on each computer, shown to the
+  // windows and phones that may answer it and carried down on an answer. A caller is its key's: a computer's binding,
+  // the giver's key, a paired phone, else an old full key; the box's own socket and a thread's never answer.
+  const farAsks = new FarAskBook({
+    targetOf: (envId) => {
+      const kind = kindOfRef?.(envId)
+      return kind ? actingKind(kind) : null
+    },
+    nameOf: (envId) => hostNameOf(envId) ?? envId,
+    call: (envId, args) => peerCalls.call(envId, 'mac.farDecide', { args } as never, 30_000),
+    log: (line) => console.log(`[far-asks] ${line}`)
+  })
+  const farWho = (principal: Principal): FarWho => {
+    if (principal.kind === 'local') return { caller: principal.thread ? 'thread' : 'box', own: null, by: 'this host' }
+    if (principal.audience === 'mcp') return { caller: 'mcp', own: null, by: principal.name }
+    const b = deviceBindings.byKey(principal.keyId)
+    if (b) {
+      const kind = b.state === 'active' || b.state === 'stopped' ? (deviceBindings.kindOf(b.envId)?.kind ?? 'given') : 'given'
+      return { caller: kind, own: b.envId, by: hostNameOf(b.envId) ?? principal.name }
+    }
+    if (givers.isGiver(principal.keyId)) {
+      const own = peerCalls.registeredIds().find((id) => peerCalls.registrantOf(id) === principal.keyId) ?? null
+      return { caller: 'giver', own, by: givers.giver()?.name ?? principal.name }
+    }
+    if (principal.client === 'phone') return { caller: 'phone', own: null, by: principal.name }
+    return { caller: fullKey(principal.keyId) ? 'admin' : 'given', own: null, by: principal.name }
+  }
+  farAsksRef = farAsks
+  farWhoRef = farWho
   const syncMay = (caller: Caller | null) => (envId: string): boolean => {
     if (caller === null) return true
     const kind = kindOfRef?.(envId)
@@ -6467,6 +6501,20 @@ export async function startServer(
           case 'checkouts.pull':
             sendFrame({ id: req.id, ok: true, result: await checkouts.pull(req.params.project, principal.kind !== 'local') })
             break
+          case 'macBridge.asks.report': {
+            // Only from a socket registered as a computer: the asks are that computer's, never a named one's.
+            const from = peerCalls.environmentOf(connection)
+            if (!from || !farAsksRef) throw new Error('forbidden: macBridge.asks.report is for a computer\'s registered link')
+            sendFrame({ id: req.id, ok: true, result: farAsksRef.report(from, connection, req.params.asks) })
+            break
+          }
+          case 'macBridge.far.list':
+            sendFrame({ id: req.id, ok: true, result: farAsksRef && farWhoRef ? farAsksRef.list(connection, () => farWhoRef!(principal), (push) => sendFrame(push)) : [] })
+            break
+          case 'macBridge.far.decide':
+            if (!farAsksRef || !farWhoRef) throw new Error('that ask is no longer waiting')
+            sendFrame({ id: req.id, ok: true, result: await farAsksRef.decide(farWhoRef(principal), req.params) })
+            break
           case 'sync.now': {
             const from = principal.kind === 'remote' ? (peerCalls.environmentOf(connection) ?? null) : null
             sendFrame({ id: req.id, ok: true, result: await syncBook.now(req.params ?? {}, from, syncMay(syncCaller(principal, connection))) })
@@ -6611,6 +6659,7 @@ export async function startServer(
       offResources()
       heldListeners.delete(onHeld)
       peerCalls.drop(connection)
+      farAsksRef?.closed(connection)
       deviceBindings.dropConnection(connection)
       deviceSockets.delete(connection)
       hostDevices.dropConnection(connection)

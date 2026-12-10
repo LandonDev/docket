@@ -2197,10 +2197,18 @@ commands, the folders Folders it reads without asking.
   (default 2 minutes, at most 30). Past the timeout or on Stop, the whole
   group gets SIGTERM, then SIGKILL after 2 s. Output is not a reason to
   kill: past 4 MiB the middle is dropped (see "mac_run streams" below).
-- The prompt is a `macBridge.request` push to the Mac's own local sockets
-  only, shown as a card above the thread's composer (or a toast when the
-  thread is off screen), and answered by `macBridge.decide`, which is
-  local-only: no key, no phone, no box and no MCP bot can ever answer one.
+- The prompt is a `macBridge.request` push to the Mac's own local sockets,
+  shown as a card above the thread's composer (or a toast when the thread is
+  off screen), and answered there by `macBridge.decide`, which is local-only.
+  Since lane D1a the Mac also tells the box what waits (`macBridge.asks.report`
+  on its registered link, code cards never), and his other windows and his
+  phone answer through the box (`macBridge.far.list`, `.far.decide`, then
+  `mac.farDecide` down the link), judged on the box and again on the Mac by
+  `farAnswerRefusal` (src/shared/farAsks.ts): the giver's window and the phone
+  answer any ask, the always-ask floor on the phone only after Face ID; an
+  `own` window only another `own` computer's plain asks. No thread, MCP key,
+  given or managed computer, old full key or the box's own socket ever answers
+  one (several-computers.md "Asks answered from afar").
   Unanswered, a request counts as denied after 10 minutes.
 - One `[mac-bridge]` log line per call: host, thread, method, decision (and
   for a command, the executable's name and its exit). Never a file's

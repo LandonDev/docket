@@ -521,6 +521,7 @@ export type MacBridgePush =
     }
   | { push: 'macBridge.request'; request: MacBridgeRequest }
   | { push: 'macBridge.resolved'; id: string; outcome: MacBridgeOutcome }
+  | import('./farAsks').FarAsksPush
   | MacHeldPush
 
 // ── mac.writeFile (remote/macBridgeWrite.ts on the Mac, macWriteStage.ts on the box) ──
@@ -582,6 +583,21 @@ const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
 
 const threadAuth = { sessionId: z.string().min(1).max(200), token: z.string().min(1).max(200) }
 const envId = z.string().min(1).max(200)
+
+/** A far answer (D1a): the ask, the answer, and for an always-ask the phone's Face ID. */
+const MacFarAnswerShape = {
+  id: z.string().min(1).max(100),
+  allow: z.boolean(),
+  remember: MacDecideRememberSchema.optional(),
+  faceId: z.boolean().optional()
+}
+/** `mac.farDecide` (box → the computer the ask waits on): the answer, who gave it as the box knows them, and their name. */
+export const MacFarDecideArgsSchema = z.object({
+  ...MacFarAnswerShape,
+  caller: z.enum(['giver', 'own', 'given', 'managed', 'admin', 'phone', 'thread', 'box', 'mcp']),
+  by: z.string().max(200)
+})
+export type MacFarDecideArgs = z.infer<typeof MacFarDecideArgsSchema>
 /** mac.run only: the thread's tool-call row the live output belongs to, when the caller knows it. */
 const macRunCallRef = { callId: z.string().min(1).max(200).optional() }
 
@@ -753,5 +769,12 @@ export const MacBridgeRequestSchemas = [
   /** → MacBridgeActivity: the hosts' caps and counts, the load, and every call past the prompt. Read. */
   request('macBridge.activity', z.object({}).optional()),
   /** → { ok: true }: stops a running command or takes a held one out of the line; refuses a request that waits for a decision. Operate. */
-  request('macBridge.stop', z.object({ id: z.string().min(1).max(100) }))
+  request('macBridge.stop', z.object({ id: z.string().min(1).max(100) })),
+  // ── asks answered from afar (D1a, shared/farAsks.ts) ─────────────────
+  /** A computer's registered link → the box: every ask waiting there, whole (FarAskReport[]); the box keeps them for its link's life. */
+  request('macBridge.asks.report', z.object({ asks: z.array(z.object({ floor: z.string().max(200).nullable(), request: z.custom<MacBridgeRequest>((v) => typeof v === 'object' && v !== null && typeof (v as { id?: unknown }).id === 'string') })).max(200) })),
+  /** → FarAsk[]: the asks on his other computers this socket may answer; the `macBridge.far` push follows on this socket. */
+  request('macBridge.far.list', z.object({}).optional()),
+  /** → { ok: true }: an answer carried to the computer the ask waits on, judged on the box and again there. faceId: the phone asked Face ID first. */
+  request('macBridge.far.decide', z.object({ computer: envId, ...MacFarAnswerShape }))
 ] as const

@@ -1126,6 +1126,29 @@ export const MacBridgeCallSchema = z.object({
   interactive: z.literal(true).optional(),
   createdAt: z.number().int()
 })
+/** An ask waiting on another of his computers, as the box shows it (shared/farAsks.ts `FarAsk`, lane D1a). */
+export const FarAskSchema = z.object({
+  computer: z.string(),
+  computerName: z.string(),
+  target: z.enum(['giver', 'own', 'given', 'managed', 'box']),
+  floor: z.string().nullable(),
+  request: z.object({
+    id: z.string(),
+    environmentId: z.string(),
+    hostName: z.string(),
+    sessionId: z.string(),
+    threadTitle: z.string(),
+    kind: z.enum(['read', 'run', 'write', 'computer']),
+    method: z.enum([...MAC_METHODS, 'mac.computer']),
+    command: z.string().optional(),
+    argv: z.array(z.string()).optional(),
+    cwd: z.string().optional(),
+    path: z.string().optional(),
+    computer: z.object({ app: z.string(), window: z.string().nullable(), actions: z.array(z.string()) }).optional(),
+    createdAt: z.number().int(),
+    expiresAt: z.number().int()
+  })
+})
 export const MacBridgeActivityHostSchema = z.object({
   environmentId: z.string(),
   name: z.string(),
@@ -2372,6 +2395,9 @@ export const ComputerHistoryPushSchema = push('computer-history', {
   gone: z.literal(true).optional()
 })
 
+/** Asks on his other computers this socket may answer, whole, after `macBridge.far.list` (D1a). */
+export const FarAsksPushSchema = push('macBridge.far', { asks: z.array(FarAskSchema) })
+
 /**
  * Every push a remote connection can receive. Out by rule: the singular
  * `event`, `session`, `live-edit` and `build` frames (local sockets), the
@@ -2412,6 +2438,7 @@ export const RemotePushSchema = z.discriminatedUnion('push', [
   HostNamePushSchema,
   HostsPushSchema,
   HostsOrderPushSchema,
+  FarAsksPushSchema,
   WorkPushSchema,
   WorkOutboxPushSchema,
   WorkOutboxResultPushSchema,
@@ -2505,6 +2532,7 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof HostNamePushSchema, PushOf<'host-name'>>>,
   Expect<Mirror<typeof HostsPushSchema, PushOf<'hosts'>>>,
   Expect<Mirror<typeof HostsOrderPushSchema, PushOf<'hosts-order'>>>,
+  Expect<Reads<typeof FarAsksPushSchema, PushOf<'macBridge.far'>>>,
   Expect<Mirror<typeof WorkspacesPushSchema, PushOf<'workspaces'>>>,
   Expect<Mirror<typeof ProjectsPushSchema, PushOf<'projects'>>>,
   Expect<

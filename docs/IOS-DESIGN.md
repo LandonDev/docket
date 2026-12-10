@@ -3282,8 +3282,8 @@ of `PageRow`s, in this order:
    update the phone cannot do); the line under the sentence says only what
    is his to do, never the state again. At the largest text size a
    device's long line wraps to three lines, its state word first.
-2. **Activity**: `HostActivitySections(client:)` (`Shell/Hosts/`): Build,
-   Mac bridge, Devices, Sync, in that order; "Host activity" below has
+2. **Activity**: `HostActivitySections(client:)` (`Shell/Hosts/`): Waiting
+   for you (a box's), Build, Mac bridge, Devices, Sync, in that order; "Host activity" below has
    their rules.
 3. **This phone may** (the desktop's "It may", said of whom): its four levels, Look only, Run threads, Run
    threads and approve, Manage <computer>, each with one line of what it
@@ -3325,10 +3325,18 @@ the computer keeps: its notifications stop, its threads stay there, and it
 still lets this phone in until the key is removed there; a carrier's names
 the relayed computers that go with it (`forgetCopy`).
 
-**Host activity.** Four kinds of section, each absent when the host has
+**Host activity.** Five kinds of section, each absent when the host has
 nothing of the kind, all in the page anatomy: `SectionHeader`s, `PageRow`s,
 no glyphs on rows except the status column (`Layout.markWidth`: a dot, a
 spinner, a check or a cross), notes of at most two lines.
+
+- **Waiting for you** (a box's, lane D1a, `FarAskRows.swift`): each Mac-bridge
+  ask waiting on one of his computers that this key may answer
+  (`macBridge.far.list`, then the `macBridge.far` push), oldest first: "box
+  wants to run on Mac mini", the command in mono, the thread in the meta step,
+  then Deny and Allow in a `TCButtonRow`. An always-ask (`floor`) asks the
+  system first (`.deviceOwnerAuthentication`: Face ID, else the passcode) and a
+  cancel sends nothing. Words: `FarAskWords` (TempCodeClient).
 
 - **Build** (no heading: its one row names it): an Updates row saying how
   the computer stands, once ("Up to

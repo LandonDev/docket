@@ -62,10 +62,15 @@ describe('METHOD_CAPABILITY', () => {
         // A proof's seam (isolated instances only): this host's screen and power state (contract-relay.ts).
         'presence.set',
         // The Mac bridge: a box thread's own tools (token-gated), and the Mac's decisions and policy.
-        // A key may read what runs (`macBridge.activity`) and stop a command (`macBridge.stop`).
+        // A key may read what runs (`macBridge.activity`) and stop a command (`macBridge.stop`); asks answered from
+        // afar (`macBridge.far.*`, `macBridge.asks.report`) go through the box, judged there by the caller's kind.
         ...methods.filter((m) => m.startsWith('mac.')),
         ...methods.filter(
-          (m) => m.startsWith('macBridge.') && !m.startsWith('macBridge.thread.') && m !== 'macBridge.activity' && m !== 'macBridge.stop'
+          (m) =>
+            m.startsWith('macBridge.') &&
+            !m.startsWith('macBridge.thread.') &&
+            !m.startsWith('macBridge.far.') &&
+            !['macBridge.activity', 'macBridge.stop', 'macBridge.asks.report'].includes(m)
         ),
         // The Mac release signs and uploads from this machine (contract-host.ts).
         'host.publishStatus',
@@ -115,6 +120,9 @@ describe('METHOD_CAPABILITY', () => {
         'computer.preview.start',
         'computer.preview.ack',
         'computer.preview.stop',
+        // an ask on another of his computers, answered through the box (D1a, shared/farAsks.ts)
+        'macBridge.far.list',
+        'macBridge.far.decide',
         'video.open',
         'video.close',
         'video.paste',
@@ -319,6 +327,12 @@ describe('the Mac bridge (contract-macbridge.ts)', () => {
     for (const m of ['macBridge.decide', 'macBridge.code', 'macBridge.pending', 'macBridge.policy.get', 'macBridge.policy.set', 'macBridge.shared.set', 'mac.readFile', 'mac.listDir', 'mac.fetchFile', 'mac.run', 'mac.writeFile'] as const)
       expect(METHOD_CAPABILITY[m]).toBe('local')
     expect(METHOD_CAPABILITY['macBridge.thread.get']).toBe('read')
+  })
+  it('a far answer goes through the box with approve; the local decide stays local (D1a)', () => {
+    expect(METHOD_CAPABILITY['macBridge.far.list']).toBe('approve')
+    expect(METHOD_CAPABILITY['macBridge.far.decide']).toBe('approve')
+    expect(METHOD_CAPABILITY['macBridge.asks.report']).toBe('operate')
+    expect(METHOD_CAPABILITY['macBridge.decide']).toBe('local')
   })
   it('a key reads what the Mac runs and may stop a command, nothing more', () => {
     expect(METHOD_CAPABILITY['macBridge.activity']).toBe('read')

@@ -51,7 +51,10 @@ import type { MacWriteFileResult } from '@shared/contract-macbridge'
 import { threadRunsUnattended, workMustAsk, type MacCallThread } from '@shared/contract-macbridge'
 import { awayKindOf, type AwayKind } from '@shared/away'
 import type { MacBridgeActivity, MacBridgeCall, MacCancelArgs, MacCancelResult, MacHeldArgs } from '@shared/contract-macbridge'
-import { isMacJobPeerMethod, isMacPausePeerMethod, type MacPeerMethod } from '@shared/contract-macjobs'
+import { isMacFarPeerMethod, isMacJobPeerMethod, isMacPausePeerMethod, type MacPeerMethod } from '@shared/contract-macjobs'
+import { MacFarDecideArgsSchema } from '@shared/contract-macbridge'
+import { CREDENTIAL_PATH, farAnswerRefusal, type FarAskReport } from '@shared/farAsks'
+import type { Target } from '@shared/computerKind'
 import { isCrossHostPeerMethod } from '@shared/contract-crosshost'
 import { isHostDevicesPeerMethod } from '@shared/contract-hostdevices'
 import { isPublishPeerMethod } from '@shared/contract-publish'
@@ -152,6 +155,8 @@ export const MAX_THREADS_PREFIX = 'macBridge.maxThreads.'
 export const LOAD_LIMIT_KEY = 'macBridge.loadLimit'
 /** A request asks no longer than the box will wait for it, less this margin for the reply to travel. */
 const REPLY_MARGIN_MS = 3_000
+/** A burst of cards and answers reaches the box as one far report. */
+const FAR_REPORT_MS = 50
 
 export interface MacBridgeDeps {
   /** This Mac's own environment id: what it registers as on a host. */
@@ -194,6 +199,8 @@ export interface MacBridgeDeps {
    * the nonce from devices.challenge signed by its device key; null on every other link.
    */
   proof?: (envId: string, request: <T>(method: string, params?: unknown) => Promise<T>) => Promise<string | null> | null
+  /** This computer's kind, as a far answer's second check reads it (devices/hostRules.ts givenHost); the giver where unset. */
+  selfKind?: () => Target
   /** This Mac's computer host (computer/mcp.ts computerHooks), or null where computer use is unavailable. */
   computerHost?: () => MacComputerHost | null
   /** Why computer use is unavailable here (computer/binary.ts computerUnavailable), or null; absent means it never is available. */
@@ -407,6 +414,9 @@ type Remember = MacDecideRemember
 
 export class MacBridge {
   private readonly pendingById = new Map<string, Pending>()
+  /** The far report's coalescing timer, and what each host last took (sendFar). */
+  private farTimer: NodeJS.Timeout | null = null
+  private readonly farSent = new Map<string, string>()
   /** A code he gave a code card (`macBridge.code`), held from giveCode to the card's waiter alone: never a row, a push or a log. */
   private readonly givenCodes = new Map<string, string>()
   /** Calls paused box threads hold (mac.held), as `paused` rows, by row id. */
@@ -695,6 +705,9 @@ export class MacBridge {
       if (endpoints) this.deps.onBrowserEndpoints?.(envId, endpoints)
       this.deps.onIdentity?.(envId, (reply as { identity?: unknown } | null)?.identity)
       this.registered.add(envId)
+      // A new link starts with nothing waiting at the host: it hears the list only when something waits here.
+      this.farSent.set(envId, '[]')
+      this.sendFar(envId)
       return true
     } catch (err) {
       // Refused (another computer holds this id there, remote/peerIdentity.ts), unanswered, or a host too old to have
@@ -708,6 +721,7 @@ export class MacBridge {
 
   linkDown(envId: string): void {
     this.registered.delete(envId)
+    this.farSent.delete(envId)
     this.computerInstance?.linkDown(envId)
     // What that box held is its own to list again when the link is back.
     for (const [id, row] of [...this.heldRows])
@@ -738,6 +752,69 @@ export class MacBridge {
 
   private emit(push: MacBridgePush): void {
     for (const l of this.listeners) l(push)
+    if (push.push === 'macBridge.request' || push.push === 'macBridge.resolved') this.farMoved()
+  }
+
+  // ── asks answered from afar (D1a, shared/farAsks.ts) ───────────────
+
+  /** What waits here that the box may show his other windows and the phone: a pending card, never a code card. */
+  farReport(): FarAskReport[] {
+    return [...this.pendingById.values()]
+      .map((p) => p.request)
+      .filter((r) => r.status === 'pending' && !r.code && !r.quiet)
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .map((request) => ({ floor: this.floorOf(request), request }))
+  }
+
+  /** Why a card is on the always-ask floor: its command's reason, or a credential path read or written. */
+  private floorOf(r: MacBridgeRequest): string | null {
+    if (r.kind === 'run') return r.alwaysAsk ?? null
+    if ((r.kind === 'read' || r.kind === 'write') && r.path && macDenied(r.path, this.home)) return CREDENTIAL_PATH
+    return null
+  }
+
+  private farMoved(): void {
+    if (this.farTimer) return
+    this.farTimer = setTimeout(() => {
+      this.farTimer = null
+      this.sendFar()
+    }, FAR_REPORT_MS)
+    this.farTimer.unref?.()
+  }
+
+  /** Tell each host this computer registered with what waits here, once a list differs from what it last took. */
+  private sendFar(only?: string): void {
+    const asks = this.farReport()
+    const body = JSON.stringify(asks)
+    for (const envId of only ? [only] : [...this.registered]) {
+      if (this.farSent.get(envId) === body) continue
+      const request = this.deps.link(envId)
+      if (!request) continue
+      this.farSent.set(envId, body)
+      request('macBridge.asks.report', { asks }).catch((err: unknown) => {
+        // A host too old to take it, or a link gone: said again at the next change or link-up.
+        this.farSent.delete(envId)
+        this.log(`${this.nameOf(envId)}: asks not reported (${err instanceof Error ? err.message : String(err)})`)
+      })
+    }
+  }
+
+  /**
+   * `mac.farDecide`: his answer from another window or the phone, carried by the box, which judged it first. Judged
+   * again here with this computer's own kind and the card's own floor; only a pending card that is not a code card.
+   */
+  farDecide(host: { id: string; name: string }, raw: unknown): { ok: true } {
+    const args = MacFarDecideArgsSchema.parse(raw)
+    const p = this.pendingById.get(args.id)
+    if (!p || p.request.status !== 'pending' || p.request.code || p.request.quiet) throw new Error('that ask is no longer waiting')
+    const refusal = farAnswerRefusal(args.caller, this.deps.selfKind?.() ?? 'giver', { floor: this.floorOf(p.request) }, { faceId: args.faceId === true })
+    const line = `${host.name} (${host.id}) far answer to ${args.id} by ${args.by || args.caller}`
+    if (refusal) {
+      this.log(`${line} → refused (${refusal})`)
+      throw new Error(refusal)
+    }
+    this.log(`${line} → ${args.allow ? 'allowed' : 'denied'}`)
+    return this.decide(args.id, args.allow, args.remember ?? false)
   }
 
   pending(): MacBridgeRequest[] {
@@ -1104,6 +1181,7 @@ export class MacBridge {
     const env = this.deps.environments().find((e) => e.id === ctx.from)
     const thread = params?.thread
     if (!env) throw new Error('this Mac does not know that host')
+    if (isMacFarPeerMethod(method)) return this.farDecide(env, (wire as { args?: unknown } | null)?.args)
     if (!thread || typeof thread.id !== 'string') throw new Error('the call names no thread')
     const line = (decision: string): void =>
       this.log(`${env.name} (${env.id}) thread=${thread.id} ${method} → ${decision}`)

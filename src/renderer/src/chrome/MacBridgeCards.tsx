@@ -15,6 +15,8 @@ import {
 } from '../lib/macBridge'
 import { startMacBridgeRules } from '../lib/macBridgeRules'
 import { thisDesktopName } from '../lib/native'
+import { decideFarAsk, startFarAsks, useFarAsks } from '../lib/farAsks'
+import type { FarAsk } from '@server/shared/farAsks'
 import { LOCAL_ENVIRONMENT_ID } from '../lib/connection/registry'
 import { dialogsChunk } from '../surfaces/chunks'
 import { useWorkspaceTabs } from '../stores/workspace'
@@ -63,10 +65,11 @@ export const requestCode = (request: MacBridgeRequest): string =>
 export const requestIsCode = (request: MacBridgeRequest): boolean => request.kind !== 'computer'
 
 /** "box wants to run on this Mac", "box wants to use TextEdit on this Mac" ("on this PC" on Windows): the line a card and a toast lead with. */
-export const requestTitle = (request: MacBridgeRequest): string => {
+export const requestTitle = (request: MacBridgeRequest, where?: string): string => {
   // a code card says what it asks in the words of a thread's own (shared/computer/codeCard.ts)
   if (request.code) return codeCardTitle(request.code)
-  const here = thisDesktopName() === 'This PC' ? 'this PC' : 'this Mac'
+  // an ask on another of his computers names that computer (lib/farAsks.ts)
+  const here = where ?? (thisDesktopName() === 'This PC' ? 'this PC' : 'this Mac')
   return request.kind === 'computer'
     ? `${request.hostName} wants to use ${request.computer?.app || 'an app'} on ${here}`
     : `${request.hostName} wants to ${METHOD_TEXT[request.method]}${request.interactive ? ' interactively' : ''} on ${here}`
@@ -124,6 +127,21 @@ export function syncMacBridgeToasts(queue: MacBridgeQueue, shown: Set<string>, o
   void loadToast().then((toast) => syncToasts(toast, queue, shown, onCode))
 }
 
+/** The body of an ask's toast: the whole command, its facts, and the thread that asks with what else waits. */
+function askDescription(request: MacBridgeRequest, more: number, attr: Record<string, string>) {
+  return (
+    <span className="flex min-w-0 flex-col gap-1" {...attr}>
+      <span className={`block max-h-32 overflow-auto whitespace-pre-wrap text-xs ${requestIsCode(request) ? 'break-all font-mono' : 'break-words'}`}>
+        {requestCode(request)}
+      </span>
+      {requestFacts(request).length ? <Facts parts={requestFacts(request)} className="text-xs" /> : null}
+      {request.threadTitle || more ? (
+        <span className="truncate">{[request.threadTitle, more ? `and ${more} more` : ''].filter(Boolean).join(', ')}</span>
+      ) : null}
+    </span>
+  )
+}
+
 function syncToasts(toast: Awaited<ReturnType<typeof loadToast>>, queue: MacBridgeQueue, shown: Set<string>, onCode: (request: MacBridgeRequest) => void): void {
   const live = new Set<string>()
   for (const request of queue.pending) {
@@ -135,17 +153,7 @@ function syncToasts(toast: Awaited<ReturnType<typeof loadToast>>, queue: MacBrid
     toast(requestTitle(request), {
       id,
       duration: Infinity,
-      description: (
-        <span className="flex min-w-0 flex-col gap-1" data-mac-bridge-toast={request.id}>
-          <span className={`block max-h-32 overflow-auto whitespace-pre-wrap text-xs ${requestIsCode(request) ? 'break-all font-mono' : 'break-words'}`}>
-            {requestCode(request)}
-          </span>
-          {requestFacts(request).length ? <Facts parts={requestFacts(request)} className="text-xs" /> : null}
-          {request.threadTitle || more ? (
-            <span className="truncate">{[request.threadTitle, more ? `and ${more} more` : ''].filter(Boolean).join(', ')}</span>
-          ) : null}
-        </span>
-      ),
+      description: askDescription(request, more, { 'data-mac-bridge-toast': request.id }),
       action: request.code
         ? { label: 'Enter code…', onClick: () => onCode(request) }
         : { label: 'Allow', onClick: () => void decideMacBridge(request.id, true, false).catch(() => {}) },
@@ -177,4 +185,47 @@ export function MacBridgeToasts() {
   // the card it opened from may go meanwhile (lapsed, denied on the thread's card): the dialog goes with it
   const open = asking ? requests.find((r) => r.id === asking && r.code) : undefined
   return open ? <MacBridgeCodeDialog request={open} onClose={() => setAsking(null)} /> : null
+}
+
+type ShownFarAsk = FarAsk & { via: string }
+
+/**
+ * Asks waiting on his other computers that this window may answer (lane D1a, lib/farAsks.ts): one toast for each
+ * computer's oldest, named by that computer, Allow and Deny carried through the box. The rest wait their turn as
+ * "and N more", as this Mac's own do.
+ */
+export function syncFarAskToasts(asks: readonly ShownFarAsk[], shown: Set<string>): void {
+  void loadToast().then((toast) => {
+    const live = new Set<string>()
+    const first = new Map<string, ShownFarAsk>()
+    const more = new Map<string, number>()
+    for (const a of asks) {
+      if (first.has(a.computer)) more.set(a.computer, (more.get(a.computer) ?? 0) + 1)
+      else first.set(a.computer, a)
+    }
+    for (const a of first.values()) {
+      const id = `far-ask:${a.computer}:${a.request.id}`
+      live.add(id)
+      toast(requestTitle(a.request, a.computerName), {
+        id,
+        duration: Infinity,
+        description: askDescription(a.request, more.get(a.computer) ?? 0, { 'data-far-ask-toast': a.request.id }),
+        action: { label: 'Allow', onClick: () => void decideFarAsk(a, true).catch(() => {}) },
+        cancel: { label: 'Deny', onClick: () => void decideFarAsk(a, false).catch(() => {}) }
+      })
+    }
+    for (const id of shown) if (!live.has(id)) toast.dismiss(id)
+    shown.clear()
+    for (const id of live) shown.add(id)
+  })
+}
+
+/** Keeps the far asks' toasts in step with what the box says. Renders nothing itself. */
+export function FarAskToasts() {
+  useEffect(() => startFarAsks(), [])
+  const asks = useFarAsks()
+  const shown = useRef(new Set<string>())
+  useEffect(() => syncFarAskToasts(asks, shown.current), [asks])
+  useEffect(() => () => syncFarAskToasts([], shown.current), [])
+  return null
 }

@@ -415,10 +415,10 @@ public enum MacBridgeWords {
         "\(String(format: "%.1f", load.load)) of \(trim(load.limit))"
     }
 
-    /// "2 commands wait for a decision on Studio; approve them there."; nil when none.
+    /// "2 commands wait for a decision on Studio."; nil when none. They are answered on the Mac or under Waiting for you.
     public static func pendingFooter(pending: Int, macName: String) -> String? {
         guard pending > 0 else { return nil }
-        return "\(pending) \(pending == 1 ? "command waits" : "commands wait") for a decision on \(macName); approve \(pending == 1 ? "it" : "them") there."
+        return "\(pending) \(pending == 1 ? "command waits" : "commands wait") for a decision on \(macName)."
     }
 
     /// Running first, then held, then paused; oldest first within a status.
@@ -510,11 +510,13 @@ public enum HostExtrasAccess: Sendable, Hashable, CaseIterable {
     case sync
     case deviceActions
     case macStop
+    case farAnswer
 
     public var needs: Capability {
         switch self {
         case .deploy, .sync: .admin
         case .deviceActions, .macStop: .operate
+        case .farAnswer: .approve
         }
     }
 
@@ -524,6 +526,7 @@ public enum HostExtrasAccess: Sendable, Hashable, CaseIterable {
         case .sync: "Reading the sync state needs a key that may manage it."
         case .deviceActions: "Shutting down or deleting a simulator needs a key that may run threads."
         case .macStop: "Stopping a command needs a key that may run threads on the Mac."
+        case .farAnswer: "Answering an ask needs a key that may approve."
         }
     }
 

@@ -3,7 +3,7 @@ import TempCodeClient
 import TempCodeContract
 
 /// The host detail's Activity slot (docs/IOS-DESIGN.md "Host activity"):
-/// Build, then the Mac bridge (a box's, from each paired Mac that serves
+/// what waits for his answer on his computers (a box's, lane D1a), Build, then the Mac bridge (a box's, from each paired Mac that serves
 /// it), then Devices (one section per Mac this host can show), then Sync. A
 /// section whose host has nothing of the kind is absent. Every loop that
 /// keeps them fresh runs in `ActivityPollers`, which the detail hangs on its
@@ -13,6 +13,7 @@ struct HostActivitySections: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        FarAskSection(client: client)
         HostBuildSection(client: client)
         ForEach(pairedMacs(for: client, in: model.registry), id: \.environment.id) { mac in
             MacBridgeSection(box: client, mac: mac)
@@ -40,11 +41,13 @@ struct ActivityPollers: View {
         let macs = pairedMacs(for: client, in: model.registry)
         let deploys = !isMac && HostExtrasAccess.deploy.allowed(client.environment)
         let syncs = HostExtrasAccess.sync.allowed(client.environment)
+        let answers = !isMac && HostExtrasAccess.farAnswer.allowed(client.environment)
         Color.clear
             .frame(width: 0, height: 0)
             .task { await extras.run(.deviceHosts) }
             .task(id: deploys) { if deploys { await extras.run(.deploy) } }
             .task(id: syncs) { if syncs { await extras.run(.sync) } }
+            .task(id: answers) { if answers { await extras.run(.farAsks) } }
             .background {
                 ForEach(extras.deviceHosts ?? [], id: \.environmentId) { host in
                     Color.clear.task { await extras.run(.devices(host.environmentId)) }

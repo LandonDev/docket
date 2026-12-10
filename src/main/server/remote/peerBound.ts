@@ -50,7 +50,9 @@ export const BOUND_PEER_METHODS: readonly string[] = [
   'session.export.commit',
   'session.export.abort',
   'away.apply',
-  'wip.put'
+  'wip.put',
+  // What waits on this computer for an answer from afar (D1a): its handler takes the socket's computer, never a name.
+  'macBridge.asks.report'
 ]
 
 const BOUND = new Set(BOUND_PEER_METHODS)

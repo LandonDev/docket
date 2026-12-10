@@ -635,6 +635,11 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // `macBridge.decide`) and every setting stay the Mac's own.
   'macBridge.activity': 'read',
   'macBridge.stop': 'operate',
+  // Asks answered from afar (D1a, shared/farAsks.ts): a computer's link reports what waits there; his window and
+  // phone list and answer on the box, which judges the caller's kind (`farAnswerRefusal`) before the computer does.
+  'macBridge.asks.report': 'operate',
+  'macBridge.far.list': 'approve',
+  'macBridge.far.decide': 'approve',
   // Computer use (contract-computer.ts): the live sessions are anyone's to see; Stop is an act.
   'computer.sessions': 'read',
   'computer.stop': 'operate',
