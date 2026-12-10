@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { nanoid } from 'nanoid'
 import { MERGE_BRANCH_TOOL_NAME } from '@shared/review'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { deliverAsPerson } from '../deliver'
@@ -89,6 +90,7 @@ import { NO_MERGE_PREFIX } from '../landsNothing'
 import { pushBranch as pushBranchToOrigin } from '../mergeBranch'
 import { remapper, stripSlash, type HistoryMapping } from '../pathMap'
 import type { SessionRegistry } from '../sessions'
+import type { CallerCap } from '../scheduler'
 import type { HostTransport } from './hostLinks'
 import { servePeerCall, type LinkRequest } from './peerCalls'
 import { materialLineOf } from '@shared/forward'
@@ -228,11 +230,10 @@ export interface CrossHostThreadsDeps {
   worktree?: typeof worktreeFor
   log?: (line: string) => void
   /**
-   * The Mac bridge's thread cap (macBridge.ts admitThread, `macBridge.maxThreads.<envId>`):
-   * asked before every start and spawn with the host's id; a refusal is the
-   * tool's error, nothing is queued.
+   * The Mac bridge's thread cap (macBridge.ts maxThreadsOf, `macBridge.maxThreads.<envId>`), in place of this host's
+   * own: a start past it waits in line here (`callerCap`); a cap of 0 refuses it.
    */
-  admit?: (envId: string) => { ok: boolean; reason?: string }
+  maxThreads?: (envId: string) => number
   /** The directories a thread's attachments may sit in (attachmentDir.ts); tests pass their own. */
   attachmentDirs?: (meta: SessionMeta) => string[]
   /** Push a branch to origin before it is held for the owner's end (mergeBranch.ts). */
@@ -583,11 +584,18 @@ export class CrossHostThreads {
     return this.deps.store.getSetting(`${OWNER_PREFIX}${sessionId}`)
   }
 
-  /** Threads a host started here that are live now: what the Mac bridge's thread cap counts. */
+  /** Threads a host started here that are live now: what its thread cap counts. */
   liveThreadsOf(envId: string): number {
-    return this.deps.registry
-      .list()
-      .filter((m) => LIVE_STATUSES.has(m.status) && this.ownerOf(m.id) === envId).length
+    return this.liveIdsOf(envId).size
+  }
+
+  private liveIdsOf(envId: string): Set<string> {
+    return new Set(
+      this.deps.registry
+        .list()
+        .filter((m) => LIVE_STATUSES.has(m.status) && this.ownerOf(m.id) === envId)
+        .map((m) => m.id)
+    )
   }
 
   /** Threads a host may have live here at once when this host has no Mac bridge cap: `crossHost.maxThreads.<envId>`, default 4. */
@@ -598,19 +606,50 @@ export class CrossHostThreads {
     return Math.min(n, CROSS_HOST_MAX_THREADS_CAP)
   }
 
-  /** The thread cap, before a start or spawn: the Mac bridge's when given, else this host's own. */
-  admitThread(envId: string): { ok: boolean; reason?: string } {
-    if (this.deps.admit) return this.deps.admit(envId)
-    const max = this.maxThreadsOf(envId)
-    const live = this.liveThreadsOf(envId)
-    if (live < max) return { ok: true }
-    const name = this.deps.environments().find((e) => e.id === envId)?.name ?? envId
-    return { ok: false, reason: `this host runs ${live} of at most ${max} threads for ${name} already (crossHost.maxThreads.${envId}); wait for one to finish and retry, never start the work on your own host instead` }
+  /** A host's thread cap here: the Mac bridge's when given, else this host's own. */
+  capOf(envId: string): number {
+    return this.deps.maxThreads?.(envId) ?? this.maxThreadsOf(envId)
   }
 
-  private admitted(caller: CrossHostCaller): void {
+  /** Before a start or spawn: only a cap of 0 refuses. A start past a cap above 0 is made, queued, and waits in line
+   *  for one of that host's threads here to end (`callerCap`, the scheduler's hold). */
+  admitThread(envId: string): { ok: boolean; reason?: string } {
+    if (this.capOf(envId) > 0) return { ok: true }
+    const name = this.deps.environments().find((e) => e.id === envId)?.name ?? envId
+    return {
+      ok: false,
+      reason: this.deps.maxThreads
+        ? `this Mac takes no threads from ${name} ("Threads at once" is 0 in its Mac bridge settings, the Mac's Settings → Hosts)`
+        : `this host takes no threads from ${name} (crossHost.maxThreads.${envId} is 0)`
+    }
+  }
+
+  /**
+   * The cap a thread counts against here (the scheduler's `callerCap`): its starting host's, read from the owner mark.
+   * A thread this host started itself has none.
+   */
+  callerCap(sessionId: string): CallerCap | null {
+    const owner = this.ownerOf(sessionId)
+    return owner ? { key: owner, max: this.capOf(owner), live: () => this.liveIdsOf(owner) } : null
+  }
+
+  /**
+   * Admission, then the start under an id whose owner mark is written first: the scheduler reads the mark as the row
+   * is made, so a start at its host's cap here is made `queued` and waits in line, never refused. A start that made no
+   * row takes back a mark it wrote (a kept start's was written on arrival and stays with its record).
+   */
+  private async startOwned(caller: CrossHostCaller, id: string | undefined, start: (id: string) => Promise<SessionMeta>): Promise<SessionMeta> {
     const verdict = this.admitThread(caller.environmentId)
-    if (!verdict.ok) throw new Error(verdict.reason ?? 'this host takes no more threads from that host right now')
+    if (!verdict.ok) throw new Error(verdict.reason)
+    const claimed = id ?? nanoid(12)
+    const had = this.ownerOf(claimed)
+    this.deps.store.setSetting(`${OWNER_PREFIX}${claimed}`, caller.environmentId)
+    try {
+      return await start(claimed)
+    } catch (err) {
+      if (!had && !this.deps.registry.get(claimed)) this.deps.store.setSetting(`${OWNER_PREFIX}${claimed}`, null)
+      throw err
+    }
   }
 
   private startedKey(caller: CrossHostCaller): string {
@@ -858,6 +897,7 @@ export class CrossHostThreads {
         // A queued thread leaves the queue unstarted; any other stops with
         // its own subagents, which would otherwise report back and wake it.
         const outcome = meta.status === 'queued' ? 'dequeued' : 'stopped'
+        if (a.queuedOnly && outcome !== 'dequeued') return { ok: true, outcome: 'started' }
         if (this.deps.registry.stopSubtree) await this.deps.registry.stopSubtree(a.sessionId)
         else await this.deps.registry.interrupt(a.sessionId)
         line(`${outcome} ${a.sessionId}`)
@@ -1263,7 +1303,8 @@ export class CrossHostThreads {
 
   private async start(caller: CrossHostCaller, args: ThreadStartArgs, id?: string): Promise<ThreadStartResult> {
     // Admission first: a refused start creates no copy of the project here.
-    this.admitted(caller)
+    const refused = this.admitThread(caller.environmentId)
+    if (!refused.ok) throw new Error(refused.reason)
     const placed = await this.place(args.cwd, args.workRoot, args.project)
     const planPath =
       args.planPath && (args.threadType === 'implementation' || args.threadType === 'orchestration')
@@ -1271,9 +1312,9 @@ export class CrossHostThreads {
         : undefined
     // The thread and its first message are one step: a refused message
     // leaves no thread here, and the caller's tool hears why.
-    const thread = await this.deps.registry.startWith(
+    const thread = await this.startOwned(caller, id, (id) => this.deps.registry.startWith(
       {
-        ...(id ? { id } : {}),
+        id,
         provider: args.provider,
         model: args.model,
         reasoning: args.reasoning,
@@ -1292,7 +1333,7 @@ export class CrossHostThreads {
       },
       args.firstMessage,
       { by: farBy(caller), ...this.keptBy(id) }
-    )
+    ))
     this.remember(caller, thread.id)
     this.lastStatus.set(thread.id, thread.status)
     const created = this.deps.registry.get(thread.id) ?? thread
@@ -1371,10 +1412,9 @@ export class CrossHostThreads {
       throw new Error(notLinkedWords('the calling workspace', job.name))
     const home = job ? { chat: false as const, workspace: job } : this.workHome(work, args.workRoot)
     if (!home) throw new Error(`this host has no Work workspace for ${work.sector ?? work.workspaceName ?? 'that job'}`)
-    this.admitted(caller)
-    const thread = await this.deps.registry.startWith(
+    const thread = await this.startOwned(caller, id, (id) => this.deps.registry.startWith(
       {
-        ...(id ? { id } : {}),
+        id,
         scope: 'work',
         provider: args.provider,
         model: args.model,
@@ -1401,7 +1441,7 @@ export class CrossHostThreads {
             : {}),
         ...this.keptBy(id)
       }
-    )
+    ))
     const created = this.deps.registry.get(thread.id) ?? thread
     // The row decides: a thread that is not a Work thread here is removed, never left running.
     if (sessionScopeOf(created) !== 'work') {
@@ -1432,10 +1472,9 @@ export class CrossHostThreads {
     // A project id of another host's copy (app_linked_workspaces lists each host's own): the answer names this host's, so one more call is right.
     if (link.projectId && (!project || project.workspaceId !== code.id))
       throw new Error(notItsProjectWords(link.projectId, code.name, this.deps.registry.listProjects().filter((p) => p.workspaceId === code.id)))
-    this.admitted(caller)
-    const thread = await this.deps.registry.startWith(
+    const thread = await this.startOwned(caller, id, (id) => this.deps.registry.startWith(
       {
-        ...(id ? { id } : {}),
+        id,
         provider: args.provider,
         model: args.model,
         reasoning: args.reasoning,
@@ -1452,7 +1491,7 @@ export class CrossHostThreads {
       },
       link.message,
       { by: farBy(caller), linkFrom: { host: link.from.host, workspaceId: link.from.workspaceId, by: 'thread' }, ...this.keptBy(id) }
-    )
+    ))
     this.remember(caller, thread.id)
     this.lastStatus.set(thread.id, thread.status)
     const created = this.deps.registry.get(thread.id) ?? thread
@@ -1504,9 +1543,9 @@ export class CrossHostThreads {
     if (!workEnabled(this.deps.store)) throw new Error(WORK_OFF)
     const home = this.workHome(work, args.workRoot)
     if (!home) throw new Error(`this host has no Work workspace for ${work.sector ?? work.workspaceName ?? 'that job'}`)
-    this.admitted(caller)
-    const child = await this.deps.registry.startWith(
+    const child = await this.startOwned(caller, undefined, (id) => this.deps.registry.startWith(
       {
+        id,
         scope: 'work',
         provider: args.provider,
         model: args.model,
@@ -1520,7 +1559,7 @@ export class CrossHostThreads {
       },
       work.task,
       { farWork: true, by: farBy(caller), ...(args.rules ? { standing: args.rules } : {}) }
-    )
+    ))
     const created = this.deps.registry.get(child.id) ?? child
     // The row decides: a child that is not a Work thread here is removed, never left running.
     if (sessionScopeOf(created) !== 'work') {
@@ -1534,15 +1573,17 @@ export class CrossHostThreads {
   }
 
   private async spawn(caller: CrossHostCaller, args: ThreadSpawnArgs): Promise<ThreadStartResult> {
-    this.admitted(caller)
+    const refused = this.admitThread(caller.environmentId)
+    if (!refused.ok) throw new Error(refused.reason)
     const placed = await this.place(args.cwd, args.workRoot, args.project)
     const writer = args.agentType === 'implementer'
     const cwd =
       (writer && args.useWorktree
         ? await (this.deps.worktree ?? worktreeFor)(placed.cwd, `${caller.sessionId}-${Date.now() % 100000}`)
         : null) ?? placed.cwd
-    const child = await this.deps.registry.startWith(
+    const child = await this.startOwned(caller, undefined, (id) => this.deps.registry.startWith(
       {
+        id,
         provider: args.provider,
         model: args.model,
         reasoning: args.reasoning,
@@ -1572,7 +1613,7 @@ export class CrossHostThreads {
             }
           : {})
       }
-    )
+    ))
     // The spawner gave no title: write one from the task, here where the model call runs.
     if (args.autoTitle) this.deps.registry.titleFromTask?.(child.id, args.task)
     this.remember(caller, child.id)

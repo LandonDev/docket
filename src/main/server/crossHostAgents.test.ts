@@ -354,6 +354,15 @@ describe('CrossHostAgents: start, spawn, supervise', () => {
     expect(agents.isRemote(agentId)).toBe(true)
     expect(agents.isRemote('local-id')).toBe(false)
   })
+  it("a caller stopped here takes its far threads still waiting to start out of line there; a settled one and a batch's are not asked", async () => {
+    const { agents, seen, settle } = setup()
+    const spec = { provider: 'claude' as const, model: 'm', reasoning: 'medium' as const, context1m: false, agentType: 'explorer' as const, task: 't', useWorktree: false, preamble: true }
+    await agents.spawn(parent, MAC, [spec, spec])
+    settle('mac2')
+    await agents.list(parent)
+    await agents.cancelQueued(['box-thread', 'nobody'])
+    expect(seen.filter((c) => c.method === 'thread.interrupt').map((c) => c.params.args)).toEqual([{ sessionId: 'mac1', queuedOnly: true }])
+  })
   it('wait blocks until the Mac reports the thread settled, then answers its reply', async () => {
     const { agents, settle } = setup()
     const [{ agentId }] = await agents.spawn(parent, MAC, [{ provider: 'claude', model: 'm', reasoning: 'medium', context1m: false, agentType: 'explorer', task: 't', useWorktree: false, preamble: true }])

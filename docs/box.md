@@ -2962,14 +2962,26 @@ the thread it shows over the link (the spawn is recorded on the caller's
 side, as `agent-spawned` with the host's environment id). A writing agent
 gets a worktree there as it would locally. Such a child is not archived
 with its parent (the parent is not here); archive it from here, or through
-the batch. Admission: on a Mac the Mac bridge's thread cap
-(`MacBridge.admitThread`, `macBridge.maxThreads.<envId>`, default 2, the
-"Its threads here at once" in the host's sheet on Settings → Sharing); on the box
-its own `crossHost.maxThreads.<envId>` (default 4, cap 32, a settings row,
-no pane), counting the threads that host started here that are live now
-(`liveThreadsOf`); at the cap the start fails with the count and the key,
-nothing is queued, the caller tries again later. The Mac's running cap and
-load guard for commands are untouched.
+the batch. Admission: each caller host has a cap here. On a Mac it is the
+Mac bridge's thread cap (`macBridge.maxThreads.<envId>`, default 2, the
+"Its threads here at once" in the host's sheet on Settings → Sharing); on the
+box or a PC, its own `crossHost.maxThreads.<envId>` (default 4, cap 32, a
+settings row, no pane). It counts the threads that host started here that are
+live now, by status (`liveThreadsOf`), so an idle one frees its slot. At the
+cap the start is not refused: the thread is made `queued` here, its owner mark
+(`crossHost.owner.<id>`) written before the row, and the scheduler holds it per
+caller (scheduler.ts `callerCap`, from crossHostThreads.ts `callerCap`) with
+"Waiting for a free slot", the words the caller's board shows as "Waiting for a
+free slot on <host>". It starts when one of that caller's threads here ends,
+oldest first, and stays queued across a restart, since both the row and the
+mark are on disk. Only a cap of 0 refuses ("takes no threads"). When the caller
+is stopped or archived on its own host, `stopTree` asks each far thread of its
+tree that has not settled to leave the line (`registry.stopFar`,
+`CrossHostAgents.cancelQueued`: `thread.interrupt { queuedOnly: true }`, which
+dequeues a thread still queued and leaves one that started); a batch's threads
+follow the batch's Pause and Archive. A link that drops leaves the thread
+queued, and its settle is kept for its owner (`crossHost.settleOwed`). The
+Mac's running cap and load guard for commands are untouched.
 
 What a thread started, spawned or adopted elsewhere is kept on the asking
 side in `crossHost.children.<sessionId>` with the last state seen, so
@@ -6225,7 +6237,7 @@ for its copy, in this order:
 The thread lands in that project with its cwd. With no workspace, the
 start falls back to the path logic of "Threads across hosts": the work
 root, `projectId` null, and the note. Admission runs first, so a refused
-start makes no copy.
+start (a cap of 0) makes no copy.
 
 `dryRun: true` answers the same `{ cwd, exists, project, note }` and
 changes nothing; a host with no checkout answers `cwd: null` and the note

@@ -123,7 +123,7 @@ import { MacComputer, type MacComputerHost, type ComputerRequestShape } from './
  *    the Mac ("Waiting for the Mac, load 12.3 of 8, 3rd in line") and can
  *    be stopped there. Reads, listings, fetches and writes are never held.
  *    `macBridge.maxThreads.<envId>` (default 2) caps the Mac-local threads
- *    a host starts here; crossHostThreads.ts asks `admitThread` first.
+ *    a host starts here; past it a start waits in line (crossHostThreads.ts `callerCap`).
  *
  *  - A thread that pauses or stops on its box sends `mac.cancel` naming the
  *    calls it had out here: each gets what the Stop button sends (a waiting
@@ -609,10 +609,10 @@ export class MacBridge {
   }
 
   /**
-   * Whether a host may start another Mac-local thread here now (docs/box.md
-   * "Threads across hosts"): crossHostThreads.ts asks
-   * before every `thread.start` and `thread.spawn`. A refusal names the cap
-   * and where to raise it; nothing is queued, the box thread tries again.
+   * Whether a host's next Mac-local thread would start here now (docs/box.md
+   * "Threads across hosts", `macBridge.admitThread`). The start itself never
+   * hears this: past the cap it waits in line (crossHostThreads.ts
+   * `callerCap`), and only a cap of 0 refuses it.
    */
   admitThread(envId: string): MacBridgeThreadAdmission {
     const live = this.deps.liveThreads?.(envId) ?? 0
@@ -625,7 +625,7 @@ export class MacBridge {
       reason:
         max === 0
           ? `the Mac takes no threads from this host (Threads at once is 0 in the host's Mac bridge settings, the Mac's Settings → Hosts)`
-          : `the Mac already runs ${live} ${live === 1 ? 'thread' : 'threads'} from this host, its cap of ${max}: wait for one to finish and retry (never start the work on the box instead), or ask the person to raise "Threads at once" in the host's Mac bridge settings (the Mac's Settings → Hosts)`
+          : `the Mac already runs ${live} ${live === 1 ? 'thread' : 'threads'} from this host, its cap of ${max}: a start from it waits in line for one to end, or the person raises "Threads at once" in the host's Mac bridge settings (the Mac's Settings → Hosts)`
     }
   }
 

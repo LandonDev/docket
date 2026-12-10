@@ -1450,6 +1450,31 @@ export class CrossHostAgents {
     }
   }
 
+  /**
+   * A tree stopped or archived here (sessions.ts stopTree, the registry's `stopFar`): each far thread one of its
+   * threads started or spawned that still waits to start on its host (at that host's cap for this one, or in its own
+   * queue) leaves the line there, as a local queued member of the tree does. A batch's threads follow the batch's own
+   * Pause and Archive; one that started meanwhile is left running (`queuedOnly`). A host out of reach keeps it queued.
+   * A held start is recorded here as running until a read says queued, so every child not yet settled is asked.
+   */
+  async cancelQueued(ids: readonly string[]): Promise<void> {
+    const sends = ids.flatMap((id) => {
+      const session = this.deps.sessions.get(id)
+      if (!session) return []
+      return this.children(id)
+        .filter((rec) => !rec.masterId && (rec.status === 'queued' || rec.status === 'starting' || rec.status === 'running'))
+        .map(async (rec) => {
+          try {
+            const r = await this.call<{ outcome?: string } | null>(rec.environmentId, session, 'thread.interrupt', { sessionId: rec.sessionId, queuedOnly: true })
+            this.log(`${rec.environmentId}: ${rec.sessionId} ${r?.outcome === 'dequeued' ? 'left the queue with its caller' : 'had started; left running'}`)
+          } catch (err) {
+            this.log(`${rec.environmentId}: ${rec.sessionId} still queued, its caller stopped (${err instanceof Error ? err.message : String(err)})`)
+          }
+        })
+    })
+    await Promise.allSettled(sends)
+  }
+
   async answer(caller: SessionMeta, agentId: string, requestId: string, answers?: string[][], allow?: boolean): Promise<string> {
     const session = this.fresh(caller)
     const rec = this.childOf(session, agentId)

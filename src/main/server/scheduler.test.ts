@@ -552,3 +552,91 @@ describe('the scheduler alone', () => {
     expect(scheduler.lineOf('a')).toEqual({ line: 'Queued  waiting for memory', detail: 'Waiting for memory' })
   })
 })
+
+describe("a far caller's cap (callerCap)", () => {
+  /** Who started each thread here, as crossHostThreads.ts keeps it (`crossHost.owner.<id>`). */
+  const owners = new Map<string, string>()
+  let max = 2
+  const wire = (): void => {
+    registry.callerCap = (id) => {
+      const key = owners.get(id)
+      if (!key) return null
+      const live = new Set([...owners].filter(([s, k]) => k === key && ['starting', 'running', 'waiting', 'watching'].includes(status(s) ?? '')).map(([s]) => s))
+      return { key, max, live: () => live }
+    }
+  }
+  beforeEach(() => {
+    owners.clear()
+    max = 2
+    wire()
+  })
+  /** A thread another host started here: its owner is written before its row, as the serving side does. */
+  async function far(text: string, owner = 'env_box'): Promise<string> {
+    const id = `far-${owners.size}`
+    owners.set(id, owner)
+    const s = await registry.create({ id, cwd: root, provider: 'claude' })
+    await registry.send(s.id, text)
+    await settle()
+    return s.id
+  }
+
+  it("holds a start past its host's cap here, says so, and starts it when one of that host's threads ends", async () => {
+    const a = await far('a')
+    const b = await far('b')
+    const c = await far('c')
+    expect([a, b, c].map(status)).toEqual(['running', 'running', 'queued'])
+    expect(boots).not.toContain(c)
+    expect(detail(c)).toBe('Waiting for a free slot')
+    // Another host's threads and this host's own wait on nothing of it.
+    const other = await far('other', 'env_pc')
+    const own = await registry.create({ cwd: root, provider: 'claude' })
+    await registry.send(own.id, 'own')
+    await settle()
+    expect([other, own.id].map(status)).toEqual(['running', 'running'])
+    idle(a)
+    await settle()
+    expect(status(c)).toBe('running')
+    expect(sends.get(c)).toEqual(['c'])
+  })
+
+  it('a pass starts only as many as the room frees, oldest first', async () => {
+    max = 1
+    const a = await far('a')
+    const b = await far('b')
+    const c = await far('c')
+    expect([a, b, c].map(status)).toEqual(['running', 'queued', 'queued'])
+    max = 2
+    await registry.scheduler.tick()
+    await settle()
+    expect([b, c].map(status)).toEqual(['running', 'queued'])
+    expect(detail(c)).toBe('Waiting for a free slot')
+  })
+
+  it('a held start survives a restart and starts when a slot frees', async () => {
+    const a = await far('a')
+    await far('b')
+    const c = await far('c')
+    expect(status(c)).toBe('queued')
+    await registry.close()
+    registry = new SessionRegistry(store)
+    wire()
+    registry.scheduler.holdUntil(new BootResumer({ store, registry }).run())
+    await settle()
+    expect(status(c)).toBe('queued')
+    store.updateSession(a, { status: 'idle' })
+    await registry.scheduler.tick()
+    await settle()
+    expect(status(c)).toBe('running')
+    expect(sends.get(c)).toEqual(['c'])
+    expect(registry.eventsAfter(c, 0).filter((r) => r.event.type === 'user-text')).toHaveLength(1)
+  })
+
+  it('Stop on a held start takes it out of line', async () => {
+    await far('a')
+    await far('b')
+    const c = await far('c')
+    await registry.batch('stop', [c])
+    expect(store.getSession(c)?.archived).toBe(true)
+    expect(sends.has(c)).toBe(false)
+  })
+})

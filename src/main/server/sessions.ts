@@ -42,7 +42,7 @@ import { COMPACTING_WORDS, providerWaitWords, retryWords, thenYourMessage } from
 import { computerActivity } from '@shared/computer/words'
 import type { SessionBatchResult } from '@shared/contract'
 import { batchChildIds, QUEUE_LEFT_BEHIND, runSessionBatch, type SessionBatchAction } from './sessionBatch'
-import { ThreadScheduler, type QueuedLine } from './scheduler'
+import { ThreadScheduler, type CallerCap, type QueuedLine } from './scheduler'
 import { CallsInFlight, STEER_MOVE_FLOOR_MS } from './steerMove'
 import { EndedRuns, RunsInFlight, detached } from './runItems'
 import type { Admission } from './admission'
@@ -1535,6 +1535,8 @@ export class SessionRegistry {
       reclaimIdle: (n) => this.reclaimIdle(n),
       // A queued thread of a tree he paused is no candidate until his Resume of the tree: the pause read where it decides.
       heldBack: (id) => this.restartRefusal(id) !== null,
+      // A thread another host started here waits in line at that host's cap on this one (crossHostThreads.ts `callerCap`).
+      callerCap: (id) => this.callerCap?.(id) ?? null,
       memoryLow: () => this.admission?.memoryLow() ?? false,
       log: (line) => console.log(line)
     })
@@ -4288,6 +4290,10 @@ export class SessionRegistry {
    *  (crossHostAgents.readThread); null from it means the id is this host.
    *  Set by the server; absent, a foreign reference resolves locally or not at all. */
   readForeignThread: ((caller: SessionMeta, environmentId: string, sessionId: string) => Promise<ForeignThreadRead | null>) | null = null
+  /** The cap of the host that started a thread here, set by the server (crossHostThreads.ts `callerCap`); the scheduler holds its first start at it. */
+  callerCap: ((sessionId: string) => CallerCap | null) | null = null
+  /** Take a stopped tree's far threads still queued on their hosts out of line, set by the server (crossHostAgents.ts `cancelQueued`). */
+  stopFar: ((ids: string[]) => Promise<void>) | null = null
 
   /** The workspace a thread is in: its project's, else its own row's. A project that is gone is a home of its own, never Work Chats. */
   /** The design system the thread's workspace names; null where it names none. */
@@ -6275,6 +6281,8 @@ export class SessionRegistry {
     for (const session of tree) if (session.id !== rootId && session.status !== 'queued') this.quietSettles.add(session.id)
     // A stopped tree stays stopped: the host resumes none of it.
     this.noteHalt(this.sessionTree(rootId).map((session) => session.id))
+    // Nor does a far thread it started that still waits in line on its host (crossHostAgents.ts cancelQueued).
+    void this.stopFar?.(this.sessionTree(rootId).map((session) => session.id))
     this.resumer.halted(this.sessionTree(rootId).map((session) => session.id))
     // His Stop answers a steer on the thread he pressed it on; the rest of the tree stops outright.
     await Promise.allSettled(tree.map((session) => this.interrupt(session.id, session.id === pressed ? opts : {})))

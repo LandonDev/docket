@@ -1418,8 +1418,8 @@ export async function startServer(
   })
   // Threads another host starts here (docs/box.md "Threads across hosts"):
   // served over the Mac's link as peer.call pushes, and on this listener as
-  // thread.* requests from a registered peer. The Mac bridge's thread cap
-  // admits them on a Mac; the box keeps its own (crossHost.maxThreads.<envId>).
+  // thread.* requests from a registered peer. Past the Mac bridge's thread cap on a Mac, the box's own
+  // (crossHost.maxThreads.<envId>) elsewhere, a start waits in line (scheduler.ts `callerCap`).
   // One project across hosts: this host's copy of a caller's linked project,
   // found or made (projectLinks.ts), for a far start and project.ensureLinked.
   const linkedCopies: EnsureLinkedDeps = {
@@ -1444,7 +1444,7 @@ export async function startServer(
     links: hostLinks,
     pathMap: () => harnessSync.pathMap(),
     workRoot: () => workRoot(store).root,
-    ...(isMacHost() ? { admit: (envId: string) => macBridge.admitThread(envId) } : {}),
+    ...(isMacHost() ? { maxThreads: (envId: string) => macBridge.maxThreadsOf(envId) } : {}),
     // thread.read: a reference from another host gets the digest a local one would.
     digest: (meta) => ({
       digest: cappedThreadDigest(registry, meta),
@@ -1454,6 +1454,8 @@ export async function startServer(
     landing: (id) => mergeReviews()?.landing(id) ?? null
   })
   crossHostThreadsRef = crossHostThreads
+  // A thread another host started here waits in line at that host's cap on this one (scheduler.ts `callerCap`).
+  registry.callerCap = (id) => crossHostThreads.callerCap(id)
   // A root thread made on this host for a master on another host (a plan's build, a thread a far-owned planner starts):
   // that master's host takes it into the batch before its first send (sessions.ts `create`).
   registry.joinFarMaster = (thread, starters) => crossHostThreads.joinFarMaster(thread, starters)
@@ -2326,6 +2328,7 @@ export async function startServer(
   setAppCrossHost(crossHostAgents)
   // `@thread:<host>:<id>` references in a message (sessions.ts send).
   registry.readForeignThread = (caller, envId, sessionId) => crossHostAgents.readThread(caller, envId, sessionId)
+  registry.stopFar = (ids) => crossHostAgents.cancelQueued(ids)
   // A master's batch (batch.ts): the steps its children never run; merge_branch
   // tells it what landed. Review before merge (mergeReview.ts): merge_branch's
   // engine, one per host, the gate out of the children inside it.

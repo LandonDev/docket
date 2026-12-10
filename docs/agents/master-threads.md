@@ -429,7 +429,7 @@ this is the short one.
 - **The queue: `after` and the running cap.**
   `ThreadScheduler` (src/main/server/scheduler.ts) creates a thread
   `queued` (SessionStatusSchema: not live, never counted, never resumed by
-  the liveness sweep) for two reasons. Its `after` sibling has not finished
+  the liveness sweep) for three reasons. Its `after` sibling has not finished
   (met when the sibling is `done`, or `idle` after a turn, or archived or
   deleted; one that errored, stopped or paused keeps the waiter queued,
   and a sibling that is a master is finished only once its batch is
@@ -485,7 +485,14 @@ this is the short one.
   `admission.get` (read: cap, pinned, default, running, queued, memory) and
   `admission.set { cap | null }` (admin); Threads at once on Settings →
   Threads and on each other computer's page shows it
-  (surfaces/settings/computers/ThreadsRows.tsx). The
+  (surfaces/settings/computers/ThreadsRows.tsx).
+  Or, for a thread another host started here, that host is at its cap here
+  (`callerCap`, wired from crossHostThreads.ts; docs/box.md "Threads across
+  hosts"): `app_start_thread` and `spawn_agent` to a host past it are never
+  refused, the thread waits in line there with "Waiting for a free slot"
+  (the board's "Waiting for a free slot on <host>", batchWords.ts) and
+  starts when one of that caller's threads there ends. Its slot in the
+  batch is held while it waits, as any queued member's is. The
   fleet's Stop and Archive done take a queued root as "remove from the
   queue" and archive it.
 - **The batch's rules are a steps list the master writes, and the engine

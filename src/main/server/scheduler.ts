@@ -5,13 +5,18 @@ import { currentLag, DEFAULT_IDLE_THRESHOLD_MS, untilLoopIdle } from './stalls'
 /**
  * The thread scheduler (CLAUDE.md "Master threads"): a thread is created
  * `queued` and started later, instead of being refused, for one of two
- * reasons. Its `after` sibling has not finished: met when the sibling has
+ * reasons (three, for a thread another host started here). Its `after` sibling has not finished: met when the sibling has
  * settled in `done`, or `idle` after at least one turn, or was archived or
  * deleted; one that errored, stopped or paused keeps the waiter queued and
  * the waiter's line says so. Or the host is at its running cap
  * (admission.ts): every live harness process counts, roots and subagents,
  * in starting, running, waiting or watching, plus idle rows still holding
- * a handle (`liveIds`); warm processes and queued rows never do.
+ * a handle (`liveIds`); warm processes and queued rows never do. Or, for
+ * a thread another host started or spawned here, that host is at its own
+ * cap on this one (`callerCap`: the Mac bridge's `macBridge.maxThreads.<id>`,
+ * else `crossHost.maxThreads.<id>`): its first start waits in line, held as
+ * a paused tree's rows are (`heldBack`), with the line "Waiting for a free
+ * slot", until one of that host's threads here frees a slot.
  *
  * `admit` is the registry's question whenever a send needs a harness that
  * is not there (a first message, a thread whose handle the idle sweep
@@ -72,10 +77,17 @@ export interface SchedulerRegistry {
   reclaimIdle?(n: number): { freed: number; nextAt: number | null }
   /** A queued thread held back by the host for now (any thread of a tree he paused): no candidate. */
   heldBack?(sessionId: string): boolean
+  /** The cap a thread another host started here counts against (crossHostThreads.ts `callerCap`): at most `max` of
+   *  the threads of `key` (that host) hold a slot at once; its first start waits in line past that. Null: no such cap. */
+  callerCap?(sessionId: string): CallerCap | null
   log?(line: string): void
 }
 
 export type Admission = 'start' | 'queue'
+
+/** A calling host's cap on this one: `key` names the host, `max` how many of its threads may be live at once, `live`
+ *  the ones that are (by status: starting, running, waiting or watching; an idle one that keeps its harness is not). */
+export type CallerCap = { key: string; max: number; live: () => ReadonlySet<string> }
 
 /** Passes at most this often while the loop lags. */
 export const PASS_GAP_MS = 250
@@ -204,6 +216,11 @@ export class ThreadScheduler {
         return 'queue'
       }
     }
+    // A far caller at its cap here: the first start waits in line for one of its threads to end, focused or not.
+    if (opts.first !== false && this.atCallerCap(session.id)) {
+      this.noteQueued(session.id)
+      return 'queue'
+    }
     if (opts.harness) return 'start'
     if (this.takeSlot(session.id)) return 'start'
     this.noteQueued(session.id)
@@ -213,6 +230,21 @@ export class ThreadScheduler {
   /** Remember when a thread joined the queue: oldest first breaks a createdAt tie by it. */
   noteQueued(sessionId: string): void {
     if (!this.order.has(sessionId)) this.order.set(sessionId, ++this.orderSeq)
+  }
+
+  /** Whether a thread not yet started would pass its far caller's cap (`callerCap`) by starting now. */
+  private atCallerCap(sessionId: string): boolean {
+    const cap = this.reg.callerCap?.(sessionId)
+    if (!cap || this.inFlight.has(sessionId)) return false
+    const live = cap.live()
+    return !live.has(sessionId) && this.holdingSlots(cap, live) >= cap.max
+  }
+
+  /** The threads of one far caller live now, its reserved starts included. */
+  private holdingSlots(cap: CallerCap, live: ReadonlySet<string>): number {
+    let n = live.size
+    for (const id of this.inFlight) if (!live.has(id) && this.reg.callerCap?.(id)?.key === cap.key) n++
+    return n
   }
 
   /** A slot for this start: one free under the cap, or a focused thread's exemption. */
@@ -308,10 +340,18 @@ export class ThreadScheduler {
     const starts: SessionMeta[] = []
     const capped: string[] = []
     const lines = new Map<string, QueuedLine>()
+    // Each far caller's room under its cap here, counted once a pass and spent by the starts it picks.
+    const room = new Map<string, number>()
     for (const s of queued) {
       if (this.inFlight.has(s.id)) continue
       if (this.reg.heldBack?.(s.id)) {
         lines.set(s.id, QUEUED)
+        continue
+      }
+      const callerCap = this.reg.callerCap?.(s.id) ?? null
+      if (callerCap && !room.has(callerCap.key)) room.set(callerCap.key, callerCap.max - this.holdingSlots(callerCap, callerCap.live()))
+      if (callerCap && room.get(callerCap.key)! <= 0) {
+        lines.set(s.id, SLOT_WAIT)
         continue
       }
       const after = this.afterState(s)
@@ -328,6 +368,7 @@ export class ThreadScheduler {
         continue
       }
       free--
+      if (callerCap) room.set(callerCap.key, room.get(callerCap.key)! - 1)
       starts.push(s)
     }
     // Rows still wait on the cap: idle harnesses give their slots up, and
@@ -376,7 +417,8 @@ export class ThreadScheduler {
   }
 
   /** Why a queued row waits, as it stands now (the line before a pass has pushed one). */
-  describe(session: Pick<SessionMeta, 'after'>): QueuedLine {
+  describe(session: Pick<SessionMeta, 'id' | 'after'>): QueuedLine {
+    if (this.atCallerCap(session.id)) return SLOT_WAIT
     const after = this.afterState(session)
     if (!after.met) return waitingLine(after)
     if (this.held) return QUEUED
@@ -409,6 +451,9 @@ export class ThreadScheduler {
 export type QueuedLine = { line: string; detail: string | null }
 
 const QUEUED: QueuedLine = { line: 'Queued', detail: null }
+
+/** A far caller's cap here: the board's slot wait in the same words (batchWords.ts `waitWords`). */
+const SLOT_WAIT: QueuedLine = queuedLine('Waiting for a free slot')
 
 function queuedLine(detail: string): QueuedLine {
   // The legacy line kept its detail lower-case after the word.

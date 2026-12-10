@@ -343,7 +343,9 @@ export const ThreadWaitArgsSchema = z.object({
   /** How long this call may wait before answering the state as it stands (≤ CROSS_HOST_WAIT_WINDOW_MS). */
   deadlineMs: z.number().int().min(0).max(CROSS_HOST_WAIT_WINDOW_MS)
 })
-export const ThreadInterruptArgsSchema = z.object({ sessionId: z.string().min(1).max(200) })
+/** thread.interrupt: `queuedOnly` (a caller stopped or archived on its host) takes the thread out of the queue only while
+ *  it still waits to start there, and leaves one that started. */
+export const ThreadInterruptArgsSchema = z.object({ sessionId: z.string().min(1).max(200), queuedOnly: z.boolean().optional() })
 /** thread.pause / thread.resume: a master's cascade reaching a batch thread on this host. */
 export const ThreadPauseArgsSchema = z.object({ sessionId: z.string().min(1).max(200) })
 /** thread.archive: the batch's archive reaching a thread here; a live one is stopped first. `atRest` (a root prototype: by
