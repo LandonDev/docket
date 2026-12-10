@@ -261,7 +261,7 @@ struct ThreadScreen: View {
                 }
             }
         }
-        let routed = framed
+        let routed = AnyView(framed)
         .alert("Couldn't do that", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -353,7 +353,9 @@ struct ThreadScreen: View {
             .sidebarButtonPage()
             .deskBack { launchPush = nil }
         }
-        routed
+        // Erased here and above: the whole chain as one generic type cost the runtime's metadata lookup seconds to
+        // minutes at the first open (the measured thread never showed).
+        AnyView(routed)
         // The proof's launch hook alone reads the rows and the children here; with no hook, neither is read.
         .onChange(of: TestHooks.open == nil ? "" : "\(watched.fold.lastSeq)|\(watched.rows.count)|\(watched.isLoading)|\(client.children(of: sessionId).count)", initial: true) {
             guard launchPush == nil, let open = TestHooks.open, targetSeq == nil else { return }

@@ -83,9 +83,7 @@ struct ComposerTextView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> FieldTextView {
-        // TextKit 1, named at the start: reading `layoutManager` on a TextKit 2 view swaps its engine under a live
-        // edit, which can leave typed words laid out and never drawn.
-        let view = FieldTextView(usingTextLayoutManager: false)
+        let view = FieldTextView()
         context.coordinator.adopt(view)
         return view
     }
@@ -475,6 +473,26 @@ final class FieldTextView: UITextView {
     }
 
     private let promptLabel = UILabel()
+    /// The TextKit 1 stack's text, held here: the view keeps its container, the container only a weak tie back.
+    private let storage: NSTextStorage
+
+    /// TextKit 1, named at the start: reading `layoutManager` on a TextKit 2 view swaps its engine under a live
+    /// edit, which can leave typed words laid out and never drawn. A designated init, not UIKit's
+    /// `init(usingTextLayoutManager:)`: that factory skips this class's stored properties, and the first prompt drawn
+    /// read a nil string.
+    init() {
+        let storage = NSTextStorage()
+        let layout = NSLayoutManager()
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        layout.addTextContainer(container)
+        self.storage = storage
+        super.init(frame: .zero, textContainer: container)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
     private var laidWidth: CGFloat = 0
     /// The text size changed under marked words: the type is rebuilt once they are done.
     private var typeWaits = false
