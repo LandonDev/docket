@@ -297,8 +297,8 @@ export default buildHeapHold(() => buildHosted()) ?? defineConfig({
     // The dev server's port, 5173 unless TEMP_CODE_RENDERER_PORT says otherwise (another
     // app's dev server on [::1]:5173 would answer `localhost:5173` in the window's place).
     ...(process.env.TEMP_CODE_RENDERER_PORT ? { server: { port: Number(process.env.TEMP_CODE_RENDERER_PORT), strictPort: true } } : {}),
-    // Monaco's editor worker is a lazy chunk; iife workers cannot code-split.
-    worker: { format: 'es' },
+    // Monaco's editor worker is a lazy chunk; iife workers cannot code-split. A worker's chunks are ASCII as the window's.
+    worker: { format: 'es', plugins: () => [asciiOutput()] },
     // capture.html is the capture window's own small page (src/main/capture.ts): nothing of it is in index's first paint.
     build: { rollupOptions: { input: { index: resolve('src/renderer/index.html'), capture: resolve('src/renderer/capture.html') } } },
     plugins: [
@@ -307,6 +307,9 @@ export default buildHeapHold(() => buildHosted()) ?? defineConfig({
       tailwindcss(),
       bundleMap(),
       hostedPages(),
+      // The renderer's chunks are ASCII too, as main's: V8 holds a script with one character past Latin-1 two bytes a
+      // character, and the window's entry held 2,468 (a `…` in a message, a `──` in a kept comment, a `→` in a regex).
+      asciiOutput(),
       // The dev server's page gets LifeOS in its policy as the packaged page does at run time
       // (src/shared/pagePolicy.ts); a build leaves index.html as written, for the scheme handler.
       { name: 'lifeos-connect', apply: 'serve' as const, transformIndexHtml: (html: string) => withLifeosConnect(html, lifeosAddress(process.env).url) }

@@ -1,270 +1,51 @@
 import {
-  createContext,
-  isValidElement,
   memo,
-  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
-  type ComponentProps,
-  type ReactNode,
 } from "react";
-import {
-  Streamdown,
-  useIsCodeFenceIncomplete,
-  type Components,
-} from "streamdown";
-import type { PluggableList } from "unified";
-import { CodeBlock } from "./CodeBlock";
 import { cn } from "../lib/cn";
-import { Button } from "../components/ui/button";
-import { Bone, Region } from "../components/bones";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
-import { FileRefMenu } from "./FileRefMenu";
-import { createLazyMermaidPlugin } from "./mermaidPlugin";
-import { cachedParse, restoreHast } from "../lib/markdownCache";
 import { useMarkdownReady } from "../lib/markdownParse";
-import { createBlockSplitter, MARKDOWN_REHYPE_PLUGINS, MARKDOWN_REMARK_PLUGINS } from "../lib/markdownPipeline";
-import { onRawLoaded, rawLoaded } from "../lib/rehypeRawLazy";
 import { REVEAL } from "../lib/ease";
-import { createStreamReveal, StreamRevealContext } from "../lib/streamReveal";
-import { parseFileHref } from "../lib/paths";
+import { createStreamReveal } from "../lib/streamReveal";
 import type { OpenFileFn } from "../lib/search";
-import {
-  hasThreadMention,
-  threadIdFromHref,
-  threadMentionsToLinks,
-  useThreadTitles,
-} from "../lib/threadMentions";
+import { hasThreadMention, threadMentionsToLinks, useThreadTitles } from "../lib/threadMentions";
 import { isAtxHeadingLine } from "../lib/markdownSource";
-import { useColorScheme } from "../hooks/useColorScheme";
 import { useLockOverscroll } from "../hooks/useLockOverscroll";
 import { useReportReveal } from "./revealDrain";
 import { useSmoothText } from "./smoothText";
-import { useRevealLead, useTranscriptThread } from "./transcriptSession";
-import { underMacHome } from "../lib/pathHost";
-import { guestChipOf, guestChipsToLinks, lifeosLinkOf, type LifeosLink } from "./lifeosLink";
-import { guestChipChunk, lifeosChipChunk } from "./chunks";
+import { useRevealLead } from "./transcriptSession";
+import { guestChipsToLinks } from "./lifeosLink";
+import { FileOpenContext } from "./markdownContext";
+import { useMarkdownBody } from "./markdownBody";
 
-/** A mail or a person an answer names (`#lifeos:` links), as a chip; its words alone until the chunk lands. */
-function LifeosLinkChip({ link, children }: { link: LifeosLink; children: ReactNode }) {
-  const Chip = lifeosChipChunk.loaded()?.LifeosChip;
-  const [, landed] = useState(0);
-  useEffect(() => {
-    if (!Chip) void lifeosChipChunk.load().then(() => landed((n) => n + 1), () => undefined);
-  }, [Chip]);
-  return Chip ? <Chip link={link}>{children}</Chip> : <span>{children}</span>;
-}
+export { SelectSessionContext } from "./markdownContext";
 
-/** A guest link a thread named by its chip, as its chip; its words alone until the chunk lands. */
-function GuestLinkChip({ id, children }: { id: string; children: ReactNode }) {
-  const Chip = guestChipChunk.loaded()?.GuestChip;
-  const [, landed] = useState(0);
-  useEffect(() => {
-    if (!Chip) void guestChipChunk.load().then(() => landed((n) => n + 1), () => undefined);
-  }, [Chip]);
-  return Chip ? <Chip id={id} /> : <span>{children}</span>;
-}
+/** Streamdown's own root classes, which it puts before the row's. */
+const STREAMDOWN_ROOT = "space-y-4 whitespace-normal [&>*:first-child]:mt-0 [&>*:last-child]:mb-0";
 
-const MERMAID_BASE_CONFIG = {
-  startOnLoad: false,
-  securityLevel: "strict",
-  suppressErrorRendering: true,
-} as const;
+/** Anything markdown or GFM reads as more than words: marks, HTML, entities, escapes, tabs, carriage returns, controls. */
+const NOT_PLAIN = /[`*_[\]<>#|~\\&$=@{}^\u0000-\u0009\u000b-\u001f\u007f]/;
+/** A bare link GFM would make one of. */
+const AUTOLINK = /www\.|:\/\//i;
+/** A line that opens a list, a heading underline or a rule, or one whose spaces markdown would strip or read. */
+const OPEN_LINE = /^(?:\s|[-+]|\d{1,9}[.)])|\s$/;
 
-const mermaid = createLazyMermaidPlugin({
-  config: {
-    ...MERMAID_BASE_CONFIG,
-    theme: "dark",
-  },
-});
-
-const MARKDOWN_PLUGINS = { mermaid };
-
-// Settled blocks parse through the render cache (lib/markdownCache.ts):
-// the parser is bypassed and the last rehype step hands back the cached
-// tree, so a remount is a lookup. The tree gets there from the parse
-// worker (lib/markdownParse.ts): a settled row waits for its answer and
-// never runs the parser on this thread. Streaming blocks keep the plain
-// lists (lib/markdownPipeline.ts, shared with the worker). Both pairs are
-// module constants: streamdown keys its processor cache and Block memo on
-// plugin identity.
-const CACHED_REMARK_PLUGINS: PluggableList = [...MARKDOWN_REMARK_PLUGINS, cachedParse];
-const CACHED_REHYPE_PLUGINS: PluggableList = [...MARKDOWN_REHYPE_PLUGINS, restoreHast];
-
-const FileOpenContext = createContext<{
-  cwd?: string;
-  onOpenFile?: OpenFileFn;
-}>({});
-
-/** How a `@thread:<id>` chip opens its thread; the transcript provides it once. */
-export const SelectSessionContext = createContext<((sessionId: string) => void) | undefined>(
-  undefined,
-);
-
-/** Open a path the thread named on its host. A Mac home's file asks the thread's bridge first, so that code (lib/threadFile.ts) loads only then. */
-function openAt(
-  onOpenFile: OpenFileFn,
-  href: { path: string; line?: number; column?: number },
-  threadHost?: string,
-  sessionId?: string,
-) {
-  if (threadHost && sessionId && underMacHome(href.path)) {
-    void import("../lib/threadFile").then((m) => m.openThreadFile(onOpenFile, href, threadHost, sessionId));
-    return;
+/**
+ * The paragraphs of a text that is prose alone, or null: every paragraph is
+ * lines of words, none a block of its own, nothing inline but text. Its
+ * markup is then a `<p>` a paragraph, each the paragraph's own text, and
+ * AgentMarkdown.plain.test.tsx holds it to streamdown's, byte for byte.
+ */
+export function plainParagraphs(text: string): string[] | null {
+  if (!text || NOT_PLAIN.test(text) || AUTOLINK.test(text)) return null;
+  const paragraphs = text.replace(/^\n+|\n+$/g, "").split(/\n{2,}/);
+  for (const paragraph of paragraphs) {
+    for (const line of paragraph.split("\n")) if (!line || OPEN_LINE.test(line)) return null;
   }
-  onOpenFile(
-    href.path,
-    href.line ? { line: href.line, column: href.column } : undefined,
-    threadHost ? { environmentId: threadHost } : undefined,
-  );
+  return paragraphs;
 }
-
-
-const LANGUAGE_FROM_EXT: Record<string, string> = {
-  sh: "bash",
-  zsh: "bash",
-  py: "python",
-  rb: "ruby",
-  rs: "rust",
-  ts: "typescript",
-  js: "javascript",
-  md: "markdown",
-  yml: "yaml",
-  cs: "csharp",
-  cpp: "cpp",
-  cc: "cpp",
-  cxx: "cpp",
-};
-
-type MarkdownLinkProps = ComponentProps<"a"> & { node?: unknown };
-
-function MarkdownLink({
-  href,
-  children,
-  className,
-  node: _node,
-  onClick,
-  ...props
-}: MarkdownLinkProps) {
-  const { cwd, onOpenFile } = useContext(FileOpenContext);
-  const { sessionId, threadHost } = useTranscriptThread();
-  const onSelectSession = useContext(SelectSessionContext);
-  const threadId = threadIdFromHref(href);
-  const lifeos = lifeosLinkOf(href);
-  if (lifeos) return <LifeosLinkChip link={lifeos}>{children}</LifeosLinkChip>;
-  const guest = guestChipOf(href);
-  if (guest) return <GuestLinkChip id={guest}>{children}</GuestLinkChip>;
-  const file = href && !threadId ? parseFileHref(href, cwd) : undefined;
-
-  const anchor = (
-    <a
-      href={href}
-      className={`text-link underline-offset-2 hover:underline ${className ?? ""}`}
-      {...props}
-      onClick={(event) => {
-        onClick?.(event);
-        if (event.defaultPrevented) return;
-        if (threadId && onSelectSession) {
-          event.preventDefault();
-          onSelectSession(threadId);
-          return;
-        }
-        if (file && onOpenFile) {
-          event.preventDefault();
-          openAt(onOpenFile, file, threadHost, sessionId);
-          return;
-        }
-        if (!href || !/^https?:\/\//i.test(href)) {
-          event.preventDefault();
-        }
-      }}
-    >
-      {children}
-    </a>
-  );
-  return file ? <FileRefMenu target={file.path} cwd={cwd} onOpenFile={onOpenFile}>{anchor}</FileRefMenu> : anchor;
-}
-
-type MarkdownCodeProps = ComponentProps<"code"> & { node?: unknown };
-
-/** Inline code this short never breaks: a split pill reads as two. Longer
- *  code may wrap, each piece drawn as a whole pill (box-decoration-clone). */
-const SHORT_TOKEN = 40;
-
-function MarkdownCode({
-  children,
-  className,
-  node,
-  ...props
-}: MarkdownCodeProps) {
-  const incomplete = useIsCodeFenceIncomplete();
-  const block = Object.prototype.hasOwnProperty.call(props, "data-block");
-  if (!block) {
-    const text = textContent(children);
-    const fileName = inlineFileName(text);
-    const { cwd, onOpenFile } = useContext(FileOpenContext);
-    const { sessionId, threadHost } = useTranscriptThread();
-    const file = fileName ? parseFileHref(text, cwd) : undefined;
-    const open = file && onOpenFile ? () => openAt(onOpenFile, file, threadHost, sessionId) : undefined;
-    const code = (
-      <code
-        {...props}
-        className={`rounded-sm bg-muted px-1 py-px font-mono text-[calc(1em-1px)] text-foreground box-decoration-clone ${
-          text.length <= SHORT_TOKEN ? "whitespace-nowrap" : ""
-        } ${
-          open ? "focus-ring cursor-pointer decoration-muted-foreground underline-offset-2 hover:underline" : ""
-        } ${className ?? ""}`}
-        role={open ? "link" : undefined}
-        tabIndex={open ? 0 : undefined}
-        onClick={open}
-        onKeyDown={
-          open
-            ? (event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  open();
-                }
-              }
-            : undefined
-        }
-      >
-        {children}
-      </code>
-    );
-    return file ? <FileRefMenu target={file.path} cwd={cwd} onOpenFile={onOpenFile}>{code}</FileRefMenu> : code;
-  }
-
-  const meta = codeMeta(node);
-  const fence = parseCodeFence(className, meta);
-  if (fence.language.toLowerCase() === "mermaid") {
-    return (
-      <MermaidBlock code={textContent(children)} incomplete={incomplete} />
-    );
-  }
-  // Line numbers only when the fence asks: `lineNumbers`, or a start line.
-  const lineNumbers =
-    !/\bnoLineNumbers\b/.test(meta) && (/\blineNumbers\b/.test(meta) || fence.startLine !== undefined);
-
-  return (
-    <CodeBlock
-      className={className}
-      code={textContent(children)}
-      incomplete={incomplete}
-      language={fence.language}
-      label={fence.filePath ? <MarkdownCodePath path={fence.filePath} /> : undefined}
-      lineNumbers={lineNumbers}
-      startLine={fence.startLine}
-    />
-  );
-}
-
-const MARKDOWN_COMPONENTS = {
-  a: MarkdownLink,
-  code: MarkdownCode,
-} satisfies Components;
 
 /** Transcript prose is 14/22 (transcriptRows' prose line), and so do the
  *  narrow columns (`compact`: the notes panel, an inbox item, a plan card).
@@ -299,12 +80,10 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   // Coarse chunks glide out through a reveal buffer in whole-word steps,
   // each step fading in whole (lib/streamReveal.ts). History mounts at full
   // text; a row born live reveals from its first word, with the lead its
-  // host calls for. The reveal and its plugin list are the row's own:
-  // streamdown keys its processor and Block memo on plugin identity.
+  // host calls for.
   const leadMs = useRevealLead();
   const shown = useSmoothText(source, streaming, { fromStart: revealFromStart, leadMs });
   const [reveal] = useState(createStreamReveal);
-  const [streamingRehype] = useState<PluggableList>(() => [...MARKDOWN_REHYPE_PLUGINS, reveal.plugin]);
   useEffect(() => reveal.arm(), [reveal]);
   // The settle waits for the drain and the last step's fade, so a reply's
   // last words (and a Stop's) finish fading before the cached tree takes
@@ -336,25 +115,27 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   // its tree once the worker has parsed it; until then the text holds the
   // row's place, unseen, in the same measure. A row that streamed here is
   // already parsed on this thread, and settles in place as before: taking
-  // it down for the worker would remount its tree and flicker.
+  // it down for the worker would remount its tree and flicker. Plain prose
+  // asks the worker nothing.
   const streamedHere = useRef(revealing);
   if (revealing) streamedHere.current = true;
-  const ready = useMarkdownReady(shown, settled && !streamedHere.current);
-  // A streaming row splits only the text after its last closed block
-  // (lib/markdownPipeline.ts): the blocks before it are the ones it gave last.
-  const [splitBlocks] = useState(createBlockSplitter);
-  // The window loads the HTML parser the first time a block it parses itself
-  // holds HTML (lib/rehypeRawLazy.ts). A row drawn before it landed with a
-  // `<` in its text draws again, once: streamdown's memo hears no other way.
-  const rawIn = useSyncExternalStore(onRawLoaded, rawLoaded);
-  const [raw, setRaw] = useState({ loaded: rawIn, redraw: false });
-  if (rawIn !== raw.loaded) setRaw({ loaded: rawIn, redraw: rawIn && shown.includes("<") });
+  const mountsSettled = settled && !streamedHere.current;
+  const plain = useMemo(() => (mountsSettled ? plainParagraphs(shown) : null), [mountsSettled, shown]);
+  const ready = useMarkdownReady(shown, mountsSettled && !plain);
+  const Body = useMarkdownBody()?.MarkdownBody;
+  const rootClass = cn("agent-markdown min-w-0 wrap-break-word font-sans", SIZE_CLASS[size], className);
   return (
     <FileOpenContext.Provider value={fileOpen}>
       {/* A token longer than the column (a bare URL, a path, an id) breaks
           rather than widening the transcript; code blocks scroll in their own box. */}
       <div className="min-w-0">
-        {!ready ? (
+        {plain ? (
+          <div className={cn(STREAMDOWN_ROOT, rootClass)}>
+            {plain.map((paragraph, index) => (
+              <p key={index}>{paragraph}</p>
+            ))}
+          </div>
+        ) : !ready || !Body ? (
           <pre
             aria-hidden
             className={cn("agent-markdown invisible min-w-0 whitespace-pre-wrap break-words font-sans", SIZE_CLASS[size], className)}
@@ -362,23 +143,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
             {shown}
           </pre>
         ) : (
-        <StreamRevealContext.Provider value={settled ? null : reveal}>
-        <Streamdown
-          key={raw.redraw ? "raw" : undefined}
-          className={cn("agent-markdown min-w-0 wrap-break-word font-sans", SIZE_CLASS[size], className)}
-          components={MARKDOWN_COMPONENTS}
-          controls={false}
-          parseMarkdownIntoBlocksFn={splitBlocks}
-          // streamdown's memo ignores the plugin lists: the settle reaches it
-          // through this flag, which stays on through the last fade.
-          isAnimating={!settled}
-          plugins={MARKDOWN_PLUGINS}
-          remarkPlugins={settled ? CACHED_REMARK_PLUGINS : MARKDOWN_REMARK_PLUGINS}
-          rehypePlugins={settled ? CACHED_REHYPE_PLUGINS : streamingRehype}
-        >
-          {shown}
-        </Streamdown>
-        </StreamRevealContext.Provider>
+          <Body text={shown} settled={settled} reveal={reveal} className={rootClass} />
         )}
       </div>
     </FileOpenContext.Provider>
@@ -451,195 +216,4 @@ export function MarkdownSourceHighlight({ text }: { text: string }) {
       )}
     </>
   );
-}
-
-/** A fenced `mermaid` block, drawn by the lazy plugin; exported for its test. */
-export function MermaidBlock({
-  code,
-  incomplete,
-}: {
-  code: string;
-  incomplete: boolean;
-}) {
-  const [svg, setSvg] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const colorScheme = useColorScheme();
-
-  useEffect(() => {
-    if (incomplete) {
-      setSvg(null);
-      setFailed(false);
-      return;
-    }
-    let cancelled = false;
-    // A redraw (a change of theme, of the place's scheme) keeps the drawn diagram until the new one replaces it: the
-    // transcript never drops it to a bone and back (R1-O8).
-    setFailed(false);
-    const id = `mermaid-${Math.abs(hashCode(code)).toString(36)}-${Date.now().toString(36)}`;
-    void mermaid
-      .getMermaid({
-        ...MERMAID_BASE_CONFIG,
-        theme: colorScheme === "light" ? "default" : "dark",
-      })
-      .render(id, code)
-      .then((result) => {
-        if (cancelled) return;
-        setSvg(result.svg);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [code, incomplete, colorScheme]);
-
-  if (incomplete || failed) {
-    return (
-      <CodeBlock code={code} incomplete={incomplete} language="mermaid" />
-    );
-  }
-
-  // A diagram has no words to measure: one block while it draws, and its height is the picture's own (snap).
-  return (
-    <Region loading={!svg} label="Loading diagram" snap bones={<Bone className="h-32 w-full rounded-lg" />}>
-      {svg ? (
-        <div
-          className="mermaid-block overflow-x-auto rounded-lg [--scrollbar-inset:var(--radius-lg)] border border-border bg-card p-3"
-          data-streamdown="mermaid-block"
-          dangerouslySetInnerHTML={{ __html: svg }}
-        />
-      ) : null}
-    </Region>
-  );
-}
-
-function hashCode(value: string): number {
-  let hash = 0;
-  for (let i = 0; i < value.length; i++) {
-    hash = (hash << 5) - hash + value.charCodeAt(i);
-    hash |= 0;
-  }
-  return hash;
-}
-
-function codeMeta(node: unknown): string {
-  if (!node || typeof node !== "object" || !("properties" in node)) return "";
-  const properties = node.properties;
-  if (
-    !properties ||
-    typeof properties !== "object" ||
-    !("metastring" in properties)
-  ) {
-    return "";
-  }
-  return typeof properties.metastring === "string" ? properties.metastring : "";
-}
-
-function textContent(value: ReactNode): string {
-  if (typeof value === "string" || typeof value === "number")
-    return String(value);
-  if (Array.isArray(value)) return value.map(textContent).join("");
-  if (isValidElement<{ children?: ReactNode }>(value)) {
-    return textContent(value.props.children);
-  }
-  return "";
-}
-
-function parseCodeFence(
-  className: string | undefined,
-  meta: string,
-): {
-  language: string;
-  startLine?: number;
-  filePath?: string;
-} {
-  const raw = className?.match(/\blanguage-([^\s]+)/)?.[1] ?? "";
-  const metaStart = meta.match(/\bstartLine=(\d+)/);
-  const metaStartLine = metaStart ? Number(metaStart[1]) : undefined;
-
-  const citation = raw.match(/^(\d+):(\d+):(.+)$/);
-  if (citation) {
-    const filePath = citation[3];
-    const fileName = filePath.split(/[/\\]/).filter(Boolean).pop() ?? filePath;
-    return {
-      language: languageFromFileName(fileName),
-      startLine: Number(citation[1]),
-      filePath,
-    };
-  }
-
-  if (/[/\\]/.test(raw)) {
-    const fileName = raw.split(/[/\\]/).filter(Boolean).pop() ?? raw;
-    return {
-      language: languageFromFileName(fileName),
-      startLine: metaStartLine,
-      filePath: raw,
-    };
-  }
-
-  return { language: raw, startLine: metaStartLine };
-}
-
-function MarkdownCodePath({ path }: { path: string }) {
-  const { cwd, onOpenFile } = useContext(FileOpenContext);
-  const { sessionId, threadHost } = useTranscriptThread();
-  const file = parseFileHref(path, cwd);
-  if (!file || !onOpenFile) {
-    return <span className="markdown-code-path">{path}</span>;
-  }
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="link"
-            size="xs"
-            className="markdown-code-path h-auto max-w-full justify-start px-0 font-normal text-muted-foreground hover:text-foreground"
-            onClick={() => openAt(onOpenFile, file, threadHost, sessionId)}
-          />
-        }
-      >
-        <span className="truncate">{path}</span>
-      </TooltipTrigger>
-      <TooltipContent>{file.path}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-function languageFromFileName(fileName: string): string {
-  const lower = fileName.toLowerCase();
-  if (lower === "dockerfile") return "dockerfile";
-  if (lower === "makefile") return "makefile";
-  const ext = lower.includes(".")
-    ? lower.slice(lower.lastIndexOf(".") + 1)
-    : lower;
-  return LANGUAGE_FROM_EXT[ext] ?? ext;
-}
-
-function inlineFileName(value: string): string | undefined {
-  const text = value.trim();
-  if (!text || text.length > 240 || /\s/.test(text)) return undefined;
-
-  const withoutLocation = text.replace(
-    /(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)$/,
-    "",
-  );
-  const fileName = withoutLocation.split(/[/\\]/).filter(Boolean).pop();
-  if (!fileName || !/^[\w@+().-]+$/.test(fileName)) return undefined;
-
-  const lower = fileName.toLowerCase();
-  if (
-    lower === "dockerfile" ||
-    lower === "makefile" ||
-    lower === "gemfile" ||
-    lower === "license"
-  ) {
-    return fileName;
-  }
-
-  const extension = fileName.split(".").pop();
-  return extension && /^[a-z][a-z0-9+-]{0,11}$/i.test(extension)
-    ? fileName
-    : undefined;
 }

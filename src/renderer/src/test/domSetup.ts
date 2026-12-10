@@ -11,10 +11,13 @@
 import { afterEach, beforeAll } from 'vitest'
 import { bonesReady } from '../components/bones'
 import { forgetReturnWindow } from '../work/shell/returnRecord'
+import { markdownBodyReady } from '../surfaces/markdownBody'
 
 // Skullet rides a chunk of its own (components/bones.tsx): in hand before a file's first test, as it is in the
 // window before any bones are due, so a region draws its bones in the commit that mounts it.
 beforeAll(() => bonesReady())
+// The markdown renderer too (surfaces/markdownBody.ts), so a row draws its markdown in the commit that mounts it.
+beforeAll(() => markdownBodyReady())
 
 type Listener = (event: Event) => void
 

@@ -18,7 +18,7 @@ vi.mock("./mermaidPlugin", () => ({
 }));
 vi.mock("../hooks/useColorScheme", () => ({ useColorScheme: () => scheme.value }));
 
-import { MermaidBlock } from "./AgentMarkdown";
+import { MermaidBlock } from "./AgentMarkdownBody";
 
 afterEach(() => {
   cleanup();
