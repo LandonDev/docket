@@ -82,11 +82,13 @@ export function useHostStates(): HostState[] {
   const statuses = useEnvironmentStatuses();
   // A link still inside its grace is read again when it leaves it.
   const graceEnded = useGraceEnd(environments.map((e) => e.id));
-  return useMemo(
-    () => environments.map((e) => hostStateNow(e.id)).filter((h): h is HostState => h !== null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the store, the statuses and the grace are what hostStateNow reads
-    [environments, store, statuses, graceEnded],
-  );
+  return statesOf(environments, store, statuses, graceEnded);
+}
+
+/** Each environment's state. The store, the statuses and the grace count are what `hostStateNow` reads: passed in,
+ *  a memo over this call (the React Compiler's) is read again whenever one of them moves. */
+function statesOf(environments: readonly { id: string }[], _store: unknown, _statuses: unknown, _grace: number): HostState[] {
+  return environments.map((e) => hostStateNow(e.id)).filter((h): h is HostState => h !== null);
 }
 
 const subscribeAll = (fn: () => void): (() => void) => {

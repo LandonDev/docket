@@ -1,7 +1,6 @@
 import type { HostPresence } from './contract-relay'
 import type { HostKind } from './computerKind'
 import type { DocketFact, HostFacts, LoadFact, ThreadsFact } from './hostFacts'
-import { clockWords } from './etaWords'
 
 // A computer's one state (plan-CX-KHTVYn5-u "Status: one state, every surface"; docs/DESIGN.md "A computer's state"):
 // the box's presence of it joined with its facts and this window's own link, folded by `hostState`, said by
@@ -119,13 +118,15 @@ const atStart = (name: string): string => `${name.charAt(0).toUpperCase()}${name
 export const ownWord = (platform?: string): string => (platform === 'win32' ? 'This PC' : platform === 'darwin' || !platform ? 'This Mac' : 'This computer')
 
 /**
- * The one set of words for a computer's state. `now` adds the retry countdown to a trying sentence and lets a time
- * be said ("since 9:14 AM"); without it the words hold still (a tooltip, a held control). `zone` for a test.
+ * The one set of words for a computer's state. `now` adds the retry countdown to a trying sentence; without it the
+ * words hold still (a tooltip, a held control). `time` says an instant ("9:14 AM": the renderer's `clockTime`, or
+ * etaWords.ts `clockWords` with its day) and lets a detail say since when; without it there is none. It is passed in
+ * so this file, which the window's first paint reads, holds no clock of its own.
  */
-export function hostWords(state: Pick<HostState, 'name' | 'own' | 'platform' | 'link' | 'at'>, now?: number, zone?: string): HostWords {
+export function hostWords(state: Pick<HostState, 'name' | 'own' | 'platform' | 'link' | 'at'>, now?: number, time?: (at: number) => string): HostWords {
   const name = state.name
   const { link } = state
-  const since = (word: string, at: number | null): string | null => (at !== null && now !== undefined ? `${word} since ${clockWords(at, now, zone)}` : null)
+  const since = (word: string, at: number | null): string | null => (at !== null && time ? `${word} since ${time(at)}` : null)
   switch (link.is) {
     case 'online': {
       const word = state.own ? ownWord(state.platform) : state.at ? 'In use' : null

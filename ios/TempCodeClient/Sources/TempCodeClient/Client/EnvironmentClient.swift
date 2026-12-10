@@ -1529,8 +1529,8 @@ public final class EnvironmentClient {
             computersFailure = nil
         case .queue, .builds, .macBridgeHeld, .unknown:
             break
-        case .hosts:
-            break // host facts go only to a socket that asked hosts.facts, and the phone does not ask
+        case .hosts, .hostsOrder:
+            break // host facts and his order go only to a socket that asked hosts.facts, and the phone does not ask
         }
     }
 

@@ -15,6 +15,7 @@ import { HostGlyph } from "./HostGlyph";
 import { useEnvironments } from "../lib/connection/status";
 import { hostWords, takesWork } from "@shared/hostState";
 import { useHostStates } from "../lib/hostState";
+import { clockTime } from "../lib/duration";
 import { copiesOf, ensureLinkedArgs, ensureLinkedOn, probeOf, type CopyProbe } from "../lib/projectHostChoice";
 import { sessionStore, useSessionChrome, useSessionMeta } from "../lib/tcserver/store";
 import type { ProjectMeta } from "../lib/tcserver/types";
@@ -42,7 +43,7 @@ export function DraftHostPicker({ sessionId, onClose }: { sessionId: string; onC
   const { projects, workspaces } = useWorkspaceCatalog();
   const environments = useEnvironments();
   const states = useHostStates();
-  // "since 9:14 AM" needs only the day it is now, not a ticking clock.
+  // A retry's seconds are the line over the composer's to count; the menu says since when, which holds still.
   const [now] = useState(Date.now);
   const [open, setOpen] = useState(false);
   const [probes, setProbes] = useState<ReadonlyMap<string, CopyProbe>>(new Map());
@@ -54,7 +55,7 @@ export function DraftHostPicker({ sessionId, onClose }: { sessionId: string; onC
   const copies = project?.linkId ? copiesOf(projects, project.linkId) : project ? [project] : [];
   const args = project ? ensureLinkedArgs(project, workspaces.find((w) => w.id === project.workspaceId && w.environmentId === project.environmentId)) : null;
   const hosts = environments;
-  const away = new Map(states.filter((h) => h.id !== session?.environmentId && !takesWork(h.link)).map((h) => [h.id, hostWords(h, now)]));
+  const away = new Map(states.filter((h) => h.id !== session?.environmentId && !takesWork(h.link)).map((h) => [h.id, hostWords(h, now, clockTime)]));
   const missing = loose ? [] : hosts.filter((h) => !away.has(h.id) && !copies.some((c) => c.environmentId === h.id)).map((h) => h.id);
   const missingKey = missing.join(",");
 

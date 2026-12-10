@@ -405,7 +405,10 @@ for the window (`ensureHostFeed`), started by the first reader, asks `hosts.fact
 `hosts` and `hosts-order` pushes, and forgets a closed link's rows. lib/hostState.ts reads it: `useHostState(id)`
 (the box's entry and the facts for that one computer, so a push re-renders only its rows), `useHostStates()`,
 `hostStateNow(id)` for a menu as it opens, and `hostLabel(id)` for a glyph's or a chip's hover. `linkWords` and
-`linkFact` (lib/connection/degraded.ts) hand their words to `hostWords`.
+`linkFact` (lib/connection/degraded.ts) hand their words to `hostWords`. All of it is in the window's first paint, so
+none of it imports zod or the ETA words: host facts' merge and order helpers live in the leaf
+src/shared/hostFactsMerge.ts, and `hostWords` takes its clock from the caller (a detail's "since 9:14 AM" is said
+only where one is passed: `clockTime` in the composer's picker).
 
 Moved so far: the rail's dimming and held host verbs (chrome/hostOffline.ts), `HostGlyph`'s label, the thread header
 chip's host line, Move to… and its reasons (lib/threadMove.ts `moveTargets` takes `heldOf`), the composer's host

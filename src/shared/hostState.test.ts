@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { clockWords } from './etaWords'
 import { hostState, hostWords, nameInLine, takesWork, type HostStateInput } from './hostState'
 
 const ZONE = 'America/Chicago'
@@ -47,7 +48,7 @@ describe('hostState: the fold', () => {
 })
 
 describe('hostWords: the one wording', () => {
-  const say = (input: HostStateInput, now?: number) => hostWords(hostState(input), now, ZONE)
+  const say = (input: HostStateInput, now?: number) => hostWords(hostState(input), now, now === undefined ? undefined : (at) => clockWords(at, now, ZONE))
   it.each<[string, HostStateInput, number | undefined, { word: string | null; sentence: string; detail: string | null; tone: string }]>([
     ['online', { ...base, link: { transport: 'open' } }, NOW, { word: null, sentence: 'Online', detail: null, tone: 'quiet' }],
     ['he is at it', { ...base, link: { transport: 'open' }, facts: { here: { at: 1, here: true } } }, NOW, { word: 'In use', sentence: 'Mac mini is in use', detail: 'In use', tone: 'quiet' }],

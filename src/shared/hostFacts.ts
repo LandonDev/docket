@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { HostPresence } from './contract-relay'
+import { sameBesidesStamp } from './hostFactsMerge'
 
 // What each computer says about itself beside its presence (docs/agents/host-load.md "Host facts"): an open record of
 // named parts, each stamped by the host's clock when it was read. A host sends a part only when it moved
@@ -90,9 +91,8 @@ function loadMoved(a: LoadFact, b: LoadFact): boolean {
   return a.memTotal !== b.memTotal || Math.abs(a.memUsed - b.memUsed) >= b.memTotal / 20
 }
 
-const { stringify } = JSON
-const sameBesidesStamp = (a: { at: number }, b: { at: number }): boolean =>
-  stringify({ ...a, at: 0 }) === stringify({ ...b, at: 0 })
+// The pure helpers a window's first paint reads live in a leaf with no zod (hostFactsMerge.ts).
+export { inHisOrder, mergeFacts } from './hostFactsMerge'
 
 /** Whether a part read now differs from the one last sent: what is worth sending. */
 export function partMoved(name: string, sent: { at: number } | undefined, now: { at: number }): boolean {
@@ -114,19 +114,6 @@ export function factsMoved(sent: HostFacts, now: HostFacts): HostFacts | null {
   return any ? moved : null
 }
 
-/** Part by part, the newer stamp wins; a part only one side has is kept, and one no newer keeps the old object. A
- *  part's stamp is when it last moved (hostFacts.ts keeps a part that did not), so a reader re-renders on a change.
- *  The same stamp with another body is taken too: `threads.free` is worked out per link at send time, so it moves
- *  under the stamp of the read it rides on. */
-export function mergeFacts(old: HostFacts, next: HostFacts): HostFacts {
-  const out: HostFacts = { ...old }
-  for (const [name, part] of Object.entries(next)) {
-    const had = out[name]
-    if (part && (!had || part.at > had.at || (part.at === had.at && !sameBesidesStamp(had, part)))) out[name] = part
-  }
-  return out
-}
-
 /** A computer as `hosts.facts` answers it: its presence as the box sees it, and its newest facts. `own` marks the
  *  answering host's own row, whose link is always up. */
 export type HostEntry = HostPresence & { facts: HostFacts; own?: true }
@@ -145,13 +132,4 @@ export const HostFactsRequestSchemas = [
 export function threadsWords(t: Pick<ThreadsFact, 'running' | 'waiting' | 'cap'>): string {
   const head = t.running === 0 && t.waiting === 0 ? 'No threads running' : `${t.running} of ${t.cap} threads running`
   return t.waiting > 0 ? `${head}, ${t.waiting} waiting` : head
-}
-
-/** Hosts in his order: those he placed first, in his order; the rest after, as they came. */
-export function inHisOrder<T>(hosts: readonly T[], idOf: (h: T) => string, order: readonly string[]): T[] {
-  const place = new Map(order.map((id, i) => [id, i]))
-  return hosts
-    .map((h, i) => ({ h, i, p: place.get(idOf(h)) ?? order.length + i }))
-    .sort((a, b) => a.p - b.p || a.i - b.i)
-    .map((x) => x.h)
 }

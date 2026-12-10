@@ -1,7 +1,8 @@
 import { useEffect, useMemo } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { inHisOrder, mergeFacts, type HostEntry, type HostFacts, type HostsAnswer, type ThreadsFact } from "@shared/hostFacts";
+import { inHisOrder, mergeFacts } from "@shared/hostFactsMerge";
+import type { HostEntry, HostFacts, HostsAnswer, ThreadsFact } from "@shared/hostFacts";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
 
 /**
