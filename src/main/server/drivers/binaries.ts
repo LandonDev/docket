@@ -10,6 +10,7 @@ import { setAntigravityHost } from '@shared/antigravity'
 import { hasAppBridge } from '../apptools'
 import { INSTALL_LIMIT_MS, whileInstalling } from './installGate'
 import { retireWarm } from './warm'
+import { unpacked } from '../appRoot'
 import { commandShell, gitBash, pathOf, shellLine, withPath } from '../loginShell'
 
 const execFileP = promisify(execFile)
@@ -430,6 +431,31 @@ export interface ClaudeChoice {
   /** standalone CLI to spawn via pathToClaudeCodeExecutable; null = bundled */
   path: string | null
   version: string | null
+  /** The bundled CLI by a path the OS can start, when the app is packed (bundledClaudeExe); unset, the SDK finds its own. */
+  bundledExe?: string
+}
+
+/** The CLI a session spawns: the standalone install, else the bundled one where the SDK alone would not reach it. */
+export const claudeExecutable = (choice: ClaudeChoice): string | undefined => choice.path ?? choice.bundledExe
+
+/**
+ * The bundled CLI in a packed app (Windows ships app.asar): the SDK resolves
+ * its platform package inside the archive, where the file is readable and no
+ * process can start, so it is named by its copy in app.asar.unpacked. Null
+ * where the SDK's own path already runs (the Mac, a dev tree, the box).
+ */
+export function bundledClaudeExe(
+  resolve: (id: string) => string = createRequire(import.meta.url).resolve,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch
+): string | null {
+  try {
+    const at = resolve(`@anthropic-ai/claude-agent-sdk-${platform}-${arch}/claude${platform === 'win32' ? '.exe' : ''}`)
+    const exe = unpacked(at)
+    return exe === at ? null : exe
+  } catch {
+    return null
+  }
 }
 
 let claudeChoiceP: Promise<ClaudeChoice> | null = null
@@ -447,7 +473,8 @@ export function resolveClaude(): Promise<ClaudeChoice> {
         // unusable standalone install — fall back to the bundled CLI
       }
     }
-    return { path: null, version: bundled }
+    const bundledExe = bundledClaudeExe()
+    return { path: null, version: bundled, ...(bundledExe && { bundledExe }) }
   })()
   return claudeChoiceP
 }

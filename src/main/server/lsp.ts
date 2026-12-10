@@ -21,6 +21,7 @@ import { pipeline } from 'node:stream/promises'
 import type { WebSocket } from 'ws'
 import type { LspStatusRow } from '@shared/domain'
 import { harnessEnv, resolveAppBridgeLaunch } from './drivers/binaries'
+import { unpacked } from './appRoot'
 import { CRASH_WINDOW_MS, StderrTail, erroredEntryHolds, expiredBuildMessage } from './lspHealth'
 
 import { execFileBudgeted as execFileP, spawnTracked as spawn, trackChild } from './spawnBudget'
@@ -465,7 +466,8 @@ function evictForCap(lang: LspLang): void {
 // The pool's language servers stay at the server's priority (childPriority.ts lowers others): each answers the editor's requests as he types. The warm indexer (warmOne) runs lowered.
 async function spawnWeb(server: PoolServer): Promise<void> {
   const require2 = createRequire(import.meta.url)
-  const bin = require2.resolve('@vtsls/language-server/bin/vtsls.js')
+  // node reads a packed app's copy in app.asar.unpacked, with every package vtsls requires (build/electron-builder.win.yml)
+  const bin = unpacked(require2.resolve('@vtsls/language-server/bin/vtsls.js'))
   const launch = await resolveAppBridgeLaunch()
   // Electron sets process.defaultApp only when it runs a dev checkout.
   const packaged = Boolean(process.versions.electron) && !process.defaultApp

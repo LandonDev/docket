@@ -23,6 +23,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { anonGiB, GUEST_HOME, GUEST_LOCAL, inSession, installedApp, openHostPorts, ps, Record, REPO, rpc, rpcAt, sleep, tunnel, until, vm, Window } from './lib/pcRig'
 import { APP_PROCESSES } from './lib/winAppNames'
+import { installedVersionPs } from './lib/winRelease'
 import { DUMMY, lentSignIn, PORTS, startStandins, type Standins } from './lib/pcRigStandins'
 
 const arg = (name: string): string | undefined => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined)
@@ -124,7 +125,7 @@ async function run(): Promise<void> {
     const installed = await vm('ssh', [`Downloads\\${basename(installer)} /S`], 1_800_000)
     rec.check('the installer runs silently as the standard user and exits 0', installed.code === 0, `${Math.round((Date.now() - t0) / 1000)} s`)
     const app = await installedApp()
-    const v = await ps(`(Get-Content -Raw '${app.dir}\\resources\\app\\package.json' | ConvertFrom-Json).version`)
+    const v = await ps(installedVersionPs(app.dir))
     rec.check(`${version} is in ${app.dir.slice(GUEST_LOCAL.length + 1)}`, v.out.trim() === version, v.out)
     const fw = await openHostPorts([PORTS.box, PORTS.lifeos, PORTS.lifeos + 1, PORTS.feed])
     rec.check("the guest's firewall lets it reach the stand-ins' ports, for this run", fw.code === 0, fw.out)

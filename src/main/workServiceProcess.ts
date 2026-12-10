@@ -1,5 +1,9 @@
 import { startWorkService, type RunningService } from './server/work/service/serve'
 import { GUEST_ASK_MS, type FromService, type ToService } from './server/work/service/wire'
+import { keepUtilityCompileCache } from './utilityCompileCache'
+
+// Main handed its compile cache over in the environment (utilityCompileCache.ts): written once boot settles, kept from children.
+keepUtilityCompileCache()
 
 /**
  * Entry of the Work service's utility process (docs/agents/work-service.md):

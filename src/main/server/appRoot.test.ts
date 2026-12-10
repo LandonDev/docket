@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appRoot, bundleFile } from './appRoot'
+import { appRoot, bundleFile, unpacked } from './appRoot'
 
 /**
  * The app's root from wherever the bundle put the code: out/main/index.js or a
@@ -73,5 +73,17 @@ describe('under a code-only update', () => {
   it('bundleFile names a shipped file by its real path, and one that is not there by its plain path', () => {
     expect(bundleFile('package.json')).toBe(realpathSync(join(appRoot(), 'package.json')))
     expect(bundleFile('resources', 'native', 'not-built-yet')).toBe(join(appRoot(), 'resources', 'native', 'not-built-yet'))
+  })
+})
+
+describe('a packed app (Windows ships app.asar)', () => {
+  it('names the copy of a file beside the archive, where a program can start it', () => {
+    expect(unpacked('C:\\Docket\\resources\\app.asar\\scripts\\app-mcp-bridge.mjs')).toBe('C:\\Docket\\resources\\app.asar.unpacked\\scripts\\app-mcp-bridge.mjs')
+    expect(unpacked('/x/resources/app.asar/node_modules/a/b.js')).toBe('/x/resources/app.asar.unpacked/node_modules/a/b.js')
+  })
+
+  it('leaves a loose app, and a path already beside the archive, as they are', () => {
+    for (const path of ['/Applications/Docket.app/Contents/Resources/app/out/main/index.js', '/x/resources/app.asar.unpacked/a.js', '/x/app.asarx/a.js'])
+      expect(unpacked(path)).toBe(path)
   })
 })

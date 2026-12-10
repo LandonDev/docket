@@ -59,7 +59,7 @@ describe.runIf(win)('process trees on Windows', () => {
 
   it("ends an adopted child's whole job when the child exits", async () => {
     const host = new JobHost()
-    // started ahead, as the app does at boot (warmJobHost): the fixture's parent starts its grandchild at once
+    // started ahead: the fixture's parent starts its grandchild at once, faster than a real harness or shell does
     await host.start()
     const { parent, grandchild } = await parentWithGrandchild((c) => adoptTree(c, 'win32', () => host))
     strays.push(grandchild)

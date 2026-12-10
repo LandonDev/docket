@@ -1,5 +1,9 @@
 import { runExecBrokerChild } from './server/execBrokerChild'
 import { brokerPort, type BrokerPortLike } from './server/execBrokerWire'
+import { keepUtilityCompileCache } from './utilityCompileCache'
+
+// Main handed its compile cache over in the environment (utilityCompileCache.ts): written once boot settles, kept from children.
+keepUtilityCompileCache()
 
 /**
  * Entry of the exec broker's utility process (execBrokerSpawn.ts forks it):

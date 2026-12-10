@@ -18,7 +18,7 @@ vi.mock('./warm', async () => ({
   retireWarm: vi.fn()
 }))
 
-const { checkProvider, harnessEnv, installOwner, newestVersion, runDoctor, threadCaps, updatePlan, updateProvider, withoutHostKeys } = await import('./binaries')
+const { bundledClaudeExe, checkProvider, claudeExecutable, harnessEnv, installOwner, newestVersion, runDoctor, threadCaps, updatePlan, updateProvider, withoutHostKeys } = await import('./binaries')
 const { launchGate } = await import('./installGate')
 const { retireWarm } = await import('./warm')
 const { AGENT_APPS } = await import('@shared/agentApps')
@@ -410,5 +410,25 @@ describe('threads still on an older version', () => {
     expect(withOlderThreads(row, { '2.1.320': 3 })).toBe(row)
     expect(withOlderThreads(row, undefined)).toBe(row)
     expect(withOlderThreads({ found: false }, { '2.1.280': 1 })).toEqual({ found: false })
+  })
+})
+
+describe("the SDK's own Claude in a packed app", () => {
+  it('is named beside the archive: the SDK would start it inside app.asar, where no process can', () => {
+    const resolve = ((id: string) => `C:\\Docket\\resources\\app.asar\\node_modules\\${id.replaceAll('/', '\\')}`) as NodeJS.RequireResolve
+    expect(bundledClaudeExe(resolve, 'win32', 'x64')).toBe(
+      'C:\\Docket\\resources\\app.asar.unpacked\\node_modules\\@anthropic-ai\\claude-agent-sdk-win32-x64\\claude.exe'
+    )
+  })
+
+  it('is left to the SDK in a loose app, or when the package is not there', () => {
+    expect(bundledClaudeExe(((id: string) => `/app/node_modules/${id}`) as NodeJS.RequireResolve, 'darwin', 'arm64')).toBeNull()
+    expect(bundledClaudeExe((() => { throw new Error('missing') }) as unknown as NodeJS.RequireResolve, 'win32', 'x64')).toBeNull()
+  })
+
+  it('a CLI on the PATH wins over the bundled one', () => {
+    expect(claudeExecutable({ path: '/usr/bin/claude', version: '2', bundledExe: 'C:\\x\\claude.exe' })).toBe('/usr/bin/claude')
+    expect(claudeExecutable({ path: null, version: '2', bundledExe: 'C:\\x\\claude.exe' })).toBe('C:\\x\\claude.exe')
+    expect(claudeExecutable({ path: null, version: '2' })).toBeUndefined()
   })
 })

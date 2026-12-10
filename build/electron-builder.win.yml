@@ -26,3 +26,28 @@ files:
   # The win32 Claude CLI, staged by scripts/win-stage.ts from the checksum bun.lock holds.
   - from: artifacts/win-stage/node_modules
     to: node_modules
+# One archive in place of ~3,500 loose files: Defender scanned each loose file at every cold start
+# (24–30 s on the rig before, docs/agents/windows-build.md "Launch"). Electron reads inside app.asar
+# for require, fs, workers and utility processes; a program the OS starts needs a real file, so these
+# stay beside it in app.asar.unpacked, and the code names them there (unpacked() in
+# src/main/server/appRoot.ts). scripts/lib/winRelease.ts refuses a pack where an unpacked package
+# requires one left in the archive.
+asar: true
+# electron-builder matches these against a file's path in the project, not where it lands: a file a
+# `from:` set copies in above is named by its source (the `**/` lines).
+asarUnpack:
+  # the rig scripts read an install's version here (installedVersionPs in scripts/lib/winRelease.ts)
+  - package.json
+  # the work files' blanks and starters: small, and copied by path
+  - resources/**
+  # the computer-use service, from native/tc-computer-win (binary.ts)
+  - '**/tc-computer.exe'
+  # node runs the app bridge (TEMP_CODE_APP_TOOLS_STDIO)
+  - scripts/app-mcp-bridge.mjs
+  # the SDK's CLI, spawned by the Claude driver (bundledClaudeExe in drivers/binaries.ts)
+  - '**/node_modules/@anthropic-ai/claude-agent-sdk-win32-*/**'
+  # conpty.node loads conpty.dll and starts OpenConsole.exe from its own folder (node-addon-api: its declared dependency)
+  - node_modules/{node-pty,node-addon-api}/**
+  # vtsls runs under node, with every package it requires (the pack hoists its semver, and semver's own, to the top)
+  - node_modules/{@vtsls,@vscode/l10n,typescript,jsonc-parser,vscode-jsonrpc,vscode-uri,semver,lru-cache,yallist}/**
+  - node_modules/vscode-languageserver*/**

@@ -2,6 +2,7 @@ import { MessageChannelMain, utilityProcess } from 'electron'
 import { join } from 'node:path'
 import type { GatewayChildLink } from './server/gateway'
 import { portWire } from './server/gatewayWire'
+import { utilityEnv } from './utilityCompileCache'
 
 /**
  * The gateway's utility process (out/main/gateway.js, built from
@@ -12,7 +13,7 @@ import { portWire } from './server/gatewayWire'
  */
 export function spawnGatewayChild(): GatewayChildLink {
   // Kept at the server's priority (childPriority.ts lowers others): every provider request of every thread passes through it.
-  const child = utilityProcess.fork(join(__dirname, 'gateway.js'), [], { serviceName: 'TempCode Gateway', stdio: 'inherit' })
+  const child = utilityProcess.fork(join(__dirname, 'gateway.js'), [], { serviceName: 'TempCode Gateway', stdio: 'inherit', env: utilityEnv() })
   const { port1, port2 } = new MessageChannelMain()
   child.postMessage({ t: 'port' }, [port2])
   return {

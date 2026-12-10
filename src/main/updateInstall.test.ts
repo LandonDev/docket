@@ -200,7 +200,7 @@ describe('Windows: the install itself', () => {
 describe('Windows: the child tree before an install', () => {
   const EXE = 'C:\\Users\\me\\AppData\\Local\\Programs\\TempCode\\TempCode.exe'
   const DIR = 'C:\\Users\\me\\AppData\\Local\\Programs\\TempCode'
-  const CLI = `${DIR}\\resources\\app\\node_modules\\@anthropic-ai\\claude-agent-sdk-win32-x64\\claude.exe`
+  const CLI = `${DIR}\\resources\\app.asar.unpacked\\node_modules\\@anthropic-ai\\claude-agent-sdk-win32-x64\\claude.exe`
   const row = (pid: number, ppid: number, exe: string | null, startedAt = pid): ProcRow => ({ pid, ppid, exe, startedAt })
   const self = { pid: 100, exe: EXE, appDir: DIR }
 

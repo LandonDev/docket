@@ -49,11 +49,12 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { attach, type Cdp, prepareEnv, readPackage, REPO, sh, sleep, waitForReleaseTrain } from './lib/packagedApp'
-import { parseFeed, WIN_CONFIG, winReleaseFiles } from './lib/winRelease'
+import { installedVersionPs, parseFeed, WIN_CONFIG, winAppFiles, winReleaseFiles } from './lib/winRelease'
 import { wineStandIn } from './release-win'
 import { rigConfig, rigPaths, STANDARD_USER } from '../src/main/server/work/winvm/machine/config'
 
-const ROOT = '/tmp/tc-updater-e2e-win'
+// TC_E2E_WIN_ROOT: a root of its own, for a run beside another on the box
+const ROOT = process.env.TC_E2E_WIN_ROOT || '/tmp/tc-updater-e2e-win'
 const APP_ID = 'dev.landon.tempcode.e2e'
 const renameLeg = process.argv.includes('--rename')
 const PRODUCT = 'DocketE2E'
@@ -76,7 +77,7 @@ const OLD_APP_DIR = programDir(OLD_PRODUCT)
 /** The folder the app runs from: the one the first install made, and after the update wherever the new version landed. */
 let appDir = OLD_APP_DIR
 const GUEST_EXE = `${OLD_APP_DIR}\\${OLD_PRODUCT}.exe`
-const GUEST_CLI = `${OLD_APP_DIR}\\resources\\app\\node_modules\\@anthropic-ai\\claude-agent-sdk-win32-x64\\claude.exe`
+const GUEST_CLI = `${winAppFiles(OLD_APP_DIR)}\\node_modules\\@anthropic-ai\\claude-agent-sdk-win32-x64\\claude.exe`
 const FEED_DIR = join(ROOT, 'feed')
 const SHOTS = join(ROOT, 'shots')
 
@@ -173,7 +174,7 @@ async function pack(version: string, which: 'old' | 'new'): Promise<void> {
     writeFileSync(pkg.path, pkg.text)
   }
   const app = join(outDir(which), 'win-unpacked')
-  const built = JSON.parse(readFileSync(join(app, 'resources', 'app', 'package.json'), 'utf8')) as {
+  const built = JSON.parse(readFileSync(join(app, 'resources', 'app.asar.unpacked', 'package.json'), 'utf8')) as {
     version: string
     tempcodeHarness?: Record<string, string>
   }
@@ -256,7 +257,7 @@ async function appProcesses(): Promise<string[]> {
 }
 
 async function installedVersion(dir = appDir): Promise<string> {
-  const r = await ps(`(Get-Content -Raw '${dir}\\resources\\app\\package.json' | ConvertFrom-Json).version`)
+  const r = await ps(installedVersionPs(dir))
   return r.code === 0 ? r.out.trim() : ''
 }
 
@@ -415,7 +416,12 @@ async function drive(): Promise<void> {
   await shot('frame-light')
   await scheme(cdp, 'dark')
   await shot('frame-dark')
-  // Alt shows no menu bar: the window has none to reveal.
+  // A fresh profile opens on the first run's setup link, a modal that holds every key: Skip it.
+  await cdp.eval(
+    `(() => { const b = [...document.querySelectorAll('[role=dialog] button')].find((n) => n.textContent?.trim() === 'Skip'); b?.click() })()`
+  )
+  await sleep(500)
+  // Alt shows no native menu bar: it moves the focus to the page's own bar, and Escape gives it back.
   await key(cdp, { key: 'Alt', code: 'AltLeft', vk: 18 }, 0)
   await sleep(800)
   await shot('after-alt')

@@ -5,6 +5,7 @@ import { StandingPatchSchema } from '@shared/rules'
 import { NOTE_DECISION_DESCRIPTION, NOTE_DECISION_MAX_CHARS, NOTE_DECISION_PARAMS, NOTE_DECISION_TOOL_NAME } from '@shared/away'
 import { PLAN_THREADS_DESCRIPTION, PLAN_THREADS_PARAMS, PLAN_THREADS_TOOL, PLANNED_MAX } from '@shared/contract-eta'
 import { etas } from './eta/host'
+import { unpacked } from './appRoot'
 import type { McpSdkServerConfigWithInstance, Options } from '@anthropic-ai/claude-agent-sdk'
 import { createSdkMcpServer, tool } from './claudeSdk'
 import {
@@ -314,7 +315,8 @@ export function onAppBridgeEnd(end: () => void): void {
 /** The bridge's launch; with no `tokens` given, a fresh random key. Null with `missingAt`: the script was not there. */
 export function setAppBridge(info: (Omit<AppBridgeInfo, 'tokens'> & { tokens?: MacThreadTokens }) | null, missingAt?: string): void {
   for (const end of bridgeEnds) end()
-  bridge = info && { ...info, tokens: info.tokens ?? new MacThreadTokens(null, 'app-bridge') }
+  // a packed app's script runs from app.asar.unpacked: node cannot read inside the archive (appRoot.ts unpacked)
+  bridge = info && { ...info, scriptPath: unpacked(info.scriptPath), tokens: info.tokens ?? new MacThreadTokens(null, 'app-bridge') }
   bridgeMissingAt = info ? undefined : missingAt
 }
 /** doctor.get's appBridge row: the script the host runs, or where it looked and what goes without it. */

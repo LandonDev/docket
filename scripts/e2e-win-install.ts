@@ -26,6 +26,7 @@ import { basename, join, resolve } from 'node:path'
 import { attach, REPO, sleep } from './lib/packagedApp'
 import { rigConfig, rigPaths, STANDARD_USER } from '../src/main/server/work/winvm/machine/config'
 import { APP_PROCESSES, appOf, findAppExePs } from './lib/winAppNames'
+import { installedVersionPs, winAppFiles } from './lib/winRelease'
 
 const ROOT = '/tmp/tc-win-install'
 const SHOTS = join(ROOT, 'shots')
@@ -49,7 +50,7 @@ const GUEST_HOME = `C:\\Users\\${STANDARD_USER}`
 const GUEST_LOCAL = `${GUEST_HOME}\\AppData\\Local`
 /** The install, found under either name once the installer has run (winAppNames.ts). */
 let app = appOf(`${GUEST_LOCAL}\\Programs\\Docket\\Docket.exe`)
-const appRes = (): string => `${app.dir}\\resources\\app`
+const appRes = (): string => winAppFiles(app.dir)
 /** Electron's own name for the app's folder, the package's name, moved under %LOCALAPPDATA% (windowFrame.ts `localUserData`). */
 const DATA_DIR = `${GUEST_LOCAL}\\temp-code`
 const GUEST_CDP = 9333
@@ -144,7 +145,7 @@ async function run(): Promise<void> {
     const exe = (await ps(findAppExePs(GUEST_LOCAL))).out.trim()
     if (!exe) return ''
     app = appOf(exe)
-    return (await ps(`(Get-Content -Raw '${appRes()}\\package.json' | ConvertFrom-Json).version`)).out.trim()
+    return (await ps(installedVersionPs(app.dir))).out.trim()
   }
   const landed = await waitFor('the install', 600_000, async () => (await installedVersion()) === version)
   check(`it installs ${version} into %LOCALAPPDATA%\\Programs, as ${app.exe.slice(GUEST_LOCAL.length + 10)}`, landed, await installedVersion())

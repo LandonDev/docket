@@ -25,7 +25,9 @@ their suites pass unchanged.
   (`npmShimExe`: Codex's `vendor/<triple>/bin/codex.exe`), since Node will not start a `.cmd`
   without a shell. An add-on's stdio server named by a `.cmd` (`npx`) starts through cmd.exe with
   cross-spawn's quoting (`windowsCommand`), and gets Windows' own variables (`SystemRoot`,
-  `USERPROFILE`, `APPDATA`, … in `ADDON_BASE_ENV_KEYS`). Probes use `where.exe`
+  `USERPROFILE`, `APPDATA`, … in `ADDON_BASE_ENV_KEYS`). The editor lookup the window makes at
+  every launch reads PATH and PATHEXT in process (`whichWin` in `resolveEditorPath`): a where.exe
+  per editor was a process start, and a Defender scan, each. The Java probe still uses `where.exe`
   (`commandPathArgv`).
 - **Terminals** run PowerShell 7 when `pwsh.exe` is on the PATH, else Windows PowerShell, under
   ConPTY (`defaultShell` in pty-core.ts). ConPTY has no tty, so a Windows tab is named by its shell.
@@ -46,8 +48,10 @@ no groups (a negative pid throws, `detached` opens a console) and a child outliv
   (`tempcode-jobs-<hash>.exe`), and one helper holds every job. It reads `add <pid>` (answers
   `ok <pid>`; `JobHost.has` is true only then) and `end <pid>` on stdin; when the app goes its
   stdin closes, it exits, and Windows ends every job, so nothing outlives a crash either. It starts
-  when procTree.ts is first imported (`warmJobHost`), so the first harness does not wait for csc or
-  for Defender's first scan of the new exe; a pid that exited before the helper took it is skipped.
+  at the first `adoptTree`, never at boot: started at import it cost every launch two helpers (main
+  and server each started one) and, with no exe in the temp dir yet, two csc compiles, ~430 ms
+  later rows on the rig's warm launch. The compile stays atomic (a temp name, then a rename), and a
+  pid that exited before the helper took it is skipped.
   A failed spawn or a lost compile race is tried again; a lost helper is logged with the number of
   trees it took. Without the helper a stop falls back to `taskkill /T /F`.
 - **Git Bash's children leave the job.** msys starts its processes outside any job (seen in the

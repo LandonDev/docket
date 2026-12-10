@@ -6,6 +6,7 @@ import {
   editorArgs,
   editorChoice,
   isSwiftUnderIos,
+  resolveEditorPath,
   type EditorId,
   type EditorLaunchDeps
 } from './editorLaunch'
@@ -106,5 +107,14 @@ describe('EditorLauncher', () => {
     const { launcher, spawned } = harness({ installed: { idea: false, code: false, xed: false } })
     await expect(launcher.open({ path: '/p/a.ts' })).rejects.toThrow(/No editor found/)
     expect(spawned).toEqual([])
+  })
+})
+
+describe('resolveEditorPath', () => {
+  it('reads PATH and PATHEXT in process on win32, as where.exe would answer, and starts nothing', async () => {
+    const env = { Path: 'C:\\Tools;C:\\VS Code\\bin', PATHEXT: '.COM;.EXE;.BAT;.CMD' }
+    // VS Code's bin holds an sh script `code` beside `code.cmd`: the PATHEXT match wins.
+    const disk = new Set(['C:\\VS Code\\bin\\code', 'C:\\VS Code\\bin\\code.cmd'])
+    expect(await resolveEditorPath('code', env, 'win32', (p) => disk.has(p))).toBe('C:\\VS Code\\bin\\code.cmd')
   })
 })

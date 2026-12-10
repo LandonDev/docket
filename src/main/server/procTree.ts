@@ -19,8 +19,9 @@ import { join } from 'node:path'
  * reads its stdin from the app; when that closes it exits and Windows closes
  * every job). Job Objects have no Node API, so the helper is a few lines of
  * C# compiled once with the csc.exe every Windows carries (.NET Framework 4)
- * into the temp dir. Without it a stop falls back to `taskkill /T /F`, which
- * reaches the descendants whose parents are still alive.
+ * into the temp dir, at the first adoption, never at boot. Without it a stop
+ * falls back to `taskkill /T /F`, which reaches the descendants whose parents
+ * are still alive.
  */
 
 export const IS_WIN = process.platform === 'win32'
@@ -202,7 +203,10 @@ export class JobHost {
     return this.held.has(pid)
   }
 
-  /** Start the helper now (compiled on first use); the app calls it at boot so the first adoption does not wait. */
+  /**
+   * Start the helper (compiled on first use). Nothing starts it at boot: the first adoption does, so a
+   * launch spawns no csc.exe and no helper, and Defender scans neither (docs/agents/windows-host.md).
+   */
   start(): Promise<ChildProcess | null> {
     this.ready ??= (async () => {
       const log = this.deps.log ?? ((line: string) => console.log(`[procTree] ${line}`))
@@ -311,11 +315,6 @@ export function adoptTree<C extends ChildProcess>(child: C, platform: NodeJS.Pla
   })
   void host().add(pid, () => exited)
   return child
-}
-
-/** Start the job helper ahead of the first adoption (win32; nothing elsewhere). The server calls it at boot. */
-export function warmJobHost(platform: NodeJS.Platform = process.platform): void {
-  if (platform === 'win32') void jobHost().start()
 }
 
 /**
@@ -427,7 +426,3 @@ function execText(file: string, args: string[]): Promise<string> {
     execFile(file, args, { windowsHide: true, timeout: 15_000, maxBuffer: 32 * 1024 * 1024 }, (err, stdout) => (err && !stdout ? reject(err) : resolve(String(stdout))))
   )
 }
-
-// Whatever process imports this at boot (the server, the terminals) starts the helper then on Windows,
-// so the first harness it adopts does not wait for csc; tests start their own.
-if (IS_WIN && process.env.NODE_ENV !== 'test') warmJobHost()

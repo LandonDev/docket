@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, matchesGlob, resolve } from 'node:path'
 import { load } from 'js-yaml'
 import { describe, expect, it } from 'vitest'
 import {
@@ -8,6 +8,13 @@ import {
   binaryKind,
   lockIntegrity,
   packedAppProblems,
+  asarEntry,
+  asarIndex,
+  asarIndexEnd,
+  installedVersionPs,
+  moduleDirsIn,
+  RUN_FROM_DISK,
+  strandedModules,
   parseFeed,
   platformOfPackage,
   STAGE_DIR,
@@ -36,6 +43,9 @@ const MACH_O = new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0])
 const ELF = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0])
 
 const good: PackedApp = {
+  packed: true,
+  archivedOnly: [],
+  modules: [],
   packages: ['@anthropic-ai/claude-agent-sdk', WIN_CLI_PACKAGE, '@muse-code/sdk', 'node-pty'],
   cliHead: pe(0x8664),
   cliVersion: '0.3.280',
@@ -141,8 +151,8 @@ describe('the staged Claude CLI', () => {
       nsis: { oneClick: boolean; perMachine: boolean; include: string }
     }
     const win = load(read(WIN_CONFIG)) as { extends: string; files: (string | { from: string; to: string })[] }
-    // The Windows config is the Mac's plus file rules, and nothing else.
-    expect(Object.keys(win).sort()).toEqual(['extends', 'files'])
+    // The Windows config is the Mac's plus file rules and the archive, and nothing else.
+    expect(Object.keys(win).sort()).toEqual(['asar', 'asarUnpack', 'extends', 'files'])
     expect(win.extends).toBe('./electron-builder.yml')
     expect(win.files).toContainEqual({ from: STAGE_DIR, to: 'node_modules' })
     // Every other rule is an exclusion: a platform's string patterns must only ever take away.
@@ -281,5 +291,93 @@ describe('packagesIn', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('the Windows app as one archive', () => {
+  const win = load(read(WIN_CONFIG)) as { asar: boolean; asarUnpack: string[] }
+  const unpackedByConfig = (path: string): boolean => win.asarUnpack.some((glob) => matchesGlob(path, glob))
+  const json = (path: string): { dependencies?: Record<string, string>; optionalDependencies?: Record<string, string> } => JSON.parse(read(path))
+
+  it('is packed on Windows alone: the Mac keeps its loose app', () => {
+    expect(win.asar).toBe(true)
+    expect((load(read('electron-builder.yml')) as { asar: boolean; asarUnpack?: unknown }).asar).toBe(false)
+  })
+
+  it('leaves beside the archive everything the OS starts, and the version the rig reads', () => {
+    for (const path of [...RUN_FROM_DISK, 'package.json']) expect(unpackedByConfig(`${path}/x`) || unpackedByConfig(path), path).toBe(true)
+  })
+
+  it('names a file a from: set copies in by its source path, the path electron-builder matches asarUnpack against', () => {
+    // The first Windows pack with asar left both of these in the archive, though their app paths matched.
+    const from = (win as unknown as { files: Array<string | { from: string }> }).files.flatMap((f) => (typeof f === 'string' ? [] : [f.from]))
+    const sources = [`${STAGE_DIR}/${WIN_CLI_PACKAGE}/claude.exe`, 'native/tc-computer-win/target/x86_64-pc-windows-msvc/release/tc-computer.exe']
+    for (const source of sources) {
+      expect(from.some((dir) => source.startsWith(`${dir}/`)), source).toBe(true)
+      expect(unpackedByConfig(source), source).toBe(true)
+    }
+  })
+
+  it('leaves every package vtsls requires beside it, as node resolves them from this checkout', () => {
+    // The same walk the packed check makes, over the real node_modules: a new dependency of vtsls fails here first.
+    const modules = moduleDirsIn('node_modules', (dir) => {
+      try {
+        return readdirSync(resolve(REPO, dir))
+      } catch {
+        return []
+      }
+    })
+      .filter((dir) => existsSync(resolve(REPO, dir, 'package.json')))
+      .map((dir) => {
+        const pkg = json(join(dir, 'package.json'))
+        return { dir, unpacked: unpackedByConfig(`${dir}/package.json`), deps: Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies }) }
+      })
+    expect(modules.find((m) => m.dir === 'node_modules/@vtsls/language-server')?.unpacked).toBe(true)
+    expect(strandedModules(modules)).toEqual([])
+  })
+
+  it('names each package an unpacked one requires that was left in the archive, resolved as node does', () => {
+    const modules = [
+      { dir: 'node_modules/a', unpacked: true, deps: ['b', 'c', 'gone'] },
+      { dir: 'node_modules/b', unpacked: false, deps: [] },
+      { dir: 'node_modules/c', unpacked: true, deps: [] },
+      { dir: 'node_modules/a/node_modules/c', unpacked: false, deps: [] },
+      { dir: 'node_modules/packed', unpacked: false, deps: ['b'] }
+    ]
+    // a's own nested c wins over the top-level one; a missing package is not this rule's to judge; a packed package may require anything
+    expect(strandedModules(modules)).toEqual(['a requires b', 'a requires c'])
+  })
+
+  it('fails a loose app, a program left in the archive and a stranded package', () => {
+    expect(packedAppProblems({ ...good, packed: false })).toEqual([`the app is not packed as app.asar: set \`asar: true\` in ${WIN_CONFIG}`])
+    expect(packedAppProblems({ ...good, archivedOnly: ['resources/native/tc-computer.exe'] })[0]).toContain('resources/native/tc-computer.exe is only inside app.asar')
+    expect(packedAppProblems({ ...good, modules: [{ dir: 'node_modules/@vtsls/language-server', unpacked: true, deps: ['typescript'] }, { dir: 'node_modules/typescript', unpacked: false, deps: [] }] })).toEqual([
+      `@vtsls/language-server requires typescript, which is only inside app.asar: add it to asarUnpack in ${WIN_CONFIG}`
+    ])
+  })
+
+  it("reads an archive's index and finds an entry by its path", () => {
+    const index = { files: { 'package.json': { size: 9, offset: '0' }, node_modules: { files: { 'node-pty': { files: {}, unpacked: true } } } } }
+    const text = new TextEncoder().encode(JSON.stringify(index))
+    const padded = (text.length + 3) & ~3
+    const head = new Uint8Array(16 + padded)
+    const view = new DataView(head.buffer)
+    // the pickle electron's asar writes: [4][header pickle size] then [payload size][string length][json]
+    view.setUint32(0, 4, true)
+    view.setUint32(4, 8 + padded, true)
+    view.setUint32(8, 4 + padded, true)
+    view.setUint32(12, text.length, true)
+    head.set(text, 16)
+    expect(asarIndexEnd(head.subarray(0, 8))).toBe(head.length)
+    const root = asarIndex(head)
+    expect(asarEntry(root, 'package.json')).toEqual({ size: 9, offset: '0' })
+    expect(asarEntry(root, 'node_modules/node-pty')?.unpacked).toBe(true)
+    expect(asarEntry(root, 'node_modules/missing/package.json')).toBeNull()
+  })
+
+  it("reads an install's version beside the archive, else in an older install's loose app", () => {
+    const script = installedVersionPs('C:\\Programs\\Docket')
+    expect(script).toContain("'C:\\Programs\\Docket\\resources\\app.asar.unpacked\\package.json'")
+    expect(script).toContain("'C:\\Programs\\Docket\\resources\\app\\package.json'")
   })
 })

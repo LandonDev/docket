@@ -1,4 +1,5 @@
 import { loadClaudeSdk } from './claudeSdk'
+import { claudeExecutable, resolveClaude } from './drivers/binaries'
 import { oneShotSpawn } from './drivers/title'
 
 /**
@@ -42,11 +43,12 @@ ${tail(prefix, 2000)}<CURSOR>${head(suffix, 1000)}
 \`\`\``
   let text = ''
   try {
-    const { query } = await loadClaudeSdk()
+    const [cli, { query }] = await Promise.all([resolveClaude(), loadClaudeSdk()])
     const q = query({
       prompt,
       options: {
         cwd,
+        ...(claudeExecutable(cli) ? { pathToClaudeCodeExecutable: claudeExecutable(cli) } : {}),
         model: 'claude-sonnet-5-5',
         maxTurns: 1,
         allowedTools: [],

@@ -1,7 +1,8 @@
+import { existsSync } from 'node:fs'
 import { access } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
-import { isAbsolute, win32 } from 'node:path'
-import { commandPathArgv, windowsCommand } from './server/loginShell'
+import { isAbsolute } from 'node:path'
+import { commandPathArgv, whichWin, windowsCommand } from './server/loginShell'
 
 /**
  * Open a file in the user's editor: IntelliJ IDEA (`idea --line N path`),
@@ -136,21 +137,27 @@ const exists = (path: string): Promise<boolean> =>
     () => false
   )
 
-/** The login shell's answer for `name`, else the first known path that exists. */
+/**
+ * The login shell's answer for `name`, else the first known path that exists. On win32 the answer is PATH and
+ * PATHEXT read in process (`whichWin`, where.exe's first match): the window asks at every launch, and a where.exe
+ * per editor was a process start, and a Defender scan, each.
+ */
 export async function resolveEditorPath(
   editor: EditorId,
   env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform
+  platform: NodeJS.Platform = process.platform,
+  existsOnDisk: (path: string) => boolean = existsSync
 ): Promise<string | null> {
-  const fromShell = await new Promise<string | null>((done) => {
-    const [file, args] = commandPathArgv(editor, env, platform)
-    execFile(file, args, { timeout: 5_000, windowsHide: true }, (err, stdout) => {
-      const lines = String(stdout ?? '').trim().split(/\r?\n/)
-      // where.exe lists every match, PATH order first; VS Code's bin holds a sh script `code` beside `code.cmd`.
-      const line = platform === 'win32' ? (lines.find((l) => /\.(exe|cmd|bat)$/i.test(l)) ?? '') : (lines.pop() ?? '')
-      done(!err && (platform === 'win32' ? win32.isAbsolute(line) : isAbsolute(line) && line.startsWith('/')) ? line : null)
-    })
-  })
+  const fromShell =
+    platform === 'win32'
+      ? whichWin(editor, env, existsOnDisk)
+      : await new Promise<string | null>((done) => {
+          const [file, args] = commandPathArgv(editor, env, platform)
+          execFile(file, args, { timeout: 5_000, windowsHide: true }, (err, stdout) => {
+            const line = String(stdout ?? '').trim().split(/\r?\n/).pop() ?? ''
+            done(!err && isAbsolute(line) && line.startsWith('/') ? line : null)
+          })
+        })
   if (fromShell) return fromShell
   for (const candidate of KNOWN_PATHS[editor]) if (await exists(candidate)) return candidate
   return null

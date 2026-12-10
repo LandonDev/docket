@@ -12,6 +12,7 @@ import { connect } from 'node:net'
 import { basename, join, resolve } from 'node:path'
 import { anonGiB, GUEST_LOCAL, installedApp, inSession, isUp, launch, openHostPorts, ps, rpc, rpcAt, sleep, standIn, stop, tunnel, until, vm, Window, type StandIn } from './pcRig'
 import { APP_PROCESSES } from './winAppNames'
+import { installedVersionPs } from './winRelease'
 
 export const BENCH = '/tmp/tc-pc-rig/bench'
 export const SHARE = '/tmp/tc-pc-rig/jshare'
@@ -204,7 +205,7 @@ export async function installPc(installer: string, log: (m: string) => void): Pr
   const t0 = Date.now()
   const installed = await vm('ssh', [`Downloads\\${basename(installer)} /S`], 1_800_000)
   if (installed.code !== 0) throw new Error(`the installer failed: ${installed.out.slice(-200)}`)
-  const v = (await ps(`(Get-Content -Raw '${(await installedApp()).dir}\\resources\\app\\package.json' | ConvertFrom-Json).version`)).out.trim()
+  const v = (await ps(installedVersionPs((await installedApp()).dir))).out.trim()
   if (v !== version) throw new Error(`installed ${v}, not ${version}`)
   await ps(`Remove-Item -Force "$env:USERPROFILE\\Downloads\\${basename(installer)}" -EA 0`)
   const fw = await openHostPorts([PORT.box])

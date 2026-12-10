@@ -24,13 +24,24 @@ export function appRoot(start: string = typeof __dirname === 'string' ? __dirnam
  * folder and `resources/` there is a link to the bundle's: a program started
  * from here (tc-computer, the appshot helper) is named by the bundle's own
  * path, the one its signature and its privacy grants were given under. A
- * file that is not there yet keeps the plain path.
+ * file that is not there yet keeps the plain path. In a packed app (Windows
+ * ships app.asar) it is the file's copy in app.asar.unpacked.
  */
 export function bundleFile(...parts: string[]): string {
-  const path = join(appRoot(), ...parts)
+  const path = unpacked(join(appRoot(), ...parts))
   try {
     return realpathSync(path)
   } catch {
     return path
   }
 }
+
+/**
+ * A packed app's path as the operating system sees it. Windows ships the app
+ * as app.asar (build/electron-builder.win.yml): Electron reads inside it for
+ * require, fs, a worker or a utility process, but a program the OS starts
+ * (claude.exe, tc-computer.exe, node running the app bridge or vtsls) needs
+ * a real file, and the build leaves those beside it in app.asar.unpacked.
+ * Any other path, the Mac's and a dev tree's, comes back as it was.
+ */
+export const unpacked = (path: string): string => path.replace(/([\\/])app\.asar(?=[\\/])/, '$1app.asar.unpacked')

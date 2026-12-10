@@ -183,3 +183,28 @@ describe('stopTurnTrees', () => {
     expect(await stopTurnTrees(null, 0, 'win32', async () => rows, (pid) => killed.push(pid))).toBe(0)
   })
 })
+
+describe('the job helper at boot', () => {
+  it('is neither compiled nor started when a win32 process loads the module: the first adoption starts it', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    const env = process.env.NODE_ENV
+    const spawn = vi.fn()
+    const execFile = vi.fn()
+    vi.resetModules()
+    vi.doMock('node:child_process', async (actual) => ({ ...(await actual<typeof import('node:child_process')>()), spawn, execFile }))
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    process.env.NODE_ENV = 'production'
+    try {
+      const fresh = await import('./procTree')
+      expect(fresh.IS_WIN).toBe(true)
+      await new Promise((r) => setTimeout(r, 20))
+      expect(spawn).not.toHaveBeenCalled()
+      expect(execFile).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(process, 'platform', platform)
+      process.env.NODE_ENV = env
+      vi.doUnmock('node:child_process')
+      vi.resetModules()
+    }
+  })
+})

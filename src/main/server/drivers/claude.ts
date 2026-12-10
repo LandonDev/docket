@@ -53,7 +53,7 @@ import { fencedSession } from '@shared/work/ids'
 import { WORK_STANDING_RULE } from '../work/preamble'
 import { harnessDeniedOf, narrowedToolRefusal } from '../work/narrowing'
 import { expandSlashRefs } from '../slash'
-import { resolveClaude, threadCaps, withoutHostKeys } from './binaries'
+import { claudeExecutable, resolveClaude, threadCaps, withoutHostKeys } from './binaries'
 import { isMetaModel, type ProviderId } from '@shared/catalog'
 import { claudeCompactWindow, claudeWindow, clampCompactWindow } from '@shared/compaction'
 import { routedEndpointFor } from '../endpoint'
@@ -2016,7 +2016,7 @@ export const claudeDriver: HarnessDriver = {
     const computer = computerMechanicsFor(session)
     const options: Options = {
       abortController: abort,
-      ...(claudeCli.path ? { pathToClaudeCodeExecutable: claudeCli.path } : {}),
+      ...(claudeExecutable(claudeCli) ? { pathToClaudeCodeExecutable: claudeExecutable(claudeCli) } : {}),
       // CLI ≥ 2.1.25x hides TodoWrite/TaskCreate/TaskUpdate on Opus ≥ 4.8,
       // Sonnet ≥ 5 and Fable ≥ 5 (a growthbook-gated experiment, off by
       // default). The task board, tab tallies and the orchestrator's

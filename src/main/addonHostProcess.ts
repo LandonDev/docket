@@ -2,6 +2,10 @@ import { runAddonChild } from './server/addons/addonChild'
 import type { AddonWireMessage } from './server/addons/addonWire'
 import { portWire, type PortLike } from './server/gatewayWire'
 import { setupCgroupSplit } from './server/childPriority'
+import { keepUtilityCompileCache } from './utilityCompileCache'
+
+// Main handed its compile cache over in the environment (utilityCompileCache.ts): written once boot settles, kept from children.
+keepUtilityCompileCache()
 
 /**
  * Entry of the add-on host's utility process (addonHostSpawn.ts forks it):

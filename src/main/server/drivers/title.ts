@@ -1,7 +1,7 @@
 import { tmpdir } from 'node:os'
 import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
 import { spawnClean } from '../childPriority'
-import { harnessEnv, resolveClaude } from './binaries'
+import { claudeExecutable, harnessEnv, resolveClaude } from './binaries'
 import { oneShotBudget } from '../spawnBudget'
 import { loadClaudeSdk } from '../claudeSdk'
 
@@ -36,7 +36,7 @@ async function generateNow(
     const q = query({
       prompt,
       options: {
-        ...(cli.path ? { pathToClaudeCodeExecutable: cli.path } : {}),
+        ...(claudeExecutable(cli) ? { pathToClaudeCodeExecutable: claudeExecutable(cli) } : {}),
         env: await harnessEnv(),
         model: opts.model ?? 'claude-sonnet-5-5',
         maxTurns: 1,

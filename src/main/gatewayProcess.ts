@@ -1,6 +1,10 @@
 import { net } from 'electron'
 import { runGatewayChild } from './server/gatewayChild'
 import { portWire, type PortLike } from './server/gatewayWire'
+import { keepUtilityCompileCache } from './utilityCompileCache'
+
+// Main handed its compile cache over in the environment (utilityCompileCache.ts): written once boot settles, kept from children.
+keepUtilityCompileCache()
 
 /**
  * Entry of the gateway's utility process (gatewaySpawn.ts forks it): main

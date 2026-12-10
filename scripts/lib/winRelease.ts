@@ -3,9 +3,8 @@
  *
  * The Claude Agent SDK ships its CLI as one optional package per platform
  * (`@anthropic-ai/claude-agent-sdk-<os>-<cpu>`), and a package manager installs
- * only the builder's own. With `npmRebuild: false` and `asar: false` a Windows
- * build made on a Mac or the box would carry that machine's `claude` and no
- * `claude.exe`. So the win32 package is fetched by the version and checksum
+ * only the builder's own. With `npmRebuild: false` a Windows build made on a
+ * Mac or the box would carry that machine's `claude` and no `claude.exe`. So the win32 package is fetched by the version and checksum
  * bun.lock already holds, laid into the Windows pack by build/electron-builder.win.yml,
  * and the packed app is checked before anything is uploaded.
  */
@@ -61,8 +60,94 @@ export function binaryKind(head: Uint8Array): Binary {
   return 'other'
 }
 
-/** What the check reads of a packed Windows app (`dist/win-unpacked/resources/app`). */
+/**
+ * What the OS itself starts or loads from the app, so each must be a real file in app.asar.unpacked,
+ * never only inside the archive (build/electron-builder.win.yml asarUnpack; unpacked() in
+ * src/main/server/appRoot.ts). A folder counts as one when the files of it must sit together.
+ */
+export const RUN_FROM_DISK = [
+  `node_modules/${WIN_CLI_PACKAGE}/claude.exe`,
+  'resources/native/tc-computer.exe',
+  'scripts/app-mcp-bridge.mjs',
+  'node_modules/node-pty/prebuilds/win32-x64',
+  'node_modules/@vtsls/language-server/bin/vtsls.js'
+] as const
+
+/** A Windows install's files the OS reads directly (RUN_FROM_DISK, its package.json): beside app.asar. */
+export const winAppFiles = (dir: string): string => `${dir}\\resources\\app.asar.unpacked`
+
+/** PowerShell that prints a Windows install's version: its package.json beside app.asar, or in the loose resources\app an older install has. */
+export const installedVersionPs = (dir: string): string =>
+  `$p = '${winAppFiles(dir)}\\package.json'; if (!(Test-Path $p)) { $p = '${dir}\\resources\\app\\package.json' }; (Get-Content -Raw $p | ConvertFrom-Json).version`
+
+/** One package of the packed app: its folder under the app, whether it was left out of the archive, what it requires. */
+export interface PackedModule {
+  dir: string
+  unpacked: boolean
+  deps: string[]
+}
+
+/**
+ * An unpacked package runs under a plain node (vtsls, the app bridge), which resolves what it
+ * requires on disk alone: each package it reaches that sits only in the archive, as
+ * `<package> requires <dependency>`. Resolution is node's: the nearest `node_modules` up from it.
+ */
+export function strandedModules(modules: PackedModule[]): string[] {
+  const byDir = new Map(modules.map((m) => [m.dir, m]))
+  const find = (from: string, dep: string): PackedModule | undefined => {
+    for (let dir = from; ; ) {
+      const hit = byDir.get(`${dir}/node_modules/${dep}`)
+      if (hit) return hit
+      const up = dir.lastIndexOf('/node_modules/')
+      if (up < 0) return byDir.get(`node_modules/${dep}`)
+      dir = dir.slice(0, up)
+    }
+  }
+  const out: string[] = []
+  for (const m of modules) {
+    if (!m.unpacked) continue
+    for (const dep of m.deps) {
+      const got = find(m.dir, dep)
+      if (got && !got.unpacked) out.push(`${packageName(m.dir)} requires ${packageName(got.dir)}`)
+    }
+  }
+  return out
+}
+
+/** One entry of an asar archive's index. */
+export interface AsarEntry {
+  files?: Record<string, AsarEntry>
+  size?: number
+  offset?: string
+  unpacked?: boolean
+  link?: string
+}
+
+/** Where an asar archive's index ends and its files' bytes begin, from the archive's first 8 bytes. */
+export const asarIndexEnd = (first8: Uint8Array): number => 8 + new DataView(first8.buffer, first8.byteOffset, 8).getUint32(4, true)
+
+/** The archive's index, from its first `asarIndexEnd` bytes: a pickled JSON string after a 16-byte head. */
+export function asarIndex(head: Uint8Array): AsarEntry {
+  const view = new DataView(head.buffer, head.byteOffset, head.byteLength)
+  const length = view.getUint32(12, true)
+  return JSON.parse(new TextDecoder().decode(head.subarray(16, 16 + length))) as AsarEntry
+}
+
+/** The entry at a `/`-separated path under the archive's root, or null. */
+export function asarEntry(index: AsarEntry, path: string): AsarEntry | null {
+  let at: AsarEntry | undefined = index
+  for (const part of path.split('/').filter(Boolean)) at = at?.files?.[part]
+  return at ?? null
+}
+
+/** What the check reads of a packed Windows app (`dist/win-unpacked/resources/app.asar` and its `.unpacked` folder). */
 export interface PackedApp {
+  /** the app is one app.asar, not ~3,500 loose files Defender scans at every cold start */
+  packed: boolean
+  /** RUN_FROM_DISK entries that are in the app but only inside the archive */
+  archivedOnly: string[]
+  /** every package under node_modules (strandedModules) */
+  modules: PackedModule[]
   /** package names under node_modules (`@scope/name` or `name`) */
   packages: string[]
   /** the staged CLI's first bytes, null when the file is missing */
@@ -84,13 +169,17 @@ export interface PackedApp {
 
 /**
  * Every reason a packed Windows app must not be released; empty when it may.
- * The CLI: there, a 64-bit Windows executable, the version the SDK's own
+ * The app: one app.asar, with what the OS starts beside it in app.asar.unpacked,
+ * and every package an unpacked one requires unpacked too. The CLI: there, a 64-bit Windows executable, the version the SDK's own
  * package.json asks for. No other platform's package of any family. Muse: the
  * SDK is plain JavaScript today (the `muse` binary is the person's own install)
  * and the check fails the day it gains a platform package, so someone stages it.
  */
 export function packedAppProblems(app: PackedApp): string[] {
   const problems: string[] = []
+  if (!app.packed) problems.push(`the app is not packed as app.asar: set \`asar: true\` in ${WIN_CONFIG}`)
+  for (const path of app.archivedOnly) problems.push(`${path} is only inside app.asar, where no process can start it: add it to asarUnpack in ${WIN_CONFIG}`)
+  for (const line of strandedModules(app.modules)) problems.push(`${line}, which is only inside app.asar: add it to asarUnpack in ${WIN_CONFIG}`)
   if (!app.cliHead) problems.push(`${WIN_CLI_PACKAGE}/claude.exe is missing: run \`bun scripts/win-stage.ts stage\` before the Windows pack`)
   else if (binaryKind(app.cliHead) !== 'pe-x64') problems.push(`${WIN_CLI_PACKAGE}/claude.exe is not a 64-bit Windows executable (${binaryKind(app.cliHead)})`)
   if (app.cliHead && (!app.cliVersion || !app.sdkWants || app.cliVersion !== app.sdkWants)) {
@@ -146,20 +235,28 @@ export function winFilesProblems(
   return problems
 }
 
-/** Every package name under a node_modules, nested ones included (a darwin binary can hide a level down). */
-export function packagesIn(nodeModules: string): string[] {
-  const names: string[] = []
-  const add = (name: string): void => {
-    names.push(name)
-    names.push(...packagesIn(join(nodeModules, name, 'node_modules')))
+const listDir = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir) : [])
+
+/** Every package folder under a node_modules, nested ones included (a darwin binary can hide a level down), as `<nodeModules>/…/<name>`. */
+export function moduleDirsIn(nodeModules: string, list: (dir: string) => string[] = listDir): string[] {
+  const dirs: string[] = []
+  const add = (dir: string): void => {
+    dirs.push(dir, ...moduleDirsIn(`${dir}/node_modules`, list))
   }
-  for (const entry of existsSync(nodeModules) ? readdirSync(nodeModules) : []) {
+  for (const entry of list(nodeModules)) {
     if (entry.startsWith('.')) continue
-    if (entry.startsWith('@')) for (const inner of readdirSync(join(nodeModules, entry))) add(`${entry}/${inner}`)
-    else add(entry)
+    if (entry.startsWith('@')) for (const inner of list(`${nodeModules}/${entry}`)) add(`${nodeModules}/${entry}/${inner}`)
+    else add(`${nodeModules}/${entry}`)
   }
-  return names
+  return dirs
 }
+
+/** A package folder's name: `node_modules/a/node_modules/@s/b` is `@s/b`. */
+export const packageName = (dir: string): string => dir.split('node_modules/').at(-1) ?? dir
+
+/** Every package name under a node_modules, nested ones included. */
+export const packagesIn = (nodeModules: string, list?: (dir: string) => string[]): string[] =>
+  moduleDirsIn(nodeModules, list).map((dir) => packageName(dir.slice(nodeModules.length + 1)))
 
 /**
  * The Windows pack's own config (scripts/release-win.ts): the Windows config, the output folder

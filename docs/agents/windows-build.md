@@ -47,8 +47,8 @@ a junction view through gc in the rig): [windows-host.md](windows-host.md) "Link
   (scripts/release-win.ts `wineStandIn`, which the updater proof uses too) puts a `wine` first on
   PATH that calls the same `UninstallerReader` the Mac's build uses.
 - **The Claude CLI.** The Claude Agent SDK ships its CLI as one optional package per platform, and
-  a package manager installs only the builder's. With `npmRebuild: false` and `asar: false` a
-  Windows build made on a Mac would carry a Mach-O `claude` and no `claude.exe`. So
+  a package manager installs only the builder's. With `npmRebuild: false` a Windows build made on
+  a Mac would carry a Mach-O `claude` and no `claude.exe`. So
   `bun scripts/win-stage.ts stage` downloads `@anthropic-ai/claude-agent-sdk-win32-x64` at the
   version the installed SDK asks for, checks it against the sha512 `bun.lock` already holds, and
   unpacks it under `artifacts/win-stage/` (ignored by git); the Windows config lays it into
@@ -56,14 +56,48 @@ a junction view through gc in the rig): [windows-host.md](windows-host.md) "Link
   plain JavaScript (the `muse` binary is the person's own install), so there is nothing to stage;
   the check fails the day it gains a platform package.
 - **The release check.** `bun scripts/win-stage.ts check-app [dir]` judges a packed app
-  (`dist/win-unpacked`): `claude.exe` there, a 64-bit Windows executable, the version the SDK
-  wants; no other platform's package; node-pty's win32-x64 prebuild; no Mac helper under
-  `resources/native`. `check-files <dist> <1.0.N>` judges the four release files and that
+  (`dist/win-unpacked`), reading inside `app.asar` by its index: the app packed; `claude.exe`
+  there, a 64-bit Windows executable, the version the SDK wants; no other platform's package;
+  node-pty's win32-x64 prebuild; no Mac helper under `resources/native`; each program the OS
+  starts (`RUN_FROM_DISK`) and each package an unpacked package requires beside the archive
+  (`strandedModules`). `check-files <dist> <1.0.N>` judges the four release files and that
   `latest.yml` names the installer with its size and checksum. The rules are
   scripts/lib/winRelease.ts (`packedAppProblems`, `winFilesProblems`, `winReleaseFiles`).
 - **Unsigned.** `build/sign-win.mjs` is the signing hook and it is empty (under `build/`, which no app carries, so the Mac bundle does not ship it). SmartScreen asks once
   on a download (More info, Run anyway). A certificate goes in the hook only if a machine refuses
   the build; LifeOS's hook (jsign with Azure Artifact Signing) is the pattern.
+
+## Launch
+
+A Windows launch paid for files: Defender scans each one a process opens, and the app was 3,512
+loose files. Three changes, measured on the rig with Defender on (2026-12-10, R2-2):
+
+- **`app.asar` on Windows alone** (`asar: true` in `build/electron-builder.win.yml`; the Mac stays
+  `asar: false`). Electron reads the archive for require, fs, workers and preloads; only what the
+  OS starts stays on disk under `app.asar.unpacked` (`asarUnpack`, judged by check-app above).
+  electron-builder matches `asarUnpack` against a file's path in the project, so a file a `from:`
+  set copies in is named by its source (the `**/` lines). Code reaches an unpacked file through
+  `unpacked()` / `bundleFile` (src/main/server/appRoot.ts), the Claude CLI through
+  `bundledClaudeExe` (drivers/binaries.ts).
+- **No job helper at boot.** `warmJobHost` waits for the first `adoptTree` (windows-host.md).
+- **The compile cache in the utility processes.** Main hands its folder to each fork as
+  `NODE_COMPILE_CACHE` (`utilityEnv`); the child drops the variable, so nothing it starts writes
+  there, and flushes 10 s in (`keepUtilityCompileCache`, src/main/utilityCompileCache.ts).
+
+| | before (4cabab0f6) | after |
+|---|---|---|
+| files in win-unpacked / installed | 3,512 / 3,513 | 403 / 404 |
+| installer | 218.5 MB | 213.0 MB |
+| silent install | 65.2 s | 42.8 s |
+| cold, rows visible (two runs after a clean reboot) | 29,570 / 24,665 ms | 6,169 / 5,487 ms |
+| warm, rows visible | 2,465 ms (median of 3) | 2,652 ms (median of 6, 2,148–3,176) |
+| Defender CPU-s during a cold launch | 24.9 / 17.3 | 4.0 / 3.7 |
+| csc / tempcode-jobs at boot | 2 helpers | 0 |
+
+Warm launch is unchanged: its files were already scanned, and two of the three utility processes now
+load their cached code but still compile their lazy functions (~110 ms each, off the window's
+path). What is left of a cold launch is mostly Work's chunk loading in main (~1 s between
+`ready-to-show` and `work-loaded`, src/main/server/index.ts).
 
 ## The tools
 
@@ -327,6 +361,11 @@ real thread or a warm harness across the update (milestone 13); the real product
 - The update from 1.0.365 to 1.0.366 (`e2e-updater.ts --win --busy`, two copies of master's head):
   check, download, Restart to update with a bundled `claude.exe` running out of the install folder,
   the new app back in 82 s (it was six to eight minutes before the slim bundle).
+- The update from 1.0.508 to 1.0.509 packed as `app.asar` (2026-12-10, `--win --busy`): both copies
+  pass the release check, the silent install takes 43 s, the busy `claude.exe` runs out of
+  `app.asar.unpacked` and is gone after the restart, and the new app answers 51 s after Restart. A
+  fresh profile opens on the setup link's dialog, which held Ctrl+, until the driver learned to
+  Skip it.
 
 The driver, on the box: builds 1.0.N-1 and 1.0.N as `DocketE2E` with the harness block (`--rename`
 builds the old one as `TempCodeE2E` and records the folder, program, shortcuts, uninstall entries
