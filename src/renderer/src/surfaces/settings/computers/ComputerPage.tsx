@@ -36,6 +36,7 @@ import { useHost, type Host } from "../parts/hostRpc";
 import { SettingRow, SettingSection } from "../parts/SettingRow";
 import { Advanced } from "./Advanced";
 import { AgentApps } from "./AgentApps";
+import { Ready } from "./Ready";
 import { UserServers } from "./UserServers";
 import { ExpectedTimes } from "./ExpectedTimes";
 import { mayHereWords } from "./MaySheet";
@@ -273,6 +274,7 @@ function InReach({ host, web, advancedOpen }: { host: Host; web: boolean; advanc
       {web ? null : <VersionSection host={host} />}
       <ThreadsRows host={host} rows="pc" saysWhoCan={false} />
       <AgentApps host={host} rows="pc" />
+      <Ready host={host} rows="pc" />
       <UserServers host={host} rows="pc" />
       <SignIns host={host} rows="pc" saysWhoCan={false} />
       <WorkRow environmentId={environmentId} />

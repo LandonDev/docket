@@ -241,6 +241,7 @@ import { configureAgyPath, harnessEnv, resolveAppBridgeLaunch, runDoctor, update
 import { configureAntigravityProfiles, configureAntigravitySkills } from './antigravityProfiles'
 import { agyPathState, antigravitySignIn } from './antigravitySignIn'
 import { KEEPER_KEY, keeperOn, type KeeperState } from '../keeper'
+import { ReadinessReader } from './readiness'
 import { agySlotOf } from './drivers/antigravity'
 import { antigravityUsage } from './antigravityUsage'
 import { probeCatalogOf, probeCatalogs } from './drivers/catalogProbe'
@@ -2614,6 +2615,12 @@ export async function startServer(
     videoRemoteChanged: (on) => {
       if (!on) videoPublisher.closeAll()
     }
+  })
+  // Ready for work (readiness.ts): what this computer lacks to run threads with nobody at it.
+  const readiness = new ReadinessReader({
+    keeper: () => options.keeper?.state(keeperSetting()) ?? null,
+    grants: () => computerSettings.permissions(),
+    checkouts: () => projectLinker.uncopied()
   })
   // The Computer section's reads (computer/historyRpc.ts): this desktop's own socket only.
   const computerHistoryRpc = computerHistory ? new ComputerHistoryRpc(computerHistory) : null
@@ -5468,6 +5475,9 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: state })
             break
           }
+          case 'host.readiness':
+            sendFrame({ id: req.id, ok: true, result: await readiness.read() })
+            break
           case 'appearance.get':
             sendFrame({ id: req.id, ok: true, result: { appearance: appearanceBook.get() } })
             break

@@ -178,6 +178,39 @@ describe('ProjectLinker: pairing', () => {
   })
 })
 
+describe('ProjectLinker: the checkouts Ready for work lacks', () => {
+  it("lists the peer's linked projects with no copy here as Clone all takes them, leaving out Work and the archived", async () => {
+    const { local, peer, link, linker } = setup()
+    peer.workspaces.push(ws('wb', '/srv/shop', 1, { linkId: 'wl_s', githubRepo: 'LandonDev/shop' }), ws('wj', '/srv/job', 1, { linkId: 'wl_j', kind: 'work' }), ws('wu', '/srv/loose', 1))
+    peer.projects.push(
+      pr('a', 'wb', 'Alpha', 1, { linkId: 'pl_a', cwd: '/srv/shop' }),
+      pr('b', 'wb', 'Beta', 1, { linkId: 'pl_b', branch: 'tc/beta', mode: 'worktree', cwd: '/srv/shop/.wt/beta' }),
+      pr('c', 'wb', 'Gone', 1, { linkId: 'pl_c', archived: true }),
+      pr('j', 'wj', 'Job', 1, { linkId: 'pl_j' }),
+      pr('u', 'wu', 'Loose', 1, { linkId: 'pl_u' })
+    )
+    local.workspaces.push(ws('wm', '/m/shop', 1, { linkId: 'wl_s' }))
+    local.projects.push(pr('am', 'wm', 'Alpha', 1, { linkId: 'pl_a' }))
+    expect(await linker.uncopied()).toEqual({
+      linked: 2,
+      projects: [
+        {
+          projectLinkId: 'pl_b',
+          workspaceLinkId: 'wl_s',
+          name: 'Beta',
+          branch: 'tc/beta',
+          mode: 'worktree',
+          callerWorkspacePath: '/srv/shop',
+          callerProjectCwd: '/srv/shop/.wt/beta',
+          workspaceGithubRepo: 'LandonDev/shop'
+        }
+      ]
+    })
+    link.connected = false
+    expect(await linker.uncopied()).toBeNull()
+  })
+})
+
 describe('ProjectLinker: a Work workspace is never linked (architecture §19)', () => {
   it('pairs no Work workspace by folder name, with another Work workspace of any sector or with a code one', async () => {
     const { local, peer, link, linker } = setup()

@@ -602,6 +602,56 @@ the row is not drawn there; G4 fills it. Linux (the box) keeps itself running un
 **Proof.** `keeper.test.ts`, `computers/KeeperRow.dom.test.tsx`, the settings map guard, and on a Mac
 `bun run script:e2e-updater --keeper` (releases.md).
 
+## Ready for work
+
+What a computer has and lacks to run threads with nobody at it: a section "Ready for work" on each computer's
+Settings page after Agent apps (`computers/Ready.tsx`, map rows `here.ready` and `pc.ready`), from `host.readiness`
+(src/main/server/readiness.ts; the rules in src/shared/readiness.ts).
+
+**The read.** `host.readiness` is admin and in `OWN_ALLOWED`: his desktop, his phone and his own computers read it,
+a given or managed computer's key does not (it says FileVault, signing and sign-ins). The host runs each command
+through the exec broker on the one-shot budget, none under `sudo` (`fdesetup status`, `sysadminctl -screenLock
+status` and the loginwindow read need no password), and answers again for 5 s.
+
+**The rows are data per platform.** `READY_CHECKS` names each platform's checks in order; a platform with none reads
+the shared tools (bun, node, git, gh, the GitHub sign-in, checkouts). A row is `{check, title, state, word?, line,
+fix?, elsewhere?}`; `Ready.tsx` draws rows and knows no check, so a lane adds Windows, the box or the VM in
+readiness.ts alone. A Mac's rows: Kept running (the keeper; drawn by its own switch in Threads, so `elsewhere`),
+Sleep (`pmset -g`), Screen lock, Automatic login, FileVault, Display (`system_profiler SPDisplaysDataType`),
+Accessibility and Screen Recording (tc-computer's grants), Xcode (`xcode-select -p`, `xcodebuild -version` and
+`-checkFirstLaunchStatus`) and, with Xcode, Simulators and Signing; bun, node, git, gh and its sign-in; Checkouts;
+Backups (the job's plist, `launchctl print`, the `tempcode-restic` Keychain item). Agent apps and Docket's version
+are not rows: the page's Agent apps section and version row hold them.
+
+**States.** `ready` (Ready), `needs` (Needs you), `none` (a fact that is neither, in its own word: FileVault On, Xcode
+Not installed, Signing None, Backups Off) and `unknown` (Not checked). Where macOS needs hands the line says where to
+click ("System Settings › Lock Screen"). The page draws each row not yet ready, in order, and puts what is ready
+behind one row, "N checks ready", whose sheet lists it: the section shows what needs him.
+
+**Fixes.** A fix names a method from `READY_FIX_METHODS` with its params, so setup (plan two M1, M3) can run it as a
+step: `keeper.set {on: true}` and `project.cloneAll` with each linked project the peers hold that has no copy here
+(`ProjectLinker.uncopied`: a Work workspace's and an archived project left out). The page offers the press only where
+`host.may` allows it, then reads the rows again; D1b's `mayAct` rows judge these methods when they land.
+
+## First setup of a Mac
+
+Once, on a new Mac (the mini, the 16-inch after `start-fresh.sh`):
+
+1. Make the user with the short name `landon`, so paths match the other Macs. Name the computer. Plug in a display
+   or a dummy plug.
+2. On the mini, leave FileVault off and turn automatic login on (decision 17); the laptops keep FileVault.
+3. Run `scripts/mac/first-setup.sh` once in Terminal as that user (`--dry-run` says each step and changes nothing).
+   It asks the password once and sets: sleep never and start after a power cut (`pmset`), the screen lock off
+   (`sysadminctl`, which asks the password itself), Remote Login and Screen Sharing, the Command Line Tools (by
+   `softwareupdate`, no dialog), Homebrew, bun, node, git and gh. Each step reads first, so a second run changes
+   nothing; a step that fails says where to do it by hand and the rest go on. It refuses as root and anywhere but a
+   Mac. scripts/mac/firstSetup.test.ts runs it twice on a scratch home with stand-ins for the macOS tools.
+4. Install Docket and open it; paste a setup link made on the giver ("One of my own computers" on); press Allow there.
+5. Grant Accessibility and Screen Recording when Docket asks; allow its background item. Run `gh auth login` there.
+6. Only if it builds for iOS: install Xcode and open it once.
+
+The computer's Ready for work section then says what is left.
+
 ## What syncs today
 
 "Today" is what a computer with an admin key (the 14-inch) gets. A given computer follows the box and writes

@@ -13,6 +13,7 @@ import {
   newWorkspaceLinkId,
   settingsHomeOf,
   type CatalogLinkArgs,
+  type CloneAllArgs,
   type HostBuild,
   type EnsureLinkedArgs,
   type LinkableProject,
@@ -240,6 +241,40 @@ export class ProjectLinker {
       const r = legStatus({ host: this.deps.environmentId, kind: 'links', on: true, connected: link.connected, running: this.running.has(link.id), ...this.ledger.get(link.id), pending: notes.length })
       return r.state === 'behind' && notes.length ? { ...r, detail: notes[0] } : r
     })
+  }
+
+  /**
+   * Ready for work's Checkouts (shared/readiness.ts): the linked projects every connected peer holds that have no copy
+   * here, each as `project.cloneAll` takes it, and how many linked projects they hold. A Work workspace's and an
+   * archived project are left out. Null with no link up.
+   */
+  async uncopied(): Promise<{ projects: CloneAllArgs['projects']; linked: number } | null> {
+    const links = this.deps.peers.all().filter((l) => l.connected)
+    if (!links.length) return null
+    const here = new Set(this.deps.registry.listProjects().flatMap((p) => (p.linkId ? [p.linkId] : [])))
+    const linked = new Set<string>()
+    const projects: CloneAllArgs['projects'] = []
+    for (const link of links) {
+      const [peerWs, peerPr] = await Promise.all([link.request<WorkspaceMeta[]>('workspace.list'), link.request<ProjectMeta[]>('project.list')])
+      const workspaces = new Map(peerWs.filter((w) => w.linkId && w.kind !== 'work').map((w) => [w.id, w]))
+      for (const p of peerPr) {
+        const ws = workspaces.get(p.workspaceId)
+        if (!p.linkId || p.archived || !ws?.linkId || linked.has(p.linkId)) continue
+        linked.add(p.linkId)
+        if (here.has(p.linkId)) continue
+        projects.push({
+          projectLinkId: p.linkId,
+          workspaceLinkId: ws.linkId,
+          name: p.name,
+          branch: p.branch ?? null,
+          mode: p.mode,
+          callerWorkspacePath: ws.path,
+          callerProjectCwd: p.cwd,
+          ...(ws.githubRepo ? { workspaceGithubRepo: ws.githubRepo } : {})
+        })
+      }
+    }
+    return { projects, linked: linked.size }
   }
 
   private async link(id: string, workspaces?: WorkspaceSnapshot): Promise<void> {

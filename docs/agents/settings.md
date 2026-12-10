@@ -167,7 +167,7 @@ back on a refusal, its reason under the row.
   "Settings → Computer use".
 - **Threads** (`here`, `computers/ThreadsPage.tsx`): under its title, only while another machine registers under this
   Mac's id, the amber line "Another computer is using this computer's identity." (`IdentityLine`, as on a computer's
-  page; several-computers.md); the shared Threads rows ("The pages: computers"), Agent apps, Your MCP servers, and
+  page; several-computers.md); the shared Threads rows ("The pages: computers"), Agent apps, Ready for work (`Ready.tsx`, below), Your MCP servers, and
   Simulators and phones (`Devices.tsx`) on a Mac that has them: each device's line its OS and state, "In use by “a
   thread”" opening that thread, and a simulator's Shut down and Delete… in a ⋯ menu always in view.
 - **Sharing** (`sharing`, `computers/SharingPage.tsx`): Who can sign in to this Mac; "What other computers may do on
@@ -242,7 +242,10 @@ through `useSaved`.
   many threads run there, then asks: it restarts, they pause about a minute, or "Running threads may pause about a
   minute." when that read fails) and the update's log; Kind (`pc.kind`), one row with no control, its words from the box's
   host list ("Managed by Purdue", "Holds a full key"; several-computers.md "Kinds of computer"), drawn only once the
-  box said it; Threads on <computer>; Agent apps; Your MCP servers; Who can sign in (this
+  box said it; Threads on <computer>; Agent apps; Ready for work (`here.ready`, `pc.ready`, `computers/Ready.tsx`: a row a
+  check of `host.readiness` not yet ready, its `StatusMark` and one line, its fix the row's one press where this key may
+  send it; what is ready behind one open row, "N checks ready" (`here.readyAll`, `pc.readyAll`), whose sheet lists it;
+  none for a key that may not read it; several-computers.md "Ready for work"); Your MCP servers; Who can sign in (this
   window's own key, by its socket's hello, leads its line with "This Mac" ("This browser" at /ui) in its kind word's
   place, "This browser, manages the box, used just now", and its Remove…
   says this Mac loses the computer until it signs in again); Work, under its heading, "Work on the box", read of the

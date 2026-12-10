@@ -221,7 +221,8 @@ Read the file a task touches before changing that subject.
   (src/main/keeper.ts, `keeper.set`; never under the real app's label from a test). A computer's state is one fold and one
   wording (`hostState`, `hostWords`, src/shared/hostState.ts; `useHostState`, lib/hostState.ts; the guard lib/hostWordsGuard.test.ts).
   One status a sync kind: each leg's `SyncStatus` rides the `sync` host-facts part, the box answers `sync.status`,
-  `sync.now` nudges the keepers (src/shared/syncStatus.ts, remote/syncBook.ts). [docs/agents/several-computers.md](docs/agents/several-computers.md)
+  `sync.now` nudges the keepers (src/shared/syncStatus.ts, remote/syncBook.ts). Ready for work: `host.readiness`, rows as data per
+  platform (src/shared/readiness.ts), drawn by computers/Ready.tsx; `scripts/mac/first-setup.sh` the `sudo` part of a Mac's first setup. [docs/agents/several-computers.md](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
   pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's
   Work verbs. [docs/agents/remote-access.md](docs/agents/remote-access.md)

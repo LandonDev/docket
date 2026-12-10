@@ -219,6 +219,8 @@ describe('METHOD_CAPABILITY', () => {
         'antigravity.path.set',
         // Whether this Mac opens Docket at login and brings it back (keeper.ts): a login item the person owns.
         'keeper.set',
+        // Ready for work (readiness.ts): FileVault, signing and sign-ins are his keys' to read, never a given computer's.
+        'host.readiness',
         // The add-on registry and the skills store (contract-addons.ts, contract-skills.ts): a stdio add-on runs as the person.
         'addons.set',
         'addons.remove',

@@ -300,6 +300,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // The keeper (contract-keeper.ts): anyone may look; it writes a login agent on that computer, so only an admin turns it.
   'keeper.get': 'read',
   'keeper.set': 'admin',
+  // Ready for work (contract-readiness.ts): his keys read it (FileVault, signing, sign-ins); a given computer's does not.
+  'host.readiness': 'admin',
   // Away from computer (contract-away.ts): anyone may look; the switch answers every thread's approvals (allowed, a money act denied), so it needs approve; the peer leg is admin.
   'away.get': 'read',
   'away.set': 'approve',

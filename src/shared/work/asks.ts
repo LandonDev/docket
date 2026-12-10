@@ -52,6 +52,7 @@ export const WORK_ASKS: readonly Ask[] = [
   ["host.name.get", "read", ok, ok, ok, ok],
   ["host.name.set", "admin", ok, hidden("surfaces/settings/computers/Advanced.tsx"), hidden("surfaces/settings/computers/Advanced.tsx"), hidden("surfaces/settings/computers/Advanced.tsx")],
   ["host.publishStatus", "local", hidden("surfaces/settings/computers/PublishPage.tsx"), hidden("surfaces/settings/computers/PublishPage.tsx"), hidden("surfaces/settings/computers/PublishPage.tsx"), hidden("surfaces/settings/computers/PublishPage.tsx")],
+  ["host.readiness", "admin", ok, hidden("surfaces/settings/computers/Ready.tsx"), hidden("surfaces/settings/computers/Ready.tsx"), hidden("surfaces/settings/computers/Ready.tsx")],
   ["host.releaseCheckout.set", "local", hidden("surfaces/settings/computers/PublishPage.tsx"), hidden("surfaces/settings/computers/PublishPage.tsx"), hidden("surfaces/settings/computers/PublishPage.tsx"), hidden("surfaces/settings/computers/PublishPage.tsx")],
   ["hosts.get", "read", ok, ok, ok, ok],
   ["identity.replace.allow", "admin", ok, hidden("surfaces/settings/computers/ComputerPage.tsx"), hidden("surfaces/settings/computers/ComputerPage.tsx"), hidden("surfaces/settings/computers/ComputerPage.tsx")],
