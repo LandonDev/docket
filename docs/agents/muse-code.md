@@ -120,3 +120,19 @@ mismatch logs one `[muse]` line.
   `harness/museFakeServe.mjs`, museProtocol, museCatalog (the recorded
   `model-list.json`), museHost's exit words, museConfigDirs, museSettings,
   providerEnums, the rules, failureKind, binaries and sendSpans cases.
+
+## Versions and updates
+
+Docket runs Muse 1.4.14 up to 1.5 (agentApps.ts `range`): the SDK's fixtures
+prove 1.4.14, and the 1.4 line keeps the wire's schema version 1 (the box runs
+1.4.28). Muse's launcher (`~/.local/bin/muse`, a bash script) checks the
+`muse-stable` channel once an hour and replaces itself and `muse-bin-<version>`
+in the background; every child carries `MUSE_NO_AUTO_UPDATE=1`
+(`harnessEnv()`), so it never does. The Doctor row reads the newest version
+from `api.meta.ai/muse-code/channels/muse-stable` and his press runs
+`MUSE_SYNC_UPDATE=1 muse --version` with the switch lifted: the launcher
+fetches the channel's build at once, in its own folder (the folder holding
+`.muse-version`). A newest version of 1.5 or more is refused. Windows gets no
+update from Docket.
+provider-traffic.md "Agent apps: versions and updates" has the whole table and
+the box proof.

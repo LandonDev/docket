@@ -323,7 +323,8 @@ with a signed release.
 
 Each candidate runs `--version` and `acp --help` with
 `AGY_CLI_DISABLE_AUTO_UPDATE=true` (`AGY_NO_UPDATE`). It passes when the version is
-`>=1.5.22 <2` (`AGY_MIN_VERSION`, `AGY_BELOW_MAJOR`) and `acp --help` lists
+`>=1.5.22 <2` (`AGY_MIN_VERSION`, `AGY_BELOW_MAJOR`, read from agy's row in
+src/shared/agentApps.ts) and `acp --help` lists
 `--gemini-dir` and `--app-data-dir`. A candidate that fails gives way to the next.
 When none passes, agy counts as not installed, and the reason is the first
 candidate's in plain words (`agyGateRefusal`: "agy 1.4.5 is too old: Docket needs
@@ -340,6 +341,16 @@ https://antigravity.google/cli/install.sh | bash`, and on a Windows computer
 by the host's platform). That sheet row is all: no picker, model or thread
 offers it until agy is installed and signed in. Found but signed out, it is in
 neither list; its sign-in is on Accounts.
+
+Every child carries the switch, not only agy's (`harnessEnv()` adds
+`updatersOffEnv()`). The Doctor row's `update` reads the newest agy from its
+updater's manifest
+(`antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/<os>_<arch>.json`,
+the URL install.sh uses; 1.5.28 on 2026-12-10) and, for the binary in agy's
+own place, offers `agy update` with `AGY_CLI_DISABLE_AUTO_UPDATE` lifted for
+that one run. A newest of 2 or more, or one that could not be read, is not
+offered (provider-traffic.md "Agent apps: versions and updates"). The box's
+pinned agy is still moved by `scripts/box/85-temp-code.sh`.
 
 ## On the box
 

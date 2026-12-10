@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { modelInfo, type Reasoning } from '@shared/catalog'
+import { AGENT_APPS } from '@shared/agentApps'
 import type { Attachment, PermissionPolicy } from '@shared/events'
 import { SendStoodDown, type DriverCtx, type DriverHandle, type HarnessDriver, type SendOpts } from './types'
 import { harnessEnv, resolveBinary } from './binaries'
@@ -215,6 +216,8 @@ export const cursorDriver: HarnessDriver = {
         ...PERMISSION_ARGS[session.permission],
         '--output-format',
         'stream-json',
+        // cursor-agent replaces itself a moment after start unless told not to; it reads no variable for it.
+        ...(AGENT_APPS.cursor.updaterOff.args ?? []),
         ...(session.model ? ['--model', cursorModelArg(session.model, session.reasoning)] : []),
         ...(session.nativeId ? ['--resume', session.nativeId] : []),
         text

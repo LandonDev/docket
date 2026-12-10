@@ -1454,3 +1454,61 @@ routed to (aliax-core's `forward`). Two listeners:
   burst all adopted (69–91 ms), cold 0.21 s with Starting the CLI at 35 ms,
   and a real low-effort Opus thread streamed its thought (model at 2.7 s,
   the summary at 5.2 s). docs/box.md "Warm start" has the tables.
+
+## Agent apps: versions and updates
+
+`src/shared/agentApps.ts` is one table of the agent apps Docket updates:
+Claude Code, Codex, Muse Code, Antigravity and Cursor. Each row names the
+binary, the versions Docket runs (`range`), where the newest version is read,
+the installers that can own it and the switch that turns the app's own
+updater off. `agentApps.test.ts` fails a catalog provider with no row unless
+it is one of the hand-installed harnesses (grok, opencode, pi, omp, fx).
+Later lanes (the launch gate, updates from afar, Update all) read only this.
+
+- **Own updaters off.** Every child carries `updatersOffEnv()`:
+  `DISABLE_AUTOUPDATER=1` (Claude), `MUSE_NO_AUTO_UPDATE=1` (Muse's launcher)
+  and `AGY_CLI_DISABLE_AUTO_UPDATE=true` (agy). `harnessEnv()` adds them, so
+  codex, cursor, agy and Muse children and every `--version` probe have them,
+  and claude.ts adds them to the Claude child's environment. cursor-agent
+  reads no variable: it replaces itself a moment after start unless run with
+  its hidden `--disable-auto-update` flag, which cursor.ts passes on every
+  turn. Codex has no updater. A version moves only on his press.
+- **Who owns the binary** (`installOwner`, binaries.ts), from its real path:
+  a `Cellar/<name>` or `Caskroom/<name>` folder is Homebrew; a path under
+  `node_modules/<package>` is npm, its prefix the part before `lib/node_modules`
+  (`node_modules` on Windows); `~/.local/share/claude/versions/` (or
+  `~/.local/bin/claude.exe` on Windows) is Claude's native installer;
+  `cursor-agent/versions/` and agy's own place (`~/.local/bin/agy`,
+  `%LOCALAPPDATA%\agy\bin\agy.exe`) are the vendor's; a folder holding
+  `.muse-version` is Muse's launcher. Anything else is unknown. With no
+  standalone Claude the CLI is the bundled one, which moves with Docket.
+- **The newest version** (`newestVersion`), read with no sign-in and kept an
+  hour, a failed read five minutes: Claude
+  `downloads.claude.ai/claude-code-releases/latest` (plain text), Codex the npm
+  registry's `@openai/codex/latest`, Muse `api.meta.ai/muse-code/channels/muse-stable`,
+  agy its updater's manifest for the platform and CPU, Cursor the build named in
+  `cursor.com/install`.
+- **The update** (`updatePlan`): Claude native or npm `claude update` (it
+  works with its updater switched off; proven in a scratch HOME, 2.1.303 →
+  2.1.341); Codex from npm `npm install -g --prefix <prefix> @openai/codex@<newest>`;
+  Homebrew `brew upgrade [--cask] <name>`; Muse `MUSE_SYNC_UPDATE=1 muse --version`
+  with `MUSE_NO_AUTO_UPDATE` lifted for that run (never on Windows); agy
+  `agy update` with its switch lifted; Cursor `cursor-agent update`. An app
+  with a ceiling (Muse below 1.5, agy below 2) is not updated when the newest
+  is past it or could not be read ("Docket does not support Muse Code 1.5
+  yet"). Unknown and bundled installs get no press, only the reason.
+- **The Doctor row** carries it as `update`: `installer`, `newest`, `behind`,
+  `canUpdate`, `command` and `why` (`DoctorReport`, contract.ts).
+  `providers.update` runs the plan's command through the login shell or the
+  binary itself, up to 30 minutes (`INSTALL_LIMIT_MS`; the window waits 31),
+  then looks again and answers the new row. Its first line of refusal is the
+  plan's `why`.
+- **Proven on the box (Linux), 2026-12-10**: in a scratch copy of Muse's
+  launcher holding a fake 1.4.14, `muse --version` with the switch left the
+  check stamp alone and fetched nothing, without it rewrote the stamp and
+  started the background update, and the update's own command moved it to
+  1.4.28 in 8 s; cursor-agent takes `--disable-auto-update` (an unknown flag
+  is refused). Claude's background updater did not fire in `-p` mode with or
+  without the switch, so its switch stands on Anthropic's documentation. On
+  macOS and Windows every switch is set from the vendors' documentation and
+  code alone.

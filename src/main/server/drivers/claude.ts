@@ -22,6 +22,7 @@ import { runLabel } from '@shared/runWords'
 import { detached } from '../runItems'
 import { STEER_MOVED_NOTE } from '../notesPrompts'
 import { QUESTION_HOOK_TIMEOUT_S } from '@shared/questions'
+import { updatersOffEnv } from '@shared/agentApps'
 import { limitField } from '../limitText'
 import { currentLag } from '../stalls'
 import type { DriverCtx, DriverHandle, HarnessDriver, SendOpts } from './types'
@@ -2022,8 +2023,10 @@ export const claudeDriver: HarnessDriver = {
       // The guard's instance mark rides the harness's environment too, so every descendant is this instance's (processGuard.ts).
       // Tool search on for every thread: the CLI turns it off for a base URL that is not Anthropic's,
       // which ours never is, and add-on tools are deferred behind it (addons/exposure.ts).
+      // Its own updater off: the version moves only on his press (agentApps.ts).
       env: {
         ...process.env,
+        ...updatersOffEnv(),
         CLAUDE_CODE_ENABLE_TODO_TOOLS: '1',
         ENABLE_TOOL_SEARCH: 'true',
         ...guardInstanceEnv(),

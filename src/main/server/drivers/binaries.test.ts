@@ -13,7 +13,8 @@ vi.mock('./harness/child', async () => ({
   }
 }))
 
-const { checkProvider, harnessEnv } = await import('./binaries')
+const { checkProvider, harnessEnv, installOwner, newestVersion, updatePlan } = await import('./binaries')
+const { AGENT_APPS } = await import('@shared/agentApps')
 
 describe('the doctor row for Muse Code', () => {
   // A sh script as the launcher: POSIX hosts only.
@@ -176,5 +177,129 @@ describe("Antigravity's Doctor row and the installed fact", () => {
     }
     await expect(agyDoctorRow(refused)).resolves.toEqual({ found: false, error: 'agy 1.4.5 is too old: Docket needs 1.5.22 or newer' })
     expect(antigravityHost().installed).toBe(false)
+  })
+})
+
+describe('who owns an agent app, from its real path', () => {
+  const mac = { platform: 'darwin' as const, home: '/Users/l', env: {}, siblings: [] }
+  const linux = { platform: 'linux' as const, home: '/home/l', env: {}, siblings: [] }
+  const win = { platform: 'win32' as const, home: 'C:\\Users\\l', env: { LOCALAPPDATA: 'C:\\Users\\l\\AppData\\Local' }, siblings: [] }
+
+  it('reads an npm prefix on each platform', () => {
+    expect(installOwner(AGENT_APPS.codex, '/home/l/.npm-global/lib/node_modules/@openai/codex/bin/codex.js', linux)).toEqual({ installer: 'npm', prefix: '/home/l/.npm-global' })
+    expect(installOwner(AGENT_APPS.codex, '/opt/homebrew/lib/node_modules/@openai/codex/bin/codex.js', mac)).toEqual({ installer: 'npm', prefix: '/opt/homebrew' })
+    expect(installOwner(AGENT_APPS.codex, 'C:\\Users\\l\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.exe', win)).toEqual({
+      installer: 'npm',
+      prefix: 'C:\\Users\\l\\AppData\\Roaming\\npm'
+    })
+    expect(installOwner(AGENT_APPS.claude, '/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js', mac)).toEqual({ installer: 'npm', prefix: '/usr/local' })
+  })
+
+  it('reads a Homebrew formula and a cask', () => {
+    expect(installOwner(AGENT_APPS.codex, '/opt/homebrew/Cellar/codex/0.170.0/bin/codex', mac)).toEqual({ installer: 'brew', brew: { name: 'codex', cask: false } })
+    expect(installOwner(AGENT_APPS.claude, '/opt/homebrew/Caskroom/claude-code/2.1.311/claude', mac)).toEqual({ installer: 'brew', brew: { name: 'claude-code', cask: true } })
+  })
+
+  it("reads each vendor's own layout", () => {
+    expect(installOwner(AGENT_APPS.claude, '/home/l/.local/share/claude/versions/2.1.311', linux).installer).toBe('native')
+    expect(installOwner(AGENT_APPS.claude, 'C:\\Users\\l\\.local\\bin\\claude.exe', win).installer).toBe('native')
+    expect(installOwner(AGENT_APPS.cursor, '/Users/l/.local/share/cursor-agent/versions/2026.10.16-e3cb207/cursor-agent', mac).installer).toBe('vendor')
+    expect(installOwner(AGENT_APPS.antigravity, '/home/l/.local/bin/agy', linux).installer).toBe('vendor')
+    expect(installOwner(AGENT_APPS.antigravity, 'C:\\Users\\l\\AppData\\Local\\agy\\bin\\agy.exe', win).installer).toBe('vendor')
+    expect(installOwner(AGENT_APPS.muse, '/home/l/.local/bin/muse', { ...linux, siblings: ['muse', '.muse-version', 'muse-bin-1.4.28'] }).installer).toBe('launcher')
+  })
+
+  it('says unknown for anything else', () => {
+    expect(installOwner(AGENT_APPS.codex, '/home/l/bin/codex', linux).installer).toBe('unknown')
+    expect(installOwner(AGENT_APPS.muse, '/home/l/.local/bin/muse', linux).installer).toBe('unknown')
+    expect(installOwner(AGENT_APPS.antigravity, '/opt/agy/agy', linux).installer).toBe('unknown')
+  })
+})
+
+describe('the update for an agent app', () => {
+  const plan = (id: keyof typeof AGENT_APPS, owner: Parameters<typeof updatePlan>[1], path: string, current: string | null, newest: string | null, platform: NodeJS.Platform = 'linux') =>
+    updatePlan(AGENT_APPS[id], owner, { path, current, newest, platform })
+
+  it('gives each installer its exact command', () => {
+    expect(plan('claude', { installer: 'native' }, '/h/.local/bin/claude', '2.1.311', '2.1.341')).toMatchObject({
+      installer: 'native',
+      newest: '2.1.341',
+      behind: true,
+      canUpdate: true,
+      command: 'claude update',
+      run: { argv: ['/h/.local/bin/claude', 'update'] }
+    })
+    expect(plan('codex', { installer: 'npm', prefix: '/h/.npm-global' }, '/h/.npm-global/bin/codex', '0.170.0', '0.171.0')).toMatchObject({
+      command: "npm install -g --prefix '/h/.npm-global' @openai/codex@0.171.0",
+      run: { shell: "npm install -g --prefix '/h/.npm-global' @openai/codex@0.171.0" }
+    })
+    expect(plan('codex', { installer: 'npm', prefix: 'C:\\npm' }, 'C:\\npm\\codex.cmd', '0.170.0', null, 'win32').command).toBe('npm install -g --prefix "C:\\npm" @openai/codex@latest')
+    expect(plan('codex', { installer: 'brew', brew: { name: 'codex', cask: true } }, '/opt/homebrew/bin/codex', '0.170.0', '0.171.0', 'darwin').command).toBe('brew upgrade --cask codex')
+    expect(plan('cursor', { installer: 'vendor' }, '/h/.local/bin/cursor-agent', '2026.10.16-e3cb207', '2026.12.10-878bda3')).toMatchObject({
+      command: 'cursor-agent update',
+      run: { argv: ['/h/.local/bin/cursor-agent', 'update'], lift: [] }
+    })
+  })
+
+  it("updates Antigravity with its own updater's switch lifted for that run", () => {
+    expect(plan('antigravity', { installer: 'vendor' }, '/h/.local/bin/agy', '1.5.26', '1.5.28')).toMatchObject({
+      canUpdate: true,
+      command: 'agy update',
+      run: { argv: ['/h/.local/bin/agy', 'update'], lift: ['AGY_CLI_DISABLE_AUTO_UPDATE'] }
+    })
+  })
+
+  it("updates Muse through its launcher, never through Codex's npm", () => {
+    const muse = plan('muse', { installer: 'launcher' }, '/h/.local/bin/muse', '1.4.28-R10562.1', '1.4.30-R11000.1')
+    expect(muse).toMatchObject({
+      behind: true,
+      canUpdate: true,
+      command: 'MUSE_SYNC_UPDATE=1 muse --version',
+      run: { argv: ['/h/.local/bin/muse', '--version'], env: { MUSE_SYNC_UPDATE: '1' }, lift: ['MUSE_NO_AUTO_UPDATE'] }
+    })
+    expect(muse.command).not.toMatch(/npm|codex/)
+    expect(plan('muse', { installer: 'launcher' }, 'C:\\muse.cmd', '1.4.28', '1.4.30', 'win32')).toMatchObject({ canUpdate: false, why: 'Docket does not update Muse Code on Windows' })
+  })
+
+  it('refuses a newest version past the range, and a ceiling it cannot check', () => {
+    expect(plan('muse', { installer: 'launcher' }, '/h/.local/bin/muse', '1.4.28', '1.5.0')).toEqual({
+      installer: 'launcher',
+      newest: '1.5.0',
+      behind: true,
+      canUpdate: false,
+      why: 'Docket does not support Muse Code 1.5 yet'
+    })
+    expect(plan('antigravity', { installer: 'vendor' }, '/h/.local/bin/agy', '1.5.26', '2.0.1')).toMatchObject({ canUpdate: false, why: 'Docket does not support Antigravity 2 yet' })
+    expect(plan('antigravity', { installer: 'vendor' }, '/h/.local/bin/agy', '1.5.26', null)).toMatchObject({ canUpdate: false, why: 'Docket could not read the newest Antigravity version' })
+  })
+
+  it('names what it cannot update, and an app already newest', () => {
+    expect(plan('claude', { installer: 'bundled' }, '', '2.1.300', '2.1.341')).toMatchObject({ canUpdate: false, why: 'Claude Code updates with Docket' })
+    expect(plan('codex', { installer: 'unknown' }, '/h/bin/codex', '0.170.0', '0.171.0')).toMatchObject({ canUpdate: false, why: "Docket can't tell how /h/bin/codex was installed" })
+    expect(plan('codex', { installer: 'npm', prefix: '/h' }, '/h/bin/codex', '0.171.0', '0.171.0')).toMatchObject({ behind: false, canUpdate: true })
+  })
+})
+
+describe('the newest version of an agent app', () => {
+  it('is read from its source and kept an hour; a failed read is tried again after five minutes', async () => {
+    const get = vi.fn(async () => JSON.stringify({ version: '0.171.0' }))
+    expect(await newestVersion(AGENT_APPS.codex, get, 0)).toBe('0.171.0')
+    expect(await newestVersion(AGENT_APPS.codex, get, 59 * 60_000)).toBe('0.171.0')
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(get).toHaveBeenCalledWith('https://registry.npmjs.org/@openai/codex/latest')
+    const down = vi.fn(async (): Promise<string> => {
+      throw new Error('offline')
+    })
+    expect(await newestVersion(AGENT_APPS.codex, down, 61 * 60_000)).toBeNull()
+    expect(await newestVersion(AGENT_APPS.codex, down, 65 * 60_000)).toBeNull()
+    expect(down).toHaveBeenCalledTimes(1)
+    expect(await newestVersion(AGENT_APPS.codex, get, 67 * 60_000)).toBe('0.171.0')
+  })
+})
+
+describe('every child runs with its own updater off', () => {
+  it("carries Claude's, Muse's and Antigravity's switches", async () => {
+    const env = await harnessEnv()
+    expect(env).toMatchObject({ DISABLE_AUTOUPDATER: '1', MUSE_NO_AUTO_UPDATE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' })
   })
 })

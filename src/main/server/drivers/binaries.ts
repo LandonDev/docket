@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { ProviderId } from '@shared/catalog'
+import { AGENT_APPS, agentApp, compareVersions, outsideRange, updatersOffEnv, versionIn, type AgentApp, type AgentAppUpdate, type Installer } from '@shared/agentApps'
 import { setAntigravityHost } from '@shared/antigravity'
 import { hasAppBridge } from '../apptools'
 import { commandShell, gitBash, pathOf, shellLine, withPath } from '../loginShell'
@@ -70,6 +71,7 @@ function exists(path: string): Promise<boolean> {
  * ELECTRON_* leftovers; dropping them keeps a dev instance spawning children
  * in the same environment the installed app gives them, so what you test is
  * what ships. ELECTRON_RUN_AS_NODE in particular breaks any Electron child.
+ * Each CLI's own updater is switched off here.
  */
 export async function harnessEnv(): Promise<NodeJS.ProcessEnv> {
   const env: NodeJS.ProcessEnv = withPath(process.env, await loginPath())
@@ -82,6 +84,8 @@ export async function harnessEnv(): Promise<NodeJS.ProcessEnv> {
   delete env.NODE_ENV_ELECTRON_VITE
   delete env.NODE
   if (codexCa) env.CODEX_CA_CERTIFICATE = codexCa
+  // Every agent app's own updater stays off: a version moves only when Docket moves it (agentApps.ts).
+  Object.assign(env, updatersOffEnv())
   return withGitBash(env)
 }
 
@@ -237,11 +241,11 @@ export async function resolveAppBridgeLaunch(): Promise<AppBridgeLaunch> {
 // reason the Doctor row shows. Every run of it carries
 // AGY_CLI_DISABLE_AUTO_UPDATE: the version we proved is the version that runs.
 
-/** The versions proven: 1.5.22 is the first with `agy usage`; 2 may move the ACP shape again. */
-export const AGY_MIN_VERSION = [1, 5, 22] as const
-export const AGY_BELOW_MAJOR = 2
+/** The versions proven, from the agent apps table (agentApps.ts): 1.5.22 up to 2. */
+export const AGY_MIN_VERSION = (AGENT_APPS.antigravity.range.min ?? '0').split('.').map(Number)
+export const AGY_BELOW_MAJOR = Number(AGENT_APPS.antigravity.range.below)
 /** Keeps agy from replacing itself in the background during a run. */
-export const AGY_NO_UPDATE = { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } as const
+export const AGY_NO_UPDATE = AGENT_APPS.antigravity.updaterOff.env ?? {}
 
 let agyPathSetting: () => string | null = () => null
 /** The host's `antigravity.binaryPath` setting, read at each lookup (server boot wires it to the settings table). */
@@ -315,6 +319,7 @@ export interface DoctorReport {
   path?: string
   version?: string
   error?: string
+  update?: AgentAppUpdate
 }
 
 /** The Doctor's row for agy, and the host's `installed` fact behind the offered rule (src/shared/antigravity.ts). */
@@ -472,56 +477,208 @@ export function runDoctor(): Promise<Record<ProviderId, DoctorReport>> {
   if (doctorCache && Date.now() - doctorCache.at < 60_000) return doctorCache.report
   const report = (async () => {
     const ids = Object.keys(BIN_NAME) as ProviderId[]
-    const rows = await Promise.all(ids.map((id) => checkProvider(id)))
+    const rows = await Promise.all(ids.map(async (id) => withUpdate(id, await checkProvider(id))))
     return Object.fromEntries(ids.map((id, i) => [id, rows[i]])) as Record<ProviderId, DoctorReport>
   })()
   doctorCache = { at: Date.now(), report }
   return report
 }
 
+// ── agent apps: who installed them, the newest version, the update ────
+//
+// Every agent app's own updater is off in its children (agentApps.ts
+// `updaterOff`), so a version moves only on his press. The press runs the
+// installer that owns the binary, judged from its real path, and never takes
+// an app past the versions Docket supports.
+
+/** How long an installer may run. */
+export const INSTALL_LIMIT_MS = 30 * 60_000
+
+export interface Owner {
+  installer: Installer
+  /** npm's global prefix the binary sits under */
+  prefix?: string
+  /** Homebrew's formula or cask */
+  brew?: { name: string; cask: boolean }
+}
+
+export interface OwnerPlace {
+  platform: NodeJS.Platform
+  home: string
+  env: NodeJS.ProcessEnv
+  /** the names in the binary's folder: Muse's launcher keeps .muse-version beside itself */
+  siblings: readonly string[]
+}
+
+/** Who owns the binary at this real path. */
+export function installOwner(app: AgentApp, real: string, at: OwnerPlace): Owner {
+  const p = real.replaceAll('\\', '/')
+  const brew = p.match(/\/(Cellar|Caskroom)\/([^/]+)\//)
+  if (brew) return { installer: 'brew', brew: { name: brew[2], cask: brew[1] === 'Caskroom' } }
+  const npm = app.npm ? p.indexOf(`/node_modules/${app.npm}/`) : -1
+  if (npm > 0) {
+    // POSIX keeps packages under <prefix>/lib/node_modules, Windows under <prefix>\node_modules.
+    const lib = at.platform !== 'win32' && p.slice(0, npm).endsWith('/lib')
+    return { installer: 'npm', prefix: real.slice(0, lib ? npm - 4 : npm) }
+  }
+  const home = at.home.replaceAll('\\', '/')
+  switch (app.id) {
+    case 'claude':
+      if (p.includes('/.local/share/claude/versions/') || p === `${home}/.local/bin/claude.exe`) return { installer: 'native' }
+      break
+    case 'muse':
+      if (at.siblings.includes('.muse-version')) return { installer: 'launcher' }
+      break
+    case 'antigravity': {
+      const own = agyCandidates(null, at.platform, at.env, at.home).at(-1)
+      if (own && p === own.replaceAll('\\', '/')) return { installer: 'vendor' }
+      break
+    }
+    case 'cursor':
+      if (p.includes('/cursor-agent/versions/')) return { installer: 'vendor' }
+      break
+  }
+  return { installer: 'unknown' }
+}
+
+/** How to update: run `argv` directly or `shell` through the login shell, with `env` added and `lift` removed. */
+export interface UpdateRun {
+  argv?: string[]
+  shell?: string
+  env?: Record<string, string>
+  lift?: string[]
+}
+
+const PLATFORM_NAME: Record<string, string> = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' }
+
+/** The installer's command for this app, or why there is none. */
+function howToUpdate(app: AgentApp, owner: Owner, path: string, newest: string | null, platform: NodeJS.Platform): { command: string; run: UpdateRun } | { why: string } {
+  const off = Object.keys(app.updaterOff.env ?? {})
+  if (owner.brew) {
+    const command = `brew upgrade ${owner.brew.cask ? '--cask ' : ''}${owner.brew.name}`
+    return { command, run: { shell: command } }
+  }
+  switch (owner.installer) {
+    case 'bundled':
+      return { why: `${app.name} updates with Docket` }
+    case 'npm':
+      // Claude's own update knows its npm install; Codex's goes back to the prefix that holds it.
+      if (app.id === 'claude') return { command: 'claude update', run: { argv: [path, 'update'] } }
+      if (owner.prefix) {
+        const quoted = platform === 'win32' ? `"${owner.prefix}"` : `'${owner.prefix.replaceAll("'", "'\\''")}'`
+        const command = `npm install -g --prefix ${quoted} ${app.npm}@${newest ?? 'latest'}`
+        return { command, run: { shell: command } }
+      }
+      break
+    case 'native':
+    case 'vendor':
+      // agy's own update reads the switch that keeps it still, so this one run goes without it.
+      return { command: `${app.bin} update`, run: { argv: [path, 'update'], lift: off } }
+    case 'launcher':
+      // The launcher fetches the channel's newest at once when asked to.
+      return { command: `MUSE_SYNC_UPDATE=1 ${app.bin} --version`, run: { argv: [path, '--version'], env: { MUSE_SYNC_UPDATE: '1' }, lift: off } }
+  }
+  return { why: `Docket can't tell how ${path} was installed` }
+}
+
+/** What the Doctor row says about updating this app, and the run behind its press. */
+export function updatePlan(
+  app: AgentApp,
+  owner: Owner,
+  at: { path: string; current: string | null; newest: string | null; platform: NodeJS.Platform }
+): AgentAppUpdate & { run?: UpdateRun } {
+  const { current, newest, platform } = at
+  const base = { installer: owner.installer, ...(newest ? { newest } : {}), behind: !!(newest && current && compareVersions(newest, current) > 0) }
+  const refuse = (why: string): AgentAppUpdate => ({ ...base, canUpdate: false, why })
+  if (app.noUpdateOn?.includes(platform)) return refuse(`Docket does not update ${app.name} on ${PLATFORM_NAME[platform] ?? platform}`)
+  const how = howToUpdate(app, owner, at.path, newest, platform)
+  if ('why' in how) return refuse(how.why)
+  // An updater takes whatever its vendor last published: with a ceiling to keep, Docket must see that first.
+  if (app.range.below && !newest) return refuse(`Docket could not read the newest ${app.name} version`)
+  const past = newest && app.range.below ? outsideRange(app, newest) : null
+  if (past) return refuse(past)
+  return { ...base, canUpdate: true, ...how }
+}
+
+async function fetchText(url: string): Promise<string> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(8_000) })
+  if (!res.ok) throw new Error(`${url} answered ${res.status}`)
+  return res.text()
+}
+
+const newestCache = new Map<string, { at: number; version: string | null }>()
+/** The newest version the vendor publishes, kept an hour (a failed read five minutes); null when its source does not answer. */
+export async function newestVersion(app: AgentApp, get: (url: string) => Promise<string> = fetchText, now = Date.now()): Promise<string | null> {
+  const kept = newestCache.get(app.id)
+  if (kept && now - kept.at < (kept.version ? 60 : 5) * 60_000) return kept.version
+  const version = await get(app.newestUrl(process.platform, process.arch)).then(app.newestOf, () => null)
+  newestCache.set(app.id, { at: now, version })
+  return version
+}
+
+/** The installed binary an update moves and its version; null for Claude's bundled CLI. */
+async function installedOf(app: AgentApp, row: DoctorReport): Promise<{ path: string; current: string | null } | null> {
+  if (app.id !== 'claude') return row.path ? { path: row.path, current: versionIn(row.version ?? '') } : null
+  // The standalone install, even one older than the bundled CLI: updating it is how it wins again.
+  const path = await resolveBinary('claude')
+  if (!path) return null
+  if (path === row.path) return { path, current: versionIn(row.version ?? '') }
+  const env = await harnessEnv()
+  const out = await execFileP(path, ['--version'], { env, timeout: 15_000 }).then((r) => r.stdout, () => '')
+  return { path, current: versionIn(out) }
+}
+
+async function planFor(app: AgentApp, row: DoctorReport): Promise<(AgentAppUpdate & { run?: UpdateRun }) | null> {
+  if (!row.found) return null
+  const [installed, newest] = await Promise.all([installedOf(app, row), newestVersion(app)])
+  const platform = process.platform
+  if (!installed) return updatePlan(app, { installer: 'bundled' }, { path: '', current: versionIn(row.version ?? ''), newest, platform })
+  const real = await realpath(installed.path).catch(() => installed.path)
+  const siblings = await readdir(dirname(real)).catch(() => [] as string[])
+  const owner = installOwner(app, real, { platform, home: homedir(), env: process.env, siblings })
+  return updatePlan(app, owner, { ...installed, newest, platform })
+}
+
+/** The row with its app's update facts; the row as it was for a provider outside the table. */
+async function withUpdate(provider: ProviderId, row: DoctorReport): Promise<DoctorReport> {
+  const app = agentApp(provider)
+  const plan = app ? await planFor(app, row).catch(() => null) : null
+  if (!plan) return row
+  const { run: _run, ...update } = plan
+  return { ...row, update }
+}
+
 /**
- * Update a provider's CLI in place, then re-check it. claude and
- * cursor-agent self-update; codex has no self-updater, so the update
- * goes through whatever installed it (npm or homebrew, judged from the
- * binary's real path). Throws with the tool's own output on failure.
+ * Update an agent app in place through the installer that owns it, then
+ * re-check it. Throws why Docket will not, or the tool's own last lines.
  */
 export async function updateProvider(provider: ProviderId): Promise<DoctorReport> {
+  const app = agentApp(provider)
+  if (!app) throw new Error(`Docket does not update ${BIN_NAME[provider]}`)
+  const row = await checkProvider(provider)
+  if (!row.found) throw new Error(row.error ?? `${app.bin} not found`)
+  const plan = await planFor(app, row)
+  if (!plan?.run) throw new Error(plan?.why ?? `Docket can't update ${app.name}`)
+  const { run } = plan
   const env = await harnessEnv()
-  const opts = { env, timeout: 600_000, maxBuffer: 8 * 1024 * 1024 }
+  for (const key of run.lift ?? []) delete env[key]
+  Object.assign(env, run.env)
+  const opts = { env, timeout: INSTALL_LIMIT_MS, maxBuffer: 8 * 1024 * 1024 }
   const fail = (err: unknown): never => {
     const e = err as Error & { stderr?: string; stdout?: string }
     const detail = (e.stderr || e.stdout || e.message || String(err)).trim().split('\n').slice(-4)
     throw new Error(detail.join('\n'))
   }
-  if (provider === 'claude' || provider === 'cursor') {
-    const bin = BIN_NAME[provider]
-    const path = await resolveBinary(bin)
-    if (!path) {
-      throw new Error(
-        provider === 'claude'
-          ? 'no standalone Claude Code install found — the bundled CLI updates with app releases'
-          : 'cursor-agent not found on the login-shell PATH'
-      )
-    }
-    await execFileP(path, ['update'], opts).catch(fail)
-  } else {
-    const path = await resolveBinary('codex')
-    if (!path) throw new Error('codex not found on the login-shell PATH')
-    const real = await realpath(path)
-    const cmd = real.replaceAll('\\', '/').includes('node_modules/@openai/codex')
-      ? 'npm install -g @openai/codex@latest'
-      : real.includes('/Cellar/')
-        ? 'brew upgrade codex'
-        : null
-    if (!cmd) throw new Error(`can't tell how codex was installed (${real}) — update it manually`)
+  if (run.argv) await execFileP(run.argv[0], run.argv.slice(1), opts).catch(fail)
+  else if (run.shell) {
     // As written off Windows (the npm or brew the login shell finds is the one that installed it).
     const shell = commandShell()
-    await execFileP(shell.file, shell.args(process.platform === 'win32' ? shellLine(cmd, shell) : cmd), { ...opts, ...shell.options }).catch(fail)
+    await execFileP(shell.file, shell.args(process.platform === 'win32' ? shellLine(run.shell, shell) : run.shell), { ...opts, ...shell.options }).catch(fail)
   }
   // paths and versions may have moved — re-resolve everything
   binCache.clear()
   agyP = null
   claudeChoiceP = null
   doctorCache = null
-  return checkProvider(provider)
+  return withUpdate(provider, await checkProvider(provider))
 }

@@ -8,6 +8,7 @@ import { EnvironmentRequestSchemas, RemoteRequestSchemas } from './contract-remo
 import { HarnessRequestSchemas } from './contract-harness'
 import { MemoryRequestSchemas } from './contract-memory'
 import { AttachmentRequestSchemas } from './contract-attachments'
+import type { AgentAppUpdate } from './agentApps'
 import { PowerRequestSchemas } from './contract-power'
 import { LimitRequestSchemas } from './contract-limits'
 import { UserServerRequestSchemas } from './userServers'
@@ -1662,6 +1663,8 @@ export interface DoctorReport {
   path?: string
   version?: string
   error?: string
+  /** an agent app's installer, newest version and how Docket updates it (drivers/binaries.ts) */
+  update?: AgentAppUpdate
 }
 
 export interface GatewayTimings {
