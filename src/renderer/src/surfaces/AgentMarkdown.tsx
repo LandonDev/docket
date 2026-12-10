@@ -2,7 +2,6 @@ import {
   memo,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import { cn } from "../lib/cn";
@@ -117,9 +116,9 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   // already parsed on this thread, and settles in place as before: taking
   // it down for the worker would remount its tree and flicker. Plain prose
   // asks the worker nothing.
-  const streamedHere = useRef(revealing);
-  if (revealing) streamedHere.current = true;
-  const mountsSettled = settled && !streamedHere.current;
+  const [streamedHere, setStreamedHere] = useState(revealing);
+  if (revealing && !streamedHere) setStreamedHere(true);
+  const mountsSettled = settled && !streamedHere;
   const plain = useMemo(() => (mountsSettled ? plainParagraphs(shown) : null), [mountsSettled, shown]);
   const ready = useMarkdownReady(shown, mountsSettled && !plain);
   const Body = useMarkdownBody()?.MarkdownBody;
