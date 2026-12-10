@@ -68,7 +68,8 @@ describe('addonSignInRoute', () => {
 
   it("asks the default Mac, the giver's, and never a PC, even when the thread's bridge names one", async () => {
     const c = calls(['env_a', 'env_giver', 'env_pc'])
-    const macs: MacChoice = { isMac: (id) => id !== 'env_pc', pick: (online) => defaultMac([], online.filter((id) => id !== 'env_pc'), 'env_giver') }
+    const pick = (online: readonly string[]): string | null => defaultMac([], online.filter((id) => id !== 'env_pc'), 'env_giver')
+    const macs: MacChoice = { isMac: (id) => id !== 'env_pc', pick, release: pick }
     const route = addonSignInRoute({ environmentId: 'env_box', grants: grants(false), calls: c as never, macPeerOf: () => 'env_pc', macs })
     await route.signIn({ id: 's1' }, args)
     expect(c.sent[0]).toMatchObject({ env: 'env_giver', method: 'addons.signIn' })

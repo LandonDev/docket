@@ -3,6 +3,7 @@ import type { ServerPush, SettingsHome } from '@shared/contract'
 import type { WorkspaceMeta } from '@shared/domain'
 import { ThreadDefaultsSchema, type ThreadDefaults } from '@shared/defaults'
 import { PlanSettingsSchema, type PlanSettings } from '@shared/plans'
+import { HostSettingsSchema, type HostSettings } from '@shared/hostOrder'
 import { headlessOf, settingsHomeOf, type HostBuild } from '@shared/projectLinks'
 import { ReviewSettingsSchema, type ReviewSettings } from '@shared/review'
 import { OrchestrationRulesSchema, type OrchestrationRules } from '@shared/rules'
@@ -68,6 +69,9 @@ export interface RulesSyncDeps {
     setPlanSettings(projectId: string | null, settings: PlanSettings | null): void
     getReviewSettings(projectId: string | null): ReviewSettings | null
     setReviewSettings(projectId: string | null, settings: ReviewSettings | null): void
+    /** Absent on an older caller: the hosts kind is not synced. */
+    getHostSettings?(): HostSettings | null
+    setHostSettings?(settings: HostSettings | null): void
   }
   store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
   peers: Pick<Peers, 'get' | 'all'>
@@ -79,8 +83,8 @@ export interface RulesSyncDeps {
 
 /** One synced setting: its RPCs, the field it rides in and this host's store. */
 interface Kind {
-  get: 'rules.get' | 'defaults.get' | 'plans.get' | 'review.get'
-  set: 'rules.set' | 'defaults.set' | 'plans.set' | 'review.set'
+  get: 'rules.get' | 'defaults.get' | 'plans.get' | 'review.get' | 'hosts.get'
+  set: 'rules.set' | 'defaults.set' | 'plans.set' | 'review.set' | 'hosts.set'
   field: 'rules' | 'defaults' | 'settings'
   /** Feature-gated kinds sync the global project scope alone. */
   feature?: HostFeature
@@ -151,7 +155,21 @@ export class RulesSync {
         parse: (v) => ReviewSettingsSchema.nullable().parse(v),
         read: () => r.getReviewSettings(null),
         write: (_, v) => r.setReviewSettings(null, v as ReviewSettings | null)
-      }
+      },
+      ...(r.getHostSettings && r.setHostSettings
+        ? [
+            {
+              get: 'hosts.get',
+              set: 'hosts.set',
+              field: 'settings',
+              feature: 'rulesSync.hosts',
+              stored: (v) => (v.overridden ? v.settings : null),
+              parse: (v) => HostSettingsSchema.nullable().parse(v),
+              read: () => r.getHostSettings!(),
+              write: (_, v) => r.setHostSettings!(v as HostSettings | null)
+            } satisfies Kind
+          ]
+        : [])
     ]
   }
 
@@ -277,6 +295,7 @@ export class RulesSync {
   }
 
   private params(kind: Kind, scope: Scope): Record<string, string | null> {
+    if (kind.get === 'hosts.get') return {}
     return kind.feature ? { projectId: null } : { workspaceId: scope.peer }
   }
 
@@ -415,8 +434,8 @@ export class RulesSync {
    * as before. Throws the refusal when the home is offline.
    */
   async forward(method: Kind['set'], workspaceId: string | null, value: unknown): Promise<boolean> {
-    const kind = this.kinds.find((k) => k.set === method)!
-    if (kind.feature && workspaceId !== null) return false
+    const kind = this.kinds.find((k) => k.set === method)
+    if (!kind || (kind.feature && workspaceId !== null)) return false
     const home = this.homeOf()
     if (home === this.deps.environmentId) return false
     const link = this.deps.peers.get(home)
@@ -448,11 +467,22 @@ export class RulesSync {
     return true
   }
 
+  /** The home's link when another host keeps this kind's one copy and answers now: `hosts.get` asks it for the
+   *  computers only it knows. Null when this host's copy is the one, or the home is out of reach. */
+  homeLink(method: Kind['get']): Link | null {
+    const kind = this.kinds.find((k) => k.get === method)
+    if (!kind) return null
+    const home = this.homeOf()
+    if (home === this.deps.environmentId) return null
+    const link = this.deps.peers.get(home)
+    return link?.connected && this.supports(link, kind) ? link : null
+  }
+
   /** Where a scope's one copy lives when another host holds it: that host's
    *  name and whether it answers now. Null when this host's copy is the one. */
   homeFor(workspaceId: string | null, method: Kind['get'] = 'rules.get'): SettingsHome | null {
-    const kind = this.kinds.find((k) => k.get === method)!
-    if (kind.feature && workspaceId !== null) return null
+    const kind = this.kinds.find((k) => k.get === method)
+    if (!kind || (kind.feature && workspaceId !== null)) return null
     const home = this.homeOf()
     if (home === this.deps.environmentId) return null
     const link = this.deps.peers.get(home)
@@ -463,6 +493,10 @@ export class RulesSync {
 }
 
 export const refusal = (host: string, method?: Kind['set']): string => {
-  const settings = method === 'plans.set' ? 'plan settings' : method === 'review.set' ? 'review settings' : 'orchestration rules and thread defaults'
+  const settings =
+    method === 'plans.set' ? 'plan settings'
+    : method === 'review.set' ? 'review settings'
+    : method === 'hosts.set' ? 'the order of computers'
+    : 'orchestration rules and thread defaults'
   return `refused: ${settings} live on ${host}; it is offline`
 }

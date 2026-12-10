@@ -168,6 +168,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'defaults.get': 'link',
   'defaults.list': 'link',
   'review.get': 'link',
+  'hosts.get': 'link',
   // threads
   'session.list': 'link',
   'session.changes': 'link',
@@ -289,6 +290,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'project.ensureLinked': 'link',
   'plans.set': 'link',
   'review.set': 'link',
+  'hosts.set': 'link',
   // the host's own harness and memory sync with its links: the Mac answers for itself (admin on both hosts)
   'harness.status': 'link',
   'harness.sync': 'link',

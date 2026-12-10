@@ -183,6 +183,18 @@ const ANSWERS: Record<string, unknown> = {
   "power.status": { mode: "while-working", supported: true, holding: true, onBattery: false },
   "power.settings.set": { mode: "never", supported: true, holding: false, onBattery: false },
   "code.settings.get": { host: "env_box", hosts: [{ id: "env_box", name: "The box" }], cannot: null },
+  // New threads → Computers, kept on the box: this Mac first, the mini away, the PC placed last.
+  "hosts.get": {
+    settings: { order: ["env_1gP-MhkVVRaMwHbVCysYow", "env_mini", "env_box"], releaseMac: null },
+    overridden: true,
+    computers: [
+      { id: "env_1gP-MhkVVRaMwHbVCysYow", name: "MacBook Pro", platform: "darwin", online: true },
+      { id: "env_box", name: "The box", platform: "linux", online: true },
+      { id: "env_pc", name: "PURDUE-LT", platform: "win32", online: true },
+      { id: "env_mini", name: "Mac mini", platform: "darwin", online: false },
+    ],
+    home: { name: "The box", online: true },
+  },
   // A computer with no AI account to pick: the workspace page and the project sheet say Auto.
   "accounts.list": emptyAccounts(),
   "appshots.get": { enabled: true, destination: "automatic", sound: true },

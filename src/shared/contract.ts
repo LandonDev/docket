@@ -66,6 +66,7 @@ import { AppshotSettingsSchema } from './appshots'
 import { AccountPinsSchema } from './contract-m3a'
 import { TurnPassSchema } from './turnpass'
 import { ReportFindingsSchema, ReviewSettingsSchema } from './review'
+import { HostSettingsSchema } from './hostOrder'
 import { BuildConfigSchema } from './build'
 import { CatalogLinkArgsSchema, EnsureLinkedArgsSchema, ProjectSettingsBundleSchema } from './projectLinks'
 import type { BuildRun } from './build'
@@ -809,6 +810,18 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       projectId: z.string().nullable().default(null),
       settings: ReviewSettingsSchema.nullable()
     })
+  }),
+  // His order of computers and the Mac releases run on (shared/hostOrder.ts): one global set homed on the box. get
+  // also lists the computers he may order, which only the box knows, so a follower asks its home.
+  z.object({
+    id: z.string(),
+    method: z.literal('hosts.get'),
+    params: z.object({}).default({})
+  }),
+  z.object({
+    id: z.string(),
+    method: z.literal('hosts.set'),
+    params: z.object({ settings: HostSettingsSchema.nullable() })
   }),
   // The person merges past a held review ("Merge anyway" on the card).
   z.object({

@@ -55,7 +55,7 @@ export const CONTRACT_VERSION = 1
  *  gated (I R15): a batch archive never deletes anything on any host, so there is nothing to advertise.
  *  `threads.reach`: it asks the one reach rule at every far read and applies a source's fence to what it is told
  *  automatically (contract-crosshost.ts `CROSS_HOST_REACH`). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach'] as const
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach'] as const
 export type HostFeature = (typeof HOST_FEATURES)[number]
 
 /** Every contract method and the capability it needs. A new method without
@@ -180,6 +180,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'defaults.list': 'read',
   'turnpass.get': 'read',
   'review.get': 'read',
+  'hosts.get': 'read',
   'appshots.get': 'read',
   'commands.list': 'read',
   'attachment.read': 'read',
@@ -360,6 +361,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'plan.implement': 'operate',
   'turnpass.set': 'admin',
   'review.set': 'admin',
+  'hosts.set': 'admin',
   'review.override': 'approve',
   'build.set': 'admin',
   'appshots.set': 'admin',

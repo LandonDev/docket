@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectModalShape } from "../../chrome/modalShape.testkit";
 import { selectChunk } from "../chunks";
@@ -33,6 +33,9 @@ const state = vi.hoisted(() => ({
   inheritedReads: 0,
   plansFailed: false,
   plansRetry: vi.fn(),
+  computers: [] as { id: string; name: string; platform: string; online: boolean }[],
+  hostSettings: { order: [] as string[], releaseMac: null as string | null },
+  hostsSet: vi.fn(async (_settings: unknown) => null as unknown),
 }));
 vi.mock("../../lib/settings/computerName", async (original) => {
   const real = await original<typeof import("../../lib/settings/computerName")>();
@@ -40,7 +43,7 @@ vi.mock("../../lib/settings/computerName", async (original) => {
   return {
     ...real,
     useComputerName: () => own,
-    useComputerNames: () => (id: string) => (id === "local" ? own : { name: "The box", own: false }),
+    useComputerNames: () => (id: string, said?: string | null) => (id === "local" ? own : { name: said ?? "The box", own: false }),
     useReadFailWords: () => (error: string) => real.readFailWords(error, own),
   };
 });
@@ -55,7 +58,18 @@ vi.mock("../../chrome/ConfirmDialog", async (original) => ({
   ...(await original<typeof import("../../chrome/ConfirmDialog")>()),
   confirmAction: (request: unknown) => state.confirm(request),
 }));
-const link = vi.hoisted(() => ({ environmentId: "local", connected: true, onOpen: () => () => {} }));
+const link = vi.hoisted(() => ({
+  environmentId: "local",
+  connected: true,
+  onOpen: () => () => {},
+  // The order of computers (`hosts.get`, `hosts.set`); every other call is the stores' own, mocked below.
+  request: async (method: string, params: { settings?: unknown }) =>
+    method === "hosts.get"
+      ? { settings: state.hostSettings, overridden: false, computers: state.computers }
+      : method === "hosts.set"
+        ? state.hostsSet(params.settings)
+        : Promise.reject(new Error(`unexpected ${method}`)),
+}));
 vi.mock("../../lib/connection", () => ({ registry: {
     primary: () => link,
     primaryEnvironmentId: "local",
@@ -173,6 +187,10 @@ beforeEach(() => {
   state.inheritedReads = 0;
   state.load.mockClear();
   state.plansRetry.mockClear();
+  state.computers = [];
+  state.hostSettings = { order: [], releaseMac: null };
+  state.hostsSet.mockReset();
+  state.hostsSet.mockImplementation(async () => null);
 });
 afterEach(cleanup);
 
@@ -1195,5 +1213,66 @@ describe("Use New threads, held by computer and place", () => {
     await flush();
     expect(state.save).toHaveBeenCalledTimes(2);
     expect(state.save.mock.calls[1]![2]).toEqual(expect.objectContaining({ permission: "edits", reasoning: "high" }));
+  });
+});
+
+describe("Computers: the order and the release Mac", () => {
+  const TWO = [
+    { id: "env_mac", name: "MacBook Pro", platform: "darwin", online: true },
+    { id: "env_box", name: "The box", platform: "linux", online: true },
+    { id: "env_mini", name: "Mac mini", platform: "darwin", online: false },
+  ];
+
+  it("draws nothing with one computer to order", async () => {
+    state.computers = TWO.slice(0, 1);
+    render(<ThreadDefaultsPage />);
+    await flush();
+    expect(screen.queryByRole("heading", { name: "Computers" })).toBeNull();
+  });
+
+  it("names the computers in his order and saves a release Mac picked from the Macs alone", async () => {
+    state.computers = TWO;
+    state.hostSettings = { order: ["env_box"], releaseMac: null };
+    render(<ThreadDefaultsPage />);
+    await screen.findByRole("heading", { name: "Computers" });
+    // Placed first, the rest by name.
+    expect(screen.getByText("The box, Mac mini, MacBook Pro")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Releases run on" }).textContent).toContain("Any Mac");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("combobox", { name: "Releases run on" }));
+    });
+    const offered = (await screen.findAllByRole("option", {}, { timeout: 15_000 })).map((o) => o.textContent);
+    expect(offered).toEqual(["Any Mac", "Mac mini", "MacBook Pro"]);
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    });
+    await pick("Releases run on", "Mac mini");
+    await flush();
+    expect(state.hostsSet).toHaveBeenCalledWith({ order: ["env_box"], releaseMac: "env_mini" });
+  });
+
+  it("opens Order of computers and writes the order it saves", async () => {
+    state.computers = TWO;
+    render(<ThreadDefaultsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change the order of computers" }));
+    const dialog = await screen.findByRole("dialog", { name: "Order of computers" });
+    const first = within(dialog).getAllByRole("listitem")[0]!;
+    fireEvent.keyDown(first, { key: "ArrowDown", altKey: true });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    });
+    expect(state.hostsSet).toHaveBeenCalledWith({ order: ["env_mac", "env_mini", "env_box"], releaseMac: null });
+    await waitFor(() => expect(screen.getByText("MacBook Pro, Mac mini, The box")).toBeTruthy());
+  });
+
+  it("shows a key that may not change them the words alone", async () => {
+    state.computers = TWO;
+    state.hostSettings = { order: [], releaseMac: "env_mac" };
+    state.may = false;
+    render(<ThreadDefaultsPage />);
+    await screen.findByRole("heading", { name: "Computers" });
+    expect(screen.queryByRole("button", { name: "Change the order of computers" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Releases run on" })).toBeNull();
+    expect(screen.getByText("MacBook Pro")).toBeTruthy();
   });
 });

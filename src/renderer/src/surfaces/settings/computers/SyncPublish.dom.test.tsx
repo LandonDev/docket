@@ -261,4 +261,27 @@ describe("Publish", () => {
     expect(screen.getByText("Stop…")).toBeTruthy();
     hostJobsStore.setState({ jobs: {} } as never);
   });
+
+  it("says where releases run from New threads' row, and goes there, only with a Mac among two computers", async () => {
+    const { OPEN_SETTINGS_EVENT } = await import("../../../lib/monaco/debugTab");
+    const mac = { id: "env_mac", name: "MacBook Pro", platform: "darwin", online: true };
+    const box = { id: "env_box", name: "The box", platform: "linux", online: true };
+    answers["host.publishStatus"] = status();
+    answers["hosts.get"] = { settings: { order: [], releaseMac: "env_mac" }, overridden: true, computers: [mac, box] };
+    render(<PublishPage />);
+    await flush();
+    const row = document.querySelector("[data-setting='publish.releaseMac']");
+    expect(row?.textContent).toContain("MacBook Pro");
+    const opened: unknown[] = [];
+    const hear = (e: Event) => opened.push((e as CustomEvent).detail);
+    window.addEventListener(OPEN_SETTINGS_EVENT, hear);
+    fireEvent.click(screen.getByRole("button", { name: "Choose where releases run, in New threads" }));
+    window.removeEventListener(OPEN_SETTINGS_EVENT, hear);
+    expect(opened).toEqual(["defaults"]);
+    cleanup();
+    answers["hosts.get"] = { settings: { order: [], releaseMac: null }, overridden: false, computers: [box, { ...box, id: "env_pc", name: "PURDUE-LT", platform: "win32" }] };
+    render(<PublishPage />);
+    await flush();
+    expect(document.querySelector("[data-setting='publish.releaseMac']")).toBeNull();
+  });
 });

@@ -192,6 +192,7 @@ describe('METHOD_CAPABILITY', () => {
         'host.deployStatus',
         'host.log',
         'host.name.set',
+        'hosts.set',
         'limits.settings.set',
         // His own MCP servers (userServers.ts): which workspaces' threads start each.
         'userServers.set',

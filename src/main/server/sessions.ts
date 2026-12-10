@@ -161,6 +161,7 @@ import { masterEditNotice, patchStanding, sameStanding, type AskSetting, type Ef
 import { DEFAULT_THREAD_DEFAULTS, newThreadPermission, parseDefaults, type StartOn, type ThreadDefaults } from '@shared/defaults'
 import type { DesignSystem } from '@shared/designSystem'
 import type { PlanSettings } from '@shared/plans'
+import { HostSettingsSchema, type HostSettings } from '@shared/hostOrder'
 import {
   completePlan,
   getPlanSettings,
@@ -4245,6 +4246,28 @@ export class SessionRegistry {
   private setSyncedSetting(key: string, value: string | null): void {
     if (this.store.getSetting(key) === value) return
     this.store.setSetting(key, value)
+    this.notifyCatalog('workspaces')
+  }
+
+  /** His order of computers and the release Mac (shared/hostOrder.ts); null until he saves a set. */
+  getHostSettings(): HostSettings | null {
+    const order = this.store.getSetting('hosts.order')
+    const releaseMac = this.store.getSetting('hosts.releaseMac')
+    if (order === null && releaseMac === null) return null
+    let parsed: unknown = []
+    try {
+      parsed = JSON.parse(order ?? '[]')
+    } catch {}
+    const read = HostSettingsSchema.safeParse({ order: parsed, releaseMac })
+    return read.success ? read.data : { order: [], releaseMac }
+  }
+
+  setHostSettings(settings: HostSettings | null): void {
+    const order = settings ? JSON.stringify(settings.order) : null
+    const releaseMac = settings?.releaseMac ?? null
+    if (this.store.getSetting('hosts.order') === order && this.store.getSetting('hosts.releaseMac') === releaseMac) return
+    this.store.setSetting('hosts.order', order)
+    this.store.setSetting('hosts.releaseMac', releaseMac)
     this.notifyCatalog('workspaces')
   }
 

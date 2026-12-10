@@ -189,7 +189,8 @@ back on a refusal, its reason under the row.
   its own read (`host.publishStatus`) holds the two rows in their shape and says a failure once with Retry; New release
   with Publish… (its dialog is the confirm); while it runs the row says "Publishing 1.0.N…" and its press is Stop…,
   which asks first (the release is left half made); Release folder, drawn once read; the job's log (`JobLog.tsx`), with
-  no Stop of its own.
+  no Stop of its own; Releases run on (`publish.releaseMac`), an open row naming the Mac New threads' row of that
+  name sets, which goes there (`requestSettings`), drawn only where that row is.
 
 ## The pages: computers
 
@@ -308,7 +309,14 @@ the set the computer last confirmed on a refusal.
   Docket's defaults with Use…, asking first. Last on the page, Report to Docket → Master (`ReportTo.tsx`,
   `defaults.reportTo`): the master that takes a message sent as a report, by name and computer, with Change… opening
   the picker over the masters ([send-to-thread.md](send-to-thread.md)); the pick rides the same set, so Docket's
-  defaults clears it and the next report asks. When both of the page's reads fail, one line (`ReadFailure`) says so, naming the
+  defaults clears it and the next report asks. Computers (`ComputersSection`, read with `hosts.get`, written with `hosts.set`,
+  kept on the box; drawn only once the box names two or more computers to order, so nothing while it reads or after
+  a failed read): Order of computers (`defaults.computerOrder`), an open row listing them in his order, opening
+  `ComputerOrderDialog.tsx`, a list he drags (`useSortable`) or moves by ⌥↑ and ⌥↓ with the keyboard kept on the row,
+  ↑ and ↓ moving between rows, an offline computer dimmed and said, Save once the order changed and a refusal kept in
+  the dialog; Releases run on (`defaults.releaseMac`, with a Mac to choose), a select of "Any Mac" and the Macs. A key
+  that may not write them reads the words alone; the box out of reach holds both
+  ([several-computers.md](several-computers.md) "The order of computers"). When both of the page's reads fail, one line (`ReadFailure`) says so, naming the
   computer, with no heading over it and nothing under it, and its Retry asks both. Use New threads (the dialog's footer
   and each row of "Different in N places") is offered only to a key that may write that place's set, waits for the set
   it would bring (a button-shaped bone, else that computer's failure with Retry), and asks first whenever that set is

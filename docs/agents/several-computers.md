@@ -144,9 +144,10 @@ tools, on a scratch home with the same stand-ins.
 Mac bridge peer, an ancestor's counts), else the default Mac among the Macs
 online: the first of his order that is online, else the giver's Mac (the Mac
 registered under the giver's key, devices/giver.ts), else the Mac whose id
-sorts first. The order stays empty until he can set one (lane A4b), so today
-the default is the giver's Mac, or the first by id while it sleeps. No Mac
-online is a refusal; there is no "several Macs" refusal any more.
+sorts first. His order is `hosts.order` ("The order of computers" below);
+while it is empty the default is the giver's Mac, or the first by id while it
+sleeps. No Mac online is a refusal; there is no "several Macs" refusal any
+more.
 
 - The rule is pure: `defaultMac` and `registeredAsMac` in
   src/shared/hostOrder.ts. A host is a Mac by the `build.platform` it
@@ -158,14 +159,16 @@ online is a refusal; there is no "several Macs" refusal any more.
   - a thread start or spawn with `environmentId: "mac"`
     (crossHostAgents.ts `resolveHost`; `hostsOnline` gives the alias `mac` to
     that one host, and a PC is reached by its id);
-  - a publish from the box (remote/peerPublish.ts `resolveMac`);
+  - a publish from the box (remote/peerPublish.ts `resolveMac`, through
+    `release`: the Mac he set for releases when online, else the asking
+    thread's own Mac, else the giver's, else the default Mac);
   - an add-on sign-in from the box (addons/signInPeer.ts `macFor`).
   A bridged peer that is a PC is passed over for `mac`, and the default Mac
   runs it.
 - A linked project's "New threads start on: Mac" (`startOnHostOf`,
   src/shared/projectLinks.ts) takes the window's own Mac when it holds a copy,
-  else the default Mac among the copies; the renderer knows no giver, so there
-  it is the first by id until the order exists.
+  else the default Mac among the copies; the renderer reads neither the giver
+  nor the order, so there it is the first by id.
 - Nothing named (`environmentId` left out) is unchanged: the bridge peer,
   else the only reachable host, else a refusal that lists them.
 
@@ -205,6 +208,29 @@ and one machine may be renamed. A row with no stamp, from an older host, is neve
 `supervisor.test.ts`, `computers/ComputerPage.dom.test.tsx` ("its name"), the settings map guard, and
 `HostNamesTests.swift`.
 
+## The order of computers
+
+He orders his own computers on Settings → New threads → Computers
+(docs/agents/settings.md); the Macs in it, online, are `defaultMac`'s order.
+The same section's "Releases run on" names the Mac a release builds on
+(`hosts.releaseMac`, null for any Mac).
+
+- Both are one global set homed on the box, kind `hosts` in
+  remote/rulesSync.ts (`hosts.get`, `hosts.set` with `{settings}`, feature
+  `rulesSync.hosts`); the registry stores them as `hosts.order` (JSON) and
+  `hosts.releaseMac` (`getHostSettings`, `setHostSettings` in sessions.ts).
+- `hosts.get` also answers `computers`: what he may order, which only the home
+  knows. The box lists itself, then every host registered with it that is his
+  own (`ownComputer` in src/shared/hostOrder.ts), then any he placed that is
+  away now, offline, by the name and platform it last gave
+  (remote/hostComputers.ts, kept in the setting `hosts.seen`). A follower asks
+  its home and keeps the last answer for while the home is away.
+- "His own" until G1: the giver, the box, and a host registered with a key
+  that holds `admin` and not `device`. A given or managed computer is never in
+  the list. G1 replaces `ownComputer` alone.
+- `inOrder` lays the computers out: the placed in his order, the rest by
+  name.
+
 ## What syncs today
 
 "Today" is what a computer with an admin key (the 14-inch) gets. A given computer follows the box and writes
@@ -215,7 +241,8 @@ nothing. Each row names the lane that changes it, where one still does.
 | Accounts | each row's owner; one giver | the giver's sign-ins reach all; a sign-in made elsewhere stays there | D4 |
 | Add-on rows, skills, rules, plans, reviews, project settings | the box | yes | B1 |
 | Add-on grants | the box | yes; sign-in goes to the default Mac | |
-| Thread defaults | the box | yes; `startOn: 'mac'` is the window's own Mac, else the default Mac | A4b |
+| Thread defaults | the box | yes; `startOn: 'mac'` is the window's own Mac, else the default Mac | |
+| Order of computers, release Mac | the box | yes | |
 | Workspace preamble | each host | no | C1 |
 | Linked projects | the pair, the box's id wins | each Mac pairs with the box | B1 |
 | Checkouts | each host | no: no folder, no project there | D3 |

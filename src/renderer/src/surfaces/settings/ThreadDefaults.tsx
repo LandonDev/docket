@@ -1,17 +1,26 @@
+import { useState } from "react";
+import { inOrder, type HostSettings, type HostsState } from "@shared/hostOrder";
 import { PlanSettingsEditor } from "../../chrome/PlanSettingsFields";
 import { ThreadDefaultsEditor } from "../../chrome/ThreadDefaultsDialog";
 import { registry } from "../../lib/connection";
 import { usePlanSettingsError } from "../../lib/tcserver/plans";
 import { useThreadDefaultsError } from "../../lib/tcserver/workspaces";
 import { useLinkMay } from "../../lib/linkMay";
-import { useComputerName } from "../../lib/settings/computerName";
+import { useComputerName, useComputerNames } from "../../lib/settings/computerName";
+import { useHostRead } from "../../lib/connection/hostRead";
+import { homeNote } from "../../lib/settingsHome";
+import { ChoiceSelect } from "../../components/choice-select";
+import { SettingRow, SettingSection } from "./parts/SettingRow";
+import { useSaved } from "./parts/useSaved";
+import { ValueWords } from "./parts/ValueWords";
+import { ComputerOrderDialog } from "./ComputerOrderDialog";
 import { ManagedLine } from "./parts/ManagedLine";
 import { usePageHome } from "../../lib/settings/pageHome";
 import { ReportToSection } from "./ReportTo";
 
 /**
- * New threads: what every new thread starts with, what a finished plan's build does, and the master that takes
- * Report to Docket (its pick rides the same set). One set on the box. Two reads
+ * New threads: what every new thread starts with, what a finished plan's build does, the master that takes
+ * Report to Docket (its pick rides the same set), and the order of computers with where releases run. One set on the box. Two reads
  * feed it, both of this window's computer; when both fail the page says so once, under Start with (`ReadFailure`),
  * its Retry asks both, and Builds from plans draws nothing, not even its heading.
  */
@@ -33,6 +42,73 @@ export function ThreadDefaultsPage() {
       <ThreadDefaultsEditor workspaceId={null} />
       <PlanSettingsEditor quiet={both} />
       <ReportToSection environmentId={environmentId} />
+      <ComputersSection />
     </>
+  );
+}
+
+/** The Releases run on value for no Mac named: the giver, else the Mac the publishing thread is on, else the first. */
+const ANY_MAC = "";
+
+/**
+ * New threads → Computers (docs/agents/settings.md): the order a thread meant for a Mac takes his own computers in, and
+ * the Mac a new release builds on (`hosts.order`, `hosts.releaseMac`, kept on the box). Drawn only once the box
+ * names two or more computers to order; until then, and when the read fails, nothing: there is nothing to choose. A key
+ * that may not change the set reads the words alone, and the box out of reach holds both controls.
+ */
+function ComputersSection() {
+  const link = registry.primary();
+  const read = useHostRead(link, () => link.request<HostsState>("hosts.get", {}));
+  const may = useLinkMay(link.environmentId, "hosts.set", { settings: null });
+  const nameOf = useComputerNames();
+  const saved = useSaved();
+  const [ordering, setOrdering] = useState(false);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const state = read.value;
+  if (!state || state.computers.length < 2) return null;
+  const blocked = homeNote(state.home).blocked;
+  const computers = inOrder(state.settings.order, state.computers);
+  const nameFor = (id: string): string => nameOf(id, state.computers.find((c) => c.id === id)?.name).name;
+  const write = async (settings: HostSettings): Promise<void> => {
+    await link.request("hosts.set", { settings });
+    read.set({ ...state, settings, overridden: true });
+  };
+  const macs = computers.filter((c) => c.platform === "darwin");
+  const releaseMac = state.settings.releaseMac;
+  const options = [
+    { value: ANY_MAC, label: "Any Mac" },
+    ...macs.map((c) => ({ value: c.id, label: nameFor(c.id) })),
+    ...(releaseMac && !macs.some((c) => c.id === releaseMac) ? [{ value: releaseMac, label: nameFor(releaseMac) }] : []),
+  ];
+  return (
+    <SettingSection of="defaults.computerOrder">
+      <SettingRow
+        id="defaults.computerOrder"
+        description={computers.map((c) => nameFor(c.id)).join(", ")}
+        onOpen={may && !blocked ? () => setOrdering(true) : undefined}
+        openLabel="Change the order of computers"
+      />
+      {options.length > 1 ? (
+        <SettingRow id="defaults.releaseMac" saved={may ? saved : undefined} description="A new release builds and signs there.">
+          {may ? (
+            <ChoiceSelect
+              label="Releases run on"
+              value={chosen ?? releaseMac ?? ANY_MAC}
+              options={options}
+              disabled={blocked}
+              onChange={(value) => {
+                setChosen(value);
+                void saved.run(() => write({ ...state.settings, releaseMac: value || null })).then(() => setChosen(null));
+              }}
+            />
+          ) : (
+            <ValueWords>{releaseMac ? nameFor(releaseMac) : "Any Mac"}</ValueWords>
+          )}
+        </SettingRow>
+      ) : null}
+      {ordering ? (
+        <ComputerOrderDialog computers={computers} onClose={() => setOrdering(false)} onSave={(order) => write({ ...state.settings, order })} />
+      ) : null}
+    </SettingSection>
   );
 }

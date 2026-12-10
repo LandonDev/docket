@@ -5,6 +5,7 @@ import { PeerCatalogs } from '../peerCatalogs'
 import { HOST_FEATURES } from '@shared/capabilities'
 import { DEFAULT_PLAN_SETTINGS } from '@shared/plans'
 import { DEFAULT_REVIEW_SETTINGS } from '@shared/review'
+import { NO_HOST_SETTINGS } from '@shared/hostOrder'
 import { DEFAULT_RULES, type OrchestrationRules } from '@shared/rules'
 import { RulesSync, SEEDED_KEY, refusal } from './rulesSync'
 
@@ -122,6 +123,14 @@ function world(opts: { macLinked?: boolean; me?: string; platform?: string; head
       case 'review.set':
         expect(p).toEqual({ projectId: null, settings: p.settings })
         return b.setReviewSettings(null, p.settings)
+      case 'hosts.get': {
+        expect(p).toEqual({})
+        const settings = b.getHostSettings()
+        return { settings: settings ?? NO_HOST_SETTINGS, overridden: settings !== null, computers: [] }
+      }
+      case 'hosts.set':
+        expect(p).toEqual({ settings: p.settings })
+        return b.setHostSettings(p.settings)
     }
     throw new Error(`unexpected ${method}`)
   }
@@ -162,7 +171,7 @@ describe('one copy on the box', () => {
     w.mac.setOrchestrationRules(null, mine)
     await w.sync.syncWith(BOX)
     expect(w.box.getOrchestrationRules(null)).toEqual(mine)
-    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'global', WS_LINK])
+    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'global', WS_LINK])
     // From then on the box's edit wins.
     const theirs = withModel(mine, 'muse:muse-spark-1.3', { approved: true })
     w.box.setOrchestrationRules(null, theirs)
@@ -182,8 +191,8 @@ describe('one copy on the box', () => {
     expect(w.box.getOrchestrationRules(null)).toBeNull()
     release()
     await pulling
-    expect(w.link.calls.slice(6)).toEqual(['rules.set', 'rules.get', 'defaults.get', 'rules.set'])
-    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'global', WS_LINK])
+    expect(w.link.calls.slice(6)).toEqual(['rules.set', 'hosts.get', 'rules.get', 'defaults.get', 'rules.set'])
+    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'global', WS_LINK])
   })
 
   it('a rule for a model only the Mac runs is stored on the box and read back here', async () => {
@@ -252,6 +261,7 @@ describe('one copy on the box', () => {
 
 const plans = { ...DEFAULT_PLAN_SETTINGS, autoImplement: false }
 const review = { ...DEFAULT_REVIEW_SETTINGS, beforeMerge: true }
+const hosts = { order: ['env_box', 'env_mac'], releaseMac: 'env_mac' }
 
 describe.each([
   {
@@ -275,6 +285,17 @@ describe.each([
     clear: (r: SessionRegistry) => r.setReviewSettings(null, null),
     saveMine: (r: SessionRegistry) => r.setReviewSettings(null, review),
     saveTheirs: (r: SessionRegistry) => r.setReviewSettings(null, { ...review, maxMinutes: 24 }),
+  },
+  {
+    kind: 'hosts',
+    get: 'hosts.get',
+    set: 'hosts.set',
+    mine: hosts,
+    theirs: { ...hosts, releaseMac: null },
+    read: (r: SessionRegistry) => r.getHostSettings(),
+    clear: (r: SessionRegistry) => r.setHostSettings(null),
+    saveMine: (r: SessionRegistry) => r.setHostSettings(hosts),
+    saveTheirs: (r: SessionRegistry) => r.setHostSettings({ ...hosts, releaseMac: null }),
   }
 ] as const)('global $kind', ({ kind, get, set, mine, theirs, read, clear, saveMine, saveTheirs }) => {
   it("takes the box's set on first sync and follows a later edit and clear", async () => {

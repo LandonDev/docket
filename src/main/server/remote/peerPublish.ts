@@ -14,12 +14,10 @@ export interface PeerPublishDeps {
 export class PeerPublish {
   constructor(private readonly deps: PeerPublishDeps) {}
 
-  /** The Mac a thread's publish runs on: its own Mac when that one publishes, else the default Mac that does (macChoice.ts). */
+  /** The Mac a thread's publish runs on: the one releases run on, else its own Mac, else the giver's (macChoice.ts `release`). */
   resolveMac(sessionId: string): string {
     const macs = this.deps.macs ?? ANY_MAC
-    const bridged = this.deps.macPeerOf(sessionId)
-    if (bridged && macs.isMac(bridged) && this.deps.calls.online(bridged, PUBLISH_OFFER)) return bridged
-    const mac = macs.pick(this.deps.calls.registeredIds(PUBLISH_OFFER))
+    const mac = macs.release(this.deps.calls.registeredIds(PUBLISH_OFFER), this.deps.macPeerOf(sessionId))
     if (!mac) throw new Error('no Mac paired')
     return mac
   }

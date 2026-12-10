@@ -9,10 +9,9 @@ const args = { sha: 'a'.repeat(40), branch: 'master', version: '1.0.277', notes:
 const result: PublishRun = { ok: true, exit: 0, version: args.version, text: 'Published 1.0.277' }
 
 /** `giver` is the giver's Mac; an id starting `pc` is a PC. */
-const macs: MacChoice = {
-  isMac: (id) => !id.startsWith('pc'),
-  pick: (online) => defaultMac([], online.filter((id) => !id.startsWith('pc')), 'giver')
-}
+const isMac = (id: string): boolean => !id.startsWith('pc')
+const pick = (online: readonly string[]): string | null => defaultMac([], online.filter(isMac), 'giver')
+const macs: MacChoice = { isMac, pick, release: (online, own) => (own && isMac(own) && online.includes(own) ? own : pick(online)) }
 
 function setup(ids = ['mac'], bridge: string | null = null) {
   let resolve!: (value: PublishRun) => void
@@ -51,7 +50,6 @@ describe('PeerPublish', () => {
   it('picks the thread bridge peer when it offers publish, else the only registered publisher', () => {
     const multiple = setup(['first', 'second'], 'second')
     expect(multiple.peer.resolveMac('thread')).toBe('second')
-    expect(multiple.calls.online).toHaveBeenCalledWith('second', 'publish')
     const only = setup(['first'], 'offline')
     expect(only.peer.resolveMac('thread')).toBe('first')
     expect(only.calls.registeredIds).toHaveBeenCalledWith('publish')

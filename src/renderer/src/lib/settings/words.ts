@@ -117,6 +117,7 @@ export const WORDED_FILES: readonly string[] = [
   "lib/settings/access.ts",
   "lib/settings/pageHome.ts",
   "surfaces/settings/ThreadDefaults.tsx",
+  "surfaces/settings/ComputerOrderDialog.tsx",
   "chrome/ThreadDefaultsDialog.tsx",
   "chrome/PlanSettingsFields.tsx",
   "surfaces/ReviewSettings.tsx",

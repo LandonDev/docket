@@ -157,6 +157,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
 
   e("publish.new", "publish", "", "New release", "here", "none", ["Hosts › Release › Mac release"], "act"),
   e("publish.folder", "publish", "", "Release folder", "here", "host", ["Hosts › Release › Release checkout"]),
+  e("publish.releaseMac", "publish", "", "Releases run on", "every", "box", [], "open"),
 
   // ── Every computer ───────────────────────────────────────────────────
   e("defaults.app", "defaults", "Start with", "Agent app", "every", "box", ["Thread defaults › New threads › Provider"]),
@@ -172,6 +173,8 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("plans.effort", "defaults", "Builds from plans", "Build effort", "every", "box", ["Thread defaults › Plans › Build reasoning"]),
   e("plans.context", "defaults", "Builds from plans", "Build context", "every", "box", ["Thread defaults › Plans › Build context"]),
   e("defaults.reportTo", "defaults", "Report to Docket", "Master", "every", "box", [], "open"),
+  e("defaults.computerOrder", "defaults", "Computers", "Order of computers", "every", "box", [], "open"),
+  e("defaults.releaseMac", "defaults", "Computers", "Releases run on", "every", "box"),
 
   e("reviews.on", "reviews", "", "Review before merge", "every", "box", ["Reviews › Review before merge"]),
   e("reviews.model", "reviews", "", "Review model", "every", "box", ["Reviews › Reviewer"]),

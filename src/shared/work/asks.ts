@@ -51,6 +51,7 @@ export const WORK_ASKS: readonly Ask[] = [
   ["host.name.set", "admin", ok, hidden("surfaces/settings/computers/Advanced.tsx"), hidden("surfaces/settings/computers/Advanced.tsx"), hidden("surfaces/settings/computers/Advanced.tsx")],
   ["host.publishStatus", "local", hidden("surfaces/settings/computers/PublishPage.tsx"), hidden("surfaces/settings/computers/PublishPage.tsx"), hidden("surfaces/settings/computers/PublishPage.tsx"), hidden("surfaces/settings/computers/PublishPage.tsx")],
   ["host.releaseCheckout.set", "local", hidden("surfaces/settings/computers/PublishPage.tsx"), hidden("surfaces/settings/computers/PublishPage.tsx"), hidden("surfaces/settings/computers/PublishPage.tsx"), hidden("surfaces/settings/computers/PublishPage.tsx")],
+  ["hosts.get", "read", ok, ok, ok, ok],
   ["limits.settings", "read", ok, ok, ok, ok],
   ["limits.settings.set", "admin", ok, hidden("surfaces/settings/computers/ThreadsRows.tsx"), hidden("surfaces/settings/computers/ThreadsRows.tsx"), hidden("surfaces/settings/computers/ThreadsRows.tsx")],
   ["macBridge.activity", "read", ok, ok, ok, ok],

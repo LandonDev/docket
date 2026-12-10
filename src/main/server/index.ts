@@ -351,6 +351,8 @@ import { LocalPublish, MacPublish, macPublishOffers } from './remote/macPublish'
 import { PeerDeploy } from './remote/peerDeploy'
 import { PeerPublish } from './remote/peerPublish'
 import { macChoice } from './remote/macChoice'
+import { hostComputers } from './remote/hostComputers'
+import { NO_HOST_SETTINGS, type HostsState, type OrderComputer } from '@shared/hostOrder'
 import { ReleaseAnnouncer } from './releaseAnnounce'
 import { CodeOffers } from './codeOffer'
 import { CodeUpdates } from './codeUpdates'
@@ -2291,7 +2293,31 @@ export async function startServer(
   // Notices name this host as the environment switcher does.
   registry.hostName = () => hostname()
   // What `mac` means for a thread start, a publish and an add-on sign-in (remote/macChoice.ts): the default Mac is the giver's.
-  const macs = macChoice({ calls: peerCalls, giverKey: () => givers.giver()?.keyId ?? null })
+  // His order of computers and the Mac releases run on (`hosts.*`, homed on the box by rulesSync).
+  const macs = macChoice({
+    calls: peerCalls,
+    giverKey: () => givers.giver()?.keyId ?? null,
+    order: () => registry.getHostSettings()?.order ?? [],
+    releaseMac: () => registry.getHostSettings()?.releaseMac ?? null
+  })
+  // The computers he may order, as this host knows them when it is the home (remote/hostComputers.ts). Until G1,
+  // "his own" is the giver and any host that registered with an admin key that is not a device's.
+  const computersHere = (): OrderComputer[] =>
+    hostComputers({
+      environmentId,
+      name: () => hostLabel(),
+      platform: build.platform,
+      calls: peerCalls,
+      giverKey: () => givers.giver()?.keyId ?? null,
+      isAdmin: (keyId) => {
+        const caps = remoteAuth.getKey(keyId)?.caps ?? []
+        return caps.includes('admin') && !caps.includes('device')
+      },
+      order: () => registry.getHostSettings()?.order ?? [],
+      store
+    })
+  // A follower's last answer from the home, shown while the home is away.
+  let homeComputers: OrderComputer[] = []
   const crossHostAgents = new CrossHostAgents({
     environmentId,
     store,
@@ -4396,6 +4422,29 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: null })
             break
           }
+          case 'hosts.get': {
+            // Only the home (the box) knows the other computers: a follower asks it, and keeps the answer.
+            const link = rulesSync.homeLink(req.method)
+            const asked = link ? await link.request<HostsState>('hosts.get', {}).catch(() => null) : null
+            if (asked) homeComputers = asked.computers
+            const scoped = registry.getHostSettings()
+            const home = rulesSync.homeFor(null, req.method)
+            sendFrame({
+              id: req.id,
+              ok: true,
+              result: {
+                settings: scoped ?? NO_HOST_SETTINGS,
+                overridden: scoped !== null,
+                computers: home ? homeComputers : computersHere(),
+                ...(home ? { home } : {})
+              } satisfies HostsState
+            })
+            break
+          }
+          case 'hosts.set':
+            if (!(await rulesSync.forward(req.method, null, req.params.settings))) registry.setHostSettings(req.params.settings)
+            sendFrame({ id: req.id, ok: true, result: null })
+            break
           case 'session.start':
             sendFrame({ id: req.id, ok: true, result: { started: await registry.startQueued(req.params.sessionId) } })
             break

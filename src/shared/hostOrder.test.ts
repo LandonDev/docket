@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultMac, registeredAsMac } from './hostOrder'
+import { defaultMac, registeredAsMac, HostSettingsSchema, inOrder, ownComputer } from './hostOrder'
 
 describe('defaultMac', () => {
   const macs = ['env_mini', 'env_14', 'env_16']
@@ -32,5 +32,34 @@ describe('registeredAsMac', () => {
     expect(registeredAsMac(null)).toBe(true)
     expect(registeredAsMac('win32')).toBe(false)
     expect(registeredAsMac('linux')).toBe(false)
+  })
+})
+
+describe('ownComputer', () => {
+  it('holds this host, the giver and a host with an admin key; never a given or managed computer', () => {
+    expect(ownComputer({ self: true, giver: false, admin: false })).toBe(true)
+    expect(ownComputer({ self: false, giver: true, admin: false })).toBe(true)
+    expect(ownComputer({ self: false, giver: false, admin: true })).toBe(true)
+    expect(ownComputer({ self: false, giver: false, admin: false })).toBe(false)
+  })
+})
+
+describe('inOrder', () => {
+  const computers = [
+    { id: 'env_pc', name: 'Gaming PC' },
+    { id: 'env_box', name: 'box' },
+    { id: 'env_14', name: 'MacBook Pro 14' },
+    { id: 'env_new', name: null }
+  ]
+
+  it('puts the placed computers first as placed, the rest after by name', () => {
+    expect(inOrder(['env_14', 'env_gone', 'env_pc'], computers).map((c) => c.id)).toEqual(['env_14', 'env_pc', 'env_box', 'env_new'])
+    expect(inOrder([], computers).map((c) => c.id)).toEqual(['env_box', 'env_new', 'env_pc', 'env_14'])
+  })
+})
+
+describe('HostSettingsSchema', () => {
+  it('reads an empty set as no order and no release Mac', () => {
+    expect(HostSettingsSchema.parse({})).toEqual({ order: [], releaseMac: null })
   })
 })

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { PublishStatus } from "@server/shared/contract-host";
+import type { HostsState } from "@shared/hostOrder";
 import { PageSection } from "../../../components/page";
 import { Button } from "../../../components/ui/button";
 import { LOCAL_ENVIRONMENT_ID, registry } from "../../../lib/connection";
@@ -17,6 +18,8 @@ import { PublishDialog } from "../hosts/dialogs/PublishDialog";
 import { JobLog } from "./JobLog";
 import { SettingRow } from "../parts/SettingRow";
 import { useSaved } from "../parts/useSaved";
+import { requestSettings } from "../../../lib/monaco/debugTab";
+import { useComputerNames } from "../../../lib/settings/computerName";
 
 /** A release folder that holds a Docket checkout: the one place Publish has anything to do. */
 export const publishable = (status: PublishStatus | null): boolean => !!status && status.readable && status.version !== null;
@@ -146,6 +149,7 @@ export function PublishPage() {
                 onCommit={(checkout) => folder.run(async () => read.set(await link.request<PublishStatus>("host.releaseCheckout.set", { checkout })))}
               />
             </SettingRow>
+            <ReleasesRunOn />
             <JobLog environmentId={LOCAL_ENVIRONMENT_ID} job="publish" hostName="This Mac" />
             {dialog ? (
               <PublishDialog
@@ -163,5 +167,27 @@ export function PublishPage() {
         )}
       </SectionRead>
     </PageSection>
+  );
+}
+
+/**
+ * Where a release a thread asks for runs, shown from New threads, its one home: drawn only where that row is (two or
+ * more computers to order, a Mac among them), and pressed it goes there.
+ */
+function ReleasesRunOn() {
+  const link = registry.primary();
+  const read = useHostRead(link, () => link.request<HostsState>("hosts.get", {}));
+  const nameOf = useComputerNames();
+  const state = read.value;
+  const mac = state?.settings.releaseMac ?? null;
+  if (!state || state.computers.length < 2 || !(mac || state.computers.some((c) => c.platform === "darwin"))) return null;
+  return (
+    <SettingRow
+      id="publish.releaseMac"
+      shown
+      description={mac ? nameOf(mac, state.computers.find((c) => c.id === mac)?.name).name : "Any Mac"}
+      onOpen={() => requestSettings("defaults", "defaults.releaseMac")}
+      openLabel="Choose where releases run, in New threads"
+    />
   );
 }

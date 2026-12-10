@@ -38,4 +38,19 @@ describe('macChoice', () => {
     expect(macs.pick(['env_old', 'env_g', 'env_0'])).toBe('env_g')
     expect(macs.pick(['env_0'])).toBeNull()
   })
+
+  it('passes over a PC in his order of computers', () => {
+    expect(macChoice({ calls: hosts, giverKey: () => null, order: () => ['env_0', 'env_a'] }).pick(['env_0', 'env_a', 'env_g'])).toBe('env_a')
+  })
+
+  it('runs a release on the Mac he set when online, else the thread\'s own Mac, else the giver\'s, never a PC', () => {
+    const set = macChoice({ calls: hosts, giverKey: () => 'k_giver', order: () => ['env_a'], releaseMac: () => 'env_old' })
+    expect(set.release(['env_a', 'env_g', 'env_old'], 'env_a')).toBe('env_old')
+    expect(set.release(['env_a', 'env_g'], 'env_a')).toBe('env_a')
+    expect(set.release(['env_a', 'env_g'], 'env_0')).toBe('env_g')
+    expect(set.release(['env_a', 'env_g'], null)).toBe('env_g')
+    const noGiver = macChoice({ calls: hosts, giverKey: () => null, order: () => ['env_a'], releaseMac: () => 'env_0' })
+    expect(noGiver.release(['env_0', 'env_a', 'env_g'])).toBe('env_a')
+    expect(noGiver.release(['env_0'])).toBeNull()
+  })
 })
