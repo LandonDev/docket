@@ -280,6 +280,10 @@ mode once it has the model's metadata. The Mac's after-run was not made: its
 isolated instance sees neither the Claude requests (they go through the Aliax
 shim) nor a cold Codex start (see "before on the Mac").
 
+**Tool words.** Lane N2 (2026-12-10) gave `app_list_threads` `hosts` and `query` in place of a search tool of its own,
+and trimmed the list and read tools' words to stay inside `claude.appTools` and `bridge.tools.master`, each within
+a few bytes of its budget before.
+
 **Sizing an entry.** The index grew back to 39,998 of its 40,000 bytes by 2026-12-06 and was cut to about 29.6 KB by
 moving the Work entry's pillar detail into the pillars' own work-*.md files. An entry holds what a thread must
 know before it touches the subject, and the link: about 150 bytes for a new subject, at most a five-word gloss per

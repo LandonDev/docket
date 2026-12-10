@@ -137,6 +137,7 @@ ordinary code thread.
 |---|---|
 | `start` | makes a Work thread of **its own** Work workspace for that job (matched by link id, then sector, then folder), or a Work Chat for a Work Chat. Refuses when Work is off there or it has no such workspace. The thread's preamble reads as a child's |
 | `probe` | says whether such a thread would be kept a Work thread there. Starts nothing |
+| `thread.fleet` (not `thread.start`) | lists, searches or reads its threads for a reader the box names (lane N2): a Work reader gets only Work threads of its own job (sector or link id), never a code thread; a code reader a Work job's thread only across a link that grants its workspace (`fleetSees`, fleet/threads.ts) |
 | `call` | runs a Work module's method for `ctx.peer` (below). Starts nothing |
 
 - `app_start_thread` with `environmentId` from a Work thread sends `start`.

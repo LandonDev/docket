@@ -31,6 +31,8 @@ import {
   ThreadJoinArgsSchema,
   type ThreadJoinResult,
   ThreadAskRuleArgsSchema,
+  FleetArgsSchema,
+  ClaimArgsSchema,
   type ThreadAskRuleResult,
   encodeAgentId,
   ThreadInterruptArgsSchema,
@@ -68,6 +70,8 @@ import {
   type WorkHome,
   type WorkProbeResult
 } from '@shared/contract-crosshost'
+import type { FleetThreads } from '../fleet/threads'
+import type { FleetClaims } from '../fleet/claims'
 import type { WorkspaceMeta } from '@shared/domain'
 import { fencedSession, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import type { EventRow, PermissionPolicy, SessionMeta, SessionStatus, UserTextBy } from '@shared/events'
@@ -188,6 +192,10 @@ const OWED_LANDINGS = 'crossHost.owedLandings'
 const OWNER_PROTOCOLS = 'crossHost.ownerProtocols'
 
 export interface CrossHostThreadsDeps {
+  /** thread.fleet: his computers' threads, read inside the reader's fence (lane N2). */
+  fleet?: Pick<FleetThreads, 'serve'>
+  /** thread.claim: the branch claims, on the box alone. */
+  claims?: () => FleetClaims | null
   /** This Mac's own environment id. */
   environmentId: string
   /** A prototype's looks as this host holds them (looks.ts `held`): what a far master's batch judges it by. */
@@ -889,6 +897,22 @@ export class CrossHostThreads {
         line(`rules of ${a.masterId} for ${count} thread${count === 1 ? '' : 's'}`)
         return { ok: true, threads: count }
       }
+      case 'thread.fleet': {
+        // His computers' threads, each judged here by the reader's fence (fleet/threads.ts); the box asks the others.
+        if (!this.deps.fleet) throw new Error('this host does not answer for the fleet')
+        const a = FleetArgsSchema.parse(args)
+        const answer = await this.deps.fleet.serve(caller, a, ctx.from)
+        line(`fleet ${a.op}`)
+        return answer
+      }
+      case 'thread.claim': {
+        const claims = this.deps.claims?.()
+        if (!claims) throw new Error('this host keeps no branch claims: the box does')
+        const a = ClaimArgsSchema.parse(args)
+        const answer = claims.serve(a, ctx.from, this.deps.environmentId)
+        line(`claim ${a.op}${a.op === 'claim' ? ` ${a.branch} → ${answer.ok ? 'held' : `held by ${answer.holder.threadId}`}` : ''}`)
+        return answer
+      }
       case 'thread.askRule': {
         // Who answers a question there for him is read here, from the rows as they stand now: a pin gone, a rule he
         // changed, a master this host does not hold (null) all mean the question asks him.
@@ -1588,6 +1612,11 @@ export class CrossHostThreads {
     } finally {
       clearTimeout(timer)
     }
+  }
+
+  /** The fleet's reads (fleet/threads.ts) ask the same job hosts this host's reach asks. */
+  fleetPull(): ((host: string) => Promise<readonly { host: string }[] | null>) | null {
+    return this.linkPull()
   }
 
   private linkPull(): ((host: string) => Promise<readonly { host: string }[] | null>) | null {

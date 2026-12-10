@@ -1,0 +1,195 @@
+import { describe, expect, it } from 'vitest'
+import type { CrossHostCaller, FleetAnswer, FleetArgs, FleetReader } from '@shared/contract-crosshost'
+import type { WorkspaceMeta, ProjectMeta } from '@shared/domain'
+import type { SessionMeta } from '@shared/events'
+import type { ScopeFacts } from '../work/scope'
+import { FleetThreads, fleetSees, mayRead, type FleetDeps, type FleetPeer } from './threads'
+
+const ws = (id: string, extra: Partial<WorkspaceMeta> = {}): WorkspaceMeta => ({ id, name: id, path: `/w/${id}`, createdAt: 0, ...extra }) as WorkspaceMeta
+const WORKSPACES = [ws('code', { linkId: 'wl_code' }), ws('purdue', { kind: 'work', sector: 'purdue' }), ws('hypixel', { kind: 'work', sector: 'hypixel' })]
+const PROJECTS: ProjectMeta[] = [{ id: 'p1', workspaceId: 'code', name: 'docket', linkId: 'pl_docket' } as ProjectMeta]
+
+let at = 1000
+const thread = (id: string, extra: Partial<SessionMeta> = {}): SessionMeta =>
+  ({ id, title: `title ${id}`, threadType: 'implementation', status: 'idle', provider: 'claude', model: 'claude-opus-5-5', updatedAt: at++, permission: 'default', parentId: null, archived: false, ...extra }) as unknown as SessionMeta
+
+const CODE = thread('code1', { projectId: 'p1' })
+const OTHER = thread('code2', { projectId: null })
+const PURDUE = thread('work-purdue', { scope: 'work', workspaceId: 'purdue' } as Partial<SessionMeta>)
+const HYPIXEL = thread('work-hypixel', { scope: 'work', workspaceId: 'hypixel' } as Partial<SessionMeta>)
+const SUB = thread('sub', { parentId: 'code1', projectId: 'p1' })
+const ALL = [CODE, OTHER, PURDUE, HYPIXEL, SUB]
+
+const facts: ScopeFacts = {
+  workspaces: () => WORKSPACES,
+  project: (id) => PROJECTS.find((p) => p.id === id) ?? null,
+  session: (id) => ALL.find((s) => s.id === id) ?? null,
+  links: () => [],
+  host: 'env_box'
+}
+
+const codeReader: FleetReader = { host: 'env_mac', kind: 'own', scope: 'code', fenced: false }
+const purdueReader: FleetReader = { host: 'env_mac', kind: 'own', scope: 'work', fenced: true, sector: 'purdue' }
+const caller = (fenced = false): CrossHostCaller => ({ environmentId: 'env_mac', sessionId: 'asker', title: 'asker', permission: 'auto', fenced })
+
+function fleet(over: Partial<FleetDeps> = {}): { fleet: FleetThreads; calls: [string, FleetArgs][]; searched: string[][] } {
+  const calls: [string, FleetArgs][] = []
+  const searched: string[][] = []
+  const deps: FleetDeps = {
+    environmentId: 'env_box',
+    hostName: (id) => ({ env_box: 'The box', env_mac: 'Mac', env_mini: 'Mini', env_pc: 'Purdue PC', env_lent: 'Lent' })[id] ?? id,
+    sessions: () => ALL,
+    session: (id) => ALL.find((s) => s.id === id) ?? null,
+    facts: () => facts,
+    pull: () => null,
+    projectLinkId: (id) => PROJECTS.find((p) => p.id === id)?.linkId ?? null,
+    search: async (_q, ids) => {
+      searched.push([...ids])
+      return ids.map((id, i) => ({ sessionId: id, snippet: `hit in ${id}`, ts: 5000 + i }))
+    },
+    digest: (meta) => ({ digest: `digest of ${meta.id}` }),
+    selfTarget: () => 'box',
+    call: async <T,>(envId: string, _c: CrossHostCaller, args: FleetArgs) => {
+      calls.push([envId, args])
+      if (args.op === 'list') return { op: 'list', rows: [{ threadId: `${envId}:t`, host: envId, hostName: envId, title: 'far', threadType: 'chat', status: 'idle', model: 'm', updated: '2026-12-10T00:00:00.000Z' }], missed: [] } as T
+      if (args.op === 'search') return { op: 'search', hits: [], missed: [] } as T
+      return { op: 'read', title: 'far', digest: 'far digest' } as T
+    },
+    ...over
+  }
+  return { fleet: new FleetThreads(deps), calls, searched }
+}
+
+const PEERS: FleetPeer[] = [
+  { id: 'env_mac', name: 'Mac', kind: 'own', online: true },
+  { id: 'env_mini', name: 'Mini', kind: 'own', online: true },
+  { id: 'env_giver', name: 'Giver', kind: 'giver', online: false },
+  { id: 'env_pc', name: 'Purdue PC', kind: 'managed', online: true },
+  { id: 'env_lent', name: 'Lent', kind: 'given', online: true },
+  { id: 'env_old', name: 'Old key', kind: 'admin', online: true }
+]
+
+describe('fleetSees', () => {
+  it('gives a code reader every plain code thread and no Work thread of a job its workspace is not linked to', async () => {
+    expect(await fleetSees(facts, codeReader, CODE, null)).toBe('words')
+    expect(await fleetSees(facts, codeReader, PURDUE, null)).toBeNull()
+  })
+
+  it("gives a Work reader its own job's Work threads alone, and no code thread", async () => {
+    expect(await fleetSees(facts, purdueReader, PURDUE, null)).toBe('words')
+    expect(await fleetSees(facts, purdueReader, HYPIXEL, null)).toBeNull()
+    expect(await fleetSees(facts, purdueReader, CODE, null)).toBeNull()
+    expect(await fleetSees(facts, { ...purdueReader, sector: null }, PURDUE, null)).toBeNull()
+  })
+
+  it('gives a marked code reader nothing across the fleet', async () => {
+    const marked: FleetReader = { ...codeReader, fenced: true }
+    expect(await fleetSees(facts, marked, CODE, null)).toBeNull()
+    expect(await fleetSees(facts, marked, PURDUE, null)).toBeNull()
+  })
+})
+
+describe('mayRead', () => {
+  it('lets the giver, a box thread and his own computers read, never a given, managed or old full key', () => {
+    expect(mayRead({ kind: 'box' }, 'own')).toBe(true)
+    expect(mayRead({ kind: 'own' }, 'giver')).toBe(true)
+    expect(mayRead({ kind: 'giver' }, 'managed')).toBe(false)
+    expect(mayRead({ kind: 'own' }, 'given')).toBe(false)
+    for (const kind of ['given', 'managed', 'admin'] as const) expect(mayRead({ kind }, 'box')).toBe(false)
+  })
+})
+
+describe('the box serving thread.fleet', () => {
+  it('lists its own threads in the fence and asks only his other own and giver computers, naming one offline', async () => {
+    const { fleet: f, calls } = fleet({ peers: () => PEERS })
+    const a = (await f.serve(caller(), { op: 'list', linkId: null }, 'env_mac')) as Extract<FleetAnswer, { op: 'list' }>
+    const ids = a.rows.map((r) => r.threadId)
+    expect(ids).toContain('env_box:code1')
+    expect(ids).toContain('env_box:code2')
+    expect(ids).toContain('env_mini:t')
+    // No Work thread, no subagent; the asker's own computer, the given, the managed and the old key never asked.
+    expect(ids.some((id) => id.includes('work-') || id.endsWith(':sub'))).toBe(false)
+    expect(calls.map(([env]) => env)).toEqual(['env_mini'])
+    expect(a.missed).toEqual([{ host: 'env_giver', hostName: 'Giver', why: 'offline' }])
+    // The far computer is told who reads, with the kind the box holds, not the asker's word.
+    expect(calls[0][1].reader).toMatchObject({ host: 'env_mac', kind: 'own', scope: 'code', fenced: false })
+  })
+
+  it('holds a list to one linked project', async () => {
+    const { fleet: f } = fleet({ peers: () => [PEERS[0]] })
+    const a = (await f.serve(caller(), { op: 'list', linkId: 'pl_docket' }, 'env_mac')) as Extract<FleetAnswer, { op: 'list' }>
+    expect(a.rows.map((r) => r.threadId)).toEqual(['env_box:code1'])
+  })
+
+  it.each(['env_pc', 'env_lent', 'env_old', 'env_unknown'])('refuses a reader on %s', async (from) => {
+    const { fleet: f, calls } = fleet({ peers: () => PEERS })
+    await expect(f.serve(caller(), { op: 'list', linkId: null }, from)).rejects.toThrow(/^refused: /)
+    expect(calls).toEqual([])
+  })
+
+  it("takes a Work reader's fence from its word too, and gives it its own job alone", async () => {
+    const { fleet: f } = fleet({ peers: () => [PEERS[0]] })
+    const a = (await f.serve(caller(false), { op: 'list', linkId: null, reader: { scope: 'work', sector: 'purdue' } }, 'env_mac')) as Extract<FleetAnswer, { op: 'list' }>
+    expect(a.rows.map((r) => r.threadId)).toEqual(['env_box:work-purdue'])
+  })
+
+  it('searches only the threads the reader sees', async () => {
+    const { fleet: f, searched } = fleet({ peers: () => [PEERS[0]] })
+    const a = (await f.serve(caller(), { op: 'search', query: 'branch' }, 'env_mac')) as Extract<FleetAnswer, { op: 'search' }>
+    expect(searched).toEqual([['code2', 'code1']])
+    expect(a.hits.map((h) => h.threadId).sort()).toEqual(['env_box:code1', 'env_box:code2'])
+  })
+
+  it("refuses a code reader a Work thread's read in the words an unknown thread gets", async () => {
+    const { fleet: f } = fleet({ peers: () => [PEERS[0]] })
+    const unseen = f.serve(caller(), { op: 'read', host: 'env_box', sessionId: 'work-purdue' }, 'env_mac')
+    await expect(unseen).rejects.toThrow('refused: no thread "work-purdue" this thread may read on The box')
+    await expect(f.serve(caller(), { op: 'read', host: 'env_box', sessionId: 'nope' }, 'env_mac')).rejects.toThrow('refused: no thread "nope" this thread may read on The box')
+    expect(await f.serve(caller(), { op: 'read', host: 'env_box', sessionId: 'code1' }, 'env_mac')).toEqual({ op: 'read', title: 'title code1', digest: 'digest of code1' })
+  })
+
+  it('passes a read on to another own computer, never to a managed one', async () => {
+    const { fleet: f, calls } = fleet({ peers: () => PEERS })
+    expect(await f.serve(caller(), { op: 'read', host: 'env_mini', sessionId: 't' }, 'env_mac')).toMatchObject({ digest: 'far digest' })
+    await expect(f.serve(caller(), { op: 'read', host: 'env_pc', sessionId: 't' }, 'env_mac')).rejects.toThrow(/^refused: /)
+    expect(calls.map(([env]) => env)).toEqual(['env_mini'])
+  })
+})
+
+describe('a computer serving the box', () => {
+  const asked = (reader: FleetReader): FleetArgs => ({ op: 'list', linkId: null, reader })
+
+  it('answers its own threads for the reader the box names', async () => {
+    const { fleet: f } = fleet({ selfTarget: () => 'own' })
+    const a = (await f.serve(caller(), asked(codeReader), 'env_box')) as Extract<FleetAnswer, { op: 'list' }>
+    expect(a.rows.map((r) => r.threadId).sort()).toEqual(['env_box:code1', 'env_box:code2'])
+  })
+
+  it('keeps its threads from every reader on a given or managed computer', async () => {
+    const { fleet: f } = fleet({ selfTarget: () => 'given' })
+    await expect(f.serve(caller(), asked({ ...codeReader, kind: 'box' }), 'env_box')).rejects.toThrow('refused: this computer keeps its threads to itself')
+  })
+
+  it('refuses a reader the box names as given', async () => {
+    const { fleet: f } = fleet({ selfTarget: () => 'giver' })
+    await expect(f.serve(caller(), asked({ ...codeReader, kind: 'given' }), 'env_box')).rejects.toThrow(/^refused: /)
+  })
+})
+
+describe('a thread asking', () => {
+  it("goes up its computer's link to the box with its own fence", async () => {
+    const { fleet: f, calls } = fleet({ environmentId: 'env_mac', box: () => 'env_box' })
+    await f.ask(PURDUE, { op: 'search', query: 'x' })
+    expect(calls).toEqual([['env_box', { op: 'search', query: 'x', reader: { scope: 'work', sector: null } }]])
+  })
+
+  it('on the box, asks the others as a box thread and leaves its own threads to its tool', async () => {
+    const { fleet: f, calls } = fleet({ peers: () => PEERS })
+    const a = (await f.ask(CODE, { op: 'list', linkId: null })) as Extract<FleetAnswer, { op: 'list' }>
+    expect(a.rows.map((r) => r.host)).toEqual(['env_mac', 'env_mini'])
+    expect(calls.map(([env, args]) => [env, args.reader?.kind])).toEqual([
+      ['env_mac', 'box'],
+      ['env_mini', 'box']
+    ])
+  })
+})

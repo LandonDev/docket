@@ -270,11 +270,13 @@ export const TOOLS = [
   {
     name: 'app_list_threads',
     description:
-      "List this project's threads in the temp-code app: id, title, type, status, model, plan file, transcript path, last activity.",
+      "This project's threads: id, title, type, status, model, plan, transcript, last activity.",
     inputSchema: {
       type: 'object',
       properties: {
-        allProjects: { type: 'boolean', description: "true: every project's threads" }
+        allProjects: { type: 'boolean', description: 'true: all projects' },
+        hosts: { type: 'string', enum: ['all'], description: "'all': his other computers' too" },
+        query: { type: 'string', description: 'Words to find on his computers' }
       }
     }
   },
@@ -287,7 +289,7 @@ export const TOOLS = [
   {
     name: 'app_read_thread',
     description:
-      'Read another thread as a readable digest (dialogue + one-line tool actions). Works across projects, and for a `<host>:<id>` thread this one started or spawned on another host.',
+      "A thread's digest, dialogue and tool actions; `<host>:<id>` for one on his other computers.",
     inputSchema: {
       type: 'object',
       properties: { threadId: { type: 'string' } },

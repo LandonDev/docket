@@ -114,7 +114,7 @@ export const OWN_ALLOWED: ReadonlySet<string> = new Set([
   'session.import.abort', 'session.import.begin', 'session.import.branch.chunk', 'session.import.branch.commit',
   'session.import.commit', 'session.import.part', 'session.import.release', 'session.move.preview',
   'session.move.status', 'skills.remove', 'skills.set', 'sync.now', 'sync.policy.set', 'thread.adopt', 'thread.answer', 'thread.archive',
-  'thread.askRule', 'thread.check', 'thread.events', 'thread.forward', 'thread.interrupt', 'thread.join', 'thread.list',
+  'thread.askRule', 'thread.check', 'thread.claim', 'thread.events', 'thread.fleet', 'thread.forward', 'thread.interrupt', 'thread.join', 'thread.list',
   'thread.pause', 'thread.read', 'thread.resume', 'thread.rules', 'thread.send', 'thread.spawn', 'thread.start',
   'thread.wait', 'turnpass.set', 'wip.put', 'work.digest.set',
   'work.office.filesCopyOut', 'work.office.filesCopySet',

@@ -83,6 +83,8 @@ the add-ons' and the computer's tools with their tokens. A thread pinned or
 unpinned later hears it in the conversation and gets the new list at its next
 harness (sessions.ts `heardPin`, `pinMoved`). A spawn batch entry takes the
 single spawn's fields without their descriptions (`SPAWN_ENTRY`).
+`app_list_threads` takes `hosts: 'all'` and `query` as Claude's does (lane N2: his other computers' threads, and a
+search, both inside the thread's fence; several-computers.md "Threads see the fleet"), sent on as `app.listThreads`.
 promptBudget.test.ts measures every variant against `bridge.tools` (any
 thread) and `bridge.tools.master` (a master or a chat that may pin), each
 with and without the Mac's and the add-ons' tools; the table names the widest.

@@ -133,7 +133,7 @@ import { CrossHostThreads, crossHostOffers } from './remote/crossHostThreads'
 import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { ThreadForwardRelay } from './remote/threadForward'
 import { FORWARD_FEATURE, forwardTerms } from '@shared/forwarding'
-import { CROSS_HOST_OFFER, MAC_HOST_ALIAS } from '@shared/contract-crosshost'
+import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, FLEET_HITS_MAX, MAC_HOST_ALIAS } from '@shared/contract-crosshost'
 import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, holdsBridgeCap, hostDevicesOffers, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
@@ -189,6 +189,8 @@ import { MacPortForwards, forwardSettingKey } from './remote/macPorts'
 import { PortSource } from './remote/portSource'
 import { WipMirror, WipRefs } from './remote/wipRefs'
 import { StartAgain, isRetired, retire, setStartAgain, startFromWip, type StartFromWipDeps } from './startAgain'
+import { FleetThreads, type FleetPeer } from './fleet/threads'
+import { BranchClaimer, FleetClaims } from './fleet/claims'
 import { forwardKey, lookPortsSource, setLookPorts, withdrawLookEndpoint } from './lookPorts'
 import { PORTS_OFFER, type ForwardedPort } from '@shared/contract-ports'
 import { runMacCommand } from './remote/macRunner'
@@ -328,6 +330,9 @@ import {
   workSkillRefusal,
   workAddonArgs,
   setAppCrossHost,
+  setAppFleet,
+  appListFleetThreads,
+  appSearchThreads,
   setAppSkillTools,
   setAppToolsRegistry,
   setAppAddons,
@@ -1636,8 +1641,52 @@ export async function startServer(
     },
     cloneRefusal: givenCloneRefusal
   }
+  // Threads see the fleet (lane N2, fleet/threads.ts): a thread lists, searches and reads his other computers' threads
+  // through the box, each judged on its own host by the reader's fence; the box keeps one claim per linked project
+  // and branch (fleet/claims.ts).
+  const fleetBox = (): string | null => peers.all().find((l) => l.connected && l.build?.platform === 'linux')?.id ?? null
+  const fleetPeers = (): FleetPeer[] =>
+    hostsTable
+      .answer()
+      .hosts.filter((h) => h.environmentId !== environmentId)
+      .map((h) => ({ id: h.environmentId, name: h.name, kind: kindOfRef?.(h.environmentId) ?? h.kind ?? null, online: h.link === 'up' }))
+  const fleetThreads = new FleetThreads({
+    environmentId,
+    hostName: (id) => (id === environmentId ? hostLabel() : (hostNameOf(id) ?? id)),
+    sessions: () => registry.list(),
+    session: (id) => registry.get(id) ?? null,
+    facts: () => ({ ...scopeFactsOf(registry), host: environmentId }),
+    pull: () => crossHostThreads.fleetPull(),
+    projectLinkId: (id) => (id ? (registry.getProject(id)?.linkId ?? null) : null),
+    search: async (query, sessionIds) =>
+      (await store.searchEvents({ query, sessionIds, perThread: true, limit: FLEET_HITS_MAX })).hits.map((h) => ({ sessionId: h.sessionId, snippet: h.snippet, ts: h.ts })),
+    digest: (meta) => ({ digest: cappedThreadDigest(registry, meta) }),
+    selfTarget: () => (isHeadless() ? 'box' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver'),
+    ...(isHeadless() ? { peers: fleetPeers } : {}),
+    call: (envId, caller, args, deadlineMs) => hostLinks.call(envId, 'thread.fleet', { caller, args }, deadlineMs),
+    box: fleetBox,
+    workspaceOf: (session) => {
+      const w = workspaceOfSession(scopeFactsOf(registry), session)
+      return w ? { id: w.id, linkId: w.linkId ?? null } : null
+    },
+    sectorOf: (session) => workspaceOfSession(scopeFactsOf(registry), session)?.sector ?? null
+  })
+  setAppFleet(fleetThreads)
+  const fleetClaims = isHeadless() ? new FleetClaims({ store, hostName: (id) => hostNameOf(id) ?? id, peers: fleetPeers }) : null
+  const branchClaims = new BranchClaimer({
+    environmentId,
+    session: (id) => registry.get(id) ?? null,
+    linkIdOf: (s) => (s.projectId ? (registry.getProject(s.projectId)?.linkId ?? null) : null),
+    local: () => fleetClaims,
+    box: fleetBox,
+    call: (envId, caller, args) => hostLinks.call(envId, 'thread.claim', { caller, args }, CROSS_HOST_CALL_MS),
+    whisper: (id, text) => registry.whisper(id, text),
+    log: (line) => console.log(`[claims] ${line}`)
+  })
   const crossHostThreads = new CrossHostThreads({
     environmentId,
+    fleet: fleetThreads,
+    claims: () => fleetClaims,
     store,
     registry,
     // A far master's batch judges a prototype here by this host's own rule, and hears the looks it shows (looks.ts).
@@ -1808,6 +1857,7 @@ export async function startServer(
   const resources = new ThreadResources({
     db,
     environmentId,
+    branches: { made: (id, branch) => void branchClaims.made(id, branch), freed: (id, branch) => void branchClaims.freed(id, branch) },
     sessions: { get: (id) => registry.get(id) },
     homeOf: (id) => (id === environmentId ? homedir() : peerCalls.homeOf(id)),
     runOn: async (hostId, thread, argv, cwd) => {
@@ -3331,6 +3381,13 @@ export async function startServer(
     log: (line) => console.log(`[start-again] ${line}`)
   })
   setStartAgain(startAgain)
+  // An archived thread's branch claims go (fleet/claims.ts), once.
+  const claimsFreed = new Set<string>()
+  registry.onMeta((m) => {
+    if (!m.archived || claimsFreed.has(m.id)) return
+    claimsFreed.add(m.id)
+    void branchClaims.freed(m.id)
+  })
   // A thread of another host's batch lands by asking that host (remote/crossHostThreads.ts); a local one by the engine here.
   setMergeReviews(
     new MergeReviews({
@@ -3344,6 +3401,8 @@ export async function startServer(
         if (!crossHostThreads.landingDone(l.session, l)) batchRuns.landed(l)
         // Landed: its work in progress on the box goes.
         void wipRefs.drop(l.session.id)
+        // And so do its branch claims.
+        void branchClaims.freed(l.session.id)
       },
       hold: (s, l, signal) => (crossHostThreads.batchOwnerOf(s) ? crossHostThreads.landingHold(s, l, signal) : batchRuns.hold(s, l)),
       // The batch counted the child as still landing (`landing` above): it looks again now.
@@ -5961,7 +6020,11 @@ export async function startServer(
             sendFrame({
               id: req.id,
               ok: true,
-              result: appListThreads(registry, caller, req.params.allProjects)
+              result: req.params.query?.trim()
+                ? await appSearchThreads(registry, caller, req.params.query)
+                : req.params.hosts === 'all'
+                  ? await appListFleetThreads(registry, caller, req.params.allProjects)
+                  : appListThreads(registry, caller, req.params.allProjects)
             })
             break
           }

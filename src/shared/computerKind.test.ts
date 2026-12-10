@@ -66,7 +66,12 @@ describe('computerKind', () => {
     ['own', 'own', 'answer', false, true],
     ['own', 'giver', 'answer', true, false],
     ['own', 'own', 'answerFloor', true, false],
-    ['phone', 'managed', 'answerFloor', false, true]
+    ['phone', 'managed', 'answerFloor', false, true],
+    ['own', 'giver', 'threads', false, true],
+    ['own', 'managed', 'threads', true, false],
+    ['giver', 'given', 'threads', false, false],
+    ['admin', 'own', 'threads', false, false],
+    ['managed', 'box', 'threads', false, false]
   ]
   it.each(table)('%s → %s: %s (turned on %s) is %s', (caller, target, verb, turnedOn, answer) => {
     expect(mayAct(caller, target, verb, { turnedOn })).toBe(answer)

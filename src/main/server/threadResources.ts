@@ -75,6 +75,8 @@ export interface ThreadResourcesDeps {
    * with `offline: true` leaves the row waiting for the Mac's link.
    */
   endComputer?: (environmentId: string, thread: SessionMeta, identifier: string) => Promise<{ ended: boolean }>
+  /** A worktree branch made or removed by a thread: its claim on the box (fleet/claims.ts `BranchClaimer`). */
+  branches?: { made(sessionId: string, branch: string): void; freed(sessionId: string, branch: string): void }
   now?: () => number
   log?: (line: string) => void
 }
@@ -206,8 +208,15 @@ export class ThreadResources {
         }
       }
     }
+    // A worktree branch is claimed on the box as it is made, and freed as the worktree goes (lane N2).
+    const freed = detected.removed.filter((r) => r.kind === 'worktree').flatMap((r) => {
+      const row = this.live(environmentId, 'worktree', r.identifier)
+      return row?.branch ? [[row.sessionId, row.branch] as const] : []
+    })
     const gone = this.markRemoved(environmentId, detected.removed, 'removed by the thread')
     if (made.length || gone || promotedAny) this.changed(owner)
+    for (const r of made) if (r.kind === 'worktree' && r.branch) this.deps.branches?.made(r.sessionId, r.branch)
+    for (const [id, branch] of freed) this.deps.branches?.freed(id, branch)
     return made
   }
 

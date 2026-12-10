@@ -216,7 +216,8 @@ Read the file a task touches before changing that subject.
   wording (`hostState`, `hostWords`, src/shared/hostState.ts; `useHostState`; the phone's `HostState`; the guard lib/hostWordsGuard.test.ts, ios/ too).
   One status a sync kind: `SyncStatus` in the `sync` host-facts part; the box answers `sync.status`,
   `sync.now` nudges the keepers (src/shared/syncStatus.ts, remote/syncBook.ts). Ready for work: `host.readiness`, rows as data per platform and the box's VM
-  (src/shared/readiness.ts); `scripts/mac/first-setup.sh`. [docs/agents/several-computers.md](docs/agents/several-computers.md)
+  (src/shared/readiness.ts); `scripts/mac/first-setup.sh`.
+  Threads see the fleet in their fence; branch claims on the box (fleet/). [docs/agents/several-computers.md](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
   pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's
   Work verbs. [docs/agents/remote-access.md](docs/agents/remote-access.md)

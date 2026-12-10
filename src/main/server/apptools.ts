@@ -183,7 +183,8 @@ import {
   harnessDeniedOf,
   narrowedMethodRefusal
 } from './orchestration'
-import { CROSS_HOST_EVENTS_MAX, type ThreadEventsResult } from '@shared/contract-crosshost'
+import { CROSS_HOST_EVENTS_MAX, decodeAgentId, FLEET_HITS_MAX, type FleetMissed, type FleetThreadRow, type ThreadEventsResult } from '@shared/contract-crosshost'
+import type { FleetThreads } from './fleet/threads'
 
 /**
  * App tools (docs/PLAN-2.md M10): every thread is a first-class citizen of
@@ -204,6 +205,11 @@ let registry: SessionRegistry | null = null
 let crossHost: CrossHostAgents | null = null
 export function setAppCrossHost(c: CrossHostAgents | null): void {
   crossHost = c
+}
+// His other computers' threads, through the box (fleet/threads.ts, lane N2).
+let fleet: Pick<FleetThreads, 'ask' | 'searchHere'> | null = null
+export function setAppFleet(f: Pick<FleetThreads, 'ask' | 'searchHere'> | null): void {
+  fleet = f
 }
 export function setAppToolsRegistry(r: SessionRegistry): void {
   registry = r
@@ -573,6 +579,12 @@ export function appAskCancel(caller: SessionMeta, args: { call: string | number 
  *  this host offers it (`offeredProviders`, docs/agents/antigravity.md). */
 const providerIds = (): [ProviderId, ...ProviderId[]] => offeredProviders() as [ProviderId, ...ProviderId[]]
 
+/** The thread tools' words, as a model reads them (scripts/app-mcp-bridge.mjs says the same; lane N2 added hosts and query). */
+export const LIST_THREADS_DESCRIPTION = "This project's threads: id, title, type, status, model, plan, transcript, last activity."
+export const FLEET_HOSTS_PARAM = "'all': his other computers' too"
+export const FLEET_QUERY_PARAM = 'Words to find on his computers'
+export const READ_THREAD_DESCRIPTION = "A thread's digest, dialogue and tool actions; `<host>:<id>` for one on his other computers."
+
 /** One thread as app_list_threads lists it. A thread inside the Work fence has no transcript path for a reader
  *  outside it: its words reach that reader only through `reach` (app_read_thread), never a file (A R8-S1). Its title
  *  is a word too: a reader the reach rule gives its state alone has it by its id (A R9-S4). */
@@ -609,6 +621,70 @@ export function appListThreads(
     .map((s) => threadRow(s, caller, facts))
 }
 
+/** A far thread's row: its computer named, no transcript path (the file is on that computer). */
+const fleetRow = (r: FleetThreadRow): Record<string, unknown> => ({
+  threadId: r.threadId,
+  computer: r.hostName,
+  title: r.title,
+  threadType: r.threadType,
+  status: r.status,
+  model: r.model,
+  updated: r.updated,
+  ...(r.job ? { material: r.job } : {})
+})
+
+/** The computers a fleet ask could not reach, in a line each. */
+const missedRows = (missed: readonly FleetMissed[]): string[] => missed.map((m) => `${m.hostName}: ${m.why}`)
+
+/**
+ * app_list_threads with `hosts: 'all'` (lane N2): this host's threads as before, then every other computer's of
+ * his that this thread may read, each judged on its own host by the reader's fence. One linked project, or every
+ * project with `allProjects`; a project with no copy on another computer has no far rows.
+ */
+export async function appListFleetThreads(reg: SessionRegistry, caller: SessionMeta, allProjects: boolean): Promise<Record<string, unknown>> {
+  const here = appListThreads(reg, caller, allProjects)
+  const linkId = caller.projectId ? (reg.getProject(caller.projectId)?.linkId ?? null) : null
+  if (!fleet || (!allProjects && !linkId)) return { threads: here }
+  try {
+    const a = await fleet.ask(reg.get(caller.id) ?? caller, { op: 'list', linkId: allProjects ? null : linkId })
+    if (a.op !== 'list') return { threads: here }
+    return { threads: [...here, ...a.rows.map(fleetRow)], ...(a.missed.length ? { notReached: missedRows(a.missed) } : {}) }
+  } catch (err) {
+    return { threads: here, notReached: [err instanceof Error ? err.message : String(err)] }
+  }
+}
+
+/**
+ * app_list_threads with `query` (lane N2): the words of threads on this host and on his other computers, one hit a thread, its
+ * best row. A thread outside the caller's fence is never searched; a local one it may list but not read (an
+ * unconfirmed grant) is its id and a fenced title, never a snippet.
+ */
+export async function appSearchThreads(reg: SessionRegistry, caller: SessionMeta, query: string): Promise<Record<string, unknown>> {
+  const q = query.trim()
+  if (!q) return { hits: [] }
+  if (!fleet) return { hits: [], notReached: ['search is not ready on this host'] }
+  const reader = reg.get(caller.id) ?? caller
+  const facts = scopeFactsOf(reg)
+  const mine = reg.list().filter((s) => !s.parentId && !s.archived && withinFence(facts, reader, s))
+  const byId = new Map(mine.map((s) => [s.id, s]))
+  const [found, far] = await Promise.all([
+    fleet.searchHere(q, [...byId.keys()]),
+    fleet.ask(reader, { op: 'search', query: q }).catch((err: unknown) => (err instanceof Error ? err.message : String(err)))
+  ])
+  const here = await Promise.all(
+    found.slice(0, FLEET_HITS_MAX).map(async (h) => {
+      const s = byId.get(h.sessionId)!
+      const r = await reg.reachOf(reader, s)
+      if (r === 'state') return { threadId: s.id, title: FENCED_TITLE }
+      return { threadId: s.id, title: s.title, snippet: h.snippet, at: new Date(h.ts).toISOString(), ...(typeof r === 'object' ? { material: materialLineOf(r.job) } : {}) }
+    })
+  )
+  if (typeof far === 'string') return { hits: here, notReached: [far] }
+  const hits = far.op === 'search' ? far.hits.map((h) => ({ threadId: h.threadId, computer: h.hostName, title: h.title, snippet: h.snippet, at: h.at, ...(h.job ? { material: h.job } : {}) })) : []
+  const missed = far.op === 'search' ? far.missed : []
+  return { hits: [...here, ...hits], ...(missed.length ? { notReached: missedRows(missed) } : {}) }
+}
+
 /** A thread's digest as a thread reads it: a guest link's address in it (one he pasted) reads as its chip. */
 export async function appReadThread(reg: SessionRegistry, threadId: string, caller?: SessionMeta): Promise<string | null> {
   const digest = await readThreadDigest(reg, threadId, caller)
@@ -632,6 +708,19 @@ async function readThreadDigest(
     return r.material ? `${r.material}\n\n${body}` : body
   }
   const meta = reg.get(threadId)
+  // A `<host>:<id>` thread on another of his computers, read through the box inside this thread's fence (lane N2).
+  const far = !meta && caller && fleet && seq === null ? farThreadOf(threadId) : null
+  if (far) {
+    try {
+      const r = await fleet!.ask(reg.get(caller!.id) ?? caller!, { op: 'read', host: far.environmentId, sessionId: far.sessionId })
+      if (r.op !== 'read') return null
+      let digest = r.digest
+      if (digest.length > INLINE_DIGEST_MAX_CHARS) digest = `_[earlier turns trimmed]_\n\n…${digest.slice(-INLINE_DIGEST_MAX_CHARS)}`
+      return r.material ? `${r.material}\n\n${digest}` : digest
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err)
+    }
+  }
   if (!meta) return null
   // The one reach rule (work/scope.ts `reach`): none outside the reader's fence; a Work thread's words read by a thread
   // outside the fence come under the line naming its job (docs/agents/workspace-links.md).
@@ -644,6 +733,15 @@ async function readThreadDigest(
     digest = `_[earlier turns trimmed]_\n\n…${digest.slice(-INLINE_DIGEST_MAX_CHARS)}`
   }
   return reached === 'words' ? digest : `${materialLineOf(reached.job)}\n\n${digest}`
+}
+
+/** A `<host>:<id>` thread id, or null for a local id or a malformed one. */
+function farThreadOf(threadId: string): { environmentId: string; sessionId: string } | null {
+  try {
+    return decodeAgentId(threadId)
+  } catch {
+    return null
+  }
 }
 
 /** The file a tool call wrote or saved, by the input keys the harnesses use (Write, Edit, apply_patch's path, a screenshot's path). */
@@ -1636,21 +1734,22 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
         : []),
       tool(
         'app_list_threads',
-        "List this project's threads (the live version of the project-context index): id, title, type, status, model, plan file, transcript path, last activity.",
+        LIST_THREADS_DESCRIPTION,
         {
-          allProjects: z
-            .boolean()
-            .default(false)
-            .describe("true: every project's threads, not just this one's")
+          allProjects: z.boolean().default(false).describe('true: all projects'),
+          hosts: z.enum(['all']).optional().describe(FLEET_HOSTS_PARAM),
+          query: z.string().optional().describe(FLEET_QUERY_PARAM)
         },
         async (args) => {
           if (!registry) return text('app registry not ready')
+          if (args.query?.trim()) return text(JSON.stringify(await appSearchThreads(registry, session, args.query.slice(0, 500))))
+          if (args.hosts === 'all') return text(JSON.stringify(await appListFleetThreads(registry, session, args.allProjects)))
           return text(JSON.stringify(appListThreads(registry, session, args.allProjects)))
         }
       ),
       tool(
         'app_read_thread',
-        'Read another thread as a readable digest (dialogue + one-line tool actions). Works across projects, and for a `<host>:<id>` thread this one started or spawned on another host.',
+        READ_THREAD_DESCRIPTION,
         { threadId: z.string() },
         async (args) => {
           if (!registry) return text('app registry not ready')

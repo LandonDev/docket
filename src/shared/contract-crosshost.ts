@@ -59,7 +59,9 @@ export const CROSS_HOST_PEER_METHODS = [
   'thread.read',
   'thread.rules',
   'thread.join',
-  'thread.askRule'
+  'thread.askRule',
+  'thread.fleet',
+  'thread.claim'
 ] as const
 export type CrossHostPeerMethod = (typeof CROSS_HOST_PEER_METHODS)[number]
 export const isCrossHostPeerMethod = (m: string): m is CrossHostPeerMethod =>
@@ -432,6 +434,98 @@ export type ThreadArchiveArgs = z.infer<typeof ThreadArchiveArgsSchema>
 export type ThreadAdoptArgs = z.infer<typeof ThreadAdoptArgsSchema>
 export type ThreadReadArgs = z.infer<typeof ThreadReadArgsSchema>
 
+// ── the fleet: threads see each other through the box (lane N2, src/main/server/fleet/) ──
+
+/**
+ * Who reads across the fleet, as the box says it to a thread's host: the computer the thread runs on, that
+ * computer's kind on the box's bindings (`box` for a box thread), and the reader's fence. The asking host fills
+ * `scope` and `sector`; the box sets the rest from the socket the ask came on, never from the ask.
+ */
+export const FleetReaderSchema = z.object({
+  host: z.string().min(1).max(200),
+  kind: z.enum(['giver', 'own', 'given', 'managed', 'admin', 'box']),
+  scope: z.enum(['code', 'work']),
+  /** Inside the Work fence: a Work thread, or a code thread a job's thread started. */
+  fenced: z.boolean(),
+  /** A Work reader's job, by its sector or the link id of its workspace; a reader with neither reads no Work thread. */
+  sector: z.string().max(80).nullable().optional(),
+  workspace: z.object({ id: z.string().min(1).max(200), linkId: z.string().max(200).nullable().optional() }).optional()
+})
+export type FleetReader = z.infer<typeof FleetReaderSchema>
+
+/** thread.fleet: list, search or read the threads of his computers. On the box it answers its own and asks the others. */
+export const FleetArgsSchema = z.discriminatedUnion('op', [
+  z.object({
+    op: z.literal('list'),
+    /** One project across hosts by its link id; null: every project. */
+    linkId: z.string().max(200).nullable(),
+    reader: FleetReaderSchema.partial().optional()
+  }),
+  z.object({ op: z.literal('search'), query: z.string().min(1).max(500), reader: FleetReaderSchema.partial().optional() }),
+  z.object({
+    op: z.literal('read'),
+    /** The computer the thread runs on; the box passes the read on when it is another's. */
+    host: z.string().min(1).max(200),
+    sessionId: z.string().min(1).max(200),
+    reader: FleetReaderSchema.partial().optional()
+  })
+])
+export type FleetArgs = z.infer<typeof FleetArgsSchema>
+
+/** A thread as the fleet lists it. `job`: the line its words come under for this reader (`materialLineOf`). */
+export interface FleetThreadRow {
+  threadId: string
+  host: string
+  hostName: string
+  title: string
+  threadType: string | null
+  status: SessionStatus
+  model: string
+  updated: string
+  job?: string
+}
+/** A search hit: one a thread, its best row. */
+export interface FleetHit {
+  threadId: string
+  host: string
+  hostName: string
+  title: string
+  snippet: string
+  at: string
+  job?: string
+}
+/** A computer the box could not ask, and why. */
+export interface FleetMissed {
+  host: string
+  hostName: string
+  why: string
+}
+export type FleetAnswer =
+  | { op: 'list'; rows: FleetThreadRow[]; missed: FleetMissed[] }
+  | { op: 'search'; hits: FleetHit[]; missed: FleetMissed[] }
+  | { op: 'read'; title: string; digest: string; material?: string }
+
+/** Rows a computer lists, and hits it answers, at most. */
+export const FLEET_LIST_MAX = 100
+export const FLEET_HITS_MAX = 20
+
+/**
+ * thread.claim: one branch of a linked project held by one thread, kept on the box. `claim` answers who holds it
+ * when another thread does; `release` frees what the thread holds (a branch, or every branch it holds).
+ */
+export const ClaimArgsSchema = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('claim'), linkId: z.string().min(1).max(200), branch: z.string().min(1).max(250), sessionId: z.string().min(1).max(200), title: z.string().max(300) }),
+  z.object({ op: z.literal('release'), sessionId: z.string().min(1).max(200), branch: z.string().min(1).max(250).optional() })
+])
+export type ClaimArgs = z.infer<typeof ClaimArgsSchema>
+export interface ClaimHolder {
+  host: string
+  hostName: string
+  threadId: string
+  title: string
+}
+export type ClaimAnswer = { ok: true } | { ok: false; holder: ClaimHolder }
+
 /** The args schema of each thread.* method. */
 export const THREAD_ARGS_SCHEMAS = {
   'thread.start': ThreadStartArgsSchema,
@@ -450,7 +544,9 @@ export const THREAD_ARGS_SCHEMAS = {
   'thread.read': ThreadReadArgsSchema,
   'thread.rules': ThreadRulesArgsSchema,
   'thread.join': ThreadJoinArgsSchema,
-  'thread.askRule': ThreadAskRuleArgsSchema
+  'thread.askRule': ThreadAskRuleArgsSchema,
+  'thread.fleet': FleetArgsSchema,
+  'thread.claim': ClaimArgsSchema
 } as const satisfies Record<CrossHostPeerMethod, z.ZodType>
 
 export type CrossHostArgs =
@@ -470,6 +566,8 @@ export type CrossHostArgs =
   | ThreadRulesArgs
   | ThreadJoinArgs
   | ThreadAskRuleArgs
+  | FleetArgs
+  | ClaimArgs
 
 /** `peer.call` params for a thread.* method: the args plus the box thread asking. */
 export interface CrossHostCallParams {
@@ -894,7 +992,9 @@ export const CrossHostRequestSchemas = [
   req('thread.join', z.object({ caller: CrossHostCallerSchema, args: ThreadJoinArgsSchema })),
   req('thread.askRule', z.object({ caller: CrossHostCallerSchema, args: ThreadAskRuleArgsSchema })),
   // A call for a computer this one has no link to, carried by the box (shared/forwarding.ts).
-  req('thread.forward', ThreadForwardSchema)
+  req('thread.forward', ThreadForwardSchema),
+  req('thread.fleet', z.object({ caller: CrossHostCallerSchema, args: FleetArgsSchema })),
+  req('thread.claim', z.object({ caller: CrossHostCallerSchema, args: ClaimArgsSchema }))
 ] as const
 
 /** What thread.adopt answers: the thread as it stands there, for the caller's record. */

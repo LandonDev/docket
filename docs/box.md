@@ -3004,6 +3004,10 @@ for the box:
 
 ### Threads across hosts
 
+A thread also lists, searches and reads the threads of every computer of his through the box, inside its fence, and the
+box keeps one branch claim per linked project and branch: [several-computers.md "Threads see the
+fleet"](agents/several-computers.md#threads-see-the-fleet) (lane N2, `thread.fleet`, `thread.claim`).
+
 iOS builds, the simulator, screenshots, computer use and every Mac app
 exist only on the Mac; the checkouts and the services a long build needs
 live on the box. A thread on either host can start a thread, or spawn a

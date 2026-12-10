@@ -441,7 +441,7 @@ and an `own` computer. A given or managed computer, an old full key, a thread's 
 refused every verb. A cell is yes, no, or "if turned on": allowed once he turned that caller on at the target.
 
 Each verb is one row of `MAY_ACT`: `name`, `update`, `restart`, `manage`, `want`, `syncPolicy`, `move`, `command`,
-`ports`, `answer` and `answerFloor`. In short: the giver reaches `own` computers and the box, a managed computer
+`ports`, `threads`, `answer` and `answerFloor`. In short: the giver reaches `own` computers and the box, a managed computer
 only for its name, update and restart, and a given computer for nothing it manages; an `own` computer reaches other
 `own` computers, the giver only once turned on there, and never the box's deploy, wants, the giver's sync policy or
 its asks; always-asks are the giver's window's or the phone's alone. A verb with no row throws, so a lane cannot
@@ -574,6 +574,49 @@ grant and sync rows on a real install, then stopped on the script (a database co
 row 5 needs a key Windows seals to tcuser) and on a slow copy into the guest. Until a whole run passes it refuses to
 start unless `TC_MC_WIN_TRY=1`. Seen there, outside the fence: a given Windows computer did not follow the box's
 skills within 90 s.
+
+## Threads see the fleet
+
+Lane N2 of plan two (src/main/server/fleet/). A thread reads his other computers' threads through the box, inside its
+fence:
+
+- `app_list_threads {hosts: 'all'}` lists this computer's threads as before, then every other computer's: each row
+  with its `<host>:<id>` id and its `computer`, no transcript path. One linked project (its `linkId`), or every project
+  with `allProjects`; a project kept on no other computer lists none there. A computer the box could not ask is named
+  under `notReached`.
+- `app_list_threads {query}` searches: this computer's threads inside the caller's fence through its own index, and the
+  others' through the box, one hit a thread with a snippet. A thread here it may list but not read (a grant not yet
+  confirmed) is its id and a fenced title, never a snippet.
+- `app_read_thread` takes a `<host>:<id>` of any of his computers, not only one the thread started.
+
+The ask is `thread.fleet` (`op` list, search or read; src/shared/contract-crosshost.ts). A computer sends it up its link
+to the box with its thread's fence (`fenced` and `workspace` on the caller, `scope` and `sector` in the ask); the box
+answers its own threads and asks each other computer the reader may read, the asker's own left out, and passes a read
+on to the computer that holds the thread. The box names the reader to each: its computer, that computer's kind from
+the bindings (never the asker's word) and its fence. Who may read is `mayAct`'s `threads` row, asked on the box for
+the caller and for each computer it would ask, and again on the computer that answers: the giver, a box thread and
+his own computers read the giver, his own computers and the box; nothing reads a given or managed computer, and a
+given, managed or old full key reads nothing. A computer the reader may not read is not asked and not named.
+
+Each thread's own computer judges it by `fleetSees` (fleet/threads.ts), stricter than `reach`: a Work reader sees only
+Work threads of its own job (the same sector, or a workspace of the same link) and no code thread; a marked code
+reader sees nothing across the fleet; a plain code reader sees every plain code thread, and a Work job's thread only
+while that job's link grants its own workspace, under the line naming the job. A thread outside the fence is not
+listed, found or read: a read of one is refused in the words an unknown id gets. Subagents and archived threads are not
+listed. Purdue's Work threads therefore reach only Purdue Work threads on his other computers, and the Purdue PC,
+being managed, neither reads nor is read.
+
+**Branch claims.** The box keeps one claim per linked project and branch (fleet/claims.ts, the setting `fleet.claims`).
+When a thread's command makes a worktree branch in a linked project (the thread resources ledger,
+threadResources.ts `branches`), its computer claims it with `thread.claim`; a branch another thread holds answers who
+holds it, and the thread is told in a host line (`<branch-claim>`) to take another name. A claim is freed when its
+worktree is removed, when its thread lands or is archived, and lapses after a week. Only the giver, the box and his
+own computers claim. A claim is advice: a box out of reach is logged and the branch stands.
+
+**Tests.** fleet/threads.test.ts (the rule, the box's fan-out, the refusals by kind), fleet/tools.test.ts (the tools on
+two real registries: a code thread on one computer cannot list, search or read a Work job's threads on the box; a Work
+thread reads only its own job's; a given, managed or old key sees nothing), fleet/claims.test.ts,
+computerKind.test.ts, promptBudget.test.ts.
 
 ## Host facts and `hosts.facts`
 

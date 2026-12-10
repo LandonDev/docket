@@ -107,6 +107,9 @@ export const MAY_ACT = {
   command: { giver: { giver: 'yes', own: 'yes', given: 'no', managed: 'no', box: 'yes' }, own: { giver: 'if turned on', own: 'yes', given: 'no', managed: 'no', box: 'yes' } },
   /** A thread's dev server on the target, offered to the caller's window (N4). */
   ports: { giver: { giver: 'yes', own: 'yes', given: 'no', managed: 'no', box: 'yes' }, own: { giver: 'no', own: 'yes', given: 'no', managed: 'no', box: 'yes' } },
+  /** List, read and search the target's threads, and hold a branch claim there (N2); a reader's fence is the thread's
+   *  host's to judge. His own computers read on the giver, as their windows do (B1); nothing reads a given or managed one. */
+  threads: { giver: { giver: 'yes', own: 'yes', given: 'no', managed: 'no', box: 'yes' }, own: { giver: 'yes', own: 'yes', given: 'no', managed: 'no', box: 'yes' } },
   /** Answer a plain ask raised on the target (D1a). */
   answer: { giver: every('yes'), own: { giver: 'no', own: 'yes', given: 'no', managed: 'no', box: 'no' } },
   /** Answer an always-ask (`sudo`, `launchctl`, credential reads): the giver's window, or the phone after Face ID. */

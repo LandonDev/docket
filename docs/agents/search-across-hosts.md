@@ -66,3 +66,9 @@
   (pure, Swift Testing in CrossHostSearchTests.swift), emitting thread 4's
   row model (`SearchRows.swift`) as an `AsyncStream<SearchAnswer>` the
   Search tab iterates; `notes.search` is in the phone's subset for it.
+
+## A thread's search
+
+A thread searches with `app_list_threads {query}` (lane N2): its own computer's threads inside its fence through this
+index (`searchEvents` held to those ids, one hit a thread), and his other computers' through the box's `thread.fleet`,
+each judged on its own host by the reader's fence. See several-computers.md "Threads see the fleet".

@@ -1488,7 +1488,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   z.object({
     id: z.string(),
     method: z.literal('app.listThreads'),
-    params: z.object({ sessionId: z.string(), allProjects: z.boolean().default(false) })
+    params: z.object({ sessionId: z.string(), allProjects: z.boolean().default(false), hosts: z.enum(['all']).optional(), query: z.string().max(500).optional() })
   }),
   z.object({
     id: z.string(),
