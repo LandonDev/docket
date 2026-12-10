@@ -2,7 +2,7 @@ import Foundation
 import TempCodeContract
 
 /// What a host is called on the phone, and which relayed rows are the same
-/// machine twice. The desktop's copy of the naming rule is
+/// machine twice (by its stamp, never its name). The desktop's copy of the naming rule is
 /// src/shared/hostNames.ts; keep the two equal.
 public enum HostNames {
     /// "Mac.attlocal.net" → "Mac": a hostname without the network's domain. An
@@ -44,28 +44,19 @@ public enum HostNames {
         return out
     }
 
-    /// Two names of one machine across builds: an older host says
-    /// "Mac.attlocal.net", a newer one "Mac".
-    public static func sameMachine(_ a: String, _ b: String) -> Bool {
-        short(a).lowercased() == short(b).lowercased()
-    }
-
-    /// The relayed rows that are a machine the phone already has under
-    /// another id: a down row whose name and platform match a host that is up
-    /// and came up after it went down (the same Mac under a new environment
-    /// id), or match the carrier itself (a host never relays itself). Two
-    /// live machines of one name keep both rows. An unknown platform proves
-    /// nothing.
-    public static func pastIdentities(_ list: [HostPresence], carrierName: String?, carrierPlatform: String?) -> Set<String> {
+    /// The relayed rows that are a machine already listed under another id,
+    /// found by its stamp (`hardware`, src/main/hardwareId.ts), never by name:
+    /// a down row whose stamp an up row carries that came up after it went
+    /// down (the same Mac under a new environment id), or the carrier's own
+    /// stamp (a host never relays itself). A row with no stamp, from an older
+    /// host, proves nothing. The desktop's copy is `pastIdentities` in
+    /// src/shared/hostNames.ts.
+    public static func pastIdentities(_ list: [HostPresence], carrierStamp: String?) -> Set<String> {
         var gone: Set<String> = []
-        for row in list where row.link.rawValue == "down" && row.platform != "unknown" {
-            if let carrierName, let carrierPlatform, carrierPlatform == row.platform, sameMachine(carrierName, row.name) {
-                gone.insert(row.environmentId)
-                continue
-            }
-            let replaced = list.contains { other in
-                other.environmentId != row.environmentId && other.link.rawValue == "up" && other.platform == row.platform
-                    && other.since >= row.since && sameMachine(other.name, row.name)
+        for row in list where row.link.rawValue == "down" {
+            guard let stamp = row.hardware else { continue }
+            let replaced = stamp == carrierStamp || list.contains { other in
+                other.environmentId != row.environmentId && other.link.rawValue == "up" && other.hardware == stamp && other.since >= row.since
             }
             if replaced { gone.insert(row.environmentId) }
         }

@@ -57,7 +57,6 @@ function LinkForm({
   const [link, setLink] = useState("");
   const [origin, setOrigin] = useState(again ? originOf(again.routes[0]?.url ?? "") : "");
   const [key, setKey] = useState("");
-  const [name, setName] = useState(again?.name ?? "");
   const [error, setError] = useState<string | null>(null);
 
   const ready = by === "link" ? link.trim().length > 0 : origin.trim().length > 0 && key.trim().length > 0;
@@ -65,11 +64,10 @@ function LinkForm({
     setPending(true);
     setError(null);
     try {
-      const named = name.trim() ? { name: name.trim() } : {};
       const added =
         by === "link"
-          ? await hostRequest<SavedEnvironment>(LOCAL_ENVIRONMENT_ID, "remote.environments.pair", { link: link.trim(), ...named })
-          : await hostRequest<SavedEnvironment>(LOCAL_ENVIRONMENT_ID, "remote.environments.add", { url: origin.trim(), key: key.trim(), ...named });
+          ? await hostRequest<SavedEnvironment>(LOCAL_ENVIRONMENT_ID, "remote.environments.pair", { link: link.trim() })
+          : await hostRequest<SavedEnvironment>(LOCAL_ENVIRONMENT_ID, "remote.environments.add", { url: origin.trim(), key: key.trim() });
       onChanged();
       setPending(false);
       if (again && added.id !== again.id) {
@@ -133,9 +131,6 @@ function LinkForm({
             </Field>
           </>
         )}
-        <Field label="Name">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Its own name when empty" spellCheck={false} autoComplete="off" data-environment-field="name" />
-        </Field>
         <ErrorLine error={error} />
       </ModalBody>
       <DialogFooter onCancel={onClose} confirmLabel={again ? "Sign in" : "Link"} pending={pending} disabled={!ready} />

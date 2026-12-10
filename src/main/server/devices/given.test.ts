@@ -15,7 +15,7 @@ import { DeviceIdentities, memoryIdentityStore } from './identity'
 import { DENY_PREFIX, GIVEN_SETTING, GivenComputer, PINS_NAME, WIPE_SETTING, type GivenDeps } from './given'
 import { AccountSync } from '../remote/accountSync'
 import { AccountsService } from '../accounts'
-import { environmentKey, listEnvironments, sealEnvironmentKey, sealedEnvironmentKeys, updateEnvironment } from '../remote/environments'
+import { environmentKey, listEnvironments, sealEnvironmentKey, sealedEnvironmentKeys, rememberName } from '../remote/environments'
 
 vi.mock('aliax-core/keychain', () => ({
   readPassword: async () => {
@@ -153,7 +153,7 @@ describe('the pins', () => {
     expect(store.getSetting(`remote.environments.${BOX}`)).not.toContain('fake-secret-value')
     expect(environmentKey(store, BOX)).toBe(BOX_KEY)
     expect(listEnvironments(store)[0]).toMatchObject({ id: BOX, keyId: 'k1' })
-    updateEnvironment(store, { id: BOX, name: 'The box' })
+    rememberName(store, BOX, 'The box')
     expect(store.getSetting(`remote.environments.${BOX}`)).not.toContain('fake-secret-value')
     sealedEnvironmentKeys.read = () => null
     expect(environmentKey(store, BOX)).toBeNull()

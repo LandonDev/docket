@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { capabilityRefusal, type Principal } from '@shared/capabilities'
 import { ClientRequestSchema, type ClientRequest, type ServerFrame, type ServerPush } from '@shared/contract'
 import { REVEAL_INVALID } from '@shared/contract-work-reveal'
-import { shortHostName } from '@shared/hostNames'
+import { pastIdentities } from '@shared/hostNames'
 import {
   RELAY_BOX_LOCAL,
   RELAY_CALL_MS,
@@ -189,6 +189,9 @@ export class HostRelay {
     if (!row) return { ok: true }
     const saver = p.saver === true
     const changed = row.screen !== p.screen || row.power !== p.power || (row.saver === true) !== saver
+    // A rename (host.name.set on that computer) rides its presence.
+    const renamed = !!p.name && p.name !== row.name
+    if (p.name) row.name = p.name
     row.screen = p.screen
     row.power = p.power
     if (saver) row.saver = true
@@ -198,7 +201,7 @@ export class HostRelay {
     else delete row.features
     row.lastSeenAt = this.now()
     this.persistLater()
-    if (changed) {
+    if (changed || renamed) {
       this.log(`${row.name} (${from}): ${p.screen}${saver ? ' (screen saver)' : ''}, ${p.power}`)
       this.broadcast()
     }
@@ -219,6 +222,7 @@ export class HostRelay {
     const row: HostPresence = {
       environmentId: envId,
       name: info?.name ?? prior?.name ?? 'Mac',
+      ...(info?.hardware ?? prior?.hardware ? { hardware: info?.hardware ?? prior?.hardware } : {}),
       platform: info?.build?.platform ?? prior?.platform ?? 'unknown',
       link: 'up',
       since: now,
@@ -263,20 +267,18 @@ export class HostRelay {
   }
 
   /**
-   * A down row is dropped when a host of the same name and platform
-   * registered after it went down and is up (the same machine under a new
-   * environment id: a data dir moved, a reinstall; two machines of one name
-   * that are both live keep their rows), and when it has been down past
-   * RELAY_STALE_MS. Either way the phone would list a machine twice, or a
-   * dead one forever.
+   * A down row is dropped when an up host of the same stamp registered after
+   * it went down (the same machine under a new environment id: a data dir
+   * moved, a reinstall; hostNames.ts `pastIdentities`, never by name), and
+   * when it has been down past RELAY_STALE_MS. Either way the phone would
+   * list a machine twice, or a dead one forever.
    */
   private prune(): void {
     const now = this.now()
-    const rows = [...this.rows.values()]
-    for (const row of rows) {
+    const past = pastIdentities([...this.rows.values()])
+    for (const row of [...this.rows.values()]) {
       if (row.link !== 'down') continue
-      const superseded = row.platform !== 'unknown' && rows.some((other) => other !== row && sameMachineName(other.name, row.name) && other.platform === row.platform && other.link === 'up' && other.since >= row.since)
-      if (superseded || now - row.since > RELAY_STALE_MS) this.rows.delete(row.environmentId)
+      if (past.has(row.environmentId) || now - row.since > RELAY_STALE_MS) this.rows.delete(row.environmentId)
     }
   }
 
@@ -534,11 +536,6 @@ export class HostRelay {
     }
     for (const lane of [...this.lanes.values()]) this.end(lane, RELAY_CLOSE_HOST_CLOSED, 'server closing')
   }
-}
-
-/** One machine's names across builds: "Mac.attlocal.net" from an older host is "Mac" from a newer one. */
-function sameMachineName(a: string, b: string): boolean {
-  return shortHostName(a).toLowerCase() === shortHostName(b).toLowerCase()
 }
 
 /** A batch archive never deletes anything (I R15): an older client's cleanup flags (`session.batch` `cleanup`,

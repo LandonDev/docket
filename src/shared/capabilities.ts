@@ -415,6 +415,9 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'remote.push.status': 'read',
   'remote.push.activity': 'read',
   'remote.status': 'admin',
+  // A computer's one name (hostLabel.ts): any caller reads it; setting it is the owner's. Lane B1 opens the set to `own`.
+  'host.name.get': 'read',
+  'host.name.set': 'admin',
   'remote.keys.list': 'admin',
   'remote.keys.create': 'admin',
   'remote.keys.revoke': 'admin',

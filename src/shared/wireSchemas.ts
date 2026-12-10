@@ -970,6 +970,7 @@ export { PowerStateSchema, ScreenStateSchema }
 export const HostPresenceSchema = z.object({
   environmentId: z.string(),
   name: z.string(),
+  hardware: z.string().optional(),
   platform: z.string(),
   link: z.enum(['up', 'down']),
   since: z.number().int(),
@@ -1144,6 +1145,7 @@ const push = <P extends string, S extends z.ZodRawShape>(
 export const HelloPushSchema = push('hello', {
   environmentId: z.string(),
   name: z.string().optional(),
+  hardware: z.string().optional(),
   contract: z.number().int(),
   caps: z.array(CapabilitySchema),
   features: z.array(z.string()).optional(),
@@ -1156,6 +1158,8 @@ export const HelloPushSchema = push('hello', {
 export const ResyncPushSchema = push('resync', {})
 /** A relayed host's presence changed: the whole list (contract-relay.ts). */
 export const PresencePushSchema = push('presence', { hosts: z.array(HostPresenceSchema) })
+/** The computer's one name moved (src/main/hostLabel.ts). */
+export const HostNamePushSchema = push('host-name', { name: z.string() })
 export const WorkspacesPushSchema = push('workspaces', { workspaces: z.array(WorkspaceMetaSchema) })
 export const ProjectsPushSchema = push('projects', { projects: z.array(ProjectMetaSchema) })
 export const EventsPushSchema = push('events', {
@@ -2389,6 +2393,7 @@ export const RemotePushSchema = z.discriminatedUnion('push', [
   HostLogPushSchema,
   MacBridgeHeldPushSchema,
   PresencePushSchema,
+  HostNamePushSchema,
   WorkPushSchema,
   WorkOutboxPushSchema,
   WorkOutboxResultPushSchema,
@@ -2479,6 +2484,7 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof HelloPushSchema, PushOf<'hello'>>>,
   Expect<Mirror<typeof ResyncPushSchema, PushOf<'resync'>>>,
   Expect<Mirror<typeof PresencePushSchema, PushOf<'presence'>>>,
+  Expect<Mirror<typeof HostNamePushSchema, PushOf<'host-name'>>>,
   Expect<Mirror<typeof WorkspacesPushSchema, PushOf<'workspaces'>>>,
   Expect<Mirror<typeof ProjectsPushSchema, PushOf<'projects'>>>,
   Expect<

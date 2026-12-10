@@ -315,6 +315,11 @@ export class Supervisor {
     this.clearRetry();
     this.clearUp();
     transport.onClose((reason) => this.lost(transport, reason));
+    // The computer was renamed while the link is up (src/main/hostLabel.ts): its hello's name is the one every row shows.
+    transport.onPush((push) => {
+      const said = this.status.lastHello;
+      if (push.push === "host-name" && this.session === transport && said && said.name !== push.name) this.set({ ...this.status, lastHello: { ...said, name: push.name } });
+    });
     this.upTimer = this.clock.setTimeout(() => {
       this.upTimer = null;
       if (this.session === transport) this.set({ ...this.status, attempts: 0 });

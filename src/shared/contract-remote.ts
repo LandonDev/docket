@@ -23,6 +23,15 @@ export interface RemoteStatus {
   stuckMinutes: number
 }
 
+/** `host.name.get`/`.set`: this computer's one name (src/main/hostLabel.ts) and the default under his choice. */
+export interface HostName {
+  name: string
+  /** His choice, or null while the default stands. */
+  chosen: string | null
+  /** The Computer Name, else the short hostname: what clearing his choice leaves. */
+  fallback: string
+}
+
 const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
   z.object({ id: z.string(), method: z.literal(method), params })
 
@@ -123,6 +132,10 @@ export const PushRequestSchemas = [
 export const RemoteRequestSchemas = [
   ...PushRequestSchemas,
   request('remote.status', z.object({}).optional()),
+  /** → HostName. Any window reads the name of the computer it asks. */
+  request('host.name.get', z.object({}).optional()),
+  /** → HostName. Sets this computer's name for every window, the box and the phone; null or blank clears it. */
+  request('host.name.set', z.object({ name: z.string().max(64).nullable() })),
   request('remote.keys.list', z.object({}).optional()),
   /** → { key, token }: the only time the secret is readable. */
   request('remote.keys.create', NewClient),
@@ -235,7 +248,6 @@ export const EnvironmentRequestSchemas = [
     'remote.environments.update',
     z.object({
       id: z.string().min(1),
-      name: z.string().min(1).max(80).optional(),
       routes: z.array(SavedRouteSchema).min(1).max(8).optional()
     })
   ),

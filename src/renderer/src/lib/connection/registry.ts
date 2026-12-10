@@ -338,6 +338,14 @@ export class ConnectionRegistry {
   }
 
   private setStatus(id: string, status: EnvironmentStatus): void {
+    // A linked computer is called what it calls itself: its hello's name (and any rename it pushes) over the one
+    // saved here, which only waits for it. This window's own computer keeps the window's word for itself.
+    const entry = this.entries.get(id);
+    const said = status.lastHello?.name?.trim();
+    if (entry && said && entry.environment.name !== said && id !== LOCAL_ENVIRONMENT_ID && id !== WEB_ENVIRONMENT_ID) {
+      entry.environment = { ...entry.environment, name: said };
+      this.environmentList = this.environments();
+    }
     const next = new Map(this.statusSnapshot);
     next.set(id, status);
     this.statusSnapshot = next;

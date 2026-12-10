@@ -42,7 +42,10 @@ holds a Docket checkout, the Windows VM where a computer can hold one) tells the
    name, the same in every window. The title is the name alone; this window's own says "This Mac" on the line under
    it, on the name's edge: leading the row's line, a comma after ("This Mac, reads files, uses apps"), or as the
    whole line where the row has none (`computerRow`, `ownLine` in parts/ComputerName.tsx; never a lighter word after
-   the name). Where only this computer is meant it is "this Mac".
+   the name). Where only this computer is meant it is "this Mac". The name is the computer's own (`host.name`,
+   several-computers.md "One name per computer"): it is written on that computer, from its page's Advanced (`pc.name`)
+   or this Mac's Sharing (`sharing.name`), never in one window alone; a window calls a linked computer what its hello
+   says (`ConnectionRegistry.setStatus`), and the name it saved stands in only until then.
 4. **No write reaches a computer the row does not name.** A page about a computer asks that computer over its own
    link (`parts/hostRpc.ts`). A setting kept the same everywhere by design (Away, Digest, Sync) says so in its page
    line and names the computers.
@@ -169,7 +172,7 @@ back on a refusal, its reason under the row.
   thread”" opening that thread, and a simulator's Shut down and Delete… in a ⋯ menu always in view.
 - **Sharing** (`sharing`, `computers/SharingPage.tsx`): Who can sign in to this Mac; "What other computers may do on
   this Mac", one open row per linked computer with what it may do (`mayHereWords`); Advanced, with Pause other
-  computers' commands above load (`LoadRow`).
+  computers' commands above load (`LoadRow`) and Name (`NameRow` in computers/Advanced.tsx, below).
 - **What <computer> may do on this Mac** is one sheet, its one home (`computers/MaySheet.tsx`), opened by
   `openMaySheet(id)` (`lib/settings/maySheet.ts`) from Sharing, from Computer use's "Who may use this Mac's apps" and
   from a computer's On this Mac; `MaySheetHost`, mounted by SettingsView, hears the ask. A search result for one of
@@ -217,7 +220,9 @@ through `useSaved`.
   at once; Add… calls `openAddComputer({ way: "device", computer })`, offered only once the list was read; a key that
   may not read it sees the heading and "Listed on a computer that manages the box"); `Advanced` (a `Fold`: Let other
   devices reach <computer>, Port and Web address, which ask first where the page reaches the computer through that
-  listener (`travelsThrough`: every page but this Mac's own Sharing); Computer ID behind Copy).
+  listener (`travelsThrough`: every page but this Mac's own Sharing); Name, a field that writes the computer itself
+  (`host.name.get`, `host.name.set` with `null` for its default, the default shown as the placeholder; no row for a
+  key that may not set it, nor for an older computer that does not know the method); Computer ID behind Copy).
 - **Another computer's page** (`computer:<environmentId>`, `ComputerPage.tsx` `OtherComputerPage`): the line under the
   title is `ComputerLine` (connected, where; offline, when last seen, with Retry on the title line; a key it no
   longer takes, Sign in again…; a key that may not change it adds "Its settings are changed from a computer that
@@ -241,7 +246,7 @@ through `useSaved`.
   failure said with Retry); Expected times (`ExpectedTimes.tsx`, row `pc.times`: how good that computer's times have been, one table
   of `reportTable`'s rows, a column for the 7 days and one for the 30, from one `eta.report` read as the page opens, bones while it is read, no section for a computer
   that does not answer the method; docs/agents/etas.md "The report"); Advanced; On this Mac: What <computer> may do on this Mac (the sheet, opened only once the policy is read),
-  Name (a field, `remote.environments.update`) and Addresses this Mac tries (`RoutesDialog`), held in their shape and
+  and Addresses this Mac tries (`RoutesDialog`), held in their shape and
   said once with Retry on a failure ("This Mac did not answer."), and "This Mac's link to the box" with Forget… (asks first; this Mac drops its link and the
   computer still lets it in until removed there). At /ui the one computer is the one serving the page: no version and
   no On this Mac.

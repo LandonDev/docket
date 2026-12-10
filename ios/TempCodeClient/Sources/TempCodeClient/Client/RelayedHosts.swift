@@ -134,7 +134,7 @@ public final class RelayedHosts {
         var next = hosts.filter { $0.via != carrier }
         let elsewhere = Set(next.map(\.id))
         let known = Dictionary(hosts.filter { $0.via == carrier }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let past = HostNames.pastIdentities(list, carrierName: environment?.name, carrierPlatform: environment?.platform)
+        let past = HostNames.pastIdentities(list, carrierStamp: environment?.hardware)
         var listed: Set<String> = []
         for presence in list where presence.environmentId != carrier && !past.contains(presence.environmentId) && !elsewhere.contains(presence.environmentId) && !listed.contains(presence.environmentId) {
             listed.insert(presence.environmentId)

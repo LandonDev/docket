@@ -50,6 +50,8 @@ const ANSWERS: Record<string, Record<string, unknown>> = {
     "remote.pairings.list": [],
     "host.deployStatus": { phase: "idle", installed: true, installHint: "", version: "1.0.397" },
     "work.get": { enabled: false },
+    "host.name.get": { name: "box", chosen: null, fallback: "box" },
+    "host.name.set": { name: "studio", chosen: "studio", fallback: "box" },
   },
   local: {
     "remote.environments.list": [{ id: "env_box", name: "The box", routes: [{ url: "wss://d.example/ws", kind: "tunnel" }], addedAt: 1, caps: ["admin"], keyName: "Mac" }],
@@ -352,17 +354,63 @@ describe("the title line", () => {
   });
 });
 
-describe("On this Mac", () => {
-  it("renames the box on this Mac alone, from the Name field", async () => {
+describe("its name", () => {
+  it("is written on the box itself, from Advanced, and never kept on this Mac", async () => {
     render(<OtherComputerPage environmentId="env_box" />);
     await flush();
-    const field = screen.getByLabelText("The box's name on this Mac") as HTMLInputElement;
-    expect(field.value).toBe("The box");
+    const field = screen.getByLabelText("Name") as HTMLInputElement;
+    // Empty means the name it has on its own, shown in its place.
+    expect(field.value).toBe("");
+    expect(field.placeholder).toBe("box");
+    expect(field.closest("[data-fold]")).not.toBeNull();
     fireEvent.change(field, { target: { value: "studio" } });
     fireEvent.blur(field);
     await flush();
-    expect(requests.filter((r) => r.method === "remote.environments.update")).toEqual([{ env: "local", method: "remote.environments.update", params: { id: "env_box", name: "studio" } }]);
+    expect(requests.filter((r) => r.method === "host.name.set")).toEqual([{ env: "env_box", method: "host.name.set", params: { name: "studio" } }]);
+    expect(field.value).toBe("studio");
+    expect(requests.some((r) => r.method === "remote.environments.update")).toBe(false);
     expect(document.querySelector("[data-setting='pc.addresses']")?.textContent).toContain("d.example");
+  });
+
+  it("goes back to its own name when cleared", async () => {
+    ANSWERS.env_box["host.name.get"] = { name: "studio", chosen: "studio", fallback: "box" };
+    ANSWERS.env_box["host.name.set"] = { name: "box", chosen: null, fallback: "box" };
+    try {
+      render(<OtherComputerPage environmentId="env_box" />);
+      await flush();
+      const field = screen.getByLabelText("Name") as HTMLInputElement;
+      expect(field.value).toBe("studio");
+      fireEvent.change(field, { target: { value: "" } });
+      fireEvent.blur(field);
+      await flush();
+      expect(requests.filter((r) => r.method === "host.name.set").map((r) => r.params)).toEqual([{ name: null }]);
+    } finally {
+      ANSWERS.env_box["host.name.get"] = { name: "box", chosen: null, fallback: "box" };
+      ANSWERS.env_box["host.name.set"] = { name: "studio", chosen: "studio", fallback: "box" };
+    }
+  });
+
+  it("has no row where its key may not rename it, or on a computer from before the setting", async () => {
+    hello = { caps: ["read", "operate"], key: { id: "k" } };
+    render(<OtherComputerPage environmentId="env_box" />);
+    await flush();
+    expect(document.querySelector("[data-setting='pc.name']")).toBeNull();
+    cleanup();
+    hello = null;
+    cached = null;
+    // A Docket from before it answers as the server does any method it lacks.
+    ANSWERS.env_box["host.name.get"] = undefined;
+    links.env_box = { ...linkFor("env_box"), request: (method: string, params: unknown) => (method === "host.name.get" ? Promise.reject(new Error("unknown method host.name.get")) : linkFor("env_box").request(method, params)) } as Link;
+    try {
+      render(<OtherComputerPage environmentId="env_box" />);
+      await flush();
+      expect(document.querySelector("[data-setting='pc.name']")).toBeNull();
+      // Nor a failure line: it has nothing to say.
+      expect(document.body.textContent).not.toMatch(/did not answer|unknown method/i);
+    } finally {
+      links.env_box = linkFor("env_box");
+      ANSWERS.env_box["host.name.get"] = { name: "box", chosen: null, fallback: "box" };
+    }
   });
 });
 

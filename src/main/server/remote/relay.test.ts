@@ -30,7 +30,7 @@ class FakeCalls {
     return [...this.registered.entries()].filter(([, r]) => !offer || r.offers.has(offer)).map(([id]) => id)
   }
   register(id: string, info: Partial<PeerInfo> = {}, offers = ['mac-bridge', 'relay'], at = T0): void {
-    this.registered.set(id, { offers: new Set(offers), info: { name: null, build: null, presence: null, at, lastSeenAt: at, ...info } })
+    this.registered.set(id, { offers: new Set(offers), info: { name: null, hardware: null, build: null, presence: null, at, lastSeenAt: at, ...info } })
     for (const l of this.onReg) l(id, new Set(offers))
   }
   drop(id: string): void {
@@ -197,21 +197,33 @@ describe('HostRelay presence rows', () => {
     expect(relay.hosts()).toHaveLength(1)
   })
 
-  it('drops a down row once the same machine registers under a new id, and keeps a live namesake', () => {
+  it('drops a down row once the same machine registers under a new id, by its stamp and never by name', () => {
     const { relay, calls, now } = make()
-    calls.register('env_old', { name: 'Mac.attlocal.net', build })
-    // a second machine of the same name, live before the first went down: both rows stay
-    calls.register('env_twin', { name: 'Mac', build })
+    calls.register('env_old', { name: 'Mac', hardware: 'stamp_a', build })
+    // another machine of the same name: its row stays whatever happens to the first
+    calls.register('env_twin', { name: 'Mac', hardware: 'stamp_b', build })
     now.t = T0 + 60_000
     calls.drop('env_old')
     expect(relay.hosts().map((h) => h.environmentId)).toEqual(['env_twin', 'env_old'])
     now.t = T0 + 120_000
-    // the same machine back under a new id, now announcing its short name
-    calls.register('env_new', { name: 'Mac', build })
+    // the same machine back under a new id and a new name: the stamp folds it
+    calls.register('env_new', { name: "Landon's MacBook Pro", hardware: 'stamp_a', build })
     expect(relay.hosts().map((h) => h.environmentId)).toEqual(['env_new', 'env_twin'])
+    expect(relay.presenceOf('env_new')?.hardware).toBe('stamp_a')
   })
 
-  it('keeps a down row of another name or an unknown platform, and drops any row down past RELAY_STALE_MS', () => {
+  it('a host renamed on itself says so with its next presence, and every client hears it', () => {
+    const { relay, calls, broadcasts } = make()
+    calls.register('env_mac', { name: 'Mac', presence: { screen: 'unlocked', power: 'awake', at: T0 } })
+    relay.onPeerPresence('env_mac', { screen: 'unlocked', power: 'awake', at: T0 + 1, name: 'Studio' })
+    expect(relay.presenceOf('env_mac')?.name).toBe('Studio')
+    expect(broadcasts.at(-1)?.hosts[0]).toMatchObject({ name: 'Studio' })
+    // an older host's presence says no name: the row keeps the one it has
+    relay.onPeerPresence('env_mac', { screen: 'unlocked', power: 'awake', at: T0 + 2 })
+    expect(relay.presenceOf('env_mac')?.name).toBe('Studio')
+  })
+
+  it('keeps a down row with another stamp or none, and drops any row down past RELAY_STALE_MS', () => {
     const store = new Map<string, string>()
     const old = T0 - RELAY_STALE_MS - 1
     store.set(
@@ -224,7 +236,8 @@ describe('HostRelay presence rows', () => {
     )
     const { relay, calls } = make({ store })
     expect(relay.hosts().map((h) => h.environmentId)).toEqual(['env_studio', 'env_unknown'])
-    calls.register('env_mac', { name: 'Mac.attlocal.net', build })
+    // the same name with no stamp on the down row proves nothing
+    calls.register('env_mac', { name: 'Mac', hardware: 'stamp_a', build })
     expect(relay.hosts().map((h) => h.environmentId)).toEqual(['env_mac', 'env_studio', 'env_unknown'])
   })
 

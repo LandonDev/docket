@@ -3140,20 +3140,24 @@ the same query). Nothing on the phone has to know the hop.
   link, screen, power or name changes. `/api/hello` lists the rows for a key
   the box knows; a direct lane's hello carries them as `hosts`.
 - **One row per machine, named the way the person knows it.** A down row
-  leaves the list once a host of the same short name and platform registers
-  after it went down (the same Mac under a new environment id: on
-  2026-11-10 the box still listed the Mac's id from before its data dir
-  moved, and two old proof instances named tempcode-box), and any row down
+  leaves the list once a host with its hardware stamp registers after it
+  went down (the same Mac under a new environment id: on 2026-11-10 the box
+  still listed the Mac's id from before its data dir moved, and two old
+  proof instances named tempcode-box; never by name, and a row with no
+  stamp stays until it is stale), and any row down
   past `RELAY_STALE_MS` (14 days) leaves too (`HostRelay.prune`). Every
-  host calls itself by its hostname without the network's domain
-  (`hostLabel()`, src/main/hostLabel.ts over src/shared/hostNames.ts:
-  "Mac.attlocal.net" is "Mac") in the hello, `/api/hello`, `peer.register`,
+  host calls itself by its one name (the setting `host.name`, else macOS's
+  Computer Name, else its hostname without the network's domain;
+  `hostLabel()`, src/main/hostLabel.ts over src/shared/hostNames.ts:
+  "Mac.attlocal.net" is "Mac"; docs/agents/several-computers.md "One name per
+  computer") in the hello, `/api/hello`, `peer.register`,
   the hub and notices, and the socket's hello carries `name`, so a client
   learns a host's own name on every connect. The phone's copy of the rule is
   `HostNames` (ios/TempCodeClient, Environments/HostNames.swift): labels
   short unless two hosts would read the same, a name the person gave in
   Settings → Computers never shortened, and a relayed row that is a machine
-  already listed (`HostNames.pastIdentities`) dropped on arrival. Until
+  already listed (`HostNames.pastIdentities`, by its hardware stamp) dropped
+  on arrival. Until
   2026-11-10 the phone's pairing sheet had a Name field whose text named the
   host on the phone and the phone's key on the box: the person typed "Mac"
   and the box read "Mac" beside the real Mac's "Mac.attlocal.net". The

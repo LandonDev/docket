@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { RemoteStatus } from "@server/shared/contract-remote";
+import type { HostName, RemoteStatus } from "@server/shared/contract-remote";
 import { PageSection } from "../../../components/page";
 import { SettingSwitch } from "../../../components/setting-switch";
 import { confirmAction } from "../../../chrome/ConfirmDialog";
@@ -13,7 +13,7 @@ import type { Host } from "../parts/hostRpc";
 import { ManagedLine } from "../parts/ManagedLine";
 import { SettingRow } from "../parts/SettingRow";
 import { useSaved } from "../parts/useSaved";
-import { SectionRead, useComputerRead } from "./read";
+import { SectionRead, lacksMethod, useComputerRead } from "./read";
 
 type Patch = { enabled?: boolean; port?: number; publicOrigin?: string };
 
@@ -30,7 +30,7 @@ export const travelsThrough = (environmentId: string): boolean => isWebMode() ||
 
 /**
  * Advanced, folded (docs/agents/settings.md "The pages: computers"): Let other devices reach <computer>, Port, Web
- * address and Computer ID, asked of that computer over its own link. Turning the listener off, or moving its port,
+ * address, Name and Computer ID, asked of that computer over its own link. Turning the listener off, or moving its port,
  * from a page that reaches the computer through it asks first: the page loses the computer. `children` are rows only
  * this Mac's Sharing has (Pause other computers' commands above load), between the address and the ID.
  */
@@ -51,6 +51,7 @@ export function Advanced({ host, rows, children, saysWhoCan = true, open = false
           </SectionRead>
         ) : null}
         {children}
+        {host.may("host.name.set", {}) ? <NameRow host={host} rows={rows} /> : null}
         {id ? (
           // The id is for pasting, never for reading: it sits behind Copy.
           <SettingRow id={`${rows}.id`}>
@@ -60,6 +61,29 @@ export function Advanced({ host, rows, children, saysWhoCan = true, open = false
         {manage || !saysWhoCan ? null : <ManagedLine computer={host.name.name} />}
       </PageSection>
     </Fold>
+  );
+}
+
+/** The computer's one name, written on that computer (`host.name.set`): every window, the box and the phone show it.
+ *  Empty is the name it would have on its own, shown as the placeholder. A computer from before the setting has no row. */
+function NameRow({ host, rows }: { host: Host; rows: "sharing" | "pc" }) {
+  const read = useComputerRead<HostName>(host, "host.name.get");
+  const saved = useSaved();
+  if (lacksMethod(read.error)) return null;
+  return (
+    <SectionRead read={read} computer={host.environmentId} rows={[{ control: "field" }]}>
+      {(value) => (
+        <SettingRow id={`${rows}.name`} saved={saved}>
+          <CommitField
+            aria-label="Name"
+            value={value.chosen ?? ""}
+            placeholder={value.fallback}
+            className="w-64 @max-[30rem]/page:w-full"
+            onCommit={(name) => saved.run(async () => read.set(await host.request<HostName>("host.name.set", { name: name || null })))}
+          />
+        </SettingRow>
+      )}
+    </SectionRead>
   );
 }
 

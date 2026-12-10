@@ -31,34 +31,34 @@ import TempCodeContract
         #expect(clash == ["a": "Mac.attlocal.net", "b": "mac.home", "c": "Mac", "d": "My.Box"])
     }
 
-    @Test func `a down row of a machine that came back under a new id, or of the carrier, is a past identity`() {
+    @Test func `a down row whose stamp came back under a new id, or is the carrier's, is a past identity`() {
         let list = [
-            presence(id: "env_mac", name: "Mac", link: "up", since: 3_000),
-            presence(id: "env_mac_old", name: "Mac.attlocal.net", link: "down", since: 2_000),
-            presence(id: "env_box_old", name: "tempcode-box", platform: "linux", link: "down", since: 1_000),
-            presence(id: "env_studio", name: "Studio", link: "down", since: 1_000),
-            presence(id: "env_unknown", name: "Mac", platform: "unknown", link: "down", since: 1_000)
+            presence(id: "env_mac", name: "Studio", link: "up", since: 3_000, hardware: "hw_mac"),
+            presence(id: "env_mac_old", name: "Mac", link: "down", since: 2_000, hardware: "hw_mac"),
+            presence(id: "env_box_old", name: "tempcode-box", platform: "linux", link: "down", since: 1_000, hardware: "hw_box"),
+            presence(id: "env_studio", name: "Studio", link: "down", since: 1_000, hardware: "hw_other"),
+            presence(id: "env_older", name: "Studio", link: "down", since: 1_000)
         ]
-        let past = HostNames.pastIdentities(list, carrierName: "tempcode-box.lan", carrierPlatform: "linux")
-        #expect(past == ["env_mac_old", "env_box_old"])
+        // Folded by stamp alone: a renamed Mac folds, a namesake with another stamp or none stays.
+        #expect(HostNames.pastIdentities(list, carrierStamp: "hw_box") == ["env_mac_old", "env_box_old"])
     }
 
-    @Test func `two live machines of one name keep both rows, and one that went down after the other came up stays`() {
+    @Test func `two live machines of one stamp keep both rows, and one that went down after the other came up stays`() {
         let list = [
-            presence(id: "env_a", name: "Mac", link: "up", since: 1_000),
-            presence(id: "env_b", name: "Mac", link: "down", since: 2_000)
+            presence(id: "env_a", name: "Mac", link: "up", since: 1_000, hardware: "hw"),
+            presence(id: "env_b", name: "Mac", link: "down", since: 2_000, hardware: "hw")
         ]
-        #expect(HostNames.pastIdentities(list, carrierName: nil, carrierPlatform: nil).isEmpty)
+        #expect(HostNames.pastIdentities(list, carrierStamp: nil).isEmpty)
     }
 
     @Test @MainActor func `apply leaves out a past identity of a listed host or of the carrier`() {
         let directory = FileManager.default.temporaryDirectory.appending(path: "tc-host-names-\(UUID().uuidString)")
         let store = RelayedHosts(directory: directory, now: { 1 })
-        let carrier = PairedEnvironment(id: "env_box", name: "tempcode-box", origin: URL(string: "https://box.example")!, caps: [.read], keyId: "K1", keyName: "iPhone", addedAt: 0, platform: "linux")
+        let carrier = PairedEnvironment(id: "env_box", name: "tempcode-box", origin: URL(string: "https://box.example")!, caps: [.read], keyId: "K1", keyName: "iPhone", addedAt: 0, platform: "linux", hardware: "hw_box")
         store.apply([
-            presence(id: "env_mac", name: "Mac.attlocal.net", link: "up", since: 3_000),
-            presence(id: "env_mac_old", name: "Mac.attlocal.net", link: "down", since: 2_000),
-            presence(id: "env_box_old", name: "tempcode-box", platform: "linux", link: "down", since: 1_000)
+            presence(id: "env_mac", name: "Studio", link: "up", since: 3_000, hardware: "hw_mac"),
+            presence(id: "env_mac_old", name: "Mac", link: "down", since: 2_000, hardware: "hw_mac"),
+            presence(id: "env_box_old", name: "box", platform: "linux", link: "down", since: 1_000, hardware: "hw_box")
         ], via: "env_box", carrier: carrier)
         #expect(store.hosts.map(\.id) == ["env_mac"])
     }

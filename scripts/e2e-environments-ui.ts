@@ -190,6 +190,8 @@ try {
   const bHello = (await b.eval(`window.__docket.registry.statusOf('local').lastHello.environmentId`)) as string
   const bKey = (await rpc(b, 'local', 'remote.keys.create', { name: 'A (k2 e2e)', audience: 'client', caps: ['read', 'operate', 'approve'] })) as { token: string }
   check('B: issues a key over its local link', typeof bKey?.token === 'string' && bKey.token.startsWith('tc_'))
+  // B's one name, chosen on B: every window that links it shows that name.
+  await rpc(b, 'local', 'host.name.set', { name: 'B' })
   const bDir = gitDir('b')
   await sh(['git', 'init', '-q', bDir], { quiet: true })
   const bWs = (await rpc(b, 'local', 'workspace.create', { path: bDir })) as { id: string }
@@ -214,7 +216,6 @@ try {
   await until(a, hasText(a, 'rejected this key'), 15_000, 'the refused-key error')
   check('A: a refused key shows one clear error and saves nothing', (await rpc(a, 'local', 'remote.environments.list', {}) as unknown[]).length === 0)
   await typeInto(a, '[data-environment-field="key"]', bKey.token)
-  await typeInto(a, '[data-environment-field="name"]', 'B')
   await clickText(a, 'Add')
   await until(a, `!!document.querySelector('[data-environment-row=${JSON.stringify(bHello)}]')`, 30_000, "B's row in the pane")
   await until(a, `document.querySelector('[data-environment-row=${JSON.stringify(bHello)}]').innerText.toLowerCase().includes('connected')`, 30_000, 'B connected in the pane')
@@ -305,7 +306,6 @@ try {
     await clickText(a, 'Add host')
     await until(a, `!!document.querySelector('[data-environment-field="link"]')`, 5_000, 'the Add dialog')
     await typeInto(a, '[data-environment-field="link"]', made.url)
-    await typeInto(a, '[data-environment-field="name"]', 'box')
     await clickText(a, 'Add')
     await until(a, `document.querySelectorAll('[data-environment-row]').length === 3`, 40_000, "the box's row")
     const boxId = (await a.eval(`[...document.querySelectorAll('[data-environment-row]')].map(e => e.dataset.environmentRow).find(id => id !== 'local' && id !== ${JSON.stringify(bHello)})`)) as string

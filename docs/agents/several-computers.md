@@ -7,7 +7,7 @@ after its first setup.
 
 That is 23 lanes of work in six phases, planned on 2026-12-10 (plan-t4GVIlDpPqu2). This file is the one account of
 it. Each lane adds its section here as it lands; what has no section is not built. Built so far: the hardware stamp
-and `scripts/mac/start-fresh.sh` (lane A1a), and which Mac `mac` names (lane A4a).
+and `scripts/mac/start-fresh.sh` (lane A1a), which Mac `mac` names (lane A4a), and one name per computer (lane A3).
 
 ## The shape
 
@@ -169,6 +169,42 @@ online is a refusal; there is no "several Macs" refusal any more.
 - Nothing named (`environmentId` left out) is unchanged: the bridge peer,
   else the only reachable host, else a refusal that lists them.
 
+## One name per computer
+
+Before A3 a computer had as many names as windows: each Mac saved its own word for the box, and the box knew a Mac
+by its hostname. Now a computer has one name, kept on that computer, and every window, the box and the phone say it.
+
+**The rule.** `hostLabel()` (src/main/hostLabel.ts) is the setting `host.name` he chose, else macOS's Computer Name
+("Landon's MacBook Pro", `scutil --get ComputerName` read once beside the server's boot; the hostname stands in until
+it answers), else the hostname without the network's domain (`shortHostName`, src/shared/hostNames.ts). The hello,
+`/api/hello`, `peer.register`, presence, notices and the hub all say it.
+
+**Writing it.** `host.name.get` answers `{name, chosen, fallback}` (any key); `host.name.set {name}` (admin) stores
+it, and `null` or a blank goes back to the default; both answer the same shape (`HostName`, contract-remote.ts). The
+row is Name in a computer's Advanced (`pc.name`) and in this Mac's Sharing Advanced (`sharing.name`), one
+`NameRow` (settings/computers/Advanced.tsx). A computer too old to know the method shows no row. The window's own
+alias is gone: `remote.environments.update` takes routes alone, and the link dialog asks no name.
+
+**How a rename spreads.** `onHostLabel` hears it, and the computer:
+- pushes `{push: 'host-name', name}` to every socket; a window's supervisor sets its hello's name, the registry
+  renames the linked computer (`ConnectionRegistry.setStatus`), and a main process's `PeerLink` keeps it on the
+  saved row (`rememberName`, remote/environments.ts, also on every hello), so a launch before the socket is up
+  still says it;
+- sends it on its next presence to the box (`MacPresence.name`, shared/macPresence.ts), which renames the relay row
+  and tells the phone (`HostRelay`, remote/relay.ts).
+`name` still rides `remote.environments.add` and pairing for the giver and LifeOS, but the first hello replaces it.
+
+**One machine, found by its stamp.** `HostPresence`, `PeerInfo` and the hello carry the hardware stamp. A down row is
+a past identity of a machine already listed when an up row with its stamp came up after it went down, or when it
+is the carrier's own stamp (`pastIdentities`, src/shared/hostNames.ts; the phone's `HostNames.pastIdentities`). The
+box drops such a row (`HostRelay.prune`), the phone hides it. A name never decides it: two machines may share one,
+and one machine may be renamed. A row with no stamp, from an older host, is never folded.
+
+**Tests.** `src/main/hostLabel.test.ts`, `src/shared/hostNames.test.ts`, `remote/relay.test.ts`,
+`remote/relayServe.test.ts`, `remote/environments.test.ts`, `lib/connection/registry.test.ts` and
+`supervisor.test.ts`, `computers/ComputerPage.dom.test.tsx` ("its name"), the settings map guard, and
+`HostNamesTests.swift`.
+
 ## What syncs today
 
 "Today" is what a computer with an admin key (the 14-inch) gets. A given computer follows the box and writes
@@ -191,7 +227,7 @@ nothing. Each row names the lane that changes it, where one still does.
 | Backups | each host | collide: one label for every Mac | C1 |
 | Code-only updates | the box | every Mac with an admin key | B1 |
 | Release offers | the feed | only when the box publishes | C1 |
-| A computer's name | each window | no | A3 |
+| A computer's name | that computer | yes: every window, the box and the phone say it | |
 
 Not synced on purpose: per-computer settings (threads at once, the listener, Mac-bridge policy and caps, Work's
 switch), Work's state, the bridge's remembered approvals, and sign-ins outside the vault (the Claude Code Keychain

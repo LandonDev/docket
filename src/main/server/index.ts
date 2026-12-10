@@ -41,7 +41,7 @@ import {
 import { loadEnvironmentId } from './remote/environment'
 import { handleRemote, type RemoteContext } from './remote/handlers'
 import { buildFacts, hostPlatform } from '../buildInfo'
-import { hostLabel } from '../hostLabel'
+import { HOST_NAME_KEY, hostLabel, loadSystemName, onHostLabel, setChosenHostName } from '../hostLabel'
 import { doctorDataMove } from '../dataMoveBoot'
 import { shortHostName } from '@shared/hostNames'
 import type { BuildFacts } from '@shared/deployDrift'
@@ -687,6 +687,9 @@ export async function startServer(
     settingsWithPrefix: (prefix) => store.settingsWithPrefix(prefix)
   })
   const identityNotice = new IdentityNotice()
+  // This computer's one name (hostLabel.ts): his choice from the store now, the Computer Name once scutil answers.
+  setChosenHostName(store.getSetting(HOST_NAME_KEY))
+  void loadSystemName()
   if (options.machine?.copied) console.log(`[identity] environment.json holds another machine's stamp: this data was made on another computer`)
   // What this host runs, said in every hello; and master's number, so the
   // renderer can mark a host that is behind (src/shared/deployDrift.ts).
@@ -3361,6 +3364,7 @@ export async function startServer(
       caps: principalCaps(principal),
       features: [...HOST_FEATURES],
       name: hostLabel(),
+      ...(options.machine?.said?.hardware ? { hardware: options.machine.said.hardware } : {}),
       ...(principal.kind === 'remote' ? { key: { id: principal.keyId, name: principal.name } } : {}),
       build,
       // The hosts reachable through this one (remote/relay.ts), for a remote caller.
@@ -3371,6 +3375,8 @@ export async function startServer(
     const offBootResume = bootResumer.onDone((notice) => sendFrame({ push: 'boot-resume', ...notice }))
     // Away from computer: every change of the state or the tally, to every client.
     const offAway = away.onChange((snapshot) => sendFrame({ push: 'away', ...snapshot }))
+    // His rename of this computer, from any window: every client shows the new name at once.
+    const offHostName = onHostLabel((name) => sendFrame({ push: 'host-name', name }))
     const onComputers = (): void => sendFrame({ push: 'device-acked', envId: '' })
     if (principal.kind === 'local') computersListeners.add(onComputers)
     const onSetup = (push: SetupPush): void => sendFrame(push)
@@ -5422,6 +5428,7 @@ export async function startServer(
       deskFocus.delete(connection)
       offBootResume()
       offAway()
+      offHostName()
       computersListeners.delete(onComputers)
       setupListeners.delete(onSetup)
       offStores()

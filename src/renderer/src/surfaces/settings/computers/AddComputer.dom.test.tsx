@@ -360,7 +360,8 @@ describe("linking this Mac to another computer", () => {
     const onClose = vi.fn();
     render(<AddComputerDialog ask={{ way: "link" }} onClose={onClose} />);
     expect(field("link")).toBe(screen.getByLabelText("Sign-in link"));
-    expect(field("name")).toBe(screen.getByLabelText("Name"));
+    // A computer is called what it calls itself: the link names nothing.
+    expect(field("name")).toBeNull();
     expect(screen.getByRole("button", { name: "Link" }).hasAttribute("disabled")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Address and key" }));
     expect(field("link")).toBeNull();
@@ -377,7 +378,6 @@ describe("linking this Mac to another computer", () => {
     const onClose = vi.fn();
     render(<AddComputerDialog ask={{ way: "link", computer: "env_box" }} onClose={onClose} />);
     expect(title()).toBe("Sign in to the box again");
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("The box");
     fireEvent.click(screen.getByRole("button", { name: "Address and key" }));
     expect((field("origin") as HTMLInputElement).value).toBe("https://box.example.com");
     fireEvent.click(screen.getByRole("button", { name: "Sign-in link" }));

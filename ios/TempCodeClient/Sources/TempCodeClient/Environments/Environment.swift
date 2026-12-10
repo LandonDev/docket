@@ -30,8 +30,11 @@ public struct PairedEnvironment: Sendable, Hashable, Codable, Identifiable {
     /// remembered so a cold paint draws the right host glyph before any
     /// socket opens; nil until the first hello. Optional, so an older file reads unchanged.
     public var platform: String?
+    /// The machine's stamp from its last hello (src/main/hardwareId.ts), what a relayed row of this computer under an
+    /// old id is folded by (`HostNames.pastIdentities`); nil until a hello says one. Optional, so an older file reads unchanged.
+    public var hardware: String?
 
-    public init(id: String, name: String, origin: URL, caps: [Capability], keyId: String, keyName: String, addedAt: Double, via: String? = nil, platform: String? = nil, customName: String? = nil) {
+    public init(id: String, name: String, origin: URL, caps: [Capability], keyId: String, keyName: String, addedAt: Double, via: String? = nil, platform: String? = nil, customName: String? = nil, hardware: String? = nil) {
         self.id = id
         self.name = name
         self.customName = customName
@@ -42,6 +45,7 @@ public struct PairedEnvironment: Sendable, Hashable, Codable, Identifiable {
         self.addedAt = addedAt
         self.via = via
         self.platform = platform
+        self.hardware = hardware
     }
 
     public var isRelayed: Bool { via != nil }
@@ -55,18 +59,19 @@ public struct PairedEnvironment: Sendable, Hashable, Codable, Identifiable {
     }
 
     /// The same key, as far as what it may do and what was read under it goes: the origin, the key's id and caps, the
-    /// generation and the carrier. A name, a relabel or a platform learned from a hello is not a new key.
+    /// generation and the carrier. A name, a relabel, or a platform or stamp learned from a hello is not a new key.
     public func sameKey(as other: PairedEnvironment) -> Bool {
         origin == other.origin && keyId == other.keyId && caps == other.caps && addedAt == other.addedAt && via == other.via
     }
 
     /// This pairing stored over `old`, the same host paired again: a key of another id or other caps starts a new
     /// generation (`addedAt`, the cache's key generation), so what the old key read goes; the same key pasted again keeps
-    /// the old generation and its rows. The person's name for the host and its platform carry over either way.
+    /// the old generation and its rows. The person's name for the host and its platform carry over either way, and so does its stamp.
     public func replacing(_ old: PairedEnvironment) -> PairedEnvironment {
         var kept = self
         if keyId == old.keyId && caps == old.caps { kept.addedAt = old.addedAt }
         kept.platform = kept.platform ?? old.platform
+        kept.hardware = kept.hardware ?? old.hardware
         kept.customName = kept.customName ?? old.customName
         return kept
     }

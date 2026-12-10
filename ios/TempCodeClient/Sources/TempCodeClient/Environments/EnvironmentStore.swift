@@ -144,6 +144,13 @@ public final class EnvironmentStore {
         save()
     }
 
+    /// The stamp a host's hello said (`hello.hardware`), kept for folding its past identities.
+    public func setHardware(_ id: String, _ hardware: String) {
+        guard let index = environments.firstIndex(where: { $0.id == id }), environments[index].hardware != hardware else { return }
+        environments[index].hardware = hardware
+        save()
+    }
+
     /// Forgets the host and its key. The caller stops its socket and clears its cache.
     public func remove(_ id: String) {
         environments.removeAll { $0.id == id }

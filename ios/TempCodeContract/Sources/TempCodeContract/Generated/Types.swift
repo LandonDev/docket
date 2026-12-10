@@ -4886,6 +4886,7 @@ public struct HostPresence: Codable, Hashable, Sendable {
 
     public let environmentId: String
     public let name: String
+    public let hardware: String?
     public let platform: String
     public let link: Link
     public let since: Int
@@ -4896,9 +4897,10 @@ public struct HostPresence: Codable, Hashable, Sendable {
     public let build: BuildFacts?
     public let features: [String]?
 
-    public init(environmentId: String, name: String, platform: String, link: Link, since: Int, screen: ScreenState, power: PowerState, saver: Bool? = nil, lastSeenAt: Int?, build: BuildFacts?, features: [String]? = nil) {
+    public init(environmentId: String, name: String, hardware: String? = nil, platform: String, link: Link, since: Int, screen: ScreenState, power: PowerState, saver: Bool? = nil, lastSeenAt: Int?, build: BuildFacts?, features: [String]? = nil) {
         self.environmentId = environmentId
         self.name = name
+        self.hardware = hardware
         self.platform = platform
         self.link = link
         self.since = since
@@ -4911,13 +4913,14 @@ public struct HostPresence: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case environmentId, name, platform, link, since, screen, power, saver, lastSeenAt, build, features
+        case environmentId, name, hardware, platform, link, since, screen, power, saver, lastSeenAt, build, features
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(environmentId, forKey: .environmentId)
         try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(hardware, forKey: .hardware)
         try container.encode(platform, forKey: .platform)
         try container.encode(link, forKey: .link)
         try container.encode(since, forKey: .since)

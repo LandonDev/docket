@@ -150,6 +150,19 @@ export function rememberPlatform(store: EnvironmentsStore, id: string, platform:
   return true
 }
 
+/**
+ * Keep the name a host's hello (or its `host-name` push) said on its saved row: the computer's one name
+ * (src/main/hostLabel.ts), cached for a launch before its socket is up. No window names a host itself.
+ */
+export function rememberName(store: EnvironmentsStore, id: string, name: string | undefined): boolean {
+  const said = name?.trim()
+  if (!said) return false
+  const row = readRow(store, id)
+  if (!row || row.name === said) return false
+  writeRow(store, { ...row, name: said })
+  return true
+}
+
 export function removeEnvironment(store: EnvironmentsStore, id: string): boolean {
   if (!readRow(store, id)) return false
   store.setSetting(rowKey(id), null)
@@ -158,13 +171,12 @@ export function removeEnvironment(store: EnvironmentsStore, id: string): boolean
 
 export function updateEnvironment(
   store: EnvironmentsStore,
-  patch: { id: string; name?: string; routes?: SavedRoute[] }
+  patch: { id: string; routes?: SavedRoute[] }
 ): SavedEnvironment {
   const row = readRow(store, patch.id)
   if (!row) throw new HostError('unknown-environment', patch.id)
   const next: Row = {
     ...row,
-    ...(patch.name ? { name: patch.name } : {}),
     ...(patch.routes ? { routes: patch.routes.map((r) => normalizeRoute(r.url, r.kind)) } : {})
   }
   writeRow(store, next)

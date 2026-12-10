@@ -152,6 +152,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("sharing.port", "sharing", "Advanced", "Port", "here", "host", ["Hosts › This Mac › Port"]),
   e("sharing.address", "sharing", "Advanced", "Web address", "here", "host", ["Hosts › This Mac › Public origin"]),
   e("sharing.load", "sharing", "Advanced", "Pause other computers' commands above load", "here", "host", ["Hosts › This Mac › Load limit"]),
+  e("sharing.name", "sharing", "Advanced", "Name", "here", "host", ["Computer Name"]),
   e("sharing.id", "sharing", "Advanced", "Computer ID", "here", "none", ["Hosts › This Mac › Copy environment id"], "act"),
 
   e("publish.new", "publish", "", "New release", "here", "none", ["Hosts › Release › Mac release"], "act"),
@@ -229,9 +230,9 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("pc.reach", "computer:*", "Advanced", "Let other devices reach {computer}", "computer", "host", ["Hosts › {computer} › Remote access"]),
   e("pc.port", "computer:*", "Advanced", "Port", "computer", "host", ["Hosts › {computer} › Port"]),
   e("pc.address", "computer:*", "Advanced", "Web address", "computer", "host", ["Hosts › {computer} › Public origin"]),
+  e("pc.name", "computer:*", "Advanced", "Name", "computer", "host", ["Hosts › {computer} › Rename…"]),
   e("pc.id", "computer:*", "Advanced", "Computer ID", "computer", "none", [], "act"),
   e("pc.may", "computer:*", "On {mac}", "What {computer} may do on {mac}", "here", "none", ["Hosts › Mac bridge › {computer}"], "open"),
-  e("pc.name", "computer:*", "On {mac}", "Name", "here", "host", ["Hosts › {computer} › Rename…"]),
   e("pc.addresses", "computer:*", "On {mac}", "Addresses {mac} tries", "here", "host", ["Hosts › {computer} › Routes…"], "open"),
   e("pc.forget", "computer:*", "On {mac}", "{mac}'s link to {computer}", "here", "host", ["Hosts › {computer} › Remove…", "Forget the computer"], "act"),
 
@@ -337,7 +338,6 @@ const NEEDS: Record<string, readonly SettingNeed[]> = {
   "pc.setup": ["desktop"],
   "pc.setupRemove": ["desktop"],
   "pc.may": ["desktop"],
-  "pc.name": ["desktop"],
   "pc.addresses": ["desktop"],
   "pc.forget": ["desktop"],
 };

@@ -1,3 +1,4 @@
+import type { ServerPush } from "@server/shared/contract";
 import { ConnectionLostError, type Transport } from "./transport";
 import type { Clock } from "./supervisor";
 import type { CloseReason, Hello } from "./types";
@@ -93,8 +94,14 @@ export class FakeTransport {
   pressPending(): boolean {
     return this.uiPending;
   }
-  onPush(): () => void {
-    return () => undefined;
+  private pushListeners = new Set<(push: ServerPush) => void>();
+  onPush(l: (push: ServerPush) => void): () => void {
+    this.pushListeners.add(l);
+    return () => this.pushListeners.delete(l);
+  }
+  /** A push from the host on this socket. */
+  deliver(push: ServerPush): void {
+    for (const l of this.pushListeners) l(push);
   }
   private answerListeners = new Set<(ms: number, timedOut: boolean, timeoutMs: number) => void>();
   onAnswer(l: (ms: number, timedOut: boolean, timeoutMs: number) => void): () => void {

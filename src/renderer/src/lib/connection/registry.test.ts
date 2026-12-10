@@ -292,6 +292,26 @@ describe("ConnectionRegistry", () => {
   });
 });
 
+describe("a linked computer's name", () => {
+  it("is what its hello says, over the name saved here; this window's own computer keeps its word", async () => {
+    const h = harness();
+    h.registry.add(localEnvironment(4000));
+    await flush();
+    h.transports[0].answerHello({ ...HELLO, environmentId: "env_mac", name: "Desk Mac" });
+    await flush();
+    h.registry.add(SAVED);
+    await flush();
+    expect(h.registry.environment("env_box")?.name).toBe("box");
+    h.transports[0].requests[0].resolve({ ticket: "tk_1", expiresIn: 30000 });
+    await flush();
+    h.transports[1].answerHello({ ...HELLO, environmentId: "env_box", name: "studio" });
+    await flush();
+    expect(h.registry.environment("env_box")?.name).toBe("studio");
+    expect(h.registry.environmentsSnapshot().find((e) => e.id === "env_box")?.name).toBe("studio");
+    expect(h.registry.environment("local")?.name).toBe(localEnvironment(4000).name);
+  });
+});
+
 describe("environment zero", () => {
   it("carries this machine's platform, so its desktop rows are drawn; none where the page has no native side", () => {
     expect(localEnvironment(4000, "win32")).toMatchObject({ id: "local", platform: "win32" });

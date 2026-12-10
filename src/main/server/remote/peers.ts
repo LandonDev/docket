@@ -8,7 +8,7 @@ import type { SavedEnvironment } from '@shared/contract-remote'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { BuildFacts } from '@shared/deployDrift'
 import { PeerAnswerLost, PeerCallDropped, PeerRefusal, type LinkRequestOptions } from './peerCalls'
-import { HostError, environmentKey, listEnvironments, mintTicket, rememberPlatform, type HostContext } from './environments'
+import { HostError, environmentKey, listEnvironments, mintTicket, rememberName, rememberPlatform, type HostContext } from './environments'
 
 /**
  * The main process's own sockets to the hosts it shares accounts with
@@ -164,11 +164,13 @@ export class PeerLink {
               this.build = frame.build
               rememberPlatform(this.ctx.store, this.env.id, frame.build.platform)
             }
+            rememberName(this.ctx.store, this.env.id, frame.name)
             resolve(ws.extensions)
             return
           }
           if (settled && this.ws === ws) {
             if (frame.push === 'workspaces') this.workspaceRevision++
+            if (frame.push === 'host-name') rememberName(this.ctx.store, this.env.id, frame.name)
             this.events.onPush?.(this.env.id, frame)
           }
           return

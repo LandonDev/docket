@@ -10,8 +10,8 @@ import { thisDesktopInLine, thisDesktopName } from "../native";
  * A computer's one name (docs/agents/settings.md "A computer has one name"). Where computers stand side by side (rows,
  * or headings in parallel) each is its own name, the same in every window: this window's own computer by what it calls
  * itself (its host label, "MacBook Pro"), with `own` so the row's line leads with "This Mac" under it (`computerRow`); a computer
- * this window is linked to by the name it is saved under here (the computer's own label until he renames it); any
- * other by the name whoever listed it gave, shortened as every host label is. Where only this computer is meant, the
+ * this window is linked to by what its hello says (the registry takes it, and a `host-name` push renames it), else the
+ * name it was last saved under; any other by the name whoever listed it gave, shortened as an older host's label is. Where only this computer is meant, the
  * words are "this Mac" (`thisDesktopInLine`).
  */
 export type ComputerName = {
@@ -67,7 +67,7 @@ function askOwnName(): void {
     .then(
       (status) => {
         settled = true;
-        if (status?.name) ownName = shortHostName(status.name);
+        if (status?.name) ownName = status.name;
         for (const listener of listeners) listener();
       },
       () => {
@@ -107,7 +107,7 @@ export function useComputerNames(): (id: string, said?: string | null) => Comput
   const web = isWebMode();
   const known: ComputerNames = {
     // Before its hello, this window's own computer is the one its primary link reaches.
-    own: { id: hello?.environmentId ?? (web ? null : registry.primaryEnvironmentId), name: web ? (environments.find((environment) => environment.id === WEB_ENVIRONMENT_ID)?.name ?? null) : name },
+    own: { id: hello?.environmentId ?? (web ? null : registry.primaryEnvironmentId), name: web ? (environments.find((environment) => environment.id === WEB_ENVIRONMENT_ID)?.name ?? null) : hello?.name || name },
     environments,
     web,
   };

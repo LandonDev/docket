@@ -515,8 +515,10 @@ public final class EnvironmentClient {
     public var relayObserver: (@MainActor (EnvironmentClient, [HostPresence], _ whole: Bool) -> Void)?
     /// The registry's ear for the platform a hello names (`build.platform`), so the store remembers it.
     public var platformObserver: (@MainActor (EnvironmentClient, String) -> Void)?
-    /// The registry's ear for the name a hello says, so the store remembers what the host calls itself.
+    /// The registry's ear for the name a hello or a `host-name` push says, so the store remembers what the host calls itself.
     public var nameObserver: (@MainActor (EnvironmentClient, String) -> Void)?
+    /// The registry's ear for the stamp a hello says (`hello.hardware`), so the store can fold the host's past identities.
+    public var hardwareObserver: (@MainActor (EnvironmentClient, String) -> Void)?
 
     /// The registry's label for this host (`HostNames.labels`): only the name moves, the socket is untouched.
     public func relabel(_ name: String) {
@@ -1135,6 +1137,7 @@ public final class EnvironmentClient {
             // The host's own name and platform first: the carrier's list is read against them.
             if let platform = hello.build?.platform { platformObserver?(self, platform) }
             if let name = hello.name, !environment.isRelayed { nameObserver?(self, name) }
+            if let hardware = hello.hardware, !environment.isRelayed { hardwareObserver?(self, hardware) }
             if let hosts = hello.hosts { relayObserver?(self, hosts, true) }
             if let presence = hello.presence {
                 // A relayed lane's hello carries its own row: the lane knows its
@@ -1321,6 +1324,9 @@ public final class EnvironmentClient {
             await shell
         case .presence(let value):
             relayObserver?(self, value.hosts, true)
+        case .hostName(let value):
+            // The computer was renamed while this socket was up (src/main/hostLabel.ts).
+            if !environment.isRelayed { nameObserver?(self, value.name) }
         case .workspaces(let value):
             ingress.flush()
             if value.workspaces != workspaces { publishList { workspaces = value.workspaces }; catalogStamp += 1 }

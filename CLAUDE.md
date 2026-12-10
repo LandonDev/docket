@@ -198,7 +198,8 @@ Read the file a task touches before changing that subject.
 - **Several computers** — the box, his Macs and PCs as hosts. The hardware stamp (src/main/hardwareId.ts, `peer.register`,
   `peers.hardware.<envId>`): reported, never refused. A copied Mac is never opened: `scripts/mac/start-fresh.sh` first.
   `mac` names the thread's own Mac, else the default Mac, never a PC (`defaultMac`, src/shared/hostOrder.ts;
-  remote/macChoice.ts). [docs/agents/several-computers.md](docs/agents/several-computers.md)
+  remote/macChoice.ts). One name per computer, kept on it: `host.name`, else the Computer Name, else the hostname
+  (src/main/hostLabel.ts, `host.name.set`); rows fold by stamp, never by name (`pastIdentities`). [docs/agents/several-computers.md](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
   pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's
   Work verbs. [docs/agents/remote-access.md](docs/agents/remote-access.md)

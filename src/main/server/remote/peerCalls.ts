@@ -56,6 +56,8 @@ interface Registration {
 /** What the box knows of a registered peer besides its socket (remote/relay.ts reads it). */
 export interface PeerInfo {
   name: string | null
+  /** The machine's stamp as it said in peer.register; null from an older host. */
+  hardware: string | null
   build: BuildFacts | null
   presence: MacPresence | null
   at: number
@@ -277,7 +279,7 @@ export class PeerCalls {
   info(envId: string): PeerInfo | null {
     const reg = this.registered.get(envId)
     if (!reg) return null
-    return { name: reg.name ?? null, build: reg.build ?? null, presence: reg.presence ?? null, at: reg.at, lastSeenAt: reg.lastSeenAt }
+    return { name: reg.name ?? null, hardware: reg.hardware ?? null, build: reg.build ?? null, presence: reg.presence ?? null, at: reg.at, lastSeenAt: reg.lastSeenAt }
   }
 
   /** A frame arrived on a registered socket (the attach loop calls it for peer.presence too): the peer is alive. */
@@ -287,6 +289,8 @@ export class PeerCalls {
       if (reg.socket.connection !== connection) continue
       reg.lastSeenAt = now
       if (presence) reg.presence = presence
+      // A rename (host.name.set) rides the next presence: the row's name follows it.
+      if (presence?.name) reg.name = presence.name
     }
   }
 

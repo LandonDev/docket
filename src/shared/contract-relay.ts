@@ -47,8 +47,11 @@ export { MacPresenceSchema, PowerStateSchema, ScreenStateSchema, type MacPresenc
 /** One host reachable through the relay, as the box sees it (wireSchemas.ts HostPresenceSchema pins it). */
 export interface HostPresence {
   environmentId: string
-  /** The host's hostname as it said in peer.register; "Mac" for an older host that said nothing. */
+  /** The computer's one name as it said in peer.register or its last presence (src/main/hostLabel.ts); "Mac" for an older host that said nothing. */
   name: string
+  /** The machine's stamp as it said in peer.register (src/main/hardwareId.ts): what a past identity is folded by
+   *  (hostNames.ts `pastIdentities`). Absent from an older host. */
+  hardware?: string
   /** `darwin`, `linux`, …; from the host's build, else `unknown`. */
   platform: string
   link: 'up' | 'down'

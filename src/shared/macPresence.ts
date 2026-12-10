@@ -23,6 +23,8 @@ export const MacPresenceSchema = z.object({
   /** What this host takes beyond the contract (capabilities.ts HOST_FEATURES), published with its presence so a carrier
    *  that composes a relayed lane's hello (relay.ts `attachRelayed`) can say them. Absent from an older host, which a
    *  relayed client then reads as old. */
-  features: z.array(z.string()).optional()
+  features: z.array(z.string()).optional(),
+  /** The computer's one name (src/main/hostLabel.ts), so a rename reaches the box with the next presence. Absent from an older host. */
+  name: z.string().optional()
 })
 export type MacPresence = z.infer<typeof MacPresenceSchema>

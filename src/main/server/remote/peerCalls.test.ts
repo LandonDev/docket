@@ -107,8 +107,8 @@ describe('PeerCalls', () => {
     expect(calls.info('env_mac')).toBeNull()
     const presence = { screen: 'unlocked', power: 'awake', at: 900 } as const
     const build = { release: 300, version: '1.0.300', sha: 'abc', platform: 'darwin' }
-    handlePeerRequest(calls, socket, { method: 'peer.register', params: { from: 'env_mac', offers: ['relay'], name: 'Studio', build, presence } })
-    expect(calls.info('env_mac')).toEqual({ name: 'Studio', build, presence, at: 1_000, lastSeenAt: 1_000 })
+    handlePeerRequest(calls, socket, { method: 'peer.register', params: { from: 'env_mac', offers: ['relay'], name: 'Studio', build, presence, hardware: 'stamp_a' } })
+    expect(calls.info('env_mac')).toEqual({ name: 'Studio', hardware: 'stamp_a', build, presence, at: 1_000, lastSeenAt: 1_000 })
     vi.setSystemTime(2_000)
     calls.touch(7)
     expect(calls.info('env_mac')?.lastSeenAt).toBe(2_000)
@@ -117,13 +117,16 @@ describe('PeerCalls', () => {
     vi.setSystemTime(3_000)
     calls.touch(7, { screen: 'locked', power: 'awake', at: 2_900 })
     expect(calls.info('env_mac')).toMatchObject({ lastSeenAt: 3_000, presence: { screen: 'locked' } })
+    // a rename on that computer rides its presence
+    calls.touch(7, { screen: 'locked', power: 'awake', at: 2_950, name: 'Mac Studio' })
+    expect(calls.info('env_mac')?.name).toBe('Mac Studio')
     // a reply, chunk or progress frame on the socket is life too
     vi.setSystemTime(4_000)
     handlePeerRequest(calls, socket, { method: 'peer.progress', params: { callId: 'none', seq: 0, chunk: '' } })
     expect(calls.info('env_mac')?.lastSeenAt).toBe(4_000)
     // an older host says nothing of itself
     handlePeerRequest(calls, { ...socket, connection: 9 }, { method: 'peer.register', params: { from: 'env_old', offers: [] } })
-    expect(calls.info('env_old')).toEqual({ name: null, build: null, presence: null, at: 4_000, lastSeenAt: 4_000 })
+    expect(calls.info('env_old')).toEqual({ name: null, hardware: null, build: null, presence: null, at: 4_000, lastSeenAt: 4_000 })
     calls.drop(7)
     expect(dropped).toEqual(['env_mac:relay'])
     expect(calls.info('env_mac')).toBeNull()

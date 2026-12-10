@@ -162,6 +162,7 @@ const ANSWERS: Record<string, unknown> = {
     contract: 1,
     stuckMinutes: 30,
   },
+  "host.name.get": { name: "MacBook Pro", chosen: null, fallback: "MacBook Pro" },
   "remote.keys.list": [
     { id: "k1", name: "iPhone", audience: "client", caps: ["read", "operate", "approve"], kind: "bearer", createdAt: 1, lastUsedAt: null, revokedAt: null, createdBy: "local", webhookUrl: null, events: null },
   ],
@@ -379,6 +380,7 @@ Object.assign(ANSWERS, {
     contract: 1,
     stuckMinutes: 10,
   },
+  "env_box:host.name.get": { name: "The box", chosen: "The box", fallback: "box" },
   "env_box:attachment.settings": { maxBytes: 200 * 1024 * 1024 },
   "env_box:limits.settings": { resume: true, fableFallback: true },
   // The box starts none until he says: one turned on for one workspace, one off, one whose program is a Mac's.

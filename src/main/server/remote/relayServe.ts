@@ -1,6 +1,6 @@
 import { browserEndpointsFromReply, type BrowserEndpoints } from '@shared/browserEndpoints'
 import { EventEmitter } from 'node:events'
-import { hostLabel } from '../../hostLabel'
+import { hostLabel, onHostLabel } from '../../hostLabel'
 import { ZodError } from 'zod'
 import type { WebSocket } from 'ws'
 import { CONTRACT_VERSION, type Principal } from '@shared/capabilities'
@@ -213,19 +213,22 @@ export class RelayServer {
   private readonly sockets = new Map<string, RelaySocket>()
   private readonly heartbeats = new Map<string, NodeJS.Timeout>()
   private readonly offPresence: () => void
+  private readonly offName: () => void
   private readonly log: (line: string) => void
   private closed = false
 
   constructor(private readonly deps: RelayServerDeps) {
     this.log = deps.log ?? ((line) => console.log(`[relay] ${line}`))
     this.offPresence = deps.presence.onChange((p) => this.publish(p))
+    // A rename (host.name.set) goes out at once with the presence, not at the next heartbeat.
+    this.offName = onHostLabel(() => this.publish(deps.presence.snapshot()))
   }
 
   /** peer.register's extra fields for macBridge.linkUp. */
   registration(): RelayRegistration {
     return {
-      name: this.deps.hostname ?? hostLabel(),
-      presence: this.withFeatures(this.deps.presence.snapshot()),
+      name: this.name(),
+      presence: this.published(this.deps.presence.snapshot()),
       ...(this.deps.build ? { build: this.deps.build } : {}),
       ...(this.deps.browserEndpoints ? { browserEndpoints: this.deps.browserEndpoints() } : {})
     }
@@ -397,6 +400,7 @@ export class RelayServer {
   close(): void {
     this.closed = true
     this.offPresence()
+    this.offName()
     for (const envId of [...this.heartbeats.keys()]) this.clearHeartbeat(envId)
     for (const socket of [...this.sockets.values()]) socket.close('host closing')
     this.sockets.clear()
@@ -416,9 +420,13 @@ export class RelayServer {
     for (const envId of this.heartbeats.keys()) void this.send(envId, p)
   }
 
-  /** The presence as published: with what this host takes. */
-  private withFeatures(p: MacPresence): MacPresence {
-    return this.deps.features ? { ...p, features: [...this.deps.features] } : p
+  private name(): string {
+    return this.deps.hostname ?? hostLabel()
+  }
+
+  /** The presence as published: with this computer's name and what this host takes. */
+  private published(p: MacPresence): MacPresence {
+    return { ...p, name: this.name(), ...(this.deps.features ? { features: [...this.deps.features] } : {}) }
   }
 
   private readonly warned = new Set<string>()
@@ -428,7 +436,7 @@ export class RelayServer {
     try {
       const reply = await request(
         'peer.presence',
-        { from: this.deps.environmentId, presence: this.withFeatures(presence), ...(this.deps.browserEndpoints ? { browserEndpoints: this.deps.browserEndpoints() } : {}) },
+        { from: this.deps.environmentId, presence: this.published(presence), ...(this.deps.browserEndpoints ? { browserEndpoints: this.deps.browserEndpoints() } : {}) },
         { timeoutMs: RELAY_CALL_MS }
       )
       const endpoints = browserEndpointsFromReply(reply)

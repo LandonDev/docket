@@ -1738,8 +1738,10 @@ export type ServerPush =
   | {
       push: 'hello'
       environmentId: string
-      /** What the host calls itself, short (src/shared/hostNames.ts); absent on an older host. A client shows it unless the person renamed the host. */
+      /** The computer's one name (src/main/hostLabel.ts): his choice, else the Computer Name, else the short hostname; absent on an older host. Every client shows it. */
       name?: string
+      /** The machine's stamp (src/main/hardwareId.ts), what a client folds an old identity of this computer by; absent on an older host or a failed read. */
+      hardware?: string
       contract: number
       caps: import('./capabilities').Capability[]
       /** What this host takes beyond the contract number (capabilities.ts HOST_FEATURES); absent on an older host. */
@@ -1757,6 +1759,8 @@ export type ServerPush =
   // A relayed host's presence changed (contract-relay.ts): the whole list, to
   // every remote client socket of the carrier, direct lanes and relayed ones alike.
   | { push: 'presence'; hosts: import('./contract-relay').HostPresence[] }
+  // The computer's name changed (host.name.set from any window): the hello's `name`, said again.
+  | { push: 'host-name'; name: string }
   | { push: 'workspaces'; workspaces: import('./domain').WorkspaceMeta[] }
   | { push: 'projects'; projects: import('./domain').ProjectMeta[] }
   | { push: 'event'; row: EventRow }

@@ -4,6 +4,7 @@ import type { Principal } from '@shared/capabilities'
 import type { MacBridgePush } from '@shared/contract-macbridge'
 import { CONTRACT_VERSION } from '@shared/capabilities'
 import { RelayNoticeSchema, type RelayCallParams } from '@shared/contract-relay'
+import { resetHostLabelForTests, setChosenHostName } from '../../hostLabel'
 import { MacPresenceWatcher } from '../../presence'
 import type { FacadeContext } from './facade'
 import { RelaySocket, RelayServer, relayOffers, type RelayServerDeps } from './relayServe'
@@ -222,7 +223,7 @@ describe('RelayServer', () => {
     const { server } = make()
     expect(server.registration()).toEqual({
       name: 'Studio',
-      presence: { screen: 'unlocked', power: 'awake', at: 500 },
+      presence: { screen: 'unlocked', power: 'awake', at: 500, name: 'Studio' },
       build: { release: 300, version: '1.0.300', sha: 'abc', platform: 'darwin' }
     })
     expect(relayOffers()).toEqual(['relay'])
@@ -303,14 +304,27 @@ describe('RelayServer', () => {
   it('publishes what this host takes with its presence: in the registration and in each peer.presence', async () => {
     vi.useFakeTimers()
     const { server, presence, requests } = make({ heartbeatMs: 1_000, features: ['forward', 'queue.order'] })
-    expect(server.registration().presence).toEqual({ screen: 'unlocked', power: 'awake', at: 500, features: ['forward', 'queue.order'] })
+    expect(server.registration().presence).toEqual({ screen: 'unlocked', power: 'awake', at: 500, name: 'Studio', features: ['forward', 'queue.order'] })
     server.linkUp('env_box')
     presence.set({ screen: 'locked' })
     await vi.advanceTimersByTimeAsync(0)
     expect(requests.filter((r) => r.method === 'peer.presence').map((r) => r.params)).toEqual([
-      { from: 'env_mac', presence: { screen: 'locked', power: 'awake', at: 500, features: ['forward', 'queue.order'] } }
+      { from: 'env_mac', presence: { screen: 'locked', power: 'awake', at: 500, name: 'Studio', features: ['forward', 'queue.order'] } }
     ])
     server.close()
+  })
+
+  it('a rename of this computer goes out with the presence at once, not at the next heartbeat', async () => {
+    resetHostLabelForTests()
+    const { server, requests } = make({ heartbeatMs: 60_000 })
+    server.linkUp('env_box')
+    setChosenHostName('Mac Studio')
+    await tick()
+    expect(requests.filter((r) => r.method === 'peer.presence').map((r) => r.to)).toEqual(['env_box'])
+    server.close()
+    setChosenHostName(null)
+    await tick()
+    expect(requests.filter((r) => r.method === 'peer.presence')).toHaveLength(1)
   })
 
   it('publishes presence on change and every heartbeat to each link that is up', async () => {
@@ -321,7 +335,7 @@ describe('RelayServer', () => {
     expect(presenceFrames()).toEqual([])
     presence.set({ screen: 'locked' })
     await vi.advanceTimersByTimeAsync(0)
-    expect(presenceFrames()).toEqual([{ to: 'env_box', params: { from: 'env_mac', presence: { screen: 'locked', power: 'awake', at: 500 } } }])
+    expect(presenceFrames()).toEqual([{ to: 'env_box', params: { from: 'env_mac', presence: { screen: 'locked', power: 'awake', at: 500, name: 'Studio' } } }])
     await vi.advanceTimersByTimeAsync(1_000)
     expect(presenceFrames()).toHaveLength(2)
     server.linkUp('env_other')
@@ -356,7 +370,7 @@ describe('RelayServer', () => {
       method: 'peer.presence',
       params: {
         from: 'env_mac',
-        presence: { screen: 'unlocked', power: 'awake', at: 500 },
+        presence: { screen: 'unlocked', power: 'awake', at: 500, name: 'Studio' },
         browserEndpoints: { listenerPorts: [7678], lanAddresses: ['studio.local'], remoteRoutes: [] }
       }
     })

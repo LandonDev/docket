@@ -1,7 +1,7 @@
-import { hostLabel } from '../../hostLabel'
+import { HOST_NAME_KEY, chosenHostName, defaultHostLabel, hostLabel, setChosenHostName } from '../../hostLabel'
 import type { ClientRequest } from '@shared/contract'
 import { CONTRACT_VERSION, type Capability } from '@shared/capabilities'
-import type { RemoteStatus } from '@shared/contract-remote'
+import type { HostName, RemoteStatus } from '@shared/contract-remote'
 import type { Store } from '../db'
 import type { RemoteAuth } from './auth'
 import type { PushRegistry } from './push'
@@ -117,6 +117,10 @@ function pushKey(ctx: RemoteContext): string {
   return ctx.createdBy
 }
 
+function hostName(): HostName {
+  return { name: hostLabel(), chosen: chosenHostName(), fallback: defaultHostLabel() }
+}
+
 export async function handleRemote(req: ClientRequest, ctx: RemoteContext): Promise<Handled> {
   const createdBy = ctx.createdBy ?? 'local'
   switch (req.method) {
@@ -131,6 +135,14 @@ export async function handleRemote(req: ClientRequest, ctx: RemoteContext): Prom
       return result(null)
     case 'remote.status':
       return result(remoteStatus(ctx))
+    case 'host.name.get':
+      return result(hostName())
+    case 'host.name.set': {
+      const name = req.params.name?.trim() || null
+      ctx.store.setSetting(HOST_NAME_KEY, name)
+      setChosenHostName(name)
+      return result(hostName())
+    }
     case 'remote.keys.list':
       return result(ctx.auth.listKeys())
     case 'remote.keys.create':

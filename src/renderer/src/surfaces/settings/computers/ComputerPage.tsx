@@ -27,12 +27,10 @@ import { workOnRow } from "../../../lib/settings/reveal";
 import { setWorkOn, useWorkHosts } from "../../../lib/workSwitch";
 import { environment as environmentSelection } from "../../../stores/environment";
 import { ago } from "../../harnessLine";
-import { CommitField } from "../hosts/CommitField";
 import { RoutesDialog } from "../hosts/dialogs/RoutesDialog";
 import { JobLog } from "./JobLog";
 import { useHost, type Host } from "../parts/hostRpc";
 import { SettingRow, SettingSection } from "../parts/SettingRow";
-import { useSaved } from "../parts/useSaved";
 import { Advanced } from "./Advanced";
 import { AgentApps } from "./AgentApps";
 import { UserServers } from "./UserServers";
@@ -339,7 +337,6 @@ function OnThisMac({ host }: { host: Host }) {
   // What it may do here, read of this Mac's own server, and put where the sheet reads it once known.
   const policies = useHostRead<MacBridgeHostPolicy[]>(local, () => refreshMacBridgeHosts(), "macBridge.policy");
   const env = saved.value?.find((e) => e.id === id);
-  const named = useSaved();
   const [routes, setRoutes] = useState(false);
   const [forgetError, setForgetError] = useState<string | null>(null);
   const computer = computerInLine(host.name);
@@ -378,7 +375,7 @@ function OnThisMac({ host }: { host: Host }) {
   const policy = policies.value?.find((h) => h.environmentId === id);
   return (
     <SettingSection of="pc.may" vars={{ computer, mac }}>
-      <SectionRead read={record} computer={LOCAL_ENVIRONMENT_ID} rows={[{ description: true, control: "none" }, { control: "field" }, { description: true, control: "none" }, { control: "button" }]}>
+      <SectionRead read={record} computer={LOCAL_ENVIRONMENT_ID} rows={[{ description: true, control: "none" }, { description: true, control: "none" }, { control: "button" }]}>
         {() => (
           <>
             <SettingRow
@@ -389,21 +386,6 @@ function OnThisMac({ host }: { host: Host }) {
             />
             {env ? (
               <>
-                <SettingRow id="pc.name" vars={{ mac }} saved={named}>
-                  <CommitField
-                    aria-label={`${host.name.name}'s name on ${mac}`}
-                    value={env.name}
-                    className="w-64 @max-[30rem]/page:w-full"
-                    onCommit={(name) =>
-                      name
-                        ? named.run(async () => {
-                            await local.request("remote.environments.update", { id, name });
-                            await changed();
-                          })
-                        : false
-                    }
-                  />
-                </SettingRow>
                 <SettingRow
                   id="pc.addresses"
                   vars={{ mac }}

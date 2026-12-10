@@ -12,6 +12,7 @@ import {
   originOf,
   pairEnvironment,
   parsePairingLink,
+  rememberName,
   rememberPlatform,
   removeEnvironment,
   updateEnvironment,
@@ -195,6 +196,20 @@ describe('the host platform', () => {
   })
 })
 
+describe('the host name', () => {
+  it('keeps the name a hello or a host-name push said, written once, and never a blank', async () => {
+    const store = fakeStore()
+    const caps = { key: { id: 'k1', name: 'mac', caps: ['admin'], audience: 'client' } }
+    await addEnvironment(ctxWith(store, () => json(200, hello(caps))).ctx, { url: 'https://box.example.com', key: 'tc_k1.s' })
+    expect(rememberName(store, HOST_ID, ' Studio ')).toBe(true)
+    expect(rememberName(store, HOST_ID, 'Studio')).toBe(false)
+    expect(rememberName(store, HOST_ID, '  ')).toBe(false)
+    expect(rememberName(store, HOST_ID, undefined)).toBe(false)
+    expect(rememberName(store, SELF_ID, 'Other')).toBe(false)
+    expect(listEnvironments(store)[0].name).toBe('Studio')
+  })
+})
+
 describe('pairEnvironment', () => {
   it('reads the origin and code off a pairing link', () => {
     expect(parsePairingLink('https://tempcode.example.com/pair#ABCDE-12345')).toEqual({ origin: 'https://tempcode.example.com', code: 'ABCDE-12345' })
@@ -250,21 +265,20 @@ describe('mintTicket', () => {
 })
 
 describe('update and remove', () => {
-  it('renames, reorders routes and removes', async () => {
+  it('reorders routes, takes no name, and removes', async () => {
     const store = fakeStore()
     await addEnvironment(ctxWith(store, () => json(200, hello({ key: { id: 'k1', name: 'p' } }))).ctx, { url: 'https://h.example', key: 'tc_k1.s' })
     const updated = updateEnvironment(store, {
       id: HOST_ID,
-      name: 'Studio',
       routes: [
         { url: 'http://10.0.0.9:7677', kind: 'lan' },
         { url: 'wss://h.example/ws', kind: 'tunnel' }
       ]
     })
-    expect(updated.name).toBe('Studio')
+    expect(updated.name).toBe('box')
     expect(updated.routes.map((r) => r.url)).toEqual(['ws://10.0.0.9:7677/ws', 'wss://h.example/ws'])
     expect(store.rows.get(`remote.environments.${HOST_ID}`)).toContain('tc_k1.s')
-    expect(() => updateEnvironment(store, { id: 'env_x', name: 'n' })).toThrow(/^unknown-environment:/)
+    expect(() => updateEnvironment(store, { id: 'env_x' })).toThrow(/^unknown-environment:/)
     expect(removeEnvironment(store, HOST_ID)).toBe(true)
     expect(removeEnvironment(store, HOST_ID)).toBe(false)
     expect(listEnvironments(store)).toEqual([])

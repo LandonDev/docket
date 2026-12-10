@@ -62,6 +62,7 @@ public final class ClientRegistry {
         client.relayObserver = { [weak self] client, hosts, whole in self?.heard(client, hosts, whole: whole) }
         client.platformObserver = { [weak self] client, platform in self?.store.setPlatform(client.environment.id, platform) }
         client.nameObserver = { [weak self] client, name in self?.heardName(client.environment.id, name) }
+        client.hardwareObserver = { [weak self] client, hardware in self?.store.setHardware(client.environment.id, hardware) }
         if let host = relayed.host(environment.id) {
             client.presence = host.presence
             client.stateSince = host.stateSince

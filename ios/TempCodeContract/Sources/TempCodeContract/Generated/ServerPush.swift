@@ -16,6 +16,7 @@ public struct HelloPush: Codable, Hashable, Sendable {
 
     public let environmentId: String
     public let name: String?
+    public let hardware: String?
     public let contract: Int
     public let caps: [Capability]
     public let features: [String]?
@@ -25,9 +26,10 @@ public struct HelloPush: Codable, Hashable, Sendable {
     public let via: String?
     public let presence: HostPresence?
 
-    public init(environmentId: String, name: String? = nil, contract: Int, caps: [Capability], features: [String]? = nil, key: Key? = nil, build: BuildFacts? = nil, hosts: [HostPresence]? = nil, via: String? = nil, presence: HostPresence? = nil) {
+    public init(environmentId: String, name: String? = nil, hardware: String? = nil, contract: Int, caps: [Capability], features: [String]? = nil, key: Key? = nil, build: BuildFacts? = nil, hosts: [HostPresence]? = nil, via: String? = nil, presence: HostPresence? = nil) {
         self.environmentId = environmentId
         self.name = name
+        self.hardware = hardware
         self.contract = contract
         self.caps = caps
         self.features = features
@@ -444,6 +446,14 @@ public struct PresencePush: Codable, Hashable, Sendable {
     }
 }
 
+public struct HostNamePush: Codable, Hashable, Sendable {
+    public let name: String
+
+    public init(name: String) {
+        self.name = name
+    }
+}
+
 public struct WorkPush: Codable, Hashable, Sendable {
     public let settings: WorkSettings
 
@@ -779,6 +789,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
     case hostLog(HostLogPush)
     case macBridgeHeld(MacBridgeHeldPush)
     case presence(PresencePush)
+    case hostName(HostNamePush)
     case work(WorkPush)
     case workOutbox(WorkOutboxPush)
     case workOutboxResult(WorkOutboxResultPush)
@@ -842,6 +853,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case "host-log": self = .hostLog(try HostLogPush(from: decoder))
         case "macBridge.held": self = .macBridgeHeld(try MacBridgeHeldPush(from: decoder))
         case "presence": self = .presence(try PresencePush(from: decoder))
+        case "host-name": self = .hostName(try HostNamePush(from: decoder))
         case "work": self = .work(try WorkPush(from: decoder))
         case "work.outbox": self = .workOutbox(try WorkOutboxPush(from: decoder))
         case "work.outbox.result": self = .workOutboxResult(try WorkOutboxResultPush(from: decoder))
@@ -901,6 +913,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case .hostLog(let value): try Self.encode(tag: "host-log", value, to: encoder)
         case .macBridgeHeld(let value): try Self.encode(tag: "macBridge.held", value, to: encoder)
         case .presence(let value): try Self.encode(tag: "presence", value, to: encoder)
+        case .hostName(let value): try Self.encode(tag: "host-name", value, to: encoder)
         case .work(let value): try Self.encode(tag: "work", value, to: encoder)
         case .workOutbox(let value): try Self.encode(tag: "work.outbox", value, to: encoder)
         case .workOutboxResult(let value): try Self.encode(tag: "work.outbox.result", value, to: encoder)

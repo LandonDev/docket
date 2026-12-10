@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hostLabels, shortHostName } from './hostNames'
+import { hostLabels, pastIdentities, shortHostName } from './hostNames'
 
 describe('shortHostName', () => {
   it('drops the network domain of a hostname', () => {
@@ -40,5 +40,24 @@ describe('hostLabels', () => {
     expect(labels.get('b')).toBe('mac.home')
     expect(labels.get('c')).toBe('Mac')
     expect(labels.get('d')).toBe('My.Box')
+  })
+})
+
+describe('pastIdentities', () => {
+  const row = (environmentId: string, link: 'up' | 'down', since: number, hardware?: string) => ({ environmentId, link, since, ...(hardware ? { hardware } : {}) })
+
+  it('folds a down row into an up row of its stamp that came up after it, or into the carrier, whatever the names', () => {
+    const rows = [
+      row('env_mac', 'up', 3_000, 'stamp_mac'),
+      row('env_mac_old', 'down', 2_000, 'stamp_mac'),
+      row('env_box_old', 'down', 1_000, 'stamp_box'),
+      row('env_studio', 'down', 1_000, 'stamp_studio')
+    ]
+    expect(pastIdentities(rows, 'stamp_box')).toEqual(new Set(['env_mac_old', 'env_box_old']))
+  })
+
+  it('never folds by name: a row with no stamp, an up row, or one that went down after the other came up stays', () => {
+    const rows = [row('env_a', 'up', 1_000, 'stamp_a'), row('env_b', 'down', 2_000, 'stamp_a'), row('env_c', 'down', 500), row('env_d', 'up', 500, 'stamp_a')]
+    expect(pastIdentities(rows, null)).toEqual(new Set())
   })
 })

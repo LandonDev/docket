@@ -393,6 +393,17 @@ async function openOne(visible: boolean) {
 
 const asks = (t: FakeTransport): number => t.requests.filter((r) => r.method === HEARTBEAT_METHOD).length;
 
+describe("Supervisor: the computer's name", () => {
+  it("a host-name push renames the hello every row reads, on the live session only", async () => {
+    const h = harness();
+    const live = await openOnTunnel(h);
+    live.deliver({ push: "host-name", name: "Studio" });
+    expect(h.supervisor.status.lastHello?.name).toBe("Studio");
+    h.transports[0].deliver({ push: "host-name", name: "Old" });
+    expect(h.supervisor.status.lastHello?.name).toBe("Studio");
+  });
+});
+
 describe("Supervisor heartbeat (M6)", () => {
   it("a visible window finds a blackholed link and redials it within 20 s: two asks, one new socket", async () => {
     const { h, live } = await openOne(true);

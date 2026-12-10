@@ -5,13 +5,14 @@ import TempCodeContract
 
 /// The wire's row for a relayed host, as JSON, so the tests never depend on
 /// the generated type's memberwise init. Shared with the registry and live suites.
-func presenceJSON(id: String = "env_mac", name: String = "Studio Mac", platform: String = "darwin", link: String = "up", screen: String = "unlocked", power: String = "awake", since: Int = 0, build: String = "null", saver: Bool = false) -> String {
+func presenceJSON(id: String = "env_mac", name: String = "Studio Mac", platform: String = "darwin", link: String = "up", screen: String = "unlocked", power: String = "awake", since: Int = 0, build: String = "null", saver: Bool = false, hardware: String? = nil) -> String {
     let saverKey = saver ? #""saver":true,"# : ""
-    return #"{"environmentId":"\#(id)","name":"\#(name)","platform":"\#(platform)","link":"\#(link)","since":\#(since),"screen":"\#(screen)","power":"\#(power)",\#(saverKey)"lastSeenAt":null,"build":\#(build)}"#
+    let hardwareKey = hardware.map { #""hardware":"\#($0)","# } ?? ""
+    return #"{"environmentId":"\#(id)","name":"\#(name)",\#(hardwareKey)"platform":"\#(platform)","link":"\#(link)","since":\#(since),"screen":"\#(screen)","power":"\#(power)",\#(saverKey)"lastSeenAt":null,"build":\#(build)}"#
 }
 
-func presence(id: String = "env_mac", name: String = "Studio Mac", platform: String = "darwin", link: String = "up", screen: String = "unlocked", power: String = "awake", since: Int = 0, saver: Bool = false) -> HostPresence {
-    try! JSONDecoder().decode(HostPresence.self, from: Data(presenceJSON(id: id, name: name, platform: platform, link: link, screen: screen, power: power, since: since, saver: saver).utf8))
+func presence(id: String = "env_mac", name: String = "Studio Mac", platform: String = "darwin", link: String = "up", screen: String = "unlocked", power: String = "awake", since: Int = 0, saver: Bool = false, hardware: String? = nil) -> HostPresence {
+    try! JSONDecoder().decode(HostPresence.self, from: Data(presenceJSON(id: id, name: name, platform: platform, link: link, screen: screen, power: power, since: since, saver: saver, hardware: hardware).utf8))
 }
 
 private let utc: Calendar = {
