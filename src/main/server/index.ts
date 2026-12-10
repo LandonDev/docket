@@ -40,6 +40,7 @@ import {
   accessCeiling,
   allows,
   principalCaps,
+  requiredCapability,
   type Principal
 } from '@shared/capabilities'
 import { loadEnvironmentId } from './remote/environment'
