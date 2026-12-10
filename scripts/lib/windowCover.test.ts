@@ -55,7 +55,7 @@ describe('probeCover', () => {
 
   it('reads a floating probe over the person’s window as uncovered', () => {
     const cover = probeCover([probe, person], 92853)
-    expect(cover).toEqual({ window: 42138, layer: 3, fraction: 0, by: [] })
+    expect(cover).toEqual({ window: 42138, layer: 3, fraction: 0, by: [], what: [] })
     expect(coverWord(cover)).toBeNull()
   })
 
@@ -64,20 +64,22 @@ describe('probeCover', () => {
     const cover = probeCover([palette, probe, person], 92853, 42138)
     expect(cover?.by).toEqual([777])
     expect(cover!.fraction).toBeGreaterThan(0)
-    expect(coverWord(cover)).toMatch(/^not judged: covered, \d+% by pid 777$/)
+    expect(coverWord(cover)).toMatch(/^not judged: covered, \d+% by pid 777 \(pid 777 200×200 layer 3\)$/)
     // the Dock's full-screen window on a higher layer is no cover
     expect(coverWord(probeCover([{ ...w(7, 742, 20, 0, 0, 3200, 1800), owner: 'Dock' }, probe, person], 92853))).toBeNull()
     // nor is NotificationCenter's desktop widget layer, the whole display (the after-release proofs of 1.0.437 to 446)
     expect(coverWord(probeCover([{ ...w(10, 945, 0, 0, 0, 3200, 1800), owner: 'NotificationCenter' }, probe, person], 92853))).toBeNull()
+    // as macOS 27.2 names it, with a space (the after-release proofs of 1.0.508 and 509)
+    expect(coverWord(probeCover([{ ...w(10, 945, 0, 0, 0, 3008, 1692), owner: 'Notification Center' }, probe, person], 92853))).toBeNull()
     // but its banner over the probe, and its open panel, are
-    expect(coverWord(probeCover([{ ...w(11, 945, 23, 100, 1450, 350, 100), owner: 'NotificationCenter' }, probe, person], 92853))).toMatch(/^not judged: covered, \d+% by pid 945$/)
-    expect(coverWord(probeCover([{ ...w(12, 945, 23, 0, 0, 400, 1800), owner: 'NotificationCenter' }, probe, person], 92853))).toMatch(/^not judged: covered, \d+% by pid 945$/)
+    expect(coverWord(probeCover([{ ...w(11, 945, 23, 100, 1450, 350, 100), owner: 'NotificationCenter' }, probe, person], 92853))).toMatch(/^not judged: covered, \d+% by pid 945 \(NotificationCenter 350×100 layer 23\)$/)
+    expect(coverWord(probeCover([{ ...w(12, 945, 23, 0, 0, 400, 1800), owner: 'Notification Center' }, probe, person], 92853))).toMatch(/^not judged: covered, \d+% by pid 945 \(Notification Center 400×1800 layer 23\)$/)
     // another app's window on a higher layer is: a modal panel, a utility or status window, an overlay
     for (const layer of [8, 19, 20, 25]) {
-      expect(coverWord(probeCover([{ ...w(8, 555, layer, 100, 1450, 200, 200), owner: 'Zoom' }, probe, person], 92853))).toMatch(/^not judged: covered, \d+% by pid 555$/)
+      expect(coverWord(probeCover([{ ...w(8, 555, layer, 100, 1450, 200, 200), owner: 'Zoom' }, probe, person], 92853))).toMatch(new RegExp(`^not judged: covered, \\d+% by pid 555 \\(Zoom 200×200 layer ${layer}\\)$`))
     }
     // and one whose owner CG does not name counts as a cover too
-    expect(coverWord(probeCover([w(9, 742, 20, 0, 0, 3200, 1800), probe, person], 92853))).toBe('not judged: covered, 100% by pid 742')
+    expect(coverWord(probeCover([w(9, 742, 20, 0, 0, 3200, 1800), probe, person], 92853))).toBe('not judged: covered, 100% by pid 742 (pid 742 3200×1800 layer 20)')
     // a see-through window does not cover it
     expect(coverWord(probeCover([w(6, 777, 3, 100, 1450, 200, 200, 0.5), probe], 92853))).toBeNull()
   })

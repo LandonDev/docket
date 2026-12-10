@@ -78,6 +78,8 @@ export interface ProbeCover {
   fraction: number
   /** their owners' pids */
   by: number[]
+  /** each of them as the words name it: owner, size and layer */
+  what: string[]
 }
 
 /** The Dock's process name, as CG gives it as a window's owner. */
@@ -85,14 +87,18 @@ const DOCK = 'Dock'
 
 /** NotificationCenter's desktop widget layer: one see-through window the size of a whole display (3200×1800 at 0,0
  *  on his Mac, 2026-12-03) that CG lists ahead of the probe as opaque. Its banners and its open panel are far
- *  smaller (about 350×100 and 400 wide), so a window of NotificationCenter at least this big is the widget layer. */
+ *  smaller (about 350×100 and 400 wide), so a window of NotificationCenter at least this big is the widget layer.
+ *  macOS 27.2 names the owner "Notification Center", with a space (the after-release proofs of 1.0.508 and 509 read
+ *  it as 100% cover), so the name is matched without spaces. */
 const WIDGET_LAYER = { owner: 'NotificationCenter', minW: 1000, minH: 600 }
 
 /** A window CG lists ahead that hides nothing of the probe: the Dock's, or NotificationCenter's widget layer. */
 export function noCover(w: CoverWindow): boolean {
   if (w.owner === DOCK) return true
-  return w.owner === WIDGET_LAYER.owner && w.w >= WIDGET_LAYER.minW && w.h >= WIDGET_LAYER.minH
+  return w.owner?.replace(/\s/g, '') === WIDGET_LAYER.owner && w.w >= WIDGET_LAYER.minW && w.h >= WIDGET_LAYER.minH
 }
+
+const coverName = (w: CoverWindow): string => `${w.owner || `pid ${w.pid}`} ${Math.round(w.w)}×${Math.round(w.h)} layer ${w.layer}`
 
 /**
  * TC Probe's window at its own layer (it floats, layer 3) and what covers it: opaque windows of other apps ahead
@@ -109,12 +115,12 @@ export function probeCover(windows: readonly CoverWindow[], pid: number, window?
   if (at < 0) return null
   // every opaque window ahead, on any layer, but the Dock's full-screen ones and the widget layer
   const ahead = windows.slice(0, at).filter((w) => w.pid !== pid && !noCover(w) && w.alpha >= 0.99 && coveredFraction(windows[at], [w]) > 0)
-  return { window: windows[at].id, layer: windows[at].layer, fraction: coveredFraction(windows[at], ahead), by: [...new Set(ahead.map((w) => w.pid))] }
+  return { window: windows[at].id, layer: windows[at].layer, fraction: coveredFraction(windows[at], ahead), by: [...new Set(ahead.map((w) => w.pid))], what: ahead.map(coverName) }
 }
 
 /** Null when the probe is on screen and uncovered; else the words a check fails with. */
 export function coverWord(cover: ProbeCover | null): string | null {
   if (!cover) return 'not judged: TC Probe is not on screen (another Space or a full-screen app)'
-  if (cover.fraction > 0) return `not judged: covered, ${Math.round(cover.fraction * 100)}% by pid ${cover.by.join(', ')}`
+  if (cover.fraction > 0) return `not judged: covered, ${Math.round(cover.fraction * 100)}% by pid ${cover.by.join(', ')} (${cover.what.join('; ')})`
   return null
 }
