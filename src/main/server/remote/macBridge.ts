@@ -814,7 +814,7 @@ export class MacBridge {
       throw new Error(refusal)
     }
     this.log(`${line} → ${args.allow ? 'allowed' : 'denied'}`)
-    return this.decide(args.id, args.allow, args.remember ?? false)
+    return this.decide(args.id, args.allow, false)
   }
 
   pending(): MacBridgeRequest[] {

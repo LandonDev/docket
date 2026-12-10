@@ -489,7 +489,7 @@ code never leaves its computer. The words of each refusal are in `farAnswerRefus
 - **The computer** (remote/macBridge.ts `farReport`, `farDecide`): after every card that comes or goes, and at each
   registration, it sends its pending asks, whole, to each host it registered with (`macBridge.asks.report`, a bound
   peer method), each marked `floor` with its reason (the run's `alwaysAsk`, or a read or write `macDenied` names).
-  `mac.farDecide` from the box takes `{id, allow, remember?, faceId?, caller, by}`, judges it again with this
+  `mac.farDecide` from the box takes `{id, allow, faceId?, caller, by}` (a remember stays the card's own), judges it again with this
   computer's own kind (`selfKind`: the giver, `own` or given) and the card's own floor, then decides as the card
   would.
 - **The box** (remote/farAskBook.ts `FarAskBook`): keeps each computer's list for its link's life, taking the

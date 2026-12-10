@@ -65,10 +65,10 @@ describe('FarAskBook', () => {
   it('carries an answer down with who gave it', async () => {
     const { b, calls } = book()
     b.report('env_mini', 1, [plain('a'), sudo('f')])
-    await expect(b.decide(air, { computer: 'env_mini', id: 'a', allow: true, remember: 'program' })).resolves.toEqual({ ok: true })
+    await expect(b.decide(air, { computer: 'env_mini', id: 'a', allow: true })).resolves.toEqual({ ok: true })
     await expect(b.decide(phone, { computer: 'env_mini', id: 'f', allow: true, faceId: true })).resolves.toEqual({ ok: true })
     expect(calls).toEqual([
-      { envId: 'env_mini', args: { id: 'a', allow: true, remember: 'program', caller: 'own', by: 'Air' } },
+      { envId: 'env_mini', args: { id: 'a', allow: true, caller: 'own', by: 'Air' } },
       { envId: 'env_mini', args: { id: 'f', allow: true, faceId: true, caller: 'phone', by: 'iPhone' } }
     ])
   })

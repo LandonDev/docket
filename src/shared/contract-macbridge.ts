@@ -584,11 +584,10 @@ const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
 const threadAuth = { sessionId: z.string().min(1).max(200), token: z.string().min(1).max(200) }
 const envId = z.string().min(1).max(200)
 
-/** A far answer (D1a): the ask, the answer, and for an always-ask the phone's Face ID. */
+/** A far answer (D1a): the ask, the answer, and for an always-ask the phone's Face ID. A remember stays the card's own. */
 const MacFarAnswerShape = {
   id: z.string().min(1).max(100),
   allow: z.boolean(),
-  remember: MacDecideRememberSchema.optional(),
   faceId: z.boolean().optional()
 }
 /** `mac.farDecide` (box → the computer the ask waits on): the answer, who gave it as the box knows them, and their name. */
@@ -772,7 +771,7 @@ export const MacBridgeRequestSchemas = [
   request('macBridge.stop', z.object({ id: z.string().min(1).max(100) })),
   // ── asks answered from afar (D1a, shared/farAsks.ts) ─────────────────
   /** A computer's registered link → the box: every ask waiting there, whole (FarAskReport[]); the box keeps them for its link's life. */
-  request('macBridge.asks.report', z.object({ asks: z.array(z.object({ floor: z.string().max(200).nullable(), request: z.custom<MacBridgeRequest>((v) => typeof v === 'object' && v !== null && typeof (v as { id?: unknown }).id === 'string') })).max(200) })),
+  request('macBridge.asks.report', z.object({ asks: z.array(z.object({ floor: z.string().max(200).nullable(), request: z.looseObject({ id: z.string() }) })).max(200) })),
   /** → FarAsk[]: the asks on his other computers this socket may answer; the `macBridge.far` push follows on this socket. */
   request('macBridge.far.list', z.object({}).optional()),
   /** → { ok: true }: an answer carried to the computer the ask waits on, judged on the box and again there. faceId: the phone asked Face ID first. */

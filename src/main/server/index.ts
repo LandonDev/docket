@@ -61,6 +61,7 @@ import { Givers, claimsGiver, giverMoveBytes } from './devices/giver'
 import { signBytes } from '@shared/devices/keys'
 import { fenceOpen, givenHost, givenHostRefusal, ownFenceRefusal, relayedRefusal, actsAsGiven } from './devices/hostRules'
 import { FarAskBook, type FarWho } from './remote/farAskBook'
+import type { FarAskReport } from '@shared/farAsks'
 import { WORK_SETTING_KEY } from '@shared/work/scope'
 import { DeviceIdentities } from './devices/identity'
 import { GiverDevices, boxHolds, type ManifestSource } from './devices/giverDevices'
@@ -6505,7 +6506,7 @@ export async function startServer(
             // Only from a socket registered as a computer: the asks are that computer's, never a named one's.
             const from = peerCalls.environmentOf(connection)
             if (!from || !farAsksRef) throw new Error('forbidden: macBridge.asks.report is for a computer\'s registered link')
-            sendFrame({ id: req.id, ok: true, result: farAsksRef.report(from, connection, req.params.asks) })
+            sendFrame({ id: req.id, ok: true, result: farAsksRef.report(from, connection, req.params.asks as unknown as FarAskReport[]) })
             break
           }
           case 'macBridge.far.list':

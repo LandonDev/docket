@@ -1,5 +1,4 @@
 import type { ServerPush } from '@shared/contract'
-import type { MacDecideRemember } from '@shared/contract-macbridge-rules'
 import type { Target } from '@shared/computerKind'
 import { farAnswerRefusal, farAsksFor, type FarAsk, type FarAskReport, type FarCaller } from '@shared/farAsks'
 
@@ -69,7 +68,7 @@ export class FarAskBook {
   }
 
   /** Judge an answer, then carry it down; the computer's refusal comes back as this call's. */
-  async decide(who: FarWho, p: { computer: string; id: string; allow: boolean; remember?: MacDecideRemember; faceId?: boolean }): Promise<{ ok: true }> {
+  async decide(who: FarWho, p: { computer: string; id: string; allow: boolean; faceId?: boolean }): Promise<{ ok: true }> {
     const ask = this.byComputer.get(p.computer)?.asks.find((a) => a.request.id === p.id)
     if (!ask) throw new Error('that ask is no longer waiting')
     const refusal = farAnswerRefusal(who.caller, ask.target, ask, { faceId: p.faceId === true })
@@ -81,7 +80,6 @@ export class FarAskBook {
     await this.deps.call(p.computer, {
       id: p.id,
       allow: p.allow,
-      ...(p.remember !== undefined ? { remember: p.remember } : {}),
       ...(p.faceId ? { faceId: true } : {}),
       caller: who.caller,
       by: who.by
