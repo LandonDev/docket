@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import TempCodeClient
 
-@Suite struct SignpostsTests {
+@Suite struct PerfHarnessSignpostsTests {
     struct Failed: Error {}
 
     @Test func `an interval answers its body's value`() {
