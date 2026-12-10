@@ -24,6 +24,7 @@ import { createServer } from 'node:http'
 import { visibleCatalog } from '@shared/catalog'
 import { actingKind, hostKind, mayAct, type Caller, type ComputerKind, type HostKind, type ManagedBy } from '@shared/computerKind'
 import { bindingsStatus } from '@shared/syncStatus'
+import type { CheckoutsList } from '@shared/checkouts'
 import { lifeosAddress } from '@shared/pagePolicy'
 import { networkRefusalOf, refusalCodeOf } from './failureKind'
 import { ClientRequestSchema, type ClientRequest, type CreateSessionReply, type ServerFrame, type ServerPush, type ServerResponse } from '@shared/contract'
@@ -382,7 +383,9 @@ import { DEFAULT_THREAD_DEFAULTS } from '@shared/defaults'
 import { DEFAULT_PLAN_SETTINGS } from '@shared/plans'
 import type { PlanState, ReviewState } from '@shared/contract'
 import { cloneAll, ensureLinked, givenCloneRefusal, NO_GITHUB_SIGN_IN, type EnsureLinkedDeps } from './projectLinks'
-import { ghRepoClone } from './github'
+import { ghAuthToken, ghRepoClone } from './github'
+import { Checkouts, checkoutsList, pickKey, pickRefusal, readPick } from './checkouts'
+import { gitCheckoutRead, gitFetchQuiet, gitPull } from './gitops'
 import { githubRepoFromRemote, originRemoteUrl } from './gitRemote'
 import {
   blameRange,
@@ -978,7 +981,8 @@ export async function startServer(
       return { display: !isHeadless(), computer: !!granted?.accessibility && !!granted.screenRecording }
     },
     docket: { version: build.version, sha: build.sha },
-    sync: () => syncBookRef?.records() ?? []
+    sync: () => syncBookRef?.records() ?? [],
+    checkouts: () => checkoutsRef?.snapshot() ?? null
   })
   const relayServer = new RelayServer({
     environmentId,
@@ -1122,6 +1126,7 @@ export async function startServer(
   let syncBookRef: SyncBook | null = null
   // Code-only updates (codeUpdates.ts), built after the sync book: its leg reaches them through this.
   let codeUpdatesRef: CodeUpdates | null = null
+  let checkoutsRef: Checkouts | null = null
   const accountSync: AccountSync = new AccountSync({
     // A Mac one release behind names no handoff id; the box takes that only until a giver claims (devices/giver.ts).
     handoffIdRequired: () => !givers.legacy(),
@@ -2169,6 +2174,33 @@ export async function startServer(
   }
   hostRelay.setKindOf(kindHere)
   kindOfRef = (envId) => kindHere(envId)?.kind ?? null
+  // Checkouts as a synced kind (checkouts.ts, shared/checkouts.ts): each linked checkout read every 10 minutes and
+  // fetched at most every 30 where gh is signed in, said in the facts' checkouts part; his pick of projects per computer
+  // is held on the box (`checkoutsAnswer` below); Pull on his press, fast-forward only.
+  const checkoutsAnswer = (): CheckoutsList => {
+    const ids = [environmentId, ...hostsTable.answer().hosts.map((h) => h.environmentId)]
+    const picks: Record<string, string[] | null> = {}
+    for (const id of new Set(ids)) {
+      const pick = readPick(store.getSetting(pickKey(id)))
+      if (pick) picks[id] = pick
+    }
+    return checkoutsList({ projects: registry.listProjects(), workspaces: registry.listWorkspaces(), workRoot: workRoot(store).root, picks })
+  }
+  const checkouts = new Checkouts({
+    environmentId,
+    kind: () => (actsAsGiven() ? 'given' : null),
+    listProjects: () => registry.listProjects(),
+    signedIn: () => ghAuthToken().then(() => true, () => false),
+    read: (cwd) => gitCheckoutRead(cwd),
+    fetch: (cwd) => gitFetchQuiet(cwd),
+    pull: (cwd) => gitPull(cwd),
+    list: async () => {
+      const box = boxLink()
+      return box ? await box.request<CheckoutsList>('checkouts.list', {}) : checkoutsAnswer()
+    },
+    moved: () => hostFacts.checkoutsMoved()
+  })
+  checkoutsRef = checkouts
   // One status a sync kind (remote/syncBook.ts, shared/syncStatus.ts): each leg's record rides this computer's facts;
   // sync.status is the box's answer for every computer, and sync.now runs the legs here and has the box ask the rest.
   const syncBook = new SyncBook({
@@ -2184,6 +2216,7 @@ export async function startServer(
       { kind: 'code', records: () => codeUpdatesRef?.syncRecords() ?? [], run: async () => codeUpdatesRef?.syncNow() },
       // This computer's own accounts with each host it links to.
       { kind: 'accounts', records: () => accountSync.syncRecords(), run: () => accountSync.syncAll() },
+      { kind: 'checkouts', records: () => checkouts.records(), run: () => checkouts.syncNow() },
       // The giver's record of each computer it gives accounts, and Retry; the box's from its bindings, with nothing to run.
       {
         kind: 'accounts',
@@ -3194,6 +3227,7 @@ export async function startServer(
   const lowSeam = process.env.TEMP_CODE_E2E_MEMORY_LOW === '1' && !!process.env.TEMP_CODE_USER_DATA
   setWarmMemoryFloor(() => lowSeam || admission.memoryLow())
   hostFacts.start()
+  checkouts.start()
   admission.start()
   // Threads the last shutdown cut mid-turn come back once everything
   // listens (run() below); the renderer hears the count once per boot.
@@ -5897,6 +5931,28 @@ export async function startServer(
           case 'sync.status':
             sendFrame({ id: req.id, ok: true, result: await syncBook.status() })
             break
+          case 'checkouts.list': {
+            const box = boxLink()
+            sendFrame({ id: req.id, ok: true, result: box ? await box.request<CheckoutsList>('checkouts.list', {}) : checkoutsAnswer() })
+            break
+          }
+          case 'checkouts.pick.set': {
+            const box = boxLink()
+            if (box) {
+              sendFrame({ id: req.id, ok: true, result: await box.request<CheckoutsList>('checkouts.pick.set', req.params) })
+              break
+            }
+            const { host, projects } = req.params
+            const target = host === environmentId ? 'box' : (kindOfRef?.(host) ?? null)
+            const refused = pickRefusal(syncCaller(principal, connection), target)
+            if (refused) throw new Error(refused)
+            store.setSetting(pickKey(host), projects === null ? null : JSON.stringify([...new Set(projects)]))
+            sendFrame({ id: req.id, ok: true, result: checkoutsAnswer() })
+            break
+          }
+          case 'checkouts.pull':
+            sendFrame({ id: req.id, ok: true, result: await checkouts.pull(req.params.project, principal.kind !== 'local') })
+            break
           case 'sync.now': {
             const from = principal.kind === 'remote' ? (peerCalls.environmentOf(connection) ?? null) : null
             sendFrame({ id: req.id, ok: true, result: await syncBook.now(req.params ?? {}, from, syncMay(syncCaller(principal, connection))) })
@@ -6374,6 +6430,7 @@ export async function startServer(
       holds?.close()
       void previews?.close()
       videoRelay.shutdown()
+      checkouts.stop()
       videoSockets.close()
       videoPublisher.closeAll()
       videoPublishing.close()

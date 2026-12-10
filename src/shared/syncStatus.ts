@@ -13,7 +13,7 @@ import { SYNC_STATES, syncRank, type SyncState } from './syncState'
 
 /** The kinds that keep a record, in the order a computer's records are listed; a reader keeps a kind it does not know
  *  and names it as it came. */
-export const SYNC_KINDS = ['harness', 'memory', 'accounts', 'skills', 'addons', 'rules', 'projects', 'links', 'away', 'code'] as const
+export const SYNC_KINDS = ['harness', 'memory', 'accounts', 'skills', 'addons', 'rules', 'projects', 'links', 'away', 'code', 'checkouts'] as const
 export type KnownSyncKind = (typeof SYNC_KINDS)[number]
 export type SyncKind = KnownSyncKind | (string & {})
 
@@ -241,6 +241,8 @@ export function syncKindWords(kind: SyncKind): string {
       return 'Away'
     case 'code':
       return 'Code updates'
+    case 'checkouts':
+      return 'Checkouts'
     default:
       return kind.charAt(0).toUpperCase() + kind.slice(1)
   }

@@ -603,7 +603,7 @@ nothing. Each row names the lane that changes it, where one still does.
 | Order of computers, release Mac | the box | yes | `rules` | |
 | Workspace preamble | the box (a linked code workspace) | yes; never to a managed computer | | |
 | Linked projects | the pair, the box's id wins | each Mac pairs with the box, an `own` one too | `links` (the linker's last run with each host; behind while a project here holds the reason its copy could not be made) | |
-| Checkouts | each host | cloned on first use: a far start with no checkout clones the repo into the work root; `project.cloneAll` for Clone all; never from afar on a given or managed computer | | D3 |
+| Checkouts | each host; his pick of projects per computer on the box | cloned on first use: a far start with no checkout clones the repo into the work root; `project.cloneAll` for Clone all; fetched every 30 minutes where gh is signed in; Clone and Pull (fast-forward only) on his press; never from afar on a given or managed computer | `checkouts` (picked projects not here or behind; a failed fetch) | L4 |
 | Harness config | "the Mac" | no; two senders would delete each other's files on the box | `harness` (the sender's last round) | C3 |
 | Memory | none | yes, within seconds: the box nudges the others after it lands a file; conflict copies carry the computer's name and short id; `own` computers too | `memory` (the driver's last round; conflict copies) | |
 | Away | none, newest wins | yes, `own` computers too | `away` (behind from a flip until it reached that host or the link-up exchange went through; never off) | |
@@ -649,7 +649,8 @@ managed one; an `own` computer may ask the giver, own computers and the box). Ea
 (asks the chosen host), `AccountSync.syncAll`, and the giver's Retry.
 A computer's one state (`hostState`, src/shared/hostState.ts) carries `sync`, the worst of the records it keeps of
 itself (`ownSyncState`, src/shared/syncState.ts, zod-free for the first paint). Settings › Sync's Last synced lists each computer that keeps a record, from the box's answer, with one line (the
-worst state leads; a failure is the red line) and Sync now. B1's `scripts/e2e-several-hosts.ts` prints each row's
+worst state leads; a failure is the red line) and Sync now; a row that keeps checkouts opens them (L4,
+one-project-across-hosts.md "Checkouts on each computer"). B1's `scripts/e2e-several-hosts.ts` prints each row's
 state from `sync.status`. Tests: syncStatus.test.ts, syncBook.test.ts, hostFacts.test.ts, and each leg's own
 (harnessSync, memorySync, storeSync, rulesSync, projectSettingsSync, projectLinks, awaySync, codeUpdates, accountSync,
 giverDevices), SyncPublish.dom.test.tsx.

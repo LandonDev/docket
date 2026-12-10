@@ -55,6 +55,14 @@ describe('HostFactsSchema', () => {
   })
 })
 
+describe('the checkouts part (L4)', () => {
+  it('reads its rows and drops one that does not read, alone', () => {
+    const good = { project: 'p1', name: 'a', branch: null, ahead: null, behind: null, uncommitted: 2, fetchedAt: null }
+    const parsed = HostFactsSchema.parse({ checkouts: { at: 1, rows: [good, { project: 'p2', behind: 'three' }] } })
+    expect(parsed).toEqual({ checkouts: { at: 1, rows: [good] } })
+  })
+})
+
 describe('threadsWords', () => {
   it('says running of the cap, and waiting only when some wait', () => {
     expect(threadsWords({ running: 3, waiting: 2, cap: 8 })).toBe('3 of 8 threads running, 2 waiting')

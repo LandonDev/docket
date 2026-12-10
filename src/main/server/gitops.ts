@@ -452,6 +452,30 @@ export async function gitPush(cwd: string): Promise<void> {
   await checked(cwd, ['push', '-u', remote, 'HEAD'])
 }
 export async function gitPull(cwd: string): Promise<void> { await checked(cwd, ['pull', '--ff-only']) }
+
+/** A checkout as the host facts say it (L4, shared/checkouts.ts): its branch, how far it is from its upstream as last
+ *  fetched (null with none), and how many files differ from HEAD. Read only: GIT_OPTIONAL_LOCKS keeps the index as is. */
+export async function gitCheckoutRead(cwd: string): Promise<{ branch: string | null; ahead: number | null; behind: number | null; uncommitted: number }> {
+  await requireRepo(cwd)
+  const upstream = await value(cwd, ['rev-parse', '--abbrev-ref', '@{upstream}'])
+  const counts = upstream ? await aheadBehind(cwd, '@{upstream}') : null
+  const changed = (await optional(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=normal', ...CHANGES])) ?? ''
+  return {
+    branch: await headBranch(cwd),
+    ahead: counts?.ahead ?? null,
+    behind: counts?.behind ?? null,
+    uncommitted: changed.split('\0').filter((entry) => /^[ MADRCU?!]{2} /.test(entry)).length
+  }
+}
+
+/** The upstream's remote fetched quietly (L4's fetch each 30 minutes): no prompt, no tags, nothing in the tree moves. */
+export async function gitFetchQuiet(cwd: string): Promise<void> {
+  await requireRepo(cwd)
+  const upstream = await value(cwd, ['rev-parse', '--abbrev-ref', '@{upstream}'])
+  const remote = upstream?.includes('/') ? upstream.slice(0, upstream.indexOf('/')) : await remoteName(cwd)
+  if (!remote) throw new Error('No git remote to fetch from')
+  await checked(cwd, ['fetch', '--quiet', '--no-tags', '--prune', remote])
+}
 export async function gitSync(cwd: string): Promise<void> {
   if (await value(cwd, ['rev-parse', '--abbrev-ref', '@{upstream}'])) {
     await checked(cwd, ['pull', '--no-edit', '--ff'])

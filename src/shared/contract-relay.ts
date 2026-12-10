@@ -295,6 +295,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'project.settings.set': 'link',
   'project.ensureLinked': 'link',
   'project.cloneAll': 'link',
+  'checkouts.pull': 'link',
   'plans.set': 'link',
   'review.set': 'link',
   'hosts.set': 'link',

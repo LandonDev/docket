@@ -175,11 +175,38 @@ names the far child).
   the same `.temp-code/refs/<id>.md`, or leaves one line `thread "<title>"
   on <host> is unreachable (<why>)`. The right panel's Agents rows already span hosts
   (the store is global; a far child keeps its parent's bare id).
+- **Checkouts on each computer** (plan two, lane L4). Checkouts are a synced
+  kind. Every computer that keeps them (the giver, an own computer, the box;
+  never a given or managed one, `keepsCheckouts`) reads each linked project's
+  checkout every 10 minutes, a minute after boot first (src/main/server/checkouts.ts
+  `Checkouts`): branch, ahead and behind its upstream, files uncommitted
+  (gitops.ts `gitCheckoutRead`). Where `gh` is signed in it fetches each at most
+  every 30 minutes (`gitFetchQuiet`: quiet, no tags, nothing in the tree moves).
+  The rows ride the host facts as the slow part `checkouts`
+  (src/shared/checkouts.ts `CheckoutsFactSchema`, `HostFactsCollector.checkoutsMoved`),
+  and the computer keeps a `checkouts` sync record: behind while a picked project
+  has no checkout there or one is behind, failed when a fetch failed
+  (`checkoutsStatus`). Sync now fetches every checkout at once. His pick of
+  projects per computer is held on the box as `sync.checkouts.<envId>` (a list
+  of link ids; none kept is every linked project): `checkouts.list` answers the
+  box's linked projects with what a clone needs and every pick, and
+  `checkouts.pick.set {host, projects}` sets one, both forwarded to the box by
+  any other computer. Setting it is a row of the sync policy (`pickRefusal`:
+  `mayAct` 'syncPolicy'; a given or managed computer's is fixed); lane L2 folds
+  it into `sync.policy`. Settings › Sync opens a computer's checkouts from its
+  row (surfaces/settings/computers/CheckoutsDialog.tsx): each linked project
+  with its line and a switch for the pick, then Clone (`project.cloneAll` there
+  for the picked ones it lacks) and Pull (`checkouts.pull {project}` there,
+  fast-forward only, for the picked ones behind with nothing of their own on
+  top), both on his press alone and refused from afar on a given or managed
+  computer. L3 moves it into the Sync view's Checkouts cell.
 - **Phone.** `ProjectPairs` folds by `linkId` alone, Home draws one row per
   linked project with the `HostGlyph`, the settings sheet saves on the home
   (`ProjectLinks.settingsHome`); the test server's `TC_IOS_SECOND_HOST=1`
   seeds the link; docs/IOS-DESIGN.md "Two hosts".
 - **Tests.** shared/projectLinks.test.ts, remote/projectLinks.test.ts,
+  shared/checkouts.test.ts, server checkouts.test.ts, gitops.test.ts, hostFacts.test.ts,
+  CheckoutsDialog.dom.test.tsx,
   server projectLinks.test.ts, crossHostThreads, crossHostAgents, apptools,
   projectSettingsSync, projectPreamble, sessions-mentions, threadMentions,
   mentionAttachments, agents; the renderer's linkedRail, MergedProjectRail,

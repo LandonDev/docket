@@ -224,6 +224,31 @@ describe('donor git methods', () => {
     expect(context.diffPatch).toContain('+feature')
   }, 30_000)
 
+  it('checkoutRead says branch, ahead, behind and uncommitted; fetchQuiet moves behind, a fast-forward pull clears it', async () => {
+    expect(await git.gitCheckoutRead(cwd)).toEqual({ branch: 'main', ahead: null, behind: null, uncommitted: 0 })
+    await expect(git.gitFetchQuiet(cwd)).rejects.toThrow('No git remote')
+    const bare = await remote()
+    await git.gitPush(cwd)
+    const second = join(root, 'second')
+    command(root, 'clone', '-q', bare, second)
+    command(second, 'config', 'user.name', 'M3b Test')
+    command(second, 'config', 'user.email', 'm3b@example.test')
+    command(second, 'config', 'commit.gpgSign', 'false')
+    await writeFile(join(second, 'incoming.txt'), 'incoming\n')
+    await git.gitStageAll(second)
+    await git.gitCommitStaged(second, 'incoming')
+    await git.gitPush(second)
+    await write('file.txt', 'edited\n')
+    await write('new.txt', 'new\n')
+    // Not fetched yet: the upstream as last seen is level.
+    expect(await git.gitCheckoutRead(cwd)).toEqual({ branch: 'main', ahead: 0, behind: 0, uncommitted: 2 })
+    await git.gitFetchQuiet(cwd)
+    expect(await git.gitCheckoutRead(cwd)).toEqual({ branch: 'main', ahead: 0, behind: 1, uncommitted: 2 })
+    await git.gitPull(cwd)
+    expect(await git.gitCheckoutRead(cwd)).toEqual({ branch: 'main', ahead: 0, behind: 0, uncommitted: 2 })
+    await expect(git.gitCheckoutRead(root)).rejects.toThrow('Not a git repository')
+  }, 30_000)
+
   it('sync merges divergent upstream history while pull refuses divergence', async () => {
     const bare = await remote()
     await git.gitPush(cwd)

@@ -15,6 +15,7 @@ import { UserServerRequestSchemas } from './userServers'
 import { HostLoadRequestSchemas } from './hostLoad'
 import { HostFactsRequestSchemas } from './hostFacts'
 import { SyncRequestSchemas } from './syncStatus'
+import { CheckoutsRequestSchemas } from './checkouts'
 import { CodeRequestSchemas } from './contract-code'
 import { SessionMoveRequestSchemas } from './contract-session-move'
 import { MacBridgeRequestSchemas } from './contract-macbridge'
@@ -270,6 +271,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...HostLoadRequestSchemas,
   ...HostFactsRequestSchemas,
   ...SyncRequestSchemas,
+  ...CheckoutsRequestSchemas,
   ...CodeRequestSchemas,
   ...SessionMoveRequestSchemas,
   ...MacBridgeRequestSchemas,

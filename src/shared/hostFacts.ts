@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { HostPresence } from './contract-relay'
+import { CheckoutsFactSchema } from './checkouts'
 import { sameBesidesStamp } from './hostFactsMerge'
 
 // What each computer says about itself beside its presence (docs/agents/host-load.md "Host facts"): an open record of
@@ -68,14 +69,16 @@ export const HostFactsSchema = z
     threads: part(ThreadsFactSchema),
     here: part(HereFactSchema),
     has: part(HasFactSchema),
-    docket: part(DocketFactSchema)
+    docket: part(DocketFactSchema),
+    /** Linked checkouts (L4, shared/checkouts.ts), a slow part. */
+    checkouts: part(CheckoutsFactSchema)
   })
   .catchall(part(AnyPartSchema))
 export type HostFacts = z.infer<typeof HostFactsSchema>
 
 /** How often the quick parts (load, threads, here) are read; a read that moved nothing sends nothing. */
 export const QUICK_FACTS_MS = 15_000
-/** How often the slow parts (has, docket) are read besides boot and focus. */
+/** How often the slow parts (has, docket, checkouts) are read besides boot and focus. */
 export const SLOW_FACTS_MS = 10 * 60_000
 /** He is at a computer touched within this long (the 120 s idle rule). */
 export const HERE_IDLE_MS = 120_000

@@ -147,6 +147,24 @@ describe('HostFactsCollector', () => {
     expect(facts.snapshot().sync).toMatchObject({ records: [{ state: 'in-step' }] })
   })
 
+  it('carries the checkouts as a slow part, said at once on checkoutsMoved and only when a row moved (L4)', () => {
+    const row = { project: 'p1', name: 'temp-code', branch: 'master', ahead: 0, behind: 0, uncommitted: 0, fetchedAt: 900 }
+    let fact: { at: number; rows: (typeof row)[] } | null = null
+    const { facts, told } = make({ checkouts: () => fact })
+    expect(facts.snapshot().checkouts).toBeUndefined()
+    fact = { at: 2_000, rows: [row] }
+    facts.checkoutsMoved()
+    expect(told()).toBe(1)
+    expect(facts.snapshot().checkouts).toEqual(fact)
+    fact = { at: 3_000, rows: [row] }
+    facts.checkoutsMoved()
+    expect(told()).toBe(1)
+    fact = { at: 4_000, rows: [{ ...row, behind: 3 }] }
+    facts.checkoutsMoved()
+    expect(told()).toBe(2)
+    expect(facts.snapshot().checkouts).toMatchObject({ rows: [{ behind: 3 }] })
+  })
+
   it('reads nothing before it starts', () => {
     let reads = 0
     const facts = new HostFactsCollector({ admission: () => state(), roomFor: () => 0, has: () => (reads++, { display: true, computer: false }), docket: { version: '1', sha: null } })

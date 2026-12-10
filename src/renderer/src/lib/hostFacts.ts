@@ -3,6 +3,7 @@ import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { inHisOrder, mergeFacts } from "@shared/hostFactsMerge";
 import type { HostEntry, HostFacts, HostsAnswer, ThreadsFact } from "@shared/hostFacts";
+import type { CheckoutsFact } from "@shared/checkouts";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
 
 /**
@@ -117,6 +118,22 @@ export function useHostFactsFeed(): void {
 
 export function useThreadsFact(linkId: string): ThreadsFact | undefined {
   return useStore(hostFactsStore, (s) => s.facts[linkId]?.threads);
+}
+
+/** A computer's checkouts (L4): its own link's facts where this window has one, else the newest any link lists. */
+export function checkoutsOf(s: State, environmentId: string): CheckoutsFact | undefined {
+  let found: CheckoutsFact | undefined;
+  for (const [link, id] of Object.entries(s.ids)) if (id === environmentId) found = s.facts[link]?.checkouts;
+  if (found) return found;
+  for (const rows of Object.values(s.rows)) {
+    const fact = rows[environmentId]?.facts.checkouts;
+    if (fact && (!found || fact.at > found.at)) found = fact;
+  }
+  return found;
+}
+
+export function useCheckoutsFact(environmentId: string): CheckoutsFact | undefined {
+  return useStore(hostFactsStore, (s) => checkoutsOf(s, environmentId));
 }
 
 /** Computers in his order, the ones he has not placed after, as they came. */

@@ -619,19 +619,30 @@ public struct HostsPush: Codable, Hashable, Sendable {
                     self.sha = sha
                 }
             }
+            public struct Checkouts: Codable, Hashable, Sendable {
+                public let at: Double
+                public let rows: JSONValue?
+
+                public init(at: Double, rows: JSONValue? = nil) {
+                    self.at = at
+                    self.rows = rows
+                }
+            }
 
             public let load: Load?
             public let threads: Threads?
             public let here: Here?
             public let has: Has?
             public let docket: Docket?
+            public let checkouts: Checkouts?
 
-            public init(load: Load? = nil, threads: Threads? = nil, here: Here? = nil, has: Has? = nil, docket: Docket? = nil) {
+            public init(load: Load? = nil, threads: Threads? = nil, here: Here? = nil, has: Has? = nil, docket: Docket? = nil, checkouts: Checkouts? = nil) {
                 self.load = load
                 self.threads = threads
                 self.here = here
                 self.has = has
                 self.docket = docket
+                self.checkouts = checkouts
             }
         }
 

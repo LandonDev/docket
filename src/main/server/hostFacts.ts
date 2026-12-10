@@ -1,11 +1,12 @@
 import os from 'node:os'
 import type { AdmissionState } from '@shared/contract-admission'
+import type { CheckoutsFact } from '@shared/checkouts'
 import type { SyncStatus } from '@shared/syncStatus'
 import { factsMoved, HERE_IDLE_MS, partMoved, QUICK_FACTS_MS, SLOW_FACTS_MS, TIGHT_CPU, type HasFact, type HostFacts } from '@shared/hostFacts'
 
 /**
  * This computer's facts (docs/agents/host-load.md "Host facts"). The quick parts (load, threads, here) are read on
- * the running cap's own 15 s memory read (admission.ts `onRead`) with the sync records (`sync`), the slow parts (has, docket) at boot, when a window
+ * the running cap's own 15 s memory read (admission.ts `onRead`) with the sync records (`sync`), the slow parts (has, docket, checkouts) at boot, when a window
  * comes forward and every 40th quick read (10 minutes): no timer of its own. A read that moved nothing past its step
  * says nothing; one that did calls `onChange`, and the relay sends the moved parts with the next presence
  * (relayServe.ts). Every read is in memory or a single cheap system call: no child process.
@@ -22,6 +23,8 @@ export interface HostFactsDeps {
   docket: { version: string; sha: string | null }
   /** Every sync record this computer keeps (shared/syncStatus.ts), read with the quick parts and on `syncMoved`. */
   sync?: () => SyncStatus[]
+  /** This computer's linked checkouts as its last round read them (checkouts.ts), a slow part; null before one. */
+  checkouts?: () => CheckoutsFact | null
   cpus?: () => Pick<os.CpuInfo, 'times'>[]
   now?: () => number
 }
@@ -109,6 +112,19 @@ export class HostFactsCollector {
     this.tell()
   }
 
+  /** A checkouts round ended (checkouts.ts): that part and the sync records again, said at once when they moved. */
+  checkoutsMoved(): void {
+    if (!this.started) return
+    this.readCheckouts()
+    this.readSync()
+    this.tell()
+  }
+
+  private readCheckouts(): void {
+    const fact = this.deps.checkouts?.()
+    if (fact) this.set('checkouts', fact)
+  }
+
   private readSync(): void {
     if (!this.deps.sync) return
     let records: SyncStatus[]
@@ -121,7 +137,7 @@ export class HostFactsCollector {
   }
 
   /** A read that did not move its part keeps the old one, stamp and all: a stamp is when the part last moved. */
-  private set<K extends 'load' | 'threads' | 'here' | 'has' | 'docket' | 'sync'>(name: K, now: NonNullable<HostFacts[K]>): void {
+  private set<K extends 'load' | 'threads' | 'here' | 'has' | 'docket' | 'sync' | 'checkouts'>(name: K, now: NonNullable<HostFacts[K]>): void {
     const had = this.facts[name]
     if (!had || partMoved(name, had, now)) this.facts[name] = now
   }
@@ -154,5 +170,6 @@ export class HostFactsCollector {
     const at = this.now()
     this.set('has', { at, ...this.deps.has() })
     this.set('docket', { at, version: this.deps.docket.version, sha: this.deps.docket.sha ?? '' })
+    this.readCheckouts()
   }
 }

@@ -39,6 +39,7 @@ const link = {
   connected: true,
   onOpen: () => () => {},
   onPush: () => () => {},
+  onClose: () => () => {},
   request: (method: string, params: unknown) => {
     requests.push({ method, params });
     const value = answers[method];
@@ -178,6 +179,23 @@ describe("Sync", () => {
     await flush();
     expect(requests.filter((r) => r.method === "sync.now")).toEqual([{ method: "sync.now", params: { host: "env_pc" } }]);
     expect(document.querySelector("[data-synced='env_pc']")?.textContent).toContain("Syncing…");
+  });
+
+  it("opens a computer's checkouts from its row, only where it keeps them (L4)", async () => {
+    answers["sync.status"] = {
+      computers: [
+        { environmentId: "local", name: "This Mac", link: "up", records: [rec({ kind: "checkouts", state: "behind", pending: 1 })] },
+        { environmentId: "env_pc", name: "PURDUE-LT", link: "up", records: [rec({ kind: "accounts", host: "env_pc" }), rec({ kind: "checkouts", host: "env_pc", state: "off" })] },
+      ],
+    };
+    answers["checkouts.list"] = { projects: [], picks: {} };
+    render(<SyncPage />);
+    await flush();
+    expect(document.querySelector("[data-synced='local']")?.textContent).toContain("checkouts behind");
+    expect(screen.queryByRole("button", { name: "PURDUE-LT's checkouts" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "This Mac's checkouts" }));
+    await flush();
+    expect(screen.getByRole("dialog").textContent).toContain("No project is linked across computers yet");
   });
 
   it("stands in its rows' shape while the box's answer is out, and says a failed read with Retry", async () => {

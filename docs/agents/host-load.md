@@ -198,6 +198,7 @@ a part it does not know, so later lanes add parts without a new message.
 | `has` | a screen, the computer-use service with both grants | boot, a window forward, 10 min |
 | `docket` | version and sha | the same |
 | `sync` | every sync record this computer keeps, one a computer and kind (several-computers.md "One status a kind") | 15 s, and at once after a Sync now |
+| `checkouts` | each linked checkout: project, branch, ahead, behind, uncommitted, fetched at; read by checkouts.ts on its own 10-minute round, the collector takes the last round from memory (one-project-across-hosts.md "Checkouts on each computer") | with the slow parts, and at once after a round |
 
 The keeper is src/main/server/hostFacts.ts (`HostFactsCollector`). It has
 no timer of its own: the quick parts are read on the running cap's own

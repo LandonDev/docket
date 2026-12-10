@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest'
+import { FETCH_EVERY_MS, type CheckoutsList } from '@shared/checkouts'
+import type { ComputerKind } from '@shared/computerKind'
+import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
+import { Checkouts, checkoutsList, GIVEN_PULL_REFUSAL, pickRefusal, readPick, type CheckoutsDeps } from './checkouts'
+
+const project = (over: Partial<ProjectMeta>): ProjectMeta =>
+  ({ id: 'x', workspaceId: 'w1', name: 'temp-code', mode: 'local', branch: 'master', cwd: '/work/temp-code', archived: false, createdAt: 1, linkId: 'p1', ...over }) as ProjectMeta
+const workspace = (over: Partial<WorkspaceMeta> = {}): WorkspaceMeta =>
+  ({ id: 'w1', path: '/work/temp-code', linkId: 'ws1', githubRepo: 'LandonDev/docket', ...over }) as WorkspaceMeta
+
+function make(over: Partial<CheckoutsDeps> = {}) {
+  let now = 1_000_000
+  let kind: ComputerKind | null = null
+  let signedIn = true
+  const fetched: string[] = []
+  const pulled: string[] = []
+  let behind = 2
+  let moved = 0
+  let list: CheckoutsList | null = { projects: [], picks: {} }
+  const checkouts = new Checkouts({
+    environmentId: 'mac',
+    kind: () => kind,
+    listProjects: () => [project({}), project({ id: 'y', linkId: 'p2', name: 'aliax', cwd: '/work/aliax' }), project({ id: 'z', linkId: null, cwd: '/work/loose' })],
+    signedIn: async () => signedIn,
+    read: async (cwd) => {
+      if (cwd === '/work/aliax') throw new Error('Not a git repository')
+      return { branch: 'master', ahead: 0, behind, uncommitted: 1 }
+    },
+    fetch: async (cwd) => void fetched.push(cwd),
+    pull: async (cwd) => {
+      pulled.push(cwd)
+      behind = 0
+    },
+    list: async () => list,
+    moved: () => void moved++,
+    now: () => now,
+    ...over
+  })
+  return {
+    checkouts,
+    fetched,
+    pulled,
+    moved: () => moved,
+    later: (ms: number) => (now += ms),
+    setKind: (k: ComputerKind | null) => (kind = k),
+    signOut: () => (signedIn = false),
+    setList: (l: CheckoutsList | null) => (list = l)
+  }
+}
+
+describe('Checkouts', () => {
+  it('reads each linked checkout into the facts, fetching once a 30 minutes, and tells the facts each round', async () => {
+    const t = make()
+    expect(t.checkouts.snapshot()).toBeNull()
+    await t.checkouts.round()
+    expect(t.fetched).toEqual(['/work/temp-code', '/work/aliax'])
+    expect(t.checkouts.snapshot()).toEqual({
+      at: 1_000_000,
+      rows: [{ project: 'p1', name: 'temp-code', branch: 'master', ahead: 0, behind: 2, uncommitted: 1, fetchedAt: 1_000_000 }]
+    })
+    expect(t.moved()).toBeGreaterThanOrEqual(2)
+    t.later(FETCH_EVERY_MS - 1)
+    await t.checkouts.round()
+    expect(t.fetched).toHaveLength(2)
+    t.later(1)
+    await t.checkouts.round()
+    expect(t.fetched).toHaveLength(4)
+  })
+
+  it('fetches every checkout on Sync now, and none without a GitHub sign-in', async () => {
+    const t = make()
+    await t.checkouts.round()
+    await t.checkouts.syncNow()
+    expect(t.fetched).toHaveLength(4)
+    t.signOut()
+    await t.checkouts.syncNow()
+    expect(t.fetched).toHaveLength(4)
+    expect(t.checkouts.snapshot()?.rows[0].fetchedAt).toBe(1_000_000)
+  })
+
+  it('keeps a record: behind while a checkout is behind or a picked project is not here, else in step', async () => {
+    const t = make()
+    t.setList({ projects: [{ projectLinkId: 'p1' }, { projectLinkId: 'p3' }] as CheckoutsList['projects'], picks: {} })
+    await t.checkouts.round()
+    expect(t.checkouts.records()).toEqual([
+      { kind: 'checkouts', host: 'mac', state: 'behind', at: 1_000_000, tried: 1_000_000, pending: 2, detail: null }
+    ])
+    t.setList({ projects: [{ projectLinkId: 'p1' }, { projectLinkId: 'p3' }] as CheckoutsList['projects'], picks: { mac: ['p1'] } })
+    await t.checkouts.pull('p1', false)
+    expect(t.pulled).toEqual(['/work/temp-code'])
+    expect(t.checkouts.records()[0]).toMatchObject({ state: 'in-step', pending: null })
+  })
+
+  it('says a failed fetch on the record', async () => {
+    const t = make({ fetch: async () => Promise.reject(new Error('Could not resolve host: github.com\nmore')) })
+    await t.checkouts.round()
+    expect(t.checkouts.records()[0]).toMatchObject({ state: 'failed', at: null, detail: expect.stringContaining('temp-code: Could not resolve host: github.com') })
+  })
+
+  it('keeps none on a given or managed computer, and refuses a Pull from afar there', async () => {
+    const t = make()
+    t.setKind('given')
+    await t.checkouts.round()
+    expect(t.fetched).toEqual([])
+    expect(t.checkouts.snapshot()).toBeNull()
+    expect(t.checkouts.records()[0].state).toBe('off')
+    await expect(t.checkouts.pull('p1', true)).rejects.toThrow(GIVEN_PULL_REFUSAL)
+  })
+
+  it('refuses a Pull of a project with no checkout here', async () => {
+    const t = make()
+    await expect(t.checkouts.pull('p9', false)).rejects.toThrow('No checkout of that project')
+  })
+})
+
+describe('checkoutsList', () => {
+  it('lists each linked project once, its oldest copy, with what a clone elsewhere needs', () => {
+    const list = checkoutsList({
+      projects: [
+        project({ id: 'b', createdAt: 5, cwd: '/work/temp-code/.wt' }),
+        project({ id: 'a', createdAt: 2 }),
+        project({ id: 'c', linkId: 'p2', name: 'aliax', archived: true }),
+        project({ id: 'd', linkId: 'p4', workspaceId: 'w2', name: 'loose' })
+      ],
+      workspaces: [workspace(), workspace({ id: 'w2', linkId: null })],
+      workRoot: '/work',
+      picks: { mac: ['p1'] }
+    })
+    expect(list).toEqual({
+      projects: [
+        {
+          projectLinkId: 'p1',
+          workspaceLinkId: 'ws1',
+          name: 'temp-code',
+          branch: 'master',
+          mode: 'local',
+          callerWorkspacePath: '/work/temp-code',
+          callerProjectCwd: '/work/temp-code',
+          callerWorkRoot: '/work',
+          workspaceGithubRepo: 'LandonDev/docket'
+        }
+      ],
+      picks: { mac: ['p1'] }
+    })
+  })
+})
+
+describe('the pick on the box', () => {
+  it('reads a kept pick, and anything else as the default', () => {
+    expect(readPick('["p1","p2"]')).toEqual(['p1', 'p2'])
+    expect(readPick(null)).toBeNull()
+    expect(readPick('{"p1":1}')).toBeNull()
+    expect(readPick('not json')).toBeNull()
+  })
+
+  it('is a row of the sync policy: the giver any computer, own its own kind, a given or managed one fixed', () => {
+    expect(pickRefusal(null, 'own')).toBeNull()
+    expect(pickRefusal('giver', 'own')).toBeNull()
+    expect(pickRefusal('giver', 'box')).toBeNull()
+    expect(pickRefusal('own', 'own')).toBeNull()
+    expect(pickRefusal('own', 'giver')).toMatch(/^forbidden/)
+    expect(pickRefusal('own', 'box')).toMatch(/^forbidden/)
+    expect(pickRefusal('admin', 'own')).toMatch(/^forbidden/)
+    expect(pickRefusal('thread', 'own')).toMatch(/^forbidden/)
+    expect(pickRefusal('giver', 'given')).toMatch(/keeps no checkouts/)
+    expect(pickRefusal('giver', 'managed')).toMatch(/keeps no checkouts/)
+    expect(pickRefusal(null, 'admin')).toMatch(/keeps no checkouts/)
+    expect(pickRefusal('giver', null)).toMatch(/does not know/)
+  })
+})

@@ -18,6 +18,7 @@ import { ago } from "../../harnessLine";
 import { computerRow } from "../parts/ComputerName";
 import { SettingRow, SettingSection } from "../parts/SettingRow";
 import { useSaved } from "../parts/useSaved";
+import { CheckoutsDialog } from "./CheckoutsDialog";
 import { SectionRead } from "./read";
 
 /** "the box", "the box and PURDUE-LT", "the box, PURDUE-LT and MacBook Air". */
@@ -279,6 +280,9 @@ function SyncedRow({ computer, onSynced }: { computer: SyncComputer; onSynced: (
   const said = syncRowWords(computer.records);
   const running = computer.records.some((r) => r.state === "syncing");
   const nothing = computer.records.every((r) => r.state === "off");
+  const [checkouts, setCheckouts] = useState(false);
+  // A computer that keeps checkouts (not a given or managed one) opens them.
+  const keeps = computer.records.some((r) => r.kind === "checkouts" && r.state !== "off");
   const sync = async (): Promise<void> => {
     setBusy(true);
     setError(null);
@@ -290,12 +294,21 @@ function SyncedRow({ computer, onSynced }: { computer: SyncComputer; onSynced: (
       setBusy(false);
     }
   };
+  const name = names(computer.environmentId, computer.name);
   return (
-    <PageRow data-synced={computer.environmentId} {...computerRow(names(computer.environmentId, computer.name), said.words ?? undefined)} error={error ?? said.error ?? undefined}>
-      <Button variant="ghost" size="sm" disabled={nothing || computer.link !== "up" || running || busy} onClick={() => void sync()}>
-        <BusyLabel busy={busy || running} label="Sync now" />
-      </Button>
-    </PageRow>
+    <>
+      <PageRow
+        data-synced={computer.environmentId}
+        {...computerRow(name, said.words ?? undefined)}
+        error={error ?? said.error ?? undefined}
+        {...(keeps ? { onOpen: () => setCheckouts(true), openLabel: `${name.name}'s checkouts` } : {})}
+      >
+        <Button variant="ghost" size="sm" disabled={nothing || computer.link !== "up" || running || busy} onClick={() => void sync()}>
+          <BusyLabel busy={busy || running} label="Sync now" />
+        </Button>
+      </PageRow>
+      {checkouts ? <CheckoutsDialog environmentId={computer.environmentId} name={name.name} onClose={() => setCheckouts(false)} /> : null}
+    </>
   );
 }
 
