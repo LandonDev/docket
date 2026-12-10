@@ -731,9 +731,9 @@ export interface StartThreadArgs {
   title?: string
   /** Claude models with a 1M window only; refused for anything else. */
   context1m?: boolean
-  /** Start it on another host: `mac`, or an environment id (crossHostAgents.ts). */
+  /** Start it on another host: `mac`, `any`, or an environment id (crossHostAgents.ts). */
   environmentId?: string
-  /** What the host must have (placement.ts); with no environmentId, a Mac is picked. */
+  /** What the host must have (placement.ts); with no environmentId, a Mac is picked, or any computer for `windows` or `linux`. */
   needs?: string[]
   /** From a master: a sibling batch thread this one waits for (carried; the scheduler acts on it). */
   after?: string

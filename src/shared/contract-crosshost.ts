@@ -686,6 +686,8 @@ export const CROSS_HOST_ATTACHMENTS_MAX = 100
 export const MAC_HOST_ALIAS = 'mac'
 /** The other alias: the only saved host this process holds a link to (the box, from the Mac). */
 export const BOX_HOST_ALIAS = 'box'
+/** Any of his computers, this one too, by `needs`, his order and what is open (placement.ts, lane G6). */
+export const ANY_HOST_ALIAS = 'any'
 
 /** Threads another host may have live here at once, when this host has no Mac bridge cap (the box): `crossHost.maxThreads.<envId>`. */
 export const CROSS_HOST_MAX_THREADS_PREFIX = 'crossHost.maxThreads.'

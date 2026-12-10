@@ -197,7 +197,7 @@ const CITE_TOOL_PARAMS = {
 const HOST_PARAM = {
   type: 'string',
   description:
-    "Which host runs it: omit for this machine; `mac` for this thread's Mac, else the Mac placement picks, or a host's environment id. Use a Mac host for Xcode, the simulator, Mac apps or files on the Mac: the thread runs there, shown under This Mac, and its agent id comes back as `<host>:<id>`."
+    "Which host runs it: omit for this machine; `mac` for this thread's Mac, else the Mac placement picks, `any` to place by `needs`, or a host's environment id. Use a Mac host for Xcode, the simulator, Mac apps or files on the Mac: the thread runs there, shown under This Mac, and its agent id comes back as `<host>:<id>`."
 }
 
 /** `needs` on a single spawn_agent and app_start_thread (orchestration.ts NEEDS_PARAM_DESCRIPTION). */
@@ -205,7 +205,7 @@ const NEEDS_PARAM = {
   type: 'array',
   items: { type: 'string' },
   description:
-    'Must have: `xcode`, `simulator`, `signing`, `screen`. Alone, picks a Mac.'
+    'Must have: `mac`, `windows`, `linux`, `xcode`, `simulator`, `signing`, `screen`. Alone: a Mac; `windows` or `linux`: any computer.'
 }
 
 /** Fields a single spawn_agent and each batch entry share. */

@@ -6,19 +6,38 @@ import type { HostKind } from '@shared/computerKind'
  * Placement (docs/agents/several-computers.md "Placement"): which of his computers takes a thread nobody sent by id.
  * Pure: the caller hands the computers it can reach, with their presence and facts (`hosts.facts`), and his order.
  *
- * The rule, in turn: only his own computers (the giver, `own`, an old full key) whose link is up, never the asker, a
- * given or managed computer, or one whose kind the box cannot tell; the Windows VM is never a host row. Those that
- * meet every need, the ones whose facts say so before the ones whose facts are silent; for screen work only those he
- * is not at, while one fits; then his order, the rest by name; then the first that is open (a free slot for the asker
- * and nothing tight). None open: the shortest line, where the start waits (E1).
+ * The rule, in turn: only his own computers (the giver, `own`, an old full key) whose link is up, never a given or
+ * managed computer or one whose kind the box cannot tell, and the asker only for `any`; the Windows VM is never a host
+ * row. Those on the platform a need names (`mac`, `windows`, `linux`), then those that meet every other need, the ones
+ * whose facts say so before the ones whose facts are silent; for screen work only those he is not at, while one fits;
+ * then his order, the rest by name; then the first that is open (a free slot for the asker and nothing tight). None
+ * open: the shortest line, where the start waits (E1).
  */
 
-/** What a start asks of its computer: `needs` is an open list of names, each read in the facts' `has` (`screen` is a
- *  display with both grants). `mac`: Macs only. */
+/** What a start asks of its computer: `needs` is an open list of names, a platform (`PLATFORM_NEEDS`) read in the
+ *  row's platform, the rest in the facts' `has` (`screen` is a display with both grants). `mac`: Macs only. `asker`:
+ *  the asker's own computer may take it (`any`). */
 export interface Need {
   needs?: readonly string[]
   mac?: boolean
+  asker?: boolean
 }
+
+/** The needs that name a platform, each with its words; read in the row's platform, never in the facts. */
+export const PLATFORM_NEEDS: Record<string, { words: string; on: (platform: string) => boolean }> = {
+  mac: { words: 'macOS', on: (p) => registeredAsMac(p === 'unknown' ? null : p) },
+  windows: { words: 'Windows', on: (p) => p === 'win32' },
+  linux: { words: 'Linux', on: (p) => p === 'linux' }
+}
+
+/** Whether a computer meets one need: its platform for a platform need, else its facts (`hasNeed`). */
+export function meets(h: Pick<HostEntry, 'platform' | 'facts'>, need: string): boolean | undefined {
+  const platform = PLATFORM_NEEDS[need]
+  return platform ? platform.on(h.platform) : hasNeed(h.facts, need)
+}
+
+/** The needs of a start with nothing named: `any` when one names Windows or Linux, else a Mac (E2). */
+export const needsAnyComputer = (needs: readonly string[]): boolean => needs.some((n) => n === 'windows' || n === 'linux')
 
 export type Placed = { host: string; why: string } | { host: null; why: string }
 
@@ -52,11 +71,18 @@ const list = (names: readonly string[]): string =>
   names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 
 export function pickHost(need: Need, hosts: readonly HostEntry[], order: readonly string[], caller: string): Placed {
-  const what = need.mac ? 'Mac' : 'computer'
-  const needs = [...new Set((need.needs ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean))]
-  const pool = hosts.filter((h) => h.link === 'up' && h.environmentId !== caller && placeable(h.kind) && (!need.mac || isMac(h)))
+  const all = [...new Set((need.needs ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean))]
+  const mac = need.mac || all.includes('mac')
+  const what = mac ? 'Mac' : 'computer'
+  const platforms = all.filter((n) => PLATFORM_NEEDS[n] && n !== 'mac')
+  const needs = all.filter((n) => !PLATFORM_NEEDS[n])
+  const pool = hosts.filter(
+    (h) => h.link === 'up' && (h.environmentId === caller ? !!need.asker : placeable(h.kind)) && (!mac || isMac(h))
+  )
   if (!pool.length) return { host: null, why: `no ${what} of his own is online` }
-  const fits = pool.filter((h) => needs.every((n) => hasNeed(h.facts, n) !== false))
+  const on = pool.filter((h) => platforms.every((n) => meets(h, n)))
+  if (!on.length) return { host: null, why: `no ${what} of his own online runs ${list(platforms.map((n) => PLATFORM_NEEDS[n].words))}` }
+  const fits = on.filter((h) => needs.every((n) => hasNeed(h.facts, n) !== false))
   if (!fits.length) return { host: null, why: `no ${what} online has ${list(needs)}` }
   // Screen work goes to a computer he is not at; the one he is at takes it only when no other fits (decision 11).
   const screen = needs.includes('screen')
@@ -99,7 +125,7 @@ export interface ListedHost {
   platform: string
   kind: HostKind | null
   online: boolean
-  /** Placement may pick it for a thread nobody sent by id. */
+  /** Placement may pick it for a thread nobody sent by id; the asker's own computer only for `any`. */
   placeable: boolean
   /** Its place in his order, 1 first; null when he has not placed it. */
   order: number | null
@@ -125,7 +151,7 @@ export function listHosts(hosts: readonly HostEntry[], order: readonly string[])
       platform: h.platform,
       kind: h.kind ?? null,
       online: h.link === 'up',
-      placeable: !h.own && placeable(h.kind),
+      placeable: !!h.own || placeable(h.kind),
       order: place.has(h.environmentId) ? place.get(h.environmentId)! + 1 : null,
       here: here ? here.here : null,
       has: flags,

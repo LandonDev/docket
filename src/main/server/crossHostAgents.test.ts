@@ -305,7 +305,7 @@ describe('CrossHostAgents: placement (E2)', () => {
   const entry = (id: string, r: Row): HostEntry =>
     ({
       environmentId: id,
-      name: id === MAC ? 'MacBook Pro 14' : id === MAC2 ? 'MacBook Pro 16' : id === MINI ? 'Mac mini' : 'PC',
+      name: id === MAC ? 'MacBook Pro 14' : id === MAC2 ? 'MacBook Pro 16' : id === MINI ? 'Mac mini' : id === BOX ? 'The box' : 'PC',
       platform: r.platform ?? 'darwin',
       link: 'up',
       since: 0,
@@ -380,6 +380,34 @@ describe('CrossHostAgents: placement (E2)', () => {
       ['PC', 'own', null, true]
     ])
     expect(setup().agents.listHosts()).toBeNull()
+  })
+
+  // G6: `any` and the platform needs, across every computer of his, this box too.
+  const withBox: Record<string, Row> = { ...four, [BOX]: { platform: 'linux' } }
+
+  it('`any` with `windows` takes his PC; `windows` alone means `any`', () => {
+    const { agents } = fleet(withBox)
+    expect(agents.place('box-thread', 'any', ['windows'])).toEqual({ host: PC, why: 'PC: the first computer that fits' })
+    expect(agents.place('box-thread', undefined, ['windows']).host).toBe(PC)
+  })
+
+  it('`any` with `linux` starts here, which resolveHost refuses as a far host', () => {
+    const { agents } = fleet(withBox, { order: [BOX] })
+    expect(agents.place('box-thread', 'any', ['linux'])).toEqual({ host: BOX, why: 'The box: first in his order of computers', here: true })
+    expect(() => agents.resolveHost('box-thread', 'any')).toThrow('leave environmentId out')
+  })
+
+  it('`any` never takes a managed or given PC, and says so', () => {
+    const { agents } = fleet({ ...withBox, [PC]: { kind: 'managed', platform: 'win32' } })
+    expect(() => agents.place('box-thread', 'any', ['windows'])).toThrow('no computer of his own online runs Windows')
+  })
+
+  it('a named host that runs another platform is refused in words', () => {
+    expect(() => fleet(withBox).agents.place('box-thread', MAC, ['windows'])).toThrow('MacBook Pro 14 does not run Windows')
+  })
+
+  it('`any` with no facts table is refused', () => {
+    expect(() => setup().agents.place('box-thread', 'any')).toThrow('name a host')
   })
 })
 

@@ -16,6 +16,7 @@ import {
   CrossHostStatusSchema,
   CrossHostChildSchema,
   MAC_HOST_ALIAS,
+  ANY_HOST_ALIAS,
   decodeAgentId,
   encodeAgentId,
   CROSS_HOST_OWNER_PROTOCOL,
@@ -54,7 +55,7 @@ import { nanoid } from 'nanoid'
 import { ARCHIVE_THREADS_TOOL_NAME } from '@shared/gate'
 import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from './remote/peerCalls'
 import { ANY_MAC, type MacChoice } from './remote/macChoice'
-import { hasNeed, listHosts, pickHost, type ListedHost } from './placement'
+import { listHosts, meets, needsAnyComputer, pickHost, PLATFORM_NEEDS, type ListedHost } from './placement'
 import type { HostsAnswer } from '@shared/hostFacts'
 import { WorkRefused } from './work/scope'
 
@@ -391,23 +392,30 @@ export class CrossHostAgents {
    * Throws the refusal that tells the model what to set.
    */
   resolveHost(sessionId: string, environmentId?: string | null): string {
-    return this.place(sessionId, environmentId).host
+    const placed = this.place(sessionId, environmentId)
+    if (placed.here) throw new Error(`\`any\` picked this host (${placed.why}): leave environmentId out to start it here`)
+    return placed.host
   }
 
   /**
    * `resolveHost` with needs (placement.ts): `mac`, or needs with nothing
    * named, picks among his Macs by need, his order and what is open, and says
-   * why (`why`); a named host or the thread's own Mac is taken as named, unless
-   * its facts say it lacks a need.
+   * why (`why`); `any`, or needs naming Windows or Linux with nothing named,
+   * picks among all his computers, this one too (`here`). A named host or the
+   * thread's own Mac is taken as named, unless it lacks a need.
    */
-  place(sessionId: string, environmentId?: string | null, needs: readonly string[] = []): { host: string; why: string | null } {
+  place(sessionId: string, environmentId?: string | null, needs: readonly string[] = []): { host: string; why: string | null; here?: true } {
     const reachable = this.deps.links.reachable()
-    const wanted = environmentId?.trim() || (needs.length ? MAC_HOST_ALIAS : undefined)
+    const wanted = environmentId?.trim() || (needs.length ? (needsAnyComputer(needs) ? ANY_HOST_ALIAS : MAC_HOST_ALIAS) : undefined)
     const lacks = (id: string): string | null => {
       const row = this.deps.hosts?.().hosts.find((h) => h.environmentId === id)
-      const missing = row ? needs.filter((n) => hasNeed(row.facts, n) === false) : []
-      return missing.length ? `${row?.name ?? id} does not have ${missing.join(', ')}` : null
+      const missing = row ? needs.filter((n) => meets(row, n) === false) : []
+      if (!missing.length) return null
+      const runs = missing.filter((n) => PLATFORM_NEEDS[n]).map((n) => `does not run ${PLATFORM_NEEDS[n].words}`)
+      const has = missing.filter((n) => !PLATFORM_NEEDS[n])
+      return `${row?.name ?? id} ${[...runs, ...(has.length ? [`does not have ${has.join(', ')}`] : [])].join(' and ')}`
     }
+    if (wanted === ANY_HOST_ALIAS) return this.pickAny(needs)
     if (wanted && wanted !== MAC_HOST_ALIAS && wanted !== BOX_HOST_ALIAS) {
       const refusal = this.deps.links.refusal(wanted) ?? lacks(wanted)
       if (refusal) throw new Error(refusal)
@@ -440,6 +448,18 @@ export class CrossHostAgents {
     throw new Error(
       `several hosts are linked (${pool.map((r) => r.id).join(', ')}): pass environmentId, or pick one for this thread with macBridge.thread.set (the thread menu, "Mac bridge")`
     )
+  }
+
+  /** `any`: placement among every computer of his reachable from here and this one (lane G6). */
+  private pickAny(needs: readonly string[]): { host: string; why: string; here?: true } {
+    const table = this.deps.hosts?.()
+    if (!table) throw new Error('`any` reads each computer\'s facts, which this host does not keep: name a host')
+    const self = this.deps.environmentId
+    const reach = new Set(this.deps.links.reachable().map((r) => r.id))
+    const rows = table.hosts.filter((h) => h.environmentId === self || reach.has(h.environmentId))
+    const placed = pickHost({ needs, asker: true }, rows, table.order, self)
+    if (!placed.host) throw new Error(placed.why)
+    return { host: placed.host, why: placed.why, ...(placed.host === self ? { here: true as const } : {}) }
   }
 
   /** Placement among the Macs online here; with no facts table, the default Mac alone (`why` null). */

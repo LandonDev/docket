@@ -26,6 +26,7 @@ import {
   projectPlanSpawnPrompt,
   recipePickProblem,
   orchSpawnAgent,
+  placeStart,
   setCrossHostAgents,
   setOrchestrationRegistry,
   setPeerCatalogs,
@@ -1001,4 +1002,13 @@ it("names each harness's own subagent tool as it truly stands: Claude's disabled
   for (const provider of ['codex', 'muse', 'cursor'] as const) {
     expect(builtInSubagents(provider)).not.toMatch(/disabled|Task or Agent|invoke_subagent/)
   }
+})
+
+it('placeStart: `any` that picks this host starts here, saying why; a far pick is its id (G6)', () => {
+  const here = { place: () => ({ host: 'env_self', why: 'The box: it runs Linux', here: true as const }) }
+  expect(placeStart(here, 's1', 'any', ['linux'])).toEqual({ environmentId: undefined, placed: 'The box: it runs Linux' })
+  const far = { place: () => ({ host: 'env_pc', why: 'PC: the first computer that fits' }) }
+  expect(placeStart(far, 's1', undefined, ['windows'])).toEqual({ environmentId: 'env_pc', placed: 'PC: the first computer that fits' })
+  expect(placeStart(null, 's1', 'any', undefined)).toBe('refused: threads on other hosts are not available here')
+  expect(placeStart(null, 's1', undefined, undefined)).toEqual({ environmentId: undefined })
 })

@@ -210,7 +210,7 @@ Read the file a task touches before changing that subject.
   line; `tc-local identity.check`, `.enforce`, `.clear`). A copied Mac is never opened: `scripts/mac/start-fresh.sh` first. A copy asks before its data opens: made its own
   (everything copied set aside at boot, freshMove.ts) or Quit; a replace ask only his Allow moves (copyChoice.ts).
   `mac` names the thread's own Mac, else the Mac placement picks, never a PC; placement (`pickHost`,
-  server/placement.ts) takes his own computers by `needs`, his order and a free slot, never a given or managed one, and
+  server/placement.ts) takes his own computers by `needs` (`mac`, `windows`, `linux` by platform), his order and a free slot, `any` this host too, never a given or managed one, and
   says why (`placed`; `list_hosts`; a box thread's computer call with no Mac, computer/chooseMac.ts); his order of computers and the Mac releases run on are `hosts.order`, `hosts.releaseMac`,
   kept on the box (rulesSync kind `hosts`; remote/hostComputers.ts; "his own" is `ownComputer`). One name per computer, kept on it: `host.name`, else the Computer Name, else the hostname
   (src/main/hostLabel.ts, `host.name.set`); rows fold by stamp, never by name (`pastIdentities`). Between Macs the box relays a workspace preamble (none to a managed computer), memory nudges and

@@ -51,7 +51,7 @@ import { watchPhrase } from '@shared/watch'
 import type { SessionRegistry, SteerHeard } from './sessions'
 import type { CrossHostAgents } from './crossHostAgents'
 import type { HostCatalog, PeerCatalogs } from './peerCatalogs'
-import { encodeAgentId, MAC_HOST_ALIAS } from '@shared/contract-crosshost'
+import { ANY_HOST_ALIAS, encodeAgentId, MAC_HOST_ALIAS } from '@shared/contract-crosshost'
 import { foldTodo, newTodoFold, tallyOf } from './todos'
 import { computerActivity } from '@shared/computer/words'
 import { FENCED_TITLE, fencedSession, sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
@@ -140,9 +140,10 @@ export function hostCatalogView(sessionId: string, environmentId: string | undef
 }
 
 /**
- * Where a start with `mac` or `needs` goes (crossHostAgents.ts `place`), fixed
- * once to a host id so every later step reads the same answer, and why the
- * placement chose it. Anything else passes as it came.
+ * Where a start with `mac`, `any` or `needs` goes (crossHostAgents.ts `place`),
+ * fixed once to a host id so every later step reads the same answer, and why
+ * the placement chose it; `any` that picks this host starts here. Anything
+ * else passes as it came.
  */
 export function placeStart(
   hosts: Pick<CrossHostAgents, 'place'> | null,
@@ -151,11 +152,11 @@ export function placeStart(
   needs: readonly string[] | undefined
 ): { environmentId: string | undefined; placed?: string } | string {
   const wanted = environmentId?.trim()
-  if (!needs?.length && wanted !== MAC_HOST_ALIAS) return { environmentId }
+  if (!needs?.length && wanted !== MAC_HOST_ALIAS && wanted !== ANY_HOST_ALIAS) return { environmentId }
   if (!hosts) return 'refused: threads on other hosts are not available here'
   try {
     const p = hosts.place(sessionId, wanted, needs ?? [])
-    return { environmentId: p.host, ...(p.why ? { placed: p.why } : {}) }
+    return { environmentId: p.here ? undefined : p.host, ...(p.why ? { placed: p.why } : {}) }
   } catch (err) {
     return `refused: ${err instanceof Error ? err.message : String(err)}`
   }
@@ -1025,7 +1026,7 @@ export interface SpawnAgentSpec {
   context1m?: boolean
   /** Run on another host (crossHostAgents.ts): `mac`, or an environment id. Top-level only: one host per call. */
   environmentId?: string
-  /** What the host must have (placement.ts): `xcode`, `simulator`, `signing`, `screen`, …; with no environmentId, a Mac is picked. Top-level only. */
+  /** What the host must have (placement.ts): `mac`, `windows`, `linux`, `xcode`, `screen`, …; with no environmentId, a Mac is picked, or any computer for `windows` or `linux`. Top-level only. */
   needs?: string[]
   /** `false`: the child starts without the project preamble its parent carried (projectPreamble.ts). */
   preamble?: boolean
@@ -1283,6 +1284,7 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
   if (n === 1) {
     return JSON.stringify({
       ...started[0],
+      ...placed,
       ...parallel,
       note: anyQueued
         ? 'queued at this host\'s running cap: it starts when a slot frees — wait_for_agent waits for it to run and finish'
@@ -1291,6 +1293,7 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
   }
   return JSON.stringify({
     agents: started,
+    ...placed,
     ...parallel,
     note: `${n} agents ${anyQueued ? 'started (the ones marked queued start as slots free at this host\'s running cap)' : 'working'} — wait_for_agent with agentIds and mode "any" collects them in completion order`
   })
@@ -1669,10 +1672,10 @@ const spawnSpecShape = () => ({
   title: z.string().optional().describe(AGENT_TITLE_DESCRIPTION)
 })
 /** The host field a single spawn (not a batch entry) and app_start_thread take. */
-export const HOST_PARAM_DESCRIPTION = "Which host runs it: omit for this machine; `mac` for this thread's Mac, else the Mac placement picks, `box` for the one host linked from here, or a host's environment id. Use the Mac for Xcode, the simulator, Mac apps, computer use or files on the Mac; use the box for its checkouts and services. The thread runs there; its agent id comes back as `<host>:<id>`. Work meant for the Mac is a child ON the Mac (`environmentId: \"mac\"`), never a child here that reaches the Mac through mac_* tools. At a host's cap it waits in line there; never start it here instead."
+export const HOST_PARAM_DESCRIPTION = "Which host runs it: omit for this machine; `mac` for this thread's Mac, else the Mac placement picks, `any` to place by `needs`, `box` for the one linked host, or a host's environment id. Use the Mac for Xcode, the simulator, Mac apps, computer use or its files; use the box for its checkouts and services. Its agent id comes back as `<host>:<id>`. Mac work is a child ON the Mac (`environmentId: \"mac\"`), never a child here using mac_* tools. At a host's cap it waits in line there; never start it here instead."
 
 /** `needs` on a single spawn and app_start_thread (placement.ts): an open list read in each computer's facts. */
-export const NEEDS_PARAM_DESCRIPTION = 'Must have: `xcode`, `simulator`, `signing`, `screen`. Alone, picks a Mac.'
+export const NEEDS_PARAM_DESCRIPTION = 'Must have: `mac`, `windows`, `linux`, `xcode`, `simulator`, `signing`, `screen`. Alone: a Mac; `windows` or `linux`: any computer.'
 
 /** The description with the hosts reachable right now appended: "Reachable now: mac = Landon Mac (env_…)". */
 export function hostParamDescription(): string {

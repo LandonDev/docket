@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HostEntry, HostFacts } from '@shared/hostFacts'
 import type { HostKind } from '@shared/computerKind'
-import { hasNeed, listHosts, pickHost } from './placement'
+import { hasNeed, listHosts, meets, needsAnyComputer, pickHost } from './placement'
 
 const BOX = 'env_box'
 
@@ -86,11 +86,51 @@ describe('pickHost', () => {
   })
 
   it('needs are an open list read in the facts', () => {
-    const h = host('pc', { has: { windows: true } })
-    expect(hasNeed(h.facts, 'windows')).toBe(true)
-    expect(hasNeed(h.facts, 'Linux')).toBeUndefined()
+    const h = host('pc', { has: { gpu: true } })
+    expect(hasNeed(h.facts, 'gpu')).toBe(true)
+    expect(hasNeed(h.facts, 'cuda')).toBeUndefined()
     expect(hasNeed(host('mini').facts, 'screen')).toBeUndefined()
-    expect(pickHost({ needs: [' Windows '] }, [h], [], BOX).host).toBe('pc')
+    expect(pickHost({ needs: [' GPU '] }, [h], [], BOX).host).toBe('pc')
+  })
+})
+
+describe('pickHost across kinds (G6)', () => {
+  const box = { ...host(BOX, { kind: undefined, platform: 'linux', name: 'The box' }), own: true as const }
+  const fleet = [box, host('mbp14', { kind: 'giver' }), host('mini'), host('gaming', { platform: 'win32' }), host('purdue', { kind: 'managed', platform: 'win32' })]
+
+  it('a platform need is read in the row, never in the facts', () => {
+    expect(meets(host('gaming', { platform: 'win32', has: { windows: false } }), 'windows')).toBe(true)
+    expect(meets(host('mini'), 'windows')).toBe(false)
+    expect(meets(host('old', { platform: 'unknown' }), 'mac')).toBe(true)
+    expect(meets(box, 'linux')).toBe(true)
+  })
+
+  it('`windows` takes his own PC, never the managed one', () => {
+    expect(pickHost({ needs: ['windows'], asker: true }, fleet, [], BOX)).toEqual({ host: 'gaming', why: 'gaming: the first computer that fits' })
+    const noOwnPc = fleet.filter((h) => h.environmentId !== 'gaming')
+    expect(pickHost({ needs: ['windows'], asker: true }, noOwnPc, [], BOX)).toEqual({ host: null, why: 'no computer of his own online runs Windows' })
+  })
+
+  it('`linux` takes the asking box only when `any` lets the asker in', () => {
+    expect(pickHost({ needs: ['linux'], asker: true }, fleet, [], BOX)).toEqual({ host: BOX, why: 'The box: the first computer that fits' })
+    expect(pickHost({ needs: ['linux'] }, fleet, [], BOX).host).toBeNull()
+  })
+
+  it('`any` with no need goes by his order across every kind he owns', () => {
+    expect(pickHost({ asker: true }, fleet, ['purdue', 'gaming', BOX], BOX).host).toBe('gaming')
+    expect(pickHost({ asker: true }, fleet, [BOX, 'gaming'], BOX).host).toBe(BOX)
+  })
+
+  it('`mac` in needs is a Mac alone; two platforms meet none', () => {
+    expect(pickHost({ needs: ['mac'], asker: true }, fleet, ['gaming', 'mini'], BOX).host).toBe('mini')
+    expect(pickHost({ needs: ['mac', 'windows'] }, fleet, [], BOX)).toEqual({ host: null, why: 'no Mac of his own online runs Windows' })
+    expect(pickHost({ needs: ['windows', 'linux'], asker: true }, fleet, [], BOX)).toEqual({ host: null, why: 'no computer of his own online runs Windows and Linux' })
+  })
+
+  it('needs with nothing named mean any computer only when they name Windows or Linux', () => {
+    expect(needsAnyComputer(['windows'])).toBe(true)
+    expect(needsAnyComputer(['linux', 'screen'])).toBe(true)
+    expect(needsAnyComputer(['xcode'])).toBe(false)
   })
 })
 
@@ -98,7 +138,7 @@ describe('listHosts', () => {
   it('names each computer, its kind, its place in his order and its figures', () => {
     const self = { ...host(BOX, { kind: undefined, platform: 'linux' }), own: true as const }
     const rows = listHosts([self, host('mini', { here: false, has: { xcode: true } }), host('pc', { kind: 'managed', platform: 'win32' })], ['mini', BOX])
-    expect(rows[0]).toMatchObject({ environmentId: BOX, self: true, placeable: false, order: 2, kind: null })
+    expect(rows[0]).toMatchObject({ environmentId: BOX, self: true, placeable: true, order: 2, kind: null })
     expect(rows[1]).toMatchObject({ name: 'mini', kind: 'own', placeable: true, order: 1, here: false, has: { display: true, computer: true, xcode: true }, threads: { free: 4 }, load: { memory: 0.25 } })
     expect(rows[2]).toMatchObject({ kind: 'managed', placeable: false, order: null, here: null, has: {} })
   })
