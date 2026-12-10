@@ -310,6 +310,21 @@ export async function addEnvironment(
   return withoutKey(row)
 }
 
+/**
+ * A saved row's caps and key name once its key changed in the vault (a full key swapped for a device key,
+ * devices/rekeyHere.ts): read from the host's hello under the key the row reads now; its routes, name and link
+ * defaults stay as they are.
+ */
+export async function refreshEnvironmentKey(ctx: HostContext, id: string): Promise<SavedEnvironment> {
+  const row = readRow(ctx.store, id)
+  if (!row?.routes[0] || !row.key) throw new HostError('unavailable', `${id} has no saved route or key here`)
+  const hello = await fetchHello(ctx, row.routes[0], row.key)
+  if (hello.environmentId !== id) throw new HostError('unauthorized', `${originOf(row.routes[0])} answered as ${hello.environmentId}`)
+  const next: Row = { ...row, caps: hello.key?.caps ?? [], keyName: hello.key?.name ?? row.keyName }
+  writeRow(ctx.store, next)
+  return withoutKey(next)
+}
+
 /** `https://host/pair#CODE` (what Settings → Hosts hands out) → its parts. */
 export function parsePairingLink(link: string): { origin: string; code: string } {
   let url: URL

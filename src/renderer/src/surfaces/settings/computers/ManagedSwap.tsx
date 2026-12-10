@@ -67,9 +67,10 @@ function SwapBody({ envId, jobs, onClose, preview = previewManaged, start = star
     setError(null);
     try {
       const outcome = await start({ envId, by: by.trim(), sector, narrow });
+      // Done holds the press while the dialog leaves: no second Change.
+      if (outcome.state === "done") return done();
       setPending(false);
-      if (outcome.state === "done") done();
-      else if (outcome.state === "waiting") setWaiting(outcome.expiresAt);
+      if (outcome.state === "waiting") setWaiting(outcome.expiresAt);
       else setError(outcome.why);
     } catch (err) {
       setError(refusalWords(err));
@@ -89,19 +90,22 @@ function SwapBody({ envId, jobs, onClose, preview = previewManaged, start = star
         </Field>
         {jobs.length > 1 ? (
           <FieldRow label="Its job">
-            <ChoiceSelect size="sm" label="Its job" value={sector} options={jobs.map((j) => ({ value: j.sector, label: j.name }))} onChange={setSector} />
+            <ChoiceSelect size="sm" label="Its job" value={sector} options={jobs.map((j) => ({ value: j.sector, label: j.name }))} onChange={setSector} disabled={pending || waiting !== null} />
           </FieldRow>
         ) : null}
-        <FieldRow label="Its threads stop at edits" description="Its key cannot approve a thread's edits or commands">
+        <FieldRow label="Its threads stop at edits">
           <Switch checked={narrow} onCheckedChange={setNarrow} disabled={pending || waiting !== null} />
         </FieldRow>
-        <Region loading={read === null} label="Loading" bones={() => <Facts keys={["Purdue laptop"]} />}>
-          {shown && !refused ? <Facts keys={shown.keys.map((k) => k.name)} /> : null}
-        </Region>
+        {refused ? null : (
+          <Region loading={read === null} label="Loading" bones={() => <FactList label="Keys that end" items={["Purdue laptop"]} />}>
+            {shown ? <FactList label="Keys that end" items={shown.keys.map((k) => k.name)} /> : null}
+          </Region>
+        )}
+        {refused ? null : <FactList label="It loses" items={MANAGED_LOSES} />}
         {waiting !== null ? (
           <p className="text-xs text-muted-foreground">It has until {clockTime(waiting)} to finish. Until then its key is unchanged.</p>
         ) : (
-          <ErrorLine error={error ?? (refused ? `Not now: ${refused.charAt(0).toLowerCase()}${refused.slice(1)}.` : null)} />
+          <ErrorLine error={error ?? (refused ? `Not now: ${refused.charAt(0).toLowerCase()}${refused.slice(1).replace(/\.$/, "")}.` : null)} />
         )}
       </ModalBody>
       {waiting !== null ? (
@@ -111,29 +115,20 @@ function SwapBody({ envId, jobs, onClose, preview = previewManaged, start = star
           </Button>
         </DialogFooter>
       ) : (
-        <DialogFooter onCancel={onClose} confirmLabel="Change" pending={pending} disabled={!ready} />
+        <DialogFooter onCancel={onClose} confirmLabel="Change" danger pending={pending} disabled={!ready} />
       )}
     </form>
   );
 }
 
-/** The keys that end, then what it loses: two short lists, each under its label. */
-function Facts({ keys }: { keys: readonly string[] }) {
-  return (
-    <>
-      <FactList label="Keys that end" items={keys} />
-      <FactList label="It loses" items={MANAGED_LOSES} />
-    </>
-  );
-}
-
+/** A short list under its label: the keys that end, what it loses. */
 function FactList({ label, items }: { label: string; items: readonly string[] }) {
   return (
     <section className="flex flex-col gap-1">
       <h3 className="text-xs font-medium text-muted-foreground">{label}</h3>
       <ul className="flex flex-col gap-0.5 text-sm">
-        {items.map((item) => (
-          <li key={item}>{item}</li>
+        {items.map((item, i) => (
+          <li key={`${i}:${item}`}>{item}</li>
         ))}
       </ul>
     </section>

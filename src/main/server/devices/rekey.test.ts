@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { REKEY_TTL_MS, rekeyClaimPayload, type DevicesPush, type RekeyOffer, type RekeyRecord } from '@shared/contract-devices'
 import { canonicalJson, generateDeviceKeys, signBytes } from '@shared/devices/keys'
-import type { Principal } from '@shared/capabilities'
+import { capabilityRefusal, type Principal } from '@shared/capabilities'
+import { HostError } from '../remote/environments'
 import { PeerRefusal } from '../remote/peerCalls'
+import { probeStore } from '../remote/peers'
 import { DEVICE_CAPS, proofBytes } from './binding'
 import { makeBox } from './boxTestkit'
 import { memoryPinsStore } from './given'
@@ -43,6 +45,7 @@ async function setup() {
     now: () => box.clock.now,
     log: () => {}
   })
+  box.bindings.setSwapping((envId, keyId) => rekeys.swapping(envId, keyId))
   const remote = (keyId: string): Principal => ({ kind: 'remote', keyId, name: keyId, audience: 'client', caps: box.auth.getKey(keyId)!.caps })
   const giver = remote(box.giverKey.id)
   const start = (narrow = false) => rekeys.start(giver, { envId: PC, by: 'Purdue', sector: 'purdue', narrow, giver: { envId: 'env_mac', name: 'MacBook' } })
@@ -73,9 +76,8 @@ describe('the swap on the box (devices/rekey.ts)', () => {
     expect(offer).toMatchObject({ push: 'device-rekey-offer', rekeyId, box: { envId: BOX }, giver: { signPublic: t.box.giverKeys.signPublic, envId: 'env_mac', name: 'MacBook' } })
 
     const answer = await t.claim(rekeyId)
-    const binding = t.box.bindings.get(PC)!
-    // The same env id, bound to the new key, managed by Purdue for its own job.
-    expect(binding).toMatchObject({ envId: PC, keyId: answer.keyId, state: 'active', computerKind: 'managed', managed: { by: 'Purdue', sector: 'purdue' }, generation: answer.generation })
+    // The same env id, bound to the new key; managed only once the swap is done, so an undone one fences nothing there.
+    expect(t.box.bindings.get(PC)).toMatchObject({ envId: PC, keyId: answer.keyId, state: 'active', computerKind: 'given', generation: answer.generation })
     expect(t.box.auth.getKey(answer.keyId)!.caps.sort()).toEqual([...DEVICE_CAPS].sort())
     // Two keys live until the proof: the full key is not touched yet.
     expect(t.live(t.admin.key.id)).toBe(true)
@@ -88,6 +90,9 @@ describe('the swap on the box (devices/rekey.ts)', () => {
     expect(t.live(t.minted.key.id)).toBe(false)
     expect(t.live(t.other.key.id)).toBe(true)
     expect(t.live(answer.keyId)).toBe(true)
+    expect(t.box.bindings.get(PC)).toMatchObject({ computerKind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } })
+    // The full key no longer registers as the PC.
+    expect(t.box.bindings.registerRefusal(ADMIN_SOCKET, t.remote(t.admin.key.id) as Principal & { kind: 'remote' }, { from: PC })).toMatch(/another key may not register/)
     expect(t.swaps().map((s) => s.phase)).toEqual(['offered', 'claimed', 'done'])
     expect(t.swaps().at(-1)).toMatchObject({ identity: t.identity, generation: answer.generation, managed: { by: 'Purdue', sector: 'purdue' } })
     // A lost answer is asked again: done says the same, and revokes nothing more.
@@ -185,6 +190,73 @@ describe('the swap on the box (devices/rekey.ts)', () => {
     expect(t.rekeys.abort(PC)).toEqual({ ended: false })
   })
 
+  it('lets the full key register again while its swap waits, and offers the swap again when it does', async () => {
+    const t = await setup()
+    const { rekeyId } = t.start()
+    await t.claim(rekeyId)
+    // A restart lost the claim's answer: the PC comes back on its full key, and is offered the same swap.
+    expect(t.box.bindings.registerRefusal(ADMIN_SOCKET, t.remote(t.admin.key.id) as Principal & { kind: 'remote' }, { from: PC })).toBeNull()
+    t.toPc.length = 0
+    t.rekeys.registered(PC)
+    expect(t.toPc).toEqual([expect.objectContaining({ push: 'device-rekey-offer', rekeyId })])
+    // Another key registering as it is never offered anything.
+    t.registered.set(PC, { keyId: t.other.key.id, connection: ADMIN_SOCKET })
+    t.rekeys.registered(PC)
+    expect(t.toPc).toHaveLength(1)
+  })
+
+  it('refuses a proof or a claim past the 15 minutes, before the sweep has run', async () => {
+    const t = await setup()
+    const { rekeyId } = t.start()
+    const answer = await t.claim(rekeyId)
+    t.box.clock.now += REKEY_TTL_MS
+    expect(() => t.prove(rekeyId, answer.keyId)).toThrow(/ended/)
+    expect(t.live(answer.keyId)).toBe(false)
+    const again = await setup()
+    const second = again.start()
+    again.box.clock.now += REKEY_TTL_MS
+    // The claim's own wait (the key's hash) is where the end passes: nothing is minted after it.
+    await expect(again.claim(second.rekeyId)).rejects.toThrow(/ended/)
+    expect(again.box.bindings.get(PC)).toBeNull()
+  })
+
+  it('revokes nothing and stays claimed when finish fails partway, and never revokes the new key once the full key is gone', async () => {
+    const t = await setup()
+    const { rekeyId } = t.start()
+    const answer = await t.claim(rekeyId)
+    t.prove(rekeyId, answer.keyId)
+    const revoke = t.box.auth.revokeKey.bind(t.box.auth)
+    t.box.auth.revokeKey = (id: string) => {
+      if (id === t.minted.key.id) throw new Error('database is locked')
+      return revoke(id)
+    }
+    expect(() => t.rekeys.finish(PROBE_SOCKET, t.remote(answer.keyId), { rekeyId })).toThrow(/locked/)
+    expect(t.box.auth.getKey(t.admin.key.id)!.revokedAt).toBeNull()
+    expect(t.box.bindings.get(PC)!.computerKind).toBe('given')
+    expect(t.rekeys.list().swaps[0].phase).toBe('claimed')
+    // A full key gone by another road: the sweep at the end keeps the new key, the computer's only one.
+    t.box.auth.revokeKey = revoke
+    revoke(t.admin.key.id)
+    t.box.clock.now += REKEY_TTL_MS
+    t.rekeys.sweep()
+    expect(t.live(answer.keyId)).toBe(true)
+    expect(t.rekeys.list().swaps[0].phase).toBe('done')
+  })
+
+  it("holds the gates: the giver's verbs are give, the computer's steps an admin or device key's, the proof let through unproved", async () => {
+    const t = await setup()
+    expect(capabilityRefusal(['admin', 'approve', 'operate', 'read'], { method: 'devices.rekey' })).not.toBeNull()
+    expect(capabilityRefusal(['give', 'read'], { method: 'devices.rekey' })).toBeNull()
+    expect(capabilityRefusal(['read', 'operate'], { method: 'devices.rekeyStep' })).not.toBeNull()
+    expect(capabilityRefusal([...DEVICE_CAPS], { method: 'devices.rekeyStep' })).toBeNull()
+    expect(capabilityRefusal(['admin', 'read'], { method: 'devices.managed' })).not.toBeNull()
+    const { rekeyId } = t.start()
+    const answer = await t.claim(rekeyId)
+    const p = t.remote(answer.keyId)
+    expect(t.box.bindings.socketRefusal(p, PROBE_SOCKET, 'devices.rekeyStep')).toBeNull()
+    expect(t.box.bindings.socketRefusal(p, PROBE_SOCKET, 'devices.mail')).toMatch(/needs this socket's proof/)
+  })
+
   it('answers a claim asked again with the same identity under a new secret, and refuses another identity', async () => {
     const t = await setup()
     const { rekeyId } = t.start()
@@ -200,7 +272,7 @@ describe('the swap on the box (devices/rekey.ts)', () => {
 
 describe("the computer's half (devices/rekeyHere.ts)", () => {
   /** The PC wired to the box above over two in-memory sockets: its full key's and the probe's. */
-  async function pc(opts: { pinned?: boolean; probeFails?: number } = {}) {
+  async function pc(opts: { pinned?: boolean; probeFails?: number; resaveFails?: number } = {}) {
     const t = await setup()
     const pins = memoryPinsStore()
     if (opts.pinned) pins.write('{}')
@@ -208,6 +280,7 @@ describe("the computer's half (devices/rekeyHere.ts)", () => {
     const held = memoryPinsStore()
     let refreshed = 0
     let probeFails = opts.probeFails ?? 0
+    let resaveFails = opts.resaveFails ?? 0
     const answer = async <T,>(run: () => T | Promise<T>): Promise<T> => {
       try {
         return await run()
@@ -231,7 +304,7 @@ describe("the computer's half (devices/rekeyHere.ts)", () => {
       openProbe: async (_envId, key) => {
         if (probeFails-- > 0) throw new Error('ECONNRESET')
         const keyId = /^tc_([A-Za-z0-9_-]+)\./.exec(key)![1]
-        if (!(await t.box.auth.verifyToken(key))) throw new PeerRefusal('unauthorized')
+        if (!(await t.box.auth.verifyToken(key))) throw new HostError('unauthorized', 'the box rejected the key')
         const p = t.remote(keyId)
         const route = (method: string, params: unknown): unknown => {
           if (method === 'devices.challenge') return t.box.bindings.challenge(PROBE_SOCKET, p)
@@ -242,7 +315,10 @@ describe("the computer's half (devices/rekeyHere.ts)", () => {
         }
         return { request: ((method: string, params: unknown) => answer(() => route(method, params))) as never, close: () => t.box.bindings.dropConnection(PROBE_SOCKET) }
       },
-      refresh: () => void refreshed++,
+      resave: async () => {
+        if (resaveFails-- > 0) throw new Error('the vault is locked')
+        refreshed++
+      },
       sleep: async () => {},
       now: () => t.box.clock.now,
       log: () => {}
@@ -275,7 +351,39 @@ describe("the computer's half (devices/rekeyHere.ts)", () => {
     expect(other.t.live(other.t.admin.key.id)).toBe(true)
   })
 
-  it('tries the proof again after a dropped socket, and drops the swap on a refusal, keeping the full key', async () => {
+  it('never drops the new key once the box finished: after the 15 minutes, a failed first try, a refusal of its own', async () => {
+    const { t, here, pinned, held, refreshed } = await pc({ probeFails: 1 })
+    const offer = offerOf(t)
+    const answer = await t.claim(offer.rekeyId)
+    t.prove(offer.rekeyId, answer.keyId)
+    t.rekeys.finish(PROBE_SOCKET, t.remote(answer.keyId), { rekeyId: offer.rekeyId })
+    // The PC restarts long after, its network not up at first.
+    t.box.clock.now += 2 * REKEY_TTL_MS
+    held.write(JSON.stringify({ v: 1, rekeyId: offer.rekeyId, box: { envId: BOX, origin: 'https://box.example' }, giver: offer.giver, key: answer.key, generation: answer.generation, expiresAt: offer.expiresAt }))
+    expect(await here.resume()).toBe(true)
+    expect((pinned[0] as { boxKey: string }).boxKey).toBe(answer.key)
+    expect(refreshed()).toBe(1)
+    expect(held.read()).toBeNull()
+  })
+
+  it('saves the row again until it lands, and at the next start when the pins were written first', async () => {
+    const flaky = await pc({ resaveFails: 2 })
+    expect(await flaky.here.take(BOX, offerOf(flaky.t))).toBe(true)
+    expect(flaky.refreshed()).toBe(1)
+    const cut = await pc()
+    const offer = offerOf(cut.t)
+    const answer = await cut.t.claim(offer.rekeyId)
+    const held = { v: 1, rekeyId: offer.rekeyId, box: { envId: BOX, origin: 'https://box.example' }, giver: offer.giver, key: answer.key, generation: answer.generation, expiresAt: offer.expiresAt }
+    cut.held.write(JSON.stringify(held))
+    // The last run wrote the pins and stopped before the row was saved.
+    await cut.here['deps'].given.pinGiver({ giver: offer.giver, box: held.box, boxKey: answer.key, generation: answer.generation })
+    expect(await cut.here.resume()).toBe(true)
+    expect(cut.pinned).toHaveLength(1)
+    expect(cut.refreshed()).toBe(1)
+    expect(cut.held.read()).toBeNull()
+  })
+
+  it('tries the proof again after a dropped socket, and drops the swap once the box refuses its key, keeping the full key', async () => {
     const flaky = await pc({ probeFails: 2 })
     expect(await flaky.here.take(BOX, offerOf(flaky.t))).toBe(true)
     const ended = await pc()
@@ -301,9 +409,7 @@ describe("the computer's half (devices/rekeyHere.ts)", () => {
     expect(await here.resume()).toBe(true)
     expect(pinned).toHaveLength(1)
     expect(t.live(t.admin.key.id)).toBe(false)
-    held.write(JSON.stringify({ v: 1, rekeyId: offer.rekeyId, key: answer.key }))
     expect(here.resume()).toBeNull()
-    expect(held.read()).toBeNull()
   })
 })
 
@@ -375,5 +481,19 @@ describe("the giver's half", () => {
     const live = giver({ 'devices.rekey': { swaps: [record(), record({ rekeyId: 'r0', phase: 'expired' })] }, 'devices.list': { bindings: [bound('s')] } })
     await live.g.catchUp()
     expect(live.kept).toHaveLength(1)
+  })
+})
+
+describe("the swap's second socket (remote/peers.ts probeStore)", () => {
+  it('reads the saved row with the new key in its place, and keeps nothing it writes to that row', () => {
+    const rows = new Map<string, string>([['remote.environments.env_box', JSON.stringify({ name: 'box', routes: [{ url: 'wss://box', kind: 'tunnel' }], caps: ['admin'], key: 'tc_old.secret' })]])
+    const store = { getSetting: (k: string) => rows.get(k) ?? null, setSetting: (k: string, v: string | null) => void (v === null ? rows.delete(k) : rows.set(k, v)), settingsWithPrefix: (p: string) => [...rows].filter(([k]) => k.startsWith(p)) }
+    const before = rows.get('remote.environments.env_box')
+    const probe = probeStore(store, 'env_box', 'tc_new.secret')
+    expect(JSON.parse(probe.getSetting('remote.environments.env_box')!).key).toBe('tc_new.secret')
+    probe.setSetting('remote.environments.env_box', JSON.stringify({ name: 'renamed', key: 'tc_new.secret' }))
+    probe.setSetting('other', 'kept')
+    expect(rows.get('remote.environments.env_box')).toBe(before)
+    expect(rows.get('other')).toBe('kept')
   })
 })

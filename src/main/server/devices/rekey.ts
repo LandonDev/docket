@@ -89,8 +89,8 @@ export interface RekeysDeps {
   /** A push down the env id's registered socket; false when none is up. */
   toComputer: (envId: string, push: DevicesPush) => boolean
   toGiver: (push: DevicesPush) => void
-  /** A swap moved: the host list says each host's kind again (HostRelay.broadcast). */
-  changed?: () => void
+  /** A swap bound, kept or dropped a computer: what follows its kind (the host list, ports, its sync options) moves too. */
+  kindMoved?: (envId: string) => void
   now?: () => number
   log?: (line: string) => void
 }
@@ -115,6 +115,33 @@ export class Rekeys {
     return (this.db.prepare(`SELECT * FROM device_rekeys WHERE env_id = ? AND phase IN ('offered', 'claimed') ORDER BY started_at DESC LIMIT 1`).get(envId) as RekeyRow | undefined) ?? null
   }
 
+  /** Whether a key is the full key of a swap under way for this env id: it still registers as that computer. */
+  swapping(envId: string, keyId: string): boolean {
+    const row = this.liveRow(envId)
+    return !!row && row.old_key_id === keyId && row.expires_at > this.now()
+  }
+
+  /**
+   * The computer registered again on its full key while its swap is under way (a restart lost the claim's answer, or the
+   * offer itself): the offer goes again, and its claim under the same identity gets the same key id under a new secret.
+   */
+  registered(envId: string): void {
+    const row = this.liveRow(envId)
+    const giver = this.deps.giver()
+    if (!row || !giver || row.expires_at <= this.now() || this.deps.registrantOf(envId) !== row.old_key_id) return
+    this.offer(row, giver)
+  }
+
+  private offer(row: RekeyRow, giver: GiverRecord): boolean {
+    return this.deps.toComputer(row.env_id, {
+      push: 'device-rekey-offer',
+      rekeyId: row.id,
+      giver: { signPublic: giver.identity.signPublic, name: row.giver_name, envId: row.giver_env },
+      box: { envId: this.deps.boxEnvId },
+      expiresAt: row.expires_at
+    })
+  }
+
   /** Every swap, newest first. */
   list(): { swaps: RekeyRecord[] } {
     return { swaps: (this.db.prepare(`SELECT * FROM device_rekeys ORDER BY started_at DESC LIMIT 50`).all() as unknown as RekeyRow[]).map(recordOf) }
@@ -133,7 +160,7 @@ export class Rekeys {
     if (envId === this.deps.boxEnvId) return "the box's own socket is no computer to swap"
     if (this.liveRow(envId)) return 'a swap of this computer is under way'
     const keyId = this.deps.registrantOf(envId)
-    if (keyId === undefined) return 'it is not linked now; switch it on and try again'
+    if (keyId === undefined) return 'it is not linked; switch it on and try again'
     if (keyId === null) return "the box's own socket is no computer to swap"
     if (this.deps.giver()?.keyId === keyId) return "the giver's own key is never swapped"
     const key = this.deps.auth.getKey(keyId)
@@ -172,16 +199,9 @@ export class Rekeys {
         `INSERT INTO device_rekeys (id, env_id, name, old_key_id, narrow, managed_by, managed_sector, giver_env, giver_name, phase, started_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'offered', ?, ?)`
       )
       .run(id, params.envId, name, oldKeyId, params.narrow ? 1 : 0, params.by, params.sector, params.giver.envId, params.giver.name, now, expiresAt)
-    const sent = this.deps.toComputer(params.envId, {
-      push: 'device-rekey-offer',
-      rekeyId: id,
-      giver: { signPublic: giver.identity.signPublic, name: params.giver.name, envId: params.giver.envId },
-      box: { envId: this.deps.boxEnvId },
-      expiresAt
-    })
-    if (!sent) {
+    if (!this.offer(this.row(id)!, giver)) {
       this.end(this.row(id)!, 'aborted')
-      throw new Error('unavailable: it is not linked now; switch it on and try again')
+      throw new Error('unavailable: it is not linked; switch it on and try again')
     }
     this.log(`${params.envId} (${name}): a device key offered in place of key ${oldKeyId}${params.narrow ? ', without approve' : ''}`)
     this.tell(id)
@@ -201,6 +221,8 @@ export class Rekeys {
     if (!verifyBytes(p.identity.signPublic, Buffer.from(canonicalJson(rekeyClaimPayload(p))), p.signature)) throw new Error('refused: the claim does not verify')
     const prepared = await this.deps.auth.prepareBearer()
     const now = this.row(p.rekeyId)!
+    // The sweep may not have run since the swap's end: a claim past it gets nothing.
+    if (now.expires_at <= this.now()) throw new Error('refused: this swap has ended')
     if (now.phase === 'claimed') {
       const held = now.identity ? (JSON.parse(now.identity) as DeviceIdentity) : null
       if (!held || held.signPublic !== p.identity.signPublic || held.sealPublic !== p.identity.sealPublic || !now.new_key_id) throw new Error('refused: this swap was claimed under another identity')
@@ -210,14 +232,13 @@ export class Rekeys {
     }
     if (now.phase !== 'offered') throw new Error('refused: this swap has ended')
     const generation = this.deps.bindings.nextGeneration(row.env_id)
-    // The key, the binding and its kind, and the swap's phase in one commit.
+    // The key, the binding and the swap's phase in one commit. The binding is a given computer's until the swap is done:
+    // nothing on the computer acts on managed (its fence, its purge) for a swap that may still end undone.
     this.db.exec('BEGIN')
     try {
       this.deps.auth.insertPrepared(prepared, { name: row.name, caps: [...(row.narrow ? NARROW_CAPS : DEVICE_CAPS)], createdBy: `rekey:${row.id}` })
       const bound = this.deps.bindings.bind({ envId: row.env_id, keyId: prepared.id, identity: p.identity, generation, name: row.name })
       if (!bound.ok) throw new Error(`refused: ${bound.error}`)
-      const kind = this.deps.bindings.setKind({ envId: row.env_id, kind: 'managed', by: row.managed_by, sector: row.managed_sector })
-      if (!kind.ok) throw new Error(`refused: ${kind.error}`)
       this.db
         .prepare(`UPDATE device_rekeys SET phase = 'claimed', new_key_id = ?, identity = ?, generation = ? WHERE id = ? AND phase = 'offered'`)
         .run(prepared.id, JSON.stringify(rekeyClaimPayload(p).identity), generation, row.id)
@@ -226,13 +247,14 @@ export class Rekeys {
       this.db.exec('ROLLBACK')
       throw err
     }
-    this.log(`${row.env_id}: claimed; device key ${prepared.id}, generation ${generation}, managed by ${row.managed_by}`)
+    this.log(`${row.env_id}: claimed; device key ${prepared.id}, generation ${generation}`)
     this.tell(row.id)
     return { keyId: prepared.id, key: prepared.token, generation }
   }
 
   /** devices.rekeyStep `prove`: a socket of the new key proves it, as a device's peer.register does, without registering. */
   prove(connection: number, principal: Principal, p: { rekeyId: string; proof: string }): { ok: true } {
+    this.sweep()
     const row = this.row(p.rekeyId)
     if (!row || (row.phase !== 'claimed' && row.phase !== 'done')) throw new Error('refused: this swap has ended')
     if (principal.kind !== 'remote' || principal.keyId !== row.new_key_id) throw new Error("refused: only the swap's new key proves it")
@@ -252,8 +274,20 @@ export class Rekeys {
     if (principal.kind !== 'remote' || principal.keyId !== row.new_key_id || this.deps.bindings.provedEnv(connection) !== row.env_id) throw new Error('refused: finish on a proved socket of the new key')
     if (row.phase === 'done') return { revoked: [] }
     if (row.phase !== 'claimed') throw new Error('refused: this swap has ended')
-    const revoked = [row.old_key_id, ...this.minted(row.old_key_id).map((k) => k.id)].filter((id) => this.deps.auth.revokeKey(id))
-    this.db.prepare(`UPDATE device_rekeys SET phase = 'done', ended_at = ? WHERE id = ?`).run(this.now(), row.id)
+    // The kind, the revokes and the phase in one commit: a box that stops between them leaves the swap claimed and the full
+    // key live, so the computer, still holding the new key, finishes it again; never a full key gone and a swap still open.
+    let revoked: string[] = []
+    this.db.exec('BEGIN')
+    try {
+      const kind = this.deps.bindings.setKind({ envId: row.env_id, kind: 'managed', by: row.managed_by, sector: row.managed_sector })
+      if (!kind.ok) throw new Error(`refused: ${kind.error}`)
+      revoked = [row.old_key_id, ...this.minted(row.old_key_id).map((k) => k.id)].filter((id) => this.deps.auth.revokeKey(id))
+      this.db.prepare(`UPDATE device_rekeys SET phase = 'done', ended_at = ? WHERE id = ?`).run(this.now(), row.id)
+      this.db.exec('COMMIT')
+    } catch (err) {
+      this.db.exec('ROLLBACK')
+      throw err
+    }
     this.log(`${row.env_id} (${row.name}): swapped; key ${row.new_key_id} in place of ${revoked.join(', ') || 'nothing left to revoke'}`)
     this.tell(row.id)
     return { revoked }
@@ -276,6 +310,13 @@ export class Rekeys {
 
   /** A swap ends undone: its new key revoked, its binding dropped whole; the full key is not touched. */
   private end(row: RekeyRow, phase: 'aborted' | 'expired'): void {
+    // The full key already gone means the swap finished but its phase was not written: the new key is the computer's
+    // only one, so it is kept, and the swap reads as done.
+    if (row.new_key_id && this.deps.auth.getKey(row.old_key_id)?.revokedAt != null) {
+      this.db.prepare(`UPDATE device_rekeys SET phase = 'done', ended_at = ? WHERE id = ?`).run(this.now(), row.id)
+      this.log(`${row.env_id}: its full key is gone, so the swap is done; key ${row.new_key_id} stays`)
+      return this.tell(row.id)
+    }
     if (row.new_key_id) {
       this.deps.auth.revokeKey(row.new_key_id)
       this.deps.bindings.dropSwapped(row.env_id, row.new_key_id)
@@ -288,7 +329,7 @@ export class Rekeys {
   private tell(id: string): void {
     const row = this.row(id)
     if (row) this.deps.toGiver({ push: 'device-rekey', swap: recordOf(row) })
-    this.deps.changed?.()
+    if (row && row.phase !== 'offered') this.deps.kindMoved?.(row.env_id)
   }
 }
 
@@ -349,7 +390,8 @@ export class GiverRekeys {
 
   /** The box's `device-rekey` push. */
   async heard(swap: RekeyRecord): Promise<void> {
-    if (swap.phase === 'done') await this.keep(swap)
+    // His press hears the outcome even when keeping the computer here fails; catch-up keeps it later.
+    if (swap.phase === 'done') await this.keep(swap).catch((err) => this.log(`${swap.name} not kept yet (${(err as Error).message})`))
     const outcome: RekeyOutcome | null =
       swap.phase === 'done' ? { state: 'done' }
       : swap.phase === 'expired' ? { state: 'ended', why: 'The PC did not finish within 15 minutes. Its key is unchanged.' }

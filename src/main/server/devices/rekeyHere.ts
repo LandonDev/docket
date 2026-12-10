@@ -16,12 +16,13 @@ import type { DeviceIdentities } from './identity'
  * 2. The key the box answers goes into the vault at once (`~device-rekey`), so a restart from here on resumes the swap.
  * 3. A second socket with the new key proves it (`devices.challenge`, then `prove`), then `finish`:
  *    the box revokes the full key.
- * 4. Only then the pins are written (given.ts `pinGiver`), which seals the box's saved row onto the new key, and the
- *    links open again under it. The vault's swap record goes last.
+ * 4. Only then the pins are written (given.ts `pinGiver`), which seals the box's saved row onto the new key; the row takes
+ *    the device key's caps from the box's hello, and the links open again under it. The vault's swap record goes last.
  *
- * Until 4 the saved row still holds the full key, so a swap that ends early leaves this computer exactly as it was. A
- * refusal from the box (the swap ended, the key revoked) drops the record; anything else is tried again until the
- * swap's end.
+ * Until 4 the saved row still holds the full key, so a swap that ends early leaves this computer on it. The record goes
+ * only when the box refuses the new key itself (the swap ended undone and its key was revoked, or the computer was
+ * removed): any other failure, the box's own included, is tried again, since once the box finished the new key is the
+ * only one this computer has. Step 4 is tried again until it lands, and again at the next start.
  */
 
 export const REKEY_SECRET = '~device-rekey'
@@ -56,15 +57,17 @@ export interface RekeyHereDeps {
   originOf: (envId: string) => string | null
   /** A second socket to the host under another key, opened and waiting for calls. */
   openProbe: (envId: string, key: string) => Promise<{ request: Request; close: () => void }>
-  /** The links open again under what the saved rows say now (Peers.refresh). */
-  refresh: () => void
+  /** The saved row takes the caps of the key it reads now, and the links open again under it. */
+  resave: (envId: string) => Promise<void>
   sleep?: (ms: number) => Promise<void>
   now?: () => number
   log?: (line: string) => void
 }
 
-/** A refusal the box made, or a key it no longer takes: the swap cannot finish by trying again. */
-const final = (err: unknown): boolean => err instanceof PeerRefusal || (err instanceof HostError && err.reason === 'unauthorized')
+/** The box refused the claim itself: nothing is held yet, so the offer is let go. */
+const refused = (err: unknown): boolean => err instanceof PeerRefusal || (err instanceof HostError && err.reason === 'unauthorized')
+/** The box no longer takes the new key: the swap ended undone (or the computer was removed), and the record may go. */
+const keyEnded = (err: unknown): boolean => err instanceof HostError && err.reason === 'unauthorized'
 
 export class RekeyHere {
   private running: Promise<boolean> | null = null
@@ -136,7 +139,7 @@ export class RekeyHere {
         answer = await request('devices.rekeyStep', { op: 'claim', rekeyId: offer.rekeyId, envId, identity, signature })
         break
       } catch (err) {
-        if (final(err) || i >= 2) throw err
+        if (refused(err) || i >= 2) throw err
         await this.sleep(RETRY_MS[i])
       }
     }
@@ -155,20 +158,16 @@ export class RekeyHere {
     return false
   }
 
-  /** Boot: a swap the last run did not finish goes on, or is dropped when the pins already hold its key. */
+  /** Boot: a swap the last run did not finish goes on; one whose pins were written goes on from step 4. */
   resume(): Promise<boolean> | null {
     const held = this.read()
     if (!held) return null
-    if (this.deps.given.pins()?.boxKey === held.key) {
-      this.drop()
-      return null
-    }
-    return this.finish(held)
+    return this.finish(held, this.deps.given.pins()?.boxKey === held.key)
   }
 
-  private finish(held: Held): Promise<boolean> {
+  private finish(held: Held, proved = false): Promise<boolean> {
     if (this.running) return this.running
-    const run = this.tries(held).finally(() => {
+    const run = (proved ? this.settle(held) : this.tries(held)).finally(() => {
       this.running = null
     })
     this.running = run
@@ -181,17 +180,31 @@ export class RekeyHere {
         await this.prove(held)
         break
       } catch (err) {
-        if (final(err) || this.now() >= held.expiresAt) {
+        if (keyEnded(err)) {
           this.drop()
           this.log(`the swap ended without finishing (${(err as Error).message}); the full key stays`)
           return false
         }
+        this.log(`the swap's proof is tried again (${(err as Error).message})`)
         await this.sleep(RETRY_MS[Math.min(i, RETRY_MS.length - 1)])
       }
     }
-    await this.deps.given.pinGiver({ giver: held.giver, box: held.box, boxKey: held.key, generation: held.generation })
+    return this.settle(held)
+  }
+
+  /** Step 4, until it lands: the pins, then the saved row and the links. */
+  private async settle(held: Held): Promise<boolean> {
+    for (let i = 0; ; i++) {
+      try {
+        if (this.deps.given.pins()?.boxKey !== held.key) await this.deps.given.pinGiver({ giver: held.giver, box: held.box, boxKey: held.key, generation: held.generation })
+        await this.deps.resave(held.box.envId)
+        break
+      } catch (err) {
+        this.log(`the new key is not saved yet (${(err as Error).message}); trying again`)
+        await this.sleep(RETRY_MS[Math.min(i, RETRY_MS.length - 1)])
+      }
+    }
     this.drop()
-    this.deps.refresh()
     this.log(`swapped: the box link now holds a device key (generation ${held.generation})`)
     return true
   }

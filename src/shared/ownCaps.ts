@@ -91,6 +91,9 @@ export const OWN_DENIED: ReadonlySet<string> = new Set([
   'work.mail.setWaiting',
   // the giver
   'devices.claimGiver',
+  // a full key's swap for a device key (devices/rekey.ts): only that full key claims, only the new key proves; an own
+  // computer's key is neither
+  'devices.rekeyStep',
   // a copy's request to replace a computer is allowed or declined from the giver or the phone alone (lane A2)
   'identity.replace.allow',
   'identity.replace.decline',

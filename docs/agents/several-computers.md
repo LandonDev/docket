@@ -641,16 +641,22 @@ device key already, the giver's own key, the box's own socket, a swap under way)
    (`device_rekeys`) and pushes `device-rekey-offer` down the socket the full key registered: the giver's signing key
    from the box's giver record, the box's id, the end 15 minutes on.
 2. The computer, holding no pins, signs a claim with its device identity (made then if it had none) and sends
-   `devices.rekeyStep` `claim` on that same registered socket. The box checks the key, the socket and the signature,
-   mints the device key (`created_by` `rekey:<id>`), and binds the same env id to it, active and managed (`by`,
-   `sector`), in one commit. A claim asked again with the same identity gets the same key id under a new secret.
+   `devices.rekeyStep` `claim` on that same registered socket. The box checks the key, the socket, the signature and
+   the swap's end, mints the device key (`created_by` `rekey:<id>`), and binds the same env id to it in one commit,
+   as a given computer's: nothing there acts on managed (its fence, its purge) for a swap that may still end undone.
+   While the swap waits the full key still registers as that computer (`DeviceBindings.setSwapping`), and each time it
+   does the offer goes again (`Rekeys.registered`): a claim asked again with the same identity gets the same key id
+   under a new secret, so a restart that lost the answer goes on.
 3. The computer keeps the key in its vault (`~device-rekey`) at once, opens a second socket with it (`openKeyProbe`,
    remote/peers.ts: never a link Peers keeps, never writing the saved row), and sends `devices.challenge` and `prove`;
-   it never registers as a peer, so its first socket keeps answering. Then `finish` on that proved socket: the box
-   revokes the full key and every live key it made, which closes their sockets, and tells the giver (`device-rekey`).
-4. The computer writes its pins (given.ts `pinGiver`), which seals the box's saved row onto the new key, drops the
-   vault's swap record and opens its links again. Its env id, its routes and its bridge policy for the box are its
-   own, untouched; Work's `mayUseDesktop` still names it.
+   it never registers as a peer, so its first socket keeps answering. Then `finish` on that proved socket: in one
+   commit the box marks the computer managed (`by`, `sector`), revokes the full key and every live key it made, which
+   closes their sockets, and the swap reads done; then it tells the giver (`device-rekey`) and the computer reads its
+   sync options again.
+4. The computer writes its pins (given.ts `pinGiver`), which seals the box's saved row onto the new key; the row takes
+   the device key's caps from the box's hello (`refreshEnvironmentKey`, remote/environments.ts), the links open again,
+   and the vault's swap record goes. Its env id, its routes and its bridge policy for the box are its own, untouched;
+   Work's `mayUseDesktop` still names it. A failure here is tried again until it lands, and at the next start.
 5. The giver keeps it as a managed computer with no accounts (`GiverRekeys.keep`) and sends its activate letter; the
    first manifest, empty, follows the ack. A giver that missed the news finds the swap at its next catch-up
    (`devices.rekey` `list`), kept only while the box still binds that identity.
@@ -658,16 +664,20 @@ device key already, the giver's own key, the box's own socket, a swap under way)
 **When it does not finish.** A swap not done 15 minutes after the press ends on the box's sweep: the new key is
 revoked and its binding dropped whole, not retired, so the full key registers as that env id again. Nobody can type
 at that PC, so the way back is the box: `tc-local devices.rekey '{"op":"abort","envId":"…"}'` ends one under way the
-same way (a done swap is not undone; Remove takes the computer off). On the computer, a refusal from the box drops the
-swap and leaves its saved row on the full key; a dropped socket is tried again until the end; a restart reads the
-vault's record and goes on (`RekeyHere.resume`).
+same way (a done swap is not undone; Remove takes the computer off). A swap whose full key is already gone is never
+ended that way: the new key is the computer's only one, so the sweep keeps it and marks the swap done. On the computer,
+the vault's record goes only when the box refuses the new key itself at its ticket (the swap ended undone, or the
+computer was removed); every other failure, the box's own included, is tried again whatever the time, and a restart
+reads the record and goes on (`RekeyHere.resume`). Until step 4 its saved row holds the full key.
 
 **Not covered.** Keys made through a legacy pairing the full key opened record their pairing, not their maker, so the
 sweep cannot name them; they show in the box's key list and are revoked there by hand.
 
-**Tests.** `devices/rekey.test.ts` (each step, a failure at each leaving the full key, the 15-minute end, abort, the
-keys it made swept, the narrower key, the env id kept, the refusals by caller and target, the computer's half against
-the box's over two sockets, a restart mid-swap, the giver's keep and catch-up), `computers/ManagedSwap.dom.test.tsx`.
+**Tests.** `devices/rekey.test.ts` (each step, a failure at each leaving the full key, a finish that fails partway, the
+15-minute end before and after the sweep, abort, the keys it made swept, the narrower key, the env id kept, the full key
+registering again and offered the swap again, the request gates, the refusals by caller and target, the computer's
+half against the box's over two sockets, a restart after the box finished and past the end, step 4 tried again, the
+giver's keep and catch-up, the probe's settings), `computers/ManagedSwap.dom.test.tsx`.
 The proof is `bun scripts/e2e-managed-computer.ts --swap` (after `electron-vite build`): C joins on a full key and
 makes a key with it, G's press swaps it, then every fence row above runs on the swapped computer.
 

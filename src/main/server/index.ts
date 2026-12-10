@@ -207,7 +207,7 @@ import type { MacBridgePush, MacHeldPush } from '@shared/contract-macbridge'
 import type { MacPeerMethod } from '@shared/contract-macjobs'
 import { MacRunCalls, MacRunLive } from './macRunLive'
 import { macBridgeLandingRoot } from './macBridgeLanding'
-import { addEnvironment, environmentKey, listEnvironments, removeEnvironment, sealEnvironmentKey, sealedEnvironmentKeys } from './remote/environments'
+import { addEnvironment, refreshEnvironmentKey, environmentKey, listEnvironments, originOf, removeEnvironment, sealEnvironmentKey, sealedEnvironmentKeys } from './remote/environments'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
 import { isHeadless, personsDesktop } from '../headless'
 import type { SelfUpdateOutcome } from '../updateTrigger'
@@ -2524,8 +2524,16 @@ export async function startServer(
     connectionOf: (envId) => peerCalls.connectionOf(envId),
     toComputer: (envId, push) => peerCalls.push(envId, push),
     toGiver,
-    changed: () => hostRelay.broadcast()
+    // A kind moved with the swap: the host list says it, the dev servers it may see and its sync options follow (as devices.kind's do).
+    kindMoved: (envId) => {
+      hostRelay.broadcast()
+      portHost.refresh()
+      peerCalls.push(envId, { push: 'sync.policy' })
+    }
   })
+  rekeys.sweep()
+  deviceBindings.setSwapping((envId, keyId) => rekeys.swapping(envId, keyId))
+  peerCalls.onRegister((envId) => rekeys.registered(envId))
   const rekeySweep = setInterval(() => rekeys.sweep(), 60_000)
   rekeySweep.unref()
   // A removed computer is off the bridge's routes (devices/binding.ts mayRoute).
@@ -2883,9 +2891,17 @@ export async function startServer(
       const link = peers.get(id)
       return link?.connected ? (method, params) => link.request(method, params) : null
     },
-    originOf: (id) => listEnvironments(store).find((e) => e.id === id)?.routes[0]?.url ?? null,
+    // The pins keep an https origin (the farewell route is fetched from it), never the socket's wss URL.
+    originOf: (id) => {
+      const route = listEnvironments(store).find((e) => e.id === id)?.routes[0]
+      return route ? originOf(route) : null
+    },
     openProbe: (id, key) => openKeyProbe({ store, environmentId }, id, key),
-    refresh: () => peers.refresh()
+    // The saved row takes the device key's caps from the box's hello, then the links open again under it.
+    resave: async (id) => {
+      await refreshEnvironmentKey({ store, environmentId }, id)
+      peers.refresh()
+    }
   })
   rekeyHereRef = rekeyHere
   void rekeyHere.resume()?.catch((err) => console.log(`[rekey] resume failed (${(err as Error).message})`))

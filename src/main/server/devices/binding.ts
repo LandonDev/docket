@@ -227,7 +227,7 @@ export class DeviceBindings {
    * it would have replaced may register as that env id again. Only the row of that key; false when none.
    */
   dropSwapped(envId: string, keyId: string): boolean {
-    const gone = this.db.prepare(`DELETE FROM device_bindings WHERE env_id = ? AND key_id = ? AND state != 'retired'`).run(envId, keyId).changes === 1
+    const gone = this.db.prepare(`DELETE FROM device_bindings WHERE env_id = ? AND key_id = ? AND state IN ('active', 'stopped')`).run(envId, keyId).changes === 1
     if (!gone) return false
     this.db.prepare(`DELETE FROM device_mail WHERE env_id = ?`).run(envId)
     this.db.prepare(`DELETE FROM device_state WHERE env_id = ?`).run(envId)
@@ -310,8 +310,10 @@ export class DeviceBindings {
   registerRefusal(connection: number, principal: RemotePrincipal, params: { from: string; proof?: string }): string | null {
     const claimed = this.row(params.from)
     if (!principal.caps.includes('device')) {
-      // A pending claim is a setup link's, not yet allowed: it never shuts a host out of its own id.
-      return claimed && claimed.state !== 'pending' ? `forbidden: ${params.from} is a given computer's; another key may not register as it` : null
+      // A pending claim is a setup link's, not yet allowed: it never shuts a host out of its own id. Nor does a swap under
+      // way (devices/rekey.ts): its full key registers as before until the swap is done or ends.
+      if (!claimed || claimed.state === 'pending' || this.swapping(params.from, principal.keyId)) return null
+      return `forbidden: ${params.from} is a given computer's; another key may not register as it`
     }
     const issued = this.nonces.get(connection)
     this.nonces.delete(connection)
@@ -369,6 +371,13 @@ export class DeviceBindings {
     if (!principal.caps.includes('device') || BEFORE_PROOF.has(method)) return null
     if (principal.via && principal.ownLane && principal.provedEnv) return null
     return this.proved.has(connection) ? null : `forbidden: ${method} needs this socket's proof (devices.challenge, then peer.register)`
+  }
+
+  /** The full key of a swap under way for an env id (Rekeys.swapping): it may still register as that computer. */
+  private swapping: (envId: string, keyId: string) => boolean = () => false
+
+  setSwapping(of: (envId: string, keyId: string) => boolean): void {
+    this.swapping = of
   }
 
   dropConnection(connection: number): void {

@@ -371,6 +371,23 @@ export class PeerLink {
   }
 }
 
+/** The settings a probe reads: the saved row with `key` in its place, and nothing it writes to that row kept. */
+export function probeStore(store: HostContext['store'], envId: string, key: string): HostContext['store'] {
+  const rowName = `${ENVIRONMENTS_PREFIX}${envId}`
+  const raw = store.getSetting(rowName)
+  if (!raw) throw new Error(`${envId} is not saved here`)
+  const { sealed: _sealed, ...row } = JSON.parse(raw) as Record<string, unknown>
+  const swapped = JSON.stringify({ ...row, key })
+  return {
+    getSetting: (k) => (k === rowName ? swapped : store.getSetting(k)),
+    // A hello's name or platform is the saved row's to keep, never this errand's: the real row would take its key.
+    setSetting: (k, v) => {
+      if (k !== rowName) store.setSetting(k, v)
+    },
+    settingsWithPrefix: (prefix) => store.settingsWithPrefix(prefix)
+  }
+}
+
 /**
  * A socket to a saved host under another key than its row holds, for one errand (a swap's proof, devices/rekeyHere.ts):
  * a link of its own that Peers never keeps, with the row's key replaced in what it reads and nothing it writes kept.
@@ -378,20 +395,8 @@ export class PeerLink {
  */
 export async function openKeyProbe(ctx: HostContext, envId: string, key: string): Promise<{ request: <T>(method: string, params?: unknown) => Promise<T>; close: () => void }> {
   const env = listEnvironments(ctx.store).find((e) => e.id === envId)
-  const rowName = `${ENVIRONMENTS_PREFIX}${envId}`
-  const raw = ctx.store.getSetting(rowName)
-  if (!env || !raw) throw new Error(`${envId} is not saved here`)
-  const { sealed: _sealed, ...row } = JSON.parse(raw) as Record<string, unknown>
-  const swapped = JSON.stringify({ ...row, key })
-  const store: HostContext['store'] = {
-    getSetting: (k) => (k === rowName ? swapped : ctx.store.getSetting(k)),
-    // A hello's name or platform is the saved row's to keep, never this errand's: the real row would take its key.
-    setSetting: (k, v) => {
-      if (k !== rowName) ctx.store.setSetting(k, v)
-    },
-    settingsWithPrefix: (prefix) => ctx.store.settingsWithPrefix(prefix)
-  }
-  const link = new PeerLink(env, { ...ctx, store }, {})
+  if (!env) throw new Error(`${envId} is not saved here`)
+  const link = new PeerLink(env, { ...ctx, store: probeStore(ctx.store, envId, key) }, {})
   await link.connect()
   if (!link.connected) {
     const refused = link.refused

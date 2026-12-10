@@ -47,6 +47,8 @@ describe('METHOD_CAPABILITY', () => {
         'devices.setKind',
         'devices.setOpen',
         'devices.setAccounts',
+        // His press in the giver's window: a full key's computer swapped for a managed one (devices/rekey.ts).
+        'devices.managed',
         // The setup link's windows: the giver's dialog and notice, the new computer's steps (docs/agents/pc-setup.md).
         ...methods.filter((m) => m.startsWith('devices.setup.')),
         // A proof's seam (isolated instances only): a computer given without the setup link.
@@ -174,6 +176,8 @@ describe('METHOD_CAPABILITY', () => {
         'devices.run',
         // One of his own computers offers the giver a sign-in (its proved socket; the box refuses any other kind).
         'devices.offer',
+        // A full key's swap: the full key claims, the new key proves and finishes (devices/rekey.ts).
+        'devices.rekeyStep',
         // A peer asks this host to refresh its own accounts' usage, for the quota cooldowns across hosts.
         'accounts.refreshLocal',
         // The harness config crosses between hosts, and its status and settings are changed, only under an admin key.
@@ -370,7 +374,7 @@ describe('the giver and given computers (pc-setup.md)', () => {
   })
 
   it('introducing, handing off and withdrawing an account is the giver\'s alone', () => {
-    expect(withCap('give')).toEqual(['accounts.confirm', 'accounts.push', 'accounts.released', 'accounts.removed', 'devices.activate', 'devices.kind', 'devices.offers', 'devices.post', 'devices.remove', 'devices.setupProof'])
+    expect(withCap('give')).toEqual(['accounts.confirm', 'accounts.push', 'accounts.released', 'accounts.removed', 'devices.activate', 'devices.kind', 'devices.offers', 'devices.post', 'devices.rekey', 'devices.remove', 'devices.setupProof'])
     for (const m of withCap('give')) {
       expect(capabilityRefusal([...ADMIN], req(m))).toMatch(/needs give/)
       expect(capabilityRefusal([...GIVER], req(m))).toBeNull()

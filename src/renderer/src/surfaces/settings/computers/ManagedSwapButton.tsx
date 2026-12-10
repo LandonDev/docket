@@ -15,7 +15,8 @@ export function ManagedSwapButton({ environmentId, name }: { environmentId: stri
   const giver = useComputers().value?.giver ?? null;
   const here = isGiverHere(giver, useEnvironments());
   const jobs: KindJob[] = useWorkspaces().flatMap((w) => (w.kind === "work" && w.sector ? [{ sector: w.sector, name: w.name }] : []));
-  if (kind !== "admin" || !here || jobs.length === 0) return null;
+  // Open, the dialog stays while the swap moves its kind: it says how the press ended.
+  if (!open && (kind !== "admin" || !here || jobs.length === 0)) return null;
   return (
     <>
       <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
