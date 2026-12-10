@@ -60,6 +60,8 @@ type Link = NonNullable<ReturnType<Peers['get']>>
 
 export interface RulesSyncDeps {
   environmentId: string
+  /** This computer is managed (devices/managedFence.ts): it follows nothing; its window reads the box. */
+  fenced?: () => boolean
   platform: string
   /** This host runs headless (buildInfo.ts hostHeadless); absent, `platform` decides as for an older build. */
   headless?: boolean
@@ -228,7 +230,13 @@ export class RulesSync {
     this.timers.set(id, { timer, workspaces })
   }
 
+  /** Each synced rule kind put back to Docket's own in these scopes (a managed computer's purge); the order of computers stays. */
+  clearHere(workspaceIds: readonly (string | null)[]): void {
+    for (const kind of this.kinds) if (kind.get !== 'hosts.get') for (const ws of workspaceIds) kind.write(ws, null)
+  }
+
   syncWith(id: string, workspaces?: WorkspaceSnapshot): Promise<void> {
+    if (this.deps.fenced?.()) return Promise.resolve()
     const opened = workspaces && this.linkUpRuns.get(workspaces)
     if (opened) return opened
     const run = this.run(id, workspaces)

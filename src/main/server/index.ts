@@ -65,6 +65,7 @@ import { DeviceIdentities } from './devices/identity'
 import { GiverDevices, boxHolds, type ManifestSource } from './devices/giverDevices'
 import type { DeviceBinding, GiverRecord } from '@shared/contract-devices'
 import { DeviceBindings, deviceBindingsHook } from './devices/binding'
+import { ManagedHere, managedBound, managedCallRefusal, managedRequestRule, purgeManagedCopies } from './devices/managedFence'
 import { DeviceMailbox } from './devices/mailbox'
 import { Farewell } from './devices/farewell'
 import { SetupPairings } from './devices/setupPairings'
@@ -120,7 +121,7 @@ import { firstRulesMoveModule } from './firstRulesMove'
 import type { BrowserEndpoints } from '@shared/browserEndpoints'
 import { BROWSER_ENDPOINT_ACK_MS, OwnerBrowserEndpoints } from './remote/ownerBrowserEndpoints'
 import { PeerBrowserEndpoints } from './remote/peerBrowserEndpoints'
-import { PEER_IDENTITY_PUSH, PeerCalls, handlePeerRequest, type LinkRequest, type PeerRegisterResult } from './remote/peerCalls'
+import { PEER_IDENTITY_PUSH, PeerCalls, handlePeerRequest, replyOverLink, type LinkRequest, type PeerRegisterResult } from './remote/peerCalls'
 import { IDENTITY_HELD, IDENTITY_TWIN, IdentityNotice, PeerIdentities, doctorIdentity, identityCheck, machineSaid } from './remote/peerIdentity'
 import { socketAnswers } from './remote/socketAlive'
 import { BoundWatch, boundMiss, isBound } from './remote/peerBound'
@@ -134,7 +135,7 @@ import { ThreadForwardRelay } from './remote/threadForward'
 import { FORWARD_FEATURE, forwardTerms } from '@shared/forwarding'
 import { CROSS_HOST_OFFER, MAC_HOST_ALIAS } from '@shared/contract-crosshost'
 import { CrossHostAgents } from './crossHostAgents'
-import { HostDevicesHub, MacDevices, handleHostDevices, hostDevicesOffers, isMacHost } from './devices/hostDevices'
+import { HostDevicesHub, MacDevices, handleHostDevices, holdsBridgeCap, hostDevicesOffers, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
 import { MergeReviews, mergeReviews, setMergeReviews } from './mergeReview'
 import { atFirstWrite, fastForwardMerge, treesRootOf } from './mergeBranch'
@@ -980,7 +981,7 @@ export async function startServer(
   const hostFacts = new HostFactsCollector({
     admission: () => admission.state(),
     roomFor: (envId) =>
-      (isMacHost() ? macBridge.maxThreadsOf(envId) : crossHostThreads.maxThreadsOf(envId)) - crossHostThreads.liveThreadsOf(envId),
+      crossHostThreads.capOf(envId) - crossHostThreads.liveThreadsOf(envId),
     ...(options.personIdle ? { idleS: () => options.personIdle!.getSystemIdleTime() } : {}),
     away: () => presence.snapshot().screen === 'locked' || presence.snapshot().power === 'asleep',
     has: () => {
@@ -1017,6 +1018,19 @@ export async function startServer(
     setSetting: (key, value) => store.setSetting(key, value),
     environmentId
   })
+  // Whether the box marks this computer managed (devices/managedFence.ts): its fence, here.
+  let rulesSyncRef: RulesSync | null = null
+  const managedHere = new ManagedHere({
+    environmentId,
+    store,
+    purge: () =>
+      purgeManagedCopies({
+        skills: skillStore,
+        addons: addonStore,
+        clearRules: () => rulesSyncRef?.clearHere([null, ...registry.listWorkspaces().map((w) => w.id)])
+      })
+  })
+  const fenced = (): boolean => managedHere.current() !== null
   const peers = new Peers(
     { store, environmentId },
     {
@@ -1035,6 +1049,7 @@ export async function startServer(
         accounts.nudge()
       },
       onRefused: (id) => given?.onRefused(id),
+      onHello: (_from, hello) => managedHere.heard(hello.hosts),
       onPush: (from, push) => {
         // The menu bar's masters (mastersWatch.ts) fold what the link already carries; nothing is consumed.
         mastersWatchRef?.onPeerPush(from, push)
@@ -1045,6 +1060,17 @@ export async function startServer(
         if (push.push === 'device-acked') void giverDevicesRef?.acked(push.envId)
         // The host it registers with saw another machine take this computer's id (remote/peerIdentity.ts).
         if (push.push === PEER_IDENTITY_PUSH) return identityNotice.told(from, push.shared)
+        managedHere.onPeerPush(push)
+        // A managed computer answers what its fence refuses before any handler runs it.
+        if (push.push === 'peer.call') {
+          const refused = managedHere.callRefusal(push.method, push.params)
+          const link = refused ? peers.get(from) : null
+          if (refused) {
+            console.log(`[managed] refused ${push.method} from ${from}`)
+            if (link) void replyOverLink((method, params) => link.request(method, params), push.callId, { ok: false, error: refused }).catch(() => {})
+            return
+          }
+        }
         projectLinker.onPeerPush(from, push)
         projectSettings.onPeerPush(from, push)
         rulesSync.onPeerPush(from, push)
@@ -1177,7 +1203,7 @@ export async function startServer(
       if (service === ADDON_SERVICE) addonGrantsRef?.onClaimed(name)
     },
     // A given computer's pull, rotations and removals carry only what its newest verified manifest admits.
-    admittedFor: (envId) => deviceMailboxRef?.admittedFor(envId),
+    admittedFor: (envId) => (managedBound(envId) ? null : deviceMailboxRef?.admittedFor(envId)),
     // On a given computer: only what its newest manifest admits lands, and a given row is never pushed, handed off or made live.
     admitted: () => given?.admitted(),
     givenRow: (service, name) => given?.isGivenRow(service, name) ?? false
@@ -1197,6 +1223,7 @@ export async function startServer(
   const peerHomes = new PeerHomes(store)
   const harnessSync = new HarnessSync({
     environmentId,
+    fenced,
     store,
     peers,
     dataDir: options.dataDir ?? dirname(dbPath),
@@ -1240,6 +1267,7 @@ export async function startServer(
   // drives over the links it holds, and nudges the hosts linked to it.
   const memorySync = new MemorySync({
     environmentId,
+    fenced,
     store,
     homes: peerHomes,
     peers,
@@ -1272,7 +1300,7 @@ export async function startServer(
   // A linked project's settings live on its home, the box
   // (remote/projectSettingsSync.ts): this host follows the home's copy and
   // sends every settings write of such a project there.
-  const projectSettings = new ProjectSettingsSync({ environmentId, platform: build.platform, headless: build.headless, registry, store, peers })
+  const projectSettings = new ProjectSettingsSync({ environmentId, platform: build.platform, headless: build.headless, registry, store, peers, fenced })
   projectSettings.start()
   // Rules, thread defaults, global Plans and Reviews: one copy, on the same home
   // (remote/rulesSync.ts); and what each linked host runs, which a spawn
@@ -1288,11 +1316,13 @@ export async function startServer(
     store,
     peers,
     catalog: visibleCatalog,
-    peerCatalogs
+    peerCatalogs,
+    fenced
   })
+  rulesSyncRef = rulesSync
   rulesSync.start()
   // Add-ons and skills: one copy on the same home, both tables followed together (remote/storeSync.ts).
-  const storeSync = new StoreSync({ environmentId, home: rulesSync, addons: addonStore, skills: skillStore, store, peers })
+  const storeSync = new StoreSync({ environmentId, home: rulesSync, addons: addonStore, skills: skillStore, store, peers, fenced })
   storeSync.start()
   const stores = storeRpc({ addons: addonStore, skills: skillStore, sync: storeSync, onAddonRemoved: (id) => addonGrantsRef?.onAddonRemoved(id) })
   // The skills each CLI gets, written out under <userData>/harness on every
@@ -1595,7 +1625,9 @@ export async function startServer(
     workRoot: () => workRoot(store).root,
     homes: peerHomes,
     home: () => homedir(),
-    ...(isMacHost() ? { maxThreads: (envId: string) => macBridge.maxThreadsOf(envId) } : {}),
+    // Every Mac and PC holds a cap per caller (a PC's default for the box: 2, as a Mac's); a managed one 0, fixed.
+    ...(holdsBridgeCap() ? { maxThreads: (envId: string) => macBridge.maxThreadsOf(envId) } : {}),
+    managed: () => managedHere.current(),
     // thread.read: a reference from another host gets the digest a local one would.
     digest: (meta) => ({
       digest: cappedThreadDigest(registry, meta),
@@ -2250,6 +2282,11 @@ export async function startServer(
   peerCalls.setRoutable((envId) => deviceBindings.mayRoute(envId))
   // One of his own computers: its device key holds `own` while its live binding says so (shared/ownCaps.ts).
   remoteAuth.setOwnKey((keyId) => deviceBindings.ownKey(keyId))
+  // A managed computer takes only what its fence lets through from afar (devices/managedFence.ts).
+  peerCalls.setCallFence((envId, method, params) => {
+    const managed = managedBound(envId)
+    return managed ? managedCallRefusal(method, params, managed) : null
+  })
   // Each host's kind in the host list, for words (computerKind.ts): the binding's, else the giver's key, else a full key.
   const fullKey = (keyId: string): boolean => {
     const caps = remoteAuth.getKey(keyId)?.caps ?? []
@@ -4039,16 +4076,43 @@ export async function startServer(
       }
     }))
 
-    /** What this caller may not ask, by its key (capabilities, a relayed lane, a given computer's socket); null when it may. */
-    const callerRefusal = (req: ClientRequest): string | null =>
-      principal.kind === 'local'
-        ? null
-        : (capabilityRefusal(givers.withGive(principal), req) ??
-          relayedRefusal(principal, req.method) ??
-          givenHostRefusal(principal, req.method) ??
-          ownFenceRefusal(principal, req.method, requiredCapability(req)) ??
-          deviceBindings.socketRefusal(principal, connection, req.method) ??
-          null)
+    /** A managed computer's word past its key (devices/managedFence.ts): a Work row granted back, or a refusal. */
+    const managedRule = (req: ClientRequest): ReturnType<typeof managedRequestRule> => {
+      if (principal.kind !== 'remote' || !principal.caps.includes('device')) return null
+      const envId = deviceBindings.provedEnv(connection)
+      const managed = managedBound(envId)
+      if (!managed) return null
+      return managedRequestRule(req, { managed, peerSocket: peerCalls.environmentOf(connection) === envId }, {
+        sectorOfWorkspace: (id) => {
+          const w = registry.listWorkspaces().find((x) => x.id === id)
+          return w && workspaceKindOf(w) === 'work' ? (w.sector ?? null) : null
+        },
+        workspaceOfRoutine: (id) => {
+          try {
+            // work/routines/store.ts ROUTINES_TABLE, named here so the index loads no Work module
+            return (db.prepare(`SELECT workspace_id FROM work_routines WHERE id = ?`).get(id) as { workspace_id: string } | undefined)?.workspace_id ?? null
+          } catch {
+            return null // no routines table: Work never ran here
+          }
+        },
+        hasSector: (sector) => registry.listWorkspaces().some((w) => workspaceKindOf(w) === 'work' && w.sector === sector)
+      })
+    }
+
+    /** What this caller may not ask, by its key (capabilities, a relayed lane, a given computer's socket, the managed fence); null when it may. */
+    const callerRefusal = (req: ClientRequest): string | null => {
+      if (principal.kind === 'local') return null
+      const managed = managedRule(req)
+      if (managed && 'refused' in managed) return managed.refused
+      return (
+        (managed ? null : capabilityRefusal(givers.withGive(principal), req)) ??
+        relayedRefusal(principal, req.method) ??
+        givenHostRefusal(principal, req.method) ??
+        ownFenceRefusal(principal, req.method, requiredCapability(req)) ??
+        deviceBindings.socketRefusal(principal, connection, req.method) ??
+        null
+      )
+    }
 
     /** The path fence for a remote caller: throws when the request names a path it may not. */
     const fenceCallerRequest = async (req: ClientRequest): Promise<void> => {

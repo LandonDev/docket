@@ -227,6 +227,19 @@ describe('GiverDevices', () => {
     expect(r.devices.syncRecords()[0].state).toBe('off')
   })
 
+  it('a computer marked managed is sent at once a manifest with no account, and every manifest after is empty', async () => {
+    const r = rig()
+    await r.devices.activate('env_pc', { box: { envId: 'env_box', origin: 'https://box' } })
+    await r.devices.manifest('env_pc')
+    await r.devices.setKind('env_pc', 'managed', { by: 'Purdue', sector: 'purdue' })
+    await r.devices.manifest('env_pc')
+    expect(r.posted.map((l) => l.header.kind)).toEqual(['activate', 'manifest', 'manifest', 'manifest'])
+    for (const [i, letter] of r.posted.slice(2).entries()) {
+      const opened = r.open(letter, 2 + i)
+      expect(opened.ok && opened.body.accounts).toEqual([])
+    }
+  })
+
   it("a computer the box retired is handed on to leave this host's workspaces", () => {
     const settings = new Map<string, string>()
     const gone: string[] = []

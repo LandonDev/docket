@@ -4,7 +4,7 @@ import type { AddonRow } from "@shared/contract-addons";
 import { confirmAction } from "../../../chrome/ConfirmDialog";
 import { PageActions, PageEmpty, PageRowsSkeleton } from "../../../components/page";
 import { Button } from "../../../components/ui/button";
-import { registry, type Link } from "../../../lib/connection";
+import type { Link } from "../../../lib/connection";
 import { isWebMode } from "../../../lib/nativeWeb";
 import { homeNote, refusalWords } from "../../../lib/settingsHome";
 import { useWorkspaces } from "../../../lib/tcserver/workspaces";
@@ -19,6 +19,7 @@ import { ListFilter, useListFilter } from "../parts/ListFilter";
 import { ManagedLine } from "../parts/ManagedLine";
 import { ReadFailure } from "../parts/ReadFailure";
 import { SettingSection } from "../parts/SettingRow";
+import { useEverywhereLink } from "../../../lib/everywhere";
 
 const NONE: readonly AddonRow[] = [];
 /** What the find field matches: the name, its description, and where it connects. */
@@ -32,7 +33,8 @@ const addonWords = (row: AddonRow): string => `${row.name} ${row.description} ${
  * the list as words and one line saying who can.
  */
 export function AddonsPage() {
-  return <AddonsBody link={registry.primary()} />;
+  // A managed computer holds no copy: the box answers (lib/everywhere.ts).
+  return <AddonsBody link={useEverywhereLink()} />;
 }
 
 export function AddonsBody({ link }: { link: Link }) {

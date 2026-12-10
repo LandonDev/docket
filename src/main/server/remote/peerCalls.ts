@@ -167,6 +167,8 @@ export class PeerCalls {
   private readonly offersListeners = new Set<(envId: string, offers: ReadonlySet<string>) => void>()
   /** Whether calls may route to a host: a given computer's only while its binding is live (devices/binding.ts `mayRoute`). */
   private routable: (envId: string) => boolean = () => true
+  /** The managed fence (devices/managedFence.ts): a call refused before it is sent, in words. */
+  private callFence: (envId: string, method: string, params: unknown) => string | null = () => null
   /** Which machine each id belongs to (remote/peerIdentity.ts); absent, nothing is kept or said. */
   private identities: PeerIdentities | null = null
   /** Sockets whose registration waits on the twin ping; `gone` once the socket closed under it. */
@@ -304,6 +306,11 @@ export class PeerCalls {
     this.routable = routable
   }
 
+  /** What a computer's kind refuses to be sent (devices/managedFence.ts `managedCallRefusal`). */
+  setCallFence(fence: (envId: string, method: string, params: unknown) => string | null): void {
+    this.callFence = fence
+  }
+
   /** A key went into farewell or was revoked: every registration on its sockets goes, and their calls fail now. */
   dropKey(keyId: string): void {
     const connections = new Set([...this.registered.values()].filter((r) => r.socket.keyId === keyId).map((r) => r.socket.connection))
@@ -411,6 +418,8 @@ export class PeerCalls {
   ): Promise<T> {
     const reg = this.registered.get(envId)
     if (!reg || !this.routable(envId)) return Promise.reject(new PeerOfflineError(envId))
+    const fenced = this.callFence(envId, method, params)
+    if (fenced) return Promise.reject(new Error(fenced))
     const callId = opts.callId ?? PeerCalls.newCallId()
     if (this.calls.has(callId)) return Promise.reject(new Error(`call ${callId} is already out`))
     return new Promise<T>((resolve, reject) => {

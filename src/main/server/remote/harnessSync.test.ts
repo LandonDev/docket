@@ -8,6 +8,7 @@ import { HARNESS_CHUNK_BYTES } from '@shared/contract-harness'
 import { requiredCapability } from '@shared/capabilities'
 import { HarnessSync, handleHarness, harnessSyncDefault, judge, PATH_MAP_KEY, stripHostBoundEnv } from './harnessSync'
 import { setLagForTests } from '../stalls'
+import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
 import { HARNESS_SET_LABELS } from '@shared/harnessSets'
 import { HARNESS_SET, RETIRED_ROOTS, SKILL_BINARY_CACHE, buildManifest, commandExecutable, inSet, isMachO, isRetired, isSecretPath, missingHookExecutables, ruleFor, ruleRoot, setCounts, validRelPath, type SetRule } from './harnessSet'
 
@@ -96,6 +97,26 @@ function pair(opts: { rules?: readonly SetRule[]; macEnabled?: boolean } = {}) {
   })
   return { sender, receiver, link, sent, boxLog, macLog, boxStore, macStore, methods: () => sent.map((s) => s.method) }
 }
+
+describe('a managed computer (devices/managedFence.ts)', () => {
+  it('sends nothing whatever its setting says, and refuses a switch that would turn it on', () => {
+    const settings = new Map<string, string>()
+    let fenced = true
+    const sync = new HarnessSync({
+      environmentId: 'env_pc',
+      store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => void (v === null ? settings.delete(k) : settings.set(k, v)) },
+      peers: { get: () => undefined, all: () => [] },
+      dataDir: join(tmpdir(), 'tc-harness-managed'),
+      defaultEnabled: true,
+      fenced: () => fenced,
+      log: () => undefined
+    })
+    expect(sync.enabled()).toBe(false)
+    expect(() => sync.setSettings({ enabled: true })).toThrow(MANAGED_SYNC_REFUSAL)
+    fenced = false
+    expect(sync.enabled()).toBe(true)
+  })
+})
 
 describe('the sync set', () => {
   it('covers commands, agents, hooks, settings, plugins, codex prompts/config/hooks and Muse settings/hooks; no skill folder and nothing else', () => {

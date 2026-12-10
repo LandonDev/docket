@@ -150,6 +150,22 @@ describe('the follow', () => {
   })
 })
 
+describe('a managed computer (devices/managedFence.ts)', () => {
+  it('follows nothing: no read reaches the box and no row lands here', async () => {
+    box.addons.set(addon(), you)
+    box.skills.set(skill(), you)
+    let fenced = true
+    ;(sync as unknown as { deps: { fenced: () => boolean } }).deps.fenced = () => fenced
+    await sync.syncWith(BOX)
+    expect(link.calls).toEqual([])
+    expect(mac.addons.list()).toEqual([])
+    expect(mac.skills.list()).toEqual([])
+    fenced = false
+    await sync.syncWith(BOX)
+    expect(mac.addons.list()).toHaveLength(1)
+  })
+})
+
 describe('the seed', () => {
   it('takes this host\'s rows to the home once per scope, ids and writers kept', async () => {
     const thread = { kind: 'thread', sessionId: 's', environmentId: MAC, title: 'Add it' } as const

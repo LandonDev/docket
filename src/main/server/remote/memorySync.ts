@@ -40,6 +40,7 @@ import {
 } from './memorySet'
 import type { Peers } from './peers'
 import { PeerHomes, translationBetween, type PeerHome } from './peerHomes'
+import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
 
 /**
  * Memory sync (docs/box.md "Memory: synced both ways"). The notes the
@@ -176,6 +177,8 @@ export { PEER_HOMES_KEY, type PeerHome } from './peerHomes'
 
 export interface MemorySyncDeps {
   environmentId: string
+  /** This computer is managed (devices/managedFence.ts): nothing of his is copied here. */
+  fenced?: () => boolean
   store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
   peers: Pick<Peers, 'get' | 'all'>
   /** <userData>: the state lives under memory-sync/. */
@@ -373,12 +376,13 @@ export class MemorySync {
   // ── settings and status ────────────────────────────────────────────────
 
   enabled(): boolean {
-    if ((this.deps.platform ?? process.platform) === 'win32') return false
+    if ((this.deps.platform ?? process.platform) === 'win32' || this.deps.fenced?.()) return false
     const raw = this.deps.store.getSetting(MEMORY_ENABLED_KEY)
     return raw === null ? true : raw === 'true'
   }
 
   setSettings(patch: { enabled?: boolean }): void {
+    if (patch.enabled && this.deps.fenced?.()) throw new Error(MANAGED_SYNC_REFUSAL)
     if (patch.enabled !== undefined) {
       this.deps.store.setSetting(MEMORY_ENABLED_KEY, String(patch.enabled))
       if (patch.enabled) {

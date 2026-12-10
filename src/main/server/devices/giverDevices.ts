@@ -274,7 +274,8 @@ export class GiverDevices {
     return this.send(envId, 'manifest', (cur) => {
       const kind = cur.kind ?? 'given'
       const said = { kind, ...(kind === 'own' ? { bridge: bridgeOf(this.deps.store, box.envId) } : {}) }
-      if (!cur.accounts) return { accounts: [], extra: { meta: {}, ...said } }
+      // A managed computer is given no account (several-computers.md "A managed computer").
+      if (!cur.accounts || kind === 'managed') return { accounts: [], extra: { meta: {}, ...said } }
       const g = grantsFor(this.deps.source, box.envId)
       return { accounts: g.accounts, extra: { meta: g.meta, ...said } }
     })

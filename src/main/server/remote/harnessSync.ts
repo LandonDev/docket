@@ -43,6 +43,7 @@ import {
 } from './harnessSet'
 import type { Peers } from './peers'
 import { translationBetween, type PeerHomes } from './peerHomes'
+import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
 import { noteWatchFailure } from '../watchGuard'
 
 /**
@@ -224,6 +225,8 @@ export interface HarnessSyncDeps {
   nameOf?: (environmentId: string) => string | null
   /** Push a frame down the link of every computer registered here that sends harness config, but `except`'s. */
   nudgePeers?: (frame: ServerPush, except: string) => void
+  /** This computer is managed (devices/managedFence.ts): nothing of his is copied here. */
+  fenced?: () => boolean
   home?: () => string
   /** Where the receiver's workspaces live (workRoot.ts): IdeaProjects/X and Desktop/Websites/X land under it. */
   workRoot?: () => string
@@ -333,8 +336,8 @@ export class HarnessSync {
   // ── settings and status ────────────────────────────────────────────────
 
   enabled(): boolean {
-    // A given or managed computer neither sends nor takes, whatever the setting says.
-    if (!sendsHarness(this.deps.kind?.() ?? null)) return false
+    // A given or managed computer neither sends nor takes, whatever the setting says; a managed one by the box's word too.
+    if (this.deps.fenced?.() || !sendsHarness(this.deps.kind?.() ?? null)) return false
     const raw = this.deps.store.getSetting(ENABLED_KEY)
     return raw === null ? this.deps.defaultEnabled : raw === 'true'
   }
@@ -355,6 +358,7 @@ export class HarnessSync {
       // parseMapping throws on anything but absolute → absolute: the caller hears why.
       this.deps.store.setSetting(PATH_MAP_KEY, patch.pathMap === null ? null : JSON.stringify(parseMapping(JSON.stringify(patch.pathMap))))
     }
+    if (patch.enabled && this.deps.fenced?.()) throw new Error(MANAGED_SYNC_REFUSAL)
     if (patch.enabled !== undefined) {
       this.deps.store.setSetting(ENABLED_KEY, String(patch.enabled))
       if (patch.enabled) {

@@ -50,6 +50,8 @@ type Link = NonNullable<ReturnType<Peers['get']>>
 
 export interface StoreSyncDeps {
   environmentId: string
+  /** This computer is managed (devices/managedFence.ts): it follows nothing; its window reads the box. */
+  fenced?: () => boolean
   /** RulesSync: the home, the shared scopes, and its pull (which records the peer's workspaces). */
   home: { homeOf(): string; sharedScopes(peerId: string): Scope[]; syncWith(peerId: string, workspaces?: WorkspaceSnapshot): Promise<void> }
   addons: AddonStore
@@ -205,6 +207,7 @@ export class StoreSync {
   }
 
   syncWith(id: string, workspaces?: WorkspaceSnapshot): Promise<void> {
+    if (this.deps.fenced?.()) return Promise.resolve()
     const live = this.running.get(id)
     if (live) {
       this.again.set(id, workspaces)

@@ -58,6 +58,8 @@ type Link = NonNullable<ReturnType<Peers['get']>>
 
 export interface ProjectSettingsSyncDeps {
   environmentId: string
+  /** This computer is managed (devices/managedFence.ts): it follows nothing; its window reads the box. */
+  fenced?: () => boolean
   /** This host's `process.platform`. */
   platform: string
   /** This host runs headless (buildInfo.ts hostHeadless); absent, `platform` decides as for an older build. */
@@ -165,6 +167,7 @@ export class ProjectSettingsSync {
 
   /** One pull from one peer; a call while one runs runs once more after it. */
   syncWith(id: string, workspaces?: WorkspaceSnapshot): Promise<void> {
+    if (this.deps.fenced?.()) return Promise.resolve()
     const live = this.running.get(id)
     if (live) {
       this.again.set(id, workspaces)

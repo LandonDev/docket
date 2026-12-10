@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { ManagedBy } from '@shared/computerKind'
 import { nanoid } from 'nanoid'
 import { MERGE_BRANCH_TOOL_NAME } from '@shared/review'
 import { existsSync, readdirSync, statSync } from 'node:fs'
@@ -241,6 +242,8 @@ export interface CrossHostThreadsDeps {
    * own: a start past it waits in line here (`callerCap`); a cap of 0 refuses it.
    */
   maxThreads?: (envId: string) => number
+  /** Who manages this computer, when the box marks it managed (devices/managedFence.ts): a cap of 0 for every caller. */
+  managed?: () => ManagedBy | null
   /** The directories a thread's attachments may sit in (attachmentDir.ts); tests pass their own. */
   attachmentDirs?: (meta: SessionMeta) => string[]
   /** Push a branch to origin before it is held for the owner's end (mergeBranch.ts). */
@@ -627,6 +630,7 @@ export class CrossHostThreads {
 
   /** A host's thread cap here: the Mac bridge's when given, else this host's own. */
   capOf(envId: string): number {
+    if (this.deps.managed?.()) return 0
     return this.deps.maxThreads?.(envId) ?? this.maxThreadsOf(envId)
   }
 
@@ -635,10 +639,12 @@ export class CrossHostThreads {
   admitThread(envId: string): { ok: boolean; reason?: string } {
     if (this.capOf(envId) > 0) return { ok: true }
     const name = this.deps.environments().find((e) => e.id === envId)?.name ?? envId
+    const managed = this.deps.managed?.()
+    if (managed) return { ok: false, reason: `this computer is managed${managed.by ? ` by ${managed.by}` : ''}, and no thread starts here at another computer's word` }
     return {
       ok: false,
       reason: this.deps.maxThreads
-        ? `this Mac takes no threads from ${name} ("Threads at once" is 0 in its Mac bridge settings, the Mac's Settings → Hosts)`
+        ? `this computer takes no threads from ${name} ("Threads at once" is 0 in its bridge settings, its Settings → Hosts)`
         : `this host takes no threads from ${name} (crossHost.maxThreads.${envId} is 0)`
     }
   }

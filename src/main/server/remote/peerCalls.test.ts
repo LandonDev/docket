@@ -73,6 +73,14 @@ describe('PeerCalls', () => {
     expect(calls.registeredIds('mac-bridge')).toEqual(['env_mac'])
   })
 
+  it('a call the fence refuses (a managed computer, devices/managedFence.ts) is never sent', async () => {
+    const { calls, frames } = link(async () => 'ran')
+    calls.setCallFence((envId, method) => (envId === 'env_mac' && method === 'mac.run' ? 'refused: managed' : null))
+    await expect(calls.call('env_mac', 'mac.run', { thread: { id: 't', title: 't' }, args: {} } as never, 1_000)).rejects.toThrow('refused: managed')
+    expect(frames.filter((f) => 'push' in f && f.push === 'peer.call')).toEqual([])
+    await expect(calls.call('env_mac', 'mac.readFile', { thread: { id: 't', title: 't' }, args: {} } as never, 1_000)).resolves.toBe('ran')
+  })
+
   it('a registered socket names its environment and its key, and takes one frame by environment id', () => {
     const calls = new PeerCalls('env_box', () => {})
     const frames: unknown[] = []

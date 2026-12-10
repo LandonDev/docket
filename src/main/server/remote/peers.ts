@@ -27,6 +27,8 @@ export interface PeerEvents {
   /** `code` is the socket's close code (FAREWELL_CLOSE tells a given computer it was removed). */
   onClose?: (id: string, code: number) => void
   onPush?: (id: string, push: ServerPush) => void
+  /** The host's hello, once the link is up: the box's says each host's kind (devices/managedFence.ts `ManagedHere`). */
+  onHello?: (id: string, hello: Extract<ServerPush, { push: 'hello' }>) => void
   /** The host refused the saved key at /api/ticket (401 or 403): a given computer removed while it was away. */
   onRefused?: (id: string) => void
 }
@@ -175,6 +177,7 @@ export class PeerLink {
               rememberPlatform(this.ctx.store, this.env.id, frame.build.platform)
             }
             rememberName(this.ctx.store, this.env.id, frame.name)
+            this.events.onHello?.(this.env.id, frame)
             resolve(ws.extensions)
             return
           }

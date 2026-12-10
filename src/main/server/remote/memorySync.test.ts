@@ -11,6 +11,7 @@ import { flushStallLog, recordSlowRequest, setStallLog, withRequestNotes } from 
 import { MEMORY_NO_WINDOWS, MemorySync, copyHost, takesMemoryNudge, PEER_HOMES_KEY, SETTLE_GAP_MS, handleMemory, MissingFile, readInRoot, readWalked } from './memorySync'
 import { encodeProjectDir } from './memorySet'
 import { TOMBSTONE_MS } from './memoryMerge'
+import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
@@ -617,6 +618,18 @@ describe('the peers\' homes', () => {
     expect(JSON.parse(macStore.rows[PEER_HOMES_KEY]!)).toEqual({ env_box: { home: box, workRoot: work } })
     const again = new MemorySync({ environmentId: 'env_box', store: boxStore, peers: { get: () => undefined, all: () => [] }, dataDir: join(root, 'box-data'), pathMap: () => ({ roots: {}, prefixes: {} }) })
     expect(again.peerHomes()).toEqual(receiver.peerHomes())
+  })
+})
+
+describe('a managed computer (devices/managedFence.ts)', () => {
+  it('never syncs, and refuses a switch that would turn it on', () => {
+    let fenced = true
+    const sync = new MemorySync({ environmentId: 'env_x', store: store(), peers: { get: () => undefined, all: () => [] }, dataDir: join(tmpdir(), 'tc-mem-managed'), pathMap: () => ({ roots: {}, prefixes: {} }), platform: 'linux', fenced: () => fenced })
+    expect(sync.enabled()).toBe(false)
+    expect(() => sync.setSettings({ enabled: true })).toThrow(MANAGED_SYNC_REFUSAL)
+    sync.setSettings({ enabled: false })
+    fenced = false
+    expect(sync.enabled()).toBe(false)
   })
 })
 
