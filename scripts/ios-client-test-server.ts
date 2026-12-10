@@ -2272,6 +2272,8 @@ stub('answer', async (sessionId, requestId, answers) => {
   record('answer', sessionId, { requestId, answers })
   registry.append(sessionId, { type: 'question-resolved', requestId, answers })
   registry.append(sessionId, { type: 'status', status: 'running' })
+  // As the real answer: true when the question was open, so session.answer settles.
+  return true
 })
 stub('pauseRun', async (sessionId) => {
   record('pause', sessionId)
