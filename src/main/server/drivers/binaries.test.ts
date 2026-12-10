@@ -18,7 +18,7 @@ vi.mock('./warm', async () => ({
   retireWarm: vi.fn()
 }))
 
-const { checkProvider, harnessEnv, installOwner, newestVersion, runDoctor, updatePlan, updateProvider } = await import('./binaries')
+const { checkProvider, harnessEnv, installOwner, LINUX_THREAD_CAPS, newestVersion, runDoctor, updatePlan, updateProvider } = await import('./binaries')
 const { launchGate } = await import('./installGate')
 const { retireWarm } = await import('./warm')
 const { AGENT_APPS } = await import('@shared/agentApps')
@@ -52,6 +52,21 @@ describe('the environment a harness child gets', () => {
       const env = await harnessEnv()
       expect(Object.keys(env).filter((k) => k.endsWith('_TOKEN_SEED'))).toEqual([])
       expect(env.TEMP_CODE_USER_DATA).toBe('/tmp/tc-test')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it("carries none of the host's push keys or Node flags, and on Linux the thread caps", async () => {
+    vi.stubEnv('TEMP_CODE_HUB_TOKEN', 'hub')
+    vi.stubEnv('TEMP_CODE_HUB_URL', 'https://hub')
+    vi.stubEnv('TEMP_CODE_APNS_KEY_PATH', '/k.p8')
+    vi.stubEnv('NODE_OPTIONS', '--max-old-space-size=8192')
+    try {
+      const env = await harnessEnv()
+      expect(Object.keys(env).filter((k) => /^TEMP_CODE_(HUB|APNS)_|^NODE_OPTIONS$/.test(k))).toEqual([])
+      if (process.platform === 'linux') expect(env).toMatchObject(LINUX_THREAD_CAPS)
+      else expect(env.GOMAXPROCS).toBe(process.env.GOMAXPROCS)
     } finally {
       vi.unstubAllEnvs()
     }
