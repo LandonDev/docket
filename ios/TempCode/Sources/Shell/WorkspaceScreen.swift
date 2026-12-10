@@ -19,11 +19,19 @@ struct WorkspaceScreen: View {
     @State private var cues: [String: HomeModel.Cue] = [:]
     /// New Work Chat, from Work Chats' bar.
     @State private var newWorkChat = false
+    /// The screen last worked out, for a body that runs again on the same hosts and the same thread on screen.
+    @State private var made = LastAnswer<Made, HomeSections.WorkspaceScreen?>()
     @ScaledMetric(relativeTo: .caption) private var cardGap = CardMetrics.gap
     @ScaledMetric(relativeTo: .caption) private var foldGap = CardMetrics.foldGap
 
     var body: some View {
-        let screen = HomeSections.workspace(key, hosts: HomeRows.inputs(model.registry.ordered), shown: shown)
+        let screen = made.value(Made(key: key, hosts: HomeRows.inputs(model.registry.ordered), shown: self.shown)) { made in
+            HomeSections.workspace(made.key, hosts: made.hosts, shown: made.shown.map { (environmentId: $0.environmentId, sessionId: $0.sessionId) })
+        }
+        // Once a body: the workspace's first copy, and what hangs off it.
+        let lead = self.lead
+        let lifeosNote = self.lifeosNote(lead)
+        let workRows = self.workRows(lead)
         // The needs-you and failed lines read their cue ("Approve: run bun test") as the rows did.
         let rows = (screen?.projects ?? []).flatMap(cueRows) + (screen?.chats ?? [])
         List {
@@ -93,7 +101,7 @@ struct WorkspaceScreen: View {
         .tcList()
         // ↑, ↓ and Return with a keyboard (Desk/ListKeys.swift): a Work workspace's view rows and its house rules, the
         // project cards, then the chats, as a tap opens each.
-        .listKeys(workRows.map(\.id) + (screen?.projects.map { "card:\($0.id)" } ?? []) + (screen?.chats.map(\.id) ?? []), takesFocus: true) { openKey($0, chats: screen?.chats ?? []) }
+        .listKeys(workRows.map(\.id) + (screen?.projects.map { "card:\($0.id)" } ?? []) + (screen?.chats.map(\.id) ?? []), takesFocus: true) { openKey($0, chats: screen?.chats ?? [], workRows: workRows) }
         .overlay {
             if screen?.isEmpty ?? true, screen?.emptyNoteIsRow != true {
                 if let lead {
@@ -149,10 +157,22 @@ struct WorkspaceScreen: View {
         .listOnScreen("workspace:\(key)")
     }
 
+    /// What the screen is worked out from.
+    struct Made: Equatable {
+        let key: String
+        let hosts: [HomeHostInput]
+        let shown: Shown?
+    }
+
+    struct Shown: Equatable {
+        let environmentId: String
+        let sessionId: String
+    }
+
     /// The thread on screen, which no card reads as unread.
-    private var shown: (environmentId: String, sessionId: String)? {
+    private var shown: Shown? {
         for client in model.registry.ordered {
-            if let id = client.visibleThread { return (client.environment.id, id) }
+            if let id = client.visibleThread { return Shown(environmentId: client.environment.id, sessionId: id) }
         }
         return nil
     }
@@ -192,14 +212,14 @@ struct WorkspaceScreen: View {
 
     /// The copy a new thread starts on: the first host in registry order.
     /// A Work workspace's view rows and its house rules, as the list's keys walk them; none for a code workspace.
-    private var workRows: [(id: String, route: Route)] {
+    private func workRows(_ lead: Lead?) -> [(id: String, route: Route)] {
         guard let lead, lead.workspace.kind == .work else { return [] }
         return WorkViewRows.keyed(client: lead.client, workspace: lead.workspace)
             + [("house-rules-row", .houseRules(environmentId: lead.client.environment.id, workspaceId: lead.workspace.id))]
     }
 
     /// Return on a marked row: what its tap opens.
-    private func openKey(_ key: String, chats: [ShellRow]) {
+    private func openKey(_ key: String, chats: [ShellRow], workRows: [(id: String, route: Route)]) {
         if let route = workRows.first(where: { $0.id == key })?.route { return navigator.open(route) }
         if key.hasPrefix("card:") { return navigator.openProject(String(key.dropFirst("card:".count))) }
         guard let row = chats.first(where: { $0.id == key }) else { return }
@@ -209,7 +229,9 @@ struct WorkspaceScreen: View {
         }
     }
 
-    private var lead: (client: EnvironmentClient, workspace: WorkspaceMeta)? {
+    typealias Lead = (client: EnvironmentClient, workspace: WorkspaceMeta)
+
+    private var lead: Lead? {
         guard key != HomeSections.chatsKey, key != HomeSections.workChatsKey,
               let workspace = HomeSections.workspaces(of: HomeRows.inputs(model.registry.ordered)).first(where: { $0.id == key }),
               let first = workspace.members.first, let client = model.registry.client(first.environmentId) else { return nil }
@@ -220,13 +242,13 @@ struct WorkspaceScreen: View {
     /// levels"). A page of the Work tab (Work Chats, a job's threads) has none, as no other Work place has: Back is
     /// its way to the Work list.
     private var titleEntries: [HomeSections.Entry] {
-        let home = HomeSections.home(hosts: HomeRows.inputs(model.registry.ordered))
+        let home = HomeRows.home(model.registry.ordered, notes: slots.hostNotes)
         guard home.work.contains(where: { $0.id == key }) else { return home.entries }
         return []
     }
 
     /// A Work workspace whose host cannot reach LifeOS says so once, above its threads.
-    private var lifeosNote: String? {
+    private func lifeosNote(_ lead: Lead?) -> String? {
         guard let lead, lead.workspace.kind == .work, let status = lead.client.work.lifeos else { return nil }
         switch status.lifeos {
         case .signedOut, .refused: return "Sign in to LifeOS on \(lead.client.environment.name)."

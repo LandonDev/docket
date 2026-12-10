@@ -9,6 +9,11 @@ import TempCodeContract
 @MainActor
 enum ShareBridge {
     private static var draining = false
+    /// The open workspace last handed to the file, so a move in the Work tab that keeps it reads nothing.
+    private static var lastOpen: ShareTargets.Open?
+    /// The list's file, read and written in order away from the main thread: a step in the Work tab never waits on
+    /// the App Group's disk (audit C3).
+    private static let files = DispatchQueue(label: "dev.landon.tempcode.share-targets", qos: .utility)
 
     /// The places as the hosts list them now: Work workspaces on hosts with Work on, for a key that may act.
     /// A host that has not listed its workspaces yet keeps what was written for it before.
@@ -29,11 +34,14 @@ enum ShareBridge {
     /// The Work workspace the app has open now, for the sheet's first check (`ShareTargets.open`): kept in the list
     /// the extension reads, written only when it changes.
     static func noteOpen(_ open: ShareTargets.Open?) {
-        guard let open, let root = ShareInbox.groupRoot() else { return }
-        var targets = ShareTargets.read(root: root)
-        guard targets.open != open else { return }
-        targets.open = open
-        try? targets.write(root: root)
+        guard let open, open != lastOpen, let root = ShareInbox.groupRoot() else { return }
+        lastOpen = open
+        files.async {
+            var targets = ShareTargets.read(root: root)
+            guard targets.open != open else { return }
+            targets.open = open
+            try? targets.write(root: root)
+        }
     }
 
     /// The Work workspace a route of the Work tab is in: a job's place, or a thread of a Work workspace.
@@ -62,9 +70,10 @@ enum ShareBridge {
     /// workspaces change.
     static func publish(_ registry: ClientRegistry) {
         guard let root = ShareInbox.groupRoot() else { return }
-        let earlier = ShareTargets.read(root: root)
+        // After any open still being written, so the list never drops it.
+        let earlier = files.sync { ShareTargets.read(root: root) }
         let next = targets(registry, earlier: earlier)
-        if next != earlier { try? next.write(root: root) }
+        if next != earlier { files.async { try? next.write(root: root) } }
         let keys = registry.store.keys
         ShareKeys.group.sync(registry.store.environments) { try? keys.key(for: $0) }
     }

@@ -13,6 +13,8 @@ struct TempCodeApp: App {
         ThisDevice.set(DeskDevice.pad ? .pad : .phone)
         // Whether the keyboard is up, from before any board is drawn (Shell/TouchClock.swift).
         _ = KeyboardWatch.shared
+        // The font's weights and a glyph loaded off the main thread, before the first rows mount (Shell/RenderWarmup.swift).
+        RenderWarmup.start()
     }
 
     var body: some Scene {

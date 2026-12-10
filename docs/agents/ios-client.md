@@ -2654,3 +2654,25 @@ does now so a push, a scroll or an open costs the main thread little.
 Left open: a changed LifeOS list is still recoded on main, the Work cache
 still opens on main, a video is still copied whole before it plays, and the
 reader still parses on main when it paints from memory.
+
+## The shell's speed (the nav and shell pass, 2026-12)
+
+- **RootView reads no navigation state.** Each watch is a leaf modifier in Shell/RootWatchers.swift:
+  `NavigationMemoryWriter` (saves `NavigationMemory.saveDelay` after the last move, at once when the app leaves
+  the front), `VisibilityReporter`, `ListedWatcher`, `ShareOpenWatcher`. A push re-runs the leaf that cares,
+  never the root or the tabs behind it.
+- **The split takes values, not closures.** `RouteDestination` draws every route; `HomeSlots` is built once
+  (`HomeSlotsBox`), so the split, Home, a workspace and a project shell compare equal across a root pass.
+- **Home and a workspace answer once per input.** `LastAnswer` (TempCodeClient Shell/HomeSections.swift) keeps
+  the last rail (`HomeRows.home`) and workspace screen; Swift's array `==` on an unchanged session list is a
+  pointer check. The grouping is one pass over the sessions (`WorkspaceIndex`, `HostRoots`).
+- **The thread strip follows its own scope.** `ThreadStrip.inputs(of:)` narrows each host to the scope's
+  threads, the thread on screen and the one being sent; `KeptScope` skips the recompute while they are
+  equal and runs at most every `KeptScope.settle`. Each chip row scrolls on its own width.
+- **Lists tell the router after the slide.** `ListOnScreen` waits `ShellNavigator.listSettle` before it marks
+  a list on screen, without motion, so a swipe back starts with no catch-up publish under his finger.
+- **Launch.** `RenderWarmup` loads three system font weights and one template glyph on a background queue
+  from `TempCodeApp.init`. Home paints the cached rows before `model.ready` whenever a client exists
+  (`registry.prepare`).
+- Save to TempCode's targets file is read and written on one utility queue (`ShareBridge.files`), and an
+  unchanged open workspace writes nothing.

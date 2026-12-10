@@ -40,23 +40,61 @@ extension View {
     /// zero high, while the foot does not stand. `mounted`, fixed for the page (a page of the detail column never wears
     /// a foot), keeps it off a page that could never show one.
     /// `shows` is read on an iPad alone (a phone gets the view back untouched and asks nothing).
+    /// `pinned`, fixed for the page: its column draws the one foot itself (`sidebarFootPinned`), and the page keeps
+    /// only the foot's room, so a push in the column slides its rows and never the tabs.
     @ViewBuilder
-    func sidebarFoot(_ shows: @autoclosure () -> Bool, mounted: Bool = true) -> some View {
+    func sidebarFoot(_ shows: @autoclosure () -> Bool, mounted: Bool = true, pinned: Bool = false) -> some View {
         if DeskDevice.pad, mounted {
             let shows = shows()
-            safeAreaInset(edge: .bottom, spacing: 0) { if shows { SidebarTabBar() } }
+            safeAreaInset(edge: .bottom, spacing: 0) { if shows { SidebarTabBar(room: pinned) } }
+        } else {
+            self
+        }
+    }
+
+    /// The one foot of a sidebar column whose pages push (`ShellSplit`'s stack), over the stack, where a push cannot
+    /// move it; each page keeps its room with `sidebarFoot(_:mounted:pinned:)`. `split`: the window is split. On a
+    /// phone nothing is installed.
+    @ViewBuilder
+    func sidebarFootPinned(split: @autoclosure () -> Bool) -> some View {
+        if DeskDevice.pad {
+            let split = split()
+            overlay(alignment: .bottom) { SidebarFootPin(split: split) }
         } else {
             self
         }
     }
 }
 
+/// The pinned foot: it reads where the tabs are drawn itself, so a change of chrome redraws the foot and not the
+/// column's stack. It stands under the rule each page keeps its room by (`FootTabs.shows`).
+private struct SidebarFootPin: View {
+    let split: Bool
+    @Environment(\.tabChrome) private var tabChrome
+
+    var body: some View {
+        if FootTabs.shows(chrome: tabChrome, split: split, sidebarVisible: true) { SidebarTabBar() }
+    }
+}
+
 /// The capsule of tabs at the foot of a sidebar column, put there by a bottom inset on each of the column's pages
 /// (`SidebarButtonItem`) and on the Inbox's list, so the rows scroll clear above it and it rides above the keyboard.
+/// `room`: the foot's room alone, laid out as the capsule is (so it is as tall at every text size) and never drawn,
+/// pressed or read out: the page's part where its column pins the one foot (`sidebarFootPinned`).
 struct SidebarTabBar: View {
+    var room = false
     @Environment(\.tabFoot) private var foot
 
     var body: some View {
+        if room {
+            bar.hidden().allowsHitTesting(false).accessibilityHidden(true)
+        } else {
+            bar
+        }
+    }
+
+    @ViewBuilder
+    private var bar: some View {
         if let foot {
             let tabs = FootTabs.tabs(showsWork: foot.showsWork)
             HStack(spacing: 0) {

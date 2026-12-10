@@ -198,14 +198,19 @@ public enum ThreadStrip {
     /// chats for a `loose:` key, else a project.
     public nonisolated static func scope(key: String, hosts: [HomeHostInput]) -> StripScope? {
         guard key.hasPrefix(looseKeyPrefix) else { return scope(project: key, hosts: hosts) }
-        for workspace in HomeSections.workspaces(of: hosts) {
-            guard let member = workspace.members.first else { continue }
-            if let scope = scope(workspace: member.environmentId, workspaceId: member.workspace.id, hosts: hosts), scope.key == key { return scope }
-        }
-        return nil
+        // Match the key first: only the workspace it names has its chats grouped.
+        guard let member = HomeSections.workspaces(of: hosts).first(where: { looseKey($0) == key })?.members[0] else { return nil }
+        return scope(workspace: member.environmentId, workspaceId: member.workspace.id, hosts: hosts)
     }
 
     static let looseKeyPrefix = "loose:"
+
+    /// A workspace's `loose:` key: its link, else its lead copy's own id.
+    nonisolated static func looseKey(_ workspace: HomeWorkspace) -> String {
+        let first = workspace.members[0]
+        let linkId = workspace.members.lazy.compactMap(\.workspace.linkId).first
+        return looseKeyPrefix + (linkId ?? "\(first.environmentId):\(first.workspace.id)")
+    }
 
     /// The scope of a project by its key (`ProjectPairs.key`).
     public nonisolated static func scope(project key: String, hosts: [HomeHostInput]) -> StripScope? {
@@ -223,12 +228,11 @@ public enum ThreadStrip {
             (member.environmentId, hosts.first { $0.environmentId == member.environmentId }.map { chats($0, workspaceId: member.workspace.id) } ?? [])
         }
         let first = workspace.members[0]
-        let linkId = workspace.members.lazy.compactMap(\.workspace.linkId).first
         return StripScope(
             kind: .workspaceChats(workspace),
             roots: HomeSections.mixed(chats).map { HostedItem(environmentId: $0.environmentId, item: $0.item) },
             lead: .init(environmentId: first.environmentId, workspaceId: first.workspace.id, projectId: nil),
-            key: looseKeyPrefix + "\(linkId ?? "\(first.environmentId):\(first.workspace.id)")"
+            key: looseKey(workspace)
         )
     }
 
@@ -299,6 +303,37 @@ public enum ThreadStrip {
         return StripModel(live: row, shelf: shelf)
     }
 
+    /// What `scope`'s strip is worked out from: each host as the hosts hold it, but with only the sessions the
+    /// strip can draw: a project's threads on every copy, or for loose chats every thread of no listed project,
+    /// and the thread on screen and the draft's. Equal inputs make an equal scope and strip, so a meta of another
+    /// project moves nothing (`KeptScope.follow`).
+    public struct Inputs: Sendable, Equatable {
+        public var hosts: [HomeHostInput]
+        public var order: [String]
+        public var sending: DraftSending?
+    }
+
+    public nonisolated static func inputs(of scope: StripScope, hosts: [HomeHostInput], shown: (environmentId: String, sessionId: String)?, order: [String], sending: DraftSending?) -> Inputs {
+        let narrowed = hosts.map { host -> HomeHostInput in
+            let env = host.environmentId
+            let held: (SessionMeta) -> Bool
+            switch scope.kind {
+            case .project:
+                let ids = Set(host.projects.lazy.filter { ProjectPairs.key(env, $0) == scope.key || "\(env):\($0.id)" == scope.key }.map(\.id))
+                held = { $0.projectId.map(ids.contains) ?? false }
+            case .workspaceChats:
+                let listed = Set(host.projects.map(\.id))
+                held = { $0.projectId.map { !listed.contains($0) } ?? true }
+            }
+            var out = host
+            out.sessions = host.sessions.filter { meta in
+                held(meta) || (shown?.environmentId == env && shown?.sessionId == meta.id) || (sending?.environmentId == env && sending?.sessionId == meta.id)
+            }
+            return out
+        }
+        return Inputs(hosts: narrowed, order: order, sending: sending)
+    }
+
     /// The sent draft's thread is in its host's list: its own chip takes over.
     public nonisolated static func landed(_ sending: DraftSending, hosts: [HomeHostInput]) -> Bool {
         guard let id = sending.sessionId else { return false }
@@ -318,8 +353,11 @@ public enum ThreadStrip {
 
     /// The root of `id` by the parentId chain over `sessions`; nil when `id` is unknown.
     public nonisolated static func root(of id: String, in sessions: [SessionMeta]) -> SessionMeta? {
+        // Most threads are roots: one scan, no map.
+        guard let start = sessions.first(where: { $0.id == id }) else { return nil }
+        guard start.parentId != nil else { return start }
         let byId = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        var at = byId[id]
+        var at: SessionMeta? = start
         var hops = 0
         while let parent = at?.parentId, let next = byId[parent], hops < 64 {
             at = next

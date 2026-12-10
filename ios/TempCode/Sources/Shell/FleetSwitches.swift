@@ -23,7 +23,7 @@ struct FleetSwitchRows: View {
 
     var body: some View {
         let block = client.operateBlock
-        let counts = ThreadBatch.counts(client.listedSessions, client.batchSelection(scope))
+        let open = Self.open(client.listedSessions, client.batchSelection(scope))
         if let block, showsBlock {
             Text(block.text(now: Date().timeIntervalSince1970 * 1000))
         }
@@ -33,8 +33,22 @@ struct FleetSwitchRows: View {
             } label: {
                 Label(ThreadBatch.label(action), icon: Icon(named: ThreadBatch.symbol(action)))
             }
-            .disabled(block != nil || counts[action, default: 0] == 0)
+            .disabled(block != nil || !open.contains(action))
         }
+    }
+
+    /// The actions with at least one root to act on: what the disabled state needs, not four whole counts. One pass
+    /// over the roots in scope that stops once every action has one; each root is judged by `ThreadBatch.targets`
+    /// itself, so the rule stays the client's.
+    static func open(_ metas: [SessionMeta], _ sel: BatchSelection) -> Set<BatchAction> {
+        var open = Set<BatchAction>()
+        for meta in metas where meta.parentId == nil && ThreadBatch.inScope(meta, sel.scope) {
+            for action in BatchAction.allCases where !open.contains(action) && !ThreadBatch.targets(action, [meta], sel).isEmpty {
+                open.insert(action)
+            }
+            if open.count == BatchAction.allCases.count { break }
+        }
+        return open
     }
 }
 
@@ -132,12 +146,13 @@ struct FleetToastInset: ViewModifier {
                     FleetToastLine(notice: notice) { center.dismiss() }
                         // In the desk, over the detail column between the sides, not the window.
                         .deskDetailCentred()
-                        .transition(.opacity.animation(Motion.crossFade))
+                        .transition(.opacity)
                         // A notice never rides a keyboard, real or the zero-height one UIKit reports around a fold.
                         .ignoresSafeArea(.keyboard, edges: .bottom)
                 }
             }
-            .animation(Motion.crossFade, value: center.notice)
+        // No implicit animation over the whole tab: the center animates its own change (`FleetToastCenter.change`), so
+        // a pop or a list move in the same frame keeps its own motion.
     }
 }
 
@@ -322,18 +337,23 @@ final class FleetToastCenter {
         case .show: break
         }
         leave?.cancel()
-        notice = next
+        change(to: next)
         guard !next.sticky else { return }
         leave = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.lingerSeconds))
             guard !Task.isCancelled, self?.notice == next else { return }
-            self?.notice = nil
+            self?.change(to: nil)
         }
+    }
+
+    /// The line comes, goes or changes in its own transaction: the inset and the line cross-fade, nothing else does.
+    private func change(to next: FleetNotice?) {
+        withAnimation(Motion.crossFade) { notice = next }
     }
 
     func dismiss() {
         leave?.cancel()
-        notice = nil
+        change(to: nil)
         // What waited behind the failure shows now, once.
         if let next = queued {
             queued = nil

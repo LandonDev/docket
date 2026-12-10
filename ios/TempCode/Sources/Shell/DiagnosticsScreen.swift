@@ -26,6 +26,8 @@ struct DiagnosticsScreen: View {
     /// The list check's fixture, pushed while it runs.
     @State private var listing = false
     @State private var listCheck = WorkListCheck()
+    /// The Work cache's file facts, read from disk as the screen shows, never in its body.
+    @State private var workCache = WorkCacheFile.Facts()
     private let session = PerfSession.shared
 
     var body: some View {
@@ -99,8 +101,8 @@ struct DiagnosticsScreen: View {
                     }
                 }
                 fact("Repeating Tasks", DiagnosticsText.clocks(TickLedger.names))
-                fact("Work Cache", DiagnosticsText.size(WorkCacheFile.bytes()))
-                fact("Protection", DiagnosticsText.protection(WorkCacheFile.protection()))
+                fact("Work Cache", DiagnosticsText.size(workCache.bytes))
+                fact("Protection", DiagnosticsText.protection(workCache.protection))
                 SectionNote("Times from this launch's start. The list check scrolls 1,000 sample files.")
             } header: {
                 SectionHeader("Work Checks")
@@ -161,6 +163,7 @@ struct DiagnosticsScreen: View {
             if let report { land(report) }
         }
         .task(id: running) { await giveUp() }
+        .onAppear { workCache = WorkCacheFile.facts() }
     }
 
     private static let workChecks = "work-checks"
@@ -238,6 +241,15 @@ enum DiagnosticsFile {
 
 /// The Work cache's file as it sits on disk: its bytes with the SQLite sidecars, and the database's protection class.
 enum WorkCacheFile {
+    struct Facts {
+        var bytes: Int64?
+        var protection: String?
+    }
+
+    static func facts() -> Facts {
+        Facts(bytes: bytes(), protection: protection())
+    }
+
     static func bytes() -> Int64? {
         let path = WorkCacheStore.defaultPath().path(percentEncoded: false)
         let sizes = ["", "-wal", "-shm"].compactMap { (try? FileManager.default.attributesOfItem(atPath: path + $0))?[.size] as? Int64 }

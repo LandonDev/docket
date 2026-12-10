@@ -301,28 +301,26 @@ public enum HomeSections {
         // A host the box relays folds under the box's own row while the box is in trouble:
         // one card says the box is down, not one per host behind it.
         let troubledIds = Set(hosts.filter(\.troubled).map(\.environmentId))
+        let placed = Placed(hosts)
         let lines = hosts.map { host in
-            let loose = host.sessions.contains { $0.parentId == nil && !$0.archived && ThreadGroups.workspaceId(of: $0, projects: host.projects, workspaces: host.workspaces) == nil }
-            return HostLines(
+            HostLines(
                 environmentId: host.environmentId,
                 name: host.name,
                 status: host.troubled && !(host.via.map(troubledIds.contains) ?? false),
                 notes: host.notes,
-                nothing: host.workspaces.isEmpty && !loose,
+                nothing: host.workspaces.isEmpty && !(placed.byHost[host.environmentId]?.loose ?? false),
                 listed: host.hasShell
             )
         }
 
         var entries: [Entry] = []
-        let chats = hosts.flatMap { host in roots(host, workspaceId: nil) }
+        let chats = placed.roots(hosts.map(\.environmentId), workspaceId: nil)
         if !chats.isEmpty {
-            entries.append(Entry(id: chatsKey, kind: .chats, status: status(chats, hosts: hosts), environmentIds: Array(Set(chats.map(\.environmentId))).sorted()))
+            entries.append(Entry(id: chatsKey, kind: .chats, status: placed.status(chats), environmentIds: Array(Set(chats.map(\.environmentId))).sorted()))
         }
         for workspace in workspaces(of: hosts) {
-            let threads = workspace.members.flatMap { member in
-                hosts.first { $0.environmentId == member.environmentId }.map { roots($0, workspaceId: member.workspace.id) } ?? []
-            }
-            entries.append(Entry(id: workspace.id, kind: .workspace(workspace), status: status(threads, hosts: hosts), environmentIds: workspace.members.map(\.environmentId)))
+            let threads = workspace.members.flatMap { placed.roots([$0.environmentId], workspaceId: $0.workspace.id) }
+            entries.append(Entry(id: workspace.id, kind: .workspace(workspace), status: placed.status(threads), environmentIds: workspace.members.map(\.environmentId)))
         }
         return Home(entries: entries, hosts: lines, work: work(all.compactMap(workHalf)))
     }
@@ -331,13 +329,12 @@ public enum HomeSections {
     /// start from), then each Work workspace, each with its status.
     nonisolated static func work(_ hosts: [HomeHostInput]) -> [Entry] {
         guard !hosts.isEmpty else { return [] }
-        let chats = hosts.flatMap { roots($0, workspaceId: nil) }
-        var entries = [Entry(id: workChatsKey, kind: .workChats, status: status(chats, hosts: hosts), environmentIds: hosts.map(\.environmentId))]
+        let placed = Placed(hosts)
+        let chats = placed.roots(hosts.map(\.environmentId), workspaceId: nil)
+        var entries = [Entry(id: workChatsKey, kind: .workChats, status: placed.status(chats), environmentIds: hosts.map(\.environmentId))]
         for workspace in workspaces(of: hosts) {
-            let threads = workspace.members.flatMap { member in
-                hosts.first { $0.environmentId == member.environmentId }.map { roots($0, workspaceId: member.workspace.id) } ?? []
-            }
-            entries.append(Entry(id: workspace.id, kind: .workspace(workspace), status: status(threads, hosts: hosts), environmentIds: workspace.members.map(\.environmentId)))
+            let threads = workspace.members.flatMap { placed.roots([$0.environmentId], workspaceId: $0.workspace.id) }
+            entries.append(Entry(id: workspace.id, kind: .workspace(workspace), status: placed.status(threads), environmentIds: workspace.members.map(\.environmentId)))
         }
         return entries
     }
@@ -509,20 +506,59 @@ public enum HomeSections {
     /// workspace), leaving out the threads of archived projects, as the
     /// desktop's status fold does.
     nonisolated static func roots(_ host: HomeHostInput, workspaceId: String?) -> [HostedSession] {
-        let archivedProjects = Set(host.projects.filter(\.archived).map(\.id))
-        return host.sessions.compactMap { meta in
-            guard meta.parentId == nil, !meta.archived, !(meta.projectId.map(archivedProjects.contains) ?? false),
-                  ThreadGroups.workspaceId(of: meta, projects: host.projects, workspaces: host.workspaces) == workspaceId else { return nil }
-            return HostedSession(environmentId: host.environmentId, meta: meta)
+        HostRoots(host).roots(workspaceId)
+    }
+
+    /// One host's unarchived roots bucketed by workspace in one pass over
+    /// its sessions, so Home costs O(sessions + projects + workspaces), not
+    /// a scan of every session per workspace.
+    struct HostRoots {
+        var chats: [HostedSession] = []
+        var byWorkspace: [String: [HostedSession]] = [:]
+        /// A root outside every workspace, of an archived project or not: the host is not empty.
+        var loose = false
+        var seen: [String: SeenMark]
+        var floor: Int
+
+        init(_ host: HomeHostInput) {
+            seen = host.seen
+            floor = host.floor
+            let index = ThreadGroups.WorkspaceIndex(projects: host.projects, workspaces: host.workspaces)
+            let archivedProjects = Set(host.projects.lazy.filter(\.archived).map(\.id))
+            for meta in host.sessions where meta.parentId == nil && !meta.archived {
+                let workspaceId = index.workspaceId(of: meta)
+                if workspaceId == nil { loose = true }
+                guard !(meta.projectId.map(archivedProjects.contains) ?? false) else { continue }
+                let root = HostedSession(environmentId: host.environmentId, meta: meta)
+                if let workspaceId {
+                    byWorkspace[workspaceId, default: []].append(root)
+                } else {
+                    chats.append(root)
+                }
+            }
+        }
+
+        func roots(_ workspaceId: String?) -> [HostedSession] {
+            workspaceId.map { byWorkspace[$0] ?? [] } ?? chats
         }
     }
 
-    nonisolated static func status(_ roots: [HostedSession], hosts: [HomeHostInput]) -> RailStatus? {
-        RailStatus.of(
-            roots,
-            seen: { env in hosts.first { $0.environmentId == env }?.seen ?? [:] },
-            floor: { env in hosts.first { $0.environmentId == env }?.floor ?? 0 }
-        )
+    /// Every host's `HostRoots`, keyed by environment id (the first host of an id wins).
+    struct Placed {
+        var byHost: [String: HostRoots] = [:]
+
+        init(_ hosts: [HomeHostInput]) {
+            for host in hosts where byHost[host.environmentId] == nil { byHost[host.environmentId] = HostRoots(host) }
+        }
+
+        /// The roots in `workspaceId` on each named host, in the order given.
+        func roots(_ environmentIds: [String], workspaceId: String?) -> [HostedSession] {
+            environmentIds.flatMap { byHost[$0]?.roots(workspaceId) ?? [] }
+        }
+
+        func status(_ roots: [HostedSession]) -> RailStatus? {
+            RailStatus.of(roots, seen: { byHost[$0]?.seen ?? [:] }, floor: { byHost[$0]?.floor ?? 0 })
+        }
     }
 
     /// What tells same-named workspaces apart on Home, by workspace id: for
@@ -605,5 +641,20 @@ public enum HomeSections {
                 if $0.item.meta.pinned != $1.item.meta.pinned { return $0.item.meta.pinned }
                 return ($0.item.meta.updatedAt, $0.item.meta.id, $0.environmentId) > ($1.item.meta.updatedAt, $1.item.meta.id, $1.environmentId)
             }
+    }
+}
+
+/// The last answer for the last input. A body that runs again on the same hosts reads it back instead of working
+/// it out: equal inputs that share their storage (a client's unchanged session list) compare at once.
+public final class LastAnswer<Input: Equatable, Output> {
+    private var last: (input: Input, output: Output)?
+
+    public init() {}
+
+    public func value(_ input: Input, _ make: (Input) -> Output) -> Output {
+        if let last, last.input == input { return last.output }
+        let output = make(input)
+        last = (input, output)
+        return output
     }
 }

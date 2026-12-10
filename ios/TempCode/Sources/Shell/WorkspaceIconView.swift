@@ -18,7 +18,7 @@ struct WorkspaceIconView: View {
         let icon = client.icons[workspace.id]
         let shape = RoundedRectangle.corner(Radius.tile(size))
         Group {
-            if let image = icon?.dataUrl.flatMap(IconImages.shared.image(for:)) {
+            if let image = icon?.dataUrl.flatMap({ IconImages.shared.image(for: "\(client.environment.id):\(workspace.id)", dataUrl: $0) }) {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
@@ -46,22 +46,36 @@ struct WorkspaceIconView: View {
     }
 }
 
-/// Decoded workspace icons by their data URL; small, so decoding at paint is fine.
+/// Decoded workspace icons by their workspace (`environmentId:workspaceId`), never by the whole base64 data URL: a
+/// short key to bridge and hash at each paint. The entry keeps the URL it came from, so a new icon decodes again;
+/// the same string compares at once. Small images, so decoding at paint is fine once each.
 final class IconImages: Sendable {
     static let shared = IconImages()
-    private let cache = NSCache<NSString, UIImage>()
+    private let cache = NSCache<NSString, Entry>()
+    /// Room for every icon of a large rail, so scrolling Home never decodes one again.
+    static let capacity = 400
 
-    private init() {
-        cache.countLimit = 40
+    private final class Entry {
+        let dataUrl: String
+        let image: UIImage
+
+        init(dataUrl: String, image: UIImage) {
+            self.dataUrl = dataUrl
+            self.image = image
+        }
     }
 
-    func image(for dataUrl: String) -> UIImage? {
-        if let hit = cache.object(forKey: dataUrl as NSString) { return hit }
+    private init() {
+        cache.countLimit = Self.capacity
+    }
+
+    func image(for key: String, dataUrl: String) -> UIImage? {
+        if let hit = cache.object(forKey: key as NSString), hit.dataUrl == dataUrl { return hit.image }
         guard let comma = dataUrl.firstIndex(of: ","), dataUrl.hasPrefix("data:"),
               let data = Data(base64Encoded: String(dataUrl[dataUrl.index(after: comma)...])),
               let image = UIImage(data: data)
         else { return nil }
-        cache.setObject(image, forKey: dataUrl as NSString)
+        cache.setObject(Entry(dataUrl: dataUrl, image: image), forKey: key as NSString)
         return image
     }
 }

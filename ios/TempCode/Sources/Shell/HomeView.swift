@@ -34,11 +34,13 @@ struct HomeView: View {
         let clients = model.registry.ordered
         // Read so the hold's end draws again: a reconnecting host gets its row once `HomeSections.holdMs` has passed.
         let _ = holdTick
-        let home = HomeSections.home(hosts: HomeRows.inputs(clients, notes: slots.hostNotes))
+        let home = HomeRows.home(clients, notes: slots.hostNotes)
         // Same-named workspaces tell themselves apart by their computer or folder.
         let hints = HomeSections.nameHints(home.entries.compactMap { if case .workspace(let w) = $0.kind { w } else { nil } }) { model.registry.client($0)?.environment.name }
         Group {
-            if !model.ready {
+            // The stored hosts' clients exist before the first frame (`registry.prepare`), so the cache paints at once;
+            // only with none can "not loaded yet" not be told from "no hosts".
+            if !model.ready && clients.isEmpty {
                 Color.clear
             } else if clients.isEmpty {
                 NoHostsView()

@@ -90,7 +90,12 @@ belong to the phone and the desk must not change them for it:
   route at the detail stack's root, the sidebar notes, each pushed page's
   ground and column marker (`deskColumnGround`, `\.shellPageColumn`), and a
   detail page's own Back after the sidebar button with the swipe back kept
-  (`SidebarButtonPlace.drawsBack`, `DeskSwipeBack`).
+  (`SidebarButtonPlace.drawsBack`, `DeskSwipeBack`: its edge pan waits for the
+  stack's own pop to fail, `shouldRequireFailureOf`, and leaves the content
+  pop alone). The sidebar's foot is one, pinned over the column's stack
+  (`sidebarFootPinned`), so a push slides the rows and never the tabs. A
+  root that leaves the detail column stays drawn for `ShellNavigator.listSettle`
+  while the column slides, never a blank one (`leaving`).
 - `Shell/InboxScreen.swift` (on an iPad one adaptive split at every width,
   `padSplit`, its list in a `NavigationStack` of its own with the foot, its
   empty detail on the page's ground), `Shell/InboxView.swift` (its keys and hover),

@@ -68,13 +68,31 @@ public enum ThreadGroups {
     /// Where a session belongs: through its project, else its own workspace,
     /// else the workspace whose path is its cwd (sessions from before ids).
     public static func workspaceId(of session: SessionMeta, projects: [ProjectMeta], workspaces: [WorkspaceMeta]) -> String? {
-        if let projectId = session.projectId, let project = projects.first(where: { $0.id == projectId }) {
-            return project.workspaceId
+        WorkspaceIndex(projects: projects, workspaces: workspaces).workspaceId(of: session)
+    }
+
+    /// One host's lookups for `workspaceId(of:)`, built once per list so
+    /// placing every session is one pass, not a scan of projects and
+    /// workspaces per session. The first project or workspace wins a tie.
+    public struct WorkspaceIndex: Sendable {
+        var byProject: [String: String] = [:]
+        var byPath: [String: String] = [:]
+
+        public init(projects: [ProjectMeta], workspaces: [WorkspaceMeta]) {
+            for project in projects where byProject[project.id] == nil { byProject[project.id] = project.workspaceId }
+            for workspace in workspaces {
+                let path = ThreadGroups.normalize(workspace.path)
+                if byPath[path] == nil { byPath[path] = workspace.id }
+            }
         }
-        if let workspaceId = session.workspaceId { return workspaceId }
-        let cwd = normalize(session.cwd)
-        guard cwd != "~" else { return nil }
-        return workspaces.first { normalize($0.path) == cwd }?.id
+
+        public func workspaceId(of session: SessionMeta) -> String? {
+            if let projectId = session.projectId, let workspaceId = byProject[projectId] { return workspaceId }
+            if let workspaceId = session.workspaceId { return workspaceId }
+            let cwd = ThreadGroups.normalize(session.cwd)
+            guard cwd != "~" else { return nil }
+            return byPath[cwd]
+        }
     }
 
     /// Rows sort by what needs the user first: waiting, failed, working, done.
@@ -170,13 +188,14 @@ public enum ThreadGroups {
         let ids = Set(here.map(\.id))
         let kids = children(of: metas, seen: seen, floor: floor)
         let masterIds = masters(metas)
+        let index = WorkspaceIndex(projects: projects, workspaces: workspaces)
         var byProject: [String: [ThreadItem]] = [:]
         var archivedCount: [String: Int] = [:]
         var chats: [ThreadItem] = []
 
         // A batch thread sits under its master, never as a root of its own.
         for meta in metas where meta.parentId == nil && batchHome(meta, masters: masterIds) == nil {
-            guard self.workspaceId(of: meta, projects: projects, workspaces: workspaces) == workspaceId else { continue }
+            guard index.workspaceId(of: meta) == workspaceId else { continue }
             let projectId = meta.projectId.flatMap { ids.contains($0) ? $0 : nil }
             if meta.archived {
                 if let projectId { archivedCount[projectId, default: 0] += 1 }

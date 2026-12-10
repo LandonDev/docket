@@ -25,9 +25,14 @@ final class DeskState {
     /// at each crossing), so the list docks in the panel's place.
     static let guestPlace: DeskSides.GuestPlace = .docked
 
-    /// The window's frame and width, set by RootView.
+    /// The window's frame and width, set by RootView. The exact width is observed for the reader that lays out by it
+    /// (`BesideWatch`); the sides read `exactWidth` and `roomForBoth`, so a step of a live resize moves no sidebar,
+    /// toolbar or panel reader until the window crosses `Desk.bothSides` (audit C#3).
     private(set) var frame: ShellFrame = .stack
     private(set) var width: CGFloat = 0
+    @ObservationIgnored private var exactWidth: CGFloat = 0
+    /// The window holds the list and the panel together (`DeskSides.roomForBoth`); written only when it flips.
+    private(set) var roomForBoth = false
     /// His panel toggle for the window (UserDefaults, `PanelToggle.key`).
     private(set) var panelWanted: Bool
     /// The screen in the detail draws a panel now (`PanelSections.drawn`). The thread screen that is on
@@ -62,8 +67,9 @@ final class DeskState {
     /// The desk's sides for the tab's own answer about its list (`list`: what the tab's sidebar asks before
     /// the desk has its say).
     func sides(list: Bool) -> DeskSides {
-        DeskSides(
-            list: list, panel: panelWanted, offered: panelOffered, guest: guest, width: width,
+        _ = roomForBoth // read in the exact width's place, so a reader of the sides wakes when it flips
+        return DeskSides(
+            list: list, panel: panelWanted, offered: panelOffered, guest: guest, width: exactWidth,
             guestPlace: Self.guestPlace)
     }
 
@@ -135,7 +141,9 @@ final class DeskState {
         if change.sides {
             var sides = sides(list: true)
             sides.resized(to: width)
+            exactWidth = width
             self.width = width
+            if roomForBoth != sides.roomForBoth { roomForBoth = sides.roomForBoth }
             if guest != sides.guest { guest = sides.guest }
         }
         if !frame.isDesk, guest { guest = false }

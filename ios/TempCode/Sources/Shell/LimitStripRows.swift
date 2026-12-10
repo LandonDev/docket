@@ -159,9 +159,12 @@ struct HomeLimitStrip: View {
         var targets: [String: LimitStrip.Target] = [:]
         var stopped: [LimitResume.Stopped] = []
         for client in clients {
+            // Usually nothing is stopped: one scan finds that, and the host's index is built only for a host that has one.
+            let limited = client.listedSessions.filter { $0.failure?.limit != nil }
+            guard !limited.isEmpty else { continue }
             // Each thread's tree pause from its root's own meta on that host (one paused root takes its threads off the presses).
             let byId = Dictionary(client.listedSessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            for meta in client.listedSessions where meta.failure?.limit != nil {
+            for meta in limited {
                 let key = "\(client.environment.id)\u{1f}\(meta.id)"
                 var stop = LimitResume.Stopped(meta)
                 stop.id = key

@@ -31,4 +31,12 @@ enum HomeRows {
             )
         }
     }
+
+    /// Home's rail for the hosts as the list screens hold them, worked out once for every reader: Home's body, and
+    /// a workspace's title menu, which lists Home's entries.
+    @MainActor static func home(_ clients: [EnvironmentClient], notes: (EnvironmentClient) -> [HomeNote]) -> HomeSections.Home {
+        rail.value(inputs(clients, notes: notes)) { HomeSections.home(hosts: $0) }
+    }
+
+    @MainActor private static let rail = LastAnswer<[HomeHostInput], HomeSections.Home>()
 }

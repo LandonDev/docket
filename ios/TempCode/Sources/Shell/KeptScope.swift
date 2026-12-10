@@ -36,7 +36,12 @@ final class KeptScope {
         var scope: StripScope?
         var summary: Summary?
         var strip: StripModel?
+        /// What the scope and strip were worked out from (`ThreadStrip.inputs(of:)`).
+        var inputs: ThreadStrip.Inputs?
     }
+
+    /// The least time between two passes of `follow`: a burst of metas is one pass (audit C10).
+    static let settle: Duration = .milliseconds(150)
 
     private var summaryTick = 0
     private var stripTick = 0
@@ -66,33 +71,48 @@ final class KeptScope {
         return made
     }
 
-    private static func compute(key: String, thread: String?, registry: ClientRegistry) -> Held {
-        let hosts = HomeRows.inputs(registry.ordered, current: true)
+    private static func compute(key: String, thread: String?, registry: ClientRegistry, hosts: [HomeHostInput]? = nil) -> Held {
+        let hosts = hosts ?? HomeRows.inputs(registry.ordered, current: true)
+        let shown = thread.flatMap(ShellPaths.split)
         let scope = ThreadStrip.scope(key: key, hosts: hosts)
+        let inputs = scope.map { Self.inputs(of: $0, shown: shown, hosts: hosts) }
         let strip = scope.map { scope in
-            ThreadStrip.model(scope: scope, shown: thread.flatMap(ShellPaths.split), order: ThreadStripStore.shared.order(scope.key), hosts: hosts, sending: ProjectDraftStore.shared.sending[scope.key])
+            ThreadStrip.model(scope: scope, shown: shown, order: inputs?.order ?? [], hosts: hosts, sending: inputs?.sending)
         }
         let summary = scope.map { Summary(key: $0.key, name: $0.name, lead: $0.lead, archived: $0.archived) }
-        return Held(key: key, thread: thread, scope: scope, summary: summary, strip: strip)
+        return Held(key: key, thread: thread, scope: scope, summary: summary, strip: strip, inputs: inputs)
+    }
+
+    /// The scope's inputs now, its saved order and its draft's send read here so a pass follows them too.
+    private static func inputs(of scope: StripScope, shown: (environmentId: String, sessionId: String)?, hosts: [HomeHostInput]) -> ThreadStrip.Inputs {
+        ThreadStrip.inputs(of: scope, hosts: hosts, shown: shown, order: ThreadStripStore.shared.order(scope.key), sending: ProjectDraftStore.shared.sending[scope.key])
     }
 
     /// Keeps the parts current while the shell shows this key and thread:
     /// each time a host's sessions or seen marks move (or its lists, or a
-    /// draft's send), the answer is worked out again, once a frame at most,
-    /// and a part's readers run only when that part changed.
+    /// draft's send), the answer is worked out again, once a `settle` at
+    /// most, and a part's readers run only when that part changed. A move
+    /// that leaves the scope's own inputs as they were (a meta of another
+    /// project) works nothing out; nor does the first pass, when the body
+    /// has just worked out the same.
     func follow(key: String, thread: String?, registry: ClientRegistry) async {
         while !Task.isCancelled {
             let (changed, signal) = AsyncStream<Void>.makeStream()
-            let next = withObservationTracking {
+            let next = withObservationTracking { () -> Held? in
                 for client in registry.ordered { _ = client.liveRevision }
-                return Self.compute(key: key, thread: thread, registry: registry)
+                let hosts = HomeRows.inputs(registry.ordered, current: true)
+                if let held, held.key == key, held.thread == thread, let scope = held.scope,
+                   Self.inputs(of: scope, shown: thread.flatMap(ShellPaths.split), hosts: hosts) == held.inputs {
+                    return nil
+                }
+                return Self.compute(key: key, thread: thread, registry: registry, hosts: hosts)
             } onChange: {
                 signal.yield()
                 signal.finish()
             }
-            apply(next)
+            if let next { apply(next) }
             for await _ in changed { break }
-            try? await Task.sleep(for: .milliseconds(16))
+            try? await Task.sleep(for: Self.settle)
         }
     }
 

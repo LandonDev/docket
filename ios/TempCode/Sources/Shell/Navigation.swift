@@ -41,6 +41,11 @@ enum NavigationMemory {
         return Restored(snapshot: snapshot, inbox: inbox, sheet: sheet)
     }
 
+    /// How long a change of place waits before it is written: past a push's or a pop's transition, so the encode and
+    /// the write never land in its first frame. A change within the wait starts it again; leaving the front writes at
+    /// once (`NavigationMemoryWriter`).
+    static let saveDelay: Duration = .milliseconds(350)
+
     static func save(_ snapshot: NavigationSnapshot, inbox: [InboxRoute], defaults: UserDefaults = .standard) {
         if let data = try? JSONEncoder().encode(snapshot) { defaults.set(data, forKey: NavigationSnapshot.key) }
         if let data = try? JSONEncoder().encode(inbox) { defaults.set(data, forKey: inboxKey) }
