@@ -93,6 +93,9 @@ import { WorkRefused } from './work/scope'
 export const CHILDREN_PREFIX = 'crossHost.children.'
 /** The stop of a far thread whose give-up a parent here was last told, by `host:session`: each is told once. */
 const GAVE_UP_TOLD_PREFIX = 'crossHost.gaveUpTold.'
+/** The newest settle of a far thread a parent here was told, by `host:session`: its host sends one again until it hears
+ *  the answer, so one whose answer was lost comes twice and is taken once (N1). */
+const SETTLE_TOLD_PREFIX = 'crossHost.settleTold.'
 /** The threads of a master's batch on other hosts: pointers into the parents' child records. */
 export const BATCH_PREFIX = 'crossHost.batch.'
 /** The thread here that holds a far thread its host started from one held here (`<envId>.<sessionId>`): its reports name the starter there. */
@@ -1653,6 +1656,14 @@ export class CrossHostAgents {
     // it drops it there (orchestration.ts `collectedFar`). A read whose answer is lost gives nothing, so the push is
     // the parent's. A give-up always goes: no read carries its reason.
     if (!params.gaveUp && params.settleSeq !== undefined && (this.collectedSeq.get(`${parentId}|${agentId}`) ?? -1) >= params.settleSeq) return { ok: true }
+    // One this parent was already given (its host tried again: the answer was lost, or either side restarted) is taken
+    // and dropped; a give-up keeps its own rule above. Either way the settle it carries is the newest told.
+    if (params.settleSeq !== undefined) {
+      const toldKey = `${SETTLE_TOLD_PREFIX}${from}:${params.sessionId}`
+      const told = Number(this.deps.store.getSetting(toldKey) ?? -1)
+      if (!params.gaveUp && told >= params.settleSeq) return { ok: true }
+      if (told < params.settleSeq) this.deps.store.setSetting(toldKey, String(params.settleSeq))
+    }
     const parent = this.deps.sessions.get(parentId)
     if (!parent || parent.archived) return { ok: true }
     // Its host gave up resuming it after a usage limit or a cut turn: what stopped it and what was tried, so the parent

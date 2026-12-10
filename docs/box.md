@@ -2933,6 +2933,15 @@ holds a link to it (the Mac → the box), else a `peer.call` down the owner's
 registered socket (the box → the Mac), served by `CrossHostAgents.
 onPeerPush`; a settle wakes the thread that started or spawned the thread
 the way a local child's settle would, unless a wait already covers it.
+A settle whose owner is away is kept on the runner's disk
+(`crossHost.settleOwed.<sessionId>`) and sent again every 30 s, at once when
+the runner's link to that host comes up (`linkUp`, from `linkOpened`), and
+after a restart; the key clears when the owner takes it or says it never
+will. The newest state goes, never one per settle missed, and none goes once
+the thread works again or its host gave it up for that stop: the give-up is
+its one report. The owner keeps each far thread's newest settle seq it was
+told (`crossHost.settleTold.<host>:<sessionId>`, crossHostAgents.ts), so a
+settle sent again because its answer was lost wakes the parent once.
 
 The serving side (`remote/crossHostThreads.ts`, `handle` for a peer.call,
 `handleRequest` for a request). Only a saved host may call, and every later

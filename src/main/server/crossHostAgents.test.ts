@@ -54,10 +54,12 @@ function setup(
     reach?: boolean
     /** What `mac` means (remote/macChoice.ts), given the registry; unset, every host is a Mac. */
     macs?: (calls: PeerCalls) => MacChoice
+    /** the store of a host restarting on the same disk */
+    settings?: Map<string, string>
   } = {}
 ) {
   const calls = new PeerCalls(BOX, () => {})
-  const settings = new Map<string, string>()
+  const settings = opts.settings ?? new Map<string, string>()
   const appended: unknown[] = []
   const reports: unknown[] = []
   const changed: string[] = []
@@ -1258,6 +1260,23 @@ describe('CrossHostAgents: reads and settles in order, a landing in flight, a lo
     const had = c.reports.length
     c.agents.settled(BOX2, { from: BOX2, sessionId: 'box1', parentSessionId: 'master-1', title: 'Started', status: 'idle', reply: 'Built the export.', pending: null, at: 150, settleSeq: 9 })
     expect(c.reports.length).toBe(had)
+  })
+
+  it("a settle its host sends again (the answer was lost, or either side restarted) wakes the master once; a newer one still tells it (N1)", async () => {
+    const a = await batchThread()
+    const push = (settleSeq: number, at: number) =>
+      a.agents.settled(BOX2, { from: BOX2, sessionId: 'box1', parentSessionId: 'master-1', title: 'Started', status: 'idle', reply: 'Built the export.', pending: null, at, settleSeq })
+    const before = a.reports.length
+    push(9, 150)
+    push(9, 150)
+    expect(a.reports.length).toBe(before + 1)
+    push(12, 300)
+    expect(a.reports.length).toBe(before + 2)
+    // The master's host restarts on the same disk: the settle it was told is still known.
+    const b = setup({ linked: a.linked, parent: master, settings: a.settings })
+    const was = b.reports.length
+    b.agents.settled(BOX2, { from: BOX2, sessionId: 'box1', parentSessionId: 'master-1', title: 'Started', status: 'idle', reply: 'Built the export.', pending: null, at: 300, settleSeq: 12 })
+    expect(b.reports.length).toBe(was)
   })
 
   it('two landing receipts in either order: each commit is counted once, and an older one never takes the newer one\'s place (R2-S11)', async () => {

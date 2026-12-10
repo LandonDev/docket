@@ -1027,12 +1027,16 @@ export async function startServer(
     mastersWatchRef?.linkUp(id)
     // A settle that host sent while the link was down is lost: its batches here read it again (batch.ts linkUp).
     batchRunsRef?.linkUp(id)
+    // What a thread here owes that host (a settle, a give-up it was away for) goes now (crossHostThreads.ts linkUp).
+    crossHostThreadsRef?.linkUp(id)
     accounts.nudge()
   }
   // The menu bar's masters (mastersWatch.ts), built once the batch engine is up; the links' pushes reach it through this.
   let mastersWatchRef: MastersWatch | null = null
   // The batch engine (below), built after the links: a link coming up reaches it through this.
   let batchRunsRef: Batches | null = null
+  // The far threads' service (below), built after the links: a link coming up reaches it through this.
+  let crossHostThreadsRef: CrossHostThreads | null = null
   // Add-on grants (addons/addonGrants.ts) are built with the add-on host below; the sync reaches them through this.
   let addonGrantsRef: AddonGrants | null = null
   // The box's mailbox for given computers (devices/mailbox.ts), built with the giver below; the sync filters by it.
@@ -1443,6 +1447,7 @@ export async function startServer(
     // A thread whose landing still runs here is not done to the batch that asks (thread.list): a read, never a change.
     landing: (id) => mergeReviews()?.landing(id) ?? null
   })
+  crossHostThreadsRef = crossHostThreads
   // A root thread made on this host for a master on another host (a plan's build, a thread a far-owned planner starts):
   // that master's host takes it into the batch before its first send (sessions.ts `create`).
   registry.joinFarMaster = (thread, starters) => crossHostThreads.joinFarMaster(thread, starters)

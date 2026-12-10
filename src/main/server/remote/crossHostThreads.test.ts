@@ -238,7 +238,11 @@ function service(
     ...(opts.digest ? { digest: opts.digest } : {}),
     ...(opts.landing ? { landing: opts.landing } : {}),
     environmentId: MAC,
-    store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)) },
+    store: {
+      getSetting: (k) => settings.get(k) ?? null,
+      setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)),
+      settingsWithPrefix: (p) => new Map([...settings].filter(([k]) => k.startsWith(p)))
+    },
     registry: registry as never,
     environments: () => [{ id: BOX, name: 'box' }],
     link: () => async (method, params) => {
@@ -835,6 +839,113 @@ describe('CrossHostThreads', () => {
     expect([...settings.keys()].some((k) => k.includes('gaveUp'))).toBe(false)
     svc.close()
   })
+  describe("a plain settle its owner was away for is kept until the owner takes it (N1)", () => {
+    const settledSent = (requests: { method: string; params: unknown }[]) => requests.filter((r) => r.method === 'crossHost.settled')
+    const downWhile = (isDown: () => boolean) => ({
+      link: async (method: string) => {
+        if (isDown() && method === 'crossHost.settled') throw new Error('the link is down')
+        return { ok: true }
+      }
+    })
+    const finish = (registry: ReturnType<typeof fakeRegistry>, sessionId: string) => {
+      registry.append(sessionId, { type: 'assistant-text', text: 'finished' } as AgentEvent)
+      registry.append(sessionId, { type: 'turn-complete' } as AgentEvent)
+      registry.setStatus(sessionId, 'idle')
+    }
+
+    it('arrives once when the link is back, and never again', async () => {
+      vi.useFakeTimers()
+      let down = true
+      const { svc, registry, requests, settings } = service(downWhile(() => down))
+      const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+      finish(registry, sessionId)
+      await vi.advanceTimersByTimeAsync(500)
+      expect(settledSent(requests)).toHaveLength(1)
+      expect([...settings.keys()].some((k) => k.includes('settleOwed'))).toBe(true)
+      down = false
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(settledSent(requests)).toHaveLength(2)
+      expect(settledSent(requests)[1].params).toMatchObject({ sessionId, status: 'idle', reply: 'finished' })
+      expect([...settings.keys()].some((k) => k.includes('settleOwed'))).toBe(false)
+      await vi.advanceTimersByTimeAsync(95_000)
+      expect(settledSent(requests)).toHaveLength(2)
+      svc.close()
+    })
+
+    it('goes at once when that host\'s link comes up, not at the next try', async () => {
+      vi.useFakeTimers()
+      let down = true
+      const { svc, registry, requests } = service(downWhile(() => down))
+      const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+      finish(registry, sessionId)
+      await vi.advanceTimersByTimeAsync(500)
+      down = false
+      svc.linkUp('some-other-host')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(settledSent(requests)).toHaveLength(1)
+      svc.linkUp(BOX)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(settledSent(requests)).toHaveLength(2)
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(settledSent(requests)).toHaveLength(2)
+      svc.close()
+    })
+
+    it('survives a restart of its host and goes once the owner is back', async () => {
+      vi.useFakeTimers()
+      let down = true
+      const first = service(downWhile(() => down))
+      const { sessionId } = (await first.svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+      finish(first.registry, sessionId)
+      await vi.advanceTimersByTimeAsync(500)
+      first.svc.close()
+      // The host restarts on the same disk, its thread at rest.
+      const again = service({ ...downWhile(() => down), settings: first.settings, rows: first.registry.sessions })
+      down = false
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(settledSent(again.requests)).toHaveLength(1)
+      expect(settledSent(again.requests)[0].params).toMatchObject({ sessionId, status: 'idle' })
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(settledSent(again.requests)).toHaveLength(1)
+      again.svc.close()
+    })
+
+    it('is dropped when the host gives the thread up meanwhile: the give-up is the one report', async () => {
+      vi.useFakeTimers()
+      let down = true
+      const { svc, registry, requests, settings } = service(downWhile(() => down))
+      const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+      finish(registry, sessionId)
+      await vi.advanceTimersByTimeAsync(500)
+      registry.stops.set(sessionId, `${sessionId}:1`)
+      registry.endResume(sessionId)
+      down = false
+      await vi.advanceTimersByTimeAsync(31_000)
+      const after = settledSent(requests).slice(2)
+      expect(after).toHaveLength(1)
+      expect(after[0].params).toMatchObject({ gaveUp: { stop: `${sessionId}:1` } })
+      expect([...settings.keys()].some((k) => k.includes('settleOwed'))).toBe(false)
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(settledSent(requests).slice(2)).toHaveLength(1)
+      svc.close()
+    })
+
+    it('is dropped when the thread works again before the owner is back: its next settle speaks for it', async () => {
+      vi.useFakeTimers()
+      let down = true
+      const { svc, registry, requests, settings } = service(downWhile(() => down))
+      const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+      finish(registry, sessionId)
+      await vi.advanceTimersByTimeAsync(500)
+      registry.setStatus(sessionId, 'running')
+      down = false
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(settledSent(requests)).toHaveLength(1)
+      expect([...settings.keys()].some((k) => k.includes('settleOwed'))).toBe(false)
+      svc.close()
+    })
+  })
+
   it('a settle is reported to the box over the link as crossHost.settled', async () => {
     vi.useFakeTimers()
     const { svc, registry, requests } = service()

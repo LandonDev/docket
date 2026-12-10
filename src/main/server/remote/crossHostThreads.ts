@@ -259,6 +259,8 @@ const GAVE_UP_PREFIX = 'crossHost.gaveUp.'
 const BATCH_ARCHIVED_PREFIX = 'crossHost.batchArchived.'
 /** The stop whose give-up the owner took, by session: its plain settle is not sent after it. */
 const GAVE_UP_TOLD_PREFIX = 'crossHost.gaveUpSent.'
+/** A plain settle its owner was not reached for, by thread: the owner's id, kept until the owner takes the settle (N1). */
+const SETTLE_OWED_PREFIX = 'crossHost.settleOwed.'
 
 const isDir = (path: string): boolean => {
   try {
@@ -449,6 +451,8 @@ export class CrossHostThreads {
     })
     // What a restart found still owed goes out once the links are up.
     for (const key of this.deps.store.settingsWithPrefix?.(GAVE_UP_PREFIX).keys() ?? []) this.gaveUpAgain(key.slice(GAVE_UP_PREFIX.length))
+    // And the plain settles its owners were away for.
+    for (const key of this.deps.store.settingsWithPrefix?.(SETTLE_OWED_PREFIX).keys() ?? []) this.settleAgain(key.slice(SETTLE_OWED_PREFIX.length))
     // So do the lines its batch threads said that their owners had not yet taken.
     for (const owner of this.loadSaid()) void this.flushSaid(owner)
   }
@@ -497,6 +501,64 @@ export class CrossHostThreads {
   }
   private readonly gaveUpTimers = new Map<string, NodeJS.Timeout>()
 
+  /**
+   * Tell a thread's owner its plain settle, kept on disk until the owner takes it (N1): a starter away (a deploy, a
+   * sleeping Mac, a restart of either side) hears it once when its link is back. The settle sent is the thread's state
+   * then: one that works again, resumes itself or was given up says so in its own report, and this one is dropped.
+   */
+  private async tellSettle(sessionId: string): Promise<void> {
+    const key = `${SETTLE_OWED_PREFIX}${sessionId}`
+    const owner = this.deps.store.getSetting(key)
+    const latest = this.deps.registry.get(sessionId)
+    if (!owner || !latest || unsettled(latest.status) || this.deps.registry.resumesItself?.(sessionId) || this.givenUp(sessionId)) return this.deps.store.setSetting(key, null)
+    // One send at a time a thread; a settle made while one goes is sent after it, with the state then.
+    if (this.settleSending.has(sessionId)) return void this.settleSending.set(sessionId, true)
+    this.settleSending.set(sessionId, false)
+    const told = await this.reportSettle(owner, latest)
+    const again = this.settleSending.get(sessionId)
+    this.settleSending.delete(sessionId)
+    if (again) return this.tellSettle(sessionId)
+    if (this.deps.store.getSetting(key) !== owner) return
+    if (told !== 'later') this.deps.store.setSetting(key, null)
+    else this.settleAgain(sessionId)
+  }
+
+  /** Whether a give-up stands for the thread's stop now: owed, or taken for this stop. Its plain settle would take the give-up's place at the parent. */
+  private givenUp(sessionId: string): boolean {
+    if (this.deps.store.getSetting(`${GAVE_UP_PREFIX}${sessionId}`)) return true
+    const told = this.deps.store.getSetting(`${GAVE_UP_TOLD_PREFIX}${sessionId}`)
+    return !!told && told === this.deps.registry.limitStopId?.(sessionId)
+  }
+
+  private settleAgain(sessionId: string): void {
+    if (this.owedTimers.has(sessionId)) return
+    const timer = setTimeout(() => {
+      this.owedTimers.delete(sessionId)
+      void this.tellSettle(sessionId)
+    }, UNSAID_RETRY_MS)
+    timer.unref()
+    this.owedTimers.set(sessionId, timer)
+  }
+  private readonly owedTimers = new Map<string, NodeJS.Timeout>()
+  /** threads whose settle is on its way, and whether another came meanwhile */
+  private readonly settleSending = new Map<string, boolean>()
+
+  /** A host's link is up again: what is owed to it goes now, not at the next retry. */
+  linkUp(envId: string): void {
+    for (const [timers, prefix, tell] of [
+      [this.gaveUpTimers, GAVE_UP_PREFIX, (id: string) => this.tellGaveUp(id)],
+      [this.owedTimers, SETTLE_OWED_PREFIX, (id: string) => this.tellSettle(id)]
+    ] as const) {
+      for (const [sessionId, timer] of timers) {
+        const raw = this.deps.store.getSetting(`${prefix}${sessionId}`)
+        if (raw !== envId && !raw?.includes(`"owner":${JSON.stringify(envId)}`)) continue
+        clearTimeout(timer)
+        timers.delete(sessionId)
+        void tell(sessionId)
+      }
+    }
+  }
+
   close(): void {
     this.offMeta()
     this.offEvent()
@@ -512,6 +574,8 @@ export class CrossHostThreads {
     this.sayAgain.clear()
     for (const t of this.gaveUpTimers.values()) clearTimeout(t)
     this.gaveUpTimers.clear()
+    for (const t of this.owedTimers.values()) clearTimeout(t)
+    this.owedTimers.clear()
   }
 
   /** The host that started a thread here, while it exists. */
@@ -1849,10 +1913,10 @@ export class CrossHostThreads {
       if (this.deps.registry.resumesItself?.(meta.id)) return
       // Given up as it stopped: its give-up report is this settle, with what stopped it (tellGaveUp), owed or already
       // taken; a plain settle for the same stop would take its place at the parent.
-      if (this.deps.store.getSetting(`${GAVE_UP_PREFIX}${meta.id}`)) return
-      const told = this.deps.store.getSetting(`${GAVE_UP_TOLD_PREFIX}${meta.id}`)
-      if (told && told === this.deps.registry.limitStopId?.(meta.id)) return
-      void this.reportSettle(owner, latest)
+      if (this.givenUp(meta.id)) return
+      // Kept until the owner takes it, so an owner away now hears it when it is back (tellSettle).
+      this.deps.store.setSetting(`${SETTLE_OWED_PREFIX}${meta.id}`, owner)
+      void this.tellSettle(meta.id)
     }, SETTLE_DEBOUNCE_MS)
     timer.unref()
     this.settleTimers.set(meta.id, timer)
