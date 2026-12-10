@@ -215,18 +215,11 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("addons.list", "addons", "", "Add-ons", "every", "box", ["Add-ons", "MCP servers"], "list"),
   e("skills.list", "skills", "", "Skills", "every", "box", ["Skills"], "list"),
 
-  e("sync.settings", "sync", "", "Agent settings", "every", "host", ["Hosts › Sync › Harness config"]),
-  e("sync.memory", "sync", "", "Agents' memory", "every", "host", ["Hosts › Sync › Memory"]),
-  e("sync.last", "sync", "Last synced", "Last synced", "every", "none", ["Hosts › Sync now"], "list"),
-  e("sync.conflicts", "sync", "", "Conflict copies", "every", "none", ["Hosts › Sync › Conflict copies"], "open"),
-  e("sync.held", "sync", "", "{n} files from {computer}", "every", "host", [], "act"),
-
   e("accounts.list", "accounts", "", "AI accounts", "every", "host", ["The rail's Accounts page"], "list"),
   e("accounts.connections", "accounts", "", "LifeOS, Office and Google sign-ins", "work", "none", [], "open"),
 
   // ── Other computers ──────────────────────────────────────────────────
   e("pc.version", "computer:*", "", "Docket {version}", "computer", "none", ["Hosts › {computer} › Deploy master…"], "act"),
-  e("pc.kind", "computer:*", "", "Kind", "computer", "box", [], "fact"),
   e("pc.atOnce", "computer:*", "Threads on {computer}", "Threads at once", "computer", "host", ["Hosts › {computer} › Running threads"]),
   e("pc.stuck", "computer:*", "Threads on {computer}", "Tell me a thread is stuck after", "computer", "host", ["Hosts › {computer} › Stuck after"]),
   e("pc.attachment", "computer:*", "Threads on {computer}", "Largest attachment", "computer", "host", ["Hosts › {computer} › Attachment limit"]),
@@ -250,13 +243,19 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("pc.setupOpen", "computer:*", "Set up from {mac}", "Starts threads on {mac}", "computer", "box", []),
   e("pc.setupRemove", "computer:*", "Set up from {mac}", "{mac}'s setup of it", "computer", "box", ["Hosts › Computers › Remove"], "act"),
   e("pc.times", "computer:*", "Expected times", "Expected times", "computer", "host", [], "list"),
+  // Settings › Sync went into the Computers place's Sync view, which a computer's Sync row opens.
+  e("pc.sync", "computer:*", "", "Sync", "computer", "box", ["Hosts › Sync › Harness config", "Hosts › Sync › Memory", "Hosts › Sync now", "Hosts › Sync › Conflict copies", "Settings › Sync › Agent settings", "Settings › Sync › Agents' memory", "Settings › Sync › Last synced"], "open"),
+  e("pc.kind", "computer:*", "Permissions", "Kind", "computer", "box", [], "fact"),
+  e("pc.mayDo", "computer:*", "Permissions", "What {computer} may do", "computer", "none", [], "fact"),
+  e("pc.othersDo", "computer:*", "Permissions", "What your other computers may do to {computer}", "computer", "none", [], "fact"),
+  e("pc.watch", "computer:*", "Permissions", "May be watched from my other computers", "computer", "host", [], "fact"),
+  e("pc.may", "computer:*", "Permissions", "What {computer} may do on {mac}", "here", "none", ["Hosts › Mac bridge › {computer}"], "open"),
   e("pc.load", "computer:*", "Load", "Load", "computer", "none", ["Load › {computer}"], "list"),
   e("pc.reach", "computer:*", "Advanced", "Let other devices reach {computer}", "computer", "host", ["Hosts › {computer} › Remote access"]),
   e("pc.port", "computer:*", "Advanced", "Port", "computer", "host", ["Hosts › {computer} › Port"]),
   e("pc.address", "computer:*", "Advanced", "Web address", "computer", "host", ["Hosts › {computer} › Public origin"]),
   e("pc.name", "computer:*", "Advanced", "Name", "computer", "host", ["Hosts › {computer} › Rename…"]),
   e("pc.id", "computer:*", "Advanced", "Computer ID", "computer", "none", [], "act"),
-  e("pc.may", "computer:*", "On {mac}", "What {computer} may do on {mac}", "here", "none", ["Hosts › Mac bridge › {computer}"], "open"),
   e("pc.addresses", "computer:*", "On {mac}", "Addresses {mac} tries", "here", "host", ["Hosts › {computer} › Routes…"], "open"),
   e("pc.forget", "computer:*", "On {mac}", "{mac}'s link to {computer}", "here", "host", ["Hosts › {computer} › Remove…", "Forget the computer"], "act"),
   e("pc.devSites", "computer:*", "Dev sites", "Dev sites", "here", "none", [], "list"),
@@ -362,6 +361,10 @@ const NEEDS: Record<string, readonly SettingNeed[]> = {
   // Another computer's page in a browser draws neither its version nor what this Mac keeps of it (ComputerPage.tsx).
   "pc.version": ["desktop"],
   "pc.kind": ["desktop"],
+  "pc.sync": ["desktop"],
+  "pc.mayDo": ["desktop"],
+  "pc.othersDo": ["desktop"],
+  "pc.watch": ["desktop"],
   "pc.setup": ["desktop"],
   // The checklist of a computer being set up is the giver's window's (Setup.tsx).
   "pc.setupRun": ["desktop"],

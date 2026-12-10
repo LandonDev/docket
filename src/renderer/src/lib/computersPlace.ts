@@ -2,14 +2,16 @@ import { hostWords, nameInLine, takesWork, type HostState } from "@shared/hostSt
 
 /**
  * The Computers place (docs/DESIGN.md "Computers"): one home for his machines, its views chosen at the header's start.
- * Overview is every computer, its state and its load; Screens is every computer being driven now, live. Sync and
- * Updates join the choice when their lanes land (plan-CX-KHTVYn5-u L3, K3).
+ * Overview is every computer, its state and its load; Screens is every computer being driven now, live; Sync is every
+ * computer by kind of state (surfaces/computers/SyncView.tsx). Updates joins the choice with its lane (plan-CX-KHTVYn5-u
+ * K3).
  */
-export type ComputersViewId = "overview" | "screens";
+export type ComputersViewId = "overview" | "screens" | "sync";
 
 export const COMPUTERS_VIEWS: readonly { value: ComputersViewId; label: string }[] = [
   { value: "overview", label: "Overview" },
   { value: "screens", label: "Screens" },
+  { value: "sync", label: "Sync" },
 ];
 
 const VIEW_KEY = "docket.computers.view";
@@ -17,7 +19,8 @@ const VIEW_KEY = "docket.computers.view";
 /** The view he last used, kept in this window's storage; Overview before he has picked one. */
 export function readComputersView(): ComputersViewId {
   try {
-    return localStorage.getItem(VIEW_KEY) === "screens" ? "screens" : "overview";
+    const kept = localStorage.getItem(VIEW_KEY);
+    return kept === "screens" || kept === "sync" ? kept : "overview";
   } catch {
     return "overview";
   }

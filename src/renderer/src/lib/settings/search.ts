@@ -39,7 +39,6 @@ export const PAGE_WAS: Partial<Record<SettingPage, readonly string[]>> = {
   publish: ["Hosts › Release"],
   defaults: ["Thread defaults"],
   orchestration: ["Orchestration"],
-  sync: ["Hosts › Sync"],
   accounts: ["Accounts"],
   // Another computer's page was its own section of Hosts, said by its name ("Hosts › The box") in the index.
   winvm: ["Work › Windows VM"],

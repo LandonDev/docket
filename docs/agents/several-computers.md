@@ -1000,13 +1000,15 @@ managed one; an `own` computer may ask the giver, own computers and the box). Ea
 `ProjectSettingsSync.syncNow`, `ProjectLinker.syncNow`, `AwaySync.syncNow` (the link-up exchange), `CodeUpdates.syncNow`
 (asks the chosen host), `AccountSync.syncAll`, and the giver's Retry.
 A computer's one state (`hostState`, src/shared/hostState.ts) carries `sync`, the worst of the records it keeps of
-itself (`ownSyncState`, src/shared/syncState.ts, zod-free for the first paint). Settings › Sync's Last synced lists each computer that keeps a record, from the box's answer, with one line (the
-worst state leads; a failure is the red line) and Sync now; a row that keeps checkouts opens them (L4,
-one-project-across-hosts.md "Checkouts on each computer"). B1's `scripts/e2e-several-hosts.ts` prints each row's
+itself (`ownSyncState`, src/shared/syncState.ts, zod-free for the first paint). The Computers place's Sync view (surfaces/computers/SyncView.tsx, lane L3)
+draws the box's answer as a table, a row a computer and a cell a kind with its menu (Sync now for that kind, the
+choice of its sync option, Take, the conflict copies, Choose projects… for checkouts, L4's
+one-project-across-hosts.md "Checkouts on each computer"), a row's Sync now and Sync all; a computer's page says its
+sync in one line on its Sync row (docs/DESIGN.md "Computers"). B1's `scripts/e2e-several-hosts.ts` prints each row's
 state from `sync.status`; its stage 7 (G3) proves agent settings and memory crossing between the giver, the box
 and M, with `--win` a PC of his own in the rig. Tests: syncStatus.test.ts, syncBook.test.ts, hostFacts.test.ts, and each leg's own
 (harnessSync, memorySync, storeSync, rulesSync, projectSettingsSync, projectLinks, awaySync, codeUpdates, accountSync,
-giverDevices), SyncPublish.dom.test.tsx.
+giverDevices), syncView.test.ts, SyncView.dom.test.tsx.
 
 ### Sync options
 
@@ -1066,6 +1068,13 @@ tombstones, a given computer's lease, identity, the giver, Away, release offers 
 deploy. A row's accounts are his pick on the giver (pc-setup.md "His pick per computer"); an account he drops leaves
 at the next letter. Tests: syncPolicy.test.ts (shared and remote), each leg's "sync options" tests (storeSync,
 rulesSync, projectSettingsSync, harnessSync, memorySync, appearanceSync), giverDevices.test.ts.
+
+**Where he sets it** (lane L3): a cell of the Computers place's Sync view, under the kind's name, offering the values
+that kind of computer may hold (`allowed`), only where this window's computer may set that row (`mayAct`
+`syncPolicy`: lib/syncView.ts `cellChoice`); Skills, Add-ons, Rules and Projects are one value (`shared`), Looks is
+`looks`, and Accounts and Checkouts are picks made elsewhere. A leg whose own switch on that computer kept it off reads
+Off, and a choice of Follow or Follow and edit turns that switch on too. A computer's page shows what the code decides
+of it in Permissions, with no control of its own (docs/DESIGN.md "Computers").
 
 Not synced on purpose: per-computer settings (threads at once, the listener, Mac-bridge policy and caps, Work's
 switch), Work's state, the bridge's remembered approvals, and sign-ins outside the vault (the Claude Code Keychain

@@ -197,8 +197,8 @@ names the far child).
   needs and every pick, and `checkouts.pick.set {host, projects}` sets one (as
   does `sync.policy.set {environmentId, checkouts}`), both forwarded to the box
   by any other computer. Setting it is a row of the sync policy (`pickRefusal`:
-  `mayAct` 'syncPolicy'; a given or managed computer's is fixed). Settings › Sync opens a computer's checkouts from its
-  row (surfaces/settings/computers/CheckoutsDialog.tsx): each linked project
+  `mayAct` 'syncPolicy'; a given or managed computer's is fixed). The Sync view's Checkouts cell opens a computer's checkouts
+  from its menu, Choose projects… (surfaces/settings/computers/CheckoutsDialog.tsx): each linked project
   with its line and a switch for the pick, then Clone (`project.cloneAll` there
   for the picked ones it lacks) and Pull (`checkouts.pull {project}` there,
   fast-forward only, for the picked ones behind with nothing of their own on

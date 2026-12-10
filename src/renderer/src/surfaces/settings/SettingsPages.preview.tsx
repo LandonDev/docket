@@ -29,7 +29,6 @@ import { AppshotsPage } from "../AppshotsSettings";
 import { loadAppshotSettings, resetAppshotSettingsForTests } from "../../lib/appshots";
 import { setEditorConfigForTest } from "../../lib/editorConfig";
 import { ThreadsPage } from "./computers/ThreadsPage";
-import { SyncLine, SyncPage } from "./computers/SyncPage";
 import { PublishPage } from "./computers/PublishPage";
 import { WinvmPage, WinvmView } from "./computers/Winvm";
 import type { WinvmPoint, WinvmState } from "@shared/contract-work-winvm";
@@ -1123,6 +1122,17 @@ const PAGES: Record<
               }
             : null,
       }),
+      // The box's sync records of it: its Sync row says them in one line.
+      "sync.status": {
+        computers: [
+          {
+            environmentId: "env_mini",
+            name: "Mac mini",
+            link: "up",
+            records: ["harness", "memory", "skills"].map((kind) => ({ kind, host: "env_mini", state: "in-step", at: Date.now() - 2 * MINUTE, tried: null, pending: null, detail: null })),
+          },
+        ],
+      },
       "env_mini:keeper.get": { offered: true, on: true },
       "env_mini:keeper.set": { offered: true, on: false },
       // The mini on its first day: kept running, no display yet, its grants and gh still his to give.
@@ -1170,30 +1180,6 @@ const PAGES: Record<
     statuses: { local: {} },
     body: () => <AsMac><WithGemini><ThreadsPage /></WithGemini></AsMac>,
     answers: { "limits.settings": { resume: true, fableFallback: true, agySwitch: false } },
-  },
-  sync: { title: "Sync", description: <SyncLine />, environments: THREE_COMPUTERS, body: () => <AsMac><SyncPage /></AsMac> },
-  // On the giver: files the Mac mini changed wait for his Take.
-  "sync-held": {
-    title: "Sync",
-    description: <SyncLine />,
-    environments: THREE_COMPUTERS,
-    body: () => <AsMac><SyncPage /></AsMac>,
-    answers: {
-      "harness.status": {
-        ...(ANSWERS["harness.status"] as object),
-        environments: [{ id: "env_box", name: "The box", connected: true, running: false, files: 212, sets: null, syncedAt: Date.now() - 2 * MINUTE, lastAttemptAt: null, error: null, held: { files: 3, from: ["Mac mini"] } }],
-      },
-    },
-  },
-  // The conflict copies' dialog open over the page: each named as its note, with Reveal.
-  "sync-conflicts": { title: "Sync", description: <SyncLine />, environments: THREE_COMPUTERS, body: () => <AsMac><Pressing press="Conflict copies"><SyncPage /></Pressing></AsMac> },
-  // The agent settings answered, the agents' memory's own read did not: its row stays, saying so with Retry.
-  "sync-memory": {
-    title: "Sync",
-    description: <SyncLine />,
-    environments: THREE_COMPUTERS,
-    answers: { "memory.status": () => Promise.reject(new Error(NO_ANSWER)) },
-    body: () => <AsMac><SyncPage /></AsMac>,
   },
   publish: { title: "Publish", description: settingsSectionDescription("publish"), body: () => <AsMac><PublishPage /></AsMac> },
   "publish-running": {
@@ -1609,7 +1595,6 @@ export const GUARDED_PAGES: Partial<Record<SettingPage, { previews: (keyof typeo
   appshots: { previews: ["appshots"] },
   computer: { previews: ["computer", "computer-down"] },
   here: { previews: ["here", "here-antigravity"] },
-  sync: { previews: ["sync", "sync-held"] },
   publish: { previews: ["publish"] },
   winvm: { previews: ["winvm"] },
   // Set up from this Mac is the PC's; the box's version, the Work row and the rest are the box's.

@@ -27,7 +27,7 @@ describe("the Settings list", () => {
   it("groups a Mac's list by place, in order", () => {
     expect(labels(MAC)).toEqual([
       ["This Mac", ["General", "Appearance", "Editor", "Shortcuts", "Updates", "Appshots", "Computer use", "Threads", "Sharing", "Publish"]],
-      ["Everywhere", ["New threads", "Reviews", "Subagents", "Away", "Add-ons", "Skills", "Sync", "AI accounts"]],
+      ["Everywhere", ["New threads", "Reviews", "Subagents", "Away", "Add-ons", "Skills", "AI accounts"]],
       // The Windows VM stands right under the computer that holds it.
       ["Computers", ["The box", "Windows VM", "PURDUE-LT"]],
       // The Work group's first page is Setup, not Work under Work.
@@ -104,14 +104,14 @@ describe("search", () => {
       ["Threads on this Mac", "Was “Hosts, Running threads, Stuck after, Attachment limit”"],
       ["Sharing", "Was “Hosts, Clients, Mac bridge, Remote access”"],
       ["Publish", "Was “Hosts, Release”"],
-      ["Sync", "Was “Hosts, Sync”"],
+      ["The box", "Was “Hosts, The box”"],
     ]);
     // The pages Hosts became, and no more: not every row that once stood on it.
-    expect(hosts.map((result) => result.title)).toEqual(["Updates", "Threads on this Mac", "Sharing", "Publish", "Sync", "The box", "PURDUE-LT"]);
+    expect(hosts.map((result) => result.title)).toEqual(["Updates", "Threads on this Mac", "Sharing", "Publish", "The box", "PURDUE-LT"]);
     // A computer's page names the computer it was, never "a host".
     expect(hosts.find((result) => result.title === "The box")?.was).toBe("Was “Hosts, The box”");
-    expect(find("hosts sync").map((result) => result.title)).toEqual(expect.arrayContaining(["Sync", "Agent settings", "Agents' memory"]));
-    expect(find("harness config")[0]).toMatchObject({ title: "Agent settings", page: "sync", row: "sync.settings", was: "Was “Hosts, Sync, Harness config”" });
+    // Settings › Sync went to the Computers place: each computer's Sync row opens its view.
+    expect(find("harness config")[0]).toMatchObject({ title: "Sync", page: "computer:env_box", row: "pc.sync", was: "Was “Hosts, Sync, Harness config”" });
     expect(find("ghost text")[0]).toMatchObject({ title: "Inline suggestions", was: "Was “Editor, Completions, Ghost text”" });
     expect(find("preamble")[0]).toMatchObject({ title: "Rules read before the first message", page: "ws:w1" });
   });
@@ -138,7 +138,7 @@ describe("search", () => {
   it("finds nothing on a page this window cannot show", () => {
     expect(find("release folder", WEB)).toEqual([]);
     expect(find("release folder")[0]?.page).toBe("publish");
-    expect(find("agent settings", WEB)).toEqual([]);
+    expect(searchSettings("conflict copies", settingsList(WEB), {}, [], { web: true })).toEqual([]);
   });
 
   it("matches every typed word in any order and any case, and nothing for nothing", () => {

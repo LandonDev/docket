@@ -103,7 +103,6 @@ export const WORDED_FILES: readonly string[] = [
   "surfaces/settings/computers/Devices.tsx",
   "surfaces/settings/computers/ComputerPage.tsx",
   "surfaces/settings/computers/SetUpHere.tsx",
-  "surfaces/settings/computers/SyncPage.tsx",
   "surfaces/settings/computers/PublishPage.tsx",
   "surfaces/settings/computers/JobLog.tsx",
   "surfaces/settings/computers/Winvm.tsx",

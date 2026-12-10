@@ -14,7 +14,8 @@ The list is grouped by what a row in the group changes (`SETTINGS_GROUPS` and `S
   Mac lives here, and nothing here changes another machine. General, Appearance, Editor, Shortcuts, Updates,
   Appshots, Computer use, Threads (`here`), Sharing, Publish.
 - **Everywhere**: one set, kept on the box, read by every computer, the same heading in every window. New threads
-  (`defaults`), Reviews, Subagents (`orchestration`), Away, Add-ons, Skills, Sync, AI accounts.
+  (`defaults`), Reviews, Subagents (`orchestration`), Away, Add-ons, Skills, AI accounts. Sync is the Computers
+  place's Sync view (below).
 - **Computers**, which the list does not draw: one page per other machine (`computer:<environmentId>`) and the
   Windows VM's (`winvm`), which live in the Computers place (`surfaces/computers/ComputerDetail.tsx`, "The pages:
   computers" below). The group stays in `lib/settings/list.ts` so search finds their rows, with "Computers" as their
@@ -247,9 +248,7 @@ through `useSaved`.
   these pages whose only body is a read that failed draws nothing (`HIDES_EMPTY`). Then Docket <version> and how far
   behind, with Update… (`computers/update.ts`: a button's bone while its deploy status is read; the press reads how
   many threads run there, then asks: it restarts, they pause about a minute, or "Running threads may pause about a
-  minute." when that read fails) and the update's log; Kind (`pc.kind`), one row with no control, its words from the box's
-  host list ("Managed by Purdue", "Holds a full key"; several-computers.md "Kinds of computer"), drawn only once the
-  box said it; Threads on <computer>; Agent apps; Ready for work (`here.ready`, `pc.ready`, `computers/Ready.tsx`: a row a
+  minute." when that read fails) and the update's log; Threads on <computer>; Agent apps; Ready for work (`here.ready`, `pc.ready`, `computers/Ready.tsx`: a row a
   check of `host.readiness` not yet ready, its `StatusMark` and one line, its fix the row's one press where this key may
   send it; what is ready behind one open row, "N checks ready" (`here.readyAll`, `pc.readyAll`), whose sheet lists it;
   none for a key that may not read it; several-computers.md "Ready for work"); Your MCP servers; Who can sign in (this
@@ -262,8 +261,15 @@ through `useSaved`.
   what it was given with Stop… or Start, then "This Mac's setup of it" with Remove…; its shape held while read, a
   failure said with Retry); Expected times (`ExpectedTimes.tsx`, row `pc.times`: how good that computer's times have been, one table
   of `reportTable`'s rows, a column for the 7 days and one for the 30, from one `eta.report` read as the page opens, bones while it is read, no section for a computer
-  that does not answer the method; docs/agents/etas.md "The report"); Advanced; On this Mac: What <computer> may do on this Mac (the sheet, opened only once the policy is read),
-  and Addresses this Mac tries (`RoutesDialog`), held in their shape and
+  that does not answer the method; docs/agents/etas.md "The report"); Sync (`pc.sync`, `SyncSection` in
+  surfaces/computers/SyncView.tsx): its sync in one line (`syncRowWords`) from the box's `sync.status`, opening the
+  Computers place's Sync view, absent for a computer the box keeps no record of; Permissions (surfaces/computers/
+  Permissions.tsx, `lib/permissions.ts`), drawn from what this window holds and asking the computer nothing: Kind
+  (`pc.kind`, words from the box's host list, "Managed by Purdue", "Holds a full key"; in Set up from this Mac instead
+  where this window set it up), What <computer> may do (`pc.mayDo`) and What your other computers may do to it
+  (`pc.othersDo`), a line per set of computers from `mayAct`, May be watched from my other computers (`pc.watch`: its own
+  switch, set on it, or "Never" for a kind that is never watched), and What <computer> may do on this Mac (`pc.may`,
+  the sheet); Load; Advanced; On this Mac: Addresses this Mac tries (`RoutesDialog`), held in their shape and
   said once with Retry on a failure ("This Mac did not answer."), and "This Mac's link to the box" with Forget… (asks first; this Mac drops its link and the
   computer still lets it in until removed there). At /ui the one computer is the one serving the page: no version and
   no On this Mac.
@@ -299,7 +305,7 @@ through `useSaved`.
 
 The preview (`SettingsPages.preview.tsx`) answers per computer: `<environment id>:<method>` answers first, a fixture
 sets each computer's link (`statuses`: open with an admin hello, offline, or a key's caps), and the fixtures
-`computer-box`, `computer-box-offline`, `computer-box-key`, `computer-pc`, `here`, `sharing`, `sharing-may`, `sync`,
+`computer-box`, `computer-box-offline`, `computer-box-key`, `computer-pc`, `computer-mini`, `here`, `sharing`, `sharing-may`,
 `publish`, `publish-running` and `winvm` are the pictures.
 
 ## The pages: Everywhere
@@ -419,19 +425,14 @@ the set the computer last confirmed on a refusal.
   may not write (`addons.set`, `skills.set` need admin) sees the list with no switch, ⋯ or verb and one `ManagedLine`.
   Search finds an add-on or a skill by name (`addonNames`, `skillNames` in each page's store hook, `searchNames` in
   `parts/searchNames.ts`): the page sets them as it reads, and search asks once, inside Settings.
-- **Sync** (`sync`, `computers/SyncPage.tsx`, desktop only, shown with two or more computers): the line under the
-  title names the computers this Mac keeps the same (`SyncLine`, drawn by SettingsView, a bone in its place while it
-  reads); Agent settings (turning it on asks first, naming each computer that receives them) and Agents' memory (its
-  own read: bones while out, its failure on its row with Retry, a bad request too; absent only when the server does not
-  know `memory.status`); Last synced, its own read of the box's `sync.status` through this computer's server: a row per
-  computer that keeps a sync record, every one the box knows, with one line (`syncRowWords`: the worst state leads,
-  "Agents' memory behind", "Syncing…", "Offline", else "In step, synced 2m ago"; a failure or a refusal is the red line
-  by its kind) and Sync now (`sync.now {host}`, then the answer read again at 5 s and 15 s, since the others report
-  through their facts); on the giver, "3 files from Mac mini" with Take (`sync.held`, `harness.take`) only while
-  another computer's agent settings wait for his press (docs/box.md "Harness config: newest file wins, through the
-  box"); Conflict copies, "1 note differs. Both copies are kept.", an open row to a dialog only while
-  there are any. While a read is out its part stands in its shape; a failed Last synced read says so with Retry.
-  several-computers.md "One status a kind".
+- **Sync** is no page of Settings: its two switches are cells' choices in the Computers place's Sync view
+  (docs/DESIGN.md "Computers", "Sync"; surfaces/computers/SyncView.tsx). A cell sets the computer's sync option on the
+  box (`sync.policy.set`), and for agent settings and memory, whose own switch on that computer kept the leg off, turns
+  that switch on too (`harness.settings.set`, `memory.settings.set` over its link; agent settings ask first). The giver's
+  held agent settings are Take in his own row's Agent settings cell (`harness.take`); the conflict copies open from a
+  Memory cell in conflict (`memory.status` of that computer; Reveal only for this one). `shell.openSettings("sync")`
+  opens the view; a page kept as `sync` reads as Threads on this Mac. Search finds the old names on each computer's
+  Sync row (`pc.sync`). several-computers.md "One status a kind" and "Sync options".
 - **AI accounts** (page `accounts`). The Accounts page (`@aliax/pages`, DOCKET's) in its own chunk, changed in nothing,
   and after it, in its column, one open row, "LifeOS, Office and Google sign-ins", to Connections
   (`AccountsFoot.tsx`), while some computer has Work on.

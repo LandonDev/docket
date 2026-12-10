@@ -22,7 +22,6 @@ export type StaticSettingsSectionId =
   | "away"
   | "addons"
   | "skills"
-  | "sync"
   | "accounts"
   | "winvm"
   | "work"
@@ -37,7 +36,7 @@ export type SettingsPageId = StaticSettingsSectionId | `ws:${string}` | `compute
 
 /** Ids a page once had, still taken wherever a page is asked for (a stored id, a link from the rail, a fix a
  *  computer sends as `settings:<id>`) and read as the page that holds its settings now (`settingsPageOf`). */
-export type RetiredSettingsSectionId = "environments" | "remote" | "providers";
+export type RetiredSettingsSectionId = "environments" | "remote" | "providers" | "sync";
 
 /** What may be asked for: a page, or a retired id. */
 export type SettingsSectionId = SettingsPageId | RetiredSettingsSectionId;
@@ -121,7 +120,6 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   },
   { id: "addons", group: "every", label: "Add-ons", description: "" },
   { id: "skills", group: "every", label: "Skills", description: "" },
-  { id: "sync", group: "every", label: "Sync", description: "", desktopOnly: true, when: "others" },
   { id: "accounts", group: "every", label: "AI accounts", description: "The sign-ins and keys threads run on.", desktopOnly: true },
   { id: "winvm", group: "others", label: "Windows VM", description: "A Windows computer inside the box, for Office and Teams.", workOnly: true, when: "winvm" },
   // With Work off on every computer the page holds the switches alone (docs/agents/work.md "The switch").
@@ -139,8 +137,9 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
 export const SETTINGS_SECTION_DEFAULT: SettingsPageId = "general";
 
 /** Ids a page once had, and the page that holds its settings now. Hosts (and Environments before it) became Sharing,
- *  this computer's own side of it; Providers became the Agent apps of Threads. */
-const SECTION_ALIASES: Record<RetiredSettingsSectionId, StaticSettingsSectionId> = { environments: "sharing", remote: "sharing", providers: "here" };
+ *  this computer's own side of it; Providers became the Agent apps of Threads. Sync became the Computers place's Sync
+ *  view, which `shell.openSettings` opens; a page kept from before reads as this computer's own. */
+const SECTION_ALIASES: Record<RetiredSettingsSectionId, StaticSettingsSectionId> = { environments: "sharing", remote: "sharing", providers: "here", sync: "here" };
 
 /** The page a stored or requested id names now. */
 export function normalizeSettingsSection(value: unknown): unknown {

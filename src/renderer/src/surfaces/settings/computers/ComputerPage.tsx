@@ -18,11 +18,9 @@ import { thisDesktopInLine } from "../../../lib/native";
 import { isWebMode } from "../../../lib/nativeWeb";
 import { openAddComputer } from "../../../lib/settings/addComputer";
 import { computerInLine } from "../../../lib/settings/computerName";
-import { useKindLine } from "../../../lib/settings/computerKind";
 import { useIdentityShared } from "../../../lib/settings/identityShared";
 import { replaceAskWords, useReplaceAsk, type ReplaceAsk } from "../../../lib/settings/replaceRequest";
 import { IDENTITY_SHARED_WORDS, machineWords } from "@server/shared/hardware";
-import { openMaySheet } from "../../../lib/settings/maySheet";
 import { refusalWords } from "../../../lib/settingsHome";
 import { loadSavedEnvironments } from "../../../lib/tcserver/link";
 import { workOnRow } from "../../../lib/settings/reveal";
@@ -40,9 +38,8 @@ import { Ready } from "./Ready";
 import { Setup } from "./SetupRun";
 import { UserServers } from "./UserServers";
 import { ExpectedTimes } from "./ExpectedTimes";
-import { mayHereWords } from "./MaySheet";
 import { DevSites } from "./DevSites";
-import { SetUpHere, useSetUpHere } from "./SetUpHere";
+import { SetUpHere } from "./SetUpHere";
 import { SignIns } from "./SignIns";
 import { ThreadsRows } from "./ThreadsRows";
 import { behindWords, useComputerUpdate } from "./update";
@@ -50,6 +47,8 @@ import { behindWords, useComputerUpdate } from "./update";
 export { behindWords };
 import { SectionRead, useComputerRead, lacksMethod } from "./read";
 import { LoadSection } from "../../computers/LoadSection";
+import { Permissions } from "../../computers/Permissions";
+import { SyncSection } from "../../computers/SyncView";
 
 /** How each computer's page's first read stands: out, failed, or answered. While it is out the title line and the
  *  version are bones; failed, they claim nothing (round 2, rules 1 and 4). A computer with no page open is absent. */
@@ -246,6 +245,8 @@ export function OtherComputerPage({ environmentId, advancedOpen = false }: { env
         <VersionSection host={host} />
         <Setup envId={environmentId} />
         <WorkRow environmentId={environmentId} />
+        <SyncSection environmentId={environmentId} />
+        <Permissions host={host} />
         <OnThisMac host={host} />
       </>
     );
@@ -285,6 +286,8 @@ function InReach({ host, web, advancedOpen }: { host: Host; web: boolean; advanc
       <WorkRow environmentId={environmentId} />
       {web ? null : <SetUpHere environmentId={environmentId} />}
       <ExpectedTimes host={host} />
+      {web ? null : <SyncSection environmentId={environmentId} />}
+      {web ? null : <Permissions host={host} />}
       <LoadSection environmentId={environmentId} of="pc.load" />
       <Advanced host={host} rows="pc" saysWhoCan={false} open={advancedOpen} />
       {web ? null : <OnThisMac host={host} />}
@@ -293,21 +296,18 @@ function InReach({ host, web, advancedOpen }: { host: Host; web: boolean; advanc
 }
 
 /** Docket <version>, how far behind, Update… asking first (`useComputerUpdate`: the one confirm Updates' row uses
- *  too), and the log; then its kind, as the box says it, in words alone (only the giver sets it). While the computer
- *  has not answered its first read, the version row waits as bones. */
+ *  too), and the log. While the computer has not answered its first read, the version row waits as bones. Its kind is
+ *  in Permissions. */
 function VersionSection({ host }: { host: Host }) {
   const id = host.environmentId;
   const up = useComputerUpdate(id);
   const waiting = useReach(id) === "waiting";
   const said = up.notInstalled ?? behindWords(up.behind);
-  const kind = useKindLine(id);
-  const setUpHere = useSetUpHere(id);
   const version = !!(up.version || up.notInstalled || up.offered || up.waiting);
-  if (!version && !kind) return null;
+  if (!version) return null;
   return (
     <PageSection>
-      {version ? (
-        <SettingRow
+      <SettingRow
           id="pc.version"
           vars={{ version: waiting ? "" : (up.version ?? "") }}
           description={waiting || said ? <WaitLine words={waiting ? null : (said ?? null)} sample="2 releases behind" /> : undefined}
@@ -334,10 +334,7 @@ function VersionSection({ host }: { host: Host }) {
             </Region>
           ) : null}
         </SettingRow>
-      ) : null}
-      {version ? <JobLog environmentId={id} job="deploy" hostName={host.name.name} /> : null}
-      {/* Where this window set the computer up, its Kind is in that section with Change…: said once. */}
-      {kind && !setUpHere ? <SettingRow id="pc.kind" description={kind} /> : null}
+      <JobLog environmentId={id} job="deploy" hostName={host.name.name} />
     </PageSection>
   );
 }
@@ -411,7 +408,7 @@ function WorkRow({ environmentId }: { environmentId: string }) {
   );
 }
 
-/** This Mac's own record of the computer: what it may do here, its name, the addresses tried, and Forget…. */
+/** This Mac's own record of the computer: the addresses tried and Forget…; what it may do here is in Permissions. */
 function OnThisMac({ host }: { host: Host }) {
   const id = host.environmentId;
   const local = registry.primary();
@@ -457,16 +454,10 @@ function OnThisMac({ host }: { host: Host }) {
   const policy = policies.value?.find((h) => h.environmentId === id);
   return (
     <>
-      <SettingSection of="pc.may" vars={{ computer, mac }}>
-        <SectionRead read={record} computer={LOCAL_ENVIRONMENT_ID} rows={[{ description: true, control: "none" }, { description: true, control: "none" }, { control: "button" }]}>
+      <SettingSection of="pc.addresses" vars={{ computer, mac }}>
+        <SectionRead read={record} computer={LOCAL_ENVIRONMENT_ID} rows={[{ description: true, control: "none" }, { control: "button" }]}>
           {() => (
             <>
-              <SettingRow
-                id="pc.may"
-                vars={{ computer, mac }}
-                description={policy ? mayHereWords(policy) : "Nothing"}
-                {...(policy ? { onOpen: () => openMaySheet(id), openLabel: `What ${computer} may do on ${mac}` } : {})}
-              />
               {env ? (
                 <>
                   <SettingRow

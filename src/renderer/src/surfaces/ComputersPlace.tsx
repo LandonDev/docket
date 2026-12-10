@@ -10,6 +10,7 @@ import { shell, useShell } from "../stores/shell";
 import { ComputersHeader, ComputersView } from "./ComputersView";
 import { ComputerDetail } from "./computers/ComputerDetail";
 import { OverviewPage, useOverview, type OverviewHost } from "./computers/Overview";
+import { SyncView } from "./computers/SyncView";
 import { AddComputerDialog } from "./settings/computers/AddComputer";
 
 /**
@@ -66,11 +67,18 @@ function Overview({ besideRail, onClose, onToggleSidebar, onAddWorkspace, lead }
   );
 }
 
+/** Sync: the place's header with Sync all at its end, over the table. */
+function Sync({ besideRail, onClose, onToggleSidebar, lead }: Pick<Props, "besideRail" | "onClose" | "onToggleSidebar"> & { lead: ReactNode }) {
+  usePageEscape(onClose, { fields: "blur" });
+  return <SyncView header={(end) => <ComputersHeader besideRail={besideRail} onClose={onClose} onToggleSidebar={onToggleSidebar} lead={lead} end={end} />} />;
+}
+
 export function ComputersPlace({ besideRail = false, onClose, onToggleSidebar, onOpenSession, onAddWorkspace }: Props) {
   const view = useShell((s) => s.computersView);
   const page = useShell((s) => s.computerPage);
   if (page) return <ComputerDetail page={page} besideRail={besideRail} onBack={shell.closeComputerPage} onClose={onClose} onToggleSidebar={onToggleSidebar} />;
   const lead = <ViewChoice value={view} onChange={shell.showComputersView} />;
+  if (view === "sync") return <Sync besideRail={besideRail} onClose={onClose} onToggleSidebar={onToggleSidebar} lead={lead} />;
   if (view === "screens") return <ComputersView besideRail={besideRail} onClose={onClose} onToggleSidebar={onToggleSidebar} onOpenSession={onOpenSession} lead={lead} />;
   return <Overview besideRail={besideRail} onClose={onClose} onToggleSidebar={onToggleSidebar} onAddWorkspace={onAddWorkspace} lead={lead} />;
 }

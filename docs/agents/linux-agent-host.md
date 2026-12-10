@@ -124,9 +124,9 @@
   `<name>.conflict-<host>-<time>.md` on both hosts, a project `MEMORY.md`
   is unioned, deletions travel as 30-day tombstones. Runs on link-up,
   every 5 minutes, after a thread goes idle on either host (the box nudges
-  over the Mac's link) and from Sync now. Settings → Sync has a
-  row per computer under Last synced with each leg's line and Sync now,
-  and Conflict copies, a dialog, only while there are any. docs/box.md "Memory: synced both ways"; proof is
+  over the Mac's link) and from Sync now. The Computers place's
+  Sync view has a row per computer with a cell per kind and Sync now,
+  and a Memory cell in conflict opens its conflict copies. docs/box.md "Memory: synced both ways"; proof is
   the memory step of `bun run script:e2e-harness-sync`.
 - Attachments on a remote thread: a file from another host (or a big paste)
   is uploaded to the thread's host before the turn names it

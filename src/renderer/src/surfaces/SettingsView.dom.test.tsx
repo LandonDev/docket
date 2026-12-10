@@ -12,7 +12,6 @@ vi.mock("./settings/Editor", () => ({ EditorPage: stub("editor") }));
 vi.mock("./settings/Keybindings", () => ({ KeybindingsPage: stub("keybindings") }));
 vi.mock("./settings/computers/ThreadsPage", () => ({ ThreadsPage: stub("here") }));
 vi.mock("./settings/computers/SharingPage", () => ({ SharingPage: stub("sharing") }));
-vi.mock("./settings/computers/SyncPage", () => ({ SyncPage: stub("sync"), SyncLine: () => "This Mac keeps the box the same as itself." }));
 vi.mock("./settings/computers/PublishPage", () => ({ PublishPage: stub("publish"), usePublishKnown: () => {} }));
 vi.mock("./settings/computers/Winvm", () => ({ WinvmPage: stub("winvm"), useWinvmKnown: () => {} }));
 vi.mock("./settings/computers/ComputerPage", () => ({
@@ -185,7 +184,7 @@ describe("SettingsView", () => {
   it("routes each of this Mac's machine pages to its own page, and the Windows VM's to the Computers place", () => {
     act(() => shell.openSettings("winvm"));
     expect(shellStore.getState()).toMatchObject({ settingsOpen: false, computersViewOpen: true, computerPage: "winvm" });
-    for (const page of ["here", "sharing", "sync", "publish"] as const) {
+    for (const page of ["here", "sharing", "publish"] as const) {
       act(() => shell.openSettings(page));
       render(view());
       expect(document.querySelector(`[data-page=${page}]`), page).toBeTruthy();
@@ -197,10 +196,9 @@ describe("SettingsView", () => {
     expect(document.querySelector("[data-page=here]")).toBeTruthy();
   });
 
-  it("draws Sync's own line under its title", () => {
+  it("opens the Computers place's Sync view for the page Sync was", () => {
     act(() => shell.openSettings("sync"));
-    render(view());
-    expect(screen.getByText("This Mac keeps the box the same as itself.")).toBeTruthy();
+    expect(shellStore.getState()).toMatchObject({ settingsOpen: false, computersViewOpen: true, computersView: "sync", computerPage: null });
   });
 
   it("holds Add a computer…: the list's row opens the dialog, a page's Add… opens it on a way, and /ui offers none", async () => {

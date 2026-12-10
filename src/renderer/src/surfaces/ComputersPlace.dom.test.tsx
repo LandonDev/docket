@@ -37,7 +37,7 @@ describe("the Computers place", () => {
   it("opens on Overview with its name, the view choice and Add a computer…", () => {
     draw();
     expect(screen.getByRole("heading", { name: "Computers" })).toBeTruthy();
-    expect(screen.getByRole("group", { name: "View" }).textContent).toBe("OverviewScreens");
+    expect(screen.getByRole("group", { name: "View" }).textContent).toBe("OverviewScreensSync");
     expect(screen.getByRole("region", { name: "Computers" }).querySelector("[data-overview-host=local]")?.textContent).toContain("This Mac");
     fireEvent.click(screen.getByRole("button", { name: "Add a computer…" }));
     expect(screen.getByRole("dialog", { name: "Add a computer" })).toBeTruthy();

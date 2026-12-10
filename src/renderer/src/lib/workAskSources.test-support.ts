@@ -83,6 +83,8 @@ export function askSources() {
     `${SETTINGS}/Work.tsx`, `${SETTINGS}/Workspace.tsx`, `${SETTINGS}/General.tsx`, `${SETTINGS}/Updates.tsx`,
     ...sourcePaths(`${SETTINGS}/hosts`),
     ...sourcePaths(`${SETTINGS}/computers`),
+    // The Computers place's Sync view and a computer's Permissions, which Settings' Sync page and its computer pages held.
+    `${R}/surfaces/computers/SyncView.tsx`, `${R}/surfaces/computers/Permissions.tsx`,
   ];
   for (const file of [...files, ...Object.keys(SHARED).map((name) => `${R}/lib/${name}`)]) {
     const source = sourceFile(file);

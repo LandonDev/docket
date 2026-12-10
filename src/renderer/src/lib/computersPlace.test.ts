@@ -50,7 +50,10 @@ describe("the place's view", () => {
     expect(readComputersView()).toBe("overview");
     saveComputersView("screens");
     expect(readComputersView()).toBe("screens");
-    localStorage.setItem("docket.computers.view", "sync");
+    saveComputersView("sync");
+    expect(readComputersView()).toBe("sync");
+    // A view no lane has built yet reads as Overview.
+    localStorage.setItem("docket.computers.view", "updates");
     expect(readComputersView()).toBe("overview");
   });
 });

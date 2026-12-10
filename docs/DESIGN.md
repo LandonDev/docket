@@ -1469,9 +1469,10 @@ place, opened by a key many times a day: no motion on open or close.
   Screens, ⌘⇧L.
 - **The place** covers the thread area as the Inbox and Masters do. Its
   40px header has the `Desktop` glyph and "Computers", then one
-  `ChoiceToggle`, View: Overview, Screens (Sync and Updates join it with
-  their lanes), and at its end one ghost verb, Add a computer…, which opens
-  the same dialog as Settings (none at `/ui`, where no pairing is made).
+  `ChoiceToggle`, View: Overview, Screens, Sync (Updates joins it with its
+  lane), and at its end one ghost verb, Add a computer…, which opens
+  the same dialog as Settings (none at `/ui`, where no pairing is made); on
+  Sync the verb is Sync all.
   On Screens the header is the stage's bar, as below, with the choice kept
   at its start. Escape and Back close it; closing returns him to the
   thread he left.
@@ -1519,6 +1520,36 @@ place, opened by a key many times a day: no motion on open or close.
   title "Windows VM". Settings has no Other computers group: any ask for a
   computer's page (a link, a search hit, `settings:winvm`) opens it here, at
   the row asked for. No motion in or out.
+- **Sync** (`surfaces/computers/SyncView.tsx`, `lib/syncView.ts`) is one
+  flat `Table` in a 960px column: a row a computer in his order (the box is
+  the home and has none), a column a kind of state (Accounts, Skills,
+  Add-ons, Rules, Agent settings, Memory, Projects, Checkouts, Looks), a
+  cell one 14px glyph and no word, from the status vocabulary alone: done's
+  check in muted for in step, the still working dot while syncing, queued's
+  dashed circle for behind, the amber mark for a conflict or agent settings
+  waiting for his Take, red for a failure or a refusal (red means failed,
+  wherever the plan said amber), the half circle for offline, a dash for
+  off, and an empty cell where the kind never reaches that kind of computer.
+  The cell's tip and its accessible name say it in words ("Agents' memory,
+  3 behind, last synced 2m ago"), and the same words head its menu: Sync
+  now for that kind, Take, Open conflicts…, Choose projects… (Checkouts),
+  then under the kind's name the values that kind of computer may hold
+  (Off, Follow, Follow and edit) where this window may set its row. A row's
+  Sync now is at its end, held while its computer is away; Sync all is the
+  header's verb. Under 48rem a row stacks: its name, then its cells two
+  across, each glyph with its column's name. Past eight computers a find
+  field stands over the table. Bones from a sample until the first answer;
+  a failed read is one line with Retry. No motion.
+- **A computer's Sync row and Permissions.** On a computer's page, after
+  Expected times: one open row, Sync, its sync in one line ("In step,
+  synced 2m ago"; a failure its red line), to the Sync view; then
+  Permissions: its Kind (said in the setup section instead where this
+  window set it up), what it may do to his other computers and what they
+  may do to it, each a line per set of computers ("Mac mini and Gaming PC:
+  rename it, update Docket…", `lib/permissions.ts` from `mayAct`), whether
+  it may be watched (its own switch, set on it; "Never" for a given or
+  managed one), and What it may do on {mac}, opening its sheet. It has no
+  control of its own.
 - **A computer's Load section** (`surfaces/computers/LoadSection.tsx`) is
   where the Load page's lists went: on its page, under the heading "Load",
   the two meters, then 24px under them the choice Costs, Threads, Batches

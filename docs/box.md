@@ -1362,15 +1362,11 @@ onto its own home (`rebaseMacHome`), here and for a far start's paths
 macOS-only tools just fail here; each landing of `settings.json` logs one
 `[harness-sync]` line naming the hook executables not on the box's PATH.
 
-Status: Settings → Sync on the Mac (and the giver's Take row). Its Agent settings switch has how many
-files stay on the Mac (over 16 MiB, a symlink out of reach, or a macOS
-binary) under it; each paired computer's row under Last synced has an Agent
-settings line, `143 files  synced 2m ago` (every set with files, in
-the set's order, from `sets` of `harness.status`, in its tooltip; only the
-sets still carried, `HARNESS_SET_LABELS`, so an older build's status shows no
-skill set), `Never
-synced`, or the last error, and Sync now at the group's heading
-(`harness.status` and `harness.sync` on the Mac's own socket). On the box, the `[harness-sync]` lines in the service's
+Status: the Agent settings column of the Computers place's Sync view, a cell
+per computer (its words "Agent settings, in step, last synced 2m ago", or
+the error), with Sync now in its menu and, on the giver's own row, Take for
+files another computer changed; its choice (Off, Follow, Follow and edit)
+sets the computer's sync option and turns its own switch on with it. On the box, the `[harness-sync]` lines in the service's
 journal say what landed. Proof:
 `bun run script:e2e-harness-sync` (two headless instances with their own
 HOMEs, paired over the fixed port; runs on the box under `xvfb-run`).

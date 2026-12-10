@@ -255,6 +255,8 @@ export function openAccountsPage(state: ShellState, page: AliaxPageId): ShellSta
 export function openSettings(state: ShellState, section?: SettingsSectionId): ShellState {
   // A computer's page and the Windows VM's live in the Computers place: every old way to them opens it there.
   if (inComputersPlace(section)) return openComputerPage(state, section);
+  // Settings › Sync is the Computers place's Sync view now.
+  if (section === "sync") return openComputers(state, "sync");
   return patch(state, {
     ...VIEWS_CLOSED,
     filePickerOpen: false,

@@ -37,7 +37,6 @@ import { MaySheetHost } from "./settings/computers/MaySheet";
 import { IdentityLine, ReplaceAskLine } from "./settings/computers/ComputerPage";
 import { useReplaceAsk } from "../lib/settings/replaceRequest";
 import { useIdentityShared } from "../lib/settings/identityShared";
-import { SyncLine, SyncPage } from "./settings/computers/SyncPage";
 import { PublishPage, usePublishKnown } from "./settings/computers/PublishPage";
 import { useWinvmKnown } from "./settings/computers/Winvm";
 import { WorkspacePage } from "./settings/Workspace";
@@ -182,20 +181,18 @@ export function SettingsView({
     ? undefined
     : workspaceId
       ? workspaceLine(workspace, workspace ? workspaceComputer : undefined)
-      : section === "sync"
-          ? <SyncLine />
-          : section === "here"
-            ? // This Mac's own page: the same amber line a computer's page draws, and nothing while its id is its own.
-              sharedHere || replaceHere.ask ? (
-                <>
-                  {sharedHere ? <IdentityLine /> : null}
-                  <ReplaceAskLine found={replaceHere.ask} reread={replaceHere.reread} />
-                </>
-              ) : undefined
-          : isHomePage(section)
-            ? // An Everywhere page's line says where its one set is kept, as its store answered.
-              <HomeLine page={section} />
-            : settingsSectionDescription(section, platform);
+      : section === "here"
+          ? // This Mac's own page: the same amber line a computer's page draws, and nothing while its id is its own.
+            sharedHere || replaceHere.ask ? (
+              <>
+                {sharedHere ? <IdentityLine /> : null}
+                <ReplaceAskLine found={replaceHere.ask} reread={replaceHere.reread} />
+              </>
+            ) : undefined
+        : isHomePage(section)
+          ? // An Everywhere page's line says where its one set is kept, as its store answered.
+            <HomeLine page={section} />
+          : settingsSectionDescription(section, platform);
   const web = isWebMode();
 
   return (
@@ -268,7 +265,6 @@ export function SettingsView({
             {section === "away" ? <AwayPage onOpenSession={onOpenSession} /> : null}
             {section === "appshots" ? web ? <DesktopOnly /> : <AppshotsPage /> : null}
             {section === "computer" ? web ? <DesktopOnly /> : platform && platform !== "darwin" ? <MacOnly /> : <ComputerPage /> : null}
-            {section === "sync" ? web ? <DesktopOnly /> : <SyncPage /> : null}
             {section === "publish" ? web ? <DesktopOnly /> : <PublishPage /> : null}
             {section === "archive" ? (
               <ArchivePage
