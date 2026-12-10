@@ -625,7 +625,7 @@ key can mint keys and deploy the box, Remove cannot cut it (no binding), and Pur
 the giver swaps it for a managed computer's device key, with nothing done at the PC (src/main/server/devices/rekey.ts,
 the computer's half in rekeyHere.ts).
 
-**His press.** On that computer's page in the giver's window, the Kind row ("Holds a full key") offers Change to a
+**His press.** On that computer's page in the giver's window, the Kind row of its Permissions ("Holds a full key") offers Change to a
 managed computer… (`ManagedSwapButton`, only where the box says the host is on a full key, this window is the giver's
 and a Work job exists). The dialog (computers/ManagedSwap.tsx) asks the box first (`devices.managed` `preview`, then
 the box's `devices.rekey` `preview`) and lists, before he presses, the keys that end (the full key and every live key
