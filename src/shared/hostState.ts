@@ -51,7 +51,7 @@ export type HostStateInput = {
   name: string
   own?: boolean
   platform?: string
-  /** This window's own link; absent for this computer itself. */
+  /** This window's own link (for this computer itself, its link to its own server). */
   link?: OwnLink
   /** The box's presence of the computer, while the link that told it is open; absent for the box itself. */
   presence?: Pick<HostPresence, 'link' | 'since' | 'screen' | 'power' | 'platform' | 'kind'>
@@ -61,12 +61,13 @@ export type HostStateInput = {
 }
 
 function linkOf(input: HostStateInput): HostLink {
-  if (input.own) return { is: 'online' }
-  const { link, presence } = input
+  const { link } = input
+  // This window's own computer: no box speaks for it and no network stands between, only its own server's link.
+  const presence = input.own ? undefined : input.presence
   if (link?.transport === 'unauthorized') return { is: 'refused' }
-  if (input.online === false) return { is: 'offline', since: link?.downSince ?? null, why: 'no-network' }
+  if (!input.own && input.online === false) return { is: 'offline', since: link?.downSince ?? null, why: 'no-network' }
   if (link?.transport === 'offline' && link.wrongHost) return { is: 'offline', since: link.downSince ?? null, why: 'wrong-host' }
-  // The box sees the machine itself: gone, asleep or locked there is so whatever this window's link says.
+  // The box sees the machine itself: gone or asleep there is so whatever this window's link says.
   if (presence?.link === 'down') return { is: 'offline', since: presence.since }
   if (presence?.power === 'asleep') return { is: 'asleep' }
   if (link?.transport === 'connecting' || link?.transport === 'reconnecting')

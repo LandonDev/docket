@@ -7,6 +7,7 @@ import { HostGlyph } from './HostGlyph'
 const h = vi.hoisted(() => ({
   environments: [] as { id: string; name: string; platform?: string }[],
   hellos: new Map<string, { build?: { platform: string } }>(),
+  transports: new Map<string, string>(),
   listeners: new Set<() => void>(),
   native: 'darwin'
 }))
@@ -15,8 +16,11 @@ vi.mock('../lib/connection/status', () => ({ useEnvironments: () => h.environmen
 vi.mock('../lib/connection/registry', () => ({
   LOCAL_ENVIRONMENT_ID: 'local',
   registry: {
-    statusOf: (id: string) => ({ lastHello: h.hellos.get(id) ?? null }),
+    statusOf: (id: string) => ({ transport: h.transports.get(id) ?? 'open', nextRetryAt: null, lastHello: h.hellos.get(id) ?? null }),
+    statuses: () => new Map(),
     environment: (id: string) => h.environments.find((e) => e.id === id),
+    environmentsSnapshot: () => h.environments,
+    link: () => undefined,
     subscribe: (fn: () => void) => {
       h.listeners.add(fn)
       return () => h.listeners.delete(fn)
@@ -35,6 +39,7 @@ afterEach(() => {
   cleanup()
   h.environments = []
   h.hellos.clear()
+  h.transports.clear()
   h.native = 'darwin'
 })
 
@@ -88,5 +93,14 @@ describe('HostGlyph', () => {
     h.environments = TWO
     const g = glyph(render(<HostGlyph environmentId="env_box" title="The box is offline" />).container)!
     expect(g.getAttribute('aria-label')).toBe('The box is offline')
+  })
+
+  it("says a computer's state on hover when it is not simply online, in the one wording", () => {
+    h.environments = TWO
+    h.transports.set('env_box', 'offline')
+    expect(glyph(render(<HostGlyph environmentId="env_box" />).container)!.getAttribute('aria-label')).toBe('The box is offline')
+    h.transports.set('env_box', 'unauthorized')
+    expect(glyph(render(<HostGlyph environmentId="env_box" />).container)!.getAttribute('aria-label')).toBe('The box no longer lets this computer in')
+    expect(glyph(render(<HostGlyph environmentId="local" />).container)!.getAttribute('aria-label')).toBe('This Mac')
   })
 })

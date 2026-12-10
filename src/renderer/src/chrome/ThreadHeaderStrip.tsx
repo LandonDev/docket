@@ -38,6 +38,7 @@ import {
 } from "../lib/threadStripModel";
 import type { ActivityKind } from "../lib/session";
 import { HostGlyph } from "./HostGlyph";
+import { useHostLabel } from "../lib/hostState";
 import { spansHosts } from "../lib/hostSpan";
 import { useHostsOffline } from "./hostOffline";
 import { ChevronLeft, ChevronRight } from "./icons";
@@ -383,11 +384,13 @@ export function ChipHoverLabel({ title, status, host, type }: { title: string; s
   );
 }
 
-/** The host's name for a chip's hover line, when the strip's threads span two or more hosts (`undefined` otherwise). */
+/** The host for a chip's hover line, when the strip's threads span two or more hosts (null otherwise): its name, or
+ *  its state as a sentence when it is not simply online (lib/hostState.ts `hostLabel`). */
 function useChipHost(environmentId: string | undefined): string | null {
   const environments = useEnvironments();
+  const label = useHostLabel(environments.length < 2 ? null : environmentId);
   if (!environmentId || environments.length < 2) return null;
-  return environments.find((e) => e.id === environmentId)?.name ?? environmentId;
+  return label ?? environments.find((e) => e.id === environmentId)?.name ?? environmentId;
 }
 
 /** The roving focus along the row: arrows, Home and End move between chips. */

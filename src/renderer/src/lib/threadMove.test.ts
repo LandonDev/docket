@@ -19,10 +19,13 @@ describe("moveTargets", () => {
   it("names why a target is held: a busy thread, a link down", () => {
     expect(moveTargets({ ...idle, status: "running" }, ENVS, () => open(), false)[0]).toMatchObject({ ok: false, reason: expect.stringMatching(/working/) });
     const boxDown = (id: string): Status => (id === "env_box" ? { transport: "reconnecting", lastHello: null } : open());
-    expect(moveTargets(idle, ENVS, boxDown, false)[0]).toEqual({ environmentId: "env_box", name: "box", ok: false, reason: "box is not connected" });
+    expect(moveTargets(idle, ENVS, boxDown, false)[0]).toEqual({ environmentId: "env_box", name: "box", ok: false, reason: "Reconnecting to box…" });
     const macDown = (id: string): Status => (id === "local" ? { transport: "offline", lastHello: null } : open());
     expect(moveTargets(idle, ENVS, macDown, false)[0]).toMatchObject({ ok: false, reason: "this Mac's server is not connected" });
     expect(moveTargets(idle, ENVS, () => open(), true)[0]).toMatchObject({ ok: false, reason: "a move is already running" });
+    // The box says the computer is asleep, though this window's link is still open: held, in the one wording.
+    const asleep = (id: string) => (id === "env_box" ? "Box is asleep" : null);
+    expect(moveTargets(idle, ENVS, () => open(), false, asleep)[0]).toEqual({ environmentId: "env_box", name: "box", ok: false, reason: "Box is asleep" });
     // A prototype with looks pinned stays on its host: the row is held with why, before any press.
     expect(moveTargets({ ...idle, looksPinned: true }, ENVS, () => open(), false)[0]).toMatchObject({ ok: false, reason: "its looks stay on the computer that pinned them" });
   });

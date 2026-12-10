@@ -471,7 +471,7 @@ describe("Docket's asks", () => {
     const thread = { id: "t", environmentId: "env_box", status: "idle" };
     expect(moveTargets(thread, envs, (id) => (id === "env_box" ? hello(["read"]) : hello(["admin"])), false)).toEqual([]);
     expect(moveTargets(thread, envs, (id) => (id === "env_box" ? { transport: "reconnecting" as const, lastHello: null } : hello(["admin"])), false)).toEqual([
-      { environmentId: "local", name: "This Mac", ok: false, reason: "box is not connected" },
+      { environmentId: "local", name: "This Mac", ok: false, reason: "Reconnecting to box…" },
     ]);
     expect(requiredCapability({ method: "session.move" })).toBe("local");
   });

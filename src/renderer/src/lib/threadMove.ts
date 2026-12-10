@@ -5,6 +5,7 @@ import { LOCAL_ENVIRONMENT_ID, registry } from "./connection";
 import type { Environment, EnvironmentStatus } from "./connection/types";
 import { sessionStore } from "./tcserver/store";
 import { nameInLine } from "./hostWords";
+import { hostState, hostWords } from "@shared/hostState";
 
 /**
  * Moving a thread between hosts from the desktop (docs/box.md "Moving a
@@ -52,11 +53,19 @@ export function threadBlocker(t: MovableThread): string | null {
  * control the key may not use is not drawn (DESIGN "Loading and empty
  * states"); one held by a link that is down stays, with the link's words.
  */
+/** A computer this window's link cannot reach, said in the one wording (src/shared/hostState.ts). */
+const linkSentence = (e: Environment, transport: EnvironmentStatus["transport"]): string => hostWords(hostState({ id: e.id, name: e.name, link: { transport } })).sentence;
+
+/**
+ * Where a thread may move, each target held with its reason. `heldOf` is the computer's one state as a sentence when
+ * it cannot take work (lib/hostState.ts: the box's word that it is gone or asleep counts too), else null.
+ */
 export function moveTargets(
   t: MovableThread,
   environments: readonly Environment[],
   statusOf: (id: string) => Pick<EnvironmentStatus, "transport" | "lastHello">,
   moving: boolean,
+  heldOf: (id: string) => string | null = () => null,
 ): MoveTarget[] {
   if (!environments.some((e) => e.id === LOCAL_ENVIRONMENT_ID)) return [];
   const candidates = t.environmentId === LOCAL_ENVIRONMENT_ID ? environments.filter((e) => e.id !== LOCAL_ENVIRONMENT_ID) : environments.filter((e) => e.id === LOCAL_ENVIRONMENT_ID);
@@ -73,9 +82,11 @@ export function moveTargets(
       blocker ??
       (local.transport !== "open" || !local.lastHello
         ? "this Mac's server is not connected"
-        : !connected
-          ? `${peer?.name ?? "the other host"} is not connected`
-          : null);
+        : !peer || !peerStatus
+          ? "the other computer is not known here"
+          : !connected
+            ? (heldOf(peer.id) ?? linkSentence(peer, peerStatus.transport === "open" ? "connecting" : peerStatus.transport))
+            : heldOf(peer.id));
     return [why ? { environmentId: e.id, name: e.name, ok: false, reason: why } : { environmentId: e.id, name: e.name, ok: true }];
   });
 }

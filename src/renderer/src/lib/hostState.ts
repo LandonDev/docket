@@ -1,6 +1,6 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useStore } from "zustand";
-import { hostState, type HostState } from "@shared/hostState";
+import { hostState, hostWords, type HostState } from "@shared/hostState";
 import type { HostEntry, HostFacts } from "@shared/hostFacts";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
 import { degradedNow, downSinceOf, ownLinkOf, useEnvironmentDegraded, useGraceEnd } from "./connection/degraded";
@@ -82,4 +82,27 @@ export function useHostStates(): HostState[] {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the store, the statuses and the grace are what hostStateNow reads
     [environments, store, statuses, graceEnded],
   );
+}
+
+const subscribeAll = (fn: () => void): (() => void) => {
+  const offRegistry = registry.subscribe(fn);
+  const offFacts = hostFactsStore.subscribe(fn);
+  return () => {
+    offRegistry();
+    offFacts();
+  };
+};
+
+/** What a computer's glyph or chip says on hover: its name while it is simply online, else its state as a sentence
+ *  ("Mac mini is asleep", "The box no longer lets this computer in"). Null for a computer the window does not hold. */
+export function hostLabel(id: string): string | null {
+  const state = hostStateNow(id);
+  if (!state) return null;
+  return state.link.is === "online" && (state.own || !state.at) ? state.name : hostWords(state).sentence;
+}
+
+/** `hostLabel`, live: a row re-renders only when its words change. */
+export function useHostLabel(id: string | null | undefined): string | null {
+  useEffect(ensureHostFeed, []);
+  return useSyncExternalStore(subscribeAll, () => (id ? hostLabel(id) : null));
 }

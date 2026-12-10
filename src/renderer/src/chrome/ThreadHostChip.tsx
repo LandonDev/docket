@@ -22,6 +22,8 @@ import { retargetDraft, retargetLooseDraft } from "./DraftHostPicker";
 import { useToastSync } from "./toastSync";
 import { Server } from "./icons";
 import { nameInLine } from "../lib/hostWords";
+import { hostWords, takesWork } from "@shared/hostState";
+import { hostStateNow } from "../lib/hostState";
 import type { MenuRow } from "./menuRows";
 import { useWorkSessionId } from "../lib/workRow";
 import { useLooks } from "../lib/looks";
@@ -81,6 +83,7 @@ export function useThreadHost(sessionId: string | null): {
     environments,
     (id) => statuses.get(id) ?? { transport: "offline", lastHello: null },
     !!movingTo,
+    heldSentence,
   );
   const movingName = movingTo ? (registry.environment(movingTo)?.name ?? movingTo) : null;
   const moves = moveRows(targets, movingName);
@@ -101,6 +104,12 @@ export function useThreadHost(sessionId: string | null): {
     <MoveThreadConfirm sessionId={sessionId} to={confirm.to} toName={confirm.name} fromName={env.name} onClose={() => setConfirm(null)} />
   ) : null;
   return { host: { environmentId: env.id, name: env.name }, movingTo, moves, pick, dialog };
+}
+
+/** A computer's one state as a sentence while it cannot take a thread (lib/hostState.ts), else null. */
+function heldSentence(id: string): string | null {
+  const state = hostStateNow(id);
+  return state && !takesWork(state.link) ? hostWords(state).sentence : null;
 }
 
 /** The thread menu's move rows: one "Move to the box…" a target, or the one held "Moving to the box…" while a move runs;

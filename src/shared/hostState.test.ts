@@ -12,7 +12,8 @@ const threads = { at: 1, running: 2, waiting: 0, cap: 8, free: 6 }
 
 describe('hostState: the fold', () => {
   it.each<[string, HostStateInput, ReturnType<typeof hostState>['link']]>([
-    ['this computer is always online', { ...base, own: true, link: { transport: 'offline' } }, { is: 'online' }],
+    ['this computer, whatever the box or the network says', { ...base, own: true, link: { transport: 'open' }, presence: { ...up, link: 'down', since: 3 }, online: false }, { is: 'online' }],
+    ['this computer while its own server restarts', { ...base, own: true, link: { transport: 'reconnecting' } }, { is: 'trying', first: false, retryAt: null }],
     ['an open link with no presence (the box)', { ...base, link: { transport: 'open' } }, { is: 'online' }],
     ['a refused key, whatever the box says', { ...base, link: { transport: 'unauthorized' }, presence: up }, { is: 'refused' }],
     ['no network here', { ...base, link: { transport: 'reconnecting', downSince: 5 }, online: false }, { is: 'offline', since: 5, why: 'no-network' }],
