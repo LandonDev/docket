@@ -12,6 +12,7 @@ import {
   originOf,
   pairEnvironment,
   parsePairingLink,
+  refreshEnvironmentKey,
   rememberName,
   rememberPlatform,
   removeEnvironment,
@@ -299,4 +300,25 @@ it('host requests time out after four seconds by default', async () => {
     await vi.advanceTimersByTimeAsync(1)
     await rejected
   } finally { vi.useRealTimers() }
+})
+
+describe('refreshEnvironmentKey (a swapped key, devices/rekeyHere.ts)', () => {
+  it("takes the caps and key name the box's hello says under the key the row reads now, past a route that is down, keeping the rest", async () => {
+    const store = fakeStore()
+    store.setSetting(`remote.environments.${HOST_ID}`, JSON.stringify({ name: 'box', routes: [{ url: 'ws://10.0.0.5:7677/ws', kind: 'lan' }, { url: 'wss://tempcode.example.com/ws', kind: 'tunnel' }], addedAt: 5, caps: ['admin', 'read'], keyName: 'Purdue laptop', key: 'tc_new.secret' }))
+    store.setSetting(`macBridge.policy.${HOST_ID}`, 'read')
+    const { ctx, calls } = ctxWith(store, (url) => (url.startsWith('http://10.0.0.5') ? Promise.reject(new Error('ECONNREFUSED')) : json(200, hello({ key: { id: 'new', name: 'Purdue laptop', caps: ['approve', 'device', 'operate', 'read'], audience: 'client' } }))))
+    const saved = await refreshEnvironmentKey(ctx, HOST_ID)
+    expect(calls.map((c) => c.url)).toEqual(['http://10.0.0.5:7677/api/hello', 'https://tempcode.example.com/api/hello'])
+    expect((calls[1].init?.headers as Record<string, string>).authorization).toBe('Bearer tc_new.secret')
+    expect(saved).toMatchObject({ caps: ['approve', 'device', 'operate', 'read'], routes: [{ kind: 'lan' }, { kind: 'tunnel' }], addedAt: 5, name: 'box' })
+    expect(store.getSetting(`macBridge.policy.${HOST_ID}`)).toBe('read')
+  })
+  it('stops at a key the box refuses', async () => {
+    const store = fakeStore()
+    store.setSetting(`remote.environments.${HOST_ID}`, JSON.stringify({ name: 'box', routes: [{ url: 'wss://tempcode.example.com/ws', kind: 'tunnel' }], addedAt: 5, caps: ['admin'], keyName: 'k', key: 'tc_gone.secret' }))
+    // A rejected key still gets the public hello, with no key block in it.
+    const { ctx } = ctxWith(store, () => json(200, hello()))
+    await expect(refreshEnvironmentKey(ctx, HOST_ID)).rejects.toThrow(/unauthorized/)
+  })
 })

@@ -274,8 +274,15 @@ export class Rekeys {
     if (principal.kind !== 'remote' || principal.keyId !== row.new_key_id || this.deps.bindings.provedEnv(connection) !== row.env_id) throw new Error('refused: finish on a proved socket of the new key')
     if (row.phase === 'done') return { revoked: [] }
     if (row.phase !== 'claimed') throw new Error('refused: this swap has ended')
-    // The kind, the revokes and the phase in one commit: a box that stops between them leaves the swap claimed and the full
-    // key live, so the computer, still holding the new key, finishes it again; never a full key gone and a swap still open.
+    return { revoked: this.complete(row) }
+  }
+
+  /**
+   * The swap done, in one commit: the computer managed, the full key and every live key it made revoked, the phase.
+   * A box that stops partway leaves the swap claimed and the full key live, so the computer finishes it again; never
+   * a full key gone and a swap still open.
+   */
+  private complete(row: RekeyRow): string[] {
     let revoked: string[] = []
     this.db.exec('BEGIN')
     try {
@@ -290,7 +297,7 @@ export class Rekeys {
     }
     this.log(`${row.env_id} (${row.name}): swapped; key ${row.new_key_id} in place of ${revoked.join(', ') || 'nothing left to revoke'}`)
     this.tell(row.id)
-    return { revoked }
+    return revoked
   }
 
   /** devices.rekey `abort` (give, or tc-local): a swap not yet done ends; the full key stays. False when none was under way. */
@@ -310,12 +317,11 @@ export class Rekeys {
 
   /** A swap ends undone: its new key revoked, its binding dropped whole; the full key is not touched. */
   private end(row: RekeyRow, phase: 'aborted' | 'expired'): void {
-    // The full key already gone means the swap finished but its phase was not written: the new key is the computer's
-    // only one, so it is kept, and the swap reads as done.
+    // The full key gone by another road (a revoke on the box) leaves the new key the computer's only one: the swap is
+    // completed instead, the computer managed and the keys the full key made revoked with it.
     if (row.new_key_id && this.deps.auth.getKey(row.old_key_id)?.revokedAt != null) {
-      this.db.prepare(`UPDATE device_rekeys SET phase = 'done', ended_at = ? WHERE id = ?`).run(this.now(), row.id)
-      this.log(`${row.env_id}: its full key is gone, so the swap is done; key ${row.new_key_id} stays`)
-      return this.tell(row.id)
+      this.log(`${row.env_id}: its full key is gone, so the swap is completed; key ${row.new_key_id} stays`)
+      return void this.complete(row)
     }
     if (row.new_key_id) {
       this.deps.auth.revokeKey(row.new_key_id)

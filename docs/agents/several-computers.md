@@ -665,7 +665,8 @@ device key already, the giver's own key, the box's own socket, a swap under way)
 revoked and its binding dropped whole, not retired, so the full key registers as that env id again. Nobody can type
 at that PC, so the way back is the box: `tc-local devices.rekey '{"op":"abort","envId":"…"}'` ends one under way the
 same way (a done swap is not undone; Remove takes the computer off). A swap whose full key is already gone is never
-ended that way: the new key is the computer's only one, so the sweep keeps it and marks the swap done. On the computer,
+ended that way: the new key is the computer's only one, so the sweep completes the swap as `finish` would (managed, the
+keys the full key made revoked). On the computer,
 the vault's record goes only when the box refuses the new key itself at its ticket (the swap ended undone, or the
 computer was removed); every other failure, the box's own included, is tried again whatever the time, and a restart
 reads the record and goes on (`RekeyHere.resume`). Until step 4 its saved row holds the full key.

@@ -2430,7 +2430,8 @@ export async function startServer(
   const giverRekeys = new GiverRekeys({
     box: () => {
       const link = boxLink()
-      return link ? { envId: link.id, origin: link.env.routes[0]?.url ?? '', request: <T,>(method: string, params?: unknown) => link.request<T>(method, params) } : null
+      const route = link?.env.routes[0]
+      return link && route ? { envId: link.id, origin: originOf(route), request: <T,>(method: string, params?: unknown) => link.request<T>(method, params) } : null
     },
     computers: giverDevices,
     environmentId,

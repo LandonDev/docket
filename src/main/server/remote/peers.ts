@@ -467,8 +467,10 @@ export class Peers {
     }
     for (const [id, env] of wanted) {
       const live = this.links.get(id)
-      if (live && JSON.stringify(live.env.routes) === JSON.stringify(env.routes) && live.credential === keyFingerprint(this.ctx.store, id)) continue
-      if (live) this.log(`${env.name}: ${live.credential === keyFingerprint(this.ctx.store, id) ? 'routes' : 'key'} changed, reconnecting`)
+      // The caps too: a row that took a swapped key's caps (devices/rekeyHere.ts) opens a link that reads them.
+      const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+      if (live && same(live.env.routes, env.routes) && same(live.env.caps, env.caps) && live.credential === keyFingerprint(this.ctx.store, id)) continue
+      if (live) this.log(`${env.name}: ${live.credential === keyFingerprint(this.ctx.store, id) ? (same(live.env.routes, env.routes) ? 'caps' : 'routes') : 'key'} changed, reconnecting`)
       live?.close()
       const link = new PeerLink(env, this.ctx, this.events, this.log)
       this.links.set(id, link)

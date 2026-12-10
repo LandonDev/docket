@@ -200,6 +200,12 @@ export class RekeyHere {
         await this.deps.resave(held.box.envId)
         break
       } catch (err) {
+        // The box refuses the new key now (the computer was removed meanwhile): Remove's own path takes it from here.
+        if (keyEnded(err)) {
+          this.drop()
+          this.log(`the box no longer takes the new key (${(err as Error).message}); the swap's record goes`)
+          return false
+        }
         this.log(`the new key is not saved yet (${(err as Error).message}); trying again`)
         await this.sleep(RETRY_MS[Math.min(i, RETRY_MS.length - 1)])
       }

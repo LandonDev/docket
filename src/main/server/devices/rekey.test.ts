@@ -241,6 +241,9 @@ describe('the swap on the box (devices/rekey.ts)', () => {
     t.rekeys.sweep()
     expect(t.live(answer.keyId)).toBe(true)
     expect(t.rekeys.list().swaps[0].phase).toBe('done')
+    // Completed whole: managed, and the key the full key made ended with it.
+    expect(t.box.bindings.get(PC)).toMatchObject({ computerKind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } })
+    expect(t.live(t.minted.key.id)).toBe(false)
   })
 
   it("holds the gates: the giver's verbs are give, the computer's steps an admin or device key's, the proof let through unproved", async () => {

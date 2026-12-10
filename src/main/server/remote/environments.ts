@@ -317,9 +317,21 @@ export async function addEnvironment(
  */
 export async function refreshEnvironmentKey(ctx: HostContext, id: string): Promise<SavedEnvironment> {
   const row = readRow(ctx.store, id)
-  if (!row?.routes[0] || !row.key) throw new HostError('unavailable', `${id} has no saved route or key here`)
-  const hello = await fetchHello(ctx, row.routes[0], row.key)
-  if (hello.environmentId !== id) throw new HostError('unauthorized', `${originOf(row.routes[0])} answered as ${hello.environmentId}`)
+  if (!row?.routes.length || !row.key) throw new HostError('unavailable', `${id} has no saved route or key here`)
+  // Every route in its order, as a link tries them: the first may be one that is down.
+  let hello: HostHello | null = null
+  let failed: unknown = null
+  for (const route of row.routes) {
+    try {
+      hello = await fetchHello(ctx, route, row.key)
+      break
+    } catch (err) {
+      failed = err
+      if (err instanceof HostError && err.reason === 'unauthorized') throw err
+    }
+  }
+  if (!hello) throw failed
+  if (hello.environmentId !== id) throw new HostError('unauthorized', `${id} answered as ${hello.environmentId}`)
   const next: Row = { ...row, caps: hello.key?.caps ?? [], keyName: hello.key?.name ?? row.keyName }
   writeRow(ctx.store, next)
   return withoutKey(next)
