@@ -141,9 +141,8 @@ struct TCButtonBody<Label: View>: View {
             }
             .overlay { shape.strokeBorder(edge, lineWidth: 1 / scale).allowsHitTesting(false) }
             .contentShape(hit)
-            .scaleEffect(pressed && !reduceMotion ? Motion.pressScale : 1)
-            .opacity(enabled ? (pressed && reduceMotion ? Motion.pressDim : 1) : ButtonMetrics.disabled)
-            .animation(Motion.press, value: pressed)
+            .modifier(PressMove(pressed: pressed, scaling: !reduceMotion, dims: reduceMotion))
+            .opacity(enabled ? 1 : ButtonMetrics.disabled)
     }
 
     private var chipColours: (Color, Color, Color, Color) {
@@ -160,13 +159,12 @@ struct TCButtonBody<Label: View>: View {
                 // Mounted only while held, and while it lets go.
                 if pressed {
                     shape.fill(Surface.press)
-                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                        .transition(.pressWash)
                         .allowsHitTesting(false)
                 }
             }
             .contentShape(hit)
             .opacity(enabled ? 1 : ButtonMetrics.disabled)
-            .animation(Motion.washRelease, value: pressed)
     }
 
     private func floating(_ glass: TCFloating) -> some View {

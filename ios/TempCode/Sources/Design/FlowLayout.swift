@@ -20,13 +20,24 @@ nonisolated struct FlowLayout: SwiftUI.Layout {
         self.lineSpacing = lineSpacing ?? spacing
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let placed = place(proposal.width, subviews)
+    /// The views' ideal sizes, and the last width's placement: `sizeThatFits` and `placeSubviews` ask the same
+    /// question in one pass, and a streamed line lays the row out again with nothing here changed.
+    struct Cache {
+        var ideals: [CGSize]?
+        var placed: (width: CGFloat?, placement: FlowRows.Placement)?
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) { cache = Cache() }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let placed = place(proposal.width, subviews, &cache)
         return CGSize(width: placed.size.width, height: placed.size.height)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let placed = place(bounds.width, subviews)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let placed = place(bounds.width, subviews, &cache)
         for (index, subview) in subviews.enumerated() {
             subview.place(
                 at: CGPoint(x: bounds.minX + placed.xs[index], y: bounds.minY + placed.ys[index]),
@@ -35,13 +46,18 @@ nonisolated struct FlowLayout: SwiftUI.Layout {
         }
     }
 
-    private func place(_ width: CGFloat?, _ subviews: Subviews) -> FlowRows.Placement {
-        let sizes = subviews.map { subview -> FlowRows.Size in
-            var size = subview.sizeThatFits(.unspecified)
+    private func place(_ width: CGFloat?, _ subviews: Subviews, _ cache: inout Cache) -> FlowRows.Placement {
+        if let placed = cache.placed, placed.width == width { return placed.placement }
+        let ideals = cache.ideals ?? subviews.map { $0.sizeThatFits(.unspecified) }
+        cache.ideals = ideals
+        let sizes = zip(subviews, ideals).map { subview, ideal -> FlowRows.Size in
+            var size = ideal
             // Wider than the line (flex-wrap's shrunk item): it fits itself to the line and holds the whole of it.
             if let width, size.width > width { size = CGSize(width: width, height: subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height) }
             return FlowRows.Size(width: Double(size.width), height: Double(size.height))
         }
-        return FlowRows.place(sizes, width: width.map(Double.init), spacing: Double(spacing), lineSpacing: Double(lineSpacing))
+        let placement = FlowRows.place(sizes, width: width.map(Double.init), spacing: Double(spacing), lineSpacing: Double(lineSpacing))
+        cache.placed = (width, placement)
+        return placement
     }
 }

@@ -20,8 +20,18 @@ extension ThreadType {
         }
     }
 
-    /// The type's glyph.
-    var icon: Icon { Icon(named: symbol) }
+    /// The type's glyph: straight to the case, since every row draws it (`symbol` is its name as data).
+    var icon: Icon {
+        switch self {
+        case .chat, .unknown: .bubbleLeft
+        case .planning: .map
+        case .projectPlan: .flagCheckered
+        case .implementation: .checklist
+        case .orchestration: .tcTypeOrchestrate
+        case .research: .binoculars
+        case .prototype: .rectangleSplit3x1
+        }
+    }
 
     nonisolated var label: String {
         switch self {
@@ -76,8 +86,16 @@ extension AgentType {
         }
     }
 
-    /// The role's glyph.
-    var icon: Icon { Icon(named: symbol) }
+    /// The role's glyph, straight to the case.
+    var icon: Icon {
+        switch self {
+        case .orchestrator: .person2
+        case .implementer: .wrench
+        case .reviewer: .checklist
+        case .explorer: .magnifyingglass
+        case .unknown: .person
+        }
+    }
 
     nonisolated var label: String {
         switch self {

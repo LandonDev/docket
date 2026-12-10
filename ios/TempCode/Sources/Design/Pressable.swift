@@ -3,7 +3,7 @@ import TempCodeClient
 
 /// Press feedback on every row and quiet control, costing nothing at rest.
 /// A row (the default) shows the press wash while held: `foreground` at 12 %
-/// in the row corner, on at once, let go over 60 ms. Inside a `tcRow` the
+/// in the row corner, on at once, let go over 60 ms by its own transition. Inside a `tcRow` the
 /// wash reaches 8 pt past the label's sides, so it stands 8 pt in from the
 /// screen's edges (`Layout.washInset`); anywhere else it is the button's own
 /// bounds. The wash is in the tree only while pressed or letting go. Its hit
@@ -87,13 +87,11 @@ private struct DeskPress<Label: View>: View {
                     RoundedRectangle.corner(Radius.row)
                         .fill(Surface.press)
                         .padding(.horizontal, reachesRow ? Layout.washInset - Layout.textEdge : 0)
-                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                        .transition(.pressWash)
                         .allowsHitTesting(false)
                 }
             }
-            .scaleEffect(pressed && scaling ? Motion.pressScale : 1)
-            .opacity(pressed && !wash && !scaling ? Motion.pressDim : 1)
-            .animation(wash ? Motion.washRelease : Motion.press, value: pressed)
+            .modifier(PressMove(pressed: pressed, scaling: scaling, dims: !wash && !scaling))
             .hoverEffect(.highlight, isEnabled: row == nil)
     }
 }
@@ -142,15 +140,35 @@ struct PressFeedback<Label: View>: View {
                     RoundedRectangle.corner(Radius.row)
                         .fill(Surface.press)
                         .padding(.horizontal, reachesRow ? Layout.washInset - Layout.textEdge : 0)
-                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                        .transition(.pressWash)
                         .allowsHitTesting(false)
                 }
             }
-            .scaleEffect(pressed && scaling ? Motion.pressScale : 1)
-            .opacity(pressed && !wash && !scaling ? Motion.pressDim : 1)
-            // One animation: the wash letting go, or the scale.
-            .animation(wash ? Motion.washRelease : Motion.press, value: pressed)
+            .modifier(PressMove(pressed: pressed, scaling: scaling, dims: !wash && !scaling))
             .hoverEffect(.highlight)
+    }
+}
+
+extension AnyTransition {
+    /// The press wash: on at once, let go over 60 ms by its own transition. Nothing wraps the label in the press's
+    /// animation, so a change the button's action makes on release (a chevron turning, a fold opening) runs on its
+    /// own animation.
+    static var pressWash: AnyTransition {
+        .asymmetric(insertion: .identity, removal: .opacity.animation(Motion.washRelease))
+    }
+}
+
+/// The press's scale or dim, animated alone: `animation(_:body:)` reaches these two effects and never the label.
+struct PressMove: ViewModifier {
+    let pressed: Bool
+    let scaling: Bool
+    let dims: Bool
+
+    func body(content: Content) -> some View {
+        content.animation(Motion.press) {
+            $0.scaleEffect(pressed && scaling ? Motion.pressScale : 1)
+                .opacity(pressed && dims ? Motion.pressDim : 1)
+        }
     }
 }
 
