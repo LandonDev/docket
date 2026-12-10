@@ -4097,7 +4097,7 @@ export async function startServer(
             break
           case 'doctor.get': {
             const live = registry.liveAppVersions()
-            const report = Object.fromEntries(Object.entries(await runDoctor()).map(([id, row]) => [id, withOlderThreads(row, live[id])])) as Awaited<ReturnType<typeof runDoctor>>
+            const report = Object.fromEntries(Object.entries(await runDoctor({ updates: req.params?.updates })).map(([id, row]) => [id, withOlderThreads(row, live[id])])) as Awaited<ReturnType<typeof runDoctor>>
             const java = await javaDoctor()
             const { process, port, timings } = gateway.status()
             sendFrame({

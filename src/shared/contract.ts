@@ -325,7 +325,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     params: z.object({ from: z.string(), catalog: z.record(z.string(), z.unknown()) })
   }),
   // Per-provider health: binary found on the login-shell PATH, version.
-  z.object({ id: z.string(), method: z.literal('doctor.get') }),
+  // `updates` adds each app's update facts, which read the vendor's newest version over the network.
+  z.object({ id: z.string(), method: z.literal('doctor.get'), params: z.object({ updates: z.boolean().optional() }).optional() }),
   z.object({
     id: z.string(),
     method: z.literal('doctor.profile'),

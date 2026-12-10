@@ -1487,7 +1487,10 @@ Later lanes (updates from afar, Update all) read only this.
   `downloads.claude.ai/claude-code-releases/latest` (plain text), Codex the npm
   registry's `@openai/codex/latest`, Muse `api.meta.ai/muse-code/channels/muse-stable`,
   agy its updater's manifest for the platform and CPU, Cursor the build named in
-  `cursor.com/install`.
+  `cursor.com/install`. Only a reader that asks reaches out: `doctor.get` with
+  `{ updates: true }` (the Agent apps page, `runDoctor({ updates })`). The boot
+  warm-up, the pickers and the catalog read the rows alone, so an idle instance
+  makes no request of its own (the skills gate fails one that does).
 - **The update** (`updatePlan`): Claude native or npm `claude update` (it
   works with its updater switched off; proven in a scratch HOME, 2.1.303 →
   2.1.341); Codex from npm `npm install -g --prefix <prefix> @openai/codex@<newest>`;
@@ -1497,7 +1500,7 @@ Later lanes (updates from afar, Update all) read only this.
   with a ceiling (Muse below 1.5, agy below 2) is not updated when the newest
   is past it or could not be read ("Docket does not support Muse Code 1.5
   yet"). Unknown and bundled installs get no press, only the reason.
-- **The Doctor row** carries it as `update`: `installer`, `newest`, `behind`,
+- **The Doctor row** asked with `updates` carries it as `update`: `installer`, `newest`, `behind`,
   `canUpdate`, `command` and `why` (`DoctorReport`, contract.ts).
   `providers.update` runs the plan's command through the login shell or the
   binary itself, up to 30 minutes (`INSTALL_LIMIT_MS`; the window waits 31),

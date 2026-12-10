@@ -474,16 +474,27 @@ function withBridgeNote(provider: ProviderId, report: DoctorReport): DoctorRepor
   return { ...report, error: 'app tools unavailable for Codex' }
 }
 
-let doctorCache: { at: number; report: Promise<Record<ProviderId, DoctorReport>> } | null = null
+type DoctorRows = Record<ProviderId, DoctorReport>
+const doctorCache: Partial<Record<'local' | 'updates', { at: number; report: Promise<DoctorRows> }>> = {}
 
-export function runDoctor(): Promise<Record<ProviderId, DoctorReport>> {
-  if (doctorCache && Date.now() - doctorCache.at < 60_000) return doctorCache.report
+/**
+ * Every provider's row, kept a minute. The update facts (`updates`) read each vendor's newest version over the
+ * network, so only a caller that shows them asks (the Agent apps page): the boot warm-up and the pickers stay on
+ * this computer.
+ */
+export function runDoctor({ updates = false }: { updates?: boolean } = {}): Promise<DoctorRows> {
+  const key = updates ? 'updates' : 'local'
+  const kept = doctorCache[key]
+  if (kept && Date.now() - kept.at < 60_000) return kept.report
   const report = (async () => {
     const ids = Object.keys(BIN_NAME) as ProviderId[]
-    const rows = await Promise.all(ids.map(async (id) => withUpdate(id, await checkProvider(id))))
-    return Object.fromEntries(ids.map((id, i) => [id, rows[i]])) as Record<ProviderId, DoctorReport>
+    const rows = await Promise.all(ids.map(async (id) => {
+      const row = await checkProvider(id)
+      return updates ? withUpdate(id, row) : row
+    }))
+    return Object.fromEntries(ids.map((id, i) => [id, rows[i]])) as DoctorRows
   })()
-  doctorCache = { at: Date.now(), report }
+  doctorCache[key] = { at: Date.now(), report }
   return report
 }
 
@@ -676,7 +687,8 @@ function forgetBinaries(): void {
   binCache.clear()
   agyP = null
   claudeChoiceP = null
-  doctorCache = null
+  delete doctorCache.local
+  delete doctorCache.updates
   launchVersions.clear()
 }
 

@@ -37,7 +37,7 @@ export const ownWindowOf = (environmentId: string): boolean =>
   environmentId === LOCAL_ENVIRONMENT_ID || environmentId === WEB_ENVIRONMENT_ID || environmentId === registry.primaryEnvironmentId;
 
 /**
- * The agent apps one computer has (`doctor.get`, a read any key may make): each with its version; the ones it lacks
+ * The agent apps one computer has (`doctor.get` with `updates`, a read any key may make): each with its version; the ones it lacks
  * behind one row, "N more you can install", whose sheet holds each one's command behind Copy. An app with a newer version
  * out reads "2.1.311 → 2.1.320". Update is offered where Docket can run the installer (`update.canUpdate`), and only in
  * that computer's own window: an update elsewhere would run where no one sees it go. Elsewhere, or where Docket will not
@@ -47,7 +47,7 @@ export const ownWindowOf = (environmentId: string): boolean =>
  * at has its row (`AgyPathRow`).
  */
 export function AgentApps({ host, rows }: { host: Host; rows: "here" | "pc" }) {
-  const doctor = useComputerRead<Doctor>(host, "doctor.get");
+  const doctor = useComputerRead<Doctor>(host, "doctor.get", { params: { updates: true } });
   const own = ownWindowOf(host.environmentId);
   const [installing, setInstalling] = useState(false);
   const platform = useHostPlatform(host.environmentId);

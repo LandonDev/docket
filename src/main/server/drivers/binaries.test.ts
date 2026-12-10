@@ -18,7 +18,7 @@ vi.mock('./warm', async () => ({
   retireWarm: vi.fn()
 }))
 
-const { checkProvider, harnessEnv, installOwner, newestVersion, updatePlan, updateProvider } = await import('./binaries')
+const { checkProvider, harnessEnv, installOwner, newestVersion, runDoctor, updatePlan, updateProvider } = await import('./binaries')
 const { launchGate } = await import('./installGate')
 const { retireWarm } = await import('./warm')
 const { AGENT_APPS } = await import('@shared/agentApps')
@@ -345,6 +345,29 @@ describe('the newest version of an agent app', () => {
     expect(down).toHaveBeenCalledTimes(1)
     expect(await newestVersion(AGENT_APPS.codex, get, 67 * 60_000)).toBe('0.171.0')
   })
+})
+
+describe('the Doctor and the network', () => {
+  // A sh script as Muse's launcher: POSIX hosts only.
+  it.skipIf(process.platform === 'win32')('reads no newest version unless the caller asks for the update facts', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'muse-doctor-'))
+    fake.path = join(dir, 'muse')
+    writeFileSync(fake.path, '#!/bin/sh\necho 1.4.14\n')
+    chmodSync(fake.path, 0o755)
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'))
+    try {
+      const local = await runDoctor()
+      expect(local.muse.found).toBe(true)
+      expect(local.muse.update).toBeUndefined()
+      expect(fetch).not.toHaveBeenCalled()
+      const asked = await runDoctor({ updates: true })
+      expect(fetch).toHaveBeenCalled()
+      expect(asked.muse.update?.installer).toBeDefined()
+    } finally {
+      fetch.mockRestore()
+      fake.path = null
+    }
+  }, 60_000)
 })
 
 describe('every child runs with its own updater off', () => {
