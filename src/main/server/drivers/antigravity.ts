@@ -1,7 +1,9 @@
 import { existsSync, realpathSync } from 'node:fs'
 import { environmentId } from 'aliax-core/config'
 import { join, sep } from 'node:path'
-import type { Attachment, SessionMeta } from '@shared/events'
+import type { Attachment, BackgroundTask, SessionMeta } from '@shared/events'
+import { runLabel } from '@shared/runWords'
+import { BACKGROUND_CHECK_WORDS } from '@shared/statusWords'
 import { fencedSession } from '@shared/work/ids'
 import { version as appVersion } from '../../../../package.json'
 import { AGY_APP_DATA, agyAcpArgs, agyEnv, agySkillsFor, antigravityWorkBase, profileDir, profileSlots } from '../antigravityProfiles'
@@ -38,9 +40,18 @@ import { SendRefused, SendStoodDown, type DriverCtx, type DriverHandle, type Har
  *              the id and starts fresh with the thread's own transcript.
  *   send       the model and thinking level (`session/set_config_option`),
  *              then `session/prompt`: images inline, text files embedded,
- *              the rest as links. A send into an open turn is the steer.
+ *              the rest as links. A send into an open turn is the steer,
+ *              received in the turn at agy's next word or call.
+ *   whisper    a host line into the open prompt alone, as a steer with no
+ *              steer id; never a turn of its own.
  *   interrupt  `session/cancel`.
  *   compact    agy's own `/compact`, as a turn.
+ *   watching   agy holds its prompt open while a command it started in the
+ *              background runs, after the model has said its piece (live,
+ *              1.5.26). Once a reply ends with only such commands open, the
+ *              turn settles `watching`; the command's end and agy's word on
+ *              it are a turn again, and the prompt's answer settles idle.
+ *              His message then goes into the open prompt as a new turn.
  *   approvals  `session/request_permission` → ctx.requestApproval → the
  *              option agy offered for Allow or Deny. agy refuses the `yolo`
  *              and `auto_edit` modes, so its session always asks and the
@@ -128,6 +139,45 @@ export const agyFenceWords = (why: string): string => `Antigravity stopped: this
 
 /** A reply agy began by itself, silent this long with nothing running, is over. */
 export const OWN_REPLY_QUIET_MS = 2 * 60_000
+
+/** A background command younger than this is never asked about (claude.ts's forgotten-task check). */
+export const CHECK_AFTER_MS = 10 * 60_000
+/** One agy kept is asked about again no sooner than this. */
+export const RECHECK_MS = 30 * 60_000
+/** The check never comes sooner than this after the watch begins. */
+const WATCH_CHECK_FLOOR_MS = 60_000
+
+/** A command agy runs in the background (the model spoke while it ran), as the watch lists it. */
+export interface AgyBackground {
+  callId: string
+  label: string
+  command?: string
+  startedAt: number
+}
+
+/** The watch's item for one background command, as claude's list names a shell task. */
+export const agyWatchItem = (b: AgyBackground): BackgroundTask => ({ id: `call:${b.callId}`, label: b.label, kind: 'shell', startedAt: b.startedAt, callId: b.callId, ...(b.command ? { command: b.command } : {}) })
+
+/** The commands old enough, and not asked about lately, to ask agy whether it still needs them. */
+export function staleBackground(running: readonly AgyBackground[], checked: ReadonlyMap<string, number>, now: number): AgyBackground[] {
+  return running.filter((b) => {
+    const last = checked.get(b.callId)
+    return now - b.startedAt >= CHECK_AFTER_MS && (last === undefined || now - last >= RECHECK_MS)
+  })
+}
+
+/** When the watch should next look for stale commands; null with none to look at. */
+export function nextCheckAt(running: readonly AgyBackground[], checked: ReadonlyMap<string, number>): number | null {
+  const at = running.map((b) => Math.max(b.startedAt + CHECK_AFTER_MS, (checked.get(b.callId) ?? -Infinity) + RECHECK_MS))
+  return at.length ? Math.min(...at) : null
+}
+
+/** What agy reads when its watch has held a command a long while: the forgotten-task check claude's driver sends. */
+export function agyBackgroundCheck(stale: readonly AgyBackground[], now: number): string {
+  const ago = (ms: number): string => (ms < 3_600_000 ? `${Math.round(ms / 60_000)} min ago` : `${Math.round(ms / 3_600_000)} h ago`)
+  const lines = stale.map((b) => `- ${b.label}${b.command && b.command !== b.label ? ` (\`${b.command}\`)` : ''}, started ${ago(now - b.startedAt)}`)
+  return `<background-check>\nThese commands you started are still running in the background:\n${lines.join('\n')}\nFor each one: if you no longer need it, or it has done its job, stop it now. If you still need it, or are waiting for it to finish, say so in one short line. Do nothing else and start no new work.\n</background-check>`
+}
 const TOOL_ENDED = new Set(['completed', 'failed', 'cancelled', 'canceled'])
 
 /** A tool's name where ACP gives only a kind, for the approval card and the host's rules. */
@@ -194,6 +244,46 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   const questions = new Map<string, { ask: AgyPermission; resolve: (optionId: string | null) => void }>()
   let questionSeq = 0
   let ownReplyEnd: NodeJS.Timeout | null = null
+  /** His steers agy took into the open prompt, not yet followed by a word or a call of agy's. */
+  let steersTaken: string[] = []
+  /** Each command's face, from its start, for the watch's list. */
+  const faces = new Map<string, Omit<AgyBackground, 'callId'>>()
+  /** Calls the model spoke while they ran: agy runs them in the background. */
+  const backgrounded = new Set<string>()
+  /** The prompt is open behind background commands alone and the turn has settled `watching`. */
+  let watching = false
+  let watchCheck: NodeJS.Timeout | null = null
+  /** When each command was last asked about (the stale-watch check). */
+  const checked = new Map<string, number>()
+  /** Approval cards open now: a reply never ends into a watch with one up. */
+  let asksOpen = 0
+  let shown = '[]'
+
+  /** Something is open, and every call open is one agy runs in the background. */
+  const onlyBackground = (): boolean => !!engine && engine.state.openTools.size > 0 && [...engine.state.openTools].every((id) => backgrounded.has(id))
+
+  /** The commands agy runs in the background now, oldest first. */
+  const running = (): AgyBackground[] =>
+    engine ? [...engine.state.openTools].filter((id) => backgrounded.has(id)).map((callId) => ({ callId, ...(faces.get(callId) ?? { label: 'background task', startedAt: Date.now() }) })) : []
+
+  /** The watch's list, sent when it changed. */
+  const showRunning = (): void => {
+    const items = running().map(agyWatchItem)
+    const key = JSON.stringify(items)
+    if (key === shown) return
+    shown = key
+    emit({ type: 'background-tasks', tasks: items.map((i) => i.label), items })
+  }
+
+  const clearWatchCheck = (): void => {
+    if (watchCheck) clearTimeout(watchCheck)
+    watchCheck = null
+  }
+
+  /** agy speaks after a steer it took: the model has read it, in this turn. */
+  const steersRead = (): void => {
+    for (const steerId of steersTaken.splice(0)) emit({ type: 'steer', steerId, state: 'received', how: 'in-turn' })
+  }
 
   const sawFrame = (): void => {
     if (firstFrame) return
@@ -209,18 +299,68 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     }
   }
 
-  const settle = (): void => {
-    if (!turnOpen) return
+  const settle = (rest: 'idle' | 'watching' = 'idle'): void => {
+    if (!turnOpen) {
+      // The prompt ended behind the watch with nothing more said: the commands are done, or Stop ended them.
+      if (watching && rest === 'idle') endWatch()
+      return
+    }
     turnOpen = false
     ownReply = false
     compacting = null
+    steersTaken = []
     if (ownReplyEnd) clearTimeout(ownReplyEnd)
     ownReplyEnd = null
     cards.abort()
     cards = new AbortController()
     dismissQuestions()
     emit({ type: 'phase', phase: null })
-    translator.settleTurn()
+    watching = rest === 'watching'
+    if (watching) armWatchCheck()
+    else clearWatchCheck()
+    showRunning()
+    translator.settleTurn(rest)
+  }
+
+  /** The watch is over with no turn to settle: idle, the list emptied. */
+  const endWatch = (): void => {
+    watching = false
+    clearWatchCheck()
+    showRunning()
+    emit({ type: 'status', status: 'idle' })
+  }
+
+  /** While watching, the next look for a command held a long while (the forgotten-task check). */
+  const armWatchCheck = (): void => {
+    clearWatchCheck()
+    const at = nextCheckAt(running(), checked)
+    if (at === null) return
+    // Never at the watch's first moment: the model has just said what it waits on.
+    watchCheck = setTimeout(() => {
+      watchCheck = null
+      if (disposed || !watching || turnOpen) return
+      const now = Date.now()
+      const stale = staleBackground(running(), checked, now)
+      if (!stale.length) return armWatchCheck()
+      for (const b of stale) checked.set(b.callId, now)
+      // A turn of the driver's own (into the prompt the watch holds, else a prompt of its own): agy stops what it no
+      // longer needs or says it still waits. No row of his: the line is the host's.
+      void openTurn(agyBackgroundCheck(stale, now), [], false, undefined, true).then(
+        () => turnOpen && emit({ type: 'status', status: 'running', detail: BACKGROUND_CHECK_WORDS }),
+        () => undefined
+      )
+    }, Math.max(WATCH_CHECK_FLOOR_MS, at - Date.now()))
+    watchCheck.unref?.()
+  }
+
+  /** Every command behind the watch has ended and no prompt is open: agy's own word on it ends the watch, else this quiet does. */
+  const endWatchSoon = (): void => {
+    clearWatchCheck()
+    watchCheck = setTimeout(() => {
+      watchCheck = null
+      if (!disposed && watching && !turnOpen && !engine?.turnOpen() && running().length === 0) endWatch()
+    }, OWN_REPLY_QUIET_MS)
+    watchCheck.unref?.()
   }
 
   /** A reply agy began by itself ends at its usage reading; one that sends none ends after this long with nothing said and nothing running. */
@@ -241,20 +381,43 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     let backToModel = false
     for (const ev of events) {
       sawFrame()
+      if (ev.type === 'tool.started' && !faces.has(ev.callId)) {
+        const input = (ev.input ?? {}) as { command?: unknown; description?: unknown }
+        const command = typeof input.command === 'string' ? input.command : undefined
+        faces.set(ev.callId, { label: runLabel(typeof input.description === 'string' ? input.description : undefined, command ?? ev.title), ...(command ? { command } : {}), startedAt: Date.now() })
+      }
+      // The model speaking while a call runs: agy runs that call in the background.
+      if ((ev.type === 'message.delta' || ev.type === 'reasoning.delta') && engine) for (const id of engine.state.openTools) backgrounded.add(id)
+      if (ev.type === 'tool.updated' && ev.status && TOOL_ENDED.has(ev.status)) {
+        backgrounded.delete(ev.callId)
+        faces.delete(ev.callId)
+        checked.delete(ev.callId)
+      }
       const content = ev.type === 'message.delta' || ev.type === 'reasoning.delta' || ev.type === 'tool.started' || ev.type === 'plan'
       if (!turnOpen) {
         // No prompt of ours is open. A call from an earlier turn that ends now (a command agy kept running) only gets
         // its result; anything agy says or starts is a reply of its own, a turn like any other.
         if (ev.type === 'tool.updated') {
-          if (ev.status && TOOL_ENDED.has(ev.status)) emit({ type: 'tool-result', callId: ev.callId, output: ev.detail ?? '', isError: ev.status !== 'completed' })
+          if (ev.status && TOOL_ENDED.has(ev.status)) {
+            emit({ type: 'tool-result', callId: ev.callId, output: ev.detail ?? '', isError: ev.status !== 'completed' })
+            if (watching) {
+              showRunning()
+              if (running().length === 0 && !engine?.turnOpen()) endWatchSoon()
+            }
+          }
           continue
         }
         if (content) {
           turnOpen = true
           ownReply = true
+          // agy's word on a command that ended behind the watch: the watch is a turn again.
+          watching = false
+          clearWatchCheck()
           translator.beginTurn()
         }
       }
+      // Before the registry's own first-content stamp, which would call the steer its own turn.
+      if (content) steersRead()
       if (content && ev.type !== 'plan') {
         ctx.mark?.('first-content')
         emit({ type: 'phase', phase: null })
@@ -272,6 +435,9 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     translator.push({ type: 'message.completed' })
     // agy ends each reply with a usage reading; a reply of its own has no prompt answer to end it.
     if (ownReply && engine && !engine.turnOpen() && engine.state.openTools.size === 0) settle()
+    // The model is done, and what stays open (agy's prompt, or nothing in a reply of its own) waits only on commands
+    // it runs in the background: the thread watches.
+    else if (turnOpen && engine && (engine.turnOpen() || ownReply) && !compacting && asksOpen === 0 && questions.size === 0 && onlyBackground()) settle('watching')
   }
 
   const onQuestion = (ask: AgyPermission): Promise<string | null> =>
@@ -292,8 +458,13 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     if (appToolAsk(ask, profile)) return optionFor(true, ask.options)
     const toolName = agyToolName(ask) ?? KIND_NAMES[(ask.kind ?? '').toLowerCase()] ?? 'tool'
     // Away and Full access are decided in there, by the rules every provider follows; otherwise it is his card.
-    const allow = await ctx.requestApproval({ toolName, input: ask.input, ...(ask.title ? { title: ask.title } : {}), ...(ask.callId ? { callId: ask.callId } : {}), signal: cards.signal })
-    return optionFor(allow, ask.options)
+    asksOpen++
+    try {
+      const allow = await ctx.requestApproval({ toolName, input: ask.input, ...(ask.title ? { title: ask.title } : {}), ...(ask.callId ? { callId: ask.callId } : {}), signal: cards.signal })
+      return optionFor(allow, ask.options)
+    } finally {
+      asksOpen--
+    }
   }
 
   const onTurnEnd = (end: AgyTurnEnd): void => {
@@ -318,7 +489,10 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       if (failure.window !== 'transient' && failure.resetsAt !== null) ctx.observeLimit?.(failure.window, failure.resetsAt)
       emit({ type: 'error', message: withReset(failure.message, failure.resetsAt), limit: { window: failure.window } })
     } else if (failure) emit({ type: 'error', message: failure.message, ...(failure.kind === 'capacity' ? { limit: { window: 'transient' as const } } : {}) })
-    settle()
+    // agy answered the prompt a steer went in as: it read it. One a Stop or a failure cut off is the registry's to say.
+    if (!end.cancelled && !failure) steersRead()
+    // A prompt answered with a command still running behind it: agy speaks of it by itself when it ends.
+    settle(!end.cancelled && !failure && onlyBackground() ? 'watching' : 'idle')
   }
 
   // ── boot ────────────────────────────────────────────────────────
@@ -399,13 +573,14 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   // An agy with no system-prompt append reads the mechanics with its first prompt instead.
   let unread = live.handshake.systemPromptAppend ? null : antigravitySystemPrompt(session)
 
-  /** Opens a turn with these blocks; `squeeze` marks it agy's `/compact`. */
-  const openTurn = async (text: string, attachments: Attachment[], squeeze: boolean, still?: () => boolean): Promise<void> => {
+  /** Opens a turn with these blocks; `squeeze` marks it agy's `/compact`; `into` sends them into the prompt the watch holds open. */
+  const openTurn = async (text: string, attachments: Attachment[], squeeze: boolean, still?: () => boolean, into = false): Promise<void> => {
     // The setup first: the model, the skills, the prompt's blocks. The turn opens only once the prompt goes.
     let blocks: Awaited<ReturnType<typeof promptBlocks>> | null = null
     let failed: unknown = null
     try {
-      await live.select(session.model ?? '', session.reasoning)
+      // A model change mid-prompt is untried: the prompt the watch holds keeps its own.
+      if (!into) await live.select(session.model ?? '', session.reasoning)
       // A /skill in the message is a pointer to the skill agy lists itself (slash.ts).
       const asked = squeeze ? text : await expandSlashRefs('antigravity', session.cwd, text)
       const said = unread && !squeeze ? `<thread-instructions>\n${unread}\n</thread-instructions>\n\n${asked}` : asked
@@ -427,6 +602,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     if (failed === null && still && !still()) throw new SendStoodDown()
     // A reply agy began by itself during the setup ends here: this prompt opens the next turn.
     if (turnOpen) settle()
+    watching = false
+    clearWatchCheck()
     turnOpen = true
     firstFrame = false
     translator.beginTurn()
@@ -441,6 +618,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       compacting = { before: live.state.contextTokens, startedAt: Date.now() }
       emit({ type: 'compaction', phase: 'start', trigger: 'manual' })
     }
+    // Into the open prompt when the watch still holds one; the first prompt's answer then ends this turn too.
+    if (into && live.steer(blocks)) return
     void live.prompt(blocks).then(onTurnEnd)
   }
 
@@ -448,12 +627,34 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   const compacts = (): boolean => live.state.commands.size === 0 || live.state.commands.has('compact')
 
   return {
+    /**
+     * A host line (Away, a master's news, an `<estimate-check>`) into the open prompt alone: agy's steer with no
+     * steer id, read at its next model step, so a line taken is a line read (`untilRead` as well). False with no
+     * prompt of ours open (between turns, a reply agy began by itself) and during its `/compact`: the registry holds
+     * the line for the next message. Never `session/prompt` on its own, which would start a reply to the line alone.
+     */
+    async whisper(text: string): Promise<boolean> {
+      const open = (): boolean => !disposed && !breached && live.alive() && turnOpen && !ownReply && !compacting && live.turnOpen()
+      if (!open()) return false
+      try {
+        const blocks = await promptBlocks(text, [], live.handshake)
+        // The turn may have ended while the blocks were made.
+        return open() && live.steer(blocks)
+      } catch {
+        return false
+      }
+    },
     async send(text: string, attachments: Attachment[] = [], opts: SendOpts = {}): Promise<void> {
       if (disposed || !live.alive()) throw new Error('agy is gone')
+      // The watch holds agy's prompt open behind its background commands: his message is a new turn into it.
+      if (watching && !turnOpen && live.turnOpen()) return openTurn(text, attachments, false, opts.still, true)
       if (live.turnOpen()) {
         // A prompt sent mid-turn is the steer (agy 1.5.0 and later): the turn goes on under it.
         if (!opts.steerId) throw new Error('Antigravity is still running a turn')
-        if (live.steer(await promptBlocks(text, attachments, live.handshake))) return
+        if (live.steer(await promptBlocks(text, attachments, live.handshake))) {
+          steersTaken.push(opts.steerId)
+          return
+        }
       }
       // A steer that found no prompt open is a turn of its own.
       if (opts.steerId) opts.notInTurn?.()
@@ -488,6 +689,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     pid: () => live.pid(),
     async dispose(): Promise<void> {
       disposed = true
+      clearWatchCheck()
       if (ownReplyEnd) clearTimeout(ownReplyEnd)
       cards.abort()
       unwatch?.()

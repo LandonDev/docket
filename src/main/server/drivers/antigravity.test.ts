@@ -36,7 +36,7 @@ vi.mock('./harness/antigravityTools', () => ({
   startAppTools: async (sessionId: string) => (tools.started.push(sessionId), { servers: [APP_TOOLS], close: () => void tools.closed++ })
 }))
 
-const { agyMovedWords, agyNarrowRefusal, antigravityDriver, appToolAsk, antigravityProfile, antigravitySystemPrompt, AGY_SESSION_LOST } = await import('./antigravity')
+const { agyBackgroundCheck, agyMovedWords, agyNarrowRefusal, agyWatchItem, antigravityDriver, appToolAsk, antigravityProfile, antigravitySystemPrompt, AGY_SESSION_LOST, CHECK_AFTER_MS, nextCheckAt, RECHECK_MS, staleBackground } = await import('./antigravity')
 const { configureAntigravityProfiles, profileDir } = await import('../antigravityProfiles')
 const { NO_BROWSER_SSH } = await import('./harness/antigravityEngine')
 
@@ -401,8 +401,54 @@ describe('the antigravity driver over the fake agy', () => {
     expect(said(t.events).join('')).toBe('Drafting the report. Understood: keeping it short.')
     expect(turns(t.events)).toBe(1)
     expect(of(t.events, 'usage').at(-1)).toMatchObject({ inputTokens: 2450, outputTokens: 100 })
-    // The registry stamps the steer received at the turn's next output: this driver confirms none itself.
+    // agy's next word after it took the steer says the model read it, in this turn; the registry's own stamp is left for a steer that found no turn.
+    expect(of(t.events, 'steer')).toEqual([{ type: 'steer', steerId: 'steer-1', state: 'received', how: 'in-turn' }])
+    expect(t.events.findIndex((e) => e.type === 'steer')).toBeLessThan(t.events.findIndex((e) => e.type === 'assistant-text' && e.text.includes('Understood')))
     expect(h.confirmsSteers).toBeUndefined()
+  })
+
+  it('a host line mid-turn is taken into the open prompt as a steer with no steer id: one turn, no receipt', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-steer.jsonl')
+    const h = await t.start()
+    await h.send('write the report')
+    await waitFor(() => of(t.events, 'assistant-text').some((e) => e.text.includes('Drafting')), 'the first words')
+    expect(await h.whisper?.('<away>Away is on.</away>', { untilRead: true })).toBe(true)
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    const prompts = t.sent().filter((f) => f.method === 'session/prompt')
+    expect(prompts.map((f) => (f.params?.prompt as Array<{ text: string }>)[0].text)).toEqual(['write the report', '<away>Away is on.</away>'])
+    expect(turns(t.events)).toBe(1)
+    expect(of(t.events, 'steer')).toEqual([])
+  })
+
+  it('a host line with no turn open starts nothing: the whisper answers false and no prompt goes out', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-stream.jsonl')
+    const h = await t.start()
+    expect(await h.whisper?.('<away>Away is on.</away>')).toBe(false)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(t.sent().some((f) => f.method === 'session/prompt')).toBe(false)
+    expect(turns(t.events)).toBe(0)
+    // After a turn has ended it is the same.
+    await h.send('say hello')
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    expect(await h.whisper?.('<away>Away is off.</away>')).toBe(false)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(t.sent().filter((f) => f.method === 'session/prompt')).toHaveLength(1)
+  })
+
+  it("a host line during agy's /compact is not taken: it waits for the next message", async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-compact.jsonl')
+    const h = await t.start()
+    await h.send('long work')
+    await waitFor(() => turns(t.events) === 1, 'the first turn')
+    await h.compact?.()
+    await waitFor(() => of(t.events, 'compaction').length === 1, 'the compaction under way')
+    expect(turns(t.events)).toBe(1)
+    expect(await h.whisper?.('<estimate-check>Your review has begun.</estimate-check>', { untilRead: true })).toBe(false)
+    await waitFor(() => turns(t.events) === 2, 'the compaction')
+    expect(t.sent().filter((f) => f.method === 'session/prompt')).toHaveLength(2)
   })
 
   it('a steer that finds no turn open says so and runs as a turn of its own', async () => {
@@ -578,20 +624,74 @@ describe('the antigravity driver over the fake agy', () => {
     expect(tools.closed).toBeGreaterThanOrEqual(1)
   })
 
-  it('a command agy keeps running past its turn: its late result lands on its row, and the reply agy then starts is a turn of its own', async () => {
+  it('a command agy keeps running past its answered prompt (written): the thread watches it, its late result lands on its row, and the reply agy then starts is a turn of its own', async () => {
     profileDir('spare')
     const t = ctxFor('1.5.26/turn-own-reply.jsonl')
     const h = await t.start()
     await h.send('build in the background')
     await waitFor(() => turns(t.events) === 1, 'the turn')
-    expect(of(t.events, 'status').at(-1)).toMatchObject({ status: 'idle' })
+    expect(of(t.events, 'status').at(-1)).toMatchObject({ status: 'watching' })
     expect(of(t.events, 'tool-result')).toEqual([])
     await waitFor(() => turns(t.events) === 2, "agy's own reply")
     expect(of(t.events, 'tool-result')).toEqual([{ type: 'tool-result', callId: 'tc-bg-1', output: 'built in 4s', isError: false }])
     expect(said(t.events)).toEqual(['The build is running.', 'The build finished.'])
-    expect(of(t.events, 'status').map((e) => e.status)).toEqual(['running', 'idle', 'running', 'idle'])
+    expect(of(t.events, 'status').map((e) => e.status)).toEqual(['running', 'watching', 'running', 'idle'])
     // The late result made no second row for the call.
     expect(of(t.events, 'tool-call').filter((c) => c.callId === 'tc-bg-1')).toHaveLength(1)
+  })
+
+  it('a command agy runs in the background (recorded live): agy holds its prompt open, the thread watches it, and its end is a turn again', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-background.jsonl')
+    const h = await t.start()
+    await h.send('start it in the background')
+    await waitFor(() => t.approvals.length === 1, 'the ask')
+    t.decide(true)
+    await waitFor(() => of(t.events, 'status').some((e) => e.status === 'watching'), 'the watch')
+    expect(of(t.events, 'background-tasks')[0].items).toEqual([
+      { id: 'call:call_3727911357005691626', label: 'Background sleep and echo', kind: 'shell', startedAt: expect.any(Number), callId: 'call_3727911357005691626', command: 'sleep 20 && echo bg-capture' }
+    ])
+    await waitFor(() => turns(t.events) === 2, 'the prompt answered')
+    expect(of(t.events, 'status').map((e) => e.status)).toEqual(['running', 'watching', 'running', 'idle'])
+    expect(of(t.events, 'tool-result').map((r) => [r.callId, r.isError])).toEqual([['call_3727911357005691626', false]])
+    expect(of(t.events, 'background-tasks').at(-1)?.items).toEqual([])
+    expect(said(t.events)[0]).toBe('started')
+  })
+
+  it('his message while the thread watches goes into the prompt agy holds open: a new turn, no refusal, then the watch again', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-background-message.jsonl', { permission: 'auto' })
+    const h = await t.start()
+    await h.send('start the dev server')
+    await waitFor(() => of(t.events, 'status').some((e) => e.status === 'watching'), 'the watch')
+    await h.send('what port?')
+    await waitFor(() => of(t.events, 'status').at(-1)?.status === 'idle', 'idle')
+    // Answered, it watches the dev server again; its end is agy's own word, then idle.
+    expect(of(t.events, 'status').map((e) => e.status)).toEqual(['running', 'watching', 'running', 'watching', 'running', 'idle'])
+    const prompts = t.sent().filter((f) => f.method === 'session/prompt')
+    expect(prompts.map((f) => (f.params?.prompt as Array<{ text: string }>)[0].text)).toEqual(['start the dev server', 'what port?'])
+    // The prompt the watch holds keeps its model: nothing is selected mid-prompt.
+    expect(t.sent().filter((f) => f.method === 'session/set_config_option').length).toBeLessThanOrEqual(2)
+    expect(said(t.events).join(' ')).toContain('Port 5173.')
+    expect(of(t.events, 'tool-result').map((r) => r.callId)).toEqual(['call_dev_1'])
+  })
+
+  it('the watch asks agy about a command it has held a long while, as claude is asked about a forgotten task', () => {
+    const now = 100 * 60_000
+    const old = { callId: 'c1', label: 'Start the dev server', command: 'npm run dev', startedAt: now - CHECK_AFTER_MS }
+    const young = { callId: 'c2', label: 'tail -f log', command: 'tail -f log', startedAt: now - 60_000 }
+    expect(staleBackground([old, young], new Map(), now)).toEqual([old])
+    // Asked lately: not again until RECHECK_MS has gone by.
+    expect(staleBackground([old], new Map([['c1', now - 60_000]]), now)).toEqual([])
+    expect(staleBackground([old], new Map([['c1', now - RECHECK_MS]]), now)).toEqual([old])
+    expect(nextCheckAt([young], new Map())).toBe(young.startedAt + CHECK_AFTER_MS)
+    expect(nextCheckAt([old], new Map([['c1', now]]))).toBe(now + RECHECK_MS)
+    expect(nextCheckAt([], new Map())).toBeNull()
+    const line = agyBackgroundCheck([old], now)
+    expect(line).toMatch(/^<background-check>\n/)
+    expect(line).toContain('- Start the dev server (`npm run dev`), started 10 min ago')
+    expect(line).toContain('stop it now')
+    expect(agyWatchItem(young)).toEqual({ id: 'call:c2', label: 'tail -f log', kind: 'shell', startedAt: young.startedAt, callId: 'c2', command: 'tail -f log' })
   })
 
   it('an image goes inline and another file as a link, in the prompt agy is sent', async () => {

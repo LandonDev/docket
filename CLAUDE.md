@@ -190,7 +190,9 @@ Read the file a task touches before changing that subject.
   Work threads run fenced: own config dir and empty root per start, built-ins off by name, watched
   (antigravityWork.ts; offline proof fence-antigravity.proof.test.ts). agy's checklist (ACP `plan`,
   `update_steps`) lands as `update_plan` calls the todo fold counts (antigravityProtocol.ts `planItems`,
-  toAgentEvent.ts), so the board's tally, percent and ETA steps move as on every provider. agy's own
+  toAgentEvent.ts), so the board's tally, percent and ETA steps move as on every provider. A host line goes
+  into an open prompt alone as a steer (`whisper`); a command agy runs in the background holds the thread in
+  `watching`, since agy keeps its prompt open until the command ends. agy's own
   `invoke_subagent` is refused by Docket's `hooks.json` in every profile (`agyHooksJson`); a subagent's
   `<uuid>:call_…` frames make no rows (`isSubagentCall`).
   [docs/agents/antigravity.md](docs/agents/antigravity.md)

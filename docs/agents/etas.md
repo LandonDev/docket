@@ -580,7 +580,7 @@ a clock time he can read off the board. Read this before changing
   `whisperLive(…, true)`). **The driver owns the line's life**
   (`untilRead`): the ask answers true once the line is handed to the
   model (Claude Code: at the hook's hand-over), false when the harness
-  does not take it (agy takes none) or the turn ends before it is read
+  does not take it (agy takes it only into an open prompt) or the turn ends before it is read
   (claude.ts `returnWhispers` answers it unread and keeps it out of the
   lines held for the next message, since it speaks of a task of that
   turn). One ask a thread is out until then, and only a line handed over

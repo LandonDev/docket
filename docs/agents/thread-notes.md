@@ -54,8 +54,10 @@
   hands it to `DriverHandle.whisper`, which adds it to the open turn only
   where the model reads it before the turn ends (claude: the next tool's
   PostToolUse `additionalContext`, a matcher-less hook; codex and Muse:
-  `turn/steer` with no client id; agy has no whisper, so its lines always
-  wait for the next message), and holds it ahead of the next real
+  `turn/steer` with no client id; agy: a second `session/prompt` into the
+  open prompt alone, never between turns, during its `/compact` or in a
+  reply it began by itself, and never the notes reminder, which waits for
+  his next message there), and holds it ahead of the next real
   message when the driver answers false, throws, lacks the method or hands
   it back unread (`DriverCtx.returnWhispers`: claude at the result, a dead
   stream, the watchdogs, dispose). Two threads looped on `update_notes` on

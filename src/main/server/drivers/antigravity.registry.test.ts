@@ -41,7 +41,7 @@ const { cancelMirrors } = await import('../mirror')
 const { configureAntigravityProfiles, profileDir } = await import('../antigravityProfiles')
 const { AGY_SESSION_LOST } = await import('./antigravity')
 const { setAppBridge } = await import('../apptools')
-const { STEER_MECHANICS } = await import('../notesPrompts')
+const { NOTES_REMINDER_CONTEXT, STEER_MECHANICS } = await import('../notesPrompts')
 
 const SID = '5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11'
 let root = ''
@@ -256,5 +256,61 @@ describe('the registry over the real antigravity driver', () => {
     const text = (prompts()[1].params?.prompt as Array<{ text: string }>)[0].text
     expect(text).toContain('Your notes are stale.')
     expect(text).toContain('what next?')
+  })
+
+  it("a host line mid-turn goes into agy's open prompt as a steer, and nothing is held for the next message", async () => {
+    const id = await thread('safe', ['1.5.26/turn-steer.jsonl'])
+    await registry.send(id, 'write the report')
+    await waitFor(() => of(id, 'assistant-text').some((e) => e.text.includes('Drafting')), 'the first words')
+    registry.whisper(id, '<host-line>A batch thread landed.</host-line>')
+    await waitFor(() => store.getSession(id)?.status === 'idle', 'idle')
+    const prompts = sent().filter((f) => f.method === 'session/prompt')
+    expect(prompts).toHaveLength(2)
+    expect(JSON.stringify(prompts[1].params)).toContain('A batch thread landed.')
+    expect(registry.heldNotices(id)).toEqual([])
+    expect(of(id, 'turn-complete')).toHaveLength(1)
+  })
+
+  it('his steer mid-turn is stamped received in the turn, never "as its own turn"', async () => {
+    const id = await thread('safe', ['1.5.26/turn-steer.jsonl'])
+    await registry.send(id, 'write the report')
+    await waitFor(() => of(id, 'assistant-text').some((e) => e.text.includes('Drafting')), 'the first words')
+    expect(registry.queueAdd(id, 'make it short', { steer: true }).kind).toBe('steered')
+    await waitFor(() => store.getSession(id)?.status === 'idle', 'idle')
+    expect(of(id, 'steer').at(-1)).toMatchObject({ state: 'received', how: 'in-turn' })
+    expect(of(id, 'steer').some((e) => e.how === 'next-turn')).toBe(false)
+  })
+
+  it("Away turned on mid-turn reaches agy's open prompt, never as a send of its own", async () => {
+    const id = await thread('safe', ['1.5.26/turn-steer.jsonl'])
+    await registry.send(id, 'write the report')
+    await waitFor(() => of(id, 'assistant-text').some((e) => e.text.includes('Drafting')), 'the first words')
+    away.enabled = true
+    registry.awayChanged(['code'])
+    await waitFor(() => store.getSession(id)?.status === 'idle', 'idle')
+    const prompts = sent().filter((f) => f.method === 'session/prompt')
+    expect(prompts).toHaveLength(2)
+    expect(JSON.stringify(prompts[1].params)).toContain('<away')
+    expect(of(id, 'error')).toEqual([])
+  })
+
+  it('a thread watching the command agy holds its prompt for takes his next message as a turn into that prompt', async () => {
+    const id = await thread('auto', ['1.5.26/turn-background-message.jsonl'])
+    await registry.send(id, 'start the dev server')
+    await waitFor(() => store.getSession(id)?.status === 'watching', 'watching')
+    expect(of(id, 'background-tasks').at(-1)?.items?.map((i) => i.callId)).toEqual(['call_dev_1'])
+    await registry.send(id, 'what port?')
+    await waitFor(() => store.getSession(id)?.status === 'idle', 'idle')
+    expect(sent().filter((f) => f.method === 'session/prompt')).toHaveLength(2)
+    expect(said(id)).toContain('Port 5173.')
+    expect(of(id, 'error')).toEqual([])
+  })
+
+  it('the notes reminder near the window is held for his next message, not steered into the turn', async () => {
+    const id = await thread('safe', ['1.5.26/turn-compact.jsonl'])
+    await registry.send(id, 'long work')
+    await waitFor(() => store.getSession(id)?.status === 'idle', 'idle')
+    expect(registry.heldNotices(id)).toContain(NOTES_REMINDER_CONTEXT)
+    expect(sent().filter((f) => f.method === 'session/prompt')).toHaveLength(1)
   })
 })

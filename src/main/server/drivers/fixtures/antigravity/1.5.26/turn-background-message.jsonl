@@ -1,0 +1,14 @@
+{"dir":"include","file":"open.jsonl"}
+{"dir":"client","frame":{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","prompt":[{"type":"text","text":"start the dev server"}]}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"tool_call","toolCallId":"call_dev_1","name":"run_command","args":{"CommandLine":"npm run dev","WaitMsBeforeAsync":500,"toolSummary":"Start the dev server"},"kind":"execute","status":"in_progress","title":"npm run dev"}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"The dev server is starting."}}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"usage_update","used":9000,"size":1048576}}}}
+{"dir":"client","frame":{"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","prompt":[{"type":"text","text":"what port?"}]}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn","usage":{"inputTokens":900,"outputTokens":40,"totalTokens":940}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Port 5173."}}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"usage_update","used":9200,"size":1048576}}}}
+{"dir":"wait","ms":100}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_dev_1","name":"run_command","args":{"CommandLine":"npm run dev","WaitMsBeforeAsync":500,"toolSummary":"Start the dev server"},"kind":"execute","status":"completed","rawOutput":{"output":"Duration: 9s\nCommand exited with code 0.\n\nCommand output:\nstopped\r\n","exit_code":0}}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"The dev server stopped."}}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"usage_update","used":9400,"size":1048576}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn","usage":{"inputTokens":950,"outputTokens":60,"totalTokens":1010}}}}

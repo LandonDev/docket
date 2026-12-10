@@ -634,8 +634,7 @@ nothing was lost: his pick or failover moved the thread, and the row says
   `appToolAsk`).
   `lastPlan` clears at each fresh turn (antigravityEngine.ts `prompt`), so a
   list agy repeats when a new pass starts still makes its row. The host's
-  mid-turn minutes nudge still skips agy (no whisper; eta/restate.ts,
-  docs/agents/etas.md).
+  mid-turn minutes nudge reaches agy through its whisper (below).
 - **Approvals.** agy refuses the `yolo` and `auto_edit` modes, so its session
   stays in `default`, where it asks, and the thread's access is answered here.
   Every ask goes to `ctx.requestApproval`, where the registry decides for Away
@@ -687,8 +686,10 @@ nothing was lost: his pick or failover moved the thread, and the row says
 - **Steer.** A send into an open turn with a steer id is a second
   `session/prompt` (agy 1.5.0 and later). agy answers the running prompt
   `end_turn` and carries on under the new one, so the turn ends when no prompt is
-  open, and the tokens of both count. The registry stamps the steer received at
-  the turn's next output.
+  open, and the tokens of both count. The driver stamps a steer agy took received
+  in the turn at agy's next word or call (or the prompt's clean answer), ahead of
+  the registry's own stamp at that output, which would call it its own turn; one
+  a Stop or a failure cut off is the registry's to say (`steersTaken`).
 - **Compaction** is agy's own `/compact`, sent as a prompt: by `compact()`, or
   when he types it. The turn is bracketed by compaction rows with the context
   reading before and after. A session that has said what commands it offers, with
@@ -706,8 +707,28 @@ nothing was lost: his pick or failover moved the thread, and the row says
   short turn sends no thought, so when a call ends with the turn still open and
   no other call running, the driver puts the thread back in `waiting-provider`,
   as before its first output, until the next thing agy says or starts.
-- **A reply agy starts by itself** (a command it kept running past its turn ended)
-  opens a turn with no prompt of ours and ends at its `usage_update`.
+- **Watching.** agy 1.5.26 holds its prompt open while a command it started in the
+  background runs (`run_command` with `WaitMsBeforeAsync`): live on 2026-12-10 it
+  said "started", sent its usage reading, and answered the prompt only after the
+  command ended, 20 s and 150 s later, with a word on the result in the same
+  turn. A call is in the background once the model speaks while it runs. When a
+  reply ends (its `usage_update`) with only such calls open and no card or
+  question up, the turn settles `watching` with the calls listed
+  (`background-tasks`, `agyWatchItem`); the command's end and agy's word on it are
+  a turn again, and the prompt's answer settles idle, or `watching` again while
+  another runs. His message while it watches goes into the held prompt as a new
+  turn (no model change mid-prompt); a whisper waits for it. A prompt answered
+  with a command still running (the written `turn-own-reply.jsonl`) watches too,
+  and agy's own reply, which opens a turn with no prompt of ours, ends at its
+  `usage_update`; with nothing left and no word from agy the watch ends after
+  `OWN_REPLY_QUIET_MS`. The stale-watch guard is claude's forgotten-task check: a
+  command held 10 minutes (`CHECK_AFTER_MS`), at least a minute into the watch,
+  gets a `<background-check>` turn of the driver's own into the held prompt
+  ("Checking background tasks"), asking agy to stop what it no longer needs or say
+  it still waits; each command is asked again no sooner than 30 minutes
+  (`RECHECK_MS`, `staleBackground`). His Stop on a watching thread puts agy down,
+  commands and all, as it does claude's. Fixtures `turn-background.jsonl`
+  (recorded) and `turn-background-message.jsonl` (written).
 
 ### How a turn that failed is told
 
@@ -764,6 +785,13 @@ neither.
 - **Left:** `antigravityCatalogOf(slot)` for a picker that lists one account's
   models (the pickers use the union); `AGY_FOREIGN_MODELS_SHOWN` waits for his
   answer on Claude and GPT through agy.
+- **A warm start (left by Gemini F):** no agy is pre-spawned. `initialize` and
+  `authenticate` are about 650 ms of a cold start, but the engine spawns, watches
+  and kills its child by thread id (harness/child.ts) and runs the handshake in
+  `startAgyEngine` itself; a `WarmPool` shape (drivers/warm.ts, as `codexWarm`,
+  the guard's mark rebound) needs that child re-keyed at adoption and the
+  handshake split from the session's open. One account per warm child, never
+  in a Work thread's fenced folders.
 
 ### Instructions, skills, notes and times (G10)
 
@@ -787,9 +815,19 @@ neither.
   profile serves an account's threads in every workspace. A `/skill` in a message
   becomes a pointer to the skill's path (slash.ts), and the slash menu lists the
   view (commands.ts). On Windows the link is a junction (`linkEntry`).
-- **Notes and host lines.** The handle has no `whisper`: agy's steer is a second
-  `session/prompt`, which could start a reply to a host line alone. A reminder,
-  a host line or an away change is held for the next message he sends.
+- **Notes and host lines.** The handle's `whisper` is a steer with no steer id
+  into the open prompt alone: never between turns, during agy's `/compact`, in a
+  reply agy began by itself or behind the watch, where it answers false and the
+  registry holds the line for his next message. agy reads a prompt it took at its
+  next model step, so a line taken is a line read (`untilRead` too). Away's
+  change, a master's news, `STATUS_BACK_LINE`, the notes block and an
+  `<estimate-check>` ride it; a card waiting on him holds Away's line for the
+  next turn (a steer under an open ask is untried), and the notes reminder near
+  the window is always held (sessions.ts `checkNotesReminder`), since nothing
+  compacts agy by itself. Proven live on 2026-12-10
+  (antigravity.midturn.live.test.ts): a line sent while a `sleep 6` ran was
+  taken and followed in the same turn, and one with no turn open started
+  nothing.
 - **Questions.** agy is told to ask in plain prose and end its turn
   (`questionToolNote`), as Muse and Cursor are. A live turn on 2026-12-10 asked
   agy to put a choice through its own ask: it called its `ask_question` tool
@@ -804,8 +842,8 @@ neither.
   Gemini C (`spawnNote`, `reachesAppTools`), where it read "no spawn tools here".
 - **Expected times.** agy's models keep their Gemini names, so its family is
   `gemini` (`familyOf`) and its harness `antigravity` (`whoOf`); nothing else
-  changes. An `<estimate-check>` ask needs a live turn's whisper, so agy is not
-  asked. A build or plan thread reads the "(6m)" minutes line with every
+  changes. An `<estimate-check>` ask goes into a live turn's open prompt through
+  the whisper, as on every provider. A build or plan thread reads the "(6m)" minutes line with every
   provider (`buildListRules`), and agy's line that sends it to its own checklist
   says to end each step's name with them.
 - **agy's own commands.** The slash menu lists agy's `/goal` and `/plan`
@@ -928,6 +966,8 @@ What a signed-in agy answered:
 | An app tool | Lazy: a read of the tool's schema file, then `call_mcp_tool` (see "The app's tools"). `post_status` reached the host as the thread's status. agy's own logs hold no `Authorization` header, no token and no tool frame. Fixture `1.5.26/turn-mcp.jsonl`. |
 | Cancel | The turn ended 0.4 s after `session.interrupt`. |
 | A steer | Taken mid-turn; agy finished the list it was writing, then answered the steer, in one turn. |
+| A command in the background (Gemini F) | 2026-12-10, `acp-capture.ts --background`: `run_command` with `WaitMsBeforeAsync: 500` and a `toolSummary`; the model said "started" and sent its usage reading, then agy held the prompt until the command ended (20 s, and 150 s on a second run) and spoke of the result before answering `end_turn`. No reply of agy's own came after a prompt's answer. Fixture `1.5.26/turn-background.jsonl`. Through the driver (antigravity.midturn.live.test.ts): running → watching → running → idle. |
+| A host line mid-turn (Gemini F) | 2026-12-10, through the driver: taken while a `sleep 6` ran, followed in the same turn; with no turn open, refused and nothing sent. |
 | Resume after a kill | The child killed with SIGKILL; `session/resume` took and the thread kept what it was told. |
 | `/compact` | `compact` is in `available_commands_update`; a manual compaction started and ended with 10,958 tokens before and 12,484 after, in 7.7 s. |
 | Skills | `available_commands_update` lists the skills store's skills through the profile's link (council, sol-loop, grill-me among them). |
@@ -960,8 +1000,8 @@ Still unproven:
 - `-32002` for a session agy does not have, and `session/load`'s replay.
 - `_meta.antigravity.systemPrompt.append` reaching the model.
 - Images and PDFs; the session log (`steps`, error type 17); a reply agy starts by
-  itself after a background command; a long app tool call; a skill followed by
-  pointer.
+  itself after a prompt it answered with a command still running (1.5.26 holds
+  the prompt instead); a long app tool call; a skill followed by pointer.
 
 ## The slices and who builds them
 

@@ -10584,12 +10584,16 @@ export class SessionRegistry {
       this.awayToldAs.set(sessionId, enabled)
       this.lastActivity.set(sessionId, Date.now())
       const block = awayBlock(enabled, this.isMaster(sessionId))
-      // Codex and Muse take a line into the running turn only as a steer (their whisper); a bare send there is
+      // Codex, Muse and agy take a line into the running turn only as a steer (their whisper); a bare send there is
       // refused or starts a turn of its own. Not taken: the next turn catches up, and a master's settle wakes it.
+      // agy takes no send into an open prompt, and a steer while its ask waits on him is untried: its next turn hears it.
+      const provider = this.store.getSession(sessionId)?.provider
       const told =
-        handle.whisper && this.store.getSession(sessionId)?.provider !== 'claude' && status !== 'waiting'
+        handle.whisper && provider !== 'claude' && status !== 'waiting'
           ? handle.whisper(block)
-          : handle.send(block).then(() => true)
+          : provider === 'antigravity'
+            ? Promise.resolve(false)
+            : handle.send(block).then(() => true)
       // This flip's own reply: a refusal of an older one never clears a newer delivery.
       const gen = (this.awayGen.get(sessionId) ?? 0) + 1
       this.awayGen.set(sessionId, gen)
@@ -10650,7 +10654,9 @@ export class SessionRegistry {
     if (this.notedRecently(sessionId, now)) return
     this.notesReminded.add(sessionId)
     this.lastNotesReminderAt.set(sessionId, now)
-    this.whisper(sessionId, NOTES_REMINDER_CONTEXT)
+    // agy's whisper is a steer: nothing compacts it by itself, so the reminder waits for his next message there.
+    if (this.store.getSession(sessionId)?.provider === 'antigravity') this.holdNotice(sessionId, NOTES_REMINDER_CONTEXT)
+    else this.whisper(sessionId, NOTES_REMINDER_CONTEXT)
   }
 
   /** The thread wrote its notes with update_notes inside NOTES_REARM_MS. */

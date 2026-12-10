@@ -12,11 +12,13 @@
  * with `--edit`, one turn of file edits on seeded files (one replace, two in one
  * call, a new file, an append) and a second turn whose command fails; with
  * `--question`, one turn asked to put a choice to the user through agy's own ask, the first
- * option chosen; with `--no-auth`, the start with no `authenticate`, each call timed.
+ * option chosen; with `--background`, one turn asked to start a shell command that outlives it and
+ * end at once, then a minute of listening for what agy sends with no prompt open (the command's
+ * end, a reply it starts by itself); with `--no-auth`, the start with no `authenticate`, each call timed.
  * `--level <level>` sets the thinking level before the turn and `--text <prompt>`
  * replaces `--prompt`'s words (the step-time runs).
  *
- *   bun scripts/agy-live/acp-capture.ts <proof root> <profile> [--models|--prompt|--mcp|--subagent|--edit|--question|--no-auth] [--level <level>] [--text <prompt>]
+ *   bun scripts/agy-live/acp-capture.ts <proof root> <profile> [--models|--prompt|--mcp|--subagent|--edit|--question|--background|--no-auth] [--level <level>] [--text <prompt>]
  *
  * Prints the models and their efforts; the tee log is cut into a fixture
  * with scripts/agy-live/fixture.ts.
@@ -153,6 +155,13 @@ async function main(): Promise<void> {
       const text = 'Use your invoke_subagent tool to start one subagent whose only task is to run the shell command `echo sub-capture` and report its output. Do not run the command yourself. Reply with what the subagent reported.'
       const end = await request('session/prompt', { sessionId: made.sessionId, prompt: [{ type: 'text', text }] })
       console.log('subagent:', JSON.stringify(end))
+    }
+    if (flag === '--background') {
+      const text = own ?? 'Start the shell command `sleep 20 && echo bg-capture` so that it keeps running in the background, without waiting for it to finish. Then end your turn at once by replying "started". Do not check on it.'
+      const end = await request('session/prompt', { sessionId: made.sessionId, prompt: [{ type: 'text', text }] })
+      console.log('background:', JSON.stringify(end))
+      // What agy sends with no prompt of ours open: the tee log keeps every frame.
+      await new Promise((r) => setTimeout(r, 60_000))
     }
     if (flag === '--question') {
       const text = 'Before you do anything else, ask the user one question with two options: "Tabs" or "Spaces" for indentation. Use your own tool for asking the user, not plain text. Then reply with the one word they chose.'

@@ -4,6 +4,7 @@
 {"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"usage_update","used":900000,"size":1048576}}}}
 {"dir":"agent","frame":{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn","usage":{"inputTokens":1200,"outputTokens":80,"cachedReadTokens":300,"thoughtTokens":20,"totalTokens":1580}}}}
 {"dir":"client","frame":{"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","prompt":[{"type":"text","text":"/compact"}]}}}
+{"dir":"wait","ms":150}
 {"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Summarized the conversation."}}}}}
 {"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"usage_update","used":120000,"size":1048576}}}}
 {"dir":"agent","frame":{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn","usage":{"inputTokens":1200,"outputTokens":80,"cachedReadTokens":300,"thoughtTokens":20,"totalTokens":1580}}}}
