@@ -10,6 +10,12 @@ loopback WebSocket and sends each tool call as an `app.*` method
 (`METHOD_FOR`), a `mac.*` method (the Mac bridge's tools), `app.computer*`
 or `app.work*`.
 
+The host looks for the script beside its own `out/` at boot; without it
+every Codex, Muse and Antigravity thread runs with no app tools, and
+doctor.get's `appBridge` row says so (`appBridgeDoctor`). So the box's
+release asset carries it (scripts/release-pack-out.sh, docs/box.md "The
+asset"), and the deploy probe fails a host that started without it.
+
 ## Who a call is from
 
 The loopback socket takes anyone on the machine, and every `app.*` method

@@ -5,7 +5,7 @@ import type { SessionMeta } from '@shared/events'
 import type { SessionRegistry } from './sessions'
 import { DEFAULT_RULES, type OrchestrationRules } from '@shared/rules'
 import { CATALOG } from '@shared/catalog'
-import { ORCHESTRATION_RETIRED, appNoteDecision, appStartThread, bridgeCallRefusal, bridgeMcpConfig, remoteDigest, setAppBridge, writtenPathOf } from './apptools'
+import { ORCHESTRATION_RETIRED, appBridgeDoctor, appNoteDecision, appStartThread, bridgeCallRefusal, bridgeMcpConfig, remoteDigest, setAppBridge, writtenPathOf } from './apptools'
 import { MacThreadTokens } from './macTools'
 import { setOrchestrationRegistry } from './orchestration'
 
@@ -15,6 +15,17 @@ afterEach(() => {
 
 it('bridgeMcpConfig returns null with no bridge registered', () => {
   expect(bridgeMcpConfig('session-1')).toBeNull()
+})
+
+it('the Doctor says app tools are off when the host started without the bridge script', () => {
+  setAppBridge(null, '/build/scripts/app-mcp-bridge.mjs')
+  expect(appBridgeDoctor()).toEqual({
+    found: false,
+    path: '/build/scripts/app-mcp-bridge.mjs',
+    error: 'app tools are off for Codex, Muse and Antigravity threads'
+  })
+  setAppBridge({ port: 4321, scriptPath: '/build/scripts/app-mcp-bridge.mjs', command: 'node', env: {} })
+  expect(appBridgeDoctor()).toEqual({ found: true, path: '/build/scripts/app-mcp-bridge.mjs' })
 })
 
 it('bridgeMcpConfig runs the script under a resolved node, with no Electron env', () => {

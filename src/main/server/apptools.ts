@@ -41,7 +41,7 @@ import {
   type HtmlRenderReference
 } from '@shared/htmlRender'
 import { CITE_CLAIM_MAX, CITE_TOOL_DESCRIPTION, CITE_TOOL_NAME, CITE_TOOL_PARAMS } from '@shared/research'
-import { NOTES_MAX_CHARS } from '@shared/contract'
+import { NOTES_MAX_CHARS, type DoctorReport } from '@shared/contract'
 import {
   SKILL_VIEWS,
   SKILL_LIST_DESCRIPTION,
@@ -307,9 +307,20 @@ export interface AppBridgeInfo {
 }
 
 let bridge: AppBridgeInfo | null = null
-/** The bridge's launch; with no `tokens` given, a fresh random key. */
-export function setAppBridge(info: (Omit<AppBridgeInfo, 'tokens'> & { tokens?: MacThreadTokens }) | null): void {
+let bridgeMissingAt: string | undefined
+/** The bridge's launch; with no `tokens` given, a fresh random key. Null with `missingAt`: the script was not there. */
+export function setAppBridge(info: (Omit<AppBridgeInfo, 'tokens'> & { tokens?: MacThreadTokens }) | null, missingAt?: string): void {
   bridge = info && { ...info, tokens: info.tokens ?? new MacThreadTokens(null, 'app-bridge') }
+  bridgeMissingAt = info ? undefined : missingAt
+}
+/** doctor.get's appBridge row: the script the host runs, or where it looked and what goes without it. */
+export function appBridgeDoctor(): DoctorReport {
+  if (bridge) return { found: true, path: bridge.scriptPath }
+  return {
+    found: false,
+    ...(bridgeMissingAt && { path: bridgeMissingAt }),
+    error: 'app tools are off for Codex, Muse and Antigravity threads'
+  }
 }
 export function hasAppBridge(): boolean {
   return bridge !== null

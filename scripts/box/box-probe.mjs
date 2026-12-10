@@ -65,6 +65,10 @@ let known
 const marker = JSON.parse(readFileSync(`${data}/server.json`))
 const localResult = await socket(`ws://127.0.0.1:${marker.port}/`, 'workspace.list', {}, hello)
 assert(localResult.hello.caps.includes('admin'), 'local socket must be admin')
+// A host that started without scripts/app-mcp-bridge.mjs runs every Codex, Muse and Antigravity thread with no app
+// tools (the release asset once left it out); a build from before doctor.get said so has no appBridge row.
+const bridge = local('doctor.get').appBridge
+assert(bridge?.found !== false, `no app bridge at ${bridge?.path}: ${bridge?.error}`)
 const sessions = local('session.list')
 assert(Array.isArray(sessions), 'tc-local session.list must return an array')
 // Also traverse the real remote bearer/ticket socket, then revoke the probe

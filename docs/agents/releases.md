@@ -181,7 +181,7 @@ for an older release shows “No release notes for this version”.
    ENOENT, as 1.0.278 did), latest-mac.yml and the blockmap; and the box's
    `temp-code-out-1.0.N.tar.gz` + `.sha256` (scripts/release-pack-out.sh:
    the same `out/`, package.json with `tempcodeBuild.sha`, release.json,
-   bun.lock, scripts/box, a build-manifest.json) is packed from `out/` the
+   bun.lock, scripts/box, scripts/app-mcp-bridge.mjs, a build-manifest.json) is packed from `out/` the
    moment the build is done and uploaded to the draft while the app is
    still being signed. The zip, its blockmap and latest-mac.yml go up to
    the draft while the zip is checked the way Squirrel's ShipIt will

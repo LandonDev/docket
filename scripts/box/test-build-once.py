@@ -45,6 +45,7 @@ def fake_tree(root, version='1.0.5', n=5, contract=7):
         'scripts/box/temp-code-run.sh': '#!/usr/bin/env bash\nexec electron .\n',
         'scripts/box/tc-local.mjs': '// tc-local\n',
         'scripts/box/box-probe.mjs': '// probe\n',
+        'scripts/app-mcp-bridge.mjs': '// bridge\n',
         'scripts/box/history-map.json': '{}\n',
         'docs/box.md': '# box\n',
         'out/renderer/.DS_Store': 'junk',
@@ -106,18 +107,24 @@ with tempfile.TemporaryDirectory(prefix='tc-build-once-') as temp:
     for name in ('./out/main/boot.js', './out/main/index.js', './out/preload/index.js', './out/renderer/index.html',
                  './package.json', './release.json', './bun.lock', './build-manifest.json',
                  './scripts/box/temp-code-run.sh', './scripts/box/tc-local.mjs', './scripts/box/box-probe.mjs',
-                 './src/main/server/historyImport.ts', './docs/box.md'):
+                 './scripts/app-mcp-bridge.mjs', './src/main/server/historyImport.ts', './docs/box.md'):
         assert name in names, name
     assert not any(n.endswith('.DS_Store') for n in names), names
     assert pkg['tempcodeBuild']['sha'] == SHA and pkg['version'] == '1.0.5', pkg
     assert manifest['version'] == '1.0.5' and manifest['release'] == 5 and manifest['sha'] == SHA, manifest
     assert manifest['contract'] == 7 and manifest['lockfile']['sha256'] == digest(tree / 'bun.lock'), manifest
     assert manifest['asset'] == 'temp-code-out-1.0.5.tar.gz', manifest
+    assert 'scripts/app-mcp-bridge.mjs' in manifest['files'], manifest
     # Refusals: a bad commit, a version the release number disagrees with, no out/.
     assert pack(tree, dist, '--sha', 'abc', check=False).returncode == 1
     (tree / 'release.json').write_text('{\n  "n": 6,\n  "notes": "x",\n  "ts": 1\n}\n')
     assert 'disagree' in pack(tree, dist, '--sha', SHA, check=False).stderr
     (tree / 'release.json').write_text('{\n  "n": 5,\n  "notes": "x",\n  "ts": 1\n}\n')
+    # No app bridge, no asset: the box would run every Codex, Muse and Antigravity thread without app tools.
+    bridge = (tree / 'scripts/app-mcp-bridge.mjs').read_text()
+    (tree / 'scripts/app-mcp-bridge.mjs').unlink()
+    assert 'missing scripts/app-mcp-bridge.mjs' in pack(tree, dist, '--sha', SHA, check=False).stderr
+    (tree / 'scripts/app-mcp-bridge.mjs').write_text(bridge)
     shutil.rmtree(tree / 'out')
     assert 'missing out/main/boot.js' in pack(tree, dist, '--sha', SHA, check=False).stderr
     print('PASS: release-pack-out.sh packs out/, the commit in package.json, the manifest and the sha256 line')

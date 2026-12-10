@@ -5203,8 +5203,9 @@ when they changed.
 electron-builder is still signing the app, release-publish.sh runs
 `scripts/release-pack-out.sh`, which packs `out/`, package.json with the
 commit under `tempcodeBuild.sha`, release.json, bun.lock, `scripts/box`
-(the runner, `tc-local`, the probe, the history map), the history importer,
-docs/box.md and a `build-manifest.json` (version, release number, commit,
+(the runner, `tc-local`, the probe, the history map), the app bridge
+(`scripts/app-mcp-bridge.mjs`), the history importer, docs/box.md and a
+`build-manifest.json` (version, release number, commit,
 contract version, bun.lock's sha256, when and on what it was built) into
 `temp-code-out-1.0.N.tar.gz`, writes a sha256sum line beside it and
 uploads both to the draft of the GitHub release `v1.0.N` (a red gate
@@ -5225,7 +5226,13 @@ both):
   candidate and checks what the box runs: the three bundles, package.json's
   version equal to N and its `tempcodeBuild.sha` equal to the manifest's,
   a contract version in the manifest. The probe reads version and contract
-  from the manifest, so the candidate needs no `src/`. The asset carries no
+  from the manifest, so the candidate needs no `src/`. The asset must carry
+  the app bridge: v1.0.505 and the tag deploys before it left it out, and the
+  box ran every Codex, Muse and Antigravity thread with no app tools. The pack
+  now refuses a tree without it (scripts/box/test-build-once.py), doctor.get's
+  `appBridge` row says app tools are off when the host started without it, and
+  the probe fails a trial whose host says so. A master-ref deploy clones the
+  whole tree, so it always has the bridge. The asset carries no
   `tc-computer.exe`, so the launcher then lays in `native/tc-computer-win`
   and `scripts/build-tc-computer-win.ts` as they are at the manifest's
   commit (`computer_source`: a `--depth 1` fetch of that one commit, about

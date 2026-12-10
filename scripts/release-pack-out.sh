@@ -3,7 +3,8 @@
 # platform-independent JavaScript), package.json with the commit under
 # `tempcodeBuild.sha` (what src/main/buildInfo.ts reads), release.json,
 # bun.lock, scripts/box (the runtime's launcher, probe and tc-local), the
-# history importer, docs/box.md and a build-manifest.json, into
+# app bridge (scripts/app-mcp-bridge.mjs: without it no Codex, Muse or
+# Antigravity thread on the box reaches the app tools), the history importer, docs/box.md and a build-manifest.json, into
 # `<dist>/temp-code-out-1.0.N.tar.gz` with a sha256sum line beside it.
 #
 # release-publish.sh runs this after the Mac build and uploads both files as
@@ -40,7 +41,7 @@ fi
 case $SHA in *[!0-9a-f]*) SHA= ;; esac
 [ ${#SHA} -eq 40 ] || { echo "the commit must be 40 hex characters (--sha or TEMP_CODE_BUILD_SHA)" >&2; exit 1; }
 for f in out/main/boot.js out/main/index.js out/main/gateway.js out/preload/index.js out/renderer/index.html bun.lock \
-         scripts/box/temp-code-run.sh scripts/box/tc-local.mjs scripts/box/box-probe.mjs \
+         scripts/box/temp-code-run.sh scripts/box/tc-local.mjs scripts/box/box-probe.mjs scripts/app-mcp-bridge.mjs \
          src/main/server/historyImport.ts; do
   [ -f "$f" ] || { echo "missing $f: run electron-vite build first" >&2; exit 1; }
 done
@@ -59,6 +60,7 @@ mkdir -p "$STAGE/scripts" "$STAGE/src/main/server" "$STAGE/docs"
 cp -R out "$STAGE/out"
 cp release.json bun.lock "$STAGE/"
 cp -R scripts/box "$STAGE/scripts/box"
+cp scripts/app-mcp-bridge.mjs "$STAGE/scripts/"
 cp src/main/server/historyImport.ts "$STAGE/src/main/server/"
 cp docs/box.md "$STAGE/docs/"
 find "$STAGE" -name .DS_Store -delete
@@ -82,7 +84,7 @@ node -e '
     asset, builtAt: new Date().toISOString(),
     builtOn: `${process.platform} ${process.arch}`, node: process.version, bun,
     lockfile: { sha256: lockSha },
-    files: ["out", "package.json", "release.json", "bun.lock", "scripts/box", "src/main/server/historyImport.ts", "docs/box.md"]
+    files: ["out", "package.json", "release.json", "bun.lock", "scripts/box", "scripts/app-mcp-bridge.mjs", "src/main/server/historyImport.ts", "docs/box.md"]
   }
   fs.writeFileSync(dst, JSON.stringify(manifest, null, 2) + "\n")
 ' "$STAGE/build-manifest.json" "$VERSION" "$N" "$SHA" "$CONTRACT" "$LOCK_SHA" "$ASSET" "$BUN_VERSION"

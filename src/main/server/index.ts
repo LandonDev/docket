@@ -292,6 +292,7 @@ import {
   appUpdateNotes,
   appStartThread,
   setAppBridge,
+  appBridgeDoctor,
   bridgeCallRefusal,
   workBridgeRefusal,
   workSkillRefusal,
@@ -3860,6 +3861,7 @@ export async function startServer(
                 watches: watchStats(),
                 watchFailures: watchFailures(),
                 ...(folderReaderNow() ? { folderReader: folderReaderNow()! } : {}),
+                appBridge: appBridgeDoctor(),
                 ...doctorDataMove()
               } satisfies DoctorGetResult
             })
@@ -5535,9 +5537,9 @@ export async function startServer(
     if (launch.note) console.error(`[app-bridge] ${launch.note}`)
   } else {
     console.error(
-      `[app-bridge] app-mcp-bridge.mjs not found at ${bridgeScript} — app tools are unavailable to Codex threads`
+      `[app-bridge] app-mcp-bridge.mjs not found at ${bridgeScript} — app tools are off for Codex, Muse and Antigravity threads`
     )
-    setAppBridge(null)
+    setAppBridge(null, bridgeScript)
   }
 
   // The hub names this host by its environment id: what a phone's saved host is keyed by (thread L6).
