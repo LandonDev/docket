@@ -2,7 +2,7 @@ import { open, stat } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Attachment, LimitWindow, PermissionPolicy } from '@shared/events'
-import { AGY_NO_CAPACITY, AGY_PROTOCOL_UNKNOWN, AGY_SIGNED_OUT } from './antigravityWords'
+import { AGY_NO_CAPACITY, AGY_PROTOCOL_UNKNOWN, AGY_REQUEST_REFUSED, AGY_SIGNED_OUT } from './antigravityWords'
 import { JsonRpcError } from './jsonRpc'
 import { extractToolPreview } from './preview'
 import type { HarnessEvent, PlanItem } from './types'
@@ -48,7 +48,7 @@ export interface AgyHandshake {
   authMethods: string[]
 }
 
-export { AGY_NO_CAPACITY, AGY_PROTOCOL_UNKNOWN, AGY_SIGNED_OUT, modelRefusal } from './antigravityWords'
+export { AGY_NO_CAPACITY, AGY_PROTOCOL_UNKNOWN, AGY_REQUEST_REFUSED, AGY_SIGNED_OUT, modelRefusal } from './antigravityWords'
 
 /** What `initialize` answered, or a plain refusal of a protocol we have never seen. */
 export function readHandshake(result: unknown): AgyHandshake {
@@ -660,12 +660,17 @@ export type AgyTurnFailure =
   | { kind: 'limit'; window: LimitWindow; resetsAt: number | null; message: string }
   | { kind: 'signed-out'; message: string }
   | { kind: 'capacity'; message: string }
+  | { kind: 'refused'; message: string }
   | { kind: 'error'; message: string }
 
 // The Go harness's rendering of a Google API error: "Error 429, Message: …, Status: RESOURCE_EXHAUSTED".
 const API_ERROR = /Error (\d{3}), Message: ((?:(?!, Status: |Error \d{3}, Message: ).)+), Status: ([A-Z_]+|\d{3}[^,\n]*)/s
 // agy 1.5 with a Google account: "RESOURCE_EXHAUSTED (code 429): message".
 const STATUS_ERROR = /(?<![A-Z_])([A-Z_]+) \(code (\d{3})\): ([^\n\r]+)/
+// A control byte or a replacement character: where agy's words end in its protobuf step.
+const NOT_TEXT = /[\u0000-\u0008\u000b-\u001f\ufffd]/
+// Gemini's refusal of a request larger than its window, also a 400 INVALID_ARGUMENT.
+const TOO_MANY_TOKENS = /exceeds the maximum number of tokens/i
 const QUOTA_EXHAUSTED = /\breason"?\s*:\s*"?QUOTA_EXHAUSTED\b/
 const RESET_TIMESTAMP = /\bquotaResetTimeStamp"?\s*:\s*"?([^\s\]",}]+)/
 const DURATION = '(?:\\d+(?:\\.\\d+)?\\s*(?:days?|ms|d|h|m|s)\\s*)+'
@@ -713,7 +718,8 @@ export function turnFailure(stopReason: string | undefined, errorText: string | 
   const status = api ? null : STATUS_ERROR.exec(text)
   const http = api?.[1] ?? status?.[2]
   // No API error inside: the words are agy's own (a JSON-RPC refusal, a chat line), first line only.
-  const words = redact((api?.[2] ?? status?.[3] ?? text.split('\n', 1)[0]).trim()).slice(0, 400)
+  // agy's step log is protobuf: the words end at the first byte that is not text ("…argument.\u001a\ufffd\u0001HTTP 400").
+  const words = redact((api?.[2] ?? status?.[3] ?? text.split('\n', 1)[0]).split(NOT_TEXT, 1)[0].trim()).slice(0, 400)
   const name = api?.[3] ?? status?.[1] ?? ''
   if (stopReason === 'refusal' || QUOTA_EXHAUSTED.test(text) || FIVE_HOUR.test(text) || WEEKLY.test(text) || (http === '429' && USAGE_LIMIT.test(text))) {
     const resetsAt = resetOf(text, now)
@@ -724,6 +730,9 @@ export function turnFailure(stopReason: string | undefined, errorText: string | 
   if (http === '503' || name === 'UNAVAILABLE' || (!http && CAPACITY.test(text))) return { kind: 'capacity', message: `${AGY_NO_CAPACITY} (503)${words ? `: ${words}` : ''}` }
   // A 429 that names no spent quota is Google's per-minute limiter: it lifts by itself.
   if (http === '429' || name === 'RESOURCE_EXHAUSTED') return { kind: 'limit', window: 'transient', resetsAt: resetOf(text, now), message: `Antigravity rate limit (429)${words ? `: ${words}` : ''}` }
+  // A 400 Google gave the reply mid-stream (docs/agents/antigravity.md "A refused request"): the driver goes on in a fresh
+  // session. A window too small is a 400 too, and keeps its own card (Compact and retry).
+  if ((http === '400' || name === 'INVALID_ARGUMENT') && !TOO_MANY_TOKENS.test(text)) return { kind: 'refused', message: `${AGY_REQUEST_REFUSED} (400)${words ? `: ${words}` : ''}` }
   return { kind: 'error', message: words ? `Antigravity: ${words}${http ? ` (${http})` : ''}` : 'Antigravity stopped this turn on an error' }
 }
 

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { FailureKindSchema } from '@shared/events'
 import { fallbackFailure } from '@shared/failureFallback'
 import { UpstreamTimeout } from './upstream'
+import { AGY_FRESH_SESSION, AGY_REQUEST_REFUSED } from './drivers/harness/antigravityWords'
 import { classifyFailure, describeFailure, failureKindOf, networkRefusalOf, refusalCodeOf, UNKNOWN_CAUSE, type FailureContext } from './failureKind'
 
 const ctx = (over: Partial<FailureContext> = {}): FailureContext => ({
@@ -315,6 +316,22 @@ describe('context_thrash', () => {
 
   it('is a kind of the schema', () => {
     expect(FailureKindSchema.options).toContain('context_thrash')
+  })
+})
+
+describe("an Antigravity request Google refused (400)", () => {
+  const agy = (message: string) => ctx({ message, provider: 'antigravity', model: 'gemini-4-neon', account: null, accountKnown: null })
+  it('is a turn Google ended: the fresh start says it goes on, a second refusal that it did not get past', () => {
+    expect(classifyFailure(agy(AGY_FRESH_SESSION))).toMatchObject({
+      kind: 'turn_ended',
+      summary: 'Google refused the reply',
+      cause: "Gemini's reply was cut off with a 400 while it wrote its tool calls; a fresh session from this thread's history goes on."
+    })
+    expect(classifyFailure(agy(`${AGY_REQUEST_REFUSED} (400): Request contains an invalid argument.`))).toMatchObject({
+      kind: 'turn_ended',
+      summary: 'Google refused the reply',
+      cause: "Gemini's reply was cut off with a 400 while it wrote its tool calls; a fresh session from this thread's history did not get past it."
+    })
   })
 })
 

@@ -189,7 +189,7 @@ async function main(): Promise<void> {
     }
     if (flag === '--mcp' || flag === '--slow-mcp') {
       const at = performance.now()
-      const end = await request('session/prompt', { sessionId: made.sessionId, prompt: [{ type: 'text', text: 'Call the echo_back tool of the "probe" MCP server with text "mcp-capture" and reply with what it answered.' }] })
+      const end = await request('session/prompt', { sessionId: made.sessionId, prompt: [{ type: 'text', text: own ?? 'Call the echo_back tool of the "probe" MCP server with text "mcp-capture" and reply with what it answered.' }] })
       console.log(`mcp (${Math.round((performance.now() - at) / 1000)} s):`, JSON.stringify(end))
     }
     if (flag === '--edit') {

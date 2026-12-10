@@ -99,6 +99,7 @@ logging agy (scripts/agy-live/tee.mjs), cut by scripts/agy-live/fixture.ts:
 | `turn-steer.jsonl` | a second `session/prompt` mid-turn: the first is answered `end_turn`, the turn goes on under the second; the host-line whisper plays it too |
 | `turn-background.jsonl` | recorded 2026-12-10 (`acp-capture.ts --background`): `run_command` with `WaitMsBeforeAsync`, "started" and the usage reading while it runs, the command's end and agy's word on it, then the prompt's answer; the handshake left to `open.jsonl`, the session id and the profile path (`/profile`) rewritten |
 | `turn-background-message.jsonl` | written in that shape: his message sent into the prompt agy holds behind a dev server, answered, then the command's end |
+| `turn-refused.jsonl` | written from the box's 2026-12-10 logs: a thought, then agy's chat line for Google's mid-stream "INVALID_ARGUMENT (code 400)" and `end_turn`; the test writes agy's error step into the session log while the turn runs |
 | `turn-quota.jsonl` | "5-hour usage limit reached. Resets in 4h12m3s." and `stopReason: refusal` |
 | `turn-select.jsonl` | `session/set_config_option` for the model, then the thinking level |
 | `catalog.jsonl` | recorded: the model probe (`antigravityCatalog.ts`): each model but agy's pick chosen once for its thinking levels, then the pick again |

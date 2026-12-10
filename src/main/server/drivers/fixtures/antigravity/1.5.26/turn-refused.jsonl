@@ -1,0 +1,6 @@
+{"dir":"include","file":"open.jsonl"}
+{"dir":"client","frame":{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","prompt":[{"type":"text","text":"start the batch"}]}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Starting the build threads in parallel."}}}}}
+{"dir":"wait","ms":300}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\n⚠ INVALID_ARGUMENT (code 400): Request contains an invalid argument.\n"}}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn","usage":{"inputTokens":138000,"outputTokens":11674,"cachedReadTokens":0,"thoughtTokens":9000,"totalTokens":149674}}}}

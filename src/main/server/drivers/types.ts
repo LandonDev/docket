@@ -43,8 +43,10 @@ export interface DriverCtx {
   /** The harness answered the resume with "no such session": its transcript
    *  store never had the id (the thread's history came here from another
    *  host) or lost it. The registry forgets the id, reboots fresh once the
-   *  turn settles, seeded with the thread's own transcript, and continues. */
-  nativeSessionLost?: () => void
+   *  turn settles, seeded with the thread's own transcript, and continues.
+   *  A driver that drops a session it cannot go on in (Antigravity's refused
+   *  request) gives the `reason` the continue names. */
+  nativeSessionLost?: (reason?: string) => void
   /** The process behind this handle is gone with no turn open (its stream
    *  ended, by a kill or a crash between turns). The registry settles the
    *  row by its rule at once: a thread watching its own background work

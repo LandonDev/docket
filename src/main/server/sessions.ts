@@ -8150,7 +8150,11 @@ export class SessionRegistry {
    *  the thread's transcript, so the last user message gets its answer. */
   /** `asked`: his stops and pauses of the thread when its harness asked (the gate at the send). A refusal consumes
    *  nothing: the native id is gone, so the thread's next boot carries the replay all the same. */
-  private async recoverLostNativeSession(sessionId: string, asked: number): Promise<void> {
+  private async recoverLostNativeSession(
+    sessionId: string,
+    asked: number,
+    reason = "this host having no transcript for the thread's native session (its history moved here from another machine); the conversation so far is replayed above, so answer its last user message"
+  ): Promise<void> {
     for (let i = 0; i < 40; i++) {
       if (this.closed) return
       const meta = this.store.getSession(sessionId)
@@ -8164,7 +8168,7 @@ export class SessionRegistry {
       await this.continueErroredSession(
         sessionId,
         false,
-        "this host having no transcript for the thread's native session (its history moved here from another machine); the conversation so far is replayed above, so answer its last user message",
+        reason,
         undefined,
         false,
         undefined,
@@ -8684,11 +8688,11 @@ export class SessionRegistry {
             const next = this.store.updateSession(sessionId, { nativeId })
             if (next) this.notifyMeta(next)
           },
-          nativeSessionLost: () => {
+          nativeSessionLost: (reason) => {
             if (this.closed) return
             const next = this.store.updateSession(sessionId, { nativeId: null })
             if (next) this.notifyMeta(next)
-            void this.recoverLostNativeSession(sessionId, this.haltsOf(sessionId))
+            void this.recoverLostNativeSession(sessionId, this.haltsOf(sessionId), reason)
           },
           harnessGone: () => {
             if (this.closed) return

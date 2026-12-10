@@ -102,6 +102,21 @@ it('a lost native session is forgotten, rebooted with the transcript as context,
   expect(registry.get(id)?.nativeId).toBe('box-session-1')
 })
 
+it("a driver's own reason for the fresh session is the one the continue names", async () => {
+  const { id, ctx } = await answered()
+  await registry.send(id, 'start the batch')
+  emit(ctx, { type: 'error', message: "Google refused this turn's request (400). A fresh Antigravity session goes on from this thread's history." })
+  emit(ctx, { type: 'status', status: 'error' })
+  ctx.nativeSessionLost?.('Google refusing the reply with a 400; make one tool call per reply')
+  expect(registry.get(id)?.nativeId).toBeNull()
+  await until(() => ctxs.length === 2 && sends.length === 3)
+  const continued = sends[2]!
+  expect(continued.startsWith('<conversation-handoff>')).toBe(true)
+  expect(continued).toContain('start the batch')
+  expect(continued).toContain('The previous turn was cut off by Google refusing the reply with a 400; make one tool call per reply.')
+  expect(continued).not.toContain('no transcript for the thread')
+})
+
 it('a thread with history but no native id seeds its next send with the transcript; a new thread does not', async () => {
   const { id, ctx } = await answered()
   lose(ctx)

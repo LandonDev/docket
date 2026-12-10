@@ -7,6 +7,7 @@ import type { Attachment } from '@shared/events'
 import {
   AGY_MAX_IMAGE_BYTES,
   AGY_NO_CAPACITY,
+  AGY_REQUEST_REFUSED,
   AGY_SIGNED_OUT,
   agyToolName,
   configOptionsOf,
@@ -396,8 +397,16 @@ describe("a turn's end", () => {
     expect(turnFailure('end_turn', 'UNAVAILABLE (code 503): No capacity available for model gemini-4-carbon on the server', NOW)).toEqual({ kind: 'capacity', message: `${AGY_NO_CAPACITY} (503): No capacity available for model gemini-4-carbon on the server` })
     expect(turnFailure('end_turn', 'Error 401, Message: Request had invalid authentication credentials., Status: UNAUTHENTICATED', NOW)).toEqual({ kind: 'signed-out', message: `${AGY_SIGNED_OUT}: Request had invalid authentication credentials.` })
     expect(turnFailure('end_turn', 'Error 429, Message: Too many requests, Status: RESOURCE_EXHAUSTED, Details: [retryDelay:12s]', NOW)).toEqual({ kind: 'limit', window: 'transient', resetsAt: NOW + 12_000, message: 'Antigravity rate limit (429): Too many requests' })
-    expect(turnFailure('end_turn', 'Error 400, Message: Invalid argument: tool schema, Status: INVALID_ARGUMENT', NOW)).toEqual({ kind: 'error', message: 'Antigravity: Invalid argument: tool schema (400)' })
+    expect(turnFailure('end_turn', 'Error 400, Message: Invalid argument: tool schema, Status: INVALID_ARGUMENT', NOW)).toEqual({ kind: 'refused', message: `${AGY_REQUEST_REFUSED} (400): Invalid argument: tool schema` })
     expect(turnFailure(undefined, 'Internal error: stream closed\nat goroutine', NOW)).toEqual({ kind: 'error', message: 'Antigravity: Internal error: stream closed' })
+  })
+
+  it("Google's mid-stream 400 is a refused request, its words cut where agy's protobuf bytes begin; a window too small keeps its words", () => {
+    // The error step's text as the box's session logs held it on 2026-12-10 (TextDecoder's reading of the payload).
+    const step = '(Agent execution terminated due to error.\u0012BINVALID_ARGUMENT (code 400): Request contains an invalid argument.\u001a\ufffd\u0001HTTP 400\nSherlog: \n{\n  "error": {\n    "code": 400'
+    expect(turnFailure('end_turn', step, NOW)).toEqual({ kind: 'refused', message: `${AGY_REQUEST_REFUSED} (400): Request contains an invalid argument.` })
+    const tooLong = 'INVALID_ARGUMENT (code 400): The input token count (1052113) exceeds the maximum number of tokens allowed (1048576).'
+    expect(turnFailure('end_turn', tooLong, NOW)).toEqual({ kind: 'error', message: 'Antigravity: The input token count (1052113) exceeds the maximum number of tokens allowed (1048576). (400)' })
   })
 
   it('reads a reset from a timestamp, a Go duration, or words in days', () => {

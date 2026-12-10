@@ -4,7 +4,7 @@ import { isRoutedProvider, routedProviderOf, SIGN_IN_NAME, type RoutedProvider }
 import { CONTEXT_THRASH_SUMMARY, fallbackFailure, TURN_ENDED_SUMMARY } from '@shared/failureFallback'
 import { CLI_THRASH, parseContextThrashRow } from '@shared/contextThrash'
 import { splitPath } from 'aliax-core'
-import { AGY_MODEL_REFUSED, AGY_NO_CAPACITY, AGY_PROTOCOL_UNKNOWN, AGY_SIGNED_OUT, resetIn } from './drivers/harness/antigravityWords'
+import { AGY_FRESH_SESSION, AGY_MODEL_REFUSED, AGY_NO_CAPACITY, AGY_PROTOCOL_UNKNOWN, AGY_REQUEST_REFUSED, AGY_SIGNED_OUT, resetIn } from './drivers/harness/antigravityWords'
 import type { NetworkInfo } from './gatewayCore'
 
 /**
@@ -156,6 +156,8 @@ export function failureKindOf(ctx: FailureContext): FailureKind {
     if (text.includes(AGY_PROTOCOL_UNKNOWN) || AGY_MODEL_REFUSED.test(text)) return 'model_unavailable'
     // A 503: no room for the model at Google. It lifts by itself, as a per-minute limit does.
     if (text.includes(AGY_NO_CAPACITY)) return 'rate_limited'
+    // Google refused the reply mid-stream: the turn ended on Google's word, and Retry is the press.
+    if (text.includes(AGY_REQUEST_REFUSED)) return 'turn_ended'
   }
   if (gateway?.status === 401 && gateway.code && TOKEN_EXPIRED.test(gateway.code)) return 'token_expired'
   if (TOKEN_EXPIRED.test(text)) return 'token_expired'
@@ -340,6 +342,13 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
         cause: 'The conversation can pick up from its last message.'
       }
     case 'turn_ended': {
+      if (ctx.provider === 'antigravity' && ctx.message.includes(AGY_REQUEST_REFUSED)) {
+        const fresh = ctx.message.startsWith(AGY_FRESH_SESSION)
+        return {
+          summary: 'Google refused the reply',
+          cause: `Gemini's reply was cut off with a 400 while it wrote its tool calls; a fresh session from this thread's history ${fresh ? 'goes on' : 'did not get past it'}.`
+        }
+      }
       // The CLI's own line is raw harness text: the card says the subtype's meaning.
       const [, subtype = ''] = TURN_ENDED.exec(ctx.message) ?? []
       return { summary: TURN_ENDED_SUMMARY, cause: turnEndedCause(subtype, harness) }

@@ -18,7 +18,7 @@ import { AgySessionLost, startAgyEngine, type AgyEngine, type AgyTurnEnd } from 
 import { sessionLogPath } from './harness/antigravityOutcome'
 import { AGY_SIGNED_OUT, agyToolName, editsAllow, optionFor, promptBlocks, type AgyPermission } from './harness/antigravityProtocol'
 import { startAppTools, type AgyAppTools } from './harness/antigravityTools'
-import { withReset } from './harness/antigravityWords'
+import { AGY_FRESH_REASON, AGY_FRESH_SESSION, withReset } from './harness/antigravityWords'
 import { createTranslator } from './harness/toAgentEvent'
 import type { HarnessEvent } from './harness/types'
 import { SendRefused, SendStoodDown, type DriverCtx, type DriverHandle, type HarnessDriver, type SendOpts } from './types'
@@ -144,6 +144,9 @@ export const OWN_REPLY_QUIET_MS = 2 * 60_000
 export const CHECK_AFTER_MS = 10 * 60_000
 /** One agy kept is asked about again no sooner than this. */
 export const RECHECK_MS = 30 * 60_000
+/** Threads that went on in a fresh session after Google refused a reply, until a turn of theirs ends clean: the next
+ *  refusal shows the card instead of another fresh start. Kept across handles, since the fresh start is a new one. */
+const refusedBefore = new Set<string>()
 /** The check never comes sooner than this after the watch begins. */
 const WATCH_CHECK_FLOOR_MS = 60_000
 
@@ -488,7 +491,15 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       // The account is refused until then: routing keeps it out, and the card says when (failureKind.ts reads the words).
       if (failure.window !== 'transient' && failure.resetsAt !== null) ctx.observeLimit?.(failure.window, failure.resetsAt)
       emit({ type: 'error', message: withReset(failure.message, failure.resetsAt), limit: { window: failure.window } })
+    } else if (failure?.kind === 'refused' && !refusedBefore.has(session.id) && ctx.nativeSessionLost) {
+      // Google refused the reply mid-stream (docs/agents/antigravity.md "A refused request"): the thread goes on once in a
+      // fresh session from its own history, told to take its next steps one call at a time. A second refusal before a
+      // turn ends clean is the card's.
+      refusedBefore.add(session.id)
+      emit({ type: 'error', message: AGY_FRESH_SESSION })
+      ctx.nativeSessionLost(AGY_FRESH_REASON)
     } else if (failure) emit({ type: 'error', message: failure.message, ...(failure.kind === 'capacity' ? { limit: { window: 'transient' as const } } : {}) })
+    if (!end.cancelled && !failure) refusedBefore.delete(session.id)
     // agy answered the prompt a steer went in as: it read it. One a Stop or a failure cut off is the registry's to say.
     if (!end.cancelled && !failure) steersRead()
     // A prompt answered with a command still running behind it: agy speaks of it by itself when it ends.

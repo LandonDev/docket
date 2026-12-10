@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { SendStoodDown, type DriverCtx, type DriverHandle } from './types'
@@ -39,6 +40,7 @@ vi.mock('./harness/antigravityTools', () => ({
 const { agyBackgroundCheck, agyMovedWords, agyNarrowRefusal, agyWatchItem, antigravityDriver, appToolAsk, antigravityProfile, antigravitySystemPrompt, AGY_SESSION_LOST, CHECK_AFTER_MS, nextCheckAt, RECHECK_MS, staleBackground } = await import('./antigravity')
 const { configureAntigravityProfiles, profileDir } = await import('../antigravityProfiles')
 const { NO_BROWSER_SSH } = await import('./harness/antigravityEngine')
+const { AGY_FRESH_REASON, AGY_FRESH_SESSION, AGY_REQUEST_REFUSED } = await import('./harness/antigravityWords')
 
 const SID = '5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11'
 const of = <T extends AgentEvent['type']>(events: AgentEvent[], type: T) => events.filter((e): e is Extract<AgentEvent, { type: T }> => e.type === type)
@@ -527,6 +529,46 @@ describe('the antigravity driver over the fake agy', () => {
     expect(limits[0][1]).toBeGreaterThanOrEqual(before + 15_123_000)
     expect(limits[0][1]).toBeLessThanOrEqual(Date.now() + 15_123_000)
     expect(of(t.events, 'status').at(-1)).toMatchObject({ status: 'idle' })
+  })
+
+  it("Google's mid-stream 400 goes on once in a fresh session from the thread's history; a second before a clean turn is the card's", async () => {
+    // agy's session log, as the box's showed it on 2026-12-10: the error step's words lead a protobuf payload.
+    const conversations = join(profileDir('spare'), 'antigravity-acp/conversations')
+    mkdirSync(conversations, { recursive: true })
+    const db = new DatabaseSync(join(conversations, `${SID}.db`))
+    db.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)')
+    db.prepare('INSERT INTO steps (idx, step_type, status, step_payload) VALUES (0, 15, 3, ?)').run(Buffer.from('an earlier reply'))
+    let idx = 0
+    const refuse = (): void =>
+      void db.prepare('INSERT INTO steps (idx, step_type, status, step_payload) VALUES (?, 17, 3, ?)').run(
+        ++idx,
+        Buffer.concat([Buffer.from('(Agent execution terminated due to error.\x12BINVALID_ARGUMENT (code 400): Request contains an invalid argument.\x1a'), Buffer.from([0xa8, 0x01]), Buffer.from('HTTP 400\n{"error":{"code":400}}')])
+      )
+    const turn = async (transcript: string, plant: boolean, lost: (reason?: string) => void): Promise<AgentEvent[]> => {
+      const t = ctxFor(transcript, { id: 'agy-refused' }, { nativeSessionLost: lost })
+      const h = await t.start()
+      await h.send(transcript.endsWith('turn-refused.jsonl') ? 'start the batch' : 'say hello')
+      // The step is agy's to write while the turn runs: after the thought, before the prompt's answer.
+      if (plant) await waitFor(() => of(t.events, 'thinking').length > 0, 'the thought').then(refuse)
+      await waitFor(() => turns(t.events) === 1, 'the turn')
+      await h.dispose()
+      return t.events
+    }
+    const lost = vi.fn()
+    // The first: the row says what happens, and the registry is asked for a fresh session with the steer as its reason.
+    const first = await turn('1.5.26/turn-refused.jsonl', true, lost)
+    expect(of(first, 'error').map((e) => e.message)).toEqual([AGY_FRESH_SESSION])
+    expect(lost).toHaveBeenCalledWith(AGY_FRESH_REASON)
+    expect(AGY_FRESH_REASON).toMatch(/one tool call per reply/)
+    // The fresh session's turn refused again: no second fresh start, and the row is agy's words without its protobuf bytes.
+    const second = await turn('1.5.26/turn-refused.jsonl', true, lost)
+    expect(of(second, 'error').map((e) => e.message)).toEqual([`${AGY_REQUEST_REFUSED} (400): Request contains an invalid argument.`])
+    expect(lost).toHaveBeenCalledTimes(1)
+    // A turn that ends clean clears it: the next refusal goes on fresh again.
+    expect(of(await turn('1.5.26/turn-stream.jsonl', false, lost), 'error')).toEqual([])
+    expect(of(await turn('1.5.26/turn-refused.jsonl', true, lost), 'error').map((e) => e.message)).toEqual([AGY_FRESH_SESSION])
+    expect(lost).toHaveBeenCalledTimes(2)
+    db.close()
   })
 
   it('the model and the effort go out as config options before the prompt, and an unoffered model fails the turn', async () => {
