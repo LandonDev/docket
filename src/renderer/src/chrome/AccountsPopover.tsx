@@ -38,6 +38,7 @@ export function AccountsPopover({
   scope,
   now,
   onPick,
+  hint,
   tip,
 }: {
   trigger: ReactElement;
@@ -50,6 +51,8 @@ export function AccountsPopover({
   now: number;
   /** A row picks the thread's account (an Antigravity thread's Google account). */
   onPick?: (name: string) => void;
+  /** One line under the rows on what a pick costs. */
+  hint?: string;
   tip?: TipProps;
 }) {
   return (
@@ -63,7 +66,7 @@ export function AccountsPopover({
       label={`${provider} accounts`}
       className="max-h-(--available-height) w-auto max-w-(--available-width) gap-0 overflow-x-hidden overflow-y-auto p-1 [--scrollbar-inset:var(--radius-xl)]"
     >
-      <AccountsList provider={provider} accounts={accounts} scope={scope} now={now} onPick={onPick} />
+      <AccountsList provider={provider} accounts={accounts} scope={scope} now={now} onPick={onPick} hint={hint} />
     </LazyPopover>
   );
 }

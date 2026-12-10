@@ -132,6 +132,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("here.agySwitch", "here", "", "Switch Google accounts when Antigravity runs out", "here", "host", []),
   e("here.apps", "here", "Agent apps", "Agent apps", "here", "none", ["Providers"], "list"),
   e("here.install", "here", "Agent apps", "{n} more you can install", "here", "none", ["Providers › Install command"], "open"),
+  e("here.agyPath", "here", "Agent apps", "Path to agy", "here", "host", []),
   e("here.servers", "here", "Your MCP servers", "Your MCP servers", "here", "host", [], "list"),
   e("here.devices", "here", "Simulators and phones", "Simulators and phones", "here", "none", ["Hosts › Devices"], "list"),
 
@@ -216,6 +217,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("pc.agySwitch", "computer:*", "Threads on {computer}", "Switch Google accounts when Antigravity runs out", "computer", "host", []),
   e("pc.apps", "computer:*", "Agent apps", "Agent apps", "computer", "none", ["Providers on {computer}"], "list"),
   e("pc.install", "computer:*", "Agent apps", "{n} more you can install", "computer", "none", ["Providers › Install command"], "open"),
+  e("pc.agyPath", "computer:*", "Agent apps", "Path to agy", "computer", "host", []),
   e("pc.servers", "computer:*", "Your MCP servers", "Your MCP servers", "computer", "host", [], "list"),
   e("pc.signIns", "computer:*", "Who can sign in to {computer}", "Who can sign in to {computer}", "computer", "host", ["Hosts › {computer} › Clients"], "list"),
   e("pc.add", "computer:*", "Who can sign in to {computer}", "Add…", "computer", "host", ["Hosts › {computer} › Pair a device…"], "act"),

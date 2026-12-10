@@ -29,6 +29,8 @@ export interface FailureActionContext {
 }
 
 export const SIGN_IN_ELSEWHERE_NOTE = "Sign in on the Mac, the box never signs in.";
+/** agy keeps the sign-in on the thread's own computer: a window whose key there may not sign in is told where. */
+export const GOOGLE_SIGN_IN_ELSEWHERE_NOTE = "Sign in again on Accounts, in a window that manages this thread's computer.";
 
 const LABELS: Record<FailureActionId, string> = {
   route: "Route automatically",
@@ -109,8 +111,9 @@ export function failureActions(kind: FailureKind, ctx: FailureActionContext): Fa
   return ordered.map((id) => ({ id, label: LABELS[id] }));
 }
 
-/** The note under the lines when signing in is not something this window can do. */
+/** The note under the lines when signing in is not something this window can do: where it can be done. */
 export function failureNote(kind: FailureKind, ctx: FailureActionContext): string | null {
-  if (kind !== "oauth_expired" || ctx.signInHere || !isPickedProvider(ctx.provider) || ctx.provider === "antigravity") return null;
-  return SIGN_IN_ELSEWHERE_NOTE;
+  if (kind !== "oauth_expired" || ctx.signInHere) return null;
+  if (ctx.provider === "antigravity") return GOOGLE_SIGN_IN_ELSEWHERE_NOTE;
+  return isPickedProvider(ctx.provider) ? SIGN_IN_ELSEWHERE_NOTE : null;
 }

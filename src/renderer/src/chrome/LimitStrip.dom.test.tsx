@@ -15,6 +15,7 @@ import { workspaceStore } from '../lib/tcserver/workspaces'
 import { accountsChunk, limitStripChunk, menuChunk } from '../surfaces/chunks'
 import { mountProbe } from '../test/renderProbe'
 import { resetLimitShownForTests, useStripSeated } from '../lib/limitShown'
+import { GOOGLE_SWITCH_COST } from './GoogleAccountControl'
 import { LimitLineView, LimitStrip, accountsWords, switchIdsOf, unbroken, type OfferedPress } from './LimitStrip'
 import { UsageMeter } from './UsageMeter'
 import { warmMenus } from './menuRows'
@@ -379,6 +380,7 @@ describe('LimitStrip', () => {
       fireEvent.click(presses(block)[0])
       await vi.waitFor(() => expect(document.querySelector('[role=option]')).not.toBeNull())
     })
+    expect(document.querySelector('[data-account-picker]')!.textContent).toContain(GOOGLE_SWITCH_COST)
     const home = [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent?.includes('me@gmail.com'))!
     await probe.act(async () => {
       fireEvent.click(home)

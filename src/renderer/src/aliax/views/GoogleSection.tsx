@@ -15,15 +15,18 @@ export interface GoogleSectionProps {
   /** Add account on a computer, or Sign in for a signed-out account there. */
   onSignIn: (environmentId: string, account?: AntigravityAccountView) => void;
   onSignOut: (environmentId: string, account: AntigravityAccountView) => void;
+  /** Rename or recolour an account, on the computer that keeps it. */
+  onEdit: (environmentId: string, account: AntigravityAccountView) => void;
 }
 
 /**
  * Antigravity's Google accounts on the Accounts page (docs/agents/antigravity.md "Sign-in and sign-out"): one row per
- * account on each computer with agy, laid out as the other providers' rows. Each sign-in lives on the computer that
+ * account on each computer with agy, laid out as the other providers' rows, in its own colour. agy gives no email, so
+ * the name he gives it is all that tells two apart: Edit… renames and recolours it on its computer. Each sign-in lives on the computer that
  * made it, so Add account asks which computer when there are several. A signed-in row draws its usage in the page's
  * columns (`PageBars`, AccountsView), or in its own outside the page; a signed-out row has no meters.
  */
-export function GoogleSection({ hosts, onSignIn, onSignOut }: GoogleSectionProps) {
+export function GoogleSection({ hosts, onSignIn, onSignOut, onEdit }: GoogleSectionProps) {
   const page = useContext(PageBars);
   const live = useNow(page ? null : 30_000);
   if (hosts.length === 0) return null;
@@ -62,7 +65,7 @@ export function GoogleSection({ hosts, onSignIn, onSignOut }: GoogleSectionProps
             key={`${host.environmentId}:${account.name}`}
             // The providers' rows' layout (row.tsx): a table line from 48rem, the usage columns under the name below it.
             className="@max-3xl/accounts:gap-y-2 @max-3xl/accounts:[&>[data-slot=item-actions]]:contents [&>[data-slot=item-actions]]:gap-3"
-            media={<span aria-hidden className="size-2 rounded-full" style={{ backgroundColor: DEFAULT_COLOR }} />}
+            media={<span aria-hidden className="size-2 rounded-full" style={{ backgroundColor: account.color ?? DEFAULT_COLOR }} />}
             title={<span className="truncate">{account.label}</span>}
             description={several ? (account.email ? `${account.email} on ${host.name}` : `On ${host.name}`) : account.email}
           >
@@ -98,6 +101,7 @@ export function GoogleSection({ hosts, onSignIn, onSignOut }: GoogleSectionProps
                     <TooltipContent>More</TooltipContent>
                   </Tooltip>
                   <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={() => onEdit(host.environmentId, account)}>Edit…</DropdownMenuItem>
                     <DropdownMenuItem variant="destructive" onClick={() => onSignOut(host.environmentId, account)}>
                       Sign out…
                     </DropdownMenuItem>

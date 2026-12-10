@@ -297,6 +297,10 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'antigravity.signIn.code': 'admin',
   'antigravity.signIn.cancel': 'admin',
   'antigravity.signOut': 'admin',
+  // His name and colour for an account, and the path agy is looked for at: the path runs as the person, so admin.
+  'antigravity.account.set': 'admin',
+  'antigravity.path': 'read',
+  'antigravity.path.set': 'admin',
   // The add-on registry and the skills store (contract-addons.ts, contract-skills.ts): anyone may
   // look; a write is admin, since a stdio add-on runs as the person on every host. The peer
   // leg is these same methods over the Mac's admin link.

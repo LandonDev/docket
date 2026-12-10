@@ -57,6 +57,7 @@ export function AccountsList({
   scope,
   now,
   onPick,
+  hint,
 }: {
   provider: AccountProvider;
   accounts: ProviderAccounts;
@@ -65,6 +66,8 @@ export function AccountsList({
   now: number;
   /** A row picks the thread's account; absent, the list only reads. */
   onPick?: (name: string) => void;
+  /** One line under the rows on what a pick costs (a Google account's: GOOGLE_PICK_COST). */
+  hint?: string;
 }) {
   const reportOf = (name: string) => accounts.reports.find((r) => r.profileName === name);
   // Every row reserves the same columns so bars line up down the list.
@@ -101,6 +104,7 @@ export function AccountsList({
         />
       ))}
       {accounts.note ? <p className="px-3 pb-1 pt-2 text-xs text-muted-foreground">{accounts.note}</p> : null}
+      {hint && onPick ? <p className="px-3 pb-1 pt-2 text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );
 }

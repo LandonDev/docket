@@ -18,13 +18,13 @@ const box: GoogleHost = {
 
 describe("GoogleSection", () => {
   it("draws nothing where agy is installed on no computer", () => {
-    const { container } = render(<GoogleSection hosts={[]} onSignIn={vi.fn()} onSignOut={vi.fn()} />);
+    const { container } = render(<GoogleSection hosts={[]} onSignIn={vi.fn()} onSignOut={vi.fn()} onEdit={vi.fn()} />);
     expect(container.innerHTML).toBe("");
   });
 
   it("lists each account, offers Sign in only on a signed-out one, and adds on the one computer", () => {
     const onSignIn = vi.fn();
-    render(<GoogleSection hosts={[box]} onSignIn={onSignIn} onSignOut={vi.fn()} />);
+    render(<GoogleSection hosts={[box]} onSignIn={onSignIn} onSignOut={vi.fn()} onEdit={vi.fn()} />);
     expect(screen.getByText("Antigravity")).toBeTruthy();
     expect(screen.getByText("me@example.com")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(1);
@@ -35,13 +35,13 @@ describe("GoogleSection", () => {
   });
 
   it("says the computer on each row when there are several", () => {
-    render(<GoogleSection hosts={[box, { environmentId: "local", name: "MacBook", may: true, accounts: [{ name: "g1@env_mac", slot: "g1", label: "Personal", signedIn: true }] }]} onSignIn={vi.fn()} onSignOut={vi.fn()} />);
+    render(<GoogleSection hosts={[box, { environmentId: "local", name: "MacBook", may: true, accounts: [{ name: "g1@env_mac", slot: "g1", label: "Personal", signedIn: true }] }]} onSignIn={vi.fn()} onSignOut={vi.fn()} onEdit={vi.fn()} />);
     expect(screen.getByText("me@example.com on The box")).toBeTruthy();
     expect(screen.getByText("On MacBook")).toBeTruthy();
   });
 
   it("shows a key that may not sign in no controls at all", () => {
-    render(<GoogleSection hosts={[{ ...box, may: false }]} onSignIn={vi.fn()} onSignOut={vi.fn()} />);
+    render(<GoogleSection hosts={[{ ...box, may: false }]} onSignIn={vi.fn()} onSignOut={vi.fn()} onEdit={vi.fn()} />);
     expect(screen.queryByRole("button", { name: "Add account" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
     expect(screen.queryByRole("button", { name: /More actions/ })).toBeNull();
@@ -56,15 +56,27 @@ describe("GoogleSection", () => {
         { profileName: "g2@env_box", windows: [{ label: "5h", usedPercent: 10 }] },
       ],
     };
-    render(<GoogleSection hosts={[host]} onSignIn={vi.fn()} onSignOut={vi.fn()} />);
+    render(<GoogleSection hosts={[host]} onSignIn={vi.fn()} onSignOut={vi.fn()} onEdit={vi.fn()} />);
     const row = (label: string) => screen.getByText(label).closest<HTMLElement>('[data-slot="page-row"]')!;
     expect(within(row("Google")).getByRole("button", { name: "Usage details for Google" }).textContent).toMatch(/5h.*62% left.*Week.*46% left/);
     expect(row("Google 2").querySelector('[aria-busy="true"]')).not.toBeNull();
     expect(row("Work").querySelector('[data-slot="usage-cells"], [aria-busy]')).toBeNull();
   });
 
+  it("paints each row in its own colour, the palette's first where it has none, and Edit… asks for that account on its computer", async () => {
+    const onEdit = vi.fn();
+    const host: GoogleHost = { ...box, accounts: [{ ...box.accounts[0], color: "#a78bfa" }, box.accounts[1]] };
+    render(<GoogleSection hosts={[host]} onSignIn={vi.fn()} onSignOut={vi.fn()} onEdit={onEdit} />);
+    const dot = (label: string) => screen.getByText(label).closest<HTMLElement>('[data-slot="page-row"]')!.querySelector<HTMLElement>("span[aria-hidden].rounded-full")!;
+    expect(dot("Google").style.backgroundColor).toBe("rgb(167, 139, 250)");
+    expect(dot("Work").style.backgroundColor).toBe("rgb(52, 211, 153)");
+    fireEvent.click(screen.getByRole("button", { name: "More actions for Google" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit…" }));
+    expect(onEdit).toHaveBeenCalledWith("env_box", host.accounts[0]);
+  });
+
   it("names an empty computer's list plainly", () => {
-    render(<GoogleSection hosts={[{ ...box, accounts: [] }]} onSignIn={vi.fn()} onSignOut={vi.fn()} />);
+    render(<GoogleSection hosts={[{ ...box, accounts: [] }]} onSignIn={vi.fn()} onSignOut={vi.fn()} onEdit={vi.fn()} />);
     expect(within(document.body).getByText("No accounts saved")).toBeTruthy();
   });
 });

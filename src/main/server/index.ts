@@ -221,7 +221,7 @@ import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
 import { configureAgyPath, harnessEnv, resolveAppBridgeLaunch, runDoctor, updateProvider } from './drivers/binaries'
 import { configureAntigravityProfiles, configureAntigravitySkills } from './antigravityProfiles'
-import { antigravitySignIn } from './antigravitySignIn'
+import { agyPathState, antigravitySignIn } from './antigravitySignIn'
 import { agySlotOf } from './drivers/antigravity'
 import { antigravityUsage } from './antigravityUsage'
 import { probeCatalogOf, probeCatalogs } from './drivers/catalogProbe'
@@ -4859,6 +4859,18 @@ export async function startServer(
           case 'antigravity.signOut':
             await agySignIn.signOut(req.params.slot)
             sendFrame({ id: req.id, ok: true, result: null })
+            break
+          case 'antigravity.account.set':
+            sendFrame({ id: req.id, ok: true, result: agySignIn.edit(req.params) })
+            break
+          case 'antigravity.path':
+            sendFrame({ id: req.id, ok: true, result: await agyPathState(store.getSetting('antigravity.binaryPath')) })
+            break
+          case 'antigravity.path.set':
+            store.setSetting('antigravity.binaryPath', req.params.path?.trim() || null)
+            // The lookup is cached: read the setting again, then look for agy anew.
+            configureAgyPath(() => store.getSetting('antigravity.binaryPath'))
+            sendFrame({ id: req.id, ok: true, result: await agyPathState(store.getSetting('antigravity.binaryPath')) })
             break
           case 'away.apply': {
             const applied = away.apply(req.params.state)

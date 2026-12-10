@@ -9,19 +9,28 @@ import { ModalBody, ModalPanel } from "@renderer/chrome/Modal";
 import { ToggleGroup, ToggleGroupItem } from "@renderer/components/ui/toggle-group";
 import { ACCOUNT_COLORS, DEFAULT_COLOR } from "@aliax/lib/accounts";
 
-/** An account's nickname and colour; the colour is the row's identity dot. */
+/**
+ * An account's nickname and colour; the colour is the row's identity dot. A row this Mac's vault keeps saves through
+ * Aliax; a Google account, kept on the computer agy signed it in on, saves there (`save`, GoogleSection).
+ */
 export function EditAccountDialog({
   open,
   onOpenChange,
   serviceId,
   profile,
   onSaved,
+  save: saveTo,
+  subtitle,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   serviceId: ServiceId;
   profile: ProfileView;
   onSaved: () => void;
+  /** Where the edit is kept, when not this Mac's vault. */
+  save?: (edit: { nickname: string; color: string }) => Promise<unknown>;
+  /** The line under the title, when the email or row name is not the one to show. */
+  subtitle?: string;
 }) {
   const [nickname, setNickname] = useState(profile.nickname ?? "");
   const [color, setColor] = useState(profile.color ?? DEFAULT_COLOR);
@@ -40,7 +49,8 @@ export function EditAccountDialog({
     setPending(true);
     setError(null);
     try {
-      await window.aliax.updateProfile(serviceId, profile.name, { nickname, color });
+      if (saveTo) await saveTo({ nickname, color });
+      else await window.aliax.updateProfile(serviceId, profile.name, { nickname, color });
       onOpenChange(false);
       onSaved();
     } catch (err) {
@@ -53,7 +63,7 @@ export function EditAccountDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => (next || !pending) && onOpenChange(next)}>
       {/* The row hides the email once a nickname exists; the subtitle is where it lives. */}
-      <ModalPanel title="Edit account" description={profile.email ?? profile.name} size="sm" busy={pending}>
+      <ModalPanel title="Edit account" description={subtitle ?? profile.email ?? profile.name} size="sm" busy={pending}>
         <ModalBody>
           <Field label="Nickname">
             <Input

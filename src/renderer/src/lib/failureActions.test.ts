@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FailureKind } from "@server/shared/events";
-import { failureActions, failureNote, SIGN_IN_ELSEWHERE_NOTE } from "./failureActions";
+import { failureActions, failureNote, SIGN_IN_ELSEWHERE_NOTE, GOOGLE_SIGN_IN_ELSEWHERE_NOTE } from "./failureActions";
 
 const KINDS: FailureKind[] = [
   "oauth_expired",
@@ -95,10 +95,12 @@ describe("failureActions", () => {
     expect(failureNote("oauth_expired", { provider: "cursor", signInHere: false })).toBeNull();
   });
 
-  it("a signed-out Antigravity thread signs in again on its own computer, never routes", () => {
+  it("a signed-out Antigravity thread signs in again on its own computer, never routes, and a window that cannot is told where", () => {
     expect(labels("oauth_expired", { provider: "antigravity", signInHere: true })).toEqual(["Sign in", "Retry"]);
+    expect(failureNote("oauth_expired", { provider: "antigravity", signInHere: true })).toBeNull();
     expect(labels("oauth_expired", { provider: "antigravity", signInHere: false })).toEqual(["Retry"]);
-    expect(failureNote("oauth_expired", { provider: "antigravity", signInHere: false })).toBeNull();
+    expect(failureNote("oauth_expired", { provider: "antigravity", signInHere: false })).toBe(GOOGLE_SIGN_IN_ELSEWHERE_NOTE);
+    expect(failureNote("quota", { provider: "antigravity", signInHere: false })).toBeNull();
   });
 
   it("an Antigravity quota stop offers his pick of another Google account while one has room, never Route automatically", () => {

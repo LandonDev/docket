@@ -25,7 +25,16 @@ const CLI: Record<HarnessId, { name: string; install?: string }> = {
   omp: { name: "omp CLI", install: "curl -fsSL https://omp.sh/install | sh" },
   fx: { name: "fx CLI", install: "curl -fsSL https://fx.sh/setup.sh | bash" },
   muse: { name: "Muse Code CLI", install: "curl -fsSL https://dev.meta.ai/install.sh | sh" },
-  antigravity: { name: "Antigravity CLI" },
+  antigravity: {
+    name: "Antigravity CLI",
+    // Google's own (antigravity.google/docs/getting-started): ~/.local/bin/agy; on Windows %LOCALAPPDATA%\agy\bin.
+    install: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+  },
+};
+
+/** Where an install command differs on Windows, the PowerShell line the maker publishes. */
+const WINDOWS_INSTALL: Partial<Record<HarnessId, string>> = {
+  antigravity: "irm https://antigravity.google/cli/install.ps1 | iex",
 };
 
 const NONE: HarnessAvailability = Object.fromEntries(HARNESSES.map((id) => [id, false])) as HarnessAvailability;
@@ -70,9 +79,9 @@ export function isHarnessAvailable(id: HarnessId, environmentId: string = here()
   return probeOf(environmentId).availability[id];
 }
 
-/** The shell command that installs a CLI, when there is one to give. */
-export function harnessInstallCommand(id: HarnessId): string | undefined {
-  return CLI[id].install;
+/** The shell command that installs a CLI on a computer of this platform (`process.platform`), when there is one to give. */
+export function harnessInstallCommand(id: HarnessId, platform?: string): string | undefined {
+  return (platform === "win32" ? WINDOWS_INSTALL[id] : undefined) ?? CLI[id].install;
 }
 
 /** Why a provider's models cannot be picked, in a person's words: no program's name, no command, no plan.

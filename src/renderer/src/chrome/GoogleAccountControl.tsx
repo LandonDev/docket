@@ -17,6 +17,13 @@ import { ROW_CONTROL } from "./composerRow";
 const sayError = (err: unknown): void => void import("../lib/errorLine").then(({ errorLine }) => toast.error(errorLine(err)));
 
 /**
+ * What a pick costs: each Google account is its own agy profile, so a thread moved to another one
+ * starts a new agy session from its history (docs/agents/antigravity.md "Holding and switching").
+ */
+export const GOOGLE_PICK_COST = "Moving starts a new session from this thread's history.";
+export const GOOGLE_SWITCH_COST = "Each moved thread starts a new session from its history.";
+
+/**
  * An Antigravity thread's Google account, beside the model in the composer's
  * row: drawn only while its computer holds a second Google account, since one
  * leaves nothing to choose. It opens the account list; under no project or
@@ -58,6 +65,7 @@ export function GoogleAccountControl({ sessionId }: { sessionId: string }) {
       scope={scope}
       now={now}
       onPick={pick}
+      hint={GOOGLE_PICK_COST}
       tip={{ label: "Google account" }}
       trigger={
         <Button

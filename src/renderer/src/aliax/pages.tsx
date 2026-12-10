@@ -21,6 +21,7 @@ import { AccountsAtRest, AccountsView } from "@aliax/views/accounts";
 import { AddKeyDialog } from "@aliax/views/AddKeyDialog";
 import { GoogleSection } from "@aliax/views/GoogleSection";
 import { GoogleSignInDialog } from "@aliax/views/GoogleSignInDialog";
+import { EditAccountDialog } from "@aliax/views/edit-account-dialog";
 import { googleReport, nextGoogleLabel, useGoogleAccounts } from "@aliax/lib/googleAccounts";
 import type { AntigravityAccountView } from "@shared/contract-antigravity";
 import { hostRequest } from "@renderer/surfaces/settings/parts/hostRpc";
@@ -56,6 +57,9 @@ export function AccountsPage(): React.JSX.Element {
   const [googleFor, setGoogleFor] = useState<GoogleTarget | null>(null);
   const [googleOpen, setGoogleOpen] = useState(false);
   const [signingOut, setSigningOut] = useState<Required<GoogleTarget> | null>(null);
+  // Kept past the edit dialog's close, so its exit plays with its words.
+  const [editingGoogle, setEditingGoogle] = useState<Required<GoogleTarget> | null>(null);
+  const [googleEditOpen, setGoogleEditOpen] = useState(false);
   const googleHosts = google.hosts ?? [];
   const googleHost = googleHosts.find((h) => h.environmentId === googleFor?.environmentId);
   // Each sign-in attempt's number: an answer for an attempt the person cancelled says nothing.
@@ -261,6 +265,10 @@ export function AccountsPage(): React.JSX.Element {
                 setGoogleOpen(true);
               }}
               onSignOut={(environmentId, account) => setSigningOut({ environmentId, account })}
+              onEdit={(environmentId, account) => {
+                setEditingGoogle({ environmentId, account });
+                setGoogleEditOpen(true);
+              }}
             />
           </AccountsView>
         )}
@@ -291,6 +299,19 @@ export function AccountsPage(): React.JSX.Element {
             google.refresh();
           }}
           onDone={() => setSigningOut(null)}
+        />
+      ) : null}
+
+      {editingGoogle ? (
+        <EditAccountDialog
+          open={googleEditOpen}
+          onOpenChange={setGoogleEditOpen}
+          serviceId="antigravity"
+          profile={{ name: editingGoogle.account.name, nickname: editingGoogle.account.label, color: editingGoogle.account.color, createdAt: 0, active: false }}
+          // agy may give no email: the computer it is signed in on names it then.
+          subtitle={editingGoogle.account.email ?? `On ${googleHosts.find((h) => h.environmentId === editingGoogle.environmentId)?.name ?? "its computer"}`}
+          save={({ nickname, color }) => hostRequest(editingGoogle.environmentId, "antigravity.account.set", { slot: editingGoogle.account.slot, label: nickname, color })}
+          onSaved={google.refresh}
         />
       ) : null}
 

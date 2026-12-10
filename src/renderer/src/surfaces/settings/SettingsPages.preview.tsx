@@ -124,8 +124,10 @@ const ANSWERS: Record<string, unknown> = {
     claude: { found: true, version: "2.1.263 (Claude Code)" },
     codex: { found: true, version: "codex-cli 0.162.1", error: "Login expired" },
     cursor: { found: false },
+    antigravity: { found: false, error: "agy not found" },
     java: { found: true, version: "21.0.4", jdtls: true, path: "/usr/lib/jvm/java-21", ideaServer: { dist: true, accepted: true, build: "263.2689" } },
   },
+  "antigravity.path": { setting: null },
   "lsp.status": [
     { serverId: "s1", lang: "java", projectId: "p1", state: "running", memoryBytes: 612 * 1024 ** 2, idleMs: 240_000 },
     { serverId: "s2", lang: "web", projectId: "p1", state: "error", error: "Exited 1", idleMs: 0 },

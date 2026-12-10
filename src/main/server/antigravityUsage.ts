@@ -4,6 +4,7 @@ import type { ProfileView, UsageWindow } from 'aliax-core/shared/types'
 import { agyUsageRun, profileDir, profileSlots } from './antigravityProfiles'
 import { spawnLowered } from './childPriority'
 import { resolveAgyBinary } from './drivers/binaries'
+import { AGY_FOREIGN_MODELS_SHOWN, isForeignModel } from './drivers/harness/antigravityCatalog'
 
 /**
  * Each Antigravity account's quota, from `agy usage --json` run in its own
@@ -46,20 +47,28 @@ function resetOf(value: unknown): number | undefined {
   return Number.isFinite(at) && at > 0 ? at : undefined
 }
 
+interface Group {
+  name?: unknown
+  buckets?: Bucket[]
+}
+
 /**
  * `agy usage --json`'s output as windows: `5h` and `Weekly`, each the fullest
- * bucket of any group (of two as full, the one with a reset), used = 100 × (1 − remaining_fraction). Signed out when
- * no group came back and agy's words say so; null for anything else.
+ * bucket of any group Docket offers (of two as full, the one with a reset), used = 100 × (1 − remaining_fraction).
+ * While another lab's models stay hidden (`AGY_FOREIGN_MODELS_SHOWN`), agy's
+ * "Claude and GPT models" group is not read: his own use of Claude in the
+ * Antigravity IDE on the same Google account must not hold Gemini threads.
+ * Signed out when no group came back and agy's words say so; null for anything else.
  */
-export function parseAgyUsage(text: string): AgyUsageRead {
-  let groups: { buckets?: Bucket[] }[] | undefined
+export function parseAgyUsage(text: string, showForeign = AGY_FOREIGN_MODELS_SHOWN): AgyUsageRead {
+  let groups: Group[] | undefined
   const start = text.indexOf('{')
   const end = text.lastIndexOf('}')
   if (start >= 0 && end > start) {
     try {
       const json = JSON.parse(text.slice(start, end + 1)) as { command?: { data?: { groups?: unknown } } }
       const g = json.command?.data?.groups
-      if (Array.isArray(g)) groups = g as { buckets?: Bucket[] }[]
+      if (Array.isArray(g)) groups = g as Group[]
     } catch {
       groups = undefined
     }
@@ -67,6 +76,7 @@ export function parseAgyUsage(text: string): AgyUsageRead {
   if (!groups) return SIGNED_OUT.test(text) ? { signedOut: true } : null
   const byLabel = new Map<string, UsageWindow>()
   for (const group of groups) {
+    if (!showForeign && typeof group?.name === 'string' && isForeignModel('', group.name)) continue
     for (const b of Array.isArray(group?.buckets) ? group.buckets : []) {
       const kind = typeof b.window === 'string' ? WINDOWS[b.window] : undefined
       if (!kind || typeof b.remaining_fraction !== 'number' || !Number.isFinite(b.remaining_fraction)) continue
@@ -253,6 +263,8 @@ export function antigravityUsage(deps: { signedOut: (slot: string) => void; chan
 /**
  * A thread heard agy's limit for one window: that window of the row reads
  * full until `resetsAt`, ahead of the next read (accounts.ts `observeQuota`).
+ * The row's windows are the offered group's alone (`parseAgyUsage`), and a
+ * thread only runs models of that group, so its limit is that group's.
  */
 export function chargeAgyLimit(name: string, window: '5h' | 'weekly', resetsAt: number | undefined, at = Date.now()): void {
   const kind = WINDOWS[window]

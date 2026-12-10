@@ -31,7 +31,7 @@ export function AccountsPagePreview({
         <Region loading hold={0} label="Loading accounts" bones={AccountsAtRest} />
       ) : (
         <AccountsView {...props} childReports={google?.flatMap((h) => h.accounts.flatMap((a) => googleReport(h, a) ?? []))}>
-          {google ? <GoogleSection hosts={google} onSignIn={() => {}} onSignOut={() => {}} /> : null}
+          {google ? <GoogleSection hosts={google} onSignIn={() => {}} onSignOut={() => {}} onEdit={() => {}} /> : null}
         </AccountsView>
       )}
     </Page>

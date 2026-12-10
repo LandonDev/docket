@@ -21,7 +21,13 @@ export const AntigravityRequestSchemas = [
   /** → null: agy stopped, and a new account's folder gone. */
   request('antigravity.signIn.cancel', z.object({ loginId: z.string().uuid() })),
   /** → null: ACP logout, the folder, then the row. */
-  request('antigravity.signOut', z.object({ slot: z.string().min(1).max(64) }))
+  request('antigravity.signOut', z.object({ slot: z.string().min(1).max(64) })),
+  /** → AntigravityAccountView: his name or colour for one account here; a refusal is an error in his words. */
+  request('antigravity.account.set', z.object({ slot: z.string().min(1).max(64), label: z.string().max(200).optional(), color: z.string().max(16).optional() })),
+  /** → AntigravityPathState: the path his setting names and the agy threads run. */
+  z.object({ id: z.string(), method: z.literal('antigravity.path'), params: z.object({}).optional() }),
+  /** → AntigravityPathState: the setting changed (null clears it), then agy looked for again. */
+  request('antigravity.path.set', z.object({ path: z.string().max(1024).nullable() }))
 ] as const
 
 export interface AntigravityAccountView {
@@ -30,6 +36,8 @@ export interface AntigravityAccountView {
   slot: string
   label: string
   email?: string
+  /** The row's colour (aliax-core ACCOUNT_COLORS); absent on a row saved before colours were given. */
+  color?: string
   /** null when agy could not say. */
   signedIn: boolean | null
 }
@@ -37,6 +45,13 @@ export interface AntigravityAccountView {
 export interface AntigravityAccountsResult {
   installed: boolean
   accounts: AntigravityAccountView[]
+}
+
+/** `antigravity.binaryPath` on a host: what his setting names, and the agy that passed the lookup, else why none did. */
+export interface AntigravityPathState {
+  setting: string | null
+  using?: { path: string; version: string }
+  error?: string
 }
 
 /** `url` null: agy ended signed in before it asked for a code. */

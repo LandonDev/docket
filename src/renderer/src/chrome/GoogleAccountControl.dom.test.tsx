@@ -34,7 +34,7 @@ vi.mock("../stores/accounts", async (importOriginal) => {
 });
 
 import { accountsChunk, menuChunk } from "../surfaces/chunks";
-import { GoogleAccountControl } from "./GoogleAccountControl";
+import { GOOGLE_PICK_COST, GoogleAccountControl } from "./GoogleAccountControl";
 import { warmMenus } from "./menuRows";
 
 beforeAll(async () => {
@@ -87,6 +87,8 @@ describe("GoogleAccountControl", () => {
     probe = mountProbe(<GoogleAccountControl sessionId="s1" />);
     expect(control()!.textContent).toBe("work");
     const home = (await open()).find((o) => o.textContent?.includes("me@gmail.com"))!;
+    // Where he picks, one line says the cost: another account's profile has no record of the thread's session.
+    expect(document.querySelector("[data-account-picker]")!.textContent).toContain(GOOGLE_PICK_COST);
     await act(async () => {
       fireEvent.click(home);
     });
@@ -101,6 +103,7 @@ describe("GoogleAccountControl", () => {
     probe = mountProbe(<GoogleAccountControl sessionId="s1" />);
     const rows = await open();
     for (const row of rows) expect(row.getAttribute("aria-disabled")).toBe("true");
+    expect(document.querySelector("[data-account-picker]")!.textContent).not.toContain(GOOGLE_PICK_COST);
     fireEvent.click(rows[1]);
     expect(rerouteSession).not.toHaveBeenCalled();
   });

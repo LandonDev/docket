@@ -22,6 +22,7 @@ import { useAccounts } from "../stores/accounts";
 import { useWorkspaceCatalog } from "../lib/tcserver/workspaces";
 import type { ProjectMeta, WorkspaceMeta } from "@server/shared/domain";
 import { AccountsPopover } from "./AccountsPopover";
+import { GOOGLE_SWITCH_COST } from "./GoogleAccountControl";
 import { hostsHeld } from "./hostOffline";
 
 /**
@@ -181,6 +182,7 @@ function useGooglePick(
       scope={null}
       now={now}
       onPick={pick}
+      hint={GOOGLE_SWITCH_COST}
       trigger={
         <Button variant={variant} size="xs" className={look} disabled={busy} aria-busy={busy || undefined} data-press="google">
           <BusyLabel busy={busy} label="Switch account" />

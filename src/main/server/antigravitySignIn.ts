@@ -2,11 +2,13 @@ import { spawn as spawnChild, type ChildProcessWithoutNullStreams } from 'node:c
 import { randomBytes, randomUUID } from 'node:crypto'
 import { ANTIGRAVITY_SERVICE, antigravityAccounts, saveAntigravityAccount, vault } from 'aliax-core'
 import { environmentId } from 'aliax-core/config'
+import { ACCOUNT_COLORS, randomAccountColor } from 'aliax-core/shared/colors'
 import { setAntigravityHost } from '@shared/antigravity'
 import { agyCodeLine, agyLoginEmail, agyLoginRefusal, parseAgyLoginLink } from '@shared/antigravitySignIn'
-import type { AntigravityAccountView, AntigravityCodeResult, AntigravityStartResult } from '@shared/contract-antigravity'
+import type { AntigravityAccountView, AntigravityCodeResult, AntigravityPathState, AntigravityStartResult } from '@shared/contract-antigravity'
 import { agyAcpArgs, agyEnv, profileDir, removeProfile } from './antigravityProfiles'
-import { resolveAgyBinary } from './drivers/binaries'
+import { agyDoctorRow, resolveAgyBinary } from './drivers/binaries'
+import { noBrowser } from './drivers/harness/antigravityEngine'
 
 /**
  * Google sign-in and sign-out for Antigravity accounts on this host
@@ -26,7 +28,7 @@ export interface AntigravitySignInDeps {
   removeProfile: (slot: string) => void
   /** This host's rows (G3). */
   rows: () => StoredProfile[]
-  save: (input: { slot: string; label: string; email?: string }) => StoredProfile
+  save: (input: { slot: string; label: string; email?: string; color?: string }) => StoredProfile
   deleteRow: (name: string) => void
   /** Told whether any account here is signed in (G1's offered rule). */
   setSignedIn: (signedIn: boolean) => void
@@ -82,6 +84,7 @@ export class AntigravitySignIn {
         slot: row.accountId,
         label: row.nickname || row.accountId,
         ...(row.email ? { email: row.email } : {}),
+        ...(row.color ? { color: row.color } : {}),
         signedIn: installed ? await this.signedIn(row.accountId) : null
       }))
     )
@@ -140,8 +143,9 @@ export class AntigravitySignIn {
     const slot = input.slot ?? `g-${randomBytes(6).toString('hex')}`
     for (const [id, login] of this.logins) if (login.slot === slot) await this.end(id)
     const dir = this.deps.profileDir(slot)
-    const env = agyEnv(dir)
-    // With no display agy prints the link instead of opening a browser here; on a Mac, G2's fake SSH_CONNECTION does the same.
+    // agy prints the link in place of opening a browser when it believes it runs over SSH, as every thread's child does
+    // (`noBrowser`), on every platform: a PC has no DISPLAY to drop. No display either, for good measure.
+    const env = noBrowser(agyEnv(dir))
     delete env.DISPLAY
     delete env.WAYLAND_DISPLAY
     const child = this.deps.spawn(path, [...agyAcpArgs(dir), '--login'], env)
@@ -230,24 +234,46 @@ export class AntigravitySignIn {
     for (const id of [...this.logins.keys()]) void this.end(id)
   }
 
-  private labelRefusal(raw: string): { label: string } | { error: string } {
+  private labelRefusal(raw: string, own?: string): { label: string } | { error: string } {
     const label = raw.trim().replace(/\s+/g, ' ')
     if (!label) return { error: 'Name this account.' }
     if (label.length > LABEL_MAX) return { error: `Keep the name under ${LABEL_MAX} characters.` }
-    const taken = this.deps.rows().some((r) => (r.nickname || r.accountId).toLowerCase() === label.toLowerCase())
+    const taken = this.deps.rows().some((r) => r.accountId !== own && (r.nickname || r.accountId).toLowerCase() === label.toLowerCase())
     if (taken) return { error: 'Another Google account here has that name.' }
     return { label }
   }
 
   private signedInNow(login: Login, loginId: string, label?: string): AntigravityAccountView {
-    const existing = this.deps.rows().find((r) => r.accountId === login.slot)
-    const row = this.deps.save({ slot: login.slot, label: existing?.nickname || label || login.slot, email: agyLoginEmail(login.out) })
+    const rows = this.deps.rows()
+    const existing = rows.find((r) => r.accountId === login.slot)
+    // A new account takes a colour of its own, one no other Google account here wears when one is free.
+    const color = existing?.color ?? randomAccountColor(rows.map((r) => r.color))
+    const row = this.deps.save({ slot: login.slot, label: existing?.nickname || label || login.slot, email: agyLoginEmail(login.out), color })
     clearTimeout(login.timer)
     this.logins.delete(loginId)
     this.checks.set(login.slot, { signedIn: true, at: this.now() })
     this.report()
     this.deps.onSignedIn?.(login.slot)
-    return { name: row.name, slot: login.slot, label: row.nickname || login.slot, ...(row.email ? { email: row.email } : {}), signedIn: true }
+    return { name: row.name, slot: login.slot, label: row.nickname || login.slot, ...(row.email ? { email: row.email } : {}), ...(row.color ? { color: row.color } : {}), signedIn: true }
+  }
+
+  /**
+   * His name and colour for one of this host's accounts: the label is all he has to tell them apart, since agy
+   * gives no email. A refusal throws in his words; the row is left as it was.
+   */
+  edit(input: { slot: string; label?: string; color?: string }): AntigravityAccountView {
+    const row = this.deps.rows().find((r) => r.accountId === input.slot)
+    if (!row) throw new Error('That Google account is not on this computer')
+    let label = row.nickname || row.accountId
+    if (input.label !== undefined) {
+      const named = this.labelRefusal(input.label, input.slot)
+      if ('error' in named) throw new Error(named.error)
+      label = named.label
+    }
+    if (input.color !== undefined && !ACCOUNT_COLORS.some((c) => c.value === input.color)) throw new Error('Pick one of the colours shown.')
+    const saved = this.deps.save({ slot: input.slot, label, color: input.color ?? row.color })
+    const signedIn = this.checks.get(input.slot)?.signedIn ?? null
+    return { name: saved.name, slot: input.slot, label, ...(saved.email ? { email: saved.email } : {}), ...(saved.color ? { color: saved.color } : {}), signedIn }
   }
 
   /** agy stopped and, for a new account, its folder removed once agy has exited (it writes there as it stops). */
@@ -350,6 +376,19 @@ class AcpError extends Error {
     message: string
   ) {
     super(message)
+  }
+}
+
+/**
+ * The path his `antigravity.binaryPath` setting names, and the agy threads run now: the lookup's answer after the
+ * setting (`resolveAgyBinary`), which also sets the host's installed fact. docs/agents/antigravity.md "Finding agy".
+ */
+export async function agyPathState(setting: string | null, doctor: typeof agyDoctorRow = agyDoctorRow): Promise<AntigravityPathState> {
+  const row = await doctor()
+  return {
+    setting: setting?.trim() || null,
+    ...(row.found && row.path ? { using: { path: row.path, version: row.version ?? '' } } : {}),
+    ...(row.error ? { error: row.error } : {})
   }
 }
 

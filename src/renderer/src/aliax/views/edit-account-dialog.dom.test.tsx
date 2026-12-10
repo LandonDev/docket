@@ -52,6 +52,33 @@ describe("EditAccountDialog", () => {
     expect(onSaved).toHaveBeenCalled();
   });
 
+  it("saves where it is told to, with no Aliax call, under the subtitle it is given", async () => {
+    const updateProfile = vi.fn();
+    (window as unknown as { aliax: unknown }).aliax = { updateProfile };
+    const save = vi.fn(async () => ({}));
+    const onSaved = vi.fn();
+    render(
+      <EditAccountDialog
+        open
+        onOpenChange={vi.fn()}
+        serviceId="antigravity"
+        profile={{ name: "g1@env_box", nickname: "Google", createdAt: 0, active: false }}
+        subtitle="On The box"
+        save={save}
+        onSaved={onSaved}
+      />,
+    );
+    expect(screen.getByText("On The box")).toBeTruthy();
+    expect(screen.queryByText("g1@env_box")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Nickname"), { target: { value: "Personal" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(save).toHaveBeenCalledWith({ nickname: "Personal", color: ACCOUNT_COLORS[0].value });
+    expect(updateProfile).not.toHaveBeenCalled();
+    expect(onSaved).toHaveBeenCalled();
+  });
+
   it("saves once while a save is in flight, and says a failure under the fields", async () => {
     let fail: (e: Error) => void = () => {};
     const updateProfile = vi.fn(() => new Promise((_, reject) => (fail = reject)));

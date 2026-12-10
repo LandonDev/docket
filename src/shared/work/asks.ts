@@ -24,6 +24,8 @@ const hidden = (file: string) => ({ verdict: "refused", gated: true, file }) as 
 export const WORK_ASKS: readonly Ask[] = [
   ["admission.get", "read", ok, ok, ok, ok],
   ["admission.set", "admin", ok, hidden("surfaces/settings/computers/ThreadsRows.tsx"), hidden("surfaces/settings/computers/ThreadsRows.tsx"), hidden("surfaces/settings/computers/ThreadsRows.tsx")],
+  ["antigravity.path", "read", ok, ok, ok, ok],
+  ["antigravity.path.set", "admin", ok, hidden("surfaces/settings/computers/AgentApps.tsx"), hidden("surfaces/settings/computers/AgentApps.tsx"), hidden("surfaces/settings/computers/AgentApps.tsx")],
   ["attachment.abort", "operate", ok, ok, hidden("lib/attachmentUpload.ts"), hidden("lib/attachmentUpload.ts")],
   ["attachment.begin", "operate", ok, ok, refused, refused],
   ["attachment.chunk", "operate", ok, ok, hidden("lib/attachmentUpload.ts"), hidden("lib/attachmentUpload.ts")],
@@ -498,6 +500,7 @@ const FORM_ID = "Ob0wQVN8nEGx5YdY1tY_IQaWFXVrVqJAiq2zrvrFVrNURDVET1gyWlpLNkJXOUs
 // Omitted params pass the schema as-is. The path examples use fake files on fake hosts.
 export const ASK_PARAMS: Partial<Record<ClientRequest["method"], unknown>> = {
   "admission.set": {"cap": null},
+  "antigravity.path.set": {"path": null},
   "attachment.abort": {"uploadId": "x"},
   "attachment.begin": {"sessionId": "session", "name": "x", "size": 0, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
   "attachment.chunk": {"uploadId": "x", "index": 0, "dataBase64": "x"},

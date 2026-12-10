@@ -10,7 +10,7 @@ import { AgyUsage, parseAgyUsage, USAGE_FLOOR_MS, USAGE_STALE_MS } from './antig
 const fixture = (name: string): string => readFileSync(join(process.cwd(), 'src/main/server/drivers/fixtures/antigravity/1.5.26', name), 'utf8')
 
 describe('parseAgyUsage', () => {
-  it('reads 5h and Weekly as the fullest bucket of any group, used = 100 × (1 − remaining)', () => {
+  it('reads 5h and Weekly as the fullest bucket of any offered group, used = 100 × (1 − remaining)', () => {
     expect(parseAgyUsage(fixture('usage.json'))).toEqual({
       windows: [
         { label: 'Weekly', usedPercent: 0, periodMs: 7 * 86_400_000, resetsAt: Date.parse('2026-12-16T21:09:30Z') },
@@ -21,11 +21,18 @@ describe('parseAgyUsage', () => {
     expect(parseAgyUsage(JSON.stringify(json))).toEqual({ windows: [{ label: '5h', usedPercent: 60, periodMs: 5 * 3_600_000, resetsAt: Date.parse('2026-12-08T18:00:00Z') }] })
   })
 
+  it('reads only the groups Docket offers: a full Claude and GPT group holds no Gemini thread while those models stay hidden', () => {
+    const live = JSON.parse(fixture('usage.json')) as { command: { data: { groups: { name: string; buckets: { remaining_fraction: number; reset_time: string }[] }[] } } }
+    for (const b of live.command.data.groups[1].buckets) Object.assign(b, { remaining_fraction: 0, reset_time: '2026-12-10T01:00:00Z' })
+    expect(parseAgyUsage(JSON.stringify(live))).toEqual(parseAgyUsage(fixture('usage.json')))
+    expect(parseAgyUsage(JSON.stringify(live), true)).toMatchObject({ windows: [{ label: 'Weekly', usedPercent: 100 }, { label: '5h', usedPercent: 100 }] })
+  })
+
   it('reads a group never used, whose reset agy gives as 1970, as having no reset, and a tie takes the bucket with one', () => {
     const live = JSON.parse(fixture('usage.json')) as { command: { data: { groups: { buckets: unknown[] }[] } } }
     live.command.data.groups.reverse()
     expect(parseAgyUsage(JSON.stringify(live))).toEqual(parseAgyUsage(fixture('usage.json')))
-    expect(parseAgyUsage(JSON.stringify({ command: { data: { groups: [live.command.data.groups[0]] } } }))).toEqual({
+    expect(parseAgyUsage(JSON.stringify({ command: { data: { groups: [live.command.data.groups[0]] } } }), true)).toEqual({
       windows: [
         { label: 'Weekly', usedPercent: 0, periodMs: 7 * 86_400_000 },
         { label: '5h', usedPercent: 0, periodMs: 5 * 3_600_000 }

@@ -3,7 +3,9 @@ import { PassThrough } from 'node:stream'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { describe, expect, it, vi } from 'vitest'
 import { AGY_LOGIN_LINK, AGY_LOGIN_OUTPUT, AGY_REFUSED_OUTPUT } from '@shared/antigravitySignIn.fixture'
-import { AntigravitySignIn, type AntigravitySignInDeps } from './antigravitySignIn'
+import { ACCOUNT_COLORS } from 'aliax-core/shared/colors'
+import { agyPathState, AntigravitySignIn, type AntigravitySignInDeps } from './antigravitySignIn'
+import { NO_BROWSER_SSH } from './drivers/harness/antigravityEngine'
 
 /** A stand-in `agy`: what it was started with, what reached its stdin, and how it ends. */
 class FakeAgy extends EventEmitter {
@@ -50,8 +52,9 @@ function harness(opts: { onSpawn?: (agy: FakeAgy) => void } = {}) {
     profileDir: (slot) => `/profiles/${slot}`,
     removeProfile: (slot) => removed.push(slot),
     rows: () => rows,
-    save: ({ slot, label, email }) => {
-      const row: Row = { name: `${slot}@env_box`, accountId: slot, nickname: label, email, host: 'env_box', createdAt: 1 }
+    save: ({ slot, label, email, color }) => {
+      const had = rows.find((r) => r.accountId === slot)
+      const row: Row = { name: `${slot}@env_box`, accountId: slot, nickname: label, email: email ?? had?.email, color: color ?? had?.color, host: 'env_box', createdAt: 1 }
       const at = rows.findIndex((r) => r.name === row.name)
       if (at >= 0) rows[at] = row
       else rows.push(row)
@@ -95,15 +98,20 @@ const acpAgy =
   }
 
 describe('AntigravitySignIn', () => {
-  it("starts agy's own login in the profile with no display, and answers with its link", async () => {
+  it("starts agy's own login in the profile with no display and as over SSH, and answers with its link", async () => {
     const { svc, children } = harness({ onSpawn: loginAgy(() => ({ code: 0 })) })
     process.env.DISPLAY = ':9'
+    const ssh = process.env.SSH_CONNECTION
+    delete process.env.SSH_CONNECTION
     const started = await svc.start({})
     delete process.env.DISPLAY
+    if (ssh !== undefined) process.env.SSH_CONNECTION = ssh
     expect(started.url).toBe(AGY_LOGIN_LINK)
     const [agy] = children
     expect(agy.args).toEqual(['acp', '--gemini-dir', expect.stringMatching(/^\/profiles\/g-/), '--app-data-dir', 'antigravity-acp', '--login'])
     expect(agy.env.DISPLAY).toBeUndefined()
+    // On every platform, not only a Mac's: Windows has no DISPLAY to drop, so only this keeps agy from opening a browser there.
+    expect(agy.env.SSH_CONNECTION).toBe(NO_BROWSER_SSH)
     expect(agy.env.GEMINI_HOME).toBe(agy.args[2])
   })
 
@@ -117,6 +125,9 @@ describe('AntigravitySignIn', () => {
     expect(children[0].written).toBe('')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ nickname: 'Work', accountId: children[1].args[2].replace('/profiles/', '') })
+    // A new account wears a colour of the palette, its own, which the view carries.
+    expect(ACCOUNT_COLORS.map((c) => c.value)).toContain(rows[0].color)
+    expect(result).toMatchObject({ account: { color: rows[0].color } })
     expect(facts.at(-1)).toBe(true)
     await svc.cancel(a.loginId)
   })
@@ -218,5 +229,31 @@ describe('AntigravitySignIn', () => {
       throw new Error('agy not found')
     }
     expect(await svc.accounts()).toEqual({ installed: false, accounts: [{ name: 'g-a@env_box', slot: 'g-a', label: 'Work', signedIn: null }] })
+  })
+
+  it('renames and recolours an account here, refusing a name another account has, a colour off the palette and a stranger', () => {
+    const { svc, rows } = harness()
+    rows.push({ name: 'g-a@env_box', accountId: 'g-a', nickname: 'Work', host: 'env_box', createdAt: 1 }, { name: 'g-b@env_box', accountId: 'g-b', nickname: 'Home', email: 'me@x.com', host: 'env_box', createdAt: 1 })
+    const sky = ACCOUNT_COLORS[1].value
+    expect(svc.edit({ slot: 'g-b', label: '  Personal ', color: sky })).toEqual({ name: 'g-b@env_box', slot: 'g-b', label: 'Personal', email: 'me@x.com', color: sky, signedIn: null })
+    expect(rows[1]).toMatchObject({ nickname: 'Personal', email: 'me@x.com', color: sky })
+    // Its own name again is no clash; the colour alone keeps the name.
+    expect(svc.edit({ slot: 'g-b', label: 'personal' }).label).toBe('personal')
+    expect(svc.edit({ slot: 'g-a', color: sky })).toMatchObject({ label: 'Work', color: sky })
+    expect(() => svc.edit({ slot: 'g-a', label: 'PERSONAL' })).toThrow('Another Google account here has that name.')
+    expect(() => svc.edit({ slot: 'g-a', label: ' ' })).toThrow('Name this account.')
+    expect(() => svc.edit({ slot: 'g-a', color: '#000000' })).toThrow('Pick one of the colours shown.')
+    expect(() => svc.edit({ slot: 'g-z', label: 'X' })).toThrow('That Google account is not on this computer')
+    expect(rows[0]).toMatchObject({ nickname: 'Work', color: sky })
+  })
+})
+
+describe('agyPathState', () => {
+  it('says the path his setting names and the agy the lookup found, else why none passed', async () => {
+    expect(await agyPathState('  /opt/agy ', async () => ({ found: true, path: '/opt/agy', version: '1.5.26' }))).toEqual({ setting: '/opt/agy', using: { path: '/opt/agy', version: '1.5.26' } })
+    expect(await agyPathState(null, async () => ({ found: false, error: 'agy 1.4.5 is too old: Docket needs 1.5.22 or newer' }))).toEqual({
+      setting: null,
+      error: 'agy 1.4.5 is too old: Docket needs 1.5.22 or newer'
+    })
   })
 })

@@ -117,6 +117,16 @@ keeps only rows that name and place each account.
   label reads alone), `host` the `env_…` id of the host it is signed in
   on, `color`, `tier`, and `quota` (`{at, windows}`, the last read agy gave).
   There is no secret file, ever.
+- **His name and colour.** A new account takes a palette colour no other Google
+  account on the host wears while one is free (`randomAccountColor`), and the
+  view (`AntigravityAccountView.color`) carries it. `antigravity.account.set
+  {slot, label?, color?}` (admin) renames or recolours one of the host's rows
+  (`AntigravitySignIn.edit`): the label follows the sign-in's rules (not empty,
+  under 60 characters, unlike every other name on the host, its own aside), the
+  colour must be one of `ACCOUNT_COLORS`; a refusal throws his words and leaves
+  the row. Accounts draws each row's dot in its colour (the palette's first on a
+  row saved before colours) and its menu's Edit… opens the providers'
+  EditAccountDialog, saved on the row's computer (`save`, aliax/pages.tsx).
 - **One row per account per host.** `saveAntigravityAccount({slot, label,
   email?, tier?, color?})` writes this host's row (it refuses when the host
   has no environment id); `antigravityAccounts(host)` lists one host's rows.
@@ -155,9 +165,11 @@ in. src/main/server/antigravitySignIn.ts (`AntigravitySignIn`, made at boot as
 `agySignIn`) holds the logins; src/shared/antigravitySignIn.ts holds the pure parts.
 
 - **Start** (`antigravity.signIn.start {slot?}`): runs `agy acp --gemini-dir
-  <profile> --login` in the account's folder, with `agyEnv` and no `DISPLAY` or
-  `WAYLAND_DISPLAY`, so agy prints its link instead of opening a browser (a Mac
-  has the fake `SSH_CONNECTION` for the same end). A new account gets a slot
+  <profile> --login` in the account's folder, with `agyEnv`, the fake
+  `SSH_CONNECTION` every thread's child carries (`noBrowser`) on every platform,
+  and no `DISPLAY` or `WAYLAND_DISPLAY`, so agy prints its link instead of opening
+  a browser. A PC has no display to drop: before, only a Mac set
+  `SSH_CONNECTION`, and Windows' agy could open a browser on the PC. A new account gets a slot
   `g-<12 hex>`; `slot` signs one of this host's accounts in again. agy prints
   "Open this link in a browser to log in with Google:", the link, then "Then
   paste the authorization code, or the full URL of the page you land on, and
@@ -211,7 +223,10 @@ menu behind a confirm. A thread that failed signed out (`oauth_expired` on
 in on that host (failureActions.ts `signInHere`); the dialog comes in the lazy
 chunk `antigravity-sign-in` and signs in again the slot the failure's account
 names. It never offers Route automatically: a Google account moves only by
-his pick ("Holding and switching").
+his pick ("Holding and switching"). Where this window's key may not sign in
+there, the card keeps Retry and says where to sign in
+(`GOOGLE_SIGN_IN_ELSEWHERE_NOTE`: "Sign in again on Accounts, in a window that
+manages this thread's computer.").
 
 **Starting a sign-in from code (G8).** From a window:
 `hostRequest(envId, 'antigravity.signIn.start', {slot?})`, open `url`, then
@@ -285,7 +300,12 @@ with a signed release.
 `resolveAgyBinary` (src/main/server/drivers/binaries.ts) looks in order at:
 
 1. the path his setting names (settings key `antigravity.binaryPath`, read through
-   `configureAgyPath`, wired in src/main/server/index.ts; no screen sets it yet);
+   `configureAgyPath`, wired in src/main/server/index.ts). Its row is "Path to agy"
+   under Agent apps on each computer's page (`here.agyPath`, `pc.agyPath`;
+   AgentApps.tsx `AgyPathRow`): `antigravity.path` (read) answers
+   `AntigravityPathState` (`agyPathState`: the setting, the agy in use, else why
+   none passed), `antigravity.path.set {path}` (admin; null or empty clears it)
+   stores it, looks for agy again and sets the `installed` fact;
 2. `~/.local/bin/agy`, where Google's installer puts it (`%LOCALAPPDATA%\agy\bin\agy.exe`
    on Windows);
 3. `agy` on the login shell's PATH.
@@ -301,8 +321,14 @@ candidate's in plain words (`agyGateRefusal`: "agy 1.4.5 is too old: Docket need
 The Doctor's row (`checkProvider('antigravity')`, `agyDoctorRow`) is that lookup:
 the path and version, or the refusal as its error. Each Doctor run, the first at
 boot, also sets the host's `installed` fact (`setAntigravityHost`). A computer's
-agent apps list Antigravity only once it is offered, so no row and no install
-command shows before agy is installed and signed in.
+agent apps list Antigravity as an app only once it is offered. Where the Doctor
+finds no agy, Antigravity joins "N more you can install", with Google's own
+command (antigravity.google/docs/getting-started): `curl -fsSL
+https://antigravity.google/cli/install.sh | bash`, and on a Windows computer
+`irm https://antigravity.google/cli/install.ps1 | iex` (`harnessInstallCommand`
+by the host's platform). That sheet row is all: no picker, model or thread
+offers it until agy is installed and signed in. Found but signed out, it is in
+neither list; its sign-in is on Accounts.
 
 ## On the box
 
@@ -384,7 +410,10 @@ src/main/server/antigravityUsage.ts reads it; nothing else runs `agy usage`.
   `{command: {data: {groups: [{name, buckets: [{window, remaining_fraction,
   reset_time}]}]}}}`. Two windows, `5h` and `weekly`, become the ladder's `5h`
   and `Weekly` (aliax-core `tiersFor`); each is its fullest bucket over every
-  group, used = 100 × (1 − remaining_fraction), with that bucket's reset (ISO,
+  group Docket offers. agy's groups are "Gemini Models" and "Claude and GPT
+  models"; while `AGY_FOREIGN_MODELS_SHOWN` is false a group whose name names
+  another lab (`isForeignModel`) is not read, so his own use of Claude in the
+  Antigravity IDE on the same Google account holds no Gemini thread. Used = 100 × (1 − remaining_fraction), with that bucket's reset (ISO,
   or epoch seconds or milliseconds). Of two buckets equally full, the one with a
   reset wins: a group never used says `1970-01-01T00:00:00Z`, which is no reset
   (seen live, `resetOf`). Other windows and buckets with no fraction
@@ -404,8 +433,9 @@ src/main/server/antigravityUsage.ts reads it; nothing else runs `agy usage`.
   windows cross hosts, in `sync.antigravityNotices`.
 - **A limit a thread hears.** The driver's `ctx.observeLimit` on a quota
   refusal reaches `accounts.observeQuota`, which for Antigravity writes the
-  window full until its reset onto the thread's row (`chargeAgyLimit`), the
-  read's time kept, so the next tick past the reset reads again. Limit resume
+  window full until its reset onto the thread's row (`chargeAgyLimit`). The
+  row's windows are the offered group's alone and a thread runs only that
+  group's models, so its limit is that group's; the read's time kept, so the next tick past the reset reads again. Limit resume
   (`roomNow`, `limitNow`, `limitKnown` in sessions.ts, through
   `limitProviderOf`) waits on the thread's own row: its routed account, else
   the first profile's (`agyRowOf`), as the driver picks for a thread with none.
@@ -435,7 +465,10 @@ the switch (on by default since G12, his choice: work going on beats the risk).
   under a pin its rows only read), the failure card's Pick another account
   at a quota stop, and the limits strip's Switch account on an Antigravity line
   whose threads share one host (LimitStrip.tsx `useGooglePick`: each thread
-  moves and goes on).
+  moves and goes on). Each account is its own profile, so a moved thread starts
+  a new agy session from its history: the control's list and the strip's say so
+  in one line under the rows (`GOOGLE_PICK_COST`, `GOOGLE_SWITCH_COST`,
+  AccountsList `hint`).
 - **The switch.** Settings → Threads on each computer: "Switch Google accounts
   when Antigravity runs out" (`limits.agySwitch`, on by default, `LimitSettings.agySwitch`;
   an absent value reads as on, his off is stored as `0` and stays off;

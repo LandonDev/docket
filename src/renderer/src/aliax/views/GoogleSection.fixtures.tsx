@@ -1,5 +1,5 @@
 // Antigravity's section of the Accounts page (bun run ui:preview src/renderer/src/aliax/views/GoogleSection.tsx#GoogleSection).
-const props = { onSignIn: 'fn', onSignOut: 'fn' }
+const props = { onSignIn: 'fn', onSignOut: 'fn', onEdit: 'fn' }
 const box = { environmentId: 'env_box', name: 'The box', may: true }
 const HOUR = 3_600_000
 // agy's two windows for g1, Weekly first as a refused read leaves them: the row draws 5h first.
@@ -23,7 +23,7 @@ export default [
           ...box,
           reports,
           accounts: [
-            { name: 'g1@env_box', slot: 'g1', label: 'Google', email: 'me@example.com', signedIn: true },
+            { name: 'g1@env_box', slot: 'g1', label: 'Google', email: 'me@example.com', color: '#38bdf8', signedIn: true },
             { name: 'g2@env_box', slot: 'g2', label: 'Google 2', signedIn: true },
             { name: 'g3@env_box', slot: 'g3', label: 'Work', signedIn: false },
           ],

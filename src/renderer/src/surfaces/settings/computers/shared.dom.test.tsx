@@ -489,7 +489,7 @@ describe("His own MCP servers", () => {
 
 describe("Agent apps", () => {
   it("says each app's version, opens the rest's install commands in a sheet, and offers Update only in the computer's own window", async () => {
-    answers = { "doctor.get": { claude: { found: true, version: "2.1.263 (Claude Code)" }, codex: { found: true, version: "codex-cli 0.162.1" } } };
+    answers = { "doctor.get": { claude: { found: true, version: "2.1.263 (Claude Code)" }, codex: { found: true, version: "codex-cli 0.162.1" } }, "antigravity.path": { setting: null, using: { path: "/home/a/.local/bin/agy", version: "1.5.26" } } };
     const { container } = render(<AgentApps host={hostOf("env_box", "The box")} rows="pc" />);
     await flush();
     expect(screen.getByText("2.1.263")).toBeTruthy();
@@ -506,6 +506,43 @@ describe("Agent apps", () => {
     render(<AgentApps host={hostOf("local", "MacBook Pro")} rows="here" />);
     await flush();
     expect(screen.getAllByText("Update")).toHaveLength(2);
+  });
+
+  it("lists Antigravity to install where agy is not found, with no app row of its own, and keeps the path agy is looked for at", async () => {
+    let path: string | null = null;
+    answers = {
+      "doctor.get": { claude: { found: true, version: "2.1.263" }, antigravity: { found: false, error: "agy not found" } },
+      "antigravity.path": () => ({ setting: path, ...(path ? { error: `agy not found at ${path}` } : {}) }),
+      "antigravity.path.set": (params: { path: string | null }) => {
+        path = params.path;
+        return { setting: path, error: `agy not found at ${path}` };
+      },
+    };
+    const { container } = render(<AgentApps host={hostOf("env_box", "The box")} rows="pc" />);
+    await flush();
+    // Not offered there, so no app row of its own: one more to install, named as the CLI.
+    expect(container.querySelector("[data-agent-app=antigravity]")).toBeNull();
+    expect(container.querySelector("[data-setting='pc.install']")?.textContent).toContain("9 more you can install");
+    // The path row: empty, the installer's place as its placeholder; a path he types is saved on that computer.
+    const field = screen.getByRole("textbox", { name: "Path to agy" }) as HTMLInputElement;
+    expect([field.value, field.placeholder]).toEqual(["", "~/.local/bin/agy"]);
+    fireEvent.change(field, { target: { value: " /opt/agy " } });
+    fireEvent.blur(field);
+    await flush();
+    expect(requests.filter((r) => r.method === "antigravity.path.set")).toEqual([{ env: "env_box", method: "antigravity.path.set", params: { path: "/opt/agy" } }]);
+    expect(container.querySelector("[data-setting='pc.agyPath']")?.textContent).toContain("agy not found at /opt/agy");
+    fireEvent.click(screen.getByRole("button", { name: "Agent apps you can install" }));
+    await flush();
+    const row = document.querySelector("[data-install-sheet] [data-agent-app=antigravity]")!;
+    expect(row.textContent).toContain("Antigravity");
+    expect(row.querySelector("[aria-label='Copy the command that installs Antigravity']")).not.toBeNull();
+  });
+
+  it("gives Antigravity its PowerShell install line on Windows, and its curl line elsewhere", async () => {
+    const { harnessInstallCommand } = await import("../../../lib/harness/availability");
+    expect(harnessInstallCommand("antigravity", "win32")).toBe("irm https://antigravity.google/cli/install.ps1 | iex");
+    expect(harnessInstallCommand("antigravity", "darwin")).toBe("curl -fsSL https://antigravity.google/cli/install.sh | bash");
+    expect(harnessInstallCommand("muse", "win32")).toBe("curl -fsSL https://dev.meta.ai/install.sh | sh");
   });
 
   it("words a version without the app's own name", () => {
