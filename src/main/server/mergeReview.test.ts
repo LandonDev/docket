@@ -86,7 +86,7 @@ function fakeRegistry() {
   }
   const registry: MergeReviewDeps['registry'] = {
     get: (id) => sessions.get(id) ?? null,
-    eventsAfter: (id, after) => (events.get(id) ?? []).filter((r) => r.seq > after),
+    eventsRange: (id, after, limit) => (events.get(id) ?? []).filter((r) => r.seq > after).slice(0, limit),
     subscribe: (id, l) => {
       const set = subs.get(id) ?? new Set()
       set.add(l)

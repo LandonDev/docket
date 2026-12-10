@@ -78,13 +78,16 @@ import {
   farMasterWords,
   latestTurnRows,
   pendingOf,
+  pendingRows,
   todoProgress,
   toolLinesOf,
+  turnTail,
   turnText,
   waitForSettled,
   worktreeFor
 } from '../orchestration'
 import { attachmentDirsOf } from '../attachmentDir'
+import { historyReads } from '../historyReadGate'
 import { batches } from '../batch'
 import { NO_MERGE_PREFIX } from '../landsNothing'
 import { pushBranch as pushBranchToOrigin } from '../mergeBranch'
@@ -198,7 +201,6 @@ export interface CrossHostThreadsDeps {
     | 'startWith'
     | 'send'
     | 'get'
-    | 'eventsAfter'
     | 'eventsRange'
     | 'lastEvents'
     | 'interrupt'
@@ -881,7 +883,8 @@ export class CrossHostThreads {
           return { ...this.startingState(a.sessionId, kept), currentTurn: { toolCalls: [], lastText: '' }, pending: null, tasks: null }
         }
         const meta = this.own(caller, a.sessionId)
-        return this.check(meta, await this.reachOf(caller, meta))
+        const rows = await this.tail(meta, !unsettled(meta.status))
+        return this.check(meta, await this.reachOf(caller, meta), rows)
       }
       case 'thread.wait': {
         const a = ThreadWaitArgsSchema.parse(args)
@@ -906,7 +909,7 @@ export class CrossHostThreads {
       case 'thread.answer': {
         const a = ThreadAnswerArgsSchema.parse(args)
         this.own(caller, a.sessionId)
-        const pending = pendingOf(this.deps.registry.eventsAfter(a.sessionId, 0))
+        const pending = pendingOf(await historyReads.run(() => pendingRows(this.deps.registry, a.sessionId)))
         if (!pending || pending.requestId !== a.requestId)
           throw new Error(`${a.requestId} is not this thread's pending request${pending ? ` (current: ${pending.requestId})` : ' (nothing pending)'}`)
         if (pending.kind === 'approval') {
@@ -1857,13 +1860,24 @@ export class CrossHostThreads {
   }
 
 
+  /** The rows a check or a report reads: the latest turn, and a settled thread's settle. */
+  private tailNow(meta: SessionMeta, settled: boolean): EventRow[] {
+    return turnTail(this.deps.registry, meta.id, settled ? hasSettle : undefined)
+  }
+
+  /** The same for a far reader's ask, in its turn with the host's other history reads (historyReadGate.ts). */
+  private tail(meta: SessionMeta, settled: boolean): Promise<EventRow[]> {
+    return historyReads.run(() => this.tailNow(meta, settled))
+  }
+
   /** A check's answer to `reader`: its words by `reach`; settled, a prototype's looks after them, as its push carries. */
-  private check(meta: SessionMeta, reach: Reach): ThreadCheckResult {
-    const rows = this.deps.registry.eventsAfter(meta.id, 0)
+  private check(meta: SessionMeta, reach: Reach, rows: EventRow[]): ThreadCheckResult {
     const settleSeq = unsettled(meta.status) ? undefined : settleSeqOf(rows)
     const turn = latestTurnRows(rows)
     const pending = pendingShape(turn)
-    const known = { ...this.stateOf(meta), tasks: todoProgress(rows), ...(settleSeq !== undefined ? { settleSeq } : {}) }
+    // The registry's own fold of the whole log, null when this pass has no list; only a meta with no answer is folded from the rows read.
+    const tasks = meta.tasks !== undefined ? meta.tasks : todoProgress(rows)
+    const known = { ...this.stateOf(meta), tasks, ...(settleSeq !== undefined ? { settleSeq } : {}) }
     if (reach === 'state') return { ...known, currentTurn: { toolCalls: [], lastText: '' }, pending: pending && { kind: pending.kind, requestId: pending.requestId } }
     const finals = turnText(turn)
     const deltas = turn
@@ -1880,8 +1894,7 @@ export class CrossHostThreads {
    * itself). To a reader: its words by `reach`, asked as the answer leaves, so an unlink during an open wait holds;
    * settled, a prototype's looks after them, as its push carries (A R5-S4).
    */
-  private report(meta: SessionMeta, settled: boolean, reached?: Reach): ThreadWaitResult {
-    const rows = this.deps.registry.eventsAfter(meta.id, 0)
+  private report(meta: SessionMeta, settled: boolean, reached?: Reach, rows = this.tailNow(meta, settled)): ThreadWaitResult {
     const turn = latestTurnRows(rows)
     // The settle's fixed id: the push of this same settle, 300 ms on (SETTLE_DEBOUNCE_MS), says the same one.
     const settleSeq = settled ? settleSeqOf(rows) : undefined
@@ -1920,11 +1933,16 @@ export class CrossHostThreads {
   private async wait(sessionId: string, budgetMs: number, reader: CrossHostCaller): Promise<ThreadWaitResult> {
     const now = this.deps.registry.get(sessionId)
     if (!now) throw new Error(`unknown session: ${sessionId}`)
-    if (!unsettled(now.status)) return this.report(now, true, await this.reachOf(reader, now))
-    if (budgetMs <= 0) return this.report(now, false, await this.reachOf(reader, now))
+    // The rows first, in the gate's turn; the reach last, as the answer leaves.
+    const answer = async (meta: SessionMeta, settled: boolean): Promise<ThreadWaitResult> => {
+      const rows = await this.tail(meta, settled)
+      return this.report(meta, settled, await this.reachOf(reader, meta), rows)
+    }
+    if (!unsettled(now.status)) return answer(now, true)
+    if (budgetMs <= 0) return answer(now, false)
     const settledMeta = await waitForSettled(this.deps.registry as SessionRegistry, sessionId, budgetMs)
     const after = this.deps.registry.get(sessionId) ?? now
-    return this.report(after, settledMeta !== null && !unsettled(after.status), await this.reachOf(reader, after))
+    return answer(after, settledMeta !== null && !unsettled(after.status))
   }
 
   // ── a settle reported back to the box ──────────────────────────────
@@ -2412,3 +2430,6 @@ export function settleSeqOf(rows: readonly EventRow[]): number | undefined {
   }
   return undefined
 }
+
+/** Whether these rows hold the status row settleSeqOf takes. */
+const hasSettle = (rows: readonly EventRow[]): boolean => settleSeqOf(rows) !== undefined

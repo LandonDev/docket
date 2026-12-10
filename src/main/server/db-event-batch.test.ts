@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { flushesLine, flushStallLog, setStallLog } from './stalls'
-import { openDb, Store } from './db'
+import { openDb, PIECE_FLUSH_MS, PIECE_FLUSH_ROWS, Store } from './db'
 import { eventsPage, frameJson } from './wire'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 
@@ -89,9 +89,9 @@ describe('batched event log', () => {
       store.insertSession(meta('a'))
       store.appendEvent('a', delta('x'))
       store.appendEvent('a', delta('y'))
-      await tick()
+      store.flushEvents()
       store.appendEvent('a', delta('z'))
-      await tick()
+      store.flushEvents()
       expect(flushesLine()).toMatch(/^flush n=2 rows=3 ser.p95=\d+ write.p95=\d+ commit.p95=\d+ max=\d+$/)
       expect(flushesLine()).toBeNull()
     } finally {
@@ -133,17 +133,92 @@ describe('batched event log', () => {
     expect(store.eventsAfter('a', 0).map((r) => [r.seq, (r.event as { text: string }).text])).toEqual([[1, 'fresh']])
   })
 
-  it('a row is written at the tick after its append, never later: the gap a crash can lose is one tick', async () => {
+  it('a row that is no streamed piece is written at the tick after its append, with the pieces around it', async () => {
     store.insertSession(meta('a'))
     const ran = (): number => counts.run['INSERT INTO events'] ?? 0
     const before = ran()
+    store.appendEvent('a', delta('w'))
     store.appendEvent('a', { type: 'user-text', text: 'go' })
     store.appendEvent('a', delta('x'))
     expect(ran() - before).toBe(0)
-    // One turn of the loop: nothing waits behind a timer, a batch limit or another append.
+    // One turn of the loop: the prompt waits behind no timer, batch limit or other append.
     await new Promise<void>((resolve) => setImmediate(resolve))
-    expect(ran() - before).toBe(2)
+    expect(ran() - before).toBe(3)
     expect(counts.exec.filter((sql) => sql === 'COMMIT')).toHaveLength(1)
+  })
+
+  describe('streamed pieces', () => {
+    const begins = (): number => counts.exec.filter((sql) => sql === 'BEGIN').length
+    beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+    afterEach(() => void vi.useRealTimers())
+
+    it('wait for each other and land in one transaction, PIECE_FLUSH_MS after the first', async () => {
+      store.insertSession(meta('a'))
+      store.appendEvent('a', delta('x'))
+      await tick()
+      vi.advanceTimersByTime(PIECE_FLUSH_MS - 1)
+      store.appendEvent('a', delta('y'))
+      store.appendEvent('a', { type: 'thinking', text: 'z', delta: true, msgId: 'm1', blockIndex: 1 })
+      await tick()
+      expect(begins()).toBe(0)
+      // The wait is counted from the first piece: a steady stream never holds a row longer.
+      vi.advanceTimersByTime(1)
+      expect(begins()).toBe(1)
+      expect(counts.run['INSERT INTO events']).toBe(3)
+      // The next piece starts a wait of its own.
+      store.appendEvent('a', delta('again'))
+      vi.advanceTimersByTime(PIECE_FLUSH_MS)
+      expect(begins()).toBe(2)
+    })
+
+    it('a whole block, a tool call or any other row lands on the next tick and takes the waiting pieces', async () => {
+      store.insertSession(meta('a'))
+      const others: AgentEvent[] = [
+        { type: 'assistant-text', text: 'xy', delta: false, msgId: 'm1', blockIndex: 0 },
+        { type: 'tool-call', callId: 'c1', name: 'Bash', input: {} },
+        { type: 'turn-complete', reason: 'done' } as AgentEvent,
+        { type: 'status', status: 'idle' }
+      ]
+      for (const [i, other] of others.entries()) {
+        store.appendEvent('a', delta('x'))
+        store.appendEvent('a', other)
+        await tick()
+        expect(begins()).toBe(i + 1)
+        expect(counts.run['INSERT INTO events']).toBe((i + 1) * 2)
+      }
+      // The pieces' timers were dropped with their batches.
+      vi.advanceTimersByTime(PIECE_FLUSH_MS * 2)
+      expect(begins()).toBe(others.length)
+    })
+
+    it(`${PIECE_FLUSH_ROWS} waiting pieces land on the next tick`, async () => {
+      store.insertSession(meta('a'))
+      for (let i = 1; i < PIECE_FLUSH_ROWS; i++) store.appendEvent('a', delta(`${i}`))
+      await tick()
+      expect(begins()).toBe(0)
+      store.appendEvent('a', delta('last'))
+      await tick()
+      expect(begins()).toBe(1)
+      expect(counts.run['INSERT INTO events']).toBe(PIECE_FLUSH_ROWS)
+    })
+
+    it('a read sees a waiting piece, and the timer then finds nothing to write', () => {
+      store.insertSession(meta('a'))
+      store.appendEvent('a', delta('x'))
+      expect(store.eventsAfter('a', 0).map((r) => r.seq)).toEqual([1])
+      expect(store.lastSeq('a')).toBe(1)
+      expect(begins()).toBe(1)
+      vi.advanceTimersByTime(PIECE_FLUSH_MS * 2)
+      expect(begins()).toBe(1)
+    })
+
+    it('a write that must commit with the rows takes the waiting pieces into its transaction', () => {
+      store.insertSession(meta('a'))
+      store.appendEvent('a', delta('x'))
+      let ran = 0
+      expect(store.flushEvents(() => void ran++)).toBe(true)
+      expect([ran, begins(), counts.run['INSERT INTO events']]).toEqual([1, 1, 1])
+    })
   })
 
   it('a crash between a push and its commit: the reader that saw the lost rows starts over, and no seq keeps two rows', async () => {

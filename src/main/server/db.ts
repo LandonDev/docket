@@ -12,7 +12,7 @@ import { ftsQuery, THREADS_SQL, TURN_ROW_SQL, TurnIndex, turnText, WORK_ROWS_SQL
 import type { EventReader } from './dbWorkers'
 import { dirname } from 'node:path'
 import type { LinkFrom } from '@shared/events'
-import { encodedBytes, eventsPageAsync, projectRow, seedRowJson, type EventRead, type EventWindow, type RemoteEventRead } from './wire'
+import { PageRows, eventsPageAsync, projectRow, seedRowJson, type EventRead, type EventWindow, type RemoteEventRead } from './wire'
 import type { EventsPage } from '@shared/wire'
 import type { AgentEvent, EndedTask, EventRow, Failure, PreambleStamp, SessionMeta, SessionStatus } from '@shared/events'
 
@@ -56,6 +56,9 @@ const EVENTS_COLUMNS = `(
       PRIMARY KEY (session_id, seq)
     )`
 
+/** The writer's page cache for the hot file, in KiB. */
+export const HOT_CACHE_KIB = 16_384
+
 export function openDb(path: string): DatabaseSync {
   mkdirSync(dirname(path), { recursive: true })
   const db = new DatabaseSync(path)
@@ -64,9 +67,15 @@ export function openDb(path: string): DatabaseSync {
   // autocommits each streamed event makes, and a build writing beside it
   // stretched single commits to 45-150 ms on the loop the sidebar's open
   // round trips wait on.
+  // Sorts and the page walk's queue stay in memory, never a temp file on the disk a build is writing. The page
+  // cache is 16 MiB where SQLite's own is 2: the loop's reads find a thread's newest pages in it. No busy_timeout:
+  // nothing else writes this file while the app holds it (the checkpoint worker's PASSIVE never blocks a writer), and
+  // a wait would stall the loop where a failure now says so at once.
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = NORMAL;
+    PRAGMA temp_store = MEMORY;
+    PRAGMA cache_size = -${HOT_CACHE_KIB};
     CREATE TABLE IF NOT EXISTS sessions (
       id         TEXT PRIMARY KEY,
       parent_id  TEXT,
@@ -785,6 +794,16 @@ const SEARCH_CAP = 200
  *  recent rows) but a transcript can carry one. */
 export const LARGE_BINDING = 64 * 1024
 
+/** How long a streamed piece waits for others before the batch lands, and the batch that lands at once. A piece is
+ *  pushed to every client the moment it is appended; only its write waits. Every read flushes first, so none sees
+ *  the gap; a crash inside the wait loses pieces the whole block's row would have replaced. */
+export const PIECE_FLUSH_MS = 40
+export const PIECE_FLUSH_ROWS = 64
+
+/** A streamed piece of an assistant or thinking block: the block's whole row (`delta: false`) replaces it. */
+export const isPiece = (event: AgentEvent): boolean =>
+  (event.type === 'assistant-text' || event.type === 'thinking') && event.delta
+
 /** How many events a tail walks back over at most, whatever the budget. */
 const TAIL_SCAN = 6000
 /** Payload bytes per page; a single large row always remains whole. */
@@ -970,6 +989,8 @@ export class Store {
   }[] = []
   private pendingSerializeMs = 0
   private flushScheduled = false
+  /** Set while only streamed pieces wait: they land together when it fires (PIECE_FLUSH_MS). */
+  private pieceTimer: ReturnType<typeof setTimeout> | undefined
   private stmt(sql: string): StatementSync {
     let st = this.stmts.get(sql)
     if (!st) {
@@ -2143,8 +2164,15 @@ export class Store {
     this.pendingSerializeMs += performance.now() - serializeAt
     this.pendingEvents.push({ sessionId, seq, ts, payload, text: turnText(event), type: event.type, table })
     if (!this.flushScheduled) {
-      this.flushScheduled = true
-      setImmediate(() => this.flushEvents())
+      // A streamed piece waits a moment for the pieces behind it: a hundred a second, each in a transaction of its
+      // own, were 60,000 commits an hour of under two rows each. Every other row lands on the next tick as before,
+      // and takes the waiting pieces with it.
+      if (isPiece(event) && this.pendingEvents.length < PIECE_FLUSH_ROWS) {
+        this.pieceTimer ??= setTimeout(() => this.flushEvents(), PIECE_FLUSH_MS)
+      } else {
+        this.flushScheduled = true
+        setImmediate(() => this.flushEvents())
+      }
     }
     const row: EventRow = { sessionId, seq, ts, event }
     seedRowJson(row, payload)
@@ -2164,6 +2192,10 @@ export class Store {
    *  a companion write reads it, the others need not. */
   flushEvents(within?: () => void): boolean {
     this.flushScheduled = false
+    if (this.pieceTimer !== undefined) {
+      clearTimeout(this.pieceTimer)
+      this.pieceTimer = undefined
+    }
     if (this.pendingEvents.length === 0) {
       try {
         within?.()
@@ -2877,7 +2909,7 @@ export class Store {
       let step = read.next()
       while (!step.done) {
         const { sql, params } = step.value
-        step = read.next(await this.reader.query<PageRaw>(sql, params))
+        step = read.next(await this.reader.query<PageRaw>(sql, params, { priority: 'interactive' }))
       }
       if (this.moving === sessionId || table !== this.eventsTable(sessionId)) return this.eventPageSync(sessionId, opts, true)
       return step.value
@@ -2934,33 +2966,33 @@ export class Store {
           ORDER BY seq ${direction} LIMIT 1
         ) WHERE p.bytes < ? AND p.n < ?
       ) SELECT seq, ts, payload FROM page WHERE n = 1 OR bytes <= ? ORDER BY seq`
-    const page: EventRow[] = []
-    let bytes = 0
+    // A remote page leaves out the streamed pieces a whole row in it replaces (wire.ts PageRows), before they count.
+    const page = opts.wireBytes === undefined ? null : new PageRows(opts.wireBytes, descending)
     let low = fromSeq
     let high = beforeSeq
-    while (page.length < limit) {
+    while (!page || page.count < limit) {
       const rows = yield {
         sql,
-        params: [sessionId, low, high, sessionId, sessionId, low, high, EVENT_PAGE_BYTES, limit - page.length, EVENT_PAGE_BYTES]
+        params: [sessionId, low, high, sessionId, sessionId, low, high, EVENT_PAGE_BYTES, limit - (page?.count ?? 0), EVENT_PAGE_BYTES]
       }
       if (!rows.length) break
       const decode = (r: PageRaw): EventRow => ({ sessionId, seq: r.seq, ts: r.ts, event: JSON.parse(r.payload) as AgentEvent })
-      if (opts.wireBytes === undefined) return rows.map(decode)
+      if (!page) return rows.map(decode)
       if (descending) rows.reverse()
       for (const raw of rows) {
-        const row = projectRow(decode(raw))
-        bytes += encodedBytes(row) + 1
-        page.push(row)
-        // Keep one row over the limit so the page builder can distinguish a
-        // cut from EOF, including when the first row alone exceeds the cap.
-        if (page.length > 1 && bytes > opts.wireBytes) return descending ? page.reverse() : page
+        const whole = decode(raw)
+        const row = projectRow(whole)
+        // A row sent as stored goes out as the log's own JSON: no second stringify to measure it or to send it.
+        if (row === whole) seedRowJson(row, raw.payload)
+        // The page keeps one row over its bytes, so the page builder can tell a cut from the log's end.
+        if (!page.add(row)) return page.done()
       }
       const last = rows[rows.length - 1].seq
       if (descending) high = last
       else low = last + 1
       if (low >= high) break
     }
-    return descending ? page.reverse() : page
+    return page?.done() ?? []
   }
 
   /** The highest seq of a session's log, 0 when it has none: the counter

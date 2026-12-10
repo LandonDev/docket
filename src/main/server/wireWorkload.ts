@@ -154,3 +154,66 @@ export function busyRows(r: () => number, count: number): AgentEvent[] {
   return out.slice(0, count)
 }
 
+/**
+ * A streamed thread as the drivers write it: every thought and reply arrives as `delta: true` pieces, about
+ * `pieces` a thought and a quarter of that a reply, and ends in one whole row that holds all of its text. Claude
+ * Code writes a message's whole rows together once all its blocks have streamed, Codex each block's as it ends;
+ * both are here. On the box's log of 2026-12-10, 68% of the newest 200,000 rows were such pieces. Mixed in are what
+ * a page has to get right: a first piece with no text, a block cut off before its whole row, subagents' nested
+ * pieces under the same message ids, two of them streaming at once, and text with no message id.
+ */
+export function streamedRows(r: () => number, count: number, pieces = 40): AgentEvent[] {
+  const out: AgentEvent[] = []
+  let call = 0
+  let msg = 0
+  const around = (n: number): number => Math.max(1, Math.round(n * (0.5 + r())))
+  /** One block's pieces, and its whole row, or none for the one block in twenty a stop or a dead harness cut off. */
+  const stream = (type: 'thinking' | 'assistant-text', msgId: string, blockIndex: number, n: number, parentCallId?: string): AgentEvent[][] => {
+    const under = parentCallId ? { parentCallId } : {}
+    // Most pieces are a few words; one in twenty is a paragraph the provider sent in one go.
+    const parts = Array.from({ length: n }, (_, i) => (i === 0 && r() < 0.2 ? '' : `${words(r, r() < 0.05 ? 30 + Math.floor(r() * 50) : 1 + Math.floor(r() * 4))} `))
+    const whole: AgentEvent[] = r() < 0.05 ? [] : [{ type, text: parts.join(''), delta: false, msgId, blockIndex, ...under }]
+    return [parts.map((text): AgentEvent => ({ type, text, delta: true, msgId, blockIndex, ...under })), whole]
+  }
+  /** One message: a thought, then a reply. */
+  const message = (msgId: string, scale: number, parentCallId?: string): AgentEvent[] => {
+    const [thinking, thought] = stream('thinking', msgId, 0, around(pieces * scale), parentCallId)
+    const [text, reply] = stream('assistant-text', msgId, 1, around((pieces * scale) / 4), parentCallId)
+    return r() < 0.5 ? [...thinking, ...text, ...thought, ...reply] : [...thinking, ...thought, ...text, ...reply]
+  }
+  /** Two streams running at once, each in its own order. */
+  const mixed = (a: AgentEvent[], b: AgentEvent[]): AgentEvent[] => {
+    const rows: AgentEvent[] = []
+    for (let i = 0, j = 0; i < a.length || j < b.length; ) rows.push(j >= b.length || (i < a.length && r() < 0.5) ? a[i++] : b[j++])
+    return rows
+  }
+  const task = (callId: string): AgentEvent => ({ type: 'tool-call', callId, name: 'Task', input: { description: words(r, 4), prompt: words(r, 30) } })
+  const told = (callId: string): AgentEvent => ({ type: 'tool-result', callId, output: words(r, 40), isError: false })
+  while (out.length < count) {
+    out.push({ type: 'user-text', text: words(r, 20 + Math.floor(r() * 40)) })
+    const steps = 2 + Math.floor(r() * 6)
+    for (let s = 0; s < steps && out.length < count; s++) {
+      const id = `msg_${msg++}`
+      out.push(...message(id, 1))
+      const tools = Math.floor(r() * 4)
+      for (let t = 0; t < tools; t++) {
+        const callId = `call_${call++}`
+        if (r() < 0.1) {
+          // Subagents' own thoughts and replies, nested under their calls: one keyed as its parent's are, or two at
+          // once with their rows mixed, the second under a message id of its own.
+          const other = r() < 0.5 ? `call_${call++}` : null
+          out.push(task(callId), ...(other ? [task(other)] : []))
+          out.push(...(other ? mixed(message(id, 0.5, callId), message(`${id}_sub`, 0.5, other)) : message(id, 0.5, callId)))
+          out.push(told(callId), ...(other ? [told(other)] : []))
+        } else {
+          out.push({ type: 'tool-call', callId, name: 'Bash', input: { command: words(r, 6), description: words(r, 4) } })
+          out.push({ type: 'tool-result', callId, output: body(r, outputBytes(r)), isError: r() < 0.05 })
+        }
+      }
+      // A provider that names no message: nothing ties these pieces to a whole row.
+      if (r() < 0.05) for (let i = 0; i < 3; i++) out.push({ type: 'assistant-text', text: `${words(r, 3)} `, delta: true })
+    }
+    out.push({ type: 'turn-complete', costUsd: 0.5, inputTokens: 100_000, outputTokens: 4_000 })
+  }
+  return out.slice(0, count)
+}

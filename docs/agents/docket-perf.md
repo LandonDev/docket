@@ -79,8 +79,10 @@ The trace and ask timeline give the context needed to check it.
 
 The host writes to `stalls.log`: boot marks (`boot listening`, `boot hello-ready`, `boot resumed n= ms=`), a
 send's parts (queue, handle-wait, each MCP server by name, gateway dispatch, first byte, first row), the
-gateway's hourly window, a slow flush's serialize, write and commit, and a window ticket's legs (`ticket … wait=
-peer= https= connect= answer= box= boxloop=`). The window adds `[renderer] first-paint … why= queued= fetch= fold=
+gateway's hourly window, a slow flush's serialize, write and commit, the hour's `flush n=` and `checkpoints n=
+frames= p95= max=` (a checkpoint has a line of its own only from 500 ms, `CHECKPOINT_LINE_MS`), a reader query that
+waited (`reader-wait priority= lock_wait_ms= run_ms= queued= busy= workers=`), and a window ticket's legs (`ticket …
+wait= peer= https= connect= answer= box= boxloop=`). The window adds `[renderer] first-paint … why= queued= fetch= fold=
 text=` from the press, an hourly `first-paint-hist`, `longtask … cause=` (the push or answer it ran for) and
 `board-paint … answer= render=`. `placeSwitchStamp.ts` supplies a `place-switch from= to= commit= first=
 settled= recalcs= awaited=` line for the place switch's caller. It stamps two frames after the first main
@@ -117,6 +119,49 @@ What a host does with no one asking: syncs, pushes, git polls and the answers a 
   an ETag per coding, `Vary: Accept-Encoding` and 304 on a match; compressed files live in a 64 MB LRU, and a
   file over 8 MB streams with a weak ETag. A first load: 5.8 MB → 1.15 MB (zstd) or 1.30 MB (gzip); a reload
   answers 304s.
+
+## The host's database
+
+What keeps SQLite off the loop and a long thread off an agent's tool call. The numbers are from the box,
+2026-12-10, against master at 687db51f5.
+
+- **Streamed pieces land together.** A slow `event flush` was the writer's own fsync: with `synchronous = NORMAL`
+  the first commit after each WAL restart syncs the WAL's header, and the box made 60,367 transactions an hour at
+  1.8 rows each, with a restart every 1,000 frames. A streamed piece (`assistant-text` or `thinking` with
+  `delta: true`) now waits up to 40 ms or 64 rows (db.ts `PIECE_FLUSH_MS`, `PIECE_FLUSH_ROWS`); any other row
+  lands on the next tick and takes the waiting pieces with it, and every read flushes first, so no reader sees a
+  gap. The checkpoint worker waits for 8,000 frames (dbWorkers.ts `CHECKPOINT_FRAMES`; 20,000 is still "behind").
+  20 threads streaming for 20 s: 4,626 to 5,605 transactions at 2.5 to 3.1 rows → 551 to 578 at 25 rows; 24 to 26
+  WAL restarts → 1; time inside flushes 255 to 278 ms → 134 to 141 ms. `openDb` also sets `temp_store = MEMORY`
+  and a 16 MiB page cache. Not done: `synchronous = OFF` (a power cut could corrupt the file) and a checkpoint
+  that restarts the WAL from the worker (a second writer, and `SQLITE_BUSY` in code outside this pass), so a
+  commit after a restart still pays one fsync; it comes an eighth as often.
+- **An agent's tool reads a thread from its end.** `check_agent`, `wait_for_agent`, the settle notice, a pending
+  card, a thread's digest and a cross-host check read back from the newest row to the last user message, 4,000
+  rows at most (2,000 for a pending card; a reviewer's brief reads the first 500), never the whole log
+  (historyReadGate.ts `readTail`, `TURN_TAIL_MAX_ROWS`). A turn longer than the cap is its newest rows. The task
+  tally is the registry's own fold, never one of the rows read. Two such reads run at a time, the rest in
+  order (`historyReads`, `HISTORY_READ_PERMITS`). boundedHistoryReads.test.ts holds each to under 1,500 rows of
+  a 50,000-row log.
+- **A remote page leaves out what a whole row replaces.** 68% of the box's newest 200,000 rows were streamed
+  pieces whose block also has its whole row. A page for a remote window (`Store.eventsAsync(id, { remotePage })`,
+  wire.ts `PageRows`) keeps a block's pieces up to its first one with text, its whole row, and every piece after
+  the last whole; cursors, `moreBefore` and the 6,000-row walk (`PAGE_SCAN`) are as before, and rows sent as
+  stored reuse the log's JSON. Local reads and the sync recipe stay whole. wire.pieces.test.ts folds pages at
+  random cuts with the renderer's fold and the phone's text rules and holds them equal to the fold of every row;
+  a thought's `doneTs` may be stamped where the full fold leaves it unset. A streamed thread (20,000 rows, 40
+  pieces a block): cold open 904 → 305 kB, a history page 524 → 304 kB and 2,052 rows further back, a resume
+  after 100 rows 19.3 → 5.0 kB, after 300 rows 904 kB (a reset to the tail) → 18.5 kB in place. The bench's busy
+  thread: cold open 282 → 204 kB. wire.perf.test.ts holds each scene to 12.5% over what it measured.
+- **Three readers, the thread on screen first.** `EventReader` is a pool that starts one worker and adds one
+  while queries overlap, three at most (`READER_POOL_MAX`); an extra one idle for 60 s is put down, and after a
+  failure none is added for 5 s. `query(sql, params, { priority })`: a thread's page read is `interactive` and
+  goes first; everything else is `bulk` and holds two workers at most, so a scan never takes the last one.
+  dbQueryPlans.test.ts pins the plan of each hot read (a thread's rows by seq, the status facts, the session
+  lookups, the timeline, search) to a key range or an index.
+- **What the bench shows.** `perf:host --scene read` is unchanged beyond noise (tail p95 7.6 → 7.3 ms, history
+  4.8 → 4.5 ms, resume 2.2 → 2.8 ms). `--scene flush` logged no flush over 50 ms on either tree that day (three
+  in the baseline run), so it cannot tell them apart on a calm disk; the transaction counts above can.
 
 ## Rules a change keeps
 

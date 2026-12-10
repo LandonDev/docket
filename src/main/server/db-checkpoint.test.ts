@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { coldPathFor, openDb } from './db'
-import { startCheckpointWorker, walBehind, WAL_BEHIND_FRAMES, WRITER_DEFAULT_FRAMES, WRITER_WITH_WORKER_FRAMES, type CheckpointWorker } from './dbWorkers'
+import { CHECKPOINT_FRAMES, startCheckpointWorker, walBehind, WAL_BEHIND_FRAMES, WRITER_DEFAULT_FRAMES, WRITER_WITH_WORKER_FRAMES, type CheckpointWorker } from './dbWorkers'
 
 /**
  * The checkpoint worker (dbWorkers.ts) owns the WAL checkpoints of the hot
@@ -36,8 +36,9 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true })
 })
 
+/** A worker that checkpoints at a thousand waiting frames, so a test need not write CHECKPOINT_FRAMES of them. */
 const start = (target = db, file = path, extra: Record<string, unknown> = {}): CheckpointWorker => {
-  const w = startCheckpointWorker(target, file, { pollMs: 10, log: () => {}, ...extra })
+  const w = startCheckpointWorker(target, file, { pollMs: 10, frames: 1000, log: () => {}, ...extra })
   workers.push(w)
   return w
 }
@@ -106,6 +107,21 @@ describe('checkpoint worker', () => {
     reader.close()
     await until(() => wal('main').checkpointed === wal('main').log)
     expect(wal('main').log).toBe(held.log)
+  })
+
+  it('left to its own trigger, checkpoints only once CHECKPOINT_FRAMES wait', async () => {
+    const seen: number[] = []
+    worker = start(db, path, { frames: undefined, onCheckpoint: () => seen.push(wal('main').log) })
+    expect(await worker.ready).toBe(true)
+    let rows = 0
+    for (; wal('main').log < CHECKPOINT_FRAMES - 1500; rows += 500) write('events', 500, rows)
+    // Under the trigger the worker leaves the WAL alone, with the writes paused too.
+    await new Promise((r) => setTimeout(r, 60))
+    expect(wal('main').checkpointed).toBe(0)
+    expect(seen).toEqual([])
+    write('events', 2000, rows)
+    expect(wal('main').log).toBeGreaterThanOrEqual(CHECKPOINT_FRAMES)
+    await until(() => wal('main').checkpointed === wal('main').log)
   })
 
   it('hands checkpointing back to the writer when the worker ends, once', async () => {

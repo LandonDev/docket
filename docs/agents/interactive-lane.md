@@ -92,6 +92,12 @@
   line names its lane and, in bulk, `gate=<ms>` waited or `gate=joined`; the renderer reports `first-paint
   session=<id> host=<env> ms=<n> why= queued= fetch= fold= text=` past 500 ms, timed from the press, and
   every open in an hourly `first-paint-hist` line (lib/firstPaint.ts; the words in docs/box.md).
+- The database's readers keep the same order (dbWorkers.ts `EventReader`): a thread's page read is
+  `interactive` and takes the next free worker of the pool's three; search, the status facts and every other
+  query are `bulk`, wait behind it and hold two workers at most. A read that waited gets `reader-wait
+  priority= lock_wait_ms= run_ms= queued= busy= workers=` in stalls.log: an interactive one from a 50 ms wait
+  or 500 ms in all, a bulk one from a 500 ms run. An agent tool's read of another thread's history is bounded
+  and takes one of two permits (historyReadGate.ts; [docket-perf.md](docket-perf.md) "The host's database").
 - After a new socket (its hello has named the host), each loaded thread on
   screen replays its gap at once, beside `session.changes` and
   `session.list`, not after them (store.ts `replayShown`); the list's own

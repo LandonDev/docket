@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { NO_MERGE_PREFIX, landsNothing } from '../landsNothing'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import type { CrossHostCaller } from '@shared/contract-crosshost'
-import { CrossHostThreads, OWNER_PREFIX, UNSAID_KEY, macPathFor, trimEvent } from './crossHostThreads'
+import { CrossHostThreads, OWNER_PREFIX, UNSAID_KEY, macPathFor, settleSeqOf, trimEvent } from './crossHostThreads'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import { setLinkSource } from '../work/scope'
 import type { LooksDoc } from '@shared/looks'
@@ -451,6 +451,46 @@ describe('CrossHostThreads', () => {
     expect(range).toHaveBeenCalledWith(sessionId, 1, 2)
     const list = (await svc.handle('thread.list', { caller, args: {} }, ctx)) as { sessionId: string; parentSessionId: string | null }[]
     expect(list.map((s) => s.sessionId)).toEqual([sessionId])
+  })
+  it('thread.check, thread.wait and thread.answer read a 50,000-row log from its end, never whole', async () => {
+    const { svc, registry } = service()
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+    for (let n = 0; (registry.lastEvents(sessionId, 1)[0]?.seq ?? 0) < 49_000; n++) {
+      registry.append(sessionId, { type: 'user-text', text: `task ${n}` } as AgentEvent)
+      for (let i = 0; i < 24; i++) {
+        registry.append(sessionId, { type: 'tool-call', callId: `c${n}-${i}`, name: 'Bash', input: { command: `step ${i}` } } as AgentEvent)
+        registry.append(sessionId, { type: 'tool-result', callId: `c${n}-${i}`, output: 'ok' } as AgentEvent)
+      }
+      registry.append(sessionId, { type: 'assistant-text', text: `reply ${n}` } as AgentEvent)
+      registry.append(sessionId, { type: 'turn-complete' } as AgentEvent)
+    }
+    registry.append(sessionId, { type: 'user-text', text: 'one more' } as AgentEvent)
+    registry.append(sessionId, { type: 'assistant-text', text: 'reply last' } as AgentEvent)
+    registry.append(sessionId, { type: 'question-request', requestId: 'q1', questions: [] } as AgentEvent)
+    registry.append(sessionId, { type: 'status', status: 'waiting' } as AgentEvent)
+    registry.setStatus(sessionId, 'waiting')
+    const whole = registry.eventsAfter(sessionId, 0)
+    let read = 0
+    const count = (rows: EventRow[]): EventRow[] => ((read += rows.length), rows)
+    const last = registry.lastEvents
+    const range = registry.eventsRange
+    vi.spyOn(registry, 'lastEvents').mockImplementation((id, limit) => count(last(id, limit)))
+    vi.spyOn(registry, 'eventsRange').mockImplementation((id, after, limit) => count(range(id, after, limit)))
+    vi.spyOn(registry, 'eventsAfter').mockImplementation(() => { throw new Error('whole log read') })
+    // A 50-row turn and the page before it: a few hundred rows a read.
+    const ceiling = 1_000
+    const check = (await svc.handle('thread.check', { caller, args: { sessionId } }, ctx)) as { pending: { requestId: string }; settleSeq: number }
+    expect(check.pending).toMatchObject({ requestId: 'q1' })
+    expect(check.settleSeq).toBe(settleSeqOf(whole))
+    expect(read).toBeLessThan(ceiling)
+    read = 0
+    const wait = (await svc.handle('thread.wait', { caller, args: { sessionId, deadlineMs: 50 } }, ctx)) as { pending: { requestId: string }; reply: string }
+    expect(wait).toMatchObject({ pending: { requestId: 'q1' } })
+    expect(wait.reply).toBe('reply last')
+    expect(read).toBeLessThan(ceiling)
+    read = 0
+    expect(await svc.handle('thread.answer', { caller, args: { sessionId, requestId: 'q1', answers: [['a']] } }, ctx)).toEqual({ ok: true, kind: 'question' })
+    expect(read).toBeLessThan(ceiling)
   })
   it('thread.read answers the digest of any thread here, not only one the caller started', async () => {
     const { svc, registry } = service({ digest: (m) => ({ digest: `# ${m.title}`, projectName: 'temp-code' }) })

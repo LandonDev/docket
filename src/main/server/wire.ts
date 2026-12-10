@@ -274,13 +274,119 @@ export function boundRows(
   let count = 0
   const step = keep === 'newest' ? -1 : 1
   for (let i = keep === 'newest' ? rows.length - 1 : 0; i >= 0 && i < rows.length; i += step) {
-    const size = encodedBytes(rows[i]) + 1
+    const size = rowBytes(rows[i]) + 1
     if (count > 0 && bytes + size > maxBytes) break
     bytes += size
     count++
   }
   const kept = keep === 'newest' ? rows.slice(rows.length - count) : rows.slice(0, count)
   return { rows: kept, bytes, cut: count < rows.length }
+}
+
+/** A row's encoded size as the socket sends it, read off its shared JSON: a page's rows are stringified once, for
+ *  the measure, the bound and the frame alike. */
+export function rowBytes(row: EventRow): number {
+  return Buffer.byteLength(jsonOf(row))
+}
+
+/** How many rows a page's walk reads at most while it leaves pieces out. Past it every row is kept, so the page's
+ *  own row and byte limits end the walk. */
+export const PAGE_SCAN = 6000
+
+/** The block a streamed piece or its whole row belongs to, as the folds key it (the renderer's fold.ts, the phone's
+ *  ThreadFold.swift); null for any other row, and for text with no message id and block index, which nothing can
+ *  match to its whole row. */
+function blockKey(event: AgentEvent): string | null {
+  if (event.type !== 'assistant-text' && event.type !== 'thinking') return null
+  if (event.msgId === undefined || event.blockIndex === undefined) return null
+  return `${event.type}:${event.parentCallId ?? ''}:${event.msgId}:${event.blockIndex}`
+}
+
+/** Whether a row is a streamed piece, and one that has text. */
+function pieceOf(event: AgentEvent): { text: boolean } | null {
+  return (event.type === 'assistant-text' || event.type === 'thinking') && event.delta ? { text: event.text !== '' } : null
+}
+
+/**
+ * One page of the log, gathered row by row in the order its walk reads them (newest first for a tail or an older
+ * page, oldest first for a resume or a forward page), with the streamed pieces a whole row replaces left out.
+ *
+ * A reply or a thought streams as `delta: true` pieces and ends in one `delta: false` row that holds all of its
+ * text. The folds replace the pieces' text by that row's, and take only the block's place, seq and start from the
+ * first piece they see. So of a block whose whole row is in the page, the page keeps the pieces up to and with its
+ * first one that has text, and the whole row. Every piece after a block's last whole row in the page stays: the
+ * block is still streaming, or its whole row lies past the page's end. A whole row that would not fit leaves its
+ * pieces in, since the page ends before it. What is left out counts against neither the bytes nor the rows, so a
+ * page of a streamed thread holds the blocks themselves. The walk's first and last rows are always kept: a reader's
+ * cursors are real rows of the log.
+ */
+export class PageRows {
+  /** Rows kept so far. */
+  count = 0
+  private bytes = 0
+  private scanned = 0
+  private readonly rows: (EventRow | null)[] = []
+  private readonly sizes: number[] = []
+  /** Newest first: the blocks whose whole row is in the page. Oldest first: the blocks whose first piece with text,
+   *  or whole row, is. */
+  private readonly seen = new Set<string>()
+  /** A block's pieces that may yet be left out, by where they sit. Oldest first: the ones waiting on the whole row.
+   *  Newest first: the lowest piece with text so far and the empty ones under it. */
+  private readonly loose = new Map<string, number[]>()
+
+  constructor(
+    private readonly maxBytes: number,
+    private readonly newestFirst: boolean
+  ) {}
+
+  /** Take the walk's next row. False once the page is over its bytes: the row just taken is the one over, which
+   *  tells the page builder a cut from the log's end (also when the first row alone is over). */
+  add(row: EventRow): boolean {
+    const size = rowBytes(row) + 1
+    const key = ++this.scanned > PAGE_SCAN ? null : blockKey(row.event)
+    const piece = key ? pieceOf(row.event) : null
+    if (key && piece) {
+      if (this.seen.has(key)) {
+        let held = this.loose.get(key)
+        if (!held) this.loose.set(key, (held = []))
+        // Newest first, a lower piece with text takes the place of the ones held above it, unless it is the one over.
+        if (this.newestFirst && piece.text && this.fits(size, held)) this.drop(held)
+        held.push(this.rows.length)
+      } else if (!this.newestFirst && piece.text) this.seen.add(key)
+    } else if (key) {
+      // Oldest first, a whole row takes out the pieces that waited on it, unless it is the one over.
+      const held = this.newestFirst ? undefined : this.loose.get(key)
+      if (held && this.fits(size, held)) this.drop(held)
+      this.seen.add(key)
+    }
+    this.rows.push(row)
+    this.sizes.push(size)
+    this.bytes += size
+    this.count++
+    return !(this.count > 1 && this.bytes > this.maxBytes)
+  }
+
+  /** The page, oldest first. */
+  done(): EventRow[] {
+    const kept = this.rows.filter((row): row is EventRow => row !== null)
+    return this.newestFirst ? kept.reverse() : kept
+  }
+
+  /** Whether a row of `size` fits once the rows at `held` are out. */
+  private fits(size: number, held: number[]): boolean {
+    let bytes = this.bytes + size
+    for (const at of held) bytes -= this.sizes[at]
+    return bytes <= this.maxBytes
+  }
+
+  private drop(held: number[]): void {
+    for (const at of held) {
+      this.rows[at] = null
+      this.bytes -= this.sizes[at]
+      this.count--
+    }
+    held.length = 0
+  }
 }
 
 /** What the page builder reads: the registry's synchronous log read. */
@@ -327,14 +433,21 @@ export async function sessionEvents(
   noteRequest('profile', profile)
   if (profile === 'local') return host.eventsAsync(params.sessionId, params)
   const page = await host.eventsAsync(params.sessionId, { remotePage: params })
-  return params.subscribe ? { ...page, subscribed: true } : page
+  return params.subscribe ? built({ ...page, subscribed: true }) : page
+}
+
+/** Pages of rows built here: the answer is put together from each row's shared JSON (frameJson). */
+const builtPages = new WeakSet<EventsPage>()
+function built(page: EventsPage): EventsPage {
+  builtPages.add(page)
+  return page
 }
 
 export async function eventsPageAsync(readRows: (opts: EventRead) => Promise<EventRow[]>, params: EventWindow): Promise<EventsPage> {
   const read = eventsPageReads(params)
   let step = read.next()
   while (!step.done) step = read.next(await readRows(step.value))
-  return step.value
+  return built(step.value)
 }
 
 export function eventsPage(source: EventSource, params: EventsParams): EventsPage {
@@ -465,18 +578,22 @@ function jsonOf(piece: object): string {
   return json
 }
 
-/** A row whose event the store just stringified for the log
- *  (Store.appendEvent): the wire reuses that string instead of a second
- *  stringify of the same event. The bytes are JSON.stringify(row)'s. */
+/** A row whose event the store just stringified for the log (Store.appendEvent), or just read from it as that
+ *  string (a remote page): the wire reuses the string instead of a second stringify of the same event. The bytes
+ *  are JSON.stringify(row)'s. */
 export function seedRowJson(row: EventRow, eventJson: string): void {
   pieceJson.set(row, `{"sessionId":${JSON.stringify(row.sessionId)},"seq":${row.seq},"ts":${row.ts},"event":${eventJson}}`)
 }
 
-/** A frame as the socket sends it. The pushes that carry metas and rows are
- *  assembled from each piece's shared JSON (the same bytes JSON.stringify
- *  would give); everything else is stringified as it is. */
+/** A frame as the socket sends it. The pushes that carry metas and rows, and the answer that carries a page of the
+ *  log, are assembled from each piece's shared JSON (the same bytes JSON.stringify would give); everything else is
+ *  stringified as it is. */
 export function frameJson(frame: ServerFrame): string {
-  if (!('push' in frame)) return JSON.stringify(frame)
+  if (!('push' in frame)) {
+    if (!('result' in frame) || !builtPages.has(frame.result as EventsPage)) return JSON.stringify(frame)
+    const { rows, ...rest } = frame.result as EventsPage
+    return `{"id":${JSON.stringify(frame.id)},"ok":true,"result":{"rows":[${rows.map(jsonOf).join(',')}],${JSON.stringify(rest).slice(1)}}`
+  }
   switch (frame.push) {
     case 'session':
       return `{"push":"session","session":${jsonOf(frame.session)}}`

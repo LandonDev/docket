@@ -1,0 +1,205 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Worker } from 'node:worker_threads'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { openDb } from './db'
+import { EventReader, READER_POOL_MAX, READER_RESTART_MS, type ReaderOptions, type ReaderPriority } from './dbWorkers'
+import { flushStallLog, setStallLog } from './stalls'
+
+/**
+ * The reader pool (dbWorkers.ts `EventReader`): one worker until queries
+ * overlap, three at most, an interactive read ahead of the bulk ones that
+ * wait, bulk on at most two workers, and what a dead worker or a stop does
+ * to the queries in flight and waiting. What the readers answer is pinned
+ * in db-reader.test.ts. Nothing here asserts a time: a slow query is a
+ * recursive count, and the tests read order and counts.
+ */
+
+let root: string
+let path: string
+let db: ReturnType<typeof openDb>
+const readers: EventReader[] = []
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'tc-reader-pool-'))
+  path = join(root, 'test.db')
+  db = openDb(path)
+})
+afterEach(async () => {
+  vi.useRealTimers()
+  for (const r of readers.splice(0)) await r.stop()
+  await flushStallLog()
+  setStallLog(null)
+  db.close()
+  rmSync(root, { recursive: true, force: true })
+})
+
+const start = async (options: ReaderOptions = {}): Promise<EventReader> => {
+  const r = new EventReader(path, { log: () => {}, onQuery: () => {}, ...options })
+  readers.push(r)
+  await r.ready
+  return r
+}
+/** A statement that keeps its worker for a while: about 0.1 s a million. */
+const slow = (rows = 1_000_000): string => `WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < ${rows}) SELECT count(*) AS n FROM c`
+const as = (priority: ReaderPriority): { priority: ReaderPriority } => ({ priority })
+type Slot = { worker: Worker; up: boolean; job: { priority: ReaderPriority } | null }
+const slotsOf = (reader: EventReader): Slot[] => (reader as unknown as { slots: Slot[] }).slots
+const workersOf = (reader: EventReader): Worker[] => slotsOf(reader).map((slot) => slot.worker)
+/** A pool of two workers, both ready and idle: two reads that overlap start the second. */
+const startTwo = async (options: ReaderOptions = {}): Promise<EventReader> => {
+  const reader = await start(options)
+  await Promise.all([reader.query(slow(100_000), [], as('interactive')), reader.query(slow(100_000), [], as('interactive'))])
+  await vi.waitFor(() => expect(slotsOf(reader).map((slot) => slot.up)).toEqual([true, true]), { timeout: 10_000 })
+  return reader
+}
+
+it('starts one worker, adds one only while queries overlap, and never passes three', async () => {
+  const reader = await start()
+  expect(reader.stats()).toEqual({ workers: 1, busy: 0, queued: 0 })
+  for (let i = 0; i < 5; i++) expect(await reader.query('SELECT ? AS n', [i])).toEqual([{ n: i }])
+  expect(reader.stats().workers).toBe(1)
+  const seen: number[] = []
+  const all = Array.from({ length: 9 }, () => reader.query(slow(), [], as('interactive')).then(() => seen.push(reader.stats().workers)))
+  // The second query waits with the one worker busy: that starts a second, and no third before it is ready.
+  expect(reader.stats()).toEqual({ workers: 2, busy: 1, queued: 8 })
+  await Promise.all(all)
+  expect(Math.max(...seen)).toBe(READER_POOL_MAX)
+  expect(reader.stats()).toEqual({ workers: READER_POOL_MAX, busy: 0, queued: 0 })
+  // Idle, it stays as it is.
+  await reader.query('SELECT 1', [])
+  expect(reader.stats().workers).toBe(READER_POOL_MAX)
+})
+
+it('a free worker takes the oldest interactive query before any bulk one', async () => {
+  const reader = await start({ max: 1 })
+  const order: string[] = []
+  const run = (name: string, sql: string, priority?: ReaderPriority): Promise<unknown> =>
+    reader.query(sql, [], priority ? { priority } : undefined).then(() => order.push(name))
+  // A lone bulk query runs on a pool of one; the rest wait behind it.
+  const all = [run('scan', slow()), run('bulk-1', 'SELECT 1'), run('bulk-2', 'SELECT 2'), run('page-1', 'SELECT 3', 'interactive'), run('page-2', 'SELECT 4', 'interactive')]
+  expect(reader.stats()).toEqual({ workers: 1, busy: 1, queued: 4 })
+  await Promise.all(all)
+  expect(order).toEqual(['scan', 'page-1', 'page-2', 'bulk-1', 'bulk-2'])
+})
+
+it('bulk queries hold two workers at most: the third is an interactive read\'s', async () => {
+  const reader = await startTwo()
+  const order: string[] = []
+  const scanning: number[] = []
+  const scans = Array.from({ length: 8 }, (_, i) =>
+    reader.query(slow(), []).then(() => {
+      order.push(`scan-${i}`)
+      scanning.push(slotsOf(reader).filter((slot) => slot.job?.priority === 'bulk').length)
+    })
+  )
+  // Six scans wait and no worker is added for them; a page read gets the third at once.
+  expect(reader.stats()).toEqual({ workers: 2, busy: 2, queued: 6 })
+  const page = reader.query<{ n: number }>('SELECT 7 AS n', [], as('interactive')).then((rows) => {
+    order.push('page')
+    return rows
+  })
+  expect(reader.stats().workers).toBe(3)
+  expect(await page).toEqual([{ n: 7 }])
+  await Promise.all(scans)
+  expect(order.indexOf('page')).toBeLessThan(order.indexOf('scan-7'))
+  expect(Math.max(...scanning)).toBe(2)
+  expect(reader.stats()).toEqual({ workers: 3, busy: 0, queued: 0 })
+})
+
+it('a killed worker rejects its own query; what waits goes to the worker left, and none is added during the backoff', async () => {
+  const reader = await startTwo({ max: 2 })
+  const rejected = expect(reader.query(slow(), [], as('interactive'))).rejects.toThrow(/reader worker (exited|crashed)/)
+  const beside = reader.query(slow(), [], as('interactive'))
+  const waiting = reader.query('SELECT 9 AS n', [], as('interactive'))
+  expect(reader.stats()).toEqual({ workers: 2, busy: 2, queued: 1 })
+  await workersOf(reader)[0].terminate()
+  await rejected
+  expect(reader.available).toBe(true)
+  expect(await beside).toEqual([{ n: 1_000_000 }])
+  expect(await waiting).toEqual([{ n: 9 }])
+  const two = [reader.query(slow(100_000), [], as('interactive')), reader.query(slow(100_000), [], as('interactive'))]
+  expect(reader.stats()).toEqual({ workers: 1, busy: 1, queued: 1 })
+  await Promise.all(two)
+})
+
+it('the backoff over, a query still waiting gets its worker with no new query to ask for it', async () => {
+  const reader = await startTwo({ max: 2 })
+  const rejected = expect(reader.query(slow(), [], as('interactive'))).rejects.toThrow(/reader worker/)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  await workersOf(reader)[0].terminate()
+  await rejected
+  const two = [reader.query(slow(3_000_000), [], as('interactive')), reader.query(slow(100_000), [], as('interactive'))]
+  expect(reader.stats()).toEqual({ workers: 1, busy: 1, queued: 1 })
+  await vi.advanceTimersByTimeAsync(READER_RESTART_MS)
+  expect(reader.stats().workers).toBe(2)
+  vi.useRealTimers()
+  await Promise.all(two)
+})
+
+it('the last worker dying rejects what runs and what waits; one is started again after the backoff', async () => {
+  const reader = await start({ max: 1 })
+  const running = expect(reader.query(slow(), [])).rejects.toThrow(/reader worker/)
+  const waiting = expect(reader.query('SELECT 1', [], as('interactive'))).rejects.toThrow(/reader worker/)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  await workersOf(reader)[0].terminate()
+  await running
+  await waiting
+  expect(reader.available).toBe(false)
+  expect(reader.stats()).toEqual({ workers: 0, busy: 0, queued: 0 })
+  await expect(reader.query('SELECT 1', [])).rejects.toThrow(/not available/)
+  await vi.advanceTimersByTimeAsync(READER_RESTART_MS)
+  vi.useRealTimers()
+  await vi.waitFor(() => expect(reader.available).toBe(true), { timeout: 10_000 })
+  expect(await reader.query('SELECT 5 AS n', [])).toEqual([{ n: 5 }])
+})
+
+it('stop() rejects the queries in flight and the ones waiting, and ends every worker', async () => {
+  const reader = await start()
+  const all = [reader.query(slow(), []), reader.query(slow(), []), reader.query(slow(), []), reader.query('SELECT 1', [], as('interactive'))]
+  const rejected = all.map((query) => expect(query).rejects.toThrow(/reader worker stopped/))
+  const workers = workersOf(reader)
+  expect(workers.length).toBeGreaterThan(1)
+  const exits = workers.map((worker) => new Promise((resolve) => worker.once('exit', resolve)))
+  await reader.stop()
+  await Promise.all(rejected)
+  await Promise.all(exits)
+  expect(reader.available).toBe(false)
+  expect(reader.stats()).toEqual({ workers: 0, busy: 0, queued: 0 })
+  await expect(reader.query('SELECT 1', [])).rejects.toThrow(/not available/)
+})
+
+it('an extra worker left idle is put down; the first stays', async () => {
+  const reader = await start({ idleMs: 40 })
+  const first = workersOf(reader)[0]
+  const both = [reader.query(slow(100_000), [], as('interactive')), reader.query(slow(100_000), [], as('interactive'))]
+  expect(reader.stats().workers).toBe(2)
+  await Promise.all(both)
+  await vi.waitFor(() => expect(reader.stats().workers).toBe(1), { timeout: 10_000 })
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(workersOf(reader)).toEqual([first])
+  expect(reader.available).toBe(true)
+  expect(await reader.query('SELECT 3 AS n', [])).toEqual([{ n: 3 }])
+})
+
+it('times the wait apart from the run, and the stall log keeps an interactive read that waited', async () => {
+  const timings: { priority: ReaderPriority; waitMs: number; runMs: number; queued: number }[] = []
+  const timedReader = await start({ max: 1, onQuery: (priority, waitMs, runMs, pool) => timings.push({ priority, waitMs, runMs, queued: pool.queued }) })
+  await Promise.all([timedReader.query(slow(), []), timedReader.query('SELECT 1', [], as('interactive'))])
+  expect(timings.map((t) => t.priority)).toEqual(['bulk', 'interactive'])
+  // The page read's wait is the scan's run, and its own run is next to nothing.
+  expect(timings[1].waitMs).toBeGreaterThan(timings[1].runMs)
+  expect(timings[0].waitMs).toBeLessThan(timings[0].runMs)
+  expect(timings[0].queued).toBe(1)
+
+  // The default recorder is the stall log: a quick lone read writes nothing, a read that waited does.
+  setStallLog(root)
+  const reader = await start({ max: 1, onQuery: undefined })
+  await reader.query('SELECT 1', [], as('interactive'))
+  await flushStallLog()
+  expect(existsSync(join(root, 'stalls.log'))).toBe(false)
+  await Promise.all([reader.query(slow(3_000_000), [], as('interactive')), reader.query('SELECT 1', [], as('interactive'))])
+  await flushStallLog()
+  expect(readFileSync(join(root, 'stalls.log'), 'utf8')).toMatch(/ reader-wait priority=interactive lock_wait_ms=\d+ run_ms=\d+ queued=0 busy=0 workers=1 inflight=/)
+})

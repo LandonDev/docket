@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EVENT_PAGE_BYTES, openDb, Store } from './db'
+import { EVENT_PAGE_BYTES, HOT_CACHE_KIB, openDb, Store } from './db'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 
 let db: ReturnType<typeof openDb>
@@ -9,6 +9,15 @@ beforeEach(() => {
   store = new Store(db)
 })
 afterEach(() => db.close())
+
+describe('openDb', () => {
+  it('sorts in memory, holds a larger page cache than SQLite gives, and never waits on a lock', () => {
+    const one = (pragma: string): unknown => Object.values(db.prepare(`PRAGMA ${pragma}`).get() as Record<string, unknown>)[0]
+    expect(one('temp_store')).toBe(2)
+    expect(one('cache_size')).toBe(-HOT_CACHE_KIB)
+    expect(one('busy_timeout')).toBe(0)
+  })
+})
 
 const meta = (id: string): SessionMeta => ({
   id,

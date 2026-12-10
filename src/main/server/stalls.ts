@@ -9,7 +9,11 @@
  *     (monitorEventLoopDelay, sampled once a second)
  *   - `timed`: a known synchronous section ran ≥ TIMED_MS
  *   - `checkpoint`: the checkpoint worker (dbWorkers.ts) copied a WAL into
- *     its file for ≥ TIMED_MS; off the loop, but the disk time shows here
+ *     its file for ≥ CHECKPOINT_LINE_MS; off the loop, but the disk time
+ *     shows here. Every checkpoint is counted into `checkpoints`, once an
+ *     hour beside `flush`: how many, their frames, p95 and longest
+ *   - `reader-wait`: a read on the reader workers (dbWorkers.ts) waited for
+ *     a worker (`lock_wait_ms`) or ran (`run_ms`) past its bound
  *   - `slow-request`: a WS request took longer than the boot log's cap; a
  *     long poll (LONG_POLL_MS) only past its own wait plus LONG_POLL_GRACE_MS.
  *     The handler's own words ride on it (`noteRequest`): a `work.files.*`
@@ -278,9 +282,42 @@ export function flushesLine(): string | null {
   return line
 }
 
-/** A WAL checkpoint the worker ran: logged when it took TIMED_MS or more. */
+/** A checkpoint this long gets a line of its own. At TIMED_MS the routine ones
+ *  were 16% of the box's log, which keeps about two days at 2 MB. */
+export const CHECKPOINT_LINE_MS = 500
+const checkpointTimes = createHistogram()
+let checkpointFrames = 0
+let checkpointMax = 0
+
+/** A WAL checkpoint the worker ran: counted for the hourly line, and logged by itself at CHECKPOINT_LINE_MS or more. */
 export function recordCheckpoint(schema: string, frames: number, ms: number): void {
-  if (ms >= TIMED_MS) write(`checkpoint schema=${schema} frames=${frames} ms=${Math.round(ms)}`)
+  if (!file) return
+  checkpointFrames += frames
+  checkpointMax = Math.max(checkpointMax, ms)
+  checkpointTimes.record(Math.max(1, Math.round(ms * 1e6)))
+  if (ms >= CHECKPOINT_LINE_MS) write(`checkpoint schema=${schema} frames=${frames} ms=${Math.round(ms)}`)
+}
+
+/** The checkpoints of this hour, both files together, then clear the counters. */
+export function checkpointsLine(): string | null {
+  if (!checkpointTimes.count) return null
+  const line = `checkpoints n=${checkpointTimes.count} frames=${checkpointFrames} p95=${Math.round(checkpointTimes.percentile(95) / 1e6)} max=${Math.round(checkpointMax)}`
+  checkpointTimes.reset()
+  checkpointFrames = checkpointMax = 0
+  return line
+}
+
+/** A reader query that took this long, wait and run, gets a line. */
+export const READER_SLOW_MS = 500
+
+/**
+ * One query the reader workers answered (dbWorkers.ts): `waitMs` in the host's queue before a worker took it,
+ * `runMs` on the worker. An interactive read gets a line when it waited TIMED_MS or the two passed READER_SLOW_MS.
+ * A bulk read waits by design (the pool keeps a worker from the scans), so only its run is judged.
+ */
+export function recordReaderWait(priority: 'interactive' | 'bulk', waitMs: number, runMs: number, pool: { workers: number; busy: number; queued: number }): void {
+  const slow = priority === 'interactive' ? waitMs >= TIMED_MS || waitMs + runMs >= READER_SLOW_MS : runMs >= READER_SLOW_MS
+  if (slow) write(`reader-wait priority=${priority} lock_wait_ms=${Math.round(waitMs)} run_ms=${Math.round(runMs)} queued=${pool.queued} busy=${pool.busy} workers=${pool.workers}`)
 }
 
 /** A request slower than this is a slow request (the boot log's cap). */
@@ -373,6 +410,8 @@ export function startStallMonitor(): () => void {
       if (calls) write(calls, false)
       const flushes = flushesLine()
       if (flushes) write(flushes, false)
+      const checkpoints = checkpointsLine()
+      if (checkpoints) write(checkpoints, false)
     }
   }, SAMPLE_MS)
   timer.unref()

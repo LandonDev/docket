@@ -129,7 +129,7 @@ export interface MergeReviewGit {
 export interface MergeReviewDeps {
   registry: Pick<
     SessionRegistry,
-    'create' | 'send' | 'get' | 'eventsAfter' | 'subscribe' | 'append' | 'interrupt' | 'getProject' | 'effectiveReview'
+    'create' | 'send' | 'get' | 'eventsRange' | 'subscribe' | 'append' | 'interrupt' | 'getProject' | 'effectiveReview'
     // What a landing that lets go of its call needs: the next steer into
     // the turn, the turn's end, the report's way in, the line for a
     // stopped thread's next turn, and whether a reviewer was stopped.
@@ -341,6 +341,8 @@ const STOPPED = Symbol('stopped')
 const NAMED = Symbol('named')
 const liveTurn = (status: string | undefined): boolean => status === 'running' || status === 'starting' || status === 'waiting'
 const BRIEF_CAP = 6000
+/** The rows a reviewer's brief reads from the head of the implementation thread's log. */
+const BRIEF_HEAD_ROWS = 500
 
 const defaultGit: MergeReviewGit = {
   branchOf,
@@ -1382,7 +1384,8 @@ export class MergeReviews {
 
   /** The reviewer's first message. `again`: a first reviewer gave no report, and this one is told so. */
   brief(session: SessionMeta, bundle: MergeBundle, again = false): string {
-    const rows = this.deps.registry.eventsAfter(session.id, 0)
+    // The brief is the thread's first message, among the first rows of its log.
+    const rows = this.deps.registry.eventsRange(session.id, 0, BRIEF_HEAD_ROWS)
     const first = rows.find((r) => r.event.type === 'user-text')
     const task = first && first.event.type === 'user-text' ? first.event.text.trim() : ''
     const brief = task.length > BRIEF_CAP ? `${task.slice(0, BRIEF_CAP)}\n[brief truncated]` : task

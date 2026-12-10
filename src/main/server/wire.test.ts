@@ -7,10 +7,14 @@ import {
   encodedBytes,
   eventsPage,
   frameJson,
+  PageRows,
+  PAGE_SCAN,
   profileFor,
   projectLiveEdit,
   projectRow,
   PushCoalescer,
+  rowBytes,
+  seedRowJson,
   sessionPage,
   eventsWindowMs,
   LAGGING_EVENTS_MS
@@ -30,6 +34,7 @@ import {
 } from '@shared/wireBudgets'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import type { ServerPush } from '@shared/contract'
+import type { EventsPage } from '@shared/wire'
 
 const meta = (id: string, patch: Partial<SessionMeta> = {}): SessionMeta => ({
   id,
@@ -377,6 +382,231 @@ describe('eventsPage over a real store', () => {
     }
     expect(cursor).toBe(700)
     expect(pages).toBeGreaterThan(1)
+  })
+  /** One streamed reply: `pieces` pieces, then its whole row. */
+  function reply(msgId: string, pieces: number): void {
+    for (let i = 0; i < pieces; i++) store.appendEvent('s', { type: 'assistant-text', text: `w${i} `, delta: true, msgId, blockIndex: 0 })
+    store.appendEvent('s', { type: 'assistant-text', text: Array.from({ length: pieces }, (_, i) => `w${i} `).join(''), delta: false, msgId, blockIndex: 0 })
+  }
+
+  it('a remote page of a streamed thread leaves out the pieces a whole row replaces; a local read keeps them', async () => {
+    store.appendEvent('s', { type: 'user-text', text: 'go' })
+    for (let m = 0; m < 20; m++) reply(`m${m}`, 40)
+    store.flushEvents()
+    // 1 + 20 × 41 rows. The page holds every reply as its first piece and its whole row.
+    const page = (await store.eventsAsync('s', { remotePage: { afterSeq: 0, tail: TAIL_ROWS } })) as EventsPage
+    expect(page.rows).toHaveLength(41)
+    expect(page.rows[0].seq).toBe(1)
+    expect(page.moreBefore).toBe(false)
+    expect(page.rows.filter((r) => r.event.type === 'assistant-text' && r.event.delta).map((r) => r.seq)).toEqual(Array.from({ length: 20 }, (_, m) => 2 + m * 41))
+    expect(page.rows[page.rows.length - 1].seq).toBe(821)
+    // The same read with no wire budget (a local window, an agent tool) is every row.
+    expect(await store.eventsAsync('s', { tail: TAIL_ROWS })).toHaveLength(821)
+    expect(eventsPage(store, { sessionId: 's', afterSeq: 0, tail: TAIL_ROWS }).rows).toHaveLength(821)
+  })
+
+  it('an older page of a streamed thread ends at the row under the one held, and its cursor is a row of the log', async () => {
+    store.appendEvent('s', { type: 'user-text', text: 'go' })
+    for (let m = 0; m < 400; m++) reply(`m${m}`, 10)
+    store.flushEvents()
+    // A tail is the newest 300 blocks (tailStart): 3,300 rows as stored, 600 with the replaced pieces out.
+    const tail = (await store.eventsAsync('s', { remotePage: { afterSeq: 0, tail: TAIL_ROWS } })) as EventsPage
+    expect(tail.rows).toHaveLength(2 * TAIL_ROWS)
+    expect(tail.moreBefore).toBe(true)
+    expect(tail.rows[0].seq).toBe(4402 - TAIL_ROWS * 11)
+    expect(tail.rows[tail.rows.length - 1].seq).toBe(4401)
+    const older = (await store.eventsAsync('s', { remotePage: { afterSeq: 0, beforeSeq: tail.rows[0].seq, tail: 50 } })) as EventsPage
+    expect(older.rows[older.rows.length - 1].seq).toBe(tail.rows[0].seq - 1)
+    expect(older.rows).toHaveLength(100)
+    expect(older.rows[0].seq).toBe(tail.rows[0].seq - 50 * 11)
+    expect(older.moreBefore).toBe(true)
+  })
+
+  it('a resume over replies that streamed and ended while the reader was away replays each in two rows', async () => {
+    store.appendEvent('s', { type: 'user-text', text: 'go' })
+    for (let m = 0; m < 3; m++) reply(`m${m}`, 100)
+    store.flushEvents()
+    // 303 rows as stored is past RESUME_ROWS and was a fresh tail; with the whole rows in the page it is six rows.
+    const log = store.eventsAfter('s', 0)
+    const page = (await store.eventsAsync('s', { remotePage: { afterSeq: 1, afterTs: log[0].ts } })) as EventsPage
+    expect(page.reset).toBe(false)
+    expect(page.rows.map((r) => r.seq)).toEqual([2, 102, 103, 203, 204, 304])
+    // The row the reader names is checked against the log's own row, piece or not.
+    const from = (await store.eventsAsync('s', { remotePage: { afterSeq: 50, afterTs: log[49].ts } })) as EventsPage
+    expect(from.reset).toBe(false)
+    expect(from.rows.map((r) => r.seq)).toEqual([51, 102, 103, 203, 204, 304])
+    const other = (await store.eventsAsync('s', { remotePage: { afterSeq: 50, afterTs: log[49].ts + 1 } })) as EventsPage
+    expect(other.reset).toBe(true)
+  })
+
+  it('a resume into one block longer than RESUME_ROWS still starts over from the tail, which is the block in two rows', async () => {
+    store.appendEvent('s', { type: 'user-text', text: 'go' })
+    reply('m0', 500)
+    store.flushEvents()
+    const page = (await store.eventsAsync('s', { remotePage: { afterSeq: 1, afterTs: store.eventsAfter('s', 0)[0].ts } })) as EventsPage
+    expect(page.reset).toBe(true)
+    expect(page.rows.map((r) => r.seq)).toEqual([1, 2, 502])
+  })
+
+  it('a reply still streaming replays every piece: no whole row replaces them yet', async () => {
+    store.appendEvent('s', { type: 'user-text', text: 'go' })
+    for (let i = 0; i < 60; i++) store.appendEvent('s', { type: 'assistant-text', text: `w${i} `, delta: true, msgId: 'm', blockIndex: 0 })
+    store.flushEvents()
+    const page = (await store.eventsAsync('s', { remotePage: { afterSeq: 0, tail: TAIL_ROWS } })) as EventsPage
+    expect(page.rows).toHaveLength(61)
+  })
+})
+
+describe('PageRows', () => {
+  let seq = 0
+  beforeEach(() => {
+    seq = 0
+  })
+  type Text = 'assistant-text' | 'thinking'
+  const row = (event: AgentEvent): EventRow => ({ sessionId: 's', seq: ++seq, ts: seq, event })
+  const piece = (text: string, extra: Partial<Extract<AgentEvent, { type: Text }>> = {}): EventRow =>
+    row({ type: 'assistant-text', text, delta: true, msgId: 'm', blockIndex: 0, ...extra } as AgentEvent)
+  const whole = (text: string, extra: Partial<Extract<AgentEvent, { type: Text }>> = {}): EventRow =>
+    row({ type: 'assistant-text', text, delta: false, msgId: 'm', blockIndex: 0, ...extra } as AgentEvent)
+  /** The store's walk over `rows` (given oldest first), ended by the page itself. */
+  function walk(rows: EventRow[], newestFirst: boolean, maxBytes = 1e9): { page: PageRows; over: boolean } {
+    const page = new PageRows(maxBytes, newestFirst)
+    let over = false
+    for (const r of newestFirst ? [...rows].reverse() : rows) {
+      if (!page.add(r)) {
+        over = true
+        break
+      }
+    }
+    return { page, over }
+  }
+  const seqs = (rows: EventRow[], newestFirst: boolean, maxBytes?: number): number[] => walk(rows, newestFirst, maxBytes).page.done().map((r) => r.seq)
+  const size = (...rows: EventRow[]): number => rows.reduce((sum, r) => sum + rowBytes(r) + 1, 0)
+
+  for (const newestFirst of [true, false]) {
+    describe(newestFirst ? 'read newest first' : 'read oldest first', () => {
+      it('keeps a block as its first piece and its whole row, in log order', () => {
+        const rows = [row({ type: 'user-text', text: 'go' }), piece('a '), piece('b '), piece('c '), whole('a b c '), row({ type: 'turn-complete' })]
+        const { page } = walk(rows, newestFirst)
+        expect(page.done().map((r) => r.seq)).toEqual([1, 2, 5, 6])
+        expect(page.count).toBe(4)
+      })
+
+      it('keeps the pieces up to and with the first one that has text: the phone places a block at its first row', () => {
+        expect(seqs([piece(''), piece(''), piece('a '), piece('b '), whole('a b ')], newestFirst)).toEqual([1, 2, 3, 5])
+      })
+
+      it('keeps every piece of a block with no whole row in the page', () => {
+        expect(seqs([piece('a '), piece('b '), piece('c ')], newestFirst)).toEqual([1, 2, 3])
+      })
+
+      it('keeps the pieces after a block\'s last whole row: it streams again', () => {
+        expect(seqs([piece('a '), piece('b '), whole('a b '), piece('c '), piece('d ')], newestFirst)).toEqual([1, 3, 4, 5])
+      })
+
+      it('a page that starts inside a block keeps its first row', () => {
+        const rows = [piece('a '), piece('b '), piece('c '), whole('a b c ')].slice(1)
+        expect(seqs(rows, newestFirst)).toEqual([2, 4])
+      })
+
+      it('never drops text that names no message or no block', () => {
+        const rows = [
+          piece('a ', { msgId: undefined }),
+          piece('b ', { msgId: undefined }),
+          whole('a b ', { msgId: undefined }),
+          piece('c ', { blockIndex: undefined }),
+          piece('d ', { blockIndex: undefined }),
+          whole('c d ', { blockIndex: undefined })
+        ]
+        expect(seqs(rows, newestFirst)).toEqual([1, 2, 3, 4, 5, 6])
+      })
+
+      it('tells blocks apart by kind, block index and subagent call', () => {
+        // One whole row, a reply's at block 0 of message m. Nothing else here is replaced by it.
+        const rows = [
+          piece('t1 ', { type: 'thinking' }),
+          piece('t2 ', { type: 'thinking' }),
+          piece('x1 ', { blockIndex: 1 }),
+          piece('x2 ', { blockIndex: 1 }),
+          piece('n1 ', { parentCallId: 'call' }),
+          piece('n2 ', { parentCallId: 'call' }),
+          piece('o1 ', { msgId: 'other' }),
+          piece('o2 ', { msgId: 'other' }),
+          piece('a '),
+          piece('b '),
+          whole('a b ')
+        ]
+        expect(seqs(rows, newestFirst)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 11])
+      })
+
+      it('leaves pieces out of blocks whose rows are mixed, as two subagents stream at once', () => {
+        const a = { parentCallId: 'a' }
+        const b = { parentCallId: 'b' }
+        const rows = [piece('a1 ', a), piece('b1 ', b), piece('a2 ', a), piece('b2 ', b), piece('a3 ', a), whole('a1 a2 a3 ', a), piece('b3 ', b), whole('b1 b2 b3 ', b)]
+        expect(seqs(rows, newestFirst)).toEqual([1, 2, 6, 8])
+      })
+
+      it('keeps both whole rows of a block sent twice', () => {
+        const kept = seqs([whole('a '), piece('b '), piece('c '), whole('a b c ')], newestFirst)
+        expect(kept).toContain(1)
+        expect(kept).toContain(4)
+        expect(kept.length).toBeLessThan(4)
+      })
+
+      it(`drops nothing past ${PAGE_SCAN} rows walked`, () => {
+        // The block is walked last: after PAGE_SCAN rows it is kept whole, four rows sooner it is two rows.
+        for (const [before, kept] of [
+          [PAGE_SCAN, PAGE_SCAN + 4],
+          [PAGE_SCAN - 4, PAGE_SCAN - 2]
+        ]) {
+          const filler = Array.from({ length: before }, () => ({ type: 'status', status: 'running' }) as AgentEvent)
+          const block = (): EventRow[] => [piece('a '), piece('b '), piece('c '), whole('a b c ')]
+          const rows = newestFirst ? [...block(), ...filler.map(row)] : [...filler.map(row), ...block()]
+          expect(seqs(rows, newestFirst)).toHaveLength(kept)
+        }
+      })
+    })
+  }
+
+  it('rows left out count against neither the bytes nor the rows', () => {
+    const pieces = Array.from({ length: 2000 }, (_, i) => piece(`word${i} `))
+    const end = whole(pieces.map((r) => (r.event as { text: string }).text).join(''))
+    // Newest first the whole row comes first, and one piece is held at a time: a budget of the two rows is enough.
+    const tail = walk([...pieces, end], true, size(pieces[0], end) + 64)
+    expect(tail.over).toBe(false)
+    expect(tail.page.count).toBe(2)
+    expect(tail.page.done().map((r) => r.seq)).toEqual([1, 2001])
+    // Oldest first the pieces wait on the whole row and count until it comes.
+    const forward = walk([...pieces, end], false)
+    expect(forward.page.count).toBe(2)
+    expect(walk([...pieces, end], false, size(...pieces.slice(0, 100))).over).toBe(true)
+  })
+
+  it('oldest first, a whole row that is the one over leaves its pieces in: the page ends before it', () => {
+    const rows = [piece('a '.repeat(200)), piece('b '), whole('a '.repeat(200) + 'b ')]
+    // Room for the two pieces, and not for the whole row even with the second piece out.
+    const { page, over } = walk(rows, false, size(rows[0], rows[1]) + 8)
+    expect(over).toBe(true)
+    expect(page.done().map((r) => r.seq)).toEqual([1, 2, 3])
+    expect(boundRows(page.done(), size(rows[0], rows[1]) + 8, 'oldest').rows.map((r) => r.seq)).toEqual([1, 2])
+  })
+
+  it('newest first, a piece that is the one over leaves the piece above it in: the page starts after it', () => {
+    const nested = { parentCallId: 'call' }
+    const rows = [piece('a '.repeat(200)), piece('n ', nested), piece('b '), whole('a '.repeat(200) + 'b ')]
+    // Room for the whole row, the piece above and the other stream's row; the long first piece is over either way.
+    const budget = size(rows[1], rows[2], rows[3]) + 8
+    const { page, over } = walk(rows, true, budget)
+    expect(over).toBe(true)
+    expect(page.done().map((r) => r.seq)).toEqual([1, 2, 3, 4])
+    expect(boundRows(page.done(), budget, 'newest').rows.map((r) => r.seq)).toEqual([2, 3, 4])
+  })
+
+  it('says a first row over the budget is over, and keeps it', () => {
+    const page = new PageRows(100, false)
+    expect(page.add(whole('x'.repeat(500)))).toBe(true)
+    expect(page.add(row({ type: 'turn-complete' }))).toBe(false)
+    expect(boundRows(page.done(), 100, 'oldest')).toMatchObject({ rows: [{ seq: 1 }], cut: true })
   })
 })
 
@@ -892,6 +1122,41 @@ describe('frameJson', () => {
     const first = projectRow(row)
     expect(first).not.toBe(row)
     expect(projectRow(row)).toBe(first)
+  })
+  it('an events page the wire built is assembled from its rows\' own JSON, and reads as JSON.stringify would write it', async () => {
+    const db = openDb(':memory:')
+    const store = new Store(db)
+    store.insertSession(meta('s'))
+    store.appendEvent('s', { type: 'user-text', text: 'Quote " and \\ slash, and a line\nbreak' })
+    store.appendEvent('s', { type: 'tool-call', callId: 'c', name: 'Bash', input: { command: 'ls' } })
+    store.appendEvent('s', { type: 'tool-result', callId: 'c', output: 'x'.repeat(2 * BODY_OMIT_BYTES), isError: false })
+    store.flushEvents()
+    const page = (await store.eventsAsync('s', { remotePage: { afterSeq: 0, tail: TAIL_ROWS } })) as EventsPage
+    const stringify = vi.spyOn(JSON, 'stringify')
+    const sent = frameJson({ id: '7', ok: true, result: page })
+    // The rows were stringified when the page was measured; the frame stringifies only what is around them.
+    expect(stringify.mock.calls.some(([v]) => typeof v === 'object' && v !== null && ('seq' in v || 'rows' in v))).toBe(false)
+    stringify.mockRestore()
+    expect(JSON.parse(sent)).toEqual({ id: '7', ok: true, result: page })
+    expect(sent).toBe(JSON.stringify({ id: '7', ok: true, result: page }))
+    // A page from anywhere else, and an answer that is no page, go through JSON.stringify whole.
+    const copy = { ...page }
+    expect(frameJson({ id: '8', ok: true, result: copy })).toBe(JSON.stringify({ id: '8', ok: true, result: copy }))
+    expect(frameJson({ id: '9', ok: false, error: 'no' })).toBe(JSON.stringify({ id: '9', ok: false, error: 'no' }))
+    db.close()
+  })
+
+  it('a row sent as stored takes the log\'s own JSON; its size and the page bound read it', () => {
+    const event: AgentEvent = { type: 'assistant-text', text: 'héllo "there"', delta: false }
+    const row: EventRow = { sessionId: 'a', seq: 9, ts: 5, event }
+    seedRowJson(row, JSON.stringify(event))
+    const stringify = vi.spyOn(JSON, 'stringify')
+    expect(rowBytes(row)).toBe(Buffer.byteLength(`{"sessionId":"a","seq":9,"ts":5,"event":${'{"type":"assistant-text","text":"héllo \\"there\\"","delta":false}'}}`))
+    expect(boundRows([row, row], rowBytes(row) + 1, 'newest')).toMatchObject({ cut: true, bytes: rowBytes(row) + 1 })
+    expect(frameJson({ push: 'event', row })).toContain('"event":{"type":"assistant-text"')
+    expect(stringify.mock.calls.filter(([v]) => typeof v === 'object')).toEqual([])
+    stringify.mockRestore()
+    expect(rowBytes(row)).toBe(encodedBytes(row))
   })
 })
 

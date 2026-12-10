@@ -7,13 +7,16 @@
  *   this inline every 1000 frames: copy up to 4 MB of pages into a 4 GB
  *   file and fsync it, on the loop that serves every renderer request.
  *   With the worker up the writer keeps a 10,000-frame backstop only.
- * - The reader worker (EventReader) owns a read-only connection on both
- *   files and answers session search, a json_extract walk of `events`
- *   that held the loop for 0.2–9 s on a 4 GB file. The protocol is a plain
- *   SQL executor, so other reads can follow; the writer runs the same SQL
- *   itself when the reader is not up.
+ * - The reader workers (EventReader) each own a read-only connection on
+ *   both files and answer thread pages, status-fact backfills and session
+ *   search, a json_extract walk of `events` that held the loop for 0.2–9 s
+ *   on a 4 GB file. The protocol is a plain SQL executor; the writer runs
+ *   the same SQL itself when no reader is up. There are up to three,
+ *   started as the load asks, and a read a person waits on goes ahead of
+ *   the scans: with one worker a thread's page sat behind a search for
+ *   7 s (box, 2026-12-07).
  *
- * Both workers are inline source strings started with `eval: true`: no
+ * The workers are inline source strings started with `eval: true`: no
  * bundler worker entry, nothing for vitest to resolve, the same bytes in
  * the packaged bundle. The host side is small and hands the work back to
  * the writer the moment a worker dies.
@@ -21,7 +24,7 @@
 import { Worker } from 'node:worker_threads'
 import type { DatabaseSync } from 'node:sqlite'
 import { coldPathFor } from './db'
-import { recordCheckpoint } from './stalls'
+import { recordCheckpoint, recordReaderWait } from './stalls'
 
 /** The writer never checkpoints while the worker is up: an inline checkpoint
  *  copies every waiting frame into the file and fsyncs it on the loop. Until
@@ -36,8 +39,11 @@ export const WRITER_WITH_WORKER_FRAMES = 0
 export const WAL_BEHIND_FRAMES = 20_000
 /** SQLite's default: what the writer runs when no worker is checkpointing. */
 export const WRITER_DEFAULT_FRAMES = 1_000
-/** Frames waiting in a WAL before the worker checkpoints it. */
-export const CHECKPOINT_FRAMES = 1_000
+/** Frames waiting in a WAL before the worker checkpoints it. Each checkpoint that empties the WAL makes the
+ *  writer's next commit start the file again and fsync its header, on the loop: at 1,000 frames that was the
+ *  `event flush` of 50 to 676 ms the box logged 368 times in 50 hours. At 8,000 (about 32 MB of 4 KiB pages) the writer pays it
+ *  an eighth as often, the worker's copy is still seconds at most, and WAL_BEHIND_FRAMES stays well above. */
+export const CHECKPOINT_FRAMES = 8_000
 export const CHECKPOINT_POLL_MS = 100
 
 export type CheckpointMessage =
@@ -247,8 +253,8 @@ export function startCheckpointWorker(
 // ── reader ──────────────────────────────────────────────────────────────
 
 /**
- * Runs in the worker: a read-only connection on the hot file with cold
- * attached, answering `{ id, sql, params }` with `{ id, rows }` or
+ * Runs in each reader worker: a read-only connection on the hot file with
+ * cold attached, answering `{ id, sql, params }` with `{ id, rows }` or
  * `{ id, error }`. Statements are cached by SQL in a small LRU (search has
  * four shapes). A non-WAL reader's shared lock would block the writer's
  * commits, so anything but WAL reports unavailable.
@@ -302,28 +308,97 @@ type ReaderMessage =
 
 export type SqlParam = string | number | bigint | null | Uint8Array
 
+/** The most reader workers at once. Each holds a page cache of its own and
+ *  reads the same disk, so the pool stays small. */
+export const READER_POOL_MAX = 3
+/** An extra worker idle this long is put down, and its page cache with it. */
+export const READER_IDLE_MS = 60_000
+
+/** `interactive`: a read a person waits on (the thread on screen). `bulk`:
+ *  a scan or a backfill, which may take seconds. */
+export type ReaderPriority = 'interactive' | 'bulk'
+
+export interface ReaderStats {
+  /** Workers started: answering, or still opening the file. */
+  workers: number
+  /** Workers running a statement. */
+  busy: number
+  /** Queries waiting for a worker. */
+  queued: number
+}
+
 export interface ReaderOptions {
   cacheSize?: number
+  /** The most workers (READER_POOL_MAX). */
+  max?: number
+  /** How long an extra worker idles before it is put down (READER_IDLE_MS). */
+  idleMs?: number
+  /** Every answered query's wait and run time; defaults to the stall log, which keeps the slow ones. */
+  onQuery?: (priority: ReaderPriority, waitMs: number, runMs: number, pool: ReaderStats) => void
   log?: (line: string) => void
 }
 
+interface ReaderJob {
+  id: number
+  sql: string
+  params: SqlParam[]
+  priority: ReaderPriority
+  /** When query() took it, and when it went to a worker. */
+  at: number
+  posted: number
+  resolve: (rows: unknown[]) => void
+  reject: (error: Error) => void
+}
+
+interface ReaderSlot {
+  worker: Worker
+  /** It answered `ready` and has not ended. */
+  up: boolean
+  ended: boolean
+  /** The one statement it runs. */
+  job: ReaderJob | null
+  retire: ReturnType<typeof setTimeout> | null
+}
+
 /**
- * The host side of the reader worker. `available` is false until the
- * worker is ready or while it restarts: pending queries reject on failure
- * and the Store uses the writer during the five-second backoff. Start it
+ * The host side of the reader workers: a lazy pool of at most
+ * READER_POOL_MAX, each on a read-only connection of its own. Started
  * after the writer opened WAL: the read-only open needs the `-shm` file
  * the writer creates.
+ *
+ * - One worker starts with the reader. Another is started only when a
+ *   query waits that a new worker could run, every started worker is busy
+ *   and the pool is under its maximum; an idle pool never grows. An extra
+ *   worker idle for READER_IDLE_MS is put down; the first stays.
+ * - A worker runs one statement at a time and the rest wait here, so the
+ *   order is the host's: a free worker takes the oldest `interactive`
+ *   query before any `bulk` one.
+ * - Bulk queries run on at most `max - 1` workers at once (two of three),
+ *   whatever the pool's size. A scan therefore never holds every worker of
+ *   a full pool, a lone bulk query still runs on a pool of one, and an
+ *   interactive read that finds every worker busy waits for another
+ *   interactive read or for a new worker's start, never for a scan.
+ * - `available` is true while a worker answers. A worker that dies rejects
+ *   its statement (the Store answers that one from the writer); what waits
+ *   goes to the workers left, or rejects with the last of them. No worker
+ *   is added for READER_RESTART_MS after a failure, and a pool left empty
+ *   starts one again after that long.
  */
 export class EventReader {
-  private worker: Worker | null = null
-  private pending = new Map<number, { resolve: (rows: unknown[]) => void; reject: (error: Error) => void }>()
+  private slots: ReaderSlot[] = []
+  private queue: Record<ReaderPriority, ReaderJob[]> = { interactive: [], bulk: [] }
   private nextId = 1
-  private up = false
   private stopped: Promise<void> | null = null
   readonly ready: Promise<boolean>
   private restart: ReturnType<typeof setTimeout> | null = null
+  /** No worker is added before this time: a failure holds growth as it holds the restart. */
+  private growAfter = 0
+  private readonly max: number
+  private readonly onQuery: NonNullable<ReaderOptions['onQuery']>
 
   constructor(private readonly path: string, private readonly options: ReaderOptions = {}) {
+    this.max = Math.max(1, options.max ?? READER_POOL_MAX)
+    this.onQuery = options.onQuery ?? recordReaderWait
     if (path === ':memory:') {
       this.ready = Promise.resolve(false)
       return
@@ -335,14 +410,26 @@ export class EventReader {
     this.start(resolveReady)
   }
 
+  /** The first worker: the one kept when the rest are put down. */
+  private get worker(): Worker | null {
+    return this.slots[0]?.worker ?? null
+  }
+
   private start(resolveReady: (ok: boolean) => void = () => {}): void {
     if (this.stopped) return
     const log = this.options.log ?? ((line: string) => console.log(line))
-    const retry = (): void => {
-      if (this.stopped || this.restart) return
+    // After a failure nothing is added for the backoff; at its end an empty
+    // pool gets its worker again, and one with workers left looks at what waits.
+    const failed = (): void => {
+      this.growAfter = performance.now() + READER_RESTART_MS
+      if (this.stopped) return
+      // A second failure moves the backoff's end, and the timer with it.
+      if (this.restart) clearTimeout(this.restart)
       this.restart = setTimeout(() => {
         this.restart = null
-        this.start()
+        this.growAfter = 0
+        if (this.slots.length === 0) this.start()
+        else this.pump()
       }, READER_RESTART_MS)
       this.restart.unref()
     }
@@ -354,45 +441,52 @@ export class EventReader {
       })
     } catch (error) {
       log(`[db] reader worker not started: ${(error as Error).message}`)
-      retry()
+      failed()
       resolveReady(false)
       return
     }
-    this.worker = worker
-    let ended = false
+    const slot: ReaderSlot = { worker, up: false, ended: false, job: null, retire: null }
+    this.slots.push(slot)
     const gone = (why: string): void => {
-      if (ended || this.worker !== worker) return
-      ended = true
-      this.worker = null
-      const was = this.up
-      this.up = false
+      if (slot.ended) return
+      slot.ended = true
+      const was = slot.up
+      slot.up = false
+      this.slots.splice(this.slots.indexOf(slot), 1)
+      if (slot.retire) clearTimeout(slot.retire)
       resolveReady(false)
-      for (const [id, p] of this.pending) {
-        this.pending.delete(id)
-        p.reject(new Error(`reader worker ${why}`))
-      }
-      if (was && !this.stopped) log(`[db] reader worker ${why}; retrying in 5 s`)
+      const error = new Error(`reader worker ${why}`)
+      slot.job?.reject(error)
+      slot.job = null
+      if (!this.available) for (const job of this.drain()) job.reject(error)
+      if (was && !this.stopped) log(`[db] reader worker ${why}; ${this.slots.length ? 'the others answer' : 'retrying in 5 s'}`)
       void worker.terminate()
-      retry()
+      failed()
+      this.pump()
     }
     worker.on('message', (message: ReaderMessage) => {
-      if (ended || this.worker !== worker) return
+      if (slot.ended) return
       if ('id' in message) {
-        const p = this.pending.get(message.id)
-        if (!p) return
-        this.pending.delete(message.id)
-        if ('rows' in message) p.resolve(message.rows)
+        const job = slot.job
+        if (!job || job.id !== message.id) return
+        slot.job = null
+        this.onQuery(job.priority, job.posted - job.at, performance.now() - job.posted, this.stats())
+        if ('rows' in message) job.resolve(message.rows)
         else {
           const error = new Error(message.error.message) as Error & { code?: string }
           error.code = message.error.code
-          p.reject(error)
+          job.reject(error)
         }
+        this.pump()
+        this.rest(slot)
         return
       }
       switch (message.type) {
         case 'ready':
-          this.up = true
+          slot.up = true
           resolveReady(true)
+          this.pump()
+          this.rest(slot)
           return
         case 'unavailable':
           log(`[db] reader worker unavailable: ${message.reason}; reads run on the writer`)
@@ -408,48 +502,122 @@ export class EventReader {
     worker.unref()
   }
 
-  /** True while the worker answers; a caller with other means checks this first. */
+  /** True while a worker answers; a caller with other means checks this first. */
   get available(): boolean {
-    return this.up
+    return this.slots.some((slot) => slot.up)
   }
 
-  /** Runs `sql` with `params` on the reader; rejects when the worker is
-   *  gone or the statement fails (a write: "attempt to write a readonly database"). */
-  query<T>(sql: string, params: SqlParam[]): Promise<T[]> {
-    if (!this.up || !this.worker) return Promise.reject(new Error('reader worker not available'))
-    const id = this.nextId++
+  /** The pool now, for the doctor and the stall log. */
+  stats(): ReaderStats {
+    return {
+      workers: this.slots.length,
+      busy: this.slots.filter((slot) => slot.job).length,
+      queued: this.queue.interactive.length + this.queue.bulk.length
+    }
+  }
+
+  /** Runs `sql` with `params` on a reader, `bulk` unless told otherwise;
+   *  rejects when no worker answers, when its worker dies under it or the
+   *  statement fails (a write: "attempt to write a readonly database"). */
+  query<T>(sql: string, params: SqlParam[], opts: { priority?: ReaderPriority } = {}): Promise<T[]> {
+    if (!this.available) return Promise.reject(new Error('reader worker not available'))
+    const priority = opts.priority ?? 'bulk'
     return new Promise<T[]>((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (rows: unknown[]) => void, reject })
-      this.worker!.postMessage({ id, sql, params })
+      this.queue[priority].push({ id: this.nextId++, sql, params, priority, at: performance.now(), posted: 0, resolve: resolve as (rows: unknown[]) => void, reject })
+      this.pump()
     })
   }
 
-  /** Rejects what is in flight (the Store answers those from the writer)
-   *  and terminates the worker. terminate() cannot interrupt a statement
-   *  running in SQLite, so the wait is capped: a search over the cold file
-   *  can run for seconds, and shutdown does not sit behind it. */
+  /** Whether a bulk query may start: they hold at most `max - 1` workers, and one where the maximum is one. */
+  private bulkFits(): boolean {
+    return this.slots.filter((slot) => slot.job?.priority === 'bulk').length < Math.max(1, this.max - 1)
+  }
+
+  /** The next query to run: the oldest interactive one, else the oldest bulk one the cap lets through. */
+  private take(): ReaderJob | undefined {
+    return this.queue.interactive.shift() ?? (this.bulkFits() ? this.queue.bulk.shift() : undefined)
+  }
+
+  /** Everything waiting, taken out of the queue. */
+  private drain(): ReaderJob[] {
+    const jobs = [...this.queue.interactive, ...this.queue.bulk]
+    this.queue = { interactive: [], bulk: [] }
+    return jobs
+  }
+
+  /** Gives the free workers what waits, the first worker first so the extras
+   *  fall idle, then starts another when a query still waits for one. */
+  private pump(): void {
+    for (const slot of this.slots) {
+      while (slot.up && !slot.job) {
+        const job = this.take()
+        if (!job) break
+        if (slot.retire) clearTimeout(slot.retire)
+        slot.retire = null
+        slot.job = job
+        job.posted = performance.now()
+        try {
+          slot.worker.postMessage({ id: job.id, sql: job.sql, params: job.params })
+        } catch (error) {
+          // A parameter that cannot be cloned: that query's failure alone.
+          slot.job = null
+          job.reject(error as Error)
+          this.rest(slot)
+        }
+      }
+    }
+    const waits = this.queue.interactive.length > 0 || (this.queue.bulk.length > 0 && this.bulkFits())
+    if (!waits || this.slots.length >= this.max || performance.now() < this.growAfter) return
+    // A worker still opening its file is not busy: it takes what waits once it is ready.
+    if (this.slots.every((slot) => slot.job)) this.start()
+  }
+
+  /** Starts the idle clock of an extra worker with nothing to run. */
+  private rest(slot: ReaderSlot): void {
+    if (slot.job || slot.ended || slot.retire || slot.worker === this.worker) return
+    slot.retire = setTimeout(() => {
+      slot.retire = null
+      // It may have become the first since: the first stays.
+      if (slot.job || slot.ended || slot.worker === this.worker) return
+      slot.ended = true
+      slot.up = false
+      this.slots.splice(this.slots.indexOf(slot), 1)
+      void slot.worker.terminate()
+    }, this.options.idleMs ?? READER_IDLE_MS)
+    slot.retire.unref()
+  }
+
+  /** Rejects what waits and what is in flight (the Store answers those
+   *  from the writer) and terminates every worker. terminate() cannot
+   *  interrupt a statement running in SQLite, so the wait is capped: a
+   *  search over the cold file can run for seconds, and shutdown does not
+   *  sit behind it. */
   stop(): Promise<void> {
     return (this.stopped ??= (async () => {
       if (this.restart) clearTimeout(this.restart)
       this.restart = null
-      const worker = this.worker
-      this.worker = null
-      this.up = false
-      for (const [id, p] of this.pending) {
-        this.pending.delete(id)
-        p.reject(new Error('reader worker stopped'))
+      const slots = this.slots
+      this.slots = []
+      const error = new Error('reader worker stopped')
+      for (const slot of slots) {
+        slot.ended = true
+        slot.up = false
+        if (slot.retire) clearTimeout(slot.retire)
+        slot.job?.reject(error)
+        slot.job = null
       }
-      if (worker) {
-        await Promise.race([worker.terminate(), new Promise((r) => setTimeout(r, STOP_WAIT_MS).unref())])
+      for (const job of this.drain()) job.reject(error)
+      if (slots.length > 0) {
+        await Promise.race([Promise.all(slots.map((slot) => slot.worker.terminate())), new Promise((r) => setTimeout(r, STOP_WAIT_MS).unref())])
       }
     })())
   }
 }
 
-/** How long stop() waits for the reader's current statement to end. */
+/** How long stop() waits for the readers' current statements to end. */
 export const STOP_WAIT_MS = 2000
 
-/** Delay before one replacement is started for a failed reader. */
+/** After a reader fails: how long before the pool adds a worker, or starts one again when it has none. */
 export const READER_RESTART_MS = 5_000
 
 /**

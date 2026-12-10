@@ -153,6 +153,18 @@ it('routes tail discovery and payload reads through the reader and matches the w
   expect(query.mock.calls.some(([sql]) => sql.includes('json_extract'))).toBe(true)
   expect(query.mock.calls.some(([sql]) => sql.includes('WITH RECURSIVE page'))).toBe(true)
   expect(query.mock.calls.some(([sql]) => sql.includes('cold.events'))).toBe(true)
+  // A thread's page is a read a person waits on: it goes ahead of the scans.
+  expect(query.mock.calls.every(([, , opts]) => opts?.priority === 'interactive')).toBe(true)
+})
+
+it('a search asks the reader as bulk work', async () => {
+  const reader = await start()
+  const store = new Store(db, { reader })
+  seed(store)
+  const query = vi.spyOn(reader, 'query')
+  await store.searchEvents({ query: 'zebra' })
+  expect(query.mock.calls.length).toBeGreaterThan(0)
+  expect(query.mock.calls.every(([, , opts]) => opts?.priority !== 'interactive')).toBe(true)
 })
 
 it('replaces a failed reader once after a five-second backoff', async () => {
@@ -194,8 +206,8 @@ it('a page retries on the current tier if the session moves while the reader ans
   const expected = store.events('a', { tail: 3 })
   const query = reader.query.bind(reader)
   let moved = false
-  vi.spyOn(reader, 'query').mockImplementation(async (sql, params) => {
-    const rows = await query(sql, params)
+  vi.spyOn(reader, 'query').mockImplementation(async (sql, params, opts) => {
+    const rows = await query(sql, params, opts)
     if (!moved) { moved = true; store.moveToCold('a') }
     return rows as never
   })

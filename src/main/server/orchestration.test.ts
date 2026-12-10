@@ -81,6 +81,8 @@ const stub = {
   getProject: (id: string) => projects[id] ?? null,
   getOrchestrationRules: () => rules,
   eventsAfter: () => [],
+  lastEvents: () => [],
+  eventsRange: () => [],
   lastActivityAt: () => Date.now(),
   hostName: () => 'box',
   deliverAgentReport: (to: string, r: { agentId: string; status: string; text: string }) => {
@@ -787,7 +789,7 @@ it('a waiting batch thread reports the question it asked', () => {
   const { batch } = pinParentAsMaster()
   const withQuestion = {
     ...stub,
-    eventsAfter: () => [
+    lastEvents: () => [
       {
         seq: 1,
         ts: 1,

@@ -61,6 +61,7 @@ import { FENCED_TITLE, fencedSession, sessionScopeOf, statusOnlyReport, wordsRea
 import { materialLineOf } from '@shared/forward'
 import { acrossLink, oneJob, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, withinFence, type Reach } from './work/scope'
 import { defaultBranchOf } from './mergeBranch'
+import { hasUserText, historyReads, PENDING_TAIL_MAX_ROWS, readTail, type TailRegistry } from './historyReadGate'
 
 // Work's scope rule for the app tools (apptools.ts), which may load nothing under work/ itself. work/scope.ts is
 // the host's own rule, not a pillar: it imports no pillar, not the registry and not the mount (work/scope.test.ts).
@@ -297,6 +298,27 @@ export function pendingOf(rows: EventRow[]): Pending | null {
     }
   }
   return null
+}
+
+/** A turn's end, which closes every card of its wait (pendingOf). */
+const closesCards = (e: EventRow['event']): boolean => e.type === 'turn-complete' || (e.type === 'status' && TURN_ENDED.has(e.status))
+
+/** The rows pendingOf needs, read from the log's end back to the last turn's end: every card before that is closed,
+ *  so the answer is the whole log's. A wait longer than PENDING_TAIL_MAX_ROWS keeps its newest rows. */
+export const pendingRows = (reg: TailRegistry, id: string): EventRow[] =>
+  readTail(reg, id, (page) => page.some((r) => closesCards(r.event)), PENDING_TAIL_MAX_ROWS)
+
+/** The rows of a thread's latest turn and what led into it, read from the log's end until its last message (and what
+ *  `also` asks for) is in: latestTurnRows of them is the whole log's, up to TURN_TAIL_MAX_ROWS rows, past which a
+ *  turn is its newest rows. */
+export function turnTail(reg: TailRegistry, id: string, also?: (page: EventRow[]) => boolean): EventRow[] {
+  let turn = false
+  let other = !also
+  return readTail(reg, id, (page) => {
+    turn ||= hasUserText(page)
+    other ||= also!(page)
+    return turn && other
+  })
 }
 
 /** Session accounting from turn-complete events. claude and codex report
@@ -596,7 +618,7 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
   // Stopped on a usage limit or a cut turn the host resumes by itself: nothing for the parent to do, so no wake.
   // It hears once if the host gives up (limitResume.ts).
   if (reg.resumesItself?.(child.id)) return
-  const turn = latestTurnRows(reg.eventsAfter(child.id, 0))
+  const turn = latestTurnRows(turnTail(reg, child.id))
   const pending = child.status === 'waiting' ? pendingOf(turn) : null
   const tail = turnText(turn).slice(-600)
   const asked = pending?.kind === 'question' ? questionLines(pending.questions) : ''
@@ -793,7 +815,7 @@ const underReach = (reached: Reach, text: string): string => {
 /** The settled-agent report wait_for_agent returns. A watching child says
  *  what keeps it alive; a stopped one that its harness died. */
 const settledReport = async (parent: SessionMeta, id: string, meta: SessionMeta): Promise<Record<string, unknown>> => {
-  const turn = latestTurnRows(registry!.eventsAfter(id, 0))
+  const turn = latestTurnRows(await historyReads.run(() => turnTail(registry!, id)))
   const pending = meta.status === 'waiting' ? pendingOf(turn) : null
   // The one reach rule, as the answer leaves (A R6-S3): a Work child's reply opens with its job's line.
   const reached = await readerReach(parent, meta)
@@ -1288,7 +1310,10 @@ async function checkAgent(parent: SessionMeta, agentId: string): Promise<string>
     })
   const meta = childOf(parent, agentId)
   if (!meta) return refusedAgent(parent, agentId)
-  const rows = registry.eventsAfter(agentId, 0)
+  // Back to the last turn-complete too, whose counts are the session's totals. Cursor counts per turn and the sum is
+  // of every turn, so its read goes to the cap: a longer log's sum is of the turns in it.
+  const counted = meta.provider === 'cursor' ? () => false : (page: EventRow[]) => page.some((r) => r.event.type === 'turn-complete')
+  const rows = await historyReads.run(() => turnTail(registry!, agentId, counted))
   const turn = latestTurnRows(rows)
   // Mid-turn, streamed deltas are all there is — fold them per block
   // so lastText shows what the agent is saying right now.
@@ -1317,7 +1342,9 @@ async function checkAgent(parent: SessionMeta, agentId: string): Promise<string>
       lastText: underReach(reached, (finals || deltas).slice(-2000))
     },
     pending: reached === 'state' ? pending && { kind: pending.kind, requestId: pending.requestId } : pending,
-    tasks: todoProgress(rows),
+    // The registry's own fold of the whole log, null when this pass has no list: a fold of the rows read would not
+    // know an older pass's list is closed. Only a meta that carries no answer is folded from them.
+    tasks: meta.tasks !== undefined ? meta.tasks : todoProgress(rows),
     tokens: tokensOf(rows, meta.provider)
   })
 }
@@ -1474,7 +1501,7 @@ export async function orchAnswerAgent(
     return crossHost.answer(parent, args.agentId, args.requestId, args.answers, args.allow)
   if (!childOf(parent, args.agentId, 'answer')) return refusedAgent(parent, args.agentId, 'answer')
   if (!args.answers) return 'refused: pass answers (a local agent\'s approvals belong to the user).'
-  const pending = pendingOf(registry.eventsAfter(args.agentId, 0))
+  const pending = pendingOf(await historyReads.run(() => pendingRows(registry!, args.agentId)))
   if (!pending || pending.requestId !== args.requestId) {
     return `refused: ${args.requestId} is not this agent's pending request${pending ? ` (current: ${pending.requestId})` : ' (nothing pending)'}.`
   }

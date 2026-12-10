@@ -3724,6 +3724,16 @@ All times below are in milliseconds.
   line for completed transactions reads
   `flush n=<n> rows=<n> ser.p95=<ms> write.p95=<ms> commit.p95=<ms> max=<ms>`.
   `max` is the largest sum of those three phases for one batch.
+  Streamed pieces wait up to 40 ms or 64 rows for one transaction
+  (db.ts `PIECE_FLUSH_MS`), so `n` counts far fewer of them.
+- `checkpoint schema=<main|cold> frames=<n> ms=<ms>` is written only for
+  a checkpoint of 500 ms or more (`CHECKPOINT_LINE_MS`); the rest are in
+  the hourly `checkpoints n=<n> frames=<n> p95=<ms> max=<ms>`.
+- `reader-wait priority=<interactive|bulk> lock_wait_ms=<ms> run_ms=<ms>
+  queued=<n> busy=<n> workers=<n>` is a query that waited for a reader
+  worker or ran long on one: an interactive read from a 50 ms wait or
+  500 ms in all, a bulk read from a 500 ms run (stalls.ts
+  `recordReaderWait`).
 
 Both stall report scripts read these stamps and keep the older formats.
 They also read the window's lines below.
@@ -3785,7 +3795,9 @@ held, the worker's checkpoint was slow, the WAL passed 10,000 frames, and the
 next commit on the loop copied it and fsynced the file itself: about 10,000
 page writes at the 227 operations a second the disk managed. While the worker
 is up the writer now never checkpoints (`WRITER_WITH_WORKER_FRAMES` 0,
-dbWorkers.ts); a WAL that grows past 20,000 frames is told once per doubling
+dbWorkers.ts), and the worker checkpoints at 8,000 frames
+(`CHECKPOINT_FRAMES`: the writer fsyncs the WAL's header at its first
+commit after each restart, so fewer restarts are fewer slow flushes); a WAL that grows past 20,000 frames is told once per doubling
 (`walBehind`), and the worker catches up when the disk does
 (db-checkpoint.test.ts: a worker that never polls, 24,000 frames written, no
 checkpoint on the loop; with the old backstop the WAL was cut to 4,059).
@@ -3984,7 +3996,7 @@ The thread mirror and its index share a 2 s debounce. The index yields
 after each slice of 100 files. The launch mirror lands in batches of 200
 rows. Port scans share helper slots and run around live calls. An overdue
 bulk request (20 s) runs at twice the bulk cap. Both `session.events` profiles
-use the reader worker. The local profile returns raw pages capped at 4 MiB,
+use a reader worker of the pool, ahead of its bulk queries. The local profile returns raw pages capped at 4 MiB,
 and the remote profile keeps its projected page budgets and resume reset.
 Fold flags live on the fold row. A failed reader restarts after a backoff. Every `session.send` writes
 one span line to stalls.log (`send session=<id> accepted=0 prepared=12

@@ -11,6 +11,7 @@ import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import { demoteHeadings } from '@shared/notes'
 import { TOOL_PATH_KEYS, TOOL_VALUE_KEYS, toolLine } from './orchestration'
 import type { SessionRegistry } from './sessions'
+import { historyReads, readTail } from './historyReadGate'
 
 /**
  * Shared project context, piece 1 (docs/PLAN-2.md M8): files are the
@@ -958,14 +959,29 @@ export function removeMirror(reg: SessionRegistry, meta: SessionMeta): void {
 export const INLINE_DIGEST_MAX_CHARS = 12_000
 
 /** A referenced thread rendered for reading: the mirror serializer plus a
- *  header naming the source project (and plan file, via frontmatter). */
-export function threadDigest(reg: SessionRegistry, refMeta: SessionMeta): string {
-  const projectName = refMeta.projectId ? (reg.getProject(refMeta.projectId)?.name ?? null) : null
-  return renderMirror(refMeta, reg.eventsAfter(refMeta.id, 0), projectName, reg.notes.textFor(refMeta.id))
+ *  header naming the source project (and plan file, via frontmatter). Every
+ *  caller keeps its head and at most INLINE_DIGEST_MAX_CHARS of its end, so
+ *  it reads the log from its end until whole turns cover that: what a caller
+ *  keeps is the whole log's, but for the head's `files:` line, of the rows
+ *  read. A turn longer than DIGEST_TAIL_MAX_ROWS is its newest rows. */
+export function threadDigest(reg: DigestRegistry, refMeta: SessionMeta): string {
+  const { head, body } = digestTailParts(reg, refMeta, (p) => wholeTurnsLength(p.body) >= INLINE_DIGEST_MAX_CHARS)
+  return `${head}\n\n${body}\n`
+}
+
+/** How much of a rendered body is whole turns: from its first message on (the rows before it may start mid-turn). */
+function wholeTurnsLength(body: string): number {
+  const at = body.startsWith('## User\n') ? 0 : body.indexOf('\n\n## User\n')
+  return at < 0 ? 0 : body.length - at
 }
 
 /** How many rows an inline digest reads at once from the end of the log. */
 export const DIGEST_TAIL_PAGE = 400
+/** The most rows a digest reads. Rows that render nothing (status, streamed
+ *  deltas) can fill a long turn; past this the digest is what they left. */
+export const DIGEST_TAIL_MAX_ROWS = 4000
+
+type DigestRegistry = Pick<SessionRegistry, 'getProject' | 'notes' | 'lastEvents' | 'eventsRange'>
 
 /**
  * A digest that reads the log from its END in pages until the rendered
@@ -973,33 +989,36 @@ export const DIGEST_TAIL_PAGE = 400
  * a reference to a 10,000-row thread reads the rows the cap keeps, never
  * the whole log. The caller trims the text to the cap as before.
  */
-export function threadDigestTail(reg: Pick<SessionRegistry, 'getProject' | 'notes' | 'lastEvents'>, refMeta: SessionMeta, maxChars: number): string {
-  const { head, body } = digestTailParts(reg, refMeta, maxChars)
+export function threadDigestTail(reg: DigestRegistry, refMeta: SessionMeta, maxChars: number): string {
+  const { head, body } = digestTailParts(reg, refMeta, coversChars(maxChars))
   return `${head}\n\n${body}\n`
 }
 
+const coversChars = (maxChars: number) => (p: { head: string; body: string }): boolean => p.head.length + p.body.length + 3 >= maxChars
+
 /** threadDigestTail's text in the renderer's own two parts (MirrorRenderer.parts). */
-function digestTailParts(reg: Pick<SessionRegistry, 'getProject' | 'notes' | 'lastEvents'>, refMeta: SessionMeta, maxChars: number): { head: string; body: string } {
+function digestTailParts(reg: DigestRegistry, refMeta: SessionMeta, enough: (parts: { head: string; body: string }) => boolean): { head: string; body: string } {
   const projectName = refMeta.projectId ? (reg.getProject(refMeta.projectId)?.name ?? null) : null
   const notes = reg.notes.textFor(refMeta.id)
-  let limit = DIGEST_TAIL_PAGE
-  for (;;) {
-    const rows = reg.lastEvents(refMeta.id, limit)
+  let rows: EventRow[] = []
+  let parts = { head: '', body: '' }
+  // Each page goes in front of the rows read so far; enough text stops the read.
+  readTail(reg, refMeta.id, (page) => {
+    rows = page.concat(rows)
     const r = new MirrorRenderer(refMeta.cwd)
     for (const row of rows) r.push(row)
-    const parts = r.parts(refMeta, projectName, notes)
-    // Enough text, or the whole log: stop. Else read a longer tail.
-    if (parts.head.length + parts.body.length + 3 >= maxChars || rows.length < limit) return parts
-    limit *= 2
-  }
+    parts = r.parts(refMeta, projectName, notes)
+    return enough(parts)
+  }, DIGEST_TAIL_MAX_ROWS, DIGEST_TAIL_PAGE)
+  return parts
 }
 
 /** A seed's digest inline, with no file to point at (A R11-S6): read from the log's end, cut as the file was, the head
  *  (frontmatter, notes, outcome) whole and as much of the newest dialogue as the cap leaves. The cut follows the
  *  renderer's own bounds, never a heading found in the text: a tail with no dialogue heading keeps its notes' start
  *  (R1-S9). */
-export function inlineSeedDigest(reg: Pick<SessionRegistry, 'getProject' | 'notes' | 'lastEvents'>, refMeta: SessionMeta): string {
-  const { head, body } = digestTailParts(reg, refMeta, INLINE_DIGEST_MAX_CHARS)
+export function inlineSeedDigest(reg: DigestRegistry, refMeta: SessionMeta): string {
+  const { head, body } = digestTailParts(reg, refMeta, coversChars(INLINE_DIGEST_MAX_CHARS))
   const whole = `${head}\n\n${body}\n`
   if (whole.length <= INLINE_DIGEST_MAX_CHARS) return whole
   const marker = '\n\n_[earlier turns trimmed]_\n\n…'
@@ -1056,8 +1075,7 @@ export function writeThreadDigest(reg: SessionRegistry, refMeta: SessionMeta, ta
   const pointer = sameProject
     ? `\n_Full transcript: ${mirrorRelPath(refMeta)}_\n`
     : ''
-  const digest = capDigest(threadDigest(reg, refMeta), pointer)
-  return writeDigestFile(targetCwd, refMeta.id, digest)
+  return historyReads.run(() => capDigest(threadDigest(reg, refMeta), pointer)).then((digest) => writeDigestFile(targetCwd, refMeta.id, digest))
 }
 
 /** Write a digest's text as `.temp-code/refs/<id>.md` under the project; returns the project-relative path. */

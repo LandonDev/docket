@@ -24,6 +24,10 @@ import {
   recordBackpressure,
   pushesField,
   recordCheckpoint,
+  recordReaderWait,
+  READER_SLOW_MS,
+  CHECKPOINT_LINE_MS,
+  checkpointsLine,
   recordSlowFlush,
   recordGatewayTimings,
   recordSendSpan,
@@ -237,11 +241,58 @@ describe('stall recorder', () => {
     expect(lines[2]).toMatch(/ slow-request git\.diffIndex 9000ms lane=bulk gate=joined inflight=/)
   })
 
-  it('a worker checkpoint at or over the threshold writes a checkpoint line with the context', async () => {
+  it('a routine worker checkpoint writes no line; one at or over CHECKPOINT_LINE_MS writes its own with the context', async () => {
     recordCheckpoint('main', 40, TIMED_MS - 1)
+    recordCheckpoint('main', 1012, 81.6)
+    recordCheckpoint('cold', 300, CHECKPOINT_LINE_MS - 1)
     expect(existsSync(join(dir, 'stalls.log'))).toBe(false)
-    recordCheckpoint('cold', 1547, 81.6)
-    expect((await log()).trim()).toMatch(/ checkpoint schema=cold frames=1547 ms=82 inflight=- pushes=meta:\d+,event:\d+ running=3 load=/)
+    recordCheckpoint('cold', 1547, CHECKPOINT_LINE_MS + 81.6)
+    const text = (await log()).trim()
+    expect(text.split('\n')).toHaveLength(1)
+    expect(text).toMatch(/ checkpoint schema=cold frames=1547 ms=582 inflight=- pushes=meta:\d+,event:\d+ running=3 load=/)
+    checkpointsLine()
+  })
+
+  it('the hourly line counts every checkpoint, slow or not, and starts again', () => {
+    checkpointsLine()
+    expect(checkpointsLine()).toBeNull()
+    for (let i = 0; i < 19; i++) recordCheckpoint('main', 1000, 60)
+    recordCheckpoint('cold', 5000, 1840.4)
+    expect(checkpointsLine()).toMatch(/^checkpoints n=20 frames=24000 p95=6\d max=1840$/)
+    expect(checkpointsLine()).toBeNull()
+    setStallLog(null)
+    recordCheckpoint('main', 1000, 60)
+    expect(checkpointsLine()).toBeNull()
+  })
+
+  it('the monitor writes the hour\'s checkpoints as one line with no context', async () => {
+    checkpointsLine()
+    recordCheckpoint('main', 1000, 60)
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    const stop = startStallMonitor()
+    vi.setSystemTime(Date.now() + 60 * 60 * 1000)
+    vi.advanceTimersByTime(1000)
+    stop()
+    vi.useRealTimers()
+    expect(await log()).toMatch(/Z checkpoints n=1 frames=1000 p95=\d+ max=60\n/)
+    expect(checkpointsLine()).toBeNull()
+  })
+
+  it('a reader query writes a line when an interactive read waited or the read was slow, never for a quick one', async () => {
+    const pool = { workers: 3, busy: 3, queued: 4 }
+    recordReaderWait('interactive', TIMED_MS - 1, 12, pool)
+    recordReaderWait('interactive', 0, READER_SLOW_MS - 1, pool)
+    // A bulk read waits behind the scans by design: its wait alone is no line.
+    recordReaderWait('bulk', 9000, READER_SLOW_MS - 1, pool)
+    expect(existsSync(join(dir, 'stalls.log'))).toBe(false)
+    recordReaderWait('interactive', 180.4, 12, pool)
+    recordReaderWait('interactive', 20, READER_SLOW_MS, { workers: 1, busy: 0, queued: 0 })
+    recordReaderWait('bulk', 30, 7092, { workers: 2, busy: 1, queued: 0 })
+    const lines = (await log()).trim().split('\n')
+    expect(lines).toHaveLength(3)
+    expect(lines[0]).toMatch(/ reader-wait priority=interactive lock_wait_ms=180 run_ms=12 queued=4 busy=3 workers=3 inflight=/)
+    expect(lines[1]).toMatch(/ reader-wait priority=interactive lock_wait_ms=20 run_ms=500 queued=0 busy=0 workers=1 inflight=/)
+    expect(lines[2]).toMatch(/ reader-wait priority=bulk lock_wait_ms=30 run_ms=7092 queued=0 busy=1 workers=2 inflight=/)
   })
 
   it('timed logs a section at or over the threshold and returns its value', async () => {
