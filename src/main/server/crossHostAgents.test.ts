@@ -13,6 +13,8 @@ import { BatchTimeline } from './batchTimeline'
 import { openDb, Store } from './db'
 import { PeerCalls, handlePeerRequest, servePeerCall, type LinkRequest, type PeerCallHandler, type PeerSocket } from './remote/peerCalls'
 import { macChoice, type MacChoice } from './remote/macChoice'
+import type { HostEntry, HostsAnswer } from '@shared/hostFacts'
+import type { HostKind } from '@shared/computerKind'
 
 type Call = Extract<MacBridgePush, { push: 'peer.call' }>
 const MAC = `env_${'m'.repeat(22)}`
@@ -56,6 +58,8 @@ function setup(
     macs?: (calls: PeerCalls) => MacChoice
     /** the store of a host restarting on the same disk */
     settings?: Map<string, string>
+    /** What placement reads (`hosts.facts`); unset, `mac` is the default Mac alone. */
+    hosts?: () => HostsAnswer
   } = {}
 ) {
   const calls = new PeerCalls(BOX, () => {})
@@ -118,6 +122,7 @@ function setup(
     link: (id) => linked[id] ?? null,
     macPeerOf: () => opts.bridged ?? null,
     ...(opts.macs ? { macs: opts.macs(calls) } : {}),
+    ...(opts.hosts ? { hosts: opts.hosts } : {}),
     hostName: (id) => (id === MAC ? 'Landon Mac' : id === BOX2 ? 'The box' : null),
     workRoot: () => '/srv/agents/work',
     landing: opts.landing,
@@ -289,6 +294,92 @@ describe('CrossHostAgents: `mac` means a Mac', () => {
 
   it('nothing named still refuses among several hosts with no bridge', () => {
     expect(() => fleet().agents.resolveHost('box-thread')).toThrow('several hosts are linked')
+  })
+})
+
+describe('CrossHostAgents: placement (E2)', () => {
+  const MINI = `env_${'a'.repeat(22)}`
+  const PC = `env_${'0'.repeat(22)}`
+  const GIVER_KEY = 'giver-key'
+  type Row = { kind?: HostKind; free?: number; here?: boolean; has?: Record<string, boolean>; platform?: string }
+  const entry = (id: string, r: Row): HostEntry =>
+    ({
+      environmentId: id,
+      name: id === MAC ? 'MacBook Pro 14' : id === MAC2 ? 'MacBook Pro 16' : id === MINI ? 'Mac mini' : 'PC',
+      platform: r.platform ?? 'darwin',
+      link: 'up',
+      since: 0,
+      screen: 'unlocked',
+      power: 'awake',
+      lastSeenAt: 1,
+      build: null,
+      ...(r.kind ? { kind: r.kind } : {}),
+      facts: {
+        threads: { at: 1, running: 0, waiting: 0, cap: 8, free: r.free ?? 3 },
+        ...(r.here !== undefined ? { here: { at: 1, here: r.here } } : {}),
+        ...(r.has ? { has: { at: 1, display: true, computer: true, ...r.has } } : {})
+      }
+    }) as HostEntry
+  /** The giver's 14-inch, the 16-inch, the mini and a PC, each with its facts as the box keeps them. */
+  function fleet(rows: Record<string, Row>, opts: { bridged?: string; order?: string[] } = {}) {
+    const order = opts.order ?? []
+    const hosts = (): HostsAnswer => ({ hosts: Object.entries(rows).map(([id, r]) => entry(id, r)), order })
+    const made = setup({ bridged: opts.bridged, hosts, macs: (calls) => macChoice({ calls, giverKey: () => GIVER_KEY, order: () => order }) })
+    const { calls } = made
+    calls.drop(1)
+    mac(calls, MAC, async () => ({}), 1, true, { platform: 'darwin', keyId: GIVER_KEY })
+    mac(calls, MAC2, async () => ({}), 2, true, { platform: 'darwin' })
+    mac(calls, MINI, async () => ({}), 3, true, { platform: 'darwin' })
+    mac(calls, PC, async () => ({}), 4, true, { platform: 'win32' })
+    return made
+  }
+  const four: Record<string, Row> = { [MAC]: { kind: 'giver' }, [MAC2]: { kind: 'own' }, [MINI]: { kind: 'own' }, [PC]: { kind: 'own', platform: 'win32' } }
+
+  it('`mac` takes the first of his order with a free slot, and says why', () => {
+    const { agents } = fleet({ ...four, [MINI]: { kind: 'own', free: 0 } }, { order: [MINI, MAC2, MAC] })
+    expect(agents.place('box-thread', 'mac')).toEqual({ host: MAC2, why: 'MacBook Pro 16: Mac mini has no free slot or is busy' })
+    expect(agents.resolveHost('box-thread', 'mac')).toBe(MAC2)
+    expect(agents.hostsOnline().find((h) => h.alias === 'mac')?.id).toBe(MAC2)
+  })
+
+  it("with no order, the giver's Mac comes first", () => {
+    expect(fleet(four).agents.place('box-thread', 'mac').host).toBe(MAC)
+  })
+
+  it('never picks a given or managed computer, or one the box has no kind for', () => {
+    const { agents } = fleet({ [MAC]: {}, [MAC2]: { kind: 'given' }, [MINI]: { kind: 'managed' }, [PC]: { kind: 'own', platform: 'win32' } }, { order: [MAC2, MINI] })
+    expect(() => agents.place('box-thread', 'mac')).toThrow('no Mac of his own is online')
+  })
+
+  it('needs with nothing named pick a Mac that has them; none that has them is a refusal in words', () => {
+    const { agents } = fleet({ ...four, [MAC]: { kind: 'giver', has: { xcode: false } }, [MINI]: { kind: 'own', has: { xcode: true } } })
+    expect(agents.place('box-thread', undefined, ['xcode'])).toEqual({ host: MINI, why: 'Mac mini: the first Mac that fits; it has xcode' })
+    const none = fleet({ [MAC]: { kind: 'giver', has: { xcode: false } }, [PC]: { kind: 'own', platform: 'win32', has: { xcode: true } } })
+    expect(() => none.agents.place('box-thread', undefined, ['xcode'])).toThrow('no Mac online has xcode')
+  })
+
+  it('screen work goes to a Mac he is not at', () => {
+    const { agents } = fleet({ ...four, [MAC]: { kind: 'giver', here: true, has: {} }, [MAC2]: { kind: 'own', here: false, has: {} } })
+    expect(agents.place('box-thread', 'mac', ['screen']).host).toBe(MAC2)
+  })
+
+  it('a named host, or the thread\'s own Mac, is taken as named unless its facts say it lacks a need', () => {
+    const rows = { ...four, [MAC2]: { kind: 'own' as const, has: { xcode: false } }, [MINI]: { kind: 'own' as const, has: { xcode: true } } }
+    expect(fleet(rows).agents.place('box-thread', MAC2)).toEqual({ host: MAC2, why: null })
+    expect(() => fleet(rows).agents.place('box-thread', MAC2, ['xcode'])).toThrow('MacBook Pro 16 does not have xcode')
+    expect(fleet(rows, { bridged: MAC2 }).agents.place('box-thread', 'mac')).toEqual({ host: MAC2, why: null })
+    expect(fleet(rows, { bridged: MAC2 }).agents.place('box-thread', 'mac', ['xcode']).host).toBe(MINI)
+  })
+
+  it('list_hosts reads the same table', () => {
+    const rows = fleet(four, { order: [MINI] }).agents.listHosts()!
+    expect(rows.map((r) => [r.name, r.kind, r.order, r.placeable])).toEqual([
+      ['MacBook Pro 14', 'giver', null, true],
+      ['MacBook Pro 16', 'own', null, true],
+      ['Mac mini', 'own', 1, true],
+      ['PC', 'own', null, true]
+    ])
+    expect(setup().agents.listHosts()).toBeNull()
   })
 })
 

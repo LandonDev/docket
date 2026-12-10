@@ -856,6 +856,10 @@ function withMacCatalog(): { spawned: { host: string; resolved: Record<string, u
       if (env === 'mac' || env === MAC_ID) return MAC_ID
       throw new Error(`no host named ${env}`)
     },
+    place: (_sessionId: string, env?: string | null) => {
+      if (env === 'mac' || env === MAC_ID) return { host: MAC_ID, why: null }
+      throw new Error(`no host named ${env}`)
+    },
     children: () => [],
     spawn: async (_parent: SessionMeta, host: string, resolved: Record<string, unknown>[]) => {
       spawned.push({ host, resolved })
@@ -912,7 +916,7 @@ it('spawn_agent with environmentId "mac" runs a model only the Mac serves there,
     const reply = await orchSpawnAgent(parent, { model: 'muse-wonder-full-1.0', reasoning: 'max', environmentId: 'mac', task: 'review the diff' })
     expect(reply).not.toMatch(/^refused/)
     expect(mac.spawned).toHaveLength(1)
-    expect(mac.spawned[0].host).toBe('mac')
+    expect(mac.spawned[0].host).toBe(MAC_ID)
     expect(mac.spawned[0].resolved[0]).toMatchObject({ provider: 'muse', model: 'muse-wonder-full-1.0', reasoning: 'xhigh', context1m: false })
     expect(created).toHaveLength(0)
   } finally {

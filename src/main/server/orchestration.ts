@@ -51,7 +51,7 @@ import { watchPhrase } from '@shared/watch'
 import type { SessionRegistry, SteerHeard } from './sessions'
 import type { CrossHostAgents } from './crossHostAgents'
 import type { HostCatalog, PeerCatalogs } from './peerCatalogs'
-import { encodeAgentId } from '@shared/contract-crosshost'
+import { encodeAgentId, MAC_HOST_ALIAS } from '@shared/contract-crosshost'
 import { foldTodo, newTodoFold, tallyOf } from './todos'
 import { computerActivity } from '@shared/computer/words'
 import { FENCED_TITLE, fencedSession, sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
@@ -134,6 +134,28 @@ export function hostCatalogView(sessionId: string, environmentId: string | undef
   try {
     const far = peerCatalogs?.get(crossHost.resolveHost(sessionId, environmentId))
     return far ? viewOf(far) : LOCAL_VIEW
+  } catch (err) {
+    return `refused: ${err instanceof Error ? err.message : String(err)}`
+  }
+}
+
+/**
+ * Where a start with `mac` or `needs` goes (crossHostAgents.ts `place`), fixed
+ * once to a host id so every later step reads the same answer, and why the
+ * placement chose it. Anything else passes as it came.
+ */
+export function placeStart(
+  hosts: Pick<CrossHostAgents, 'place'> | null,
+  sessionId: string,
+  environmentId: string | undefined,
+  needs: readonly string[] | undefined
+): { environmentId: string | undefined; placed?: string } | string {
+  const wanted = environmentId?.trim()
+  if (!needs?.length && wanted !== MAC_HOST_ALIAS) return { environmentId }
+  if (!hosts) return 'refused: threads on other hosts are not available here'
+  try {
+    const p = hosts.place(sessionId, wanted, needs ?? [])
+    return { environmentId: p.host, ...(p.why ? { placed: p.why } : {}) }
   } catch (err) {
     return `refused: ${err instanceof Error ? err.message : String(err)}`
   }
@@ -1003,6 +1025,8 @@ export interface SpawnAgentSpec {
   context1m?: boolean
   /** Run on another host (crossHostAgents.ts): `mac`, or an environment id. Top-level only: one host per call. */
   environmentId?: string
+  /** What the host must have (placement.ts): `xcode`, `simulator`, `signing`, `screen`, …; with no environmentId, a Mac is picked. Top-level only. */
+  needs?: string[]
   /** `false`: the child starts without the project preamble its parent carried (projectPreamble.ts). */
   preamble?: boolean
 }
@@ -1163,9 +1187,15 @@ export function resolveSpawnSpecs(
   return { resolved, rules, live, researchRoot }
 }
 
-export async function orchSpawnAgent(parent: SessionMeta, args: SpawnAgentArgs): Promise<string> {
+export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
   const parentNow = registry.get(parent.id) ?? parent
+  // `mac` and `needs` are placed once, here: the catalog check and the start read the host it picked.
+  const at = placeStart(crossHost, parentNow.id, asked.environmentId, asked.needs)
+  if (typeof at === 'string') return at
+  const { needs: _needs, ...rest } = asked
+  const args: SpawnAgentArgs = { ...rest, ...(at.environmentId ? { environmentId: at.environmentId } : {}) }
+  const placed = at.placed ? { placed: at.placed } : {}
   // Agents on other hosts count toward the caps like local ones.
   const remote = crossHost?.children(parent.id) ?? []
   const checked = resolveSpawnSpecs(parent, args, {
@@ -1190,8 +1220,8 @@ export async function orchSpawnAgent(parent: SessionMeta, args: SpawnAgentArgs):
     } catch (err) {
       return `refused: ${err instanceof Error ? err.message : String(err)}`
     }
-    if (n === 1) return JSON.stringify({ ...started[0], ...parallel, note: 'working on that host — use wait_for_agent to collect the result' })
-    return JSON.stringify({ agents: started, ...parallel, note: `${n} agents working on ${started[0]?.host} — wait_for_agent with agentIds and mode "any" collects them in completion order` })
+    if (n === 1) return JSON.stringify({ ...started[0], ...placed, ...parallel, note: 'working on that host — use wait_for_agent to collect the result' })
+    return JSON.stringify({ agents: started, ...placed, ...parallel, note: `${n} agents working on ${started[0]?.host} — wait_for_agent with agentIds and mode "any" collects them in completion order` })
   }
   const stamp = Date.now() % 100000
   const started: { agentId: string; title: string; cwd: string; findingsFile?: string; status?: string }[] = []
@@ -1548,6 +1578,16 @@ function etaOf(s: SessionMeta): { expectedDone?: string } {
   }
 }
 
+/** list_hosts, here and in the bridge (scripts/app-mcp-bridge.mjs). */
+export const LIST_HOSTS_DESCRIPTION = "His computers as placement sees them: kind, order, what each has, load, free slots."
+
+/** list_hosts: every computer this host knows (crossHostAgents.ts `listHosts`). */
+export function orchListHosts(): string {
+  const hosts = crossHost?.listHosts()
+  if (!hosts) return 'this host keeps no facts of other computers; the box does'
+  return JSON.stringify({ hosts })
+}
+
 export async function orchListAgents(parent: SessionMeta): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
   // A row's title by the reach rule: a thread the caller has the state of alone is named by its id (A R9-S4).
@@ -1629,7 +1669,10 @@ const spawnSpecShape = () => ({
   title: z.string().optional().describe(AGENT_TITLE_DESCRIPTION)
 })
 /** The host field a single spawn (not a batch entry) and app_start_thread take. */
-export const HOST_PARAM_DESCRIPTION = "Which host runs it: omit for this machine; `mac` for this thread's Mac, else the default Mac, `box` for the one host linked from here, or a host's environment id. Use the Mac for anything that needs Xcode, the iOS simulator, a Mac app, computer use, or files that live on the Mac; use the box for its checkouts and services. The thread runs there as an ordinary thread of that host, and its agent id comes back as `<host>:<id>` so every later call reaches it. Work meant for the Mac is a child ON the Mac (`environmentId: \"mac\"`), never a child here that reaches the Mac through mac_* tools. Past a host's thread cap the thread waits in line there and starts when one of yours ends; never start the work on this host instead."
+export const HOST_PARAM_DESCRIPTION = "Which host runs it: omit for this machine; `mac` for this thread's Mac, else the Mac placement picks, `box` for the one host linked from here, or a host's environment id. Use the Mac for Xcode, the simulator, Mac apps, computer use or files on the Mac; use the box for its checkouts and services. The thread runs there; its agent id comes back as `<host>:<id>`. Work meant for the Mac is a child ON the Mac (`environmentId: \"mac\"`), never a child here that reaches the Mac through mac_* tools. At a host's cap it waits in line there; never start it here instead."
+
+/** `needs` on a single spawn and app_start_thread (placement.ts): an open list read in each computer's facts. */
+export const NEEDS_PARAM_DESCRIPTION = 'Must have: `xcode`, `simulator`, `signing`, `screen`. Alone, picks a Mac.'
 
 /** The description with the hosts reachable right now appended: "Reachable now: mac = Landon Mac (env_…)". */
 export function hostParamDescription(): string {
@@ -1650,6 +1693,7 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
         {
           ...spawnSpecShape(),
           environmentId: z.string().optional().describe(hostParamDescription()),
+          needs: z.array(z.string()).optional().describe(NEEDS_PARAM_DESCRIPTION),
           task: z
             .string()
             .optional()
@@ -1717,7 +1761,8 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
       ),
       tool('list_agents', 'List the subagents of this session with their status (those on other hosts carry host and a `<host>:<id>` agent id).', {}, async () =>
         text(await orchListAgents(parent))
-      )
+      ),
+      tool('list_hosts', LIST_HOSTS_DESCRIPTION, {}, async () => text(orchListHosts()))
     ]
   })
 }
@@ -1729,7 +1774,8 @@ export const ORCHESTRATOR_TOOLS = [
   'mcp__orchestrator__wait_for_agent',
   'mcp__orchestrator__answer_agent',
   'mcp__orchestrator__interrupt_agent',
-  'mcp__orchestrator__list_agents'
+  'mcp__orchestrator__list_agents',
+  'mcp__orchestrator__list_hosts'
 ]
 
 // ── orchestrator prompt ────────────────────────────────────────────

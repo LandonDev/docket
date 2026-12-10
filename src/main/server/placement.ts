@@ -1,0 +1,137 @@
+import { ownComputer, registeredAsMac } from '@shared/hostOrder'
+import type { HostEntry, HostFacts } from '@shared/hostFacts'
+import type { HostKind } from '@shared/computerKind'
+
+/**
+ * Placement (docs/agents/several-computers.md "Placement"): which of his computers takes a thread nobody sent by id.
+ * Pure: the caller hands the computers it can reach, with their presence and facts (`hosts.facts`), and his order.
+ *
+ * The rule, in turn: only his own computers (the giver, `own`, an old full key) whose link is up, never the asker, a
+ * given or managed computer, or one whose kind the box cannot tell; the Windows VM is never a host row. Those that
+ * meet every need, the ones whose facts say so before the ones whose facts are silent; for screen work only those he
+ * is not at, while one fits; then his order, the rest by name; then the first that is open (a free slot for the asker
+ * and nothing tight). None open: the shortest line, where the start waits (E1).
+ */
+
+/** What a start asks of its computer: `needs` is an open list of names, each read in the facts' `has` (`screen` is a
+ *  display with both grants). `mac`: Macs only. */
+export interface Need {
+  needs?: readonly string[]
+  mac?: boolean
+}
+
+export type Placed = { host: string; why: string } | { host: null; why: string }
+
+/** A need the facts can speak of: true, false, or not said by this computer's Docket. */
+export function hasNeed(facts: HostFacts, need: string): boolean | undefined {
+  const has = facts.has as Record<string, unknown> | undefined
+  if (!has) return undefined
+  if (need === 'screen') return has.display === true && has.computer === true
+  const v = has[need]
+  return typeof v === 'boolean' ? v : undefined
+}
+
+/** Whether placement may ever pick this computer: one of his own, by the kind the box holds. */
+export const placeable = (kind: HostKind | undefined): boolean => ownComputer(kind ?? null)
+
+const isMac = (h: HostEntry): boolean => registeredAsMac(h.platform === 'unknown' ? null : h.platform)
+
+/** Open: a free slot for the asker and neither CPU nor memory tight. A computer that says nothing of either is open. */
+export function isOpen(facts: HostFacts): boolean {
+  return (facts.threads?.free ?? 1) > 0 && !facts.load?.tight.length
+}
+
+/** Each id's place in the order: its first, when an id is there twice (the default Mac after his order). */
+function places(order: readonly string[]): Map<string, number> {
+  const out = new Map<string, number>()
+  order.forEach((id, i) => out.has(id) || out.set(id, i))
+  return out
+}
+
+const list = (names: readonly string[]): string =>
+  names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+
+export function pickHost(need: Need, hosts: readonly HostEntry[], order: readonly string[], caller: string): Placed {
+  const what = need.mac ? 'Mac' : 'computer'
+  const needs = [...new Set((need.needs ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean))]
+  const pool = hosts.filter((h) => h.link === 'up' && h.environmentId !== caller && placeable(h.kind) && (!need.mac || isMac(h)))
+  if (!pool.length) return { host: null, why: `no ${what} of his own is online` }
+  const fits = pool.filter((h) => needs.every((n) => hasNeed(h.facts, n) !== false))
+  if (!fits.length) return { host: null, why: `no ${what} online has ${list(needs)}` }
+  // Screen work goes to a computer he is not at; the one he is at takes it only when no other fits (decision 11).
+  const screen = needs.includes('screen')
+  const here = (h: HostEntry): boolean => h.facts.here?.here === true
+  const meeting = screen && fits.some((h) => !here(h)) ? fits.filter((h) => !here(h)) : fits
+
+  const silentOn = (h: HostEntry): string[] => needs.filter((n) => hasNeed(h.facts, n) === undefined)
+  const place = places(order)
+  const ranked = [...meeting].sort(
+    (a, b) =>
+      Number(silentOn(a).length > 0) - Number(silentOn(b).length > 0) ||
+      (place.get(a.environmentId) ?? Infinity) - (place.get(b.environmentId) ?? Infinity) ||
+      a.name.localeCompare(b.name) ||
+      a.environmentId.localeCompare(b.environmentId)
+  )
+
+  const open = ranked.find((h) => isOpen(h.facts))
+  const chosen = open ?? [...ranked].sort((a, b) => (a.facts.threads?.waiting ?? 0) - (b.facts.threads?.waiting ?? 0))[0]
+  const why: string[] = []
+  if (open) {
+    const before = ranked.slice(0, ranked.indexOf(chosen)).map((h) => h.name)
+    if (before.length) why.push(`${list(before)} ${before.length === 1 ? 'has' : 'have'} no free slot or ${before.length === 1 ? 'is' : 'are'} busy`)
+    else why.push(place.has(chosen.environmentId) ? `first in his order of ${what}s` : `the first ${what} that fits`)
+  } else {
+    const ahead = chosen.facts.threads?.waiting ?? 0
+    why.push(`no ${what} had a free slot, so the thread waits in line there${ahead ? ` behind ${ahead}` : ''}`)
+  }
+  const met = needs.filter((n) => hasNeed(chosen.facts, n) === true)
+  if (met.length) why.push(`it has ${list(met)}`)
+  const silent = silentOn(chosen)
+  if (silent.length) why.push(`it does not say whether it has ${list(silent)}`)
+  if (screen) why.push(here(chosen) ? 'he is at it: no other fits' : 'he is not at it')
+  return { host: chosen.environmentId, why: `${chosen.name}: ${why.join('; ')}` }
+}
+
+/** One computer as `list_hosts` gives it to a thread. */
+export interface ListedHost {
+  name: string
+  environmentId: string
+  platform: string
+  kind: HostKind | null
+  online: boolean
+  /** Placement may pick it for a thread nobody sent by id. */
+  placeable: boolean
+  /** Its place in his order, 1 first; null when he has not placed it. */
+  order: number | null
+  /** Whether he is at it; null where there is no one to be at or it did not say. */
+  here: boolean | null
+  has: Record<string, boolean>
+  /** Cores busy of its cores, memory used as a share, and what is tight. */
+  load: { cpu: number | null; cores: number; memory: number; tight: string[] } | null
+  threads: { running: number; waiting: number; cap: number; free: number } | null
+  /** The computer answering: the asker's own host. */
+  self?: true
+}
+
+export function listHosts(hosts: readonly HostEntry[], order: readonly string[]): ListedHost[] {
+  const place = places(order)
+  return hosts.map((h) => {
+    const { load, threads, here, has } = h.facts
+    const flags: Record<string, boolean> = {}
+    for (const [k, v] of Object.entries(has ?? {})) if (typeof v === 'boolean') flags[k] = v
+    return {
+      name: h.name,
+      environmentId: h.environmentId,
+      platform: h.platform,
+      kind: h.kind ?? null,
+      online: h.link === 'up',
+      placeable: !h.own && placeable(h.kind),
+      order: place.has(h.environmentId) ? place.get(h.environmentId)! + 1 : null,
+      here: here ? here.here : null,
+      has: flags,
+      load: load ? { cpu: load.cpu, cores: load.cores, memory: load.memTotal ? Math.round((load.memUsed / load.memTotal) * 100) / 100 : 0, tight: load.tight } : null,
+      threads: threads ? { running: threads.running, waiting: threads.waiting, cap: threads.cap, free: threads.free } : null,
+      ...(h.own ? { self: true as const } : {})
+    }
+  })
+}

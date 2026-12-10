@@ -54,6 +54,8 @@ import { nanoid } from 'nanoid'
 import { ARCHIVE_THREADS_TOOL_NAME } from '@shared/gate'
 import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from './remote/peerCalls'
 import { ANY_MAC, type MacChoice } from './remote/macChoice'
+import { hasNeed, listHosts, pickHost, type ListedHost } from './placement'
+import type { HostsAnswer } from '@shared/hostFacts'
 import { WorkRefused } from './work/scope'
 
 /**
@@ -276,6 +278,9 @@ export interface CrossHostAgentsDeps {
   macs?: MacChoice
   /** Hosts this host knows by name, for the error text. */
   hostName?: (envId: string) => string | null
+  /** Every computer this host knows with its presence, facts and kind, and his order (`hosts.facts`, hostsTable.ts):
+   *  what placement reads. Unset, `mac` is the default Mac alone (remote/macChoice.ts). */
+  hosts?: () => HostsAnswer
   /** Where this host's checkouts live (workRoot.ts): sent with the cwd so the other host can map `<root>/<name>`. */
   workRoot: () => string
   /**
@@ -380,51 +385,83 @@ export class CrossHostAgents {
 
   /**
    * The host a thread means by `environmentId`: an id is itself; `mac` is
-   * the thread's Mac bridge peer when that is a Mac, else the default Mac
-   * registered here (remote/macChoice.ts), never a PC; `box` the only host
-   * linked from here; nothing is the bridge peer, else the only host
-   * reachable either way. Throws the refusal that tells the model what to set.
+   * the thread's Mac bridge peer when that is a Mac, else the Mac placement
+   * picks (`place`), never a PC; `box` the only host linked from here;
+   * nothing is the bridge peer, else the only host reachable either way.
+   * Throws the refusal that tells the model what to set.
    */
   resolveHost(sessionId: string, environmentId?: string | null): string {
+    return this.place(sessionId, environmentId).host
+  }
+
+  /**
+   * `resolveHost` with needs (placement.ts): `mac`, or needs with nothing
+   * named, picks among his Macs by need, his order and what is open, and says
+   * why (`why`); a named host or the thread's own Mac is taken as named, unless
+   * its facts say it lacks a need.
+   */
+  place(sessionId: string, environmentId?: string | null, needs: readonly string[] = []): { host: string; why: string | null } {
     const reachable = this.deps.links.reachable()
-    const wanted = environmentId?.trim()
+    const wanted = environmentId?.trim() || (needs.length ? MAC_HOST_ALIAS : undefined)
+    const lacks = (id: string): string | null => {
+      const row = this.deps.hosts?.().hosts.find((h) => h.environmentId === id)
+      const missing = row ? needs.filter((n) => hasNeed(row.facts, n) === false) : []
+      return missing.length ? `${row?.name ?? id} does not have ${missing.join(', ')}` : null
+    }
     if (wanted && wanted !== MAC_HOST_ALIAS && wanted !== BOX_HOST_ALIAS) {
-      const refusal = this.deps.links.refusal(wanted)
+      const refusal = this.deps.links.refusal(wanted) ?? lacks(wanted)
       if (refusal) throw new Error(refusal)
-      return wanted
+      return { host: wanted, why: null }
     }
     if (wanted === BOX_HOST_ALIAS) {
       const linked = reachable.filter((r) => r.via === 'link')
-      if (linked.length === 1) return linked[0].id
+      if (linked.length === 1) return { host: linked[0].id, why: null }
       if (linked.length === 0)
         throw new Error('no host is linked from here right now: save the box under Settings → Hosts, or name a host registered here by its environment id')
       throw new Error(`several hosts are linked from here (${linked.map((r) => r.id).join(', ')}): pass environmentId`)
     }
     const bridged = this.deps.macPeerOf(sessionId)
-    if (bridged && (wanted !== MAC_HOST_ALIAS || this.macs.isMac(bridged))) {
+    if (bridged && (wanted !== MAC_HOST_ALIAS || this.macs.isMac(bridged)) && !lacks(bridged)) {
       const refusal = this.deps.links.refusal(bridged)
       if (refusal) throw new Error(refusal.replace(/^host offline/, 'Mac offline'))
-      return bridged
+      return { host: bridged, why: null }
     }
     const noMac =
       'no Mac is linked to this host right now: open the Mac app, or name the host with macBridge.thread.set (the thread menu, "Mac bridge")'
     if (wanted === MAC_HOST_ALIAS) {
-      const mac = this.macs.pick(reachable.filter((r) => r.via === 'registered').map((r) => r.id))
-      if (mac) return mac
-      throw new Error(noMac)
+      const online = reachable.filter((r) => r.via === 'registered').map((r) => r.id)
+      const placed = this.pickMac(online, needs)
+      if (placed.host) return { host: placed.host, why: placed.why }
+      throw new Error(online.some((id) => this.macs.isMac(id)) && placed.why ? placed.why : noMac)
     }
     const pool = reachable
-    if (pool.length === 1) return pool[0].id
+    if (pool.length === 1) return { host: pool[0].id, why: null }
     if (pool.length === 0) throw new Error(noMac)
     throw new Error(
       `several hosts are linked (${pool.map((r) => r.id).join(', ')}): pass environmentId, or pick one for this thread with macBridge.thread.set (the thread menu, "Mac bridge")`
     )
   }
 
+  /** Placement among the Macs online here; with no facts table, the default Mac alone (`why` null). */
+  private pickMac(online: readonly string[], needs: readonly string[] = []): { host: string | null; why: string | null } {
+    const table = this.deps.hosts?.()
+    if (!table) return { host: this.macs.pick(online), why: null }
+    const macs = new Set(online.filter((id) => this.macs.isMac(id)))
+    // His order first, then the default Mac (the giver's while he has set none), then the rest by name.
+    const fallback = this.macs.pick([...macs])
+    return pickHost({ mac: true, needs }, table.hosts.filter((h) => macs.has(h.environmentId)), fallback ? [...table.order, fallback] : table.order, this.deps.environmentId)
+  }
+
+  /** `list_hosts`: every computer this host knows, with what placement reads; null where it holds no facts. */
+  listHosts(): ListedHost[] | null {
+    const table = this.deps.hosts?.()
+    return table ? listHosts(table.hosts, table.order) : null
+  }
+
   /** The hosts a thread could start a thread on right now, for tool text: each with its name and the alias that names it. */
   hostsOnline(): { id: string; name: string; alias: typeof MAC_HOST_ALIAS | typeof BOX_HOST_ALIAS | null }[] {
     const reachable = this.deps.links.reachable()
-    const mac = this.macs.pick(reachable.filter((r) => r.via === 'registered').map((r) => r.id))
+    const mac = this.pickMac(reachable.filter((r) => r.via === 'registered').map((r) => r.id)).host
     const linked = reachable.filter((r) => r.via === 'link')
     return reachable.map((r) => ({
       id: r.id,

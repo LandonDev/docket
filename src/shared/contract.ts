@@ -243,6 +243,8 @@ const SpawnAgentSpecSchema = z.object({
   context1m: z.boolean().optional(),
   /** Run on another host: `mac`, or an environment id (contract-crosshost.ts). */
   environmentId: z.string().optional(),
+  /** What the host must have (placement.ts); with no environmentId, a Mac is picked. Read at the top level only. */
+  needs: z.array(z.string()).optional(),
   /** `false`: start the child without the project preamble (projectPreamble.ts). */
   preamble: z.boolean().optional()
 })
@@ -1558,6 +1560,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       title: z.string().optional(),
       /** Start it on another host: `mac`, or an environment id (contract-crosshost.ts). */
       environmentId: z.string().optional(),
+      /** What the host must have (placement.ts); with no environmentId, a Mac is picked. */
+      needs: z.array(z.string()).optional(),
       /** A workspace across a link (docs/agents/workspace-links.md): a linked code workspace from a Work thread, a linked job from a code thread. */
       workspaceId: z.string().optional(),
       /** A master only: the sibling batch thread this one waits for. */
@@ -1624,6 +1628,11 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   z.object({
     id: z.string(),
     method: z.literal('app.listAgents'),
+    params: z.object({ sessionId: z.string() })
+  }),
+  z.object({
+    id: z.string(),
+    method: z.literal('app.listHosts'),
     params: z.object({ sessionId: z.string() })
   })
 ])

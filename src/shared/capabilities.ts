@@ -78,6 +78,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'app.answerAgent': 'local',
   'app.interruptAgent': 'local',
   'app.listAgents': 'local',
+  'app.listHosts': 'local',
   'app.updateNotes': 'local',
   'app.postStatus': 'local',
   'app.noteDecision': 'local',

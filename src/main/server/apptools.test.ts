@@ -533,6 +533,7 @@ it('an unknown projectId is refused for a local start and admitted with environm
   const { setAppCrossHost } = await import('./apptools')
   const asked: Record<string, unknown>[] = []
   setAppCrossHost({
+    place: () => ({ host: 'env_m', why: null }),
     startThread: async (_caller: SessionMeta, host: string, args: Record<string, unknown>) => {
       asked.push({ host, ...args })
       return { threadId: 'env_m:t1', title: 't', host: 'env_m', cwd: '/far', projectId: 'far-p' }
@@ -550,7 +551,7 @@ it('an unknown projectId is refused for a local start and admitted with environm
     expect(local).toBe('refused: unknown projectId "far-only".')
     const far = await appStartThread(reg, inProject, { threadType: 'chat', provider: 'claude', firstMessage: 'go', projectId: 'far-only', environmentId: 'mac' })
     expect(far).toMatchObject({ threadId: 'env_m:t1' })
-    expect(asked[0]).toMatchObject({ host: 'mac', projectId: mine.id, cwd: mine.cwd })
+    expect(asked[0]).toMatchObject({ host: 'env_m', projectId: mine.id, cwd: mine.cwd })
     // A project this host has is the one sent.
     await appStartThread(reg, inProject, { threadType: 'chat', provider: 'claude', firstMessage: 'go', projectId: mine.id, environmentId: 'mac' })
     expect(asked[1]).toMatchObject({ projectId: mine.id })
@@ -582,6 +583,7 @@ it("starts a thread on the Mac for a model only the Mac serves, and points a sta
   const far = {
     hostsOnline: () => [{ id: MAC_ID, name: "Landon's Mac", alias: 'mac' }],
     resolveHost: (_s: string, env?: string | null) => (env === 'mac' ? MAC_ID : env ?? MAC_ID),
+    place: (_s: string, env?: string | null) => ({ host: env === 'mac' ? MAC_ID : (env ?? MAC_ID), why: null }),
     startThread: async (_caller: SessionMeta, host: string, args: Record<string, unknown>) => {
       asked.push({ host, ...args })
       return { threadId: `${MAC_ID}:t1`, title: 't', host: MAC_ID }
@@ -602,7 +604,7 @@ it("starts a thread on the Mac for a model only the Mac serves, and points a sta
     expect(here).toBe(`refused: muse-wonder-full-1.0 runs on Landon's Mac, not on this host: pass environmentId: "mac" to start the thread there.`)
     const there = await appStartThread(fakeRegistry as unknown as SessionRegistry, caller, { threadType: 'chat', provider: 'muse', model: 'muse-wonder-full-1.0', reasoning: 'xhigh', firstMessage: 'go', environmentId: 'mac' })
     expect(there).toMatchObject({ threadId: `${MAC_ID}:t1` })
-    expect(asked[0]).toMatchObject({ host: 'mac', provider: 'muse', model: 'muse-wonder-full-1.0', reasoning: 'xhigh' })
+    expect(asked[0]).toMatchObject({ host: MAC_ID, provider: 'muse', model: 'muse-wonder-full-1.0', reasoning: 'xhigh' })
     // The Mac's ladder decides: a rung it lacks is refused with its ladder.
     const rung = await appStartThread(fakeRegistry as unknown as SessionRegistry, caller, { threadType: 'chat', provider: 'muse', model: 'muse-wonder-full-1.0', reasoning: 'max', firstMessage: 'go', environmentId: 'mac' })
     expect(rung).toBe('refused: muse-wonder-full-1.0 supports reasoning low|high|xhigh, not "max".')

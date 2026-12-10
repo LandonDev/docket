@@ -276,6 +276,7 @@ import {
   orchCheckAgent,
   orchInterruptAgent,
   orchListAgents,
+  orchListHosts,
   orchSendToAgent,
   orchSpawnAgent,
   orchWaitForAgent,
@@ -2426,6 +2427,8 @@ export async function startServer(
     macPeerOf: (id) => macTools.macPeerOf(id).macPeer,
     macs,
     hostName: hostNameOf,
+    // Placement reads every computer's presence, facts and kind, and his order (placement.ts).
+    hosts: () => hostsTable.answer(),
     workRoot: () => workRoot(store).root,
     projectLink: (projectId) => registry.projectLinkFacts(projectId),
     // A batch child on another host landing, or changing state: the engine here (batch.ts) decides and reviews.
@@ -5478,6 +5481,10 @@ export async function startServer(
               ok: true,
               result: await orchListAgents(callerOf(registry, req.params.sessionId))
             })
+            break
+          case 'app.listHosts':
+            callerOf(registry, req.params.sessionId)
+            sendFrame({ id: req.id, ok: true, result: orchListHosts() })
             break
           case 'app.mergeBranch': {
             const reviews = mergeReviews()

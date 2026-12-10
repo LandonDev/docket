@@ -149,6 +149,8 @@ import {
   farSpawnHost,
   chatPinsItself,
   hostCatalogView,
+  NEEDS_PARAM_DESCRIPTION,
+  placeStart,
   hostParamDescription,
   hostServing,
   isMasterSession,
@@ -731,6 +733,8 @@ export interface StartThreadArgs {
   context1m?: boolean
   /** Start it on another host: `mac`, or an environment id (crossHostAgents.ts). */
   environmentId?: string
+  /** What the host must have (placement.ts); with no environmentId, a Mac is picked. */
+  needs?: string[]
   /** From a master: a sibling batch thread this one waits for (carried; the scheduler acts on it). */
   after?: string
   /** A workspace across a link: a linked code workspace from a Work thread, a linked job from a code thread (docs/agents/workspace-links.md). */
@@ -789,6 +793,8 @@ export interface StartedThread {
   pending?: string
   /** Its host answered `starting`: the start is kept there and its thread still being placed. The words to say. */
   starting?: string
+  /** Where placement put it and why (placement.ts), for a start with `mac` or `needs`. */
+  placed?: string
 }
 
 export async function appStartThread(
@@ -818,8 +824,14 @@ export const ORCHESTRATION_RETIRED = 'Orchestration threads are retired: this st
 async function startThreadAs(
   reg: SessionRegistry,
   caller: SessionMeta,
-  asked: StartThreadArgs
+  wanted: StartThreadArgs
 ): Promise<StartedThread | string> {
+  // `mac` and `needs` are placed once, here: the catalog check and the start read the host it picked.
+  const at = placeStart(crossHost, caller.id, wanted.environmentId, wanted.needs)
+  if (typeof at === 'string') return at
+  const { needs: _needs, environmentId: _env, ...rest } = wanted
+  const asked: StartThreadArgs = { ...rest, ...(at.environmentId ? { environmentId: at.environmentId } : {}) }
+  const placed = (started: StartedThread | string): StartedThread | string => (typeof started === 'string' || !at.placed ? started : { ...started, placed: at.placed })
   // A subagent another host spawned: whether its parent is in a batch, and whose, is that host's to know. It starts no
   // root here, which could only be a batch child nobody holds.
   const spawnedFrom = farSpawnHost(reg.get(caller.id) ?? caller, (id) => reg.get(id) ?? null)
@@ -830,7 +842,7 @@ async function startThreadAs(
   const view = hostCatalogView(caller.id, asked.environmentId)
   if (typeof view === 'string') return view
   const recipe = recipeFill(reg, caller, asked, view)
-  const started = await startThread(reg, caller, recipe.args, view)
+  const started = placed(await startThread(reg, caller, recipe.args, view))
   if (typeof started === 'string' || !recipe.note) return started
   // A pending start's recipe note says what was asked, never that it started.
   return { ...started, recipe: started.pending || started.starting ? recipe.note.replace(/started as called$/, 'asked for as called') : recipe.note }
@@ -1661,6 +1673,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
             ),
           projectId: z.string().optional().describe("Defaults to this thread's project"),
           environmentId: z.string().optional().describe(hostParamDescription()),
+          needs: z.array(z.string()).optional().describe(NEEDS_PARAM_DESCRIPTION),
           workspaceId: z
             .string()
             .optional()

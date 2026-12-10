@@ -197,7 +197,15 @@ const CITE_TOOL_PARAMS = {
 const HOST_PARAM = {
   type: 'string',
   description:
-    "Which host runs it: omit for this machine; `mac` for this thread's Mac, else the default Mac, or a host's environment id. Use a Mac host for anything that needs Xcode, the iOS simulator, a Mac app, or files that live on the Mac: the thread runs there, as an ordinary thread the Mac app shows under This Mac, and its agent id comes back as `<host>:<id>` so every later call reaches it."
+    "Which host runs it: omit for this machine; `mac` for this thread's Mac, else the Mac placement picks, or a host's environment id. Use a Mac host for Xcode, the simulator, Mac apps or files on the Mac: the thread runs there, shown under This Mac, and its agent id comes back as `<host>:<id>`."
+}
+
+/** `needs` on a single spawn_agent and app_start_thread (orchestration.ts NEEDS_PARAM_DESCRIPTION). */
+const NEEDS_PARAM = {
+  type: 'array',
+  items: { type: 'string' },
+  description:
+    'Must have: `xcode`, `simulator`, `signing`, `screen`. Alone, picks a Mac.'
 }
 
 /** Fields a single spawn_agent and each batch entry share. */
@@ -318,6 +326,7 @@ export const TOOLS = [
         },
         projectId: { type: 'string', description: "Defaults to this thread's project" },
         environmentId: HOST_PARAM,
+        needs: NEEDS_PARAM,
         workspaceId: { type: 'string', description: 'A linked workspace (app_linked_workspaces names them): a Work thread starts a code thread there, a code thread a Work thread' },
         planPath: {
           type: 'string',
@@ -360,6 +369,7 @@ export const TOOLS = [
       properties: {
         ...SPAWN_SPEC,
         environmentId: HOST_PARAM,
+        needs: NEEDS_PARAM,
         task: {
           type: 'string',
           description: 'The complete, self-contained task prompt (one agent; omit when passing agents)'
@@ -450,6 +460,13 @@ export const TOOLS = [
   {
     name: 'list_agents',
     description: 'List the subagents of this session with their status (those on other hosts carry host and a `<host>:<id>` agent id).',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    // A copy of orchestration.ts LIST_HOSTS_DESCRIPTION.
+    name: 'list_hosts',
+    description:
+      "His computers as placement sees them: kind, order, what each has, load, free slots.",
     inputSchema: { type: 'object', properties: {} }
   },
   // ── agent HTML pages ───────────────────────────────────────────────
@@ -1246,6 +1263,7 @@ export const METHOD_FOR = {
   answer_agent: 'app.answerAgent',
   interrupt_agent: 'app.interruptAgent',
   list_agents: 'app.listAgents',
+  list_hosts: 'app.listHosts',
   html_preview: 'app.htmlPreview',
   html_render: 'app.htmlRender',
   cite_source: 'app.citeSource',

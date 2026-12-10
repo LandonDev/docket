@@ -839,3 +839,18 @@ describe('app-mcp-bridge add-on tools', () => {
     }
   })
 })
+
+describe('app-mcp-bridge placement (E2)', () => {
+  it("list_hosts and needs match the shared words, and list_hosts maps to app.listHosts", async () => {
+    const { LIST_HOSTS_DESCRIPTION, NEEDS_PARAM_DESCRIPTION } = await import('./orchestration')
+    const list = bridge.TOOLS.find((t) => t.name === 'list_hosts')!
+    expect(list.description).toBe(LIST_HOSTS_DESCRIPTION)
+    expect(list.inputSchema.properties).toEqual({})
+    expect(bridge.METHOD_FOR.list_hosts).toBe('app.listHosts')
+    for (const name of ['spawn_agent', 'app_start_thread']) {
+      const needs = bridge.TOOLS.find((t) => t.name === name)!.inputSchema.properties.needs as { type: string; description: string }
+      expect(needs.type).toBe('array')
+      expect(needs.description).toBe(NEEDS_PARAM_DESCRIPTION)
+    }
+  })
+})

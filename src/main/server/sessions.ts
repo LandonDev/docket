@@ -731,6 +731,7 @@ const TOOL_WORDS: Record<string, Activity> = {
   answer_agent: { text: 'Answering an agent', kind: 'think' },
   interrupt_agent: { text: 'Interrupting an agent', kind: 'think' },
   list_agents: { text: 'Listing agents', kind: 'investigate' },
+  list_hosts: { text: 'Listing computers', kind: 'investigate' },
   Monitor: { text: 'Monitoring', kind: 'investigate' },
   CronCreate: { text: 'Scheduling a wake-up', kind: 'think' },
   ScheduleWakeup: { text: 'Scheduling a wake-up', kind: 'think' },
