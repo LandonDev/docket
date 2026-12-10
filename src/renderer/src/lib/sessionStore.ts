@@ -1,4 +1,5 @@
-import { invokeOn, whenServerPort, windowSlot } from "./native";
+import { invokeOn, touchLaunchSnapshot, whenServerPort, windowSlot } from "./native";
+import { takeLaunchLayout } from "./tcserver/launchSnapshotHydrate";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection";
 import type { HarnessId, RuntimeMode, Session } from "./session";
 import { normalizeProjectPath, sameProjectPath } from "./recents";
@@ -61,9 +62,11 @@ export function summaryFromMeta(meta: SessionMeta): SessionSummary {
 /** Server sessions in a project, newest first. */
 export async function listSessionsByProject(
   cwd: string,
+  { wait = true }: { wait?: boolean } = {},
 ): Promise<SessionSummary[]> {
   if (!cwd || cwd === "~") return [];
-  await sessionStore.ready();
+  // A boot painting from the launch snapshot lists what the mirror holds, never waiting for the server.
+  if (wait) await sessionStore.ready();
   return sessionStore
     .metas()
     .filter((meta) => !meta.parentId && sameProjectPath(meta.cwd, cwd))
@@ -349,9 +352,17 @@ export async function saveWorkspaceSnapshot(snapshot: unknown): Promise<void> {
     .then(() => invokeOn(registry.primary().environmentId, "workspace_set_snapshot", { snapshot, window: windowSlot() }));
   workspaceWrite = run;
   await run;
+  // The next launch paints this layout (launchSnapshotHydrate.ts).
+  touchLaunchSnapshot();
 }
 
 export async function loadWorkspaceSnapshot(): Promise<unknown | null> {
+  // The launch snapshot holds this slot's layout as the server last saved it: the first frame needs no server.
+  const launched = takeLaunchLayout(windowSlot());
+  if (launched !== undefined) {
+    snapshotRead = "ok";
+    return launched;
+  }
   // The read's socket deadline (native.ts, 15 s) starts only once this machine's server has answered its port:
   // a window made before the server waits for it, however long it boots.
   await whenServerPort();

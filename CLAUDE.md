@@ -153,13 +153,13 @@ Read the file a task touches before changing that subject.
 - **Loading bones** — every skeleton is Skullet's, from a sample: `Region`,
   `Loaded`, `Bones` (components/bones.tsx); `lib/bonesGuard.test.ts` fails a
   bone by hand. [docs/agents/loading-bones.md](docs/agents/loading-bones.md)
-- **Launch and bundle split** — boot.js migrates renderer preferences before
-  paint. Compile caches, `tempcode-app://`, lazy chunks (`defineChunk`),
-  and the index budget (`bun run check:bundle`).
+- **Launch and bundle split** — boot.js migrates preferences before paint;
+  serverMain.ts loads after it. Compile caches, `tempcode-app://`, lazy
+  chunks (`defineChunk`), `bun run check:bundle`.
   [docs/agents/launch-code-caches.md](docs/agents/launch-code-caches.md)
-- **Launch mirror** — the rail paints from session summaries kept in the app
-  database (src/main/server/launchMirror.ts) and reconciles with
-  `session.changes`. [docs/agents/launch-mirror.md](docs/agents/launch-mirror.md)
+- **Launch mirror** — the rail paints from session summaries in the app
+  database (src/main/server/launchMirror.ts), frame one from
+  `launch-snapshot.json`. [docs/agents/launch-mirror.md](docs/agents/launch-mirror.md)
 - **Provider traffic** — every Claude and Codex child goes through the loopback
   gateway (gateway.ts, gatewayCore.ts, a utility process). A sync push
   adding a profile rebuilds routing and the gateway before the reply.

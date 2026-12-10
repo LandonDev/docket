@@ -1,8 +1,8 @@
-import { net, protocol } from 'electron'
+import { protocol } from 'electron'
+import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { fenced } from './assets'
-import { mimeFor } from './server/remote/ui'
+import { mimeFor } from './mime'
 import { lifeosAddress, withLifeosConnect } from '@shared/pagePolicy'
 
 /**
@@ -40,18 +40,30 @@ export function resolveAppPath(url: string, root: string): string | null {
 
 export { mimeFor }
 
-export async function handleAppRequest(request: Request): Promise<Response> {
-  const path = resolveAppPath(request.url, rendererRoot())
+/** The page itself, its policy filled once per boot: the first paint asks for it before anything else. */
+let indexHtml: { path: string; lifeos: string; html: string } | null = null
+
+/** A hashed chunk under assets/ never changes under its name. */
+const IMMUTABLE = 'public, max-age=31536000, immutable'
+
+/** Each file read straight from disk: `net.fetch` of a file URL cost 95 to 225 ms for index.html on a Mac at launch
+ *  (2026-12-10), a second request through Chromium's loader for every file. */
+export async function handleAppRequest(request: Request, root = rendererRoot()): Promise<Response> {
+  const path = resolveAppPath(request.url, root)
   if (!path) return new Response('not found', { status: 404 })
   try {
-    const file = await net.fetch(pathToFileURL(path).toString())
     // The page itself: its policy lets it fetch from the LifeOS this host talks to (pagePolicy.ts).
-    if (file.ok && /[\\/]index\.html$/.test(path)) {
-      return new Response(withLifeosConnect(await file.text(), lifeosAddress().url), { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+    if (/[\\/]index\.html$/.test(path)) {
+      const lifeos = lifeosAddress().url
+      if (indexHtml?.path !== path || indexHtml.lifeos !== lifeos) indexHtml = { path, lifeos, html: withLifeosConnect(await readFile(path, 'utf8'), lifeos) }
+      return new Response(indexHtml.html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
     }
+    const body = await readFile(path)
+    const headers: Record<string, string> = {}
     const mime = mimeFor(path)
-    if (!mime || !file.ok) return file
-    return new Response(file.body, { status: file.status, headers: { 'Content-Type': mime } })
+    if (mime) headers['Content-Type'] = mime
+    if (/[\\/]assets[\\/]/.test(path)) headers['Cache-Control'] = IMMUTABLE
+    return new Response(body, { status: 200, headers })
   } catch {
     return new Response('not found', { status: 404 })
   }
@@ -60,5 +72,5 @@ export async function handleAppRequest(request: Request): Promise<Response> {
 /** The default session only: the hidden preview window's partition keeps
  *  just the asset scheme (htmlPreview.ts). */
 export function registerAppProtocol(): void {
-  protocol.handle(APP_SCHEME, handleAppRequest)
+  protocol.handle(APP_SCHEME, (request) => handleAppRequest(request))
 }

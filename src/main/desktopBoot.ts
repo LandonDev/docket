@@ -4,8 +4,9 @@
  *
  * Ahead of any window, in this order and each ended: the walls against sharing a database (a dev build without
  * TEMP_CODE_USER_DATA exits, one instance per userData), the privileged schemes, Electron's ready, the handlers a
- * window may call (those that need the server wait for it), the localStorage move off file://, the live-Office
- * fence, and the mirror's read-only boot read. A headless host makes no window: its server starts after `prepare`.
+ * window calls first (the rest wait in the preload for the server's half of main), the localStorage move off
+ * file://, the live-Office fence, and the launch snapshot's read (else the mirror's read-only boot read). A headless
+ * host makes no window: its server starts after `prepare`. `startServer` itself waits for the first paint.
  */
 export interface DesktopBoot<S> {
   headless: boolean
@@ -18,8 +19,9 @@ export interface DesktopBoot<S> {
   prepare(): void
   migrateLocalStorage(): Promise<void>
   registerOfficeLive(): void
-  /** The launch mirror's rows through their own read-only connection (bootMirror.ts). */
-  readMirror(): void
+  /** What the first window paints from: the launch snapshot (launchSnapshot.ts), else the launch mirror's rows
+   *  through their own read-only connection (bootMirror.ts). */
+  readMirror(): void | Promise<void>
   /** The saved windows; resolves once the first is up (painted, or gone). */
   openWindows(): Promise<void>
   startServer(windowUp: Promise<void>): Promise<S>
@@ -38,7 +40,7 @@ export async function bootDesktop<S>(boot: DesktopBoot<S>): Promise<S | null> {
   if (!boot.headless) {
     await boot.migrateLocalStorage()
     boot.registerOfficeLive()
-    boot.readMirror()
+    await boot.readMirror()
     windowUp = boot.openWindows()
   }
   let server: S

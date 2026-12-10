@@ -13,7 +13,7 @@ import type { WindowTransferPayload } from "./windowTransfer";
  */
 const transfer = vi.hoisted(() => ({ payload: null as unknown }));
 vi.mock("./windowTransferBootstrap", () => ({ loadWindowTransfer: async () => transfer.payload }));
-vi.mock("./fs", () => ({ restoreSessionCheckout: async (session: unknown) => session }));
+vi.mock("./fs", () => ({ restoreSessionCheckout: (session: unknown) => session }));
 
 function wireMeta(over: Partial<SessionMeta>): Omit<SessionMeta, "environmentId"> {
   return {

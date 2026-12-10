@@ -1,9 +1,12 @@
-import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { contextBridge, webUtils } from 'electron'
+import { ipc as ipcRenderer } from './ipc'
 import { electronAPI } from '@electron-toolkit/preload'
 // Mirrors the main-process asset URL builder so the renderer can turn a
 // logo path into a URL without a round trip.
 import { logoAssetUrl } from '../shared/assets'
 import type { LaunchMirrorSnapshot, MirrorWrite } from '../shared/launchMirror'
+import type { LaunchSnapshot } from '../shared/launchSnapshot'
+import { LAUNCH_FIRST_PAINT, LAUNCH_SNAPSHOT_READ, LAUNCH_SNAPSHOT_TOUCH } from '../shared/bootChannels'
 import { aliaxApi } from './aliax'
 import type { RevealNavigation } from '@shared/contract-work-reveal'
 import type { EditorChoice, EditorConfig, EditorId, EditorTarget } from '../shared/editor'
@@ -112,6 +115,14 @@ const api = {
     read: (): Promise<LaunchMirrorSnapshot | null> =>
       ipcRenderer.invoke('launch-mirror:read').then((snapshot: LaunchMirrorSnapshot | null) => snapshot ?? null),
     write: (write: MirrorWrite): void => ipcRenderer.send('launch-mirror:write', write)
+  },
+  /** The launch snapshot (src/shared/launchSnapshot.ts): the window paints the thread he left from it before the
+   *  server's half of main has loaded. `firstPaint` tells main the first frame is up, so it loads that half now;
+   *  `touch` asks for a fresh write after a layout save or as the window goes out of sight. */
+  launchSnapshot: {
+    read: (): Promise<LaunchSnapshot | null> => ipcRenderer.invoke(LAUNCH_SNAPSHOT_READ).then((snapshot: LaunchSnapshot | null) => snapshot ?? null),
+    firstPaint: (): void => ipcRenderer.send(LAUNCH_FIRST_PAINT),
+    touch: (): void => ipcRenderer.send(LAUNCH_SNAPSHOT_TOUCH)
   },
   /** His unacknowledged edits, kept by this computer's main process (src/main/drafts.ts); writes are fire-and-forget. Absent in a browser, which keeps none. */
   drafts: {

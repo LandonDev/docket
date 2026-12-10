@@ -1,4 +1,4 @@
-import { ipcRenderer } from 'electron'
+import { ipc as ipcRenderer } from './ipc'
 import type { ActionResult, ServiceId, ServiceView } from 'aliax-core/shared/types'
 import type { StatsBundle, StatsStatus } from '../shared/aliaxStats'
 

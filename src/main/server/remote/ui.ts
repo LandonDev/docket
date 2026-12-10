@@ -21,28 +21,9 @@ import { pairPageCsp, pairPageHtml } from './pairPage'
  * so Safari, which does not stretch 'self' to wss:, connects too.
  */
 
-/** Module scripts and workers need a JavaScript type; a file:// fetch would
- *  sniff one, but spelling it keeps the renderer's loads deterministic.
- *  appScheme.ts (tempcode-app://) uses the same table. */
-const MIME: Record<string, string> = {
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.html': 'text/html; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.map': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.ico': 'image/x-icon',
-  '.ttf': 'font/ttf',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-  '.wasm': 'application/wasm'
-}
+import { mimeFor } from '../../mime'
 
-export function mimeFor(path: string): string | undefined {
-  return MIME[extname(path).toLowerCase()]
-}
+export { mimeFor }
 
 /** Text the wire shrinks; pictures and woff fonts are packed already. */
 const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.html', '.json', '.map', '.svg', '.wasm', '.ttf', '.ico'])

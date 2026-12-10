@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { bootDesktop, deferred, type DesktopBoot } from './desktopBoot'
 
 /** The boot as a list of what ran, with the server's start held open until the test lets it end. */
-function harness(o: { headless?: boolean; guard?: boolean } = {}) {
+function harness(o: { headless?: boolean; guard?: boolean; mirror?: () => Promise<void> } = {}) {
   const steps: string[] = []
   const server = deferred<string>()
   const firstUp = deferred<void>()
@@ -19,7 +19,7 @@ function harness(o: { headless?: boolean; guard?: boolean } = {}) {
     prepare: () => void steps.push('handlers'),
     migrateLocalStorage: () => later('localStorage migrated'),
     registerOfficeLive: () => void steps.push('officeLive'),
-    readMirror: () => void steps.push('mirror read'),
+    readMirror: () => (o.mirror ? o.mirror().then(() => void steps.push('mirror read')) : void steps.push('mirror read')),
     openWindows: () => {
       steps.push('window made')
       return firstUp.promise
@@ -60,6 +60,18 @@ describe('the desktop boot order', () => {
     h.firstUp.resolve()
     await flush()
     expect(up).toBe(true)
+    h.server.resolve('S')
+  })
+
+  it('waits for a mirror read that loads its module before making the window', async () => {
+    const read = deferred<void>()
+    const h = harness({ mirror: () => read.promise })
+    void bootDesktop(h.boot)
+    await flush()
+    expect(h.steps.at(-1)).toBe('officeLive')
+    read.resolve()
+    await flush()
+    expect(h.steps.slice(-3)).toEqual(['mirror read', 'window made', 'server-start'])
     h.server.resolve('S')
   })
 

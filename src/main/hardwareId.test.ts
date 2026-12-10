@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { HARDWARE_STAMP } from '../shared/hardware'
-import { hardwareStamp, parseIoreg, parseReg, readHardware, type HardwareDeps } from './hardwareId'
+import { cachedHardware, hardwareStamp, machineKey, parseIoreg, parseReg, readHardware, type CachedHardwareDeps, type HardwareDeps } from './hardwareId'
 import { SAMPLE_ID, SAMPLE_STAMP } from './hardwareId.sample'
 
 const IOREG = `+-o J714sAP  <class IOPlatformExpertDevice, id 0x100000271, registered, matched, active, busy 0 (95883 ms), retain 40>
@@ -92,5 +92,88 @@ describe('the parsers', () => {
   it('reg: the named value alone', () => {
     expect(parseReg(REG_GUID, 'MachineGuid')).toBe(SAMPLE_ID.toLowerCase())
     expect(parseReg(REG_GUID, 'Other')).toBeNull()
+  })
+})
+
+describe('machineKey', () => {
+  const nic = (mac: string, internal = false) => ({ mac, internal })
+  it('names a machine by its burned-in addresses, in any order', () => {
+    const a = machineKey({ en0: [nic('a4:83:e7:01:02:03')], en1: [nic('a4:83:e7:01:02:04')] }, undefined)
+    const b = machineKey({ en1: [nic('A4:83:E7:01:02:04')], en0: [nic('a4:83:e7:01:02:03')] }, undefined)
+    expect(a).toMatch(HARDWARE_STAMP)
+    expect(a).toBe(b)
+  })
+  it('leaves out loopback, empty and locally administered addresses', () => {
+    const base = machineKey({ en0: [nic('a4:83:e7:01:02:03')] }, undefined)
+    expect(
+      machineKey({ en0: [nic('a4:83:e7:01:02:03')], lo0: [nic('00:00:00:00:00:00', true)], utun: [nic('00:00:00:00:00:00')], bridge: [nic('36:1d:00:00:00:01')] }, undefined)
+    ).toBe(base)
+    expect(machineKey({ bridge: [nic('36:1d:00:00:00:01')], lo0: [nic('00:00:00:00:00:00', true)] }, undefined)).toBeNull()
+  })
+  it('differs on another machine and under another played id', () => {
+    const base = machineKey({ en0: [nic('a4:83:e7:01:02:03')] }, undefined)
+    expect(machineKey({ en0: [nic('a4:83:e7:01:02:05')] }, undefined)).not.toBe(base)
+    expect(machineKey({ en0: [nic('a4:83:e7:01:02:03')] }, 'other')).not.toBe(base)
+  })
+})
+
+describe('cachedHardware', () => {
+  const fresh = { stamp: SAMPLE_STAMP, model: 'Mac17,11' }
+  const rig = (over: Partial<CachedHardwareDeps> = {}) => {
+    const files = new Map<string, string>()
+    let reads = 0
+    const deps: CachedHardwareDeps = {
+      userData: '/data',
+      key: 'k1',
+      readCache: (path) => files.get(path) ?? null,
+      writeCache: (path, body) => void files.set(path, body),
+      read: async () => {
+        reads++
+        return fresh
+      },
+      ...over
+    }
+    return { deps, files, reads: () => reads }
+  }
+
+  it('reads once and keeps it, then the next launch on the same machine reads nothing', async () => {
+    const r = rig()
+    const first = cachedHardware(r.deps)
+    expect(first.cached).toBe(false)
+    expect(await first.read).toEqual(fresh)
+    expect(r.reads()).toBe(1)
+    const second = cachedHardware(r.deps)
+    expect(second.cached).toBe(true)
+    expect(await second.read).toEqual(fresh)
+    expect(r.reads()).toBe(1)
+  })
+  it('reads afresh on another machine or from a damaged file', async () => {
+    const r = rig()
+    await cachedHardware(r.deps).read
+    expect(cachedHardware({ ...r.deps, key: 'k2' }).cached).toBe(false)
+    r.files.set('/data/hardware.json', '{not json')
+    expect(cachedHardware(r.deps).cached).toBe(false)
+    r.files.set('/data/hardware.json', JSON.stringify({ v: 1, key: 'k1', stamp: 'short', model: null }))
+    expect(cachedHardware(r.deps).cached).toBe(false)
+  })
+  it('keeps nothing without a key or a stamp', async () => {
+    const r = rig({ key: null })
+    await cachedHardware(r.deps).read
+    expect(r.files.size).toBe(0)
+    const s = rig({ read: async () => ({ stamp: null, model: null }) })
+    await cachedHardware(s.deps).read
+    expect(s.files.size).toBe(0)
+  })
+  it('verify reads afresh and keeps what it finds for the next launch', async () => {
+    const r = rig()
+    r.files.set('/data/hardware.json', JSON.stringify({ v: 1, key: 'k1', stamp: hardwareStamp('stale'), model: null }))
+    const boot = cachedHardware(r.deps)
+    expect((await boot.read).stamp).toBe(hardwareStamp('stale'))
+    expect(await boot.verify()).toEqual(fresh)
+    expect(await cachedHardware(r.deps).read).toEqual(fresh)
+  })
+  it('a write that fails still gives the read', async () => {
+    const r = rig({ writeCache: () => { throw new Error('read-only') } })
+    expect(await cachedHardware(r.deps).read).toEqual(fresh)
   })
 })

@@ -13,7 +13,6 @@ import { isCaptureWindow } from './captureWindow'
 import { badgeText, shouldBounce } from './dockBadge'
 import { registerNotices } from './notice'
 import { attachLiveFence } from './officeLive'
-import { killPtysForOwner } from './pty'
 import { QuitGate } from './quitGate'
 import { soakWindow } from './soakWindow'
 import { bootMark } from './server/boot'
@@ -167,6 +166,12 @@ const badges = new Map<number, number>()
 let lastBadgeTotal = 0
 /** Called when a slot is gone for good so its snapshot goes with it. */
 let dropSnapshot: (slot: string) => void = () => {}
+/** A closed window's terminals go with it (pty.ts): set once the server's half of main has loaded, so this module
+ *  keeps node-pty out of the boot shell's graph (index.ts). No terminal can exist before then. */
+let ownerClosed: (id: number) => void = () => {}
+export function onOwnerClosed(fn: (id: number) => void): void {
+  ownerClosed = fn
+}
 
 /** One staged payload: `from` staged it, `to` is the window that may take it. */
 let transfer: { payload: unknown; from: number; to: number | null } | null = null
@@ -300,7 +305,7 @@ export function createWindow(opts: { slot?: string; from?: number } = {}): Brows
     quitSubscribers.delete(id)
     badges.delete(id)
     releaseTransferFor(id)
-    killPtysForOwner(id)
+    ownerClosed(id)
     applyBadge(false)
     if (lastFocusedId === id) lastFocusedId = null
     // One of several closed: that layout is gone by the user's choice. The
@@ -377,6 +382,14 @@ export function createWindow(opts: { slot?: string; from?: number } = {}): Brows
   }
 
   return win
+}
+
+/** The slots the next launch opens and the one in front (openSavedWindows): what the launch snapshot keeps (launchSnapshot.ts). */
+export function launchSlots(): { slots: string[]; focused: string | null } {
+  const file = loadStateFile()
+  const slots = Object.keys(file.windows)
+  if (slots.length === 0) slots.push(MAIN_SLOT)
+  return { slots, focused: file.focused && slots.includes(file.focused) ? file.focused : slots[0] }
 }
 
 /** Launch: one window per saved slot, the last-focused one in front. */

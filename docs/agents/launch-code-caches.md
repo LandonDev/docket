@@ -51,7 +51,11 @@
 - The packaged renderer loads from `tempcode-app://renderer/index.html`
   (src/main/appScheme.ts), a privileged scheme with `codeCache: true`, so
   Chromium keeps a V8 code cache for the index chunk and every lazy chunk
-  under `assets/`; `file://` never gets one. Both schemes register in one
+  under `assets/`; `file://` never gets one. The handler reads each file
+  with `readFile` (a `net.fetch` of the file URL cost 95 to 225 ms for
+  index.html on a Mac at launch), fills index.html's policy once per boot,
+  and marks what is under `assets/` immutable; the types come from
+  src/main/mime.ts, shared with `/ui`. Both schemes register in one
   `registerSchemes()` call (assets.ts). First boot on the new origin copies
   the `file://` localStorage over once (src/main/originMigration.ts, marker
   `<userData>/localstorage-migrated`).
@@ -219,7 +223,7 @@
   `/ui` serves the chunks
   as immutable module scripts behind the cookie (remote/ui.ts).
 - Boot order (src/main/desktopBoot.ts `bootDesktop`, run from index.ts): the
-  window first, the server beside it. Ahead of any window, each ended: the
+  window first, the server after its first frame ("The boot shell" below). Ahead of any window, each ended: the
   dev guard (a dev build without TEMP_CODE_USER_DATA exits) and the
   single-instance lock, the privileged schemes, ready, every IPC handler a
   window may call (one that needs the server waits for it: `server-port`,
@@ -227,14 +231,16 @@
   writes, the appshot listener; a Dock click, the Dock menu's and the
   menu's New Window wait in `windowsGate`, windowGate.ts, until the next
   two end), `migrateLocalStorage`, `registerOfficeLive`, and the launch
-  mirror's read-only boot read (src/main/bootMirror.ts,
-  [launch-mirror.md](launch-mirror.md)). Then `openSavedWindows` and
-  `startServer` at once. A `startServer` that rejects settles everything
+  snapshot's read, else the mirror's read-only boot read (src/main/bootMirror.ts,
+  [launch-mirror.md](launch-mirror.md)). Then `openSavedWindows`, and
+  `startServer` once the first frame is painted. A `startServer` that rejects settles everything
   waiting for the server with its error and quits with code 1 (before, a
   failed start left a process with no window). Work's code (work/load.ts `loadWork`) loads at once
   only while Work is on for this host (the boot read says); else it waits
   for the first window up (`ready-to-show`, or the window gone), its
-  `workAfter`, so its compile never holds the first paint, and with Work off
+  `workAfter`, so its compile never holds the first paint, and it mounts
+  after `listening`, so no socket waits for it: what asks Work sooner waits
+  for `workUp` (server/index.ts), and a mount that fails rejects it. With Work off
   nothing of Work's mount or pillars is in main's static graph
   (scripts/mainEntryGraph.test.ts names the few helpers that are). The boot
   waits for the fixed port's listener, not for its browser endpoints'
@@ -262,3 +268,29 @@
   provider, an empty WINVM_DIR), the copy's paths are moved aside and put
   back, each launch also times the rail whole (`tc:rail-complete`), and only
   counts, times and the `[boot]` marks' labels are printed.
+
+## The boot shell
+
+- src/main/index.ts is the shell: the guards, the schemes, `whenReady`, the
+  protocols, the boot IPC handlers (src/shared/bootChannels.ts), the launch
+  snapshot's read (under 2 ms, [launch-mirror.md](launch-mirror.md) "The
+  launch snapshot"), the copy check and `openSavedWindows`. Its static graph
+  is about 80 files; scripts/mainEntryGraph.test.ts `NEVER_IN_SHELL` keeps
+  the server, the database, the vault, node-pty and the updater out of it.
+- The server's half is src/main/serverMain.ts, loaded by `import()`: at once
+  on a headless host or a window with no saved layout, else once the
+  renderer sends `launch:first-paint` (main.tsx, one rAF after its first
+  render) or 600 ms after the window is up (`FIRST_PAINT_WAIT_MS`). A quit
+  before it loads never starts it (`leaving`).
+- The preload holds every IPC call and send but the boot channels until
+  serverMain registers its handlers (`boot:handlers`, src/preload/ipc.ts;
+  scripts/bootChannels.test.ts holds the list to what the shell handles).
+- The hardware stamp never runs ioreg or reg.exe before the window: a stamp
+  kept in userData, keyed by the machine's hardware MAC addresses
+  (`cachedHardware`, hardwareId.ts), answers at once and is read afresh once
+  the server is up; with no match the read runs as before.
+- Measured on the box (`bun scripts/launch-timing-linux.ts`, 2026-12-10):
+  out/main/index.js went from 3,824,710 to 136,727 bytes. A warm launch is
+  ready 599 ms after spawn, down from 1,902 (median of four), with the rail
+  whole at 681, down from 1,973. The first launch on a fresh profile barely
+  moves (2,380 to 2,339), since it has no snapshot and no code cache yet.

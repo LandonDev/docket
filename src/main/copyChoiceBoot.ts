@@ -1,10 +1,8 @@
 import { app, dialog } from 'electron'
 import { rmSync } from 'node:fs'
 import type { HardwareRead } from '../shared/hardware'
-import { ALIAX_DATA_DIR } from './aliax'
 import { runCopyChoice, takeHeldMark, writeHeldMark } from './copyChoice'
 import { hostLabel } from './hostLabel'
-import { hostRoads, replaceLink } from './identityReplace'
 import { keeperPaths, noteLeaving } from './keeper'
 import { loadEnvironment, takeIdentity } from './server/remote/environment'
 import { startFresh, startFreshBoot, vaultBusy } from './startFresh'
@@ -20,6 +18,8 @@ export async function copyChoiceAtBoot(opts: { headless: boolean; hardware: Hard
   const fresh = startFreshBoot()
   // The usual launch: nothing to ask, and the database stays shut.
   if (!environment.copied && !heldWords && !fresh?.held) return 'go'
+  // The vault and the replace link load only for the ask: the boot shell keeps them out of its graph (index.ts).
+  const [{ ALIAX_DATA_DIR }, { hostRoads, replaceLink }] = await Promise.all([import('./aliax'), import('./identityReplace')])
   const stamp = opts.hardware?.stamp
   return runCopyChoice({
     headless: opts.headless,

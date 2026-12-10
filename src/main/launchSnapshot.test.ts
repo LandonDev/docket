@@ -1,0 +1,180 @@
+import { describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { LaunchSnapshotWriter, buildLaunchSnapshot, launchSnapshotPath, readLaunchSnapshot, type LaunchSources } from './launchSnapshot'
+import {
+  LAUNCH_THREAD_ROWS,
+  parseLaunchSnapshot,
+  screenThreadIds,
+  serializeLaunchSnapshot,
+  type LaunchRow,
+  type LaunchSnapshot
+} from '../shared/launchSnapshot'
+
+const row = (sessionId: string, seq: number, text = 'x'): LaunchRow => ({ sessionId, seq, ts: 1000 + seq, event: { type: 'text', text } })
+const rows = (sessionId: string, from: number, to: number): LaunchRow[] => Array.from({ length: to - from + 1 }, (_, i) => row(sessionId, from + i))
+const layout = (active: string, ...tabs: [string, unknown][]): unknown => ({
+  activeTabId: active,
+  tabs: tabs.map(([id, node]) => ({ kind: 'session', id, layout: node, focusedId: '', editorPanes: [], terminalPanes: [] })),
+  sessions: [],
+  projectCwd: '~'
+})
+const leaf = (id: string) => ({ type: 'leaf', id })
+const split = (...children: unknown[]) => ({ type: 'split', id: 'sp', dir: 'row', children, sizes: children.map(() => 1 / children.length) })
+
+const snapshot = (over: Partial<LaunchSnapshot> = {}): LaunchSnapshot => ({
+  v: 1,
+  version: '1.0.5',
+  workOn: false,
+  mirror: { environments: [], hosts: [] },
+  windows: { main: layout('t1', ['t1', leaf('s1')]) },
+  threads: [{ meta: { id: 's1', title: 'One' }, rows: rows('s1', 1, 3), moreBefore: false }],
+  ...over
+})
+
+describe('parseLaunchSnapshot', () => {
+  it('reads a whole snapshot of this version', () => {
+    expect(parseLaunchSnapshot(JSON.parse(JSON.stringify(snapshot())), '1.0.5')).toEqual(snapshot())
+  })
+
+  it('reads none written by another version, another format or no object', () => {
+    expect(parseLaunchSnapshot(snapshot(), '1.0.6')).toBeNull()
+    expect(parseLaunchSnapshot({ ...snapshot(), v: 2 }, '1.0.5')).toBeNull()
+    expect(parseLaunchSnapshot(null, '1.0.5')).toBeNull()
+    expect(parseLaunchSnapshot([], '1.0.5')).toBeNull()
+  })
+
+  it('drops a thread whose rows skip a seq, and rows of another thread', () => {
+    const torn = { meta: { id: 's2' }, rows: [row('s2', 1), row('s2', 3)], moreBefore: false }
+    const mixed = { meta: { id: 's3' }, rows: [row('s3', 1), row('s9', 2), row('s3', 2)], moreBefore: true }
+    const read = parseLaunchSnapshot(snapshot({ threads: [torn, mixed] as never }), '1.0.5')
+    expect(read?.threads).toEqual([{ meta: { id: 's3' }, rows: [row('s3', 1), row('s3', 2)], moreBefore: true }])
+  })
+
+  it('reads a bad mirror as none, keeping the rest', () => {
+    const read = parseLaunchSnapshot({ ...snapshot(), mirror: { hosts: 'no' } }, '1.0.5')
+    expect(read?.mirror).toBeNull()
+    expect(read?.threads).toHaveLength(1)
+  })
+})
+
+describe('screenThreadIds', () => {
+  it('takes the active tab of each window, the focused slot first, at most the limit', () => {
+    const windows = {
+      main: layout('b', ['a', leaf('s1')], ['b', split(leaf('s2'), leaf('s3'))]),
+      w2: layout('c', ['c', leaf('s4')])
+    }
+    expect(screenThreadIds(windows, 'w2', 2)).toEqual(['s4', 's2'])
+    expect(screenThreadIds(windows, 'main', 5)).toEqual(['s2', 's3', 's4'])
+  })
+
+  it('falls back to the first tab when the active one is gone, and skips a broken layout', () => {
+    expect(screenThreadIds({ main: layout('gone', ['a', leaf('s1')]), w2: { tabs: 'no' } }, null)).toEqual(['s1'])
+  })
+})
+
+describe('serializeLaunchSnapshot', () => {
+  it('writes the whole record when it fits', () => {
+    expect(JSON.parse(serializeLaunchSnapshot(snapshot()) ?? '')).toEqual(snapshot())
+  })
+
+  it('sheds the oldest rows first and marks older rows remaining', () => {
+    const big = snapshot({ threads: [{ meta: { id: 's1' }, rows: rows('s1', 1, 40).map((r) => ({ ...r, event: { t: 'y'.repeat(500) } })), moreBefore: false }] })
+    const body = serializeLaunchSnapshot(big, 8_000)
+    expect(body).not.toBeNull()
+    expect(Buffer.byteLength(body!, 'utf8')).toBeLessThanOrEqual(8_000)
+    const thread = JSON.parse(body!).threads[0]
+    expect(thread.moreBefore).toBe(true)
+    expect(thread.rows.at(-1).seq).toBe(40)
+    expect(thread.rows[0].seq).toBeGreaterThan(1)
+  })
+
+  it('drops the threads, then the layouts, before giving up', () => {
+    const heavy = snapshot({ windows: { main: { pad: 'z'.repeat(4_000) } } })
+    const body = JSON.parse(serializeLaunchSnapshot(heavy, 1_000) ?? 'null')
+    expect(body).toMatchObject({ threads: [], windows: {} })
+    expect(serializeLaunchSnapshot(heavy, 10)).toBeNull()
+  })
+})
+
+describe('buildLaunchSnapshot', () => {
+  const sources = (over: Partial<LaunchSources> = {}): LaunchSources => ({
+    version: '1.0.5',
+    workOn: true,
+    mirror: null,
+    slots: ['main', 'w2'],
+    focused: 'main',
+    layout: (slot) => (slot === 'main' ? layout('t', ['t', split(leaf('s1'), leaf('far'))]) : null),
+    meta: (id) => (id === 'far' ? null : { id, title: id }),
+    rows: (id, limit) => rows(id, 1, 100).slice(-limit),
+    ...over
+  })
+
+  it('keeps each slot with a layout and the newest rows of this host’s threads on screen', () => {
+    const built = buildLaunchSnapshot(sources())
+    expect(Object.keys(built.windows)).toEqual(['main'])
+    expect(built.threads.map((t) => t.meta.id)).toEqual(['s1'])
+    expect(built.threads[0].rows).toHaveLength(LAUNCH_THREAD_ROWS)
+    expect(built.threads[0].rows.at(-1)?.seq).toBe(100)
+    expect(built.threads[0].moreBefore).toBe(true)
+    expect(built.workOn).toBe(true)
+  })
+
+  it('says no older rows when the thread is short', () => {
+    const built = buildLaunchSnapshot(sources({ rows: (id) => rows(id, 1, 5) }))
+    expect(built.threads[0]).toMatchObject({ moreBefore: false, rows: rows('s1', 1, 5) })
+  })
+})
+
+describe('the file', () => {
+  it('reads what the writer wrote, renaming a whole file into place', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'launch-snapshot-'))
+    const writer = new LaunchSnapshotWriter({ path: launchSnapshotPath(dir), collect: () => snapshot() })
+    expect(writer.flush()).toBe(true)
+    expect(readdirSync(dir)).toEqual(['launch-snapshot.json'])
+    expect(readLaunchSnapshot(dir, '1.0.5')).toEqual(snapshot())
+    expect(readLaunchSnapshot(dir, '1.0.4')).toBeNull()
+  })
+
+  it('reads a missing or torn file as none', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'launch-snapshot-'))
+    expect(readLaunchSnapshot(dir, '1.0.5')).toBeNull()
+    writeFileSync(launchSnapshotPath(dir), '{"v":1,"vers')
+    expect(readLaunchSnapshot(dir, '1.0.5')).toBeNull()
+  })
+
+  it('writes once after a burst of touches, and flush writes at once', () => {
+    const timers: (() => void)[] = []
+    const write = vi.fn()
+    const writer = new LaunchSnapshotWriter({
+      path: '/x/launch-snapshot.json',
+      collect: () => snapshot(),
+      write,
+      rename: vi.fn(),
+      setTimer: (fn) => (timers.push(fn), {}),
+      clearTimer: vi.fn()
+    })
+    writer.touch()
+    writer.touch()
+    expect(timers).toHaveLength(1)
+    timers[0]()
+    expect(write).toHaveBeenCalledTimes(1)
+    writer.touch()
+    writer.flush()
+    expect(write).toHaveBeenCalledTimes(2)
+  })
+
+  it('never throws: a failed write leaves the last file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'launch-snapshot-'))
+    const path = launchSnapshotPath(dir)
+    new LaunchSnapshotWriter({ path, collect: () => snapshot() }).flush()
+    const before = readFileSync(path, 'utf8')
+    const failing = new LaunchSnapshotWriter({ path, collect: () => snapshot({ version: '9' }), rename: () => { throw new Error('disk') } })
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    expect(failing.flush()).toBe(false)
+    error.mockRestore()
+    expect(readFileSync(path, 'utf8')).toBe(before)
+    expect(new LaunchSnapshotWriter({ path, collect: () => null }).flush()).toBe(false)
+  })
+})

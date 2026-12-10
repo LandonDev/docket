@@ -11,6 +11,7 @@
 import { isWebMode, webApi } from "./nativeWeb";
 import type { EditorChoice, EditorConfig, EditorId, EditorTarget } from "@shared/editor";
 import type { LaunchMirrorSnapshot, MirrorWrite } from "@server/shared/launchMirror";
+import type { LaunchSnapshot } from "@server/shared/launchSnapshot";
 import type { MastersState } from "@shared/mastersRules";
 
 export type UnlistenFn = () => void;
@@ -428,6 +429,22 @@ export function whenServerPort(): Promise<void> {
  *  synchronous IPC); null at /ui, where there is no main process to paint from. */
 export function readLaunchMirror(): Promise<LaunchMirrorSnapshot | null> {
   return api().launchMirror.read();
+}
+
+/** The launch snapshot (src/shared/launchSnapshot.ts): what this window paints from before the server answers.
+ *  Null at /ui, in a window made after the server is up, and where a test's bridge has none. */
+export function readLaunchSnapshot(): Promise<LaunchSnapshot | null> {
+  return api().launchSnapshot?.read() ?? Promise.resolve(null);
+}
+
+/** The first frame is on screen: main loads the server's half now. */
+export function sendLaunchFirstPaint(): void {
+  api().launchSnapshot?.firstPaint();
+}
+
+/** A layout was saved: the next launch's snapshot should hold it. */
+export function touchLaunchSnapshot(): void {
+  api().launchSnapshot?.touch();
 }
 
 /** One coalesced launch-mirror write; fire and forget. */

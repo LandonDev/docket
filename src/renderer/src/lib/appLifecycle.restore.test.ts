@@ -15,7 +15,7 @@ vi.mock("./sessionStore", async (original) => ({
   ...(await original<typeof import("./sessionStore")>()),
   loadWorkspaceSnapshot: async () => saved.snapshot,
 }));
-vi.mock("./fs", () => ({ restoreSessionCheckout: async (session: unknown) => session }));
+vi.mock("./fs", () => ({ restoreSessionCheckout: (session: unknown) => session }));
 
 function wireMeta(over: Partial<SessionMeta>): Omit<SessionMeta, "environmentId"> {
   return {

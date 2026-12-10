@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 vi.mock('electron', () => ({ net: {}, protocol: {}, app: {} }))
 
-const { APP_SCHEME, appIndexUrl, mimeFor, resolveAppPath } = await import('./appScheme')
+const { APP_SCHEME, appIndexUrl, handleAppRequest, mimeFor, resolveAppPath } = await import('./appScheme')
 
 const ROOT = '/app/Contents/Resources/app/out/renderer'
 
@@ -60,5 +63,30 @@ describe('appIndexUrl / mimeFor', () => {
     expect(mimeFor('/x/index.html')).toBe('text/html; charset=utf-8')
     expect(mimeFor('/x/sample.png')).toBe('image/png')
     expect(mimeFor('/x/thing.unknown')).toBeUndefined()
+  })
+})
+
+describe('handleAppRequest', () => {
+  const root = mkdtempSync(join(tmpdir(), 'app-scheme-'))
+  mkdirSync(join(root, 'assets'))
+  writeFileSync(join(root, 'index.html'), '<meta http-equiv="Content-Security-Policy" content="connect-src \'self\'"><p>page</p>')
+  writeFileSync(join(root, 'assets', 'index-abc.js'), 'export const x = 1')
+  const get = (path: string) => handleAppRequest(new Request(`tempcode-app://renderer/${path}`), root)
+
+  it('reads the page from disk as html', async () => {
+    const res = await get('index.html')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Content-Type')).toBe('text/html; charset=utf-8')
+    expect(await res.text()).toContain('<p>page</p>')
+  })
+  it('serves a hashed chunk as a module script that never changes under its name', async () => {
+    const res = await get('assets/index-abc.js')
+    expect(res.headers.get('Content-Type')).toBe('text/javascript; charset=utf-8')
+    expect(res.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable')
+    expect(await res.text()).toBe('export const x = 1')
+  })
+  it('answers 404 for a missing file or a path out of the root', async () => {
+    expect((await get('assets/gone.js')).status).toBe(404)
+    expect((await get('..%2fmain/index.js')).status).toBe(404)
   })
 })

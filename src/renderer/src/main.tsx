@@ -1,6 +1,6 @@
 import React, { Profiler, Suspense, lazy, useLayoutEffect } from "react";
 import ReactDOM from "react-dom/client";
-import { getVersion, listen } from "./lib/native";
+import { getVersion, listen, sendLaunchFirstPaint, windowSlot } from "./lib/native";
 import { installEditorKeys } from "./lib/editorKeys";
 import { installHeldKeys } from "./lib/heldKeys";
 import { installScrollActivity } from "./lib/scrollActivity";
@@ -17,6 +17,7 @@ import { focusSignal } from "./lib/tcserver/commands";
 import { initServerLink } from "./lib/tcserver/link";
 import { markUsable } from "./lib/tcserver/openPhase";
 import { askLaunchMirror, hydrateFromLaunchMirror, installLaunchMirror } from "./lib/tcserver/launchMirror";
+import { askLaunchSnapshot, hydrateFromLaunchSnapshot, paintsFromLaunch } from "./lib/tcserver/launchSnapshotHydrate";
 import { registry } from "./lib/connection";
 import { sessionStore } from "./lib/tcserver/store";
 import { workspaceStore } from "./lib/tcserver/workspaces";
@@ -38,10 +39,14 @@ import { installPreloadReload } from "./lib/preloadReload";
 import { RootBoundary } from "./chrome/RootBoundary";
 import "./index.css";
 
-// The launch mirror's one ask goes first, so main answers it (from its own read
-// while the server boots) beside this chunk's evaluation; never a sync IPC.
+// The launch snapshot's one ask goes first, so main answers it (from its own read
+// while the server's half loads) beside this chunk's evaluation; never a sync IPC.
+// It carries the launch mirror; a snapshot without one asks for the mirror alone.
 performance.mark("tc:launch-mirror:start");
-const mirrorRead = askLaunchMirror();
+const launchRead = askLaunchSnapshot().then(async (snapshot) => ({
+  snapshot,
+  mirror: snapshot?.mirror ?? (await askLaunchMirror()),
+}));
 // Before every other key listener: a picture that holds the keyboard in full screen hears its keys alone.
 installHeldKeys();
 // A lazy chunk that fails to load reloads the window once (lib/preloadReload.ts).
@@ -67,12 +72,16 @@ workSwitch.connect(registry);
 // Before environment zero and before the first render: every host's rows as
 // the launch mirror last saw them, so the rail is whole on its first frame
 // and a host that answers late (or not at all) still has its section.
-const mirrorHydrated = mirrorRead.then((snapshot) => {
+const mirrorHydrated = launchRead.then(({ snapshot, mirror }) => {
   try {
-    hydrateFromLaunchMirror(snapshot);
+    hydrateFromLaunchMirror(mirror);
+    // The threads on screen get their newest rows, and this window its saved layout (launchSnapshotHydrate.ts).
+    hydrateFromLaunchSnapshot(snapshot, windowSlot());
     performance.mark("tc:launch-mirror");
     performance.measure("tc:launch-mirror", "tc:launch-mirror:start", "tc:launch-mirror");
   } finally {
+    // Nothing to paint without the server: main loads its half now rather than wait for a frame.
+    if (!paintsFromLaunch()) sendLaunchFirstPaint();
     initServerLink();
     installLaunchMirror();
     updateStore.start();
@@ -97,14 +106,14 @@ function dismissBootSplash() {
       requestAnimationFrame(() => requestAnimationFrame(() => performance.mark("tc:rail-complete")));
     });
     splash.classList.add("boot-splash-out");
+    // The first frame is up: main loads the server's half now (src/main/index.ts).
+    sendLaunchFirstPaint();
     // The fade is 120ms (index.html); the cover leaves a frame or two after it.
     window.setTimeout(() => splash.remove(), 150);
   };
-  // useLayoutEffect runs before paint. Two frames later the app is on
-  // screen, so the fade reveals UI instead of the desktop blur.
-  requestAnimationFrame(() => {
-    requestAnimationFrame(fade);
-  });
+  // useLayoutEffect runs before paint; the frame after it draws the app
+  // under the fade's first step, so the fade reveals UI, never the desktop.
+  requestAnimationFrame(fade);
 }
 
 function BootGate({ children }: { children: React.ReactNode }) {

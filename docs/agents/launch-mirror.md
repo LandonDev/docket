@@ -94,3 +94,29 @@
   listed or was painted from the mirror), peer delay 3 s, 12 threads:
   before 6,026 ms, after 11 ms (docs/box.md "The launch
   mirror against a slow box").
+
+## The launch snapshot
+
+- `<userData>/launch-snapshot.json` (src/main/launchSnapshot.ts, the shape
+  and its checks in src/shared/launchSnapshot.ts) holds what the first
+  frame needs: the mirror, whether Work is on, each window slot's saved
+  layout, and the threads on screen (`LAUNCH_THREADS`, 2) with their newest
+  `LAUNCH_THREAD_ROWS` (60) rows, their meta and `moreBefore`. It is
+  versioned by the record (`v`) and the app's version: another build's file
+  is not read, and the boot falls back to the mirror's boot read.
+- The writer runs with the server (serverMain.ts): a whole-file write to a
+  temp file renamed over it, 250 ms after a mirror write or a window's
+  layout save (`launch-snapshot:touch`), and once more at quit. Over 2 MB
+  it sheds rows, then threads, then layouts, then the mirror. Only this
+  host's threads go in; a remote thread waits for its host as before.
+- The shell reads it before any window; a window asks once
+  (`readLaunchSnapshot`, answered null once the server is up). main.tsx
+  paints the mirror, then `hydrateFromLaunchSnapshot`
+  (lib/tcserver/launchSnapshotHydrate.ts): `sessionStore.paintFromLaunch`
+  puts the rows in the fold, and the window's layout answers
+  `loadWorkspaceSnapshot` without a socket. A layout read that way is no
+  failed read, so the slot's saves stay open
+  (workspaceSnapshotRead.test.ts). The thread's first load then asks only
+  for rows after the last painted one; with `moreBefore` the head folds in
+  behind them (store.launch.test.ts). The checkout restore runs behind the
+  paint.

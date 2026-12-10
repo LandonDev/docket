@@ -37,6 +37,7 @@ import { draftKeyOf, projectDrafts } from "./projectDrafts";
 import { flushAll } from "./canvasFlushPort";
 import { sessionStore } from "./tcserver/store";
 import { workspaceStore } from "./tcserver/workspaces";
+import { paintsFromLaunch } from "./tcserver/launchSnapshotHydrate";
 
 export type { ResumedWorkspace };
 export { hasInFlightSessions };
@@ -196,7 +197,7 @@ async function listProjectHistory(
 ): Promise<{ cwd: string; rows: SessionSummary[] } | null> {
   if (!cwd || cwd === "~") return null;
   try {
-    const rows = await listSessionsByProject(cwd);
+    const rows = await listSessionsByProject(cwd, { wait: !paintsFromLaunch() });
     return { cwd: normalizeProjectPath(cwd), rows };
   } catch {
     return null;
@@ -232,14 +233,27 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
   const activeIds = new Set(activeTab ? leafIds(activeTab.layout) : []);
 
   const loaded = new Map<string, Session>();
-  await Promise.all(
-    [...ids].map(async (id) => {
-      const record = await (activeIds.has(id) ? loadSession(id) : peekSession(id)).catch(
-        () => null,
-      );
-      if (record) loaded.set(id, record);
-    }),
-  );
+  if (paintsFromLaunch()) {
+    // The first frame paints from what the launch snapshot and the mirror hold: a thread they lack is provisional
+    // below, and the tab on screen loads behind its painted rows once the server is up.
+    for (const id of ids) {
+      const known = sessionStore.get(id);
+      if (!known) continue;
+      loaded.set(id, known);
+      if (activeIds.has(id) && !sessionStore.isDraft(id)) {
+        void sessionStore.ready().then(() => sessionStore.ensureLoaded(id, "load")).catch(() => undefined);
+      }
+    }
+  } else {
+    await Promise.all(
+      [...ids].map(async (id) => {
+        const record = await (activeIds.has(id) ? loadSession(id) : peekSession(id)).catch(
+          () => null,
+        );
+        if (record) loaded.set(id, record);
+      }),
+    );
+  }
   // A tab whose thread existed when it was saved and that no host answered
   // for yet is that thread, provisional, never a new chat under its title.
   for (const stub of snapshot.sessions) {
@@ -253,12 +267,7 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
     known: (id) => loaded.has(id) || !!sessionStore.metaOf(id),
   });
   if (workspace) {
-    workspace = {
-      ...workspace,
-      sessions: await Promise.all(
-        workspace.sessions.map((session) => restoreSessionCheckout(session)),
-      ),
-    };
+    workspace = { ...workspace, sessions: workspace.sessions.map((session) => restoreSessionCheckout(session)) };
   }
   bootingResumed = workspace;
   return workspace;

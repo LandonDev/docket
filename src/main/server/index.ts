@@ -334,6 +334,8 @@ import {
 } from './apptools'
 import type { RevealWindow } from './work/reveal'
 import { loadWork, type WorkLoader } from './work/load'
+/** Work as the loader started it (work/load.ts). */
+type MountedWork = ReturnType<WorkLoader['start']>
 import { isWorkMethod } from '@shared/work/wire'
 import { workspaceKindOf } from '@shared/work/ids'
 import { workProjectRefusal, type WorkProjectFacts } from './workProjectGate'
@@ -2119,7 +2121,7 @@ export async function startServer(
   /** This host's Work LifeOS session (work/lifeos/ctx.ts), once Work has started; loaded on first need. */
   const lifeosHost = async () => {
     const { lifeosHostOf } = await import('./work/lifeos/ctx')
-    const host = lifeosHostOf(work.ctx)
+    const host = lifeosHostOf((work ?? (await workUp)).ctx)
     if (!host) throw new Error('Work is not running on this computer')
     return host
   }
@@ -2162,12 +2164,14 @@ export async function startServer(
       if (!answer.ok || state.state !== 'connected') return null
       return { enrollment: answer.enrollment, owner: state.ownerId, codes: answer.codes }
     },
-    workOn: () => work.settings.enabled(),
+    // Work mounts at boot whenever it is on (`workAfter` only with it off), so unmounted is off.
+    workOn: () => work?.settings.enabled() ?? false,
     // A workspace here takes the computer in its settings; one on the box, over the box link.
     addDesktop: async (workspaceId, envId) => {
       if (registry.listWorkspaces().some((w) => w.id === workspaceId)) {
-        const cur = work.settings.workspace(workspaceId).mayUseDesktop
-        if (!cur.includes(envId)) work.settings.setWorkspace(workspaceId, { mayUseDesktop: [...cur, envId] })
+        const mounted = work ?? (await workUp)
+        const cur = mounted.settings.workspace(workspaceId).mayUseDesktop
+        if (!cur.includes(envId)) mounted.settings.setWorkspace(workspaceId, { mayUseDesktop: [...cur, envId] })
         return
       }
       const link = boxLink()
@@ -2216,11 +2220,15 @@ export async function startServer(
   deviceMailboxRef = deviceMailbox
   // A retired computer leaves this host's workspaces for good: set up again, it gets only what its new link names (F10).
   const dropHostReach = (envId: string): void => {
-    try {
-      work.settings.dropHost(envId)
-    } catch (err) {
-      console.log(`[devices] ${envId}: workspace reach not cleared (${(err as Error).message})`)
+    const drop = (mounted: MountedWork): void => {
+      try {
+        mounted.settings.dropHost(envId)
+      } catch (err) {
+        console.log(`[devices] ${envId}: workspace reach not cleared (${(err as Error).message})`)
+      }
     }
+    if (work) drop(work)
+    else void workUp.then(drop, () => {})
   }
   const farewell = new Farewell(db, { bindings: deviceBindings, mailbox: deviceMailbox, auth: remoteAuth, dropCalls: (keyId) => peerCalls.dropKey(keyId), toGiver, onRetired: dropHostReach })
   remoteAuth.setFarewellCheck((keyId) => farewell.inFarewell(keyId))
@@ -2449,7 +2457,7 @@ export async function startServer(
       const { signInWork, workSignInDepsOf } = await import('./devices/setup/workSignIn')
       return signInWork(input, workSignInDepsOf(await lifeosHost()))
     },
-    setWork: (enabled) => void work.settings.set({ enabled }),
+    setWork: (enabled) => void Promise.resolve(work ?? workUp).then((mounted) => mounted.settings.set({ enabled }), () => {}),
     addFolders: async (paths) => (await import('./work/files/setupFolders')).addSetupFolders(db, paths),
     push: toSetupWindows
   })
@@ -3441,51 +3449,82 @@ export async function startServer(
   let workNotifier: Notifier | null = null
   // Work (docs/agents/work.md): every module's tables, the switch, the context the modules share and the
   // one mount of their methods, pushes and tools. Off by default; while off nothing of it starts or lists.
-  workLoader = await workLoading
-  bootMark('work-loaded')
-  const work = workLoader.start({
-    db,
-    store,
-    registry,
-    environmentId,
-    dataDir: options.dataDir ?? dirname(dbPath),
-    revealWindow: options.revealWindow,
-    // The listener's own fence, so a module that reaches a file through an id judges a remote key as the listener would.
-    remoteFence: { roots: () => remoteRoots(), denied: () => [computerHistoryRoot], secret: isOwnerSecret },
-    hostLive: (envId) => deviceBindings.mayRoute(envId),
-    peers,
-    peerCalls,
-    crossHostThreads,
-    crossHostAgents,
-    macBridge,
-    sessionMover,
-    addons: addonStore,
-    addonRpc: stores,
-    storeSync,
-    addonHost,
-    addonGrants,
-    away,
-    notifier: () => workNotifier,
-    // One host sends the phone's digest: a headless host always, a desktop only when it has no saved headless host at all.
-    // Two desktops that save each other and no headless host: the one whose id sorts first sends.
-    sendsDigest: () => {
-      if (isHeadless()) return true
-      const saved = listEnvironments(store)
-      return !saved.some((e) => e.platform === 'linux') && saved.every((e) => environmentId < e.id)
-    },
-    uploads
-  })
-  bootMark('work-started')
-  setAppWork({ tools: work.tools })
+  // With Work on here it mounts now, before the listener; with it off (`workAfter`) it mounts after `listening`,
+  // so a window's socket never waits for Work's compile, and what asks Work before then waits for `workUp`.
+  let work: MountedWork | null = null
+  let workMounted!: (mounted: MountedWork) => void
+  let workFailed!: (err: unknown) => void
+  const workUp = new Promise<MountedWork>((resolve, reject) => ((workMounted = resolve), (workFailed = reject)))
+  // A failed or abandoned mount fails what waits for it; nothing waiting is no unhandled rejection.
+  workUp.catch(() => {})
+  /** Set when `close` begins: a mount still loading then never starts Work. */
+  let closing = false
+  const mountWork = async (): Promise<void> => {
+    workLoader = await workLoading
+    if (closing) throw new Error('the server closed before Work mounted')
+    bootMark('work-loaded')
+    const started = workLoader.start({
+      db,
+      store,
+      registry,
+      environmentId,
+      dataDir: options.dataDir ?? dirname(dbPath),
+      revealWindow: options.revealWindow,
+      // The listener's own fence, so a module that reaches a file through an id judges a remote key as the listener would.
+      remoteFence: { roots: () => remoteRoots(), denied: () => [computerHistoryRoot], secret: isOwnerSecret },
+      hostLive: (envId) => deviceBindings.mayRoute(envId),
+      peers,
+      peerCalls,
+      crossHostThreads,
+      crossHostAgents,
+      macBridge,
+      sessionMover,
+      addons: addonStore,
+      addonRpc: stores,
+      storeSync,
+      addonHost,
+      addonGrants,
+      away,
+      notifier: () => workNotifier,
+      // One host sends the phone's digest: a headless host always, a desktop only when it has no saved headless host at all.
+      // Two desktops that save each other and no headless host: the one whose id sorts first sends.
+      sendsDigest: () => {
+        if (isHeadless()) return true
+        const saved = listEnvironments(store)
+        return !saved.some((e) => e.platform === 'linux') && saved.every((e) => environmentId < e.id)
+      },
+      uploads
+    })
+    bootMark('work-started')
+    setAppWork({ tools: started.tools })
+    work = started
+    workMounted(started)
+  }
+  if (!options.workAfter) await mountWork()
+  /** Work's pushes to one socket: at once when Work is mounted, else from its mount on, unless the socket went first. */
+  const onWorkPush = (send: Parameters<MountedWork['pushes']['onPush']>[0], principal: Principal): (() => void) => {
+    if (work) return work.pushes.onPush(send, principal)
+    let off: (() => void) | null = null
+    let gone = false
+    void workUp.then((mounted) => {
+      if (!gone) off = mounted.pushes.onPush(send, principal)
+    }, () => {})
+    return () => {
+      gone = true
+      off?.()
+    }
+  }
   // A thread whose Work tools changed since its last turn is told so at its next turn's start (work/toolNotice.ts).
   registry.setToolNotice((id) => {
     const session = registry.get(id)
-    return session ? work.tools.noticeFor(session, registry.hasCompletedTurn(id)) : null
+    return session && work ? work.tools.noticeFor(session, registry.hasCompletedTurn(id)) : null
   })
   // A Work thread's first message names the Microsoft sign-ins that need him, so the job asks once, at the start (H6).
   registry.setFirstNotice(async (id) => {
     const session = registry.get(id)
-    return session && work.tools.firstNotice ? work.tools.firstNotice(session) : null
+    if (!session || session.scope !== 'work') return null
+    const mounted = work ?? (await workUp)
+    return mounted.tools.firstNotice ? mounted.tools.firstNotice(session) : null
   })
   startClaudeTiers(store) // which claude models serve fast mode, cached from the last probe
   // The probes that start CLIs wait for `listening`: before it they ran agy, claude and codex
@@ -3555,7 +3594,7 @@ export async function startServer(
         // His desktop linking this host turns Work on here, once, where nothing was ever stored; never on a given computer.
         ownerPaired: () => {
           if (store.getSetting(WORK_SETTING_KEY) != null || givenHost.current()) return
-          void work.handle({ id: 'owner-paired', method: 'work.set', params: { enabled: true } }, LOCAL_PRINCIPAL).catch((err) => console.warn(`[work] could not turn Work on for a linked desktop: ${err}`))
+          void workUp.then((mounted) => mounted.handle({ id: 'owner-paired', method: 'work.set', params: { enabled: true } }, LOCAL_PRINCIPAL)).catch((err) => console.warn(`[work] could not turn Work on for a linked desktop: ${err}`))
         },
         // `host` makes the socket a relayed lane to that host (remote/relay.ts).
         attach: (ws, principal, host, peerSocket) => (host ? hostRelay.attachRelayed(ws, principal, host) : attach(ws, principal, undefined, peerSocket)),
@@ -3870,7 +3909,7 @@ export async function startServer(
     // Add-on grants: every view of this host after a change, never a value.
     const offGrants = addonGrants.onChange((grants) => sendFrame({ push: 'addon-grants', grants }))
     // Work: the switch's state and every module's pushes, to every client; a bridge call's tools stop with this socket.
-    const offWork = work.pushes.onPush(sendFrame, principal)
+    const offWork = onWorkPush(sendFrame, principal)
     const workSocket = new AbortController()
 
     // Each request runs with a place for its handler's words on the stall log's lines (stalls.ts noteRequest).
@@ -4389,7 +4428,7 @@ export async function startServer(
         }
         // Work: the switch, the bridge's tool methods and every pillar's own methods, through the one mount.
         if (isWorkMethod(req.method)) {
-          const worked = await work.handle(req, principal, { signal: workSocket.signal, send: sendFrame })
+          const worked = await (work ?? (await workUp)).handle(req, principal, { signal: workSocket.signal, send: sendFrame })
           if (worked.handled) return sendFrame({ id: req.id, ok: true, result: worked.result })
         }
         const planned = handleProjectPlan(req, projectPlans)
@@ -4525,7 +4564,7 @@ export async function startServer(
               ok: true,
               result:
                 req.params.kind === 'work'
-                  ? await work.createWorkspace({ name: req.params.name, sector: req.params.sector }, workCaller(principal))
+                  ? await (work ?? (await workUp)).createWorkspace({ name: req.params.name, sector: req.params.sector }, workCaller(principal))
                   : await registry.createWorkspace(requireWorkspacePath(req.params.path), req.params.name)
             })
             break
@@ -5172,7 +5211,7 @@ export async function startServer(
             break
           case 'session.create': {
             // A create that asks for Work is admitted or refused by work/scope.ts; one that does not never reaches Work's code.
-            if (req.params.scope === 'work' || req.params.about) work.admitSession(req.params, workCaller(principal))
+            if (req.params.scope === 'work' || req.params.about) (work ?? (await workUp)).admitSession(req.params, workCaller(principal))
             // A key that may not approve may not hold full access, asked or by default (capabilities.ts requiredCapability).
             const ceiling = principal.kind === 'remote' ? accessCeiling(principal.caps) : undefined
             // A window's draft may fold its first send's steps into the create (createSteps.ts): run here, each as its own request.
@@ -6255,6 +6294,11 @@ export async function startServer(
   await Promise.race([fencedCleared, new Promise((resolve) => setTimeout(resolve, 3_000).unref())])
   stampBoot('hello-ready')
   bootMark('listening')
+  if (options.workAfter)
+    void mountWork().catch((err: unknown) => {
+      workFailed(err)
+      if (!closing) console.error('[work] Work did not mount:', err)
+    })
   startProbes()
   // The boot waits for the fixed port's listener, not for the endpoints' publish behind it: that waits for linked
   // hosts to take them (ownerBrowserEndpoints.ts) and until it lands the endpoints read undefined, as in any restart.
@@ -6450,25 +6494,38 @@ export async function startServer(
     projectPlans,
     macBridge,
     revealLocal: async (params) => {
-      await work.handle({ id: 'handoff', method: 'work.reveal', params }, LOCAL_PRINCIPAL)
+      await (work ?? (await workUp)).handle({ id: 'handoff', method: 'work.reveal', params }, LOCAL_PRINCIPAL)
     },
     workSwitch: {
       enabled: () => {
         try {
-          return work.settings.enabled()
+          return work ? work.settings.enabled() : false
         } catch {
           return false
         }
       },
       onChange: (fn) => {
         try {
-          return work.settings.onChange(() => fn())
+          if (work) return work.settings.onChange(() => fn())
+          // Not mounted yet (Work off at boot): hear it from the mount on, and read the switch once then.
+          let off: (() => void) | null = null
+          let gone = false
+          void workUp.then((mounted) => {
+            if (gone) return
+            off = mounted.settings.onChange(() => fn())
+            fn()
+          })
+          return () => {
+            gone = true
+            off?.()
+          }
         } catch {
           return () => {}
         }
       }
     },
     close: async () => {
+      closing = true
       // First, and both before any wait: a landing stops before its next step and writes nothing once the registry
       // closes, and the batch's end, which lands its holds through those landings, closes with them (a landing
       // stopped here is no failed merge to it; its land step stays running for the next boot).
@@ -6503,7 +6560,7 @@ export async function startServer(
       setAppWork(null)
       registry.setToolNotice(null)
       registry.setFirstNotice(null)
-      work.close()
+      work?.close()
       stopScopeFlips()
       addonExposure.dispose()
       await addonHost.stop()

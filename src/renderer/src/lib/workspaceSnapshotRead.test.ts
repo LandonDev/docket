@@ -76,4 +76,18 @@ describe("the saved layout at boot", () => {
     await store.saveWorkspaceSnapshot({ tabs: [], activeTabId: null });
     expect(link.asked).toEqual([]);
   });
+
+  it("the launch snapshot's layout answers at once, asks main nothing, and leaves the slot's saves open", async () => {
+    const link = fakeLink({ tabs: ["old"] });
+    const { store, answerPort, asks } = await boot(link);
+    const hydrate = await import("./tcserver/launchSnapshotHydrate");
+    hydrate.hydrateFromLaunchSnapshot({ v: 1, version: "1", workOn: false, mirror: null, windows: { main: SAVED }, threads: [] }, "main");
+    await expect(store.loadWorkspaceSnapshot()).resolves.toEqual(SAVED);
+    expect(asks.port).toBe(0);
+    expect(store.workspaceSnapshotReadFailed()).toBe(false);
+    answerPort(4321);
+    link.open();
+    await store.saveWorkspaceSnapshot(SAVED);
+    expect(link.asked).toEqual(["workspace.setSnapshot"]);
+  });
 });

@@ -3168,6 +3168,25 @@ class SessionStore {
       }
     }
   }
+
+  /** The launch snapshot's newest rows of a thread on screen (launchSnapshotHydrate.ts), folded as a cold open's
+   *  tail before any socket: the first frame shows them, the load resumes after their last seq and the head folds
+   *  in behind them. Only for a thread that holds no rows yet. */
+  paintFromLaunch(meta: SessionMeta, rows: readonly EventRow[], moreBefore: boolean): boolean {
+    if (rows.length === 0) return false;
+    if (!this.entries.has(meta.id)) this.mergeMeta(meta);
+    const entry = this.entries.get(meta.id);
+    if (!entry?.meta || entry.provisional || entry.lastSeq || entry.loaded || entry.loading) return false;
+    if (moreBefore) entry.head = { beforeSeq: rows[0].seq, since: [], previews: new Map(), fetching: false, waiters: [], page: null };
+    const builder = new FoldBuilder(foldStateOf(entry), entry.session.cwd);
+    for (const row of rows) {
+      this.noteSinceHead(entry, row);
+      builder.add(row);
+    }
+    if (this.landFold(entry, builder.state())) entry.lastTs = rows[rows.length - 1].ts;
+    this.bump();
+    return true;
+  }
 }
 
 /** The same facts: a deep compare of two wire metas (small, JSON-shaped values). */

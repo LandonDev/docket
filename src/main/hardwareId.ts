@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { HARDWARE_SALT, type HardwareRead } from '../shared/hardware'
+import { HARDWARE_SALT, HARDWARE_STAMP as HARDWARE_STAMP_RE, type HardwareRead } from '../shared/hardware'
 
 /**
  * This machine's stamp and model, read once at launch beside Electron's ready
@@ -87,4 +87,76 @@ export async function readHardware(platform: string = process.platform, deps: Pa
   const played = all.env.TEMP_CODE_USER_DATA ? all.env.TEMP_CODE_HARDWARE_ID?.trim() : undefined
   const platformId = played || id
   return { stamp: platformId ? hardwareStamp(platformId) : null, model }
+}
+
+/** Where the last read is kept, in userData beside environment.json. */
+export const HARDWARE_CACHE = 'hardware.json'
+
+interface HardwareCache {
+  v: 1
+  /** What the read was made on: this machine's burned-in network addresses and a played id (`machineKey`). */
+  key: string
+  stamp: string | null
+  model: string | null
+}
+
+/**
+ * What names this machine without a child: the hash of its burned-in network addresses (the locally administered
+ * bit clear, so no VPN, bridge or randomized one) and an isolated instance's played id. A copy of the data folder
+ * on another computer meets other addresses and reads afresh; null when the machine shows no such address.
+ */
+export function machineKey(
+  interfaces: NodeJS.Dict<{ mac: string; internal: boolean }[]>,
+  played: string | undefined
+): string | null {
+  const macs = new Set<string>()
+  for (const list of Object.values(interfaces)) {
+    for (const { mac, internal } of list ?? []) {
+      const first = Number.parseInt(mac.slice(0, 2), 16)
+      if (!internal && mac !== '00:00:00:00:00:00' && Number.isFinite(first) && (first & 0x02) === 0) macs.add(mac.toLowerCase())
+    }
+  }
+  if (!macs.size) return null
+  return createHash('sha256').update(`${HARDWARE_SALT}:${[...macs].sort().join(',')}:${played ?? ''}`).digest('hex')
+}
+
+export interface CachedHardwareDeps {
+  userData: string
+  key: string | null
+  readCache: (path: string) => string | null
+  writeCache: (path: string, body: string) => void
+  read: () => Promise<HardwareRead>
+}
+
+/**
+ * This machine at launch without waiting on ioreg or reg.exe: the last read, when it was made on the same machine
+ * (`machineKey`), else a read now that is kept for the next launch. `verify` reads afresh once the server is up and
+ * keeps that, so a cache the key could not tell apart from this machine is right by the next launch. Never throws.
+ */
+export function cachedHardware(deps: CachedHardwareDeps): { read: Promise<HardwareRead>; cached: boolean; verify: () => Promise<HardwareRead> } {
+  const path = join(deps.userData, HARDWARE_CACHE)
+  const keep = (read: HardwareRead): HardwareRead => {
+    if (deps.key && read.stamp) {
+      const body: HardwareCache = { v: 1, key: deps.key, stamp: read.stamp, model: read.model }
+      try {
+        deps.writeCache(path, JSON.stringify(body))
+      } catch {
+        // The next launch reads afresh.
+      }
+    }
+    return read
+  }
+  let kept: HardwareCache | null = null
+  try {
+    const raw = deps.key ? deps.readCache(path) : null
+    const parsed = raw ? (JSON.parse(raw) as Partial<HardwareCache>) : null
+    if (parsed?.v === 1 && parsed.key === deps.key && typeof parsed.stamp === 'string' && HARDWARE_STAMP_RE.test(parsed.stamp))
+      kept = { v: 1, key: parsed.key, stamp: parsed.stamp, model: typeof parsed.model === 'string' ? parsed.model : null }
+  } catch {
+    kept = null
+  }
+  const verify = (): Promise<HardwareRead> => deps.read().then(keep)
+  if (kept) return { read: Promise.resolve({ stamp: kept.stamp, model: kept.model }), cached: true, verify }
+  const read = verify()
+  return { read, cached: false, verify: () => read }
 }
