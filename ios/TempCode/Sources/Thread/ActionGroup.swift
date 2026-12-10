@@ -74,7 +74,7 @@ struct ActionGroup: View {
             else if let item = OutboxModel.heldOf(tool: tool.name, result: text) { held.append(item.n) }
         }
         if !asked.isEmpty, client.work.requests.contains(where: { asked.contains($0.id) }) { return true }
-        return !held.isEmpty && client.work.items.contains { held.contains($0.n) && OutboxModel.needsHim($0) }
+        return !held.isEmpty && client.work.items.contains { $0.n.map(held.contains) == true && OutboxModel.needsHim($0) }
     }
 
     var body: some View {
