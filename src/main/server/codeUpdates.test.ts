@@ -64,12 +64,13 @@ const THE_BOX: CodeHost = { id: BOX, name: 'The box' }
 function mac(
   request: LinkRequest | null,
   patch: { hosts?: CodeHost[]; secure?: boolean; boot?: CodeBoot | null; pid?: number } = {}
-): { updates: CodeUpdates; boot: CodeBoot; statuses: CodeUpdateStatus[]; settings: ReturnType<typeof settingsOf>; lines: string[]; hosts: CodeHost[] } {
+): { updates: CodeUpdates; boot: CodeBoot; statuses: CodeUpdateStatus[]; settings: ReturnType<typeof settingsOf>; lines: string[]; hosts: CodeHost[]; warmed: string[] } {
   const boot = patch.boot === undefined ? pickCode({ packaged: true, platform: 'darwin', bundleRoot: bundle, userData, pid: patch.pid ?? 100, alive: () => false }).boot : patch.boot
   const statuses: CodeUpdateStatus[] = []
   const lines: string[] = []
   const settings = settingsOf()
   const hosts = patch.hosts ?? [THE_BOX]
+  const warmed: string[] = []
   const updates = new CodeUpdates({
     environmentId: 'env-mac',
     boot,
@@ -79,9 +80,10 @@ function mac(
     link: () => request,
     secure: () => patch.secure !== false,
     onStatus: (s) => statuses.push(s),
+    warm: (out) => void warmed.push(out),
     log: (line) => lines.push(line)
   })
-  return { updates, boot: boot as CodeBoot, statuses, settings, lines, hosts }
+  return { updates, boot: boot as CodeBoot, statuses, settings, lines, hosts, warmed }
 }
 
 beforeEach(() => {
@@ -165,6 +167,8 @@ describe('the Mac', () => {
     expect(existsSync(join(code, A, 'out/main/chunks/a.js'))).toBe(true)
     expect(readdirSync(join(code, INCOMING_DIR))).toEqual([])
     expect(m.boot.staged()).toEqual(manifest)
+    // its main bundle goes into the compile cache behind the offer
+    expect(m.warmed).toEqual([join(code, A, 'out')])
 
     // the only admin host was chosen and written down
     expect(m.settings.map.get(CODE_UPDATES_SETTING)).toBe(BOX)

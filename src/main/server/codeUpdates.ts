@@ -23,6 +23,7 @@ import {
 import { legStatus, type SyncStatus } from '@shared/syncStatus'
 import type { CodeBoot } from '../codeChoice'
 import { PACK_MANIFEST, offerHead, type CodeOfferHead } from './codeOffer'
+import { warmCodeCache } from './codeWarm'
 import type { LinkRequest } from './remote/peerCalls'
 import { SyncLedger } from './remote/syncLedger'
 
@@ -73,6 +74,8 @@ export interface CodeUpdatesDeps {
   onStatus?: (status: CodeUpdateStatus) => void
   /** Unpack a .tar.gz into an empty folder; the system tar when absent. */
   extract?: (tarball: string, dest: string) => Promise<void>
+  /** Compile a staged tree's main bundle into the compile cache, in the background (codeWarm.ts). */
+  warm?: (out: string) => void
   log?: (line: string) => void
 }
 
@@ -362,6 +365,8 @@ export class CodeUpdates {
     this.refused = null
     this.set({ offer: { commit: head.commit, release: head.release, subject: head.subject, phase: 'ready' }, notice: undefined })
     this.log(`${head.commit.slice(0, 7)} (1.0.${head.release}) from ${envId} staged in ${Date.now() - started} ms`)
+    // The launch after his Restart reads cached code for the new tree instead of compiling it cold.
+    ;(this.deps.warm ?? ((out) => warmCodeCache(out, { log: (line) => this.log(line) })))(join(home, 'out'))
   }
 
   private mayFetch(envId: string): boolean {
