@@ -5,6 +5,7 @@ import { inHisOrder, mergeFacts } from "@shared/hostFactsMerge";
 import type { HostEntry, HostFacts, HostsAnswer, ThreadsFact } from "@shared/hostFacts";
 import type { CheckoutsFact } from "@shared/checkouts";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
+import { afterOpen } from "./tcserver/openPhase";
 
 /**
  * Each linked computer's own facts (docs/agents/host-load.md "Host facts"), under the window's id for its link, and
@@ -79,8 +80,9 @@ function feed(id: string): void {
   const link = registry.link(id);
   // A far computer's lane does not carry `hosts.facts`: the box's list says it (lib/farHosts.ts).
   if (!link || fed.has(id) || registry.environment(id)?.via) return;
-  // An older Docket does not know the read: it has no line.
-  const ask = (): void => void link.request<HostsAnswer>("hosts.facts", {}).then((answer) => takeAnswer(id, answer), () => {});
+  // An older Docket does not know the read: it has no line. Nothing on the first paint shows it: the open's second phase.
+  const ask = (): void =>
+    afterOpen(link, () => link.request<HostsAnswer>("hosts.facts", {}).then((answer) => takeAnswer(id, answer), () => {}));
   const offs = [
     link.onPush((push) => {
       if (push.push === "hosts") (push.host.own ? takeOwn(id, push.host) : takeRow(id, push.host));

@@ -17,7 +17,7 @@ import { focusSignal } from "./lib/tcserver/commands";
 import { initServerLink } from "./lib/tcserver/link";
 import { markUsable } from "./lib/tcserver/openPhase";
 import { askLaunchMirror, hydrateFromLaunchMirror, installLaunchMirror } from "./lib/tcserver/launchMirror";
-import { askLaunchSnapshot, hydrateFromLaunchSnapshot, paintsFromLaunch } from "./lib/tcserver/launchSnapshotHydrate";
+import { askLaunchSnapshot, hydrateFromLaunchSnapshot, launchPanesReady, paintsFromLaunch } from "./lib/tcserver/launchSnapshotHydrate";
 import { registry } from "./lib/connection";
 import { sessionStore } from "./lib/tcserver/store";
 import { workspaceStore } from "./lib/tcserver/workspaces";
@@ -79,6 +79,8 @@ const mirrorHydrated = launchRead.then(({ snapshot, mirror }) => {
     hydrateFromLaunchSnapshot(snapshot, windowSlot());
     performance.mark("tc:launch-mirror");
     performance.measure("tc:launch-mirror", "tc:launch-mirror:start", "tc:launch-mirror");
+    // Their panes' chunks, while main is idle: the first render waits for them (bounded), never a skeleton.
+    return paintsFromLaunch() ? launchPanesReady(snapshot, windowSlot()) : undefined;
   } finally {
     // Nothing to paint without the server: main loads its half now rather than wait for a frame.
     if (!paintsFromLaunch()) sendLaunchFirstPaint();
@@ -158,7 +160,13 @@ void listen("persist_requested", () => {
 // a failed install relaunches the old build with the marker still set.
 const runningVersion = getVersion().catch(() => "");
 
-void Promise.all([mirrorHydrated.then(() => loadBootWorkspace()), runningVersion]).then(
+const bootRead = mirrorHydrated.then(async (panes) => {
+  const boot = await loadBootWorkspace();
+  await panes;
+  return boot;
+});
+
+void Promise.all([bootRead, runningVersion]).then(
   ([{ windowTransfer, resumed, history, historyCwd }, version]) => {
     const installedUpdate = windowTransfer ? null : consumeInstalledUpdate(undefined, version);
     bootstrapWorkspace({

@@ -8,6 +8,7 @@ import type { HostEntry, HostsAnswer } from "@shared/hostFacts";
 import { registry } from "./connection/registry";
 import { IDLE_STATUS, type Environment, type EnvironmentStatus } from "./connection/types";
 import { ensureHostFeed, hostFactsStore, resetHostFactsForTest, takeAnswer, takeRow } from "./hostFacts";
+import { markUsable } from "./tcserver/openPhase";
 import { awayWordOf, hostStateNow, hostStatesKey, hostWord, useHostState } from "./hostState";
 
 const listeners = new Set<() => void>();
@@ -98,6 +99,7 @@ describe("the window's one feed", () => {
     const closes = new Set<() => void>();
     const asked: string[] = [];
     const link = {
+      environmentId: "env_box",
       connected: true,
       request: async (method: string) => (asked.push(method), answer),
       onPush: (fn: (push: never) => void) => (pushes.add(fn), () => pushes.delete(fn)),
@@ -109,6 +111,10 @@ describe("the window's one feed", () => {
       ensureHostFeed();
       ensureHostFeed();
       await act(async () => {});
+      // The open's second phase asks: nothing until the window is usable.
+      expect(asked).toEqual([]);
+      markUsable();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 1_100)));
       expect(asked).toEqual(["hosts.facts"]);
       expect(hostFactsStore.getState().rows.env_box?.env_mini).toBeTruthy();
       act(() => pushes.forEach((fn) => fn({ push: "hosts-order", order: ["env_mini", "env_box"] } as never)));

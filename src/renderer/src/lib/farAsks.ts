@@ -3,6 +3,7 @@ import { createStore } from 'zustand/vanilla'
 import type { FarAsk } from '@server/shared/farAsks'
 import { LOCAL_ENVIRONMENT_ID, WEB_ENVIRONMENT_ID, registry } from './connection/registry'
 import { isWebMode } from './nativeWeb'
+import { afterOpen } from './tcserver/openPhase'
 
 /**
  * Asks answered from afar in a window (lane D1a, shared/farAsks.ts): every link to a host that keeps asks of his
@@ -29,10 +30,12 @@ export function startFarAsks(): void {
   registry.onLink((link, event) => {
     if (link.environmentId === LOCAL_ENVIRONMENT_ID || link.environmentId === WEB_ENVIRONMENT_ID) return
     if (event !== 'added') return setLink(link.environmentId, [])
-    const ask = (): void => {
-      // A host too old to keep asks, or a key that may answer none: nothing to show.
-      link.request<FarAsk[]>('macBridge.far.list', {}).then((asks) => setLink(link.environmentId, asks), () => setLink(link.environmentId, []))
-    }
+    // A host too old to keep asks, or a key that may answer none: nothing to show. A card, never the first paint:
+    // the open's second phase asks.
+    const ask = (): void =>
+      afterOpen(link, () =>
+        link.request<FarAsk[]>('macBridge.far.list', {}).then((asks) => setLink(link.environmentId, asks), () => setLink(link.environmentId, []))
+      )
     link.onOpen(ask)
     link.onPush((push) => {
       if (push.push === 'macBridge.far') setLink(link.environmentId, push.asks)

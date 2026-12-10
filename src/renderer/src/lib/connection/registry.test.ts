@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EnvLink } from "./link";
 import { RELAY_HOST_QUERY as SHARED_HOST_QUERY } from "@server/shared/contract-relay";
 import { ConnectionRegistry, RELAY_HOST_QUERY, localEnvironment, savedEnvironment, webEnvironment, type LinkEvent } from "./registry";
+import { markUsable } from "../tcserver/openPhase";
 import { FakeClock, FakeTransport, HELLO, flush } from "./testing";
 
 const SIGNED_IN = (async () => new Response(JSON.stringify({ environmentId: "env_box", key: { id: "k" } }))) as typeof fetch;
@@ -150,6 +151,10 @@ describe("ConnectionRegistry", () => {
     await flush();
     h.transports[1].answerHello({ ...HELLO, environmentId: "env_box" });
     await flush();
+    // The mint waits for the open's second phase: never one of the asks before the window is usable.
+    expect(h.transports[1].pendingMethods()).toEqual([]);
+    markUsable();
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(h.transports[1].pendingMethods()).toEqual(["remote.ticket"]);
     h.transports[1].requests.shift()!.resolve({ ticket: "tk_spare", expiresIn: 30 });
     await flush();

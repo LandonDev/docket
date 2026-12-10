@@ -210,7 +210,8 @@ describe("a host's open, counted by phase", () => {
     const twice = first.filter((m, i) => first.indexOf(m) !== i);
     expect(twice).toEqual([]);
     expect(first.length).toBeLessThanOrEqual(15);
-    for (const later of ["doctor.get", "github.inbox", "devServer.runs", "resources.listAll", "host.log", "host.deployStatus"]) expect(first).not.toContain(later);
+    for (const later of ["doctor.get", "github.inbox", "devServer.runs", "resources.listAll", "host.log", "host.deployStatus", "hosts.facts", "remote.ticket", "macBridge.far.list"])
+      expect(first).not.toContain(later);
     // no shell paint is marked here: the bounded release lets the primary host's second phase go regardless
     await new Promise((r) => setTimeout(r, RELEASE_AFTER_MS + 100));
     await flush();
@@ -219,6 +220,6 @@ describe("a host's open, counted by phase", () => {
       .map((f) => f.method)
       .filter((m) => m !== "remote.environments.ticket");
     expect(second.filter((m) => m === "doctor.get")).toHaveLength(1);
-    expect([...second].sort()).toEqual(["devServer.runs", "doctor.get", "github.inbox", "host.deployStatus", "host.log", "resources.listAll"]);
+    expect([...second].sort()).toEqual(["devServer.runs", "doctor.get", "github.inbox", "host.deployStatus", "host.log", "hosts.facts", "resources.listAll"]);
   });
 });

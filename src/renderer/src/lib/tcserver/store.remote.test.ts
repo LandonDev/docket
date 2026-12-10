@@ -580,6 +580,32 @@ describe("remote profile: the catch-up after a reconnect", () => {
     expect(sessionStore.get("s")!.blocks.map((b) => b.text)).toEqual(["prompt 1", "answer 1", "prompt 2", "answer 2", "late 0", "late 1"]);
   });
 
+  it("a first load that finishes on a new socket before its list answers is not asked again by the list", async () => {
+    link.pages = [[wireMeta({ id: "s" })]];
+    link.events.set("s", turns("s", 2));
+    await boot(link);
+    sessionStore.followShown({ shown: () => "s", onChange: () => () => {} });
+    sessionStore.setMounted(["s"]);
+    // A reload: the shown thread is known but not loaded, and its first load beats the open's list.
+    link.holdList = [];
+    const start = link.calls.length;
+    link.open();
+    await sessionStore.ensureLoaded("s", "load");
+    expect(sessionStore.get("s")!.loaded).toBe(true);
+    const held = link.holdList!;
+    link.holdList = null;
+    for (const release of held) release();
+    for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
+    const since = (method: string): number =>
+      link.calls.slice(start).filter((c) => c.method === method && (c.params as { sessionId?: string }).sessionId === "s").length;
+    expect(since("session.events")).toBe(1);
+    expect(since("queue.list")).toBe(1);
+    // A host's resync push on that same socket still replays it.
+    link.push({ push: "resync" } as ServerPush);
+    for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(since("session.events")).toBe(2);
+  });
+
   it("40 kept threads after a cut: one background fetch out at a time, none for a running thread only in the rail", async () => {
     const kept = Array.from({ length: 40 }, (_, i) => `k${i}`);
     const rail = ["r0", "r1", "r2"];

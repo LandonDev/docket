@@ -174,8 +174,9 @@ const firstPaint = deferred<void>()
 let firstPainted = false
 /** A quit went through before the server's half loaded: it never starts (`before-quit`). */
 let leaving = false
-/** The longest the server's half waits for the first paint once the window is up. */
-const FIRST_PAINT_WAIT_MS = 600
+/** The longest the server's half waits for the first paint once the window is up: room for a cold launch to fetch
+ *  the shown pane's chunks over `tempcode-app://` (launchSnapshotHydrate.ts `launchPanesReady`) before main busies. */
+const FIRST_PAINT_WAIT_MS = 1_200
 
 // boot.ts moved temp-code.db to docket.db and left a link (dataMove.ts); Windows and a held move keep the old name.
 const dbPath = (): string => join(app.getPath('userData'), dataMoveBoot()?.db ?? 'temp-code.db')

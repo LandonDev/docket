@@ -206,6 +206,8 @@ type Entry = {
   unloads?: number;
   /** The replay of its gap on its way, and the socket it runs on: one on a newer socket waits it out. */
   replaying?: { socket: number; run: Promise<unknown> } | null;
+  /** The socket (`socketOf`) a replay last finished on: that socket's open list replays it no second time. */
+  caughtUp?: number;
   /** The part of the log before the tail that painted first: the rows
    *  before `beforeSeq` are still to come, and every row folded since the
    *  tail landed waits in `since` so the refold includes it. */
@@ -1501,6 +1503,15 @@ class SessionStore {
         );
         continue;
       }
+      // An open's list (`early` given): a first load or replay that ran on this socket before the list answered
+      // (a reload's shown thread) has current rows and a live subscription, so it asks no second time. A host's
+      // resync push on the same socket comes with no `early` and replays them all.
+      const socket = this.socketOf(entry);
+      if (early && entry.replaying?.socket === socket) {
+        shared.push(entry.replaying.run.then(() => undefined, () => undefined));
+        continue;
+      }
+      if (early && entry.caughtUp === socket && entry.load.phase === "loaded") continue;
       if (!keep || keep.has(entry.meta.id)) replay.push(entry);
       // A transcript the unload refuses (a send of his pending, a load out)
       // keeps its rows, so it replays its gap like a kept one: a resync's hold
@@ -2194,6 +2205,7 @@ class SessionStore {
     entry.replaying = mine;
     try {
       await run;
+      entry.caughtUp = socket;
     } finally {
       if (entry.replaying === mine) entry.replaying = null;
     }

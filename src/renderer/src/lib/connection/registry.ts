@@ -1,6 +1,7 @@
 import type { WireProfile } from "@server/shared/wire";
 import { nativePlatform, thisDesktopName } from "../native";
 import { EnvLink } from "./link";
+import { afterOpen } from "../tcserver/openPhase";
 import { SpareTicket } from "./spareTicket";
 import { Supervisor, type Clock, type ProbeTrigger } from "./supervisor";
 import type { Transport } from "./transport";
@@ -147,9 +148,12 @@ export class ConnectionRegistry {
       clock: this.options.clock,
       onStatus: (status) => this.setStatus(environment.id, status),
       onSession: (session) => {
-        // The shown thread's resume goes out first; the spare's mint follows it.
         link.setSession(session);
-        if (keyed) spare.setSession(session);
+        // The spare's mint is never one of the asks before the window is usable: it waits for the open's second phase.
+        if (keyed) {
+          if (!session) spare.setSession(null);
+          else afterOpen(link, () => spare.setSession(session));
+        }
       },
     });
   }
