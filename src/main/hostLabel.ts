@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { hostname } from 'node:os'
 import { shortHostName } from '@shared/hostNames'
+import { afterLaunch, readLaunchFact, writeLaunchFact } from './server/launchFacts'
 
 /**
  * What this computer calls itself to clients and peers, its one name (docs/agents/several-computers.md "One name per
@@ -69,9 +70,25 @@ const scutil = (): Promise<string> =>
     execFile('/usr/sbin/scutil', ['--get', 'ComputerName'], { timeout: 3_000 }, (err, stdout) => (err ? reject(err) : resolve(stdout)))
   })
 
-/** Read the Computer Name once at start, beside the server's boot: until it answers the hostname stands in. */
-export async function loadSystemName(read: () => Promise<string | null> = () => readSystemName()): Promise<void> {
+/**
+ * The Computer Name at start: the one the last launch read (launchFacts.ts) at once, then scutil's once the launch
+ * has settled, so no child runs in its first second. Until either answers the hostname stands in.
+ */
+export async function loadSystemName(
+  read: () => Promise<string | null> = () => readSystemName(),
+  later: (fn: () => void) => void = afterLaunch
+): Promise<void> {
+  const kept = readLaunchFact<string>(SYSTEM_NAME_FACT, 1)
+  if (kept) settle(kept)
+  await new Promise<void>((done) => (kept ? later(done) : done()))
   const name = await read()
+  settle(name)
+  writeLaunchFact(SYSTEM_NAME_FACT, 1, name)
+}
+
+const SYSTEM_NAME_FACT = 'computer-name'
+
+function settle(name: string | null): void {
   const before = hostLabel()
   system = name
   changed(before)

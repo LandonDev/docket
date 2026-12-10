@@ -12,7 +12,8 @@ import {
   macSeam,
   markerAfterQuit,
   refusingSeam,
-  seamFor
+  seamFor,
+  settledSeam
 } from './keeper'
 
 /** A file system in memory, and every launchctl call it saw. */
@@ -220,5 +221,25 @@ describe('the keeper', () => {
     keeper.apply(false)
     keeper.quitting({ installs: true })
     expect(f.files).toEqual({})
+  })
+})
+
+describe('the keeper at launch', () => {
+  it("carries out the start's setting once the launch has settled, and his press at once", () => {
+    const calls: string[] = []
+    const inner = { install: () => void calls.push('install'), remove: () => void calls.push('remove') }
+    const waiting: (() => void)[] = []
+    const seam = settledSeam(inner, (fn) => void waiting.push(fn))
+    seam.install()
+    expect(calls).toEqual([])
+    waiting.shift()!()
+    expect(calls).toEqual(['install'])
+    // His press before the start's ran: his wins, and the start's is dropped.
+    const pressed = settledSeam(inner, (fn) => void waiting.push(fn))
+    calls.length = 0
+    pressed.install()
+    pressed.remove()
+    waiting.shift()!()
+    expect(calls).toEqual(['remove'])
   })
 })

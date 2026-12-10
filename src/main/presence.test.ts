@@ -111,6 +111,21 @@ describe('MacPresenceWatcher', () => {
   })
 })
 
+describe('the lock at boot', () => {
+  it("asks the Mac's reader only once the launch's first second is past", async () => {
+    const w = new MacPresenceWatcher()
+    let asked = 0
+    w.useMac(async () => (asked++, { session: { sessionLocked: false, onConsole: true }, policy: { kind: 'off' as const } }), async () => {}, () => 0)
+    let settle!: () => void
+    const reading = w.readInitialLock(undefined, (fn) => (settle = fn))
+    await Promise.resolve()
+    expect(asked).toBe(0)
+    settle()
+    await reading
+    expect(asked).toBe(1)
+  })
+})
+
 describe('a screen saver is not a lock', () => {
   const reader = (state: { sessionLocked: boolean; policy: 'off' | 'immediate' }) => async () => ({
     session: { sessionLocked: state.sessionLocked, onConsole: true },

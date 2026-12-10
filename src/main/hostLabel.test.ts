@@ -1,4 +1,8 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { flushLaunchFacts, keepLaunchFactsIn } from './server/launchFacts'
 import { chosenHostName, defaultHostLabel, hostLabel, hostNameOf, loadSystemName, onHostLabel, readSystemName, resetHostLabelForTests, setChosenHostName } from './hostLabel'
 
 afterEach(() => resetHostLabelForTests())
@@ -49,5 +53,28 @@ describe('readSystemName', () => {
     expect(await readSystemName('darwin', async () => '\n')).toBeNull()
     expect(await readSystemName('darwin', () => Promise.reject(new Error('no scutil')))).toBeNull()
     expect(await readSystemName('linux', async () => 'never asked')).toBeNull()
+  })
+
+  it("says the name the last launch read at once, and asks scutil only once the launch has settled", async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-host-label-'))
+    keepLaunchFactsIn(() => dir)
+    try {
+      await loadSystemName(async () => 'Studio Mac', (fn) => fn())
+      flushLaunchFacts()
+      resetHostLabelForTests()
+      let settle!: () => void
+      let asked = 0
+      const loading = loadSystemName(async () => (asked++, 'Renamed Mac'), (fn) => (settle = fn))
+      expect(hostLabel()).toBe('Studio Mac')
+      await Promise.resolve()
+      expect(asked).toBe(0)
+      settle()
+      await loading
+      expect(asked).toBe(1)
+      expect(hostLabel()).toBe('Renamed Mac')
+    } finally {
+      keepLaunchFactsIn(null)
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
