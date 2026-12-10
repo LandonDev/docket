@@ -633,7 +633,7 @@ it made) and what the computer loses (`MANAGED_LOSES`, src/shared/computerKind.t
 deploying the box, changing skills, rules and add-ons, the Work rows not granted back, its copies of what his threads
 read, threads started on it from afar). Managed by is filled from the Work job; one switch, Its threads stop at edits,
 gives the narrower key (no `approve`). Change waits up to a minute for the swap; past that the dialog's footer says the time
-it has until. The box says why it cannot run when it cannot (not linked now, a
+it has until. The box says why it cannot run when it cannot (not linked, a
 device key already, the giver's own key, the box's own socket, a swap under way).
 
 **The steps.**
@@ -682,7 +682,8 @@ registering again and offered the swap again, the request gates, the refusals by
 half against the box's over two sockets, a restart after the box finished and past the end, step 4 tried again, the
 giver's keep and catch-up, the probe's settings), `computers/ManagedSwap.dom.test.tsx`.
 The proof is `bun scripts/e2e-managed-computer.ts --swap` (after `electron-vite build`): C joins on a full key and
-makes a key with it, G's press swaps it, then every fence row above runs on the swapped computer.
+makes a key with it, G's press swaps it, then every fence row above runs on the swapped computer (53 checks, all
+passing on 2026-12-10, on this box; not yet run with `--win`, which G2a's proof still holds back).
 
 ## Threads at once from another computer
 

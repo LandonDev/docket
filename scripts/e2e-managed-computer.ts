@@ -802,7 +802,8 @@ async function swapC(): Promise<void> {
   check("C: X's saved row is the same, now on a device key", !!saved && saved.caps.includes('device') && !saved.caps.includes('admin'), JSON.stringify(saved))
   const bridgeAfter = (await rpc<{ environmentId: string; policy: string }[]>(C, 'macBridge.policy.get')).find((r) => r.environmentId === xEnv)?.policy
   check("C: its bridge policy for X is kept", bridgeBefore === bridgeAfter && bridgeAfter === 'read', `${bridgeBefore} → ${bridgeAfter}`)
-  await until('C registers on X with the device key', 90_000, () => new RegExp(`\\[peer-calls\\] ${cEnv} registered[^\\n]*key ${/^tc_([A-Za-z0-9_-]+)\\./.exec(cKey)?.[1] ?? 'none'}`).test(logOf(X)))
+  const newKeyId = /^tc_([A-Za-z0-9_-]+)\./.exec(cKey)?.[1] ?? 'none'
+  await until('C registers on X with the device key', 90_000, () => new RegExp(`\\[peer-calls\\] ${cEnv} registered[^\\n]*key ${newKeyId}\\)`).test(logOf(X)))
   const kept = await rpc<{ computers: { envId: string; kind?: string }[] }>(G, 'devices.computers')
   check('G: keeps C as a managed computer', kept.computers.some((c) => c.envId === cEnv && c.kind === 'managed'), JSON.stringify(kept.computers))
 }
