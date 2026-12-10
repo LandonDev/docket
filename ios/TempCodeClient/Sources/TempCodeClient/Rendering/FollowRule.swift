@@ -54,6 +54,18 @@ public enum FollowRule {
         return (true, true)
     }
 
+    /// The offset that keeps the bottom in view once the content has
+    /// grown, written inside the layout pass that grew it (`contentSize`
+    /// changing): the content's end at the list's bottom edge, never above
+    /// the top. nil when the list is within half a point of it already (a
+    /// write that changes nothing is no write). The old pin asked SwiftUI
+    /// to scroll a turn later, which laid the list out a second time for
+    /// every batch and every reveal step.
+    public static func bottomOffset(contentHeight: Double, viewHeight: Double, insetTop: Double, insetBottom: Double, offset: Double) -> Double? {
+        let end = max(-insetTop, contentHeight + insetBottom - viewHeight)
+        return abs(end - offset) > 0.5 ? end : nil
+    }
+
     /// The write for `event`. `atBottom` is the reader's place, `landing`
     /// a landing on a named row in flight, `reflowHeld` a width change
     /// restoring its own anchor, `readerMoving` the reader's own scroll (a
@@ -93,6 +105,9 @@ public struct HandGlide: Sendable, Hashable {
     public mutating func begin(at now: Double, duration: Double = MotionValues.layout) {
         until = max(until, now + duration + Self.slack)
     }
+
+    /// The reader took the list mid-glide: the glide is over now.
+    public mutating func end() { until = 0 }
 
     public func active(at now: Double) -> Bool { now < until }
 

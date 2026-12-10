@@ -39,3 +39,33 @@ public enum TranscriptLanding: Hashable, Sendable {
         enteringBackground && !atBottom
     }
 }
+
+/// An opening transcript stays unseen until it has landed. A list lays its
+/// rows out from the top and the first scroll to the bottom comes a turn
+/// later, then settles as the rows on screen take their real heights, so
+/// an open once showed the top of the window, then a jump, then a nudge.
+/// The rows are drawn at no opacity until the list rests where it lands,
+/// then shown with no motion. Nothing but rows is ever covered: the bones
+/// and the empty state show at once.
+public enum LandingCover {
+    /// The list rests at its bottom when this close to it.
+    public static let slack: Double = 2
+    /// The longest a landing at the bottom stays covered.
+    public static let bottomPatience: Double = 0.8
+    /// The longest a landing on a named row stays covered.
+    public static let rowPatience: Double = 1
+
+    /// Whether the rows are covered: there are rows and the open has not landed.
+    public static func covers(rows: Int, landed: Bool) -> Bool {
+        rows > 0 && !landed
+    }
+
+    /// Whether an open at the bottom has landed: `gap` is how far the
+    /// list's bottom edge is from its content's end (nil while the list
+    /// is not known), `waited` the seconds since the first scroll.
+    public static func landed(gap: Double?, waited: Double) -> Bool {
+        if waited >= bottomPatience { return true }
+        guard let gap else { return false }
+        return abs(gap) <= slack
+    }
+}

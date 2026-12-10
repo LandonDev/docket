@@ -68,4 +68,28 @@ import Testing
         #expect(glide.until == 10.2 + MotionValues.layout + HandGlide.slack)
         #expect(glide.remaining(at: 100) == 0)
     }
+
+    @Test func `a reader who takes the list ends the glide`() {
+        var glide = HandGlide()
+        glide.begin(at: 10)
+        #expect(glide.active(at: 10.1))
+        glide.end()
+        #expect(!glide.active(at: 10.1))
+        #expect(glide.remaining(at: 10.1) == 0)
+        glide.begin(at: 11)
+        #expect(glide.active(at: 11.1), "the next tap glides again")
+    }
+}
+
+@Suite struct FollowRuleBottomOffsetTests {
+    @Test func `grown content puts its end at the list's bottom edge in the same pass`() {
+        // 844 pt of list, 100 pt under the bar above, 90 pt of composer below.
+        #expect(FollowRule.bottomOffset(contentHeight: 5_000, viewHeight: 844, insetTop: 100, insetBottom: 90, offset: 4_200) == 4_246)
+        #expect(FollowRule.bottomOffset(contentHeight: 5_000, viewHeight: 844, insetTop: 100, insetBottom: 90, offset: 4_246.4) == nil, "there already: no write")
+    }
+
+    @Test func `content shorter than the screen rests at its top`() {
+        #expect(FollowRule.bottomOffset(contentHeight: 300, viewHeight: 844, insetTop: 100, insetBottom: 90, offset: -40) == -100)
+        #expect(FollowRule.bottomOffset(contentHeight: 300, viewHeight: 844, insetTop: 100, insetBottom: 90, offset: -100) == nil)
+    }
 }

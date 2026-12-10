@@ -27,3 +27,21 @@ import Testing
         #expect(TranscriptLanding.onRetarget(from: 812, to: nil) == nil)
     }
 }
+
+@Suite struct LandingCoverTests {
+    @Test func `only rows that have not landed are covered`() {
+        #expect(LandingCover.covers(rows: 40, landed: false))
+        #expect(!LandingCover.covers(rows: 40, landed: true))
+        #expect(!LandingCover.covers(rows: 0, landed: false), "the bones and the empty state show at once")
+    }
+
+    @Test func `an open at the bottom shows within two points of it, or after 0.8 s wherever it is`() {
+        #expect(!LandingCover.landed(gap: nil, waited: 0.1), "no list yet")
+        #expect(!LandingCover.landed(gap: 340, waited: 0.1))
+        #expect(LandingCover.landed(gap: 2, waited: 0.016))
+        #expect(LandingCover.landed(gap: -1.5, waited: 0.016))
+        #expect(LandingCover.landed(gap: 340, waited: 0.8))
+        #expect(LandingCover.landed(gap: nil, waited: 0.8))
+        #expect(LandingCover.rowPatience >= LandingCover.bottomPatience)
+    }
+}

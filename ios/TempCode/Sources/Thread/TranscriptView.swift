@@ -97,6 +97,9 @@ struct TranscriptView: View {
         let moreAbove = start > 0 || flags.moreBefore
         let gaps = model.gaps(from: start)
         let _ = listScroll.note(window: shown, lead: moreAbove || empty ? 1 : 0)
+        let _ = listScroll.state = scrollState
+        let _ = listScroll.follows = { followsTail() && !scrollState.offBottomWrite }
+        let _ = listScroll.joined = { regrow() }
         let _ = bornRows.open(loading: flags.isLoading, live: flags.isLive, hasRows: flags.hasRows, lastSeq: content.lastSeq)
         #if DEBUG
         let _ = LayoutProbe.note("bornOpenedAt", bornRows.openedAt.map(String.init) ?? "waiting")
@@ -160,6 +163,8 @@ struct TranscriptView: View {
             // The column's ground, no rules; each row keeps its own gap insets (`RowGap`) in place of
             // `tcRow`'s text edge, so a row does no more than it did.
             .tcList()
+            // An opening transcript is unseen until it rests where it lands (`LandingCover`): rows only, never the bones.
+            .opacity(LandingCover.covers(rows: count, landed: landed) ? 0 : 1)
             .environment(scrollState)
             .environment(\.revealDrain, revealDrain)
             .environment(\.transcriptFollow, follow)
@@ -218,6 +223,8 @@ struct TranscriptView: View {
                 let moving = phase == .tracking || phase == .interacting || phase == .decelerating
                 if scrollState.readerMoving != moving { scrollState.readerMoving = moving }
                 if moving { scrollState.offBottomWrite = false }
+                // A finger on the list ends a hand's glide where the list's layout stands (`ListGlide.stop`).
+                if phase == .tracking || phase == .interacting { listScroll.touched() }
             }
             .overlay(alignment: .bottom) {
                 TranscriptScrollControls(state: scrollState) {
@@ -257,6 +264,7 @@ struct TranscriptView: View {
                         #if DEBUG
                         TestHooks.recordTranscript(sessionId: sessionId, state: scrollState)
                         #endif
+                        await uncover()
                     }
                 } else { pinTail(proxy: proxy) }
                 openFirstGroupForProof(proxy: proxy)
@@ -267,6 +275,12 @@ struct TranscriptView: View {
             .task(id: "\(flags.isLoading)|\(flags.hasRows)|\(flags.isLive)|\(targetSeq ?? -1)|\(landingAsk)") {
                 guard !flags.isLoading, flags.hasRows || flags.isLive else { return }
                 await land(proxy: proxy)
+            }
+            // The cover's last word: rows are never unseen longer than a landing on a row may take.
+            .task(id: empty) {
+                guard !empty, !landed else { return }
+                try? await Task.sleep(for: .seconds(LandingCover.rowPatience))
+                if !Task.isCancelled, !landed { landed = true }
             }
             .task(id: flags.isLoading) {
                 guard TestHooks.scroll, !flags.isLoading, !empty, !scrollRan else { return }
@@ -303,6 +317,8 @@ struct TranscriptView: View {
     private func deskGapInsets(_ top: CGFloat, edge: CGFloat) -> EdgeInsets { EdgeInsets(top: top, leading: edge, bottom: 0, trailing: edge) }
 
     @State private var initializedScroll = false
+    /// The open has landed: its rows show (`LandingCover`).
+    @State private var landed = false
     /// The pin the turn's asks coalesce into (plain storage).
     @State private var pins = PinQueue()
     #if DEBUG
@@ -341,8 +357,9 @@ struct TranscriptView: View {
     /// anchor for a reader off the bottom. Never moved while a reflow is open.
     private func noteOnScreen(_ id: TranscriptRowID, _ on: Bool, from start: Int) {
         if on { onScreen.ids.insert(id) } else { onScreen.ids.remove(id) }
-        // A row near the window's top came on screen: the window grows above it while the reader is still screens away.
-        if on, let at = model.index(of: id), TranscriptWindow.reaches(index: at, start: start) { grow(from: start) }
+        // A row near the window's top came on screen, or the top is within reach of the screen at the
+        // reader's speed: the window grows above while the reader is still screens away.
+        if on, reachesTop(id, from: start) { grow() }
         guard !scrollState.reflowHeld else { return }
         // The model knows each row's place: no list of the window's ids is made per row that appears.
         let top = model.topRow(onScreen: onScreen.ids, from: start)
@@ -353,22 +370,54 @@ struct TranscriptView: View {
         #endif
     }
 
+    /// Whether the window should grow now that `id` is on screen: the row is
+    /// within `lookAhead` rows of the window's top, or the top is within
+    /// reach by distance and speed (`TranscriptWindow.reaches`). Read at a
+    /// row's appear only, never per frame.
+    private func reachesTop(_ id: TranscriptRowID, from start: Int) -> Bool {
+        let near = listScroll.reachesTop(at: Self.now)
+        if let at = model.index(of: id), TranscriptWindow.reaches(index: at, start: start) { return true }
+        return near
+    }
+
+    /// A join ended: a growth it held back is asked again, if the reader is still near the window's top.
+    private func regrow() {
+        guard let top = scrollState.topRow, reachesTop(top, from: model.windowStart(top: windowTop, count: window)) else { return }
+        grow()
+    }
+
     /// The window grows by a page of rows the thread already holds, and older
     /// rows are asked for while under a page of held rows would be left
-    /// above it (`TranscriptWindow`). It runs when a row near the window's
-    /// top comes on screen, so the join lands screens above the reader; the
-    /// rows on screen keep their place by the list's own bounds
-    /// (`holdPlace`), and nothing writes the offset. A reader at the bottom
-    /// with nothing moving grows nothing above them (`SentinelReach`).
-    private func grow(from start: Int) {
-        guard landing != .loading, !extending else { return }
+    /// above it (`TranscriptWindow`). It is asked when a row near the
+    /// window's top comes on screen, so the join lands screens above the
+    /// reader, and runs a turn later: the row that just appeared has taken
+    /// its own height by then, so the place held is the one the reader
+    /// sees. The rows on screen keep their place by the list's own bounds
+    /// (`holdPlace`), and nothing writes the offset. No growth starts while
+    /// a join is in flight or past four back to back (`GrowthChain`); the
+    /// join's end asks again. A reader at the bottom with nothing moving
+    /// grows nothing above them (`SentinelReach`).
+    private func grow() {
+        guard !listScroll.growthQueued else { return }
+        listScroll.growthQueued = true
+        Task { @MainActor in
+            listScroll.growthQueued = false
+            growNow()
+        }
+    }
+
+    private func growNow() {
+        guard landing != .loading, !extending, !listScroll.joining else { return }
         let fills = listScroll.scroll.map { $0.contentSize.height > $0.bounds.height } ?? true
         guard SentinelReach.of(atBottom: scrollState.atBottom, readerMoving: scrollState.readerMoving, contentFills: fills) != .pin else { return }
+        let start = model.windowStart(top: windowTop, count: window)
         let shownCount = model.rows.count - start
-        let grown = TranscriptWindow.grown(shown: shownCount, above: start)
-        if grown > shownCount, grown > window || windowTop != nil {
+        var grown = TranscriptWindow.grown(shown: shownCount, above: start)
+        if grown > shownCount, grown > window || windowTop != nil, listScroll.chain.grows(at: Self.now) {
             holdPlace()
             resize(grown)
+        } else {
+            grown = shownCount
         }
         let state = thread.value
         if TranscriptWindow.asksOlder(above: start - (grown - shownCount), moreBefore: state.moreBefore, loading: state.isLoadingOlder) {
@@ -378,9 +427,10 @@ struct TranscriptView: View {
 
     /// Rows are about to join above the ones on screen. The row at the top
     /// edge is noted with where it sits in the list, and when the list has
-    /// laid the new rows out its bounds move by as far as that row moved
-    /// (`ListScroll.landed`): the same rows under the reader's eye, and a
-    /// fling that goes on, since no offset is set.
+    /// laid the new rows out its bounds move by as far as that row moved on
+    /// screen (`WindowJoin`, read inside the list's own layout passes for
+    /// the 0.3 s the rows above take to find their heights): the same rows
+    /// under the reader's eye, and a fling that goes on, since no offset is set.
     private func holdPlace() {
         guard let anchor = scrollState.topRow, let (_, frame) = frame(of: anchor) else { return }
         listScroll.hold(anchor, top: frame.minY)
@@ -820,23 +870,41 @@ struct TranscriptView: View {
     /// scroll view's size anchor at an edge forces a full layout pass, so
     /// the asks of one main-queue turn (each reveal step, each push, each
     /// change in the row count) coalesce into one pin on the next turn
-    /// (`PinQueue`). Never while the reader's finger is down or the list
-    /// still decelerates (`FollowRule`).
+    /// (`PinQueue`), and that pin scrolls only when the list is not at its
+    /// end already: content that grew under a followed reader was pinned
+    /// inside the pass that grew it (`ListScroll.pinEnd`), so the scroll
+    /// here is the first open's, a jump's and the fallback's. Never while
+    /// the reader's finger is down or the list still decelerates (`FollowRule`).
     private func pinTail(proxy: ScrollViewProxy) {
-        func follows() -> Bool {
-            FollowRule.write(for: .rowsChanged, atBottom: scrollState.atBottom, landing: landing == .loading,
-                             reflowHeld: scrollState.reflowHeld, readerMoving: scrollState.readerMoving,
-                             gliding: scrollState.glide.active(at: TranscriptView.now)) == .pin
-        }
-        guard follows(), pins.ask() else { return }
+        guard followsTail(), pins.ask() else { return }
         Task { @MainActor in
             await Task.yield()
-            pins.run(follows) {
+            pins.run(followsTail) {
+                // The list kept its own bottom as its content grew (`ListScroll.pinEnd`): nothing to write, no second layout.
+                guard !listScroll.atEnd else { return }
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 TranscriptTrace.write("pinTail", moving: scrollState.readerMoving); withTransaction(transaction) { proxy.scrollTo(TranscriptAnchor.bottom, anchor: .bottom) }
             }
         }
+    }
+
+    /// Whether rows changing pin the bottom now (`FollowRule`): asked by a pin, and by the list inside its own layout pass.
+    private func followsTail() -> Bool {
+        FollowRule.write(for: .rowsChanged, atBottom: scrollState.atBottom, landing: landing == .loading,
+                         reflowHeld: scrollState.reflowHeld, readerMoving: scrollState.readerMoving,
+                         gliding: scrollState.glide.active(at: TranscriptView.now)) == .pin
+    }
+
+    /// Shows an opened transcript once it rests at its bottom, with no
+    /// motion: read each frame until the list is within two points of its
+    /// end, 0.8 s at most (`LandingCover`).
+    private func uncover() async {
+        let began = Self.now
+        while !landed, !LandingCover.landed(gap: listScroll.gap, waited: Self.now - began) {
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        if !landed { Motion.withoutAnimation { landed = true } }
     }
 
     /// A person's tap that resizes its row in place (a tool group opening
@@ -858,7 +926,7 @@ struct TranscriptView: View {
         scrollState.glide.begin(at: Self.now)
         TranscriptTrace.write("handResize")
         if let list = listScroll.scroll {
-            ListGlide.run(list, follow: write == .glide, change: change)
+            listScroll.glide = ListGlide.run(list, follow: write == .glide, change: change)
         } else {
             withAnimation(Motion.layout) { change() }
         }
@@ -877,6 +945,8 @@ struct TranscriptView: View {
     /// and the row lands centred.
     private func land(proxy: ScrollViewProxy) async {
         guard let targetSeq else { return }
+        // The rows show when the landing is over, on the row or missed (`LandingCover`).
+        defer { if !landed, !Task.isCancelled { Motion.withoutAnimation { landed = true } } }
         landing = .loading
         guard let seq = await client.reveal(sessionId, seq: targetSeq),
               case let rows = currentRows(),
@@ -922,7 +992,8 @@ struct TranscriptView: View {
         let deliberate = reach == .page
         // Under a moving reader nothing writes the offset: the rows on screen
         // keep their place by the list's bounds (`holdPlace`), and the fling goes on.
-        let moving = scrollState.readerMoving
+        // Read again after every wait: a reader who takes the list while the page loads is a moving reader.
+        var moving = scrollState.readerMoving
         // Where the reader is against the window's first row, before the page joins above it.
         let held = deliberate && !moving ? place(of: top.id) : nil
         if deliberate, moving { holdPlace() }
@@ -933,6 +1004,11 @@ struct TranscriptView: View {
             resize(shown.count + Self.page)
         } else {
             await client.loadOlder(sessionId)
+            // The reader took the list during the load: the page joins by the bounds, as under any moving reader.
+            if deliberate, !moving, scrollState.readerMoving {
+                moving = true
+                holdPlace()
+            }
             resize(shown.count + olderPage)
         }
         var anchor = top.id
@@ -945,6 +1021,7 @@ struct TranscriptView: View {
             pinTail(proxy: proxy)
             return
         }
+        moving = moving || scrollState.readerMoving
         guard !moving else {
             TranscriptTrace.write("extend held")
             return
@@ -954,54 +1031,179 @@ struct TranscriptView: View {
         TranscriptTrace.write("extend \(anchor.key)", moving: scrollState.readerMoving); scrollState.offBottomWrite = true; withTransaction(transaction) { proxy.scrollTo(anchor, anchor: .top) }
         if let held {
             await Task.yield()
+            // A finger that came down in that turn keeps the list: no offset is set under it.
+            guard !scrollState.readerMoving else {
+                TranscriptTrace.write("extend held")
+                return
+            }
             settle(anchor, at: held, rewrapped: false)
         }
     }
 }
 
-/// The list's scroll view, found once, and the reader's place a reflow
-/// keeps; plain storage, outside observation.
+/// The list's scroll view, found once, and what is done inside its own
+/// passes with nothing per frame: the reader's place a reflow keeps, a page
+/// joining above (`WindowJoin`), the bottom kept as the content grows
+/// (`FollowRule.bottomOffset`), and the reader's drag (it ends a glide, and
+/// 16 pt of it toward older rows puts the keyboard away). Plain storage,
+/// outside observation.
 @MainActor
-final class ListScroll {
+final class ListScroll: NSObject {
     weak var scroll: UIScrollView? {
         didSet {
             guard scroll !== oldValue else { return }
-            // The list's content size moves when rows that joined have been laid out: the moment a held place is put back.
+            oldValue?.panGestureRecognizer.removeTarget(self, action: #selector(panned(_:)))
+            scroll?.panGestureRecognizer.addTarget(self, action: #selector(panned(_:)))
+            // The list's content size moves inside its layout pass: a held place is put back there, and the bottom kept.
             sizeWatch = scroll?.observe(\.contentSize) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.landed() }
+                MainActor.assumeIsolated { self?.laidOut() }
             }
         }
     }
     var place: TranscriptReflow.Place?
+    /// The reader's place and motion as the view keeps them; a touch ends a glide in it.
+    weak var state: TranscriptScrollState?
+    /// Whether the transcript follows its newest row now (the view's rule, `FollowRule`).
+    var follows: () -> Bool = { false }
+    /// A join ended: a growth it held back is asked again.
+    var joined: () -> Void = {}
+    /// A hand's resize gliding (`ListGlide`), kept so the reader's touch can end it.
+    var glide: UIViewPropertyAnimator?
+    /// Growths back to back (`GrowthChain`), and one waiting for the turn after a row's appear.
+    var chain = GrowthChain()
+    var growthQueued = false
     private var sizeWatch: NSKeyValueObservation?
-    /// A join in flight: the row at the top edge, where it sat in the list, and how many rows the window showed then.
-    private var join: (anchor: TranscriptRowID, top: CGFloat, shown: Int, at: Date)?
+    /// A join in flight: the row at the top edge, how many rows the window showed then, and its readings.
+    private var join: (anchor: TranscriptRowID, shown: Int, readings: WindowJoin)?
+    private var wakeWatched = false
+    private var speed = ScrollSpeed()
+    private var keyboardUp = false
+    private var keyboardDismissed = false
+
+    override init() {
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardShown), name: UIResponder.keyboardWillShowNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardHidden), name: UIResponder.keyboardWillHideNotification, object: nil)
+    }
+
+    @objc private func keyboardShown() { keyboardUp = true }
+    @objc private func keyboardHidden() { keyboardUp = false }
+
+    /// The reader's drag. Its start ends a glide under way; 16 pt of it
+    /// toward older rows with the keyboard up puts the keyboard away, once
+    /// a drag (`KeyboardDrag`). The list's own recognizer calls this beside
+    /// its scroll: nothing here takes the touch or moves the list.
+    @objc private func panned(_ pan: UIPanGestureRecognizer) {
+        switch pan.state {
+        case .began:
+            keyboardDismissed = false
+            touched()
+        case .changed:
+            guard KeyboardDrag.dismisses(translation: Double(pan.translation(in: pan.view).y), keyboardUp: keyboardUp, dismissed: keyboardDismissed) else { return }
+            keyboardDismissed = true
+            scroll?.window?.endEditing(true)
+        default: break
+        }
+    }
+
+    /// The reader took the list: a glide under way ends at once (`ListGlide.stop`), and the follow rule hears it is over.
+    func touched() {
+        guard let animator = glide else { return }
+        glide = nil
+        ListGlide.stop(animator)
+        state?.glide.end()
+    }
+
+    /// A join is in flight: the window grows no further until it has landed.
+    var joining: Bool { join != nil }
 
     /// Rows are about to join above `anchor`, which sits at `top` in the list's layout.
     func hold(_ anchor: TranscriptRowID, top: CGFloat) {
-        guard join == nil else { return }
-        join = (anchor, top, shown.count, Date())
+        guard join == nil, let scroll else { return }
+        join = (anchor, shown.count, WindowJoin(top: Double(top), offset: Double(scroll.bounds.origin.y), at: TranscriptView.now))
+        watchWake()
     }
 
-    /// The list laid out. Once it holds the grown window, the bounds move by
-    /// as far as the anchor row moved (`TranscriptWindow.correction`), in
-    /// the same pass, with no offset set: a deceleration under way goes on.
-    /// A join that never lands (the window did not grow after all) is let go
-    /// after a second.
-    private func landed() {
-        guard let held = join else { return }
-        guard shown.count > held.shown, let list = scroll as? UICollectionView, list.numberOfSections == 1,
-              let item = item(of: held.anchor, items: list.numberOfItems(inSection: 0)),
-              let frame = list.layoutAttributesForItem(at: IndexPath(item: item, section: 0))?.frame else {
-            if Date().timeIntervalSince(held.at) > 1 { join = nil }
+    /// The list laid out (its content size moved). A join in flight reads
+    /// the anchor row and moves the bounds by what keeps it where it was on
+    /// screen, in the same pass, with no offset set: a deceleration under
+    /// way goes on. Else, for a reader the transcript follows, the bounds go
+    /// to the content's new end in this same pass, so no second layout is
+    /// asked for a turn later.
+    private func laidOut() {
+        guard let scroll else { return }
+        guard var held = join else {
+            pinEnd(scroll)
             return
         }
-        join = nil
-        guard let shift = TranscriptWindow.correction(anchorTopBefore: Double(held.top), after: Double(frame.minY)) else { return }
-        var bounds = list.bounds
-        bounds.origin.y += CGFloat(shift)
-        list.bounds = bounds
+        let list = scroll as? UICollectionView
+        let grown = shown.count > held.shown
+        var top: Double?
+        if grown, let list, list.numberOfSections == 1, let item = item(of: held.anchor, items: list.numberOfItems(inSection: 0)),
+           let frame = list.layoutAttributesForItem(at: IndexPath(item: item, section: 0))?.frame {
+            top = Double(frame.minY)
+        }
+        let moving = scroll.isTracking || scroll.isDragging || scroll.isDecelerating
+        let pass = held.readings.laidOut(top: top, offset: Double(scroll.bounds.origin.y), grown: grown, moving: moving, at: TranscriptView.now)
+        join = pass.over ? nil : held
+        if let shift = pass.shift {
+            var bounds = scroll.bounds
+            bounds.origin.y += CGFloat(shift)
+            scroll.bounds = bounds
+            speed.shifted(by: shift)
+        }
+        if pass.over { joined() } else { watchWake() }
     }
+
+    /// The content's end at the list's bottom edge, for a reader at the
+    /// bottom with no finger on the list and nothing decelerating. The
+    /// bounds are written, never `setContentOffset`: the pass under way
+    /// lays the rows out at the new origin.
+    private func pinEnd(_ scroll: UIScrollView) {
+        guard !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating, follows() else { return }
+        let inset = scroll.adjustedContentInset
+        guard let y = FollowRule.bottomOffset(contentHeight: Double(scroll.contentSize.height), viewHeight: Double(scroll.bounds.height),
+                                              insetTop: Double(inset.top), insetBottom: Double(inset.bottom), offset: Double(scroll.bounds.origin.y)) else { return }
+        TranscriptTrace.write("pinSize", moving: false)
+        var bounds = scroll.bounds
+        bounds.origin.y = CGFloat(y)
+        scroll.bounds = bounds
+    }
+
+    /// How far the list's bottom edge is from its content's end; nil with no list. Zero is the bottom.
+    var gap: Double? {
+        guard let scroll else { return nil }
+        let inset = scroll.adjustedContentInset
+        let end = max(-inset.top, scroll.contentSize.height + inset.bottom - scroll.bounds.height)
+        return Double(end - scroll.bounds.origin.y)
+    }
+
+    /// The list rests at its content's end: a pin has nothing to write.
+    var atEnd: Bool { gap.map { abs($0) <= 0.5 } ?? false }
+
+    /// Whether the window's top is within reach of the screen's top edge
+    /// (`TranscriptWindow.reaches(distance:viewport:speed:)`), read as a
+    /// row comes on screen; each read is a sample of the reader's speed.
+    func reachesTop(at now: Double) -> Bool {
+        guard let scroll else { return false }
+        let offset = Double(scroll.bounds.origin.y)
+        speed.note(offset: offset, at: now)
+        return TranscriptWindow.reaches(distance: offset + Double(scroll.adjustedContentInset.top), viewport: Double(scroll.bounds.height), speed: speed.pointsPerSecond)
+    }
+
+    /// One wake of the run loop after a reading: from then on the offset may hold a step of the reader's fling (`WindowJoin.fresh`).
+    private func watchWake() {
+        guard !wakeWatched else { return }
+        wakeWatched = true
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, false, 0) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                self?.wakeWatched = false
+                self?.join?.readings.turnEnded()
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
     /// The window as the last body pass drew it, and the rows above it (the sentinel, the empty state).
     private var shown: [TranscriptRowModel] = []
     private var lead = 0
@@ -1024,7 +1226,6 @@ final class ListScroll {
     }
 }
 
-/// The rows on screen, kept outside observation.
 /// The prefetch ledger, held outside observation: a pass writes it and no body reads it.
 final class PrefetchBox {
     var ledger = PrefetchLedger()
@@ -1037,6 +1238,7 @@ private struct PrefetchKey: Equatable {
     var settled: Int?
 }
 
+/// The rows on screen, kept outside observation.
 final class OnScreenRows {
     var ids: Set<TranscriptRowID> = []
 }

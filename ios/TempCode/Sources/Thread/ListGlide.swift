@@ -22,10 +22,12 @@ enum ListGlide {
     /// A leaving row's still image (its `tag` the row's item): the glide proof samples it.
     static let stillID = "list-glide-still"
 
-    static func run(_ scroll: UIScrollView, follow: Bool, change: () -> Void) {
+    /// Runs the glide and returns its animator, for `stop` (nil when the scroll view is no list and SwiftUI animates it).
+    @discardableResult
+    static func run(_ scroll: UIScrollView, follow: Bool, change: () -> Void) -> UIViewPropertyAnimator? {
         guard let list = scroll as? UICollectionView else {
             withAnimation(Motion.layout) { change() }
-            return
+            return nil
         }
         let spring = MotionValues.springLayout
         let timing = UISpringTimingParameters(mass: spring.mass, stiffness: spring.stiffness, damping: spring.damping, initialVelocity: .zero)
@@ -83,6 +85,21 @@ enum ListGlide {
             for cell in before.values + entered where clipped.contains(ObjectIdentifier(cell)) { cell.clipsToBounds = false }
         }
         animator.startAnimation()
+        return animator
+    }
+
+    /// The reader took the list mid-glide. The spring went on moving the
+    /// bounds and the cells under the finger for the rest of its run,
+    /// against the drag. The glide ends now, at its end state: that is the
+    /// layout the list itself holds, so every cell sits where the list
+    /// thinks it does when the drag moves it (a stop at the frames in
+    /// flight would leave cells where no layout pass puts them right).
+    /// The completion takes the stills away and gives the cells back
+    /// their clipping.
+    static func stop(_ animator: UIViewPropertyAnimator) {
+        guard animator.state == .active else { return }
+        animator.stopAnimation(false)
+        animator.finishAnimation(at: .end)
     }
 
     private static func cells(_ list: UICollectionView) -> [IndexPath: UICollectionViewCell] {
