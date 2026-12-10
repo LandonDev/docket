@@ -1560,6 +1560,13 @@ async function recordScroll(c: Cdp): Promise<void> {
       log(`${surface}: ${skipped}`)
       continue
     }
+    // The pointer arrives and rests before the wheel turns, as a person's does. What a first hover wakes (the
+    // tooltips' primitive, one swap a window) is the arrival's cost, said in the log, and not a scroll's.
+    await c.eval('window.__scroll.start()')
+    await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y })
+    await sleep(500)
+    const arrival = summarizeFrames(await c.eval<FrameRun>('window.__scroll.stop()'), displayMs)
+    log(`${surface}: the pointer arrives, longest frame ${arrival.longestMs} ms, ${arrival.longTasks.count} long tasks (worst ${arrival.longTasks.maxMs} ms)`)
     // The wheel: ticks on the clock, each sent without waiting on the one before.
     const ticks = wheelPlan(args.wheelS * 1000, 60, 40, at.range, at.top)
     await c.eval('window.__scroll.start()')

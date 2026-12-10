@@ -185,7 +185,19 @@
     it never did), and reports the 4 ms a frame and the jump's 2 s against
     their bounds (`judgeLong(result, LONG_RULE, true)`): on the box the
     renderer reads 11 to 12 ms a frame at p95 before M1 and after it, and a
-    run on the Mac sizes the gate's.
+    run on the Mac sizes the gate's. Perf Track 5 (2026-12-10), on the box,
+    before and after with that day's other tracks in: readable 221 → 162 ms and the open's one long task
+    (56 ms) gone; the jump 2,155 → 1,245 ms, its long task 948 → 111 ms
+    (what is left is one render that groups and flattens the turn again
+    once its rows are replaced, surfaces/transcriptRows.ts); the stream's
+    frame p50 4.8 → 4.3 and p95 11.6 → 10.4 ms, with no long task either
+    way (Track 5 alone read 4.8 and 11.9: the frame's cost is not the
+    transcript's). The 4 ms is not met on the box: of 3.2 s of main thread in the
+    10 s, 0.8 s is layerizing, 0.5 s style, 0.3 s the frame's start and 0.2 s
+    pre-paint, paid a frame whatever changed, and React's commits are
+    mostly chrome outside the transcript (the header, the rail, the
+    board's cells). `SOAK_STEP_PROFILES=1` on a hand run writes a CPU
+    profile of the stream and of the jump beside the open's.
   - day: every running thread streams with 400 rows of history; ten are
     opened one after another (`window.__docket.open`) and left inside one
     50 s window. A warm lap opens the same ten and the quiet thread first
@@ -274,7 +286,23 @@
   (`settledRows`, `estimateRowHeight`), so a send builds and measures the
   last turn's rows alone, however long the thread; and only
   the live turn's closing row is handed the session (`rowTurnState`; a
-  notice reads it from context). Chrome that reads a thread's status, host
+  notice reads it from context). A streaming row's markdown costs what
+  grew (perf Track 5, 2026-12-10): the block split keeps its sealed blocks
+  and splits only the text after the last one (`createBlockSplitter`,
+  lib/markdownPipeline.ts), a text with no sign of a bare link or a table
+  is read without those two readers (lib/remarkGfmRead.ts), and a block
+  with no HTML is never parsed a second time through parse5
+  (lib/rehypeRawLazy.ts). The window costs what moved: rows appended to a
+  window at the tail carry it (`carryWindow`) where a rebuild once took
+  948 ms of a jump, a wheel mounts `MOUNT_STEP` rows a commit while the
+  viewport stays covered, the scroll handler reads `scrollTop`,
+  `clientHeight` and `scrollHeight` once each, and a thread shown again
+  starts from the row heights it was measured at
+  (lib/transcriptScrollMemory.ts `keptRowHeights`). A height that eases
+  (lib/heightGlide.ts) starts from its ResizeObserver's report and commits
+  the start by a style read, so it forces no layout; the one read left is
+  the end height. docs/agents/desktop-transcript.md has each in full. Chrome
+  that reads a thread's status, host
   or model never subscribes to its streamed text: the composer and the
   working strip get the session `useThreadChat` keeps while only streamed
   text changed (`sameSessionChrome` in lib/session.ts, `ThreadComposer`

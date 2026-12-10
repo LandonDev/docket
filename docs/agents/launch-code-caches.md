@@ -141,9 +141,10 @@
   aliased to lib/rehypeRawLazy.ts, so parse5, hast-util-raw and `entities`
   ride the parse worker's file and a 297 kB chunk the window asks for at
   the first streaming block that holds HTML
-  ([desktop-transcript.md](desktop-transcript.md); 2026-12-10: the entry
-  chunk went from 4,229.6 kB to 3,937.3 kB by vite's count, and
-  `check:bundle` read the closure at 4,835.1 kB of 5,136.0; its
+  ([desktop-transcript.md](desktop-transcript.md); 2026-12-10: on the commit
+  it was cut from, the entry chunk went from 4,229.6 kB to 3,937.3 kB by
+  vite's count, and with that day's other perf tracks in `check:bundle`
+  read the closure at 4,578.9 kB of 5,136.0; its
   `NEVER_IN_ENTRY` names hast-util-raw, parse5's parser and entities'
   decoder); the checkpoint
   strip on the composer's top edge is `sessionReviewChunk` (it draws nothing

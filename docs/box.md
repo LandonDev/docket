@@ -4561,7 +4561,16 @@ The user, 2026-11-05: "Scrolling is also very laggy when a bunch of stuff
 is working." `--scene scroll` turns four scrollers under the board's load:
 the master's transcript (its 5,000-row history), its board, the rail's
 workspaces and the workspace column (the synthetic host grows the rail by
-30 workspaces and the column by 24 projects for it). Each is turned by the
+30 workspaces and the column by 24 projects for it). The pointer is moved
+onto each and rests half a second first, as a person's does, and the run's
+log says what the arrival cost; until perf Track 5 (2026-12-10) a surface's
+first wheel tick was the pointer's first event too. One cost still lands
+inside a scroll: the tooltips swap to their primitive when a trigger first
+comes under the pointer (`wake`, components/ui/tooltip.tsx: one task of
+about 55 ms a window and a frame of 80 to 100 ms). On the box that day the
+transcript read no long task and a longest frame of 16.8 ms, and the board,
+the first surface to bring a trigger under the resting pointer, took the
+swap. Each is then turned by the
 wheel at 60 Hz, 40 px a tick and back at either end, for `--wheel` seconds
 (10 by hand, 4 on the gate), then flung once (`Input.synthesizeScrollGesture`);
 every animation frame's interval is kept while it moves, with its long tasks
