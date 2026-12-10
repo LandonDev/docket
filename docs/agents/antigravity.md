@@ -248,9 +248,20 @@ failureActions.test.ts; `ui:preview` fixtures for both views.
 
 **Proven signed in** (2026-12-09): Landon signed in on the box through this flow;
 agy took his code, `antigravity.signIn.code` answered ok and the row read signed
-in, and `session/new` then answered with `configOptions`. **Not yet proven**:
-`logout` forgetting a real sign-in, and whether a Mac still needs the fake
-`SSH_CONNECTION` to print the link.
+in, and `session/new` then answered with `configOptions`.
+
+**Proven signed out on three platforms** (Gemini D, 2026-12-10), agy run as
+`start` runs it (the profile env, fake `SSH_CONNECTION`, no display), stdin
+closed, never signed in: on the box (1.5.26) and on the Mac (1.5.26, from
+`~/.local/bin`) agy printed the link, opened no browser and ended "login
+cancelled: no authorization code was entered" (exit 1); the Mac's login
+Keychain held the same 188 items before and after. In the Windows rig (1.5.28,
+installed with Google's PowerShell command as tcuser, run on the logged-on
+desktop) the same: the link, no browser, a clean cancel. The control run there,
+without `SSH_CONNECTION`, printed the link and opened Edge on the PC: the fault
+this fixes. Each run left only `conversation_summaries.db` and a login log in
+the profile, no token file. **Not yet proven**: `logout` forgetting a real
+sign-in.
 
 ## The phone (G6)
 
