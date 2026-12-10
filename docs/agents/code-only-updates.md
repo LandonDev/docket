@@ -245,10 +245,15 @@ to update" with the commit's subject. A newer offer takes the place of an
 older staged one, and the tree that is running is left alone until the
 launch after.
 
-**Nothing runs before the press.** A staged tree runs only once it is armed,
+**Nothing runs before a restart into it.** A staged tree runs only once it is armed,
 and only `restartIntoCode` arms it (`CodeBoot.arm`, inside the confirmed
 quit). A quit and an open, a crash, a reboot or a release's own relaunch
-leave it waiting, still offered.
+leave it waiting, still offered. Three things call `restartIntoCode`: his press
+of Restart, the computer's own idle moment with "Update when idle" on, and
+`host.update` from another of his computers (lane D2, releases.md "Update when
+idle, and from another computer"); the last two go without the window's
+question, threads resuming after the boot. A downloaded release goes before
+staged code there too, as at his press.
 
 A refusal is one plain line in the status (`CodeUpdateStatus.notice`), shown
 once as a toast and on the setting's row: "This update needs a full

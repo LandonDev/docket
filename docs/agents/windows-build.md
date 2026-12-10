@@ -267,6 +267,10 @@ updateInstall.ts):
   installer; when it cannot (its `error`, a missing download) the app would be left open with its
   work already stopped. So if no quit has begun eight seconds after `quitAndInstall`, the app
   starts itself again (`relaunchIfStillHere`), and its attempt record says the update never installed.
+- **Without a click** (lane D2, releases.md "Update when idle, and from another computer"):
+  an idle install or `host.update` takes the same path as "Restart to update", the child tree
+  stopped first, with no window's question; the installer still shows its progress window
+  until G4 runs it silent.
 - **The install takes minutes** in the rig (five to seven, with Defender on and an emulated disk),
   under the installer's own progress window; the new app starts when it is done.
 

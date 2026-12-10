@@ -1,4 +1,6 @@
 import "./previewMac";
+import type { HostFacts } from "@shared/hostFacts";
+import { hostFactsStore, takeOwn } from "../../lib/hostFacts";
 import { useEffect, useState, type ReactNode } from "react";
 import { setWorkOn } from "../../lib/workSwitch";
 import { CATALOG } from "@server/shared/catalog";
@@ -176,6 +178,9 @@ const ANSWERS: Record<string, unknown> = {
   "limits.settings.set": { resume: true, fableFallback: false },
   "keeper.get": { offered: true, on: false },
   "keeper.set": { offered: true, on: true },
+  // Update when idle (D2): this computer's switch, off on the giver until he turns it on.
+  "updates.idle.get": { offered: true, on: false },
+  "updates.idle.set": { offered: true, on: true },
   // Ready for work (shared/readiness.ts): the laptop he sits at, FileVault on and locking as it should.
   "host.readiness": {
     platform: "darwin",
@@ -1002,6 +1007,8 @@ const PAGES: Record<
     /** The computers this window is linked to, and each one's link as the fixture has it. */
     environments?: typeof THREE_COMPUTERS;
     statuses?: Record<string, Partial<EnvironmentStatus>>;
+    /** What each computer says of itself (host facts), as its own link's feed would have said it. */
+    facts?: Record<string, HostFacts>;
     /** The body draws its own frame (a page that is not a `Page` column). */
     bare?: boolean;
   }
@@ -1098,6 +1105,8 @@ const PAGES: Record<
     environments: [...THREE_COMPUTERS, { id: "env_mini", name: "Mac mini", routes: [], credentialRef: "env_mini" }] as unknown as typeof THREE_COMPUTERS,
     // The box's host list says the mini is one of his own, and this Mac did not set it up: the Kind row says so alone.
     statuses: { env_mini: { lastHello: { ...helloOf(["read", "operate", "approve", "admin"], 399, "b2", "darwin")!, kinds: { env_mini: { kind: "own" } } } } },
+    // It updates itself (D2): a release downloaded, waiting for its idle moment.
+    facts: { env_mini: { docket: { at: 0, version: "1.0.399", sha: "b2", whenIdle: true, update: { phase: "waiting", version: "1.0.401" } } } },
     answers: {
       ...Object.fromEntries(Object.entries(ANSWERS).filter(([key]) => key.startsWith("env_box:")).map(([key, value]) => [`env_mini:${key.slice("env_box:".length)}`, value])),
       // Its setup still under way: the checklist as the box keeps it (computers/SetupRun.tsx), read through this Mac.
@@ -1136,6 +1145,10 @@ const PAGES: Record<
       },
       "env_mini:keeper.get": { offered: true, on: true },
       "env_mini:keeper.set": { offered: true, on: false },
+      // It updates itself (D2): the switch on, as an own computer's is.
+      "env_mini:updates.idle.get": { offered: true, on: true },
+      "env_mini:updates.idle.set": { offered: true, on: false },
+      "env_mini:host.update": { outcome: "installing" },
       // The mini on its first day: kept running, no display yet, its grants and gh still his to give.
       "env_mini:host.readiness": {
         platform: "darwin",
@@ -1668,6 +1681,8 @@ export function SettingsPagePreview({ page, host }: { page: keyof typeof PAGES; 
     const linked = PAGES[page].environments;
     Object.assign(registry, { environmentsSnapshot: linked ? () => linked : page === "defaults" || page === "defaults-places" || page === "updates" ? () => TWO_HOSTS : page === "job" ? () => JOB_HOSTS : page === "archive" ? () => ONE_HOST : ownEnvironments });
     statuses = PAGES[page].statuses ?? {};
+    hostFactsStore.setState({ facts: {}, ids: {}, orders: {}, rows: {} });
+    for (const [id, facts] of Object.entries(PAGES[page].facts ?? {})) takeOwn(id, { environmentId: id, facts }, true);
     silentComputers = new Set(Object.entries(statuses).flatMap(([id, st]) => (st.transport && st.transport !== "open" ? [id] : [])));
     deployDriftStore.setState({ master: { release: 399, version: "1.0.399" } as never });
     statusCache.clear();

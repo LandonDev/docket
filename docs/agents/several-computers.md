@@ -541,9 +541,10 @@ may send to another of his computers through the box, each a row of `mayAct`:
 | Row | Methods | The giver's window, his phone | An `own` computer |
 |---|---|---|---|
 | `name` | `host.name.set` | his own computers, a managed one | other `own` ones; the giver once turned on |
-| `manage` | `admission.set` (threads at once), `limits.settings.set`, `attachment.settings.set`, `power.settings.set` (keep awake), `keeper.set` (keep running), `userServers.set`, `antigravity.path.set` | his own computers | other `own` ones; the giver once turned on |
+| `manage` | `admission.set` (threads at once), `limits.settings.set`, `attachment.settings.set`, `power.settings.set` (keep awake), `keeper.set` (keep running), `updates.idle.set` (update when idle), `userServers.set`, `antigravity.path.set` | his own computers | other `own` ones; the giver once turned on |
 | `manage`, agent apps (K2) | `providers.update`, `providers.install` | his own computers and the box | other `own` ones; the giver once turned on; never the box |
 | `manage`, tools and the GitHub sign-in | `host.tools.install`, `host.gh.login` (pc-setup.md "Tools and the GitHub sign-in") | his own computers, never the box | other `own` ones; the giver once turned on |
+| `update`, `restart` | `host.update`, `host.restart` (D2) | his own computers, a managed one | other `own` ones; the giver once turned on |
 | `manage`, the bridge | `macBridge.policy.set`, `.shared.set`, `.showRunning.set`, `.limits.set`, `.computer.set`, `.loadLimit.set` | his own computers, never the giver or the box | other `own` ones, never the giver, never the policy given to itself |
 
 A given computer, an old full key, an `mcp` key, a thread and the box's own socket set nothing; a given computer takes
@@ -559,8 +560,7 @@ the key's own row only on a relayed lane.
   (`fenceOpen`). A row it allows skips the key's own row and the giver's fence; one it refuses says why.
 - **The window** (surfaces/settings/parts/hostRpc.ts `farMay`, `manageMay`): a far computer's control is offered by
   the same table, the kind from the box's host list; on the giver the giver judges its own switch.
-- Not carried: the stuck clock and the listener (`remote.*`), harness and memory sync's switches (sync policy, L2),
-  update and restart (D2).
+- Not carried: the stuck clock and the listener (`remote.*`), and harness and memory sync's switches (sync policy, L2).
 - **Agent apps (K2).** `providers.update` and `providers.install` left `local` for admin rows of the table: an `own`
   computer's key calls neither on the box itself (`OWN_DENIED`), and a given or managed computer's apps move only at
   its own screen. Install runs the app maker's own user-level installer for that platform
@@ -1024,6 +1024,17 @@ the row is not drawn there; G4 fills it. Linux (the box) keeps itself running un
 
 **Proof.** `keeper.test.ts`, `computers/KeeperRow.dom.test.tsx`, the settings map guard, and on a Mac
 `bun run script:e2e-updater --keeper` (releases.md).
+
+## Update without a click
+
+Lane D2. A waiting release or quick update installs by itself once nothing has run on that computer for two minutes,
+with "Update when idle" on there (on by default for an `own` computer, off on the giver until he turns it on), and
+another of his computers may say Update now or Restart (`host.update`, `host.restart`, manage rows `update` and
+`restart`). Its updater's state is the `docket` host fact's `update`, so every window and the phone read "Ready to
+install" or why the last install failed. The switch's home is that computer's own: Settings → Updates here
+(`updates.idle`), under the version on another computer's page (`pc.updateIdle`), drawn only where its facts say it
+updates itself. The rules and the proof are in releases.md "Update when idle, and from another computer"; Windows'
+silent install is G4's.
 
 ## Ready for work
 

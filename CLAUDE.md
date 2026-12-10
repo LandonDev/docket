@@ -10,14 +10,13 @@ docs/agents/prompt-overhead.md). A new subject's long account goes in
   github.com/LandonDev/docket (public). It updates itself through
   electron-updater: at launch, every 5 minutes, and when a window comes
   forward after 15 idle minutes it reads the feed's latest-mac.yml, offers
-  the release, downloads only when asked, and restarts on request. A
-  release it is TOLD about skips the wait: the Publish button's script
-  exiting green inside the app, or the box's `release-available` push over
-  the peer link after its deploy, makes it fetch that second and offer
-  "Restart to update" (src/main/update.ts `selfUpdate`, the rules in
-  updateTrigger.ts: a version it already runs or holds is ignored, and
-  nothing installs without the restart click). Its data is
-  `~/Library/Application Support/Docket/`.
+  the release and downloads only when asked. A release it is TOLD about
+  (the Publish button's script exiting green in the app, the box's
+  `release-available` after its deploy) is fetched that second
+  (src/main/update.ts `selfUpdate`, rules in updateTrigger.ts). It installs
+  on his Restart, when idle two minutes with Update when idle on, or on
+  another of his computers' word (`host.update`, server/updateIdle.ts;
+  releases.md). Its data is `~/Library/Application Support/Docket/`.
 - No signed release reaches users until `bun run release:publish` runs (see
   below). But every `release-N` the box cuts is offered to the owner's own
   Mac app as a code-only update, run after his restart ("Code-only updates"

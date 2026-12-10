@@ -165,7 +165,9 @@ back on a refusal, its reason under the row.
   file", "New thread about result"; Work and Quick Look keep their capitals); the menu bar keeps its own words
   (src/shared/menuTree.ts), and `shortcutFor(group, name)` reads a row by this name.
 - **Updates** (`Updates.tsx`, page `updates`, desktop only). Docket and its version with the updater's one button;
-  Release notes; Quick updates from (`code.settings.*`, docs/agents/code-only-updates.md). Then, while this window
+  Release notes; Quick updates from (`code.settings.*`, docs/agents/code-only-updates.md); Update when idle
+  (`updates.idle`, `IdleUpdateRow`, where this build can update itself; releases.md "Update when idle, and from
+  another computer"). Then, while this window
   reaches another computer, one open row, Other computers (`updates.others`), which opens the Computers place: each
   computer's version, how far behind and its Update… (`useComputerUpdate`, computers/update.ts) are on its page.
 - **Appshots** (`surfaces/AppshotsSettings.tsx`, Mac desktop). Appshots, Add the window to, Shutter sound (`appshots.*`
@@ -253,7 +255,9 @@ through `useSaved`.
   these pages whose only body is a read that failed draws nothing (`HIDES_EMPTY`). Then Docket <version> and how far
   behind, with Update… (`computers/update.ts`: a button's bone while its deploy status is read; the press reads how
   many threads run there, then asks: it restarts, they pause about a minute, or "Running threads may pause about a
-  minute." when that read fails) and the update's log; Threads on <computer>; Agent apps; Ready for work (`here.ready`, `pc.ready`, `computers/Ready.tsx`: a row a
+  minute." when that read fails) and the update's log; a Mac or a PC whose facts carry its updater (D2) says its
+  updater's line there instead ("Ready to install 1.0.N", or in red why the last install failed), its Update… sends
+  `host.update`, and Update when idle (`pc.updateIdle`) sits under it; Threads on <computer>; Agent apps; Ready for work (`here.ready`, `pc.ready`, `computers/Ready.tsx`: a row a
   check of `host.readiness` not yet ready, its `StatusMark` and one line, its fix the row's one press where this key may
   send it; what is ready behind one open row, "N checks ready" (`here.readyAll`, `pc.readyAll`), whose sheet lists it;
   none for a key that may not read it; several-computers.md "Ready for work"); Your MCP servers; Who can sign in (this

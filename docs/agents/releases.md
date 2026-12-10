@@ -312,6 +312,44 @@ marker and writes no hold: its `app.relaunch` takes the app back within seconds 
 restart, one copy after the relaunch past the agent's interval, a killed copy reopened by the agent, off unloading
 it, and a plain quit staying quit.
 
+## Update when idle, and from another computer
+
+Lane D2 of plan one (src/main/updateTrigger.ts, src/main/server/updateIdle.ts, contract-hostUpdate.ts). A release
+reaches a computer nobody sits at without his click, three ways:
+
+- **When idle.** With "Update when idle" on (`updates.idle` in that computer's store, `updates.idle.get` and
+  `updates.idle.set`; on by default for an `own` computer joined by setup link, off on the giver and everywhere else
+  until he turns it on), a downloaded release or a staged quick update installs once nothing has run there for two
+  minutes (`IDLE_INSTALL_MS`): no thread running or waiting for a slot, no Mac-bridge call asking, held or running, no
+  computer-use session, and, while he is at the computer, no Docket window in front. `IdleClock` starts its two
+  minutes again at anything that runs; the engine reads it on the host's 15 s admission read. The rule is pure and
+  knows no platform: a Mac installs through Squirrel, a PC through its installer (G4 makes that silent).
+- **Told.** A release the Publish button or the box tells it of is fetched at once, as before (`selfUpdate`); with
+  the setting on it then installs at the next idle moment.
+- **On another of his computers' word.** `host.update {when: 'now' | 'idle'}` and `host.restart`, rows `update` and
+  `restart` of the manage table (shared/manage.ts; a managed computer takes them from the giver's window and his
+  phone). `planHostUpdate` decides: what waits installs now, or at the next idle moment even with the setting off;
+  with nothing downloaded the feed's newest is fetched first, then installed as asked; nothing newer answers
+  `current`; a dev build or a headless host `unavailable`. A want (K3) is answered the same way. `host.restart` starts
+  Docket again, and with an update waiting that is its install.
+
+An install nobody pressed goes down the quit path without the window's question (update.ts `quitNow`): every window
+writes its layout, and threads mid-turn resume after the boot (`resume_after_boot`), as at any restart. The confirm on
+the pressing window says how many pause ("2 running threads pause about a minute.").
+
+**What another computer sees.** The updater's state rides the `docket` host fact (`DocketFact.update`: downloading,
+waiting, installing, failed with the updater's words, from `docketUpdateOf`; `whenIdle` is the setting, absent where
+the computer cannot update itself), sent the moment it moves (`HostFactsCollector.docketMoved`). A Mac's or a PC's
+version row says "Ready to install 1.0.N", "Downloading 1.0.N…", "Installing 1.0.N…" or, in red, why the last install
+failed, and its Update… sends `host.update {when: 'now'}` (computers/update.ts `useComputerUpdate`, built so K3's
+Updates view can take the rows). A computer from before D2 has no `whenIdle` and keeps the deploy path.
+
+**Proof.** `updateTrigger.test.ts` (the idle rule as a table, `planHostUpdate`, `docketUpdateOf`),
+`server/updateIdle.test.ts`, `server/hostFacts.test.ts`, `IdleUpdateRow.dom.test.tsx`, `Updates.dom.test.tsx`, and on
+a Mac `bun run script:e2e-updater --told` (host.update with nothing downloaded: fetched, installed, no click) and
+`--idle` (the setting on, the window minimized: still the old version 90 s after the download, then installed by
+itself).
+
 ## The build's heap
 
 `electron-vite build` runs main, preload and the renderer in one node

@@ -609,14 +609,61 @@ public struct HostsPush: Codable, Hashable, Sendable {
                 }
             }
             public struct Docket: Codable, Hashable, Sendable {
+                public struct Update: Codable, Hashable, Sendable {
+                    public enum Phase: RawRepresentable, Codable, Hashable, Sendable {
+                        case downloading
+                        case waiting
+                        case installing
+                        case failed
+                        /// A value this build does not know; `rawValue` keeps it.
+                        case unknown(String)
+
+                        public init(rawValue: String) {
+                            switch rawValue {
+                            case "downloading": self = .downloading
+                            case "waiting": self = .waiting
+                            case "installing": self = .installing
+                            case "failed": self = .failed
+                            default: self = .unknown(rawValue)
+                            }
+                        }
+
+                        public var rawValue: String {
+                            switch self {
+                            case .downloading: "downloading"
+                            case .waiting: "waiting"
+                            case .installing: "installing"
+                            case .failed: "failed"
+                            case .unknown(let value): value
+                            }
+                        }
+                    }
+
+                    public let phase: Phase
+                    public let version: String?
+                    public let quick: Bool?
+                    public let why: String?
+
+                    public init(phase: Phase, version: String? = nil, quick: Bool? = nil, why: String? = nil) {
+                        self.phase = phase
+                        self.version = version
+                        self.quick = quick
+                        self.why = why
+                    }
+                }
+
                 public let at: Double
                 public let version: String
                 public let sha: String
+                public let update: Update?
+                public let whenIdle: Bool?
 
-                public init(at: Double, version: String, sha: String) {
+                public init(at: Double, version: String, sha: String, update: Update? = nil, whenIdle: Bool? = nil) {
                     self.at = at
                     self.version = version
                     self.sha = sha
+                    self.update = update
+                    self.whenIdle = whenIdle
                 }
             }
             public struct Checkouts: Codable, Hashable, Sendable {
