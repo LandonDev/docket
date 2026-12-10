@@ -27,11 +27,11 @@ struct MediaSpeedTests {
     }
 
     @Test func aRowKeepsItsKeyWhenOneComesInAbove() {
-        let before = RowKeys.of([["a", "1"], ["b", "2"]])
-        let after = RowKeys.of([["c", "3"], ["a", "1"], ["b", "2"]])
+        let before = ResponseKeys.of([["a", "1"], ["b", "2"]])
+        let after = ResponseKeys.of([["c", "3"], ["a", "1"], ["b", "2"]])
         #expect(Array(after.dropFirst()) == before)
         // The same answers twice stay apart.
-        let twice = RowKeys.of([["a"], ["a"]])
+        let twice = ResponseKeys.of([["a"], ["a"]])
         #expect(Set(twice).count == 2)
     }
 }

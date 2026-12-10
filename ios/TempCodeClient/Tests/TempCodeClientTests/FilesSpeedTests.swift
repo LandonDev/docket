@@ -107,7 +107,7 @@ struct RecentKeysTests {
     }
 }
 
-struct ReceiptStampTests {
+@MainActor struct ReceiptStampTests {
     @Test func `a receipt's name keeps its stamp's form`() throws {
         let date = try #require(ISO8601DateFormatter().date(from: "2026-03-04T05:06:00Z"))
         let local = DateFormatter()

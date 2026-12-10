@@ -387,7 +387,7 @@ public final class Receipt {
         if draft.lines == nil {
             // A JPEG is its own one page; a PDF's pages are known only while the app that scanned it runs.
             let held = pages[key] ?? []
-            let pictures = held.isEmpty && draft.mime == "image/jpeg" ? scan(draft).map { [$0] } ?? [] : held
+            let pictures = held.isEmpty && draft.mime == "image/jpeg" ? await scan(draft).map { [$0] } ?? [] : held
             if !pictures.isEmpty, let lines = try? await source.lines(of: pictures) {
                 update(key) { $0.lines = lines }
             }
@@ -422,7 +422,7 @@ public final class Receipt {
     @discardableResult
     public func save(_ hosts: [any MoneyHost]) async -> MoneyReceived? {
         guard canSave, let pressed = current, let sector = pressed.sector, let hostId = pressed.hostId, let workspaceId = pressed.workspaceId else { return nil }
-        guard let data = scan(pressed) else {
+        guard let data = await scan(pressed) else {
             error = Self.gone
             return nil
         }

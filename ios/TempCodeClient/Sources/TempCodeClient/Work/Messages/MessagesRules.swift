@@ -252,7 +252,7 @@ public enum MessagesRules {
     }
 
     /// Three or more line breaks in a row.
-    nonisolated(unsafe) private static let blankRun = try? NSRegularExpression(pattern: "\\n{3,}")
+    private static let blankRun = try? NSRegularExpression(pattern: "\\n{3,}")
 
     private static func replace(_ text: String, _ regex: NSRegularExpression?, with template: String = "") -> String {
         guard let regex else { return text }

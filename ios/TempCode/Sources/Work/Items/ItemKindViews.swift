@@ -363,7 +363,7 @@ struct FormItemView: View {
                     }
                     Section {
                         // Keyed by content: a response that comes in on top leaves the rows under it as they were.
-                        ForEach(Array(zip(RowKeys.of(responses.rows), responses.rows.indices)), id: \.0) { _, index in
+                        ForEach(Array(zip(ResponseKeys.of(responses.rows), responses.rows.indices)), id: \.0) { _, index in
                             let row = responses.rows[index]
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(Array(responses.columns.enumerated()), id: \.offset) { column, question in

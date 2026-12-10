@@ -134,7 +134,8 @@ private let scan = Data("a made-up receipt".utf8)
         #expect(again.current?.key == "key-0001")
         #expect(again.amount == "48.17")
         #expect(again.seller == "Heron")
-        #expect(again.current.flatMap(again.scan) == scan)
+        let againScan: Data? = if let c = again.current { await again.scan(c) } else { nil }
+        #expect(againScan == scan)
     }
 
     @Test func `the key is kept across a failed save and a relaunch, and the retry goes to the same host`() async throws {
@@ -662,7 +663,7 @@ private let scan = Data("a made-up receipt".utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: phone.folder.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: phone.folder.path) }
         let first = Data("the first held scan".utf8)
-        #expect(throws: (any Error).self) { try await receipt.add(file: first, mime: "image/jpeg", pages: []) }
+        await #expect(throws: (any Error).self) { try await receipt.add(file: first, mime: "image/jpeg", pages: []) }
         #expect(receipt.unkept?.file == first)
         #expect(!receipt.canScan)
         #expect(!receipt.canSave)
@@ -714,7 +715,7 @@ private let scan = Data("a made-up receipt".utf8)
         // A file where the folder should be: nothing can be written under it.
         try Data("in the way".utf8).write(to: phone.folder)
         let receipt = phone.receipt()
-        #expect(throws: (any Error).self) { try await receipt.add(file: scan, mime: "image/jpeg", pages: [scan]) }
+        await #expect(throws: (any Error).self) { try await receipt.add(file: scan, mime: "image/jpeg", pages: [scan]) }
         #expect(receipt.pending == 0)
         #expect(receipt.unkept == ReceiptScanBytes(file: scan, mime: "image/jpeg", pages: [scan]))
         #expect(receipt.unkeptReason != nil)

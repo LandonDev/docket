@@ -533,6 +533,7 @@ actor StubFilesWire: FilesWire {
         let budgets = FolderRef.file(.init(host: "box", path: "/w/Dummy Esports/Budgets"))
         await wire.answer("work.files.list", #"{"entries":[]}"#)
         await host.list("w1", budgets)
+        host.showing("w1", budgets, true)
         await wire.answer("work.files.list", #"{"entries":[\#(entry("New.pdf"))]}"#)
         host.apply(try decode(#"{"push":"work.files","workspaceId":"w1","at":"file:box:/w/Other"}"#, as: ServerPush.self))
         host.apply(try decode(#"{"push":"work.files","workspaceId":"w1","at":"file:box:/w/Dummy Esports/Budgets"}"#, as: ServerPush.self))
