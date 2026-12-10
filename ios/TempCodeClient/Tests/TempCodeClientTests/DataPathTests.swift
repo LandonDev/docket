@@ -159,6 +159,19 @@ private final class Runs {
         #expect(client.thread("covered") === held)
     }
 
+    @Test func `a revived thread's click catches up to the meta it missed while let go`() async throws {
+        let client = try idleClient()
+        await client.openThread("a")
+        client.threads["a"]?.beginSend(status: .idle, at: 100)
+        client.closeThread("a")
+        let held = try #require(client.thread("a"))
+        client.purgeClosedThreads()
+        _ = client.store.put(meta("a", status: .stopped))
+        #expect(held.value.sending)
+        await client.openThread("a")
+        #expect(client.thread("a") === held && !held.value.sending)
+    }
+
     @Test func `forgetting a thread with no notes or looks tells no reader of either`() throws {
         let client = try idleClient()
         client.adopt(meta("a"))

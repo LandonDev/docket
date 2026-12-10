@@ -740,9 +740,9 @@ public final class EnvironmentClient {
         pausedBatchOf.removeValue(forKey: id)?.retire()
     }
 
-    /// Drops every held thread no screen has open, and the projections asked
-    /// for them (the app's memory warning). A dropped thread reopens from the
-    /// cache's tail, as at a cold launch.
+    /// Lets go of every held thread no screen has open, and the projections
+    /// asked for them (the app's memory warning). One no view still holds
+    /// reopens from the cache's tail, as at a cold launch.
     public func purgeClosedThreads() {
         closedHeld = []
         for id in Array(models.keys) where opens[id] == nil {
@@ -953,7 +953,11 @@ public final class EnvironmentClient {
     public func openThread(_ id: String) async {
         opens[id, default: 0] += 1
         closedHeld.removeAll { $0 == id }
-        if models[id] == nil, let kept = letGoOf.removeValue(forKey: id)?.model { models[id] = kept }
+        if models[id] == nil, let kept = letGoOf.removeValue(forKey: id)?.model {
+            models[id] = kept
+            // The metas that came while it was let go passed it by: its click catches up to the newest.
+            if let meta = store.byId[id], kept.value.observes(meta) { kept.mutate { $0.observe(meta) } }
+        }
         if models[id] == nil {
             var state = ThreadState()
             // What this client queued for this thread (a removal, rows pushed before a close) is on

@@ -2216,8 +2216,8 @@ most easily breaks:
   (`purgeClosedThreads`); an open one is kept. A thread let go is kept by weak
   reference (`letGo`): a screen under a pushed one has closed its thread
   (`onDisappear`) yet still holds the model, so it reads on and its reopen
-  takes the same model back, older pages and all; a model no screen holds is
-  freed. A board's status lands at once, never behind the list's 250 ms
+  takes the same model back, older pages and all, its send click caught up to
+  the newest meta; a model no screen holds is freed. A board's status lands at once, never behind the list's 250 ms
   trail.
 - **Keyed cache drains.** `CacheWriter.write(touching:)` tags a write with the
   session it touches, or with `nil` for one that may touch any (the launch's
