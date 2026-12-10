@@ -245,7 +245,9 @@ describe('METHOD_CAPABILITY', () => {
         'identity.replace.request',
         'identity.replace.state',
         'identity.replace.allow',
-        'identity.replace.decline'
+        'identity.replace.decline',
+        // His pick of projects per computer, held on the box (lane L4, checkouts.ts).
+        'checkouts.pick.set'
       ].sort()
     )
   })

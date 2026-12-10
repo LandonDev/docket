@@ -101,7 +101,7 @@ export const OWN_DENIED: ReadonlySet<string> = new Set([
 /** Every other admin row: what his own computer may call on the box, as his desktop does. */
 export const OWN_ALLOWED: ReadonlySet<string> = new Set([
   'accounts.headroom', 'accounts.pull', 'addons.remove', 'addons.set', 'appearance.set', 'appshots.set', 'away.apply', 'build.set',
-  'catalog.exchange', 'catalog.link', 'code.chunk', 'code.latest', 'crossHost.child', 'crossHost.landing',
+  'catalog.exchange', 'catalog.link', 'checkouts.pick.set', 'code.chunk', 'code.latest', 'crossHost.child', 'crossHost.landing',
   'crossHost.settled', 'crossHost.status', 'defaults.set', 'devices.ack', 'devices.challenge', 'devices.giver',
   'devices.list', 'devices.mail', 'devices.ticket', 'harness.commit', 'harness.file', 'harness.manifest', 'harness.pull',
   'harness.pull.file', 'harness.status', 'harness.sync', 'harness.warm',
