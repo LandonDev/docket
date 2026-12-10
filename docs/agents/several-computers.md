@@ -450,6 +450,11 @@ devices/hostRules.ts), and "if turned on" is his switch on the giver for that co
 not a row: it has its own table, the watch rule (src/shared/video/watchRule.ts), since its cells read the watched
 computer's switch and a Work tile's sector.
 
+`ports` is asked by lane N4 (docs/box.md "Dev servers on his other computers"): an `own` computer's dev servers are
+offered through the box to the giver's and `own` windows, never back to it, never to a given or managed computer or
+an old full key; the box takes a list only from an `own` computer and asks the row again at every open
+(remote/portForward.ts `offersFor`, remote/portSource.ts). Each receiving computer has a switch per source.
+
 ## Threads from any of his computers on any other
 
 Lane E4. A thread on any Mac starts and supervises threads on any of his computers through the box: Macs never link to

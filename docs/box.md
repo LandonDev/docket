@@ -2800,6 +2800,51 @@ no SSH key, no DNS, nothing public, and the box dials only its own loopback.
 - Not built yet: the host-based subdomain proxy behind the cookie, the
   phone's road to a box dev server.
 
+### Dev servers on his other computers
+
+Lane N4 of plan two (`.temp-code/plan-CX-KHTVYn5-u.md`): a dev server a
+thread opens on one of his own computers opens on his other windows too,
+through the box, as the box's own do.
+- **The source.** An `own` computer (devices/given.ts `isOwn`) sends the box
+  its threads' dev servers as one list, `ports.offer {from, ports}`, on every
+  change, when the box link comes up and on a half-minute look (a kind that
+  just arrived in the giver's letters): the ledger's `port` rows and the Dev
+  Server button's runs, the same list a host offers its Macs, and no other
+  listener (remote/portSource.ts). A computer that is not his own sends
+  nothing; the box refuses a list from any kind but `own` (a given or managed
+  computer, an old full key, the giver).
+- **Who is offered it.** The box joins each source's ports into the list
+  of each registered computer `mayAct`'s `ports` row lets see them
+  (src/shared/computerKind.ts): the giver's and `own` computers, never the
+  source itself, a given, a managed computer or an old full key. Each port
+  carries its `origin` (env id and name) and the id `<source>~<id>`. The
+  box's own dev servers go, as before, to the giver, `own` computers and old
+  full keys (`ownComputer`: his Macs until he marks them `own`), never to a
+  given or managed one. The rule is asked again at every `ports.open`, and a
+  `devices.kind` change sends every list again at once
+  (remote/portForward.ts `offersFor`).
+- **The stream.** A window's `ports.open` on such a port makes the box push
+  `ports.relay {streamId, forwardId}` to the source, which dials its own
+  loopback (127.0.0.1, then ::1), holding frames that came first. The box
+  then passes `ports.data` and `ports.close` between the two links as they
+  are, under a stream id of its own on the source's side, and holds a
+  frame's ack while the other link holds more than 1 MiB, until it is
+  below 256 KiB. A plain close is one side's half-close; the pair is
+  forgotten once both closed, or at an error, or when either link drops
+  (the other side hears "link closed").
+- **The switch.** On the receiving computer, one per source:
+  `ports.forward.<source envId>`, on by default, "Its dev sites open here"
+  in the Dev sites section of that computer's page, with what is forwarded
+  under it and Open (computers/DevSites.tsx, the same part the box's May
+  sheet draws); the section is not drawn while none of its ports reach here.
+  `ports.forwards` lists the source as its own row; its ports never sit in
+  the box's row.
+- Tests: remote/portRelay.test.ts (mini to box to laptop over HTTP and a
+  websocket, a half-close, who is offered what, each refusal by kind, a
+  forged open, a source turning given, the switch, a dropped link),
+  DevSites.dom.test.tsx. Not built: the source's thread hearing where its
+  server opened on another computer (its tail names only this host's Macs).
+
 ### Tool processes: a mark per call, an orphan sweep, a memory cap
 
 On 2026-10-27 a test run left 22 vitest workers behind, their parent

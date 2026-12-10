@@ -247,6 +247,8 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("pc.may", "computer:*", "On {mac}", "What {computer} may do on {mac}", "here", "none", ["Hosts › Mac bridge › {computer}"], "open"),
   e("pc.addresses", "computer:*", "On {mac}", "Addresses {mac} tries", "here", "host", ["Hosts › {computer} › Routes…"], "open"),
   e("pc.forget", "computer:*", "On {mac}", "{mac}'s link to {computer}", "here", "host", ["Hosts › {computer} › Remove…", "Forget the computer"], "act"),
+  e("pc.devSites", "computer:*", "Dev sites", "Dev sites", "here", "none", [], "list"),
+  e("pc.devSitesOpen", "computer:*", "Dev sites", "Its dev sites open here", "here", "host", []),
 
   e("winvm.windows", "winvm", "", "Windows", "computer", "host", ["Work › Windows VM"], "act"),
   e("winvm.sleeps", "winvm", "", "Sleeps after", "computer", "host", ["Work › Windows VM › Sleeps after"]),
@@ -355,6 +357,8 @@ const NEEDS: Record<string, readonly SettingNeed[]> = {
   "pc.may": ["desktop"],
   "pc.addresses": ["desktop"],
   "pc.forget": ["desktop"],
+  "pc.devSites": ["desktop"],
+  "pc.devSitesOpen": ["desktop"],
 };
 for (const entry of SETTINGS_MAP as SettingEntry[]) if (NEEDS[entry.id]) entry.needs = NEEDS[entry.id];
 

@@ -16,8 +16,6 @@ import { DialogFooter, ErrorLine, confirmAction } from "../../../chrome/ConfirmD
 import { Modal, ModalBody } from "../../../chrome/Modal";
 import { MacBridgeRunningList } from "../../../chrome/MacBridgeRunning";
 import { MacBridgeRuleList } from "../../../chrome/MacBridgeRemember";
-import { macUrl } from "@server/shared/contract-ports";
-import { openUrl } from "../../../lib/devPorts";
 import { pickFolder } from "../../../lib/fs";
 import {
   refreshMacBridgeHosts,
@@ -32,13 +30,13 @@ import {
 import { loadMacBridgeRules, useMacBridgeRules } from "../../../lib/macBridgeRules";
 import { thisDesktopInLine } from "../../../lib/native";
 import { isWebMode } from "../../../lib/nativeWeb";
-import { setForwarding, useHostForwards } from "../../../lib/portForwards";
 import { MAY_SHEET_EVENT } from "../../../lib/settings/maySheet";
 import { settingTitle } from "../../../lib/settings/map";
 import { computerInLine, useComputerNames } from "../../../lib/settings/computerName";
 import { refusalWords } from "../../../lib/settingsHome";
 import { CommitField } from "../hosts/CommitField";
 import { SaveMark } from "../parts/SaveMark";
+import { DevSites } from "./DevSites";
 import { SettingRow } from "../parts/SettingRow";
 import { useSaved } from "../parts/useSaved";
 
@@ -193,11 +191,9 @@ export const nowWords = (running: number, waiting = 0): string =>
 
 function LimitRows({ host, name, mac, policy, now }: { host: MacBridgeHostPolicy; name: string; mac: string; policy: MacBridgePolicy; now: ReturnType<typeof useRunningNow> }) {
   const apps = useSaved();
-  const sites = useSaved();
   const commands = useSaved();
   const threads = useSaved();
   const driven = useSaved();
-  const fwd = useHostForwards(host.environmentId);
   const runs = policy === "read+run" || policy === "full";
   const useApps = async (on: boolean): Promise<boolean> => {
     if (on) {
@@ -232,28 +228,7 @@ function LimitRows({ host, name, mac, policy, now }: { host: MacBridgeHostPolicy
           <SettingSwitch label={`Let ${name} use ${mac}'s apps`} on={host.computer} disabled={host.computerUnavailable !== null} onChange={useApps} />
         </SettingRow>
       )}
-      {fwd ? (
-        <SettingRow id="sharing.devSites" saved={sites}>
-          <SettingSwitch label="Its dev sites open here" on={fwd.enabled} onChange={(on) => sites.run(() => setForwarding(host.environmentId, on))} />
-        </SettingRow>
-      ) : null}
-      {fwd?.enabled
-        ? fwd.forwards.map((f) => (
-            <PageRow
-              key={f.id}
-              data-port-forward={f.id}
-              title={f.title}
-              description={f.macPort === null ? undefined : `localhost:${f.macPort}${f.macPort !== f.port ? `, ${f.port} is taken here` : ""}`}
-              error={f.macPort === null ? (f.error ?? "Not open here") : undefined}
-            >
-              {f.macPort === null ? null : (
-                <Button variant="ghost" size="sm" onClick={() => openUrl(macUrl(f.macPort as number))}>
-                  Open
-                </Button>
-              )}
-            </PageRow>
-          ))
-        : null}
+      <DevSites environmentId={host.environmentId} id="sharing.devSites" />
       {runs ? (
         <SettingRow id="sharing.commands" saved={commands} description={nowWords(now.commands, now.waiting)}>
           <CommitField kind="int" aria-label={`Commands ${name} runs here at once`} value={host.maxRunning} min={1} max={MAC_BRIDGE_MAX_RUNNING_CAP} onCommit={limit(commands, "maxRunning")} />

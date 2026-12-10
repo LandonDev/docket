@@ -184,6 +184,7 @@ import { DevRuns } from './devRuns'
 import { PortLogs } from './portLog'
 import { PortForwardHost } from './remote/portForward'
 import { MacPortForwards, forwardSettingKey } from './remote/macPorts'
+import { PortSource } from './remote/portSource'
 import { WipMirror, WipRefs } from './remote/wipRefs'
 import { forwardKey, lookPortsSource, setLookPorts, withdrawLookEndpoint } from './lookPorts'
 import { PORTS_OFFER, type ForwardedPort } from '@shared/contract-ports'
@@ -1022,6 +1023,7 @@ export async function startServer(
         relayServer.linkDown(id)
         macBridge.linkDown(id)
         macPorts.linkDown(id)
+        if (given?.isBox(id)) portSource?.linkDown()
         keepAwake.peerDown(id)
         mastersWatchRef?.hostsMoved()
         // A batch with a thread on that host has no time for it now, and none for what rests on it.
@@ -1048,8 +1050,10 @@ export async function startServer(
         if (appearanceSync.onPeerPush(from, push)) return
         // A linked host's dev servers, forwarded here (remote/macPorts.ts).
         if (push.push === 'ports') return void macPorts.onPorts(from, push.ports)
-        if (push.push === 'ports.data') return macPorts.onData(from, push.streamId, push.seq, push.data)
-        if (push.push === 'ports.close') return macPorts.onClose(from, push.streamId, push.seq, push.error)
+        // A window opened one of this computer's own dev servers through the box (remote/portSource.ts, lane N4).
+        if (push.push === 'ports.relay') return void portSource?.onRelay(push.streamId, push.forwardId)
+        if (push.push === 'ports.data') return void (portSource?.onData(push.streamId, push.seq, push.data) || macPorts.onData(from, push.streamId, push.seq, push.data))
+        if (push.push === 'ports.close') return void (portSource?.onClose(push.streamId, push.seq, push.error) || macPorts.onClose(from, push.streamId, push.seq, push.error))
         if (relayServer.onPeerPush(from, push)) return
         if (hostDevices.onPeerPush(from, push)) return
         if (crossHostThreads.onPeerPush(from, push)) return
@@ -1076,6 +1080,8 @@ export async function startServer(
       // A given computer's link to its box proved the device key in that peer.register, since the box refuses every
       // other call until then; then it reads its mail (devices/given.ts).
       if (given?.isBox(id)) await given.linkUp(id).catch((err) => console.log(`[devices] mail not read (${(err as Error).message})`))
+      // One of his own computers tells the box its dev servers once registered there (remote/portSource.ts).
+      if (given?.isBox(id)) portSource?.linkUp()
       return registered
     },
     start: linkOpened,
@@ -1775,14 +1781,21 @@ export async function startServer(
     macs: () => peerCalls.registeredIds(PORTS_OFFER),
     push: (id, frame) => peerCalls.push(id, frame),
     buffered: (id) => peerCalls.buffered(id),
-    hostName: (id) => peerCalls.nameOf(id) ?? listEnvironments(store).find((e) => e.id === id)?.name ?? null
+    hostName: (id) => peerCalls.nameOf(id) ?? listEnvironments(store).find((e) => e.id === id)?.name ?? null,
+    // Who sees which port: the kinds the box holds (lane N4, computerKind.ts `ports`).
+    kindOf: (id) => kindOfRef?.(id) ?? null
   })
+  // One of his own computers' side of lane N4 (remote/portSource.ts), made once the box's link is known below.
+  let portSource: PortSource | null = null
   // The Dev Server button's runs (devRuns.ts): their ports join the list the Macs get.
   const devRuns = new DevRuns({
     project: (id) => registry.getProject(id),
     scanner: listenerScanner,
     forwardsOf: (id) => portHost.forwardsOf(id),
-    offersChanged: () => portHost.refresh(),
+    offersChanged: () => {
+      portHost.refresh()
+      portSource?.refresh()
+    },
     env: () => harnessEnv(),
     // One dev server per thread: its own port rows count, and Replace removes them first.
     portRowsOf: (sessionId) =>
@@ -1842,7 +1855,10 @@ export async function startServer(
   })
   devPortOffers.bound = (ids) => devRuns.bound(ids)
   resources.decorate = (r) => (r.kind === 'port' && r.environmentId === environmentId ? { ...r, forwards: portHost.forwardsOf(r.id) } : r)
-  resources.onChange(() => portHost.refresh())
+  resources.onChange(() => {
+    portHost.refresh()
+    portSource?.refresh()
+  })
   peerCalls.onRegister((id, offers) => {
     if (offers.has(PORTS_OFFER)) portHost.macRegistered(id)
   })
@@ -2052,6 +2068,20 @@ export async function startServer(
   const deviceIdentity = new DeviceIdentities()
   // The computers this Mac gave its accounts to (devices/giverDevices.ts): their letters go through the box link.
   const boxLink = () => peers.all().find((l) => l.connected && l.env.caps.includes('admin') && !l.env.caps.includes('device')) ?? null
+  // One of his own computers' dev servers, offered to his other windows through the box (lane N4): its link to the box
+  // is a device key's, so it is found by the box it was set up with, and it offers nothing unless it is his own.
+  portSource = new PortSource({
+    environmentId,
+    offers: portOffers,
+    offering: () => !!given?.isOwn(),
+    link: () => {
+      const link = peers.all().find((l) => l.connected && !!given?.isBox(l.id))
+      return link ? { request: (method, params, opts) => link.request(method, params, opts), buffered: () => link.buffered() } : null
+    }
+  })
+  // Its kind comes in the giver's letters: a computer just made his own offers what it has within the half minute.
+  const portSourceLook = setInterval(() => portSource?.refresh(), 30_000)
+  portSourceLook.unref()
   const giverSource: ManifestSource = { profiles: (s) => vault.profiles(s), readSecret: (s, n) => vault.readSecret(s, n) }
   const giverDevices = new GiverDevices({
     store,
@@ -4055,7 +4085,7 @@ export async function startServer(
           return sendFrame({ id: req.id, ok: true, result })
         }
         // A Mac's side of a forwarded dev server (remote/portForward.ts), only from the socket it registered on.
-        if (req.method === 'ports.bound' || req.method === 'ports.open' || req.method === 'ports.data' || req.method === 'ports.close') {
+        if (req.method === 'ports.bound' || req.method === 'ports.open' || req.method === 'ports.data' || req.method === 'ports.close' || req.method === 'ports.offer') {
           if (principal.kind !== 'remote') throw new Error(`forbidden: ${req.method} is for another host's main process`)
           if (peerCalls.connectionOf(req.params.from) !== connection) throw new Error(`forbidden: ${req.params.from} is not registered on this socket`)
           const from = req.params.from
@@ -4065,9 +4095,11 @@ export async function startServer(
             case 'ports.open':
               return sendFrame({ id: req.id, ok: true, result: await portHost.open(from, req.params.streamId, req.params.forwardId) })
             case 'ports.data':
-              return sendFrame({ id: req.id, ok: true, result: portHost.data(from, req.params.streamId, req.params.seq, req.params.data) })
+              return sendFrame({ id: req.id, ok: true, result: await portHost.data(from, req.params.streamId, req.params.seq, req.params.data) })
             case 'ports.close':
               return sendFrame({ id: req.id, ok: true, result: portHost.close(from, req.params.streamId, req.params.seq, req.params.error) })
+            case 'ports.offer':
+              return sendFrame({ id: req.id, ok: true, result: portHost.offer(from, req.params.ports) })
           }
         }
         // A host's work in progress (remote/wipRefs.ts), kept by the box alone and only from the socket the host registered on.
@@ -4308,6 +4340,8 @@ export async function startServer(
           // `own` on or off: the computer's sockets open again and hold what the binding now says.
           if ((was === 'own') !== (set.binding.computerKind === 'own')) remoteAuth.capsChanged(set.binding.keyId)
           hostRelay.broadcast()
+          // the dev servers it sees, and who sees its own, follow its new kind at once (lane N4)
+          portHost.refresh()
           // what it watches now went by its old kind: its streams end, and the next open asks the watch rule again
           videoRelay.revoke(set.binding.keyId)
           videoRelay.endWhere((s) => s.tag === `published:${set.binding.envId}`, 'ended')
@@ -6501,6 +6535,8 @@ export async function startServer(
       macPorts.shutdown()
       setLookPorts(null)
       portHost.shutdown()
+      clearInterval(portSourceLook)
+      portSource?.shutdown()
       threadPorts.close()
       portSweep.close()
       crossHostThreads.close()

@@ -108,7 +108,7 @@ export const OWN_ALLOWED: ReadonlySet<string> = new Set([
   'devices.list', 'devices.mail', 'devices.ticket', 'harness.status', 'harness.sync', 'harness.warm',
   'host.deployStatus', 'host.readiness', 'hosts.set', 'identity.replace.request', 'identity.replace.state', 'media.read', 'memory.exchange', 'memory.files', 'memory.status', 'memory.sync',
   'page.read', 'peer.chunk', 'peer.presence', 'peer.progress', 'peer.pull', 'peer.register', 'peer.reply',
-  'plans.set', 'ports.bound', 'ports.close', 'ports.data', 'ports.open', 'project.setAccounts',
+  'plans.set', 'ports.bound', 'ports.close', 'ports.data', 'ports.offer', 'ports.open', 'project.setAccounts',
   'project.setPreamble', 'project.setStartOn', 'project.settings.set', 'relay.browserEndpoints', 'relay.closed',
   'relay.frames', 'relay.notice', 'release.announce', 'review.set', 'rules.set', 'session.export.abort', 'session.export.begin',
   'session.export.branch.begin', 'session.export.branch.chunk', 'session.export.commit', 'session.export.part',

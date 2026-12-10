@@ -19,6 +19,20 @@ export { macUrl } from './portUrl'
 //
 // The switch is the Mac's (`ports.forward.<envId>`, on by default): off
 // closes every forward of that host.
+//
+// One of his own computers' dev servers go through the box to his other
+// windows (lane N4, docs/box.md "Dev servers on his other computers"): the
+// `own` computer sends the box its list, the box puts each port in the list
+// of every computer `mayAct` lets see it (the giver and `own`, never the
+// source itself, a given, a managed or an old full key) with its `origin`,
+// and carries each stream between the two links frame for frame:
+//
+//   own → box  ports.offer { from, ports }                   its threads' dev servers, on every change
+//   box → own  { push: 'ports.relay', streamId, forwardId }  a window's connection: dial the port
+//   own → box  ports.data / ports.close { from, streamId }   its side's bytes, as a Mac's
+//   box → own  { push: 'ports.data' / 'ports.close' }         the window's side's bytes
+//
+// The receiver's switch is `ports.forward.<origin envId>`, one a computer.
 
 /** One port a host offers its Macs. */
 export interface ForwardedPort {
@@ -32,6 +46,8 @@ export interface ForwardedPort {
   title: string
   sessionId: string | null
   runId: string | null
+  /** Set by the box on a port of another of his computers (lane N4): whose it is. Absent on the host's own. */
+  origin?: { environmentId: string; name: string }
 }
 
 /** What a Mac bound for one forwarded port. */
@@ -92,7 +108,18 @@ const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
   z.object({ id: z.string(), method: z.literal(method), params })
 const id = z.string().min(1).max(200)
 
+const ForwardedPortSchema = z.object({
+  id,
+  port: z.number().int().min(1).max(65535),
+  label: z.string().max(2000),
+  title: z.string().max(500),
+  sessionId: id.nullable(),
+  runId: id.nullable()
+})
+
 export const PortsRequestSchemas = [
+  /** One of his own computers → box: its threads' dev servers, the whole list (lane N4). → { ok } */
+  request('ports.offer', z.object({ from: id, ports: z.array(ForwardedPortSchema).max(200) })),
   /** Mac → box: what the Mac bound for the host's list. → { ok } */
   request(
     'ports.bound',
@@ -118,6 +145,8 @@ export type PortsPush =
   | { push: 'ports.data'; streamId: string; seq: number; data: string }
   /** `seq` is how many data frames went before it: the receiver closes once it delivered them all. */
   | { push: 'ports.close'; streamId: string; seq: number; error?: string }
+  /** Box → the `own` computer whose port a window opened: dial it, the stream's frames follow under `streamId`. */
+  | { push: 'ports.relay'; streamId: string; forwardId: string }
   /** To the Mac's own renderer sockets when a forward or a switch changes. */
   | { push: 'port-forwards'; hosts: ForwardHost[] }
 

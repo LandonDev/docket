@@ -228,7 +228,7 @@ Read the file a task touches before changing that subject.
   Work verbs. [docs/agents/remote-access.md](docs/agents/remote-access.md)
 - **The Linux agent host (the box)** — headless mode, `box-update`, deploy
   drift, harness and memory sync, his own MCP servers started per workspace (userServers.ts), the Mac bridge, dev servers, process guard,
-  threads across hosts, the relay, devices, restart resume, backups, a batch thread's work in progress as `refs/docket/wip/<thread>` in a mirror per project (remote/wipRefs.ts, box.md "Work in progress on the box"); children
+  threads across hosts, the relay, devices, his own computers' dev servers through the box (portSource.ts), restart resume, backups, a batch thread's work in progress as `refs/docket/wip/<thread>` in a mirror per project (remote/wipRefs.ts, box.md "Work in progress on the box"); children
   start below the server through `spawnLowered` (childPriority.ts); what a
   window asks on connect and focus waits on no child or queue (heldAnswer.ts,
   box.md "Answers under load"); file trees cost a watch per folder, under a

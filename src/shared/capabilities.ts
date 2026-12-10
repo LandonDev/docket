@@ -583,6 +583,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'ports.open': 'admin',
   'ports.data': 'admin',
   'ports.close': 'admin',
+  // One of his own computers' dev servers, offered through the box (lane N4); the box takes it only from an `own` one.
+  'ports.offer': 'admin',
   // Work in progress kept on the box (contract-wip.ts): a host's main process, only from the socket it registered on.
   'wip.put': 'admin',
   'ports.forwards': 'local',
@@ -741,6 +743,7 @@ export const DEVICE_METHODS: ReadonlySet<string> = new Set([
   'ports.open',
   'ports.data',
   'ports.close',
+  'ports.offer',
   'crossHost.settled',
   'crossHost.landing',
   'crossHost.status',

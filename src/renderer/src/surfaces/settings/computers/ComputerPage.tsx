@@ -40,6 +40,7 @@ import { Ready } from "./Ready";
 import { UserServers } from "./UserServers";
 import { ExpectedTimes } from "./ExpectedTimes";
 import { mayHereWords } from "./MaySheet";
+import { DevSites } from "./DevSites";
 import { SetUpHere, useSetUpHere } from "./SetUpHere";
 import { SignIns } from "./SignIns";
 import { ThreadsRows } from "./ThreadsRows";
@@ -450,37 +451,46 @@ function OnThisMac({ host }: { host: Host }) {
   };
   const policy = policies.value?.find((h) => h.environmentId === id);
   return (
-    <SettingSection of="pc.may" vars={{ computer, mac }}>
-      <SectionRead read={record} computer={LOCAL_ENVIRONMENT_ID} rows={[{ description: true, control: "none" }, { description: true, control: "none" }, { control: "button" }]}>
-        {() => (
-          <>
-            <SettingRow
-              id="pc.may"
-              vars={{ computer, mac }}
-              description={policy ? mayHereWords(policy) : "Nothing"}
-              {...(policy ? { onOpen: () => openMaySheet(id), openLabel: `What ${computer} may do on ${mac}` } : {})}
-            />
-            {env ? (
-              <>
-                <SettingRow
-                  id="pc.addresses"
-                  vars={{ mac }}
-                  description={env.routes.map((route) => originText(route.url)).join(", then ") || "None"}
-                  onOpen={() => setRoutes(true)}
-                  openLabel={`Addresses ${mac} tries`}
-                />
-              </>
-            ) : null}
-            {/* The record of the link, with its one act; what Forget… loses is the confirm's to say. */}
-            <SettingRow id="pc.forget" vars={{ computer, mac }} error={forgetError ?? undefined}>
-              <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => void forget()}>
-                Forget…
-              </Button>
-            </SettingRow>
-          </>
-        )}
-      </SectionRead>
-      {routes && env ? <RoutesDialog env={env} onClose={() => setRoutes(false)} onChanged={changed} /> : null}
-    </SettingSection>
+    <>
+      <SettingSection of="pc.may" vars={{ computer, mac }}>
+        <SectionRead read={record} computer={LOCAL_ENVIRONMENT_ID} rows={[{ description: true, control: "none" }, { description: true, control: "none" }, { control: "button" }]}>
+          {() => (
+            <>
+              <SettingRow
+                id="pc.may"
+                vars={{ computer, mac }}
+                description={policy ? mayHereWords(policy) : "Nothing"}
+                {...(policy ? { onOpen: () => openMaySheet(id), openLabel: `What ${computer} may do on ${mac}` } : {})}
+              />
+              {env ? (
+                <>
+                  <SettingRow
+                    id="pc.addresses"
+                    vars={{ mac }}
+                    description={env.routes.map((route) => originText(route.url)).join(", then ") || "None"}
+                    onOpen={() => setRoutes(true)}
+                    openLabel={`Addresses ${mac} tries`}
+                  />
+                </>
+              ) : null}
+              {/* The record of the link, with its one act; what Forget… loses is the confirm's to say. */}
+              <SettingRow id="pc.forget" vars={{ computer, mac }} error={forgetError ?? undefined}>
+                <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => void forget()}>
+                  Forget…
+                </Button>
+              </SettingRow>
+            </>
+          )}
+        </SectionRead>
+        {routes && env ? <RoutesDialog env={env} onClose={() => setRoutes(false)} onChanged={changed} /> : null}
+      </SettingSection>
+      {/* Another of his own computers' dev sites, through the box (lane N4); a linked host's are in its sheet. The section
+          hides while nothing of it reaches this Mac. */}
+      {policies.value && !policy ? (
+        <SettingSection of="pc.devSites">
+          <DevSites environmentId={id} id="pc.devSitesOpen" />
+        </SettingSection>
+      ) : null}
+    </>
   );
 }

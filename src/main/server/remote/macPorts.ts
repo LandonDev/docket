@@ -16,6 +16,11 @@ import { LinkStream } from './portStreams'
  * link going down or the app quitting closes the listener and its streams;
  * the link coming back brings the list again and every port is bound anew,
  * on its old number when that is still free.
+ *
+ * A port of another of his computers comes in the box's list with its
+ * `origin` (lane N4): it is bound and carried the same way, its switch is that
+ * computer's own (`ports.forward.<origin>`, on by default), and it is listed as
+ * that computer's row, not the box's.
  */
 
 export interface MacPortLink {
@@ -141,25 +146,44 @@ export class MacPortForwards {
     for (const l of this.listeners) l(hosts)
   }
 
-  /** Every saved host, its switch, and what it forwards here now. */
+  /** Every saved host, its switch, and what it forwards here now; then each other computer whose ports come through one. */
   hosts(): ForwardHost[] {
-    return this.deps.hosts().map((h) => ({
+    const links = this.deps.hosts()
+    const forwards = (hostId: string, origin: string | null): MacForward[] =>
+      [...(this.bound.get(hostId)?.values() ?? [])]
+        .filter((b) => (b.port.origin?.environmentId ?? null) === origin)
+        .map(
+          (b): MacForward => ({
+            id: b.port.id,
+            port: b.port.port,
+            macPort: b.macPort,
+            label: b.port.label,
+            title: b.port.title,
+            error: b.error,
+            connections: b.streams.size
+          })
+        )
+    const out: ForwardHost[] = links.map((h) => ({
       environmentId: h.id,
       name: h.name,
       enabled: this.deps.enabled(h.id),
       connected: h.connected,
-      forwards: [...(this.bound.get(h.id)?.values() ?? [])].map(
-        (b): MacForward => ({
-          id: b.port.id,
-          port: b.port.port,
-          macPort: b.macPort,
-          label: b.port.label,
-          title: b.port.title,
-          error: b.error,
-          connections: b.streams.size
-        })
-      )
+      forwards: forwards(h.id, null)
     }))
+    for (const h of links) {
+      for (const origin of this.originsOf(h.id)) {
+        if (out.some((o) => o.environmentId === origin.environmentId)) continue
+        out.push({ environmentId: origin.environmentId, name: origin.name, enabled: this.deps.enabled(origin.environmentId), connected: h.connected, forwards: forwards(h.id, origin.environmentId) })
+      }
+    }
+    return out
+  }
+
+  /** The other computers whose ports a host's list carries now. */
+  private originsOf(hostId: string): { environmentId: string; name: string }[] {
+    const seen = new Map<string, { environmentId: string; name: string }>()
+    for (const p of this.offered.get(hostId) ?? []) if (p.origin && !seen.has(p.origin.environmentId)) seen.set(p.origin.environmentId, p.origin)
+    return [...seen.values()]
   }
 
   /** The host's list: bind what is new, close what left, then say what is bound. One pass per host at a time. */
@@ -176,7 +200,8 @@ export class MacPortForwards {
 
   private async reconcile(hostId: string): Promise<void> {
     if (this.closed) return
-    const want = this.deps.enabled(hostId) ? (this.offered.get(hostId) ?? []) : []
+    // Each port by its own computer's switch: the host's for its own, the origin's for another computer's.
+    const want = (this.offered.get(hostId) ?? []).filter((p) => this.deps.enabled(p.origin?.environmentId ?? hostId))
     let map = this.bound.get(hostId)
     if (!map) this.bound.set(hostId, (map = new Map()))
     for (const [id, b] of [...map]) {
@@ -339,10 +364,15 @@ export class MacPortForwards {
     })
   }
 
-  /** The host's switch: off closes every forward of it (and says so to the host), on binds the list again. */
-  async setEnabled(hostId: string, on: boolean): Promise<ForwardHost[]> {
-    this.deps.setEnabled(hostId, on)
-    await this.serial(hostId, () => this.reconcile(hostId))
+  /**
+   * A computer's switch: off closes every forward of it (and says so to the host carrying it), on binds the list
+   * again. The computer is a linked host, or another whose ports come through one.
+   */
+  async setEnabled(environmentId: string, on: boolean): Promise<ForwardHost[]> {
+    this.deps.setEnabled(environmentId, on)
+    const carriers = [...this.offered.keys()].filter((h) => h === environmentId || this.originsOf(h).some((o) => o.environmentId === environmentId))
+    if (!carriers.includes(environmentId) && this.deps.hosts().some((h) => h.id === environmentId)) carriers.push(environmentId)
+    await Promise.all(carriers.map((h) => this.serial(h, () => this.reconcile(h))))
     return this.hosts()
   }
 

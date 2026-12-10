@@ -399,7 +399,19 @@ Object.assign(ANSWERS, {
   "macBridge.load.get": { load: 3.2, cores: 12, limit: 24, pinned: false, busy: false, resumeBelow: 20 },
   "macBridge.rules.list": [],
   "macBridge.pending": [],
-  "ports.forwards": { hosts: [{ environmentId: "env_box", enabled: true, forwards: [] }] },
+  // The box's own, and the mini's that come through it (lane N4): its page draws them under "On this Mac".
+  "ports.forwards": {
+    hosts: [
+      { environmentId: "env_box", enabled: true, forwards: [] },
+      {
+        environmentId: "env_mini",
+        name: "Mac mini",
+        enabled: true,
+        connected: true,
+        forwards: [{ id: "env_mini~p1", port: 5173, macPort: 5174, label: "http://localhost:5173", title: "Fix the onboarding flow", error: null, connections: 0 }],
+      },
+    ],
+  },
   "remote.keys.list": [
     { id: "k1", name: "Landon's iPhone", audience: "client", caps: ["read", "operate", "approve"], kind: "bearer", client: "phone", createdAt: 1, lastUsedAt: Date.now() - 26 * 60 * MINUTE, revokedAt: null, createdBy: "local", webhookUrl: null, events: null },
   ],
