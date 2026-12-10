@@ -292,6 +292,8 @@ import {
   appReadThread,
   appNoteDecision,
   appPostStatus,
+  appAskUser,
+  appAskCancel,
   appUpdateNotes,
   appStartThread,
   setAppBridge,
@@ -4850,6 +4852,18 @@ export async function startServer(
             const caller = registry.get(req.params.sessionId)
             if (!caller) throw new Error(`unknown session: ${req.params.sessionId}`)
             sendFrame({ id: req.id, ok: true, result: etas.planThreads(caller, req.params) })
+            break
+          }
+          case 'app.askUser': {
+            const caller = registry.get(req.params.sessionId)
+            if (!caller) throw new Error(`unknown session: ${req.params.sessionId}`)
+            sendFrame({ id: req.id, ok: true, result: await appAskUser(registry, caller, req.params) })
+            break
+          }
+          case 'app.askCancel': {
+            const caller = registry.get(req.params.sessionId)
+            if (!caller) throw new Error(`unknown session: ${req.params.sessionId}`)
+            sendFrame({ id: req.id, ok: true, result: appAskCancel(caller, req.params) })
             break
           }
           case 'app.noteDecision': {

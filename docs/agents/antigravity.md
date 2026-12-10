@@ -839,15 +839,28 @@ neither.
   (antigravity.midturn.live.test.ts): a line sent while a `sleep 6` ran was
   taken and followed in the same turn, and one with no turn open started
   nothing.
-- **Questions.** agy is told to ask in plain prose and end its turn
-  (`questionToolNote`), as Muse and Cursor are. A live turn on 2026-12-10 asked
-  agy to put a choice through its own ask: it called its `ask_question` tool
-  (kind `other`, options in `rawInput.questions`), printed the options as text
-  ("- [1] Tabs") and ended the turn `end_turn`, with no permission request, so no
-  card opens and Away's answer never fires. Fixture `1.5.26/turn-ask-question.jsonl`.
-  An app-bridge ask tool would need a registry door: a card's answer goes to the
-  driver's `answer` and Away's through `decideAway`, neither to a tool call, and
-  sessions.ts has no way to hand one back. Until that door exists, prose stays.
+- **Questions.** Since Gemini G an agy thread with the app bridge asks through
+  the bridge's `ask_user_question` (docs/agents/app-bridge.md "ask_user_question"):
+  a real card through the registry's door (sessions.ts `askQuestions`), so Needs
+  you, Away's recommended pick, his message as the answer and a master's
+  `answer_agent` all work as on Claude. Its first message names the tool and
+  forbids agy's own (`questionToolNote`); without the bridge it asks in plain
+  prose. agy's own `ask_question` prints its options and ends the turn with no
+  permission request (Gemini C, fixture `1.5.26/turn-ask-question.jsonl`), so
+  Docket's `hooks.json` refuses it as it does the subagent tools (`docket-ask`,
+  `AGY_ASK_TOOLS`, `AGY_ASK_REFUSAL`, antigravityProfiles.ts), and the reason
+  points at `ask_user_question`. agy ends any MCP call at 3 minutes, and
+  `timeoutSeconds` on the session's server entry does not lift it, so one call
+  waits 150 s at most and then tells the model to call again with the same
+  questions, which picks up the same card (`ASK_HOLD_MS`). Live on 2026-12-10,
+  2 turns (`acp-capture.ts --ask`, `--question`): Gemini 4 Neon called
+  `ask_user_question` once with a header and two described options and replied
+  with the answer it got; told to use its own `ask_question`, it was refused by
+  the hook ("tool call denied by pre-tool hook: Docket turns off ask_question…"),
+  read the reason and asked in plain words. Two `--slow-mcp` runs, with and
+  without `timeoutSeconds: 600` on the entry, were both cut at 180 s.
+  Muse asks with its own `request_user_input`, a card already, and is now told
+  so in place of plain prose.
 - **Subagents.** With the app bridge an agy thread reads that `spawn_agent` is
   its one way (Gemini N1); a Muse thread with the bridge reads the same since
   Gemini C (`spawnNote`, `reachesAppTools`), where it read "no spawn tools here".

@@ -759,6 +759,9 @@ const EMPTY_THREAD_AGE_MS = 24 * 60 * 60 * 1000
 
 /** Unanswered approvals deny themselves after this long. */
 const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000
+
+/** A question askQuestions holds: its card, the call waiting on it if one is, and the answers that came while none was. */
+type HeldQuestion = { requestId: string; key: string; waiter?: (answers: string[][] | null) => void; answers?: string[][] | null }
 /** How far back the flip to away looks for cards still waiting (Store.unresolvedRequests). */
 const AWAY_SWEEP_ROWS = 400
 /** The cards a thread's wait holds open, by request id (SessionRegistry.keepOpenCards). */
@@ -1072,6 +1075,9 @@ export class SessionRegistry {
   /** Approvals raised through requestApproval, per session: requestId →
    *  settle. Drivers with their own prompt loop (codex) keep theirs. */
   private pendingApprovals = new Map<string, Map<string, (allow: boolean, auto?: boolean) => void>>()
+  /** Questions raised through askQuestions (the app bridge's ask_user_question), per session: requestId → settle.
+   *  A driver's own questions stay with the driver; answerLive tries these first. */
+  private heldQuestions = new Map<string, Map<string, HeldQuestion>>()
   /** The tool each of those approvals guards, by `<sessionId>\0<requestId>`: an add-on's card is allowed only by a person with admin (addons.ts mayAllow). */
   private pendingApprovalTools = new Map<string, string>()
   /** Those approvals Away denies rather than allows (ApprovalRequest.awayDenies), by the same key: the flip to away reads it (answerWaitingCards). */
@@ -6796,12 +6802,105 @@ export class SessionRegistry {
     }
   }
 
+  /**
+   * Put questions to him from a tool call and wait for the answers: the door
+   * for a harness with no ask of its own (agy, through the app bridge's
+   * ask_user_question). The card is a `question-request` row emitted as a
+   * driver's is, so everything a driver's question gets follows: Needs you,
+   * Away's and the ask-nothing rule's recommended pick (interceptAway), a
+   * message of his as the answer, a master's answer_agent, a far master's
+   * ruling. No timeout of its own: the card stays open until his answer or
+   * the turn's end. A call may wait `holdMs` at most (agy cuts an MCP call at
+   * 3 minutes): it then resolves 'waiting' and the card stays, and a call
+   * with the same questions in the same turn picks that card up again, or
+   * its answers if they came between. Resolves null when the call was
+   * cancelled (`signal`), the turn ended under it or the thread went.
+   */
+  askQuestions(
+    sessionId: string,
+    questions: Extract<AgentEvent, { type: 'question-request' }>['questions'],
+    opts: { callId?: string; signal?: AbortSignal; holdMs?: number } = {}
+  ): Promise<string[][] | null | 'waiting'> {
+    if (this.closed || !this.get(sessionId) || opts.signal?.aborted) return Promise.resolve(null)
+    const key = JSON.stringify(questions)
+    let held = this.heldQuestions.get(sessionId)
+    if (!held) {
+      held = new Map()
+      this.heldQuestions.set(sessionId, held)
+    }
+    const again = [...held.values()].find((q) => q.key === key && !q.waiter)
+    if (again?.answers !== undefined) {
+      held.delete(again.requestId)
+      if (!held.size) this.heldQuestions.delete(sessionId)
+      return Promise.resolve(again.answers)
+    }
+    const asked: HeldQuestion = again ?? { requestId: `q-${nanoid(8)}`, key }
+    held.set(asked.requestId, asked)
+    return new Promise((resolve) => {
+      const detach = (outcome: 'waiting' | null): void => {
+        if (asked.waiter !== settle) return
+        asked.waiter = undefined
+        cleanup()
+        resolve(outcome)
+      }
+      const cleanup = (): void => {
+        clearTimeout(timer)
+        opts.signal?.removeEventListener('abort', cancel)
+      }
+      const settle = (answers: string[][] | null): void => {
+        cleanup()
+        resolve(answers)
+      }
+      const cancel = (): void => detach(null)
+      asked.waiter = settle
+      const timer = opts.holdMs ? setTimeout(() => detach('waiting'), opts.holdMs) : undefined
+      opts.signal?.addEventListener('abort', cancel, { once: true })
+      if (again) return
+      this.emitHeld(sessionId, { type: 'question-request', requestId: asked.requestId, questions, ...(opts.callId ? { callId: opts.callId } : {}) })
+      if (held.has(asked.requestId) && asked.answers === undefined) this.emitHeld(sessionId, { type: 'status', status: 'waiting', detail: 'awaiting answer' })
+    })
+  }
+
+  /** A row of a question askQuestions holds, written as a driver's emit is (Away and the message marks see it). */
+  private emitHeld(sessionId: string, event: AgentEvent): void {
+    if (!this.interceptAway(sessionId, event)) this.append(sessionId, this.markedAnswer(sessionId, event))
+  }
+
+  /** Answers to a question its call still waits on: one askQuestions holds, else the live driver's. False when neither took them. */
+  private answerLive(sessionId: string, requestId: string, answers: string[][] | null): boolean {
+    const held = this.heldQuestions.get(sessionId)
+    const asked = held?.get(requestId)
+    if (asked && asked.answers === undefined) {
+      const waiter = asked.waiter
+      // A call waits: it takes them. None does (its hold ran out): they are kept for the call that asks again.
+      if (waiter) {
+        held!.delete(requestId)
+        if (!held!.size) this.heldQuestions.delete(sessionId)
+        asked.waiter = undefined
+      } else asked.answers = answers
+      // A driver writes the resolved row and its `running` as its question's call returns: so does this door.
+      this.emitHeld(sessionId, { type: 'question-resolved', requestId, answers })
+      if (this.get(sessionId)?.status === 'waiting' && !this.openCards(sessionId).length && !this.pendingApprovals.get(sessionId)?.size) this.emitHeld(sessionId, { type: 'status', status: 'running' })
+      waiter?.(answers)
+      return true
+    }
+    return this.handles.get(sessionId)?.answer?.(requestId, answers) ?? false
+  }
+
+  /** The questions askQuestions holds for a thread, ended with no answer and no row: its turn is over, or it went. */
+  private dropHeldQuestions(sessionId: string): void {
+    const held = this.heldQuestions.get(sessionId)
+    if (!held) return
+    this.heldQuestions.delete(sessionId)
+    for (const asked of held.values()) asked.waiter?.(null)
+  }
+
   /** True when the card was settled: a live harness took the answer, or the stale card was resolved here. */
   async answer(sessionId: string, requestId: string, answers: string[][] | null): Promise<boolean> {
     // Only a question the thread still waits on, live harness or not: a driver may keep the call of a question his Stop
     // ended (Codex keeps it past turn/completed), and taking an answer there would run an ended turn.
     if (!this.openQuestions(sessionId).some((open) => open.requestId === requestId)) return false
-    if (this.handles.get(sessionId)?.answer?.(requestId, answers)) return true
+    if (this.answerLive(sessionId, requestId, answers)) return true
     // Stale request: settle the card, then deliver the answers as an
     // ordinary message so the model still receives the decisions.
     // A message already took this card and the driver's resolved row is on its way: nothing settles it twice.
@@ -6895,6 +6994,8 @@ export class SessionRegistry {
     if (turnOver) {
       if (this.store.getSetting(key) !== null) this.store.setSetting(key, null)
       this.questionAsks.delete(sessionId)
+      // A held question's call ended with its turn (a Stop): its card closed with the rest.
+      this.dropHeldQuestions(sessionId)
       return
     }
     if (event.type !== 'question-request' && event.type !== 'approval-request' && event.type !== 'question-resolved' && event.type !== 'approval-resolved') return
@@ -7014,7 +7115,6 @@ export class SessionRegistry {
    */
   private answerOpenCards(sessionId: string, words: string, open = this.openQuestions(sessionId)): boolean {
     if (!open.length) return false
-    const handle = this.handles.get(sessionId)
     // Every question is taken before any driver hears: one that resolves at once must find its mark.
     const marks = this.answeredInMessage.get(sessionId) ?? new Set<string>()
     this.answeredInMessage.set(sessionId, marks)
@@ -7022,7 +7122,7 @@ export class SessionRegistry {
     let live = false
     for (const req of open) {
       const answers = req.questions.map(() => [words])
-      if (handle?.answer?.(req.requestId, answers)) {
+      if (this.answerLive(sessionId, req.requestId, answers)) {
         live = true
         continue
       }
@@ -7444,6 +7544,7 @@ export class SessionRegistry {
       this.stopBooting.delete(id)
       this.pendingReboot.delete(id)
       this.pendingApprovals.delete(id)
+      this.dropHeldQuestions(id)
       this.lastActivity.delete(id)
       this.activities.delete(id)
       this.phases.delete(id)
@@ -7534,6 +7635,7 @@ export class SessionRegistry {
       this.stopBooting.delete(id)
       this.pendingReboot.delete(id)
       this.pendingApprovals.delete(id)
+      this.dropHeldQuestions(id)
       this.subscribers.delete(id)
       this.lastActivity.delete(id)
       this.activities.delete(id)
@@ -10249,17 +10351,17 @@ export class SessionRegistry {
     if (event.type === 'question-request') {
       const taken = takenFor(event.questions, unasked ?? AWAY_QUESTION_REPLY)
       // The rows say what was decided only once the driver has the answers: a card that opens after all was never decided.
-      this.decideAway(sessionId, event, (handle) => {
-        if (!handle.answer?.(event.requestId, taken.replies)) return false
+      this.decideAway(sessionId, event, () => {
+        if (!this.answerLive(sessionId, event.requestId, taken.replies)) return false
         for (const line of taken.lines) this.awayNotice(sessionId, 'question', line)
         return true
       })
     } else if (decider === 'full') {
-      this.decideAway(sessionId, event, (handle) => handle.approve?.(event.requestId, true) ?? false)
+      this.decideAway(sessionId, event, (handle) => handle?.approve?.(event.requestId, true) ?? false)
     } else {
       const allow = this.awayAllows(sessionId, event.toolName)
       this.awayNotice(sessionId, allow ? 'allowed' : 'approval', approvalLine(event.toolName, event.input, event.title))
-      this.decideAway(sessionId, event, (handle) => handle.approve?.(event.requestId, allow, allow ? undefined : AWAY_APPROVAL_REPLY) ?? false)
+      this.decideAway(sessionId, event, (handle) => handle?.approve?.(event.requestId, allow, allow ? undefined : AWAY_APPROVAL_REPLY) ?? false)
     }
     return true
   }
@@ -10300,8 +10402,8 @@ export class SessionRegistry {
       if (s.pointed >= POINTERS_PER_STEER) s.fallback = true
     }
     const answers = event.questions.map(() => [MESSAGE_QUESTION_REPLY])
-    this.decideAway(sessionId, event, (handle) => {
-      if (!handle.answer?.(event.requestId, answers)) return false
+    this.decideAway(sessionId, event, () => {
+      if (!this.answerLive(sessionId, event.requestId, answers)) return false
       this.append(sessionId, event)
       this.append(sessionId, { type: 'question-resolved', requestId: event.requestId, answers, via: 'message' })
       return true
@@ -10413,7 +10515,7 @@ export class SessionRegistry {
       const noted = (): void => {
         for (const line of taken.lines) this.awayNotice(sessionId, 'question', line)
       }
-      if (this.handles.get(sessionId)?.answer?.(req.requestId, taken.replies)) noted()
+      if (this.answerLive(sessionId, req.requestId, taken.replies)) noted()
       else void this.answer(sessionId, req.requestId, taken.replies).then((settled) => { if (settled && !this.closed) noted() }, () => {})
     }
   }
@@ -10430,7 +10532,7 @@ export class SessionRegistry {
   private decideAway(
     sessionId: string,
     event: Extract<AgentEvent, { type: 'question-request' | 'approval-request' }>,
-    decide: (handle: DriverHandle) => boolean
+    decide: (handle: DriverHandle | undefined) => boolean
   ): void {
     const unmark = (): void => {
       const marks = this.deciding.get(sessionId)
@@ -10441,8 +10543,7 @@ export class SessionRegistry {
       }
     }
     const tryOnce = (): boolean => {
-      const handle = this.handles.get(sessionId)
-      if (!handle || !decide(handle)) return false
+      if (!decide(this.handles.get(sessionId))) return false
       // Every driver emits the resolved row that clears the mark; one that
       // never came must not hold the thread's later cards back.
       setTimeout(unmark, AWAY_DECIDE_GRACE_MS).unref?.()
@@ -10505,7 +10606,7 @@ export class SessionRegistry {
         const noted = (): void => {
           for (const line of taken.lines) this.awayNotice(sessionId, 'question', line)
         }
-        if (this.handles.get(sessionId)?.answer?.(req.requestId, taken.replies)) noted()
+        if (this.answerLive(sessionId, req.requestId, taken.replies)) noted()
         else void this.answer(sessionId, req.requestId, taken.replies).then((settled) => { if (settled && !this.closed) noted() }, () => {})
       }
       if (!this.handles.has(sessionId)) continue
@@ -11865,6 +11966,7 @@ export class SessionRegistry {
     this.capHolds.clear()
     this.flushFolds()
     for (const id of [...this.pendingApprovals.keys()]) this.denyPendingApprovals(id)
+    for (const id of [...this.heldQuestions.keys()]) this.dropHeldQuestions(id)
     await Promise.allSettled([...this.handles.values()].map((h) => h.dispose()))
     this.handles.clear()
     // The harnesses took their calls with them.

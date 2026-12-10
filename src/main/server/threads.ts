@@ -54,16 +54,23 @@ export function anglePathFor(reportsRoot: string, rootId: string, childId: strin
 
 /** The provider's structured-question tool — the ONLY sanctioned way to
  *  put options to the user (the UI renders them as answerable cards).
- *  cursor-agent has none, so cursor threads ask in plain prose instead. */
+ *  Codex and Muse have request_user_input; agy asks through the app bridge's
+ *  ask_user_question (apptools.ts asksThroughBridge), since its own
+ *  ask_question prints the options and ends the turn with no card. Cursor,
+ *  and agy without the bridge, ask in plain prose. */
 function questionToolNote(session: SessionMeta): string {
+  const agy = session.provider === 'antigravity'
   const tool =
     session.provider === 'claude'
       ? 'the AskUserQuestion tool'
-      : session.provider === 'codex'
+      : session.provider === 'codex' || session.provider === 'muse'
         ? 'the request_user_input tool'
-        : null
+        : agy && reachesAppTools(session.provider)
+          ? 'the ask_user_question tool'
+          : null
+  const where = agy ? ' of the MCP server named "app" (through call_mcp_tool), never your own ask_question, whose options never reach the user' : ''
   if (!tool) {
-    return `To ask the user a question, ask it in plain prose and end your turn — this harness has no structured question tool.`
+    return `To ask the user a question, ask it in plain prose and end your turn — this harness has no structured question tool.${agy ? ' Never use your own ask_question: its options never reach the user.' : ''}`
   }
   // Planning threads exist to force decisions, so they batch every ready one
   // into a single call. A chat asks one thing at a time: the batching nudge
@@ -72,7 +79,7 @@ function questionToolNote(session: SessionMeta): string {
     session.threadType === 'chat'
       ? ''
       : ' — and PREFER gathering every decision that is ready into one call (the UI steps the user through them one at a time; separate calls just cost round-trips). Only split when a later question depends on an earlier answer'
-  return `To ask the user anything with options, you MUST call ${tool}${batching}. NEVER print lettered/numbered option menus ("reply 1A, 2B…") as message text; a question that is not asked through ${tool} does not reach the user properly.`
+  return `To ask the user anything with options, you MUST call ${tool}${where}${batching}. NEVER print lettered/numbered option menus ("reply 1A, 2B…") as message text; a question that is not asked through ${tool} does not reach the user properly.`
 }
 
 /** agy's own subagent tools, refused by Docket's hook (antigravityProfiles.ts `agyHooksJson`): its agents would run out of sight. */

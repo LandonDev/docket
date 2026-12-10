@@ -28,16 +28,18 @@ export const PROMPT_BUDGET = {
    * (linked workspace or not, prototype, reviewer): a thread's list, and with the Mac's and the add-ons' tools.
    * Lowered from 34,304 and 41,984 on 2026-12-07, when the batch's tools left every thread but a master's and a chat
    * that may pin itself, report_findings every thread but a reviewer's, and a spawn batch entry its repeated descriptions.
+   * Raised by 1 KiB each on 2026-12-10 for ask_user_question (793 bytes), listed to agy's threads alone (Gemini G).
    */
-  'bridge.tools': 29_184,
-  'bridge.tools.macAndAddons': 36_864,
+  'bridge.tools': 30_208,
+  'bridge.tools.macAndAddons': 37_888,
   /**
    * The same for a master (its batch's tools, needs_you, plan_threads) and a chat that may pin itself. These are the old
    * caps of every thread's list, held as they stood: deploy_watch, batch_rules' `standing`, app_start_thread's `role` and
-   * `from` raised them through 2026-12-07 while every thread carried the master's tools.
+   * `from` raised them through 2026-12-07 while every thread carried the master's tools. Raised by 1 KiB each on
+   * 2026-12-10 for agy's ask_user_question.
    */
-  'bridge.tools.master': 34_304,
-  'bridge.tools.master.macAndAddons': 41_984,
+  'bridge.tools.master': 35_328,
+  'bridge.tools.master.macAndAddons': 43_008,
   /**
    * agy's system-prompt append per thread (`_meta.antigravity.systemPrompt.append`, threads.ts systemPromptMechanics):
    * the notes, steer, away and computer mechanics and a master's block. Measured 2026-12-08.

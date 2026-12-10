@@ -441,3 +441,22 @@ it("an agy thread's own checklist carries the minutes its type's words ask for",
     setAppBridge(null)
   }
 })
+
+it("an agy thread with the bridge asks through ask_user_question, never its own ask_question; Muse names its request_user_input", () => {
+  const agy = { ...session('planning'), provider: 'antigravity', model: 'gemini-4-neon' } as SessionMeta
+  setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
+  try {
+    const text = threadPreamble(agy) ?? ''
+    expect(text).toContain('you MUST call the ask_user_question tool of the MCP server named "app" (through call_mcp_tool), never your own ask_question')
+    expect(text).not.toContain('plain prose')
+  } finally {
+    setAppBridge(null)
+  }
+  // Without the bridge there is no card to ask through: prose, and still not agy's own tool.
+  const bare = threadPreamble(agy) ?? ''
+  expect(bare).toContain('ask it in plain prose and end your turn')
+  expect(bare).toContain('Never use your own ask_question')
+  const muse = { ...session('planning'), provider: 'muse', model: 'muse-wonder-1.0' } as SessionMeta
+  expect(threadPreamble(muse) ?? '').toContain('you MUST call the request_user_input tool')
+  expect(threadPreamble({ ...muse, provider: 'cursor' } as SessionMeta) ?? '').toContain('ask it in plain prose')
+})

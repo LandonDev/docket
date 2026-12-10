@@ -9,6 +9,8 @@ import {
   AGY_SUBAGENT_TOOLS,
   MAC_FAKE_SSH_CONNECTION,
   agyHooksJson,
+  AGY_ASK_REFUSAL,
+  AGY_ASK_TOOLS,
   agyAcpArgs,
   agyEnv,
   agyUsageRun,
@@ -95,6 +97,16 @@ describe("agy's own subagent tools are refused by Docket's hook", () => {
   it('keeps the reason free of quotes and shell signs, so the same line works under cmd /c', () => {
     expect(AGY_SUBAGENT_REFUSAL).not.toMatch(/['"`$\\&|<>^%!]/)
     expect(hookOf('win32').hooks[0].command).toBe(`echo ${JSON.stringify({ decision: 'deny', reason: AGY_SUBAGENT_REFUSAL })}`)
+  })
+
+  it("refuses agy's own ask_question, pointing at the bridge's ask_user_question", () => {
+    const ask: Hook = JSON.parse(agyHooksJson('linux'))['docket-ask'].PreToolUse[0]
+    expect(ask.matcher.split('|')).toEqual([...AGY_ASK_TOOLS])
+    expect(new RegExp(`^(?:${ask.matcher})$`).test('ask_question')).toBe(true)
+    const out = execFileSync('sh', ['-c', ask.hooks[0].command], { encoding: 'utf8' })
+    expect(JSON.parse(out)).toEqual({ decision: 'deny', reason: AGY_ASK_REFUSAL })
+    expect(AGY_ASK_REFUSAL).toContain('ask_user_question')
+    expect(AGY_ASK_REFUSAL).not.toMatch(/['"`$\\&|<>^%!]/)
   })
 
   it('is written into every profile, and put back when it says anything else', () => {

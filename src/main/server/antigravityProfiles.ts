@@ -99,11 +99,25 @@ export const AGY_SUBAGENT_TOOLS: readonly string[] = ['invoke_subagent', 'define
 export const AGY_SUBAGENT_REFUSAL =
   'Docket turns off invoke_subagent, define_subagent, send_message and manage_subagents. Start a subagent with spawn_agent, a tool of the MCP server named app, where this thread has it; else do the work in this thread.'
 
-/** `hooks.json` for a config dir: one hook, Docket's, whose command prints agy's deny decision (sh -c on Unix, cmd /c on Windows). */
+/**
+ * agy's own question tool. It prints its options as text and ends the turn with no permission request (live, 1.5.26), so
+ * no card opens and nobody but the model reads them: a hook refuses it as it does the subagent tools, and the model asks
+ * through the bridge's ask_user_question (docs/agents/antigravity.md "Questions").
+ */
+export const AGY_ASK_TOOLS: readonly string[] = ['ask_question']
+
+/** What the model reads when agy refuses its ask_question. A plain word list, as AGY_SUBAGENT_REFUSAL. */
+export const AGY_ASK_REFUSAL =
+  'Docket turns off ask_question: its options never reach the user. Ask with ask_user_question, a tool of the MCP server named app, where this thread has it; else ask in plain words and end your turn.'
+
+/** `hooks.json` for a config dir: Docket's hooks, each a command that prints agy's deny decision (sh -c on Unix, cmd /c on Windows). */
 export function agyHooksJson(platform: NodeJS.Platform = process.platform): string {
-  const decision = JSON.stringify({ decision: 'deny', reason: AGY_SUBAGENT_REFUSAL })
-  const command = platform === 'win32' ? `echo ${decision}` : `printf '%s\\n' '${decision}'`
-  const hooks = { 'docket-subagents': { PreToolUse: [{ matcher: AGY_SUBAGENT_TOOLS.join('|'), hooks: [{ type: 'command', command, timeout: 10 }] }] } }
+  const deny = (tools: readonly string[], reason: string): { PreToolUse: unknown[] } => {
+    const decision = JSON.stringify({ decision: 'deny', reason })
+    const command = platform === 'win32' ? `echo ${decision}` : `printf '%s\\n' '${decision}'`
+    return { PreToolUse: [{ matcher: tools.join('|'), hooks: [{ type: 'command', command, timeout: 10 }] }] }
+  }
+  const hooks = { 'docket-subagents': deny(AGY_SUBAGENT_TOOLS, AGY_SUBAGENT_REFUSAL), 'docket-ask': deny(AGY_ASK_TOOLS, AGY_ASK_REFUSAL) }
   return `${JSON.stringify(hooks, null, 2)}\n`
 }
 

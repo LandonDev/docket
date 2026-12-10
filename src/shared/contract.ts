@@ -1209,6 +1209,18 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     method: z.literal('app.postStatus'),
     params: z.object({ sessionId: z.string(), status: z.string(), summary: z.string().optional() })
   }),
+  // The bridge's ask_user_question (scripts/app-mcp-bridge.mjs ASK_TOOLS): a question card for a harness with no ask of
+  // its own, answered when he answers (apptools.ts appAskUser); `call` is the bridge's MCP id, which app.askCancel names.
+  z.object({
+    id: z.string(),
+    method: z.literal('app.askUser'),
+    params: z.object({ sessionId: z.string(), call: z.union([z.string(), z.number()]), questions: z.unknown() })
+  }),
+  z.object({
+    id: z.string(),
+    method: z.literal('app.askCancel'),
+    params: z.object({ sessionId: z.string(), call: z.union([z.string(), z.number()]) })
+  }),
   // The codex bridge's note_decision (scripts/app-mcp-bridge.mjs): one away row on the caller.
   z.object({
     id: z.string(),

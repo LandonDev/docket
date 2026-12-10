@@ -85,7 +85,11 @@ const MAY_PIN = process.env.TEMP_CODE_MAY_PIN === '1'
 const REVIEWER = process.env.TEMP_CODE_REVIEWER === '1'
 /** The thread is a prototype (docs/agents/prototype-threads.md): only then are pin_look and build_look listed. */
 const PROTOTYPE = process.env.TEMP_CODE_PROTOTYPE === '1'
+// A harness with no question tool of its own (agy) is listed ask_user_question (apptools.ts asksThroughBridge).
+const ASK = process.env.TEMP_CODE_ASK === '1'
 const workCalls = new Set()
+// The ask_user_question calls in flight, by MCP id: a cancelled one withdraws its card.
+const askCalls = new Set()
 let workToolsReady = null
 
 // ── WS client to the app server ──────────────────────────────────────
@@ -1153,13 +1157,48 @@ export const PROTOTYPE_TOOLS = [
 ]
 
 /**
+ * The question card for a harness with no ask of its own (TEMP_CODE_ASK; apptools.ts asksThroughBridge): AskUserQuestion's
+ * shape, answered through the registry's question path (sessions.ts askQuestions). The call holds until he answers.
+ */
+export const ASK_TOOLS = [
+  {
+    name: 'ask_user_question',
+    description:
+      'Ask the user one to four questions, each with two to four options, and wait: each is a card they answer in the app, and their answers are the result. End the label of the option you recommend, listed first, with "(Recommended)". Headers are 12 characters at most. They may type their own answer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        questions: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'string' },
+              header: { type: 'string' },
+              options: {
+                type: 'array',
+                items: { type: 'object', properties: { label: { type: 'string' }, description: { type: 'string' } }, required: ['label', 'description'] }
+              },
+              multiSelect: { type: 'boolean' }
+            },
+            required: ['question', 'header', 'options', 'multiSelect']
+          }
+        }
+      },
+      required: ['questions']
+    }
+  }
+]
+
+/**
  * The tools this thread lists: the batch's to a master and a chat that may pin itself, report_findings to a reviewer,
  * the add-on finder only with add-ons in scope, the Mac's only while its bridge is on, no code tool for a Work thread.
  * Every variant is held to the bridge budgets (promptBudget.test.ts).
  */
-export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE, mayPin = MAY_PIN, reviewer = REVIEWER) {
+export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE, mayPin = MAY_PIN, reviewer = REVIEWER, ask = ASK) {
   const tools = [
     ...TOOLS.filter((t) => (linked || t.name !== 'app_linked_workspaces') && (reviewer || t.name !== 'report_findings')),
+    ...(ask ? ASK_TOOLS : []),
     ...(master || mayPin ? BATCH_TOOLS : []),
     ...(master ? MASTER_TOOLS : []),
     ...(prototype ? PROTOTYPE_TOOLS : []),
@@ -1309,7 +1348,7 @@ export function clientTimeoutMs(name, args) {
 }
 
 /** Every tool this bridge can list, whatever this thread's tokens: the table undeclared arguments are checked against. */
-const ALL_LISTED = listedTools('any', true, false, true, true, false, true, true, true)
+const ALL_LISTED = listedTools('any', true, false, true, true, false, true, true, true, true)
 
 /**
  * Why a call to one of the bridge's own tools is refused, or null: its
@@ -1337,6 +1376,15 @@ async function callTool(name, args, id) {
   const refused = (WORK_SCOPE && workHides(name) ? `refused: ${name} is not a Work thread's tool` : null) ?? argumentRefusal(name, args)
   if (refused) return { content: [{ type: 'text', text: refused }], isError: true }
   if (name === 'update_plan') return { content: [{ type: 'text', text: 'task list updated' }] }
+  // A question holds until he answers (no client deadline); a cancelled call withdraws its card (app.askCancel).
+  if (name === 'ask_user_question') {
+    askCalls.add(id)
+    try {
+      return toolResult(name, await appRequest('app.askUser', { call: id, questions: args?.questions }, 0))
+    } finally {
+      askCalls.delete(id)
+    }
+  }
   if (COMPUTER_TOKEN && name?.startsWith('computer_')) {
     computerCalls.add(id)
     try {
@@ -1423,6 +1471,7 @@ async function reply(msg) {
     if (WORK_TOKEN && workCalls.has(params?.requestId)) {
       void appRequest('app.workCancel', { call: params.requestId, token: WORK_TOKEN }).catch(() => {})
     }
+    if (askCalls.has(params?.requestId)) void appRequest('app.askCancel', { call: params.requestId }).catch(() => {})
     return null
   }
   if (method === 'notifications/initialized') return null
@@ -1510,7 +1559,14 @@ export function serveHttp(token, answer) {
       } catch {
         return send(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } })
       }
-      const answers = (await Promise.all((Array.isArray(msg) ? msg : [msg]).map(answer))).filter(Boolean)
+      const messages = Array.isArray(msg) ? msg : [msg]
+      // A client that gives up on a call closes its request (Go's HTTP client, agy's, on its deadline or a Stop):
+      // each call it carried is cancelled as a notifications/cancelled would, so a question's card is withdrawn.
+      res.on('close', () => {
+        if (res.writableEnded) return
+        for (const m of messages) if (m?.method === 'tools/call' && m.id !== undefined) void answer({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: m.id } })
+      })
+      const answers = (await Promise.all(messages.map(answer))).filter(Boolean)
       if (answers.length === 0) return send(202)
       send(200, Array.isArray(msg) ? answers : answers[0])
     })

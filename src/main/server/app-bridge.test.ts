@@ -427,6 +427,70 @@ describe('app-mcp-bridge computer tools over stdio', () => {
     expect(app.requests.filter((r) => r.method === 'app.computerTools')).toHaveLength(1)
     await vi.waitFor(() => expect(app.stderr()).toBe('[app-bridge] computer tools: computer unavailable try later\n'))
   })
+
+  const QUESTIONS = [{ question: 'Tabs or spaces?', header: 'Indent', options: [{ label: 'Tabs', description: 'one' }, { label: 'Spaces', description: 'two' }], multiSelect: false }]
+
+  it('lists ask_user_question only to a thread whose harness has no ask of its own (TEMP_CODE_ASK)', async () => {
+    const plain = await startBridge((request, ws) => reply(ws, request, { tools: [] }))
+    expect((await plain.request(1, 'tools/list')).result.tools.map((t) => t.name)).not.toContain('ask_user_question')
+    const agy = await startBridge((request, ws) => reply(ws, request, { tools: [] }), { TEMP_CODE_ASK: '1' })
+    expect((await agy.request(1, 'tools/list')).result.tools.map((t) => t.name)).toContain('ask_user_question')
+  })
+
+  it('ask_user_question waits past the default client deadline as app.askUser, its MCP id as the call', async () => {
+    const app = await startBridge((request, ws) => {
+      setTimeout(() => reply(ws, request, 'The user answered:\n- Tabs or spaces? → Tabs'), 80)
+    }, { TEMP_CODE_ASK: '1' }, true)
+    const response = await app.request('ask-1', 'tools/call', { name: 'ask_user_question', arguments: { questions: QUESTIONS } })
+    expect(response.result).toEqual({ content: [{ type: 'text', text: 'The user answered:\n- Tabs or spaces? → Tabs' }] })
+    expect(app.requests.find((r) => r.method === 'app.askUser')).toMatchObject({
+      params: { sessionId: 'computer-thread', appToken: 'app-token', call: 'ask-1', questions: QUESTIONS }
+    })
+  })
+
+  it('a cancelled ask_user_question sends app.askCancel with its call; another call is not cancelled', async () => {
+    let pending: { request: RpcRequest; ws: WebSocket } | undefined
+    const app = await startBridge((request, ws) => {
+      if (request.method === 'app.askUser') pending = { request, ws }
+      else if (request.method === 'app.askCancel') {
+        reply(ws, request, true)
+        reply(pending!.ws, pending!.request, 'No answer: the question was withdrawn. Carry on with your best judgment.')
+      } else reply(ws, request, 'threads')
+    }, { TEMP_CODE_ASK: '1' })
+    const result = app.request(7, 'tools/call', { name: 'ask_user_question', arguments: { questions: QUESTIONS } })
+    await vi.waitFor(() => expect(pending).toBeDefined())
+    app.notify('notifications/cancelled', { requestId: 'unrelated' })
+    app.notify('notifications/cancelled', { requestId: 7 })
+    await result
+    expect(app.requests.filter((r) => r.method === 'app.askCancel')).toEqual([
+      expect.objectContaining({ params: { sessionId: 'computer-thread', appToken: 'app-token', call: 7 } })
+    ])
+  })
+})
+
+describe("app-mcp-bridge's HTTP mode", () => {
+  it('a request the client closes before its answer cancels each call it carried, as notifications/cancelled', async () => {
+    const { serveHttp } = (await import(bridgePath)) as { serveHttp: (token: string, answer: (msg: unknown) => Promise<unknown>) => import('node:http').Server }
+    const seen: unknown[] = []
+    const server = serveHttp('tok', (msg) => {
+      seen.push(msg)
+      return (msg as { method?: string }).method === 'tools/call' ? new Promise(() => {}) : Promise.resolve(null)
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+    onTestFinished(() => new Promise<void>((r) => server.close(() => r())))
+    const port = (server.address() as { port: number }).port
+    const control = new AbortController()
+    const call = fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer tok', 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 'ask-3', method: 'tools/call', params: { name: 'ask_user_question', arguments: {} } }),
+      signal: control.signal
+    }).catch(() => null)
+    await vi.waitFor(() => expect(seen).toHaveLength(1))
+    control.abort()
+    await call
+    await vi.waitFor(() => expect(seen).toContainEqual({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'ask-3' } }))
+  })
 })
 
 describe('app-mcp-bridge update_notes', () => {

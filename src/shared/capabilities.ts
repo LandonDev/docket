@@ -81,6 +81,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'app.updateNotes': 'local',
   'app.postStatus': 'local',
   'app.noteDecision': 'local',
+  'app.askUser': 'local',
+  'app.askCancel': 'local',
   'app.planThreads': 'local',
   'app.mergeBranch': 'local',
   'app.reportFindings': 'local',

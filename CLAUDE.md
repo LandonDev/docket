@@ -168,7 +168,7 @@ Read the file a task touches before changing that subject.
   (defaults unchanged), the request shape trace and the codex
   model-metadata wait. [docs/agents/provider-traffic.md](docs/agents/provider-traffic.md)
 - **The app bridge** — scripts/app-mcp-bridge.mjs, Codex's and Muse's app
-  tools, Antigravity's over loopback HTTP (`TEMP_CODE_MCP_HTTP`, `httpRefusal`); every `app.*` call carries the thread's own `appToken`, checked by
+  tools, Antigravity's over loopback HTTP (`TEMP_CODE_MCP_HTTP`, `httpRefusal`) with `ask_user_question` (`TEMP_CODE_ASK`); every `app.*` call carries the thread's own `appToken`, checked by
   `bridgeCallRefusal` (apptools.ts); undeclared arguments refused.
   [docs/agents/app-bridge.md](docs/agents/app-bridge.md)
 - **Prompt overhead** — what a fresh thread's first request carries, measured
@@ -194,7 +194,8 @@ Read the file a task touches before changing that subject.
   toAgentEvent.ts), so the board's tally, percent and ETA steps move as on every provider. A host line goes
   into an open prompt alone as a steer (`whisper`); a command agy runs in the background holds the thread in
   `watching`, since agy keeps its prompt open until the command ends. agy's own
-  `invoke_subagent` is refused by Docket's `hooks.json` in every profile (`agyHooksJson`); a subagent's
+  `invoke_subagent` and `ask_question` are refused by Docket's `hooks.json` in every profile (`agyHooksJson`); it asks
+  through the bridge's `ask_user_question`, a real card by the registry's `askQuestions`, 150 s a call under agy's 3-minute MCP cut; a subagent's
   `<uuid>:call_…` frames make no rows (`isSubagentCall`).
   [docs/agents/antigravity.md](docs/agents/antigravity.md)
 - **The giver** — `give`, `device` (devices/). [docs/agents/pc-setup.md](docs/agents/pc-setup.md)

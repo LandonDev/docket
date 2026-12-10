@@ -465,6 +465,8 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       ...(row && chatPinsItself(row) ? { TEMP_CODE_MAY_PIN: '1' } : {}),
       // report_findings, a merge reviewer's alone: known on the row at create, before the eager boot (mergeReview.ts).
       ...(row?.agentType === 'reviewer' ? { TEMP_CODE_REVIEWER: '1' } : {}),
+      // ask_user_question, for a harness with no question tool of its own (asksThroughBridge).
+      ...(row && asksThroughBridge(row.provider) ? { TEMP_CODE_ASK: '1' } : {}),
       // A thread whose workspace has a link is listed app_linked_workspaces (docs/agents/workspace-links.md).
       ...(registry && row && hasLinks(registry, row) ? { TEMP_CODE_LINKED: '1' } : {}),
       // The computer tools, on a Mac only: the thread's own token, so its bridge never acts as another thread (computer/rpc.ts).
@@ -476,6 +478,85 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
     // kill the call with its default per-tool timeout.
     tool_timeout_sec: 86_400
   }
+}
+
+/**
+ * Whether a provider's threads ask him through the bridge's ask_user_question (its `TEMP_CODE_ASK`): one whose harness
+ * has no question tool of its own. Claude has AskUserQuestion, Codex and Muse request_user_input; agy's own ask_question
+ * prints its options and ends the turn with no card (docs/agents/antigravity.md "Questions").
+ */
+export const asksThroughBridge = (provider: SessionMeta['provider']): boolean => provider === 'antigravity'
+
+/**
+ * How long one ask_user_question call waits before it answers that he has not yet. agy ends an MCP call at 3 minutes
+ * ("timed out after 3m0s", live 2026-12-10, `timeoutSeconds` on the session's server entry ignored), so a call returns
+ * well before that and the model calls again, which picks up the same card (sessions.ts askQuestions).
+ */
+export const ASK_HOLD_MS = 150_000
+
+/** What the model reads when a call's hold ran out with the card still open. */
+export const ASK_STILL_OPEN =
+  'No answer yet: the question is still open on the user\'s screen. Call ask_user_question again with exactly the same questions to keep waiting; that picks up the same card and asks nothing new.'
+
+/** The calls of ask_user_question waiting on his answer, by `<sessionId>\0<call>`: app.askCancel aborts one. */
+const askCalls = new Map<string, AbortController>()
+
+type AskedQuestions = Parameters<SessionRegistry['askQuestions']>[1]
+
+/** What ask_user_question was given, as the card's questions, or why it is refused. */
+export function askedQuestions(raw: unknown): AskedQuestions | string {
+  if (!Array.isArray(raw) || raw.length === 0) return 'refused: give questions, one to four of them.'
+  if (raw.length > 4) return `refused: that is ${raw.length} questions; ask four at most, the rest in a later call.`
+  const questions: AskedQuestions = []
+  for (const q of raw as { question?: unknown; header?: unknown; options?: unknown; multiSelect?: unknown }[]) {
+    const question = typeof q?.question === 'string' ? q.question.trim() : ''
+    if (!question) return 'refused: every question needs its words in `question`.'
+    const options = Array.isArray(q.options)
+      ? (q.options as { label?: unknown; description?: unknown }[]).flatMap((o) =>
+          typeof o?.label === 'string' && o.label.trim() ? [{ label: o.label.trim(), ...(typeof o.description === 'string' && o.description.trim() ? { description: o.description.trim() } : {}) }] : []
+        )
+      : []
+    if (options.length < 2 || options.length > 4) return `refused: "${question}" needs two to four options, each with a label.`
+    const header = typeof q.header === 'string' && q.header.trim() ? q.header.trim().slice(0, 12).trim() : undefined
+    questions.push({ question, ...(header ? { header } : {}), multiSelect: q.multiSelect === true, allowFreeform: true, options })
+  }
+  return questions
+}
+
+/** His answers as the model reads them: each question with what he picked or typed. */
+export function askAnswerText(questions: AskedQuestions, answers: string[][] | null | 'waiting'): string {
+  if (answers === 'waiting') return ASK_STILL_OPEN
+  if (!answers) return 'No answer: the question was withdrawn. Carry on with your best judgment.'
+  const lines = questions.map((q, i) => `- ${q.question} → ${answers[i]?.length ? answers[i].join(', ') : '(no answer)'}`)
+  return `The user answered:\n${lines.join('\n')}`
+}
+
+/**
+ * ask_user_question (the bridge's ASK_TOOLS): the questions as a card through the registry's question path
+ * (sessions.ts askQuestions), held until he, Away, the ask-nothing rule, a message of his or a master's answer_agent
+ * settles it. A call waits ASK_HOLD_MS at most; app.askCancel, or the bridge's request closing, lets go of the call
+ * and leaves the card for the next call or the turn's end.
+ */
+export async function appAskUser(reg: Pick<SessionRegistry, 'askQuestions'>, caller: SessionMeta, args: { call: string | number; questions: unknown }): Promise<string> {
+  if (!asksThroughBridge(caller.provider)) return 'refused: ask with your own question tool.'
+  const questions = askedQuestions(args.questions)
+  if (typeof questions === 'string') return questions
+  const key = `${caller.id}\0${args.call}`
+  const control = new AbortController()
+  askCalls.get(key)?.abort()
+  askCalls.set(key, control)
+  try {
+    return askAnswerText(questions, await reg.askQuestions(caller.id, questions, { signal: control.signal, holdMs: ASK_HOLD_MS }))
+  } finally {
+    if (askCalls.get(key) === control) askCalls.delete(key)
+  }
+}
+
+/** app.askCancel: the bridge's call was cancelled; its card goes. False when no such call waits. */
+export function appAskCancel(caller: SessionMeta, args: { call: string | number }): boolean {
+  const control = askCalls.get(`${caller.id}\0${args.call}`)
+  control?.abort()
+  return !!control
 }
 
 /** The providers the tools name, read when a thread's tools are built: Antigravity joins only once

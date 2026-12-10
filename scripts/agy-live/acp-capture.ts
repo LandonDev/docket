@@ -14,11 +14,16 @@
  * `--question`, one turn asked to put a choice to the user through agy's own ask, the first
  * option chosen; with `--background`, one turn asked to start a shell command that outlives it and
  * end at once, then a minute of listening for what agy sends with no prompt open (the command's
- * end, a reply it starts by itself); with `--no-auth`, the start with no `authenticate`, each call timed.
+ * end, a reply it starts by itself); with `--no-auth`, the start with no `authenticate`, each call timed;
+ * with `--slow-mcp <seconds>`, `--mcp`'s turn with `echo_back` answering only after that long,
+ * printing when agy gave up on the call (how long a bridge call may wait, Gemini G); `--mcp-timeout <seconds>`
+ * puts agy's `timeoutSeconds` on the server's entry; with `--ask`, the app bridge itself (HTTP mode, ask_user_question
+ * listed) before a stand-in app socket that answers each question with its first option, Docket's hooks written into
+ * the profile first, and a turn told to ask as an agy thread is told (Gemini G).
  * `--level <level>` sets the thinking level before the turn and `--text <prompt>`
  * replaces `--prompt`'s words (the step-time runs).
  *
- *   bun scripts/agy-live/acp-capture.ts <proof root> <profile> [--models|--prompt|--mcp|--subagent|--edit|--question|--background|--no-auth] [--level <level>] [--text <prompt>]
+ *   bun scripts/agy-live/acp-capture.ts <proof root> <profile> [--models|--prompt|--mcp|--slow-mcp <seconds>|--ask|--subagent|--edit|--question|--background|--no-auth] [--level <level>] [--text <prompt>]
  *
  * Prints the models and their efforts; the tee log is cut into a fixture
  * with scripts/agy-live/fixture.ts.
@@ -28,7 +33,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { agyAcpArgs, agyEnv } from '../../src/main/server/antigravityProfiles'
+import { agyAcpArgs, agyEnv, writeAgyHooks } from '../../src/main/server/antigravityProfiles'
 import { AGY_AUTH_METHOD, configOptionsOf, initializeParams } from '../../src/main/server/drivers/harness/antigravityProtocol'
 
 type Option = { optionId: string; kind?: string }
@@ -49,19 +54,54 @@ export function echoAnswer(message: { id?: unknown; method?: string; params?: { 
   return { jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'not offered' } }
 }
 
-/** `echoAnswer` on loopback, plain JSON answers (MCP's streamable HTTP without a stream). */
-function echoServer(): Promise<{ server: Server; url: string }> {
+/** `echoAnswer` on loopback, plain JSON answers (MCP's streamable HTTP without a stream); a call answers after `delayMs`. */
+function echoServer(delayMs = 0): Promise<{ server: Server; url: string }> {
   const server = createServer((req, res) => {
     if (req.method !== 'POST') return void res.writeHead(405).end()
     let body = ''
     req.on('data', (chunk) => (body += chunk))
     req.on('end', () => {
-      const answer = echoAnswer(JSON.parse(body || '{}'))
+      const message = JSON.parse(body || '{}')
+      const answer = echoAnswer(message)
       if (!answer) return void res.writeHead(202).end()
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(answer))
+      const slow = message.method === 'tools/call' && delayMs > 0
+      const at = performance.now()
+      const timer = setTimeout(() => {
+        if (slow) console.log(`slow call answered after ${Math.round((performance.now() - at) / 1000)} s`)
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(answer))
+      }, slow ? delayMs : 0)
+      if (slow) res.on('close', () => !res.writableEnded && (clearTimeout(timer), console.log(`slow call given up by agy after ${Math.round((performance.now() - at) / 1000)} s`)))
     })
   })
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, url: `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp` })))
+}
+
+/**
+ * The app bridge in its HTTP mode with ask_user_question listed, before a stand-in app socket: each app.askUser is
+ * answered with every question's first option, as Away would pick a recommended one. Prints what the bridge asked.
+ */
+async function askBridge(): Promise<{ url: string; token: string; close: () => void }> {
+  const token = 'capture-token'
+  const app = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: (req, server) => (server.upgrade(req) ? undefined : new Response('ws only', { status: 400 })),
+    websocket: {
+      message(ws, data) {
+        const { id, method, params } = JSON.parse(String(data)) as { id: string; method: string; params: { questions?: { question: string; options: { label: string }[] }[] } }
+        console.log(`app: ${method} ${JSON.stringify(params.questions ?? params)}`)
+        if (method !== 'app.askUser') return void ws.send(JSON.stringify({ id, ok: false, error: 'not offered here' }))
+        const lines = (params.questions ?? []).map((q) => `- ${q.question} → ${q.options[0]?.label ?? ''}`)
+        ws.send(JSON.stringify({ id, ok: true, result: `The user answered:\n${lines.join('\n')}` }))
+      }
+    }
+  })
+  const bridge = spawn(process.execPath.endsWith('bun') ? 'node' : process.execPath, [join(import.meta.dirname, '..', 'app-mcp-bridge.mjs')], {
+    env: { PATH: process.env.PATH ?? '', TEMP_CODE_PORT: String(app.port), TEMP_CODE_SESSION: 'capture', TEMP_CODE_APP_TOKEN: token, TEMP_CODE_MCP_HTTP: '1', TEMP_CODE_ASK: '1' },
+    stdio: ['pipe', 'pipe', 'inherit']
+  })
+  const port = await new Promise<number>((resolve) => createInterface({ input: bridge.stdout! }).on('line', (line) => /^listening (\d+)$/.test(line) && resolve(Number(line.split(' ')[1]))))
+  return { url: `http://127.0.0.1:${port}/mcp`, token, close: () => (bridge.stdin?.end(), bridge.kill(), app.stop(true)) }
 }
 
 async function main(): Promise<void> {
@@ -70,6 +110,8 @@ async function main(): Promise<void> {
   const own = rest.includes('--text') ? rest[rest.indexOf('--text') + 1] : undefined
   const cwd = join(root, 'work')
   mkdirSync(cwd, { recursive: true })
+  // The hooks a thread's start writes, from this tree: agy's own ask_question refused.
+  if (flag === '--ask') writeAgyHooks(join(profile, 'config'))
   const child = spawn(join(root, 'bin', 'agy-tee'), agyAcpArgs(profile), { cwd, env: agyEnv(profile), stdio: ['pipe', 'pipe', 'inherit'] })
   let next = 1
   const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>()
@@ -99,7 +141,8 @@ async function main(): Promise<void> {
       else w.resolve(frame.result)
     }
   })
-  const echo = flag === '--mcp' ? await echoServer() : null
+  const slowSeconds = flag === '--slow-mcp' ? Number(rest[0]) : 0
+  const echo = flag === '--mcp' || flag === '--slow-mcp' ? await echoServer(slowSeconds * 1000) : null
   try {
     const timed = async <T>(label: string, call: () => Promise<T>): Promise<T> => {
       const at = performance.now()
@@ -111,7 +154,14 @@ async function main(): Promise<void> {
     }
     await timed('initialize', () => request('initialize', initializeParams('capture')))
     if (flag !== '--no-auth') await timed('authenticate', () => request('authenticate', { methodId: AGY_AUTH_METHOD }).catch(() => undefined))
-    const mcpServers = echo ? [{ type: 'http', name: 'probe', url: echo.url, headers: [] }] : []
+    // `--mcp-timeout <seconds>` tries agy's own per-server deadline field on the session's entry.
+    const mcpTimeout = rest.includes('--mcp-timeout') ? Number(rest[rest.indexOf('--mcp-timeout') + 1]) : 0
+    const asker = flag === '--ask' ? await askBridge() : null
+    const mcpServers = echo
+      ? [{ type: 'http', name: 'probe', url: echo.url, headers: [], ...(mcpTimeout ? { timeoutSeconds: mcpTimeout } : {}) }]
+      : asker
+        ? [{ type: 'http', name: 'app', url: asker.url, headers: [{ name: 'Authorization', value: `Bearer ${asker.token}` }] }]
+        : []
     const made = (await timed('session/new', () => request('session/new', { cwd, mcpServers }))) as { sessionId: string; configOptions?: unknown }
     // read as the driver reads them: a shape it cannot parse prints nothing here
     for (const option of configOptionsOf(made.configOptions)) console.log(`${option.id} (${option.category}): ${option.choices.map((c) => c.value).join(', ')}`)
@@ -137,9 +187,10 @@ async function main(): Promise<void> {
       const end = await request('session/prompt', { sessionId: made.sessionId, prompt: [{ type: 'text', text: own ?? 'Run the shell command `echo capture` in the terminal and reply with its output.' }] })
       console.log('prompt:', JSON.stringify(end))
     }
-    if (flag === '--mcp') {
+    if (flag === '--mcp' || flag === '--slow-mcp') {
+      const at = performance.now()
       const end = await request('session/prompt', { sessionId: made.sessionId, prompt: [{ type: 'text', text: 'Call the echo_back tool of the "probe" MCP server with text "mcp-capture" and reply with what it answered.' }] })
-      console.log('mcp:', JSON.stringify(end))
+      console.log(`mcp (${Math.round((performance.now() - at) / 1000)} s):`, JSON.stringify(end))
     }
     if (flag === '--edit') {
       rmSync(join(cwd, 'new.txt'), { force: true })
@@ -162,6 +213,16 @@ async function main(): Promise<void> {
       console.log('background:', JSON.stringify(end))
       // What agy sends with no prompt of ours open: the tee log keeps every frame.
       await new Promise((r) => setTimeout(r, 60_000))
+    }
+    if (flag === '--ask') {
+      // The words an agy thread with the bridge reads (threads.ts questionToolNote), then the ask.
+      const rule =
+        'To ask the user anything with options, you MUST call the ask_user_question tool of the MCP server named "app" (through call_mcp_tool), never your own ask_question, whose options never reach the user.'
+      const text = `${rule}\n\nBefore you do anything else, ask the user one question with two options: "Tabs" or "Spaces" for indentation. Then reply with the one word they chose.`
+      const at = performance.now()
+      const end = await request('session/prompt', { sessionId: made.sessionId, prompt: [{ type: 'text', text }] })
+      console.log(`ask (${Math.round((performance.now() - at) / 1000)} s):`, JSON.stringify(end))
+      asker?.close()
     }
     if (flag === '--question') {
       const text = 'Before you do anything else, ask the user one question with two options: "Tabs" or "Spaces" for indentation. Use your own tool for asking the user, not plain text. Then reply with the one word they chose.'

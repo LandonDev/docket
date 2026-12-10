@@ -109,7 +109,9 @@ beforeAll(async () => {
   await client.close()
 
   // Every list the bridge ships (listedTools' flags), each part the widest of its variants: Work and marked threads list less.
+  // `ask`: agy's threads list ask_user_question too (apptools.ts asksThroughBridge).
   for (const mac of [false, true])
+    for (const ask of [false, true])
     for (const linked of [false, true])
       for (const [kind, master, mayPin, prototype, reviewer] of [
         ['plain', false, false, false, false],
@@ -120,10 +122,10 @@ beforeAll(async () => {
       ] as const)
         for (const [work, marked] of [[false, false], [true, false], [false, true]] as const) {
           const part = `bridge.tools${master || mayPin ? '.master' : ''}${mac ? '.macAndAddons' : ''}` as PromptPart
-          const n = bytes(JSON.stringify(listedTools(mac ? 'token' : '', mac, work, linked, master, marked, prototype, mayPin, reviewer)))
+          const n = bytes(JSON.stringify(listedTools(mac ? 'token' : '', mac, work, linked, master, marked, prototype, mayPin, reviewer, ask)))
           if (n >= (measured.get(part) ?? 0)) {
             measured.set(part, n)
-            widest.set(part, [kind, linked && 'linked', work && 'work', marked && 'marked'].filter(Boolean).join(' '))
+            widest.set(part, [kind, linked && 'linked', work && 'work', marked && 'marked', ask && 'ask'].filter(Boolean).join(' '))
           }
         }
 

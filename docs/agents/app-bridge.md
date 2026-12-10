@@ -76,7 +76,8 @@ spawn by `bridgeMcpConfig`: the batch's tools (`BATCH_TOOLS`: `batch_rules`,
 thread (`TEMP_CODE_MAY_PIN`, `chatPinsItself`), as Claude's `batchToolsFor`
 lists them; `needs_you` and `plan_threads` to a master alone; `report_findings`
 to a reviewer (`TEMP_CODE_REVIEWER`, the row's `agentType`); `pin_look` and
-`build_look` to a prototype; `app_linked_workspaces` with a link; the Mac's,
+`build_look` to a prototype; `ask_user_question` to a harness with no question
+tool of its own (`TEMP_CODE_ASK`, below); `app_linked_workspaces` with a link; the Mac's,
 the add-ons' and the computer's tools with their tokens. A thread pinned or
 unpinned later hears it in the conversation and gets the new list at its next
 harness (sessions.ts `heardPin`, `pinMoved`). A spawn batch entry takes the
@@ -84,6 +85,52 @@ single spawn's fields without their descriptions (`SPAWN_ENTRY`).
 promptBudget.test.ts measures every variant against `bridge.tools` (any
 thread) and `bridge.tools.master` (a master or a chat that may pin), each
 with and without the Mac's and the add-ons' tools; the table names the widest.
+
+## ask_user_question (Gemini G)
+
+A question card for a harness with no ask of its own. Claude has
+AskUserQuestion, Codex and Muse `request_user_input`, each a card already;
+agy's own `ask_question` prints its options and ends the turn with no card.
+So `asksThroughBridge` (apptools.ts) is true for `antigravity` alone, and
+`bridgeMcpConfig` sets `TEMP_CODE_ASK=1` for its threads: the bridge lists
+`ask_user_question` (`ASK_TOOLS`), AskUserQuestion's shape (one to four
+questions, each a `question`, a `header`, two to four `options` with `label`
+and `description`, `multiSelect`).
+
+- **The call.** `app.askUser {call, questions}`, `call` being the MCP id, with
+  no client deadline. The app's `appAskUser` checks the questions
+  (`askedQuestions`: a refusal in words, the header cut to 12 characters, an
+  answer of his own always allowed) and asks through the registry's door,
+  `SessionRegistry.askQuestions` (sessions.ts). The result is his answers in
+  words (`askAnswerText`): "The user answered:" and a line per question.
+- **The card is a driver's.** `askQuestions` emits `question-request` and
+  `waiting` through the same path a driver's emit takes (`emitHeld`:
+  `interceptAway`, then `markedAnswer`). So the card, Needs you, Away's and
+  the ask-nothing rule's recommended pick, his message as the answer, a far
+  master's ruling and a master's `check_agent`/`answer_agent` all work as for
+  a Claude question. Every place that hands answers to a live question goes
+  through `answerLive`: a question the door holds first, else the driver's
+  `answer`.
+- **agy's 3-minute cut.** agy ends any MCP call at 3 minutes ("MCP tool call
+  to server … timed out after 3m0s", live 2026-12-10, `acp-capture.ts
+  --slow-mcp`); `timeoutSeconds` on the session's server entry changes nothing
+  (`--mcp-timeout`). So a call waits `ASK_HOLD_MS` (150 s) at most, then
+  answers `ASK_STILL_OPEN`: the card stays open and the model is told to call
+  again with the same questions. A call whose questions match an open card in
+  the same turn picks that card up, with no new row; answers that came between
+  two calls are kept and returned at once.
+- **Ending.** A cancelled call (`notifications/cancelled`, or the HTTP request
+  closed before its answer, which the bridge turns into the same cancel) sends
+  `app.askCancel {call}`: the call lets go and the card stays for the next call.
+  The turn's end (a Stop) or the thread going ends the call with no answer and
+  no row; the card closes with the turn as every card does.
+- A narrowed Work thread is not given it, as a narrowed Claude thread has no
+  AskUserQuestion (work/narrowing.ts).
+
+The cut was measured on a probe server; agy's other calls to the bridge take
+the same client, so a `wait_for_agent` with no `timeoutSeconds` or a long
+`merge_branch` from an agy thread should be cut at 3 minutes too. Not changed
+by this slice.
 
 **What the token does not stop:** the thread's own shell. A process on the
 machine can still open the loopback socket and call the methods the
@@ -143,6 +190,12 @@ is the thread's token.
   bridge's own thread and token; undeclared arguments refused; no start
   without a token.
 - `src/main/server/apptools.test.ts`: `bridgeCallRefusal` itself.
+- `src/main/server/apptools-ask.test.ts`: `ask_user_question`'s checks, words,
+  hold and cancel, and `TEMP_CODE_ASK` for agy alone;
+  `src/main/server/sessions-held-questions.test.ts`: the registry's door (a
+  card answered, Away, a master's `answer_agent`, his message, the hold and the
+  pick-up, cancel and the turn's end); app-bridge.test.ts: its listing, the
+  call with no deadline, its cancel and the HTTP close.
 - `src/main/server/sessions-master.test.ts` ("the bridge hears which batch
   tools a thread lists"): the three flags on a chat before and after its pin,
   a plain thread and a reviewer.
