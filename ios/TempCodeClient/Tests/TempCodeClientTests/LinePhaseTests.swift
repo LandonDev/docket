@@ -96,6 +96,56 @@ private func entry(_ item: TranscriptItem) -> ThreadEntry { ThreadEntry(item: it
         #expect(LinePhase.of(turn: [user, entry(textItem(2, "Here", streaming: true))], activity: nil).words == "")
         #expect(LinePhase.of(turn: [user], activity: nil) == .thinking)
     }
+
+    @Test func `one scan of a turn keeps what the line reads: the told calls, the thought, the start`() {
+        let bash = entry(toolItem(2, name: "Bash"))
+        let read = entry(toolItem(3, name: "Read"))
+        let done = entry(toolItem(4, doneTs: 2_000, name: "Read"))
+        let spawn = entry(toolItem(5, name: "mcp__orchestrator__spawn_agent"))
+        let asking = entry(.approval(ApprovalItem(seq: 6, ts: 0, request: ApprovalRequestEvent(requestId: "r", toolName: "Bash"), allowed: nil, auto: false)))
+        let thought = entry(textItem(7, "Let me look.", thinking: true, streaming: true))
+        var tell = TurnTell()
+        #expect(!tell.started && tell.told.isEmpty && tell.last == nil)
+        tell.note(user)
+        #expect(!tell.started)
+        for entry in [bash, read, done, spawn] { tell.note(entry) }
+        #expect(tell.started)
+        #expect(tell.told.map(\.seq) == [2, 3])
+        tell.note(asking)
+        #expect(tell.told.map(\.seq) == [3], "a call waiting on approval is not told")
+        #expect(tell.toldIds == Set(tell.told.map(\.callId)))
+        tell.note(thought)
+        #expect(tell.thought?.seq == 7 && tell.last == thought)
+        // Noted an entry at a time or read at once, it is one value: a build may go on from where it stopped.
+        let turn = [user, bash, read, done, spawn, asking, thought]
+        #expect(tell == TurnTell(turn))
+        #expect(LinePhase.told(turn) == tell.told)
+        #expect(LinePhase.of(tell: tell, activity: nil) == LinePhase.of(turn: turn, activity: nil))
+    }
+
+    @Test func `the line's phase is made once for a build of the turn and the words it was made of`() {
+        var memo = LinePhaseMemo()
+        let turn = [user, entry(toolItem(2, name: "Read", input: ["file_path": .string("a.ts")]))]
+        var end = TurnEnd(userSeq: 1, open: true, durationMs: nil, completedTs: nil, answer: "", turn: turn)
+        end.stamp = TurnStamp(model: 1, build: 1)
+        let first = memo.phase(end, statusDetail: nil, activity: nil, waitOn: nil, cwd: nil)
+        let again = memo.phase(end, statusDetail: nil, activity: nil, waitOn: nil, cwd: nil)
+        #expect(first == LinePhase.of(turn: turn, activity: nil) && again == first)
+        #expect(memo.worked == 1)
+        // The wait, the host's words or the folder changing makes it again; so does the turn's next build.
+        let waiting = memo.phase(end, statusDetail: nil, activity: nil, waitOn: "Review the flow", cwd: nil)
+        #expect(waiting.words == "Waiting on Review the flow" && memo.worked == 2)
+        end.stamp = TurnStamp(model: 1, build: 2)
+        _ = memo.phase(end, statusDetail: nil, activity: nil, waitOn: "Review the flow", cwd: nil)
+        #expect(memo.worked == 3)
+        // A row with no stamp (a whole build's) is read each time; a settled turn reads nothing.
+        end.stamp = nil
+        _ = memo.phase(end, statusDetail: nil, activity: nil, waitOn: nil, cwd: nil)
+        _ = memo.phase(end, statusDetail: nil, activity: nil, waitOn: nil, cwd: nil)
+        #expect(memo.worked == 5)
+        let settled = memo.phase(TurnEnd(userSeq: 1, open: false, durationMs: 1_000, completedTs: 2_000, answer: ""), statusDetail: nil, activity: nil, waitOn: nil, cwd: nil)
+        #expect(settled == .thinking && memo.worked == 5)
+    }
 }
 
 @Suite struct ThoughtLineTests {

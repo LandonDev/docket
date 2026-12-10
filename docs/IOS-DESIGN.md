@@ -5663,7 +5663,8 @@ keyboard action. Every animated change has a static cue as well.
   never under the reader's window); a board thread (implementation,
   orchestration, planning, research) holds its whole history. The list
   shows a window of the row model's rows: 75 on a cold open, grown 150 at a
-  time while the reader is within 25 rows of its top (`TranscriptWindow`).
+  time while the reader is within 25 rows of its top, or near it by
+  distance and speed (`TranscriptWindow.reaches`).
   The row count, not turns, bounds every window.
 - **Images** go through `/asset` with the system URL cache and a memory
   cost cap; thumbnails are decoded at display size.
@@ -5845,7 +5846,8 @@ keyboard action. Every animated change has a static cue as well.
   main-queue turn (`PinQueue`: every ask of the turn, each reveal step,
   push and change in the row count, runs one pin, which asks the rule
   again) and run on the next turn, after the list has applied the update
-  that asked for one: run mid-update, a scroll to the bottom row read the list's
+  that asked for one, and scroll only when the list's own layout pass did
+  not keep the end already (`FollowRule.bottomOffset`, "Performance"): run mid-update, a scroll to the bottom row read the list's
   estimated heights and dropped the offset by thousands of points. A
   deliberate scroll away (`offBottomWrite`) ends once the reader is back
   at the bottom by any road, and a top sentinel that shows while the
@@ -5912,16 +5914,72 @@ How the code holds them (the types are in ios/TempCodeClient/README.md):
   to its items (`FoldChanges`); `TranscriptModel` keeps the rows between
   passes and rebuilds from the turn that holds the lowest item written. A
   DEBUG build checks one build in 16 against a whole build and fails the
-  `transcript` set on a difference (`rowsMismatch`).
+  `transcript` set on a difference (`rowsMismatch`). The open last turn
+  builds from a seam: the row pass notes each paragraph with words in it
+  as a place it can start again (`TranscriptRows.Seam`, kept in
+  `OpenTurn`), and a write below one rebuilds only the rows from that
+  paragraph down (`TranscriptModel.resume`, counted in `seamBuilds`), so a
+  streamed delta in a turn of hundreds of rows builds three. The turn
+  builds whole when the write is above every seam, a call above the seam
+  changes whether the line tells it, a message of the person's lands (a
+  steer may open a turn), a pending send rides at the end, a wait's agent
+  is still unread, or a question's call waits for its card. The open end
+  row holds its turn in a box the model writes in place (`TurnEntries`)
+  and says which build made it (`TurnStamp`); two end rows of one model
+  are compared by the stamp, any other pair by what they hold, so the list
+  no longer compares the whole turn at every batch. One scan of the turn
+  (`TurnTell`) gives the told calls, the open thought and whether the turn
+  has begun to the row pass and to the working line; the line keeps its
+  phase by the stamp and the host's words (`LinePhaseMemo`), so a push
+  that changed neither reads it back. A thought is matched with the prose
+  under it with no string made (`TranscriptRows.sameWords`), the gaps
+  above the rows are read again only where a build replaced rows
+  (`gaps(from:)`), and a group reads the Outbox lists only when one of
+  its own calls was held or asked for a press (`ActionGroup.holds`).
 - **One write per window.** Pushes that change threads and the session list
   wait in `PushIngress`: the first after a quiet 16 ms lands at once, the
   rest of the window together when it closes, in order. Cache writes go
   through one serial `CacheWriter`; the push loop waits for none.
-- **Scrolling back.** The window grows before the reader reaches its top;
-  rows that join above a moving reader are held in place by the list's
-  bounds when its content size lands, with no offset written; an older page
-  folds off the main actor; markdown is parsed ahead of the window and a
-  small miss parses in place, so a row mounts at its height.
+- **Scrolling back.** The window grows before the reader reaches its top,
+  by rows, by distance and by speed (`TranscriptWindow.reaches`,
+  `ScrollSpeed`), a turn after the row that asked appeared, no further
+  while a join is in flight and at most four times back to back
+  (`GrowthChain`). Rows that join above a moving reader are held in place
+  by the list's bounds: `ListScroll.hold` keeps the anchor row's place on
+  screen, and each layout pass for 0.3 s corrects by what that row moved
+  (`WindowJoin`), so a correction the list made itself is not added twice.
+  A reader who takes the list while a page loads gets that hold and no
+  `scrollTo`; a touch ends a hand's glide at its end state
+  (`ListGlide.stop`). An older page folds off the main actor. Markdown is
+  parsed ahead of the window, and the walk that asks runs only when the
+  window's top, its row count or its newest settled reply moves
+  (`PrefetchKey`), asks only for a reply new to the range or changed
+  (`PrefetchLedger`) and holds the cache's bounds once a pass
+  (`MarkdownCache.prefetchPass`); a small miss parses in place, so a row
+  mounts at its height.
+- **The bottom kept in the layout pass.** A reader the transcript follows
+  is kept at the content's end inside the list's own `contentSize` pass
+  (`FollowRule.bottomOffset`, written by `ListScroll`), never under a
+  finger or a deceleration. The pin that asked SwiftUI to scroll a turn
+  later laid the list out twice for every batch and reveal step; it now
+  runs only when the list is not at its end already (the first open, a
+  jump, the fallback).
+- **A reveal step reads from the open line.** `SmoothTextReveal` keeps
+  what it has read of the reply (`SmoothText.RevealLines`: the open
+  line's start, an open fence, the table run), so a step reads back one
+  word and on, not the whole reply; the fade ledger skips a block the
+  step did not touch. A code block and a table lay out once where they fit
+  (`ViewThatFits`) and scroll sideways only where they do not.
+- **Rows at their own height, and an opening that rests first.** The
+  transcript's `List` sets `defaultMinListRowHeight` to 0, so a short row
+  (an action line, a gap) is its own height and not 44 pt. An opening
+  transcript's rows are unseen until the list rests within 2 pt of where
+  it lands, 0.8 s at most at the bottom and 1 s on a named row
+  (`LandingCover`); the bones and the empty state always show. A 16 pt
+  drag toward older rows puts the keyboard away through the list's own
+  pan recognizer (`KeyboardDrag`). None of the scroll changes of
+  2026-12-10 has run on a screen yet: the box has no simulator, and the
+  Mac's `transcript` and `glide` sets are their proof.
 - **The composer.** The typed text is a `ComposerDraft` the field alone
   reads; the bar reads `hasContent`. The dock takes a `ComposerChrome` (what
   it draws of the session, and no `SessionMeta`) and is `Equatable`.

@@ -123,11 +123,14 @@ struct TurnLineRow: View {
     /// What the line says while the turn runs: the host's words for a wait
     /// before the turn's own content, the turn's open wait on agents by
     /// title (`WaitSteps.waitOn`, read from the turn, drawn like a call),
-    /// else what the turn's rows say (`LinePhase.of`).
+    /// else what the turn's rows say (`LinePhase.of`). The session's meta
+    /// changes far more often than the turn (every push for the thread runs
+    /// this body), so the phase is kept by the turn's stamp and the words it
+    /// was made of (`LinePhaseMemo`): a push that changed neither reads it back.
     private func phase(_ meta: SessionMeta?) -> LinePhase {
         guard end.open else { return .thinking }
         let waitOn = WaitSteps.waitOn(end.turn) { client.session($0)?.title }
-        return LinePhase.of(turn: end.turn, activity: LinePhase.hostWords(statusDetail: meta?.statusDetail, activity: meta?.activity), waitOn: waitOn, cwd: cwd)
+        return box.phase(end, statusDetail: meta?.statusDetail, activity: meta?.activity, waitOn: waitOn, cwd: cwd)
     }
 }
 
@@ -136,8 +139,13 @@ struct TurnLineRow: View {
 final class TurnLineBox {
     private var tracker = TurnLineTracker()
     private var lastKey: String?
+    private var memo = LinePhaseMemo()
 
     var everLive: Bool { tracker.everLive }
+
+    func phase(_ end: TurnEnd, statusDetail: String?, activity: String?, waitOn: String?, cwd: String?) -> LinePhase {
+        memo.phase(end, statusDetail: statusDetail, activity: activity, waitOn: waitOn, cwd: cwd)
+    }
 
     func update(end: TurnEnd, meta: SessionMeta?, revealing: Bool, phase: LinePhase, at now: Double) -> (TurnLineModel.Look, Double?) {
         let paused = [.paused, .stopped, .queued].contains(meta?.status)

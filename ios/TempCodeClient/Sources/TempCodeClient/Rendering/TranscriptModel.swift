@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The transcript's rows, built once per change and only where the thread
 /// changed. The view holds one beside its `RowKeyMemory` and calls `update`
@@ -22,6 +23,16 @@ import Foundation
 /// `WaitSteps.resolved` decides each agent at the pass it would have in a
 /// whole build. Everything before that turn is kept as it is: its rows,
 /// the keys its groups drew, its place in the list.
+///
+/// A build thread's open turn is most of the thread, so the open last turn
+/// builds below turn level too (`resume`): the build keeps a place before
+/// each of its paragraphs (`TranscriptRows.Seam`), and a batch that wrote
+/// only below one builds from the newest such place, leaving the turn's
+/// rows above it alone. It does so only when nothing above the place can
+/// read differently: the same `turnOpen`, no pending turn before or now, no
+/// wait in the turn still undecided, no message of the person's below the
+/// place, and every running call above it told or untold as it was. Any
+/// other batch builds the whole turn, as before.
 public final class TranscriptModel {
     public private(set) var rows: [TranscriptRowModel] = []
     /// The agents whose status the omitted waits still need, after the last build kept what it read.
@@ -65,6 +76,13 @@ public final class TranscriptModel {
     /// What the last build took out, from the row it started at (`changedIDs`).
     private var replaced: (from: Int, rows: [TranscriptRowModel]) = (0, [])
     private var gapsFor: (build: Int, start: Int, gaps: [TranscriptRowID: Double])?
+    /// The open last turn as its build left it; nil when the last turn is over.
+    private var open: TranscriptRows.OpenTurn?
+    /// Builds that started at a seam inside the open turn (a test seam).
+    public private(set) var seamBuilds = 0
+    private static let models = Atomic<Int>(0)
+    /// This model among all made: what its open end rows are stamped with.
+    private let number = TranscriptModel.models.add(1, ordering: .relaxed).newValue
     private var settledFor: (build: Int, start: Int, seq: Int?)?
 
     public init(memory: RowKeyMemory = RowKeyMemory()) {
@@ -86,8 +104,14 @@ public final class TranscriptModel {
         if let key, key.epoch == next.epoch, !turns.isEmpty {
             whole = false
             from = turns.count - 1
-            if let dirty = changes.dirtyFrom(since: key.generation) { from = turn(holding: dirty, in: items, upTo: from) }
+            let dirty = changes.dirtyFrom(since: key.generation)
+            if let dirty { from = turn(holding: dirty, in: items, upTo: from) }
             if let waiting = turns.firstIndex(where: \.undecided), waiting < from { from = waiting }
+            if from == turns.count - 1, let dirty, key.turnOpen == next.turnOpen, key.pending.isEmpty, next.pending.isEmpty, !turns[from].undecided,
+               resume(dirty: dirty, items: items, turnOpen: next.turnOpen, waitMemory: thread.fold.waitOutcomes, statusOf: statusOf ?? { _ in nil }) {
+                self.key = next
+                return true
+            }
         }
         build(from: from, whole: whole, items: items, pending: thread.pending, turnOpen: next.turnOpen, waitMemory: thread.fold.waitOutcomes, statusOf: statusOf ?? { _ in nil })
         key = next
@@ -106,6 +130,65 @@ public final class TranscriptModel {
             at -= 1
         }
         return at
+    }
+
+    /// Builds the open last turn from its newest seam above item `dirty`,
+    /// the lowest written. False, with nothing changed, when the turn must
+    /// build whole.
+    private func resume(dirty: Int, items: [ThreadEntry], turnOpen: Bool, waitMemory: WaitOutcomeMemory, statusOf: (String) -> String?) -> Bool {
+        guard var live = open, let turn = turns.last,
+              // The paragraph at the seam stands too: a thought above it may read it (`repeatsNextProse`).
+              let at = live.seams.lastIndex(where: { turn.start + $0.entry < dirty }) else { return false }
+        let seam = live.seams[at]
+        let entryStart = turn.start + seam.entry
+        guard entryStart < items.count, seam.row <= rows.count, seam.groupKeys <= turn.groupKeys.count else { return false }
+        let tail = WaitSteps.resolved(Array(items[entryStart...]), statusOf: statusOf, memory: waitMemory)
+        var tell = seam.tell
+        for entry in tail {
+            // A message of the person's below the seam may open a turn: the whole build decides that.
+            if case .user = entry.item { return false }
+            tell.note(entry)
+        }
+        let told = tell.toldIds
+        // A call above the seam the line told and now does not, or the other way: its group draws it differently.
+        guard seam.tell.running.allSatisfy({ live.told.contains($0.callId) == told.contains($0.callId) }) else { return false }
+
+        builds += 1
+        seamBuilds += 1
+        replaced = (seam.row, Array(rows[seam.row...]))
+        for row in rows[seam.row...] { index[row.id] = nil }
+        rows.removeSubrange(seam.row...)
+        drawn.subtract(turn.groupKeys[seam.groupKeys...])
+        lastEnd = nil
+        live.seams.removeSubrange(at...)
+        live.entries.replace(from: seam.entry, with: tail, tell: tell)
+        var next: TranscriptRows.OpenTurn? = live
+        let groupKeys = TranscriptRows.appendTurn(tail[...], open: true, turnOpen: turnOpen, told: told, memory: memory, drawn: &drawn, into: &rows, live: &next, from: seam)
+        open = next
+        for at in seam.row..<rows.count { index[rows[at].id] = at }
+        let undecided = WaitSteps.unsettledAgents(tail[...], memory: waitMemory)
+        turns[turns.count - 1].groupKeys = Array(turn.groupKeys[..<seam.groupKeys]) + groupKeys
+        turns[turns.count - 1].undecided = !undecided.isEmpty
+        closeLast()
+        waitIds = undecided
+        built = rows.count - seam.row
+        return true
+    }
+
+    /// The thread's last end row carries the busy line: one row, whichever
+    /// turn it closes. The open one says which build made it.
+    private func closeLast() {
+        let end = rows.lastIndex { if case .turnEnd = $0 { true } else { false } }
+        if let old = lastEnd, old != end, old < rows.count, case .turnEnd(var row) = rows[old] {
+            row.last = false
+            rows[old] = .turnEnd(row)
+        }
+        if let end, case .turnEnd(var row) = rows[end], !row.last || (row.open && open != nil) {
+            row.last = true
+            if row.open, open != nil { row.stamp = TurnStamp(model: number, build: builds) }
+            rows[end] = .turnEnd(row)
+        }
+        lastEnd = end
     }
 
     private func build(from first: Int, whole: Bool, items: [ThreadEntry], pending: [PendingTurn], turnOpen: Bool, waitMemory: WaitOutcomeMemory, statusOf: (String) -> String?) {
@@ -135,6 +218,7 @@ public final class TranscriptModel {
         } ?? turnOpen
         var kept: [Int: RowKeyMemory.SettledTurn] = [:]
         var waiting: Set<String> = []
+        open = nil
         for (number, start) in starts.enumerated() {
             let end = number + 1 < starts.count ? starts[number + 1] : entries.count
             let last = number == starts.count - 1
@@ -151,8 +235,11 @@ public final class TranscriptModel {
                 kept[turnKey] = cached
             } else {
                 let open = last && openTurn
-                let told: Set<String> = open ? Set(LinePhase.told(Array(turn)).map(\.callId)) : []
-                groupKeys = TranscriptRows.appendTurn(turn, open: open, turnOpen: turnOpen, told: told, memory: memory, drawn: &drawn, into: &rows)
+                let told: Set<String> = open ? TurnTell(turn).toldIds : []
+                var live: TranscriptRows.OpenTurn?
+                groupKeys = TranscriptRows.appendTurn(turn, open: open, turnOpen: turnOpen, told: told, memory: memory, drawn: &drawn, into: &rows, live: &live, from: nil)
+                // Pending turns ride at the end of the entries: a turn built with one is built whole again.
+                if last, pending.isEmpty { self.open = live }
                 if !last {
                     let settled = RowKeyMemory.SettledTurn(entries: Array(turn), above: above, rows: Array(rows[from...]), groupKeys: groupKeys)
                     if whole { kept[turnKey] = settled } else { memory.turns[turnKey] = settled }
@@ -165,17 +252,7 @@ public final class TranscriptModel {
             turns.append(Turn(key: turnKey, start: entryStart + start, rowStart: from, groupKeys: groupKeys, opened: opened, undecided: !undecided.isEmpty))
         }
         if whole { memory.turns = kept }
-        // The thread's last end row carries the busy line: one row, whichever turn it closes.
-        let end = rows.lastIndex { if case .turnEnd = $0 { true } else { false } }
-        if let old = lastEnd, old != end, old < rows.count, case .turnEnd(var row) = rows[old] {
-            row.last = false
-            rows[old] = .turnEnd(row)
-        }
-        if let end, case .turnEnd(var row) = rows[end], !row.last {
-            row.last = true
-            rows[end] = .turnEnd(row)
-        }
-        lastEnd = end
+        closeLast()
         waitIds = waiting
         built = rows.count - rowStart
     }
@@ -217,8 +294,17 @@ public final class TranscriptModel {
     public func gaps(from start: Int) -> [TranscriptRowID: Double] {
         if let gapsFor, gapsFor.build == builds, gapsFor.start == start { return gapsFor.gaps }
         var gaps: [TranscriptRowID: Double] = [:]
-        gaps.reserveCapacity(max(0, rows.count - start))
-        for at in rows.indices.dropFirst(start) {
+        var from = start
+        // One build on: only the rows it took out and put in have gaps to read again.
+        if gapsFor?.build == builds - 1, gapsFor?.start == start, replaced.from >= start {
+            gaps = gapsFor?.gaps ?? [:]
+            gapsFor = nil
+            for row in replaced.rows { gaps[row.id] = nil }
+            from = replaced.from
+        } else {
+            gaps.reserveCapacity(max(0, rows.count - start))
+        }
+        for at in rows.indices.dropFirst(from) {
             gaps[rows[at].id] = RowGap.above(rows[at], after: at > 0 ? rows[at - 1] : nil)
         }
         gapsFor = (builds, start, gaps)

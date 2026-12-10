@@ -278,7 +278,9 @@
   `Board`, `ResearchBoard`, `Fleet`, `PlanDoc` and `Inbox` selectors (the
   Inbox's sort, status words, seen marks and the patch split by file), the
   `MarkdownCache` that parses rows off the main actor (ahead of their
-  mount for the transcript's window, `prefetch`; a row whose parse has not
+  mount for the transcript's window, `prefetch` inside one `prefetchPass`
+  that asks only for a reply new to the range or changed, `PrefetchLedger`;
+  a row whose parse has not
   landed keeps its height undrawn, never plain text first) and a streaming
   row's changed block only, on it (`streamingDocument`, the last block's
   open inline spans closed first by `MarkdownClose`, the desktop's remend),
@@ -391,7 +393,11 @@
   decides the reader's place (only their own scroll or a deliberate scroll
   to a row leaves the bottom; growth under them pins), nothing pins while
   their finger is down or the list decelerates (`FollowRule.write(readerMoving:)`),
-  pins coalesce to one per main-queue turn (`PinQueue`), a tap that
+  pins coalesce to one per main-queue turn (`PinQueue`) and scroll only
+  when the list's own layout pass did not keep the end
+  (`FollowRule.bottomOffset`), a page joining above holds the reader's row
+  by what it moved on screen (`WindowJoin`, `GrowthChain`, `ScrollSpeed`),
+  an opening shows once the list rests (`LandingCover`), a tap that
   resizes its row in place (a group's line, a step's body, a gate log, Show
   more) glides on the layout spring through `TranscriptFollow.resize`
   (`FollowRule.Event.handResize`: a reader at the bottom followed on the same
@@ -417,7 +423,8 @@
   turn's end row is one row from Send to the
   close, `TurnLineRow` (`Thread/WorkingLine.swift`, over the client
   package's `TurnLineInput` and `TurnLineModel` in `Rendering/TurnLine.swift`
-  and `LinePhase`): the working line (`WorkingMark`, the words in
+  and `LinePhase`, read from one scan of the turn, `TurnTell`, and made
+  once for a build of the turn, `LinePhaseMemo`): the working line (`WorkingMark`, the words in
   `WorkingText`'s shimmer, each phase held 300 ms and changed through
   `Design/MorphText.swift`; a lone running computer call says the host's
   words, "Waiting for the Mac to be free" while held), folded while a card waits or the thread is
@@ -2154,7 +2161,11 @@ threads (a run by hand on the box).
 What a push and a key may re-run is written down in docs/IOS-DESIGN.md
 "Performance" ("What a push and a key may re-run"), and the client
 package's tests hold it: `ObservationIsolationTests`, `PushIngressTests`,
-`TranscriptModelTests`, `ComposerDraftTests`. Before changing the client's
+`TranscriptModelTests`, `ComposerDraftTests`. `TranscriptModelTests` plays a
+thread a step at a time and holds the model's rows to a whole build after
+each, the open turn's builds from a seam among them (`seamBuilds`,
+`TranscriptRows.Seam`, `TurnTell`, `TurnStamp`: "Rows built where the thread
+changed"). Before changing the client's
 state, a list reader or the composer, read that section. The rules a change
 most easily breaks:
 

@@ -233,6 +233,168 @@ private final class Play {
         #expect(play.model.newestSettledReply(from: play.model.rows.count) == nil)
         #expect(play.model.newestSettledReply(from: 0) == second, "asked again from the first start")
     }
+
+    // MARK: - the open turn built from a seam
+
+    /// A long open turn: a call, its result and a paragraph, `steps` times over.
+    private func longTurn(_ play: Play, steps: Int) {
+        play.push("the message", user("Refactor the store", newPass: true), status(.running))
+        for n in 0..<steps {
+            play.push("call \(n)", call("c\(n)", "Read", ["file_path": .string("src/\(n).ts")]), result("c\(n)"))
+            play.push("prose \(n)", answer("Step \(n) is done.", msgId: "m\(n)"))
+        }
+    }
+
+    @Test func `a long open turn builds on from its last paragraph, and the same rows as a whole build`() {
+        let play = Play()
+        longTurn(play, steps: 40)
+        let seams = play.model.seamBuilds
+        #expect(seams > 60, "each call and each paragraph after the first built from a seam")
+        play.push("prose streams", delta("Now the ", "tail"))
+        play.push("more prose", delta("last ", "tail"), delta("part.", "tail"))
+        #expect(play.model.seamBuilds == seams + 2)
+        // The paragraph before, the one that streams and the end row: never the turn's hundred rows.
+        #expect(play.model.built == 3)
+        #expect(play.model.lastTurnRows > 80)
+        play.push("a call under it", call("z1", "Bash", ["command": .string("bun test")]))
+        play.push("its result", result("z1", "1 failed", isError: true))
+        #expect(play.model.built <= 4)
+        play.push("the turn closes", answer("Done.", msgId: "end"), closed, status(.idle))
+        #expect(play.model.wholeBuilds == 1)
+        play.push("the next turn", user("And the tests"), status(.running), delta("On it", "n1"))
+    }
+
+    @Test func `a result that lands above every paragraph builds the turn whole`() {
+        let play = Play()
+        play.push("a slow call", user("Go", newPass: true), status(.running), call("slow", "Bash", ["command": .string("bun test")]))
+        play.push("prose under it", answer("While that runs.", msgId: "m1"))
+        play.push("more work", call("c2", "Read"), result("c2"), answer("Read it.", msgId: "m2"))
+        let seams = play.model.seamBuilds
+        play.push("the slow call settles", result("slow"))
+        #expect(play.model.seamBuilds == seams, "no paragraph stands above the call")
+        #expect(play.model.built == play.model.lastTurnRows)
+        play.push("and the turn goes on from a seam", delta("Next", "m3"))
+        #expect(play.model.seamBuilds == seams + 1)
+    }
+
+    @Test func `a call above the seam that the line stops telling, or tells again, builds the turn whole`() {
+        let play = Play()
+        play.push("a run", user("Go", newPass: true), status(.running), call("b1", "Bash", ["command": .string("rm -rf build")]))
+        play.push("prose", answer("Cleaning up.", msgId: "m1"))
+        play.push("another paragraph", answer("Then the build.", msgId: "m2"))
+        let seams = play.model.seamBuilds
+        #expect(seams > 0)
+        play.push("the host asks", .approvalRequest(ApprovalRequestEvent(requestId: "p1", toolName: "Bash", title: "rm -rf build")))
+        #expect(play.model.seamBuilds == seams, "the call is no longer told: its group draws it another way")
+        play.push("he allows it", .approvalResolved(ApprovalResolvedEvent(requestId: "p1", allow: true)))
+        #expect(play.model.seamBuilds == seams, "and told again")
+        play.push("the turn goes on", delta("Built", "m3"))
+        #expect(play.model.seamBuilds == seams + 1)
+    }
+
+    @Test func `no seam is taken while a question's call waits for its card`() {
+        let play = Play()
+        play.push("the turn", user("Go", newPass: true), status(.running), call("c1", "Read"), result("c1"), answer("One thing first.", msgId: "m1"))
+        play.push("it asks", call("q1", "AskUserQuestion"))
+        play.push("prose under the call", answer("I need to know.", msgId: "m2"))
+        let seams = play.model.seamBuilds
+        let ask = QuestionRequestEvent(requestId: "q", questions: [.init(question: "Which table?", options: [.init(label: "A"), .init(label: "B")])], callId: "q1")
+        play.push("the card lands", .questionRequest(ask))
+        play.push("more prose", answer("Waiting on you.", msgId: "m3"))
+        play.push("he answers", .questionResolved(QuestionResolvedEvent(requestId: "q", answers: [["A"]])), result("q1"))
+        play.push("the turn goes on", delta("Table A", "m4"), delta(" it is.", "m4"))
+        #expect(play.model.seamBuilds > seams)
+        #expect(play.model.wholeBuilds == 1)
+    }
+
+    @Test func `a steer, a pending send and a wait still read each build the turn whole`() {
+        let play = Play()
+        longTurn(play, steps: 3)
+        var seams = play.model.seamBuilds
+        play.push("a steer", .userText(UserTextEvent(text: "use the other table", steerId: "s1")))
+        #expect(play.model.seamBuilds == seams, "a message of his may open a turn")
+        play.push("prose after the steer", answer("Switching tables.", msgId: "s1a"))
+        play.push("and more", delta("The other ", "s1b"), delta("table it is.", "s1b"))
+        seams = play.model.seamBuilds
+        play.change("the person sends") { _ = $0.addPending(text: "Two", sentAt: 9_000) }
+        play.push("a delta under a pending turn", delta(" Done.", "s1b"))
+        #expect(play.model.seamBuilds == seams, "a pending turn rides at the end of the entries")
+        play.change("the host refuses it") { $0.pending.removeAll() }
+        play.push("the turn goes on", delta(" Next.", "s1b"))
+        play.push("and on", delta(" Then.", "s1b"))
+        #expect(play.model.seamBuilds > seams)
+        // A wait whose agent no host knows yet: the turn builds whole until it is decided.
+        let wait = ToolCallEvent(callId: "w1", name: "mcp__orchestrator__wait_for_agent", input: .object(["agentIds": .array([.string("a1")]), "mode": .string("all")]))
+        let body = OmittedBody(omitted: true, bytes: 4_000, lines: 80, head: "[")
+        play.push("a wait returns with its body left behind", .toolCall(wait), .toolResult(ToolResultEvent(callId: "w1", output: .omittedBody(body), isError: false)))
+        #expect(play.model.waitIds == ["a1"])
+        seams = play.model.seamBuilds
+        play.push("prose under the wait", answer("It is back.", msgId: "w1a"))
+        play.push("more", delta("Reading ", "w1b"))
+        #expect(play.model.seamBuilds == seams)
+        play.statuses["a1"] = "done"
+        play.waits = WaitStatuses.read(["a1"]) { play.statuses[$0] }
+        play.check("the agent's status is read")
+        #expect(play.model.waitIds.isEmpty)
+        play.push("and now from a seam", delta("its report.", "w1b"))
+        play.push("again", delta(" Good.", "w1b"))
+        #expect(play.model.seamBuilds > seams)
+    }
+
+    @Test func `the open end row a view holds differs from the next build's, though both read one turn`() {
+        let play = Play()
+        longTurn(play, steps: 2)
+        play.push("prose streams", delta("One ", "m"))
+        guard case .turnEnd(let before)? = play.model.rows.last else {
+            Issue.record("shape")
+            return
+        }
+        play.push("more prose", delta("two", "m"))
+        guard case .turnEnd(let after)? = play.model.rows.last else {
+            Issue.record("shape")
+            return
+        }
+        #expect(before.stamp != nil && after.stamp != nil)
+        #expect(before != after)
+        #expect(before.turn.count == after.turn.count, "one turn under both: the model writes it in place")
+        // Another model's row of the same turn is compared by what it holds.
+        let other = TranscriptModel()
+        other.update(play.state)
+        guard case .turnEnd(let twin)? = other.rows.last else {
+            Issue.record("shape")
+            return
+        }
+        #expect(twin == after && twin.stamp != after.stamp)
+        // A settled turn's end row carries no turn and no stamp.
+        play.push("the turn closes", closed, status(.idle))
+        guard case .turnEnd(let done)? = play.model.rows.last else { return }
+        #expect(done.stamp == nil && done.turn.isEmpty)
+    }
+
+    @Test func `the gaps after a build from a seam are the gaps of a fresh read`() {
+        let play = Play()
+        longTurn(play, steps: 6)
+        func fresh(_ start: Int) -> [TranscriptRowID: Double] {
+            let rows = play.model.rows
+            var out: [TranscriptRowID: Double] = [:]
+            for at in rows.indices.dropFirst(start) { out[rows[at].id] = RowGap.above(rows[at], after: at > 0 ? rows[at - 1] : nil) }
+            return out
+        }
+        #expect(play.model.gaps(from: 2) == fresh(2))
+        play.push("prose streams", delta("One ", "m"))
+        #expect(play.model.gaps(from: 2) == fresh(2))
+        play.push("a call", call("z1", "Read"))
+        #expect(play.model.gaps(from: 2) == fresh(2))
+        play.push("its result and a paragraph", result("z1"), answer("Read.", msgId: "m9"))
+        #expect(play.model.gaps(from: 2) == fresh(2))
+        // A window that starts inside the rows a build replaced reads them all again.
+        let start = play.model.rows.count - 1
+        _ = play.model.gaps(from: start)
+        play.push("more prose", delta("Two", "m10"))
+        #expect(play.model.gaps(from: start) == fresh(start))
+        play.push("the turn closes", closed, status(.idle))
+        #expect(play.model.gaps(from: 2) == fresh(2))
+    }
 }
 
 @Suite struct FoldChangesTests {

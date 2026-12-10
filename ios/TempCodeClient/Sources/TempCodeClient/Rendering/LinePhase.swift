@@ -56,15 +56,21 @@ public struct LinePhase: Sendable, Hashable {
     /// streaming, as the mark alone; else Thinking. `turn` is the open
     /// turn's entries, its user row first.
     public static func of(turn: [ThreadEntry], activity: String?, waitOn: String? = nil, cwd: String? = nil) -> LinePhase {
-        let last = turn.last
+        of(tell: TurnTell(turn), activity: activity, waitOn: waitOn, cwd: cwd)
+    }
+
+    /// The same, from what one read of the turn kept (`TurnTell`): the
+    /// row model keeps it as it builds, so the line walks no entry.
+    public static func of(tell: TurnTell, activity: String?, waitOn: String? = nil, cwd: String? = nil) -> LinePhase {
+        let last = tell.last
         if let last, case .user(let user) = last.item, user.seq < 0 { return LinePhase(key: "sending", words: "Sending") }
-        if !started(turn), let activity = activity?.trimmingCharacters(in: .whitespaces), !activity.isEmpty {
+        if !tell.started, let activity = activity?.trimmingCharacters(in: .whitespaces), !activity.isEmpty {
             return LinePhase(key: "host:\(firstClause(activity))", words: activity)
         }
         if let waitOn, !waitOn.isEmpty {
             return LinePhase(key: "wait", words: "\(waitVerb) \(waitOn)", verb: waitVerb, object: waitOn)
         }
-        let calls = told(turn)
+        let calls = tell.told
         if calls.count == 1, ApprovalShape.titleOnly(calls[0].name), let words = activity?.trimmingCharacters(in: .whitespaces), !words.isEmpty {
             return LinePhase(key: "host:\(firstClause(words))", words: words)
         }
@@ -73,8 +79,7 @@ public struct LinePhase: Sendable, Hashable {
             return LinePhase(key: "call:\(calls[0].callId)", words: phrase.line, verb: phrase.verb, object: phrase.target)
         }
         if calls.count > 1 { return LinePhase(key: "calls", words: GroupPhrase.of(calls.map(GroupStep.tool), cwd: cwd, live: true)) }
-        if let thought = turn.last(where: { if case .thinking(let b) = $0.item { return b.streaming } else { return false } }),
-           case .thinking(let block) = thought.item {
+        if let block = tell.thought {
             let line = ThoughtLine.latest(block.text)
             if line.isEmpty { return .thinking }
             return LinePhase(key: "thought:\(ThoughtLine.latestKey(block.text))", words: line, spoken: "Thinking")
@@ -91,33 +96,105 @@ public struct LinePhase: Sendable, Hashable {
 
     /// Something of the turn's own has come: anything but the person's row and an empty thought or reply.
     static func started(_ turn: [ThreadEntry]) -> Bool {
-        turn.contains { entry in
-            switch entry.item {
-            case .user: false
-            case .thinking(let block), .assistant(let block): !block.text.isEmpty
-            default: true
-            }
+        turn.contains(where: starts)
+    }
+
+    static func starts(_ entry: ThreadEntry) -> Bool {
+        switch entry.item {
+        case .user: false
+        case .thinking(let block), .assistant(let block): !block.text.isEmpty
+        default: true
         }
     }
 
     /// `toldByWorkingLine`: a call still running that waits on nobody and is
     /// no agent work; the line says it until it settles into its row.
-    public static func told(_ turn: [ThreadEntry]) -> [ToolItem] {
-        let asking = Set(turn.compactMap { entry -> String? in
-            if case .approval(let approval) = entry.item, approval.allowed == nil { return approval.request.toolName }
-            return nil
-        })
-        return turn.compactMap { entry in
-            guard case .tool(let tool) = entry.item, tool.status == .running, !tool.isPlanTool,
-                  !asking.contains(tool.name), !isAgentWork(tool) else { return nil }
-            return tool
-        }
+    public static func told(_ turn: some Sequence<ThreadEntry>) -> [ToolItem] {
+        TurnTell(turn).told
     }
 
     /// Agent work: spawning, waiting on, steering or checking a subagent, or the CLI's own Task/Agent.
     public static func isAgentWork(_ tool: ToolItem) -> Bool {
         let short = ToolPhrase.shortName(tool.name)
         return ["Task", "Agent", "spawn_agent", "wait_for_agent", "send_to_agent", "check_agent", "interrupt_agent", "answer_agent", "list_agents"].contains(short)
+    }
+}
+
+/// What the working line reads off an open turn, kept as its entries are
+/// read once, in order: the calls still running and the tools an undecided
+/// approval asks about (`LinePhase.told` is the first less the second),
+/// whether anything of the turn's own has come, its last thought still
+/// streaming, and its last entry. The row build keeps one at every place it
+/// can start again from (`TranscriptRows.Seam`), so a batch reads only the
+/// entries below that place, and the line itself reads none.
+public struct TurnTell: Hashable, Sendable {
+    /// The tools an undecided approval in the turn asks about, by name.
+    public private(set) var asking: [String] = []
+    /// The calls still running that are no plan and no agent work, in order.
+    public private(set) var running: [ToolItem] = []
+    public private(set) var started = false
+    public private(set) var thought: TextBlock?
+    public private(set) var last: ThreadEntry?
+
+    public init() {}
+
+    public init(_ turn: some Sequence<ThreadEntry>) {
+        for entry in turn { note(entry) }
+    }
+
+    public mutating func note(_ entry: ThreadEntry) {
+        last = entry
+        if !started, LinePhase.starts(entry) { started = true }
+        switch entry.item {
+        case .approval(let approval) where approval.allowed == nil:
+            asking.append(approval.request.toolName)
+        case .tool(let tool) where tool.status == .running && !tool.isPlanTool && !LinePhase.isAgentWork(tool):
+            running.append(tool)
+        case .thinking(let block) where block.streaming:
+            thought = block
+        default: break
+        }
+    }
+
+    /// The calls the working line tells.
+    public var told: [ToolItem] {
+        asking.isEmpty ? running : running.filter { !asking.contains($0.name) }
+    }
+
+    /// Their call ids: the steps that are no rows while the turn is open.
+    public var toldIds: Set<String> {
+        Set(told.map(\.callId))
+    }
+}
+
+/// The working line's phase, worked out once for what it reads: the open
+/// end row as one build of the row model left it (`TurnEnd.stamp`), the
+/// host's words, the wait's subject and the folder. A meta push that moves
+/// none of them (a cost, a task, the busy command) reads the phrase kept. A
+/// row no model stamped is worked out every time.
+public struct LinePhaseMemo: Sendable {
+    private struct Key: Hashable, Sendable {
+        var stamp: TurnStamp
+        var statusDetail: String?
+        var activity: String?
+        var waitOn: String?
+        var cwd: String?
+    }
+
+    private var kept: (key: Key, phase: LinePhase)?
+    /// Phases worked out so far (a test seam).
+    public private(set) var worked = 0
+
+    public init() {}
+
+    public mutating func phase(_ end: TurnEnd, statusDetail: String?, activity: String?, waitOn: String?, cwd: String?) -> LinePhase {
+        guard end.open else { return .thinking }
+        let key = end.stamp.map { Key(stamp: $0, statusDetail: statusDetail, activity: activity, waitOn: waitOn, cwd: cwd) }
+        if let key, let kept, kept.key == key { return kept.phase }
+        worked += 1
+        let phase = LinePhase.of(tell: end.tell, activity: LinePhase.hostWords(statusDetail: statusDetail, activity: activity), waitOn: waitOn, cwd: cwd)
+        kept = key.map { ($0, phase) }
+        return phase
     }
 }
 

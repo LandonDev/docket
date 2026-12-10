@@ -413,6 +413,42 @@ import TempCodeContract
         // A subagent's transcript with no message of its own: its last group is live while it runs.
         #expect(kinds(TranscriptRows.rows([read(2), read(3)], turnOpen: true)) == ["group [2, 3] live"])
     }
+
+    @Test func `two end rows are compared by their stamps when one model made both, else by what they hold`() {
+        let turn = [userEntry(1), read(2)]
+        let a = TurnEnd(userSeq: 1, open: true, durationMs: nil, completedTs: nil, answer: "", turn: turn)
+        let b = TurnEnd(userSeq: 1, open: true, durationMs: nil, completedTs: nil, answer: "", turn: turn)
+        #expect(a == b && a.hashValue == b.hashValue)
+        let longer = TurnEnd(userSeq: 1, open: true, durationMs: nil, completedTs: nil, answer: "", turn: turn + [read(3)])
+        #expect(a != longer)
+        #expect(a != TurnEnd(userSeq: 1, open: true, durationMs: nil, completedTs: nil, answer: "Done.", turn: turn))
+        #expect(a != TurnEnd(userSeq: 1, open: true, durationMs: nil, completedTs: nil, answer: "", awaitsUser: true, turn: turn))
+        #expect(a.tell == TurnTell(turn) && a.turn == turn)
+        // One model's stamps decide alone: the turn under them is one box, written in place.
+        var one = a
+        var two = longer
+        one.stamp = TurnStamp(model: 1, build: 4)
+        two.stamp = TurnStamp(model: 1, build: 4)
+        #expect(one == two)
+        two.stamp = TurnStamp(model: 1, build: 5)
+        #expect(one != two)
+        // Two models' stamps, or a stamp on one side only, decide nothing.
+        var other = a
+        other.stamp = TurnStamp(model: 2, build: 9)
+        #expect(one == other && one == a)
+        two.stamp = TurnStamp(model: 2, build: 4)
+        #expect(one != two)
+    }
+
+    @Test func `same words: runs of white space and the ends aside, as the split and join it replaced`() {
+        func plain(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        let texts = ["", " ", "a", " a ", "a b", "a  b", "a\n\tb ", "ab", "a b c", "a bc", "ab c", "The  theme\nfile.", "The theme file.", "The theme file", "é x", "e\u{301} x"]
+        for one in texts {
+            for other in texts {
+                #expect(TranscriptRows.sameWords(one, other) == (plain(one) == plain(other)), "\(one.debugDescription) and \(other.debugDescription)")
+            }
+        }
+    }
 }
 
 /// `GroupFold`: how a group opens and folds (the desktop's ActionGroup with useFoldHold).

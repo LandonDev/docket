@@ -62,15 +62,19 @@ struct ActionGroup: View {
     private static var now: Double { Date().timeIntervalSinceReferenceDate }
 
     /// One of the group's calls is held and still waits in the Outbox (milestone 46, HeldInline), or asked for his press.
+    /// The group's own results are read first: a group with no held call and no request (nearly every
+    /// one) reads no Outbox list, so the Outbox changing redraws only the groups it could open.
     private static func holds(_ group: ActivityGroup, client: EnvironmentClient) -> Bool {
-        guard !client.work.items.isEmpty || !client.work.requests.isEmpty else { return false }
-        return group.tools.contains { tool in
-            guard case .whole(let text) = tool.output else { return false }
+        var held: [Int] = []
+        var asked: [String] = []
+        for tool in group.tools {
+            guard case .whole(let text) = tool.output else { continue }
             // A thread's request still open keeps its card in view too (Outbox 2).
-            if let asked = OutboxModel.requestOf(tool: tool.name, result: text) { return client.work.requests.contains { $0.id == asked.id } }
-            guard let held = OutboxModel.heldOf(tool: tool.name, result: text) else { return false }
-            return client.work.items.contains { $0.n == held.n && OutboxModel.needsHim($0) }
+            if let request = OutboxModel.requestOf(tool: tool.name, result: text) { asked.append(request.id) }
+            else if let item = OutboxModel.heldOf(tool: tool.name, result: text) { held.append(item.n) }
         }
+        if !asked.isEmpty, client.work.requests.contains(where: { asked.contains($0.id) }) { return true }
+        return !held.isEmpty && client.work.items.contains { held.contains($0.n) && OutboxModel.needsHim($0) }
     }
 
     var body: some View {

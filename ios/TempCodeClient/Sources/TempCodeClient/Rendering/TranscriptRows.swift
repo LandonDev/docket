@@ -361,6 +361,48 @@ public final class GroupHands: @unchecked Sendable {
     }
 }
 
+/// An open turn's entries behind its end row, in one box the row model
+/// writes in place: a batch replaces only the entries below the place its
+/// build started again from (`TranscriptRows.Seam`), so the row never
+/// holds a fresh copy of the whole turn. With them, what the working line
+/// reads off them (`TurnTell`). A row never holds the fold's own items: the
+/// fold's next write would copy every one.
+public final class TurnEntries: Sendable {
+    private struct Held: Sendable {
+        var entries: [ThreadEntry]
+        var tell: TurnTell
+    }
+
+    private let held: Mutex<Held>
+
+    public init(_ entries: [ThreadEntry], tell: TurnTell? = nil) {
+        held = Mutex(Held(entries: entries, tell: tell ?? TurnTell(entries)))
+    }
+
+    public var entries: [ThreadEntry] { held.withLock { $0.entries } }
+    public var tell: TurnTell { held.withLock { $0.tell } }
+
+    /// The entries from `start` on are now `tail`, and the turn reads as `tell`.
+    func replace(from start: Int, with tail: [ThreadEntry], tell: TurnTell) {
+        held.withLock { held in
+            held.entries.replaceSubrange(min(start, held.entries.count)..., with: tail)
+            held.tell = tell
+        }
+    }
+}
+
+/// Which build of which row model made an open end row. One model's row at
+/// two builds compares by this alone, never by walking the turn.
+public struct TurnStamp: Hashable, Sendable {
+    public var model: Int
+    public var build: Int
+
+    public init(model: Int, build: Int) {
+        self.model = model
+        self.build = build
+    }
+}
+
 /// A turn's end row, one row from Send to the turn's close under its
 /// message's key: the working line while the turn is open (`open`, with
 /// the turn's entries for its words), the closing line once it settled
@@ -383,9 +425,10 @@ public struct TurnEnd: Hashable, Sendable {
     public var stopped: Bool
     /// An approval undecided or a question unanswered: the card says so, the line folds away.
     public var awaitsUser: Bool
-    /// The open turn's entries, its message first: what the working line
-    /// reads. Empty once the turn is over, so a settled row compares cheaply.
-    public var turn: [ThreadEntry]
+    /// The open turn's entries (`turn`); nil once the turn is over, so a settled row compares cheaply.
+    var entries: TurnEntries?
+    /// Set by the row model on the open end row it built (`TurnStamp`).
+    public var stamp: TurnStamp?
     /// The thread's last turn: the busy line hangs under it.
     public var last: Bool
     /// The host put the turn down with its harness gone and a Resume reopened
@@ -403,12 +446,37 @@ public struct TurnEnd: Hashable, Sendable {
         self.answer = answer
         self.stopped = stopped
         self.awaitsUser = awaitsUser
-        self.turn = turn
+        self.entries = turn.isEmpty ? nil : TurnEntries(turn)
         self.last = last
         self.resumed = resumed
     }
 
     public var id: TranscriptRowID { TranscriptRowID(key: userKey, end: true) }
+
+    /// The open turn's entries, its message first: what the working line
+    /// reads. Empty once the turn is over.
+    public var turn: [ThreadEntry] { entries?.entries ?? [] }
+
+    /// What the working line reads off the open turn, kept by the build.
+    public var tell: TurnTell { entries?.tell ?? TurnTell() }
+
+    /// The line's own facts first. Then one model's row at two builds is
+    /// the same row only at the same build; any other pair (a whole build
+    /// against the model's, a test's row) compares the words and the turn.
+    public static func == (a: TurnEnd, b: TurnEnd) -> Bool {
+        guard a.userKey == b.userKey, a.open == b.open, a.last == b.last, a.answerSeq == b.answerSeq, a.stopped == b.stopped,
+              a.awaitsUser == b.awaitsUser, a.userSeq == b.userSeq, a.durationMs == b.durationMs, a.completedTs == b.completedTs,
+              a.resumed == b.resumed else { return false }
+        if let one = a.stamp, let other = b.stamp, one.model == other.model { return one.build == other.build }
+        guard a.answer == b.answer else { return false }
+        if let one = a.entries, let other = b.entries, one === other { return true }
+        return a.turn == b.turn
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(userKey)
+        hasher.combine(open)
+    }
 }
 
 /// What the transcript list shows, one row each: a thread entry on its
@@ -584,7 +652,7 @@ public enum TranscriptRows {
             }
             let from = rows.count
             let open = last && openTurn
-            let told: Set<String> = open ? Set(LinePhase.told(Array(turn)).map(\.callId)) : []
+            let told: Set<String> = open ? TurnTell(turn).toldIds : []
             let groupKeys = appendTurn(turn, open: open, turnOpen: turnOpen, told: told, memory: memory, drawn: &drawn, into: &rows)
             if !last, memory != nil {
                 kept[turnKey] = RowKeyMemory.SettledTurn(entries: Array(turn), above: above, rows: Array(rows[from...]), groupKeys: groupKeys)
@@ -598,32 +666,90 @@ public enum TranscriptRows {
         return rows
     }
 
+    /// A place an open turn's build can start again from: before a
+    /// paragraph with words, the run above it flushed. Everything the pass
+    /// had read by then is here or in the `OpenTurn`, so a batch that wrote
+    /// only below the paragraph builds from it and leaves the rows above
+    /// as they are. No place is taken while a question call still looks
+    /// ahead for its card (`askedByCard`): that card may land below and
+    /// take the call's step out of a group above.
+    struct Seam: Sendable {
+        /// The paragraph's place among the turn's entries, and its row's among the rows.
+        var entry: Int
+        var row: Int
+        /// How many group keys the turn had drawn, and paragraphs it had joined, before it.
+        var groupKeys: Int
+        var answer: Int
+        var answerSeq: Int?
+        var stopped: Bool
+        var awaits: Bool
+        var tell: TurnTell
+    }
+
+    /// An open turn as its last build left it: what a build from a seam goes on from.
+    struct OpenTurn: Sendable {
+        var opener: UserTurn
+        var openerKey: Int
+        var openRowsFrom: Int?
+        var seams: [Seam]
+        /// The turn's paragraphs, as the end row joins them.
+        var answer: [String]
+        /// The end row's box.
+        var entries: TurnEntries
+        /// The calls the working line told at that build.
+        var told: Set<String>
+    }
+
     /// One turn's rows (or the rows before any turn): its opener and every
     /// row up to the next opener, a steer's bubble among them, then its end
     /// row. Answers the group keys it drew.
     static func appendTurn(_ turn: ArraySlice<ThreadEntry>, open: Bool, turnOpen: Bool, told: Set<String>, memory: RowKeyMemory?, drawn: inout Set<Int>, into rows: inout [TranscriptRowModel]) -> [Int] {
+        var live: OpenTurn?
+        return appendTurn(turn, open: open, turnOpen: turnOpen, told: told, memory: memory, drawn: &drawn, into: &rows, live: &live, from: nil)
+    }
+
+    /// The same, keeping what an open turn's next build needs in `live`
+    /// (nil for a turn that is over, or one with no message of the
+    /// person's). With `seam`, `turn` is the open turn's entries from that
+    /// seam on, `live` what the build before kept with its later seams
+    /// dropped and its box already holding these entries, and `rows` ends
+    /// where the seam's row goes: the pass goes on from there, and answers
+    /// only the group keys it drew itself.
+    static func appendTurn(_ turn: ArraySlice<ThreadEntry>, open: Bool, turnOpen: Bool, told: Set<String>, memory: RowKeyMemory?, drawn: inout Set<Int>, into rows: inout [TranscriptRowModel], live: inout OpenTurn?, from seam: Seam?) -> [Int] {
+        let before = seam == nil ? nil : live
         var run: [ThreadEntry] = []
         var groupKeys: [Int] = []
-        var opener: UserTurn?
-        var openerKey = 0
-        var answer: [String] = []
-        var answerSeq: Int?
-        var stopped = false
-        var awaits = false
+        var opener: UserTurn? = before?.opener
+        var openerKey = before?.openerKey ?? 0
+        var answer: [String] = seam.map { Array((before?.answer ?? []).prefix($0.answer)) } ?? []
+        var answerSeq: Int? = seam?.answerSeq
+        var stopped = seam?.stopped ?? false
+        var awaits = seam?.awaits ?? false
         /// Where the open turn's rows start: its groups are the ones that may work.
-        var openRowsFrom: Int?
+        var openRowsFrom: Int? = before?.openRowsFrom
+        var seams: [Seam] = before?.seams ?? []
+        var tell = seam?.tell ?? TurnTell()
+        /// A question call whose card has not come: no seam until it does.
+        var openAsk = false
+        /// From a place in `turn` to the entry's place in the whole turn.
+        let shift = (seam?.entry ?? 0) - turn.startIndex
 
         func flushRun() {
             defer { run = [] }
-            var group = ActivityGroup(entries: run, settled: !open, told: open ? told : [])
+            guard !run.isEmpty else { return }
+            // A group holds the told calls that are its own: a call told or settled elsewhere leaves it as it was.
+            let own: Set<String> = open && !told.isEmpty ? Set(run.compactMap { entry in
+                if case .tool(let tool) = entry.item, told.contains(tool.callId) { tool.callId } else { nil }
+            }) : []
+            var group = ActivityGroup(entries: run, settled: !open, told: own)
             guard !group.calls.isEmpty, !(group.lone && group.shown(byHand: false).isEmpty) else { return }
             // A group keeps the key it was drawn under before, whatever joined
             // above it, while that step is still in it; else its first step's,
             // else any step's not yet drawn. Never a key outside its own
             // steps: one that left the run (a page that settled into its own
             // row) keeps its key for that row.
-            let own = Set(group.entries.map(\.key))
-            let remembered = memory.map { memory in group.entries.compactMap { memory.groups[$0.key] }.filter(own.contains) } ?? []
+            let keys = Set(group.entries.map(\.key))
+            let remembered = memory.map { memory in group.entries.compactMap { memory.groups[$0.key] }.filter(keys.contains) } ?? []
             if let key = (remembered + group.entries.map(\.key)).first(where: { !drawn.contains($0) }) { group.key = key }
             drawn.insert(group.key)
             groupKeys.append(group.key)
@@ -632,6 +758,16 @@ public enum TranscriptRows {
         }
 
         for (index, entry) in zip(turn.indices, turn) {
+            if open, opener != nil, !openAsk, case .assistant(let block) = entry.item, hasWords(block.text) {
+                flushRun()
+                seams.append(Seam(entry: index + shift, row: rows.count, groupKeys: (seam?.groupKeys ?? 0) + groupKeys.count, answer: answer.count, answerSeq: answerSeq, stopped: stopped, awaits: awaits, tell: tell))
+            }
+            tell.note(entry)
+            switch entry.item {
+            case .tool(let tool) where ToolPhrase.kind(of: tool) == .question: openAsk = true
+            case .question, .user: openAsk = false
+            default: break
+            }
             if case .user(let user) = entry.item {
                 flushRun()
                 if opener == nil {
@@ -687,10 +823,15 @@ public enum TranscriptRows {
                 break
             }
         }
+        live = nil
         if let opener {
             let joined = answer.joined(separator: "\n\n")
             if open {
-                rows.append(.turnEnd(TurnEnd(userSeq: opener.seq, userKey: openerKey, open: true, durationMs: nil, completedTs: nil, answer: joined, answerSeq: answerSeq, stopped: stopped, awaitsUser: awaits, turn: Array(turn), resumed: opener.downMs > 0)))
+                let entries = before?.entries ?? TurnEntries(Array(turn), tell: tell)
+                var end = TurnEnd(userSeq: opener.seq, userKey: openerKey, open: true, durationMs: nil, completedTs: nil, answer: joined, answerSeq: answerSeq, stopped: stopped, awaitsUser: awaits, resumed: opener.downMs > 0)
+                end.entries = entries
+                rows.append(.turnEnd(end))
+                live = OpenTurn(opener: opener, openerKey: openerKey, openRowsFrom: openRowsFrom, seams: seams, answer: answer, entries: entries, told: told)
             } else if opener.seq >= 0, let completedTs = opener.completedTs {
                 rows.append(.turnEnd(TurnEnd(userSeq: opener.seq, userKey: openerKey, durationMs: max(0, completedTs - opener.ts - opener.downMs), completedTs: completedTs, answer: joined, answerSeq: answerSeq, stopped: stopped)))
             }
@@ -721,15 +862,41 @@ public enum TranscriptRows {
         for entry in entries[(index + 1)...] {
             if case .assistant(let block) = entry.item {
                 if !hasWords(block.text) { continue }
-                return plain(block.text) == plain(thought.text)
+                return sameWords(block.text, thought.text)
             }
             return false
         }
         return false
     }
 
-    private static func plain(_ text: String) -> String {
-        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    /// Two texts say the same words: equal once every run of white space
+    /// is one gap and the ends are trimmed. It walks both and stops at the
+    /// first difference, and makes no string: this is asked for every
+    /// thought of the part of a turn a batch builds.
+    static func sameWords(_ one: String, _ other: String) -> Bool {
+        if one == other { return true }
+        /// The next character that is not white space, and whether white space came before it.
+        func next(_ text: inout String.Iterator) -> (character: Character, gap: Bool)? {
+            var gap = false
+            while let character = text.next() {
+                if character.isWhitespace {
+                    gap = true
+                    continue
+                }
+                return (character, gap)
+            }
+            return nil
+        }
+        var a = one.makeIterator()
+        var b = other.makeIterator()
+        var first = true
+        while true {
+            let x = next(&a)
+            let y = next(&b)
+            guard let x, let y else { return x == nil && y == nil }
+            guard x.character == y.character, first || x.gap == y.gap else { return false }
+            first = false
+        }
     }
 
     /// Where the list's window starts: at the row it started at, so rows
