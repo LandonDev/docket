@@ -504,6 +504,9 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'checkouts.list': 'read',
   'checkouts.pick.set': 'admin',
   'checkouts.pull': 'operate',
+  // Sync options (shared/syncPolicy.ts, remote/syncPolicy.ts): kept on the box; a set is also a row of mayAct.
+  'sync.policy.get': 'read',
+  'sync.policy.set': 'admin',
   // Code-only updates (contract-code.ts): the pack script's word and This Mac's switch stay on the loopback socket; a Mac asks a host for the pack as admin.
   'code.announce': 'local',
   'code.latest': 'admin',

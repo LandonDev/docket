@@ -315,7 +315,7 @@ describe('fenceRequest', () => {
   it("passes the mail chat's two window verbs, which name no file, under his key's caps: adopt operates, find reads", () => {
     const adopt = req('work.mail.chat.adopt', { workspaceId: 'w1', sessionId: 's1', kind: 'mail', mailThreadId: 'm1' })
     const find = req('work.mail.chat.find', { workspaceId: 'w1', mailThreadId: 'm1' })
-    for (const r of [adopt, find]) {
+    for (const r of [adopt, find] as const) {
       expect(ClientRequestSchema.safeParse(r).success, r.method).toBe(true)
       expect(workSourcePaths(r), r.method).toEqual([])
       expect(() => fenceRequest(r, []), r.method).not.toThrow()

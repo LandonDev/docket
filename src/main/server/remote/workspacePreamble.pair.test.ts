@@ -30,6 +30,8 @@ let link: {
   request: <T>(method: string, params?: unknown) => Promise<T>
 }
 
+let policy: 'off' | 'follow' | 'edit' = 'edit'
+
 function host(id: string, path: string, peers: () => unknown[], platform: string, headless: boolean): Host {
   const db = openDb(':memory:')
   const store = new Store(db)
@@ -43,6 +45,7 @@ function host(id: string, path: string, peers: () => unknown[], platform: string
     registry,
     store,
     peers: { get: (p: string) => peers().find((l: any) => l.id === p), all: peers } as never,
+    policy: () => policy,
     log: () => {}
   })
   return { db, store, registry, sync }
@@ -56,6 +59,7 @@ const preambleOf = (h: Host) => {
 
 beforeEach(() => {
   managed = false
+  policy = 'edit'
   box = host(BOX, '/srv/agents/work/temp-code', () => [], 'linux', true)
   link = {
     id: BOX,
@@ -101,6 +105,14 @@ describe("a workspace's preamble across the pair", () => {
     await mac.sync.setWorkspacePreamble('w-env_mac', 'House rules', false)
     expect(preambleOf(box)).toEqual({ preamble: 'House rules', enabled: false })
     expect(preambleOf(mac)).toEqual({ preamble: 'House rules', enabled: false })
+  })
+
+  it('a computer that follows its settings sends no preamble to the box, nor a design system', async () => {
+    await mac.sync.syncWith(BOX)
+    policy = 'follow'
+    await expect(mac.sync.setWorkspacePreamble('w-env_mac', 'House rules', true)).rejects.toThrow(/follow the box on this computer/)
+    await expect(mac.sync.setWorkspaceDesignSystem('w-env_mac', null)).rejects.toThrow(/follow the box/)
+    expect(preambleOf(box)).toEqual({ preamble: null, enabled: true })
   })
 
   it("the home's wins over the Mac's own on link-up", async () => {

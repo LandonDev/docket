@@ -69,7 +69,7 @@ const boxMem = (file: string): string => `.claude/projects/${BOX_SHOP()}/memory/
  * shipped-style map is the Mac's IdeaProjects/shop → the box's work/shop;
  * the box reads it forward, the Mac backward.
  */
-function pair(opts: { now?: () => number } = {}) {
+function pair(opts: { now?: () => number; policy?: () => 'off' | 'follow' | 'edit' } = {}) {
   const mapping = parseMapping(JSON.stringify({ roots: { [join(mac, 'IdeaProjects/shop')]: join(work, 'shop') }, prefixes: {} }))
   const boxLog: string[] = []
   const macLog: string[] = []
@@ -117,6 +117,7 @@ function pair(opts: { now?: () => number } = {}) {
     hostName: () => 'mac',
     nudgePeers: (f) => nudged.push(f),
     log: (l) => macLog.push(l),
+    policy: opts.policy,
     now
   })
   return { sender, receiver, link, sent, boxLog, macLog, boxStore, macStore, nudged, boxNudged, methods: () => sent.map((s) => s.method) }
@@ -575,6 +576,16 @@ describe('triggers', () => {
     await sender.syncWith('env_box')
     expect(sent).toEqual([])
     expect((await sender.status()).enabled).toBe(false)
+  })
+
+  it('off in its sync options sends nothing, an idle thread nudges no round, and the record says off', async () => {
+    seedBoth()
+    const { sender, sent } = pair({ policy: () => 'off' })
+    await sender.syncWith('env_box')
+    sender.onSessionMeta({ id: 's', status: 'running' })
+    sender.onSessionMeta({ id: 's', status: 'idle' })
+    expect(sent).toEqual([])
+    expect(sender.syncRecords()[0].state).toBe('off')
   })
 })
 

@@ -7,7 +7,7 @@ import type { SyncStatus } from './syncStatus'
  * Checkouts as a synced kind (plan two, lane L4; docs/agents/one-project-across-hosts.md "Checkouts on each
  * computer"). Each computer reads its linked checkouts (branch, ahead, behind, uncommitted), fetches each at most every
  * `FETCH_EVERY_MS` where it has a GitHub sign-in, and says them in its host facts' slow `checkouts` part. Which linked
- * projects a computer keeps is his pick, held on the box beside the sync policy (`sync.checkouts.<envId>`); a given or
+ * projects a computer keeps is his pick, held on the box in its sync options (shared/syncPolicy.ts); a given or
  * managed computer keeps none, fixed. Clone (project.ensureLinked with `clone`) and Pull (fast-forward only) run on
  * his press; Sync now fetches.
  */
@@ -52,7 +52,7 @@ export type CheckoutProject = z.infer<typeof CheckoutProjectSchema>
 /** `checkouts.list`: the box's linked projects and his pick for each computer (null: the default for its kind). */
 export type CheckoutsList = { projects: CheckoutProject[]; picks: Record<string, string[] | null> }
 
-/** The setting on the box that holds one computer's pick. */
+/** Where the box kept one computer's pick before sync options held it: read once and moved (remote/syncPolicy.ts). */
 export const pickKey = (envId: string): string => `sync.checkouts.${envId}`
 
 /** Whether a computer of this kind keeps checkouts at all: the giver, an own computer and the box do; a given or

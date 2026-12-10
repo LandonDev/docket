@@ -46,6 +46,7 @@ describe('METHOD_CAPABILITY', () => {
         'devices.computer',
         'devices.setKind',
         'devices.setOpen',
+        'devices.setAccounts',
         // The setup link's windows: the giver's dialog and notice, the new computer's steps (docs/agents/pc-setup.md).
         ...methods.filter((m) => m.startsWith('devices.setup.')),
         // A proof's seam (isolated instances only): a computer given without the setup link.
@@ -227,6 +228,8 @@ describe('METHOD_CAPABILITY', () => {
         'skills.set',
         // Sync now on Settings → Sync: the keepers are nudged (remote/syncBook.ts).
         'sync.now',
+        // A row of sync options (shared/syncPolicy.ts): what a computer takes of the box's.
+        'sync.policy.set',
         'skills.remove',
         // Add-on grants (contract-addonGrants.ts): values, a removal and the owner's refresh.
         'addons.grant.setFields',

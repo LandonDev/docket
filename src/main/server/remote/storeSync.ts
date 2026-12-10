@@ -8,6 +8,7 @@ import { legStatus, type SyncStatus } from '@shared/syncStatus'
 import type { Peers, WorkspaceSnapshot } from './peers'
 import { SyncLedger } from './syncLedger'
 import type { Scope } from './rulesSync'
+import { POLICY_WRITES, followRefusal, type SyncPolicyValue } from '@shared/syncPolicy'
 
 /**
  * The add-on registry and the skills store live on the box, the settings
@@ -58,6 +59,9 @@ export interface StoreSyncDeps {
   skills: SkillStore
   store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
   peers: Pick<Peers, 'get' | 'all'>
+  /** This computer's sync option for skills, add-ons, rules and project settings (remote/syncPolicy.ts): off takes
+   *  nothing, follow takes the home's and sends no write. */
+  policy?: () => SyncPolicyValue
   log?: (line: string) => void
   now?: () => number
 }
@@ -234,7 +238,7 @@ export class StoreSync {
     // RulesSync's pull records the peer's workspaces and platform: the home and the shared scopes follow from them.
     await this.deps.home.syncWith(id, workspaces)
     const link = this.deps.peers.get(id)
-    if (!link?.connected || this.deps.home.homeOf() !== id) return
+    if (!link?.connected || this.deps.home.homeOf() !== id || this.policy() === 'off') return
     for (const ledger of this.ledgers) ledger.tried(id)
     await this.followTable(id, 0, () => this.follow(link, this.tables[0]))
     await this.followTable(id, 1, () => this.follow(link, this.tables[1]))
@@ -251,6 +255,16 @@ export class StoreSync {
     }
   }
 
+  private policy(): SyncPolicyValue {
+    return this.deps.policy?.() ?? 'edit'
+  }
+
+  /** A write the home would take from this computer only while it may edit. */
+  private mayWrite(method: string): void {
+    const value = this.policy()
+    if (Object.hasOwn(POLICY_WRITES, method) && value !== 'edit') throw new Error(followRefusal('shared', value))
+  }
+
   /** Sync now (`sync.now`): one round with the home, when it is a peer. */
   syncNow(): Promise<void> {
     const home = this.deps.home.homeOf()
@@ -263,7 +277,7 @@ export class StoreSync {
     const link = this.deps.peers.all().find((l) => l.id === home)
     if (!link) return []
     return this.tables.map((table, i) =>
-      legStatus({ host: this.deps.environmentId, kind: table.name, on: true, connected: link.connected, running: this.running.has(home), ...this.ledgers[i].get(home) })
+      legStatus({ host: this.deps.environmentId, kind: table.name, on: this.policy() !== 'off', connected: link.connected, running: this.running.has(home), ...this.ledgers[i].get(home) })
     )
   }
 
@@ -275,7 +289,7 @@ export class StoreSync {
     const before = this.writes
     let theirs = table.parseList(await link.request(table.list, {}))
     if (this.writes !== before) return false
-    if (await this.seed(link, table, scopes, theirs)) {
+    if (this.policy() === 'edit' && (await this.seed(link, table, scopes, theirs))) {
       theirs = table.parseList(await link.request(table.list, {}))
       if (this.writes !== before) return false
     }
@@ -290,7 +304,9 @@ export class StoreSync {
       if (await table.land(link, { ...row, workspaceId: scope.local }, stale)) this.log(`${link.env.name}: followed ${table.name} ${row.name} (${scope.key})`)
     }
     if (stale()) return false
-    const shared = new Set(scopes.map((s) => s.local))
+    // Following, a scope never seeded keeps the rows only this computer has: they never reached the home to go from it.
+    const seeded = new Set(this.readSeeded(`${STORE_SEEDED_KEY}${link.id}:${table.name}`))
+    const shared = new Set(scopes.filter((s) => this.policy() === 'edit' || seeded.has(s.key)).map((s) => s.local))
     for (const row of table.rows()) {
       if (!shared.has(row.workspaceId) || listed.has(row.id)) continue
       if (table.drop(row.id)) this.log(`${link.env.name}: dropped ${table.name} ${row.name}, gone from the home`)
@@ -353,6 +369,7 @@ export class StoreSync {
     if (!route) return false
     const { link, scope } = route
     const table = method.startsWith('addons.') ? this.tables[0] : this.tables[1]
+    this.mayWrite(method)
     if (!link.connected) throw new Error(offlineRefusal(link.env.name))
     this.writes++
     let answer: unknown

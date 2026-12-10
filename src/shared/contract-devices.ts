@@ -154,6 +154,8 @@ export const DevicesRequestSchemas = [
   request('devices.setKind', z.object({ envId: z.string().min(1).max(64), kind: SetupKindSchema })),
   /** → { ok }: the giver's fence (devices/hostRules.ts): one of his own computers may start threads on this Mac. */
   request('devices.setOpen', z.object({ envId: z.string().min(1).max(64), on: z.boolean() })),
+  /** → { ok }: his pick of a computer's accounts (`service:account`; null: every one), sent to it at once (devices/giverDevices.ts). */
+  request('devices.setAccounts', z.object({ envId: z.string().min(1).max(64), accounts: z.array(z.string().min(1).max(200)).max(200).nullable() })),
   // The setup link (docs/agents/pc-setup.md "The setup link"), the giver's window (local).
   /** → { link, expiresAt, pairingId }: a link for one computer; the link is answered once and kept nowhere but the vault's secret. */
   request(
@@ -266,6 +268,8 @@ export interface ComputerRow {
   managed?: ManagedBy | null
   /** One of his own computers he turned on at this Mac (the giver's fence, devices/hostRules.ts): it may start threads here. */
   open?: boolean
+  /** His pick of the accounts it holds (`service:account`); absent: every account the giver can give. */
+  picked?: string[]
 }
 
 /** The box's row in the Computers group: what it holds and when this Mac last synced with it; no Stop or Remove. */
@@ -310,6 +314,7 @@ export const DEVICES_CAPS = {
   'devices.computer': 'local',
   'devices.setKind': 'local',
   'devices.setOpen': 'local',
+  'devices.setAccounts': 'local',
   'devices.setup.make': 'local',
   'devices.setup.cancel': 'local',
   'devices.setup.allow': 'local',

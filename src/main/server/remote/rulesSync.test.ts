@@ -8,6 +8,7 @@ import { DEFAULT_REVIEW_SETTINGS } from '@shared/review'
 import { NO_HOST_SETTINGS } from '@shared/hostOrder'
 import { DEFAULT_RULES, type OrchestrationRules } from '@shared/rules'
 import { RULES_STATUS_KEY, RulesSync, SEEDED_KEY, refusal } from './rulesSync'
+import { followRefusal, type SyncPolicyValue } from '@shared/syncPolicy'
 
 // Two real registries: the Mac (this host, the follower) and the box (the
 // settings home), joined by a fake peer link that answers the box's RPCs the
@@ -61,7 +62,7 @@ function host(id: string, path: string, linked: boolean): { db: ReturnType<typeo
 }
 
 /** `me`, `platform`, `headless`: the follower's own id and hello (a Mac by default). */
-function world(opts: { macLinked?: boolean; me?: string; platform?: string; headless?: boolean } = {}): World {
+function world(opts: { macLinked?: boolean; me?: string; platform?: string; headless?: boolean; policy?: () => SyncPolicyValue } = {}): World {
   const me = opts.me ?? MAC
   const mac = host(me, '/Users/me/IdeaProjects/temp-code', opts.macLinked !== false)
   const box = host(BOX, '/srv/agents/work/temp-code', true)
@@ -146,6 +147,7 @@ function world(opts: { macLinked?: boolean; me?: string; platform?: string; head
     peers: peers as never,
     catalog: () => MUSE_CATALOG,
     peerCatalogs,
+    policy: opts.policy,
     log: (line) => logs.push(line)
   })
   return { dbs: [mac.db, box.db], mac: mac.registry, macStore: mac.store, box: b, link, peerCatalogs, logs, sync }
@@ -180,6 +182,55 @@ describe('a managed computer (devices/managedFence.ts)', () => {
     w.sync.clearHere([null, `w-${MAC}`])
     expect(w.mac.getOrchestrationRules(null)).toBeNull()
     expect(w.mac.getThreadDefaults(null)).toBeNull()
+  })
+})
+
+describe('sync options', () => {
+  let value: SyncPolicyValue = 'edit'
+  beforeEach(() => {
+    w.sync.close()
+    for (const db of w.dbs) db.close()
+    value = 'edit'
+    w = world({ policy: () => value })
+  })
+
+  it('off: no round reads or writes the rules, the record says off, and a write is refused here', async () => {
+    value = 'off'
+    const mine = withModel(DEFAULT_RULES, 'muse:muse-spark-1.3', { approved: false })
+    w.mac.setOrchestrationRules(null, mine)
+    await w.sync.syncWith(BOX)
+    expect(w.link.calls.filter((m) => m.startsWith('rules.') || m.startsWith('defaults.'))).toEqual([])
+    expect(w.box.getOrchestrationRules(null)).toBeNull()
+    expect(w.sync.syncRecords()).toEqual([expect.objectContaining({ kind: 'rules', state: 'off' })])
+    await expect(w.sync.forward('rules.set', null, DEFAULT_RULES)).rejects.toThrow(followRefusal('shared', 'off'))
+    expect(w.link.calls).not.toContain('rules.set')
+  })
+
+  it("follow: takes the box's, never seeds it, keeps its own where the box has none, and refuses a write", async () => {
+    value = 'follow'
+    const mine = withModel(DEFAULT_RULES, 'muse:muse-spark-1.3', { approved: false })
+    w.mac.setOrchestrationRules(null, mine)
+    await w.sync.syncWith(BOX)
+    expect(w.link.calls).not.toContain('rules.set')
+    expect(w.box.getOrchestrationRules(null)).toBeNull()
+    expect(w.mac.getOrchestrationRules(null)).toEqual(mine)
+    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`) ?? '[]')).not.toContain('global')
+    const theirs = withModel(DEFAULT_RULES, 'codex:gpt-6-astra', { approved: true })
+    w.box.setOrchestrationRules(null, theirs)
+    await w.sync.syncWith(BOX)
+    expect(w.mac.getOrchestrationRules(null)).toEqual(theirs)
+    await expect(w.sync.forward('defaults.set', null, { provider: 'codex', model: '', reasoning: 'high', permission: 'auto' })).rejects.toThrow(followRefusal('shared', 'follow'))
+    expect(w.sync.syncRecords()[0].state).toBe('in-step')
+  })
+
+  it('back to edit: the scope it never seeded is seeded then', async () => {
+    value = 'follow'
+    const mine = withModel(DEFAULT_RULES, 'muse:muse-spark-1.3', { approved: false })
+    w.mac.setOrchestrationRules(null, mine)
+    await w.sync.syncWith(BOX)
+    value = 'edit'
+    await w.sync.syncWith(BOX)
+    expect(w.box.getOrchestrationRules(null)).toEqual(mine)
   })
 })
 

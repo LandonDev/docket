@@ -60,7 +60,9 @@ export interface ServePeerDeps {
 
 const contractRequest = (method: string, params: unknown): ClientRequest | string => {
   const parsed = ClientRequestSchema.safeParse({ id: 'peer', method, params })
-  return parsed.success ? parsed.data : `the arguments do not fit ${method}: ${parsed.error.issues[0]?.message ?? 'invalid'}`
+  // Two returns, not a ?: whose union of the whole request type tsc will not spell out.
+  if (parsed.success) return parsed.data
+  return `the arguments do not fit ${method}: ${parsed.error.issues[0]?.message ?? 'invalid'}`
 }
 
 /** A Work call from another host, run here: this host's own module, under this host's bridge policy for the caller. */

@@ -45,6 +45,7 @@ import type { Peers } from './peers'
 import { translationBetween, type PeerHomes } from './peerHomes'
 import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
 import { noteWatchFailure } from '../watchGuard'
+import type { SyncPolicyValue } from '@shared/syncPolicy'
 
 /**
  * Harness config sync (docs/box.md "Harness config: newest file wins, through the box").
@@ -211,6 +212,9 @@ export interface HarnessSyncDeps {
   environmentId: string
   store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
   peers: Pick<Peers, 'get' | 'all'>
+  /** This computer's sync option for this kind (remote/syncPolicy.ts): off runs no round, whatever the switch says;
+   *  follow takes what the box holds and sends nothing. */
+  policy?: () => SyncPolicyValue
   /** <userData>: the ledgers, the store and staging live under harness-sync/. */
   dataDir: string
   /** Sending is on unless the setting says otherwise; a headless host defaults to off (it receives). */
@@ -335,6 +339,11 @@ export class HarnessSync {
 
   // ── settings and status ────────────────────────────────────────────────
 
+  /** On here and in this computer's sync options. */
+  private allowed(): boolean {
+    return this.enabled() && (this.deps.policy?.() ?? 'edit') !== 'off'
+  }
+
   enabled(): boolean {
     // A given or managed computer neither sends nor takes, whatever the setting says; a managed one by the box's word too.
     if (this.deps.fenced?.() || !sendsHarness(this.deps.kind?.() ?? null)) return false
@@ -394,7 +403,7 @@ export class HarnessSync {
       return legStatus({
         host: this.deps.environmentId,
         kind: 'harness',
-        on: this.enabled(),
+        on: this.allowed(),
         connected: link.connected,
         running: this.syncing.has(link.id),
         at: r?.syncedAt ?? null,
@@ -517,7 +526,7 @@ export class HarnessSync {
   }
 
   syncWith(environmentId: string, why: Why = 'manual'): Promise<void> {
-    if (!this.enabled()) return Promise.resolve()
+    if (!this.allowed()) return Promise.resolve()
     const running = this.syncing.get(environmentId)
     if (running) {
       // A change while a sync runs may have missed its manifest: one more run after it.
@@ -599,6 +608,13 @@ export class HarnessSync {
     this.record(environmentId, { lastAttemptAt: this.now() })
     try {
       const state = await this.loadLink(environmentId)
+      // Following: the box's files land here as any taker's do, and nothing of this computer's goes up.
+      if ((this.deps.policy?.() ?? 'edit') === 'follow') {
+        const byPath = new Map(manifest.entries.map((e) => [e.relPath, e]))
+        await this.pull(environmentId, link, state, byPath, manifest.claudeJson, await this.claudeAt(home), state.epoch === null)
+        this.record(environmentId, { files: manifest.entries.length, sets: setCounts(manifest.entries, this.rules), syncedAt: this.now(), error: null })
+        return
+      }
       // A computer's first round takes what the box holds before it sends: a file of its own that differs loses and is
       // kept, so a new Mac's fresh defaults never replace his settings everywhere.
       if (state.epoch === null) {

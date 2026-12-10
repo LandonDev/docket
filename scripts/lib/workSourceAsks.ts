@@ -91,7 +91,9 @@ export function workSourceWireAsks(path: string, host: string): { asks: { method
   const unbuilt: string[] = []
   const valid = (method: string, params: unknown): ClientRequest | null => {
     const req = { id: '1', method, params }
-    return ClientRequestSchema.safeParse(req).success ? (req as unknown as ClientRequest) : null
+    // Two returns, not a ?: whose union of the whole request type tsc will not spell out.
+    if (!ClientRequestSchema.safeParse(req).success) return null
+    return req as unknown as ClientRequest
   }
   for (const { method, places } of WORK_SOURCE_VERBS) {
     const sample = (ASK_PARAMS as Record<string, unknown>)[method]

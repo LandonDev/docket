@@ -45,6 +45,55 @@ describe('grantsFor', () => {
   })
 })
 
+describe('his pick of accounts per computer', () => {
+  it('grantsFor gives only the picked accounts; what this Mac refreshes is still withheld, picked or not', () => {
+    const g = grantsFor(vaultRows, 'env_box', ['claude-code:u1', 'claude-code:u2', 'meta:1607'])
+    expect(g.accounts.map((a) => `${a.service}:${a.account}`)).toEqual(['claude-code:u1', 'meta:1607'])
+    expect(Object.keys(g.meta)).toEqual(['claude-code:u1', 'meta:1607'])
+    expect(g.withheld).toEqual([{ service: 'claude-code', account: 'u2' }])
+    expect(grantsFor(vaultRows, 'env_box', null).accounts).toHaveLength(3)
+  })
+
+  it('a dropped account leaves at the next letter, which goes at once; null gives every one again', async () => {
+    const r = rig()
+    await r.devices.manifest('env_pc')
+    expect(await r.devices.setPicked('env_pc', ['codex:c1'])).toBe(true)
+    const dropped = r.open(r.posted[1], 1)
+    expect(dropped.ok && dropped.body.accounts.map((a) => a.account)).toEqual(['c1'])
+    expect(r.devices.rows([]).find((c) => c.envId === 'env_pc')?.picked).toEqual(['codex:c1'])
+    expect(await r.devices.setPicked('env_pc', null)).toBe(true)
+    const all = r.open(r.posted[2], 2)
+    expect(all.ok && all.body.accounts.map((a) => a.account)).toEqual(['u1', 'c1', '1607'])
+    expect(r.devices.rows([]).find((c) => c.envId === 'env_pc')?.picked).toBeUndefined()
+  })
+
+  it('an empty pick still sends the letter that takes every account off: a withdrawal is never held back', async () => {
+    const r = rig()
+    expect(await r.devices.setPicked('env_pc', [])).toBe(true)
+    const none = r.open(r.posted[0], 0)
+    expect(none.ok && none.body.accounts).toEqual([])
+    expect(none.ok && none.header.kind).toBe('manifest')
+  })
+
+  it('a managed computer takes no pick: it holds none of his accounts (G2a)', async () => {
+    const r = rig()
+    await r.devices.setKind('env_pc', 'managed', { by: 'Purdue', sector: 'purdue' })
+    const posted = r.posted.length
+    expect(await r.devices.setPicked('env_pc', ['codex:c1'])).toBe(false)
+    expect(r.posted).toHaveLength(posted)
+  })
+
+  it('a stopped computer keeps the pick but gets no manifest until Start', async () => {
+    const r = rig()
+    await r.devices.stop('env_pc')
+    expect(await r.devices.setPicked('env_pc', ['meta:1607'])).toBe(true)
+    expect(r.posted.map((l) => l.header.kind)).toEqual(['stop'])
+    await r.devices.start('env_pc')
+    const started = r.open(r.posted[1], 1)
+    expect(started.ok && started.body.accounts.map((a) => a.account)).toEqual(['1607'])
+  })
+})
+
 describe('a given static blob', () => {
   it("carries the Claude token and whose it is, never the owner's desktop session cookies (F05)", () => {
     const withSession = JSON.stringify({ keychain: JSON.stringify({ claudeAiOauth: { accessToken: 'fake-static', expiresAt: 9e12 } }), oauthAccount: { accountUuid: 'u1' }, appSession: [{ name: 'sessionKey', value: 'fake-cookie' }], tokenKind: 'static', extra: 'x' })

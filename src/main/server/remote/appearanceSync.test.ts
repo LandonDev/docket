@@ -26,10 +26,10 @@ function farHost(opts: { refuse?: boolean; connected?: boolean } = {}) {
   return { book, link }
 }
 
-function leg(far: ReturnType<typeof farHost>) {
+function leg(far: ReturnType<typeof farHost>, policy?: () => 'off' | 'follow' | 'edit') {
   const book = new AppearanceBook(memoryStore())
   const peers = { get: (id: string) => (id === far.link.id ? far.link : undefined), all: () => [far.link] }
-  const sync = new AppearanceSync({ book, peers: peers as never, log: () => {} })
+  const sync = new AppearanceSync({ book, peers: peers as never, policy, log: () => {} })
   sync.start()
   return { book, sync }
 }
@@ -93,6 +93,50 @@ describe('AppearanceSync', () => {
     await flush()
     expect(far.link.request).not.toHaveBeenCalled()
     expect(far.book.get().work).toBeUndefined()
+  })
+})
+
+describe('sync options', () => {
+  it('follow: takes the box newer fields at link-up and from its pushes, and sends none', async () => {
+    const far = farHost()
+    far.book.take({ code: { value: 'light', at: 50 } })
+    const here = leg(far, () => 'follow')
+    here.book.take({ work: { value: 'dark', at: 60 } })
+    await here.sync.linkUp('box')
+    here.sync.onPeerPush('box', { push: 'appearance', appearance: { favorites: { value: ['m'], at: 70 } } } as never)
+    await flush()
+    expect(here.book.get().code?.value).toBe('light')
+    expect(here.book.get().favorites?.value).toEqual(['m'])
+    expect(far.link.request).not.toHaveBeenCalledWith('appearance.set', expect.anything())
+    expect(far.book.get().work).toBeUndefined()
+  })
+
+  it('a host that refused a write is asked again once the options move', async () => {
+    const far = farHost({ refuse: true })
+    let value: 'follow' | 'edit' = 'edit'
+    const here = leg(far, () => value)
+    await here.sync.linkUp('box')
+    far.link.request.mockClear()
+    here.book.take({ favorites: { value: ['x'], at: 70 } })
+    await flush()
+    expect(far.link.request).not.toHaveBeenCalled()
+    value = 'edit'
+    here.sync.policyMoved()
+    here.book.take({ favorites: { value: ['y'], at: 80 } })
+    await flush()
+    expect(far.link.request).toHaveBeenCalledWith('appearance.set', expect.anything())
+  })
+
+  it('off: takes nothing and sends nothing', async () => {
+    const far = farHost()
+    far.book.take({ code: { value: 'light', at: 50 } })
+    const here = leg(far, () => 'off')
+    here.book.take({ work: { value: 'dark', at: 60 } })
+    await here.sync.linkUp('box')
+    expect(here.sync.onPeerPush('box', { push: 'appearance', appearance: { favorites: { value: ['m'], at: 70 } } } as never)).toBe(true)
+    await flush()
+    expect(far.link.request).not.toHaveBeenCalled()
+    expect(here.book.get()).toEqual({ work: { value: 'dark', at: 60 } })
   })
 })
 

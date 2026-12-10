@@ -3,6 +3,7 @@ import { openDb, Store } from '../db'
 import { SessionRegistry } from '../sessions'
 import type { ProjectSettingsBundle } from '@shared/projectLinks'
 import { PROJECT_SETTINGS_DEBOUNCE_MS, ProjectSettingsSync, refusal } from './projectSettingsSync'
+import { followRefusal, type SyncPolicyValue } from '@shared/syncPolicy'
 
 // Two real registries: the Mac (this host, the follower) and the box (the
 // settings home), joined by a fake peer link that answers the box's RPCs.
@@ -37,7 +38,7 @@ function host(id: string, project: string, path: string, linkId: string | null):
 }
 
 /** `me`, `platform`, `headless`: the follower's own id and hello (a Mac by default). */
-function world(opts: { macLinked?: boolean; me?: string; platform?: string; headless?: boolean } = {}): World {
+function world(opts: { macLinked?: boolean; me?: string; platform?: string; headless?: boolean; policy?: () => SyncPolicyValue } = {}): World {
   const mac = host(opts.me ?? MAC, 'p-mac', '/Users/me/IdeaProjects/temp-code', opts.macLinked === false ? null : LINK)
   const box = host(BOX, 'p-box', '/srv/agents/work/temp-code', LINK)
   const b = box.registry
@@ -84,6 +85,7 @@ function world(opts: { macLinked?: boolean; me?: string; platform?: string; head
     registry: mac.registry,
     store: mac.store,
     peers: peers as never,
+    policy: opts.policy,
     log: () => {}
   })
   return { dbs: [mac.db, box.db], mac: mac.registry, macStore: mac.store, box: b, link, sync }
@@ -200,6 +202,39 @@ describe('the follower', () => {
     w.mac.setProjectSettings('p-mac', { ...w.mac.getProjectSettings('p-mac'), preamble: 'MAC' }, 9_000)
     await w.sync.syncWith(BOX)
     expect(w.link.calls).toEqual(['project.list'])
+  })
+})
+
+describe('sync options', () => {
+  let value: SyncPolicyValue
+  beforeEach(() => {
+    w.sync.close()
+    for (const db of w.dbs) db.close()
+    value = 'edit'
+    w = world({ policy: () => value })
+  })
+
+  it("off: takes nothing of the home's, the record says off, and a settings write is refused", async () => {
+    value = 'off'
+    w.box.setProjectSettings('p-box', bundle(w.box, { preamble: 'BOX RULES' }), 5_000)
+    await w.sync.syncWith(BOX)
+    expect(w.mac.getProjectSettings('p-mac').preamble).toBeNull()
+    expect(w.sync.syncRecords()).toEqual([expect.objectContaining({ kind: 'projects', state: 'off' })])
+    await expect(w.sync.forward('p-mac', 'project.setPreamble', { projectId: 'p-mac', preamble: 'X', enabled: true })).rejects.toThrow(followRefusal('shared', 'off'))
+  })
+
+  it("follow: takes the home's, never seeds a home that never stamped, and refuses a settings write but not a rename", async () => {
+    value = 'follow'
+    w.mac.setProjectPreamble('p-mac', 'MINE', true)
+    await w.sync.syncWith(BOX)
+    expect(w.link.calls).not.toContain('project.settings.set')
+    expect(w.box.getProjectSettings('p-box').preamble).toBeNull()
+    expect(w.mac.getProjectSettings('p-mac').preamble).toBe('MINE')
+    w.box.setProjectSettings('p-box', bundle(w.box, { preamble: 'BOX RULES' }), Date.now() + 60_000)
+    await w.sync.syncWith(BOX)
+    expect(w.mac.getProjectSettings('p-mac').preamble).toBe('BOX RULES')
+    await expect(w.sync.forward('p-mac', 'build.set', { projectId: 'p-mac', workspaceId: 'w-env_mac', config: null })).rejects.toThrow(followRefusal('shared', 'follow'))
+    expect(await w.sync.forward('p-mac', 'project.rename', { projectId: 'p-mac', name: 'Renamed' })).toBe(true)
   })
 })
 

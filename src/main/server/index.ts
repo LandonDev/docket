@@ -393,7 +393,7 @@ import { DEFAULT_PLAN_SETTINGS } from '@shared/plans'
 import type { PlanState, ReviewState } from '@shared/contract'
 import { cloneAll, ensureLinked, givenCloneRefusal, NO_GITHUB_SIGN_IN, type EnsureLinkedDeps } from './projectLinks'
 import { ghAuthToken, ghRepoClone } from './github'
-import { Checkouts, checkoutsList, pickKey, pickRefusal, readPick } from './checkouts'
+import { Checkouts, checkoutsList } from './checkouts'
 import { gitCheckoutRead, gitFetchQuiet, gitPull } from './gitops'
 import { githubRepoFromRemote, originRemoteUrl } from './gitRemote'
 import {
@@ -457,6 +457,8 @@ import { FocusSet } from './focus'
 import { HostFactsCollector } from './hostFacts'
 import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
 import { SyncBook } from './remote/syncBook'
+import { SyncPolicyBook, SyncPolicyHere, callerOf as policyCallerOf, forwardRefusal } from './remote/syncPolicy'
+import { hereRefusal, type SyncPolicyKind } from '@shared/syncPolicy'
 import { bulkKey, CANCEL_REFUSED, LaneCancelled, LaneGate, laneOf, type Lane } from './lane'
 import { withRequestSignal } from './requestSignal'
 import { ListChangeLog } from './listChanges'
@@ -1079,6 +1081,7 @@ export async function startServer(
         storeSync.onPeerPush(from, push)
         if (awaySync.onPeerPush(from, push)) return
         if (appearanceSync.onPeerPush(from, push)) return
+        if (syncPolicyHere.onPeerPush(from, push)) return
         // A linked host's dev servers, forwarded here (remote/macPorts.ts).
         if (push.push === 'ports') return void macPorts.onPorts(from, push.ports)
         // A window opened one of this computer's own dev servers through the box (remote/portSource.ts, lane N4).
@@ -1114,6 +1117,8 @@ export async function startServer(
       if (given?.isBox(id)) await given.linkUp(id).catch((err) => console.log(`[devices] mail not read (${(err as Error).message})`))
       // One of his own computers tells the box its dev servers once registered there (remote/portSource.ts).
       if (given?.isBox(id)) portSource?.linkUp()
+      // This computer's sync options before any leg's first round (remote/syncPolicy.ts); a host with none answers nothing.
+      if (registered) await syncPolicyHere.refresh(id)
       return registered
     },
     start: linkOpened,
@@ -1167,6 +1172,10 @@ export async function startServer(
   // Each registered computer's kind (computerKind.ts), set once the device bindings exist below.
   let kindOfRef: ((envId: string) => HostKind | null) | null = null
   let syncBookRef: SyncBook | null = null
+  let syncPolicyBookRef: SyncPolicyBook | null = null
+  let policyCallerRef: ((principal: Principal, connection: number) => Caller) | null = null
+  let policyHomeRef: (() => { request<T>(method: string, params?: unknown): Promise<T> } | null) | null = null
+  let syncCallerEnvRef: ((principal: Principal, connection: number) => string | null) | null = null
   // Code-only updates (codeUpdates.ts), built after the sync book: its leg reaches them through this.
   let codeUpdatesRef: CodeUpdates | null = null
   let checkoutsRef: Checkouts | null = null
@@ -1219,6 +1228,18 @@ export async function startServer(
     accountSync.pushHeadroomSoon()
   }
   accountSyncHooks.current = accountSync
+  // This computer's sync options as the box last said them (remote/syncPolicy.ts): each leg below honours its kind's.
+  const syncPolicyHere = new SyncPolicyHere({
+    environmentId,
+    store,
+    defaultKind: () => (actsAsGiven() ? 'managed' : 'giver'),
+    link: (id) => (peers.get(id)?.connected ? peers.get(id)! : null),
+    moved: () => {
+      hostFacts.syncMoved()
+      appearanceSync.policyMoved()
+    }
+  })
+  const policyOf = (kind: SyncPolicyKind) => () => syncPolicyHere.value(kind)
   // The user's Claude Code and Codex config, mirrored onto the same hosts
   // (remote/harnessSync.ts). A headless host (the box) receives and does not send; nor does a Windows host by default.
   // A home per computer (remote/peerHomes.ts): heard at registration, in memory exchanges and in harness manifests.
@@ -1228,6 +1249,7 @@ export async function startServer(
     fenced,
     store,
     peers,
+    policy: policyOf('harness'),
     dataDir: options.dataDir ?? dirname(dbPath),
     // The giver and his own computers send and take; the box relays; a given or managed one does neither (decision 12).
     defaultEnabled: harnessSyncDefault(isHeadless(), process.platform, storedKind(store)),
@@ -1273,6 +1295,7 @@ export async function startServer(
     store,
     homes: peerHomes,
     peers,
+    policy: policyOf('memory'),
     dataDir: options.dataDir ?? dirname(dbPath),
     pathMap: () => harnessSync.pathMap(),
     workRoot: () => workRoot(store).root,
@@ -1302,7 +1325,7 @@ export async function startServer(
   // A linked project's settings live on its home, the box
   // (remote/projectSettingsSync.ts): this host follows the home's copy and
   // sends every settings write of such a project there.
-  const projectSettings = new ProjectSettingsSync({ environmentId, platform: build.platform, headless: build.headless, registry, store, peers, fenced })
+  const projectSettings = new ProjectSettingsSync({ environmentId, platform: build.platform, headless: build.headless, registry, store, peers, fenced, policy: policyOf('shared') })
   projectSettings.start()
   // Rules, thread defaults, global Plans and Reviews: one copy, on the same home
   // (remote/rulesSync.ts); and what each linked host runs, which a spawn
@@ -1319,12 +1342,13 @@ export async function startServer(
     peers,
     catalog: visibleCatalog,
     peerCatalogs,
-    fenced
+    fenced,
+    policy: policyOf('shared')
   })
   rulesSyncRef = rulesSync
   rulesSync.start()
   // Add-ons and skills: one copy on the same home, both tables followed together (remote/storeSync.ts).
-  const storeSync = new StoreSync({ environmentId, home: rulesSync, addons: addonStore, skills: skillStore, store, peers, fenced })
+  const storeSync = new StoreSync({ environmentId, home: rulesSync, addons: addonStore, skills: skillStore, store, peers, fenced, policy: policyOf('shared') })
   storeSync.start()
   const stores = storeRpc({ addons: addonStore, skills: skillStore, sync: storeSync, onAddonRemoved: (id) => addonGrantsRef?.onAddonRemoved(id) })
   // The skills each CLI gets, written out under <userData>/harness on every
@@ -1475,7 +1499,7 @@ export async function startServer(
   awaySync.start()
   // Themes and the composer's models: one record on every computer, newest wins (remote/appearanceSync.ts).
   const appearanceBook = new AppearanceBook(store)
-  const appearanceSync = new AppearanceSync({ book: appearanceBook, peers })
+  const appearanceSync = new AppearanceSync({ book: appearanceBook, peers, policy: policyOf('looks') })
   appearanceSync.start()
   // Moving one thread between this host and a peer (remote/sessionMover.ts); its stop on a usage limit goes with it (limitMove.ts).
   registerMoveModule(db, limitMoveModule())
@@ -2312,7 +2336,7 @@ export async function startServer(
     const ids = [environmentId, ...hostsTable.answer().hosts.map((h) => h.environmentId)]
     const picks: Record<string, string[] | null> = {}
     for (const id of new Set(ids)) {
-      const pick = readPick(store.getSetting(pickKey(id)))
+      const pick = syncPolicyBookRef?.pickOf(id) ?? null
       if (pick) picks[id] = pick
     }
     return checkoutsList({ projects: registry.listProjects(), workspaces: registry.listWorkspaces(), workRoot: workRoot(store).root, picks })
@@ -2326,7 +2350,7 @@ export async function startServer(
     fetch: (cwd) => gitFetchQuiet(cwd),
     pull: (cwd) => gitPull(cwd),
     list: async () => {
-      const box = boxLink()
+      const box = syncPolicyBookRef ? null : policyHomeRef?.()
       return box ? await box.request<CheckoutsList>('checkouts.list', {}) : checkoutsAnswer()
     },
     moved: () => hostFacts.checkoutsMoved()
@@ -2367,12 +2391,43 @@ export async function startServer(
   syncBookRef = syncBook
   // Who asks sync.now, as MAY_ACT reads callers: the computer behind the socket or its key, the giver's key, else his
   // phone or browser; this host's own socket asks anything.
-  const syncCaller = (principal: Principal, connection: number): Caller | null => {
-    if (principal.kind === 'local') return null
-    const env = peerCalls.environmentOf(connection) ?? peerCalls.registeredIds().find((id) => peerCalls.registrantOf(id) === principal.keyId)
-    if (env) return kindOfRef?.(env) ?? 'admin'
-    return principal.keyId === givers.giver()?.keyId ? 'giver' : 'phone'
-  }
+  const syncCaller = (principal: Principal, connection: number): Caller | null => callerSeen(principal, connection).caller
+  // Sync options (remote/syncPolicy.ts): every computer's row, kept and enforced on the box alone; a computer asks it.
+  const syncPolicyBook = build.headless
+    ? new SyncPolicyBook({
+        store,
+        self: environmentId,
+        kindOf: (envId) => kindOfRef?.(envId) ?? null,
+        computers: () => hostsTable.answer().hosts.filter((h) => !h.own).map((h) => h.environmentId),
+        push: (envId, frame) => peerCalls.push(envId, frame)
+      })
+    : null
+  syncPolicyBookRef = syncPolicyBook
+  // The computer behind a socket, by its link or its key; null for his phone, a browser or this host's own socket.
+  const callerSeen = (principal: Principal, connection: number, strict = false) =>
+    policyCallerOf(
+      principal.kind === 'local'
+        ? { local: true, keyId: null, linkEnv: null, registeredEnv: null, boundEnv: null, giverKeyId: null }
+        : {
+            local: false,
+            keyId: principal.keyId,
+            linkEnv: peerCalls.environmentOf(connection) ?? null,
+            registeredEnv: peerCalls.registeredIds().find((id) => peerCalls.registrantOf(id) === principal.keyId) ?? null,
+            boundEnv: deviceBindings.byKey(principal.keyId)?.envId ?? null,
+            giverKeyId: givers.giver()?.keyId ?? null,
+            client: principal.client ?? null
+          },
+      (env) => kindOfRef?.(env) ?? null,
+      strict
+    )
+  // Who sets a sync option or a pick: as sync.now reads callers, but an unplaced key not paired as his phone is an old
+  // full key; this host's own socket is the box's, which sets none.
+  policyCallerRef = (principal, connection) => callerSeen(principal, connection, true).caller ?? 'box'
+  const callerEnvOf = (principal: Principal, connection: number): string | null => callerSeen(principal, connection).env
+  syncCallerEnvRef = callerEnvOf
+  // The box's link to ask sync options of: the giver's, else a given or own computer's link to its box.
+  const policyHome = () => boxLink() ?? peers.all().find((l) => l.connected && !!given?.isBox(l.id)) ?? null
+  policyHomeRef = policyHome
   const syncMay = (caller: Caller | null) => (envId: string): boolean => {
     if (caller === null) return true
     const kind = kindOfRef?.(envId)
@@ -4177,7 +4232,7 @@ export async function startServer(
       })
     }
 
-    /** What this caller may not ask, by its key (capabilities, a relayed lane, a given computer's socket, the managed fence); null when it may. */
+    /** What this caller may not ask, by its key (capabilities, a relayed lane, a given computer's socket, the managed fence, sync options); null when it may. */
     const callerRefusal = (req: ClientRequest): string | null => {
       if (principal.kind === 'local') return null
       // On a computer the box marks managed: no order from afar, whatever lane carried it (devices/managedFence.ts).
@@ -4191,6 +4246,9 @@ export async function startServer(
         givenHostRefusal(principal, req.method) ??
         ownFenceRefusal(principal, req.method, requiredCapability(req)) ??
         deviceBindings.socketRefusal(principal, connection, req.method) ??
+        (syncPolicyBookRef?.refusal(syncCallerEnvRef?.(principal, connection) ?? null, req.method) ?? null) ??
+        // A computer's own row: memory, agent settings and a linked computer's themes stop here when off.
+        (syncPolicyBookRef ? null : hereRefusal(req.method, (k) => syncPolicyHere.value(k), !!peerCalls.environmentOf(connection))) ??
         null
       )
     }
@@ -4427,6 +4485,12 @@ export async function startServer(
           return sendFrame({ id: req.id, ok: true, result: { ok: done } })
         }
         if (req.method === 'devices.setOpen') return sendFrame({ id: req.id, ok: true, result: { ok: giverDevices.setOpen(req.params.envId, req.params.on) } })
+        if (req.method === 'devices.setAccounts') {
+          // His press in this Mac's window, never a thread's.
+          const refused = forwardRefusal(req.method, principal.kind === 'local' && !principal.thread)
+          if (refused) throw new Error(refused)
+          return sendFrame({ id: req.id, ok: true, result: { ok: await giverDevices.setPicked(req.params.envId, req.params.accounts) } })
+        }
         // The setup link (devices/setup/makeLink.ts on the giver, useLink.ts on the computer being set up): local only.
         if (req.method.startsWith('devices.setup.')) {
           const answer = await (async (): Promise<unknown> => {
@@ -4560,6 +4624,8 @@ export async function startServer(
           videoRelay.endWhere((s) => s.tag === `published:${set.binding.envId}`, 'ended')
           // The giver hears it, whoever set it: a managed computer's next manifest is empty (devices/managedFence.ts).
           toGiver({ push: 'device-kind', envId: set.binding.envId, kind: set.binding.computerKind, managed: set.binding.managed })
+          // Its sync options follow its kind's defaults and limits: it reads its row again.
+          peerCalls.push(set.binding.envId, { push: 'sync.policy' })
           return sendFrame({ id: req.id, ok: true, result: { binding: set.binding } })
         }
         if (req.method === 'remote.ticket') return sendFrame({ id: req.id, ok: true, result: socketTicket(remoteAuth, principal) })
@@ -6238,21 +6304,22 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: await syncBook.status() })
             break
           case 'checkouts.list': {
-            const box = boxLink()
+            const box = syncPolicyBook ? null : policyHome()
             sendFrame({ id: req.id, ok: true, result: box ? await box.request<CheckoutsList>('checkouts.list', {}) : checkoutsAnswer() })
             break
           }
           case 'checkouts.pick.set': {
-            const box = boxLink()
-            if (box) {
-              sendFrame({ id: req.id, ok: true, result: await box.request<CheckoutsList>('checkouts.pick.set', req.params) })
+            // The pick lives in the computer's sync options on the box (remote/syncPolicy.ts); this is its older door.
+            if (!syncPolicyBook) {
+              const refused = forwardRefusal(req.method, principal.kind === 'local' && !principal.thread)
+              if (refused) throw new Error(refused)
+              const home = policyHome()
+              if (!home) throw new Error('checkouts.pick.set: the box is out of reach')
+              sendFrame({ id: req.id, ok: true, result: await home.request<CheckoutsList>('checkouts.pick.set', req.params) })
               break
             }
-            const { host, projects } = req.params
-            const target = host === environmentId ? 'box' : (kindOfRef?.(host) ?? null)
-            const refused = pickRefusal(syncCaller(principal, connection), target)
-            if (refused) throw new Error(refused)
-            store.setSetting(pickKey(host), projects === null ? null : JSON.stringify([...new Set(projects)]))
+            // Through the same caller rule as sync.policy.set (policyCallerRef).
+            syncPolicyBook.setPick(policyCallerRef!(principal, connection), req.params.host, req.params.projects)
             sendFrame({ id: req.id, ok: true, result: checkoutsAnswer() })
             break
           }
@@ -6262,6 +6329,32 @@ export async function startServer(
           case 'sync.now': {
             const from = principal.kind === 'remote' ? (peerCalls.environmentOf(connection) ?? null) : null
             sendFrame({ id: req.id, ok: true, result: await syncBook.now(req.params ?? {}, from, syncMay(syncCaller(principal, connection))) })
+            break
+          }
+          case 'sync.policy.get':
+          case 'sync.policy.set': {
+            // Kept on the box; another computer asks its box with its own key, and reads its own row again after a set.
+            if (!syncPolicyBook) {
+              // A read goes for anyone here; a set only for his own window, never a thread.
+              const refused = req.method === 'sync.policy.set' ? forwardRefusal(req.method, principal.kind === 'local' && !principal.thread) : null
+              if (refused) throw new Error(refused)
+              const home = policyHome()
+              if (!home) throw new Error(`${req.method}: the box is out of reach`)
+              const result = await home.request(req.method, req.params ?? {})
+              if (req.method === 'sync.policy.set') void syncPolicyHere.refresh(home.id)
+              sendFrame({ id: req.id, ok: true, result })
+              break
+            }
+            const caller = policyCallerRef!(principal, connection)
+            const env = callerEnvOf(principal, connection)
+            if (req.method === 'sync.policy.set') {
+              const p = req.params
+              if (p.checkouts !== undefined) syncPolicyBook.setPick(caller, p.environmentId, p.checkouts)
+              else if (p.kind && p.value) syncPolicyBook.set(caller, env, p.environmentId, p.kind, p.value)
+              else throw new Error('sync.policy.set: name a kind and a value, or checkouts')
+            }
+            const computers = syncPolicyBook.list(caller, env)
+            sendFrame({ id: req.id, ok: true, result: { computers } })
             break
           }
           case 'userServers.get':

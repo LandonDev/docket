@@ -10,6 +10,7 @@ import { OrchestrationRulesSchema, type OrchestrationRules } from '@shared/rules
 import { legStatus, type SyncStatus } from '@shared/syncStatus'
 import type { Peers, WorkspaceSnapshot } from './peers'
 import { SyncLedger } from './syncLedger'
+import { POLICY_WRITES, followRefusal, type SyncPolicyValue } from '@shared/syncPolicy'
 
 /**
  * Rules, thread defaults, global Plans and global Reviews live on the box
@@ -80,6 +81,9 @@ export interface RulesSyncDeps {
     setHostSettings?(settings: HostSettings | null): void
   }
   store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
+  /** This computer's sync option for skills, add-ons, rules and project settings (remote/syncPolicy.ts): off takes
+   *  nothing, follow takes the home's and sends no write. */
+  policy?: () => SyncPolicyValue
   peers: Pick<Peers, 'get' | 'all'>
   /** This host's visible catalog, and where the peers' land (peerCatalogs.ts). */
   catalog?: () => unknown
@@ -269,6 +273,16 @@ export class RulesSync {
     return run
   }
 
+  private policy(): SyncPolicyValue {
+    return this.deps.policy?.() ?? 'edit'
+  }
+
+  /** A write the home would take from this computer only while it may edit. */
+  private mayWrite(method: string): void {
+    const value = this.policy()
+    if (Object.hasOwn(POLICY_WRITES, method) && value !== 'edit') throw new Error(followRefusal('shared', value))
+  }
+
   /** Sync now (`sync.now`): one round with the home, when it is a peer. */
   syncNow(): Promise<void> {
     const home = this.homeOf()
@@ -281,7 +295,7 @@ export class RulesSync {
     const home = this.homeOf()
     const link = this.deps.peers.all().find((l) => l.id === home)
     if (!link) return []
-    return [legStatus({ host: this.deps.environmentId, kind: 'rules', on: true, connected: link.connected, running: this.running.has(home), ...this.ledger.get(home) })]
+    return [legStatus({ host: this.deps.environmentId, kind: 'rules', on: this.policy() !== 'off', connected: link.connected, running: this.running.has(home), ...this.ledger.get(home) })]
   }
 
   private async pull(id: string, workspaces?: WorkspaceSnapshot): Promise<void> {
@@ -289,7 +303,7 @@ export class RulesSync {
     if (!link?.connected) return
     this.remember(link, await (workspaces?.() ?? link.request<WorkspaceMeta[]>('workspace.list')))
     await this.exchangeCatalogs(link)
-    if (this.homeOf() !== id) return
+    if (this.homeOf() !== id || this.policy() === 'off') return
     this.ledger.tried(id)
 
     const seededScopes = new Set(this.seeded(id))
@@ -298,6 +312,7 @@ export class RulesSync {
       return kinds.map((kind, i) => ({ kind, scope, last: i === kinds.length - 1 }))
     })
     const incomplete = new Set<string>()
+    const unseeded = new Set<string>()
     for (let i = 0; i < jobs.length; i += RULE_READ_WINDOW) {
       const batch = jobs.slice(i, i + RULE_READ_WINDOW)
       const reads = await Promise.allSettled(batch.map(({ kind, scope }) => this.readSetting(link, kind, scope)))
@@ -315,6 +330,11 @@ export class RulesSync {
             if (seeded || theirs !== null) this.apply(link, kind, scope, theirs)
             else {
               const mine = kind.read(scope.local)
+              // Following, this computer's own stays here unseeded: it never sends it, and never takes the home's none.
+              if (mine !== null && this.policy() !== 'edit') {
+                if (!kind.feature) unseeded.add(scope.key)
+                continue
+              }
               if (mine !== null) await link.request(kind.set, { ...this.params(kind, scope), [kind.field]: mine })
             }
             if (kind.feature && !seeded) this.markSeeded(link, kind.get)
@@ -322,7 +342,7 @@ export class RulesSync {
         } catch (err) {
           if (!this.markUnsupported(link, kind, err)) throw err
         }
-        if (last && !seededScopes.has(scope.key) && !incomplete.has(scope.key)) this.markSeeded(link, scope.key)
+        if (last && !seededScopes.has(scope.key) && !incomplete.has(scope.key) && !unseeded.has(scope.key)) this.markSeeded(link, scope.key)
       }
     }
     // A round a write cut short is behind until the next one goes through.
@@ -478,6 +498,7 @@ export class RulesSync {
     if (!link) return false
     const scope = this.sharedScopes(home).find((s) => s.local === workspaceId)
     if (!scope || !this.supports(link, kind)) return false
+    this.mayWrite(method)
     if (!link.connected) throw new Error(refusal(link.env.name, method))
     const key = this.writeKey(kind, scope)
     this.writes.set(key, (this.writes.get(key) ?? 0) + 1)

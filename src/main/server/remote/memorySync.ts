@@ -41,6 +41,7 @@ import {
 import type { Peers } from './peers'
 import { PeerHomes, translationBetween, type PeerHome } from './peerHomes'
 import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
+import type { SyncPolicyValue } from '@shared/syncPolicy'
 
 /**
  * Memory sync (docs/box.md "Memory: synced both ways"). The notes the
@@ -181,6 +182,8 @@ export interface MemorySyncDeps {
   fenced?: () => boolean
   store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
   peers: Pick<Peers, 'get' | 'all'>
+  /** This computer's sync option for this kind (remote/syncPolicy.ts): off runs no round, whatever the switch says. */
+  policy?: () => SyncPolicyValue
   /** <userData>: the state lives under memory-sync/. */
   dataDir: string
   /** The path map the harness sync uses (harnessSync.pathMap()): read forward or backward by who sends. */
@@ -375,6 +378,11 @@ export class MemorySync {
 
   // ── settings and status ────────────────────────────────────────────────
 
+  /** On here and in this computer's sync options. */
+  private allowed(): boolean {
+    return this.enabled() && (this.deps.policy?.() ?? 'edit') !== 'off'
+  }
+
   enabled(): boolean {
     if ((this.deps.platform ?? process.platform) === 'win32' || this.deps.fenced?.()) return false
     const raw = this.deps.store.getSetting(MEMORY_ENABLED_KEY)
@@ -415,7 +423,7 @@ export class MemorySync {
       return legStatus({
         host: this.deps.environmentId,
         kind: 'memory',
-        on: this.enabled(),
+        on: this.allowed(),
         connected: link.connected,
         running: this.syncing.has(link.id),
         at: r?.syncedAt ?? null,
@@ -504,7 +512,7 @@ export class MemorySync {
     this.statuses.set(meta.id, meta.status)
     if (meta.status !== 'idle' || before === undefined || !LIVE_STATUSES.has(before)) return
     this.statuses.delete(meta.id)
-    if (!this.enabled()) return
+    if (!this.allowed()) return
     for (const link of this.deps.peers.all()) this.settleSoon(link.id, () => void this.syncWith(link.id, 'idle'))
     this.settleSoon(NUDGE_KEY, () => this.deps.nudgePeers?.({ push: 'memory.nudge', from: this.deps.environmentId }))
   }
@@ -521,7 +529,7 @@ export class MemorySync {
   }
 
   syncWith(environmentId: string, why: Why = 'manual'): Promise<void> {
-    if (!this.enabled() || this.closed) return Promise.resolve()
+    if (!this.allowed() || this.closed) return Promise.resolve()
     const running = this.syncing.get(environmentId)
     if (running) {
       this.again.add(environmentId)

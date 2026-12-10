@@ -2,6 +2,7 @@ import type { ServerPush } from '@shared/contract'
 import { mergeAppearance, parseAppearance, type Appearance, type AppearanceField } from '@shared/appearanceSync'
 import { actingKind, type HostKind } from '@shared/computerKind'
 import type { Peers } from './peers'
+import type { SyncPolicyValue } from '@shared/syncPolicy'
 
 /**
  * Themes and the composer's models, one record on every computer
@@ -63,6 +64,8 @@ export const APPEARANCE_REFUSAL = 'forbidden: a given or managed computer follow
 export interface AppearanceSyncDeps {
   book: Pick<AppearanceBook, 'get' | 'take' | 'onChange'>
   peers: Pick<Peers, 'get' | 'all'>
+  /** This computer's sync option for themes and models (remote/syncPolicy.ts): off takes and sends none, follow sends none. */
+  policy?: () => SyncPolicyValue
   log?: (line: string) => void
 }
 
@@ -74,6 +77,15 @@ export class AppearanceSync {
   private off: (() => void) | null = null
 
   constructor(private readonly deps: AppearanceSyncDeps) {}
+
+  private policy(): SyncPolicyValue {
+    return this.deps.policy?.() ?? 'edit'
+  }
+
+  /** This computer's sync options moved: a host that refused a write is asked again at the next change. */
+  policyMoved(): void {
+    this.followOnly.clear()
+  }
 
   private log(line: string): void {
     ;(this.deps.log ?? ((l: string) => console.log(`[appearance-sync] ${l}`)))(line)
@@ -92,7 +104,7 @@ export class AppearanceSync {
   /** A link came up: take its newer fields, then give it ours. */
   async linkUp(id: string): Promise<void> {
     const link = this.deps.peers.get(id)
-    if (!link?.connected) return
+    if (!link?.connected || this.policy() === 'off') return
     this.followOnly.delete(id)
     try {
       const theirs = (await link.request<{ appearance: Appearance }>('appearance.get', {})).appearance
@@ -108,7 +120,7 @@ export class AppearanceSync {
   /** A peer's `appearance` push: merged. Consumes it. */
   onPeerPush(from: string, push: ServerPush): boolean {
     if (push.push !== 'appearance') return false
-    this.takeFrom(from, push.appearance)
+    if (this.policy() !== 'off') this.takeFrom(from, push.appearance)
     return true
   }
 
@@ -130,7 +142,7 @@ export class AppearanceSync {
 
   private async write(id: string, appearance: Appearance): Promise<void> {
     const link = this.deps.peers.get(id)
-    if (!link?.connected || this.followOnly.has(id)) return
+    if (!link?.connected || this.followOnly.has(id) || this.policy() !== 'edit') return
     try {
       await link.request('appearance.set', { appearance })
     } catch (err) {

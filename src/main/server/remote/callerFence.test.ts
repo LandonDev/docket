@@ -54,14 +54,14 @@ describe("his desktop's fs, git and search past the roots (F-default-allow.md ro
       req('fs.copyPath', { from: '/tmp/notes/a.txt', destParent: '/tmp/other' }),
       req('git.log', { cwd: '/tmp/repo' }),
       req('search.project', { options: { cwd: '/tmp/repo', query: 'q' } })
-    ])
+    ] as const)
       expect(refused(r), r.method).toBeNull()
   })
 
   it("is still refused a key, a sign-in, the app's data, a path with `..`, and a search, listing, copy or move of a folder that holds one", () => {
     expect(refused(req('fs.writeText', { path: `${home}/.ssh/authorized_keys`, content: 'x' }))).toMatch(/names a key or sign-in/)
     expect(refused(req('fs.writeText', { path: '/tmp/link/../x.txt', content: 'x' }))).toMatch(/outside app-managed roots/)
-    for (const r of [req('search.project', { options: { cwd: home, query: 'q' } }), req('fs.copyPath', { from: home, destParent: '/tmp/out' }), req('fs.movePath', { from: '/srv', destParent: '/tmp/out' }), req('fs.projectFiles', { cwd: home })])
+    for (const r of [req('search.project', { options: { cwd: home, query: 'q' } }), req('fs.copyPath', { from: home, destParent: '/tmp/out' }), req('fs.movePath', { from: '/srv', destParent: '/tmp/out' }), req('fs.projectFiles', { cwd: home })] as const)
       expect(refused(r), r.method).toMatch(/names a key or sign-in/)
     expect(refused(req('fs.writeText', { path: '/srv/data/computer/history/x', content: 'x' }))).toMatch(/outside app-managed roots/)
   })

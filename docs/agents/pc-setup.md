@@ -206,6 +206,15 @@ checks every row, the fence and Remove.
   answer's tombstones never withdraw; the host's CLI sign-in is kept.
 - A new account never takes a storage name a row on file has, in any case
   (`name-taken`).
+- **His pick per computer** (lane L2). The giver's record of a computer keeps
+  his pick of the accounts it holds (`picked`, `service:account`; none kept is
+  every account this Mac can give, later ones too), set on the giver alone with
+  `devices.setAccounts {envId, accounts}` (local) and sent at once:
+  `grantsFor` leaves out an account he did not pick, so the next manifest takes
+  it off there, as a Stop does for all of them. A managed computer holds none
+  of his accounts and takes no pick (G2a; `ACCOUNT_PICK`, src/shared/syncPolicy.ts).
+  Withdrawals, tombstones, Stop and Remove are outside the pick and go as
+  before.
 - **Every host decides for itself.** A relayed lane's principal carries
   `via`; its host runs only what RELAY_METHODS carries (devices/hostRules.ts).
   `work.lifeos.setToken` is local-only. On a given computer the LifeOS
@@ -587,7 +596,7 @@ until the setup starts. Shapes: `SetupItems`, `SetupStep`, `SetupPeek`,
 
 | Item | PC or second Mac | Why |
 |---|---|---|
-| Claude one-year tokens, Muse login, Meta keys | In the sealed manifest, after Allow | static grants with no refresher; the giver's file is the truth |
+| Claude one-year tokens, Muse login, Meta keys | In the sealed manifest, after Allow, those he picked for it | static grants with no refresher; the giver's file is the truth |
 | Codex | Admitted by the manifest; access copies from the box | the box refreshes it; no refresh token leaves it |
 | Add-on OAuth and typed grants | Not given | a grant follows a registry row an admin host can rewrite |
 | Cursor | Never | its IDE keeps its own tokens |

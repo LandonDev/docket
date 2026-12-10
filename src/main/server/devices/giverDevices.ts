@@ -8,6 +8,7 @@ import { bridgeOf } from '../remote/linkDefaults'
 import { sealLetter, type Grant, type Letter, type LetterAccount, type LetterHeader, type LetterKind } from '@shared/devices/envelope'
 import type { DeviceKeys } from '@shared/devices/keys'
 import { givenAccountsStatus, type SyncStatus } from '@shared/syncStatus'
+import { ACCOUNT_PICK } from '@shared/syncPolicy'
 
 /**
  * The giver's side of given computers (docs/agents/pc-setup.md): which
@@ -56,6 +57,9 @@ export interface GivenComputer {
   /** He turned this `own` computer on at the giver: it may start threads here (`opened`). */
   open?: boolean
   managed?: ManagedBy | null
+  /** His pick of accounts for it (`service:account`, shared/syncPolicy.ts ACCOUNT_PICK); absent: every account this Mac
+   *  can give, later ones too. */
+  picked?: string[]
 }
 
 export interface ManifestSource {
@@ -92,13 +96,25 @@ export function givenBlob(service: ServiceId, blob: string): string {
   }
 }
 
-/** What the manifest gives, and what it cannot (a grant this Mac refreshes itself). */
-export function grantsFor(source: ManifestSource, boxEnvId: string): { accounts: LetterAccount[]; meta: Record<string, unknown>; withheld: { service: string; account: string }[] } {
+/** An account as his pick names it. */
+export const pickId = (service: string, account: string): string => `${service}:${account}`
+
+/**
+ * What the manifest gives, and what it cannot (a grant this Mac refreshes itself). `picked`: his pick for the computer;
+ * an account outside it is left out, so the next letter takes it off there (the manifest is the whole truth).
+ */
+export function grantsFor(
+  source: ManifestSource,
+  boxEnvId: string,
+  picked?: readonly string[] | null
+): { accounts: LetterAccount[]; meta: Record<string, unknown>; withheld: { service: string; account: string }[] } {
   const accounts: LetterAccount[] = []
   const meta: Record<string, unknown> = {}
   const withheld: { service: string; account: string }[] = []
+  const pick = picked ? new Set(picked) : null
   for (const service of GIVEN_SERVICES) {
     for (const p of source.profiles(service)) {
+      if (pick && !pick.has(pickId(service, p.accountId))) continue
       const isStatic = !!p.static || ALWAYS_STATIC.has(service)
       if (isStatic) {
         let secret: string | null = null
@@ -277,7 +293,7 @@ export class GiverDevices {
       const said = { kind, ...(kind === 'own' ? { bridge: bridgeOf(this.deps.store, box.envId) } : {}), ...(kind === 'managed' && cur.managed ? { managed: cur.managed } : {}) }
       // A managed computer is given no account (several-computers.md "A managed computer").
       if (!cur.accounts || kind === 'managed') return { accounts: [], extra: { meta: {}, ...said } }
-      const g = grantsFor(this.deps.source, box.envId)
+      const g = grantsFor(this.deps.source, box.envId, cur.picked)
       return { accounts: g.accounts, extra: { meta: g.meta, ...said } }
     })
   }
@@ -419,6 +435,20 @@ export class GiverDevices {
     return true
   }
 
+  /**
+   * His pick of accounts for one computer (`service:account`; null: every one, later ones too), sent at once: an
+   * account he dropped leaves at this letter. False for a computer not this Mac's, one being removed, or a managed one,
+   * which holds none.
+   */
+  async setPicked(envId: string, picked: readonly string[] | null): Promise<boolean> {
+    const c = this.list().find((x) => x.envId === envId)
+    if (!c || c.state === 'removing' || ACCOUNT_PICK[c.kind ?? 'given'] !== 'pick') return false
+    this.update(envId, { picked: picked === null ? undefined : [...new Set(picked)] })
+    this.log(`${c.name}: ${picked === null ? 'every account' : `${picked.length} picked accounts`}`)
+    await this.manifest(envId)
+    return true
+  }
+
   /** The LifeOS enrollments a Remove has yet to revoke. */
   owedRevokes(): { enrollment: string; name: string }[] {
     try {
@@ -480,7 +510,8 @@ export class GiverDevices {
         // The box's binding says the kind; a box one release behind says none, and this Mac's last answer stands.
         kind: b?.computerKind ?? c.kind ?? 'given',
         managed: b?.computerKind ? (b.managed ?? null) : (c.managed ?? null),
-        ...(c.open && (b?.computerKind ?? c.kind) === 'own' ? { open: true } : {})
+        ...(c.open && (b?.computerKind ?? c.kind) === 'own' ? { open: true } : {}),
+        ...(c.picked ? { picked: c.picked } : {})
       })
     }
     return out

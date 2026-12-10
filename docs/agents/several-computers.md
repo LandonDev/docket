@@ -413,8 +413,8 @@ Every computer but the box has one kind (src/shared/computerKind.ts):
 | `given` | set up by link: accounts lent, nothing more | Given |
 | `managed` | someone else administers it (his Purdue PC), with who and the one Work sector it serves | Managed by Purdue |
 
-`KIND_RULES` says what each kind gets: its default for every synced kind (follow and edit, follow, or off), whether
-harness config and memory may sync there, whether placement may pick it, and whether its screen may be watched. The
+`KIND_RULES` says what each kind gets: its default for every synced kind (follow and edit, follow, or off; the values
+per kind of state are "Sync options" below), whether harness config and memory may sync there, whether placement may pick it, and whether its screen may be watched. The
 watch rule reads `watched` (src/shared/video/watchRule.ts, live-video.md "Who may watch"): a kind that may not be
 watched has its switch off while he never set it. The other rules wait for the lanes that add each switch.
 
@@ -447,7 +447,8 @@ only for its name, update and restart, and a given computer for nothing it manag
 its asks; always-asks are the giver's window's or the phone's alone. A verb with no row throws, so a lane cannot
 forget one (computerKind.test.ts). The first to ask them is B1's giver's fence: a request relayed from an `own`
 computer is `command` (operate), `answer` (approve) or `manage` (admin) on the host it reaches (`ownFenceRefusal`,
-devices/hostRules.ts), and "if turned on" is his switch on the giver for that computer (`devices.setOpen`). Watching is
+devices/hostRules.ts), and "if turned on" is his switch on the giver for that computer (`devices.setOpen`). L2's
+`sync.policy.set` and L4's `checkouts.pick.set` ask `syncPolicy` on the box ("Sync options" below). Watching is
 not a row: it has its own table, the watch rule (src/shared/video/watchRule.ts), since its cells read the watched
 computer's switch and a Work tile's sector.
 
@@ -858,6 +859,65 @@ one-project-across-hosts.md "Checkouts on each computer"). B1's `scripts/e2e-sev
 state from `sync.status`. Tests: syncStatus.test.ts, syncBook.test.ts, hostFacts.test.ts, and each leg's own
 (harnessSync, memorySync, storeSync, rulesSync, projectSettingsSync, projectLinks, awaySync, codeUpdates, accountSync,
 giverDevices), SyncPublish.dom.test.tsx.
+
+### Sync options
+
+What each computer takes of what the box holds, one value a kind of state, kept on the box (src/shared/syncPolicy.ts,
+remote/syncPolicy.ts). Every computer's only peer is the box, so a value is a direction with it: **off** (nothing
+copied there, nothing sent), **follow** (the box's copy there, no write goes up) or **follow and edit**. The kinds of
+state, their defaults and the values each kind of computer may hold (`SYNC_POLICY`):
+
+| Kind of state | giver | own | given | managed |
+|---|---|---|---|---|
+| `shared`: skills, add-on rows, rules and defaults, project settings | edit; any | edit; any | follow; off or follow | off, fixed |
+| `harness`: agent settings | edit; any | edit; any | off, fixed | off, fixed |
+| `memory` | edit; off or edit | edit; off or edit | off, fixed | off, fixed |
+| `looks`: themes and the composer's models | edit; any | edit; any | follow; off or follow | follow; off or follow |
+| Accounts (a pick, not a value: `ACCOUNT_PICK`) | all its own | the giver's, by his pick | the giver's, by his pick | none (G2a) |
+| Checkouts (a pick of projects, L4) | his pick | his pick | none | none |
+
+Agent settings follow by taking the box's files (C3's pull) and sending none; memory has no take-only merge, so it
+offers no follow. A
+managed computer keeps nothing of his at rest; its window reads skills and rules live from the box.
+
+**Where it lives.** The box keeps every computer's row in one setting, `sync.policy`: only the values he moved from
+the default, and his pick of projects (`checkouts`; a pick L4 kept in `sync.checkouts.<envId>` is read while the row
+holds none and moves into it at the next set, when that setting goes). A stored value its kind may not hold (a computer moved from own to given) reads as that
+kind's default (`policyRow`). `sync.policy.get` (read) answers the rows a caller may read: the giver's window and his
+phone every row, an `own` computer its own and the other `own` rows, any other computer its own row alone, each with
+its kind, its row, the values it may hold and its pick. `sync.policy.set {environmentId, kind, value}` or
+`{environmentId, checkouts}` (admin, in `OWN_ALLOWED`) is a row of `mayAct`, `syncPolicy`: the giver and his phone set
+any row, an `own` computer its own and other `own` computers' rows; the giver's, a given's and a managed's are the
+giver's alone, and the box's own socket sets none. Then the value must be one the target's kind may hold. The box
+reads the caller with `callerOf`: a computer by its link, its live registration or its binding; else the giver's key;
+else his phone. For a set (`strict`) only a key paired as his phone (`Principal.client`) is the phone, and any other
+unplaced key an old full key, refused; `sync.now` and the write check below still read an unplaced key as the phone,
+since the box keeps no other record of a key's computer. A computer it knew keeps its row while asleep. An old full key that is not the giver's (the Purdue PC until G2b swaps
+it for a device key) has no row: its window edits the box's settings daily, and nothing here takes that away first. Another computer forwards both to the box with its
+own key, and only for its own window, never a thread's (`forwardRefusal`; the giver's `devices.setAccounts` too): a
+remote caller or a thread there would act as that computer. The box sends `sync.policy` down the computer's link when
+its row or its kind moves, and the computer reads its row again (also at every link-up, before any leg's first round) into
+`sync.policy.here` (`SyncPolicyHere`); before the box first answers, a given or managed computer reads a managed
+computer's defaults (nothing copied that round) and any other edit.
+
+**Enforced on the box.** Beside the key's capability check (`callerRefusal`), a computer's write of a kind its row
+does not hold edit for is refused: `forbidden: <method> is off|follow only in this computer's sync options`
+(`POLICY_WRITES`: the store's, rules' and project settings' setters, a workspace's preamble and design system,
+`harness.manifest`, `.file`, `.commit`, `memory.exchange`, `.files`, `appearance.set`). Reads are never refused by it,
+nor a project's or workspace's rename and archive (its life, not its settings), nor a caller with no row (his phone).
+A computer also refuses, itself, memory and agent settings files another host drives into it, and themes a linked
+computer sends, while its own row has that kind off (`hereRefusal`).
+
+**Honoured by each leg.** Off: StoreSync, RulesSync and ProjectSettingsSync run no round with the home, harness and
+memory none at all, AppearanceSync takes and sends nothing; the leg's record says off. Follow: the leg takes the home's
+copy, never seeds the home, and its `forward` throws before a write leaves (`followRefusal`); a scope it never seeded
+keeps the skills, add-on rows and rules only it has, so switching to follow deletes nothing of its own.
+
+**Never in the policy**, whatever the row: Remove, Stop, revocations and withdrawals owed to other computers,
+tombstones, a given computer's lease, identity, the giver, Away, release offers and code-only updates, the box's
+deploy. A row's accounts are his pick on the giver (pc-setup.md "His pick per computer"); an account he drops leaves
+at the next letter. Tests: syncPolicy.test.ts (shared and remote), each leg's "sync options" tests (storeSync,
+rulesSync, projectSettingsSync, harnessSync, memorySync, appearanceSync), giverDevices.test.ts.
 
 Not synced on purpose: per-computer settings (threads at once, the listener, Mac-bridge policy and caps, Work's
 switch), Work's state, the bridge's remembered approvals, and sign-ins outside the vault (the Claude Code Keychain

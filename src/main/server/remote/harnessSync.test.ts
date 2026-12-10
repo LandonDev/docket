@@ -53,7 +53,7 @@ const store = () => {
  * every request through JSON and the contract's schema (what the socket
  * does) before the box's dispatch answers it.
  */
-function pair(opts: { rules?: readonly SetRule[]; macEnabled?: boolean } = {}) {
+function pair(opts: { rules?: readonly SetRule[]; macEnabled?: boolean; policy?: () => 'off' | 'follow' | 'edit' } = {}) {
   const boxLog: string[] = []
   const macLog: string[] = []
   const sent: { method: string; params: unknown }[] = []
@@ -93,6 +93,7 @@ function pair(opts: { rules?: readonly SetRule[]; macEnabled?: boolean } = {}) {
     defaultEnabled: opts.macEnabled ?? true,
     home: () => mac,
     rules: opts.rules,
+    policy: opts.policy,
     log: (l) => macLog.push(l)
   })
   return { sender, receiver, link, sent, boxLog, macLog, boxStore, macStore, methods: () => sent.map((s) => s.method) }
@@ -535,6 +536,15 @@ describe('mac → box', () => {
     await off.sender.syncWith('env_box')
     expect(off.sent).toEqual([])
   })
+
+  it('off in its sync options sends nothing and says off, the switch on or not', async () => {
+    put(mac, '.claude/commands/a.md', 'a')
+    const off = pair({ policy: () => 'off' })
+    await off.sender.syncWith('env_box')
+    expect(off.sent).toEqual([])
+    expect(off.sender.syncRecords()[0].state).toBe('off')
+    expect(off.sender.enabled()).toBe(true)
+  })
 })
 
 describe('its sync record (L1a)', () => {
@@ -727,7 +737,7 @@ function fleet() {
     pathEnv: () => '/usr/bin:/bin'
   })
   let seq = 0
-  const computer = (id: string, opts: { holds?: boolean; kind?: 'own' | 'given' | 'managed' | null } = {}) => {
+  const computer = (id: string, opts: { holds?: boolean; kind?: 'own' | 'given' | 'managed' | null; policy?: () => 'off' | 'follow' | 'edit' } = {}) => {
     const home = join(root, `${id}-home`)
     mkdirSync(home, { recursive: true })
     const log: string[] = []
@@ -752,6 +762,7 @@ function fleet() {
       defaultEnabled: true,
       kind: () => opts.kind ?? null,
       holds: () => opts.holds ?? false,
+      policy: opts.policy,
       home: () => home,
       log: (l) => log.push(l)
     })
@@ -818,6 +829,20 @@ describe('his computers through the box (C3)', () => {
     const mark = mini.sent.length
     await mini.round()
     expect(mini.sent.slice(mark)).toEqual(['harness.manifest', 'harness.commit', 'harness.pull'])
+  })
+
+  it("follow in its sync options: takes the box's files and sends none of its own", async () => {
+    const f = fleet()
+    const giver = f.computer('env_giver')
+    const mini = f.computer('env_mini', { kind: 'own', policy: () => 'follow' })
+    put(giver.home, '.claude/commands/ship.md', 'ship')
+    await giver.round()
+    put(mini.home, '.claude/agents/mine.md', 'only the mini')
+    await mini.round()
+    expect(read(mini.home, '.claude/commands/ship.md')).toBe('ship')
+    expect(has(box, '.claude/agents/mine.md')).toBe(false)
+    expect(mini.sent).not.toContain('harness.manifest')
+    expect(mini.sent).toContain('harness.pull')
   })
 
   it('newest wins: a later edit on one computer replaces the file on the box and on the other', async () => {

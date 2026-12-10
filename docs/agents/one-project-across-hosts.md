@@ -185,13 +185,15 @@ names the far child).
   and the computer keeps a `checkouts` sync record: behind while a picked project
   has no checkout there or one is behind, failed when a fetch failed
   (`checkoutsStatus`). Sync now fetches every checkout at once. His pick of
-  projects per computer is held on the box as `sync.checkouts.<envId>` (a list
-  of link ids; none kept is every linked project): `checkouts.list` answers the
-  box's linked projects with what a clone needs and every pick, and
-  `checkouts.pick.set {host, projects}` sets one, both forwarded to the box by
-  any other computer. Setting it is a row of the sync policy (`pickRefusal`:
-  `mayAct` 'syncPolicy'; a given or managed computer's is fixed); lane L2 folds
-  it into `sync.policy`. Settings › Sync opens a computer's checkouts from its
+  projects per computer is held on the box in that computer's sync options
+  (`sync.policy`, its row's `checkouts`: a list of link ids; none kept is every
+  linked project; several-computers.md "Sync options"). A pick L4 kept in its
+  own setting, `sync.checkouts.<envId>`, moves into the row the first time it is
+  read. `checkouts.list` answers the box's linked projects with what a clone
+  needs and every pick, and `checkouts.pick.set {host, projects}` sets one (as
+  does `sync.policy.set {environmentId, checkouts}`), both forwarded to the box
+  by any other computer. Setting it is a row of the sync policy (`pickRefusal`:
+  `mayAct` 'syncPolicy'; a given or managed computer's is fixed). Settings › Sync opens a computer's checkouts from its
   row (surfaces/settings/computers/CheckoutsDialog.tsx): each linked project
   with its line and a switch for the pick, then Clone (`project.cloneAll` there
   for the picked ones it lacks) and Pull (`checkouts.pull {project}` there,

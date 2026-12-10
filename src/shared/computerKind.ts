@@ -33,7 +33,8 @@ export interface ManagedBy {
 /** A computer's kind as the box's host list says it: `admin` is an old full key that is not the giver's. */
 export type HostKind = ComputerKind | 'admin'
 
-/** How a kind follows what the box holds (skills, rules, add-on rows, settings). Lane L2 splits it by sync kind. */
+/** How a kind follows what the box holds (skills, rules, add-on rows, settings); shared/syncPolicy.ts splits it by
+ *  kind of state, with the values each kind of computer may hold. */
 export type SyncDefault = 'follow and edit' | 'follow' | 'off'
 
 export interface KindRules {

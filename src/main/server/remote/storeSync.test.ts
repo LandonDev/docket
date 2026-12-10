@@ -6,6 +6,7 @@ import { STORE_SEEDED_KEY, StoreSync, offlineRefusal } from './storeSync'
 import type { Scope } from './rulesSync'
 import type { AddonInput, AddonSpec } from '@shared/contract-addons'
 import type { SkillFile, SkillInput } from '@shared/contract-skills'
+import { followRefusal, type SyncPolicyValue } from '@shared/syncPolicy'
 
 // The Mac (this host, the follower) against a fake box: the box's own
 // stores behind a link that answers the store's RPCs; the home and the
@@ -45,8 +46,10 @@ let scopes: Scope[]
 let home: string
 let logs: string[]
 let sync: StoreSync
+let policy: SyncPolicyValue
 
 beforeEach(() => {
+  policy = 'edit'
   mac = half()
   box = half()
   scopes = [
@@ -96,6 +99,7 @@ beforeEach(() => {
     skills: mac.skills,
     store: { getSetting: (k) => mac.settings.get(k) ?? null, setSetting: (k, v) => (v === null ? mac.settings.delete(k) : mac.settings.set(k, v)) },
     peers: { get: (id: string) => (id === BOX ? link : undefined), all: () => [link] } as never,
+    policy: () => policy,
     log: (line) => logs.push(line)
   })
 })
@@ -163,6 +167,42 @@ describe('a managed computer (devices/managedFence.ts)', () => {
     fenced = false
     await sync.syncWith(BOX)
     expect(mac.addons.list()).toHaveLength(1)
+  })
+})
+
+describe('sync options', () => {
+  it('off: no round, the records say off, and a write is refused here', async () => {
+    policy = 'off'
+    box.addons.set(addon(), you)
+    mac.skills.set(skill(), you)
+    await sync.syncWith(BOX)
+    expect(link.calls).toEqual([])
+    expect(mac.addons.list()).toEqual([])
+    expect(box.skills.list()).toEqual([])
+    expect(sync.syncRecords().map((r) => [r.kind, r.state])).toEqual([['addons', 'off'], ['skills', 'off']])
+    await expect(sync.forward('addons.set', { addon: addon() }, null)).rejects.toThrow(followRefusal('shared', 'off'))
+  })
+
+  it("follow: takes the home's rows, seeds nothing, keeps its own rows in a scope it never seeded, and refuses a write", async () => {
+    policy = 'follow'
+    const g = box.addons.set(addon(), you)
+    const mine = mac.skills.set(skill(), you)
+    await sync.syncWith(BOX)
+    expect(mac.addons.get(g.id)).toEqual(g)
+    expect(box.skills.list()).toEqual([])
+    expect(ids(mac.skills.list())).toEqual([mine.id])
+    expect(mac.settings.get(`${STORE_SEEDED_KEY}${BOX}:skills`)).toBeUndefined()
+    await expect(sync.forward('skills.remove', { id: mine.id }, null)).rejects.toThrow(followRefusal('shared', 'follow'))
+    expect(link.calls).not.toContain('skills.remove')
+  })
+
+  it('follow, in a scope it seeded before: a row the home dropped goes here too', async () => {
+    const g = box.addons.set(addon(), you)
+    await sync.syncWith(BOX)
+    policy = 'follow'
+    box.addons.remove(g.id)
+    await sync.syncWith(BOX)
+    expect(mac.addons.list()).toEqual([])
   })
 })
 

@@ -5,6 +5,7 @@ import { headlessOf, ProjectSettingsBundleSchema, settingsHomeOf, type HostBuild
 import { legStatus, type SyncStatus } from '@shared/syncStatus'
 import type { Peers, WorkspaceSnapshot } from './peers'
 import { SyncLedger } from './syncLedger'
+import { POLICY_WRITES, followRefusal, type SyncPolicyValue } from '@shared/syncPolicy'
 
 /**
  * Project settings live on the box (docs/box.md "One project across hosts:
@@ -76,6 +77,9 @@ export interface ProjectSettingsSyncDeps {
   }
   store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
   peers: Pick<Peers, 'get' | 'all'>
+  /** This computer's sync option for skills, add-ons, rules and project settings (remote/syncPolicy.ts): off takes
+   *  nothing, follow takes the home's and sends no write. */
+  policy?: () => SyncPolicyValue
   log?: (line: string) => void
   now?: () => number
 }
@@ -99,6 +103,16 @@ export class ProjectSettingsSync {
     this.ledger = new SyncLedger(deps.store, PROJECT_SETTINGS_STATUS_KEY, () => this.now())
   }
 
+  private policy(): SyncPolicyValue {
+    return this.deps.policy?.() ?? 'edit'
+  }
+
+  /** A write the home would take from this computer only while it may edit. */
+  private mayWrite(method: string): void {
+    const value = this.policy()
+    if (Object.hasOwn(POLICY_WRITES, method) && value !== 'edit') throw new Error(followRefusal('shared', value))
+  }
+
   /** Sync now (`sync.now`): one pull from every peer. */
   async syncNow(): Promise<void> {
     await Promise.all(this.deps.peers.all().map((link) => this.syncWith(link.id)))
@@ -110,7 +124,7 @@ export class ProjectSettingsSync {
       .all()
       .filter((link) => this.following.has(link.id))
       .map((link) =>
-        legStatus({ host: this.deps.environmentId, kind: 'projects', on: true, connected: link.connected, running: this.running.has(link.id), ...this.ledger.get(link.id) })
+        legStatus({ host: this.deps.environmentId, kind: 'projects', on: this.policy() !== 'off', connected: link.connected, running: this.running.has(link.id), ...this.ledger.get(link.id) })
       )
   }
 
@@ -203,6 +217,7 @@ export class ProjectSettingsSync {
       if (!this.following.has(id)) this.ledger.tried(id)
       this.following.add(id)
     } else this.following.delete(id)
+    if (this.policy() === 'off') return
     const byLink = new Map(theirs.filter((p) => p.linkId).map((p) => [p.linkId!, p]))
     for (const local of this.deps.registry.listProjects()) {
       const peer = local.linkId ? byLink.get(local.linkId) : undefined
@@ -212,7 +227,7 @@ export class ProjectSettingsSync {
       // this copy's settings once (the ones it had before the link), so a
       // forwarded write later never swaps them for the home's blanks.
       if (theirStamp === null) {
-        await this.seed(link, local.id, peer)
+        if (this.policy() === 'edit') await this.seed(link, local.id, peer)
         continue
       }
       if (local.settingsUpdatedAt != null && theirStamp <= local.settingsUpdatedAt) continue
@@ -351,6 +366,7 @@ export class ProjectSettingsSync {
     if (!projectId) return false
     const r = this.route(projectId)
     if (r.kind === 'local') return false
+    this.mayWrite(method)
     const name = this.deps.registry.getProject(projectId)?.name ?? projectId
     try {
       await r.link.request(method, {
@@ -431,6 +447,7 @@ export class ProjectSettingsSync {
     const link = home === this.deps.environmentId ? undefined : this.deps.peers.get(home)
     const copy = link && this.record(home)?.workspaces?.find((w) => w.linkId === local!.linkId)
     if (!link || !copy) return writeHere()
+    this.mayWrite(method)
     if (!link.connected) throw new Error(refusal(local!.name, link.env.name))
     try {
       await link.request(method, { workspaceId: copy.id, ...params })
