@@ -3,7 +3,7 @@ import type { EventRow, SessionMeta } from '@shared/events'
 import { openDb } from './db'
 import { ThreadResources } from './threadResources'
 import { childBudget, onBudgetedSpawn } from './spawnBudget'
-import { END_GRACE_MS, LIVE_MS, scanHost, SharedScanner, ThreadPorts, type Scan } from './threadPorts'
+import { END_GRACE_MS, HARNESS_BOOT_MS, LIVE_MS, scanHost, SharedScanner, ThreadPorts, workUnder, type Scan } from './threadPorts'
 import type { Listener } from './threadPortsParse'
 import { removeResource, type ResourceRunner } from './threadResourcesRemove'
 import { previewCallsOf } from './looks'
@@ -484,4 +484,19 @@ it('shares an in-flight scan even when its cache age has expired', async () => {
   void scanner.get()
   expect(scan).toHaveBeenCalledTimes(2)
   finish({ listeners: [], parents: new Map() })
+})
+
+describe('workUnder', () => {
+  const at = (pairs: Array<[number, number]>): Map<number, number> => new Map(pairs)
+  it('counts a process started once the harness booted, anywhere below it, and nothing the harness started at boot', () => {
+    const parents = new Map([[11, 10], [12, 11], [20, 1]])
+    const boot: Scan = { listeners: [], parents, args: new Map(), started: at([[10, 0], [11, 1_000], [12, 2_000], [20, 99_000]]) }
+    expect(workUnder(boot, 10)).toBe(false)
+    const later: Scan = { ...boot, started: at([[10, 0], [11, 1_000], [12, HARNESS_BOOT_MS]]) }
+    expect(workUnder(later, 10)).toBe(true)
+  })
+  it('counts any child where the scan has no start times, and none where there is no child', () => {
+    expect(workUnder({ listeners: [], parents: new Map([[11, 10]]), args: new Map() }, 10)).toBe(true)
+    expect(workUnder({ listeners: [], parents: new Map([[11, 1]]), args: new Map() }, 10)).toBe(false)
+  })
 })

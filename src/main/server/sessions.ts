@@ -135,7 +135,8 @@ import {
   type WorkspaceMeta
 } from '@shared/domain'
 import { BUILT_IN_DRIVERS } from './drivers'
-import { listensUnder, SharedScanner, type Scan } from './threadPorts'
+import { listensUnder, SharedScanner, workUnder, type Scan } from './threadPorts'
+import { isHeadless } from '../headless'
 import { touchWarm } from './drivers/warm'
 import { launchGate } from './drivers/installGate'
 import { launchVersion } from './drivers/binaries'
@@ -480,10 +481,14 @@ interface AgentReport {
   settleSeq?: number
 }
 
-/** Dispose idle harness handles after this long; resume restores them. Two minutes: every built-in harness
- *  resumes its session, the prompt cache lives on the provider's side, and the warm pool usually has a
+/** The box (headless Linux): every thread of the fleet shares its memory, so idle and quiet harnesses go sooner. */
+const BOX_HOST = process.platform === 'linux' && isHeadless()
+/** Dispose idle harness handles after this long; resume restores them. Two minutes, one on the box: every built-in
+ *  harness resumes its session, the prompt cache lives on the provider's side, and the warm pool usually has a
  *  process of the shape ready (T3 Code #49083). A driver may keep its own (`idleDisposeMs`: Pi's 30). */
-export const IDLE_DISPOSE_MS = 2 * 60 * 1000
+export const IDLE_DISPOSE_MS = (BOX_HOST ? 60 : 120) * 1000
+/** A watching thread whose harness is quiet (`DriverHandle.quiet`) is parked after this long (sweepIdle). */
+export const WATCH_PARK_MS = (BOX_HOST ? 60 : 90) * 1000
 /** How often the idle sweep looks. */
 export const IDLE_SWEEP_EVERY_MS = 20_000
 /** An idle harness holds its slot this long before a queued thread may take it (reclaimIdle). */
@@ -1368,6 +1373,9 @@ export class SessionRegistry {
   /** When each watching thread's current watching stretch began: set when
    *  a status moves the row INTO watching, gone on any other status. */
   private watchingSince = new Map<string, number>()
+  /** Watching threads whose quiet harness the sweep put down (sweepIdle): the row stays watching, the liveness
+   *  sweep leaves it be, and the wake (a report, a status line, his message) resumes it past the cap. */
+  readonly parked = new Set<string>()
   /** Per-session derived folds (task tally, goal, trailing error) — the
    *  persisted session_folds rows, loaded once at construction and kept
    *  current by append(). list() reads these and never the event log. */
@@ -1566,6 +1574,7 @@ export class SessionRegistry {
       liveIds: () => this.liveIds(),
       cap: () => this.admission?.cap() ?? Number.POSITIVE_INFINITY,
       reclaimIdle: (n) => this.reclaimIdle(n),
+      parked: (id) => this.parked.has(id),
       // A queued thread of a tree he paused is no candidate until his Resume of the tree: the pause read where it decides.
       heldBack: (id) => this.restartRefusal(id) !== null,
       // A thread another host started here waits in line at that host's cap on this one (crossHostThreads.ts `callerCap`).
@@ -1645,6 +1654,16 @@ export class SessionRegistry {
       if (pid) pids.push(pid)
     }
     return pids
+  }
+
+  /** The live harnesses with their thread's provider, for admission's per-provider size. */
+  harnesses(): Array<{ pid: number; provider: string }> {
+    const live: Array<{ pid: number; provider: string }> = []
+    for (const [id, handle] of this.handles) {
+      const pid = handle.pid?.()
+      if (pid) live.push({ pid, provider: this.row(id)?.provider ?? '' })
+    }
+    return live
   }
 
   /** The process guard's words for a call the host moves to the background (index.ts): `spare` before
@@ -2234,9 +2253,11 @@ export class SessionRegistry {
    * Idle disposal — what keeps dozens of sessions cheap. A handle whose
    * session has sat idle past the threshold is dropped; the session stays
    * listed and the next send lazily restarts the harness via resume.
-   * A 'watching' session is never swept, with no cap: its background
-   * tasks and crons live in the harness process and resume cannot bring
-   * them back. It settles idle on its own when the work lands.
+   * A 'watching' session whose background tasks or crons live in the
+   * harness is never swept: resume cannot bring them back, and it settles
+   * idle on its own when the work lands. One watching on the host alone (a
+   * master's batch, a subagent) is parked once its harness is quiet: the row
+   * stays watching and the wake resumes it (`parked`).
    */
   startIdleSweep(idleMs?: number): void {
     this.sweepTimer = setInterval(() => void this.sweepIdle(Date.now(), idleMs), IDLE_SWEEP_EVERY_MS)
@@ -2267,26 +2288,39 @@ export class SessionRegistry {
    *  started, maybe under nohup) stays up: putting it down could take the server with it (T3 Code #50037).
    *  Returns the ids put down. */
   async sweepIdle(now = Date.now(), idleMs?: number): Promise<string[]> {
-    const due: Array<{ id: string; handle: DriverHandle; last: number }> = []
-    const sweepable = (id: string): boolean =>
-      this.store.getSession(id)?.status === 'idle' && !this.holdsHarness(id) && !this.starting.has(id) && !this.pendingApprovals.get(id)?.size && !this.openCards(id).length
+    const due: Array<{ id: string; handle: DriverHandle; last: number; park: boolean }> = []
+    const free = (id: string): boolean => !this.holdsHarness(id) && !this.starting.has(id) && !this.pendingApprovals.get(id)?.size && !this.openCards(id).length
+    // Watching on the host alone (its batch, a subagent): no task, timer or turn of its own in the harness.
+    const parkable = (id: string, handle: DriverHandle): boolean => handle.quiet?.() === true && !this.watching.get(id)?.length
+    const sweepable = (id: string, handle: DriverHandle): boolean | 'park' => {
+      const status = this.store.getSession(id)?.status
+      if (!free(id)) return false
+      return status === 'idle' || (status === 'watching' && parkable(id, handle) && 'park')
+    }
+    const lastOf = (id: string): number =>
+      // A harness booted ahead of a send (focusBoot) counts from its boot; a watch from its start.
+      Math.max(this.lastActivity.get(id) ?? 0, this.focusBoots.get(id) ?? 0, this.watchingSince.get(id) ?? 0)
     for (const [id, handle] of this.handles) {
-      if (!sweepable(id)) continue
-      // A harness booted ahead of a send (focusBoot) counts from its boot.
-      const last = Math.max(this.lastActivity.get(id) ?? 0, this.focusBoots.get(id) ?? 0)
-      if (now - last > this.idleDisposeMsOf(id, idleMs)) due.push({ id, handle, last })
+      const how = sweepable(id, handle)
+      if (!how) continue
+      const last = lastOf(id)
+      const park = how === 'park'
+      if (now - last > (park ? WATCH_PARK_MS : this.idleDisposeMsOf(id, idleMs))) due.push({ id, handle, last, park })
     }
     if (!due.length) return []
-    // A scan that fails guards nothing: the sweep frees as it did before the guard.
+    // A scan that fails guards nothing for an idle harness (the sweep frees as it did before the guard); a watching
+    // one is parked only on a scan that shows nothing of the agent's below it.
     const scan = due.some(({ handle }) => handle.pid?.() != null) ? await this.idleScan().catch(() => null) : null
     if (this.closed) return []
     const freed: string[] = []
-    for (const { id, handle, last } of due) {
+    for (const { id, handle, last, park } of due) {
       // The scan took a moment: the thread may have woken, run a turn, or gone, meanwhile.
-      if (this.handles.get(id) !== handle || Math.max(this.lastActivity.get(id) ?? 0, this.focusBoots.get(id) ?? 0) !== last || !sweepable(id)) continue
+      if (this.handles.get(id) !== handle || lastOf(id) !== last || sweepable(id, handle) !== (park ? 'park' : true)) continue
       const pid = handle.pid?.() ?? null
       if (scan && pid !== null && listensUnder(scan, pid)) continue
+      if (park && (pid === null || !scan || workUnder(scan, pid))) continue
       this.handles.delete(id)
+      if (park) this.parked.add(id)
       void handle.dispose().catch(() => {})
       freed.push(id)
     }
@@ -2465,6 +2499,7 @@ export class SessionRegistry {
         !this.starting.has(s.id) &&
         !this.resumePending.has(s.id) &&
         !this.proofRunning.has(s.id) &&
+        !(s.status === 'watching' && this.parked.has(s.id)) &&
         !this.store.movingTo(s.id)
       const handle = candidate ? this.handles.get(s.id) : undefined
       if (!candidate || (handle && handle.alive?.() !== false)) {
@@ -2501,6 +2536,8 @@ export class SessionRegistry {
     if (handle && handle.alive?.() !== false) return false
     this.harnessGoneSince.delete(sessionId)
     const status = this.store.getSession(sessionId)?.status
+    // Parked: no harness by the sweep's choice, and the wake resumes it.
+    if (!handle && status === 'watching' && this.parked.has(sessionId)) return false
     if (status === 'running' || status === 'starting') {
       // A death in an open turn that no error reported is a turn cut short: on the books as one, so the host resumes
       // it as it would a dropped stream. Never under his Stop, and never over a failure already on file (that stop
@@ -8722,6 +8759,7 @@ export class SessionRegistry {
           throw new BootStopped()
         }
         this.handles.set(sessionId, handle)
+        this.parked.delete(sessionId)
         // A fresh harness: its first context reading is its own fixed overhead.
         this.firstContexts.delete(sessionId)
         // A thread that went idle while its harness booted can now give its
@@ -9123,8 +9161,10 @@ export class SessionRegistry {
           : fresh
             ? row.ts
             : (cur?.busySince ?? row.ts)
-      if (event.status !== 'watching') this.watchingSince.delete(sessionId)
-      else if (cur?.status !== 'watching' || !this.watchingSince.has(sessionId)) this.watchingSince.set(sessionId, row.ts)
+      if (event.status !== 'watching') {
+        this.watchingSince.delete(sessionId)
+        this.parked.delete(sessionId)
+      } else if (cur?.status !== 'watching' || !this.watchingSince.has(sessionId)) this.watchingSince.set(sessionId, row.ts)
       // A turn starting takes the origin its send or resume left; a turn the
       // harness started itself (a wake, a report) is the app's.
       if ((event.status === 'starting' || event.status === 'running') && TURN_EDGE.has(cur?.status)) {

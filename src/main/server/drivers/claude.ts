@@ -2522,6 +2522,8 @@ export const claudeDriver: HarnessDriver = {
       alive(): boolean {
         return aliveOf(dead, cli)
       },
+      quiet: () =>
+        !state.working && !state.pendingSend && state.tasks.size === 0 && state.crons.length === 0 && state.steers.size === 0 && state.pendingWhispers.length === 0,
       pid(): number | null {
         return cli && cli.exitCode === null && !cli.killed ? (cli.pid ?? null) : null
       },

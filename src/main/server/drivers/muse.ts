@@ -633,6 +633,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       return true
     },
     alive: () => !!host?.alive(),
+    quiet: () => !turnOpen && movedTasks.size === 0,
     pid: () => host?.pid ?? null,
     async dispose(): Promise<void> {
       disposed = true

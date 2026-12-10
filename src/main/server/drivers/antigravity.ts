@@ -697,6 +697,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       await openTurn('/compact', [], true)
     },
     alive: () => live.alive(),
+    quiet: () => !turnOpen && !watching && !live.turnOpen(),
     pid: () => live.pid(),
     async dispose(): Promise<void> {
       disposed = true

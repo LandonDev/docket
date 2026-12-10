@@ -401,6 +401,15 @@ describe('the scheduler alone', () => {
     expect(started).toEqual(['wait'])
   })
 
+  it('a parked watching thread wakes past the cap: its slot was given up only while nothing ran in it', () => {
+    const rows = [row('a', 1, 'running'), row('b', 2, 'running'), row('quiet', 3, 'watching'), row('new', 4, 'idle')]
+    const { reg } = fakeRegistry(rows)
+    reg.parked = (id) => id === 'quiet'
+    const scheduler = new ThreadScheduler(reg)
+    expect(scheduler.admit(rows[2], { first: false })).toBe('start')
+    expect(scheduler.admit(rows[3], { first: false })).toBe('queue')
+  })
+
   it('a pass reserves the slots of the starts it picks: passes in a row never start past the cap', async () => {
     const { reg, started } = fakeRegistry([row('e', 5), row('a', 1), row('c', 3), row('b', 2), row('d', 4)])
     const scheduler = new ThreadScheduler(reg)

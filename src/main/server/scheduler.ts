@@ -41,7 +41,7 @@ import { currentLag, DEFAULT_IDLE_THRESHOLD_MS, untilLoopIdle } from './stalls'
  *
  * An idle thread still holding its harness holds a slot, so while rows
  * wait on the cap the pass asks the registry to put down the longest-idle
- * harnesses (`reclaimIdle`, what the 10-minute idle sweep does, only
+ * harnesses (`reclaimIdle`, what the idle sweep does, only
  * sooner); the next send on such a thread resumes it. That is how a
  * settle frees a slot.
  *
@@ -70,6 +70,8 @@ export interface SchedulerRegistry {
   liveIds?(): Set<string>
   /** The running cap (admission.ts); absent: no cap. */
   cap?(): number
+  /** A watching thread the idle sweep parked (sessions.ts `parked`): its wake takes back the slot it gave up. */
+  parked?(sessionId: string): boolean
   /** Available memory is under the floor: nothing new is admitted. */
   memoryLow?(): boolean
   /** Put down up to `n` idle harnesses to free slots for the queue; when
@@ -250,7 +252,7 @@ export class ThreadScheduler {
   /** A slot for this start: one free under the cap, or a focused thread's exemption. */
   private takeSlot(sessionId: string): boolean {
     const live = this.live()
-    if (live.has(sessionId)) return true
+    if (live.has(sessionId) || this.reg.parked?.(sessionId)) return true
     if (!this.reg.memoryLow?.() && live.size < this.cap()) return true
     if (!this.focused(sessionId)) return false
     for (const id of this.overCap) if (!live.has(id)) this.overCap.delete(id)

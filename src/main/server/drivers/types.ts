@@ -169,6 +169,11 @@ export interface DriverHandle {
    *  back unread, and hand nothing back through `returnWhispers`. */
   whisper?: (text: string, opts?: { untilRead?: boolean }) => Promise<boolean>
   interrupt: () => void
+  /** Nothing of the thread's own lives in the harness now: no turn open, no background task, no timer of its own.
+   *  A watching thread whose harness is quiet waits only on the host (its batch, a subagent, a deploy watch), so
+   *  the idle sweep may park it and native resume brings it back on the wake (sessions.ts `sweepIdle`). Absent:
+   *  never parked. */
+  quiet?: () => boolean
   /** Stop the turn and cancel every steer still waiting in the harness, so
    *  none runs into the turn after (claude: interrupt with cancel_queued).
    *  Resolves to the steer ids it cancelled; the registry sends them again

@@ -1721,6 +1721,7 @@ export const codexDriver: HarnessDriver = {
       alive(): boolean {
         return !conn.exited
       },
+      quiet: () => !currentTurnId,
       pid(): number | null {
         return conn.pid
       },

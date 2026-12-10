@@ -90,6 +90,22 @@ export function listensUnder(scan: Scan, root: number): boolean {
   })
 }
 
+/** How long after a harness's own start the processes it starts are its own (MCP servers), not the agent's work. */
+export const HARNESS_BOOT_MS = 30_000
+
+/** Whether a process below `root` started once the harness had booted: work of the agent's (a command left
+ *  running), never the MCP servers the harness starts with itself. The park check keeps such a harness up
+ *  (sessions.ts `sweepIdle`). A scan with no start times counts every process below `root`. */
+export function workUnder(scan: Scan, root: number, bootMs = HARNESS_BOOT_MS): boolean {
+  const born = scan.started?.get(root)
+  for (const pid of descendants(scan.parents, [root])) {
+    if (pid === root) continue
+    const at = scan.started?.get(pid)
+    if (born === undefined || at === undefined || at - born >= bootMs) return true
+  }
+  return false
+}
+
 /** One scan shared by everyone who asks within `maxAgeMs` (the watcher and the dev runs). */
 export class SharedScanner {
   private last: { at: number; scan: Promise<Scan> } | null = null

@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
-import { IDLE_DISPOSE_MS, IDLE_SWEEP_EVERY_MS, SessionRegistry } from './sessions'
+import { IDLE_DISPOSE_MS, IDLE_SWEEP_EVERY_MS, SessionRegistry, WATCH_PARK_MS } from './sessions'
 import type { Scan } from './threadPorts'
+import { isHeadless } from '../headless'
 import type { DriverCtx } from './drivers/types'
 import type { AgentEvent } from '../../shared/events'
 
@@ -12,9 +13,11 @@ import type { AgentEvent } from '../../shared/events'
  * The idle sweep: two minutes by default, a driver's own time where it sets
  * one (Pi's 30), every 20 s, and never a harness whose tree serves a port.
  */
-const { emits, disposed, fakeDriver } = vi.hoisted(() => {
+const { emits, disposed, loud, fakeDriver } = vi.hoisted(() => {
   const emits = new Map<string, (e: AgentEvent) => void>()
   const disposed: string[] = []
+  // Threads whose harness still holds something of their own (DriverHandle.quiet false).
+  const loud = new Set<string>()
   let nextPid = 1000
   const fakeDriver = (id: string, idleDisposeMs?: number) => ({
     id,
@@ -28,6 +31,7 @@ const { emits, disposed, fakeDriver } = vi.hoisted(() => {
           ctx.emit({ type: 'status', status: 'running' })
         },
         alive: () => true,
+        quiet: () => !loud.has(sid),
         interrupt: () => {},
         pid: () => pid,
         dispose: async () => {
@@ -36,11 +40,14 @@ const { emits, disposed, fakeDriver } = vi.hoisted(() => {
       }
     }
   })
-  return { emits, disposed, fakeDriver }
+  return { emits, disposed, loud, fakeDriver }
 })
 vi.mock('./drivers', () => ({
   BUILT_IN_DRIVERS: { claude: fakeDriver('claude'), pi: fakeDriver('pi', 30 * 60_000) }
 }))
+
+/** The box (headless Linux) puts idle harnesses down after one minute and parks after one; a desktop after two and 1.5. */
+const BOX = process.platform === 'linux' && isHeadless()
 
 let root: string
 let db: ReturnType<typeof openDb>
@@ -54,6 +61,7 @@ beforeEach(async () => {
   registry.idleScan = async () => scan
   emits.clear()
   disposed.length = 0
+  loud.clear()
 })
 afterEach(async () => {
   vi.useRealTimers()
@@ -74,12 +82,12 @@ async function idle(provider: 'claude' | 'pi'): Promise<string> {
   return s.id
 }
 
-it('puts an idle harness down after two minutes, a Pi one after thirty', async () => {
-  expect(IDLE_DISPOSE_MS).toBe(2 * 60_000)
+it('puts an idle harness down after two minutes (one on the box), a Pi one after thirty', async () => {
+  expect(IDLE_DISPOSE_MS).toBe(BOX ? 60_000 : 2 * 60_000)
   const claude = await idle('claude')
   const pi = await idle('pi')
   const t0 = Date.now()
-  expect(await registry.sweepIdle(t0 + 60_000)).toEqual([])
+  expect(await registry.sweepIdle(t0 + 30_000)).toEqual([])
   expect(await registry.sweepIdle(t0 + IDLE_DISPOSE_MS + 1_000)).toEqual([claude])
   await settle()
   expect(disposed).toEqual([claude])
@@ -176,6 +184,81 @@ it('keeps a harness that ran a turn while the scan was out, and one booted ahead
   vi.setSystemTime(t0 + 10 * 60_000)
   expect(registry.focusBoot(registry.get(id)!)).toBe(true)
   await settle()
-  expect(await registry.sweepIdle(t0 + 11 * 60_000)).toEqual([])
+  expect(await registry.sweepIdle(t0 + 10 * 60_000 + 30_000)).toEqual([])
   expect(await registry.sweepIdle(t0 + 13 * 60_000)).toEqual([id])
+})
+
+/** A session with a live harness watching on the host alone (its batch, a subagent): no task of its own. */
+async function watching(): Promise<string> {
+  const s = await registry.create({ cwd: root, provider: 'claude' })
+  await registry.send(s.id, 'go')
+  await settle()
+  emits.get(s.id)!({ type: 'status', status: 'watching' })
+  await settle()
+  return s.id
+}
+
+it('parks a quiet watching harness after its time, the row still watching, and the slot freed', async () => {
+  expect(WATCH_PARK_MS).toBe(BOX ? 60_000 : 90_000)
+  const id = await watching()
+  const t0 = Date.now()
+  expect(await registry.sweepIdle(t0 + 30_000)).toEqual([])
+  expect(await registry.sweepIdle(t0 + WATCH_PARK_MS + 1_000)).toEqual([id])
+  await settle()
+  expect(disposed).toEqual([id])
+  expect(registry.parked.has(id)).toBe(true)
+  expect(registry.get(id)?.status).toBe('watching')
+  expect(registry.harnessPid(id)).toBeNull()
+  // the liveness sweep and the gone-harness settle leave a parked row as it is
+  expect(registry.sweepLiveness(0, Date.now())).toEqual([])
+  expect(registry.sweepLiveness(0, Date.now() + 60_000)).toEqual([])
+  expect(registry.settleGoneHarness(id)).toBe(false)
+  expect(registry.get(id)?.status).toBe('watching')
+})
+
+it('keeps a watching harness that is not quiet, holds tasks of its own, or has work below it', async () => {
+  const later = (): number => Date.now() + WATCH_PARK_MS + 1_000
+  const busy = await watching()
+  loud.add(busy)
+  expect(await registry.sweepIdle(later())).toEqual([])
+  loud.clear()
+
+  emits.get(busy)!({ type: 'background-tasks', tasks: ['deploy'] })
+  expect(await registry.sweepIdle(later())).toEqual([])
+  emits.get(busy)!({ type: 'background-tasks', tasks: [] })
+
+  // a command the agent left running, started well after the harness booted
+  const pid = registry.harnessPid(busy)!
+  scan = { listeners: [], parents: new Map([[pid + 1, pid]]), args: new Map(), started: new Map([[pid, 1_000], [pid + 1, 1_000 + 60_000]]) }
+  expect(await registry.sweepIdle(later())).toEqual([])
+  // an MCP server the harness started at its boot is its own, not the agent's
+  scan = { listeners: [], parents: new Map([[pid + 1, pid]]), args: new Map(), started: new Map([[pid, 1_000], [pid + 1, 2_000]]) }
+  expect(await registry.sweepIdle(later())).toEqual([busy])
+})
+
+it('keeps a watching harness whose tree listens on a port, or when the scan fails', async () => {
+  const id = await watching()
+  const pid = registry.harnessPid(id)!
+  scan = {
+    listeners: [{ pid: pid + 1, port: 5173, address: '127.0.0.1', command: 'node' }],
+    parents: new Map([[pid + 1, pid]]),
+    args: new Map([[pid + 1, 'node vite']])
+  }
+  expect(await registry.sweepIdle(Date.now() + WATCH_PARK_MS + 1_000)).toEqual([])
+  registry.idleScan = async () => {
+    throw new Error('no ss')
+  }
+  expect(await registry.sweepIdle(Date.now() + WATCH_PARK_MS + 1_000)).toEqual([])
+  expect(registry.parked.has(id)).toBe(false)
+})
+
+it('wakes a parked thread through a fresh harness, and it is no longer parked', async () => {
+  const id = await watching()
+  expect(await registry.sweepIdle(Date.now() + WATCH_PARK_MS + 1_000)).toEqual([id])
+  await settle()
+  await registry.send(id, 'report in')
+  await settle()
+  expect(registry.harnessPid(id)).not.toBeNull()
+  expect(registry.parked.has(id)).toBe(false)
+  expect(registry.get(id)?.status).toBe('running')
 })
