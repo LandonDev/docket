@@ -198,7 +198,8 @@ Read the file a task touches before changing that subject.
   `watching`, since agy keeps its prompt open until the command ends. agy's own
   `invoke_subagent` and `ask_question` are refused by Docket's `hooks.json` in every profile (`agyHooksJson`); it asks
   through the bridge's `ask_user_question`, a real card by the registry's `askQuestions`, 150 s a call under agy's 3-minute MCP cut; a subagent's
-  `<uuid>:call_…` frames make no rows (`isSubagentCall`).
+  `<uuid>:call_…` frames make no rows (`isSubagentCall`). Google's mid-stream 400 goes on once in a fresh session from the
+  thread's history (`refused`, `AGY_FRESH_SESSION`); app tool answers are cut at 40 KB for agy (`capToolResult`).
   [docs/agents/antigravity.md](docs/agents/antigravity.md)
 - **The giver** — `give`, `device` (devices/). [docs/agents/pc-setup.md](docs/agents/pc-setup.md)
 - **Several computers** — the box, his Macs and PCs as hosts. The hardware stamp (src/main/hardwareId.ts, `peer.register`,

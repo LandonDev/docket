@@ -758,6 +758,7 @@ agy's writer (`busy_timeout` 0): a log agy holds locked reads as no answer.
 | `refusal`, `QUOTA_EXHAUSTED`, "5-hour usage limit reached" | agy's words, plus "(resets <time>)" when it gave one | `rate_limited`, window `5h`, with `limit.resetsAt` |
 | the same with "weekly", or a reset more than a day off | as above | `rate_limited`, window `weekly` |
 | a 429 that names no quota | "Antigravity rate limit (429): …" | `rate_limited`, window `transient` |
+| a 400 or `INVALID_ARGUMENT`, not a window too small | "Google refused this turn's request (400). A fresh Antigravity session goes on from this thread's history." (see "A refused request") | `turn_ended`, "Google refused the reply" |
 | a 503 or `UNAVAILABLE` | "Google has no capacity for this model right now (503): …" | `rate_limited`, window `transient`: the host tries again on its clock |
 | a protocol with no fixture | "This agy … speaks an ACP protocol this Docket does not know…" | `model_unavailable`, with its own two lines |
 | a model the account lacks | "Antigravity model X is not available…" | `model_unavailable` |
@@ -772,6 +773,46 @@ called too, so routing has it once the account is.
 agy's words pass `redact` before they reach a row. Its stderr is kept only as the
 last three lines of an exit's words, redacted, and is never logged.
 `TEMP_CODE_AGY_TRACE=1` logs one line per frame, the method alone.
+
+### A refused request
+
+On 2026-12-10 three Gemini 4 Neon masters died on "INVALID_ARGUMENT (code 400):
+Request contains an invalid argument", and every message after it failed the same
+way. It was first blamed on a big file read. The box's records say otherwise:
+
+- **Not a big read.** Each thread's context was 60k to 170k of 1M tokens. agy cuts
+  its own file reads at 46,080 bytes, and the last tool results were small.
+- **The reply, not the request.** Each 400 came at the end of a reply 25 to 95 s
+  long that was writing several app tool calls at once (`update_notes`,
+  `plan_threads`, `batch_rules`, `post_status`, then long `app_start_thread`
+  briefs). agy's step for it holds the calls that arrived and none that ran. Once
+  agy dropped a sibling reply as "an improperly formatted function call" first.
+- **Not a poisoned session.** After a failure the next requests in the same
+  session were answered; the turn failed again when Gemini tried the same step.
+- **Not size alone.** One live turn (`acp-capture.ts --mcp --level xhigh --text`)
+  made six parallel calls of 4.7 KB each and passed. What Google refuses is on
+  its side and comes and goes.
+
+What Docket does:
+
+- `turnFailure` reads a 400 as `refused` (a window too small stays its own error,
+  for Compact and retry). agy's words end at the first byte that is not text: its
+  step log is protobuf, and rows once read "argument.\u001a\ufffd\u0001HTTP 400".
+- The driver writes one row, `AGY_FRESH_SESSION`, and calls
+  `nativeSessionLost(AGY_FRESH_REASON)`: the registry forgets the session, boots a
+  new one with the thread's own history and continues, the nudge saying to make
+  one tool call per reply and keep arguments short. A second refusal before a turn
+  ends clean shows the card (`refusedBefore` in drivers/antigravity.ts).
+- The app's tools give an Antigravity thread at most 40 KB of text per answer
+  (`AGY_TOOL_RESULT_MAX`, `capToolResult` in appMcpHttp.ts), with a line saying how
+  much there was and how to read the rest.
+- A typed thread's system-prompt append says to read a large file by section
+  (`grep -n`, then 200 lines at most), keep command output small, and make a tool
+  call with long arguments alone in its reply (threads.ts `systemPromptMechanics`).
+
+Tests: drivers/antigravity.test.ts over `1.5.26/turn-refused.jsonl`,
+antigravityProtocol.test.ts, failureKind.test.ts, sessions-native-lost.test.ts,
+appMcpHttp.test.ts, antigravityTools.test.ts, threads.test.ts.
 
 ### Versions and fixtures
 
