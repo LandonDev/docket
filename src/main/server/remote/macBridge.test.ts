@@ -386,6 +386,39 @@ describe('MacBridge policy', () => {
     expect(received).toEqual([{ id: 'env_box', endpoints: peerEndpoints }])
   })
 
+  it('peer.register names the machine this install runs on, and hands on what the host answers of its id', async () => {
+    const sent: { method: string; params: unknown }[] = []
+    const presence = { screen: 'unlocked' as const, power: 'awake' as const, at: 5 }
+    const hardware = 'a'.repeat(64)
+    const told: unknown[] = []
+    let answer: Record<string, unknown> = { environmentId: 'env_box', identity: { name: 'Sixteen', model: 'Mac16,5', at: 9 } }
+    const mb = new MacBridge({
+      environmentId: 'env_mac',
+      store: { getSetting: () => null, setSetting: () => {} },
+      managedRoots: () => [],
+      environments: () => [{ id: 'env_box', name: 'box' }],
+      link: () => async (method: string, params: unknown) => {
+        sent.push({ method, params })
+        return answer
+      },
+      home,
+      registration: () => ({ name: 'Fourteen', presence, hardware, model: 'Mac17,11', bundle: '1.0.506' }),
+      onIdentity: (id, identity) => told.push({ id, identity }),
+      log: () => {}
+    })
+    await mb.linkUp('env_box')
+    expect(sent).toEqual([
+      { method: 'peer.register', params: { from: 'env_mac', offers: ['mac-bridge'], home, name: 'Fourteen', presence, hardware, model: 'Mac17,11', bundle: '1.0.506' } }
+    ])
+    // A host that sees one machine again answers no identity: that is handed on too, so the word clears.
+    answer = { environmentId: 'env_box' }
+    await mb.linkUp('env_box')
+    expect(told).toEqual([
+      { id: 'env_box', identity: { name: 'Sixteen', model: 'Mac16,5', at: 9 } },
+      { id: 'env_box', identity: undefined }
+    ])
+  })
+
   it('a path that does not exist is decided before anything is read: off refuses, read asks, a denial never says ENOENT', async () => {
     const ghost = join(root, 'Users', 'someone-else', 'Desktop')
     const b = bridge()

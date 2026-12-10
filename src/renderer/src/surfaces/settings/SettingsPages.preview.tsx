@@ -953,6 +953,20 @@ const PAGES: Record<
     statuses: { env_box: { lastHello: helloOf(["read", "operate", "approve", "admin"], 397) } },
     body: () => <AsMac><OtherComputerPage environmentId="env_box" /></AsMac>,
   },
+  // Another machine registers under this computer's id: the amber line under its title (several-computers.md).
+  "computer-box-identity": {
+    title: "The box",
+    description: <ComputerLine environmentId="env_box" />,
+    environments: THREE_COMPUTERS,
+    statuses: { env_box: { lastHello: helloOf(["read", "operate", "approve", "admin"], 397) } },
+    body: () => <AsMac><OtherComputerPage environmentId="env_box" /></AsMac>,
+    answers: {
+      "env_box:doctor.get": {
+        ...(ANSWERS["doctor.get"] as object),
+        identity: { hardware: "a".repeat(64), model: "Mac17,11", unverified: false, copied: false, shared: { name: "Landons-MacBook-Pro-16", model: "Mac16,5", at: 1 }, peers: [] },
+      },
+    },
+  },
   // The box offering Antigravity: its Google switch with the other limit rows.
   "computer-box-antigravity": {
     title: "The box",

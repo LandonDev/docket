@@ -654,7 +654,13 @@ export const MacBridgeRequestSchemas = [
       presence: MacPresenceSchema.optional(),
       browserEndpoints: BrowserEndpointsSchema.optional(),
       /** A given computer's proof (contract-devices.ts): its device key's signature over the box's devices.challenge nonce and `from`. */
-      proof: z.string().max(200).optional()
+      proof: z.string().max(200).optional(),
+      /** The machine it runs on (src/shared/hardware.ts): its stamp, whether that is the kept one and not a fresh read, its model. */
+      hardware: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+      hardwareUnverified: z.literal(true).optional(),
+      model: z.string().max(120).optional(),
+      /** The signed bundle's version (`build` is the code that runs, which a code-only update changes). */
+      bundle: z.string().max(40).optional()
     })
   ),
   request(

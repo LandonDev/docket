@@ -4,6 +4,8 @@ import { PEER_CHUNK_CHARS, PEER_MAX_CHUNKS, type MacBridgePush } from '@shared/c
 import type { MacPeerMethod } from '@shared/contract-macjobs'
 import type { MacPresence } from '@shared/contract-relay'
 import type { BuildFacts } from '@shared/deployDrift'
+import type { IdentityShared } from '@shared/hardware'
+import type { PeerIdentities } from './peerIdentity'
 import { ProgressOrder, progressSender, type ProgressFrame } from './peerStreams'
 
 /**
@@ -44,6 +46,8 @@ interface Registration {
   name?: string
   build?: BuildFacts
   presence?: MacPresence
+  /** The machine's stamp as it said in peer.register (remote/peerIdentity.ts; an older host says none). */
+  hardware?: string
   at: number
   /** The last frame this socket carried (register, presence, reply, chunk, progress). */
   lastSeenAt: number
@@ -68,7 +72,22 @@ export interface PeerRegisterParams {
   presence?: MacPresence
   /** A device key's proof (devices/given.ts makes it; the box checks it before it registers the socket). */
   proof?: string
+  /** The machine it runs on (src/main/hardwareId.ts): its stamp, whether that is a fresh read, and its model. */
+  hardware?: string
+  hardwareUnverified?: true
+  model?: string
+  /** The signed bundle's version, which a code-only update never changes (`build` is the code that runs). */
+  bundle?: string
 }
+
+/** peer.register's answer: this host's id, and the other computer under the caller's id while there is one. */
+export interface PeerRegisterResult {
+  environmentId: string
+  identity?: IdentityShared
+}
+
+/** Down a registered socket when another machine registers under its id (remote/peerIdentity.ts). */
+export const PEER_IDENTITY_PUSH = 'peer.identity'
 
 interface PendingCall {
   envId: string
@@ -136,14 +155,20 @@ export class PeerCalls {
   private readonly offersListeners = new Set<(envId: string, offers: ReadonlySet<string>) => void>()
   /** Whether calls may route to a host: a given computer's only while its binding is live (devices/binding.ts `mayRoute`). */
   private routable: (envId: string) => boolean = () => true
+  /** Which machine each id belongs to (remote/peerIdentity.ts); absent, nothing is kept or said. */
+  private identities: PeerIdentities | null = null
 
   constructor(
     readonly environmentId: string,
     private readonly log: (line: string) => void = (line) => console.log(`[peer-calls] ${line}`)
   ) {}
 
-  /** peer.register: the latest socket under an environment id wins. */
-  register(socket: PeerSocket, params: PeerRegisterParams): { environmentId: string } {
+  /**
+   * peer.register: the latest socket under an environment id wins. The machine it names is kept and compared, never
+   * refused (remote/peerIdentity.ts): the caller hears of another machine under its id in the answer, and a socket
+   * this one replaces hears of it in a push.
+   */
+  register(socket: PeerSocket, params: PeerRegisterParams): PeerRegisterResult {
     const prior = this.registered.get(params.from)
     const now = Date.now()
     this.registered.set(params.from, {
@@ -153,9 +178,20 @@ export class PeerCalls {
       ...(params.name ? { name: params.name } : {}),
       ...(params.build ? { build: params.build } : {}),
       ...(params.presence ? { presence: params.presence } : {}),
+      ...(params.hardware ? { hardware: params.hardware } : {}),
       at: now,
       lastSeenAt: now
     })
+    const sighting = this.identities?.seen(params.from, { ...params, name: params.name ?? socket.keyName ?? undefined }, now)
+    const identity = sighting && sighting.kind !== 'unknown' ? this.identities?.sharedFor(params.from, sighting.machine.stamp, now) : null
+    // The socket this one takes the id from belongs to another machine: it is told who took it.
+    if (sighting && sighting.kind !== 'unknown' && prior && prior.socket.connection !== socket.connection && prior.hardware && prior.hardware !== sighting.machine.stamp) {
+      try {
+        prior.socket.send({ push: PEER_IDENTITY_PUSH, from: this.environmentId, shared: { name: sighting.machine.name, model: sighting.machine.model, at: now } })
+      } catch {
+        /* a socket already gone hears it when it registers again */
+      }
+    }
     if (prior?.socket.connection !== socket.connection) {
       this.log(
         `${params.from} registered (offers ${params.offers.join(',') || 'none'}, key ${socket.keyId ?? 'local'})`
@@ -165,7 +201,12 @@ export class PeerCalls {
     }
     const offers = new Set(params.offers)
     if (!sameSet(prior?.offers ?? new Set(), offers)) for (const l of this.offersListeners) l(params.from, offers)
-    return { environmentId: this.environmentId }
+    return { environmentId: this.environmentId, ...(identity ? { identity } : {}) }
+  }
+
+  /** Where the machine behind each id is kept and compared (remote/peerIdentity.ts). */
+  setIdentities(identities: PeerIdentities): void {
+    this.identities = identities
   }
 
   /**

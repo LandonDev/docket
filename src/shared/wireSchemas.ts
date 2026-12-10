@@ -2356,7 +2356,7 @@ export const ComputerHistoryPushSchema = push('computer-history', {
  * Every push a remote connection can receive. Out by rule: the singular
  * `event`, `session`, `live-edit` and `build` frames (local sockets), the
  * peer-link pushes (`account`, `accounts-removed`, `memory.nudge`,
- * `release-available`, `live-work`, `peer.call`), the Mac's own renderer's
+ * `release-available`, `live-work`, `peer.call`, `peer.identity`), the Mac's own renderer's
  * (`macBridge.request`, `macBridge.resolved`), `deploy-master`,
  * `file-event` and `sync`; a client that meets one keeps it as unknown.
  */

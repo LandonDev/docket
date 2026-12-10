@@ -1898,7 +1898,12 @@ Transport (`src/main/server/remote/peerCalls.ts`). The box cannot dial the
 Mac (the Mac's listener is loopback, behind no tunnel), so the box asks over
 the peer link the Mac's main process already holds open to it with an admin
 key. On link-up the Mac sends `peer.register {from, offers: ['mac-bridge']}`
-and the box records that socket as the Mac's. The box asks with a push
+and the box records that socket as the Mac's. The registration also names
+the machine it comes from: `hardware` (a stamp of the platform's own id),
+`model` and `bundle` (the signed bundle's version). The box keeps the first
+stamp it sees under an id and notes every other; it refuses none, and tells
+both computers when two machines register as one
+(docs/agents/several-computers.md "The hardware stamp"). The box asks with a push
 `{push: 'peer.call', callId, method, params, deadlineMs}`; the Mac answers
 `peer.reply {callId, ok, result | error}`, taken only from the socket the call
 went out on. A reply over 2 MiB of JSON first crosses as `peer.chunk` frames,

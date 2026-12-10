@@ -180,8 +180,10 @@ export interface MacBridgeDeps {
   liveThreads?: (envId: string) => number
   /** The person is away from the computer for threads of this kind (away.ts): a call from a box thread of that kind that would ask them is allowed at once, quiet and remembered nowhere, and its reply marked (`ctx.markAway`). */
   away?: (kind: AwayKind) => boolean
-  /** The host details sent with peer.register, from RelayServer.registration. */
-  registration?: () => import('./relayServe').RelayRegistration
+  /** The host details sent with peer.register: RelayServer.registration, and the machine this install runs on (peerIdentity.ts `machineSaid`). */
+  registration?: () => import('./relayServe').RelayRegistration & import('./peerIdentity').MachineSaid
+  /** What a host answered of this computer's id in peer.register: another machine under it, or nothing (peerIdentity.ts IdentityNotice). */
+  onIdentity?: (envId: string, identity: unknown) => void
   onBrowserEndpoints?: (id: string, endpoints: BrowserEndpoints) => void
   /**
    * A device key's proof for peer.register (devices/given.ts proofFor): on a given computer's link to its box,
@@ -680,6 +682,7 @@ export class MacBridge {
       })
       const endpoints = browserEndpointsFromReply(reply)
       if (endpoints) this.deps.onBrowserEndpoints?.(envId, endpoints)
+      this.deps.onIdentity?.(envId, (reply as { identity?: unknown } | null)?.identity)
       this.registered.add(envId)
     } catch (err) {
       // An older host has no peer.register: no bridge there, nothing else changes.

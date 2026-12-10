@@ -1,7 +1,142 @@
-# Several computers
+# Several computers: the box, his Macs and his PCs
 
-One owner, several Macs, a PC and the box: what each computer is and how the
-others name it. Each lane of plan-t4GVIlDpPqu2 adds its section here.
+Landon has the box, a 14-inch MacBook Pro he uses every day, a 16-inch MacBook Pro and a Mac mini. The 14-inch was
+made from the 16-inch with Migration Assistant, so the two hold one Docket identity. Docket is to see four hosts,
+keep them in step, show their load in one look, place work by need, his order and load, and need no hands on a Mac
+after its first setup.
+
+That is 23 lanes of work in six phases, planned on 2026-12-10 (plan-t4GVIlDpPqu2). This file is the one account of
+it. Each lane adds its section here as it lands; what has no section is not built. Built so far: the hardware stamp
+and `scripts/mac/start-fresh.sh` (lane A1a), and which Mac `mac` names (lane A4a).
+
+## The shape
+
+```
+       14-inch (the giver: admin key)        16-inch        Mac mini        PCs (given)
+                  \                             |              |              /
+                   \________ each dials _______ the box ______/______________/
+```
+
+The box is home for every synced kind and the only road between two computers. A Mac never links to another Mac.
+Today only the 14-inch is linked. The 16-inch is a copy that must not be opened (see "A copied install"). The mini
+is not set up.
+
+## The hardware stamp
+
+An environment id is a file, `<userData>/environment.json`, and a copy of the data folder carries it to another
+computer. Before the stamp nothing tied an install to its hardware: the box kept the last socket that registered
+under an id and told nobody.
+
+**What it is.** A hash of the platform's own id with a fixed salt (`hardwareStamp`, src/main/hardwareId.ts;
+`HARDWARE_SALT`, src/shared/hardware.ts). The platform id is macOS's `IOPlatformUUID` (one `ioreg` call, which
+gives the model too), Linux's `/etc/machine-id` (else dbus's copy), or Windows's `MachineGuid` from the registry.
+The raw id never leaves that file. One machine has one stamp under any environment id. The read starts beside
+Electron's ready and adds no launch time. A read that fails gives no stamp, never a made-up one.
+`TEMP_CODE_HARDWARE_ID` stands in for the platform id in an isolated instance only (one with
+`TEMP_CODE_USER_DATA`), so a proof can play two machines on one.
+
+**Where it is kept.** `loadEnvironment` (src/main/server/remote/environment.ts) writes the stamp and the model into
+`environment.json` when the record has none. A record that holds another machine's stamp is a copy; it is never
+rewritten, so what a copy becomes stays his choice (lane A2). `loadEnvironmentId` still answers the id alone.
+
+**What a computer says.** `peer.register` carries `hardware`, `model` and `bundle` (src/main/server/remote/peerCalls.ts
+`PeerRegisterParams`; the sender is `MacBridge.linkUp`, for a Mac's link and a given computer's alike). `hardware`
+is always the machine the app runs on: the fresh read. When the read failed it is the stamp kept in
+`environment.json` with `hardwareUnverified`, and with neither nothing is said. `bundle` is the signed bundle's
+version, which a code-only update does not change; `build` is the code that runs.
+
+**What the box keeps.** `PeerIdentities` (src/main/server/remote/peerIdentity.ts) keeps one setting per id,
+`peers.hardware.<envId>`: the `holder`, the first machine seen with a stamp, and `others`, every other machine
+since, the eight newest, each with its name, model, bundle and when it was first and last seen. A registration with
+no stamp, or with an unverified one, proves no machine and changes nothing.
+
+**It refuses nothing.** The newest socket under an id still wins, as before. Refusing is lane A1b, switched on only
+once the box holds the 14-inch's stamp and the 14-inch's signed bundle carries this build.
+
+**What it says** when a second machine registers under an id:
+
+- A log line on the box, once per new machine: `[identity] two computers register as env_…: "A" (Mac17,11) holds
+  it, "B" (Mac16,5) registered too`.
+- A word to each of the two computers. The one that registers hears of the other in the answer
+  (`PeerRegisterResult.identity`). The socket it takes the id from hears it in a push, `peer.identity`. The computer
+  keeps the word in memory (`IdentityNotice`) and logs it; each link-up asks again, and an answer with no identity
+  clears it.
+- `doctor.get`'s `identity` (`DoctorIdentity`): this machine's stamp and model, `unverified`, `copied` (the record
+  holds another machine's stamp), `shared` (the other computer, as a host told it) and `peers` (on a host other
+  computers register with, what it holds for each id; answered to the host itself and to an admin key, empty for a
+  given computer's key). To read what the box holds: `tc-local doctor.get` there.
+- One amber line under the computer's title in Settings: "Another computer is using this computer's identity."
+  It is drawn by `ComputerLine` on another computer's page, and under "Threads on this Mac" for the Mac the window
+  runs on, from that computer's own `doctor.get` (`useIdentityShared`, src/renderer/src/lib/settings/identityShared.ts).
+  The line has no press: the cure is `start-fresh.sh` on the copy.
+
+The word is said for seven days after the other machine last registered (`IDENTITY_SHARED_MS`), then stops by
+itself. The box's record of both machines stays.
+
+## A copied install
+
+A Mac made by Migration Assistant holds the other Mac's `environment.json`, its admin key to the box in plain text,
+the giver's device identity, and every sign-in: the Keychain moves with the copy, so the Aliax vault opens there.
+A twin does its harm at its first launch, before any check on the box could turn it away. It treats the shared
+sign-ins as its own and may refresh them, and where a provider treats a reused refresh token as theft the other Mac
+is signed out. It also starts the copied threads and queued sends again.
+
+So the copy is never opened with its copied data. `scripts/mac/start-fresh.sh` moves that data aside first.
+
+### The 16-inch, once
+
+1. Until this is done, keep the 16-inch off, or Docket and Aliax closed on it.
+2. Put `scripts/mac/start-fresh.sh` on a USB stick.
+3. Start the 16-inch. Turn Wi-Fi off first and plug in no cable.
+4. Before opening anything, run `bash start-fresh.sh --dry-run` in Terminal. It lists what it would move and
+   changes nothing. Then run `bash start-fresh.sh` and type the computer's name when it asks.
+5. Turn Wi-Fi on. The 16-inch now holds no Docket data and is safe to open. It joins as a computer of its own by
+   setup link once lanes B0 and B1 are built.
+6. Sign in to Claude Code, Codex and Muse again there before using them in a terminal.
+
+### What the script does
+
+It needs no network and deletes nothing of his. In order:
+
+1. Refuses, with "Nothing was changed.", on the computer the data was made on (`environment.json` carries this
+   hardware's stamp); where a file in Docket's data folder changed in the last three days (a copy that was never
+   opened is older, the Mac he uses never is); when it cannot read the hardware id; and unless he types the
+   computer's name as macOS has it.
+2. Stops the copied backup job (`dev.landon.tempcode.backup`), which would put this Mac's data under the other
+   Mac's label in the backups.
+3. Quits Docket and Aliax by signal, never by AppleScript, since asking an app to quit can open it. If one does not
+   quit in 15 seconds it stops with nothing moved.
+4. Moves to `~/Docket-set-aside-<date>/`: Docket's data folder under each name it has had (`Docket`, the `temp-code`
+   link, an old `TempCode`), the Aliax vault (`~/Library/Application Support/aliax`), the CLI sign-in files
+   (`~/.claude/.credentials.json`, `~/.codex/auth.json`, `~/.config/muse/auth.json` and the copies Muse keeps beside
+   it) and the backup job's plist.
+5. Writes each Claude Code sign-in in the Keychain (`Claude Code-credentials` and one
+   `Claude Code-credentials-<8 hex>` per config folder) into that folder, and removes it from the Keychain only once
+   its file holds it. macOS may ask for the password. One it cannot read stays, and the script says so.
+
+What stays: his folders and checkouts, `~/.docket`, the settings, rules and skills under `~/.claude`, `~/.codex`
+and `~/.config/muse`, the `aliax Safe Storage` Keychain item (the set-aside vault needs it), Aliax's shim, and the
+sign-ins of `gh`, Antigravity and Cursor. The shim (`com.aliax.shim`) only forwards requests: it holds no sign-in
+and refreshes nothing (read from its source on the 14-inch, 2026-12-10). The `gh` and Google sign-ins do not change
+when they are used, so a copy cannot sign the other Mac out. Dev profiles (`temp-code-dev*`) stay too; they run
+only when a thread starts one.
+
+To undo it, with Docket and Aliax closed: move the folders back from `~/Docket-set-aside-<date>/` to where they
+were. The folder is readable by him alone. Keep it 30 days, then delete it.
+
+The script's hash and the app's are held to one value: `SAMPLE_ID` and `SAMPLE_STAMP` (src/main/hardwareId.sample.ts),
+checked by src/main/hardwareId.test.ts and scripts/mac/startFresh.test.ts. The script test runs on a scratch home
+with stand-ins for the macOS tools. On 2026-12-10 the script also ran under the 14-inch's own bash 3.2 and BSD
+tools, on a scratch home with the same stand-ins.
+
+### Known limits
+
+- Until the 14-inch has run a build with the stamp, its `environment.json` holds none, and only the three-day rule
+  and the typed name stand between the script and the wrong Mac. Once it has, the stamp refuses it for good.
+- A 14-inch left unused for more than three days, before it ever ran a build with the stamp, would pass the
+  three-day rule.
+- The script reads only Docket's data folder for the three-day rule. The backup job run on the copy can touch the
+  database files; then the script refuses, naming the file. Run it again three days later, or ask a thread.
 
 ## Which Mac `mac` names
 
@@ -33,3 +168,31 @@ online is a refusal; there is no "several Macs" refusal any more.
   it is the first by id until the order exists.
 - Nothing named (`environmentId` left out) is unchanged: the bridge peer,
   else the only reachable host, else a refusal that lists them.
+
+## What syncs today
+
+"Today" is what a computer with an admin key (the 14-inch) gets. A given computer follows the box and writes
+nothing. Each row names the lane that changes it, where one still does.
+
+| Kind | Home | Any Mac to the others, today | Lane |
+|---|---|---|---|
+| Accounts | each row's owner; one giver | the giver's sign-ins reach all; a sign-in made elsewhere stays there | D4 |
+| Add-on rows, skills, rules, plans, reviews, project settings | the box | yes | B1 |
+| Add-on grants | the box | yes; sign-in goes to the default Mac | |
+| Thread defaults | the box | yes; `startOn: 'mac'` is the window's own Mac, else the default Mac | A4b |
+| Workspace preamble | each host | no | C1 |
+| Linked projects | the pair, the box's id wins | each Mac pairs with the box | B1 |
+| Checkouts | each host | no: no folder, no project there | D3 |
+| Harness config | "the Mac" | no; two senders would delete each other's files on the box | C3 |
+| Memory | none | yes, within five minutes | B1, C1 |
+| Away | none, newest wins | yes | B1 |
+| Themes, composer models | each window | no, seeded once by the setup link | C2 |
+| Rail, threads, search, read marks, Load | each thread's host | no: a window lists itself and the box | C4 |
+| Backups | each host | collide: one label for every Mac | C1 |
+| Code-only updates | the box | every Mac with an admin key | B1 |
+| Release offers | the feed | only when the box publishes | C1 |
+| A computer's name | each window | no | A3 |
+
+Not synced on purpose: per-computer settings (threads at once, the listener, Mac-bridge policy and caps, Work's
+switch), Work's state, the bridge's remembered approvals, and sign-ins outside the vault (the Claude Code Keychain
+items, `~/.codex/auth.json`, `gh`), which belong to one computer and are never copied.

@@ -111,7 +111,9 @@ import { firstRulesMoveModule } from './firstRulesMove'
 import type { BrowserEndpoints } from '@shared/browserEndpoints'
 import { BROWSER_ENDPOINT_ACK_MS, OwnerBrowserEndpoints } from './remote/ownerBrowserEndpoints'
 import { PeerBrowserEndpoints } from './remote/peerBrowserEndpoints'
-import { PeerCalls, handlePeerRequest, type LinkRequest } from './remote/peerCalls'
+import { PEER_IDENTITY_PUSH, PeerCalls, handlePeerRequest, type LinkRequest, type PeerRegisterResult } from './remote/peerCalls'
+import { IdentityNotice, PeerIdentities, doctorIdentity, machineSaid } from './remote/peerIdentity'
+import type { HardwareSaid } from '@shared/hardware'
 import { handlePeerPull, macWriteStages } from './macWriteStage'
 import { MacBridge, handleMacBridge } from './remote/macBridge'
 import { CrossHostThreads, crossHostOffers } from './remote/crossHostThreads'
@@ -621,6 +623,8 @@ export async function startServer(
     keepAwake?: { blocker: AwakeBlocker; power: PowerSourceLike }
     /** Work's code loads only once this settles (index.ts: the first window up, unless Work is on here); at once when absent. */
     workAfter?: Promise<void>
+    /** The machine this install runs on, read at launch (src/main/hardwareId.ts, remote/environment.ts `loadEnvironment`), and the signed bundle's version; absent (a test, an in-process proof), peer.register says none. */
+    machine?: { said: HardwareSaid | null; copied: boolean; bundle?: string }
   } = {}
 ): Promise<RunningServer> {
   bootMark('server-start')
@@ -676,6 +680,14 @@ export async function startServer(
     return { ack: true as const, browserEndpoints: ownerBrowserEndpoints.current }
   }
   const environmentId = loadEnvironmentId(options.dataDir ?? dirname(dbPath))
+  // Which machine registers under each id, and what a host this one registers with said of its own (remote/peerIdentity.ts).
+  const peerIdentities = new PeerIdentities({
+    getSetting: (key) => store.getSetting(key),
+    setSetting: (key, value) => store.setSetting(key, value),
+    settingsWithPrefix: (prefix) => store.settingsWithPrefix(prefix)
+  })
+  const identityNotice = new IdentityNotice()
+  if (options.machine?.copied) console.log(`[identity] environment.json holds another machine's stamp: this data was made on another computer`)
   // What this host runs, said in every hello; and master's number, so the
   // renderer can mark a host that is behind (src/shared/deployDrift.ts).
   // `build.version` is also what this host says of itself everywhere below: under a code-only update it is the
@@ -964,6 +976,8 @@ export async function startServer(
         // The giver hears its computers' news from the box: a setup link's claim, an ack (the first manifest after Allow).
         if (push.push === 'device-joined' && push.pairingId) return void setupLinksRef?.onJoined(push.pairingId).catch((err) => console.log(`[devices] setup claim not checked (${(err as Error).message})`))
         if (push.push === 'device-acked') void giverDevicesRef?.acked(push.envId)
+        // The host it registers with saw another machine take this computer's id (remote/peerIdentity.ts).
+        if (push.push === PEER_IDENTITY_PUSH) return identityNotice.told(from, push.shared)
         projectLinker.onPeerPush(from, push)
         projectSettings.onPeerPush(from, push)
         rulesSync.onPeerPush(from, push)
@@ -1333,6 +1347,7 @@ export async function startServer(
   })
   sessionMover.thawStale()
   const peerCalls = new PeerCalls(environmentId)
+  peerCalls.setIdentities(peerIdentities)
   // How another host's main process is reached, whichever way the socket runs
   // (remote/hostLinks.ts): a peer.call down a socket it registered here, or a
   // request on its listener over this host's own link to it.
@@ -1381,8 +1396,9 @@ export async function startServer(
     // The thread cap counts the threads a host started here that are live (crossHostThreads below).
     liveThreads: (envId) => crossHostThreads.liveThreadsOf(envId),
     // The relay's host row on the carrier: this host's name, presence and build.
-    registration: () => relayServer.registration(),
+    registration: () => ({ ...relayServer.registration(), ...machineSaid(options.machine) }),
     onBrowserEndpoints: (id, endpoints) => peerBrowserEndpoints.receive('outbound', id, endpoints),
+    onIdentity: (id, identity) => identityNotice.told(id, identity),
     // A given computer's box link: peer.register carries the device key's proof (devices/given.ts).
     proof: (envId, request) => (given?.isBox(envId) ? given.proofFor(envId, request) : null),
     // Computer use for a box thread (remote/macComputer.ts): this Mac's host, built below.
@@ -3558,7 +3574,7 @@ export async function startServer(
           if (req.method === 'peer.register') {
             if (req.params.browserEndpoints) {
               peerBrowserEndpoints.receive('inbound', req.params.from, req.params.browserEndpoints)
-              return sendFrame({ id: req.id, ok: true, result: { environmentId, browserEndpoints: localBrowserEndpoints() } })
+              return sendFrame({ id: req.id, ok: true, result: { ...(result as PeerRegisterResult), browserEndpoints: localBrowserEndpoints() } })
             }
           }
           return sendFrame({ id: req.id, ok: true, result })
@@ -3866,7 +3882,9 @@ export async function startServer(
                 watchFailures: watchFailures(),
                 ...(folderReaderNow() ? { folderReader: folderReaderNow()! } : {}),
                 appBridge: appBridgeDoctor(),
-                ...doctorDataMove()
+                ...doctorDataMove(),
+                // What it holds for its peers is for a key that manages this host; a given computer reads only its own machine.
+                identity: doctorIdentity(options.machine ?? null, identityNotice.current(), principal.kind === 'local' || (principal.caps.includes('admin') && !principal.caps.includes('device')) ? peerIdentities.all() : [])
               } satisfies DoctorGetResult
             })
             break

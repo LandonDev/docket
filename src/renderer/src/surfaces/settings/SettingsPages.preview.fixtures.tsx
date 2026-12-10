@@ -58,6 +58,7 @@ const PAGES = [
   "sharing-may",
   "computer-box",
   "computer-box-antigravity",
+  "computer-box-identity",
   "computer-box-jobs",
   "computer-box-offline",
   "computer-box-advanced",

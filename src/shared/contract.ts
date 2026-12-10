@@ -1690,6 +1690,8 @@ export type DoctorGetResult = Record<z.infer<typeof providerEnum>, DoctorReport>
   appBridge?: DoctorReport
   /** The move to Docket's names at this launch (src/main/dataMove.ts): the folder and database it runs on, what it changed, and what stays on the old names and why. */
   dataMove?: { userData: string; db: string; did: string[]; held: string[] }
+  /** Which machine this host runs on, whether another registers under its id, and what it holds for its peers (remote/peerIdentity.ts). */
+  identity?: import('./hardware').DoctorIdentity
 }
 
 export type ServerResponse =
@@ -1844,6 +1846,8 @@ export type ServerPush =
   | { push: 'code-available'; from: string; commit: string; release: number; subject: string }
   // Keep awake (keepAwake.ts): whether this host has live threads, down every registered link on a change and every minute; the Mac holds its display awake while a peer says live.
   | { push: 'live-work'; from: string; live: boolean }
+  // Another machine registered under this socket's environment id (remote/peerIdentity.ts): down the socket it took the id from.
+  | { push: 'peer.identity'; from: string; shared: import('./hardware').IdentityShared | null }
   // Away from computer (contract-away.ts): the state and the stretch's tally, to every client socket.
   | import('./contract-away').AwayPush
   // Computers set up from the giver (contract-devices.ts): a letter waiting, a computer's news.

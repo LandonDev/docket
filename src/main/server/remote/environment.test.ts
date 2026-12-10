@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ENVIRONMENT_FILE, ENVIRONMENT_ID, loadEnvironmentId } from './environment'
+import { ENVIRONMENT_FILE, ENVIRONMENT_ID, loadEnvironment, loadEnvironmentId } from './environment'
 
 let dirs: string[] = []
 const scratch = (): string => {
@@ -63,5 +63,55 @@ describe('loadEnvironmentId', () => {
     } finally {
       rmSync(join(__dirname, '.out-environment.cjs'), { force: true })
     }
+  })
+})
+
+describe('loadEnvironment', () => {
+  const A = 'a'.repeat(64)
+  const B = 'b'.repeat(64)
+  const record = (dir: string): Record<string, unknown> => JSON.parse(readFileSync(join(dir, ENVIRONMENT_FILE), 'utf8'))
+
+  it('writes the stamp into a record that has none, and says it', () => {
+    const dir = scratch()
+    const id = loadEnvironmentId(dir)
+    const createdAt = record(dir).createdAt
+    expect(loadEnvironment(dir, { stamp: A, model: 'Mac17,11' })).toEqual({ id, said: { hardware: A, model: 'Mac17,11' }, copied: false })
+    expect(record(dir)).toEqual({ id, createdAt, hardware: A, model: 'Mac17,11' })
+    expect(readdirSync(dir)).toEqual([ENVIRONMENT_FILE])
+    // The same machine again: nothing moves.
+    expect(loadEnvironment(dir, { stamp: A, model: 'Mac17,11' })).toEqual({ id, said: { hardware: A, model: 'Mac17,11' }, copied: false })
+  })
+  it('a fresh install is stamped at its first launch', () => {
+    const dir = scratch()
+    const env = loadEnvironment(dir, { stamp: A, model: null })
+    expect(env.said).toEqual({ hardware: A })
+    expect(record(dir).hardware).toBe(A)
+    expect(record(dir).id).toBe(env.id)
+  })
+  it('on another machine says the machine it runs on and leaves the record alone', () => {
+    const dir = scratch()
+    loadEnvironment(dir, { stamp: A, model: 'Mac16,5' })
+    const before = readFileSync(join(dir, ENVIRONMENT_FILE), 'utf8')
+    const env = loadEnvironment(dir, { stamp: B, model: 'Mac17,11' })
+    expect(env.said).toEqual({ hardware: B, model: 'Mac17,11' })
+    expect(env.copied).toBe(true)
+    expect(readFileSync(join(dir, ENVIRONMENT_FILE), 'utf8')).toBe(before)
+  })
+  it('with no read says the kept stamp as unverified, and nothing where none is kept', () => {
+    const dir = scratch()
+    const id = loadEnvironmentId(dir)
+    expect(loadEnvironment(dir, { stamp: null, model: null })).toEqual({ id, said: null, copied: false })
+    expect(loadEnvironment(dir)).toEqual({ id, said: null, copied: false })
+    expect(record(dir).hardware).toBeUndefined()
+    loadEnvironment(dir, { stamp: A, model: 'Mac17,11' })
+    expect(loadEnvironment(dir, { stamp: null, model: null })).toEqual({ id, said: { hardware: A, hardwareUnverified: true, model: 'Mac17,11' }, copied: false })
+  })
+  it('reads past a stamp that is not one', () => {
+    const dir = scratch()
+    const id = loadEnvironmentId(dir)
+    writeFileSync(join(dir, ENVIRONMENT_FILE), JSON.stringify({ id, createdAt: 1, hardware: 'nope' }))
+    expect(loadEnvironment(dir, { stamp: null, model: null }).said).toBeNull()
+    expect(loadEnvironment(dir, { stamp: A, model: null })).toEqual({ id, said: { hardware: A }, copied: false })
+    expect(record(dir).hardware).toBe(A)
   })
 })

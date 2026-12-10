@@ -15,7 +15,19 @@ vi.mock("./settings/computers/SharingPage", () => ({ SharingPage: stub("sharing"
 vi.mock("./settings/computers/SyncPage", () => ({ SyncPage: stub("sync"), SyncLine: () => "This Mac keeps the box the same as itself." }));
 vi.mock("./settings/computers/PublishPage", () => ({ PublishPage: stub("publish"), usePublishKnown: () => {} }));
 vi.mock("./settings/computers/Winvm", () => ({ WinvmPage: stub("winvm"), useWinvmKnown: () => {} }));
-vi.mock("./settings/computers/ComputerPage", () => ({ OtherComputerPage: stub("computer-page"), ComputerLine: () => "Connected at docket.landonhale.com." }));
+vi.mock("./settings/computers/ComputerPage", () => ({
+  OtherComputerPage: stub("computer-page"),
+  ComputerLine: () => "Connected at docket.landonhale.com.",
+  IdentityLine: () => <span data-identity-shared="">Another computer is using this computer's identity.</span>,
+}));
+// What this Mac's own server says of its id (lib/settings/identityShared.ts), and for which page it was asked.
+const identity = vi.hoisted(() => ({ shared: false, asked: [] as [string, boolean][] }));
+vi.mock("../lib/settings/identityShared", () => ({
+  useIdentityShared: (environmentId: string, ask: boolean) => {
+    identity.asked.push([environmentId, ask]);
+    return ask && identity.shared;
+  },
+}));
 vi.mock("./settings/computers/MaySheet", () => ({ MaySheetHost: () => null }));
 vi.mock("./settings/Work", () => ({ WorkPage: stub("work") }));
 vi.mock("./settings/Workspace", () => ({ WorkspacePage: stub("workspace") }));
@@ -75,6 +87,29 @@ describe("SettingsView", () => {
     act(() => shell.openSettings("sharing"));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Sharing");
     expect(screen.getByText("Who and what may reach this Mac.")).toBeTruthy();
+  });
+
+  it("says under this Mac's Threads title that another computer uses its identity, and nothing while it is its own", () => {
+    identity.asked.length = 0;
+    act(() => shell.openSettings("here"));
+    const { container } = render(view());
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Threads on this Mac");
+    expect(container.querySelector("header p")).toBeNull();
+    // This Mac's own server is asked, and only while its page shows.
+    expect(identity.asked.at(-1)).toEqual(["local", true]);
+    act(() => shell.openSettings("general"));
+    expect(identity.asked.at(-1)).toEqual(["local", false]);
+    cleanup();
+    identity.shared = true;
+    try {
+      act(() => shell.openSettings("here"));
+      const again = render(view());
+      expect(again.container.querySelector("header p")?.textContent).toBe("Another computer is using this computer's identity.");
+      act(() => shell.openSettings("sharing"));
+      expect(again.container.querySelector("[data-identity-shared]")).toBeNull();
+    } finally {
+      identity.shared = false;
+    }
   });
 
   it("says where a job or a code workspace is under its title: its sector or its folder, on its computer", async () => {

@@ -18,6 +18,8 @@ import { thisDesktopInLine } from "../../../lib/native";
 import { isWebMode } from "../../../lib/nativeWeb";
 import { openAddComputer } from "../../../lib/settings/addComputer";
 import { computerInLine } from "../../../lib/settings/computerName";
+import { useIdentityShared } from "../../../lib/settings/identityShared";
+import { IDENTITY_SHARED_WORDS } from "@server/shared/hardware";
 import { openMaySheet } from "../../../lib/settings/maySheet";
 import { refusalWords } from "../../../lib/settingsHome";
 import { loadSavedEnvironments } from "../../../lib/tcserver/link";
@@ -102,8 +104,19 @@ export function computerLineWords({
 }
 
 /**
+ * Under a computer's title, on a line of its own in amber: the host it registers with sees another machine under its
+ * id (docs/agents/several-computers.md "The hardware stamp"). Drawn only once the computer says so
+ * (`useIdentityShared`).
+ */
+export const IdentityLine = () => (
+  <span data-identity-shared="" className="block text-warning">
+    {IDENTITY_SHARED_WORDS}
+  </span>
+);
+
+/**
  * The line under a computer's page title and its one press (SettingsView draws the title): connected, where; offline,
- * when it was last seen, with Retry; a key it no longer takes, Sign in again….
+ * when it was last seen, with Retry; a key it no longer takes, Sign in again…; and `IdentityLine` under it.
  */
 export function ComputerLine({ environmentId }: { environmentId: string }) {
   const status = useEnvironmentStatus(environmentId);
@@ -113,19 +126,22 @@ export function ComputerLine({ environmentId }: { environmentId: string }) {
   const url = registry.link(environmentId)?.transport?.url ?? registry.environment(environmentId)?.routes[status.route ?? 0]?.url;
   const reach = useReach(environmentId);
   const silent = reach === "silent";
+  const waiting = reach === "waiting" && status.transport === "open";
+  // Asked of the computer itself once it has answered its page's first read; at /ui that is this window's own server.
+  const shared = useIdentityShared(environmentId, (web || status.transport === "open") && !silent && !waiting);
   const words = computerLineWords({ transport: status.transport, url, lastSeen, name: host.name.name, web });
   // A key that may not change it: the page's values are words, and who can is said once, here, as a sentence.
   const managed = status.transport === "open" && !silent && !host.may("remote.settings.set", {});
   // A computer whose page got no answer: the page says so once, in its body; the line claims no connection. While its
   // first read is out, the line waits as a bone.
   if (silent && status.transport === "open") return null;
-  const waiting = reach === "waiting" && status.transport === "open";
   return (
     <>
         <span data-computer-line={status.transport}>
           <WaitLine words={waiting ? null : words} sample="Online at box.tail0e1f.ts.net." />
         </span>
         {managed && !waiting ? <span data-managed="">{` Its settings are changed from a computer that manages ${computerInLine(host.name)}.`}</span> : null}
+        {shared ? <IdentityLine /> : null}
         {web ? null : status.transport === "offline" || status.transport === "reconnecting" ? (
           <PageActions>
             <Button variant="ghost" size="sm" onClick={() => registry.retry(environmentId)}>

@@ -162,7 +162,9 @@ back on a refusal, its reason under the row.
   through lib/appshots.ts); a macOS grant only while it is missing (`Permissions missingOnly`).
 - **Computer use** (`Computer.tsx`, Mac desktop; "Available on a Mac" in a window elsewhere). See docs/LAYOUT.md
   "Settings → Computer use".
-- **Threads** (`here`, `computers/ThreadsPage.tsx`): the shared Threads rows ("The pages: computers"), Agent apps, Your MCP servers, and
+- **Threads** (`here`, `computers/ThreadsPage.tsx`): under its title, only while another machine registers under this
+  Mac's id, the amber line "Another computer is using this computer's identity." (`IdentityLine`, as on a computer's
+  page; several-computers.md); the shared Threads rows ("The pages: computers"), Agent apps, Your MCP servers, and
   Simulators and phones (`Devices.tsx`) on a Mac that has them: each device's line its OS and state, "In use by “a
   thread”" opening that thread, and a simulator's Shut down and Delete… in a ⋯ menu always in view.
 - **Sharing** (`sharing`, `computers/SharingPage.tsx`): Who can sign in to this Mac; "What other computers may do on
@@ -219,7 +221,9 @@ through `useSaved`.
 - **Another computer's page** (`computer:<environmentId>`, `ComputerPage.tsx` `OtherComputerPage`): the line under the
   title is `ComputerLine` (connected, where; offline, when last seen, with Retry on the title line; a key it no
   longer takes, Sign in again…; a key that may not change it adds "Its settings are changed from a computer that
-  manages the box."). The page's first read (`admission.get`, any key) stands for the computer: while it is out the
+  manages the box."; and, on a line of its own in amber, "Another computer is using this computer's identity." while
+  that computer's `doctor.get` says its id is shared: `IdentityLine`, `useIdentityShared`, with no press; the fixture
+  is the page `computer-box-identity`; docs/agents/several-computers.md). The page's first read (`admission.get`, any key) stands for the computer: while it is out the
   title line and the version are bones; failed, the page's head says "The box did not answer." once with Retry
   (`ReadFailure`), its title line claims no connection, and only On this Mac stays. Threads and Sharing are held the
   same way by `ComputerGate` (computers/read.tsx): one line for a silent computer, no section under it. A section of

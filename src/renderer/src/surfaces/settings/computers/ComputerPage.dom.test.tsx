@@ -31,6 +31,7 @@ vi.mock("../../../lib/tcserver/link", async (original) => ({ ...(await original<
 
 const { ComputerLine, OtherComputerPage, behindWords, computerLineWords } = await import("./ComputerPage");
 const { workSwitch } = await import("../../../lib/workSwitch");
+const { resetCatalogProbes } = await import("../../../lib/tcserver/catalog");
 const { Page } = await import("../../../components/page");
 
 const admission = { cap: 120, pinned: null, default: 120, running: 118, queued: 7, memory: { budgetMB: 1, reserveMB: 1, perProcessMB: 1, freeMB: 1, floorMB: 1 } };
@@ -97,6 +98,7 @@ const boxStatus = (): EnvironmentStatus => (cached ??= { ...IDLE_STATUS, transpo
 
 afterEach(() => {
   cleanup();
+  resetCatalogProbes();
   requests.length = 0;
   confirms.length = 0;
   asked.length = 0;
@@ -137,7 +139,7 @@ describe("another computer's page", () => {
     // The list it may not read stands as its heading and one line, never as nothing.
     expect(container.querySelector("[data-setting='pc.signIns']")?.textContent).toContain("Listed on a computer that manages the box");
     expect(screen.queryByText("Add…")).toBeNull();
-    expect(requests.filter((r) => r.env === "env_box").map((r) => r.method).sort()).toEqual(["admission.get", "admission.get", "attachment.settings", "doctor.get", "eta.report", "limits.settings", "userServers.get", "work.get"].sort());
+    expect(requests.filter((r) => r.env === "env_box").map((r) => r.method).sort()).toEqual(["admission.get", "admission.get", "attachment.settings", "doctor.get", "doctor.get", "eta.report", "limits.settings", "userServers.get", "work.get"].sort());
   });
 
   it("leads to the Work page's switch, and forgets the box after asking, on this Mac alone", async () => {
@@ -178,6 +180,48 @@ describe("its jobs", () => {
       jobs.list = [];
       workSwitch.reset();
     }
+  });
+});
+
+describe("a computer whose id another machine registers under", () => {
+  const was = ANSWERS.env_box["doctor.get"];
+  const shared = { ...(was as object), identity: { hardware: "a".repeat(64), model: "Mac17,11", unverified: false, copied: false, shared: { name: "Sixteen", model: "Mac16,5", at: 5 }, peers: [] } };
+  afterEach(() => {
+    ANSWERS.env_box["doctor.get"] = was;
+  });
+
+  it("says so under its title on a line of its own, in amber, with no press", async () => {
+    ANSWERS.env_box["doctor.get"] = shared;
+    const { container } = render(<Page title="The box" description={<ComputerLine environmentId="env_box" />}>{null}</Page>);
+    await flush();
+    const line = container.querySelector("[data-identity-shared]");
+    expect(line?.textContent).toBe("Another computer is using this computer's identity.");
+    expect(line?.className).toBe("block text-warning");
+    // Under the connection's words, in the title's own paragraph; the line adds no button.
+    expect(line?.previousElementSibling?.hasAttribute("data-computer-line")).toBe(true);
+    expect(container.querySelectorAll("header button")).toHaveLength(0);
+  });
+
+  it("says nothing while its id is its own, on a Docket from before the stamp, or when its doctor does not answer", async () => {
+    for (const answer of [{ ...shared, identity: { ...shared.identity, shared: null } }, was, undefined]) {
+      if (answer === undefined) delete ANSWERS.env_box["doctor.get"];
+      else ANSWERS.env_box["doctor.get"] = answer;
+      resetCatalogProbes();
+      const { container, unmount } = render(<ComputerLine environmentId="env_box" />);
+      await flush();
+      expect(container.querySelector("[data-identity-shared]")).toBeNull();
+      expect(container.textContent).toBe("Connected.");
+      unmount();
+    }
+  });
+
+  it("asks nothing of a computer out of reach", async () => {
+    ANSWERS.env_box["doctor.get"] = shared;
+    transport = "offline";
+    const { container } = render(<ComputerLine environmentId="env_box" />);
+    await flush();
+    expect(container.querySelector("[data-identity-shared]")).toBeNull();
+    expect(requests.some((r) => r.method === "doctor.get")).toBe(false);
   });
 });
 

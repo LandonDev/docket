@@ -15,7 +15,9 @@ import { appRoot } from './server/appRoot'
 import { SOAK_SWITCHES, soakWindow } from './soakWindow'
 import { ALIAX_DATA_DIR, SHARED_ALIAX_DATA_DIR, configureAliax, upstream } from './aliax'
 import { borrowsVault } from './server/addons/addonGrants'
-import { loadEnvironmentId } from './server/remote/environment'
+import { loadEnvironment } from './server/remote/environment'
+import { readHardware } from './hardwareId'
+import type { HardwareRead, HardwareSaid } from '../shared/hardware'
 import { aliaxCallCounts, registerAliaxHandlers, registerAliaxPages, vaultStartFreshHooks } from './aliaxPages'
 import { givenComputerHooks } from './server/devices/given'
 import { registerAppshotIpc, startAppshots } from './appshots'
@@ -198,13 +200,23 @@ let bootRead: BootRead = { snapshot: null, workOn: false }
 let presence: MacPresenceWatcher
 let personIdle: PersonIdle | null = null
 let revealWindow: ReturnType<typeof registerRevealWindow> | undefined
+/** The machine this launch runs on (hardwareId.ts), and what prepare() made of it for the server (remote/environment.ts). */
+let hardware: HardwareRead | null = null
+let machine: { said: HardwareSaid | null; copied: boolean; bundle?: string } | undefined
+
+// This machine's id and model, read while Electron gets ready (hardwareId.ts): one short child on a Mac or a PC, a
+// file on Linux. Never rejects.
+const hardwareRead = readHardware()
 
 void bootDesktop<RunningServer>({
   headless,
   guard: guardDatabase,
   // Privileged scheme registration only takes effect before the app is ready.
   beforeReady: registerSchemes,
-  ready: () => app.whenReady(),
+  ready: async () => {
+    await app.whenReady()
+    hardware = await hardwareRead
+  },
   prepare,
   // Before the first window reads localStorage on the app scheme: the
   // file:// origin's entries move over once (originMigration.ts).
@@ -259,6 +271,7 @@ void bootDesktop<RunningServer>({
       presence,
       revealWindow,
       personIdle: personIdle ?? undefined,
+      machine,
       tell: (words) => {
         if (Notification.isSupported()) new Notification({ title: APP_NAME, body: words }).show()
       },
@@ -308,8 +321,12 @@ function prepare(): void {
   // Agent HTML pages: stored under userData, previewed in the hidden window.
   setHtmlRenderRoot(pagesRoot())
   setHtmlPreviewer(htmlPreviewer)
-  // The core compares every profile's owner to this id (aliax-core sync.ts).
-  configureAliax(loadEnvironmentId(app.getPath('userData')))
+  // The id, with the stamp of the machine this launch runs on kept beside it (remote/environment.ts). The core
+  // compares every profile's owner to the id (aliax-core sync.ts).
+  const environment = loadEnvironment(app.getPath('userData'), hardware)
+  // The signed bundle's version: under a code-only update `build` is the staged code's, the bundle's stays.
+  machine = { said: environment.said, copied: environment.copied, bundle: codeBoot()?.bundle.version ?? app.getVersion() }
+  configureAliax(environment.id)
   // This host's screen and power state for the relay (presence.ts): a Mac
   // with a desktop follows powerMonitor and reads the lock once at boot; a
   // headless host or another platform reports unknown/awake, and either

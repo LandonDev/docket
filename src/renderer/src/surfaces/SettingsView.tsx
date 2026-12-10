@@ -24,7 +24,7 @@ import { cn } from "../lib/cn";
 import { DESKTOP_ONLY_LINE, isWebMode } from "../lib/nativeWeb";
 import { nativePlatform } from "../lib/native";
 import { Empty, EmptyTitle } from "../components/ui/empty";
-import { useEnvironments } from "../lib/connection";
+import { LOCAL_ENVIRONMENT_ID, useEnvironments } from "../lib/connection";
 import { GeneralPage } from "./settings/General";
 import { UpdatesPage } from "./settings/Updates";
 import { ThreadDefaultsPage } from "./settings/ThreadDefaults";
@@ -34,7 +34,8 @@ import { KeybindingsPage } from "./settings/Keybindings";
 import { ThreadsPage } from "./settings/computers/ThreadsPage";
 import { SharingPage } from "./settings/computers/SharingPage";
 import { MaySheetHost } from "./settings/computers/MaySheet";
-import { ComputerLine, OtherComputerPage } from "./settings/computers/ComputerPage";
+import { ComputerLine, IdentityLine, OtherComputerPage } from "./settings/computers/ComputerPage";
+import { useIdentityShared } from "../lib/settings/identityShared";
 import { SyncLine, SyncPage } from "./settings/computers/SyncPage";
 import { PublishPage, usePublishKnown } from "./settings/computers/PublishPage";
 import { WinvmPage, useWinvmKnown } from "./settings/computers/Winvm";
@@ -172,6 +173,8 @@ export function SettingsView({
   usePageEscape(() => shell.closeSettings(), { fields: "undo" });
   useFoundRow(scroller, searching ? "" : section);
 
+  // Whether another machine registers under this Mac's id: its Threads page says so under the title.
+  const sharedHere = useIdentityShared(LOCAL_ENVIRONMENT_ID, section === "here" && !isWebMode());
   const title = searching ? RESULTS_TITLE : workspaceId ? (workspace?.name ?? "Workspace") : computerId ? (computer?.name ?? "Computer") : settingsSectionTitle(section, platform);
   const description = searching
     ? undefined
@@ -183,6 +186,9 @@ export function SettingsView({
           : "This window is no longer linked to that computer."
         : section === "sync"
           ? <SyncLine />
+          : section === "here"
+            ? // This Mac's own page: the same amber line a computer's page draws, and nothing while its id is its own.
+              sharedHere ? <IdentityLine /> : undefined
           : isHomePage(section)
             ? // An Everywhere page's line says where its one set is kept, as its store answered.
               <HomeLine page={section} />
