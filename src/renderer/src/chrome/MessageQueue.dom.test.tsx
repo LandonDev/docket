@@ -9,19 +9,15 @@ vi.mock("@renderer/lib/motion", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@renderer/lib/motion")>()),
   useReducedMotion: () => motionState.reduce,
 }));
-vi.mock("motion/react", async (importOriginal) => {
-  const real = await importOriginal<typeof import("motion/react")>();
-  return {
-    ...real,
-    // A drop's glide lands at once, so a test reads where it ends; the call keeps its spring.
-    animate: vi.fn((_from: number, to: number, options: { onUpdate?: (v: number) => void; onComplete?: () => void }) => {
-      options.onUpdate?.(to);
-      options.onComplete?.();
-      return { stop: vi.fn() };
-    }),
-  };
-});
-const { animate } = await import("motion/react");
+vi.mock("../motion/tween", () => ({
+  // A drop's glide lands at once, so a test reads where it ends; the call keeps its spring.
+  tween: vi.fn((_from: number, to: number, options: { onUpdate?: (v: number) => void; onComplete?: () => void }) => {
+    options.onUpdate?.(to);
+    options.onComplete?.();
+    return { stop: vi.fn() };
+  }),
+}));
+const { tween: animate } = await import("../motion/tween");
 const { SPRING_GLIDE } = await import("../lib/ease");
 
 const { MessageQueue, droppedOrder, mergeOrder, sendNowHeld, visibleQueue } = await import("./MessageQueue");
