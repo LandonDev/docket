@@ -52,6 +52,11 @@ The plan is .temp-code/plan-d9AVYMURpw9s.md. This page says what is built.
   A managed one (G2a) is fenced: no accounts, nothing of his copied, no
   thread started there from afar, its Work rows granted back for its
   sector only (several-computers.md "A managed computer").
+  A computer linked on an old full key (the Purdue PC) becomes one with
+  the giver's press, Change to a managed computer… on its page: the box
+  swaps that key for a device key over the link it already holds, and the
+  computer is kept here with no accounts (several-computers.md "A full key
+  swapped in place").
 - `device` is a given computer's key. Its admin-tier calls are the
   `DEVICE_METHODS` allowlist; `DEVICE_REFUSED` is refused whatever else it
   holds; operate and approve work as on any key, so the PC's window runs box

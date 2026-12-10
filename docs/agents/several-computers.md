@@ -561,8 +561,9 @@ was written for").
 ## A managed computer
 
 A computer someone else administers (his Purdue PC) is fenced once the giver marks it managed with
-`devices.kind {envId, kind: 'managed', by, sector}`. Nothing changes for a computer until then; the Purdue PC holds
-an old admin key with no binding and is not marked (G2b swaps that key). The fence is one list,
+`devices.kind {envId, kind: 'managed', by, sector}`, or swaps its old full key for a managed computer's device key
+("A full key swapped in place", below). Nothing changes for a computer until then; the Purdue PC holds an old admin key
+with no binding until he presses Change to a managed computer… for it. The fence is one list,
 src/main/server/devices/managedFence.ts, read on the box (by the binding, `managedBound`) and again on the computer
 (by what the box's host list says of it, `ManagedHere`).
 
@@ -611,11 +612,64 @@ workspace), `work.routines.remove` for a routine in one, and `work.office.vmSync
 `work.set`, `work.office.filesSetRoots` (whose handler takes only his own desktop anyway), `.filesCopyOut` and
 `work.browser.video`; nor `work.mail.setWaiting`, whose handler takes only an admin key, so his Purdue window loses
 that setting (G2b's dialog names it). The list was read from the code: the box keeps no record of which methods a key has called.
-The window still hides a control its key's caps lack, so it offers the granted rows only once lane G2b gives the
-PC its device key and tells the window what is granted.
+The window still hides a control its key's caps lack, so it offers the granted rows only once the swap below gives
+the PC its device key.
 
 **Not widened, and said plainly.** Its key still holds `operate` and `approve`, so its window can start a
-full-access thread on the box. That is plan two's choice ("Purdue's fence"); G2b's dialog offers the narrower key.
+full-access thread on the box. That is plan two's choice ("Purdue's fence"); the swap's dialog offers the narrower key.
+
+## A full key swapped in place
+
+The Purdue PC was linked on 2026-11-24 with an admin key minted on the box by hand, before setup links existed. That
+key can mint keys and deploy the box, Remove cannot cut it (no binding), and Purdue's admins can read it. One press on
+the giver swaps it for a managed computer's device key, with nothing done at the PC (src/main/server/devices/rekey.ts,
+the computer's half in rekeyHere.ts).
+
+**His press.** On that computer's page in the giver's window, the Kind row ("Holds a full key") offers Change to a
+managed computer… (`ManagedSwapButton`, only where the box says the host is on a full key, this window is the giver's
+and a Work job exists). The dialog (computers/ManagedSwap.tsx) asks the box first (`devices.managed` `preview`, then
+the box's `devices.rekey` `preview`) and lists, before he presses, the keys that end (the full key and every live key
+it made) and what the computer loses (`MANAGED_LOSES`, src/shared/computerKind.ts: making keys and setup links,
+deploying the box, changing skills, rules and add-ons, the Work rows not granted back, its copies of what his threads
+read, threads started on it from afar). Managed by is filled from the Work job; one switch, Its threads stop at edits,
+gives the narrower key (no `approve`). Change waits up to a minute for the swap; past that the dialog says the time it
+has until, and that its key is unchanged until then. The box says why it cannot run when it cannot (not linked now, a
+device key already, the giver's own key, the box's own socket, a swap under way).
+
+**The steps.**
+1. The giver's `devices.rekey` `start` (`give`; only the giver's key, never the box's own socket) keeps the swap
+   (`device_rekeys`) and pushes `device-rekey-offer` down the socket the full key registered: the giver's signing key
+   from the box's giver record, the box's id, the end 15 minutes on.
+2. The computer, holding no pins, signs a claim with its device identity (made then if it had none) and sends
+   `devices.rekeyStep` `claim` on that same registered socket. The box checks the key, the socket and the signature,
+   mints the device key (`created_by` `rekey:<id>`), and binds the same env id to it, active and managed (`by`,
+   `sector`), in one commit. A claim asked again with the same identity gets the same key id under a new secret.
+3. The computer keeps the key in its vault (`~device-rekey`) at once, opens a second socket with it (`openKeyProbe`,
+   remote/peers.ts: never a link Peers keeps, never writing the saved row), and sends `devices.challenge` and `prove`;
+   it never registers as a peer, so its first socket keeps answering. Then `finish` on that proved socket: the box
+   revokes the full key and every live key it made, which closes their sockets, and tells the giver (`device-rekey`).
+4. The computer writes its pins (given.ts `pinGiver`), which seals the box's saved row onto the new key, drops the
+   vault's swap record and opens its links again. Its env id, its routes and its bridge policy for the box are its
+   own, untouched; Work's `mayUseDesktop` still names it.
+5. The giver keeps it as a managed computer with no accounts (`GiverRekeys.keep`) and sends its activate letter; the
+   first manifest, empty, follows the ack. A giver that missed the news finds the swap at its next catch-up
+   (`devices.rekey` `list`), kept only while the box still binds that identity.
+
+**When it does not finish.** A swap not done 15 minutes after the press ends on the box's sweep: the new key is
+revoked and its binding dropped whole, not retired, so the full key registers as that env id again. Nobody can type
+at that PC, so the way back is the box: `tc-local devices.rekey '{"op":"abort","envId":"…"}'` ends one under way the
+same way (a done swap is not undone; Remove takes the computer off). On the computer, a refusal from the box drops the
+swap and leaves its saved row on the full key; a dropped socket is tried again until the end; a restart reads the
+vault's record and goes on (`RekeyHere.resume`).
+
+**Not covered.** Keys made through a legacy pairing the full key opened record their pairing, not their maker, so the
+sweep cannot name them; they show in the box's key list and are revoked there by hand.
+
+**Tests.** `devices/rekey.test.ts` (each step, a failure at each leaving the full key, the 15-minute end, abort, the
+keys it made swept, the narrower key, the env id kept, the refusals by caller and target, the computer's half against
+the box's over two sockets, a restart mid-swap, the giver's keep and catch-up), `computers/ManagedSwap.dom.test.tsx`.
+The proof is `bun scripts/e2e-managed-computer.ts --swap` (after `electron-vite build`): C joins on a full key and
+makes a key with it, G's press swaps it, then every fence row above runs on the swapped computer.
 
 ## Threads at once from another computer
 

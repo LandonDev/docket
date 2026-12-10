@@ -18,6 +18,10 @@
  *  8. memory and harness sync cannot be turned on on C
  *  5. (C stopped) on a socket proved as C's peer socket X refuses skills.list; a window socket of the same key reads it
  *  9. G sets C back to given: C hears it, and a thread start from X is admitted again
+ * --swap (lane G2b, devices/rekey.ts): C joins X on an old full key instead, as the Purdue PC did, and mints a key of
+ * its own with it; the mark is G's press, "Change to a managed computer…" (`devices.managed` start): checked are the keys
+ * the dialog lists, the swap done, the full key and the key it made revoked, C's box row on a device key, its env id and
+ * its bridge policy for X kept. Then every fence row above runs on the swapped computer.
  * Run: bun scripts/e2e-managed-computer.ts   (build first: electron-vite build)
  * --win: C is the app installed in the Windows rig as tcuser instead (the default instance; never `standing`): the rig
  * comes up from a fresh overlay, the installer in dist/ (bun scripts/release-win.ts) is installed silently, C runs
@@ -41,6 +45,8 @@ const REPO = resolve(import.meta.dir, '..')
 const KEEP = process.env.TC_MC_KEEP === '1'
 /** C is the app installed in the Windows rig (the default instance, never `standing`). */
 const WIN = process.argv.includes('--win')
+/** C starts on an old full key and is swapped in place (lane G2b). */
+const SWAP = process.argv.includes('--swap')
 let rigStarted = false
 // One rig run got through every check but the database read and C's identity (both since changed); the second, with
 // those fixed, stopped at the installer copy. Until a whole run passes, --win starts only when asked to try.
@@ -482,6 +488,9 @@ let xEnv = ''
 let gEnv = ''
 let cEnv = ''
 let cKey = ''
+/** --swap: C's full key, and the key it made with it; both end with the swap. */
+let cFull = { id: '', token: '' }
+let cMade = ''
 let gKey = ''
 let caller = ''
 let purdue = { id: '', path: '' }
@@ -511,20 +520,35 @@ try {
     await rpc(G, 'remote.environments.add', { url: xOrigin, key: gKey, name: 'box' })
     const gId = (await rpc<{ identity: { signPublic: string } }>(G, 'devices.proof', { op: 'identity' })).identity
     await until("G's claim names its identity on X", 60_000, async () => (await rpc<{ giver: { identity: { signPublic: string } } | null }>(X, 'devices.giver')).giver?.identity.signPublic === gId.signPublic)
-    const cMint = await rpc<{ token: string; key: { id: string } }>(X, 'remote.keys.create', { name: 'managed (e2e)', audience: 'client', caps: ['read'] })
-    cKey = cMint.token
-    const cId = await rpc<{ envId: string; identity: { signPublic: string; sealPublic: string } }>(C, 'devices.proof', { op: 'identity' })
-    const given = await rpc<{ activated: boolean; manifested: boolean }>(G, 'devices.proof', { op: 'give', args: { envId: cId.envId, keyId: cMint.key.id, identity: cId.identity, generation: 1, name: 'Purdue PC (e2e)' } })
-    check('G: bound C on X and posted its activate letter and first manifest', given.activated && given.manifested, JSON.stringify(given))
-    const pinned = await rpc<{ environment: { id: string; caps: string[] } | null }>(C, 'devices.proof', {
-      op: 'pin',
-      args: { giver: { signPublic: gId.signPublic, name: 'giver (e2e)', envId: gEnv }, box: { envId: xEnv, origin: cBoxOrigin }, boxKey: cKey, generation: 1, name: 'box' }
-    })
-    check('C: pinned the giver and saved the box with a device key', pinned.environment?.id === xEnv && pinned.environment.caps.includes('device'), JSON.stringify(pinned.environment))
-    await until('C registers on X', 90_000, () => new RegExp(`\\[peer-calls\\] ${cEnv} registered \\(offers [^)]*threads`).test(logOf(X)))
-    log(logOf(X).match(new RegExp(`\\[peer-calls\\] ${cEnv} registered[^\\n]*`))?.[0] ?? '')
-    await until('the static account reaches C', 90_000, async () => (await claudeNames(C)).includes(S1.name))
-    check('C: holds the static account G gives', true)
+    if (SWAP) {
+      // As the Purdue PC was made: a full key minted on the box by hand, saved on C, and a key C makes with it.
+      const full = await rpc<{ token: string; key: { id: string } }>(X, 'remote.keys.create', { name: 'Purdue laptop (e2e)', audience: 'client', caps: ['read', 'operate', 'approve', 'admin'] })
+      cFull = { id: full.key.id, token: full.token }
+      await rpc(C, 'remote.environments.add', { url: cBoxOrigin, key: full.token, name: 'box' })
+      await until('C registers on X with its full key', 90_000, () => new RegExp(`\\[peer-calls\\] ${cEnv} registered \\(offers [^)]*threads`).test(logOf(X)))
+      const s = await remoteSock(full.token)
+      try {
+        cMade = (await s.call<{ key: { id: string } }>('remote.keys.create', { name: 'made by the PC (e2e)', audience: 'client', caps: ['read'] })).key.id
+      } finally {
+        s.close()
+      }
+      check('C: on X with a full key, and a key of its own made with it', !!cMade)
+    } else {
+      const cMint = await rpc<{ token: string; key: { id: string } }>(X, 'remote.keys.create', { name: 'managed (e2e)', audience: 'client', caps: ['read'] })
+      cKey = cMint.token
+      const cId = await rpc<{ envId: string; identity: { signPublic: string; sealPublic: string } }>(C, 'devices.proof', { op: 'identity' })
+      const given = await rpc<{ activated: boolean; manifested: boolean }>(G, 'devices.proof', { op: 'give', args: { envId: cId.envId, keyId: cMint.key.id, identity: cId.identity, generation: 1, name: 'Purdue PC (e2e)' } })
+      check('G: bound C on X and posted its activate letter and first manifest', given.activated && given.manifested, JSON.stringify(given))
+      const pinned = await rpc<{ environment: { id: string; caps: string[] } | null }>(C, 'devices.proof', {
+        op: 'pin',
+        args: { giver: { signPublic: gId.signPublic, name: 'giver (e2e)', envId: gEnv }, box: { envId: xEnv, origin: cBoxOrigin }, boxKey: cKey, generation: 1, name: 'box' }
+      })
+      check('C: pinned the giver and saved the box with a device key', pinned.environment?.id === xEnv && pinned.environment.caps.includes('device'), JSON.stringify(pinned.environment))
+      await until('C registers on X', 90_000, () => new RegExp(`\\[peer-calls\\] ${cEnv} registered \\(offers [^)]*threads`).test(logOf(X)))
+      log(logOf(X).match(new RegExp(`\\[peer-calls\\] ${cEnv} registered[^\\n]*`))?.[0] ?? '')
+      await until('the static account reaches C', 90_000, async () => (await claudeNames(C)).includes(S1.name))
+      check('C: holds the static account G gives', true)
+    }
 
     // X: Work on, a Purdue job and a Cosmic job, a skill and an add-on (the store C follows).
     await rpc(X, 'work.set', { enabled: true })
@@ -560,8 +584,9 @@ try {
   })
 
   let followedBefore = { skills: false, addons: false }
-  await stage('mark: G marks C managed by Purdue', async () => {
+  await stage(SWAP ? 'mark: G changes C to a managed computer (the swap)' : 'mark: G marks C managed by Purdue', async () => {
     followedBefore = { skills: (await skillsOn(C)).includes(SKILL), addons: (await addonsOn(C)).includes(ADDON) }
+    if (SWAP) return void (await swapC())
     const s = await remoteSock(gKey)
     try {
       const set = await s.call<{ binding: Binding }>('devices.kind', { envId: cEnv, kind: 'managed', by: 'Purdue', sector: 'purdue' })
@@ -745,13 +770,41 @@ try {
     check('X: app.startThread to C is admitted', typeof started === 'object' && started.host === cEnv, JSON.stringify(started))
     const made = await soon('the thread appears on C', 30_000, async () => (await sessionIdsOn(C)).some((id) => !before.includes(id)))
     check('C: the thread was made there (its cap is above 0 again)', made)
-    const back = await soon('the account comes back', 60_000, async () => (await claudeNames(C)).includes(S1.name))
-    check('C: the giver gives its account again, by itself', back, JSON.stringify(await claudeNames(C)))
+    // A swapped computer was kept with no accounts at all (GiverRekeys.keep): given, it still has none to come back.
+    if (!SWAP) {
+      const back = await soon('the account comes back', 60_000, async () => (await claudeNames(C)).includes(S1.name))
+      check('C: the giver gives its account again, by itself', back, JSON.stringify(await claudeNames(C)))
+    }
   })
 } catch (err) {
   check('the run', false, err instanceof Error ? err.message : String(err))
 } finally {
   await cleanup()
+}
+
+/** --swap: G's press, and what it must come to (devices/rekey.ts, rekeyHere.ts). */
+async function swapC(): Promise<void> {
+  const preview = await rpc<{ keys: { id: string; name: string }[]; refusal: string | null }>(G, 'devices.managed', { op: 'preview', envId: cEnv })
+  check("G: the dialog's preview lists C's full key and the key it made", preview.refusal === null && preview.keys.map((k) => k.id).sort().join() === [cFull.id, cMade].sort().join(), JSON.stringify(preview))
+  const bridgeBefore = (await rpc<{ environmentId: string; policy: string }[]>(C, 'macBridge.policy.get')).find((r) => r.environmentId === xEnv)?.policy
+  const outcome = await rpc<{ state: string }>(G, 'devices.managed', { op: 'start', envId: cEnv, by: 'Purdue', sector: 'purdue', narrow: false }, 120_000)
+  check('G: the press comes to done', outcome.state === 'done', JSON.stringify(outcome))
+  // The list holds live keys only: an ended one is gone from it.
+  const keys = await rpc<{ id: string }[]>(X, 'remote.keys.list')
+  const ended = (id: string): boolean => !keys.some((k) => k.id === id)
+  check('X: the full key and the key it made are revoked', ended(cFull.id) && ended(cMade))
+  const bound = (await rpc<{ bindings: Binding[] }>(X, 'devices.list')).bindings.find((b) => b.envId === cEnv)
+  check('X: C is bound under the same env id, managed by Purdue', bound?.computerKind === 'managed' && bound.managed?.by === 'Purdue' && bound.state === 'active', JSON.stringify(bound))
+  const pins = readBlob(C, fileOf('addon', '~device-pins'))
+  cKey = typeof pins?.boxKey === 'string' ? pins.boxKey : typeof pins?.secret === 'string' ? (JSON.parse(pins.secret) as { boxKey: string }).boxKey : ''
+  check("C: its pins hold the new key, and no swap is left in its vault", !!cKey && !hasSecret(C, fileOf('addon', '~device-rekey')))
+  const saved = (await rpc<{ id: string; caps: string[] }[]>(C, 'remote.environments.list')).find((e) => e.id === xEnv)
+  check("C: X's saved row is the same, now on a device key", !!saved && saved.caps.includes('device') && !saved.caps.includes('admin'), JSON.stringify(saved))
+  const bridgeAfter = (await rpc<{ environmentId: string; policy: string }[]>(C, 'macBridge.policy.get')).find((r) => r.environmentId === xEnv)?.policy
+  check("C: its bridge policy for X is kept", bridgeBefore === bridgeAfter && bridgeAfter === 'read', `${bridgeBefore} → ${bridgeAfter}`)
+  await until('C registers on X with the device key', 90_000, () => new RegExp(`\\[peer-calls\\] ${cEnv} registered[^\\n]*key ${/^tc_([A-Za-z0-9_-]+)\\./.exec(cKey)?.[1] ?? 'none'}`).test(logOf(X)))
+  const kept = await rpc<{ computers: { envId: string; kind?: string }[] }>(G, 'devices.computers')
+  check('G: keeps C as a managed computer', kept.computers.some((c) => c.envId === cEnv && c.kind === 'managed'), JSON.stringify(kept.computers))
 }
 
 async function workCall(tool: string, args: Record<string, unknown>): Promise<unknown> {

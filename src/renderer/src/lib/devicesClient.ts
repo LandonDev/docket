@@ -1,4 +1,4 @@
-import type { ComputersAnswer, OfferedSignIn, SetupItems, SetupKind, SetupLinkRow, SetupPeek, SetupState, SetupStep, SetupStepRow } from "@server/shared/contract-devices";
+import type { ComputersAnswer, OfferedSignIn, RekeyOutcome, RekeyPreview, RekeyStart, SetupItems, SetupKind, SetupLinkRow, SetupPeek, SetupState, SetupStep, SetupStepRow } from "@server/shared/contract-devices";
 import { registry } from "./connection";
 import type { SetupRun } from "@server/shared/setupRun";
 import type { ServerPush } from "./tcserver/types";
@@ -27,6 +27,9 @@ export const makeSetupLink = (params: { name: string; items: SetupItems; workspa
   call("devices.setup.make", params);
 /** The giver's own window: a computer's kind (the box's `devices.kind`, then a manifest tells it) and the fence here. */
 export const setComputerKind = (envId: string, kind: SetupKind): Promise<{ ok: boolean }> => call("devices.setKind", { envId, kind });
+/** The giver's own window: a full key's computer swapped in place for a managed computer's device key (devices/rekey.ts). */
+export const previewManaged = (envId: string): Promise<RekeyPreview> => call("devices.managed", { op: "preview", envId });
+export const startManaged = (params: RekeyStart): Promise<RekeyOutcome> => call("devices.managed", { op: "start", ...params });
 export const setComputerOpen = (envId: string, on: boolean): Promise<{ ok: boolean }> => call("devices.setOpen", { envId, on });
 /** Sign-ins his own computers offered this Mac, and his press on one: Add to all computers (`add`) or Decline. */
 export const readOffered = (): Promise<OfferedSignIn[]> => readComputers().then((a) => a.offers ?? []);

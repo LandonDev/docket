@@ -62,6 +62,14 @@
   it holds (LifeOS tokens, add-on grant writes, `linear.setToken`), and the
   rest follow its other caps (operate, approve), so its window still runs
   box threads. `peers.ts` opens a link for an admin or a device key.
+- **An old full key swapped in place** (devices/rekey.ts): a computer linked on an admin key that is not the
+  giver's (the Purdue PC's, minted by hand) takes a device key without a trip to it. The giver's `devices.rekey`
+  (`give`) offers it down that key's own socket; the computer claims it there (`devices.rekeyStep` `claim`), proves
+  it on a second socket (`prove`, which `BEFORE_PROOF` lets through unproved) and ends it there (`finish`, only on
+  that proved socket): then the full key and every live key it made (`created_by`) are revoked. Undone in 15
+  minutes, or on `tc-local devices.rekey '{"op":"abort","envId":"…"}'`, the new key is revoked and the full key
+  stays. Keys made from a legacy pairing the full key opened record no maker, so the sweep cannot name them.
+  [several-computers.md](several-computers.md) "A full key swapped in place".
 - **A key names no computer; a registered socket does.** The calls one main
   process makes as itself (accounts, harness, memory, catalog, code, the
   giver's claim and letters, a thread's move, Away, `wip.put`) are one list,

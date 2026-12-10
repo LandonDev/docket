@@ -115,6 +115,59 @@ export interface SetupSeeds {
   work?: boolean
 }
 
+/** His press on the giver: which computer, who manages it, its Work job, and whether its key stops at edits. */
+export const RekeyStartSchema = z.object({
+  envId: z.string().min(1).max(64),
+  by: z.string().trim().min(1).max(80),
+  sector: z.string().trim().min(1).max(40),
+  /** The narrower key: no `approve`, so the threads its window starts stop at edits. */
+  narrow: z.boolean()
+})
+export type RekeyStart = z.infer<typeof RekeyStartSchema>
+
+/** A swap's phase on the box (devices/rekey.ts): offered down the socket, claimed by the computer, then done or ended. */
+export type RekeyPhase = 'offered' | 'claimed' | 'done' | 'aborted' | 'expired'
+
+/** What the dialog lists before his press: the keys that end, or why the swap cannot run. */
+export interface RekeyPreview {
+  envId: string
+  name: string
+  /** The full key the computer holds now, and every live key it made. */
+  keys: { id: string; name: string }[]
+  /** Set when the swap cannot run now (not linked, not a full key, a swap under way). */
+  refusal: string | null
+}
+
+/** One swap as the box keeps it. `identity` and `generation` once the computer claimed. */
+export interface RekeyRecord {
+  rekeyId: string
+  envId: string
+  name: string
+  phase: RekeyPhase
+  narrow: boolean
+  managed: ManagedBy
+  startedAt: number
+  expiresAt: number
+  endedAt: number | null
+  identity: DeviceIdentity | null
+  generation: number | null
+}
+
+/** What his press came to: done, ended (with why), or still under way when the minute ran out. */
+export type RekeyOutcome = { state: 'done' } | { state: 'ended'; why: string } | { state: 'waiting'; expiresAt: number }
+
+/** The offer the box pushes down the full key's own socket. */
+export interface RekeyOffer {
+  rekeyId: string
+  /** Whose letters the computer will open: the giver's signing key, from the box's giver record. */
+  giver: { signPublic: string; name: string; envId: string }
+  box: { envId: string }
+  expiresAt: number
+}
+
+/** A swap ends if not done this long after his press: two live keys never outlast it. */
+export const REKEY_TTL_MS = 15 * 60_000
+
 export const DevicesRequestSchemas = [
   /** → { giver }: the Mac's first link after the upgrade (remote; admin, a key made before the upgrade). */
   request('devices.claimGiver', z.object({ identity: DeviceIdentitySchema, name: z.string().min(1).max(120), proof: z.string().max(200).optional() })),
@@ -168,6 +221,36 @@ export const DevicesRequestSchemas = [
       z.object({ envId: z.string().min(1).max(64), kind: z.literal('managed'), by: z.string().trim().min(1).max(80), sector: z.string().trim().min(1).max(40) })
     ])
   ),
+  // The swap of an old full key for a managed computer's device key (devices/rekey.ts; several-computers.md "A full key
+  // swapped in place"): one method a side, each step an `op`, so the request union stays within what TypeScript can hold.
+  /**
+   * The giver's (give; `abort` also `tc-local` on the box): `preview` → RekeyPreview, the keys that end or why it cannot
+   * run; `start` → { rekeyId, expiresAt }, the offer down the computer's own socket; `list` → { swaps: RekeyRecord[] };
+   * `abort` → { ended }, a swap not yet done ends, its new key with it, the full key stays.
+   */
+  request(
+    'devices.rekey',
+    z.discriminatedUnion('op', [
+      z.object({ op: z.literal('preview'), envId: z.string().min(1).max(64) }),
+      RekeyStartSchema.extend({ op: z.literal('start'), giver: z.object({ envId: z.string().min(1).max(64), name: z.string().min(1).max(120) }) }),
+      z.object({ op: z.literal('list') }),
+      z.object({ op: z.literal('abort'), envId: z.string().min(1).max(64) })
+    ])
+  ),
+  /**
+   * The computer's: `claim` → { keyId, key, generation } on the full key's registered socket; `prove` → { ok } on a socket
+   * of the new key after devices.challenge, never registering as a peer; `finish` → { revoked } on that proved socket.
+   */
+  request(
+    'devices.rekeyStep',
+    z.discriminatedUnion('op', [
+      z.object({ op: z.literal('claim'), rekeyId: z.string().min(1).max(64), envId: z.string().min(1).max(64), identity: DeviceIdentitySchema, signature: z.string().min(1).max(200) }),
+      z.object({ op: z.literal('prove'), rekeyId: z.string().min(1).max(64), proof: z.string().min(1).max(200) }),
+      z.object({ op: z.literal('finish'), rekeyId: z.string().min(1).max(64) })
+    ])
+  ),
+  /** The giver's own window (local): `preview` → RekeyPreview; `start` → RekeyOutcome, his press, waited for up to a minute. */
+  request('devices.managed', z.discriminatedUnion('op', [z.object({ op: z.literal('preview'), envId: z.string().min(1).max(64) }), RekeyStartSchema.extend({ op: z.literal('start') })])),
   /** → { claim: SetupClaimRecord | null }: what the computer that used a setup link signed (give), for the giver to check against its own verifier. */
   request('devices.setupProof', z.object({ pairingId: z.string().min(1).max(64) })),
   // One setup record a computer on the box (devices/setup/run.ts, shared/setupRun.ts): the computer writes its own, the giver reads.
@@ -369,6 +452,9 @@ export const DEVICES_CAPS = {
   'devices.kind': 'give',
   'devices.setupProof': 'give',
   'devices.run': 'admin',
+  'devices.rekey': 'give',
+  'devices.rekeyStep': 'admin',
+  'devices.managed': 'local',
   'devices.computers': 'local',
   'devices.computer': 'local',
   'devices.setKind': 'local',
@@ -399,6 +485,10 @@ export type DevicesPush =
   | { push: 'device-offer'; envId: string }
   /** A computer bound, or (with `pairingId`) a setup link's claim made: the giver fetches devices.setupProof. */
   | { push: 'device-joined'; envId: string; pairingId?: string }
+  /** To the full key's own socket: a device key is offered (devices/rekey.ts). */
+  | ({ push: 'device-rekey-offer' } & RekeyOffer)
+  /** To the giver: a swap moved; `done` carries what the giver keeps the computer by. */
+  | { push: 'device-rekey'; swap: RekeyRecord }
   /** The giver's window (local): a checked claim waits for Allow. */
   | { push: 'device-allow'; pairingId: string; name: string; words: string[] }
   /** The giver's window (local): a link's state changed (refused, allowed, ended). */
@@ -416,6 +506,13 @@ export type DevicesPush =
  * nonce its socket got from devices.challenge, its own env id (`from`) and its box key's id.
  */
 export const peerProofPayload = (p: { nonce: string; from: string; keyId: string }): { nonce: string; from: string; keyId: string } => ({ nonce: p.nonce, from: p.from, keyId: p.keyId })
+
+/** What a computer signs with its new device key to claim a swap (devices/rekey.ts): the swap, its id, the identity. */
+export const rekeyClaimPayload = (p: { rekeyId: string; envId: string; identity: DeviceIdentity }): { rekeyId: string; envId: string; identity: DeviceIdentity } => ({
+  rekeyId: p.rekeyId,
+  envId: p.envId,
+  identity: { signPublic: p.identity.signPublic, sealPublic: p.identity.sealPublic }
+})
 
 /** The signed receipt a removed computer posts to /api/farewell: Ed25519 by its device key over canonicalJson(farewellPayload). */
 export const farewellPayload = (p: { removalId: string; envId: string }): { removalId: string; envId: string } => ({ removalId: p.removalId, envId: p.envId })

@@ -56,7 +56,7 @@ import type { MediaRange } from '@shared/contract-fsgit'
 import { MasterReleaseWatcher } from '../deployDrift'
 import { resetUnread, usageAnswers, usageSamples } from './usageSamples'
 import { AccountSync, accountSyncHooks } from './remote/accountSync'
-import { Peers, type WorkspaceSnapshot } from './remote/peers'
+import { Peers, openKeyProbe, type WorkspaceSnapshot } from './remote/peers'
 import { Givers, claimsGiver, giverMoveBytes } from './devices/giver'
 import { signBytes } from '@shared/devices/keys'
 import { fenceOpen, givenHost, givenHostRefusal, ownFenceRefusal, relayedRefusal, actsAsGiven } from './devices/hostRules'
@@ -65,7 +65,7 @@ import type { FarAskReport } from '@shared/farAsks'
 import { WORK_SETTING_KEY } from '@shared/work/scope'
 import { DeviceIdentities } from './devices/identity'
 import { GiverDevices, boxHolds, type ManifestSource } from './devices/giverDevices'
-import type { DeviceBinding, GiverRecord } from '@shared/contract-devices'
+import type { DeviceBinding, GiverRecord, RekeyStart } from '@shared/contract-devices'
 import { DeviceBindings, deviceBindingsHook } from './devices/binding'
 import { ManagedHere, managedBound, managedCallRefusal, managedRequestRule, purgeManagedCopies } from './devices/managedFence'
 import { DeviceMailbox } from './devices/mailbox'
@@ -75,6 +75,8 @@ import { Farewell } from './devices/farewell'
 import { SetupPairings } from './devices/setupPairings'
 import { SetupLinks, type LifeosGrant } from './devices/setup/makeLink'
 import { SetupThisPc, CODES_NAME } from './devices/setup/useLink'
+import { GiverRekeys, Rekeys } from './devices/rekey'
+import { RekeyHere } from './devices/rekeyHere'
 import type { DevicesPush as SetupPush } from '@shared/contract-devices'
 import type { DevicesPush } from '@shared/contract-devices'
 import type { Letter } from '@shared/devices/envelope'
@@ -922,6 +924,8 @@ export async function startServer(
   // This host's Google accounts agy refused, once the sign-in service below exists.
   let agySignedOutRows = (): string[] => []
   let giverDevicesRef: GiverDevices | null = null
+  let giverRekeysRef: GiverRekeys | null = null
+  let rekeyHereRef: RekeyHere | null = null
   const accounts = new AccountsService({
     load: (provider) => registry.liveLoad(provider),
     homes: () => accountSync.homes(),
@@ -1073,6 +1077,8 @@ export async function startServer(
         mastersWatchRef?.onPeerPush(from, push)
         relayRosterRef?.onPush(from, push)
         if (given?.onPeerPush(from, push)) return
+        // A full key's computer is offered a device key in its place (devices/rekeyHere.ts).
+        if (rekeyHereRef?.onPeerPush(from, push)) return
         // The giver hears its computers' news from the box: a setup link's claim, an ack (the first manifest after Allow).
         if (push.push === 'device-joined' && push.pairingId) return void setupLinksRef?.onJoined(push.pairingId).catch((err) => console.log(`[devices] setup claim not checked (${(err as Error).message})`))
         if (push.push === 'device-acked') void giverDevicesRef?.acked(push.envId)
@@ -1081,6 +1087,7 @@ export async function startServer(
         if (push.push === 'device-setup-run') return void toSetupWindowsRef?.(push)
         // One of his own computers offered a sign-in: the Computers group reads it.
         if (push.push === 'device-offer') return void giverOffersRef?.(push.envId)
+        if (push.push === 'device-rekey') void giverRekeysRef?.heard(push.swap).catch((err) => console.log(`[rekey] the swap's news not kept (${(err as Error).message})`))
         // The host it registers with saw another machine take this computer's id (remote/peerIdentity.ts).
         if (push.push === PEER_IDENTITY_PUSH) return identityNotice.told(from, push.shared)
         managedHere.onPeerPush(push)
@@ -2419,6 +2426,17 @@ export async function startServer(
   })
   setupLinksRef = setupLinks
   giverDevicesRef = giverDevices
+  // His press on a full key's computer page, "Change to a managed computer…" (devices/rekey.ts): the swap, and keeping it.
+  const giverRekeys = new GiverRekeys({
+    box: () => {
+      const link = boxLink()
+      return link ? { envId: link.id, origin: link.env.routes[0]?.url ?? '', request: <T,>(method: string, params?: unknown) => link.request<T>(method, params) } : null
+    },
+    computers: giverDevices,
+    environmentId,
+    giverName: () => hostLabel()
+  })
+  giverRekeysRef = giverRekeys
   const setupLinksSweep = setInterval(() => {
     setupLinks.sweep()
     void setupLinks.rediscover()
@@ -2496,6 +2514,20 @@ export async function startServer(
     taken: envTaken
   })
   remoteAuth.setSetupHooks({ revoke: (id) => setupPairings.revoke(id), sweep: () => setupPairings.expire() })
+  // An old full key swapped in place for a managed computer's device key (devices/rekey.ts): offered down its own socket.
+  const rekeys = new Rekeys(db, {
+    auth: remoteAuth,
+    bindings: deviceBindings,
+    giver: () => givers.giver(),
+    boxEnvId: environmentId,
+    registrantOf: (envId) => peerCalls.registrantOf(envId),
+    connectionOf: (envId) => peerCalls.connectionOf(envId),
+    toComputer: (envId, push) => peerCalls.push(envId, push),
+    toGiver,
+    changed: () => hostRelay.broadcast()
+  })
+  const rekeySweep = setInterval(() => rekeys.sweep(), 60_000)
+  rekeySweep.unref()
   // A removed computer is off the bridge's routes (devices/binding.ts mayRoute).
   peerCalls.setRoutable((envId) => deviceBindings.mayRoute(envId))
   // One of his own computers: its device key holds `own` while its live binding says so (shared/ownCaps.ts).
@@ -2842,6 +2874,21 @@ export async function startServer(
   void import('./work/files/across').then(({ setLiveBinding }) => setLiveBinding((envId) => deviceBindings.mayRoute(envId)))
   given.start()
   setupThisPc.resume()
+  // A full key's computer taking a device key in its place (devices/rekeyHere.ts); a swap a restart cut short goes on.
+  const rekeyHere = new RekeyHere({
+    environmentId,
+    identity: deviceIdentity,
+    given: given!,
+    link: (id) => {
+      const link = peers.get(id)
+      return link?.connected ? (method, params) => link.request(method, params) : null
+    },
+    originOf: (id) => listEnvironments(store).find((e) => e.id === id)?.routes[0]?.url ?? null,
+    openProbe: (id, key) => openKeyProbe({ store, environmentId }, id, key),
+    refresh: () => peers.refresh()
+  })
+  rekeyHereRef = rekeyHere
+  void rekeyHere.resume()?.catch((err) => console.log(`[rekey] resume failed (${(err as Error).message})`))
   /**
    * The Mac's claim on a box link, before each sync (devices/giver.ts): repeats
    * answer ok, a refusal is logged and the sync runs either way. Only a Mac's
@@ -2871,6 +2918,8 @@ export async function startServer(
         void setupLinks.resume().then(() => giverDevices.manifestAll())
         // Offers that waited while the box was out of reach: the windows read them now.
         giverOffersRef?.('')
+        // A swap that finished while this Mac was away is kept now.
+        void giverRekeys.catchUp().catch((err) => console.log(`[rekey] catch-up failed (${(err as Error).message})`))
       }
     } catch (err) {
       console.log(`[devices] ${link.env.name}: giver claim failed (${(err as Error).message})`)
@@ -4788,6 +4837,13 @@ export async function startServer(
           if (refused) throw new Error(refused)
           return sendFrame({ id: req.id, ok: true, result: { ok: await giverDevices.setPicked(req.params.envId, req.params.accounts) } })
         }
+        if (req.method === 'devices.managed') {
+          // His press in this Mac's window, never a thread's.
+          const refused = forwardRefusal(req.method, principal.kind === 'local' && !principal.thread)
+          if (refused) throw new Error(refused)
+          const { op, ...p } = req.params
+          return sendFrame({ id: req.id, ok: true, result: op === 'preview' ? await giverRekeys.preview(p.envId) : await giverRekeys.start(p as RekeyStart) })
+        }
         // The setup link (devices/setup/makeLink.ts on the giver, useLink.ts on the computer being set up): local only.
         if (req.method.startsWith('devices.setup.')) {
           const answer = await (async (): Promise<unknown> => {
@@ -4978,6 +5034,17 @@ export async function startServer(
           // Its sync options follow its kind's defaults and limits: it reads its row again.
           peerCalls.push(set.binding.envId, { push: 'sync.policy' })
           return sendFrame({ id: req.id, ok: true, result: { binding: set.binding } })
+        }
+        // An old full key swapped for a device key (devices/rekey.ts): the giver's steps, then the computer's own.
+        if (req.method === 'devices.rekey') {
+          const p = req.params
+          const result = p.op === 'preview' ? rekeys.preview(p.envId) : p.op === 'start' ? rekeys.start(principal, p) : p.op === 'list' ? rekeys.list() : rekeys.abort(p.envId)
+          return sendFrame({ id: req.id, ok: true, result })
+        }
+        if (req.method === 'devices.rekeyStep') {
+          const p = req.params
+          const result = p.op === 'claim' ? await rekeys.claim(connection, principal, p) : p.op === 'prove' ? rekeys.prove(connection, principal, p) : rekeys.finish(connection, principal, p)
+          return sendFrame({ id: req.id, ok: true, result })
         }
         if (req.method === 'remote.ticket') return sendFrame({ id: req.id, ok: true, result: socketTicket(remoteAuth, principal) })
         if (req.method === 'devices.ticket') {

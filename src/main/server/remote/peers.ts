@@ -8,7 +8,7 @@ import type { SavedEnvironment } from '@shared/contract-remote'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { BuildFacts } from '@shared/deployDrift'
 import { PeerAnswerLost, PeerCallDropped, PeerRefusal, type LinkRequestOptions } from './peerCalls'
-import { HostError, environmentKey, listEnvironments, mintTicket, rememberName, rememberPlatform, type HostContext } from './environments'
+import { ENVIRONMENTS_PREFIX, HostError, environmentKey, listEnvironments, mintTicket, rememberName, rememberPlatform, type HostContext } from './environments'
 
 /**
  * The main process's own sockets to the hosts it shares accounts with
@@ -369,6 +369,37 @@ export class PeerLink {
     // the peer's own close does; a caller keeps its receipt (R1-S7).
     this.failPending(new PeerCallDropped(this.env.id, `${this.env.name} went offline: the link was closed with the call out`))
   }
+}
+
+/**
+ * A socket to a saved host under another key than its row holds, for one errand (a swap's proof, devices/rekeyHere.ts):
+ * a link of its own that Peers never keeps, with the row's key replaced in what it reads and nothing it writes kept.
+ * The caller closes it. A key the host refuses throws HostError('unauthorized').
+ */
+export async function openKeyProbe(ctx: HostContext, envId: string, key: string): Promise<{ request: <T>(method: string, params?: unknown) => Promise<T>; close: () => void }> {
+  const env = listEnvironments(ctx.store).find((e) => e.id === envId)
+  const rowName = `${ENVIRONMENTS_PREFIX}${envId}`
+  const raw = ctx.store.getSetting(rowName)
+  if (!env || !raw) throw new Error(`${envId} is not saved here`)
+  const { sealed: _sealed, ...row } = JSON.parse(raw) as Record<string, unknown>
+  const swapped = JSON.stringify({ ...row, key })
+  const store: HostContext['store'] = {
+    getSetting: (k) => (k === rowName ? swapped : ctx.store.getSetting(k)),
+    // A hello's name or platform is the saved row's to keep, never this errand's: the real row would take its key.
+    setSetting: (k, v) => {
+      if (k !== rowName) ctx.store.setSetting(k, v)
+    },
+    settingsWithPrefix: (prefix) => ctx.store.settingsWithPrefix(prefix)
+  }
+  const link = new PeerLink(env, { ...ctx, store }, {})
+  await link.connect()
+  if (!link.connected) {
+    const refused = link.refused
+    const why = link.lastError ?? 'no socket opened'
+    link.close()
+    throw refused ? new HostError('unauthorized', why) : new Error(why)
+  }
+  return { request: (method, params) => link.request(method, params), close: () => link.close() }
 }
 
 export class Peers {

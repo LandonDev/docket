@@ -24,8 +24,11 @@ import { canonicalJson, verifyBytes } from '@shared/devices/keys'
  */
 
 export const DEVICE_CAPS: readonly Capability[] = ['approve', 'device', 'operate', 'read']
-/** What an unproved device socket may call. */
-export const BEFORE_PROOF: ReadonlySet<string> = new Set(['devices.challenge', 'peer.register'])
+/**
+ * What an unproved device socket may call: a swap's second socket proves itself in devices.rekeyStep's `prove`
+ * (devices/rekey.ts), whose `finish` checks the socket's proof itself.
+ */
+export const BEFORE_PROOF: ReadonlySet<string> = new Set(['devices.challenge', 'peer.register', 'devices.rekeyStep'])
 
 interface BindingRow {
   env_id: string
@@ -217,6 +220,20 @@ export class DeviceBindings {
         .run(r.env_id, r.key_id, r.sign_public, r.seal_public, r.generation, r.name, r.state, r.created_at, r.seq, r.kind, r.ack, r.last_seen_at, r.removal_id, r.retired_at, r.computer_kind ?? 'given', r.managed_by ?? null, r.managed_sector ?? null)
     }
     return gone
+  }
+
+  /**
+   * A swap that did not finish (devices/rekey.ts): the binding it wrote goes whole, never retired, so the full key
+   * it would have replaced may register as that env id again. Only the row of that key; false when none.
+   */
+  dropSwapped(envId: string, keyId: string): boolean {
+    const gone = this.db.prepare(`DELETE FROM device_bindings WHERE env_id = ? AND key_id = ? AND state != 'retired'`).run(envId, keyId).changes === 1
+    if (!gone) return false
+    this.db.prepare(`DELETE FROM device_mail WHERE env_id = ?`).run(envId)
+    this.db.prepare(`DELETE FROM device_state WHERE env_id = ?`).run(envId)
+    for (const [connection, p] of this.proved) if (p.envId === envId) this.proved.delete(connection)
+    this.log(`${envId}: the swap's binding (key ${keyId}) dropped`)
+    return true
   }
 
   /** The newest verified letter's seq and kind; a stop makes it stopped, a manifest after a stop active again. */

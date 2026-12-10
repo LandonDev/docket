@@ -9,6 +9,7 @@ import { computerInLine } from "../../lib/settings/computerName";
 import { useKindLine } from "../../lib/settings/computerKind";
 import { openMaySheet } from "../../lib/settings/maySheet";
 import { mayHereWords } from "../settings/computers/MaySheet";
+import { ManagedSwapButton } from "../settings/computers/ManagedSwapButton";
 import { useSetUpHere } from "../settings/computers/SetUpHere";
 import type { Host } from "../settings/parts/hostRpc";
 import { SettingRow, SettingSection } from "../settings/parts/SettingRow";
@@ -49,7 +50,12 @@ export function Permissions({ host }: { host: Host }) {
   const othersDo = kind ? othersMayLines(kind, others.filter((o) => o.kind !== "box")) : null;
   return (
     <SettingSection of="pc.may" vars={{ computer, mac }}>
-      {kindLine && !setUpHere ? <SettingRow id="pc.kind" description={kindLine} /> : null}
+      {kindLine && !setUpHere ? (
+        <SettingRow id="pc.kind" description={kindLine}>
+          {/* A full key's computer, in the giver's window: the one control on this view, since the giver alone sets a kind. */}
+          <ManagedSwapButton environmentId={id} name={host.name.name} />
+        </SettingRow>
+      ) : null}
       {mayDo ? <SettingRow id="pc.mayDo" vars={{ computer }} description={<Lines lines={mayDo} />} /> : null}
       {othersDo ? <SettingRow id="pc.othersDo" vars={{ computer }} description={<Lines lines={othersDo} />} /> : null}
       {kind ? <SettingRow id="pc.watch" description={watchWords(kind, host.name.name)} /> : null}

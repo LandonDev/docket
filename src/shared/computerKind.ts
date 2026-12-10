@@ -165,6 +165,20 @@ export function kindsOf(hosts: readonly { environmentId: string; kind?: HostKind
   return out
 }
 
+/**
+ * What a computer on an old full key loses when the giver swaps that key for a managed computer's device key (devices/rekey.ts):
+ * the swap's dialog lists these before his press. The first three are what a full key holds and a device key does not; the
+ * rest is the managed fence (several-computers.md "A managed computer"), with the Work rows not granted back.
+ */
+export const MANAGED_LOSES: readonly string[] = [
+  'Making keys and setup links',
+  'Deploying the box',
+  'Changing skills, rules and add-ons',
+  "Work's switch, Files roots, copying files out, watching the box's browser and waiting-mail settings",
+  'Its copies of skills, rules, add-ons and agent settings',
+  'Threads started on it from another computer'
+]
+
 /** The Kind row's words on a computer's page. */
 export function kindWords(kind: HostKind, managed?: ManagedBy | null): string {
   switch (kind) {

@@ -322,6 +322,25 @@ export function openDb(path: string): DatabaseSync {
       removal_id   TEXT,
       retired_at   INTEGER
     );
+    -- An old full key swapped in place for a managed computer's device key (devices/rekey.ts).
+    CREATE TABLE IF NOT EXISTS device_rekeys (
+      id             TEXT PRIMARY KEY,
+      env_id         TEXT NOT NULL,
+      name           TEXT NOT NULL,
+      old_key_id     TEXT NOT NULL,
+      new_key_id     TEXT,
+      narrow         INTEGER NOT NULL,
+      managed_by     TEXT NOT NULL,
+      managed_sector TEXT NOT NULL,
+      giver_env      TEXT NOT NULL,
+      giver_name     TEXT NOT NULL,
+      phase          TEXT NOT NULL,
+      started_at     INTEGER NOT NULL,
+      expires_at     INTEGER NOT NULL,
+      ended_at       INTEGER,
+      identity       TEXT,
+      generation     INTEGER
+    );
     CREATE TABLE IF NOT EXISTS device_mail (
       env_id TEXT NOT NULL,
       seq    INTEGER NOT NULL,

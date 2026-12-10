@@ -245,7 +245,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("pc.times", "computer:*", "Expected times", "Expected times", "computer", "host", [], "list"),
   // Settings › Sync went into the Computers place's Sync view, which a computer's Sync row opens.
   e("pc.sync", "computer:*", "", "Sync", "computer", "box", ["Hosts › Sync › Harness config", "Hosts › Sync › Memory", "Hosts › Sync now", "Hosts › Sync › Conflict copies", "Settings › Sync › Agent settings", "Settings › Sync › Agents' memory", "Settings › Sync › Last synced"], "open"),
-  e("pc.kind", "computer:*", "Permissions", "Kind", "computer", "box", [], "fact"),
+  e("pc.kind", "computer:*", "Permissions", "Kind", "computer", "box", ["Change to a managed computer"], "act"),
   e("pc.mayDo", "computer:*", "Permissions", "What {computer} may do", "computer", "none", [], "fact"),
   e("pc.othersDo", "computer:*", "Permissions", "What your other computers may do to {computer}", "computer", "none", [], "fact"),
   e("pc.watch", "computer:*", "Permissions", "May be watched from my other computers", "computer", "host", [], "fact"),

@@ -213,7 +213,7 @@ Read the file a task touches before changing that subject.
   (src/shared/computerKind.ts). `own` is admin less a deny list (src/shared/ownCaps.ts; never on a key
   row, held while the binding says so), and the giver's fence (`ownFenceRefusal`) waits for his switch (pc-setup.md). A managed
   one is fenced on the box and on itself (devices/managedFence.ts: no thread from afar, no accounts or copies, Work rows
-  granted back by sector); every Mac and PC caps threads per caller. A Mac keeps Docket open at login, after a crash
+  granted back by sector); an old full key becomes a managed device key on his press (devices/rekey.ts); every Mac and PC caps threads per caller. A Mac keeps Docket open at login, after a crash
   (src/main/keeper.ts, `keeper.set`; never the real app's label in a test). A computer's state is one fold, one
   wording (`hostState`, `hostWords`, src/shared/hostState.ts; `useHostState`; the phone's `HostState`; the guard lib/hostWordsGuard.test.ts, ios/ too).
   One status a sync kind: `SyncStatus` in the `sync` host-facts part; the box answers `sync.status`,

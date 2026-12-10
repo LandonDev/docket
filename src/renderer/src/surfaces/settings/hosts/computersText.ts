@@ -29,7 +29,7 @@ export function computerParts(row: ComputerRow, now = Date.now()): string[] {
 }
 
 /** This window's desktop is the giver: its key on the box is the giver's. */
-export const isGiverHere = (giver: GiverRecord | null, saved: readonly SavedEnvironment[]): boolean =>
+export const isGiverHere = (giver: GiverRecord | null, saved: readonly Pick<SavedEnvironment, "keyId">[]): boolean =>
   !!giver && saved.some((env) => !!env.keyId && env.keyId === giver.keyId);
 
 /** What a link gives, in the order the dialog lists it: "link to the box, your accounts, LifeOS with Outlook and Teams, folders in Files". */

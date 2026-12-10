@@ -777,7 +777,8 @@ export const DEVICE_METHODS: ReadonlySet<string> = new Set([
   'devices.mail',
   'devices.ack',
   'devices.ticket',
-  'devices.run'
+  'devices.run',
+  'devices.rekeyStep'
 ])
 
 /** All a pending key's socket may call (it reaches `/api/setup/*` over HTTP). */

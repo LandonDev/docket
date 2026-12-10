@@ -1,4 +1,4 @@
-import { kindWords } from "@shared/computerKind";
+import { kindWords, type HostKind } from "@shared/computerKind";
 import { useEnvironmentStatuses } from "../connection";
 import type { EnvironmentStatus } from "../connection/types";
 
@@ -14,4 +14,17 @@ export function kindLine(statuses: ReadonlyMap<string, EnvironmentStatus>, envir
 
 export function useKindLine(environmentId: string): string | null {
   return kindLine(useEnvironmentStatuses(), environmentId);
+}
+
+/** The kind itself, as the box's host list says it, or null: the giver offers a full key's computer the swap. */
+export function hostKindOf(statuses: ReadonlyMap<string, EnvironmentStatus>, environmentId: string): HostKind | null {
+  for (const status of statuses.values()) {
+    const said = status.lastHello?.kinds?.[environmentId];
+    if (said) return said.kind;
+  }
+  return null;
+}
+
+export function useHostKind(environmentId: string): HostKind | null {
+  return hostKindOf(useEnvironmentStatuses(), environmentId);
 }
