@@ -221,8 +221,8 @@ Read the file a task touches before changing that subject.
   `sync.now` nudges the keepers (src/shared/syncStatus.ts, remote/syncBook.ts). Ready for work: `host.readiness`, rows as data per platform
   (src/shared/readiness.ts); `scripts/mac/first-setup.sh`. A window sees his other computers through the box, each a relayed lane in
   its registry (lib/farHosts.ts, `mayOpenLane`).
-  Threads see the fleet in their fence; branch claims on the box (fleet/). Settings of another: the manage
-  table (shared/manage.ts), Open on and Copy to in it (copyThere.ts); Remove's hooks (farewell.ts); `revokeWithMade`. [docs/agents/several-computers.md](docs/agents/several-computers.md)
+  Threads see the fleet in their fence; branch claims (fleet/). Settings of another: the manage
+  table (shared/manage.ts) with Open on, Copy to (copyThere.ts); Remove's hooks (farewell.ts); `revokeWithMade`. [docs/agents/several-computers.md](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
   pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's
   Work verbs. [docs/agents/remote-access.md](docs/agents/remote-access.md)
