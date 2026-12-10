@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { WARM_SHAPES, WarmPool, closeWarmPools, missField, setWarmMemoryFloor, shapeDiff, touchWarm, warmKey, warmStatuses, type WarmSpec } from './warm'
+import { WARM_SHAPES, WarmPool, closeWarmPools, retireWarm, missField, setWarmMemoryFloor, shapeDiff, touchWarm, warmKey, warmStatuses, type WarmSpec } from './warm'
 
 interface Fake {
   id: string
@@ -325,5 +325,21 @@ describe('WarmPool', () => {
     pool.noteStart(spec())
     await vi.advanceTimersByTimeAsync(3_100)
     expect(spawned).toHaveLength(1)
+  })
+
+  it("an update retires only its own driver's warm processes, and the next start warms again", async () => {
+    const codex = make({ driver: 'codex' })
+    pool.noteStart(spec())
+    codex.noteStart(spec({ command: 'codex' }))
+    await vi.advanceTimersByTimeAsync(3_100)
+    expect(spawned).toHaveLength(2)
+    retireWarm('codex', 'Codex updated:')
+    expect(spawned.map((f) => f.killed)).toEqual([false, true])
+    expect(codex.status().warm).toEqual([])
+    expect(pool.status().warm).toHaveLength(1)
+    codex.noteStart(spec({ command: 'codex' }))
+    await vi.advanceTimersByTimeAsync(3_100)
+    expect(spawned).toHaveLength(3)
+    codex.close()
   })
 })

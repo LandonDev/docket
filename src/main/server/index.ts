@@ -220,7 +220,7 @@ import { localThreadOf, userTextByOf } from './userTextBy'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
-import { configureAgyPath, harnessEnv, resolveAppBridgeLaunch, runDoctor, updateProvider } from './drivers/binaries'
+import { configureAgyPath, harnessEnv, resolveAppBridgeLaunch, runDoctor, updateProvider, withOlderThreads } from './drivers/binaries'
 import { configureAntigravityProfiles, configureAntigravitySkills } from './antigravityProfiles'
 import { agyPathState, antigravitySignIn } from './antigravitySignIn'
 import { agySlotOf } from './drivers/antigravity'
@@ -3944,7 +3944,8 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: { catalog: visibleCatalog() } })
             break
           case 'doctor.get': {
-            const report = await runDoctor()
+            const live = registry.liveAppVersions()
+            const report = Object.fromEntries(Object.entries(await runDoctor()).map(([id, row]) => [id, withOlderThreads(row, live[id])])) as Awaited<ReturnType<typeof runDoctor>>
             const java = await javaDoctor()
             const { process, port, timings } = gateway.status()
             sendFrame({
@@ -3978,7 +3979,7 @@ export async function startServer(
               forgetCodexVersion()
               await installedCodexVersion()
             }
-            sendFrame({ id: req.id, ok: true, result: updated })
+            sendFrame({ id: req.id, ok: true, result: withOlderThreads(updated, registry.liveAppVersions()[req.params.provider]) })
             break
           }
           case 'workspace.create':

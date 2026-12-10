@@ -489,7 +489,8 @@ describe("His own MCP servers", () => {
 
 describe("Agent apps", () => {
   it("says each app's version, opens the rest's install commands in a sheet, and offers Update only in the computer's own window", async () => {
-    answers = { "doctor.get": { claude: { found: true, version: "2.1.263 (Claude Code)" }, codex: { found: true, version: "codex-cli 0.162.1" } }, "antigravity.path": { setting: null, using: { path: "/home/a/.local/bin/agy", version: "1.5.26" } } };
+    const plan = { installer: "npm", behind: false, canUpdate: true, command: "npm install -g x" } as const;
+    answers = { "doctor.get": { claude: { found: true, version: "2.1.263 (Claude Code)", update: plan }, codex: { found: true, version: "codex-cli 0.162.1", update: plan } }, "antigravity.path": { setting: null, using: { path: "/home/a/.local/bin/agy", version: "1.5.26" } } };
     const { container } = render(<AgentApps host={hostOf("env_box", "The box")} rows="pc" />);
     await flush();
     expect(screen.getByText("2.1.263")).toBeTruthy();

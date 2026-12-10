@@ -1690,6 +1690,8 @@ export interface DoctorReport {
   error?: string
   /** an agent app's installer, newest version and how Docket updates it (drivers/binaries.ts) */
   update?: AgentAppUpdate
+  /** running threads that started on a version other than the installed one, newest first (`withOlderThreads`) */
+  olderThreads?: { version: string; count: number }[]
 }
 
 export interface GatewayTimings {

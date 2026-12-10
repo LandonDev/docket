@@ -4,6 +4,7 @@ import { setHarnessModels, type AgentModel, type ModelSetting } from "../models"
 import { registry } from "../connection";
 import type { ModelInfo, ProviderId, ProviderInfo } from "./types";
 import { supportsContext1m } from "@server/shared/catalog";
+import type { AgentAppUpdate } from "@server/shared/agentApps";
 import { EFFORT_LABELS } from "./defaults";
 
 /**
@@ -17,6 +18,10 @@ export type DoctorRow = {
   path?: string;
   version?: string;
   error?: string;
+  /** whether a newer version is out and how it is updated (drivers/binaries.ts `withUpdate`) */
+  update?: AgentAppUpdate;
+  /** live threads still on another version, newest first (`withOlderThreads`) */
+  olderThreads?: { version: string; count: number }[];
 };
 export type Doctor = Partial<Record<string, DoctorRow>>;
 

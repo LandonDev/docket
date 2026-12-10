@@ -13,7 +13,14 @@ vi.mock('./harness/child', async () => ({
   }
 }))
 
-const { checkProvider, harnessEnv, installOwner, newestVersion, updatePlan } = await import('./binaries')
+vi.mock('./warm', async () => ({
+  ...(await vi.importActual<typeof import('./warm')>('./warm')),
+  retireWarm: vi.fn()
+}))
+
+const { checkProvider, harnessEnv, installOwner, newestVersion, updatePlan, updateProvider } = await import('./binaries')
+const { launchGate } = await import('./installGate')
+const { retireWarm } = await import('./warm')
 const { AGENT_APPS } = await import('@shared/agentApps')
 
 describe('the doctor row for Muse Code', () => {
@@ -280,6 +287,49 @@ describe('the update for an agent app', () => {
   })
 })
 
+describe('an update while threads run', () => {
+  // A scratch Muse launcher as the installer: it holds until the test lets it finish. POSIX hosts only.
+  it.skipIf(process.platform === 'win32')('holds new launches until the installer ends, then puts down warm processes on the old binary', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'muse-update-'))
+    const bin = join(dir, 'muse')
+    writeFileSync(join(dir, '.muse-version'), '1.4.28-R10562.1\n')
+    writeFileSync(
+      bin,
+      [
+        '#!/bin/sh',
+        'd=$(dirname "$0")',
+        'if [ "$MUSE_SYNC_UPDATE" = 1 ]; then',
+        '  [ -z "$MUSE_NO_AUTO_UPDATE" ] || { echo "its updater is still off" >&2; exit 3; }',
+        '  while [ ! -f "$d/go" ]; do sleep 0.05; done',
+        '  echo 1.4.30-R11000.1 > "$d/.muse-version"',
+        'fi',
+        'echo "Muse Code $(cat "$d/.muse-version")"',
+        ''
+      ].join('\n')
+    )
+    chmodSync(bin, 0o755)
+    fake.path = bin
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ version: '1.4.30-R11000.1' })))
+    try {
+      const update = updateProvider('muse')
+      const launch = launchGate('muse', { log: () => {} })
+      let launched = false
+      void launch.then(() => (launched = true))
+      await new Promise((r) => setTimeout(r, 300))
+      expect(launched).toBe(false)
+      expect(retireWarm).not.toHaveBeenCalled()
+      writeFileSync(join(dir, 'go'), '')
+      const row = await update
+      expect(row.version).toBe('Muse Code 1.4.30-R11000.1')
+      expect(row.update).toMatchObject({ installer: 'launcher', behind: false })
+      await launch
+      expect(retireWarm).toHaveBeenCalledWith('muse', 'Muse Code updated:')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
 describe('the newest version of an agent app', () => {
   it('is read from its source and kept an hour; a failed read is tried again after five minutes', async () => {
     const get = vi.fn(async () => JSON.stringify({ version: '0.171.0' }))
@@ -301,5 +351,19 @@ describe('every child runs with its own updater off', () => {
   it("carries Claude's, Muse's and Antigravity's switches", async () => {
     const env = await harnessEnv()
     expect(env).toMatchObject({ DISABLE_AUTOUPDATER: '1', MUSE_NO_AUTO_UPDATE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' })
+  })
+})
+
+describe('threads still on an older version', () => {
+  it('names the versions other than the installed one, newest first, and none when it cannot read the installed one', async () => {
+    const { withOlderThreads } = await import('./binaries')
+    const row = { found: true, path: '/h/.local/bin/claude', version: '2.1.320 (Claude Code)' }
+    expect(withOlderThreads(row, { '2.1.320': 3, '2.1.280': 2, '2.1.300': 1 }).olderThreads).toEqual([
+      { version: '2.1.300', count: 1 },
+      { version: '2.1.280', count: 2 }
+    ])
+    expect(withOlderThreads(row, { '2.1.320': 3 })).toBe(row)
+    expect(withOlderThreads(row, undefined)).toBe(row)
+    expect(withOlderThreads({ found: false }, { '2.1.280': 1 })).toEqual({ found: false })
   })
 })

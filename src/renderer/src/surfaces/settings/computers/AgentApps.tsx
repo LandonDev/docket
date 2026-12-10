@@ -27,8 +27,10 @@ export function versionWords(version: string): string {
   return /\d/.test(bare) ? bare.replace(/^[^\d]*(?=\d)/, "") : bare;
 }
 
-/** The apps the computer knows how to update in place. */
-const UPDATABLE: ReadonlySet<HarnessId> = new Set(["claude", "codex", "cursor"]);
+/** "2 threads still on 2.1.280, 1 on 2.1.300": the threads running a version other than the one installed. */
+export function olderThreadsWords(older: readonly { version: string; count: number }[]): string {
+  return older.map(({ version, count }, i) => (i === 0 ? `${count} ${count === 1 ? "thread" : "threads"} still on ${version}` : `${count} on ${version}`)).join(", ");
+}
 
 /** This window is the computer's own: its server, or the box serving its own page. */
 export const ownWindowOf = (environmentId: string): boolean =>
@@ -36,10 +38,13 @@ export const ownWindowOf = (environmentId: string): boolean =>
 
 /**
  * The agent apps one computer has (`doctor.get`, a read any key may make): each with its version; the ones it lacks
- * behind one row, "N more you can install", whose sheet holds each one's command behind Copy. Update is offered only in that computer's own window: an update elsewhere
- * would run where no one sees it go. Antigravity is offered only once agy is installed and signed in there
- * (docs/agents/antigravity.md rule 5), so where agy is not found it joins the apps to install, an app to install
- * and nothing more, and the path agy is looked for at has its row (`AgyPathRow`).
+ * behind one row, "N more you can install", whose sheet holds each one's command behind Copy. An app with a newer version
+ * out reads "2.1.311 → 2.1.320". Update is offered where Docket can run the installer (`update.canUpdate`), and only in
+ * that computer's own window: an update elsewhere would run where no one sees it go. Elsewhere, or where Docket will not
+ * run it, the exact command is behind Copy. Threads still running an older version are counted under the version.
+ * Antigravity is offered only once agy is installed and signed in there (docs/agents/antigravity.md rule 5), so where
+ * agy is not found it joins the apps to install, an app to install and nothing more, and the path agy is looked for
+ * at has its row (`AgyPathRow`).
  */
 export function AgentApps({ host, rows }: { host: Host; rows: "here" | "pc" }) {
   const doctor = useComputerRead<Doctor>(host, "doctor.get");
@@ -65,7 +70,7 @@ export function AgentApps({ host, rows }: { host: Host; rows: "here" | "pc" }) {
                   host={host}
                   harness={harness}
                   row={value[harness]!}
-                  updates={own && UPDATABLE.has(harness)}
+                  own={own}
                   onRow={(row) => doctor.set({ ...value, [harness]: row })}
                 />
               ))}
@@ -171,7 +176,7 @@ function AgyPathRow({ host, id, onChanged }: { host: Host; id: string; onChanged
   );
 }
 
-function AppRow({ host, harness, row, updates, onRow }: { host: Host; harness: HarnessId; row: DoctorRow; updates: boolean; onRow: (row: DoctorRow) => void }) {
+function AppRow({ host, harness, row, own, onRow }: { host: Host; harness: HarnessId; row: DoctorRow; own: boolean; onRow: (row: DoctorRow) => void }) {
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const update = async (): Promise<void> => {
@@ -188,23 +193,32 @@ function AppRow({ host, harness, row, updates, onRow }: { host: Host; harness: H
       setUpdating(false);
     }
   };
+  const title = HARNESS_TITLE[harness];
+  const plan = row.update;
+  const version = row.version ? versionWords(row.version) : "Installed";
+  // A control only where an update may be out: newer published, or the newest unknown.
+  const offer = plan ? plan.behind || !plan.newest : false;
   return (
     <PageRow
       data-agent-app={harness}
       media={<HarnessIcon harness={harness} className="size-4" />}
-      title={HARNESS_TITLE[harness]}
+      title={title}
       description={
         <>
-          <span className="block tabular-nums">{row.version ? versionWords(row.version) : "Installed"}</span>
+          <span className="block tabular-nums">{plan?.behind && plan.newest ? `${version} → ${plan.newest}` : version}</span>
+          {row.olderThreads?.length ? <span className="block tabular-nums">{olderThreadsWords(row.olderThreads)}</span> : null}
+          {plan?.behind && !plan.canUpdate && plan.why ? <span className="block">{plan.why}</span> : null}
           {row.error ? <span className="block text-warning">{row.error}</span> : null}
         </>
       }
       error={error ? <span className="whitespace-pre-line">{error}</span> : undefined}
     >
-      {updates ? (
+      {offer && own && plan?.canUpdate ? (
         <Button variant="ghost" size="sm" onClick={() => void update()} disabled={updating}>
           <BusyLabel busy={updating} label="Update" />
         </Button>
+      ) : offer && plan?.command ? (
+        <CopyButton text={plan.command} label={`Copy the command that updates ${title}`} />
       ) : null}
     </PageRow>
   );

@@ -136,6 +136,8 @@ import {
 } from '@shared/domain'
 import { BUILT_IN_DRIVERS } from './drivers'
 import { touchWarm } from './drivers/warm'
+import { launchGate } from './drivers/installGate'
+import { launchVersion } from './drivers/binaries'
 import { generateTitle } from './drivers/title'
 import type { ApprovalRequest, DriverHandle, RunSignal, SendOpts } from './drivers/types'
 import { SendRefused, SendStoodDown, SteerUncertain } from './drivers/types'
@@ -1593,6 +1595,18 @@ export class SessionRegistry {
       void handle?.dispose().catch(() => {})
     }
     return { freed: picked.length, nextAt: picked.length < n ? nextAt : null }
+  }
+
+  /** Live harnesses by provider and the app version each started on (`setSessionAppVersion`), for the Doctor's "threads still on". */
+  liveAppVersions(): Record<string, Record<string, number>> {
+    const out: Record<string, Record<string, number>> = {}
+    for (const id of this.handles.keys()) {
+      const stamp = this.store.sessionAppVersion(id)
+      if (!stamp?.version) continue
+      const byVersion = (out[stamp.provider] ??= {})
+      byVersion[stamp.version] = (byVersion[stamp.version] ?? 0) + 1
+    }
+    return out
   }
 
   /** The pids of the live harness processes, for the admission sampler. */
@@ -8536,8 +8550,14 @@ export class SessionRegistry {
             if (refused) throw new Error(refused)
           })
     const startP = (noKey ? Promise.reject(new Error(NO_META_KEY_MESSAGE)) : cleared().then(() => this.ensureCwd(meta)))
+      // While the app's installer runs, the launch waits for it (drivers/installGate.ts).
+      .then(() => launchGate(meta.provider))
       .then(() => {
         if (this.closed) throw new BootStopped()
+        // The app's version this launch boots, for "threads still on" (Settings → Agent apps); never waited on.
+        void launchVersion(meta.provider).then((version) => {
+          if (version && !this.closed) this.store.setSessionAppVersion(sessionId, version)
+        })
         // claude reads the away state into its system prompt at this spawn
         // (mechanicsFor), agy where its append carries the away mechanics
         // (systemPromptMechanics); every other harness reads it in its first

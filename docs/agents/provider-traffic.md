@@ -1463,7 +1463,7 @@ binary, the versions Docket runs (`range`), where the newest version is read,
 the installers that can own it and the switch that turns the app's own
 updater off. `agentApps.test.ts` fails a catalog provider with no row unless
 it is one of the hand-installed harnesses (grok, opencode, pi, omp, fx).
-Later lanes (the launch gate, updates from afar, Update all) read only this.
+Later lanes (updates from afar, Update all) read only this.
 
 - **Own updaters off.** Every child carries `updatersOffEnv()`:
   `DISABLE_AUTOUPDATER=1` (Claude), `MUSE_NO_AUTO_UPDATE=1` (Muse's launcher)
@@ -1512,3 +1512,27 @@ Later lanes (the launch gate, updates from afar, Update all) read only this.
   without the switch, so its switch stands on Anthropic's documentation. On
   macOS and Windows every switch is set from the vendors' documentation and
   code alone.
+- **The launch gate** (drivers/installGate.ts). While `providers.update`
+  runs an app's installer on a computer, every new launch of that app there
+  waits for it (`launchGate`, once in sessions.ts before `driver.start`; the
+  log says `[install-gate] <app>: a launch waits for the installer`). The wait
+  ends with the installer, failed or not, or at `INSTALL_LIMIT_MS` after it
+  started, so a hung installer holds launches no longer than it may run.
+  Threads already running keep the binary they started with. A second press
+  while one runs joins it (`whileInstalling`). Other apps never wait, and the
+  Doctor never does.
+- **Warm harnesses retired.** When the installer ends, before the gate opens,
+  binaries.ts forgets every cached lookup and the Doctor (`forgetBinaries`)
+  and retires the warm pool of that provider alone (`retireWarm`, warm.ts),
+  so the next start launches the new binary and warms again.
+- **The version a thread started on.** Each launch stamps the app's version
+  on the thread's row (`sessions.app_version`, `setSessionAppVersion`, read
+  from `launchVersion`, kept a minute; not an edit, so `updated_at` stays).
+  `doctor.get` and the `providers.update` answer add `olderThreads` to a row:
+  the live threads on a version other than the one installed, by version,
+  newest first (`liveAppVersions` in sessions.ts, `withOlderThreads`).
+- **Settings → Agent apps** reads it all: "2.1.311 → 2.1.320" when a newer
+  version is out, Update where `canUpdate` in the computer's own window, the
+  command behind Copy elsewhere or where Docket will not run it (with `why`),
+  and "2 threads still on 2.1.280" under the version. An app on the newest
+  version has no control. Remote updates and Update all are later lanes.

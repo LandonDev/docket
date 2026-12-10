@@ -468,7 +468,9 @@ export function openDb(path: string): DatabaseSync {
     `ALTER TABLE remote_keys ADD COLUMN client TEXT`,
     // 1: the first message's preamble is owed to the thread's next real turn (his Stop dropped its first brief); on the
     // row, so a host move carries it.
-    `ALTER TABLE sessions ADD COLUMN owes_first INTEGER NOT NULL DEFAULT 0`
+    `ALTER TABLE sessions ADD COLUMN owes_first INTEGER NOT NULL DEFAULT 0`,
+    // The agent app's version the thread's harness last started on (drivers/binaries.ts `launchVersion`); host-only.
+    `ALTER TABLE sessions ADD COLUMN app_version TEXT`
   ]) {
     try {
       db.exec(stmt)
@@ -1170,6 +1172,17 @@ export class Store {
   sessionWorking(id: string): string | null {
     const row = this.stmt(`SELECT working_json FROM sessions WHERE id = ?`).get(id) as { working_json: string | null } | undefined
     return row?.working_json ?? null
+  }
+
+  /** The agent app's provider and the version the thread's harness last started on; null when the row is gone. Host-only: no meta carries it. */
+  sessionAppVersion(id: string): { provider: string; version: string | null } | null {
+    const row = this.stmt(`SELECT provider, app_version FROM sessions WHERE id = ?`).get(id) as { provider: string; app_version: string | null } | undefined
+    return row ? { provider: row.provider, version: row.app_version } : null
+  }
+
+  /** Stamps the version a launch booted. Not an edit: updated_at and the meta stay put. */
+  setSessionAppVersion(id: string, version: string): void {
+    this.stmt(`UPDATE sessions SET app_version = ? WHERE id = ?`).run(version, id)
   }
 
   /** Keeps a Work subagent's record (null clears it). Not an edit: updated_at stays put, and the row's meta is unchanged, so the index has nothing to hear; the keeper publishes the row's projection itself. */

@@ -8,6 +8,8 @@ import type { ProviderId } from '@shared/catalog'
 import { AGENT_APPS, agentApp, compareVersions, outsideRange, updatersOffEnv, versionIn, type AgentApp, type AgentAppUpdate, type Installer } from '@shared/agentApps'
 import { setAntigravityHost } from '@shared/antigravity'
 import { hasAppBridge } from '../apptools'
+import { INSTALL_LIMIT_MS, whileInstalling } from './installGate'
+import { retireWarm } from './warm'
 import { commandShell, gitBash, pathOf, shellLine, withPath } from '../loginShell'
 
 const execFileP = promisify(execFile)
@@ -320,6 +322,7 @@ export interface DoctorReport {
   version?: string
   error?: string
   update?: AgentAppUpdate
+  olderThreads?: { version: string; count: number }[]
 }
 
 /** The Doctor's row for agy, and the host's `installed` fact behind the offered rule (src/shared/antigravity.ts). */
@@ -491,8 +494,7 @@ export function runDoctor(): Promise<Record<ProviderId, DoctorReport>> {
 // installer that owns the binary, judged from its real path, and never takes
 // an app past the versions Docket supports.
 
-/** How long an installer may run. */
-export const INSTALL_LIMIT_MS = 30 * 60_000
+export { INSTALL_LIMIT_MS }
 
 export interface Owner {
   installer: Installer
@@ -651,10 +653,64 @@ async function withUpdate(provider: ProviderId, row: DoctorReport): Promise<Doct
 /**
  * Update an agent app in place through the installer that owns it, then
  * re-check it. Throws why Docket will not, or the tool's own last lines.
+ * While the installer runs, new launches of the app wait (installGate.ts);
+ * once it ends, warm processes on the old binary are put down before the
+ * gate opens, so the next thread boots the new one. A second press while one
+ * runs joins it.
  */
-export async function updateProvider(provider: ProviderId): Promise<DoctorReport> {
+export function updateProvider(provider: ProviderId): Promise<DoctorReport> {
   const app = agentApp(provider)
-  if (!app) throw new Error(`Docket does not update ${BIN_NAME[provider]}`)
+  if (!app) return Promise.reject(new Error(`Docket does not update ${BIN_NAME[provider]}`))
+  return whileInstalling(app.id, async () => {
+    try {
+      return await runUpdate(provider, app)
+    } finally {
+      forgetBinaries()
+      retireWarm(provider, `${app.name} updated:`)
+    }
+  })
+}
+
+/** Paths and versions may have moved: every cached lookup is read again. */
+function forgetBinaries(): void {
+  binCache.clear()
+  agyP = null
+  claudeChoiceP = null
+  doctorCache = null
+  launchVersions.clear()
+}
+
+const launchVersions = new Map<ProviderId, { at: number; version: Promise<string | null> }>()
+/**
+ * The version a launch of the provider's app boots now, as the Doctor row
+ * reads it (`versionIn` of its version line); kept a minute, read again after
+ * an update. Null for a provider outside the table or one not found.
+ */
+export function launchVersion(provider: ProviderId, now = Date.now()): Promise<string | null> {
+  if (!agentApp(provider)) return Promise.resolve(null)
+  const kept = launchVersions.get(provider)
+  if (kept && now - kept.at < 60_000) return kept.version
+  const version = checkProvider(provider).then((row) => (row.found ? versionIn(row.version ?? '') : null), () => null)
+  launchVersions.set(provider, { at: now, version })
+  return version
+}
+
+/**
+ * The Doctor row with the threads still running an older version than the
+ * one installed: `live` counts running threads by the version each started
+ * on. A row with no version it can read names none.
+ */
+export function withOlderThreads(row: DoctorReport, live: Record<string, number> | undefined): DoctorReport {
+  const current = versionIn(row.version ?? '')
+  if (!current || !live) return row
+  const older = Object.entries(live)
+    .filter(([version]) => version !== current)
+    .sort(([a], [b]) => compareVersions(b, a))
+    .map(([version, count]) => ({ version, count }))
+  return older.length ? { ...row, olderThreads: older } : row
+}
+
+async function runUpdate(provider: ProviderId, app: AgentApp): Promise<DoctorReport> {
   const row = await checkProvider(provider)
   if (!row.found) throw new Error(row.error ?? `${app.bin} not found`)
   const plan = await planFor(app, row)
@@ -675,10 +731,6 @@ export async function updateProvider(provider: ProviderId): Promise<DoctorReport
     const shell = commandShell()
     await execFileP(shell.file, shell.args(process.platform === 'win32' ? shellLine(run.shell, shell) : run.shell), { ...opts, ...shell.options }).catch(fail)
   }
-  // paths and versions may have moved — re-resolve everything
-  binCache.clear()
-  agyP = null
-  claudeChoiceP = null
-  doctorCache = null
+  forgetBinaries()
   return withUpdate(provider, await checkProvider(provider))
 }

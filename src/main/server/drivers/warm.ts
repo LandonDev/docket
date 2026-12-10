@@ -221,6 +221,10 @@ export class WarmPool<T> {
     pools.add(this as WarmPool<unknown>)
   }
 
+  get driver(): string {
+    return this.options.driver
+  }
+
   keyOf(spec: WarmSpec): string {
     return warmKey(spec, this.rebind)
   }
@@ -445,6 +449,11 @@ export function touchWarm(cwd: string): void {
 /** Kill every warm process now; the next thread start warms again. */
 export function retireWarmPools(): void {
   for (const p of pools) p.retire('retired on request:')
+}
+
+/** Kill one driver's warm processes now (an update moved its binary); the next thread start warms again on the new one. */
+export function retireWarm(driver: string, reason = 'retired on request:'): void {
+  for (const p of pools) if (p.driver === driver) p.retire(reason)
 }
 
 /** Server stop: kill every warm process. */
