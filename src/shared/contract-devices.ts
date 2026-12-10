@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { MethodCapability } from './capabilities'
+import type { BoundKind, ManagedBy } from './computerKind'
 
 // Computers set up from the giver (docs/agents/pc-setup.md): the giver's
 // claim on the box, and later the mailbox of letters to given computers.
@@ -68,6 +69,10 @@ export interface DeviceBinding {
   lastSeenAt: number | null
   removalId: string | null
   retiredAt: number | null
+  /** Its kind (shared/computerKind.ts), set only by the giver's devices.kind. */
+  computerKind: BoundKind
+  /** Who administers it, for a managed computer; else null. */
+  managed: ManagedBy | null
 }
 
 /** The computer's steps, in order (devices/setup/useLink.ts). */
@@ -118,6 +123,17 @@ export const DevicesRequestSchemas = [
    * everywhere; the key is revoked on the computer's receipt at /api/farewell, or after 30 days.
    */
   request('devices.remove', z.object({ envId: z.string().min(1).max(64) })),
+  /**
+   * → { binding }: the giver marks a computer given or managed (give); managed names who administers it and the
+   * one Work sector it serves. No key sets its own kind; every rule on the box reads the binding.
+   */
+  request(
+    'devices.kind',
+    z.discriminatedUnion('kind', [
+      z.object({ envId: z.string().min(1).max(64), kind: z.literal('given') }),
+      z.object({ envId: z.string().min(1).max(64), kind: z.literal('managed'), by: z.string().trim().min(1).max(80), sector: z.string().trim().min(1).max(40) })
+    ])
+  ),
   /** → { claim: SetupClaimRecord | null }: what the computer that used a setup link signed (give), for the giver to check against its own verifier. */
   request('devices.setupProof', z.object({ pairingId: z.string().min(1).max(64) })),
   // The giver's own window (local): its Computers group in Settings → Hosts.
@@ -230,6 +246,9 @@ export interface ComputerRow {
   /** A removal waits for the computer to be in touch. */
   waitingForContact: boolean
   lastError: string | null
+  /** Its kind as the box's binding holds it; absent from a box one release behind. */
+  kind?: BoundKind
+  managed?: ManagedBy | null
 }
 
 /** The box's row in the Computers group: what it holds and when this Mac last synced with it; no Stop or Remove. */
@@ -266,6 +285,7 @@ export const DEVICES_CAPS = {
   'devices.ticket': 'admin',
   'devices.list': 'admin',
   'devices.remove': 'give',
+  'devices.kind': 'give',
   'devices.setupProof': 'give',
   'devices.computers': 'local',
   'devices.computer': 'local',

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { capabilityRefusal, type Principal } from '@shared/capabilities'
 import { ClientRequestSchema, type ClientRequest, type ServerFrame, type ServerPush } from '@shared/contract'
 import { REVEAL_INVALID } from '@shared/contract-work-reveal'
+import type { HostKind, ManagedBy } from '@shared/computerKind'
 import { pastIdentities } from '@shared/hostNames'
 import {
   RELAY_BOX_LOCAL,
@@ -170,17 +171,30 @@ export class HostRelay {
 
   /** Every host that ever registered with the relay offer, newest registration first, at most RELAY_HOSTS_MAX. */
   hosts(): HostPresence[] {
-    return [...this.rows.values()].map((row) => {
-      const info = this.deps.calls.info(row.environmentId)
-      return info ? { ...row, lastSeenAt: Math.max(row.lastSeenAt ?? 0, info.lastSeenAt) } : row
-    })
+    return [...this.rows.values()].map((row) => this.live(row))
   }
 
   presenceOf(envId: string): HostPresence | null {
     const row = this.rows.get(envId)
-    if (!row) return null
-    const info = this.deps.calls.info(envId)
-    return info ? { ...row, lastSeenAt: Math.max(row.lastSeenAt ?? 0, info.lastSeenAt) } : row
+    return row ? this.live(row) : null
+  }
+
+  /** The box's say on each host's kind (devices/binding.ts, computerKind.ts `hostKind`), for words only. */
+  setKindOf(kindOf: (envId: string) => { kind: HostKind; managed: ManagedBy | null } | null): void {
+    this.kindOf = kindOf
+  }
+
+  private kindOf: ((envId: string) => { kind: HostKind; managed: ManagedBy | null } | null) | null = null
+
+  /** A row as read now: the link's last frame, and the kind the box holds. */
+  private live(row: HostPresence): HostPresence {
+    const info = this.deps.calls.info(row.environmentId)
+    const kind = this.kindOf?.(row.environmentId)
+    return {
+      ...row,
+      ...(info ? { lastSeenAt: Math.max(row.lastSeenAt ?? 0, info.lastSeenAt) } : {}),
+      ...(kind ? { kind: kind.kind, ...(kind.managed ? { managed: kind.managed } : {}) } : {})
+    }
   }
 
   /** The host's own word (the admin request peer.presence): screen, power, and that it is alive. */
@@ -283,7 +297,8 @@ export class HostRelay {
   }
 
   /** To every direct remote socket (deps.broadcast) and every relayed lane here (the box's own frame on it). */
-  private broadcast(): void {
+  /** The whole list to every client: on a row's change, and when the giver sets a kind (devices.kind). */
+  broadcast(): void {
     const push = { push: 'presence' as const, hosts: this.hosts() }
     this.deps.broadcast(push)
     for (const lane of this.lanes.values()) this.send(lane, push)

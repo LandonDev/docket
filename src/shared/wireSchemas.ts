@@ -979,7 +979,9 @@ export const HostPresenceSchema = z.object({
   saver: z.boolean().optional(),
   lastSeenAt: z.number().int().nullable(),
   build: BuildFactsSchema.nullable(),
-  features: z.array(z.string()).optional()
+  features: z.array(z.string()).optional(),
+  kind: z.enum(['giver', 'own', 'given', 'managed', 'admin']).optional(),
+  managed: z.object({ by: z.string(), sector: z.string() }).optional()
 })
 
 /** `GET /api/hello`: public, with `key` when the bearer was accepted. */

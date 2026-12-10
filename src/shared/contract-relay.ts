@@ -4,6 +4,7 @@ import { HeldRefSchema } from './work/acts'
 import { NoticeWorkSchema } from './work/tell'
 import type { ClientRequest } from './contract'
 import { WORK_NOT_CARRIED, WORK_RELAY } from './contract-work'
+import type { HostKind, ManagedBy } from './computerKind'
 import type { BuildFacts } from './deployDrift'
 import { MacPresenceSchema, PowerStateSchema, ScreenStateSchema, type MacPresence, type PowerState, type ScreenState } from './macPresence'
 
@@ -67,6 +68,10 @@ export interface HostPresence {
   /** What the host takes beyond the contract, as its own presence last said (MacPresence.features); absent from an
    *  older host. A relayed lane's hello carries them. */
   features?: string[]
+  /** Its kind (computerKind.ts `hostKind`), for words only; absent from an older box and for a host it cannot tell. */
+  kind?: HostKind
+  /** Who administers it, when `kind` is `managed`. */
+  managed?: ManagedBy
 }
 
 /** The one word a client acts on. */

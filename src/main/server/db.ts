@@ -520,6 +520,11 @@ export function openDb(path: string): DatabaseSync {
   addLimitColumn('limit_resumes', 'sent', 'INTEGER NOT NULL DEFAULT 1')
   // When the host last tried a stop and the try failed with no new stop (limitResume.ts): the next try's clock.
   addLimitColumn('limit_stops', 'tried_at', 'INTEGER')
+  // A given computer's kind (shared/computerKind.ts), set only by the giver's devices.kind; a row from before is given.
+  addLimitColumn('device_bindings', 'computer_kind', "TEXT NOT NULL DEFAULT 'given'")
+  // For a managed computer: who administers it and the one Work sector it serves.
+  addLimitColumn('device_bindings', 'managed_by', 'TEXT')
+  addLimitColumn('device_bindings', 'managed_sector', 'TEXT')
   // The cold file holds the logs of archived threads, same schema, on the
   // same connection: an archived thread's rows leave the hot file so every
   // scan of `events` (boot folds, search, the WAL) covers only live work.

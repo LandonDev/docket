@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Capability, Principal } from '@shared/capabilities'
 import type { BindingState, DeviceAck, DeviceBinding, DeviceIdentity } from '@shared/contract-devices'
+import { BOUND_KINDS, type BoundKind, type ManagedBy } from '@shared/computerKind'
 import { canonicalJson, verifyBytes } from '@shared/devices/keys'
 
 /**
@@ -41,6 +42,9 @@ interface BindingRow {
   last_seen_at: number | null
   removal_id: string | null
   retired_at: number | null
+  computer_kind: string | null
+  managed_by: string | null
+  managed_sector: string | null
 }
 
 const parseAck = (raw: string | null): DeviceAck | null => {
@@ -65,7 +69,9 @@ const bindingOf = (r: BindingRow): DeviceBinding => ({
   ack: parseAck(r.ack),
   lastSeenAt: r.last_seen_at,
   removalId: r.removal_id,
-  retiredAt: r.retired_at
+  retiredAt: r.retired_at,
+  computerKind: BOUND_KINDS.includes(r.computer_kind as BoundKind) ? (r.computer_kind as BoundKind) : 'given',
+  managed: r.computer_kind === 'managed' && r.managed_by ? { by: r.managed_by, sector: r.managed_sector ?? '' } : null
 })
 
 /** The bytes a device key signs to prove a socket. */
@@ -203,8 +209,10 @@ export class DeviceBindings {
     if (gone && prior) {
       const r = JSON.parse(prior) as BindingRow
       this.db
-        .prepare(`INSERT INTO device_bindings (env_id, key_id, sign_public, seal_public, generation, name, state, created_at, seq, kind, ack, last_seen_at, removal_id, retired_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(r.env_id, r.key_id, r.sign_public, r.seal_public, r.generation, r.name, r.state, r.created_at, r.seq, r.kind, r.ack, r.last_seen_at, r.removal_id, r.retired_at)
+        .prepare(
+          `INSERT INTO device_bindings (env_id, key_id, sign_public, seal_public, generation, name, state, created_at, seq, kind, ack, last_seen_at, removal_id, retired_at, computer_kind, managed_by, managed_sector) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(r.env_id, r.key_id, r.sign_public, r.seal_public, r.generation, r.name, r.state, r.created_at, r.seq, r.kind, r.ack, r.last_seen_at, r.removal_id, r.retired_at, r.computer_kind ?? 'given', r.managed_by ?? null, r.managed_sector ?? null)
     }
     return gone
   }
@@ -218,6 +226,25 @@ export class DeviceBindings {
 
   noteAck(envId: string, ack: DeviceAck): void {
     this.db.prepare(`UPDATE device_bindings SET ack = ?, last_seen_at = ? WHERE env_id = ?`).run(JSON.stringify(ack), this.now(), envId)
+  }
+
+  /**
+   * devices.kind (give, on the box): mark a live or pending computer given or managed. Only the giver's key reaches
+   * this (capabilities.ts), so no computer sets its own kind; `own` is lane B1's and is not set here.
+   */
+  setKind(params: { envId: string; kind: 'given' } | { envId: string; kind: 'managed'; by: string; sector: string }): Result<{ binding: DeviceBinding }> {
+    const prior = this.row(params.envId)
+    if (!prior || prior.state === 'retired' || prior.state === 'removing') return { ok: false, error: `${params.envId} is no computer set up here` }
+    const managed: ManagedBy | null = params.kind === 'managed' ? { by: params.by, sector: params.sector } : null
+    this.db.prepare(`UPDATE device_bindings SET computer_kind = ?, managed_by = ?, managed_sector = ? WHERE env_id = ?`).run(params.kind, managed?.by ?? null, managed?.sector ?? null, params.envId)
+    this.log(`${params.envId} is now ${params.kind}${managed ? ` (by ${managed.by}, sector ${managed.sector})` : ''}`)
+    return { ok: true, binding: this.get(params.envId)! }
+  }
+
+  /** The kind the box holds for an env id, null for a host it binds none for (the giver, an old full key, the box). */
+  kindOf(envId: string): { kind: BoundKind; managed: ManagedBy | null } | null {
+    const b = this.get(envId)
+    return b && b.state !== 'retired' ? { kind: b.computerKind, managed: b.managed } : null
   }
 
   /** Remove's first step: the binding is no longer live, every route drops it. */

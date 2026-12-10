@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { generateDeviceKeys, signBytes } from '@shared/devices/keys'
+import { capabilityRefusal } from '@shared/capabilities'
 import { PeerCalls, PeerOfflineError } from '../remote/peerCalls'
 import { WorkSettingsStore } from '../work/settings'
 import { ownerDesktops } from '../work/scope'
@@ -181,5 +182,32 @@ describe('a removed computer set up again', () => {
     // A second claim on the same env id while one is pending is refused; Allow makes it active.
     expect(box.bindings.bindPending({ envId: 'env_pc', keyId: 'K3', identity, generation: 2, name: 'PC' })).toMatchObject({ ok: false })
     expect(box.bindings.bind({ envId: 'env_pc', keyId: 'K2', identity, generation: 2, name: 'PC' })).toMatchObject({ ok: true, binding: { state: 'active' } })
+  })
+})
+
+describe("a computer's kind", () => {
+  it('starts given, and the giver sets it to managed and back; a missing or retired computer is refused', async () => {
+    const box = await makeBox()
+    await box.computer()
+    expect(box.bindings.get('env_pc')!.computerKind).toBe('given')
+    expect(box.bindings.kindOf('env_pc')).toEqual({ kind: 'given', managed: null })
+    expect(box.bindings.setKind({ envId: 'env_pc', kind: 'managed', by: 'Purdue', sector: 'purdue' })).toMatchObject({ ok: true, binding: { computerKind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } } })
+    expect(box.bindings.kindOf('env_pc')).toEqual({ kind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } })
+    expect(box.bindings.setKind({ envId: 'env_pc', kind: 'given' })).toMatchObject({ ok: true, binding: { computerKind: 'given', managed: null } })
+    expect(box.bindings.setKind({ envId: 'env_nope', kind: 'given' })).toMatchObject({ ok: false })
+    expect(box.bindings.kindOf('env_nope')).toBeNull()
+    box.bindings.retire('env_pc')
+    expect(box.bindings.setKind({ envId: 'env_pc', kind: 'given' })).toMatchObject({ ok: false })
+    expect(box.bindings.kindOf('env_pc')).toBeNull()
+  })
+
+  it("only give sets a kind: the giver's key may, a computer's own key and another full key may not", async () => {
+    const box = await makeBox()
+    const pc = await box.computer()
+    const req = { method: 'devices.kind' as const, params: { envId: 'env_pc', kind: 'managed', by: 'Purdue', sector: 'purdue' } }
+    expect(capabilityRefusal(box.givers.withGive({ kind: 'remote', keyId: box.giverKey.id, name: 'Mac', audience: 'client', caps: ['admin'] }), req)).toBeNull()
+    expect(capabilityRefusal(box.principalOf(pc).caps, req)).toMatch(/needs give/)
+    expect(capabilityRefusal(['device', 'admin', 'read'], req)).toMatch(/needs give/)
+    expect(capabilityRefusal(['admin', 'read'], req)).toMatch(/needs give/)
   })
 })

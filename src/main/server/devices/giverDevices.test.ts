@@ -88,6 +88,10 @@ function rig(opts: { failPosts?: { n: number }; bindings?: () => unknown[] } = {
       if (method === 'devices.list') return { bindings: opts.bindings?.() ?? [] } as T
       if (method === 'devices.post') posted.push((params as { letter: Letter }).letter)
       if (method === 'devices.remove') return { removalId: `rm${++removals}` } as T
+      if (method === 'devices.kind') {
+        const p = params as { kind: 'given' | 'managed'; by?: string; sector?: string }
+        return { binding: { computerKind: p.kind, managed: p.kind === 'managed' ? { by: p.by, sector: p.sector } : null } } as T
+      }
       return { ok: true } as T
     }
   }
@@ -194,6 +198,20 @@ describe('GiverDevices', () => {
     expect(await r.devices.activate('env_pc', { box: { envId: 'env_box', origin: 'https://box' } })).toBe(false)
     await r.devices.retry('env_pc')
     expect(r.posted.map((l) => [l.header.kind, l.header.seq])).toEqual([['activate', 1]])
+  })
+
+  it("the kind is the box's binding's; the giver sets it through devices.kind and keeps the answer", async () => {
+    let bindings: unknown[] = []
+    const r = rig({ bindings: () => bindings })
+    expect(r.devices.rows([])[0]).toMatchObject({ kind: 'given', managed: null })
+    expect(await r.devices.setKind('env_pc', 'managed', { by: 'Purdue', sector: 'purdue' })).toBe(true)
+    expect(r.calls).toContain('devices.kind')
+    // A box one release behind says no kind: this Mac's last answer stands.
+    expect(r.devices.rows([{ envId: 'env_pc', state: 'active' } as never])[0]).toMatchObject({ kind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } })
+    bindings = [{ envId: 'env_pc', state: 'active', computerKind: 'given', managed: null }]
+    expect(r.devices.rows(bindings as never)[0]).toMatchObject({ kind: 'given', managed: null })
+    await expect(r.devices.setKind('env_pc', 'managed')).rejects.toThrow(/names who administers/)
+    expect(await r.devices.setKind('env_nope', 'given')).toBe(false)
   })
 
   it("a computer the box retired is handed on to leave this host's workspaces", () => {

@@ -3,6 +3,7 @@ import type { ServiceId } from 'aliax-core'
 import type { StoredProfile } from 'aliax-core/vault'
 import { forTransfer, hasRefresh } from 'aliax-core/sync'
 import { LEASE_MS, type ComputerRow, type DeviceBinding, type DeviceIdentity } from '@shared/contract-devices'
+import type { BoundKind, ManagedBy } from '@shared/computerKind'
 import { sealLetter, type Grant, type Letter, type LetterAccount, type LetterHeader, type LetterKind } from '@shared/devices/envelope'
 import type { DeviceKeys } from '@shared/devices/keys'
 
@@ -48,6 +49,9 @@ export interface GivenComputer {
   lastError?: string | null
   /** An activate, stop or remove letter whose post failed: sealed to the computer, posted again on the box link's next up and on Retry. */
   unsent?: Letter
+  /** Its kind as the box last answered devices.kind; the box's binding wins when the list reads it. */
+  kind?: BoundKind
+  managed?: ManagedBy | null
 }
 
 export interface ManifestSource {
@@ -362,6 +366,19 @@ export class GiverDevices {
     return removalId
   }
 
+  /**
+   * Mark a computer given or managed: the box holds it on the binding (devices.kind, give) and this Mac keeps
+   * what it answered. False when the computer is not this Mac's or the box is out of reach.
+   */
+  async setKind(envId: string, kind: 'given' | 'managed', managed?: ManagedBy): Promise<boolean> {
+    const box = this.deps.box()
+    if (!box || !this.list().some((c) => c.envId === envId)) return false
+    if (kind === 'managed' && !managed) throw new Error('a managed computer names who administers it')
+    const { binding } = await box.request<{ binding: DeviceBinding }>('devices.kind', { envId, kind, ...(kind === 'managed' ? managed : {}) })
+    this.update(envId, { kind: binding.computerKind, managed: binding.managed })
+    return true
+  }
+
   /** The LifeOS enrollments a Remove has yet to revoke. */
   owedRevokes(): { enrollment: string; name: string }[] {
     try {
@@ -417,7 +434,10 @@ export class GiverDevices {
         syncedAt: b?.ack?.at ?? null,
         paused: !!b?.ack?.paused,
         waitingForContact: c.state === 'removing',
-        lastError: c.lastError ?? null
+        lastError: c.lastError ?? null,
+        // The box's binding says the kind; a box one release behind says none, and this Mac's last answer stands.
+        kind: b?.computerKind ?? c.kind ?? 'given',
+        managed: b?.computerKind ? (b.managed ?? null) : (c.managed ?? null)
       })
     }
     return out

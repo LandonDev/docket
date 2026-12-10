@@ -212,6 +212,26 @@ describe('HostRelay presence rows', () => {
     expect(relay.presenceOf('env_new')?.hardware).toBe('stamp_a')
   })
 
+  it("carries each host's kind as the box holds it, for words, and says the list again when it changes", () => {
+    const { relay, calls, broadcasts } = make()
+    calls.register('env_pc', { name: 'Purdue PC' })
+    calls.register('env_mac', { name: 'Studio' })
+    expect(relay.presenceOf('env_pc')?.kind).toBeUndefined()
+    const kinds = new Map<string, { kind: 'managed' | 'given' | 'admin'; managed: { by: string; sector: string } | null }>([
+      ['env_pc', { kind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } }],
+      ['env_mac', { kind: 'admin', managed: null }]
+    ])
+    relay.setKindOf((envId) => kinds.get(envId) ?? null)
+    expect(relay.presenceOf('env_pc')).toMatchObject({ kind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } })
+    expect(relay.presenceOf('env_mac')).toMatchObject({ kind: 'admin' })
+    expect(relay.presenceOf('env_mac')).not.toHaveProperty('managed')
+    kinds.set('env_pc', { kind: 'given', managed: null })
+    const before = broadcasts.length
+    relay.broadcast()
+    expect(broadcasts).toHaveLength(before + 1)
+    expect(broadcasts.at(-1)?.hosts.find((h) => h.environmentId === 'env_pc')).toMatchObject({ kind: 'given' })
+  })
+
   it('a host renamed on itself says so with its next presence, and every client hears it', () => {
     const { relay, calls, broadcasts } = make()
     calls.register('env_mac', { name: 'Mac', presence: { screen: 'unlocked', power: 'awake', at: T0 } })

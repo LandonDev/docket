@@ -22,6 +22,7 @@ import { HeadroomStore } from './headroom'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { createServer } from 'node:http'
 import { visibleCatalog } from '@shared/catalog'
+import { hostKind } from '@shared/computerKind'
 import { lifeosAddress } from '@shared/pagePolicy'
 import { networkRefusalOf, refusalCodeOf } from './failureKind'
 import { ClientRequestSchema, type ClientRequest, type CreateSessionReply, type ServerFrame, type ServerPush, type ServerResponse } from '@shared/contract'
@@ -2031,6 +2032,12 @@ export async function startServer(
   remoteAuth.setSetupHooks({ revoke: (id) => setupPairings.revoke(id), sweep: () => setupPairings.expire() })
   // A removed computer is off the bridge's routes (devices/binding.ts mayRoute).
   peerCalls.setRoutable((envId) => deviceBindings.mayRoute(envId))
+  // Each host's kind in the host list, for words (computerKind.ts): the binding's, else the giver's key, else a full key.
+  hostRelay.setKindOf((envId) => {
+    const bound = deviceBindings.kindOf(envId)
+    const kind = hostKind({ bound: bound?.kind ?? null, keyId: peerCalls.registrantOf(envId), giverKeyId: givers.giver()?.keyId })
+    return kind ? { kind, managed: bound?.managed ?? null } : null
+  })
   const devicesSweep = setInterval(() => {
     farewell.sweep()
     deviceMailbox.sweepQueue()
@@ -3842,6 +3849,12 @@ export async function startServer(
         if (req.method === 'devices.post') return sendFrame({ id: req.id, ok: true, result: deviceMailbox.post(req.params.letter as unknown as Letter) })
         if (req.method === 'devices.list') return sendFrame({ id: req.id, ok: true, result: deviceMailbox.list() })
         if (req.method === 'devices.remove') return sendFrame({ id: req.id, ok: true, result: farewell.remove(req.params.envId) })
+        if (req.method === 'devices.kind') {
+          const set = deviceBindings.setKind(req.params)
+          if (!set.ok) throw new Error(set.error)
+          hostRelay.broadcast()
+          return sendFrame({ id: req.id, ok: true, result: { binding: set.binding } })
+        }
         if (req.method === 'remote.ticket') return sendFrame({ id: req.id, ok: true, result: socketTicket(remoteAuth, principal) })
         if (req.method === 'devices.ticket') {
           const envId = deviceBindings.provedEnv(connection)

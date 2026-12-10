@@ -4883,6 +4883,46 @@ public struct HostPresence: Codable, Hashable, Sendable {
             }
         }
     }
+    public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+        case giver
+        case own
+        case given
+        case managed
+        case admin
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "giver": self = .giver
+            case "own": self = .own
+            case "given": self = .given
+            case "managed": self = .managed
+            case "admin": self = .admin
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .giver: "giver"
+            case .own: "own"
+            case .given: "given"
+            case .managed: "managed"
+            case .admin: "admin"
+            case .unknown(let value): value
+            }
+        }
+    }
+    public struct Managed: Codable, Hashable, Sendable {
+        public let by: String
+        public let sector: String
+
+        public init(by: String, sector: String) {
+            self.by = by
+            self.sector = sector
+        }
+    }
 
     public let environmentId: String
     public let name: String
@@ -4896,8 +4936,10 @@ public struct HostPresence: Codable, Hashable, Sendable {
     public let lastSeenAt: Int?
     public let build: BuildFacts?
     public let features: [String]?
+    public let kind: Kind?
+    public let managed: Managed?
 
-    public init(environmentId: String, name: String, hardware: String? = nil, platform: String, link: Link, since: Int, screen: ScreenState, power: PowerState, saver: Bool? = nil, lastSeenAt: Int?, build: BuildFacts?, features: [String]? = nil) {
+    public init(environmentId: String, name: String, hardware: String? = nil, platform: String, link: Link, since: Int, screen: ScreenState, power: PowerState, saver: Bool? = nil, lastSeenAt: Int?, build: BuildFacts?, features: [String]? = nil, kind: Kind? = nil, managed: Managed? = nil) {
         self.environmentId = environmentId
         self.name = name
         self.hardware = hardware
@@ -4910,10 +4952,12 @@ public struct HostPresence: Codable, Hashable, Sendable {
         self.lastSeenAt = lastSeenAt
         self.build = build
         self.features = features
+        self.kind = kind
+        self.managed = managed
     }
 
     private enum CodingKeys: String, CodingKey {
-        case environmentId, name, hardware, platform, link, since, screen, power, saver, lastSeenAt, build, features
+        case environmentId, name, hardware, platform, link, since, screen, power, saver, lastSeenAt, build, features, kind, managed
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -4930,6 +4974,8 @@ public struct HostPresence: Codable, Hashable, Sendable {
         try container.encode(lastSeenAt, forKey: .lastSeenAt)
         try container.encode(build, forKey: .build)
         try container.encodeIfPresent(features, forKey: .features)
+        try container.encodeIfPresent(kind, forKey: .kind)
+        try container.encodeIfPresent(managed, forKey: .managed)
     }
 }
 
