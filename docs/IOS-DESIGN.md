@@ -273,7 +273,9 @@ paused reads its cue as the second line ("Approve: run bun test",
 thing; tap opens the thread on that card. Swipe to pin and archive (the
 neutral swipe fill),
 the context menu with rename, Start now and Resume, and the master pin
-(Design/ThreadRowActions.swift) on every level. Empty states are one calm
+(Design/ThreadRowActions.swift) on every level; one presenter at the root
+look (`ThreadRowActionHost`) holds the rename sheet, the archive prompt and the
+failure alert for every row, so a row carries no sheet or alert of its own. Empty states are one calm
 sentence with one quiet action in `foreground` words: "No threads here yet." with New thread
 (over the empty list; in a Work workspace it is the list's last row, under
 its view rows, where its chats would start: `emptyNoteIsRow`),
@@ -1066,6 +1068,9 @@ hangs the dock with `.tcBottomBar` (Design/Glass.swift), `safeAreaBar` with
 the soft scroll edge effect, so the content scrolls under it, a soft edge
 (`BottomEdgeFade`: the column's ground fading in from 24 pt above the dock)
 keeps passing text from reading through the glass, and no divider is drawn.
+The fade is one material and one mask, mounted once: solid or not changes
+only the mask, so the blur is never stacked or built again as a turn starts
+and ends.
 While the slot is empty one solid band of the column's ground (the same
 fade, solid) backs the box's lower half and the row under it, so with the
 keyboard up the row's words never sit over content.
@@ -1900,7 +1905,10 @@ bottom and shows a "Jump to latest" pill (one, a glass capsule that answers the
 touch, 36 pt with a 44 pt hit area, `fast` opacity and 4 pt of travel) once they scroll up. Turn completion turns the working
 line into the closing line and adds nothing. Nothing animates on first paint from cache. Images reach
 the phone through `fs.media` and the `/asset` GET; the host an image lives
-on is `MediaImage.hostOf(_:)` (the media-host thread's seam).
+on is `MediaImage.hostOf(_:)` (the media-host thread's seam). A picture
+decodes off the main actor at 1,200 pixels on its long side at most, two rows
+of one picture share one load, and one that failed tries again when the link
+comes back.
 
 ### The account chip and menu
 
@@ -5166,7 +5174,9 @@ folder, an agent's name over its host and role, a chat's name over its
 service and job, a file's name in the reader) draws it in a
 `topBarLeading` item with no glass behind, at most `Layout.barTitleMax`
 (240 pt) wide so a long one truncates before it pushes the bar's buttons,
-and takes no `tcTitle`. A thread's own header (its title over its line,
+and takes no `tcTitle`. A `tcTitle` is held to the same width, and one that
+opens a menu only on some screens says so with `tcTitle(_:opensMenu:menu:)`,
+so the title keeps one identity when the menu comes and goes. A thread's own header (its title over its line,
 its rename in place) is the bar's `topBarLeading` item too, after Back
 whatever trails, its ideal width capped at the room the bar leaves
 (`ThreadTitleRoom`: the screen less Back and the widest trailing group),
@@ -5189,7 +5199,8 @@ sidebar button are the system's.
 Lists are plain sections and rows are bare: no inset-grouped cards and no
 gray header bands. A list stays a `List` (the transcript too) with
 `.tcList()`: the scroll background hidden, the column's ground behind, rows
-44 pt at least. A screen that is not a list takes `.tcGround()`. Each row
+44 pt at least (`tcList(minRowHeight:)` where a list's rows are known to be
+taller, so the cell never lays out twice). A screen that is not a list takes `.tcGround()`. Each row
 root takes `.tcRow()`, which clears the cell's background and sets the text
 edge either side. Rows of navigation (Home, a workspace, the Work list,
 threads, Today, the Outbox, the Inbox, the fleet and master boards) have no
@@ -5582,7 +5593,7 @@ left in a view.
 
 | Interaction | Motion | Name |
 | --- | --- | --- |
-| Press on a row | the wash (`foreground` 12 %, 8 pt in from the screen's edges) at once from pointer-down, let go over 60 ms ease-out; no hover states on touch, the system's highlight under a pointer (`.hoverEffect(.highlight)`) | `.buttonStyle(.pressable)` (`Motion.washRelease`, `Surface.press`) |
+| Press on a row | the wash (`foreground` 12 %, 8 pt in from the screen's edges) at once from pointer-down, let go over 60 ms ease-out; no hover states on touch, the system's highlight under a pointer (`.hoverEffect(.highlight)`) | `.buttonStyle(.pressable)` (`Motion.washRelease`, `Surface.press`); the release rides the wash's own transition (`.pressWash`), and the scale and dim are scoped to their two modifiers (`PressMove`), so a label that changes under a finger never animates |
 | Press on a control or a solid button | scale `0.96`, 160 ms, ease-out, from pointer-down; reduced motion dims to 60 % instead; glass answers the touch itself | `tcButton` (`Motion.press`, `Motion.pressScale`, `Motion.pressDim`); `PressableStyle(wash: false)` where a caller asks the scale; `.pressableStatic` dims without scaling where a scale would fight a swipe |
 | Push and pop | the system navigation transition, untouched | |
 | Sheets | the system sheet, 16 pt radius, detents and sizing by `SheetRules` ("iPhone Duo") | `Radius.sheet`, `tcSheet` |
@@ -5590,15 +5601,15 @@ left in a view.
 | Row expand (todo trace, tool body) | the layout spring; content fades in over `fast` after the height starts; collapse `base` ease-out | `Motion.expand`, `Motion.expandContent`, `Motion.collapse` |
 | Preamble fold | `fast` cross-fade, no height spring | `Motion.crossFade` |
 | Needs-you row appearing | `base` ease-out, opacity and 4 pt translateY; removal `fast`, opacity only | `.rowAppearTransition()` (`Motion.appear(reduced:)`, `Motion.rowAppear`, `Motion.rowLeave`, `Motion.travel`) |
-| Last-activity line changing | `fast` cross-fade with 2 pt blur; the row never changes height | `SwapText`, `.swapTransition()` (`Motion.swap(reduced:)`, `Motion.crossFade`, `Motion.crossFadeBlur`) |
-| Counts and elapsed | `contentTransition(.numericText())` on `fast` | `.numeric(value)` (`Motion.numeric`), `CountText`, `ElapsedText`, `AgoText`; a clock draws again from `Tick` (a task that sleeps to the next whole period, `TickRule`), never a `TimelineView`; the slot's own clock steps without a roll |
+| Last-activity line changing | `fast` cross-fade of the text's content, no blur; the row never changes height (`reservesSpace`) | `SwapText` (`Motion.crossFade`); `.swapTransition()` (`Motion.swap(reduced:)`, `Motion.crossFadeBlur`) for a view that leaves and comes |
+| Counts and elapsed | `contentTransition(.numericText())` on `fast` | `.numeric(value)` (`Motion.numeric`), `CountText`, `ElapsedText`, `AgoText`; a clock draws again from `Tick` (one shared `TickClock` a period, whose task sleeps to the next whole period, `TickRule`; a `Tick` reads the time afresh as it appears, so a row scrolled back in never rolls from an old value), never a `TimelineView`; the slot's own clock steps without a roll |
 | Streaming text | the desktop's jitter buffer (`SmoothText`, smoothText.ts as of 0b82ddad, in UTF-16 units): the base pace is the arrival rate over the last 1.5 s (a gap counted 1 s at most, a burst at 1,500/s over a step), clamped 25–1,500 units/s, 400 before the first gap; a lead held behind the live end, seeded 250 ms (every host is remote to the phone), never under twice the gaps' 90th percentile (100–800 ms), an underrun growing it 1.5 times or by the wait, its excess decaying on a 6 s time constant; each spurt holds until a lead and a step are in hand; the pace leans up to 1.5 times while more than the lead is buffered, and every character shows within 1.5 s of arriving; the stream's end drains at the same pace, only a rewrite of the shown prefix and a hidden row snap. Whole words every 100 ms (`revealCut`: a token past 24 units cut where the pace reaches, never inside a grapheme; a bare block marker, a table's header row and a row that is only its pipes held until they have content, none of those inside an open fence; inside one a code line shows whole once its newline comes, and one held open `revealLineHold` (0.6 s) steps by words from then on, the clock waking the row once the hold is over), on a timer between steps, no display frames. A row that joins the last turn after the transcript opened is born live and reveals from its first word even when it mounts settled; the opening seq waits for the loaded thread; SwiftUI may prepare a row more than once, so preparation reads its eligibility and appearance consumes it; history and a row scrolled back in show whole. A reply short enough to land whole in its first step stays on the streaming render until that step is drawn and faded (`StreamRowRule`), so it fades like a long one. Each step fades in as one run over `revealFade` (0.4 s, linear; the desktop's `.stream-step`): the streaming block's text is one `Text` interpolated from its runs, the settled prefix as one and each step younger than the fade as its own (at most four; older young steps join the prefix), each young run carrying `StreamFadeAttribute` with its arrival, drawn at its opacity by `StreamFadeRenderer`, a `TextRenderer` under a `TimelineView` on a finite schedule (`FadeSchedule` over `RevealSegment.fadeTicks`, 30 Hz) that ends with the youngest run's fade (`RevealSegment.fadeEnd`), whether or not anything redraws the row after it. A per-block ledger keyed by the block's first 32 characters without their marks (`StreamRevealLedger`) keeps old steps merged into the prefix; a block whose marks alone were rewritten (a link's text closed into literal brackets, a lone `*` read literally once the block is no longer the last) keeps what it showed where it now falls (`shownEnd`) and fades only the new text; a block reparsed into another text fades in whole; text a row held when it mounted shows without a fade; paragraphs, headings, quotes and list items fade, code, tables and rules never; no rise; under reduced motion the word steps stay and nothing fades. The row stays on the streaming render until the drain and its last fade are done, then swaps to the settled parse, the same document (`streamingDocument(settled:)` stands in until the settled parse lands), so nothing on screen changes; while it reveals it reports to the thread's `RevealDrain` under its turn, which the closing line waits on. A running step reads in the present tense on its row and settles into the past tense in place | `SmoothTextReveal`, `StreamingAssistantRow`, `StreamFadeText`, `StreamRevealLedger`, `RevealDrain`, `BornRows` |
 | Working mark | three 3 pt dots in a 14 pt box gather into one and part every 1.6 s (the left and middle gather by 42 % and part at 58 %, the right by 50 % and 66 %, each leg on the breathing curve), offset and scale only; enters and leaves as a glyph trading state does | `WorkingMark` (`Motion.markDots`, `MotionValues.markLoop`, `Motion.markDot`), run by Core Animation (`Motion.repeating`); the three dots at rest under reduced motion |
 | The shimmer | the band crosses the working words every 3 s, offset only | `WorkingText` (`MotionValues.shimmerLoop`), run by Core Animation; muted words under reduced motion |
 | Bones showing | nothing for 150 ms, the room kept; then the bones at once | `Bones` (`MotionValues.bonesHold`, `Motion.bonesHold`) |
 | Bones' sweep | one `skeleton-sheen` band crosses the region every 4 s, leaning 20°, offset only; stopped off screen, in the background and after 20 s; none under reduced motion | one `CAGradientLayer` a region (`MotionValues.bonesSweep`, `.bonesLean`, `.bonesSweepCap`, `sweepLeft(elapsed:)`) |
 | Rows landing on the bones | top-down across 320 ms, each a `fast` cross-fade in place, nothing moves; all at once under reduced motion | `MotionValues.boneLanding(index:count:reduced:)`, `.bonesSpread`, `Motion.boneLand` |
-| Word morph | the old words lift 3 pt and fade over `swapOut`, then the new rise 3 pt over `base` on the swap curve while the box glides its width over `base` from the old words' width to the new (the new words are measured behind the box and never size it, `MorphModel.boxWidth`), the arriving words clipped, never cut with an ellipsis; new words under one key drawn at once; nothing on mount | `MorphText` (`Motion.swapOut`, `Motion.swapIn`, `Motion.morphLift`); reduced motion fades out, then in, `fast` each, no lift and no glide |
+| Word morph | the old words lift 3 pt and fade over `swapOut`, then the new rise 3 pt over `base` on the swap curve while the box glides its width over `base` from the old words' width to the new (the new words are measured behind the box and never size it, `MorphModel.boxWidth`) and never past the room it is given, the arriving words clipped, never cut with an ellipsis; new words under one key drawn at once; nothing on mount | `MorphText` (`Motion.swapOut`, `Motion.swapIn`, `Motion.morphLift`); reduced motion fades out, then in, `fast` each, no lift and no glide |
 | The working line settling | once every row of the turn has finished revealing: the mark leaves as a glyph trading state, the words morph into the closing words and slide 22 pt to the prose edge on `base` and the swap curve | `TurnLineRow` (`Motion.settleSlide`); the morph's fades and no slide under reduced motion |
 | The working line held, the busy line | folds closed and opens again on the layout spring, the words kept; never unmounted while on screen | `Motion.layout`; opacity on `fast` under reduced motion |
 | Status dot to spinner | cross-fade over `fast` | `StatusDot` (`Motion.crossFade`) |
@@ -5924,12 +5935,19 @@ How the code holds them (the types are in ios/TempCodeClient/README.md):
   redrawing glyphs every frame with no body running: the slot's one-second
   clock and the streaming reply's fade each cost about 95 ms of CPU a
   second that way, for as long as a turn worked. Every clock is a `Tick`
-  now (a task sleeps to the next whole period and writes one date), and
+  now (one `TickClock` a period sleeps to the next whole period and writes
+  one date, so a screen of ages wakes once, not once a row), and
   the fade steps its renderer's clock from a task that ends with the
   youngest run's fade. The slot's clock steps with the second and does not
   roll: a numeric transition every second redrew its glyphs through half
   of each one. A new clock uses `Tick`; a new per-frame effect is a Core
   Animation layer.
+- **A formatter is made once.** A `DateFormatter` built per row, and a
+  template's pattern looked up per row, cost tens of microseconds each on
+  every fold and sort. Dates as words go through `Formatters`
+  (Design/Formatters.swift), which keeps one formatter per template or
+  pattern, locale and time zone, and reads ISO 8601 with Foundation's format
+  styles.
 
 The transcript stays a `List`. What a `List` cannot do is take a row's
 height from us: it estimates rows it has not sized. The `perf` set's jump
@@ -6457,7 +6475,10 @@ and a document (Notes, the research report, the deploy log) a page sheet;
 nothing in the app is a full-screen cover on the inner display except
 Safari and the live picture's full screen. One `PresentationSizing` adapter carries every case, so a fold never
 gives the sheet a new identity: a sheet that is up stays up across a fold
-and takes the new shape with its draft. Every sheet opts into horizontal
+and takes the new shape with its draft. A confirm's measured height lands
+with no spring, and a change under a point is let go, so a fitted sheet never
+bounces as it comes up; a picker's list scrolls under the finger at medium
+(`.presentationContentInteraction(.scrolls)`) before the sheet grows. Every sheet opts into horizontal
 bars (`.toolbarVerticalBehavior(.disabled)` on its stack, iOS 27.1): Cancel,
 Save and Done stay text at the top as Apple's own form sheets do, and the
 confirm asks for `.visibilityPriority(.high)` (`highVisibility()` in
