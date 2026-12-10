@@ -236,7 +236,11 @@ socket the Mac already authenticated with its saved key.
    entry file's sha256 as boot will at launch, then writes
    `state.json` `{ current: { commit, state: 'staged' } }`.
 
-Then the update status carries the offer and the rail's row reads "Restart
+Then the tree's `out/main` is compiled into the compile cache by a utility
+process at nice 19 (server/codeWarm.ts), so the launch after his Restart
+reads cached code rather than compiling the new bundle cold; nothing waits on
+it and a failure is a log line ([launch-code-caches.md](launch-code-caches.md)).
+The update status carries the offer and the rail's row reads "Restart
 to update" with the commit's subject. A newer offer takes the place of an
 older staged one, and the tree that is running is left alone until the
 launch after.
