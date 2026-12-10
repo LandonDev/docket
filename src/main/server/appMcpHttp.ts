@@ -159,13 +159,20 @@ export interface AppMcpThread {
  * when this server has no app bridge: the thread runs without the app's tools.
  * A thread registered again replaces its earlier bridge.
  */
-export async function registerAppMcpThread(sessionId: string, config = bridgeMcpConfig(sessionId, { computerImages: 'parts' }) as { env: Record<string, string> } | null): Promise<AppMcpThread | null> {
+export async function registerAppMcpThread(
+  sessionId: string,
+  config = bridgeMcpConfig(sessionId, { computerImages: 'parts' }) as { env: Record<string, string> } | null,
+  /** `maxResultBytes`: a call's text past it is cut, with a line that says so (capToolResult). */
+  opts: { maxResultBytes?: number } = {}
+): Promise<AppMcpThread | null> {
   if (!config) return null
   const { env } = config
   const token = env.TEMP_CODE_APP_TOKEN
   const key = digest(token)
   threads.get(key)?.bridge.close()
-  const thread: Thread = { token, bridge: bridgeFor(env, sender(Number(env.TEMP_CODE_PORT))) as Bridge }
+  const bridge = bridgeFor(env, sender(Number(env.TEMP_CODE_PORT))) as Bridge
+  const max = opts.maxResultBytes
+  const thread: Thread = { token, bridge: max ? { reply: async (msg) => capToolResult(await bridge.reply(msg), max), close: () => bridge.close() } : bridge }
   threads.set(key, thread)
   const { port } = await serve().catch((err: Error) => {
     if (threads.get(key) === thread) threads.delete(key)
@@ -189,6 +196,37 @@ export async function registerAppMcpThread(sessionId: string, config = bridgeMcp
       if (threads.size === 0) stop()
     }
   }
+}
+
+/**
+ * A tool call's answer with its text held to `max` bytes: the text parts are cut where the bytes run out and the last
+ * kept one ends with a line saying how much there was and how to read the rest. Images and every other answer pass.
+ */
+export function capToolResult(reply: unknown, max: number): unknown {
+  const result = (reply as { result?: { content?: unknown } } | null)?.result
+  const content = result?.content
+  if (!Array.isArray(content)) return reply
+  const isText = (part: unknown): part is { type: 'text'; text: string } =>
+    (part as { type?: unknown })?.type === 'text' && typeof (part as { text?: unknown }).text === 'string'
+  const total = content.reduce((n: number, part) => n + (isText(part) ? Buffer.byteLength(part.text) : 0), 0)
+  if (total <= max) return reply
+  let room = max
+  const kept: unknown[] = []
+  for (const part of content) {
+    if (!isText(part)) kept.push(part)
+    else if (room > 0) {
+      // A cut inside a character leaves a replacement mark at the end: drop it.
+      const text = Buffer.from(part.text).subarray(0, room).toString('utf8').replace(/\ufffd$/, '')
+      // A part that was cut ends the text: what follows it would read as if nothing were missing between.
+      room = text.length < part.text.length ? 0 : room - Buffer.byteLength(text)
+      kept.push({ ...part, text })
+    }
+  }
+  const kb = (n: number): string => `${Math.round(n / 1024)} KB`
+  const note = `\n\n[Cut at ${kb(max)} of ${kb(total)}. Ask for less (a narrower call, fewer rows), or read the source by section with grep -n and sed -n.]`
+  const last = kept.findLastIndex(isText)
+  kept[last] = { ...(kept[last] as object), text: `${(kept[last] as { text: string }).text}${note}` }
+  return { ...(reply as object), result: { ...result, content: kept } }
 }
 
 /**

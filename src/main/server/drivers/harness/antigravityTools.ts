@@ -17,6 +17,10 @@ export interface AgyAppTools {
   close(): void
 }
 
+/** The most text an app tool's answer gives agy, under agy's own 46,080-byte cut of a file read: a thread digest or a
+ *  long list once filled Gemini's turns with one call's text (docs/agents/antigravity.md "A refused request"). */
+export const AGY_TOOL_RESULT_MAX = 40 * 1024
+
 /** The `mcpServers` entry for the endpoint listening on `port`. */
 export function appToolsServer(port: number, token: string): AgyMcpServer {
   return { type: 'http', name: 'app', url: `http://127.0.0.1:${port}/mcp`, headers: [{ name: 'Authorization', value: `Bearer ${token}` }] }
@@ -31,7 +35,7 @@ export async function startAppTools(sessionId: string, config = bridgeMcpConfig(
   if (!config) return null
   // Loaded with the first Antigravity thread: the bridge's tool tables stay out of a host that never starts one.
   const { registerAppMcpThread } = await import('../../appMcpHttp')
-  const thread = await registerAppMcpThread(sessionId, config).catch((err: Error) => {
+  const thread = await registerAppMcpThread(sessionId, config, { maxResultBytes: AGY_TOOL_RESULT_MAX }).catch((err: Error) => {
     throw new Error(`the app's tools for Antigravity did not start: ${err.message}`)
   })
   return thread && { servers: [appToolsServer(thread.port, thread.token)], close: thread.close }

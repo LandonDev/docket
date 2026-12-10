@@ -430,6 +430,20 @@ it('a Muse thread with the app bridge is told spawn_agent is its one way; withou
   expect(threadPreamble(muse) ?? '').toContain('This harness has no spawn tools here')
 })
 
+it('an agy thread reads big files by section and makes a long tool call alone, in the words agy keeps across compactions', () => {
+  const agy = { ...session('chat'), provider: 'antigravity', model: 'gemini-4-neon' } as SessionMeta
+  setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
+  try {
+    const append = systemPromptMechanics(agy) ?? ''
+    expect(append).toContain('Never read a large file whole')
+    expect(append).toContain("sed -n 'A,Bp'")
+    expect(append).toContain('goes alone in its reply')
+    expect(systemPromptMechanics({ ...agy, provider: 'codex' } as SessionMeta) ?? '').not.toContain('Never read a large file whole')
+  } finally {
+    setAppBridge(null)
+  }
+})
+
 it("an agy thread's own checklist carries the minutes its type's words ask for", () => {
   const agy = { ...session('implementation'), provider: 'antigravity', model: 'gemini-4-neon' } as SessionMeta
   setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })

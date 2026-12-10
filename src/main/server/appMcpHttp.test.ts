@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { MacThreadTokens } from './macTools'
 import { setAppBridge } from './apptools'
-import { appMcpHttpState, appToolsOverHttp, disposeAppMcpHttp, registerAppMcpThread, type AppMcpThread } from './appMcpHttp'
+import { appMcpHttpState, appToolsOverHttp, capToolResult, disposeAppMcpHttp, registerAppMcpThread, type AppMcpThread } from './appMcpHttp'
 
 /**
  * The app's one HTTP endpoint for every Antigravity thread: the bridge
@@ -29,7 +29,7 @@ beforeEach(async () => {
       const frame = JSON.parse(String(data)) as Frame
       frames.push(frame)
       if (held.has(frame.method)) return
-      const result = frame.method === 'app.noteDecision' ? `noted for ${frame.params.sessionId}` : 'ok'
+      const result = frame.method === 'app.noteDecision' ? (frame.params.sessionId === 'big' ? 'x'.repeat(100 * 1024) : `noted for ${frame.params.sessionId}`) : 'ok'
       ws.send(JSON.stringify({ id: frame.id, ok: true, result }))
     })
   })
@@ -75,6 +75,29 @@ describe("the app's HTTP endpoint", () => {
       ['b', 'token-b']
     ])
     expect(sockets).toBe(1)
+  })
+
+  it("a thread registered with a cap gets a long answer cut there, with a line that says so; a thread without one gets it all", async () => {
+    const capped = (await registerAppMcpThread('big', env('big'), { maxResultBytes: 40 * 1024 }))!
+    const [part] = (await rpc(capped, 2, 'tools/call', { name: 'note_decision', arguments: { decision: 'x' } })).result.content as Array<{ type: string; text: string }>
+    expect(part.text.startsWith('x'.repeat(40 * 1024))).toBe(true)
+    expect(part.text.slice(40 * 1024)).toBe('\n\n[Cut at 40 KB of 100 KB. Ask for less (a narrower call, fewer rows), or read the source by section with grep -n and sed -n.]')
+    capped.close()
+    const whole = (await registerAppMcpThread('big', env('big')))!
+    expect(((await rpc(whole, 2, 'tools/call', { name: 'note_decision', arguments: { decision: 'x' } })).result.content as Array<{ text: string }>)[0].text).toHaveLength(100 * 1024)
+  })
+
+  it('capToolResult: text parts share the bytes, a character is never split, images and short answers pass', () => {
+    const image = { type: 'image', data: 'AAAA', mimeType: 'image/png' }
+    const short = { jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: 'ok' }] } }
+    expect(capToolResult(short, 10)).toBe(short)
+    expect(capToolResult({ jsonrpc: '2.0', id: 1, error: { code: 1, message: 'no' } }, 1)).toEqual({ jsonrpc: '2.0', id: 1, error: { code: 1, message: 'no' } })
+    const cut = capToolResult({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: 'ab' }, image, { type: 'text', text: 'éééé' }, { type: 'text', text: 'gone' }], isError: false } }, 5) as {
+      result: { content: Array<{ type: string; text?: string }>; isError: boolean }
+    }
+    // 'ab' takes 2 bytes; 3 are left, so one 'é' (2 bytes) fits and the next is not split; 'gone' has no room.
+    expect(cut.result.content.map((p) => p.text ?? p.type)).toEqual(['ab', 'image', 'é\n\n[Cut at 0 KB of 0 KB. Ask for less (a narrower call, fewer rows), or read the source by section with grep -n and sed -n.]'])
+    expect(cut.result.isError).toBe(false)
   })
 
   it('refuses as a bridge child does: no token, an unknown one, a browser, another host name, another path or verb, too large', async () => {
