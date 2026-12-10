@@ -93,7 +93,8 @@ logging agy (scripts/agy-live/tee.mjs), cut by scripts/agy-live/fixture.ts:
 | `turn-plan-repeat.jsonl` | two turns, the same checklist in each: the repeat dedupe clears per turn |
 | `turn-approval.jsonl` | a command asked for twice: the client answers once to allow, once to reject |
 | `turn-approval-edit.jsonl` | an edit asked for once |
-| `turn-question.jsonl` | agy's own question, as a permission request |
+| `turn-question.jsonl` | agy's own question, as a permission request (written, never seen live) |
+| `turn-ask-question.jsonl` | recorded 2026-12-10 (`acp-capture.ts --question`): agy asked to put a choice to the user calls its `ask_question` tool, prints the options as text and ends the turn, with no permission request |
 | `turn-cancel.jsonl` | an ask open, then the client's `cancelled` answer and `session/cancel`; `stopReason: cancelled` |
 | `turn-steer.jsonl` | a second `session/prompt` mid-turn: the first is answered `end_turn`, the turn goes on under the second |
 | `turn-quota.jsonl` | "5-hour usage limit reached. Resets in 4h12m3s." and `stopReason: refusal` |

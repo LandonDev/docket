@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import { setAppBridge } from './apptools'
 import { designSystemPointer, type DesignSystem } from '@shared/designSystem'
-import { designSystemNote, threadPreamble } from './threads'
+import { designSystemNote, systemPromptMechanics, threadPreamble } from './threads'
 import { CATALOG, type ProviderId } from '@shared/catalog'
 
 const session = (threadType: SessionMeta['threadType']): SessionMeta =>
@@ -414,4 +414,30 @@ it("an agy thread is told spawn_agent is its one way to start subagents, and tha
   expect(bare).toContain('Do the work yourself.')
   // Other providers read what they read before.
   for (const provider of ['claude', 'codex', 'muse'] as const) expect(threadPreamble({ ...session('implementation'), provider } as SessionMeta) ?? '').not.toContain('invoke_subagent')
+})
+
+it('a Muse thread with the app bridge is told spawn_agent is its one way; without it, that it has no spawn tools', () => {
+  const muse = { ...session('implementation'), provider: 'muse', model: 'muse-wonder-1.0' } as SessionMeta
+  setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
+  try {
+    const text = threadPreamble(muse) ?? ''
+    expect(text).toContain('The ONLY way to run another model is the spawn_agent tool from the MCP server named "app" (any provider/model')
+    expect(text).not.toContain('has no spawn tools')
+    expect(text).not.toContain('invoke_subagent')
+  } finally {
+    setAppBridge(null)
+  }
+  expect(threadPreamble(muse) ?? '').toContain('This harness has no spawn tools here')
+})
+
+it("an agy thread's own checklist carries the minutes its type's words ask for", () => {
+  const agy = { ...session('implementation'), provider: 'antigravity', model: 'gemini-4-neon' } as SessionMeta
+  setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
+  try {
+    expect(threadPreamble(agy) ?? '').toContain('as in "Fix the parser (6m)"')
+    expect(systemPromptMechanics(agy) ?? '').toContain('end each step\'s name with them, as in "Fix the parser (6m)"')
+    expect(systemPromptMechanics({ ...agy, provider: 'codex' } as SessionMeta) ?? '').not.toContain('own checklist')
+  } finally {
+    setAppBridge(null)
+  }
 })

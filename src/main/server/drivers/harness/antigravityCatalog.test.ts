@@ -78,12 +78,22 @@ describe('agyModels', () => {
   it('makes rows with levels on the ladder, lowest first, and agy’s pick as the default', () => {
     const out = agyModels([read('gemini-4-carbon', 'Gemini 4 Carbon', ['high', 'low', 'medium']), read('gemini-3.8-flash', 'Gemini 3.8 Flash', ['high', 'medium', 'low'], 'medium')], 'gemini-3.8-flash')
     expect(out.models).toEqual([
-      { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', reasoning: ['low', 'medium', 'high'], defaultReasoning: 'high' },
+      { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', reasoning: ['low', 'medium', 'high'], defaultReasoning: 'medium', context: 1_048_576 },
       { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', reasoning: ['low', 'medium', 'high'], defaultReasoning: 'medium' }
     ])
     expect(out.defaultModel).toBe('gemini-3.8-flash')
-    // No context window: agy reports one only inside a turn, and the probe opens none.
-    expect(out.models.every((m) => m.context === undefined)).toBe(true)
+  })
+
+  it('defaults to medium where the model offers it, else agy’s pick', () => {
+    const [neon, fast, bare] = agyModels([read('gemini-4-neon', 'Gemini 4 Neon', ['low', 'medium', 'high', 'xhigh'], 'high'), read('gemini-x', 'Gemini X', ['low', 'high'], 'high'), read('gemini-y', 'Gemini Y', ['low', 'high'], null)], null).models
+    expect(neon?.defaultReasoning).toBe('medium')
+    expect(fast?.defaultReasoning).toBe('high')
+    expect(bare?.defaultReasoning).toBeUndefined()
+  })
+
+  it('gives the Gemini 4 rows their window before any turn, and no other model one', () => {
+    const models = agyModels([read('gemini-4-neon', 'Gemini 4 Neon'), read('gemini-4-hydrogen', 'Gemini 4 Hydrogen'), read('gemini-pro-orchestrator', 'Orchestrator (Carbon)', []), read('gemini-3.8-flash', 'Gemini 3.8 Flash')], null).models
+    expect(models.map((m) => m.context)).toEqual([1_048_576, 1_048_576, undefined, undefined])
   })
 
   it('drops levels off the ladder and a default that is not among them', () => {

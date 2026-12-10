@@ -64,9 +64,26 @@ facts with `setAntigravityHost({ installed })` (fed by G2's binary lookup) and
   pick's levels as they stand, chooses each other model once, then its pick
   again so the profile keeps it.
 - **Rows** (`agyModels`): agy's id and name, its levels on the shared ladder
-  lowest first, `defaultReasoning` the level agy chose for the model, the
-  default model agy's current one. No context window: agy reports one only in a
-  turn's `usage_update`, and the probe opens no turn.
+  lowest first, the default model agy's current one. `defaultReasoning` is
+  Docket's `medium` (`AGY_DEFAULT_LEVEL`) where the model offers it, else the
+  level agy chose; his pick still wins. A Gemini 4 row carries its window,
+  1,048,576 (`GEMINI_4_WINDOW`), so the meter and the model mark's "1M" show
+  before the first reply; every live `usage_update` said that size, and a turn's
+  own reading still wins on the meter. Other rows wait for a turn's reading.
+- **Why medium.** agy picks `high` for every Gemini 4 model, and every agy thread
+  on the box ran at high or xhigh. On 2026-12-10, Gemini 4 Neon, the same prompt
+  twice per level (`acp-capture.ts --prompt --level <level> --text …`: one shell
+  command, then a short reasoning task on its output; step one is the prompt to
+  the shell call, step two the call's end to the turn's end):
+
+  | level | step one | step two | thought tokens | answer |
+  |---|---|---|---|---|
+  | low | 10.2 s, 3.0 s | 10.2 s, 12.6 s | 1,387, 1,289 | right |
+  | medium | 3.4 s, 2.8 s | 14.3 s, 16.4 s | 2,235, 2,489 | right |
+  | high | 8.7 s, 3.7 s | 27.7 s, 19.4 s | 4,089, 3,005 | right |
+
+  With only `echo capture` to run, every level thought about 55 tokens and took
+  6–11 s a turn. Whether medium keeps harder work as good as high is unjudged.
 - **Another lab's models.** Claude and GPT models agy offers through Google
   (`isForeignModel`) stay out of every row while `AGY_FOREIGN_MODELS_SHOWN` is
   false. Whether Docket runs them on his Google account is Landon's call; the
@@ -677,10 +694,28 @@ neither.
 - **Notes and host lines.** The handle has no `whisper`: agy's steer is a second
   `session/prompt`, which could start a reply to a host line alone. A reminder,
   a host line or an away change is held for the next message he sends.
+- **Questions.** agy is told to ask in plain prose and end its turn
+  (`questionToolNote`), as Muse and Cursor are. A live turn on 2026-12-10 asked
+  agy to put a choice through its own ask: it called its `ask_question` tool
+  (kind `other`, options in `rawInput.questions`), printed the options as text
+  ("- [1] Tabs") and ended the turn `end_turn`, with no permission request, so no
+  card opens and Away's answer never fires. Fixture `1.5.26/turn-ask-question.jsonl`.
+  An app-bridge ask tool would need a registry door: a card's answer goes to the
+  driver's `answer` and Away's through `decideAway`, neither to a tool call, and
+  sessions.ts has no way to hand one back. Until that door exists, prose stays.
+- **Subagents.** With the app bridge an agy thread reads that `spawn_agent` is
+  its one way (Gemini N1); a Muse thread with the bridge reads the same since
+  Gemini C (`spawnNote`, `reachesAppTools`), where it read "no spawn tools here".
 - **Expected times.** agy's models keep their Gemini names, so its family is
   `gemini` (`familyOf`) and its harness `antigravity` (`whoOf`); nothing else
   changes. An `<estimate-check>` ask needs a live turn's whisper, so agy is not
-  asked.
+  asked. A build or plan thread reads the "(6m)" minutes line with every
+  provider (`buildListRules`), and agy's line that sends it to its own checklist
+  says to end each step's name with them.
+- **agy's own commands.** The slash menu lists agy's `/goal` and `/plan`
+  (`AGY_COMMANDS`, commands.ts) beside the store's skills. They have no file, so
+  slash.ts leaves the token for agy. `teamwork`, `boost`, `browser` and `swarm`
+  start agy's own agents and stay out; `/compact` is the composer's.
 
 ### Proofs
 

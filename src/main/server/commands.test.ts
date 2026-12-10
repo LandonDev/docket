@@ -188,7 +188,18 @@ describe('listCommands: the skills store', () => {
     configureCommandSkills({ storeDir: (p) => (asked.push(p), dir), readHome: true })
     const names = (await listCommands('antigravity', freshCwd())).map((c) => c.name)
     expect(asked).toEqual(['antigravity'])
-    expect(names).toEqual(['tidy'])
+    expect(names).toEqual(['goal', 'plan', 'tidy'])
+  })
+
+  it("offers agy's own /goal and /plan with no file, so the token reaches agy as typed, and none of its agent starters", async () => {
+    configureCommandSkills(null)
+    const agy = await listCommands('antigravity', freshCwd())
+    expect(agy.map((c) => [c.name, c.source, c.path])).toEqual([
+      ['goal', 'command', undefined],
+      ['plan', 'command', undefined]
+    ])
+    for (const starter of ['teamwork', 'boost', 'browser', 'swarm']) expect(agy.map((c) => c.name)).not.toContain(starter)
+    expect((await listCommands('muse', freshCwd())).map((c) => c.name)).not.toContain('goal')
   })
 
   it('gives store skills the prefix the drivers name, and follows a new generation at once', async () => {

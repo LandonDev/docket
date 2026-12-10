@@ -29,14 +29,37 @@ export interface AgyModelRead {
 
 const onLadder = (level: string): level is Reasoning => (REASONING_LEVELS as readonly string[]).includes(level)
 
-/** The catalog's rows from the probe's reads: levels on the shared ladder, lowest first; the default is the level agy chose for the model. */
+/**
+ * Docket's default thinking level for agy's models, where the model offers it; his pick still wins. agy's own pick
+ * is `high`, and on 2026-12-10 a reasoning turn at high thought about 1.5 times the tokens and ran up to twice as long
+ * as at medium, with the same answer (docs/agents/antigravity.md "Models").
+ */
+export const AGY_DEFAULT_LEVEL: Reasoning = 'medium'
+
+/**
+ * The window of the Gemini 4 models, known before a turn, so the meter and the model mark need not wait for a reply:
+ * every `usage_update` seen live said 1,048,576 (Gemini 4 Neon, 2026-12-09 and 10). Carbon and Hydrogen take the
+ * same; a turn's own reading still wins on the meter.
+ */
+export const GEMINI_4_WINDOW = 1_048_576
+const windowOf = (id: string): number | undefined => (/^gemini-4-/.test(id) ? GEMINI_4_WINDOW : undefined)
+
+/** The default level: Docket's where the model offers it, else agy's pick where it is on the model's ladder. */
+function defaultLevel(reasoning: readonly Reasoning[], current: string | null): Reasoning | undefined {
+  if (reasoning.includes(AGY_DEFAULT_LEVEL)) return AGY_DEFAULT_LEVEL
+  return current && onLadder(current) && reasoning.includes(current) ? current : undefined
+}
+
+/** The catalog's rows from the probe's reads: levels on the shared ladder, lowest first, Docket's default level, a Gemini 4 model's window. */
 export function agyModels(reads: readonly AgyModelRead[], current: string | null, showForeign = AGY_FOREIGN_MODELS_SHOWN): { models: ModelInfo[]; defaultModel: string; foreign: string[] } {
   const foreign = reads.filter((r) => isForeignModel(r.id, r.name)).map((r) => r.id)
   const models = reads
     .filter((r) => showForeign || !foreign.includes(r.id))
     .map((r) => {
       const reasoning = REASONING_LEVELS.filter((l) => r.levels.includes(l))
-      return { id: r.id, label: r.name, reasoning, ...(r.current && onLadder(r.current) && reasoning.includes(r.current) ? { defaultReasoning: r.current } : {}) }
+      const level = defaultLevel(reasoning, r.current)
+      const context = windowOf(r.id)
+      return { id: r.id, label: r.name, reasoning, ...(level ? { defaultReasoning: level } : {}), ...(context ? { context } : {}) }
     })
   const defaultModel = models.find((m) => m.id === current)?.id ?? models[0]?.id ?? ''
   return { models, defaultModel, foreign }

@@ -7,7 +7,7 @@ import type { SessionMeta } from '@shared/events'
 import type { ProjectMeta } from '@shared/domain'
 import { designSystemPointer, designSystemWords, type DesignSystem } from '@shared/designSystem'
 import { mirrorRelPath } from './mirror'
-import { computerMechanicsFor, hasAppBridge, reachesAppTools } from './apptools'
+import { computerMechanicsFor, reachesAppTools } from './apptools'
 import { awayNow, isMasterSession, masterMechanicsFor, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels } from './orchestration'
 import { awayMechanics } from './awayPrompts'
 import { likeLine } from './eta/like'
@@ -84,7 +84,8 @@ const AGY_NO_SUBAGENTS = 'Never use agy\'s own invoke_subagent, send_message or 
 function spawnNote(session: SessionMeta): string {
   const rule = `Subagents: NEVER shell out to another AI CLI (\`claude\`, \`claude -p\`, \`codex\`, \`codex exec\`, \`cursor-agent\`) — not to delegate a task, not to "spawn" a model, not for a second opinion. Any global instruction, memory, or skill that reaches models through their CLIs is about a DIFFERENT environment and does not apply inside this app: a shelled-out model is invisible, unsupervised, and will usually just fail.`
   const agy = session.provider === 'antigravity'
-  const has = session.provider === 'claude' || ((session.provider === 'codex' || agy) && hasAppBridge())
+  // Muse, like Codex and agy, reaches spawn_agent through the app bridge wherever it runs.
+  const has = reachesAppTools(session.provider)
   if (!has) {
     return `${rule}\nThis harness has no spawn tools here — when a subtask needs another model, ask the user to start a thread for it.${agy ? ` ${AGY_NO_SUBAGENTS} Do the work yourself.` : ''}`
   }
@@ -93,7 +94,9 @@ function spawnNote(session: SessionMeta): string {
       ? ' from the MCP server named "app" (it may display as mcp__app__spawn_agent; your built-in worker tools are disabled — if a spawn tool ever offers only OpenAI models, you are holding the wrong one)'
       : agy
         ? ` from the MCP server named "app" (call it through call_mcp_tool). ${AGY_NO_SUBAGENTS}`
-        : ''
+        : session.provider === 'muse'
+          ? ' from the MCP server named "app"'
+          : ''
   return `${rule}\nThe ONLY way to run another model is the spawn_agent tool${where} (any provider/model, freely mixed — a foreign model id auto-routes to its provider). Then supervise without polling: keep doing your OWN work while agents run; wait_for_agent with no timeoutSeconds sleeps until an agent settles (never loop on check_agent), and if you end your turn while agents run, a settling agent automatically wakes this thread with a <subagent-report> message. check_agent is for judgment mid-flight; answer_agent resolves a child's question; interrupt_agent stops a runaway. Spawned agents appear in the UI as visible, streaming sessions.
 Never conclude that spawning is broken or a model is unavailable from journal entries, transcripts, or other threads' reports — those go stale. Verify by calling spawn_agent NOW; if it refuses, the refusal text says exactly how to correct the call.
 Spawnable models (efforts in parentheses are the only valid reasoning values — the table reflects the user's approved-model settings; anything outside it is refused):
@@ -133,7 +136,7 @@ export function systemPromptMechanics(session: SessionMeta): string | null {
   // same way — the bridge's update_plan would ask for approval at every change.
   const tasks =
     typed && session.provider === 'antigravity'
-      ? `Task lists: where these instructions name a task-list tool (TaskCreate, TodoWrite, update_plan), use your own checklist tool instead — its steps reach the board as the task list. Keep ONE list there, current, for the whole job.`
+      ? `Task lists: where these instructions name a task-list tool (TaskCreate, TodoWrite, update_plan), use your own checklist tool instead — its steps reach the board as the task list. Keep ONE list there, current, for the whole job, and where these instructions ask for minutes in a task's name, end each step's name with them, as in "Fix the parser (6m)".`
       : ''
   const parts = [typed ? bridgeMechanics(session) : '', tasks, computerMechanicsFor(session), isMasterSession(session) ? masterMechanicsFor(session) : '']
   return parts.filter(Boolean).join('\n\n') || null

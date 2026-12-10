@@ -233,6 +233,17 @@ async function userSkills(provider: 'claude' | 'codex', storeDir: string | null)
   return [...fromStore, ...own]
 }
 
+/**
+ * agy's own commands Docket offers in the menu, words as agy 1.5.26 advertises them (`available_commands_update`).
+ * They have no file, so slash.ts leaves the `/name` for agy to run. agy also offers `teamwork`, `boost`, `browser`
+ * and `swarm`, which start agy's own agents out of his sight (Gemini N1), so they stay out; `/compact` is the
+ * composer's own.
+ */
+export const AGY_COMMANDS: readonly SlashCommand[] = [
+  { name: 'goal', description: 'Run until the specified goal is completely finished.', source: 'command', scope: 'user' },
+  { name: 'plan', description: 'Plan carefully before executing a task.', source: 'command', scope: 'user' }
+]
+
 const CACHE_MS = 30_000
 /** The menu asks on every open: the last list at once, read again behind it
  *  once it is CACHE_MS old; a first ask waits HELD_WAIT_MS at most (heldAnswer.ts). */
@@ -265,7 +276,7 @@ async function readCommands(provider: ProviderId, cwd: string, storeDir: string 
           ]
         : provider === 'muse' || provider === 'antigravity'
           ? // Muse reads the store's scope pointer (museConfigDirs.ts), agy the global one in its profile (antigravityProfiles.ts): their skills, and no home folder.
-            [storeDir ? flatSkillsIn(storeDir, 'user') : Promise.resolve([])]
+            [storeDir ? flatSkillsIn(storeDir, 'user') : Promise.resolve([]), Promise.resolve(provider === 'antigravity' ? [...AGY_COMMANDS] : [])]
           : [
             mdFilesIn(join(home, '.cursor', 'commands'), 'command', 'user'),
             mdFilesIn(join(cwd, '.cursor', 'commands'), 'command', 'project')
